@@ -1,6 +1,6 @@
 # Resource package ids are unsigned
 
-- PR: #PRA, on thuongtin/apksim
+- PR: #48, on thuongtin/apksim
 - Why: aapt2 gives a feature split any package id from 0x7f to 0xff. Robolectric's `DynamicRefTable` indexed its table
   with the id as a signed Java byte, so an app with a split built at 0x80 or above ended before its first frame
   (`ArrayIndexOutOfBoundsException: Index -128 out of bounds for length 256` in `AssetManager.nativeSetApkAssets`).
