@@ -20,6 +20,10 @@ cd manager && swift test --scratch-path .build/tests
 App nằm trên ổ ngoài thì macOS hỏi quyền dùng ổ đĩa ở lần mở đầu. Bản build ký ad hoc có chữ ký mới mỗi lần build, nên
 macOS hỏi lại; ký bằng một danh tính cố định (`SIGN_IDENTITY`) thì không.
 
+Bundle id là `com.thuongtin.apksim.manager`. Bản cũ là `dev.apksim.manager`: lần mở đầu, app chép những thiết lập còn thiếu
+từ đó sang, không ghi đè và không xóa bản cũ. macOS coi đây là app khác, nên hỏi lại các quyền đã cấp. Icon do
+`manager/scripts/make-icon.swift` vẽ lúc build.
+
 ## 1. Mô hình
 
 Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục APK) có nhiều instance. Mỗi instance là một thiết bị riêng:

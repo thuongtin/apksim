@@ -8,6 +8,12 @@ app). It is built from source (`manager/scripts/build-app.sh`); no release ships
 and reads its JSON lines, and runs `create --json`, `inspect`, `set`, `start`, `stop` and `delete` for the rest. So the command line and
 the window agree, quitting the manager leaves the instances running, and the `snapshot` line brings them back when it
 opens again. What the app keeps for itself is in its preferences: empty categories, saved filters, the layout.
+They are under its bundle id, `com.thuongtin.apksim.manager`. It was `dev.apksim.manager`: the first launch under the
+new id copies the settings the new one lacks (`EarlierSettings`) and leaves the old ones where they are.
+
+**The icon is code**: `build-app.sh` runs `make-icon.swift`, which draws every size of `AppIcon.icns`. Up to 32 pixels it
+is another drawing, screens only, on whole pixels. `swift manager/scripts/make-icon.swift OUT.icns FOLDER` also writes
+PNGs of 1024, 128, 32 and 16 pixels to look at.
 
 - `ManagerCore` is the logic, without a window: the query and its completions, the plan of a batch, the launch queue
   (4 starting at once, 40 running, 400 MB each with 16 GB left to the Mac), reading the events. `swift test` covers it.
