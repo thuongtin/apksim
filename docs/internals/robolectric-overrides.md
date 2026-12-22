@@ -75,7 +75,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   showed in a local run of the arm64 image, not in those 36 (`FastNativeLoader.saveFontMapAsync` serializes the font map). `-Dapksim.gaps=false` (cold launches: a standby has read it) binds them all plainly;
   `CallSiteCheck` covers counting, the baseline and both bindings.
 - `org.robolectric.shadows.ShadowSimDisplayManagerGlobal` (host.md) is apksim's subclass, not a copy: it overrides
-  `ShadowDisplayManagerGlobal.addDisplay` and `changeDisplay`. Check both still exist at a Robolectric upgrade (the
+  `ShadowDisplayManagerGlobal.addDisplay` and `changeDisplay` (a named device's panel, too: device-profiles.md). Check both still exist at a Robolectric upgrade (the
   `@Override`s fail the build).
 - **Replaced shadows and the classes below them** (issue 898): an object has one shadow, of its own class or the
   nearest superclass with one, and a method is called on the shadow class of the class that declares it. So when

@@ -344,7 +344,7 @@ final class SimServices {
       Bundle b = new Bundle();
       b.putString(SecurityStateManager.KEY_SYSTEM_SPL, Build.VERSION.SECURITY_PATCH);
       b.putString(SecurityStateManager.KEY_VENDOR_SPL, "");  // as a device without the vendor's property
-      b.putString(SecurityStateManager.KEY_KERNEL_VERSION, AdbShell.KERNEL_VERSION);
+      b.putString(SecurityStateManager.KEY_KERNEL_VERSION, DeviceProfile.kernel().split("-", 2)[0]);  // the numbers alone
       return b;
     }
   }

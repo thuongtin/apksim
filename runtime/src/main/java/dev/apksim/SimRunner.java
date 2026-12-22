@@ -273,13 +273,21 @@ public class SimRunner extends RobolectricTestRunner {
     /**
      * The test's configuration, with the Application the test APK's runner asks for in newApplication
      * (RunnerApplication) when it is not the manifest's. Set here, where Robolectric makes the Application: its global
-     * configuration is fixed when the first runner is made, before the probe runs.
+     * configuration is fixed when the first runner is made, before the probe runs. And a named device's screen
+     * (DeviceProfile), so that attachBaseContext and Application.onCreate do not measure Robolectric's 320x470 one;
+     * any other launch gets its screen after them, in Host.run.
      */
-    private static ConfigurationStrategy.Configuration withRunnerApplication(ConfigurationStrategy.Configuration c) {
+    private static ConfigurationStrategy.Configuration forLaunch(ConfigurationStrategy.Configuration c) {
       Class<? extends android.app.Application> chosen = RunnerApplication.chosen;
       Config base = c.get(Config.class);
-      if (chosen == null || base == null || !Config.Builder.isDefaultApplication(base.application())) return c;
-      Config changed = new Config.Builder(base).setApplication(chosen).build();
+      if (base == null) return c;
+      boolean application = chosen != null && Config.Builder.isDefaultApplication(base.application());
+      String screen = DeviceProfile.current() == null ? null : System.getProperty("apksim.qualifiers");
+      if (!application && screen == null) return c;
+      Config.Builder b = new Config.Builder(base);
+      if (application) b.setApplication(chosen);
+      if (screen != null) b.setQualifiers(screen);
+      Config changed = b.build();
       java.util.Map<Class<?>, Object> map = new java.util.HashMap<>(c.map());
       map.put(Config.class, changed);
       return new ConfigurationStrategy.Configuration() {
@@ -335,12 +343,13 @@ public class SimRunner extends RobolectricTestRunner {
       if (TestActivities.testRun()) SystemLimits.testStarting(testName);
       // SystemClock's shadow reads it; super publishes it again.
       org.robolectric.config.ConfigurationRegistry.instance = new org.robolectric.config.ConfigurationRegistry(config.map());
+      DeviceProfile.launching();  // before the process's /proc, which tells of its memory and processors
       ShadowSimProcess.starting(manifest);
-      DeviceIdentity.cpu();
+      DeviceIdentity.beforeApplication();
       Device.configured = false;
       DeviceSettings.seed();
       try {
-        super.setUpApplicationState(testName, withRunnerApplication(config), manifest);
+        super.setUpApplicationState(testName, forLaunch(config), manifest);
       } catch (Throwable crash) {
         // A running instance's Application threw while it was made or attached (constructor, static initializer,
         // attachBaseContext): on a device the main thread dies with it (Crashes). onCreate's crashes were handled
@@ -718,6 +727,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.app.ActivityManager$AppTask", "dev.apksim.AppTasks$ShadowSimAppTask", "0"},
       {"android.os.StatFs", "dev.apksim.ShadowSimStatFs", "0"},
       {"android.os.BatteryManager", "dev.apksim.ShadowSimBatteryManager", "0"},
+      {"com.android.internal.os.PowerProfile", "dev.apksim.ShadowSimPowerProfile", "0"},
       {"android.app.UiModeManager", "dev.apksim.ShadowSimUiModeManager", "0"},
       {"android.content.RestrictionsManager", "dev.apksim.EmptyServices$ShadowSimRestrictionsManager", "0"},
       {"android.app.SearchManager", "dev.apksim.EmptyServices$ShadowSimSearchManager", "0"},

@@ -2858,7 +2858,7 @@ tzset	c	host-same	host-same
 umask	c	host-same	host-same	mac: unsigned int (unsigned int) against unsigned short (unsigned short)	Mac: mode_t is 16 bits here; the permission bits are the same
 umount	c	missing	host-same
 umount2	c	missing	host-same
-uname	c	shim	host-same
+uname	c	shim	shim
 uncompress	z	host-same	host-same
 uncompress2	z	host-same	host-same
 ungetc	c	shim	shim

@@ -181,7 +181,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   By hand, `--chrome` checks the report and viewer, and `--short-idle` with `serve --idle 4` checks a longer
   replay and idle expiry after handoff),
   `replay-adb.py` (a flight recording replayed on a device over adb, shipped in
-  releases; `replay-adb-check.py` checks its plan on a synthetic bundle, no device, CI quick checks), `device-profile-json-check.py` (JSON device profiles, the default profile, the `wear` and `auto` presets), `beam-device-check.py` (`apksim beam
+  releases; `replay-adb-check.py` checks its plan on a synthetic bundle, no device, CI quick checks), `device-profile-json-check.py` (JSON device profiles, the default profile, the `wear` and `auto` presets),
+  `check-device-identity.py` (a quick check, about 10 s: `devices.tsv`'s lines, then each named device launched with the test app's
+  `DeviceProbe`, every property and figure compared between Java, native code, /proc and `getprop`; device-profiles.md), `beam-device-check.py` (`apksim beam
   to-device` against a stand-in `adb` and a temporary state folder), `check-device-proxy.sh [APK[=yes|no]...]` (a device
   session's network inspector without a device, CI quick checks: the proxy driven by the JDK's HTTP client, the device's
   proxy setting put back on every end against `standin-adb.sh`, a stand-in `adb` with one device kept in a folder, and

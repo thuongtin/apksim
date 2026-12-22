@@ -602,7 +602,8 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   translator sends that one read to `TestActivities.prefetchFingerprint`, so test runs get Compose's own
   `AndroidPrefetchScheduler` (view posts; `drawingTime` is 0 here, so every run counts as an idle frame, and a request
   past the first in a run waits for the next Choreographer frame). FINGERPRINT itself stays (`LazyPrefetchTest`).
-  Running instances keep Compose's choice, so they do not prefetch (not yet measured for frame pacing).
+  Running instances keep Compose's choice, so they do not prefetch, but on a named device, whose FINGERPRINT is not Robolectric's
+  (device-profiles.md; flinging the test app's list on `galaxy-a56`, two interleaved runs each: 118 fps on average with the prefetch, 120 without).
 - `--start-activities` (opt-in, `-Dapksim.startActivities`): a start of one of the app's activities that no running
   one takes launches it, as ActivityThread does (the one below is paused, then stopped), and NEW_TASK | CLEAR_TASK
   finishes the task's others; by default Robolectric only records the start, which Robolectric-style suites check.

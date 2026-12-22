@@ -103,7 +103,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `callAttach`, which now only corrects it (`processIs`). In a test run the runner's probe has named it before, so only `slot-check.sh` sees a fault there.
   - Nothing can be changed there on a Mac (`proc_refuses`: EACCES to a write, create, delete, rename or chmod; `canWrite` is false). The folder behind it is
     an ordinary one, where all of these worked. `Files.copy` of a served file copies its text (`clonefile` answers ENOTSUP; it would clone the empty file).
-  - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` still tells of the host's memory (bionic.c).
+  - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` does on a named device (device-profiles.md) and tells of the host's memory without one (bionic.c).
   - The name in brackets is the last 15 characters of the process name, as the runtime sets it.
   - Not there on a Mac (ENOENT, as before): `/proc/stat`, `uptime`, `loadavg` and `version`, which SELinux refuses an app on a device (there: EACCES;
     in the Linux image the host's can be read), and, though a device has them, `maps` (native hooking libraries would patch code by it), `smaps`, `limits`, `io`, `fd`, `task` and other processes. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
@@ -112,9 +112,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     no hyperthreads) hold their text, as it never changes: they are written in `device-proc/sys` at the first look at one of them, so a launch that reads
     none pays nothing, and written again by a cold restart's JVM, which has the last one's PID and folder (`restart-check.py`). `online` lists the processors of
     `/proc/cpuinfo`, which are `Runtime.availableProcessors()`; `possible` and `present` list `sysconf`'s, which `sched_getcpu` stays below. They are the same
-    but under `-XX:ActiveProcessorCount`: then the files call the rest offline, while native code's `sysconf` still counts all as online. A `--sysfs` value for
+    but under `-XX:ActiveProcessorCount`: then the files call the rest offline, while native code's `sysconf` still counts all as online. On a named
+    device all of them are its processors (device-profiles.md). A `--sysfs` value for
     one of these paths wins in Java code. The features in `/proc/cpuinfo` are those of `/proc/self/auxv` (`bionic.c` `open_auxv`): keep them the same.
-    Not there: `cpufreq` (Apple Silicon gives no such numbers), caches, `cpuidle`, the folders above `cpu`, and all of it with `APKSIM_DEVICE_PATHS=0`.
+    Not there: `cpufreq` without a named device (Apple Silicon gives no such numbers; with one, `cpuinfo_min_freq` and `cpuinfo_max_freq`
+    where they were measured), the current frequency, caches, `cpuidle`, the folders above `cpu`, and all of it with `APKSIM_DEVICE_PATHS=0`.
     A path relative to a folder's descriptor (`unlinkat` after `opendir`) is not refused, here and in `/proc`: it changes the instance's own copy.
   - Checked by `ProcFilesTest`, `NativeLoaderTest#aLibraryReadsItsOwnProcessInProc` (`hostfixture.c` `proc`) and the "proc:" line of `apksim://slot`
     (`slot-check.sh`: a running instance's static initializer and `attachBaseContext`); on a Mac in CI by `native-loader-check.sh` (`mac-native`). Not compared with a device.
@@ -192,7 +194,8 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   it free, always: a web site's APK must not learn the size of the visitor's disk nor follow its free space (only in part: `java.io.File`'s getTotalSpace and getFreeSpace, and native `statvfs`, still show the host's).
   Not done: `StorageStatsManager`.
 - `ShadowSimActivityManager`: `getMemoryInfo` is a phone sold with 8 GB (7,600 MB in total, about 4,600 less this process' Java heap available, threshold
-  216 MB, never `lowMemory`), on every `--device`, not the host's memory: an app on a 64 GB Mac would size its caches for it. The
+  216 MB, never `lowMemory`), not the host's memory: an app on a 64 GB Mac would size its caches for it. A named device has its own
+  (`galaxy-s25`: 12 GB, and `advertisedMem` with it; device-profiles.md). The
   `memory` command sends trim callbacks and does not change these figures. `getDeviceConfigurationInfo`: touch screen, keyboard and navigation from
   the system's Configuration (`Device.configuration`; a TV's follow), GLES 3.0, the newest a context here has (`ShadowSimGLES30`; nothing of GLES loads for the question).
 - `AppTasks`: the app's one task, id 1 in `Activity.getTaskId()`, `getAppTasks()` and `dumpsys activity` (`Host` keeps one stack). Its info is read from
@@ -203,7 +206,7 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   task, where a device keeps the entry until it is removed; none in Application.onCreate before the first activity; `moveTaskTo` and
   `requestWindowingLayer` never call back; `getRunningTasks` and `getRecentTasks` are still empty.
 - `ShadowSimBatteryManager`: the properties come from the sticky ACTION_BATTERY_CHANGED (`SystemBroadcasts.battery`: full, discharging, as before; now with its
-  icon, cycle count and charging status), so the two agree, also after a sticky broadcast a test sends. 4,000 mAh when full; the current is negative while
+  icon, cycle count and charging status), so the two agree, also after a sticky broadcast a test sends. 4,000 mAh when full, or a named device's own; the current is negative while
   discharging. The energy counter stays `Long.MIN_VALUE`, as on the emulator.
 - `ShadowSimUiModeManager`: the mode type and night mode of the system's Configuration, so `--device tv` and `appearance dark` are seen; not the caller's
   resources, whose night mode AppCompat overrides. After `setNightMode` the app's own value stays until the next `appearance`, and no configuration follows from it (as

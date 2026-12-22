@@ -68,6 +68,7 @@ public class ShadowSimPackageParser {
     // The launch's APK (a set's base: Splits); the path Robolectric parses is the one apksim.apk names.
     if (!Path.of(packageFile.getPath()).toAbsolutePath().normalize().equals(Path.of(apk).toAbsolutePath().normalize())) return;
     try {
+      DeviceProfile.largeHeap((pkg.applicationInfo.flags & ApplicationInfo.FLAG_LARGE_HEAP) != 0);
       Timing.detail("native-lib-dir");
       String dir = ElfLoader.libraryDir().toString();
       Timing.detail("native-lib-dir-done");

@@ -6107,7 +6107,7 @@ libcore.io.Linux	sysconf	(I)J	unshadowed	public
 libcore.io.Linux	tcdrain	(Ljava/io/FileDescriptor;)V	unshadowed	public
 libcore.io.Linux	tcsendbreak	(Ljava/io/FileDescriptor;I)V	unshadowed	public
 libcore.io.Linux	umaskImpl	(I)I	unshadowed	internal
-libcore.io.Linux	uname	()Landroid/system/StructUtsname;	unshadowed	public
+libcore.io.Linux	uname	()Landroid/system/StructUtsname;	shadowed-by dev.apksim.LocalSockets$ShadowSimLinux	public
 libcore.io.Linux	unlink	(Ljava/lang/String;)V	unshadowed	public
 libcore.io.Linux	unsetenv	(Ljava/lang/String;)V	unshadowed	public
 libcore.io.Linux	waitpid	(ILandroid/system/Int32Ref;I)I	unshadowed	public

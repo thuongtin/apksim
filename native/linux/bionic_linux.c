@@ -24,6 +24,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
@@ -99,12 +100,14 @@ static void s_log_assert(const char *cond, const char *tag, const char *f, ...) 
 // ---------------------------------------------------------------- differing constants and layouts
 
 static long s_sysconf(int name) {
+  int cpus = bionic_device.cpus;  // the device's (DeviceProfile), else the host's
+  int64_t memory = bionic_device.memory;
   switch (name) {
     case 0x27: case 0x28: return sysconf(_SC_PAGESIZE);
-    case 0x60: return sysconf(_SC_NPROCESSORS_CONF);
-    case 0x61: return sysconf(_SC_NPROCESSORS_ONLN);
-    case 0x62: return sysconf(_SC_PHYS_PAGES);
-    case 0x63: return sysconf(_SC_AVPHYS_PAGES);
+    case 0x60: return cpus ? cpus : sysconf(_SC_NPROCESSORS_CONF);
+    case 0x61: return cpus ? cpus : sysconf(_SC_NPROCESSORS_ONLN);
+    case 0x62: return memory ? memory / sysconf(_SC_PAGESIZE) : sysconf(_SC_PHYS_PAGES);
+    case 0x63: return memory ? s_sysconf(0x62) / 2 : sysconf(_SC_AVPHYS_PAGES);
     case 0x06: return sysconf(_SC_CLK_TCK);
     case 0x00: return sysconf(_SC_ARG_MAX);
     case 0x05: return sysconf(_SC_CHILD_MAX);
@@ -113,6 +116,12 @@ static long s_sysconf(int name) {
       errno = EINVAL;
       return -1;
   }
+}
+
+static int s_uname(struct utsname *u) {
+  int r = uname(u);
+  if (!r && *bionic_device.release) strlcpy(u->release, bionic_device.release, sizeof u->release);
+  return r;
 }
 
 // Bionic's addrinfo puts ai_canonname before ai_addr; glibc the other way round. Flags and errors use BSD values.
@@ -643,7 +652,7 @@ static const Entry table[] = {
     E("__android_log_print", s_log_print), E("__android_log_vprint", s_log_vprint), E("__android_log_write", s_log_write),
     E("__android_log_buf_write", s_log_buf_write), E("__android_log_buf_print", s_log_buf_print), E("__android_log_assert", s_log_assert),
     E("tcgetattr", s_no_terminal), E("tcsetattr", s_no_terminal),
-    E("sysconf", s_sysconf), E("getaddrinfo", s_getaddrinfo), E("freeaddrinfo", s_freeaddrinfo), E("gai_strerror", s_gai_strerror),
+    E("sysconf", s_sysconf), E("uname", s_uname), E("getaddrinfo", s_getaddrinfo), E("freeaddrinfo", s_freeaddrinfo), E("gai_strerror", s_gai_strerror),
     E("getnameinfo", s_getnameinfo),
     E("newlocale", s_newlocale), E("setlocale", s_setlocale), E("gettid", s_gettid), E("ptrace", s_ptrace),
     E("__gnu_strerror_r", s_gnu_strerror_r),

@@ -16,7 +16,8 @@ import org.robolectric.util.ReflectionHelpers;
  */
 @Implements(BatteryManager.class)
 public class ShadowSimBatteryManager extends ShadowBatteryManager {
-  private static final long FULL_MICRO_AMP_HOURS = 4_000_000;
+  /** A device with no profile; a named one's is its published typical capacity. */
+  static final int FULL_MAH = 4000;
   private static final long MICRO_AMPERES = 300_000;
 
   @Implementation
@@ -48,7 +49,7 @@ public class ShadowSimBatteryManager extends ShadowBatteryManager {
     long percent = scale > 0 ? 100L * level / scale : level;
     if (id == BatteryManager.BATTERY_PROPERTY_CAPACITY) return percent;
     if (id == BatteryManager.BATTERY_PROPERTY_STATUS) return (long) status;
-    if (id == BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) return FULL_MICRO_AMP_HOURS * percent / 100;
+    if (id == BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) return DeviceProfile.batteryMah(FULL_MAH) * 1000L * percent / 100;
     if (id == BatteryManager.BATTERY_PROPERTY_CURRENT_NOW || id == BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) {
       // Into the battery is positive, out of it negative; nothing flows when it is full or held on power.
       return status == BatteryManager.BATTERY_STATUS_CHARGING ? MICRO_AMPERES

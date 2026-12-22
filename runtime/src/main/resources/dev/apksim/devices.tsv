@@ -1,0 +1,179 @@
+# The named devices' identity and hardware (DeviceProfile): what Build, SystemProperties, native code's properties,
+# `getprop` and the hardware figures are all taken from. docs/internals/device-profiles.md has the rules.
+#
+# Tab-separated: device, key, value, basis, source. A key is a system property, or hw.* (DeviceProfile). A line whose
+# device starts with "+" is a group, and "include" takes a group's lines, which the device's own override; an include
+# marked inferred makes every line it takes inferred for that device.
+# basis: published (the maker says it), measured (read from a retail device), inferred (from the source and the note
+# in device-profiles.md), unpublished (looked for and not found: no value, the app reads "unknown" or nothing).
+# A value is never made up, and a fingerprint is only ever a whole Android 17 build's own.
+@ota-rango	https://dl.google.com/dl/android/aosp/rango-ota-cp2a.260605.012-a920c8dd.zip (Google, developers.google.com/android/ota: vendor/build.prop, the kernel's version string)
+@spec-rango	https://store.google.com/product/pixel_10_pro_fold_specs
+@play	https://storage.googleapis.com/play_public/supported_devices.csv (marketing name, code and model)
+@playcatalog	https://github.com/hossain-khan/android-device-catalog-parser (Apache-2.0; Google Play Console's device catalogue; MB are 10^6 bytes)
+@execubench	https://github.com/ExperimentalMachines/execubench (Apache-2.0; probes of retail devices, 2026-10-04: the US model of the same device)
+@pixel17	https://github.com/ExperimentalMachines/execubench (Apache-2.0; seven other Pixels on Android 17, 2026-10-04)
+@spec-a56	https://www.samsung.com/uk/smartphones/galaxy-a/galaxy-a56-5g-awesome-lightgrey-256gb-sm-a566bzaceub/
+@spec-s25	https://news.samsung.com/global/samsung-galaxy-s25-series-sets-the-standard-of-ai-phone-as-a-true-ai-companion
+@spec-fold7	https://news.samsung.com/global/samsung-galaxy-z-fold7-raising-the-bar-for-smartphones
+@spec-flip7	https://www.samsung.com/uk/business/smartphones/galaxy-z/galaxy-z-flip7-blue-shadow-256gb-sm-f766bdbgeub/
+@spec-trifold	https://news.samsung.com/global/introducing-galaxy-z-trifold-the-shape-of-whats-next-in-mobile-innovation
+@notes-a56	https://doc.samsungmobile.com/SM-A566B/033284250424/eng.html
+@notes-s25	https://doc.samsungmobile.com/SM-S931B/032402250224/eng.html
+@notes-s25-plus	https://doc.samsungmobile.com/SM-S936B/032403250224/eng.html
+@notes-s25-ultra	https://doc.samsungmobile.com/SM-S938B/032404250224/eng.html
+@notes-fold7	https://doc.samsungmobile.com/SM-F966B/034396250731/eng.html
+@notes-flip7	https://doc.samsungmobile.com/SM-F766B/034395250731/eng.html
+
+# Pixel 10 Pro Fold: all but the last lines from the vendor image of Google's own Android 17 release.
+pixel-10-pro-fold	ro.product.brand	google	published	ota-rango
+pixel-10-pro-fold	ro.product.manufacturer	Google	published	ota-rango
+pixel-10-pro-fold	ro.product.model	Pixel 10 Pro Fold	published	ota-rango
+pixel-10-pro-fold	ro.product.name	rango	published	ota-rango
+pixel-10-pro-fold	ro.product.device	rango	published	ota-rango
+pixel-10-pro-fold	ro.product.board	rango	published	ota-rango
+pixel-10-pro-fold	ro.board.platform	laguna	published	ota-rango
+pixel-10-pro-fold	ro.soc.manufacturer	Google	published	ota-rango
+pixel-10-pro-fold	ro.soc.model	Tensor G5	published	ota-rango
+pixel-10-pro-fold	ro.product.first_api_level	36	published	ota-rango
+pixel-10-pro-fold	ro.build.id	CP2A.260605.012	published	ota-rango
+pixel-10-pro-fold	ro.build.type	user	published	ota-rango
+pixel-10-pro-fold	ro.build.tags	release-keys	published	ota-rango
+pixel-10-pro-fold	ro.build.version.incremental	15430684	published	ota-rango
+pixel-10-pro-fold	ro.build.version.security_patch	2026-06-05	published	ota-rango
+pixel-10-pro-fold	ro.build.fingerprint	google/rango/rango:17/CP2A.260605.012/15430684:user/release-keys	published	ota-rango
+pixel-10-pro-fold	ro.build.date.utc	1778884775	published	ota-rango
+pixel-10-pro-fold	ro.bootloader	deepspace-17.2-15372054	published	ota-rango
+pixel-10-pro-fold	dalvik.vm.heapstartsize	16m	published	ota-rango
+pixel-10-pro-fold	dalvik.vm.heapgrowthlimit	256m	published	ota-rango
+pixel-10-pro-fold	dalvik.vm.heapsize	512m	published	ota-rango
+pixel-10-pro-fold	dalvik.vm.heapmaxfree	32m	published	ota-rango
+pixel-10-pro-fold	ro.build.display.id	CP2A.260605.012	inferred	pixel17
+pixel-10-pro-fold	ro.hardware	rango	inferred	pixel17
+pixel-10-pro-fold	ro.build.user	android-build	inferred	pixel17
+pixel-10-pro-fold	ro.build.host		unpublished	ota-rango
+pixel-10-pro-fold	hw.kernel	6.6.118-android15-8-g53e6e091166e-ab15266607-4k	published	ota-rango
+pixel-10-pro-fold	hw.cpus	8	published	ota-rango
+pixel-10-pro-fold	hw.mem.kb	15948242	inferred	playcatalog
+pixel-10-pro-fold	hw.mem.advertised.mb	16384	published	spec-rango
+pixel-10-pro-fold	hw.battery.mah	5015	published	spec-rango
+pixel-10-pro-fold	hw.refresh.hz	120	published	spec-rango
+
+# What Samsung's phones share. Samsung publishes no Android 17 build ID or product name, so there is no fingerprint.
++samsung	ro.product.brand	samsung	measured	execubench
++samsung	ro.product.manufacturer	samsung	measured	execubench
++samsung	dalvik.vm.heapstartsize	8m	measured	execubench
++samsung	dalvik.vm.heapgrowthlimit	256m	measured	execubench
++samsung	dalvik.vm.heapsize	512m	measured	execubench
++samsung	dalvik.vm.heapmaxfree	16m	measured	execubench
++samsung	ro.build.type	user	inferred	execubench
++samsung	ro.build.tags	release-keys	inferred	execubench
++samsung	ro.product.name		unpublished	execubench
++samsung	ro.build.id		unpublished	execubench
++samsung	ro.build.display.id		unpublished	execubench
++samsung	ro.build.fingerprint		unpublished	execubench
++samsung	ro.build.date.utc		unpublished	execubench
++samsung	ro.build.user		unpublished	execubench
++samsung	ro.build.host		unpublished	execubench
++samsung	ro.bootloader		unpublished	execubench
++samsung	hw.kernel		unpublished	execubench
+
+# Snapdragon 8 Elite for Galaxy, as the S25 models have it.
++sm8750	include	+samsung		
++sm8750	ro.hardware	qcom	measured	execubench
++sm8750	ro.product.board	sun	measured	execubench
++sm8750	ro.board.platform	sun	measured	execubench
++sm8750	ro.soc.manufacturer	QTI	measured	execubench
++sm8750	ro.soc.model	SM8750	measured	execubench
++sm8750	hw.cpus	6:0x51:0x001:0x4:4:384000:3532800,2:0x51:0x001:0x3:4:1017600:4473600	measured	execubench
+
+# Galaxy A56 5G
+galaxy-a56	include	+samsung		
+galaxy-a56	ro.product.model	SM-A566B	published	play
+galaxy-a56	ro.product.device	a56x	published	play
+galaxy-a56	ro.build.version.incremental	A566BXXSGDZL1	published	notes-a56
+galaxy-a56	ro.build.version.security_patch	2026-12-05	published	notes-a56
+galaxy-a56	ro.product.first_api_level	35	measured	execubench
+galaxy-a56	ro.hardware	s5e8855	measured	execubench
+galaxy-a56	ro.product.board	s5e8855	measured	execubench
+galaxy-a56	ro.board.platform	erd8855	measured	execubench
+galaxy-a56	ro.soc.manufacturer	Samsung	measured	execubench
+galaxy-a56	ro.soc.model	s5e8855	measured	execubench
+galaxy-a56	hw.cpus	4:0x41:0xd80:0x0:1:533000:1950000,3:0x41:0xd81:0x0:1:533000:2600000,1:0x41:0xd81:0x0:1:720000:2910000	measured	execubench
+galaxy-a56	hw.mem.kb	7603024	measured	execubench
+galaxy-a56	hw.mem.advertised.mb	8192	published	spec-a56
+galaxy-a56	hw.battery.mah	5000	published	spec-a56
+galaxy-a56	hw.refresh.hz	120	published	spec-a56
+galaxy-a56	hw.inches	6.7	published	spec-a56
+
+# Galaxy S25, S25+, S25 Ultra
+galaxy-s25	include	+sm8750		
+galaxy-s25	ro.product.model	SM-S931B	published	play
+galaxy-s25	ro.product.device	pa1q	published	play
+galaxy-s25	ro.build.version.incremental	S931BXXSEDZL1	published	notes-s25
+galaxy-s25	ro.build.version.security_patch	2026-12-05	published	notes-s25
+galaxy-s25	ro.product.first_api_level	35	measured	execubench
+galaxy-s25	hw.mem.kb	11381576	measured	execubench
+galaxy-s25	hw.mem.advertised.mb	12288	published	spec-s25
+galaxy-s25	hw.battery.mah	4000	published	spec-s25
+galaxy-s25	hw.refresh.hz	120	published	spec-s25
+galaxy-s25	hw.inches	6.2	published	spec-s25
+galaxy-s25-plus	include	+sm8750		
+galaxy-s25-plus	ro.product.model	SM-S936B	published	play
+galaxy-s25-plus	ro.product.device	pa2q	published	play
+galaxy-s25-plus	ro.build.version.incremental	S936BXXSEDZL1	published	notes-s25-plus
+galaxy-s25-plus	ro.build.version.security_patch	2026-12-05	published	notes-s25-plus
+galaxy-s25-plus	ro.product.first_api_level	35	measured	execubench
+galaxy-s25-plus	hw.mem.kb	11385588	measured	execubench
+galaxy-s25-plus	hw.mem.advertised.mb	12288	published	spec-s25
+galaxy-s25-plus	hw.battery.mah	4900	published	spec-s25
+galaxy-s25-plus	hw.refresh.hz	120	published	spec-s25
+galaxy-s25-plus	hw.inches	6.7	published	spec-s25
+galaxy-s25-ultra	include	+sm8750		
+galaxy-s25-ultra	ro.product.model	SM-S938B	published	play
+galaxy-s25-ultra	ro.product.device	pa3q	published	play
+galaxy-s25-ultra	ro.build.version.incremental	S938BXXSEDZL1	published	notes-s25-ultra
+galaxy-s25-ultra	ro.build.version.security_patch	2026-12-05	published	notes-s25-ultra
+galaxy-s25-ultra	ro.product.first_api_level	35	measured	execubench
+galaxy-s25-ultra	hw.mem.kb	11385444	measured	execubench
+galaxy-s25-ultra	hw.mem.advertised.mb	12288	published	spec-s25
+galaxy-s25-ultra	hw.battery.mah	5000	published	spec-s25
+galaxy-s25-ultra	hw.refresh.hz	120	published	spec-s25
+galaxy-s25-ultra	hw.inches	6.9	published	spec-s25
+
+# Galaxy Z Fold7, Z TriFold (the same Snapdragon) and Z Flip7 (Exynos 2500): nobody's probe of them was found.
+galaxy-z-fold7	include	+sm8750	inferred	playcatalog
+galaxy-z-fold7	ro.product.model	SM-F966B	published	play
+galaxy-z-fold7	ro.product.device	q7q	published	play
+galaxy-z-fold7	ro.build.version.incremental	F966BXXSFCZL4	published	notes-fold7
+galaxy-z-fold7	ro.build.version.security_patch	2026-12-05	published	notes-fold7
+galaxy-z-fold7	ro.product.first_api_level		unpublished	execubench
+galaxy-z-fold7	hw.mem.kb	11369140	inferred	playcatalog
+galaxy-z-fold7	hw.mem.advertised.mb	12288	published	spec-fold7
+galaxy-z-fold7	hw.battery.mah	4400	published	spec-fold7
+galaxy-z-fold7	hw.refresh.hz	120	published	spec-fold7
+galaxy-z-trifold	include	+sm8750	inferred	playcatalog
+galaxy-z-trifold	ro.product.model	SM-F968B	published	play
+galaxy-z-trifold	ro.product.device	q7mq	published	play
+galaxy-z-trifold	ro.build.version.incremental		unpublished	spec-trifold
+galaxy-z-trifold	ro.product.first_api_level		unpublished	execubench
+galaxy-z-trifold	hw.mem.kb	15452148	inferred	playcatalog
+galaxy-z-trifold	hw.mem.advertised.mb	16384	published	spec-trifold
+galaxy-z-trifold	hw.battery.mah	5600	published	spec-trifold
+galaxy-z-trifold	hw.refresh.hz	120	published	spec-trifold
+galaxy-z-flip7	include	+samsung	inferred	playcatalog
+galaxy-z-flip7	ro.product.model	SM-F766B	published	play
+galaxy-z-flip7	ro.product.device	b7s	published	play
+galaxy-z-flip7	ro.build.version.incremental	F766BXXSFCZL3	published	notes-flip7
+galaxy-z-flip7	ro.build.version.security_patch	2026-12-05	published	notes-flip7
+galaxy-z-flip7	ro.product.first_api_level		unpublished	execubench
+galaxy-z-flip7	ro.hardware	s5e9955	inferred	playcatalog
+galaxy-z-flip7	ro.product.board	s5e9955	inferred	playcatalog
+galaxy-z-flip7	ro.board.platform		unpublished	playcatalog
+galaxy-z-flip7	ro.soc.manufacturer	Samsung	published	playcatalog
+galaxy-z-flip7	ro.soc.model	s5e9955	published	playcatalog
+galaxy-z-flip7	hw.cpus	10	published	spec-flip7
+galaxy-z-flip7	hw.mem.kb	11478516	inferred	playcatalog
+galaxy-z-flip7	hw.mem.advertised.mb	12288	published	spec-flip7
+galaxy-z-flip7	hw.battery.mah	4300	published	spec-flip7
+galaxy-z-flip7	hw.refresh.hz	120	published	spec-flip7

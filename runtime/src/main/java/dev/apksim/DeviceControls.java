@@ -1468,13 +1468,13 @@ final class DeviceControls {
     }
     if (recording != null) run(new String[] {"record", "stop"});  // a movie keeps one frame size
     float fontScale = app.getResources().getConfiguration().fontScale;
+    Device.setCurrent(now);  // first: the display below asks which panel it is
     DisplayPixels.setQualifiers(now.withQualifiers(RuntimeEnvironment.getQualifiers()), now.widthPx(), now.heightPx());
     if (fontScale != 1f) RuntimeEnvironment.setFontScale(fontScale);  // not a qualifier: a full string resets it
     if (newDevice) {
       rotation = 0;
       org.robolectric.Shadows.shadowOf(app.getSystemService(android.view.WindowManager.class).getDefaultDisplay()).setRotation(0);
     }
-    Device.setCurrent(now);
     String skinOff = "";
     dev.apksim.skin.Skin skin = Skinning.current();
     if (skin != null && !Skinning.fits(skin, now, now.widthPx(), now.heightPx())) {

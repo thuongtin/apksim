@@ -186,9 +186,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `eventfd`, `epoll` / `NativeLoaderTest.pipe2TakesLinuxFlags`, `eventfdCountsLikeLinux`, `epollLevelEdgeAndOneShot`.
 - `__system_property_get`, `_find`, `_read` and `_read_callback` (both shims, `bionic_common.c`) know the CPU's names,
   `ro.product.cpu.abi`, `abilist` and `abilist64`: the ABI of the libraries the loader runs, as `Build` has it
-  (mac-window.md, `DeviceIdentity.cpu`). Every other name is absent (`find` NULL, `get` ""; the Mac's `get` also has
+  (mac-window.md, `DeviceIdentity.cpu`), and in a running instance of a named device that device's properties and what
+  `--build` changes of them (device-profiles.md: `ElfLoader` hands the names over before a library loads, a later launch's in a
+  standby too). Every other name is absent (`find` NULL, `get` ""; the Mac's `get` also has
   `ro.build.version.sdk` with `APKSIM_AAUDIO=1`), and the readers take the NULL, as Flutter's engine does (before, the
   stub's -1 came back as a pointer). `loaderfixture.c` `properties`.
+- `sysconf` (processors, memory pages), `sched_getaffinity`, `uname`'s release and `/proc/cpuinfo` tell of the
+  named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md).
 - Also for Flutter (Mac only): `sched_setaffinity` succeeds and changes nothing,
   `sched_getaffinity` gives every CPU, `__sched_cpucount` (CPU_COUNT) counts them, `pthread_getschedparam` gives
   SCHED_OTHER (Linux's 0) at 0; `__openat_2`, `lseek64`, `malloc_usable_size` (`malloc_size`), and `__gnu_strerror_r`
@@ -370,10 +374,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `AChoreographer`, `AInputQueue`. `NativeLoaderTest`'s looper tests check a native thread (timerfd, idents, wake),
   the main thread and a HandlerThread.
 - JNA and libffi (PR 830; an app using JNA with Rust UniFFI and SQLCipher reaches its welcome screen): JNA picks its
-  library from `System.getProperty`, so the translator sends app code's calls of it from `com.sun.jna.*` classes to
+  library from `System.getProperty`, so the translator sends app code's calls of it to
   `AppProperties` (`os.name` Linux, `os.arch` aarch64 or x86_64 for the APK's ABI, `java.vm.name` Dalvik, and others
-  as a device reports them), and `Platform.isAndroid()` loads the APK's `libjnidispatch.so`; other app code
-  (Objenesis, Mockito) keeps the host's values. `ElfLoader`'s demangling finds an overload's `__` separator from the
+  as a device reports them: device-profiles.md), and `Platform.isAndroid()` loads the APK's `libjnidispatch.so`. Only the
+  libraries that make classes for the JVM they run on (Objenesis, Mockito, Byte Buddy, MockK) keep the host's values. `ElfLoader`'s demangling finds an overload's `__` separator from the
   right and skips `__0`/`__1`/`__2` (a method name starting with an escaped character:
   `Java_com_sun_jna_Native__1getPointer` is `Native._getPointer`). On the Mac, `bionic.c`'s `mmap` answers a refused
   RWX anonymous mapping with EACCES (macOS gives EINVAL/ENOMEM; libffi falls back to dual-mapped closures only on

@@ -4,6 +4,9 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## The test app
+- `DeviceProbe` (`--jvm -Ddev.apksim.testapp.device_probe=true`; only then) logs what the app reads of its device in attachBaseContext, onCreate and
+  its first activity, for `scripts/check-device-identity.py`: Build, SystemProperties, native code (`libloaderfixture.so`), the runtime,
+  /proc and /sys, memory, display, battery and `System.getProperty`. `RuntimeNamesTest` has the last in test runs.
 - `testapks/composeapp`: the test app, and the sample app Greenroom ships (each release's `apksim-testapp-VERSION.apk`).
   Material 3 Expressive (material3 1.5.0's `MaterialExpressiveTheme`, expressive motion, its own colour roles in
   `ui/theme/Color.kt`, generated from seed #6A3DE8 with the 2025 colour spec's expressive variant; edge to edge). Home

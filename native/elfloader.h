@@ -121,7 +121,10 @@ FILE *bionic_file(FILE *f);
 // Takes every import and dlsym the shim has no function for from the host's libraries again, whatever the census says.
 extern volatile int native_fallthrough;  // -Dapksim.nativeFallthrough=true
 int bionic_host_has(const char *name);  // whether that switch finds it
-// __system_property_*: the CPU's names, and nothing else.
+// Who the device is and what it has (ElfLoader.nativeSetDevice): 0 and "" where that is the host's.
+typedef struct { _Atomic int cpus; _Atomic int64_t memory; char release[65]; } Device;
+extern Device bionic_device;
+// __system_property_*: the CPU's names and the device's properties (DeviceIdentity), and nothing else.
 const void *bionic_property_find(const char *name);
 int bionic_property_read(const void *pi, char *name, char *value);
 int bionic_property_get(const char *name, char *value);

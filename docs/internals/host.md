@@ -291,4 +291,5 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   listener hears of an extra change and a standby has done it before the launch; flags are added once, and only
   missing values are filled, so what a test sets through `ShadowDisplay` stays. `Display.getShape` is made when asked
   (`SkinShape.shape`: the skin's rounded rectangle, a watch's circle, else the rectangle). Not simulated: product information and the
-  display topology (null, as their documentation allows), HDR output, a mode to switch to (the one mode says 60 Hz, whatever the frame rate is).
+  display topology (null, as their documentation allows), HDR output, a mode to switch to (the one mode says 60 Hz, whatever the frame rate is;
+  on a named device its panel's highest rate, no more than `--max-fps`, and xdpi and ydpi are the panel's: device-profiles.md).

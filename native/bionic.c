@@ -1066,11 +1066,12 @@ static int s_getpriority(int which, unsigned id) { return 0; }
 // Likewise its threads' CPU affinity (the engine pins its UI and raster threads to the faster cores): macOS has no
 // such call, so every CPU is the set, and setting one changes nothing. A thread reads SCHED_OTHER (Linux's 0) at
 // priority 0, as pthread_setschedparam above changes nothing either.
+static long s_sysconf(int name);
 static int s_sched_setaffinity(int pid, size_t size, const void *set) { return 0; }
 static int s_sched_getaffinity(int pid, size_t size, unsigned char *set) {
   if (!set || size == 0) { set_errno(EINVAL); return -1; }
   memset(set, 0, size);
-  long n = sysconf(_SC_NPROCESSORS_ONLN);
+  long n = s_sysconf(0x61);
   for (long i = 0; i < n && i < (long)size * 8; i++) set[i / 8] |= (unsigned char)(1u << (i % 8));
   return 0;
 }
@@ -1083,8 +1084,8 @@ static int s_sched_cpucount(size_t size, const unsigned char *set) {
 // The processor this thread runs on, below the number sysconf gives. getcpu's node is the only one there is.
 static int s_sched_getcpu(void) {
   size_t cpu = 0;
-  long n = sysconf(_SC_NPROCESSORS_CONF);
-  return pthread_cpu_number_np(&cpu) || (n > 0 && cpu >= (size_t)n) ? 0 : (int)cpu;
+  long n = s_sysconf(0x60);
+  return pthread_cpu_number_np(&cpu) ? 0 : (int)(n > 0 ? cpu % (size_t)n : cpu);
 }
 static int s_getschedparam(pthread_t t, int *policy, int *param) {
   if (policy) *policy = 0;
@@ -1372,12 +1373,14 @@ static int s_mincore(void *a, size_t n, unsigned char *vec) {
   return mincore(a, n, (char *)vec);
 }
 static long s_sysconf(int name) {
+  int cpus = bionic_device.cpus;  // the device's (DeviceProfile), else the host's
+  int64_t memory = bionic_device.memory;
   switch (name) {
     case 0x27: case 0x28: return 16384;             // _SC_PAGESIZE, _SC_PAGE_SIZE
-    case 0x60: return sysconf(_SC_NPROCESSORS_CONF);
-    case 0x61: return sysconf(_SC_NPROCESSORS_ONLN);
-    case 0x62: return sysconf(_SC_PHYS_PAGES);
-    case 0x63: return sysconf(_SC_PHYS_PAGES) / 2;
+    case 0x60: return cpus ? cpus : sysconf(_SC_NPROCESSORS_CONF);
+    case 0x61: return cpus ? cpus : sysconf(_SC_NPROCESSORS_ONLN);
+    case 0x62: return memory ? memory / 16384 : sysconf(_SC_PHYS_PAGES);
+    case 0x63: return s_sysconf(0x62) / 2;
     case 0x06: return 100;                          // _SC_CLK_TCK
     case 0x00: return sysconf(_SC_ARG_MAX);
     case 0x05: return sysconf(_SC_CHILD_MAX);

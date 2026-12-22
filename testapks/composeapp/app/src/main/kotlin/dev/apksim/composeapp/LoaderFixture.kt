@@ -24,6 +24,9 @@ object LoaderFixture {
    */
   external fun checkLibc(name: String, dir: String): String
 
+  /** What native code reads about the device: "prop:NAME", "cpus", "affinity", "memory" (KB) or "release" (uname). */
+  external fun deviceFact(name: String): String
+
   /** Bionic-only fortified stdio/unistd calls, h_errno and ATrace, on a file in [dir] (a writable folder). */
   external fun bionicExtras(dir: String): String
 

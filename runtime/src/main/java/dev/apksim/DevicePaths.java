@@ -26,7 +26,7 @@ public final class DevicePaths {
 
   private static native boolean nativeMap(String folder, String skeleton);
 
-  private static native void nativeProcess(String folder, String name, int uid, boolean starts, long startMs, long memTotal, long memAvailable, long memFree, int cpus);
+  private static native void nativeProcess(String folder, String name, int uid, boolean starts, long startMs, long memTotal, long memAvailable, long memFree, int cpus, long[] processors);
 
   /** The process as the library knows it, or null. */
   private static volatile String process;
@@ -54,7 +54,8 @@ public final class DevicePaths {
       long[] memory = ShadowSimActivityManager.memory();
       int uid = android.os.Process.myUid();
       nativeProcess(Storage.scratch().toAbsolutePath() + "/device-proc", name, uid, starts,
-          android.os.Process.getStartElapsedRealtime(), memory[0], memory[1], memory[2], Runtime.getRuntime().availableProcessors());
+          android.os.Process.getStartElapsedRealtime(), memory[0], memory[1], memory[2], DeviceProfile.processors(),
+          DeviceProfile.processorTable());
       processUid = uid;
       process = name;
     } catch (Throwable e) {

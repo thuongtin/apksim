@@ -299,7 +299,9 @@ static int app_uid;
 #ifdef __APPLE__
 static long long proc_start_native;  // the same moment on the clock the app's native code reads (bionic.c clock_a2d)
 static long long mem_total_kb, mem_available_kb, mem_free_kb;
-static int proc_cpus;                // Runtime.availableProcessors()
+static int proc_cpus;                // DeviceProfile.processors()
+enum { CPU_IMPLEMENTER, CPU_PART, CPU_VARIANT, CPU_REVISION, CPU_MIN_KHZ, CPU_MAX_KHZ, CPU_FIELDS };
+static long long (*proc_cpu)[CPU_FIELDS];  // DeviceProfile.processorTable(), or NULL: the host's
 #endif
 #define PROC_MAX 32768
 static char proc_buf[PROC_MAX];  // under proc_lock: on the stack it would be in the frame of every open
@@ -385,12 +387,14 @@ static size_t proc_text(int file, int java, char *o) {
           mem_total_kb, mem_free_kb, mem_available_kb, 0, mem_available_kb - mem_free_kb, 0, 0, 0);
       break;
     case P_CPUINFO:
-      // What Linux says on this processor (in a VM: no part number), with the features getauxval's HWCAP has (bionic.c open_auxv).
+      // What Linux says on this processor (in a VM: no part number), or the device's own names for it, with the features getauxval's HWCAP has (bionic.c open_auxv).
       for (int i = 0; i < proc_cpus && n < PROC_MAX - 512; i++) {
+        static const long long HOST[CPU_FIELDS] = {0x61};
+        const long long *cpu = proc_cpu && proc_cpu[i][CPU_IMPLEMENTER] ? proc_cpu[i] : HOST;
         n += snprintf(o + n, (size_t)(PROC_MAX - n),
             "processor\t: %d\nBogoMIPS\t: 48.00\nFeatures\t: fp asimd aes pmull sha1 sha2 crc32 atomics fphp asimdhp jscvt "
-            "fcma lrcpc sha3 asimddp sha512 asimdfhm dit\nCPU implementer\t: 0x61\nCPU architecture: 8\nCPU variant\t: 0x0\n"
-            "CPU part\t: 0x000\nCPU revision\t: 0\n\n", i);
+            "fcma lrcpc sha3 asimddp sha512 asimdfhm dit\nCPU implementer\t: 0x%02llx\nCPU architecture: 8\nCPU variant\t: 0x%llx\n"
+            "CPU part\t: 0x%03llx\nCPU revision\t: %lld\n\n", i, cpu[CPU_IMPLEMENTER], cpu[CPU_VARIANT], cpu[CPU_PART], cpu[CPU_REVISION]);
       }
       break;
   }
@@ -445,7 +449,8 @@ static int proc_folder(void) {
 // static initializer then ended the process (issue 1045). They never change, so unlike /proc's these files hold their
 // text, in the same folder, written at the first look at one of them. Possible and present are all the processors sysconf
 // and sched_getcpu have here, one package, no hyperthreads; online are those /proc/cpuinfo has, fewer only under
-// -XX:ActiveProcessorCount. Not there: cpufreq (Apple Silicon has no such numbers to give), caches, cpuidle.
+// -XX:ActiveProcessorCount. A device with a profile has its own number of them, all online, and cpufreq's least and highest
+// frequency where they are known (Apple Silicon has no such numbers to give). Not there: the current one, caches, cpuidle.
 
 /** The file [path] with [text]. A process that started its JVM again in place (standby.c nativeExec) finds the last one's. */
 static int cpu_file(const char *path, const char *text) {
@@ -470,7 +475,7 @@ static void cpu_list(char *out, size_t size, long from, long to) {
 }
 static int cpu_files(void) {
   long on = proc_cpus > 0 ? proc_cpus : 1, n = sysconf(_SC_NPROCESSORS_CONF);
-  if (n < on) n = on;
+  if (n < on || proc_cpu) n = on;
   char all[48], online[48], offline[48], last[24], own[24], path[128];
   cpu_list(all, sizeof all, 0, n - 1);
   cpu_list(online, sizeof online, 0, on - 1);
@@ -490,6 +495,15 @@ static int cpu_files(void) {
     for (size_t k = 0; ok && k < sizeof files / sizeof files[0]; k++) {
       snprintf(path + dir, sizeof path - dir, "/topology/%s", files[k][0]);
       ok = cpu_file(path, files[k][1]);
+    }
+    if (ok && proc_cpu && proc_cpu[i][CPU_MAX_KHZ]) {
+      snprintf(path + dir, sizeof path - dir, "/cpufreq");
+      ok = cpu_subfolder(path);
+      for (int k = CPU_MIN_KHZ; ok && k <= CPU_MAX_KHZ; k++) {
+        snprintf(path + dir, sizeof path - dir, "/cpufreq/cpuinfo_%s_freq", k == CPU_MIN_KHZ ? "min" : "max");
+        snprintf(own, sizeof own, "%lld\n", proc_cpu[i][k]);
+        ok = cpu_file(path, own);
+      }
     }
   }
   if (!ok) fprintf(stderr, "[apksim] could not write the processors' files (" CPU_DIR ") in %s\n", proc_root);
@@ -1300,7 +1314,8 @@ JNIEXPORT jboolean JNICALL Java_dev_apksim_DevicePaths_nativeMap(JNIEnv *env, jc
  * now, before an app's first code and at each test's setup; else only what is known of it changed.
  */
 JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jclass c, jstring folder, jstring name, jint uid, jboolean starts,
-                                                                 jlong startMs, jlong total, jlong available, jlong mfree, jint cpus) {
+                                                                 jlong startMs, jlong total, jlong available, jlong mfree, jint cpus,
+                                                                 jlongArray processors) {
   (void)c;
   const char *f = (*env)->GetStringUTFChars(env, folder, NULL);
   const char *s = f ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
@@ -1320,13 +1335,18 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
     }
     mem_total_kb = total >> 10, mem_available_kb = available >> 10, mem_free_kb = mfree >> 10;
     proc_cpus = cpus;
+    free(proc_cpu);
+    proc_cpu = NULL;
+    if (processors && (*env)->GetArrayLength(env, processors) >= cpus * CPU_FIELDS && (proc_cpu = calloc((size_t)cpus, sizeof *proc_cpu))) {
+      (*env)->GetLongArrayRegion(env, processors, 0, cpus * CPU_FIELDS, (jlong *)proc_cpu);
+    }
     if (!proc_root_len && strlen(f) + 64 < PATH_MAX) {
       snprintf(proc_root, sizeof proc_root, "%s", f);
       proc_root_len = strlen(proc_root);
     }
     int ready = proc_root_len > 0;
 #else
-    (void)starts, (void)total, (void)available, (void)mfree, (void)cpus;
+    (void)starts, (void)total, (void)available, (void)mfree, (void)cpus, (void)processors;
     int ready = 1;
 #endif
     pthread_mutex_unlock(&proc_lock);

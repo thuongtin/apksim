@@ -1685,6 +1685,16 @@ JNIEXPORT jclass JNICALL Java_dev_apksim_composeapp_LoaderFixture_load(JNIEnv *e
   return (jclass)(*env)->CallObjectMethod(env, loader, load, name);
 }
 
+const char *device_fact(const char *name, char *out, size_t size);  // processorfixture.c
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_deviceFact(JNIEnv *env, jobject self, jstring jname) {
+  (void)self;
+  char out[400];
+  const char *name = (*env)->GetStringUTFChars(env, jname, NULL);
+  device_fact(name, out, sizeof out);
+  (*env)->ReleaseStringUTFChars(env, jname, name);
+  return (*env)->NewStringUTF(env, out);
+}
+
 JNIEXPORT jclass JNICALL Java_dev_apksim_composeapp_LoaderFixture_loadA(JNIEnv *env, jobject self, jobject loader, jstring name) {
   jclass cls = (*env)->GetObjectClass(env, loader);
   jmethodID load = (*env)->GetMethodID(env, cls, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");

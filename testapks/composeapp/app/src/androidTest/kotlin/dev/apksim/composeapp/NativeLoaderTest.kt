@@ -434,7 +434,7 @@ class NativeLoaderTest {
   // On the Mac the rest need writable data moved off a page it shares with code, which only --move-shared-data does
   // (apksim's property for it is visible here, as the test runs in apksim's process; `-e moveSharedData true` says the
   // same); by default such a library is refused (below). Elsewhere (Linux, a device) nothing moves and they always run.
-  private val mac = System.getProperty("os.name").orEmpty().startsWith("Mac")
+  private val mac = System.getProperties().getProperty("os.name").orEmpty().startsWith("Mac")
   private val moving = System.getProperty("apksim.moveSharedData") == "true" ||
     InstrumentationRegistry.getArguments().getString("moveSharedData") == "true"
 

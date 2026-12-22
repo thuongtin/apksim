@@ -30,6 +30,9 @@ final class DisplayPixels {
     apply(Resources.getSystem(), width, height);
     Application app = RuntimeEnvironment.getApplication();
     if (app != null) apply(app.getResources(), width, height);
+    // Robolectric gives xdpi and ydpi the density, where the display has a named device's own (DeviceProfile).
+    DeviceProfile.panel(Resources.getSystem().getDisplayMetrics());
+    if (app != null) DeviceProfile.panel(app.getResources().getDisplayMetrics());
   }
 
   private static void apply(Resources r, int width, int height) {

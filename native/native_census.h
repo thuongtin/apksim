@@ -195,17 +195,17 @@ static const char census_names[] =
     "\6timerfd_settime\0" "\7times\0" "\7timespec_get\0" "\6timespec_getres\0" "\7timezone\0" "\7tmpfile\0"
     "\6tmpfile64\0" "\7tmpnam\0" "\7toascii\0" "\7trunc\0" "\7truncate\0" "\6truncate64\0" "\7truncf\0" "\2truncl\0"
     "\7tsearch\0" "\6tss_create\0" "\6tss_delete\0" "\6tss_get\0" "\6tss_set\0" "\7ttyname\0" "\7ttyname_r\0"
-    "\7twalk\0" "\7tzname\0" "\7tzset\0" "\7umask\0" "\6umount\0" "\6umount2\0" "\6uname\0" "\7uncompress\0"
-    "\7uncompress2\0" "\7unlink\0" "\6unlinkat\0" "\7unlockpt\0" "\7unsetenv\0" "\6unshare\0" "\7uselocale\0"
-    "\7usleep\0" "\7utime\0" "\6utimensat\0" "\7utimes\0" "\6utmpname\0" "\6vasprintf\0" "\6vdprintf\0" "\6verr\0"
-    "\6verrx\0" "\7vfork\0" "\6vmsplice\0" "\6vprintf\0" "\6vsnprintf\0" "\6vsprintf\0" "\6vswprintf\0" "\6vwarn\0"
-    "\6vwarnx\0" "\6vwprintf\0" "\7wait\0" "\6wait4\0" "\6waitid\0" "\7waitpid\0" "\6warn\0" "\6warnx\0" "\7wcpcpy\0"
-    "\7wcpncpy\0" "\7wcscat\0" "\7wcschr\0" "\7wcscmp\0" "\7wcscpy\0" "\7wcscspn\0" "\7wcsdup\0" "\7wcslcat\0"
-    "\7wcslcpy\0" "\7wcslen\0" "\7wcsncat\0" "\7wcsncmp\0" "\7wcsncpy\0" "\7wcsnlen\0" "\7wcspbrk\0" "\7wcsrchr\0"
-    "\7wcsspn\0" "\7wcsstr\0" "\7wcstod\0" "\7wcstof\0" "\7wcstoimax\0" "\7wcstok\0" "\7wcstol\0" "\2wcstold\0"
-    "\7wcstoll\0" "\7wcstoul\0" "\7wcstoull\0" "\7wcstoumax\0" "\7wmemchr\0" "\7wmemcmp\0" "\7wmemcpy\0" "\7wmemmove\0"
-    "\6wmempcpy\0" "\7wmemset\0" "\6wprintf\0" "\6write\0" "\7writev\0" "\7y0\0" "\6y0f\0" "\7y1\0" "\6y1f\0" "\7yn\0"
-    "\6ynf\0" "\7zError\0" "\7zlibCompileFlags\0" "\7zlibVersion\0";
+    "\7twalk\0" "\7tzname\0" "\7tzset\0" "\7umask\0" "\6umount\0" "\6umount2\0" "\7uncompress\0" "\7uncompress2\0"
+    "\7unlink\0" "\6unlinkat\0" "\7unlockpt\0" "\7unsetenv\0" "\6unshare\0" "\7uselocale\0" "\7usleep\0" "\7utime\0"
+    "\6utimensat\0" "\7utimes\0" "\6utmpname\0" "\6vasprintf\0" "\6vdprintf\0" "\6verr\0" "\6verrx\0" "\7vfork\0"
+    "\6vmsplice\0" "\6vprintf\0" "\6vsnprintf\0" "\6vsprintf\0" "\6vswprintf\0" "\6vwarn\0" "\6vwarnx\0" "\6vwprintf\0"
+    "\7wait\0" "\6wait4\0" "\6waitid\0" "\7waitpid\0" "\6warn\0" "\6warnx\0" "\7wcpcpy\0" "\7wcpncpy\0" "\7wcscat\0"
+    "\7wcschr\0" "\7wcscmp\0" "\7wcscpy\0" "\7wcscspn\0" "\7wcsdup\0" "\7wcslcat\0" "\7wcslcpy\0" "\7wcslen\0"
+    "\7wcsncat\0" "\7wcsncmp\0" "\7wcsncpy\0" "\7wcsnlen\0" "\7wcspbrk\0" "\7wcsrchr\0" "\7wcsspn\0" "\7wcsstr\0"
+    "\7wcstod\0" "\7wcstof\0" "\7wcstoimax\0" "\7wcstok\0" "\7wcstol\0" "\2wcstold\0" "\7wcstoll\0" "\7wcstoul\0"
+    "\7wcstoull\0" "\7wcstoumax\0" "\7wmemchr\0" "\7wmemcmp\0" "\7wmemcpy\0" "\7wmemmove\0" "\6wmempcpy\0" "\7wmemset\0"
+    "\6wprintf\0" "\6write\0" "\7writev\0" "\7y0\0" "\6y0f\0" "\7y1\0" "\6y1f\0" "\7yn\0" "\6ynf\0" "\7zError\0"
+    "\7zlibCompileFlags\0" "\7zlibVersion\0";
 
 static const uint16_t census_offsets[] = {
     0, 7, 14, 28, 36, 58, 66, 88, 95, 116, 123, 144, 159, 178, 199, 220, 240, 255, 267, 275, 287, 297, 310, 322, 337,
@@ -273,12 +273,12 @@ static const uint16_t census_offsets[] = {
     13003, 13012, 13019, 13027, 13036, 13045, 13058, 13072, 13085, 13097, 13108, 13119, 13131, 13143, 13149, 13157,
     13168, 13182, 13196, 13214, 13229, 13244, 13260, 13277, 13294, 13301, 13315, 13332, 13342, 13351, 13362, 13370,
     13379, 13386, 13396, 13408, 13416, 13424, 13433, 13445, 13457, 13466, 13475, 13484, 13495, 13502, 13510, 13517,
-    13524, 13532, 13541, 13548, 13560, 13573, 13581, 13591, 13601, 13611, 13620, 13631, 13639, 13646, 13657, 13665,
-    13675, 13686, 13696, 13702, 13709, 13716, 13726, 13735, 13746, 13756, 13767, 13774, 13782, 13792, 13798, 13805,
-    13813, 13822, 13828, 13835, 13843, 13852, 13860, 13868, 13876, 13884, 13893, 13901, 13910, 13919, 13927, 13936,
-    13945, 13954, 13963, 13972, 13981, 13989, 13997, 14005, 14013, 14024, 14032, 14040, 14049, 14058, 14067, 14077,
-    14088, 14097, 14106, 14115, 14125, 14135, 14144, 14153, 14160, 14168, 14172, 14177, 14181, 14186, 14190, 14195,
-    14203, 14221,
+    13524, 13532, 13541, 13553, 13566, 13574, 13584, 13594, 13604, 13613, 13624, 13632, 13639, 13650, 13658, 13668,
+    13679, 13689, 13695, 13702, 13709, 13719, 13728, 13739, 13749, 13760, 13767, 13775, 13785, 13791, 13798, 13806,
+    13815, 13821, 13828, 13836, 13845, 13853, 13861, 13869, 13877, 13886, 13894, 13903, 13912, 13920, 13929, 13938,
+    13947, 13956, 13965, 13974, 13982, 13990, 13998, 14006, 14017, 14025, 14033, 14042, 14051, 14060, 14070, 14081,
+    14090, 14099, 14108, 14118, 14128, 14137, 14146, 14153, 14161, 14165, 14170, 14174, 14179, 14183, 14188, 14196,
+    14214,
 };
 
 static int census_host_same(const char *name) {

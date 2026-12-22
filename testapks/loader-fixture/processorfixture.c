@@ -16,7 +16,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/system_properties.h>
 #include <sys/uio.h>
+#include <sys/utsname.h>
 #include <unistd.h>
 
 static char err[400];
@@ -183,4 +185,27 @@ const char *check_walk(const char *dir) {
   errno = 0;
   if (nftw(walk_top, stop, 8, 0) != -1 || errno != ENOENT) FAIL("nftw of nothing: errno %d", errno);
   return "ok";
+}
+
+// One fact about the device as native code reads it, for DeviceProbe: "prop:NAME", "cpus" (sysconf), "affinity" (the
+// processors sched_getaffinity allows), "memory" (KB of physical pages) or "release" (uname's).
+const char *device_fact(const char *name, char *out, size_t size) {
+  struct utsname u;
+  cpu_set_t set;
+  out[0] = 0;
+  if (!strncmp(name, "prop:", 5)) {
+    char value[PROP_VALUE_MAX] = "";
+    __system_property_get(name + 5, value);
+    snprintf(out, size, "%s", value);
+  } else if (!strcmp(name, "cpus")) {
+    snprintf(out, size, "%ld", sysconf(_SC_NPROCESSORS_ONLN));
+  } else if (!strcmp(name, "affinity")) {
+    CPU_ZERO(&set);
+    snprintf(out, size, "%d", sched_getaffinity(0, sizeof set, &set) ? -1 : CPU_COUNT(&set));
+  } else if (!strcmp(name, "memory")) {
+    snprintf(out, size, "%lld", (long long)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE) / 1024);
+  } else if (!strcmp(name, "release")) {
+    snprintf(out, size, "%s", uname(&u) ? "" : u.release);
+  }
+  return out;
 }

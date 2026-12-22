@@ -186,10 +186,27 @@ final class ElfLoader {
     // An import the native census does not know is a missing one (native.md "The native census"); for one release this
     // takes it from the host's libraries again.
     nativeSetFallthrough(Boolean.getBoolean("apksim.nativeFallthrough"));
+    device();
     long space = loader == null ? 0 : SPACES.computeIfAbsent(loader, l -> ++spaces);
     long handle = nativeLoad(so.toString(), dir.toString(), space, loader);
     OPENED_BY.put(name, new java.lang.ref.WeakReference<>(of));
     bindJavaSymbols(handle, of);
+  }
+
+  private static Object told;
+
+  /** Who the device is and what it has, for __system_property_*, sysconf, sched_getaffinity and uname (bionic_common.c). */
+  private static void device() {
+    java.util.Map<String, String> is = DeviceIdentity.properties();
+    is.values().removeIf(String::isEmpty);
+    DeviceProfile p = DeviceProfile.current();
+    String kernel = p == null ? "" : DeviceProfile.kernel();
+    int cpus = p == null ? 0 : DeviceProfile.processors();
+    long memory = p == null ? 0 : DeviceProfile.memory(0);
+    java.util.List<Object> now = java.util.List.of(is, kernel, cpus, memory);
+    if (now.equals(told) || told == null && is.isEmpty() && p == null) return;
+    nativeSetDevice(is.keySet().toArray(new String[0]), is.values().toArray(new String[0]), cpus, memory, kernel);
+    told = now;
   }
 
   private static String id(ClassLoader l) {
@@ -377,6 +394,9 @@ final class ElfLoader {
   private static native void nativeSetAAudio(boolean on);
 
   private static native void nativeSetFallthrough(boolean on);
+
+  /** 0 processors or memory and an empty kernel: the host's, and apksim's own release. */
+  private static native void nativeSetDevice(String[] names, String[] values, int cpus, long memory, String kernel);
 
   private static native String nativeJavaSymbols(long handle);
 

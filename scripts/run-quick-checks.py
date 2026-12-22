@@ -82,6 +82,7 @@ CHECKS = [
     ("Native census", [sys.executable, "scripts/native-census.py"]),
     ("Bundle index", [sys.executable, "scripts/bundle-index-check.py"]),
     ("Coverage of changed lines", [sys.executable, "scripts/coverage-diff-check.py"]),
+    ("Named devices' identity", [sys.executable, "scripts/check-device-identity.py", "--apk", DEBUG_APK]),
     ("Device profile converter", [sys.executable, "scripts/device-profile-json-check.py", "--converter-only"]),
     ("Release promotion", [sys.executable, "scripts/promote-release-check.py"]),
     ("serve-audio-check self-test", [sys.executable, "scripts/serve-audio-check.py", "--self-test"]),

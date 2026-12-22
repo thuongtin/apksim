@@ -38,7 +38,7 @@ static int s_uname(AUtsname *u) {
   memset(u, 0, sizeof *u);
   strlcpy(u->sysname, "Linux", sizeof u->sysname);
   strlcpy(u->nodename, "localhost", sizeof u->nodename);
-  strlcpy(u->release, "6.6.0-apksim", sizeof u->release);
+  strlcpy(u->release, *bionic_device.release ? bionic_device.release : "6.6.0-apksim", sizeof u->release);
   strlcpy(u->version, "#1 SMP PREEMPT", sizeof u->version);
   strlcpy(u->machine, "aarch64", sizeof u->machine);
   strlcpy(u->domainname, "(none)", sizeof u->domainname);

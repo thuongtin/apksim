@@ -3407,15 +3407,9 @@ final class MethodTranslator implements Opcodes {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/SystemLoader", "get", m.descriptor(), false);
       return;
     }
-    if (opcode == INVOKESTATIC
-        && (owner.startsWith("com/sun/jna/") || owner.startsWith("androidx/multidex/") || owner.startsWith("android/support/multidex/"))
-        && "java/lang/System".equals(ownerName)
-        && "getProperty".equals(m.name())
-        && ("(Ljava/lang/String;)Ljava/lang/String;".equals(m.descriptor())
-            || "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;".equals(m.descriptor()))) {
-      // Android os.name/java.vm.name for JNA (Platform.isAndroid()), and java.vm.version for MultiDex, which unpacks the
-      // APK's DEX files onto the app's path (AppLoader) for a VM before 2.1; other code (e.g. Objenesis/Mockito) keeps
-      // HotSpot values.
+    if (opcode == INVOKESTATIC && "java/lang/System".equals(ownerName) && "getProperty".equals(m.name()) && !onHotSpot(owner)) {
+      // Android's java.*, os.* and user.* (AppProperties). The libraries that make classes for the JVM they run on keep
+      // the host's.
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppProperties", "getProperty", m.descriptor(), false);
       return;
     }
@@ -3431,7 +3425,20 @@ final class MethodTranslator implements Opcodes {
           "(Ljava/lang/Runtime;Ljava/lang/String;)V", false);
       return;
     }
+    if (opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName) && RUNTIME_FIGURES.contains(m.name())) {
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppRuntime", m.name(), "(Ljava/lang/Runtime;" + m.descriptor().substring(1), false);
+      return;
+    }
     mv.visitMethodInsn(opcode, ownerName, m.name(), m.descriptor(), itf);
+  }
+
+  /** Runtime's methods that tell of the machine, all without parameters (AppRuntime). */
+  private static final Set<String> RUNTIME_FIGURES = Set.of("availableProcessors", "maxMemory", "totalMemory", "freeMemory");
+
+  /** Whether System.getProperty is the host JVM's in this class. */
+  private static boolean onHotSpot(String owner) {
+    return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
+        || owner.startsWith("io/mockk/");
   }
 
   /** The reflective calls ArtAccess checks first, as owner.name+descriptor. */

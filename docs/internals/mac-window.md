@@ -113,7 +113,9 @@ ARM ABIs only, in the 64-bit list too, so an app that checks (`No supported ABIs
 first frame. `Build.SUPPORTED_ABIS`, `CPU_ABI`, the `ro.product.cpu.*` properties and the VM's instruction set now name
 `HostOs.apkAbi`, the ABI whose libraries are loaded, and no 32-bit one, as on a 64-bit-only device;
 `ApplicationInfo.primaryCpuAbi` does too when the APK has libraries for it (`DeviceAbiTest`), and so does native
-`__system_property_get` (native.md). Not done: `--build` fields in attachBaseContext. `--setting global|secure|system:KEY=VALUE` (repeatable) puts a Settings value
+`__system_property_get` (native.md). A named device's identity (`--device galaxy-a56`; device-profiles.md) and the
+`--build` fields are set at that same moment in a running instance, so attachBaseContext, `SystemProperties`, native code
+and `getprop` agree, and `--build` wins over the device; test runs have no device identity, and get `--build` where they did. `--setting global|secure|system:KEY=VALUE` (repeatable) puts a Settings value
 before onCreate, as `adb shell settings put` before a first launch would (`SlotDevice`; kept with the slot, and in test
 runs set at each test's setup: `SlotStateTest`). `global:bluetooth_on` is refused (use `--bluetooth on|off`) and not kept per slot: the adapter's state follows the launch. A running instance takes its data slot in the same hook (`Host.usePersistentDataDir`,
 before onCreate, not in `Host.run` after it), so what onCreate writes is kept, it finds the slot's /sdcard and Settings

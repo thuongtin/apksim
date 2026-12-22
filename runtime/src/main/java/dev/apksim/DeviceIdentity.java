@@ -18,8 +18,11 @@ import org.robolectric.shadows.ShadowVMRuntime;
 import org.robolectric.util.ReflectionHelpers;
 
 /**
- * Who the device says it is, set just before Application.onCreate in running instances and test runs alike
- * (ShadowSimInstrumentation.callApplicationOnCreate), so an app reads it from its first line of startup:
+ * Who the device says it is. Before the Application is made ({@link #beforeApplication}, from SimRunner), so its static
+ * initializers and attachBaseContext read it too: the ABI, the named device's identity ({@link DeviceProfile}) and
+ * --build, on every surface alike: Build, SystemProperties, native properties (ElfLoader) and {@code getprop}
+ * (AdbShell), all from {@link #properties}. Then, just before Application.onCreate, in running instances and test runs
+ * alike (ShadowSimInstrumentation.callApplicationOnCreate):
  * <ul>
  *   <li>its serial number, Build.getSerial() and Build.SERIAL ({@code --serial VALUE}, -Dapksim.serial). Robolectric
  *       answers "unknown", which a backend that checks a serial's format rejects, so by default it is 16 letters and
@@ -29,12 +32,14 @@ import org.robolectric.util.ReflectionHelpers;
  *       -Dapksim.features=a,b; {@code NAME=false} takes one away): Robolectric's package manager has only a few, so
  *       an app that tells device variants apart by FEATURE_CAMERA_ANY always saw the camera-less one. Then the
  *       Bluetooth adapter, which follows android.hardware.bluetooth (Bluetooth).</li>
- *   <li>any Build or Build.VERSION field ({@code --build FIELD=VALUE}, repeatable, -Dapksim.build.FIELD=VALUE):
- *       MODEL, MANUFACTURER, BRAND, DEVICE, PRODUCT, VERSION.RELEASE, VERSION.SECURITY_PATCH..., typed by the field
- *       (String, int, long, boolean, String[] from a comma list).</li>
  * </ul>
+ * {@code --build FIELD=VALUE} (repeatable, -Dapksim.build.FIELD=VALUE) is any Build or Build.VERSION field: MODEL,
+ * MANUFACTURER, BRAND, DEVICE, PRODUCT, VERSION.RELEASE, VERSION.SECURITY_PATCH..., typed by the field (String, int,
+ * long, boolean, String[] from a comma list). It wins over the named device's, and the properties the field is read
+ * from ({@link #FIELDS}) change with it.
+ *
  * Robolectric's ShadowBuild and package manager reset all of it between tests (Build's static initializer runs again),
- * and this runs again before the next test's Application.onCreate.
+ * and both run again for the next test.
  */
 final class DeviceIdentity {
   private DeviceIdentity() {}
@@ -42,15 +47,91 @@ final class DeviceIdentity {
   /** Build.TIME, Android 17's (the API 37 emulator's image, 2026-10-12). Robolectric leaves it at the one of a device without the property, -1 s. */
   private static final long BUILD_TIME = 1_791_779_392_000L;
 
+  /** Build's fields with the property Android reads each from (Build.java, Build.VERSION); TIME is in {@link #apply}. */
+  private static final String[][] FIELDS = {
+      {"BRAND", "ro.product.brand"}, {"MANUFACTURER", "ro.product.manufacturer"}, {"MODEL", "ro.product.model"},
+      {"PRODUCT", "ro.product.name"}, {"DEVICE", "ro.product.device"}, {"BOARD", "ro.product.board"},
+      {"HARDWARE", "ro.hardware"}, {"SOC_MANUFACTURER", "ro.soc.manufacturer"}, {"SOC_MODEL", "ro.soc.model"},
+      {"ID", "ro.build.id"}, {"DISPLAY", "ro.build.display.id"}, {"TYPE", "ro.build.type"}, {"TAGS", "ro.build.tags"},
+      {"USER", "ro.build.user"}, {"HOST", "ro.build.host"}, {"FINGERPRINT", "ro.build.fingerprint"},
+      {"BOOTLOADER", "ro.bootloader"}, {"VERSION.INCREMENTAL", "ro.build.version.incremental"},
+      {"VERSION.SECURITY_PATCH", "ro.build.version.security_patch"}, {"VERSION.RELEASE", "ro.build.version.release"},
+      {"VERSION.RELEASE_OR_CODENAME", "ro.build.version.release_or_codename"},
+      {"VERSION.RELEASE_OR_PREVIEW_DISPLAY", "ro.build.version.release_or_preview_display"},
+  };
+
+  /** What a fingerprint is made of: brand/name/device:release/id/incremental:type/tags. */
+  private static final String[] FINGERPRINT_PARTS = {"ro.product.brand", "ro.product.name", "ro.product.device",
+      "ro.build.version.release", "ro.build.id", "ro.build.version.incremental", "ro.build.type", "ro.build.tags"};
+
+  /** Before the Application is made (SimRunner, at each launch and each test's setup), after DeviceProfile.launching. */
+  static void beforeApplication() {
+    cpu();
+    ReflectionHelpers.setStaticField(Build.class, "TIME", BUILD_TIME);
+    apply(properties());
+    buildFields();
+  }
+
   /**
-   * The CPU the device says it has, before the Application is made (SimRunner, at each launch and each test's setup):
-   * native library loaders and SDKs read it in a static initializer or attachBaseContext, before the rest of the
+   * The identity's system properties: the named device's, and over them what --build says, by the property its field is
+   * read from. "" is one the device has and nobody published: absent on every surface, "unknown" in Build. Empty for a
+   * device with no profile and no --build, which keeps Robolectric's.
+   */
+  static Map<String, String> properties() {
+    DeviceProfile profile = DeviceProfile.current();
+    Map<String, String> out = new TreeMap<>();
+    if (profile != null) {
+      out.putAll(profile.properties());
+      Device d = Device.peek();
+      String release = buildOptions().getOrDefault("VERSION.RELEASE", Build.VERSION.RELEASE);
+      // On a release build these two are the release; Robolectric's build.prop has neither, so they read "unknown".
+      for (String k : new String[] {"release", "release_or_codename", "release_or_preview_display"}) out.put("ro.build.version." + k, release);
+      out.put("ro.build.characteristics", d.characteristics());
+      out.put("ro.sf.lcd_density", String.valueOf(Math.round(d.density() * 160)));
+    }
+    Map<String, String> given = buildOptions();
+    if (given.isEmpty()) return out;
+    boolean fingerprintStands = true;
+    for (String[] f : FIELDS) {
+      String v = given.get(f[0]);
+      if (v == null) continue;
+      String was = out.put(f[1], v);
+      if (!v.equals(was) && java.util.Arrays.asList(FINGERPRINT_PARTS).contains(f[1])) fingerprintStands = false;
+    }
+    // The device's fingerprint names the build it is of: with another brand or build ID given it is nobody's.
+    if (profile != null && !fingerprintStands && given.get("FINGERPRINT") == null) out.put("ro.build.fingerprint", "");
+    String time = given.get("TIME");
+    if (time != null && time.matches("\\d{4,18}")) out.put("ro.build.date.utc", time.substring(0, time.length() - 3));
+    return out;
+  }
+
+  private static void apply(Map<String, String> properties) {
+    // null takes Robolectric's own ("robolectric") away: SystemProperties.get then gives the caller's default.
+    properties.forEach((k, v) -> ShadowSystemProperties.override(k, v.isEmpty() ? null : v));
+    if (DeviceProfile.current() == null) return;  // --build alone sets its fields itself
+    for (String[] f : FIELDS) {
+      String v = properties.get(f[1]);
+      if (v == null) continue;
+      boolean version = f[0].startsWith("VERSION.");
+      ReflectionHelpers.setStaticField(version ? Build.VERSION.class : Build.class,
+          version ? f[0].substring("VERSION.".length()) : f[0], v.isEmpty() ? Build.UNKNOWN : v);
+    }
+    String date = properties.get("ro.build.date.utc");
+    if (date != null && !date.isEmpty()) ReflectionHelpers.setStaticField(Build.class, "TIME", Long.parseLong(date) * 1000);
+    String type = properties.getOrDefault("ro.build.type", "");
+    ReflectionHelpers.setStaticField(Build.class, "IS_USER", type.equals("user"));
+    ReflectionHelpers.setStaticField(Build.class, "IS_USERDEBUG", type.equals("userdebug"));
+    ReflectionHelpers.setStaticField(Build.class, "IS_ENG", type.equals("eng"));
+  }
+
+  /**
+   * The CPU the device says it has, before the Application is made: native library loaders and SDKs read it in a static initializer or attachBaseContext, before the rest of the
    * identity is set. Robolectric's build.prop names 32-bit ARM ABIs only, in the 64-bit list too, so an app that looks
    * for its own ABI there found a device it does not run on. The answer is the ABI whose libraries apksim loads
    * (HostOs.apkAbi) and no 32-bit one, as on a 64-bit-only device: the system properties, which Build's static
    * initializer reads again at each reset, Build's fields, and the runtime's instruction set.
    */
-  static void cpu() {
+  private static void cpu() {
     String abi = HostOs.apkAbi();
     ShadowSystemProperties.override("ro.product.cpu.abi", abi);
     ShadowSystemProperties.override("ro.product.cpu.abi2", "");
@@ -67,8 +148,6 @@ final class DeviceIdentity {
 
   static void beforeApplicationOnCreate(Application app) {
     try {
-      ReflectionHelpers.setStaticField(Build.class, "TIME", BUILD_TIME);  // before --build TIME=...
-      buildFields();
       String serial = serial();
       ShadowBuild.setSerial(serial);
       ReflectionHelpers.setStaticField(Build.class, "SERIAL", serial);

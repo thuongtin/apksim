@@ -24,7 +24,7 @@ import org.robolectric.util.ReflectionHelpers;
 public class ShadowSimActivityManager extends ShadowActivityManager {
   private static final long MB = 1L << 20;
   // A phone sold with 8 GB: what the kernel leaves of it, what the system and other apps use, what the launcher and
-  // low-memory killer keep. The host's own memory is not shown: an app on a 64 GB Mac must not pick tablet-sized caches.
+  // low-memory killer keep; a named device's own figures are DeviceProfile's. The host's own memory is not shown: an app on a 64 GB Mac must not pick tablet-sized caches.
   private static final long ADVERTISED = 8192 * MB;
   private static final long TOTAL = 7600 * MB;
   private static final long OTHERS = 3000 * MB;
@@ -39,7 +39,7 @@ public class ShadowSimActivityManager extends ShadowActivityManager {
       return;
     }
     long[] memory = memory();
-    out.advertisedMem = ADVERTISED;
+    out.advertisedMem = DeviceProfile.advertisedMemory(ADVERTISED);
     out.totalMem = memory[0];
     out.availMem = memory[1];
     out.freeMem = memory[2];  // without what could be reclaimed
@@ -50,8 +50,25 @@ public class ShadowSimActivityManager extends ShadowActivityManager {
   /** The device's memory in bytes: all of it, what an app could have, and what is free. /proc/meminfo's too (DevicePaths). */
   static long[] memory() {
     Runtime r = Runtime.getRuntime();
-    long available = Math.max(2 * THRESHOLD, TOTAL - OTHERS - (r.totalMemory() - r.freeMemory()));
-    return new long[] {TOTAL, available, Math.max(THRESHOLD, available - CACHED)};
+    long total = DeviceProfile.memory(TOTAL);
+    long available = Math.max(2 * THRESHOLD, total - OTHERS - (r.totalMemory() - r.freeMemory()));
+    return new long[] {total, available, Math.max(THRESHOLD, available - CACHED)};
+  }
+
+  /**
+   * The heap an app may grow to in MB, and with largeHeap, from the device's dalvik.vm.heapgrowthlimit and heapsize
+   * (ActivityManager.staticGetMemoryClass); Robolectric's 16 when a test set nothing and the device has no profile.
+   */
+  @Implementation
+  @Override
+  protected int getMemoryClass() {
+    int is = super.getMemoryClass();
+    return is != 16 ? is : (int) (DeviceProfile.heap("heapgrowthlimit", is * MB) / MB);
+  }
+
+  @Implementation
+  protected int getLargeMemoryClass() {
+    return (int) (DeviceProfile.heap("heapsize", 16 * MB) / MB);
   }
 
   /** As ActivityTaskManagerService fills it: from the device's configuration, and the GLES version gl/ gives (3.0). */

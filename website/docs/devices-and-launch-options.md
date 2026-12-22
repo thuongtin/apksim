@@ -51,6 +51,21 @@ title: "Android device profiles and launch options"
 **Samsung phones** (`galaxy-s25`, `galaxy-s25-plus`, `galaxy-s25-ultra`, `galaxy-a56`) have built-in skins of the
 same names, with each phone's punch-hole camera reported to the app as its display cutout.
 
+**What a named device says it is.** A Galaxy or Pixel of the table is that device to the app, not only its screen:
+`Build`, system properties, native code and `adb shell getprop` give the same maker, model, device and board, already in
+`attachBaseContext`. The number of processors, memory, heap limits, battery capacity, pixels per inch and the display's
+refresh rate (no more than `--max-fps`) are the device's too.
+
+- **Where the values come from:** the makers' pages and published measurements of retail devices, noted line by line in
+    `runtime/src/main/resources/dev/apksim/devices.tsv` in the source. What was not found is left out: `Build` says
+    `unknown` for it.
+- **Fingerprint:** only `pixel-10-pro-fold` has one, of Google's own Android 17 release. Samsung publishes none, so
+    `Build.FINGERPRINT` is `unknown` on a Galaxy.
+- **Your own values win:** `--build` and `--device-profile` replace any of them, for all the ways an app can ask.
+- **Test runs** (`--instrument`) take the screen of the named device and keep the default identity.
+- **It is not proof of a device:** graphics, sensors and camera are still apksim's, and nothing here answers Play Integrity
+    or hardware attestation ([Limitations](limitations.md)).
+
 **Watches** (`watch`, `watch-small`, `watch-large`):
 
 - **What the app sees:** `isScreenRound`, watch UI mode and `android.hardware.type.watch`.
@@ -180,8 +195,8 @@ machine; every key is optional, and a misspelt key or a bad value stops the laun
 
 `device` takes a preset or `WxH[@density]` in place of `size` and `density` (pixels and dpi, as `wm size` and
 `wm density` print them); `kind` gives a custom size another kind than its size would; `appearance` (`dark` or `light`)
-is another way to say `night`; `refreshRate` is the frame-rate cap (`--max-fps`, 1-120: the app is not told another
-display rate); `clock` and `permissions` take what the options of those names take. The profile's options come first, so any option on the
+is another way to say `night`; `refreshRate` is the frame-rate cap (`--max-fps`, 1-120: the app is told of it only on
+a named device); `clock` and `permissions` take what the options of those names take. The profile's options come first, so any option on the
 command line wins over it.
 
 **A default for everyone.** When `~/.config/apksim/device.json` exists (or the file `$APKSIM_DEVICE_PROFILE` names;
@@ -276,7 +291,7 @@ is allowed in `serve` catalog lines and URL adds, and in beam.
 | `--bluetooth on\|off` | The Bluetooth adapter at launch (default on, as an emulator boots) |
 | `--wifi on\|off`, `--cellular on\|off` | Wi-Fi (default on) and mobile data (default off) at launch; `network wifi\|cellular on\|off` while it runs |
 | `--wifi-signal DBM\|level:N` | Wi-Fi's signal at launch (-50 dBm by default); `network wifi signal -70` while it runs |
-| `--build FIELD=VALUE` | Any `Build` or `Build.VERSION` field, for example `MODEL=Pixel 9`. Repeatable |
+| `--build FIELD=VALUE` | Any `Build` or `Build.VERSION` field, for example `MODEL=Pixel 9`; wins over a named device's. Repeatable |
 
 **`--feature`** names a feature such as `android.hardware.camera.any`, which `pm list features` then lists too.
 `=false` also removes a default. By default the device has what an emulator of its kind lists for what apksim

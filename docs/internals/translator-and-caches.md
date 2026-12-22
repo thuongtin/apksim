@@ -515,8 +515,8 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   elements answers before the APK, one behind them after it, whether the class is asked of the Context's loader, by
   `Class.forName` or by the app's code naming it; the class is defined in the application loader, beside the app's.
   The added files' Java resources and native library folders are found too.
-  MultiDex itself has nothing to add: code in its package is told the VM's version is 2.1.0, as on a device
-  (`AppProperties`), where a JDK's "25+36" had it unpack the APK's DEX files onto that path.
+  MultiDex itself has nothing to add: app code is told the VM's version is 2.1.0, as on a device
+  (`AppProperties`, device-profiles.md), where a JDK's "25+36" had it unpack the APK's DEX files onto that path.
   Making it takes about 2 ms of a launch, less in a warm one (`AppLoader.warm` in a standby's warm-up). Its two natives
   about oat files (`isBackedByOatFile`, `verifyInBackgroundNative`), which every `PathClassLoader` calls, are answered:
   none, and nothing to verify.

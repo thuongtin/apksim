@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <jni.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -363,7 +364,8 @@ int bionic_keeps_output(int oldfd, int newfd) { return (newfd == 1 || newfd == 2
 
 // ---------------------------------------------------------------- system properties
 // The CPU's names, as Java's Build has them (DeviceIdentity.cpu): the ABI of the libraries this loader runs, and no 32-bit
-// one. Every other name is absent (but bionic.c's SDK level). A prop_info is an entry of this table.
+// one; and the properties Java gives with the device (DeviceIdentity.properties), which come first. Every other name is
+// absent (but bionic.c's SDK level). A prop_info is an entry of either table.
 #ifdef __aarch64__
 #define ABI "arm64-v8a"
 #else
@@ -373,7 +375,42 @@ typedef struct { const char *name, *value; } Property;
 static const Property properties[] = {
     {"ro.product.cpu.abi", ABI}, {"ro.product.cpu.abilist", ABI}, {"ro.product.cpu.abilist64", ABI},
 };
+Device bionic_device;
+static Property *_Atomic device_properties;  // up to one without a name; an older table stays, as a library may hold its entries
+enum { PROPERTY_MAX = 91 };                  // PROP_VALUE_MAX less the 0: what a caller's buffer has room for
+
+static char *java_text(JNIEnv *env, jstring s, size_t most) {
+  const char *u = s ? (*env)->GetStringUTFChars(env, s, NULL) : NULL;
+  char *copy = u ? strndup(u, most) : NULL;
+  if (u) (*env)->ReleaseStringUTFChars(env, s, u);
+  return copy;
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetDevice(JNIEnv *env, jclass c, jobjectArray names, jobjectArray values, jint cpus,
+                                                                  jlong memory, jstring release) {
+  jsize n = (*env)->GetArrayLength(env, names), count = 0;
+  Property *table = calloc((size_t)n + 1, sizeof *table);
+  if (!table) return;
+  for (jsize i = 0; i < n; i++) {
+    jstring name = (*env)->GetObjectArrayElement(env, names, i), value = (*env)->GetObjectArrayElement(env, values, i);
+    char *k = java_text(env, name, 1024), *v = java_text(env, value, PROPERTY_MAX);
+    if (k && v) table[count++] = (Property){k, v};
+    (*env)->DeleteLocalRef(env, name);
+    (*env)->DeleteLocalRef(env, value);
+  }
+  atomic_store(&device_properties, table);
+  atomic_store(&bionic_device.cpus, cpus);
+  atomic_store(&bionic_device.memory, memory);
+  char *r = java_text(env, release, sizeof bionic_device.release - 1);
+  strcpy(bionic_device.release, r ? r : "");
+  free(r);
+}
+
 const void *bionic_property_find(const char *name) {
+  const Property *own = atomic_load(&device_properties);
+  for (; name && own && own->name; own++) {
+    if (!strcmp(name, own->name)) return own;
+  }
   for (size_t i = 0; name && i < sizeof properties / sizeof *properties; i++) {
     if (!strcmp(name, properties[i].name)) return &properties[i];
   }
