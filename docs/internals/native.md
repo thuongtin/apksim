@@ -420,7 +420,7 @@ How it works:
   and an imported one are the same code; results are negative error numbers and errno is not touched. An unknown number
   is said once and gets ENOSYS. bionic's `syscall()` goes the same way now, which had five numbers before.
   `timerfd_create` and `timerfd_settime` were missing there although the shim has both: Chromium's network stack makes its
-  timers so, got ENOSYS and ended the process with a `brk`.
+  timers so, got ENOSYS and ended the process with a `brk`. So were `sched_getscheduler` and `sched_get_priority_max`/`min`.
 - On Linux the kernel answers, but for `dup3` over 1 or 2 in this process (`raw_dup3`; a child Go clones does get it).
 - `dup2`/`dup3` over 1 or 2 are answered and not done, whoever asks (`bionic_keeps_output`, both hosts).
 - `setresuid`/`setresgid` (and raw) take -1 or the app's own id for each, and give EPERM for another, as the kernel does
@@ -434,7 +434,7 @@ How it works:
   once, without the JVM's shutdown.
 
 Checked by `rawfixture.c` / `NativeLoaderTest` (`setresuid...`, `aSystemCall...`, `everyThread...`, `raw...`, `loggingGoesOn...`,
-`aFault...`): the first eight failed on 94dcb265's library, all nine (and `rawTimerfd`, later) pass on the Mac; in the arm64 and amd64 images all but the fault one, skipped there. Not compared with a device or an emulator yet.
+`aFault...`): the first eight failed on 94dcb265's library, all nine (and `rawTimerfd` and `rawSchedulingPolicies`, later) pass on the Mac; in the arm64 and amd64 images all but the fault one, skipped there. Not compared with a device or an emulator yet.
 WireGuard draws its first frame and names its Go backend's version in Settings, on the Mac and in the arm64 image; syncup runs its
 daemon on the Mac. In the image its screen shows an error: a raw `openat("/storage/emulated/0/...")` reaches the kernel without
 `devicepaths.c`, which only the C library's calls go through. Reading a 25 MB library's code for sites takes under 2 ms once in

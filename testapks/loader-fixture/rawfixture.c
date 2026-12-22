@@ -365,6 +365,14 @@ static const char *timer(void) {
   return "ok";
 }
 
+// What a scheduling policy allows, and this thread's policy. SCHED_FIFO is 1.
+static const char *policies(void) {
+  CHECK(RAW(__NR_sched_getscheduler, 0) == 0);
+  CHECK(RAW(__NR_sched_get_priority_max, 1) == 99 && RAW(__NR_sched_get_priority_min, 1) == 1);
+  CHECK(RAW(__NR_sched_get_priority_max, 0) == 0 && RAW(__NR_sched_get_priority_min, 77) == -EINVAL);
+  return "ok";
+}
+
 // A library that sends its stderr to the log (gomobile's start-up does, as many an app's JNI_OnLoad): a pipe over 2, read
 // by a thread that logs. Where the log is stderr itself, the line it logs goes into the pipe it came from, until the
 // pipe is full and every thread that prints waits for ever.
@@ -396,6 +404,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *en
   if (!strcmp(name, "rawFault")) r = fault(1);
   if (!strcmp(name, "events")) r = events();
   if (!strcmp(name, "timer")) r = timer();
+  if (!strcmp(name, "policies")) r = policies();
   if (!strcmp(name, "output")) r = output();
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
