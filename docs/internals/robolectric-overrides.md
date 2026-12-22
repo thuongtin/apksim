@@ -410,6 +410,10 @@ change every launch and the AOT cache, and open the JDK's internals to app code.
   id, as on a device: `TimeZone.getAvailableIDs` is the JDK's here, which is not, and `TimeZoneNames.getDisplayName`
   searches them. The ids are the JDK's too, with a few a device lacks (`ACT`, `SystemV/...`). `ZoneStringsTest`: 12 locales
   against `android.icu`, a few names against CLDR's values, and every id found again.
+- `ShadowSimVMRuntime`: `VMRuntime.vmInstructionSet` (the current set), `vmVersion` (`2.1.0`, as `java.vm.version`),
+  `vmLibrary` (`libart.so`) and `classPath` (`.`), which were null. A library loader several large apps share makes a path of the
+  first and ended one in a NullPointerException. With native allocation counting `NativeMemory`'s shadow of the class
+  extends it. `bootClassPath` and `properties` are still null (`DeviceAbiTest.theRuntimeNamesItself`).
 - `ShadowSimSystemCleaner`: `android.system.SystemCleaner.cleaner()` (API 33) is one shared `java.lang.ref.Cleaner`,
   made on the first call, with an `apksim-system-cleaner` daemon thread set up as the JDK's common cleaner's is (its
   priority, no context class loader, no inherited thread-locals), whichever thread asks first. The framework's body

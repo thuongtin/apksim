@@ -3,7 +3,6 @@ package dev.apksim;
 import dalvik.system.VMRuntime;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
-import org.robolectric.shadows.ShadowVMRuntime;
 
 /**
  * Native memory towards collection, as ART counts it. A Bitmap's pixels, HWUI's buffers and the framework's other
@@ -135,7 +134,7 @@ final class NativeMemory {
 
   /** The framework's native allocation reports reach {@link #allocated}. Running instances only (SimRunner). */
   @Implements(value = VMRuntime.class, isInAndroidSdk = false)
-  public static class ShadowNativeCountingVMRuntime extends ShadowVMRuntime {
+  public static class ShadowNativeCountingVMRuntime extends ShadowSimVMRuntime {
     @Implementation
     protected void notifyNativeAllocationsInternal() {
       allocated();

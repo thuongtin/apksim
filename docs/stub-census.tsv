@@ -5891,7 +5891,7 @@ dalvik.system.VMRuntime	addressOf	(Ljava/lang/Object;)J	shadowed-by dev.apksim.N
 dalvik.system.VMRuntime	bootClassPath	()Ljava/lang/String;	unshadowed	public
 dalvik.system.VMRuntime	bootCompleted	()V	unshadowed	public
 dalvik.system.VMRuntime	clampGrowthLimit	()V	unshadowed	public
-dalvik.system.VMRuntime	classPath	()Ljava/lang/String;	unshadowed	public
+dalvik.system.VMRuntime	classPath	()Ljava/lang/String;	shadowed-by dev.apksim.NativeMemory$ShadowNativeCountingVMRuntime	public
 dalvik.system.VMRuntime	clearGrowthLimit	()V	unshadowed	public
 dalvik.system.VMRuntime	getBaseApkOptimizationInfo	()Ldalvik/system/DexFile$OptimizationInfo;	unshadowed	public
 dalvik.system.VMRuntime	getCurrentInstructionSet	()Ljava/lang/String;	shadowed-by dev.apksim.NativeMemory$ShadowNativeCountingVMRuntime	public
@@ -5937,9 +5937,9 @@ dalvik.system.VMRuntime	startHeapTaskProcessor	()V	unshadowed	public
 dalvik.system.VMRuntime	stopHeapTaskProcessor	()V	unshadowed	public
 dalvik.system.VMRuntime	trimHeap	()V	unshadowed	public
 dalvik.system.VMRuntime	updateProcessState	(I)V	unshadowed	public
-dalvik.system.VMRuntime	vmInstructionSet	()Ljava/lang/String;	unshadowed	public
-dalvik.system.VMRuntime	vmLibrary	()Ljava/lang/String;	unshadowed	public
-dalvik.system.VMRuntime	vmVersion	()Ljava/lang/String;	unshadowed	public
+dalvik.system.VMRuntime	vmInstructionSet	()Ljava/lang/String;	shadowed-by dev.apksim.NativeMemory$ShadowNativeCountingVMRuntime	public
+dalvik.system.VMRuntime	vmLibrary	()Ljava/lang/String;	shadowed-by dev.apksim.NativeMemory$ShadowNativeCountingVMRuntime	public
+dalvik.system.VMRuntime	vmVersion	()Ljava/lang/String;	shadowed-by dev.apksim.NativeMemory$ShadowNativeCountingVMRuntime	public
 dalvik.system.VMStack	fillStackTraceElements	(Ljava/lang/Thread;[Ljava/lang/StackTraceElement;)I	unshadowed	public
 dalvik.system.VMStack	getAnnotatedThreadStackTrace	(Ljava/lang/Thread;)[Ldalvik/system/AnnotatedStackTraceElement;	unshadowed	public
 dalvik.system.VMStack	getCallingClassLoader	()Ljava/lang/ClassLoader;	unshadowed	public

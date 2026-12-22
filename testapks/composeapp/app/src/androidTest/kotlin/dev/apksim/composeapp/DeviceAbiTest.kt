@@ -58,4 +58,18 @@ class DeviceAbiTest {
     val info = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo
     assertEquals(abi, ApplicationInfo::class.java.getField("primaryCpuAbi").get(info))
   }
+
+  /** The runtime's names for itself. A native library loader puts the instruction set into a path. Hidden API too. */
+  @Test
+  @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+  fun theRuntimeNamesItself() {
+    assumeTrue("hidden API", Build.FINGERPRINT == "robolectric")
+    val type = Class.forName("dalvik.system.VMRuntime")
+    val runtime = type.getMethod("getRuntime").invoke(null)
+    fun name(of: String) = type.getMethod(of).invoke(runtime)
+    assertEquals(type.getMethod("getCurrentInstructionSet").invoke(null), name("vmInstructionSet"))
+    assertEquals(System.getProperty("java.vm.version"), name("vmVersion"))
+    assertEquals("libart.so", name("vmLibrary"))
+    assertEquals(".", name("classPath"))
+  }
 }
