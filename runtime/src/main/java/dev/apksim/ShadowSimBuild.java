@@ -1,6 +1,7 @@
 package dev.apksim;
 
 import android.app.Application;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
@@ -24,9 +25,12 @@ public class ShadowSimBuild extends ShadowBuild {
         + " does not meet the requirements to access device identifiers.");
   }
 
-  /** False before there is an Application to ask, in a static initializer. */
+  /**
+   * False before there is an Application to ask: in a static initializer, or the Application's own constructor. The field
+   * and not getApplication(), which makes the Application when there is none and so called that constructor for ever.
+   */
   private static boolean holds(String permission) {
-    Application app = RuntimeEnvironment.getApplication();
-    return app != null && SimServices.holds(permission);
+    Application app = RuntimeEnvironment.application;
+    return app != null && app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
   }
 }

@@ -27,6 +27,11 @@ open class ComposeApp : Application() {
   /** Singletons of the app's, made when first asked for and kept as long as the process (ApplicationCallbacksTest). */
   val held = HashMap<String, Any>()
 
+  init {
+    // Before the system knows an Application: refused too, and it must not start a second one (DeviceIdentityTest).
+    serialAtConstruction = try { Build.getSerial() } catch (e: SecurityException) { "refused" }
+  }
+
   /**
    * With `--jvm -Ddev.apksim.testapp.crash_in_attach=true` (apksim only: a device has no such property), throws here,
    * before onCreate: apksim must crash as a device does, FATAL EXCEPTION and the process ended (issue 104).
@@ -200,6 +205,7 @@ open class ComposeApp : Application() {
     @Volatile var androidIdAtCreate: String? = null
     @Volatile var vibrateAtCreate: Int? = null
     @Volatile var providerBeforeCreate = false
+    @Volatile var serialAtConstruction: String? = null
     @Volatile var serialAtCreate: String? = null
     @Volatile var cameraAnyAtCreate: Boolean? = null
     @Volatile var modelAtCreate: String? = null

@@ -42,6 +42,7 @@ class DeviceIdentityTest {
   fun theSerialIsTheShellsAndIsRefusedToTheApp() {
     val refused = assertThrows(SecurityException::class.java) { Build.getSerial() }
     assertTrue("$refused", refused.message!!.contains("device identifiers"))
+    assertEquals("Build.getSerial() in the Application's constructor", "refused", ComposeApp.serialAtConstruction)
     assertNull("Build.getSerial() in Application.onCreate", ComposeApp.serialAtCreate)
     assertEquals(Build.UNKNOWN, Build.SERIAL)
     val get = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
