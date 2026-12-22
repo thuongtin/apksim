@@ -198,7 +198,7 @@ class Devices:
             self.answers.update(zip(new, pool.map(self.show, new)))
 
     def named(self, name):
-        """The name to save: the catalogue's own spelling, so that the next start is the same device."""
+        """The name to save: in the catalogue's spelling and with the model code, so that every start is the same device."""
         got = self.answers.get(name) if isinstance(name, str) else None
         if isinstance(got, Refused):
             raise got
@@ -226,8 +226,16 @@ class Devices:
                 raise ValueError
             if d["runnable"] is not True:
                 return Refused(f"device {name!r}: {printable(d.get('reason') or 'apksim cannot run it')}")
-            check_device(d["device"])
-            return d["device"]
+            name = d["device"]
+            check_device(name)
+            if name.count("/") == 1:
+                # The key alone is the model the catalogue calls the usual one, which a later catalogue may change. When
+                # the code is not known here (several, or no list of them), the key is all there is to save.
+                model = next((f["value"] for f in d["fields"] if f["key"] == "ro.product.model"), None)
+                if model in d["models"]:
+                    name += "/" + model
+                    check_device(name)
+            return name
         except (ValueError, KeyError, TypeError, RecursionError):
             return Refused(f"device {name!r}: `apksim devices show` answered in a form this version does not know")
 

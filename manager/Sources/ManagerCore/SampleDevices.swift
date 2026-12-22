@@ -40,10 +40,9 @@ public struct SampleDevices: Sendable {
             let brands = Dictionary(grouping: rows, by: \.brand).map { DeviceBrand(brand: $0, devices: $1.count) }
             return Self.json(DeviceStats(format: 1, brands: brands.sorted { $0.brand < $1.brand }))
         case "show":
-            guard arguments.count > 1, var row = rows.first(where: { arguments[1] == $0.key || arguments[1].hasPrefix($0.key + "/") }) else {
+            guard arguments.count > 1, let row = rows.first(where: { arguments[1] == $0.key || arguments[1].hasPrefix($0.key + "/") }) else {
                 return CommandOutput(out: Data(), error: "apksim devices: no such device", status: 1)
             }
-            row.device = arguments[1]
             var out = (try? JSONSerialization.jsonObject(with: Self.json(shown(row)).out)) as? [String: Any] ?? [:]
             out["format"] = 1
             return CommandOutput(out: (try? JSONSerialization.data(withJSONObject: out)) ?? Data())

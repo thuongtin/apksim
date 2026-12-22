@@ -57,7 +57,12 @@ if a[:1] == ["devices"]:
     if os.path.exists(os.path.join(state, "old")):
         print("unknown option devices", file=sys.stderr); sys.exit(2)
     with open(os.path.join(state, "asked"), "a") as f: f.write(json.dumps(a) + "\n")
-    known = {"google/husky": {}, "husky": {}, "google/husky/Pixel 8 Pro": {"device": "google/husky/Pixel 8 Pro"},
+    # As the catalogue does, `device` leaves out the model code when it is the usual one.
+    usual = "Pixel 8 Pro" if not os.path.exists(os.path.join(state, "newer")) else "Pixel 8 Pro (2)"
+    model = lambda m: {"models": ["Pixel 8 Pro", "Pixel 8 Pro (2)"], "fields": [{"key": "ro.product.brand", "value": "google"}, {"key": "ro.product.model", "value": m}]}
+    known = {"google/husky": model(usual), "husky": model(usual), "acme/several": {"device": "acme/several", "models": ["A1", "A2"], "fields": [{"key": "ro.product.model", "value": None}]},
+             "acme/unlisted": {"device": "acme/unlisted", "models": [], "fields": [{"key": "ro.product.model", "value": "A1"}]},
+             **{f"google/husky/{m}": {**model(m), "device": "google/husky" + ("" if m == usual else "/" + m)} for m in ("Pixel 8 Pro", "Pixel 8 Pro (2)")},
              "acme/tv": {"runnable": False, "reason": "a TV: --device tv is apksim's own"}, "acme/new": {"format": 2}, "acme/bad": {"device": "--x"}}
     if a[2] not in known:
         print(f"apksim devices: no device is called {a[2]}: apksim devices search {a[2]}", file=sys.stderr); sys.exit(1)
@@ -224,19 +229,32 @@ def stand_in(tmp):
     check("and one apksim cannot run, with the reason", "a TV: --device tv is apksim's own" in says("acme/tv"), says("acme/tv"))
     asked = lambda: [json.loads(l) for l in (state / "asked").read_text().splitlines()]
     count = len(asked())
-    many = t.create([{"apk": apk, "device": d} for d in ("husky", "google/husky/Pixel 8 Pro", "husky", "phone", "1080x2340@2.6")])
-    check("the others are saved in the catalogue's spelling", isinstance(many, list) and [r["device"] for r in many]
-          == ["google/husky", "google/husky/Pixel 8 Pro", "google/husky", "phone", "1080x2340@2.6"], many)
-    check("each is asked for once, as one argument", sorted(asked()[count:]) == [["devices", "show", d, "--json"] for d in ("google/husky/Pixel 8 Pro", "husky")], asked()[count:])
-    count, real = len(asked()), many[1]["id"]
+    many = t.create([{"apk": apk, "device": d} for d in ("husky", "google/husky/Pixel 8 Pro (2)", "husky", "phone", "1080x2340@2.6", "acme/several", "acme/unlisted")])
+    check("the others are saved in the catalogue's spelling, with the model code", isinstance(many, list) and [r["device"] for r in many]
+          == ["google/husky/Pixel 8 Pro", "google/husky/Pixel 8 Pro (2)", "google/husky/Pixel 8 Pro", "phone", "1080x2340@2.6",
+              "acme/several", "acme/unlisted"], many)
+    check("each is asked for once, as one argument", sorted(asked()[count:]) == [["devices", "show", d, "--json"]
+          for d in ("acme/several", "acme/unlisted", "google/husky/Pixel 8 Pro (2)", "husky")], asked()[count:])
+    (state / "newer").write_text("")
+    many += t.create({"apk": apk, "device": "husky"})
+    check("a catalogue with another usual model gives new ones that", many[-1]["device"] == "google/husky/Pixel 8 Pro (2)", many[-1])
+    older = home / many[3]["id"] / "instance.json"  # as `create` saved it before it kept the model code
+    older.write_text(json.dumps({**json.loads(older.read_text()), "device": "google/husky"}))
+    before_start = older.read_bytes()
+    count, real = len(asked()), many[0]["id"]
     (state / "old").write_text("")
     check("an apksim without the catalogue does not know them", "unknown device 'google/husky'" in says("google/husky"), says("google/husky"))
     check("but opens one saved with it, as the same device", t.run("start", real, "--headless").returncode == 0
           and until(lambda: t.state(real) == "running") and len(asked()) == count)
     (state / "old").unlink()
-    args = next(l["args"] for l in map(json.loads, (state / "launches").read_text().splitlines()) if real in l["args"])
-    check("whose name is one argument", args[args.index("--device") + 1] == "google/husky/Pixel 8 Pro", args)
-    t.run("stop", real)
+    r = t.run("start", many[3]["id"], "--headless")
+    until(lambda: t.state(many[3]["id"]) == "running")
+    started = lambda i: next(l["args"][l["args"].index("--device") + 1] for l in map(json.loads, (state / "launches").read_text().splitlines()) if i in l["args"])
+    check("with its own model code still, as one argument", started(real) == "google/husky/Pixel 8 Pro", started(real))
+    check("one saved without a code opens as it is, and its file stays", r.returncode == 0 and started(many[3]["id"]) == "google/husky"
+          and older.read_bytes() == before_start, r.stderr)
+    (state / "newer").unlink()
+    t.run("stop", real, many[3]["id"])
     t.run("delete", *(r["id"] for r in many), "--yes")
     (state / "launches").unlink()
 

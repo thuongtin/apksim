@@ -37,11 +37,12 @@ import Testing
         let row = try #require(try page(&devices, search).devices.first { $0.models.count > 1 })
         search.text = row.models[1]
         #expect(try page(&devices, search).devices.map(\.key) == [row.key])
-        let shown = try DeviceAnswer.profile(devices.answer(["show", "\(row.key)/\(row.models[1])", "--json"]))
-        #expect(shown.id == "\(row.key)/\(row.models[1])")
+        let saved = "\(row.key)/\(row.models[1])"
+        let shown = try DeviceAnswer.profile(devices.answer(["show", saved, "--json"]), id: saved)
+        #expect(shown.name.hasSuffix("(\(row.models[1]))"))
         #expect(shown.real?.model == row.models[1])
         #expect(throws: DeviceSearchError.refused("no such device")) {
-            try DeviceAnswer.profile(devices.answer(["show", "nobody/nothing", "--json"]))
+            try DeviceAnswer.profile(devices.answer(["show", "nobody/nothing", "--json"]), id: "nobody/nothing")
         }
     }
 }

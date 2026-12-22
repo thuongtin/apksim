@@ -267,9 +267,7 @@ final class Store {
             var found: [DeviceProfile] = []
             for id in new {
                 do {
-                    var profile = try DeviceAnswer.profile(await backend.devices(["show", id, "--json"]))
-                    profile.id = id
-                    found.append(profile)
+                    found.append(try DeviceAnswer.profile(await backend.devices(["show", id, "--json"]), id: id))
                 } catch DeviceSearchError.unsupported {
                     break
                 } catch {

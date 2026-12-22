@@ -30,9 +30,11 @@ apksim devices search pixel 8 pro
 apksim instance create app.apk --device "google/husky/Pixel 8 Pro"
 ```
 
-The catalogue is asked once, by `create`, and what is saved is its own spelling of the name, so the instance opens as that
-device each time. A device apksim cannot run is refused with the reason. An apksim without the `devices` command takes its
-own names and sizes only.
+The catalogue is asked once, by `create`. What is saved is its own spelling of the name with the model code, also when
+that is the device's usual one, so the instance stays that device when a later catalogue calls another model the usual
+one. A device whose code is not known here (it has several, or `apksim devices update` was never run) is saved by its
+key. A device apksim cannot run is refused with the reason. An apksim without the `devices` command takes its own names
+and sizes only.
 
 ## The window
 `start` opens the device's window on a Mac, in front of the others but without taking the keyboard (`--window nofocus`);

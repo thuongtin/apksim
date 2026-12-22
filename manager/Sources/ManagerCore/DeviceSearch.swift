@@ -36,8 +36,6 @@ public struct DeviceRow: Codable, Hashable, Sendable {
     public var fingerprint: Bool?
     /// The name it is best run by.
     public var preset: String?
-    /// Only from `show`: the name as apksim keeps it, with the model code when that is not the usual one.
-    public var device: String?
 }
 
 public struct DevicePage: Codable, Sendable {
@@ -84,11 +82,11 @@ public enum DeviceAnswer {
     public static func page(_ output: CommandOutput) throws -> DevicePage { try read(output, \.format) }
     public static func brands(_ output: CommandOutput) throws -> [DeviceBrand] { try (read(output, \.format) as DeviceStats).brands }
 
-    /// The device `show` was asked for, as an instance keeps it.
-    public static func profile(_ output: CommandOutput) throws -> DeviceProfile {
+    /// The device `show` was asked for by `id`, the name an instance keeps: the answer's own leaves out the usual model code.
+    public static func profile(_ output: CommandOutput, id: String) throws -> DeviceProfile {
         struct Format: Decodable { var format: Int }
         let _: Format = try read(output, \.format)
-        let row: DeviceRow = try read(output, { _ in format }), id = row.device ?? row.key
+        let row: DeviceRow = try read(output, { _ in format })
         guard let profile = DeviceItem(row).profile(id) else { throw DeviceSearchError.refused("Không rõ kích thước màn hình") }
         return profile
     }
@@ -237,7 +235,7 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
         return chosen.filter { isModel || $0 != self.id } + [id]
     }
 
-    /// The device as the library keeps it, or nil without a screen. `id` is one of `ids`, or as `show` gave it.
+    /// The device as the library keeps it, or nil without a screen. `id` is one of `ids`, or the name an instance keeps.
     public func profile(_ id: String) -> DeviceProfile? {
         if id != self.id, let other = catalogue.first { return other.profile(id) }
         guard let screen else { return nil }

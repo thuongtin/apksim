@@ -118,11 +118,14 @@ import Testing
     }
 
     @Test func aShownDeviceIsWhatAnInstanceKeeps() throws {
-        let pixel = try DeviceAnswer.profile(Self.sample("show-husky-model"))
-        #expect((pixel.id, pixel.name, pixel.width, pixel.height, pixel.density) == ("google/husky", "Pixel 8 Pro", 1344, 2992, 3))
+        // The answer's own name leaves out the code when it is the usual one; an instance keeps it.
+        let saved = "google/husky/Pixel 8 Pro"
+        let pixel = try DeviceAnswer.profile(Self.sample("show-husky-model"), id: saved)
+        #expect((pixel.id, pixel.name, pixel.width, pixel.height, pixel.density) == (saved, "Pixel 8 Pro", 1344, 2992, 3))
         #expect(pixel.real?.model == "Pixel 8 Pro")
         #expect(pixel.real?.data == .measured)
-        #expect(try DeviceAnswer.profile(Self.sample("show-preset")).id.contains("/") == false)
+        let preset = try DeviceAnswer.profile(Self.sample("show-preset"), id: "galaxy-a56")
+        #expect((preset.id, preset.name, preset.real?.model) == ("galaxy-a56", "Galaxy A56 5G", "SM-A566B"))
         // One saved before this was known of devices.
         let old = #"{"id":"phone","name":"P","width":1,"height":2,"density":2,"form":"phone"}"#
         #expect(try JSONDecoder().decode(DeviceProfile.self, from: Data(old.utf8)).real == nil)
