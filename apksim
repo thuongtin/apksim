@@ -519,6 +519,9 @@ fi
 # hands its APK and terminal to it (apksim-client), or launches cold if there is none. APKSIM_STANDBY=0 turns this off.
 if [[ "${1:-}" == --spawn-standby ]]; then
   FLAGS="${2:-}"
+  # Launches with APKSIM_PASS_ENV are cold (serve and `apksim os` ask for a standby whatever is in their environment):
+  # none would take it. Beam's (b) do not read the variable.
+  [[ -z "${APKSIM_PASS_ENV:-}" || "$FLAGS" == *b* ]] || exit 0
   # A pool of N standbys (APKSIM_STANDBYS, passed on by the instance or standby that runs this): the first empty slot
   # gets one. A standby that is ready starts the next one itself (Standby.await), so a pool fills one standby at a time.
   POOL="${3:-1}"; [[ "$POOL" =~ ^[1-8]$ ]] || POOL=1
@@ -1356,6 +1359,9 @@ if [[ "$1" == https://* || "$1" == http://* ]]; then
   done
   if [[ -n "${DL_ENV[0]+x}" ]]; then
     mkdir -p "$STATE/tmp/$$"
+    # A launch the client hands back comes here again with the same PID: the first round's file would be left, and this
+    # folder is the app's to read.
+    rm -f "$STATE/tmp/$$"/download-env.*
     DL_ENV_FILE="$(umask 077; mktemp "$STATE/tmp/$$/download-env.XXXXXX")" || exit 2
     printf '%s\n' "${DL_ENV[@]}" > "$DL_ENV_FILE"
     EXTRA+=("-Dapksim.downloadEnv=$DL_ENV_FILE")

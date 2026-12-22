@@ -251,11 +251,12 @@ A4, 2026-12-13, ~147 MB on `v0.88.0`, ~350 MB before 2026-11-14).
   `//registry/:_authToken`. If the names cannot be listed the launch stops. **A variable the runtime or a native library
   starts to read goes on the list**, or it is never set there (`scripts/check-app-environment.sh` fails for a
   `getenv("NAME")` that is neither listed nor in its `NOT_PASSED`). `--env NAME`, `--env NAME=VALUE` and
-  `APKSIM_PASS_ENV="NAME NAME"` pass more, and launch cold, as a standby's environment is fixed when it boots; a restart
-  from the JVM keeps them. A URL launch's proxy and certificate variables go to its `curl` and not to the app
-  (`-Dapksim.downloadEnv`, a 0600 file `Main` deletes, as `--header`'s). Not covered: a native library that asks the
-  kernel for the environment of the user's other processes (`KERN_PROCARGS2`), and `--engine droidsim`, whose
-  processes are Google's.
+  `APKSIM_PASS_ENV="NAME NAME"` pass more, and launch cold, as a standby's environment is fixed when it boots (so
+  `--spawn-standby` boots none while `APKSIM_PASS_ENV` is set, but beam's); a restart from the JVM keeps them. A URL
+  launch's proxy and certificate variables go to its `curl` and not to the app (`-Dapksim.downloadEnv`, a 0600 file
+  `Main` deletes, as `--header`'s; a launch the client hands back deletes the first round's). Not covered: a native
+  library that asks the kernel for the environment of the user's other processes (`KERN_PROCARGS2`), and
+  `--engine droidsim`, whose processes are Google's.
 - An instance from a standby has the standby's environment and PID, not the launcher's: `scripts/ctl.py` reads the
   APK from `work/tmp/<pid>/launch.info`. Resolve paths from commands with `Storage.absolute`, not
   `Path.toAbsolutePath` (the JDK fixes that at JVM start).

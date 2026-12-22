@@ -17,11 +17,25 @@ has() { if grep -qxF -- "$3" <<< "$2"; then ok "$1"; else bad "$1: no '$3' in: $
 hasnt() { if grep -qF -- "$3" <<< "$2"; then bad "$1: '$3' got through"; else ok "$1"; fi; }
 names() { sed -n 's/^\([^= ]*\)=.*/\1/p' <<< "$1" | tr '\n' ' '; }
 
-# A folder the launcher runs as far as its sandbox: a client that does nothing, a library to link, an APK to name.
+# A folder the launcher runs as far as its sandbox: a library to link, an APK to name, and a client that finds no
+# standby, so it hands a launch back to the launcher in the same process as apksim-client.c does (RELAUNCH_PROBE is what
+# then runs in the JVM's place), and names the pool's slot and says so when asked to boot a standby.
 INST="$T/apksim-9.9.9"
 mkdir -p "$INST/scripts" "$INST/work/runtime/lib" "$INST/work/lib" "$T/home" "$T/tmp"
 cp apksim "$INST/"; cp scripts/use.sh scripts/launch-config.sh "$INST/scripts/"
-printf '#!/bin/sh\n' > "$INST/work/runtime/apksim-client"; chmod +x "$INST/work/runtime/apksim-client"
+cat > "$INST/work/runtime/apksim-client" <<'CLIENT'
+#!/bin/bash
+case "${1:-}" in
+  sock) echo "$TMPDIR/pool.sock" ;;
+  detach) echo "a standby boots" ;;
+  launch)
+    launcher="$2"
+    for part in options arguments; do while [[ "$1" != -- ]]; do shift; done; shift; done
+    export APKSIM_STANDBY=cold APKSIM_SANDBOX_TEST="$RELAUNCH_PROBE"
+    exec "$launcher" "$@" ;;
+esac
+CLIENT
+chmod +x "$INST/work/runtime/apksim-client"
 : > "$INST/work/runtime/lib/stand-in.jar"; : > "$INST/work/apksim.jar"; : > "$T/app.apk"
 
 # launch NAME=VALUE... -- ARGS...: `env` where the JVM would start, from a shell holding stand-ins of every kind: a
@@ -37,7 +51,7 @@ launch() {
     'npm_config_//registry.example/:_authToken=canary0-npm' 'a.dotted-name=canary0-dotted' 'BASH_FUNC_leaky%%=() { echo canary0-function; }' \
     'LEAK_LINES=one
 canary0-second-line=x' https_proxy=http://canary0-proxy.example:3128 \
-    ${vars[@]+"${vars[@]}"} APKSIM_SANDBOX_TEST="${PROBE:-env}" "$INST/apksim" "$@" 2>"$T/err" || echo "exit=$?"
+    ${vars[@]+"${vars[@]}"} APKSIM_SANDBOX_TEST="${PROBE-env}" "$INST/apksim" "$@" 2>"$T/err" || echo "exit=$?"
 }
 
 ways() {
@@ -104,10 +118,28 @@ has "a URL launch hands the proxy to the download" "$out" "file: https_proxy=htt
 if grep -q '^-rw------- .*download-env' <<< "$out"; then ok "in a file only this user reads"; else bad "the download-env file's mode"; fi
 hasnt "and not to the app" "$(grep -v '^file: ' <<< "$out")" "canary0-"
 
+# With no standby the client starts the launcher again in the same process, so in the same scratch folder: the first
+# round's file is not left there for the app.
+out="$(PROBE='' launch APKSIM_STANDBY=1 RELAUNCH_PROBE='for f in "$APKSIM_HOME"/tmp/$$/download-env.*; do sed "s/^/file: /" "$f"; done' -- https://example.invalid/app.apk)"
+if [[ "$(grep -c '^file: https_proxy=' <<< "$out")" == 1 ]]; then ok "a launch the client hands back leaves one such file, the one Main deletes"
+else bad "a launch the client hands back: $(grep -c '^file: https_proxy=' <<< "$out" || true) download-env files, wanted 1"; fi
+
+# With APKSIM_PASS_ENV every launch is cold: serve and `apksim os` ask for a standby all the same, and none boots.
+out="$(launch -- --spawn-standby "" 1)"
+has "a standby boots when asked for" "$out" "a standby boots"
+out="$(launch APKSIM_PASS_ENV=LEAK_TOKEN -- --spawn-standby "" 1)"
+hasnt "none with APKSIM_PASS_ENV, which no launch would take" "$out" "a standby boots"
+out="$(launch APKSIM_PASS_ENV=LEAK_TOKEN -- --spawn-standby b 1)"
+has "but beam's does, as its launches do not read it" "$out" "a standby boots"
+
 # The list against the code: each variable the runtime or its native libraries read is passed, or named here with why
-# it is not. (serve's own process is not an app's: its launcher exec is before the filter.)
+# it is not. (serve's own process is not an app's: its launcher exec is before the filter.) Only names written out in
+# the getenv call are found.
+#   APKSIM_COLD_WHY_LOG: the client's, before there is a JVM. APKSIM_SECRETS_KEY_FILE: where the key is, not the app's to
+#   know (`apksim rec secrets` reads it). DYLD_INSERT_LIBRARIES: the launcher sets its own after the filter.
+#   CI, OPUSENC_MIN_SNR: read by checks, not by an instance.
 LIST=" $(sed -n '/^app_env_ok()/,/^}/p' apksim | sed 's/#.*//' | grep -oE '[A-Za-z_][A-Za-z0-9_]*[|)]' | tr -d '|)' | tr '\n' ' ') "
-NOT_PASSED=" APKSIM_BRIDGE_TOKEN APKSIM_COLD_WHY_LOG APKSIM_INSTALL APKSIM_LAUNCHER_PATH APKSIM_SECRETS_KEY_FILE CI DYLD_INSERT_LIBRARIES OPUSENC_MIN_SNR STANDIN_ADB_STATE "
+NOT_PASSED=" APKSIM_COLD_WHY_LOG APKSIM_SECRETS_KEY_FILE CI DYLD_INSERT_LIBRARIES OPUSENC_MIN_SNR "
 missing=""
 for V in $(grep -rhoE 'getenv\("[A-Za-z_0-9]+"\)' --include='*.java' --include='*.c' --include='*.m' --include='*.h' --include='*.cpp' --exclude-dir=serve runtime/src/main/java native \
     | sed 's/.*"\(.*\)".*/\1/' | sort -u); do
