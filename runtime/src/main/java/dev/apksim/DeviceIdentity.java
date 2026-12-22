@@ -2,6 +2,7 @@ package dev.apksim;
 
 import android.app.Application;
 import android.os.Build;
+import dalvik.system.VMRuntime;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import org.robolectric.shadows.ShadowBuild;
+import org.robolectric.shadows.ShadowSystemProperties;
+import org.robolectric.shadows.ShadowVMRuntime;
 import org.robolectric.util.ReflectionHelpers;
 
 /**
@@ -38,6 +41,29 @@ final class DeviceIdentity {
 
   /** Build.TIME, Android 17's (the API 37 emulator's image, 2026-10-12). Robolectric leaves it at the one of a device without the property, -1 s. */
   private static final long BUILD_TIME = 1_791_779_392_000L;
+
+  /**
+   * The CPU the device says it has, before the Application is made (SimRunner, at each launch and each test's setup):
+   * native library loaders and SDKs read it in a static initializer or attachBaseContext, before the rest of the
+   * identity is set. Robolectric's build.prop names 32-bit ARM ABIs only, in the 64-bit list too, so an app that looks
+   * for its own ABI there found a device it does not run on. The answer is the ABI whose libraries apksim loads
+   * (HostOs.apkAbi) and no 32-bit one, as on a 64-bit-only device: the system properties, which Build's static
+   * initializer reads again at each reset, Build's fields, and the runtime's instruction set.
+   */
+  static void cpu() {
+    String abi = HostOs.apkAbi();
+    ShadowSystemProperties.override("ro.product.cpu.abi", abi);
+    ShadowSystemProperties.override("ro.product.cpu.abi2", "");
+    ShadowSystemProperties.override("ro.product.cpu.abilist", abi);
+    ShadowSystemProperties.override("ro.product.cpu.abilist32", "");
+    ShadowSystemProperties.override("ro.product.cpu.abilist64", abi);
+    ReflectionHelpers.setStaticField(Build.class, "SUPPORTED_ABIS", new String[] {abi});
+    ReflectionHelpers.setStaticField(Build.class, "SUPPORTED_32_BIT_ABIS", new String[0]);
+    ReflectionHelpers.setStaticField(Build.class, "SUPPORTED_64_BIT_ABIS", new String[] {abi});
+    ReflectionHelpers.setStaticField(Build.class, "CPU_ABI", abi);
+    ReflectionHelpers.setStaticField(Build.class, "CPU_ABI2", "");
+    ShadowVMRuntime.setCurrentInstructionSet(VMRuntime.getInstructionSet(abi));  // null after each reset
+  }
 
   static void beforeApplicationOnCreate(Application app) {
     try {

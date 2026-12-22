@@ -35,6 +35,7 @@ open class ComposeApp : Application() {
     super.attachBaseContext(base)
     brightnessAtAttach = try { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (e: Settings.SettingNotFoundException) { null }
     statAtAttach = readProc("stat")
+    abisAtAttach = Build.SUPPORTED_ABIS.toList()
     if (System.getProperty(CRASH_IN_ATTACH).toBoolean()) throw IllegalStateException("thrown in attachBaseContext")
   }
 
@@ -176,6 +177,8 @@ open class ComposeApp : Application() {
     /** /proc/self/stat and cmdline in this class's static initializer, before there is an Application (ProcFilesTest). */
     val statAtClassInit: String? = readProc("stat")
     val cmdlineAtClassInit: String? = readProc("cmdline")
+    /** Build.SUPPORTED_ABIS in attachBaseContext, where a native library loader picks its ABI (DeviceAbiTest). */
+    @Volatile var abisAtAttach: List<String>? = null
     /** /proc/self/stat in attachBaseContext, as a startup metrics library opens it (ProcFilesTest); null if it could not. */
     @Volatile var statAtAttach: String? = null
     /** [describeUi] in onCreate. */

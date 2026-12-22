@@ -48,6 +48,13 @@ final class ElfLoader {
     return dir;
   }
 
+  /** Whether the APK has libraries for this machine's ABI. */
+  static boolean hasLibraries() throws IOException {
+    try (java.nio.file.DirectoryStream<Path> libs = Files.newDirectoryStream(libraryDir(), "*.so")) {
+      return libs.iterator().hasNext();
+    }
+  }
+
   private static final String EXTRACTED = ".extracted";
   private static boolean reextracted;
 

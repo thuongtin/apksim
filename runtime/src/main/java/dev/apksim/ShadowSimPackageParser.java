@@ -59,7 +59,8 @@ public class ShadowSimPackageParser {
   /**
    * The app's own package (not a test APK's or a peer's) gets ApplicationInfo.nativeLibraryDir, the folder its
    * libraries are extracted to. Robolectric leaves it null; SoLoader (React Native) makes a File of it in
-   * Application.onCreate and threw a NullPointerException.
+   * Application.onCreate and threw a NullPointerException. And the ABI those libraries are for, primaryCpuAbi, which the
+   * same loaders read; null for an app without libraries for this one, as on a device.
    */
   private static void addNativeLibraryDir(PackageParser.Package pkg, File packageFile) {
     String apk = System.getProperty("apksim.apk");
@@ -72,6 +73,7 @@ public class ShadowSimPackageParser {
       Timing.detail("native-lib-dir-done");
       pkg.applicationInfo.nativeLibraryDir = dir;
       pkg.applicationInfo.nativeLibraryRootDir = dir;
+      if (ElfLoader.hasLibraries()) pkg.applicationInfo.primaryCpuAbi = HostOs.apkAbi();
     } catch (java.io.IOException e) {
       System.err.println("[apksim] native libraries not extracted: " + e);
     }
