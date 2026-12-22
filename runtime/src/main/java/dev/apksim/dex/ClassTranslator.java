@@ -402,6 +402,7 @@ public final class ClassTranslator implements Opcodes {
         try {
           Integer chunkUnits = split.get(m.name() + m.descriptor());
           MethodTranslator mt = new MethodTranslator(dex, mv, chunkUnits != null ? cw : null, m.name(), isInterface, hierarchy, code, name, (access & ACC_STATIC) != 0, m.params(), m.ret(), node == null && PEEPHOLE, refSink);
+          if (node == null) mt.pool(cw);
           mt.superInterfaces(itf -> {
             if (addedInterfaces.add(itf)) interfacesGrew = true;
           });

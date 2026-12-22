@@ -18,8 +18,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   keep registers in arrays, so they never had this. Checked (2026-12-22) with ASM's `BasicVerifier`,
   taking registers to a handler only from bytecodes HotSpot says can trap: of the app's 193,572 methods it refused 15
   before (3 a reference and a primitive in one local, 12 a local with no value on one path) and none after.
-  `translate-all.java`: 1,477 of the test app's 34,893 classes changed and 3,336 of the app's 51,163, the ones with
-  such an instruction in a try range.
+  `translate-all.java`: 154 of the test app's 34,893 classes changed and 1,246 of the app's 51,163, the ones with
+  such an instruction in a try range. The table is written after the body, so `MethodTranslator.pool` names its catch
+  types in the constant pool first, where they were: without that 1,477 and 3,336 classes differed, most in order only.
 - Translated calls to `Thread.getStackTrace()` include ART's native `VMStack.getThreadStackTrace` frame when
   the thread captures its own stack. Some logging libraries index directly into the Android stack to find their
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no

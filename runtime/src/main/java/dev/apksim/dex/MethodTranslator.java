@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
@@ -50,6 +51,7 @@ final class MethodTranslator implements Opcodes {
   private final DexFile dex;
   private MethodVisitor mv;
   private final ClassVisitor splitInto; // Non-null if this method exceeds the JVM's size limit.
+  private ClassWriter pool; // Where the method is written, or null when it is buffered first.
   private final String methodName;
   private String chunkBase;
   private int chunkUnits = CHUNK_UNITS;
@@ -145,6 +147,14 @@ final class MethodTranslator implements Opcodes {
     unitCount = dex.i32(codeOff + 12);
     insnsStart = codeOff + 16;
     debugTypes = DEBUG_TYPES != null && DEBUG_TYPES.equals(owner + "." + methodName);
+  }
+
+  /**
+   * Names the catch types in the class's constant pool ahead of the body, where the exception table used to name them
+   * (it is written after the body now): a class without holes in its ranges keeps its bytes.
+   */
+  void pool(ClassWriter cw) {
+    pool = cw;
   }
 
   private Coverage.Slots cov;
@@ -1761,6 +1771,7 @@ final class MethodTranslator implements Opcodes {
       if (si < 0 || ei < 0 || si >= ei) continue;
       for (Handler h : t.handlers) {
         Label stub = stubs.computeIfAbsent(h.addr, x -> new Label());
+        if (pool != null && h.type != null) pool.newClass(internal(h.type));
         covered.add(new Covered(si, ei, blockOf[insnAt(h.addr)], stub, h.type == null ? null : internal(h.type)));
       }
     }
@@ -1876,9 +1887,10 @@ final class MethodTranslator implements Opcodes {
       if (from >= c.end) return;
       int to = c.holes.nextSetBit(from);
       if (to < 0 || to > c.end) to = c.end;
-      // A part that cannot throw needs no entry, and may be empty bytecode, which the JVM refuses as a range.
+      // A part that cannot throw needs no entry, and may be empty bytecode, which the JVM refuses as a range (an
+      // unreachable instruction has none).
       for (int i = from; i < to; i++) {
-        if (!canThrow(op[i])) continue;
+        if (!canThrow(op[i]) || blockState[blockOf[i]] == null) continue;
         mv.visitTryCatchBlock(labels[from], labels[to], c.stub, c.type);
         break;
       }
