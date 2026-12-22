@@ -1698,9 +1698,18 @@ static const char *check_properties(void) {
     if (called != 1 || strcmp(prop_name, names[i]) || strcmp(prop_value, got))
       FAIL("%s: read_callback ran %d times and gave %s=%s", names[i], called, prop_name, prop_value);
   }
+  // The Android version, which many libraries read before anything else (Meta's end the process when it is under 28).
   int len = __system_property_get("ro.build.version.sdk", got);
   const prop_info *pi = __system_property_find("ro.build.version.sdk");
-  if (!pi) return len == 0 ? "ok" : "ro.build.version.sdk: __system_property_get has a value find does not find";
+  if (len < 2 || !pi) FAIL("ro.build.version.sdk: __system_property_get %d \"%s\", find %p", len, got, (const void *)pi);
+  if (atoi(got) != android_get_device_api_level()) FAIL("ro.build.version.sdk is %s, android_get_device_api_level %d", got, android_get_device_api_level());
+  static const char *const version[] = {"release", "release_or_codename", "codename", "preview_sdk", "security_patch"};
+  for (int i = 0; i < 5; i++) {
+    char name[64], value[PROP_VALUE_MAX];
+    snprintf(name, sizeof name, "ro.build.version.%s", version[i]);
+    if (__system_property_get(name, value) < 1 || !__system_property_find(name)) FAIL("%s is not there", name);
+    if (!strcmp(value, "unknown")) FAIL("%s is \"unknown\", Build's word for a property that is not there", name);
+  }
   int calls = 0;
   __system_property_read_callback(pi, on_prop, &calls);
   if (calls != 1) FAIL("the read callback ran %d times", calls);

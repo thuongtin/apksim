@@ -127,10 +127,11 @@ int bionic_host_has(const char *name);  // whether that switch finds it
 // Who the device is and what it has (ElfLoader.nativeSetDevice): 0 and "" where that is the host's.
 typedef struct { _Atomic int cpus; _Atomic int64_t memory; char release[65]; } Device;
 extern Device bionic_device;
-// __system_property_*: the CPU's names and the device's properties (DeviceIdentity), and nothing else.
+// __system_property_*: the CPU's names, the Android version and the device's properties (DeviceIdentity), and nothing else.
 const void *bionic_property_find(const char *name);
 int bionic_property_read(const void *pi, char *name, char *value);
 int bionic_property_get(const char *name, char *value);
+int bionic_api_level(void);
 void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie);
 #ifdef __APPLE__
 int bionic_errno_to_host(int android);

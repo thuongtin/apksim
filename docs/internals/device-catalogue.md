@@ -95,7 +95,7 @@ What device-profiles.md lists, and:
 
 `scripts/check-device-catalog.py` (a quick check): the files, then `apksim devices` with a list of 20,011 made-up model codes; with `--apk`, as
 on a Mac in the quick checks, it also launches `google/grizzly`, `samsung/a16`, `Lenovo/TB336FU` and `Xiaomi/fuxi`, or the devices named, and compares every
-surface with `check-device-identity.py`'s code.
+surface with `check-device-identity.py`'s code, and with the made list a second model code of a Pixel 8a, whose empty lines must be absent for Java and native code alike.
 
 By hand on 2026-12-22: AIDA64 on `google/grizzly` (Pixel 11
 Pro), `samsung/a56x/SM-A566B`, `Xiaomi/fuxi`, `google/tangorpro` and `Lenovo/TB336FU` shows the values of `apksim devices show`, the same after a hand-off to a standby (the first

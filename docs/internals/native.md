@@ -243,9 +243,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `ro.product.cpu.abi`, `abilist` and `abilist64`: the ABI of the libraries the loader runs, as `Build` has it
   (mac-window.md, `DeviceIdentity.cpu`), and in a running instance of a named device that device's properties and what
   `--build` changes of them (device-profiles.md: `ElfLoader` hands the names over before a library loads, a later launch's in a
-  standby too). Every other name is absent (`find` NULL, `get` ""; the Mac's `get` also has
-  `ro.build.version.sdk` with `APKSIM_AAUDIO=1`), and the readers take the NULL, as Flutter's engine does (before, the
-  stub's -1 came back as a pointer). `loaderfixture.c` `properties`.
+  standby too), and with or without one the Android version: `ro.build.version.sdk`, `.codename`, `.release`,
+  `.release_or_codename`, `.preview_sdk` and `.security_patch`, from
+  `Build.VERSION` (`ElfLoader.device`; before a table came, SDK 37). One that nobody published for the named device is absent,
+  as in `SystemProperties` and `getprop`, where `Build` says "unknown" (`check-device-catalog.py`). `android_get_device_api_level` reads the property,
+  as bionic's does. Without the level, libraries take the device for an old one (Meta's `libfbbuild` ends the process:
+  "Device SDK version should have been at least 28 but was 0"). Every other name is absent (`find` NULL, `get` ""), and
+  the readers take the NULL, as Flutter's engine does (before, the stub's -1 came back as a pointer).
+  `loaderfixture.c` `properties`.
 - `sysconf` (processors, memory pages), `sched_getaffinity`, `uname`'s release and `/proc/cpuinfo` tell of the
   named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md).
 - Also for Flutter (Mac only): `sched_setaffinity` succeeds and changes nothing,
@@ -376,7 +381,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   load as a DT_NEEDED, with stubs (the APK's own copy first). Before, every name gave a handle. EGL and GLES keep
   theirs (`dlsym` finds `glGetString` and `eglGetCurrentContext`, and the other `gl*` functions once Java has a real context: rendering.md "GLES"; with native EGL every function the library has). `libcfixture.c` `dlopen`,
   `unimplemented`.
-- On macOS, `APKSIM_AAUDIO=1` exposes `libaaudio.so` and reports SDK 37 to native property queries so Oboe can
+- On macOS, `APKSIM_AAUDIO=1` exposes `libaaudio.so`, so Oboe (which also reads the SDK level, always there) can
   open a shared output callback stream. `native/aaudio.c` adapts mono/stereo PCM16 or float blocks to the default
   AudioUnit output, with the unit muted. The first non-silent block is logged before volume control. This path
   needs an output device. Recording, blocking writes and OpenSL ES are unsupported. The launcher sends

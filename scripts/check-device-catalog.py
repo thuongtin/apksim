@@ -9,7 +9,7 @@ Part 2: `apksim devices` in a state folder of its own, with a small made list in
 its names, the filters, codes that several devices share, records with something missing, devices apksim cannot be, and a
 bad list refused. No network.
 Part 3, with --apk (the test app): devices of the catalogue launched, and every surface compared with what `apksim devices show` says of
-them, by check-device-identity.py's code.
+them, by check-device-identity.py's code; one of them, with the made list, as a model code nobody measured.
 """
 import argparse
 import concurrent.futures
@@ -36,6 +36,8 @@ MODEL = {"ro.product.brand", "ro.product.manufacturer", "ro.product.model", "ro.
          "ro.product.board", "ro.hardware", "ro.board.platform", "ro.soc.manufacturer", "ro.soc.model",
          "ro.product.first_api_level", "ro.build.type", "ro.build.tags", "dalvik.vm.heapstartsize", "dalvik.vm.heapgrowthlimit",
          "dalvik.vm.heapsize", "dalvik.vm.heapmaxfree", "hw.mem.kb", "hw.cpus", "hw.dpi", "hw.android"}
+# Launched with the made list: another model code of a device measured on the running release, so with no build of its own.
+OTHER_MODEL = "google/akita/Nobody's 8a"
 FAILED = []
 
 # Rows as Google's list has them. Devices of the catalogue, and the shapes that need a rule: a device with several model
@@ -43,7 +45,7 @@ FAILED = []
 LIST = [
     ("Samsung", "Galaxy A16", "a16", "SM-A165F"), ("Samsung", "Galaxy A16", "a16", "SM-A165M"),
     ("Samsung", "Galaxy A16 5G", "a16x", "SM-A166B"), ("Samsung", "Galaxy A16 5G", "a16x", "SM-A166P"),
-    ("Google", "Pixel 11 Pro", "grizzly", "Pixel 11 Pro"),
+    ("Google", "Pixel 11 Pro", "grizzly", "Pixel 11 Pro"), ("Google", "Pixel 8a", "akita", "Pixel 8a"), ("Google", "Pixel 8a", "akita", "Nobody's 8a"),
     ("Redmi", "Redmi Note 8", "ginkgo", "GINKGO"), ("Xiaomi", "Redmi Note 8", "ginkgo", "Redmi Note 8"),
     ("Lenovo", "Lenovo Idea Tab", "TB336FU", "TB336FU"), ("Google", "Nexus 6P", "angler", "Nexus 6P"),
     ("Samsung", "Galaxy Z Fold7", "q7q", "SM-F966B"), ("Samsung", "Galaxy Z Fold7", "q7q", "SM-F966U"),
@@ -255,6 +257,14 @@ def main():
     files()
     with tempfile.TemporaryDirectory(prefix="apksim-devices-") as work:
         command(pathlib.Path(work))
+        if o.apk and not o.device:
+            # No cache of the app's is made in the background: the folder is gone when this ends.
+            mine = {"APKSIM_HOME": os.path.join(work, "home"), "APKSIM_APK_AOT_AUTO": "0"}
+            before = {k: os.environ.get(k) for k in mine}
+            os.environ.update(mine)
+            launches(o.apk, [OTHER_MODEL])
+            for k, v in before.items():
+                os.environ.pop(k) if v is None else os.environ.update({k: v})
     if o.apk:
         launches(o.apk, o.device or LAUNCHED)
     sys.exit(1 if FAILED else 0)
