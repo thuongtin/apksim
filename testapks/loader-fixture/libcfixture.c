@@ -367,10 +367,27 @@ static const char *check_variadics(const char *dir) {
   int a = 0, b = 0;
   wchar_t word[16];
   if (swscanf(L"12 euro 0x1f", L"%d %15ls %x", &a, word, &b) != 3 || a != 12 || b != 31 || wcscmp(word, L"euro")) FAIL("swscanf read %d and %d", a, b);
+  // More conversions than registers: a UUID read byte by byte, with where it ended. Neither a suppressed one, nor a '%'
+  // that is text or belongs to a set takes an argument.
+  static const char uuid[] = "00112233-4455-6677-8899-aabbccddeeff";
+#define BYTES(b) &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &b[6], &b[7], &b[8], &b[9], &b[10], &b[11], &b[12], &b[13], &b[14], &b[15]
+#define HEX4 "%2hhx%2hhx-%2hhx%2hhx"
+#define UUID "%2hhx%2hhx" HEX4 "-" HEX4 "-%2hhx%2hhx%2hhx%2hhx%2hhx%2hhx"
+  unsigned char id[16] = {0}, again[16] = {0};
+  int end = 0;
+  if (sscanf(uuid, UUID "%n", BYTES(id), &end) != 16 || end != 36) FAIL("sscanf of a UUID ended at %d", end);
+  for (int i = 0; i < 16; i++) if (id[i] != i * 0x11) FAIL("sscanf of a UUID: byte %d is %02x", i, id[i]);
+  char set[8] = "";
+  if (sscanf("5% 6 ]%a 9", "%d%% %*d %[]%a] %d", &a, set, &b) != 3 || a != 5 || b != 9 || strcmp(set, "]%a")) FAIL("sscanf read %d, \"%s\" and %d", a, set, b);
   char path[512];
   snprintf(path, sizeof path, "%s/libcfixture.txt", dir);
   FILE *f = fopen(path, "w+e");
   if (!f) FAIL("fopen: errno %d", errno);
+  if (fputs(uuid, f) < 0) FAIL("fputs");
+  rewind(f);
+  end = 0;
+  if (fscanf(f, UUID "%n", BYTES(again), &end) != 16 || end != 36 || memcmp(id, again, sizeof id)) FAIL("fscanf of a UUID ended at %d", end);
+  if (freopen(path, "w+e", f) != f) FAIL("freopen: errno %d", errno);
   // Longer than any fixed buffer a formatter might use.
   static char big[9001];
   memset(big, 'b', 9000);
@@ -393,6 +410,19 @@ static const char *check_variadics(const char *dir) {
   unlink(path);
   errno = 0;
   if (execl("/no/such/program", "program", "one", "two", (char *)NULL) != -1 || errno != ENOENT) FAIL("execl: errno %d", errno);
+  return "ok";
+}
+
+// A Java method of 100 ints, called by JNI's variadic function: some Kotlin constructors take more.
+static const char *check_long_call(JNIEnv *env, jobject fixture) {
+  char signature[] = "(IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII)Z";
+  jclass c = (*env)->GetObjectClass(env, fixture);
+  jmethodID many = (*env)->GetStaticMethodID(env, c, "many", signature);
+  if (!many) FAIL("no many()");
+#define TEN(n) n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9
+  if (!(*env)->CallStaticBooleanMethod(env, c, many, TEN(0), TEN(10), TEN(20), TEN(30), TEN(40), TEN(50), TEN(60), TEN(70), TEN(80), TEN(90))) {
+    FAIL("a method of 100 arguments got others");
+  }
   return "ok";
 }
 
@@ -619,7 +649,6 @@ const char *check_own_memory(void);
 const char *check_walk(const char *dir);
 
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNIEnv *env, jobject self, jstring jname, jstring jdir) {
-  (void)self;
   const char *name = (*env)->GetStringUTFChars(env, jname, NULL), *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
   const char *r = !strcmp(name, "uname")          ? check_uname()
                   : !strcmp(name, "statfs")       ? check_statfs(dir)
@@ -632,6 +661,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "files")        ? check_files(dir)
                   : !strcmp(name, "signals")      ? check_signals()
                   : !strcmp(name, "variadics")    ? check_variadics(dir)
+                  : !strcmp(name, "longCall")     ? check_long_call(env, self)
                   : !strcmp(name, "wideText")     ? check_wide_text()
                   : !strcmp(name, "numbers")      ? check_numbers()
                   : !strcmp(name, "locale")       ? check_locale()

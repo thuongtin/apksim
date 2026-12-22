@@ -102,7 +102,7 @@ static void fill_args(jmethodID mid, AVaList *v, jvalue *out, int max) {
   (*jvmti)->Deallocate(jvmti, (unsigned char *)sig);
 }
 
-#define MAX_ARGS 64
+#define MAX_ARGS 255  // the most a class file's method takes: a constructor of a big data class passed 64
 
 // Entered from the assembly stub for calls made by ELF code. Returns the integer result; a floating
 // result is written back into the saved q0, which the stub restores.
