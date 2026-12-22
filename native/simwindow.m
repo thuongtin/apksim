@@ -859,8 +859,11 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeOpen(JNIEnv *env, jclass 
   });
 }
 
-JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jclass c, jobject buffer) {
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jclass c, jobject buffer, jint w, jint h) {
   uint8_t *src = (*env)->GetDirectBufferAddress(env, buffer);
+  // The frame's own size, never the window's: a frame smaller than the surface was read past its end (the Galaxy A56's,
+  // 1078x2338 in a 1080x2340 window).
+  if (!src || w <= 0 || h <= 0 || (*env)->GetDirectBufferCapacity(env, buffer) < (jlong)w * h * 4) return;
   IOSurfaceRef s = surfaces[nextSurface];
   nextSurface = (nextSurface + 1) % SURFACES;
   IOSurfaceLock(s, 0, NULL);
@@ -868,10 +871,15 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jcla
   uint8_t *dst = IOSurfaceGetBaseAddress(s);
   size_t stride = IOSurfaceGetBytesPerRow(s);
   size_t row = devW * 4;
-  if (stride == row) {
+  if (w == devW && h == devH && stride == row) {
     memcpy(dst, src, row * devH);
   } else {
-    for (int y = 0; y < devH; y++) memcpy(dst + y * stride, src + y * row, row);
+    size_t shown = MIN(w, devW) * 4;
+    for (int y = 0; y < devH; y++) {
+      size_t n = y < h ? shown : 0;
+      if (n) memcpy(dst + y * stride, src + y * (size_t)w * 4, n);
+      memset(dst + y * stride + n, 0, row - n);
+    }
   }
   IOSurfaceUnlock(s, 0, NULL);
   if (recWriter) recordFrame(s);

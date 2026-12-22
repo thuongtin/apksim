@@ -131,6 +131,21 @@ record Device(String name, String kind, int widthDp, int heightDp, float density
     return new Device(name, kind, wDp, hDp, density);
   }
 
+  /** The device turned a quarter: its size swapped, in dp and in pixels. */
+  Device turned() {
+    return new Device(name, kind, heightDp, widthDp, density, exactHeightPx, exactWidthPx);
+  }
+
+  /**
+   * This device with a display of about {@code pxW} x {@code pxH}: its own size, either way up, keeps its own pixels,
+   * and any other is whole dp (a dragged window, `size`).
+   */
+  Device sized(int pxW, int pxH) {
+    if (pxW == widthPx() && pxH == heightPx()) return this;
+    if (pxW == heightPx() && pxH == widthPx()) return turned();
+    return withSize(Math.max(160, Math.round(pxW / density)), Math.max(160, Math.round(pxH / density)));
+  }
+
   // A WxHpx@Ndpi device keeps the pixels it was given: its dp rounds, and the window must be the display's size.
   int widthPx() {
     return exactWidthPx > 0 ? exactWidthPx : Math.round(widthDp * density);

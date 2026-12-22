@@ -362,7 +362,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (System.getProperty("apksim.instrument") == null) return;
       SystemLimits.applicationStarted();
       AppCallbacks.carryOver(RuntimeEnvironment.getApplication());  // its startup is over: what it replaced goes
-      RuntimeEnvironment.setQualifiers(System.getProperty("apksim.qualifiers"));
+      DisplayPixels.setQualifiers(System.getProperty("apksim.qualifiers"), Device.current().widthPx(), Device.current().heightPx());
       Device.configured = true;
       SlotDevice.afterTestQualifiers();  // that reset a --setting system:font_scale onCreate had seen
       SystemBars.testSetUp();  // no system bars, as before, unless --status-bar/--nav-bar ask for them

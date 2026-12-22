@@ -214,7 +214,8 @@ first and the file, plus typed values (Global putInt, Secure putLong, System put
 typed getters: the slot keeps text, as Android's provider does, and the getters parse it) (`scripts/slot-check.sh`
 drives it across launches, and checks `adb shell settings get` when adb is on PATH).
 `apksim://uimode` opens `UiModeActivity`: UiModeManager's type and night mode and the device's touch screen and navigation, as
-Application.onCreate saw them and now, with the app's own `setNightMode` ("Night"); the end of `scripts/slot-check.sh` drives it.
+Application.onCreate saw them and now, with the app's own `setNightMode` ("Night"); the end of `scripts/slot-check.sh` drives it. "display now:" is
+the display's size in pixels as DisplayMetrics, Display.getRealSize and WindowMetrics have it (`scripts/display-size-check.py`).
 `apksim://camera[?mode=compatible]` opens `CameraActivity`: CameraX's Preview in a PreviewView (a SurfaceView; `compatible`:
 a TextureView) and an ImageAnalysis on the front camera, "camera: N frames, 640x480 YUV, rotation 270"; `?size=1440x1080`
 binds the Preview alone to exactly that size (FALLBACK_RULE_NONE: "camera: preview 1440x1080"), `?analysis=WxH` the analysis; the Settings

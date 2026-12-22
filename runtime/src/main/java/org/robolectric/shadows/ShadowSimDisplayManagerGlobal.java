@@ -23,6 +23,31 @@ public class ShadowSimDisplayManagerGlobal extends ShadowDisplayManagerGlobal {
   /** The screen's luminance in nits, as the emulator's SDR screen says. */
   private static final float LUMINANCE = 500f;
 
+  /** The default display's size while {@link #withPixels} runs, else null. Main thread only, as changeDisplay is. */
+  private static int[] pixels;
+
+  /**
+   * Runs {@code change}, in which every size Robolectric works out for the default display from its dp, cut to whole
+   * pixels, is the device's own instead: a Galaxy A56 has 1080x2340 px, and 411x891 dp at 420 dpi is 1078x2338. Only
+   * sizes that differ by the rounding ({@link #sameSize}): another size (a portrait default on the way to a landscape
+   * display) is not this one.
+   */
+  public static void withPixels(int width, int height, Runnable change) {
+    int[] outer = pixels;
+    pixels = new int[] {width, height};
+    try {
+      change.run();
+    } finally {
+      pixels = outer;
+    }
+  }
+
+  /** Whether w x h is width x height but for the rounding of px to dp (half a dp) and back (less than a pixel). */
+  public static boolean sameSize(int w, int h, int width, int height, float density) {
+    float most = density / 2 + 1;
+    return Math.abs(w - width) <= most && Math.abs(h - height) <= most;
+  }
+
   @Override
   int addDisplay(DisplayInfo info) {
     if (getNextDisplayId() == Display.DEFAULT_DISPLAY) {
@@ -36,8 +61,28 @@ public class ShadowSimDisplayManagerGlobal extends ShadowDisplayManagerGlobal {
 
   @Override
   void changeDisplay(int displayId, DisplayInfo info) {
-    if (info != null) complete(info);
+    if (info != null) {
+      if (pixels != null && displayId == Display.DEFAULT_DISPLAY) size(info, pixels[0], pixels[1]);
+      complete(info);
+    }
     super.changeDisplay(displayId, info);
+  }
+
+  private static void size(DisplayInfo info, int width, int height) {
+    int w = info.logicalWidth, h = info.logicalHeight;
+    if (w == width && h == height || !sameSize(w, h, width, height, info.logicalDensityDpi / 160f)) return;
+    Display.Mode[] modes = info.supportedModes;
+    if (modes != null && modes.length == 1 && modes[0].getPhysicalWidth() == w && modes[0].getPhysicalHeight() == h) {
+      info.supportedModes = new Display.Mode[] {
+          new Display.Mode(modes[0].getModeId(), width, height, modes[0].getRefreshRate())};
+    }
+    // As Robolectric's createDisplayInfo fills them: the app's part is the whole display, and the nominal sizes its sides.
+    info.appWidth = width;
+    info.appHeight = height;
+    info.smallestNominalAppWidth = info.smallestNominalAppHeight = Math.min(width, height);
+    info.largestNominalAppWidth = info.largestNominalAppHeight = Math.max(width, height);
+    info.logicalWidth = width;
+    info.logicalHeight = height;
   }
 
   private static void complete(DisplayInfo info) {

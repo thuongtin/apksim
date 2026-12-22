@@ -6,6 +6,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 ## Code notes
 - `Storage`: per-PID scratch under `work/tmp` (swept on next launch) and persistent app data under
   `work/cache/data/<pkg>/default` (or `instance-N` when several run); `--fresh` empties the slot it takes first.
+  `--data-slots NAME` takes the first free of NAME-0, NAME-1... instead; `--data-slot NAME` (`Storage.namedSlot`) that slot and
+  no other, for a caller that keeps an instance of its own: when a running instance holds it (its `.lock`), the launch ends with
+  12 before the app starts and before `--fresh`, rather than run on another slot's data. The launcher checks the name (lower-case
+  letters, digits and single dashes, 40 at most: it becomes a folder), warm launches honour it, and either option makes the
+  instance print `[apksim] data slot DIR pid PID`. Checked by `scripts/data-slot-check.sh`.
   `work/` is a checkout's state folder; an installed release's is `~/Library/Application Support/apksim` (a space in
   the path; launch.md "State folders"), and data slots and their `.device/` folders are under its `cache/data` the same way.
   `SlotDevice`: what a device keeps outside the app's data, beside the slot in `<slot>.device/`, taken with the slot

@@ -148,9 +148,12 @@ final class Storage {
   /**
    * The persistent data directory for this instance: the first free of default, instance-1, ... or, with
    * {@code --data-slots NAME} (apksim serve), of NAME-0, NAME-1, ..., which an ordinary launch never takes, so a
-   * served session's --fresh never empties the owner's own data.
+   * served session's --fresh never empties the owner's own data. With {@code --data-slot NAME}, that slot and no other:
+   * a launch that finds it held ends (status {@link Exits#SLOT_HELD}) rather than run on another's data.
    */
   static Path dataDir(Path root, String pkg) throws IOException {
+    String one = System.getProperty("apksim.dataSlot");
+    if (one != null) return namedSlot(root, pkg, one);
     String name = System.getProperty("apksim.dataSlots");
     if (name != null && !name.matches("[a-z][a-z0-9]{0,15}")) throw new IOException("bad --data-slots name: " + name);
     // An app that restarted its process comes back in the slot it left (Restarts), and in no other: the instance that
@@ -159,37 +162,62 @@ final class Storage {
     if (kept != null) {
       boolean ours = name != null ? kept.startsWith(name + "-") : kept.equals("default") || kept.startsWith("instance-");
       if (!ours) throw new IOException("the restarted app's data slot " + kept + " is not one of this launch's");
-      Path dir = root.resolve("data").resolve(pkg).resolve(kept);
-      Files.createDirectories(dir);
-      for (long until = System.nanoTime() + 10_000_000_000L; ; ) {
-        FileChannel lock = FileChannel.open(dir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        FileLock l = lock.tryLock();
-        if (l != null) {
-          held = l;
-          heldSlot = kept;
-          return dir;
-        }
-        lock.close();
-        if (System.nanoTime() > until) throw new IOException("the restarted app's data slot " + kept + " is still held");
-        try {
-          Thread.sleep(50);
-        } catch (InterruptedException e) {
-          throw new IOException("interrupted waiting for the data slot " + kept);
-        }
-      }
+      return awaitSlot(root, pkg, kept);
     }
     for (int slot = 0; ; slot++) {
       String slotName = name != null ? name + "-" + slot : slot == 0 ? "default" : "instance-" + slot;
-      Path dir = root.resolve("data").resolve(pkg).resolve(slotName);
-      Files.createDirectories(dir);
-      FileChannel lock = FileChannel.open(dir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-      FileLock l = lock.tryLock();
-      if (l != null) {
-        held = l;
-        heldSlot = slotName;
-        return dir;
-      }
-      lock.close();
+      Path dir = takeSlot(root, pkg, slotName);
+      if (dir != null) return dir;
     }
+  }
+
+  /** A data slot's name: lower-case words and numbers joined by "-" (default, instance-2, serve-0, mgr-4f2c). */
+  static boolean slotName(String s) {
+    return s.length() <= 40 && s.matches("[a-z][a-z0-9]*(-[a-z0-9]+)*");
+  }
+
+  /** The slot --data-slot names: at once, or when the app restarted its process, once the instance that held it ended. */
+  private static Path namedSlot(Path root, String pkg, String name) throws IOException {
+    if (!slotName(name)) throw new IOException("bad --data-slot name: " + name);  // the launcher has checked it
+    String kept = Restarts.slot();
+    if (kept != null) {
+      if (!kept.equals(name)) throw new IOException("the restarted app's data slot " + kept + " is not this launch's (" + name + ")");
+      return awaitSlot(root, pkg, name);
+    }
+    Path dir = takeSlot(root, pkg, name);
+    if (dir != null) return dir;
+    Exits.log(Exits.SLOT_HELD, "the data slot " + name + " of " + pkg + " is in use by a running instance (--data-slot)");
+    deleteScratch();
+    Standby.halt(Exits.SLOT_HELD);
+    throw new IllegalStateException();  // not reached
+  }
+
+  /** Waits up to 10 s for a slot the instance that restarts is letting go of. */
+  private static Path awaitSlot(Path root, String pkg, String name) throws IOException {
+    for (long until = System.nanoTime() + 10_000_000_000L; ; ) {
+      Path dir = takeSlot(root, pkg, name);
+      if (dir != null) return dir;
+      if (System.nanoTime() > until) throw new IOException("the restarted app's data slot " + name + " is still held");
+      try {
+        Thread.sleep(50);
+      } catch (InterruptedException e) {
+        throw new IOException("interrupted waiting for the data slot " + name);
+      }
+    }
+  }
+
+  /** Takes a data slot, made if need be, or null while another instance holds it. */
+  private static Path takeSlot(Path root, String pkg, String name) throws IOException {
+    Path dir = root.resolve("data").resolve(pkg).resolve(name);
+    Files.createDirectories(dir);
+    FileChannel lock = FileChannel.open(dir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+    FileLock l = lock.tryLock();
+    if (l == null) {
+      lock.close();
+      return null;
+    }
+    held = l;
+    heldSlot = name;
+    return dir;
   }
 }

@@ -93,7 +93,7 @@ final class HwRenderer {
       long t1 = System.nanoTime();
       Image next = reader.acquireNextImage();
       if (next != null) {
-        SimWindow.present(next.getPlanes()[0].getBuffer());
+        SimWindow.present(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         if (FrameStream.active()) FrameStream.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         if (SharedSurface.active()) SharedSurface.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         if (FlightRecorder.screen) FlightRecorder.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());

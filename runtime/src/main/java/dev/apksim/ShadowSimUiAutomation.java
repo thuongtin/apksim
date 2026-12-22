@@ -624,7 +624,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
         if (decor != null && decor.getVisibility() == View.VISIBLE) shown.add(c);
       }
       // Robolectric's instrumentation recreates the activities ActivityScenario launched here, itself.
-      RuntimeEnvironment.setQualifiers("+w" + Math.round(w / d) + "dp-h" + Math.round(h / d) + "dp-" + (w > h ? "land" : "port"));
+      DisplayPixels.setQualifiers("+w" + Math.round(w / d) + "dp-h" + Math.round(h / d) + "dp-" + (w > h ? "land" : "port"), w, h);
       shadowOf(display).setRotation(rotation);
       Configuration config = new Configuration(app.getResources().getConfiguration());
       int changed = before.diff(config);

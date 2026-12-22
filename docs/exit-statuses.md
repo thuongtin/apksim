@@ -10,6 +10,7 @@ so a script or a CI job can tell a finished run from a crashed one from a hung o
 | 2 | A bad command line, a bad `--sysfs` or `--health` value, an APK that cannot be read, or a replay that could not start | the launcher or `Main`, before the app runs |
 | 10 | The app crashed: an uncaught exception, `FATAL EXCEPTION` above the line, as on a device | `Crashes` |
 | **11** | **The main thread stopped answering** (`--anr-timeout`, below) | the watchdog; every thread's stack is under the line |
+| 12 | The data slot `--data-slot NAME` names is in use by a running instance: the app did not start, and nothing in the slot was touched | `Storage` |
 | **124** | **The run lasted longer than `--timeout SEC`** (the status `timeout(1)` gives) | the watchdog; the main thread's stack is under the line |
 | 130 | The launcher's client went away: Ctrl-C, its terminal closed, or it was killed | a warm launch's client |
 | 134 | A native crash (a JVM fatal error or a library's abort): `[apksim] exit 134: native crash: SIGNAL in LIBRARY+OFFSET`, or `native crash: stack overflow (SIGNAL) in ...` when native code ran out of stack | `--crash-summary`, from the JVM's crash handler |

@@ -3,7 +3,7 @@
 # channel (switch to Trips, rename a trip in SQLite, check the list changed), and `--activity`. With UISERVER_APK (the test app
 # project's uiserver module) and adb on the PATH, also the adb device as a tool's on-device server uses it
 # (scripts/adb-check.py). Then the network check (scripts/network-check.sh), what a data slot keeps across launches
-# (scripts/slot-check.sh), an APK pair's caches filled ahead (scripts/class-cache-fill-check.sh), the per-APK cache folder staying bounded (scripts/apk-cache-check.sh), screenshot tests on a small matrix
+# (scripts/slot-check.sh) and a named one (scripts/data-slot-check.sh), an APK pair's caches filled ahead (scripts/class-cache-fill-check.sh), the per-APK cache folder staying bounded (scripts/apk-cache-check.sh), screenshot tests on a small matrix
 # (scripts/snapshot.py): goldens recorded, matched on a rerun, and a changed screen caught, and `apksim serve` in the
 # image, driven as a browser tab would (scripts/serve-check.py). The crawler (scripts/crawl-check.py) explores the test app's screens. Screens, logs and snapshot reports go to OUT.
 #   scripts/ci-smoke.sh IMAGE APK OUT [UISERVER_APK]
@@ -920,6 +920,9 @@ if part device; then
 device_slot() {
   # A data slot's /sdcard and Settings values across launches, a container each, the app data on a shared volume.
   SLOTCHECK_PORT=7480 "$ROOT/scripts/slot-check.sh" "$APK" "$OUT/slot" "$IMAGE"
+  # --data-slot: the named slot and no other, two instances in one container (a held slot is a file lock).
+  docker run --rm --init --platform "$PLATFORM" -v "$OUT/slot:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint bash "$IMAGE" \
+    /checks/data-slot-check.sh /opt/apksim/work app.apk apksim
   # The pair's caches filled ahead (apksim --prepare) and the packs processes started together share, when the
   # androidTest APK was built beside the APK.
   local tests; tests="$(dirname "$APK")/../androidTest/debug/app-debug-androidTest.apk"
@@ -1071,6 +1074,9 @@ crawl_lane_evidence_skin() {
   # A skin drawn around the screen (docs/skins.md "Drawing"): the cutout and rounded corners the app is told, shot --skin's
   # pixels, a rotation turning both, skin off and an unknown skin refused (the window's clicks are Mac only: --window there).
   python3 "$ROOT/scripts/skin-window-check.py" "$APK" --docker "$IMAGE" --out "$OUT/skin" --port 7498 | tee "$OUT/skin-check.log"
+
+  # Displays whose dp do not come out in whole pixels: the app, the renderer and `device` agree on the size.
+  python3 "$ROOT/scripts/display-size-check.py" "$APK" --docker "$IMAGE" --out "$OUT/display-size" --port 7499 | tee "$OUT/display-size-check.log"
 }
 run_lanes "crawl::crawl_lane_main" "evidence-skin::crawl_lane_evidence_skin"
 fi  # crawl

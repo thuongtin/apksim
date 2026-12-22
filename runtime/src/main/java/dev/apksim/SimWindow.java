@@ -147,11 +147,12 @@ final class SimWindow {
     // Nothing else reads the window's events in a test run: drain them. The window cannot be resized by its edges
     // (nativeOpenFixed), and its menu's zoom is Cocoa's alone, so nothing here waits on Cocoa.
     while (nativePoll(SLOT) != 0) {}
-    nativePresent(viewerPixels);
+    nativePresent(viewerPixels, viewerW, viewerH);
   }
 
-  static void present(ByteBuffer rgba) {
-    if (!headless) nativePresent(rgba);
+  /** Shows a frame of w x h pixels: the display's size, but for a frame drawn just before the display changed it. */
+  static void present(ByteBuffer rgba, int w, int h) {
+    if (!headless) nativePresent(rgba, w, h);
     if (MjpegRecorder.recording()) MjpegRecorder.frame(rgba);
   }
 
@@ -417,7 +418,7 @@ final class SimWindow {
 
   private static native String nativeWindowState();
 
-  private static native void nativePresent(ByteBuffer rgba);
+  private static native void nativePresent(ByteBuffer rgba, int w, int h);
 
   private static native int nativePoll(float[] out);
 

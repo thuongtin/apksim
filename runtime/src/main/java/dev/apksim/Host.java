@@ -186,7 +186,7 @@ public class Host {
     Timing.mark("framework-ready");
     AdbServer.frameworkReady();
     ThreadQos.ui();
-    RuntimeEnvironment.setQualifiers(System.getProperty("apksim.qualifiers"));
+    DisplayPixels.setQualifiers(System.getProperty("apksim.qualifiers"), Device.current().widthPx(), Device.current().heightPx());
     DeviceControls.applyLaunchOptions();
     // By default Robolectric's vsync fires at once and advances the clock itself, which suits tests but
     // spins forever inside the looper on any endless animation. Paused mode fires only when the clock
@@ -1507,7 +1507,7 @@ public class Host {
     dataDir = data;
     // apksim serve learns the slot from here (not from `stats`, which waits for the activity to start): it empties the
     // slot when the session ends, even if the app never got that far.
-    if (System.getProperty("apksim.dataSlots") != null) {
+    if (System.getProperty("apksim.dataSlots") != null || System.getProperty("apksim.dataSlot") != null) {
       System.err.println("[apksim] data slot " + data + " pid " + ProcessHandle.current().pid());
     }
     Path link = RuntimeEnvironment.getTempDirectory().getBasePath().resolve(pkg + "-dataDir");

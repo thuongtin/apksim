@@ -1002,7 +1002,7 @@ final class DeviceControls {
     ByteBuffer screen = placeholder(why);
     // A tab that has the bars' Home button sees where it went (a touch there brings the app back, as in the window).
     if (FrameStream.drawsBars()) FrameStream.frame(screen, w, h);
-    SimWindow.present(screen);
+    SimWindow.present(screen, w, h);
     return "ok";
   }
 
@@ -1243,14 +1243,14 @@ final class DeviceControls {
     int nw = h;
     int nh = w;
     float d = app.getResources().getDisplayMetrics().density;
-    RuntimeEnvironment.setQualifiers("+w" + Math.round(nw / d) + "dp-h" + Math.round(nh / d) + "dp-" + (nw > nh ? "land" : "port"));
+    DisplayPixels.setQualifiers("+w" + Math.round(nw / d) + "dp-h" + Math.round(nh / d) + "dp-" + (nw > nh ? "land" : "port"), nw, nh);
     org.robolectric.shadows.ShadowDisplay display = org.robolectric.Shadows.shadowOf(
         app.getSystemService(android.view.WindowManager.class).getDefaultDisplay());
     display.setRotation(rotation);
     w = nw;
     h = nh;
     resizer.resize(nw, nh, false);
-    Device.setCurrent(Device.current().withSize(Math.round(nw / d), Math.round(nh / d)));
+    Device.setCurrent(Device.current().sized(nw, nh));
     SkinShape.rotation = rotation;
     if (Skinning.current() != null) skinChanged();  // the frame turns with the display, and the cutout with it
     String r = configurationChanged(before);
@@ -1300,11 +1300,8 @@ final class DeviceControls {
    * configuration change, as on a resizable emulator or a device in a freeform window.
    */
   private String reshape(Device to, int pxW, int pxH, boolean newDevice, Configuration before) {
-    float d = to.density();
-    int wDp = Math.max(160, Math.round(pxW / d));
-    int hDp = Math.max(160, Math.round(pxH / d));
     Device was = Device.current();
-    Device now = to.withSize(wDp, hDp);
+    Device now = to.sized(pxW, pxH);
     if (!newDevice && now.equals(was) && pxW == w && pxH == h) {
       // The window snaps back to the display's size in whole dp, and the frame is drawn again into the new surfaces.
       resizer.resize(w, h, false);
@@ -1313,7 +1310,7 @@ final class DeviceControls {
     }
     if (recording != null) run(new String[] {"record", "stop"});  // a movie keeps one frame size
     float fontScale = app.getResources().getConfiguration().fontScale;
-    RuntimeEnvironment.setQualifiers(now.withQualifiers(RuntimeEnvironment.getQualifiers()));
+    DisplayPixels.setQualifiers(now.withQualifiers(RuntimeEnvironment.getQualifiers()), now.widthPx(), now.heightPx());
     if (fontScale != 1f) RuntimeEnvironment.setFontScale(fontScale);  // not a qualifier: a full string resets it
     if (newDevice) {
       rotation = 0;
@@ -1483,8 +1480,11 @@ final class DeviceControls {
    */
   private static void overlayQualifiers(String q) {
     int rotation = app().getSystemService(android.view.WindowManager.class).getDefaultDisplay().getRotation();
-    RuntimeEnvironment.setQualifiers(q);
-    org.robolectric.shadows.ShadowDisplayManager.changeDisplay(android.view.Display.DEFAULT_DISPLAY, RuntimeEnvironment.getQualifiers());
+    android.util.DisplayMetrics m = app().getResources().getDisplayMetrics();
+    DisplayPixels.change(m.widthPixels, m.heightPixels, () -> {
+      RuntimeEnvironment.setQualifiers(q);
+      org.robolectric.shadows.ShadowDisplayManager.changeDisplay(android.view.Display.DEFAULT_DISPLAY, RuntimeEnvironment.getQualifiers());
+    });
     org.robolectric.Shadows.shadowOf(app().getSystemService(android.view.WindowManager.class).getDefaultDisplay()).setRotation(rotation);
   }
 

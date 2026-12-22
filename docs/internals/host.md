@@ -235,7 +235,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   so Timing counts from the restart). No shutdown hooks run on either path: what they would save is flushed first
   (`SlotDevice`, `ClassCache`, `Net`). STATE is `slot=NAME;control=PORT;at=X:Y;shown=1;float=on|off;times=T1:T2` (the launcher passes
   `APKSIM_RESTART` on only if it is made of `[a-z0-9=;:.-]`): `Storage.dataDir` takes exactly that slot (waiting up to
-  10 s for its lock, and refusing one outside the launch's `--data-slots` name), `Host` skips `--fresh`, `SlotDevice`
+  10 s for its lock, and refusing one outside the launch's `--data-slots` name or other than its `--data-slot`), `Host` skips `--fresh`, `SlotDevice`
   the `--sdcard-file` and `--setting` seeds (not `--data-file`, written again), `LaunchBroadcasts` its broadcasts, `AppInfo` `--activity`, `Main` binds the
   kept control port for `--control auto` (any port if it was taken meanwhile) and `SimWindow` opens at the old content
   origin (`nativeRestartPlacement` and `nativeSetOpenOrigin`, subject to screen limits. Only a visible canvas
@@ -273,6 +273,15 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   as the window's root insets, hidden bars too (`ShadowSimWindowMetricsController`, `SystemBars.into`): Robolectric's window
   manager leaves them empty from API 33 on. Made only when an app asks for the insets; other displays have none. A test
   run has no bars, so none there either (`DisplayDetailsTest`).
+- The display's size in pixels is `Device.widthPx`/`heightPx`, for the app, the renderer and the window alike. Qualifiers have
+  whole dp, and Robolectric's display is those times the density, cut: a Galaxy A56 (1080x2340 px, 411x891 dp at 420 dpi) was
+  1078x2338 to the app, and `nativePresent` copied 1080x2340 pixels out of its frame, reading past the buffer's end: every
+  windowed launch ended in a SIGSEGV (headless ones ran, at the wrong size). A custom `411x891@2.625` rounds to 1079 and did the
+  same. Every change of the default display's qualifiers now goes through `DisplayPixels` with the size it is to have:
+  `ShadowSimDisplayManagerGlobal.withPixels` puts it in the DisplayInfo, and the resources' metrics and WindowConfiguration
+  bounds (WindowMetrics) are corrected after, only where they differ by the rounding. `nativePresent` also takes the frame's own
+  size and copies no more than it has. Checked: `scripts/display-size-check.py`, headless in CI and `--window` on a Mac. Not
+  done: Application.onCreate still sees Robolectric's own default display, whatever the device.
 - The default display's DisplayInfo (`org.robolectric.shadows.ShadowSimDisplayManagerGlobal`, in Robolectric's package
   because `addDisplay` and `changeDisplay` are package-private): mode id 1 (0 means "no preference" in
   `preferredDisplayModeId`), HDR capabilities with no HDR type, type INTERNAL, FLAG_SECURE, FLAG_SUPPORTS_PROTECTED_BUFFERS and

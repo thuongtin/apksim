@@ -34,6 +34,9 @@ public final class Exits {
   /** The status a halt by SIGKILL gives the launcher's shell. */
   static final int KILLED = 137;
 
+  /** The status of a launch whose --data-slot another instance holds: the app never started. */
+  static final int SLOT_HELD = 12;
+
   /** The last finish call per activity: its name and the stack that made it. Main thread only, as finish is. */
   private static final java.util.Map<Activity, Throwable> FINISHED_BY = new java.util.WeakHashMap<>();
 
