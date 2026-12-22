@@ -8,7 +8,8 @@
   - `FUTEX_WAKE_BITSET` for all bits wakes one waiter when asked for one, and every waiter when asked for more. For some
     of the bits it wakes every waiter, because the bits a thread waits for are not kept. No bits
     is EINVAL, for both operations.
-  - `FUTEX_WAIT_BITSET` reads the deadline's clock again at least every 5 s of its wait.
+  - `FUTEX_WAIT_BITSET` reads the deadline's clock again after 5 s of its wait when 6 s or more are left, so it never waits
+    6 s without a look.
 - Touches:
   - Upstream files changed:
     - `native/rawsyscalls.c`: `futex`

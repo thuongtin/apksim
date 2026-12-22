@@ -788,7 +788,7 @@ class NativeLoaderTest {
 
   @Test fun rawFutexesWaitAndWake() = raw("futex")
 
-  // Takes 5.3 s: the shim reads a far deadline's clock again every 5 s, and must not end the wait there.
+  // Takes 7 s: the shim reads a far deadline's clock again after 5 s, and must not end the wait there.
   @Test fun aRawFutexWaitGoesOnToAFarDeadline() = raw("futexFar")
 
   @Test fun rawFileCallsAnswerAsTheKernel() = raw("files")
