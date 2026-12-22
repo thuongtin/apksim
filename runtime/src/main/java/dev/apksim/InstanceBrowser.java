@@ -181,11 +181,16 @@ public final class InstanceBrowser {
 
   /** Why this instance has no browser of its own, for the user, or null when it has one. Takes ~10 ms. Any thread. */
   public static String unavailableReason() {
-    if (!HostOs.MAC) return "an instance's own browser needs a Mac";
+    return unavailableReason("window", "an instance's own browser");
+  }
+
+  /** The same for either of the helper's engines ({@link WebViews}): KIND is {@code window} or {@code webview}. */
+  static String unavailableReason(String kind, String what) {
+    if (!HostOs.MAC) return what + " needs a Mac";
     if (!Files.isExecutable(program())) return "this apksim has no " + program().getFileName();
     if (Host.dataDir() == null || SlotDevice.currentDir() == null) return "no data slot (a test run)";
     try {
-      Process p = new ProcessBuilder(program().toString(), "status").redirectError(ProcessBuilder.Redirect.DISCARD).start();
+      Process p = new ProcessBuilder(program().toString(), "status", kind).redirectError(ProcessBuilder.Redirect.DISCARD).start();
       p.getOutputStream().close();
       String said = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
       return switch (said) {
@@ -212,18 +217,27 @@ public final class InstanceBrowser {
     return p == null || p.isEmpty() ? null : p;
   }
 
+  /** The helper's command line for this slot's engine of KIND, with the proxy. */
+  static List<String> command(String kind) throws IOException {
+    Path slot = Host.dataDir();
+    Path device = SlotDevice.currentDir();
+    if (!HostOs.MAC || !Files.isExecutable(program()) || slot == null || device == null) {
+      throw new IOException(unavailableReason(kind, "an instance's own browser"));
+    }
+    List<String> cmd = new ArrayList<>(List.of(program().toString(), kind,
+        Path.of(System.getProperty("apksim.cacheRoot")).toAbsolutePath().getParent().toString(),
+        System.getProperty("apksim.package"), slot.getFileName().toString(), profileId(device)));
+    if (proxy() != null) cmd.addAll(List.of("--proxy", proxy()));
+    return cmd;
+  }
+
   private static void start() {
     String why = null;
     try {
-      Path slot = Host.dataDir();
-      Path device = SlotDevice.currentDir();
-      if (!HostOs.MAC || !Files.isExecutable(program()) || slot == null || device == null) {
+      if (!HostOs.MAC || !Files.isExecutable(program()) || Host.dataDir() == null || SlotDevice.currentDir() == null) {
         why = unavailableReason();
       } else {
-        List<String> cmd = new ArrayList<>(List.of(program().toString(), "window",
-            Path.of(System.getProperty("apksim.cacheRoot")).toAbsolutePath().getParent().toString(),
-            System.getProperty("apksim.package"), slot.getFileName().toString(), profileId(device)));
-        if (proxy() != null) cmd.addAll(List.of("--proxy", proxy()));
+        List<String> cmd = command("window");
         if (SimWindow.isHeadless()) cmd.add("--headless");
         else if (!"canvas".equals(System.getProperty("apksim.window", "canvas"))) cmd.add("--background");
         Process p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -241,7 +255,7 @@ public final class InstanceBrowser {
   }
 
   /** The slot's browser profile's name, kept with the slot: a slot that was emptied has a new, empty profile. */
-  private static String profileId(Path device) throws IOException {
+  private static synchronized String profileId(Path device) throws IOException {
     Path f = device.resolve("browser-profile");
     if (Files.exists(f)) {
       String id = Files.readString(f).trim();

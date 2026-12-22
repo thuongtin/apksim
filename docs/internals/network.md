@@ -15,7 +15,8 @@ of `UNSUPPORTED` while keeping `getAndSetThreadStatsTag` shared with Robolectric
 `ShadowSimCookieManager` (extending `android.webkit.RoboCookieManager`) implements RFC 6265 `Domain`, `Path`,
 `Expires`, `Max-Age`, and `Secure` rules, defaults `acceptCookie()` to `true`, reports accurate booleans to
 `removeAllCookies`/`removeSessionCookies` callbacks, and persists non-session cookies to `dataDir/apksim-cookies.tsv`
-on `flush()` (`CookieManagerTest`).
+on `flush()` (`CookieManagerTest`). While a WebView's engine runs, the cookies are in that engine and the class asks it;
+the file is the truth between runs (browser.md "WebView").
 
 ## Network (record, replay, conditions)
 docs/network.md is the spec. `--network record FILE` captures every HTTP(S) exchange into a HAR (bodies, headers,

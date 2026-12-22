@@ -94,7 +94,7 @@ final class InstallState {
     ((org.robolectric.shadows.ShadowApplication) org.robolectric.shadow.api.Shadow.extract(app))
         .grantPermissions("android.permission.INTERNET");
     MediaStoreProvider.install(app);  // attaching a provider starts AppOpsManager (~9 ms); reset before the launch
-    standInWebView(app);  // loads ShadowWebView and the addPackage path before the hand-off; reset before the launch
+    standInWebView(app);  // loads WebView's shadow and the addPackage path before the hand-off; reset before the launch
   }
 
   /** The stand-in browser's package: what resolves a web link, as a device with Chrome does. */
@@ -173,9 +173,10 @@ final class InstallState {
    * The WebView provider's package, as a Google APIs emulator image has one (com.google.android.webview; the AOSP-only
    * images have com.android.webview instead). The comparison AVDs are Google APIs images and the stand-in browser is
    * Chrome, so the provider is Google's. Apps read its version at startup for diagnostics and crash reports, from
-   * WebView.getCurrentWebViewPackage() (Robolectric's ShadowWebView answers null until told) and then from
+   * WebView.getCurrentWebViewPackage() (the framework's own is null until a WebView package is loaded) and then from
    * getPackageInfo; both had nothing, and an app whose startup did not catch the NameNotFoundException stopped there
-   * (issue 874). Only the package: no WebView code runs, and apksim's WebView remains Robolectric's.
+   * (issue 874). Only the package: none of its code runs, and
+   * a page is drawn by the engine of dev.apksim.web, whose own version is in the user agent.
    */
   private static void standInWebView(Application app) {
     try {
@@ -197,7 +198,7 @@ final class InstallState {
         org.robolectric.Shadows.shadowOf(pm).addPackage(pi);
         pi = pm.getPackageInfo(WEBVIEW, 0);
       }
-      org.robolectric.shadows.ShadowWebView.setCurrentWebViewPackage(pi);
+      dev.apksim.web.WebShadows.ShadowSimWebView.setCurrentWebViewPackage(pi);
     } catch (Exception | Error e) {
       System.err.println("[apksim] stand-in WebView: " + e);
     }

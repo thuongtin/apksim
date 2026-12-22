@@ -126,6 +126,8 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   `web-post`..., `sms`, `recorder`, `missing`, `crash` (a native crash after missing functions), `syscall` (its own `svc #1`, which the loader does not rewrite),
   `abort` (a missing function, then `abort()`), `no-library` (an UnsatisfiedLinkError), `throw`, `processes`. `gaps-fixture-quiet.apk` is the same code with nothing declared. Built by its `build.sh`, the APKs
   committed. `scripts/known-gaps-check.py` (robolectric-overrides.md "Known gaps").
+- `testapks/webview-fixture`: one activity with a WebView, told what to do by `fixture-web://COMMAND?a=...` links and
+  printing every callback as a `FIX ...` line. Not committed built: `scripts/webview-check.sh` builds it (browser.md "Checks").
 - `testapks/fd-fixture`: a small native library (`libfdfixture.so`) that opens, reads, writes and closes raw descriptors
   and tells which inode one has open, for `DescriptorOwnershipTest`. Built by its `build.sh` (needs the NDK) into the
   test app's `jniLibs`, committed there.

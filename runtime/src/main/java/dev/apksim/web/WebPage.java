@@ -1,0 +1,1325 @@
+package dev.apksim.web;
+
+import static dev.apksim.web.WebEngine.json;
+
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.AssetManager;
+import android.net.Uri;
+import android.net.http.SslCertificate;
+import android.net.http.SslError;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
+import android.os.SystemClock;
+import android.security.NetworkSecurityPolicy;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
+import android.webkit.DownloadListener;
+import android.webkit.HttpAuthHandler;
+import android.webkit.JsDialogHelper;
+import android.webkit.JsPromptResult;
+import android.webkit.MimeTypeMap;
+import android.webkit.SslErrorHandler;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import dev.apksim.WebViews;
+import dev.apksim.net.Net;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * A WebView's page in the engine: what the app loads, what WebViewClient and WebChromeClient hear, and the history
+ * (docs/internals/browser.md "WebView"). The app's side is the main thread; the engine's events come on its reading
+ * thread and go to the main one in their order through {@link #post}, but for the requests, which a pool answers.
+ */
+final class WebPage implements WebEngine.Target {
+  private static final String TAG = "WebView";
+  private static final Set<String> WEB_SCHEMES = Set.of("http", "https", "data", "about", "file", "blob", "javascript", "chrome-error");
+  /** Pages with something under way, for {@code settle}. */
+  private static final Set<WebPage> LOADING = ConcurrentHashMap.newKeySet();
+
+  /** What the app asked to load. */
+  static final class Load {
+    final String url;
+    final Map<String, String> headers;
+    byte[] post;
+    /** loadDataWithBaseURL's: the page's text, kept as long as the history has it. */
+    String data;
+    String mime;
+    /** What {@code getUrl} says of it, where that is not {@link #url}. */
+    String shownAs;
+    /** The method the app called. */
+    String by = "loadUrl";
+
+    Load(String url, Map<String, String> headers) {
+      this.url = url;
+      this.headers = headers;
+    }
+
+    String shown() {
+      return shownAs != null ? shownAs : url;
+    }
+  }
+
+  record Entry(int id, String url, String original, String title) {}
+
+  final WebView view;
+  final WebPageSettings settings;
+  final WebBridge bridge;
+  WebSurface surface;
+  WebViewClient client = new WebViewClient();
+  boolean hasClient;
+  WebChromeClient chrome;
+  DownloadListener downloads;
+  WebView.FindListener findListener;
+  SslCertificate certificate;
+
+  // The main thread's.
+  private boolean opened, destroyed;
+  private final ArrayDeque<Load> asked = new ArrayDeque<>();
+  private final Set<String> byPage = new HashSet<>();
+  private final Map<Integer, Load> given = new HashMap<>();
+  private final Map<String, Load> byLoader = new HashMap<>();
+  private List<Entry> history = new ArrayList<>();
+  private int index = -1;
+  private int goingTo = -1;
+  private String url, title = "";
+  /** The document that has committed and not finished: its address as the callbacks say it. */
+  private String unfinished;
+  private boolean visibleSaid;
+  private int progress = 100;
+  private String overrideSettings = "";
+  private Boolean thirdParty;  // what the engine was told; null: nothing yet
+  private boolean scriptCookies = true;
+  private JSONObject windowOpen;
+  private long windowOpenAt;
+  /** Why there is no page to show, for the notice, or null. */
+  String missing;
+
+  // The reading thread's, or guarded.
+  private volatile String session, targetId;
+  private final List<Runnable> early = new ArrayList<>();  // guarded by itself
+  /** How many commands prepared documents to come, and how many of them the page's process had answered. */
+  private final AtomicInteger prepared = new AtomicInteger();
+  private volatile int inForce;
+  private volatile int stops;
+  private volatile Integer isolated;
+  private final Set<Integer> worlds = ConcurrentHashMap.newKeySet();
+  private boolean firstCommit = true;
+  private final Map<String, JSONObject> requests = new ConcurrentHashMap<>();
+  private final Map<String, String> failures = new ConcurrentHashMap<>();
+  private String committedLoader = "";  // the reading thread's
+  private final Map<String, String> navigationTypes = new ConcurrentHashMap<>();
+  private final Map<String, JSONObject> responses = new ConcurrentHashMap<>();
+  private volatile WebEngine engine;
+
+  WebPage(WebView view, int targetSdk) {
+    this.view = view;
+    this.settings = new WebPageSettings(this::settingsChanged, targetSdk);
+    this.bridge = new WebBridge(this);
+  }
+
+  static String busy() {
+    for (WebPage p : LOADING) {
+      if (p.view.isAttachedToWindow()) return "a WebView's page is loading";
+    }
+    return null;
+  }
+
+  static void reset() {
+    LOADING.clear();
+  }
+
+  Context context() {
+    return view.getContext();
+  }
+
+  // ---------------------------------------------------------------- the order of things on the main thread
+
+  private static final class Turn {
+    Runnable run;
+  }
+
+  private final ArrayDeque<Turn> turns = new ArrayDeque<>();  // guarded by itself
+
+  /** Runs R on the main thread after everything that came before it. */
+  void post(Runnable r) {
+    fill(reserve(), r);
+  }
+
+  /** A place in that order for what an answer of the engine will say. */
+  private Turn reserve() {
+    Turn t = new Turn();
+    synchronized (turns) {
+      turns.add(t);
+    }
+    return t;
+  }
+
+  private void fill(Turn t, Runnable r) {
+    synchronized (turns) {
+      t.run = r;
+    }
+    WebViews.main(this::turn);
+  }
+
+  private void turn() {
+    while (true) {
+      Runnable r;
+      synchronized (turns) {
+        Turn t = turns.peek();
+        if (t == null || t.run == null) return;
+        turns.remove();
+        r = t.run;
+      }
+      if (!destroyed) r.run();
+    }
+  }
+
+  // ---------------------------------------------------------------- commands
+
+  /** To the page, once there is one. Any thread. */
+  void send(String method, JSONObject params, WebEngine.Reply reply) {
+    synchronized (early) {
+      if (session == null) {
+        early.add(() -> engine.send(session, method, params, reply));
+        return;
+      }
+    }
+    engine.send(session, method, params, reply);
+  }
+
+  void send(String method, Object... params) {
+    send(method, json(params), null);
+  }
+
+  private record Input(String method, JSONObject params, WebEngine.Reply reply) {}
+
+  private final ArrayList<Input> heldInput = new ArrayList<>(), droppedInput = new ArrayList<>();
+  private boolean dialogOpen;
+
+  /**
+   * Sends what a person did, in its order. While a dialog of the page's is open, and to the engine a bridge call that
+   * waits for its answer is one, the engine drops keys and wheel turns but answers them (RenderWidgetHostImpl's
+   * IsIgnoringWebInputEvents): they wait here until it has closed, and one that had crossed with its opening is sent again.
+   */
+  void input(String method, JSONObject params, WebEngine.Reply reply) {
+    Input i = new Input(method, params, reply);
+    synchronized (heldInput) {
+      if (dialogOpen) heldInput.add(i);
+      else input(i);
+    }
+  }
+
+  private void input(Input i) {
+    boolean drops = i.method.equals("Input.dispatchKeyEvent") || i.method.equals("Input.dispatchMouseEvent");
+    send(i.method, i.params, (r, error) -> {
+      synchronized (heldInput) {
+        if (drops && dialogOpen) {
+          droppedInput.add(i);
+          return;
+        }
+      }
+      if (i.reply != null) i.reply.done(r, error);
+    });
+  }
+
+  private void dialogOpen(boolean open) {
+    synchronized (heldInput) {
+      dialogOpen = open;
+      if (open) return;
+      List<Input> all = new ArrayList<>(droppedInput);
+      all.addAll(heldInput);
+      droppedInput.clear();
+      heldInput.clear();
+      all.forEach(this::input);
+    }
+  }
+
+  /** {@link #send} for what the next document must find in force from its start. */
+  void prepare(String method, JSONObject params, WebEngine.Reply reply) {
+    prepared.incrementAndGet();
+    send(method, params, reply);
+  }
+
+  void prepare(String method, Object... params) {
+    prepare(method, json(params), null);
+  }
+
+  /**
+   * Sends a command that brings another document. Not before the page's process has answered all that prepares one: the
+   * browser's process takes a navigation by itself, and a document was there, and its scripts had run, before a process
+   * that was still starting had read about the app's interfaces.
+   */
+  private void navigate(String method, JSONObject params, WebEngine.Reply reply) {
+    int now = prepared.get(), stop = stops;
+    if (now == inForce) {
+      send(method, params, reply);
+      return;
+    }
+    send("Runtime.runIfWaitingForDebugger", null, (r, error) -> {
+      inForce = now;
+      if (stop == stops) send(method, params, reply);
+      else post(this::stopped);
+    });
+  }
+
+  /** For the app's thread, which cannot go on without the answer; null when none comes in MS. */
+  JSONObject call(String method, JSONObject params, long ms) {
+    return session == null ? null : engine.call(session, method, params, ms);
+  }
+
+  boolean open() {
+    return opened;
+  }
+
+  private void ensureOpen() {
+    if (opened || destroyed) return;
+    opened = true;
+    engine = WebEngine.get();
+    WebViews.busy = WebPage::busy;
+    settingsChanged();
+    surface.opened();
+    engine.open(this);
+  }
+
+  /** This page is the one another page opened. */
+  void adopt(String target) {
+    opened = true;
+    engine = WebEngine.get();
+    WebViews.busy = WebPage::busy;
+    settingsChanged();
+    surface.opened();
+    bridge.beforeLoad();
+    engine.adopt(target, this);
+  }
+
+  @Override
+  public void attached(String target, String s) {
+    targetId = target;
+    WebEngine e = engine;
+    e.send(s, "Page.enable", null, null);
+    e.send(s, "Runtime.enable", null, null);
+    e.send(s, "Network.enable", null, null);
+    e.send(s, "Log.enable", null, null);
+    e.send(s, "Security.enable", null, null);
+    e.send(s, "Security.setOverrideCertificateErrors", json("override", true), null);
+    e.send(s, "Page.setInterceptFileChooserDialog", json("enabled", true), null);
+    e.send(s, "Runtime.addBinding", json("name", WebScripts.BINDING, "executionContextName", WebScripts.WORLD), null);
+    e.send(s, "Page.addScriptToEvaluateOnNewDocument",
+        json("source", WebScripts.ISOLATED, "worldName", WebScripts.WORLD, "runImmediately", true), null);
+    e.send(s, "Fetch.enable", json("handleAuthRequests", true), null);
+    synchronized (early) {
+      session = s;
+      WebServices.Storage.INSTANCE.opened(this);
+      for (Runnable r : early) r.run();
+      early.clear();
+    }
+    e.send(s, "Runtime.runIfWaitingForDebugger", null, null);  // a window that a page opened begins only now
+  }
+
+  @Override
+  public void gone(String reason, boolean crashed) {
+    post(() -> ended(reason, crashed));
+  }
+
+  /** The engine is missing, or went away: the view says so, and the app hears an error rather than nothing. */
+  private void ended(String reason, boolean crashed) {
+    missing = reason;
+    LOADING.remove(this);
+    surface.ended();
+    if (crashed) {
+      Log.e(TAG, "the page's process ended: " + reason);
+      client.onRenderProcessGone(view, new WebServices.Gone(true));
+      return;
+    }
+    Load last = asked.peekLast();
+    WebViews.used("WebView." + (last == null ? "evaluateJavascript" : last.by));
+    asked.clear();
+    if (last == null) return;
+    url = last.shown();
+    client.onReceivedError(view, new WebRequest(Uri.parse(last.url), true, false, false, "GET", Map.of()),
+        new WebErrors.Failure("apksim: no WebView engine: " + reason));
+  }
+
+  void destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    LOADING.remove(this);
+    bridge.close();
+    if (opened) engine.close(targetId, this);
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  /** What of the settings the engine has to be told, before the next load or at once. */
+  private void settingsChanged() {
+    if (!opened) return;
+    String now = settings.getJavaScriptEnabled() + "|" + settings.ownUserAgent() + "|" + settings.getCacheMode() + "|"
+        + settings.getDefaultFontSize() + "|" + settings.getDefaultFixedFontSize();
+    if (now.equals(overrideSettings)) return;
+    overrideSettings = now;
+    prepare("Emulation.setScriptExecutionDisabled", "value", !settings.getJavaScriptEnabled());
+    Locale locale = Locale.getDefault();
+    // An empty user agent is the engine's own; the languages are the instance's.
+    prepare("Emulation.setLocaleOverride", "locale", locale.toLanguageTag().replace('-', '_'));
+    prepare("Emulation.setTimezoneOverride", "timezoneId", java.util.TimeZone.getDefault().getID());
+    prepare("Network.setUserAgentOverride", "userAgent", settings.getUserAgentString(), "acceptLanguage", languages());
+    prepare("Network.setCacheDisabled", "cacheDisabled", settings.getCacheMode() == WebSettings.LOAD_NO_CACHE);
+    prepare("Page.setFontSizes", "fontSizes", json("standard", settings.getDefaultFontSize(), "fixed", settings.getDefaultFixedFontSize()));
+    if (surface != null) surface.metrics();
+  }
+
+  static String languages() {
+    android.os.LocaleList all = android.os.LocaleList.getAdjustedDefault();
+    List<String> tags = new ArrayList<>();
+    for (int i = 0; i < all.size(); i++) tags.add(all.get(i).toLanguageTag());
+    return String.join(",", tags);
+  }
+
+  private void beforeLoad() {
+    settingsChanged();
+    CookieManager cookies = CookieManager.getInstance();
+    boolean others = cookies.acceptThirdPartyCookies(view);
+    if (thirdParty == null || others != thirdParty) {
+      thirdParty = others;
+      prepare("Network.setCookieControls", "enableThirdPartyCookieRestriction", !others,
+          "disableThirdPartyCookieMetadata", true, "disableThirdPartyCookieHeuristics", true);
+    }
+    boolean any = cookies.acceptCookie();
+    if (any != scriptCookies) {
+      scriptCookies = any;
+      prepare("Emulation.setDocumentCookieDisabled", "disabled", !any);
+    }
+    bridge.beforeLoad();
+    surface.beforeLoad();
+  }
+
+  // ---------------------------------------------------------------- loading
+
+  void loadUrl(String to, Map<String, String> headers) {
+    if (to == null || to.isEmpty() || destroyed) return;
+    if (to.regionMatches(true, 0, "javascript:", 0, 11)) {
+      script(to.substring(11));
+      return;
+    }
+    if (to.equals("about:blank") && !opened) {  // a pool of WebViews is warmed up so: nothing an engine is needed for
+      url = to;
+      WebViews.main(() -> {
+        if (destroyed || opened) return;
+        client.onPageStarted(view, to, null);
+        client.onPageFinished(view, to);
+      });
+      return;
+    }
+    load(new Load(to, headers == null ? Map.of() : new HashMap<>(headers)));
+  }
+
+  void postUrl(String to, byte[] body) {
+    if (!URLUtil.isNetworkUrl(to)) {
+      loadUrl(to, null);
+      return;
+    }
+    Load l = new Load(to, Map.of());
+    l.post = body == null ? new byte[0] : body;
+    l.by = "postUrl";
+    load(l);
+  }
+
+  void loadData(String data, String mime, String encoding) {
+    Load l = new Load(dataUrl(data, mime, encoding), Map.of());
+    l.by = "loadData";
+    load(l);
+  }
+
+  private static String dataUrl(String data, String mime, String encoding) {
+    boolean base64 = "base64".equals(encoding);
+    return "data:" + (mime == null || mime.isEmpty() ? "text/html" : mime) + (base64 ? ";base64" : "") + "," + (data == null ? "" : data);
+  }
+
+  void loadDataWithBaseURL(String base, String data, String mime, String encoding, String historyUrl) {
+    String d = data == null ? "" : data;
+    String type = mime == null || mime.isEmpty() ? "text/html" : mime;
+    String shown = historyUrl == null || historyUrl.isEmpty() ? "about:blank" : historyUrl;
+    String scheme = base == null ? "" : scheme(base);
+    if (scheme.equals("data")) {
+      loadData(d, mime, encoding);
+      return;
+    }
+    Load l;
+    if (scheme.equals("http") || scheme.equals("https") || scheme.equals("file")) {
+      l = new Load(base, Map.of());
+      l.data = d;
+      l.mime = type;
+    } else {
+      // Nothing the engine could have as the page's address: a page without one. Its text whole, whatever is in it.
+      l = new Load("data:" + type + ";charset=utf-8;base64," + Base64.getEncoder().encodeToString(d.getBytes(StandardCharsets.UTF_8)), Map.of());
+    }
+    l.shownAs = shown;
+    l.by = "loadDataWithBaseURL";
+    load(l);
+  }
+
+  private void load(Load l) {
+    url = l.shown();
+    if (missing != null) {
+      asked.clear();
+      asked.add(l);
+      WebViews.main(() -> ended(missing, false));
+      return;
+    }
+    ensureOpen();
+    if (engine.unavailable != null) WebViews.used("WebView." + l.by);  // now: the app may not live to hear the callback
+    beforeLoad();
+    String scheme = scheme(l.url);
+    if (!WEB_SCHEMES.contains(scheme)) {
+      String error = scheme.isEmpty() ? "net::ERR_INVALID_URL" : "net::ERR_UNKNOWN_URL_SCHEME";
+      post(() -> failed(l.url, error));
+      return;
+    }
+    asked.add(l);
+    begin();
+    navigate("Page.navigate", json("url", l.url), (r, error) -> {
+      if (error != null) {
+        post(() -> {
+          if (asked.remove(l)) {
+            stopped();
+            if (missing == null) failed(l.url, "net::ERR_INVALID_URL");
+          }
+        });
+      }
+    });
+  }
+
+  private void begin() {
+    LOADING.add(this);
+    progress(10);
+  }
+
+  /** What never gets to be a page: the callbacks of one that failed. */
+  private void failed(String address, String error) {
+    client.onPageStarted(view, address, null);
+    client.onReceivedError(view, new WebRequest(Uri.parse(address), true, false, false, "GET", Map.of()), new WebErrors.Failure(error));
+    client.onPageFinished(view, address);
+  }
+
+  static String scheme(String url) {
+    int colon = url.indexOf(':');
+    for (int i = 0; i < colon; i++) {
+      char c = url.charAt(i);
+      if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'))) return "";
+    }
+    return colon <= 0 ? "" : url.substring(0, colon).toLowerCase(Locale.ROOT);
+  }
+
+  private static String plain(String url) {
+    int hash = url.indexOf('#');
+    String u = hash < 0 ? url : url.substring(0, hash);
+    try {
+      u = URLDecoder.decode(u.replace("+", "%2B"), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException e) {
+      // a bare % in it: as it is
+    }
+    return u.endsWith("/") ? u.substring(0, u.length() - 1).toLowerCase(Locale.ROOT) : u.toLowerCase(Locale.ROOT);
+  }
+
+  /** The app's load that REQUEST is of, and none before it any more; null when the page itself goes there. */
+  private Load askedFor(String request) {
+    String p = plain(request);
+    Load found = null;
+    for (Load l : asked) if (plain(l.url).equals(p)) found = l;
+    if (found == null) return null;
+    while (asked.peek() != found) asked.remove();
+    asked.remove();
+    return found;
+  }
+
+  void stopLoading() {
+    asked.clear();
+    stops++;
+    if (opened) send("Page.stopLoading");
+  }
+
+  void reload() {
+    if (!opened) return;
+    beforeLoad();
+    begin();
+    navigate("Page.reload", json("ignoreCache", settings.getCacheMode() == WebSettings.LOAD_NO_CACHE), null);
+  }
+
+  // ---------------------------------------------------------------- events, on the reading thread
+
+  @Override
+  public void event(String method, JSONObject p) {
+    switch (method) {
+      case "Page.frameStartedNavigating" -> navigationTypes.put(p.optString("loaderId"), p.optString("navigationType"));
+      case "Page.frameRequestedNavigation" -> post(() -> requestedByPage(p));
+      case "Page.frameNavigated" -> frameNavigated(p.optJSONObject("frame"));
+      case "Page.navigatedWithinDocument" -> {
+        if (main(p.optString("frameId"))) {
+          withHistory(() -> {
+            String to = p.optString("url");
+            url = to;
+            client.doUpdateVisitedHistory(view, to, false);
+            if (p.optString("navigationType").equals("fragment")) client.onPageFinished(view, to);
+          });
+        }
+      }
+      case "Page.domContentEventFired" -> post(() -> {
+        progress(70);
+        if (unfinished != null && !visibleSaid) {
+          visibleSaid = true;
+          client.onPageCommitVisible(view, unfinished);
+        }
+      });
+      case "Page.frameStoppedLoading" -> {
+        if (main(p.optString("frameId"))) withHistory(this::stopped);
+      }
+      case "Page.javascriptDialogClosed" -> dialogOpen(false);
+      case "Page.javascriptDialogOpening" -> {
+        dialogOpen(true);
+        if (!bridge.waits(p)) post(() -> dialog(p));
+      }
+      case "Page.windowOpen" -> post(() -> {
+        windowOpen = p;
+        windowOpenAt = SystemClock.uptimeMillis();
+        if (!settings.supportMultipleWindows() && windowAllowed(p)) {
+          evaluate("location.href=" + JSONObject.quote(p.optString("url")), false, null);
+        }
+      });
+      case "apksim.popup" -> post(() -> popup(p.optString("targetId")));
+      case "Page.fileChooserOpened" -> post(() -> WebServices.chooseFiles(this, p));
+      case "Page.downloadWillBegin" -> post(() -> download(p));
+      case "Runtime.executionContextCreated" -> {
+        JSONObject c = p.optJSONObject("context");
+        JSONObject aux = c.optJSONObject("auxData");
+        if (aux == null || !c.optString("name").equals(WebScripts.WORLD)) return;
+        worlds.add(c.optInt("id"));
+        if (main(aux.optString("frameId"))) isolated = c.optInt("id");
+      }
+      case "Runtime.executionContextDestroyed" -> worlds.remove(p.optInt("executionContextId"));
+      case "Runtime.executionContextsCleared" -> {
+        worlds.clear();
+        isolated = null;
+      }
+      case "Runtime.bindingCalled" -> {
+        if (p.optString("name").equals(WebScripts.BINDING)) {
+          try {
+            JSONObject said = new JSONObject(p.optString("payload"));
+            post(() -> said(said));
+          } catch (JSONException e) {
+            // not of our script
+          }
+        } else {
+          bridge.called(p);
+        }
+      }
+      case "Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Log.entryAdded" -> post(() -> console(method, p));
+      case "Network.requestWillBeSent" -> requestSent(p);
+      case "Network.responseReceived" -> responded(p);
+      case "Network.loadingFinished" -> requests.remove(p.optString("requestId"));
+      case "Network.loadingFailed" -> loadingFailed(p);
+      case "Fetch.requestPaused" -> paused(p);
+      case "Fetch.authRequired" -> post(() -> authenticate(p));
+      case "Security.certificateError" -> post(() -> certificateError(p));
+      case "Inspector.targetCrashed" -> post(() -> ended("it crashed", true));
+      default -> { }
+    }
+  }
+
+  @Override
+  public void frame(byte[] image, JSONObject params) {
+    surface.frame(image, params);
+  }
+
+  private boolean main(String frame) {
+    return frame.equals(targetId);
+  }
+
+  /** R in its turn, with the history as the engine has it now. The engine's own process answers: a page's script that
+   * waits for the app's (an alert) does not hold it up. */
+  private void withHistory(Runnable r) {
+    Turn t = reserve();
+    engine.send(session, "Page.getNavigationHistory", null, (h, error) -> fill(t, () -> {
+      if (h != null) history(h);
+      r.run();
+    }));
+  }
+
+  private void history(JSONObject h) {
+    JSONArray all = h.optJSONArray("entries");
+    List<Entry> now = new ArrayList<>();
+    index = h.optInt("currentIndex");
+    for (int i = 0; i < all.length(); i++) {
+      JSONObject e = all.optJSONObject(i);
+      Load l = given.get(e.optInt("id"));
+      now.add(new Entry(e.optInt("id"), l != null ? l.shown() : e.optString("url"),
+          l != null ? l.shown() : e.optString("userTypedURL"), e.optString("title")));
+    }
+    history = now;
+  }
+
+  private void frameNavigated(JSONObject frame) {
+    if (frame.has("parentId")) return;
+    committedLoader = frame.optString("loaderId");
+    Turn t = reserve();
+    boolean first = firstCommit;
+    firstCommit = false;
+    engine.send(session, "Page.getNavigationHistory", null, (h, error) -> {
+      if (first) {
+        // Before the app's first page is the empty one that the engine began with.
+        engine.send(session, "Page.resetNavigationHistory", null, null);
+        JSONArray all = h == null ? null : h.optJSONArray("entries");
+        if (all != null && all.length() > 1) {
+          JSONObject last = all.optJSONObject(h.optInt("currentIndex"));
+          h = json("currentIndex", 0, "entries", new JSONArray().put(last));
+        }
+      }
+      JSONObject entries = h;
+      fill(t, () -> committed(frame, entries));
+    });
+  }
+
+  private void committed(JSONObject frame, JSONObject h) {
+    String loader = frame.optString("loaderId");
+    String address = frame.optString("url") + frame.optString("urlFragment");
+    String unreachable = frame.optString("unreachableUrl");
+    if (!unreachable.isEmpty()) address = unreachable;
+    Load l = byLoader.remove(loader);
+    if (l == null) l = askedFor(address);  // a data: page asks for nothing first
+    if (h != null) {
+      int id = h.optJSONArray("entries").optJSONObject(h.optInt("currentIndex")).optInt("id");
+      if (l != null && l.shownAs != null) given.put(id, l);
+      history(h);
+    }
+    goingTo = -1;
+    String type = navigationTypes.remove(loader);
+    url = l != null ? l.shown() : address;
+    String said = l != null && l.shownAs != null && l.data == null ? l.shownAs : address;
+    title = "";
+    unfinished = said;
+    visibleSaid = false;
+    certificate = certificate(responses.remove(loader));
+    LOADING.add(this);
+    WebServices.Storage.INSTANCE.visited(address);
+    surface.committed();
+    client.onPageStarted(view, said, null);
+    client.doUpdateVisitedHistory(view, url, type != null && type.startsWith("reload"));
+    if (!unreachable.isEmpty()) {
+      String error = failures.remove(loader);
+      if (error == null) error = "net::ERR_FAILED";
+      evaluate(WebScripts.errorPage(unreachable, error), false, null);
+      client.onReceivedError(view, new WebRequest(Uri.parse(unreachable), true, false, gesture(), "GET", Map.of()),
+          new WebErrors.Failure(error));
+    }
+  }
+
+  private void stopped() {
+    LOADING.remove(this);
+    String done = unfinished;
+    unfinished = null;
+    if (done != null && index >= 0 && index < history.size()) {
+      String t = history.get(index).title();
+      titled(t.isEmpty() ? title.isEmpty() ? untitled() : title : t);
+    }
+    progress(100);
+    if (done == null) return;  // a download, or the app took it
+    if (!visibleSaid) client.onPageCommitVisible(view, done);
+    client.onPageFinished(view, done);
+  }
+
+  /** What Android's WebView calls a page without a title: its address, without the scheme. */
+  private String untitled() {
+    String u = url == null ? "" : url;
+    if (u.startsWith("about:") || u.startsWith("data:")) return u;
+    int s = u.indexOf("://");
+    String rest = s < 0 ? u : u.substring(s + 3);
+    return rest.endsWith("/") && rest.indexOf('/') == rest.length() - 1 ? rest.substring(0, rest.length() - 1) : rest;
+  }
+
+  private void titled(String t) {
+    if (t.equals(title)) return;
+    title = t;
+    if (chrome != null) chrome.onReceivedTitle(view, t);
+  }
+
+  private void progress(int now) {
+    if (now == progress) return;
+    progress = now;
+    if (chrome != null) chrome.onProgressChanged(view, now);
+  }
+
+  /** Our script in the page has something to say. */
+  private void said(JSONObject o) {
+    if (o.has("t")) titled(o.optString("t"));
+    else surface.said(o);
+  }
+
+  // ---------------------------------------------------------------- navigations the app may take
+
+  private void requestedByPage(JSONObject p) {
+    String to = p.optString("url");
+    if (WEB_SCHEMES.contains(scheme(to))) {
+      if (main(p.optString("frameId"))) byPage.add(to);
+      return;
+    }
+    // Another app's: the engine drops it, and the end of that (loadingFailed) is its onPageFinished.
+    offered(new WebRequest(Uri.parse(to), main(p.optString("frameId")), false, gesture(), "GET", Map.of()));
+  }
+
+  /** An address of another app's, which nothing here can show when the app does not take it. */
+  private void offered(WebRequest r) {
+    if (taken(r) || !r.isForMainFrame()) return;
+    client.onPageStarted(view, r.getUrl().toString(), null);
+    client.onReceivedError(view, r, new WebErrors.Failure("net::ERR_UNKNOWN_URL_SCHEME"));
+  }
+
+  private boolean gesture() {
+    return surface.touchedRecently();
+  }
+
+  /** shouldOverrideUrlLoading, or what Android does for an app without a WebViewClient. */
+  private boolean taken(WebRequest r) {
+    if (hasClient) return client.shouldOverrideUrlLoading(view, (WebResourceRequest) r);
+    String to = r.getUrl().toString();
+    if (!r.hasGesture() && !r.isRedirect()) {
+      Log.w(TAG, "Denied starting an intent without a user gesture");
+      return true;
+    }
+    if (to.startsWith("about:")) return false;
+    try {
+      Intent i = Intent.parseUri(to, Intent.URI_INTENT_SCHEME);
+      i.addCategory(Intent.CATEGORY_BROWSABLE);
+      i.setComponent(null);
+      i.setSelector(null);
+      if (!(context() instanceof android.app.Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      context().startActivity(i);
+      return true;
+    } catch (java.net.URISyntaxException | ActivityNotFoundException e) {
+      Log.w(TAG, "No application can handle it: " + e.getClass().getSimpleName());
+      return false;
+    }
+  }
+
+  private void requestSent(JSONObject p) {
+    String id = p.optString("requestId");
+    JSONObject request = p.optJSONObject("request");
+    boolean document = p.optString("type").equals("Document") && main(p.optString("frameId"));
+    requests.put(id, json("url", request.optString("url"), "method", request.optString("method"),
+        "headers", request.optJSONObject("headers"), "main", document));
+    String to = request.optString("url") + request.optString("urlFragment");
+    // A redirect to another app's scheme, the end of a sign-in: the engine fails it by itself, after this.
+    if (document && p.has("redirectResponse") && !WEB_SCHEMES.contains(scheme(to))) {
+      post(() -> offered(new WebRequest(Uri.parse(to), true, true, gesture(), "GET", Map.of())));
+    }
+  }
+
+  private void paused(JSONObject p) {
+    boolean document = p.optString("resourceType").equals("Document") && main(p.optString("frameId"));
+    if (!document) {
+      WebEngine.POOL.execute(() -> answer(p, null, false));
+      return;
+    }
+    String type = navigationTypes.getOrDefault(p.optString("networkId"), "");
+    post(() -> document(p, type));
+  }
+
+  private void document(JSONObject p, String type) {
+    JSONObject request = p.optJSONObject("request");
+    boolean redirect = p.has("redirectedRequestId");
+    String to = request.optString("url") + request.optString("urlFragment");
+    boolean page = byPage.remove(to) || byPage.remove(request.optString("url"));
+    byPage.clear();
+    Load l = null;
+    boolean ask = redirect;
+    if (!redirect) {
+      l = page ? null : askedFor(to);
+      if (l == null && !page && type.startsWith("reload") && index >= 0 && index < history.size()) {
+        l = given.get(history.get(index).id());
+      } else if (l == null && !page && type.startsWith("history")) {
+        l = goingTo >= 0 ? given.get(goingTo) : null;
+        if (l == null) for (Load g : given.values()) if (g.data != null && plain(g.url).equals(plain(to))) l = g;
+      } else if (l == null) {
+        ask = request.optString("method").equals("GET");
+      }
+    }
+    if (l != null) byLoader.put(p.optString("networkId"), l);
+    WebRequest r = WebRequest.of(request, true, redirect, gesture());
+    if (ask && taken(r)) {
+      send("Fetch.failRequest", "requestId", p.optString("requestId"), "errorReason", "Aborted");
+      return;
+    }
+    LOADING.add(this);
+    progress(10);
+    Load given = l;
+    WebEngine.POOL.execute(() -> answer(p, given, true));
+  }
+
+  // ---------------------------------------------------------------- requests, on the pool
+
+  private void answer(JSONObject p, Load l, boolean document) {
+    String id = p.optString("requestId");
+    JSONObject request = p.optJSONObject("request");
+    try {
+      if (l != null && l.data != null) {
+        fulfill(id, 200, "OK", List.of(json("name", "Content-Type", "value", l.mime + "; charset=utf-8")),
+            l.data.getBytes(StandardCharsets.UTF_8));
+        return;
+      }
+      WebRequest r = WebRequest.of(request, document, p.has("redirectedRequestId"), document && gesture());
+      post(() -> client.onLoadResource(view, r.getUrl().toString()));
+      WebResourceResponse given = client.shouldInterceptRequest(view, (WebResourceRequest) r);
+      if (given == null && scheme(request.optString("url")).equals("file")) given = file(r.getUrl());
+      if (given != null) {
+        fulfill(id, given);
+        return;
+      }
+      String why = refused(p, r);
+      if (why != null) {
+        failures.put(p.optString("networkId"), why);
+        send("Fetch.failRequest", "requestId", id, "errorReason",
+            why.equals("net::ERR_INTERNET_DISCONNECTED") ? "InternetDisconnected" : "BlockedByClient");
+        return;
+      }
+      JSONObject go = json("requestId", id);
+      if (l != null && (l.post != null || !l.headers.isEmpty())) {
+        Map<String, String> h = r.getRequestHeaders();
+        l.headers.forEach((k, v) -> {
+          h.keySet().removeIf(k::equalsIgnoreCase);
+          h.put(k, v);
+        });
+        if (l.post != null) {
+          h.put("Content-Type", "application/x-www-form-urlencoded");
+          go.put("method", "POST").put("postData", Base64.getEncoder().encodeToString(l.post));
+        }
+        JSONArray list = new JSONArray();
+        h.forEach((k, v) -> list.put(json("name", k, "value", v)));
+        go.put("headers", list);
+      }
+      send("Fetch.continueRequest", go, null);
+    } catch (FileNotFoundException e) {
+      failures.put(p.optString("networkId"), "net::ERR_FILE_NOT_FOUND");
+      send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
+    } catch (IOException | JSONException e) {
+      Log.w(TAG, "the answer to a request: " + e);
+      send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
+    } catch (RuntimeException e) {
+      // As on a device, where this thread's uncaught exception ends the app.
+      send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
+      Thread.UncaughtExceptionHandler h = Thread.getDefaultUncaughtExceptionHandler();
+      if (h != null) h.uncaughtException(Thread.currentThread(), e);
+    }
+  }
+
+  /** Why the app's settings, or the instance's network, do not let R out: the engine's error for it, or null. */
+  private String refused(JSONObject p, WebRequest r) {
+    String scheme = scheme(r.getUrl().toString());
+    if (!scheme.startsWith("http") && !scheme.startsWith("ws")) return null;
+    if (Net.offline()) return "net::ERR_INTERNET_DISCONNECTED";
+    if (settings.getBlockNetworkLoads()) return "net::ERR_CACHE_MISS";
+    if (p.optString("resourceType").equals("Image") && (settings.getBlockNetworkImage() || !settings.getLoadsImagesAutomatically())) {
+      return "net::ERR_BLOCKED_BY_CLIENT";
+    }
+    String host = r.getUrl().getHost();
+    if (scheme.equals("http") && host != null && !NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)) {
+      return "net::ERR_CLEARTEXT_NOT_PERMITTED";
+    }
+    return null;
+  }
+
+  /** file: addresses are the app's own files; the engine can read none. */
+  private WebResourceResponse file(Uri u) throws IOException {
+    String path = u.getPath() == null ? "" : u.getPath();
+    InputStream in;
+    if (path.startsWith("/android_asset/")) {
+      in = context().getAssets().open(path.substring("/android_asset/".length()), AssetManager.ACCESS_STREAMING);
+    } else if (path.startsWith("/android_res/")) {
+      List<String> s = u.getPathSegments();
+      if (s.size() != 3) throw new FileNotFoundException(path);
+      String type = s.get(1), name = s.get(2);
+      int dash = type.indexOf('-'), dot = name.indexOf('.');
+      int id = context().getResources().getIdentifier(dot < 0 ? name : name.substring(0, dot), dash < 0 ? type : type.substring(0, dash),
+          context().getPackageName());
+      if (id == 0) throw new FileNotFoundException(path);
+      in = context().getResources().openRawResource(id);
+    } else {
+      if (!settings.getAllowFileAccess()) {
+        return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", Map.of(), new ByteArrayInputStream(new byte[0]));
+      }
+      in = new FileInputStream(new File(path));
+    }
+    String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+    String mime = switch (ext) {
+      case "js", "mjs" -> "text/javascript";
+      case "json" -> "application/json";
+      case "svg" -> "image/svg+xml";
+      case "wasm" -> "application/wasm";
+      case "woff2" -> "font/woff2";
+      default -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+    };
+    return new WebResourceResponse(mime == null ? "text/html" : mime, null, in);
+  }
+
+  private void fulfill(String id, WebResourceResponse r) throws IOException {
+    InputStream data = r.getData();
+    byte[] body;
+    try (data) {
+      body = data == null ? new byte[0] : data.readAllBytes();
+    }
+    List<JSONObject> headers = new ArrayList<>();
+    if (r.getResponseHeaders() != null) {
+      r.getResponseHeaders().forEach((k, v) -> {
+        if (k != null && !k.equalsIgnoreCase("Content-Type") && !k.equalsIgnoreCase("Set-Cookie")) headers.add(json("name", k, "value", "" + v));
+      });
+    }
+    if (r.getMimeType() != null) {
+      headers.add(json("name", "Content-Type", "value",
+          r.getMimeType() + (r.getEncoding() == null || r.getMimeType().contains("charset") ? "" : "; charset=" + r.getEncoding())));
+    }
+    int status = r.getStatusCode() != 0 ? r.getStatusCode() : data == null ? 404 : 200;
+    String phrase = r.getReasonPhrase();
+    fulfill(id, status, phrase == null || phrase.isEmpty() ? status == 404 ? "Not Found" : "OK" : phrase, headers, body);
+  }
+
+  private void fulfill(String id, int status, String phrase, List<JSONObject> headers, byte[] body) {
+    send("Fetch.fulfillRequest", "requestId", id, "responseCode", status, "responsePhrase", phrase,
+        "responseHeaders", new JSONArray(headers), "body", Base64.getEncoder().encodeToString(body));
+  }
+
+  // ---------------------------------------------------------------- answers of the network
+
+  private void responded(JSONObject p) {
+    engine.cookiesMayHaveChanged();
+    JSONObject response = p.optJSONObject("response");
+    String id = p.optString("requestId");
+    JSONObject q = requests.get(id);
+    boolean document = q != null && q.optBoolean("main");
+    if (document) responses.put(id, response);
+    int status = response.optInt("status");
+    if (status < 400 || q == null) return;
+    WebRequest r = WebRequest.of(q, document, false, false);
+    String[] type = response.optString("headers").isEmpty() ? new String[] {"", ""} : type(response);
+    WebResourceResponse said = new WebResourceResponse(type[0], type[1], status,
+        response.optString("statusText").isEmpty() ? "Error" : response.optString("statusText"),
+        WebRequest.headers(response.optJSONObject("headers")), new ByteArrayInputStream(new byte[0]));
+    post(() -> client.onReceivedHttpError(view, r, said));
+  }
+
+  private static String[] type(JSONObject response) {
+    String mime = response.optString("mimeType"), charset = response.optString("charset");
+    return new String[] {mime, charset.isEmpty() ? "utf-8" : charset};
+  }
+
+  private void loadingFailed(JSONObject p) {
+    String id = p.optString("requestId");
+    JSONObject q = requests.remove(id);
+    String text = p.optString("errorText");
+    if (q == null) return;
+    if (q.optBoolean("main")) {
+      if (text.equals("net::ERR_ABORTED")) {
+        // Taken by the app, refused by it, stopped or overtaken: Android's WebView says no more of it than that it is
+        // finished. One with a response is a download, of which it says nothing, or the page that is shown.
+        if (!responses.containsKey(id) && !id.equals(committedLoader)) post(() -> client.onPageFinished(view, q.optString("url")));
+        return;
+      }
+      failures.putIfAbsent(id, text);  // for the error page, which commits next
+      return;
+    }
+    String own = failures.remove(id);
+    if (p.optBoolean("canceled") && own == null || text.equals("net::ERR_ABORTED")) return;
+    WebRequest r = WebRequest.of(q, false, false, false);
+    post(() -> client.onReceivedError(view, r, new WebErrors.Failure(own != null ? own : text)));
+  }
+
+  private static SslCertificate certificate(JSONObject response) {
+    JSONObject d = response == null ? null : response.optJSONObject("securityDetails");
+    if (d == null) return null;
+    return new SslCertificate("CN=" + d.optString("subjectName"), "CN=" + d.optString("issuer"),
+        new Date((long) (d.optDouble("validFrom") * 1000)), new Date((long) (d.optDouble("validTo") * 1000)));
+  }
+
+  private void certificateError(JSONObject p) {
+    int event = p.optInt("eventId");
+    String type = p.optString("errorType");  // without the net:: of the others
+    int kind = switch (type) {
+      case "ERR_CERT_COMMON_NAME_INVALID" -> SslError.SSL_IDMISMATCH;
+      case "ERR_CERT_DATE_INVALID" -> SslError.SSL_DATE_INVALID;
+      case "ERR_CERT_AUTHORITY_INVALID" -> SslError.SSL_UNTRUSTED;
+      default -> SslError.SSL_INVALID;
+    };
+    SslCertificate none = new SslCertificate("", "", new Date(0), new Date(0));
+    client.onReceivedSslError(view, new WebServices.Ssl(ok ->
+        send("Security.handleCertificateError", "eventId", event, "action", ok ? "continue" : "cancel")),
+        new SslError(kind, none, p.optString("requestURL")));
+  }
+
+  private void authenticate(JSONObject p) {
+    JSONObject c = p.optJSONObject("authChallenge");
+    String id = p.optString("requestId");
+    HttpAuthHandler h = new WebServices.Auth((user, password) -> send("Fetch.continueWithAuth", "requestId", id,
+        "authChallengeResponse", user == null ? json("response", "CancelAuth")
+            : json("response", "ProvideCredentials", "username", user, "password", password)));
+    if (c.optString("source").equals("Proxy")) h.cancel();  // the instance's proxy is not the app's business
+    else client.onReceivedHttpAuthRequest(view, h, Uri.parse(c.optString("origin")).getHost(), c.optString("realm"));
+  }
+
+  private void download(JSONObject p) {
+    String from = p.optString("url");
+    JSONObject response = null;
+    for (JSONObject r : responses.values()) if (r.optString("url").equals(from)) response = r;
+    responses.values().remove(response);
+    if (downloads == null) return;
+    Map<String, String> headers = WebRequest.headers(response == null ? null : response.optJSONObject("headers"));
+    String disposition = "", length = "-1";
+    for (Map.Entry<String, String> h : headers.entrySet()) {
+      if (h.getKey().equalsIgnoreCase("Content-Disposition")) disposition = h.getValue();
+      if (h.getKey().equalsIgnoreCase("Content-Length")) length = h.getValue();
+    }
+    long size;
+    try {
+      size = Long.parseLong(length.trim());
+    } catch (NumberFormatException e) {
+      size = -1;
+    }
+    downloads.onDownloadStart(from, settings.getUserAgentString(), disposition,
+        response == null ? "application/octet-stream" : response.optString("mimeType"), size);
+  }
+
+  // ---------------------------------------------------------------- scripts
+
+  /** {@code loadUrl("javascript:...")}: a string it ends with becomes the page. */
+  private void script(String percent) {
+    String js;
+    try {
+      js = URLDecoder.decode(percent.replace("+", "%2B"), StandardCharsets.UTF_8);
+    } catch (IllegalArgumentException e) {
+      js = percent;
+    }
+    if (missing != null) return;
+    ensureOpen();
+    send("Runtime.evaluate", json("expression", js, "userGesture", true, "returnByValue", true), (r, error) -> {
+      JSONObject v = r == null ? null : r.optJSONObject("result");
+      if (v == null || !v.optString("type").equals("string") || r.has("exceptionDetails")) return;
+      send("Runtime.evaluate", "expression",
+          "document.open();document.write(" + JSONObject.quote(v.optString("value")) + ");document.close()");
+    });
+  }
+
+  void evaluateJavascript(String js, ValueCallback<String> callback) {
+    if (missing != null) {
+      if (callback != null) WebViews.main(() -> callback.onReceiveValue("null"));
+      return;
+    }
+    if (!settings.getJavaScriptEnabled()) Log.w(TAG, "evaluateJavascript while JavaScript is off");
+    ensureOpen();
+    // The value as JSON text, made there: an object's undefined, NaN and cycles are the engine's to judge.
+    send("Runtime.evaluate", json("expression", js == null ? "" : js, "userGesture", true, "returnByValue", true), (r, error) -> {
+      if (callback == null) return;
+      JSONObject v = r == null || r.has("exceptionDetails") ? null : r.optJSONObject("result");
+      Object value = v == null ? null : v.opt("value");
+      String text = value == null || value == JSONObject.NULL ? "null"
+          : value instanceof String s ? quote(s) : value instanceof Double d && d == Math.rint(d) && Math.abs(d) < 1e15
+          ? Long.toString(d.longValue()) : value.toString();
+      post(() -> callback.onReceiveValue(text));
+    });
+  }
+
+  /** As Chromium writes a string: without {@code \/}, and with < escaped. */
+  static String quote(String s) {
+    return JSONObject.quote(s).replace("\\/", "/").replace("<", "\\u003C");
+  }
+
+  /** In our own world, or the page's: the value on the reading thread, or null. */
+  void evaluate(String js, boolean own, Consumer<Object> done) {
+    JSONObject p = json("expression", js, "returnByValue", true);
+    Integer context = isolated;
+    if (own && context != null) p = json("expression", js, "returnByValue", true, "contextId", context);
+    send("Runtime.evaluate", p, done == null ? null : (r, error) -> {
+      JSONObject v = r == null ? null : r.optJSONObject("result");
+      done.accept(v == null ? null : v.opt("value"));
+    });
+  }
+
+  /** In our world of every frame. */
+  void evaluateEverywhere(String js) {
+    for (int w : worlds) send("Runtime.evaluate", "expression", js, "contextId", w);
+  }
+
+  private void console(String method, JSONObject p) {
+    String text, level, source = "";
+    int line = 0;
+    if (method.equals("Log.entryAdded")) {
+      JSONObject e = p.optJSONObject("entry");
+      text = e.optString("text");
+      level = e.optString("level");
+      source = e.optString("url");
+      line = e.optInt("lineNumber");
+    } else if (method.equals("Runtime.exceptionThrown")) {
+      JSONObject d = p.optJSONObject("exceptionDetails");
+      JSONObject x = d.optJSONObject("exception");
+      String what = x == null ? "" : x.optString("description", x.optString("value"));
+      int end = what.indexOf('\n');
+      text = d.optString("text") + (what.isEmpty() ? "" : " " + (end < 0 ? what : what.substring(0, end)));
+      level = "error";
+      source = d.optString("url");
+      line = d.optInt("lineNumber") + 1;
+    } else {
+      StringBuilder b = new StringBuilder();
+      JSONArray args = p.optJSONArray("args");
+      for (int i = 0; i < args.length(); i++) {
+        JSONObject a = args.optJSONObject(i);
+        if (i > 0) b.append(' ');
+        b.append(a.has("value") ? a.optString("value") : a.optString("description", a.optString("type")));
+      }
+      text = b.toString();
+      level = p.optString("type");
+      JSONObject stack = p.optJSONObject("stackTrace");
+      JSONObject top = stack == null ? null : stack.optJSONArray("callFrames").optJSONObject(0);
+      if (top != null) {
+        source = top.optString("url");
+        line = top.optInt("lineNumber") + 1;
+      }
+    }
+    ConsoleMessage.MessageLevel l = switch (level) {
+      case "error", "assert" -> ConsoleMessage.MessageLevel.ERROR;
+      case "warning" -> ConsoleMessage.MessageLevel.WARNING;
+      case "debug", "verbose" -> ConsoleMessage.MessageLevel.TIP;
+      default -> ConsoleMessage.MessageLevel.LOG;
+    };
+    if (chrome != null && chrome.onConsoleMessage(new ConsoleMessage(text, source, line, l))) return;
+    Log.i("chromium", "[INFO:CONSOLE(" + line + ")] \"" + text + "\", source: " + source + " (" + line + ")");
+  }
+
+  private void dialog(JSONObject p) {
+    int type = switch (p.optString("type")) {
+      case "alert" -> JsDialogHelper.ALERT;
+      case "confirm" -> JsDialogHelper.CONFIRM;
+      case "prompt" -> JsDialogHelper.PROMPT;
+      default -> JsDialogHelper.UNLOAD;
+    };
+    JsPromptResult[] result = new JsPromptResult[1];
+    result[0] = new JsPromptResult(r -> {
+      JSONObject a = json("accept", result[0].getResult());
+      String text = result[0].getStringResult();
+      send("Page.handleJavaScriptDialog", text == null ? a : json("accept", result[0].getResult(), "promptText", text), null);
+    });
+    if (chrome == null) {
+      result[0].cancel();
+      return;
+    }
+    JsDialogHelper h = new JsDialogHelper(result[0], type, p.optString("defaultPrompt"), p.optString("message"), p.optString("url"));
+    if (!h.invokeCallback(chrome, view)) h.showDialog(context());
+  }
+
+  // ---------------------------------------------------------------- windows a page opens
+
+  private boolean windowAllowed(JSONObject p) {
+    return p.optBoolean("userGesture") || settings.getJavaScriptCanOpenWindowsAutomatically();
+  }
+
+  private void popup(String target) {
+    JSONObject w = windowOpen;
+    windowOpen = null;
+    if (w == null || SystemClock.uptimeMillis() - windowOpenAt > 5000 || !settings.supportMultipleWindows() || !windowAllowed(w)
+        || chrome == null) {
+      engine.discard(target);
+      return;
+    }
+    WebView.WebViewTransport transport = view.new WebViewTransport();
+    boolean[] answered = {false};
+    Handler h = new Handler(Looper.getMainLooper(), m -> {
+      if (answered[0]) return true;
+      answered[0] = true;
+      WebView to = transport.getWebView();
+      WebPage p = to == null ? null : WebViewImpl.pageOf(to);
+      if (p == null || p.opened) engine.discard(target);
+      else p.adopt(target);
+      return true;
+    });
+    Message m = h.obtainMessage(0, transport);
+    if (!chrome.onCreateWindow(view, false, w.optBoolean("userGesture"), m) && !answered[0]) {
+      answered[0] = true;
+      engine.discard(target);
+    }
+  }
+
+  /** The engine closed the page: a script's window.close. */
+  @Override
+  public void closed() {
+    post(() -> {
+      if (chrome != null) chrome.onCloseWindow(view);
+    });
+  }
+
+  // ---------------------------------------------------------------- what the app asks
+
+  String url() {
+    return url;
+  }
+
+  String title() {
+    return title;
+  }
+
+  int progress() {
+    return progress;
+  }
+
+  List<Entry> entries() {
+    return history;
+  }
+
+  int index() {
+    return index;
+  }
+
+  boolean canGo(int steps) {
+    int to = index + steps;
+    return index >= 0 && to >= 0 && to < history.size();
+  }
+
+  void go(int steps) {
+    if (!canGo(steps) || steps == 0) return;
+    beforeLoad();
+    goingTo = history.get(index + steps).id();
+    navigate("Page.navigateToHistoryEntry", json("entryId", goingTo), null);
+  }
+
+  void clearHistory() {
+    if (index < 0 || !opened) return;
+    history = new ArrayList<>(List.of(history.get(index)));
+    index = 0;
+    send("Page.resetNavigationHistory");
+  }
+}

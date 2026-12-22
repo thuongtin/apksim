@@ -45,7 +45,8 @@ STATUS = {
     'mediacodec': ('partial', '--video, --audio', 'MediaCodec: H.264, HEVC, AAC, MP3 decoders; no VP9/AV1/Opus/Vorbis; encoders get nothing'),
     'media-other': ('partial', '', 'MediaExtractor, MediaMuxer and MediaMetadataRetriever on MP4 files; MediaPlayer keeps time without sound or picture; no MediaDrm or MediaCrypto (ExoPlayer is the path that is checked)'),
     'mediastore': ('partial', '--sdcard-file', 'MediaStore over /sdcard: insert, query, update, delete, pending items, observers; no confirmation dialogs, albums or playlists'),
-    'webview': ('missing', '', 'pages do not load: a WebView stays blank (Robolectric stand-in)'),
+    'webview': ('partial', 'apksim browser install', 'pages run in a headless Chromium on a Mac, once it is installed; not in test runs, '
+                'with --no-network or on Linux (docs/internals/browser.md, "WebView")'),
     'background-work': ('simulated', 'jobs, services, alarms', 'WorkManager, JobScheduler, AlarmManager and services run on the simulated clock'),
     'native-gles': ('missing', '', 'GLES called from native libraries is a stub (`--gles` covers the Java GLES20/30 API only)'),
     'native-audio': ('missing', '', 'OpenSL ES / AAudio missing by default (macOS APKSIM_AAUDIO=1 enables muted PCM callback output)'),

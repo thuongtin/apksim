@@ -200,6 +200,7 @@ final class Standby {
         } catch (Throwable ignored) {
           // Going anyway.
         }
+        WebViews.exit();
         SlotDevice.flush();
         ClassCache.flush();
         Storage.deleteScratch();

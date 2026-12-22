@@ -97,7 +97,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     old entry needs nothing. `apksim compat` words the same finding (`compat.py` `declared`); `-Dapksim.quiet=true`
     leaves this line and the next kind's out, not the one after the exit line.
   - The first real use in a run of a subsystem with only a silent stand-in, one line (`KnownGaps.used`): a WebView page
-    (`loadUrl`, `loadData`, `loadDataWithBaseURL`, `postUrl`; not `about:` or `javascript:`, nor creating the view),
+    where there is no engine for it (browser.md "WebView"; `loadUrl`, `loadData`, `loadDataWithBaseURL`, `postUrl`,
+    `evaluateJavascript`; not a first `about:blank`, nor creating the view),
     `SmsManager.sendTextMessage`/`sendMultipartTextMessage`, `MediaRecorder.start` with audio (now writes silence, issue 940). Each was first seen to do nothing
     and say nothing on `testapks/gaps-fixture`. Left out, not tried there: `AudioRecord`
     (Robolectric's shadow is final, so it needs another way in), `SpeechRecognizer`, classic Bluetooth sockets, the legacy

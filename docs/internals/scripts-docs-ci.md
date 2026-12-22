@@ -97,7 +97,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   SDK or JVM: install's files, refusals and write order, the device names against `Device.java`/`Fold.java`, Studio's
   Start flags to launcher arguments, FATAL lines, Wipe Data, uninstall's pid check; see "adb device"), `check-exit-statuses.sh` (`--timeout` 124, the ANR watchdog 11 and what must not trip it, docs/exit-statuses.md; the
   docker part is in `ci-smoke.sh`'s exit section),
-  `browser-check.sh` (manual, needs `apksim browser install`: an instance's own browser, its sign-ins, cookies and proxy; browser.md "Checks"),
+  `browser-check.sh` (manual, needs `apksim browser install`: an instance's own browser, its sign-ins, cookies and proxy; browser.md "Checks"), `webview-check.sh` (manual, the same: WebViews, on `testapks/webview-fixture`),
   `second-touch-check.sh` (manual: SDK 35 and build-tools 36, headless pointer order and ignored contacts), `check-translator.sh` (translates and runs `testapks/translator-fixture`, see "Instrumentation tests"),
   `class-cache-key-check.py` (CI quick check: the translator and the classes the class cache's key covers use nothing
   outside it that could change a translation: another apksim class unless its `ALLOWED` table says why it cannot, a
@@ -273,7 +273,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   launching it; `bouncy-castle-check.java`, its static half's second step: the runtime's relocated Bouncy Castle loads all
   it registers by name, and no app's security provider is asked to hash classes),
   `known-gaps-check.py` (`--static` a CI quick check, the launches in ci-smoke's app leg and on the Mac: `testapks/gaps-fixture`'s
-  ignored manifest declarations, first WebView page, SMS and recording, and native crashes say so, word for word as
+  ignored manifest declarations, first WebView page without an engine (`--no-network` on the Mac), SMS and recording, and native crashes say so, word for word as
   `apksim compat` does, and an app that meets none says nothing; a startup that ends on one suggests `--engine droidsim`; robolectric-overrides.md "Known gaps"),
   `droidsim-engine.py` (`--engine droidsim`, run by the launcher and shipped with it; launch.md "Other engines") /
   `droidsim-engine-check.py` (`--offline [APK]`, a CI quick check, needs no JVM but for the hint's own check: a stand-in

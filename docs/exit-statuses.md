@@ -31,7 +31,7 @@ library's other missing imports. `SIGSYS` on a Mac means the library made a Linu
 apksim does not rewrite when it loads the library (Go's are rewritten): the line names the library.
 
 After the exit line of any run, `[apksim] known gaps in this run: ...` lists what the app met that apksim lacks: the
-manifest declarations it ignores, and WebView pages, SMS or recordings the app asked for
+manifest declarations it ignores, and SMS, recordings, or WebView pages without an engine that the app asked for
 ([Limitations](https://apksim.dev/latest/limitations/#what-apksim-says-about-it)).
 
 When an app ends before its first frame for a reason that is likely apksim's (a missing class or method, or a native crash

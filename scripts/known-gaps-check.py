@@ -56,7 +56,8 @@ def static():
           and all(table[k].startswith(v) for k, v in USES.items()), str(table))
     for key in table:
         status = compat.audit.STATUS.get(key, ("absent",))[0]
-        check(f"{key} is `missing` in subsystem-audit.py's table", status == "missing", status)
+        want = "partial" if key == "webview" else "missing"  # WebView: only where its engine is not installed or cannot run
+        check(f"{key} is `{want}` in subsystem-audit.py's table", status == want, status)
     page = (ROOT / "website/pages/limitations.md").read_text()
     for anchor in ("## One process per app", "## WebView pages"):
         check(f"the limitations page has the section a line points to: {anchor[3:]}", f"\n{anchor}\n" in page)
@@ -72,7 +73,8 @@ def launches():
 
     def launch(name, *features, apk="gaps-fixture.apk", jvm=None):
         args = ["--exit-after-first-frame"] + (["--jvm", jvm] if jvm else []) + [a for f in features for a in ("--feature", "gapsfixture." + f)]
-        cmd = [*shlex.split(image), *args, apk] if image else [str(ROOT / "apksim"), "--headless", *args, str(out / apk)]
+        # --no-network: a WebView has no engine there, also on a Mac where `apksim browser install` was run.
+        cmd = [*shlex.split(image), *args, apk] if image else [str(ROOT / "apksim"), "--headless", "--no-network", *args, str(out / apk)]
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=300)
         (out / (name + ".log")).write_text(r.stdout)
         # A signal as a shell says it (a cold launch is the JVM itself, which abort() ends).

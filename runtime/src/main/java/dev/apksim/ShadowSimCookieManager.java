@@ -20,6 +20,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -29,11 +32,35 @@ import org.robolectric.shadows.ShadowCookieManager;
 /**
  * Replaces Robolectric's RoboCookieManager with an RFC 6265-compliant CookieManager that defaults acceptCookie() to
  * true, enforces Domain and Path attributes, reports accurately whether removeAllCookies/removeSessionCookies removed
- * anything, and persists non-session cookies across runs in the app's data directory on flush().
+ * anything, and persists non-session cookies across runs in the app's data directory on flush(). While the app has a
+ * WebView's engine running ({@code dev.apksim.web.WebCookies}) the cookies are the engine's, one store with the pages':
+ * what the app sets or removes goes there, and the list here is read back from it before it is used or saved.
  */
 @Implements(CookieManager.class)
 public class ShadowSimCookieManager extends ShadowCookieManager {
   private static SimCookieManager instance;
+
+  /** The running engine's store, in the DevTools protocol's words (CookieParam, Cookie). Any thread. */
+  public interface Engine {
+    /** What it holds, everything set before included, or null when it cannot say yet. */
+    JSONArray cookies();
+
+    void set(JSONArray cookies);
+
+    void clear();
+  }
+
+  private static volatile Engine engine;
+
+  /** ENGINE is the store from now on (null: the list here is, again). Answers what it is to start with. */
+  public static JSONArray use(Engine e) {
+    engine = e;
+    SimCookieManager m = (SimCookieManager) getInstance();
+    synchronized (m.store) {
+      m.purgeExpiredLocked(System.currentTimeMillis());
+      return SimCookieManager.toEngine(m.store);
+    }
+  }
 
   @Implementation
   protected static synchronized CookieManager getInstance() {
@@ -47,6 +74,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
   @Resetter
   public static synchronized void reset() {
     instance = null;
+    engine = null;
     ShadowCookieManager.resetCookies();
   }
 
@@ -71,9 +99,13 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       final boolean secure;
       final boolean httpOnly;
       final long expiresAt; // SESSION for session cookies, else epoch millis
+      final String sameSite; // Strict, Lax, None or "" (not said)
+      final String partition; // the engine's partitionKey as JSON, or ""
 
       Cookie(String name, String value, String domain, boolean hostOnly, String path,
-          boolean secure, boolean httpOnly, long expiresAt) {
+          boolean secure, boolean httpOnly, long expiresAt, String sameSite, String partition) {
+        this.sameSite = sameSite;
+        this.partition = partition;
         this.name = name;
         this.value = value;
         this.domain = domain;
@@ -106,6 +138,47 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         this.scheme = scheme;
         this.host = host;
         this.path = path;
+      }
+    }
+
+    private static JSONArray toEngine(List<Cookie> cookies) {
+      JSONArray out = new JSONArray();
+      for (Cookie c : cookies) {
+        try {
+          JSONObject o = new JSONObject().put("name", c.name).put("value", c.value).put("path", c.path)
+              .put("secure", c.secure).put("httpOnly", c.httpOnly);
+          // A cookie of one host only has no domain there, but an address.
+          if (!c.hostOnly) o.put("domain", "." + c.domain);
+          o.put("url", (c.secure ? "https://" : "http://") + c.domain + "/");
+          if (c.expiresAt != SESSION) o.put("expires", c.expiresAt / 1000.0);
+          if (!c.sameSite.isEmpty()) o.put("sameSite", c.sameSite);
+          if (!c.partition.isEmpty()) o.put("partitionKey", new JSONObject(c.partition));
+          out.put(o);
+        } catch (JSONException e) {
+          // a partition key that is not one: without the cookie
+        }
+      }
+      return out;
+    }
+
+    /** The list as the engine has it now, when there is one that answers. */
+    private void refresh() {
+      Engine e = engine;
+      JSONArray all = e == null ? null : e.cookies();
+      if (all == null) return;
+      List<Cookie> now = new ArrayList<>();
+      for (int i = 0; i < all.length(); i++) {
+        JSONObject o = all.optJSONObject(i);
+        String domain = o.optString("domain");
+        JSONObject partition = o.optJSONObject("partitionKey");
+        now.add(new Cookie(o.optString("name"), o.optString("value"), domain.startsWith(".") ? domain.substring(1) : domain,
+            !domain.startsWith("."), o.optString("path", "/"), o.optBoolean("secure"), o.optBoolean("httpOnly"),
+            o.optBoolean("session") ? SESSION : (long) (o.optDouble("expires") * 1000), o.optString("sameSite"),
+            partition == null ? "" : partition.toString()));
+      }
+      synchronized (store) {
+        store.clear();
+        store.addAll(now);
       }
     }
 
@@ -170,6 +243,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       boolean hasMaxAge = false;
       long maxAgeExpires = SESSION;
       long expiresAttr = SESSION;
+      String sameSite = "";
 
       for (int i = 1; i < parts.length; i++) {
         String attr = parts[i].trim();
@@ -185,6 +259,12 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
             if (attrVal.startsWith("/")) pathAttr = attrVal;
           }
           case "secure" -> secure = true;
+          case "samesite" -> sameSite = switch (attrVal.toLowerCase(Locale.ROOT)) {
+            case "strict" -> "Strict";
+            case "lax" -> "Lax";
+            case "none" -> "None";
+            default -> "";
+          };
           case "httponly" -> httpOnly = true;
           case "max-age" -> {
             Long secs = parseMaxAge(attrVal);
@@ -221,7 +301,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
 
       String path = pathAttr != null ? pathAttr : defaultPath(u.path);
       long expiresAt = hasMaxAge ? maxAgeExpires : expiresAttr;
-      Cookie cookie = new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, expiresAt);
+      Cookie cookie = new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, expiresAt, sameSite, "");
 
       synchronized (store) {
         purgeExpiredLocked(now);
@@ -230,6 +310,8 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
           store.add(cookie);
         }
       }
+      Engine e = engine;
+      if (e != null) e.set(toEngine(List.of(cookie)));  // one that has expired removes the one there
       return true;
     }
 
@@ -243,6 +325,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       if (url == null) return null;
       ParsedUrl u = parseUrl(url);
       if (u == null) return null;
+      refresh();
       boolean isHttps = "https".equalsIgnoreCase(u.scheme);
       long now = System.currentTimeMillis();
       List<Cookie> matched = new ArrayList<>();
@@ -272,11 +355,17 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
 
     @Override
     public void removeSessionCookies(ValueCallback<Boolean> callback) {
+      refresh();
       boolean removed;
       long now = System.currentTimeMillis();
+      Engine e = engine;
       synchronized (store) {
         purgeExpiredLocked(now);
         removed = store.removeIf(c -> c.expiresAt == SESSION);
+        if (removed && e != null) {
+          e.clear();
+          e.set(toEngine(store));
+        }
       }
       if (callback != null) callback.onReceiveValue(removed);
     }
@@ -288,8 +377,11 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
 
     @Override
     public void removeAllCookies(ValueCallback<Boolean> callback) {
+      refresh();
       boolean removed;
       long now = System.currentTimeMillis();
+      Engine e = engine;
+      if (e != null) e.clear();
       synchronized (store) {
         purgeExpiredLocked(now);
         removed = !store.isEmpty();
@@ -306,6 +398,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
 
     @Override
     public boolean hasCookies(boolean privateBrowsing) {
+      refresh();
       long now = System.currentTimeMillis();
       synchronized (store) {
         purgeExpiredLocked(now);
@@ -325,6 +418,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
     public void flush() {
       Path file = storeFile();
       if (file == null) return;
+      refresh();
       long now = System.currentTimeMillis();
       List<String> lines = new ArrayList<>();
       synchronized (store) {
@@ -340,7 +434,9 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
               c.httpOnly ? "1" : "0",
               Long.toString(c.expiresAt),
               enc.encodeToString(c.name.getBytes(StandardCharsets.UTF_8)),
-              enc.encodeToString(c.value.getBytes(StandardCharsets.UTF_8))));
+              enc.encodeToString(c.value.getBytes(StandardCharsets.UTF_8)),
+              c.sameSite,
+              enc.encodeToString(c.partition.getBytes(StandardCharsets.UTF_8))));
         }
       }
       try {
@@ -381,7 +477,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         synchronized (store) {
           for (String line : lines) {
             String[] cols = line.split("\t", -1);
-            if (cols.length != 8) continue;
+            if (cols.length != 8 && cols.length != 10) continue;  // 8: before the last two were kept
             try {
               String domain = cols[0];
               boolean hostOnly = "1".equals(cols[1]);
@@ -392,7 +488,9 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
               String name = new String(dec.decode(cols[6]), StandardCharsets.UTF_8);
               String value = new String(dec.decode(cols[7]), StandardCharsets.UTF_8);
               if (expiresAt > now) {
-                store.add(new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, expiresAt));
+                store.add(new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, expiresAt,
+                    cols.length < 10 ? "" : cols[8],
+                    cols.length < 10 ? "" : new String(dec.decode(cols[9]), StandardCharsets.UTF_8)));
               }
             } catch (IllegalArgumentException ignored) {
             }

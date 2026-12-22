@@ -28,14 +28,14 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 | **Text selection** | You can select and edit text. The floating magnifying lens stays hidden. |
 | **Device identity** | A named `--device` (Galaxy, Pixel) gives the device's own `Build`, system properties, processors, memory, battery and refresh rate, as far as they are published ([what a named device says it is](devices-and-launch-options.md#devices)). An app can still tell: OpenGL's vendor and renderer, the sensors' names (Goldfish, the emulator's), the camera, the kernel's name on a Galaxy, a `Build.FINGERPRINT` of `unknown` there, `System.getProperties()`, and the serial and `ro.debuggable` in `adb shell getprop` are not the device's. Play Integrity and hardware attestation do not pass. |
 | **Google Play Services** | Not present. Apps that require Play Services at launch must guard or mock those calls. A source checkout has two experimental stand-ins, off by default and not in releases: `--experimental-gms-location` answers `getLastLocation()`, and `--experimental-gms-wearable` answers connected nodes and messages once `Application.onCreate` has returned, but not in `--instrument` runs. |
-| **Other apps & intents** | A launch runs one app, with no other apps installed; on a Mac, `apksim os` runs several together, with activities, bound services, broadcasts and content providers across them ([Several apps at once](multi-app.md)). `http(s)` links open in [the instance's own browser](simulator-window.md#links-and-sign-ins) once its engine is installed, else in the Mac's; `mailto` opens on the Mac; sharing uses macOS share sheet; a stand-in browser answers OAuth browser checks, and a stand-in WebView provider (`com.google.android.webview`, package metadata only) answers `WebView.getCurrentWebViewPackage()` and `getPackageInfo`. Opening Android's general Settings (not for a result) shows a notice that points to the `locale` command and `--locale` for the language; Wi-Fi Settings, and general Settings asked for with a package, throw `ActivityNotFoundException` for the app to catch. |
+| **Other apps & intents** | A launch runs one app, with no other apps installed; on a Mac, `apksim os` runs several together, with activities, bound services, broadcasts and content providers across them ([Several apps at once](multi-app.md)). `http(s)` links open in [the instance's own browser](simulator-window.md#links-and-sign-ins) once its engine is installed, else in the Mac's; `mailto` opens on the Mac; sharing uses macOS share sheet; a stand-in browser answers OAuth browser checks, and a stand-in WebView provider package (`com.google.android.webview`) answers `WebView.getCurrentWebViewPackage()` and `getPackageInfo`. Opening Android's general Settings (not for a result) shows a notice that points to the `locale` command and `--locale` for the language; Wi-Fi Settings, and general Settings asked for with a package, throw `ActivityNotFoundException` for the app to catch. |
 | **Camera** | Simulated (`--camera fake`): 30 fps test pattern or static image via Camera2/CameraX, not the Mac's webcam. |
 | **Sensors** | Simulated (`sensor` command): accelerometer follows rotation; light, proximity, steps, hinge angle, and shake can be scripted. |
 | **Health Connect & BLE** | Scripted via `--health` and `--ble` presets/files rather than real hardware. |
 | **App bundles & splits** | A bundletool `.apks`, `.xapk`, `.apkm` or a folder of APKs runs as one app (every feature split installed). Isolated splits, components declared only in a feature split's own manifest, and on-demand delivery (Play Core's `SplitInstallManager`) are not simulated. |
 | **Code loaded at run time** | `DexClassLoader`, `PathClassLoader`, `DelegateLastClassLoader` and `InMemoryDexClassLoader` load APKs, jars, `.dex` files and buffers. Their classes are kept translated between launches, their native libraries are loaded (for the device's 64-bit ABI), and files a library adds to the app's class path by reflection on `Context.getClassLoader()` (Play Core's SplitCompat, hot-fix frameworks) are found. A hot fix cannot replace a class the app has already used, and a library that looks for `pathList` in `SomeClass.class.getClassLoader()` instead does not find it. Native libraries are never unloaded. |
 | **Flutter, React Native and other toolkits** | Flutter apps do not run yet. When the Flutter engine depends on native EGL, the loader reports that requirement at startup. `--gles on` cannot provide Flutter window rendering. All three React Native apps in the test corpus reach a first frame. For apps that wait on `setTimeout` or `requestAnimationFrame`, apksim aligns timer deadlines with Android frame time when it can identify `JavaTimerManager.createTimer`. Renaming or inlining that method can prevent the fix from applying. During an ordinary launch, a worker scheduling a timer while the main loop sleeps can see stale uptime and fire early. The default idle sleep limit is 250 ms. Go libraries (WireGuard, gomobile) run on arm64: their own Linux system calls are answered on a Mac, though they cannot start child processes there. |
-| **WebView** | Pages do not load: `loadUrl`, `loadData` and `postUrl` return, the view stays blank, and `WebViewClient` is never called. See [WebView pages](#webview-pages). |
+| **WebView** | Pages load on a Mac once you run `apksim browser install`. Without that engine, and on Linux, with `--no-network` or in an `--instrument` run, the view says why and `WebViewClient` gets `onReceivedError`. See [WebView pages](#webview-pages). |
 | **SMS, microphone** | `SmsManager` sends nothing and calls no sent or delivered intent back; `MediaRecorder` writes silent AAC audio. It never opens the host microphone. |
 | **Processes (`android:process`)** | One process per app: activities, services and receivers declared in another process run in the app's one process; a content provider declared in another process is not created. See [One process per app](#one-process-per-app). |
 | **`GLSurfaceView` and `VideoView`** | They run, but show nothing yet. A `GLSurfaceView` calls its renderer at the display's rate (on a real OpenGL ES with `--gles on`), and the view stays blank. A `VideoView` prepares, reports its position and completes on time, without picture or sound. Media3 (ExoPlayer) shows video. |
@@ -72,14 +72,35 @@ drawing frames. `MediaSync` supports normal speed and pause with an AudioTrack a
 
 ## WebView pages
 
-A `WebView` in apksim has no browser engine behind it. The view is created, takes its place in the layout and keeps its settings, but no page loads: it stays blank, whether the content comes from a URL or from a string of HTML. `WebViewClient` and `WebChromeClient` callbacks (`onPageFinished`, `onReceivedError`) are never called, JavaScript does not run, and nothing is requested from the network. Test a screen built on one on an emulator or a device ([#903](https://github.com/aglose/apksim/issues/903)).
+On a Mac, a `WebView` shows real pages in a headless Chromium that belongs to the instance. Install it once (about 106 MB for WebViews alone, downloaded from Google):
+
+```bash
+apksim browser install webview     # without "webview": also the window that links and sign-ins open in
+```
+
+URLs, HTML strings, assets and POST requests load. Touch, scrolling, typing, `evaluateJavascript`, `addJavascriptInterface`, dialogs, file inputs, and the `WebViewClient` and `WebChromeClient` callbacks work. `CookieManager` and the pages share one cookie store, which is kept with the instance's data slot and is separate from the browser window's. The engine starts with the first page, so an app without one pays nothing.
+
+![An article in Wikipedia for Android, scrolled, and Find in article with its matches marked](site-assets/showcase/webview.webp){ width=500 height=529 loading=lazy }
+
+<small>Wikipedia for Android (Apache 2.0) running in apksim. Article: [Hue](https://en.wikipedia.org/wiki/Hue), Wikipedia contributors, CC BY-SA 4.0.</small>
+
+These do not work:
+
+- WebGL, fullscreen video, zoom, date and colour pickers, and `createWebMessageChannel`.
+- Web content in the accessibility tree: `nodes`, `tap-text` and UiAutomator do not see inside a page. Use coordinates or `evaluateJavascript`.
+- Camera, microphone and location for a page.
+- JavaScript interfaces called from a frame of another origin.
+- Recording, replaying or inspecting a page's network traffic.
+- WebViews with `--no-network`, in `--instrument` runs and on Linux. The view shows the reason, and `onReceivedError` is called.
+
+A page sees the engine's own User-Agent, which says `HeadlessChrome`. Some sites, Google's sign-in among them, refuse embedded or automated browsers; apksim does not disguise it. Apps should open sign-in pages in [the browser window](simulator-window.md#links-and-sign-ins), as on a phone.
 
 ## What apksim says about it
 
 When an app meets one of these limits, apksim says so on stderr instead of leaving a blank screen to explain:
 
 - At launch, one line when the manifest declares something apksim ignores (`android:process`, `isolatedProcess`, `sharedUserId`).
-- One line the first time in a run that the app loads a WebView page, sends an SMS or starts a `MediaRecorder` with audio. An app that only contains such code gets no line.
+- One line the first time in a run that the app loads a WebView page with no engine for it, sends an SMS or starts a `MediaRecorder` with audio. An app that only contains such code gets no line.
 - The `gaps` command lists both, and they follow the `[apksim] exit N: ...` line. A native crash also names the functions the library called that apksim does not implement, and a library that makes Linux system calls itself is named as the cause when macOS ends the process for it.
 
 ## Key technical constraints

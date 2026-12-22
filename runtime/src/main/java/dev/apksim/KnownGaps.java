@@ -18,7 +18,8 @@ import java.util.Set;
  * launch makes anyway (AppInfo.load), so there is nothing to keep in the APK's cache and nothing there to go stale.
  *
  * <p>scripts/compat.py words the same findings before a launch ({@code declared}); scripts/known-gaps-check.py holds
- * the two to the same text, and each key of {@link #USES} to a `missing` row of scripts/subsystem-audit.py's STATUS.
+ * the two to the same text, and each key of {@link #USES} to its row of scripts/subsystem-audit.py's
+ * STATUS: `missing`, or `partial` for WebView, whose line is for a launch without its engine ({@link WebViews}).
  */
 public final class KnownGaps {
   private KnownGaps() {}
@@ -32,7 +33,7 @@ public final class KnownGaps {
    * available" answer to ask for first), by subsystem-audit.py's key: checked one by one with testapks/gaps-fixture.
    */
   private static final Map<String, String> USES = Map.of(
-      "webview", "WebView pages do not load: the view stays blank and WebViewClient hears nothing",
+      "webview", "WebView pages do not load here: the view says why, and WebViewClient gets onReceivedError",
       "telephony-sms", "SMS are not sent: there is no radio, and no sent or delivered intent follows",
       "microphone", "MediaRecorder records silence: there is no microphone");
 

@@ -125,6 +125,7 @@ public final class Exits {
       // Exiting anyway.
     }
     try {
+      WebViews.exit();
       SlotDevice.flush();
       ClassCache.flush();
     } catch (Throwable ignored) {
@@ -162,6 +163,7 @@ public final class Exits {
       // Killed anyway.
     }
     try {
+      WebViews.exit();
       SlotDevice.flush();  // what a device has already written to disk (its settings provider) survives
     } catch (Throwable ignored) {
       // Killed anyway.

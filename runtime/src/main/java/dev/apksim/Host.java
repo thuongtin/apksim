@@ -828,7 +828,7 @@ public class Host {
     }
     if (!looper.isIdle()) return "the main looper has messages due";
     String due = dueMessage(SystemClock.uptimeMillis() + settle.horizonMs);
-    return due == null ? null : "a message is due: " + due;
+    return due == null ? WebViews.busy() : "a message is due: " + due;
   }
 
   /**
@@ -1523,6 +1523,7 @@ public class Host {
 
   private static void exit(int code, String reason) {
     Exits.log(code, reason);
+    WebViews.exit();
     SlotDevice.flush();
     ClassCache.flush();
     if (code == 0 && System.getProperty("apksim.prewarmShaders") != null) dev.apksim.gpu.ShaderProfile.finish();

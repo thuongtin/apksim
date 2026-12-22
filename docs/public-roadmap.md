@@ -34,7 +34,7 @@ project forward. The linked issues track current work and discussion.
 
 | Area | Milestone | A first test |
 |---|---|---|
-| WebView | An embedded page renders, accepts input, runs JavaScript and shares cookies with the app. | Start with the [offline page](https://github.com/aglose/apksim/issues/903). Check visible text, the load callback and the result of evaluating JavaScript. Then test the [app bridge](https://github.com/aglose/apksim/issues/916). |
+| WebView | On a Mac, embedded pages render, take input, run JavaScript and share cookies with the app ([what works](https://apksim.dev/latest/limitations/#webview-pages)). Next: the page's content in the accessibility tree. | Open a page with a button, and find that button with `nodes` and by its text in a UiAutomator test. |
 | Flutter | A [LocalSend](https://apksim.dev/compatibility/#localsend) user can open Send and see its offline choices. | [Trace the first Flutter engine load failure (#1010)](https://github.com/aglose/apksim/issues/1010). Check the [native EGL requirement](internals/native.md) before diagnosing a missing ABI. Once the engine runs, verify the [Send tab](../scripts/journeys/localsend/send.json). |
 | Native graphics | Show [Java and native GLES frames](#visible-gles-and-native-egl) in the app and in headless captures. | [Post a known pattern to a SurfaceView](https://github.com/aglose/apksim/issues/899) and check the pixels. Repeat for [EGL on a TextureView](https://github.com/aglose/apksim/issues/900). |
 | Android framework | Apps can trust file operations, permissions and text entry. | In [#966](https://github.com/aglose/apksim/issues/966), write at two offsets and verify the bytes after reopening. Separate tasks cover [permission denial](https://github.com/aglose/apksim/issues/955) and [Cyrillic input](https://github.com/aglose/apksim/issues/915). |
@@ -74,12 +74,10 @@ See the [graphics implementation plan](internals/rendering.md#visible-gles-and-n
 - **Flutter regression test.** Add a small headless CI app with a scrolling list, a text
   field and an animation. Verify the composed screenshot and accessibility nodes, and set
   a memory budget for the fixture. Measure scrolling at 120 Hz and keyboard input in LocalSend.
-- **WebView pages.** Prototype a Mac provider using WKWebView. Test URL and inline loads,
-  navigation callbacks, synchronous JavaScript bridge results, user agent, cookie sharing,
-  touch, scrolling and typing. Check that screenshots include the page in headless runs,
-  that the network tap sees requests and that `--no-network` blocks them. Target under
-  40 MB of added in-process memory for one page and no startup cost for apps without a
-  WebView. Track a Linux provider separately.
+- **WebView pages.** A Mac runs them in a headless Chromium of the instance's own
+  ([how](internals/browser.md#webview)). Still open: web content in the accessibility tree, WebGL,
+  pages with `--no-network` and in `--instrument` runs, their requests in the network tap, and a
+  Linux provider.
 
 ## Next — cover more of Android
 
