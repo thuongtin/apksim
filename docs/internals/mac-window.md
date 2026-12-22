@@ -44,11 +44,12 @@ scales the window. A display bigger than the Mac's screen (desktop, TV) opens zo
 With `--lock-display` (`apksim instance start` passes it) the display keeps the device's pixels and density, and the window
 its shape: `contentAspectRatio` holds a drag to it, and the picture is scaled (`fitLocked` sets `deviceScale`, which input
 divides by), so no EV_RESIZE is sent and the app gets no configuration change. The overlays (bars, keyboard) are scaled
-with the picture during a drag and laid out again at its end. The screen view sits in a black container (`lockView`),
+with the picture during a drag and laid out again at its end (`laidOutScale`: what they are laid out for meanwhile, as
+Java sends the bars again a few times a second). The screen view sits in a black container (`lockView`),
 because full screen gives the window another shape: all of the display shows, centred, and the black takes no clicks.
 A rotation or a fold in full screen or during a drag resizes the window afterwards (`sizeLater`). With a skin the window is the
-frame's size, as without the option. `scripts/window-lock-check.py APK` checks sizes, clicks, rotation, folding and a
-window of another shape (`window WxH fill`). Not checked: full screen itself, which takes the Mac's screen.
+frame's size, as without the option. `scripts/window-lock-check.py APK` checks sizes, clicks, the bars in the
+middle of a drag, rotation, folding and a window of another shape (`window WxH fill`). Not checked: full screen itself, which takes the Mac's screen.
 
 `--window-cascade N` opens the window N steps right and down (36, 28 points) from a fifth of the screen in
 (`cascadeOrigin`), starting over at the bottom and the right. `apksim instance` gives each open instance the lowest N that is free

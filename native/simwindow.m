@@ -143,6 +143,7 @@ static float openScale;  // device pixels per point at actual size: the display'
 static NSWindow *simWindow;
 static NSWindow *foldWindow;  // the fold animation's overlay while one runs (below)
 static float foldScale;        // while a fold switches displays: the other display's zoom (device px per point; 0: none)
+static float foldWindowed;     // the same for a window that is full screen meanwhile: its zoom once it leaves
 static int launchMode;  // --window, applied once NSApp has finished launching
 static NSRunningApplication *launchedOver;  // the app that was frontmost when this one started
 
@@ -1143,14 +1144,14 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetSystemBars(JNIEnv *env
                                                                       jboolean navButtonsMode) {
   onMain(^{
     if (!frameLayer) return;
-    CGFloat sh = statusPx / deviceScale, nh = navPx / deviceScale, W = devW / deviceScale, H = devH / deviceScale;
+    // laidOutScale here and in the other overlays: during a drag of a locked window the layer they are in scales them.
+    CGFloat sh = statusPx / laidOutScale, nh = navPx / laidOutScale, W = devW / laidOutScale, H = devH / laidOutScale;
     if (!barsLayer && sh == 0 && nh == 0) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (!barsLayer) {
       barsLayer = [CALayer layer];
       barsLayer.geometryFlipped = NO;  // the parent layer is already top-down
-      barsLayer.anchorPoint = CGPointZero;  // a drag of a locked window scales them from the corner
       barsLayer.zPosition = 10;
       [frameLayer addSublayer:barsLayer];
       barsStatus = barsNav = barsButtons = -1;  // new layers (first call, or after a zoom rebuilt them): lay them out below
@@ -1192,8 +1193,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetSystemBars(JNIEnv *env
       barsNav = nh;
       barsW = W;
       barsH = H;
-      barsLayer.transform = CATransform3DIdentity;
-      barsLayer.frame = frameLayer.bounds;
+      barsLayer.frame = CGRectMake(0, 0, W, H);
       statusLayer.hidden = sh == 0;
       statusLayer.frame = CGRectMake(0, 0, W, sh);
       clockLayer.frame = CGRectMake(16, (sh - 15) / 2, 60, 16);
@@ -1265,7 +1265,7 @@ static void sizeWindow(BOOL actualSize) {
   if (win.inLiveResize || scriptedLive || (win.styleMask & NSWindowStyleMaskFullScreen)) {
     if (lockDisplay) {
       sizeLater = YES;
-      if (actualSize) windowedScale = openScale;
+      if (actualSize) windowedScale = foldWindowed > 0 ? foldWindowed : openScale;
       fitLocked(YES);
     }
     return;
@@ -1909,7 +1909,10 @@ JNIEXPORT jboolean JNICALL Java_dev_apksim_SimWindow_nativeFoldBegin(JNIEnv *env
 // other panel's pixel density against this one's (DeviceControls' fold): the display's resize and the skin's frame
 // for it both size the window.
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeFoldZoom(JNIEnv *env, jclass c, jfloat ratio) {
-  onMain(^{ foldScale = ratio > 0 ? MIN(MAX(deviceScale * ratio, openScale / 2.5f), openScale * 4) : 0; });
+  onMain(^{
+    foldWindowed = ratio > 0 ? MIN(MAX(windowedScale * ratio, openScale / 2.5f), openScale * 4) : 0;
+    foldScale = ratio > 0 ? MIN(MAX(deviceScale * ratio, openScale / 2.5f), openScale * 4) : 0;
+  });
 }
 
 // After the display changed: plays once the new display has drawn two frames (the first after a recreate may be
@@ -2157,7 +2160,7 @@ static void buildKeyboard(void) {
   keyboardLayer = nil;
   keyCount = 0;
   if (!keyboardPx || !frameLayer) return;
-  CGFloat W = devW / deviceScale, H = devH / deviceScale, kh = keyboardPx / deviceScale;
+  CGFloat W = devW / laidOutScale, H = devH / laidOutScale, kh = keyboardPx / laidOutScale;
   CGFloat scale = simWindow.backingScaleFactor ?: 2;
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
@@ -2168,7 +2171,7 @@ static void buildKeyboard(void) {
   [frameLayer addSublayer:keyboardLayer];
   NSArray<NSString *> *rows = keyboardSymbols ? @[ @"1234567890", @"@#$%&-+()/", @"*\"':;!?", @"" ]
                                               : @[ @"qwertyuiop", @"asdfghjkl", @"zxcvbnm", @"" ];
-  CGFloat bottomInset = 48 / deviceScale;  // the gesture bar stays under the keyboard
+  CGFloat bottomInset = 48 / laidOutScale;  // the gesture bar stays under the keyboard
   CGFloat rowH = (kh - bottomInset - 8) / 4, gap = 5, kw = (W - gap * 11) / 10;
   for (int r = 0; r < 4; r++) {
     NSString *row = rows[r];
@@ -2275,7 +2278,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeShowBanner(JNIEnv *env, j
   NSString *app = strs[0], *title = strs[1], *text = strs[2];
   onMain(^{
     if (!frameLayer) return;
-    CGFloat W = devW / deviceScale, top = 48 / deviceScale + 6;
+    CGFloat W = devW / laidOutScale, top = 48 / laidOutScale + 6;
     CGFloat scale = simWindow.backingScaleFactor ?: 2;
     if (!bannerLayer) {
       bannerLayer = [CALayer layer];

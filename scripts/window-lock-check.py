@@ -21,12 +21,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 failures = []
+LIMIT = 25  # of 255: 15 with the bars in place (the title bar's edge), 93 with them laid out for the wrong size
 
 
 def check(ok, what):
     print(("ok   " if ok else "FAIL ") + what, flush=True)
     if not ok:
         failures.append(what)
+
+
+def cells(ppm, shape, columns=12, rows=40):
+    """The brightness of each cell of the content's top and bottom row, where the bars are, in a picture of the window
+    (shape: the content's width over its height). Not the app's part, which a click's ripple changes, nor the window's
+    round corners."""
+    data = ppm.read_bytes()
+    size = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+    w, h = int(size.group(1)), int(size.group(2))
+    top = h - round(w / shape)  # the title bar
+    out = []
+    for r in (0, rows - 1):
+        ys = range(top + (h - top) * r // rows, top + (h - top) * (r + 1) // rows)
+        for c in range(1 if r else 0, columns - 1 if r else columns):
+            x0, x1 = w * c // columns, w * (c + 1) // columns
+            out.append(sum(sum(data[size.end() + 3 * (y * w + x0) + 1:size.end() + 3 * (y * w + x1):3]) for y in ys)
+                       / len(ys) / (x1 - x0))
+    return out
 
 
 def main():
@@ -82,6 +101,10 @@ def main():
         check(not off, f"{what}: clicks land where they are drawn {off or ''}")
         return w
 
+    def picture(name):
+        ask(f"wshot {log.parent / name}.ppm")
+        return cells(log.parent / f"{name}.ppm", 822 / 1782)
+
     if "pong" in ask("ping", 1):
         sys.exit(f"port {a.port} already has an apksim instance on it: give another --port")
     log = Path(tempfile.mkdtemp(prefix="window-lock-")) / "run.log"
@@ -98,9 +121,17 @@ def main():
         time.sleep(1)
         phone = (822, 1782)
         expect("at launch", phone)
-        for size in ("300x900", "700x700", "260x400"):
+        for size in ("300x900", "260x400", "700x700"):
             ask(f"window {size}")
             expect(f"dragged to {size}", phone)
+        still = picture("still")
+        ask("window 200x434 4000")
+        time.sleep(3)  # the bars are sent again meanwhile, every 250 ms or so
+        w, held = window(), picture("held")
+        time.sleep(1.5)
+        off = max(abs(p - q) for p, q in zip(still, held))
+        check(bool(w and w[0] > 201 and off < LIMIT), f"in the middle of a drag, at {w and w[:2]}, the bars are where they "
+              f"were in the picture (a cell differs by {off:.1f} of 255 at most)")
         ask("window 380x824 600")
         time.sleep(1)
         dragged = expect("after a drag over time", phone)
