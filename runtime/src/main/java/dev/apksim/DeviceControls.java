@@ -304,9 +304,9 @@ final class DeviceControls {
     }
   }
 
-  /** Whether a web link is for the instance's own browser: a watching tab shows the link of an instance with no window. */
+  /** Whether a web link is for the instance's own browser: a tab's instance (it has no window) gives its links to the tab. */
   private static boolean ownBrowser() {
-    return HostOs.MAC && (!SimWindow.isHeadless() || !HostLinks.watched());
+    return HostOs.MAC && (!SimWindow.isHeadless() || !HostLinks.forTab());
   }
 
   /** A web link opened for a result, which a page never gives: CLOSED runs when it ends. False: no browser of its own. */

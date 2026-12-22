@@ -567,7 +567,7 @@ final class Session {
       // A session whose data came from the server (phase 5) runs in the slot the agent unpacked it into, not a fresh one.
       if (seedSlot != null) cmd.addAll(List.of("--no-autofill", "--data-slots", seedSlot, "--control", "auto"));
       else cmd.addAll(List.of("--fresh", "--no-autofill", "--data-slots", serve.home, "--control", "auto"));
-      cmd.addAll(List.of("--device", deviceSpec(device)));
+      cmd.addAll(List.of("--device", deviceSpec(device), "--jvm", "-Dapksim.linksToTab=true"));  // from its start (HostLinks.forTab)
       String appearance = options.get("appearance");
       if ("dark".equals(appearance) || "light".equals(appearance)) cmd.addAll(List.of("--appearance", appearance));
       String locale = options.get("locale");
