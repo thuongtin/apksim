@@ -53,6 +53,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 #else
 int onload_child_value(void);
 
+// So that the child's runs only at the child's own load (a library without one runs that of a library it needs).
+JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) { return JNI_VERSION_1_6; }
+
 JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_OnLoadFixture_parentValue(JNIEnv *env, jclass c) {
   return onload_child_value() + 1;
 }

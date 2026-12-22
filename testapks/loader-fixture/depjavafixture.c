@@ -71,6 +71,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 #elif defined(REGUSER)
 int depjava_reg_helper(void);
 
+// So that reg's does not run again for this library's load, and register what a wrong binding took away.
+JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) { return JNI_VERSION_1_6; }
+
 JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_DepJavaFixture_regUserValue(JNIEnv *env, jclass c) {
   return depjava_reg_helper() + 1;
 }

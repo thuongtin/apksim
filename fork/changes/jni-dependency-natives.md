@@ -10,7 +10,7 @@
 - Touches:
   - Upstream files changed:
     - `native/jnibridge.c`, `native/linux/jnibridge_linux.c`: `nativeOnLoad`
-    - `testapks/loader-fixture/depjavafixture.c` (and the two `libdepjavachild.so` built from it),
+    - `testapks/loader-fixture/depjavafixture.c`, `onloadfixture.c` (and the libraries built from them),
       `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DepJavaFixture.kt`,
       `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`: upstream's test wanted
       the dependency's `JNI_OnLoad` not to run, which is not what ART does
