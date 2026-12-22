@@ -19,10 +19,10 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class DeviceAbiTest {
-  /** The ABI of this process, by the JVM's own name for the CPU. */
+  /** The ABI of this process, by the JVM's own name for the CPU, which on x86 is "amd64" on Linux and "x86_64" on a Mac. */
   private val abi = when (val arch = System.getProperty("os.arch")) {
     "aarch64" -> "arm64-v8a"
-    "x86_64" -> "x86_64"
+    "x86_64", "amd64" -> "x86_64"
     else -> error("os.arch $arch")
   }
 
