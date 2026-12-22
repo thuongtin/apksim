@@ -411,6 +411,28 @@ class DexLoadingTest {
     assertNull(appLoader.getResource(RESOURCE))
   }
 
+  /**
+   * Classes whose outer class does not list them, as minifiers leave it: what each says of itself, read from the DEX file
+   * its loader has it from (testapks/translator-fixture/src-nested, whose Checks returns what is wrong).
+   */
+  @Test
+  fun nestedClassesSayWhatTheyAreInWithAnyLoader() {
+    val files = listOf("classes.dex", "classes2.dex").map { name ->
+      File(dir, name).apply {
+        instrumentation.context.assets.open(name).use { from -> outputStream().use { from.copyTo(it) } }
+        assertTrue(setReadOnly())
+      }
+    }
+    fun loader() = DexClassLoader(files.joinToString(File.pathSeparator) { it.path }, null, null, host)
+    fun wrong(loader: ClassLoader) = loader.loadClass("fixture.Checks").getMethod("run").invoke(null)
+    assertEquals("", wrong(loader()))
+    assertEquals("read again", "", wrong(loader()))
+    val from = loader()
+    val pathList = field(from, "pathList").get(from)!!
+    val elements = (field(pathList, "dexElements").get(pathList) as Array<*>).toList()
+    patched({ own -> own.toList() + elements }) { assertEquals("on the app's own path", "", wrong(appLoader)) }
+  }
+
   @Test
   fun multiDexHasNothingToInstall() {
     // What androidx.multidex reads before it unpacks an APK's DEX files onto the app's path.

@@ -40,8 +40,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   reads what the DEX file says; an outer class that cannot be loaded is a `NoClassDefFoundError`, as on ART. Members a
   minifier renamed (no `Outer$` in the name) are now listed too. Not done: framework and library code outside the app sees
   such a class as top-level (`getSimpleName` gives `Outer$Inner`), and `getGenericType` finds no type variable of its outer
-  class. Checked (2026-12-22): `nested-classes/` fails without it; of two large apps' classes 302 of 1,351 and 47,854 of
-  49,679 members in the app are not listed, and one of the apps ended in its startup for it.
+  class; and it is still refused a local or anonymous class whose outer class does not list it (a DEX file has no list of
+  those), for example by `getGenericType` of a field whose type is a generic local class. Checked (2026-12-22):
+  `nested-classes/` fails without it, and `DexLoadingTest` runs it in an instance, from a `DexClassLoader` and from the
+  app's own path; 302 of the 1,351 member classes of one large app and 47,854 of the 50,285 of another are not listed,
+  and the second ended in its startup for it.
 - Translated calls to `Thread.getStackTrace()` include ART's native `VMStack.getThreadStackTrace` frame when
   the thread captures its own stack. Some logging libraries index directly into the Android stack to find their
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no

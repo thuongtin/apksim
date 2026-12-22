@@ -68,6 +68,8 @@ android {
   sourceSets.getByName("main").aidl.srcDir("../peer/src/main/aidl")
   // The device-difference probe (DeviceProbeTest), shared with the :probe app.
   sourceSets.getByName("androidTest").kotlin.directories.add("../probe/src/shared/kotlin")
+  // The translator fixture's nested-classes (its two DEX files are assets of the test APK), for DexLoadingTest.
+  sourceSets.getByName("androidTest").assets.directories.add("../../translator-fixture/nested-classes")
 
   packaging {
     resources {

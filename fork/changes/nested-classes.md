@@ -19,6 +19,8 @@
     - `scripts/check-translator.sh`: runs the fixture
     - `testapks/translator-fixture/build.sh`: builds the fixture
     - `docs/internals/translator-and-caches.md`: the entry about it
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: the fixture in an instance
+    - `testapks/composeapp/app/build.gradle.kts`: the fixture as assets of the test APK
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/dex/ArtClasses.java`: ART's answers for app code
     - `testapks/translator-fixture/src-nested/`: the fixture's source
