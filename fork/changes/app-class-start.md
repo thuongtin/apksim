@@ -14,7 +14,6 @@
     - `scripts/relocate-libs.java`: `patchAndroidTestEnvironment` calls `AppBinding`, and fails the build when the places
       are not found
     - `scripts/slot-check.sh`: what the static initializer reads
-    - `runtime/src/main/java/dev/apksim/AppDataSlot.java`: `packageInstalled` is called by `AppBinding`
     - `runtime/src/main/java/dev/apksim/serve/Warmer.java`, `runtime/src/main/java/dev/apksim/serve/Session.java`: comments
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`: reads the bound app in its static
       initializer
@@ -33,4 +32,4 @@
   scripts/slot-check.sh testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk /tmp/slot-check
   ```
 - On upstream sync: drop this change when upstream passes the proof without it (the test app's part of it stays).
-- Depends on: #23, whose slot is what the initializer reads.
+- Depends on: #23, whose slot is what the initializer reads (`AppBinding` calls its `AppDataSlot.packageInstalled`).
