@@ -478,7 +478,7 @@ static const Call calls[] = {
     [57] = {"close", 1}, [59] = {"pipe2", 2}, [62] = {"lseek", 3}, [63] = {"read", 3}, [64] = {"write", 3}, [65] = {"readv", 3},
     [66] = {"writev", 3}, [67] = {"pread", 4}, [68] = {"pwrite", 4}, [69] = {"preadv", 4}, [70] = {"pwritev", 4}, [71] = {"sendfile", 4},
     [78] = {"readlinkat", 4}, [79] = {"fstatat", 4}, [80] = {"fstat", 2}, [81] = {"sync", 0}, [82] = {"fsync", 1}, [83] = {"fdatasync", 1},
-    [88] = {"utimensat", 4}, [101] = {"nanosleep", 2}, [113] = {"clock_gettime", 2}, [114] = {"clock_getres", 2},
+    [85] = {"timerfd_create", 2}, [86] = {"timerfd_settime", 4}, [88] = {"utimensat", 4}, [101] = {"nanosleep", 2}, [113] = {"clock_gettime", 2}, [114] = {"clock_getres", 2},
     [122] = {"sched_setaffinity", 3}, [124] = {"sched_yield", 0}, [129] = {"kill", 2}, [131] = {"tgkill", 3}, [132] = {"sigaltstack", 2},
     [135] = {"sigprocmask", 3}, [136] = {"sigpending", 1}, [140] = {"setpriority", 3}, [143] = {"setregid", 2}, [144] = {"setgid", 1},
     [145] = {"setreuid", 2}, [146] = {"setuid", 1}, [147] = {"setresuid", 3}, [148] = {"getresuid", 3}, [149] = {"setresgid", 3},

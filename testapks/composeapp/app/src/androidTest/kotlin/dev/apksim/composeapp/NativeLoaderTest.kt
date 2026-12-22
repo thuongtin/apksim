@@ -532,6 +532,9 @@ class NativeLoaderTest {
 
   @Test fun rawEpollAndEventfd() = raw("events")
 
+  /** Chromium's network stack makes its timers with the system call itself, and ends the process when it gets none. */
+  @Test fun rawTimerfd() = raw("timer")
+
   // gomobile points 1 and 2 at a pipe whose reader logs: the app hung once the pipe was full.
   @Test fun loggingGoesOnWithStderrSentToAPipe() = raw("output")
 }

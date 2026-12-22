@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/timerfd.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -343,6 +344,27 @@ static const char *events(void) {
   return "ok";
 }
 
+// An event loop's timer (Chromium's network stack makes its timers so): made, armed, waited for with epoll, and read.
+static const char *timer(void) {
+  long t = RAW(__NR_timerfd_create, CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK), ep = RAW(__NR_epoll_create1, EPOLL_CLOEXEC);
+  if (t < 0) FAIL("timerfd_create gave %ld", t);
+  struct epoll_event in = {.events = EPOLLIN, .data.u64 = 77}, out = {0};
+  uint64_t count = 0;
+  CHECK(ep >= 0 && RAW(__NR_epoll_ctl, ep, EPOLL_CTL_ADD, t, &in) == 0);
+  CHECK(RAW(__NR_read, t, &count, 8) == -EAGAIN && RAW(__NR_epoll_pwait, ep, &out, 1, 0, 0) == 0);
+  struct itimerspec once = {.it_value = {0, 20000000}};
+  struct timespec from, to;
+  clock_gettime(CLOCK_MONOTONIC, &from);
+  CHECK(RAW(__NR_timerfd_settime, t, 0, &once, 0) == 0);
+  CHECK(RAW(__NR_epoll_pwait, ep, &out, 1, 5000, 0) == 1 && out.data.u64 == 77);
+  clock_gettime(CLOCK_MONOTONIC, &to);
+  CHECK((to.tv_sec - from.tv_sec) * 1000000000 + to.tv_nsec - from.tv_nsec >= 19000000);
+  CHECK(RAW(__NR_read, t, &count, 8) == 8 && count == 1 && RAW(__NR_read, t, &count, 8) == -EAGAIN);
+  CHECK(RAW(__NR_timerfd_settime, ep, 0, &once, 0) == -EINVAL);  // a descriptor that is no timer
+  CHECK(RAW(__NR_close, t) == 0 && RAW(__NR_close, ep) == 0);
+  return "ok";
+}
+
 // A library that sends its stderr to the log (gomobile's start-up does, as many an app's JNI_OnLoad): a pipe over 2, read
 // by a thread that logs. Where the log is stderr itself, the line it logs goes into the pipe it came from, until the
 // pipe is full and every thread that prints waits for ever.
@@ -373,6 +395,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *en
   if (!strcmp(name, "fault")) r = fault(0);
   if (!strcmp(name, "rawFault")) r = fault(1);
   if (!strcmp(name, "events")) r = events();
+  if (!strcmp(name, "timer")) r = timer();
   if (!strcmp(name, "output")) r = output();
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
