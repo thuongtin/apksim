@@ -163,6 +163,7 @@ static NSMutableDictionary<NSNumber *, void (^)(NSDictionary *)> *answers;
   long ident;           // the caller's id; a window the page opened has its opener's
   NSString *target, *session;
   NSString *start;      // the address asked for: never a redirect back to the app
+  BOOL started;         // its request was seen, and `start` is as the browser writes it
   NSArray *schemes, *hosts;
   NSString *paused, *pausedSession;  // the request held while the caller is asked
 }
@@ -295,6 +296,10 @@ static void event(NSString *method, NSDictionary *a, NSString *session) {
     NSString *request = a[@"requestId"], *url = a[@"request"][@"url"];
     BOOL answered = a[@"responseStatusCode"] || a[@"responseErrorReason"];
     BOOL main = [a[@"frameId"] isEqual:p->target];
+    if (main && !answered && p->start && !p->started) {  // the first request is the opening itself, however the caller wrote it
+      p->started = YES;
+      p->start = url;
+    }
     if (main && !answered && [a[@"request"][@"method"] isEqual:@"GET"] && candidate(p, url)) return ask(p, url, request);
     int status = [a[@"responseStatusCode"] intValue];
     if (main && status >= 300 && status < 400) {

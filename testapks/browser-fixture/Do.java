@@ -20,6 +20,7 @@ public class Do extends Activity {
           + "&state=" + Main.state + "&code_challenge_method=S256&code_challenge=" + Main.challenge(Main.verifier));
     } else {
       page = view(u.getQueryParameter("u"));
+      if (u.getHost().equals("chrome")) page.setPackage("com.android.chrome");
     }
     if (u.getHost().equals("result")) startActivityForResult(page, 7);
     else startActivity(page);

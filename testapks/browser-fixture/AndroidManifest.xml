@@ -9,7 +9,7 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <!-- What the check drives the app with: fixture-do://visit?u=URL, ://signin?idp=BASE&back=REDIRECT, ://result?u=URL. -->
+    <!-- What the check drives the app with: fixture-do://visit?u=URL, ://chrome?u=URL (in Chrome by name), ://signin?idp=BASE&back=REDIRECT, ://result?u=URL. -->
     <activity android:name=".Do" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>

@@ -250,6 +250,14 @@ def two_instances(base):
     a.send("back")
     a.wait(r"FIX result 7 0")
     print("PASS a link opened for a result: cancelled when its page is closed")
+    # An address of the app's own, written otherwise than the browser does: opened, not taken for the way back.
+    a.do("chrome", u="https://App.Example.Test:443/signed-in")
+    a.wait(r"opened in this instance's browser")
+    time.sleep(2)
+    assert "went back to the app" not in a.text()[a.at:]
+    a.send("back")
+    a.wait(r"page was closed")
+    print("PASS an address the app's own filters take: shown")
     together(a.quit, b.quit)
     a = Instance("a2")
     b = Instance("b2")
@@ -264,6 +272,19 @@ def two_instances(base):
     for f in TMP.glob("[ab][123].log"):
         assert not re.search(r"code=|state=|code_challenge", f.read_text()), f"{f.name} has a sign-in's address"
     print("PASS no sign-in address in the logs")
+
+
+def tab(base):
+    """An instance started for a tab (apksim serve): a link from before the tab watches waits for it."""
+    t = Instance("tab", "--jvm", "-Dapksim.linksToTab=true", APKSIM_HOME=str(TMP / "state3"))
+    t.do("visit", u=base + "/visit?t=tab")
+    time.sleep(1)
+    with socket.create_connection(("127.0.0.1", t.port), timeout=10) as s, s.makefile("rw") as f:
+        print("hostwatch", file=f, flush=True)
+        assert [f.readline().strip(), f.readline().strip()] == ["ok hostwatch", f"o {base}/visit?t=tab"]
+    assert "own browser" not in t.text() and not hits("/visit", "tab") and not t.browser_pids()
+    t.quit()
+    print("PASS an instance started for a tab: an early link waits for it, no browser")
 
 
 def proxied(base, site_port):
@@ -311,7 +332,7 @@ def main():
     port = server.server_port
     base = f"http://127.0.0.1:{port}"
     try:
-        together(lambda: two_instances(base), lambda: proxied(base, port))
+        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: tab(base))
     finally:
         for p in Instance.all:
             if p.proc.poll() is None:

@@ -44,11 +44,13 @@ not resume), and the window says a page is open: a click brings the browser to t
 over the address (`take`) or lets it go on (`pass`). So an https App Link comes back too, which the Mac's
 `ASWebAuthenticationSession` cannot do (issue 436). Only the main frame's navigations count. App Link verification
 (`assetlinks.json`) is not checked: every filter of the app counts as verified. The page that opened a link does not
-return at once to the same app: the first address is loaded, not matched. `state`, PKCE and the code are
+return at once to the same app: the first request is loaded, not matched (told by its order, since the browser writes an
+address its own way: `https://Host:443` becomes `https://host/`). `state`, PKCE and the code are
 the app's to check: nothing here reads or changes them.
 
 **Which browser when.** No engine: the Mac's (`ASWebAuthenticationSession` for a custom-scheme sign-in, else `open`),
-with a line saying the cookies are shared. `apksim serve` and a beamed instance: the watching tab, as before. A proxy
+with a line saying the cookies are shared. `apksim serve` and a beamed instance: the watching tab, as before, from its
+start (`apksim.linksToTab`): a link opened before the tab watches waits for it (`HostLinks`). A proxy
 set and no engine: the link is **not** opened, as the Mac's browser would go around it. `--no-network`: no browser.
 Headless, with nobody watching: a headless browser, for the checks.
 
