@@ -38,6 +38,11 @@ public final class ClassHash {
     LEN[0xff] = 2; // const-method-type (proto index)
   }
 
+  /** How many code units an instruction with this opcode takes, 0 for one this walk does not know. */
+  static int unitsOf(int op) {
+    return LEN[op];
+  }
+
   /**
    * The JDK's own provider, asked by itself: an app may put its own first (insertProviderAt(new BouncyCastleProvider(),
    * 1) is the usual line), and classes are hashed while they load. Asked through the provider list, the app's would load

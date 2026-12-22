@@ -607,7 +607,9 @@ public final class ClassTranslator implements Opcodes {
         return dex.method((int) unsigned(cur, arg));
       case 0x1b: {
         DexFile.FieldRef f = dex.field((int) unsigned(cur, arg));
-        return new EnumConst(f.owner(), f.name());
+        // DEX names the constant by its field, the JVM by Enum.name(): R8 renames only the first.
+        String constant = hierarchy.enumConstant(f.ownerInternal(), f.name(), f.type());
+        return new EnumConst(f.owner(), constant != null ? constant : f.name());
       }
       case 0x1c: {
         int n = cur.uleb();
