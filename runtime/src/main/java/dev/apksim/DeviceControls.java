@@ -46,7 +46,7 @@ final class DeviceControls {
   }
   private String hiddenBy;
   private final Permissions permissions;
-  private final ActivityResults results = new ActivityResults();
+  private final ActivityResults results = new ActivityResults(this::openForResult);
   private final SoftKeyboard keyboard;
   private long keyboardCheckNanos;
   private long barsCheckNanos;
@@ -133,7 +133,7 @@ final class DeviceControls {
     SystemBars.launchOptions();
   }
 
-  /** True while the app is behind the home screen or the lock screen: nothing to draw, a tap brings it back. */
+  /** True while the app is behind the home screen, the lock screen or its page in the browser: nothing to draw. */
   boolean hidden() {
     return hiddenBy != null;
   }
@@ -252,10 +252,11 @@ final class DeviceControls {
   }
 
   /**
-   * A link the app opens outside itself: web and mail links go to the Mac's browser and mail app, as the iOS
-   * Simulator hands them to Safari. Other schemes stay ignored (they could launch arbitrary Mac apps).
+   * A link the app opens outside itself: a web link goes to the instance's own browser ({@link InstanceBrowser}), or to
+   * the Mac's when its engine is not installed; a mail link to the Mac's mail app. Other schemes stay ignored (they
+   * could launch arbitrary Mac apps).
    */
-  static boolean openOnHost(Intent intent) {
+  boolean openOnHost(Intent intent) {
     if (Intent.ACTION_CHOOSER.equals(intent.getAction())) {
       Intent inner = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);
       return inner != null && openOnHost(inner);
@@ -267,6 +268,18 @@ final class DeviceControls {
     boolean web = scheme.equals("http") || scheme.equals("https");
     if (!web && !scheme.equals("mailto")) return false;
     boolean window = HostOs.MAC && !SimWindow.isHeadless();
+    if (web && ownBrowser()) {
+      String no = InstanceBrowser.unavailableReason();
+      if (no == null) {
+        openInBrowser(uri, null);
+        return true;
+      }
+      if (InstanceBrowser.proxy() != null) {
+        System.err.println("[apksim] link not opened: this instance's browser has a proxy, and " + no + " (the Mac's browser would go around the proxy)");
+        return true;
+      }
+      if (window) System.err.println("[apksim] this instance has no browser of its own, so the link goes to the Mac's, whose cookies every instance shares: " + no);
+    }
     Uri redirect = web ? signInRedirect(uri) : null;
     if (redirect != null && window && signIn(uri, redirect)) return true;
     // No window to open a browser from (apksim serve), or a sign-in this Mac cannot wait for: the tab watching this
@@ -283,11 +296,125 @@ final class DeviceControls {
     }
     try {
       new ProcessBuilder("/usr/bin/open", uri.toString()).start();
-      System.err.println("[apksim] opened on the Mac: " + uri);
+      // (Its site alone: the rest may be a sign-in's or a reset link's secret.)
+      System.err.println("[apksim] opened on the Mac: " + uri.getScheme() + ":" + (web ? "//" + uri.getAuthority() : "..."));
       return true;
     } catch (java.io.IOException e) {
       return false;
     }
+  }
+
+  /** Whether a web link is for the instance's own browser: a watching tab shows the link of an instance with no window. */
+  private static boolean ownBrowser() {
+    return HostOs.MAC && (!SimWindow.isHeadless() || !HostLinks.watched());
+  }
+
+  /** A web link opened for a result, which a page never gives: CLOSED runs when it ends. False: no browser of its own. */
+  private boolean openForResult(Intent intent, Runnable closed) {
+    Uri uri = intent.getData();
+    if (!Intent.ACTION_VIEW.equals(intent.getAction()) || uri == null || !InstanceBrowser.web(uri) || !ownBrowser()
+        || InstanceBrowser.unavailableReason() != null) return false;
+    openInBrowser(uri, closed);
+    return true;
+  }
+
+  /** Pages of the app's links open in the instance's browser. */
+  private int browserPages;
+
+  /**
+   * A web link in the instance's own browser. The app is behind it meanwhile, as behind Chrome or a Custom Tab on a
+   * phone, and comes back when the page is closed, or with the address when the page goes to one that the app's
+   * filters take: a sign-in's redirect, to a custom scheme or an https App Link. CLOSED (may be null) runs then too.
+   */
+  private void openInBrowser(Uri uri, Runnable closed) {
+    java.util.Set<String> schemes = new java.util.LinkedHashSet<>();
+    java.util.Set<String> hosts = new java.util.LinkedHashSet<>();
+    linksTaken(schemes, hosts);
+    System.err.println("[apksim] opened in this instance's browser: " + uri.getScheme() + "://" + uri.getAuthority());
+    browserPages++;
+    InstanceBrowser.open(uri.toString(), List.copyOf(schemes), List.copyOf(hosts), to -> fromBrowser(to) != null, r -> {
+      browserPages--;
+      switch (r.status()) {
+        case REDIRECT -> {
+          Intent back = fromBrowser(r.redirect());
+          System.err.println("[apksim] the browser went back to the app: " + r.redirect().getScheme() + ":... in " + back.getComponent().getClassName());
+          // The new activity comes first and the stack is arranged with it: shown again before that, the one below would
+          // resume and take the sign-in for cancelled (AppAuth's does).
+          if ("browser".equals(hiddenBy)) hiddenBy = null;
+          AgentEvents.note("screen", "resume");
+          ActivityController<? extends Activity> top = stack.peek();
+          Crashes.app(() -> {
+            if (top != null) top.get().startActivity(back);
+            else app.startActivity(back);
+          });
+        }
+        case UNAVAILABLE -> System.err.println("[apksim] the link could not be opened in this instance's browser: " + r.reason());
+        case CANCELLED -> System.err.println("[apksim] the browser's page was closed" + (r.reason() == null ? "" : ": " + r.reason()));
+      }
+      if (closed != null) closed.run();  // a result arrives before its activity resumes
+      if (browserPages == 0 && "browser".equals(hiddenBy)) show();
+    });
+    // At once: when the activity that opened the link finishes next, the one below stays stopped, as it does on a phone.
+    if (!SystemLink.linked() && hiddenBy == null) hide("browser");
+  }
+
+  /** The app's intent for an address its page in the browser goes to, as Chrome would send it; null when it has none. */
+  private Intent fromBrowser(Uri to) {
+    String scheme = to.getScheme() == null ? "" : to.getScheme().toLowerCase(Locale.ROOT);
+    if (!scheme.equals("intent") && !scheme.equals("android-app")) return withNewTask(browserLink(app, to.toString()));
+    try {
+      Intent i = Intent.parseUri(to.toString(), scheme.equals("intent") ? Intent.URI_INTENT_SCHEME : Intent.URI_ANDROID_APP_SCHEME);
+      if (!app.getPackageName().equals(i.getPackage())) return null;
+      i.addCategory(Intent.CATEGORY_BROWSABLE).setComponent(null).setSelector(null);  // as Chrome: a page names no component
+      return withNewTask(resolved(app, i, i));
+    } catch (java.net.URISyntaxException e) {
+      return null;
+    }
+  }
+
+  private static Intent withNewTask(Intent i) {
+    return i == null ? null : i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+  }
+
+  /** The schemes and web hosts of the app's links a page may open (its VIEW, BROWSABLE filters). */
+  private void linksTaken(java.util.Set<String> schemes, java.util.Set<String> hosts) {
+    try {
+      android.content.pm.ActivityInfo[] all = app.getPackageManager().getPackageInfo(app.getPackageName(),
+          android.content.pm.PackageManager.GET_ACTIVITIES | android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS).activities;
+      if (all == null) return;
+      for (android.content.pm.ActivityInfo a : all) {
+        for (android.content.IntentFilter f : org.robolectric.Shadows.shadowOf(app.getPackageManager()).getIntentFiltersForActivity(new android.content.ComponentName(a.packageName, a.name))) {
+          if (!f.hasAction(Intent.ACTION_VIEW) || !f.hasCategory(Intent.CATEGORY_BROWSABLE)) continue;
+          for (int i = 0; i < f.countDataSchemes(); i++) {
+            String s = f.getDataScheme(i).toLowerCase(Locale.ROOT);
+            if (!s.equals("http") && !s.equals("https")) {
+              schemes.add(s);
+              continue;
+            }
+            // (A filter for every web address is a browser's own: its pages do not all go back to it.)
+            for (int k = 0; k < f.countDataAuthorities(); k++) {
+              String host = f.getDataAuthority(k).getHost().toLowerCase(Locale.ROOT);
+              int port = f.getDataAuthority(k).getPort();
+              if (!host.equals("*") && !host.isEmpty()) hosts.add(host + (port < 0 ? "" : ":" + port));
+            }
+          }
+        }
+      }
+    } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+      // the app itself: not so
+    }
+  }
+
+  /** Back while the page is over the app: closes it, as Back on its first page does on a phone. */
+  boolean backInBrowser() {
+    if (!"browser".equals(hiddenBy)) return false;
+    InstanceBrowser.closeLast();
+    return true;
+  }
+
+  /** A click on what is shown while the app is hidden: back to the app, or to the page that is over it. */
+  void clickedHidden() {
+    if (!"browser".equals(hiddenBy) || SimWindow.isHeadless() || !InstanceBrowser.front()) show();
   }
 
   /**
@@ -569,7 +696,8 @@ final class DeviceControls {
         // a headless instance's frames): their heights in display pixels, and whether their icons are dark.
         int[] bars = SystemBars.drawn(hiddenBy != null);
         boolean[] dark = darkBars();
-        // hidden: home when the app went to the background (`home`, or Back on its root activity), lock, or none.
+        // hidden: home when the app went to the background (`home`, or Back on its root activity), lock, browser (a page
+        // of its own browser is over it), or none.
         return "status=" + bars[0] + " nav=" + bars[1] + " darkStatus=" + (dark[0] ? 1 : 0) + " darkNav=" + (dark[1] ? 1 : 0)
             + " hidden=" + (hiddenBy == null ? "none" : hiddenBy);
       }
@@ -989,13 +1117,14 @@ final class DeviceControls {
   }
 
   private String hide(String why, boolean leaving) {
-    if (hiddenBy != null) return "already " + hiddenBy;
+    boolean behindPage = "browser".equals(hiddenBy) && !why.equals("browser");  // stopped already
+    if (hiddenBy != null && !behindPage) return "already " + hiddenBy;
     ActivityController<? extends Activity> top = stack.peek();
     if (top == null) return "no activity";
-    Crashes.app(() -> {
-      if (why.equals("home") && leaving) top.userLeaving();
+    if (!behindPage) Crashes.app(() -> {
+      if (!why.equals("lock") && leaving && !top.get().isFinishing()) top.userLeaving();
       Host.arrange(new java.util.ArrayList<>(stack), true);  // every visible one stopped and hidden
-      if (why.equals("home")) app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
+      if (!why.equals("lock")) app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
     });
     hiddenBy = why;
     AgentEvents.note("screen", why);
@@ -1069,7 +1198,7 @@ final class DeviceControls {
     return "ok " + String.valueOf(app.getApplicationInfo().loadLabel(app.getPackageManager())).replaceAll("\\s+", " ").trim();
   }
 
-  /** The home screen (the app's icon and name; tap to return) or a dark lock screen. */
+  /** The home screen (the app's icon and name; tap to return), the same behind a browser's page, or a dark lock screen. */
   private ByteBuffer placeholder(String why) {
     Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
     Canvas c = new Canvas(b);
@@ -1078,7 +1207,7 @@ final class DeviceControls {
     Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     text.setColor(Color.WHITE);
     text.setTextAlign(Paint.Align.CENTER);
-    if (why.equals("home")) {
+    if (!why.equals("lock")) {
       int size = (int) (64 * d);
       try {
         Drawable icon = launcherIcon();
@@ -1091,7 +1220,12 @@ final class DeviceControls {
       c.drawText(String.valueOf(app.getApplicationInfo().loadLabel(app.getPackageManager())), w / 2f, h / 3f + size / 2f + 24 * d, text);
       text.setColor(Color.argb(150, 255, 255, 255));
       text.setTextSize(12 * d);
-      c.drawText("Click to return to the app", w / 2f, h - 64 * d, text);
+      if (why.equals("browser")) {
+        c.drawText("A page is open in this instance’s browser", w / 2f, h - 84 * d, text);
+        c.drawText("Click to show it. Back closes it", w / 2f, h - 64 * d, text);
+      } else {
+        c.drawText("Click to return to the app", w / 2f, h - 64 * d, text);
+      }
     } else {
       text.setTextSize(48 * d);
       c.drawText(String.format(Locale.ROOT, "%tR", System.currentTimeMillis()), w / 2f, h / 4f, text);

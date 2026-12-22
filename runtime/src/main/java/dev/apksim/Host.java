@@ -334,7 +334,9 @@ public class Host {
                 closed = dispatch(up);
               }
             } else if (e.type() == SimWindow.UP) {
-              controls.show();  // a click on the home or lock screen brings the app back
+              controls.clickedHidden();  // a click on the home or lock screen brings the app back
+            } else if (e.type() == SimWindow.BACK && controls.backInBrowser()) {
+              // the page over the app closes
             } else {
               closed = e.type() == SimWindow.CLOSE;
             }
@@ -1850,7 +1852,7 @@ public class Host {
                   .setPositiveButton(android.R.string.ok, null)
                   .show();
             }
-          } else if (!"android.content.pm.action.REQUEST_PERMISSIONS".equals(next.getAction()) && !DeviceControls.openOnHost(next)) {
+          } else if (!"android.content.pm.action.REQUEST_PERMISSIONS".equals(next.getAction()) && !controls.openOnHost(next)) {
             // (Permission requests go to a system activity that is not here; Permissions answers them instead.)
             System.err.println("[apksim] no activity for " + next);
           }
@@ -1863,7 +1865,7 @@ public class Host {
           SystemLink.start(forResult ? results.elsewhere(requester, next) : 0, next, c);
         } else if (forResult) {
           results.outside(requester, next);
-        } else if (!DeviceControls.openOnHost(next)) {
+        } else if (!controls.openOnHost(next)) {
           System.err.println("[apksim] intent leaves the app, ignored: " + next);
         }
         continue;
@@ -1891,7 +1893,7 @@ public class Host {
       destroyActivity(done);
       results.finished(done.get());  // its setResult, delivered before the requester resumes
       ActivityController<? extends Activity> below = stack.peek();
-      if (below != null) arrange(new ArrayList<>(stack), false);
+      if (below != null) arrange(new ArrayList<>(stack), controls.hidden());
     }
     // An activity below the top that finished (startActivity(next) then finish(), the usual hand-off) is destroyed
     // too, as the system server would. It stayed stopped instead, its window up and its ViewModels alive.

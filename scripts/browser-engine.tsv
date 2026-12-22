@@ -1,0 +1,3 @@
+# The browsers `apksim browser install` downloads, from Google's Chrome for Testing storage: name, version, bytes, SHA-256,
+# address, the folder in the archive, the program in that folder. build-native.sh compiles the names into apksim-browser.
+window	159.0.8154.112	201509367	5e17989f49537c43cc79c976d395f59fdae24d3e5c819922fd7ead662d9ad743	https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/mac-arm64/chrome-mac-arm64.zip	chrome-mac-arm64	Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing

@@ -80,6 +80,19 @@ for P in /opt/homebrew /usr/local /Applications; do
   check "an install: $P is not written" "$out" "$P: refused"
 done
 
+# The cookies of the instances' own browsers (docs/internals/browser.md): no app reads or changes them, or moves them out.
+mkdir -p "$STATE/browser/p/s"; echo cookie > "$STATE/browser/p/s/Cookies"
+out="$(inside "$INST" \
+  read "cat \"$STATE/browser/p/s/Cookies\" >/dev/null" \
+  readcase "cat \"$STATE/Browser/p/s/Cookies\" >/dev/null" \
+  list "ls \"$STATE/browser\" >/dev/null" \
+  write ": > \"$STATE/browser/p/s/Cookies\"" \
+  add "mkdir \"$STATE/browser/other\"" \
+  rename "mv \"$STATE/browser\" \"$STATE/tmp/b\"" \
+  link "ln \"$STATE/browser/p/s/Cookies\" \"$STATE/tmp/c\"" \
+  movestate "mv \"$STATE\" \"$STATE.moved\"")"
+for op in read readcase list write add rename link movestate; do check "an install: the browsers' cookies, $op" "$out" "$op: refused"; done
+
 CO="$T/checkout"
 standin "$CO"
 out="$(inside "$CO" \

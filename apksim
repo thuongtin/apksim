@@ -51,6 +51,8 @@ case "${1:-}" in
   # Saved launch options (docs/saved-options.md) and the Finder opener; both are run by scripts, not the launcher.
   config) shift; exec "$ROOT/scripts/launch-config.sh" "${APKSIM_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/apksim}" "$@" ;;
   finder) shift; exec "$ROOT/scripts/finder.sh" "${BASH_SOURCE[0]}" "$@" ;;
+  # The browser engine of an instance's own browser (docs/internals/browser.md): downloaded when asked for.
+  browser) shift; exec "$ROOT/scripts/browser.sh" "$@" ;;
   # An AVD that Android Studio's Device Manager lists and starts (docs/internals/adb.md "Android Studio's Device
   # Manager"): `avd install|uninstall|list|status`, and `emulator`, what the AVD's shim runs for Studio's Start. Both
   # here, ahead of the pin, as `beam install` is: the shim names this launcher, and `emulator` ends by launching it
@@ -1242,6 +1244,8 @@ if [[ -n "${APKSIM_PASS_ENV:-}" && -z "$STANDBY_SOCK" && -z "${APKSIM_BEAM_SANDB
     pass_env APKSIM_PASS_ENV "$N"
   done
 fi
+# The proxy of the instance's own browser (docs/internals/browser.md "Proxy"): everything it does goes through it or fails.
+[[ -n "${APKSIM_BROWSER_PROXY:-}" ]] && EXTRA+=("-Dapksim.browser.proxy=$APKSIM_BROWSER_PROXY")
 # Passwords typed while recording are kept, sealed to this key (apksim rec secrets on; Secrets.java).
 [[ -f "${HOME:-}/.apksim-secrets/public.key" ]] && EXTRA+=("-Dapksim.rec.seal=$HOME/.apksim-secrets/public.key")
 if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKSIM_SANDBOX_TEST:-}" && -z "$STANDBY_SOCK" ]]; then
@@ -1257,7 +1261,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
       -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.aaudio=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.setting.*) ;;
       # Seeds and broadcasts travel twice in the hand-off's argv (macOS limits it): large ones launch cold.
       -Dapksim.sdcard.*|-Dapksim.dataFile.*|-Dapksim.broadcast.*) SDCARD_BYTES=$((${SDCARD_BYTES:-0} + ${#e})); ((SDCARD_BYTES <= 49152)) || { WARM_OK=""; COLD_OPT="seeds and broadcasts over 48 KB"; } ;;
-      -Dapksim.timeout=*|-Dapksim.anrTimeout=*|-Dapksim.maxFps=*|-Dapksim.video=*|-Dapksim.audio=*|-Dapksim.animScale=*|-Dapksim.tabRelay=*|-Dapksim.forwardLink=*) ;;
+      -Dapksim.timeout=*|-Dapksim.anrTimeout=*|-Dapksim.maxFps=*|-Dapksim.video=*|-Dapksim.audio=*|-Dapksim.animScale=*|-Dapksim.tabRelay=*|-Dapksim.forwardLink=*|-Dapksim.browser.proxy=*) ;;
       # The flight recorder keeps everything in memory and saves into STATE, which every instance may write.
       -Dapksim.rec=*|-Dapksim.rec.*|-Dapksim.replay=*) ;;
       -Dapksim.trace=*) [[ "${e#*=}" == "$STATE"/* ]] || { WARM_OK=""; COLD_OPT="$e (outside the state folder)"; } ;;
@@ -1472,7 +1476,18 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
   (subpath \"$RR/apksim\") (subpath \"$RR/scripts\"))
 (deny file-read* (subpath \"$HOME/.ssh\") (subpath \"$HOME/.aws\") (subpath \"$HOME/.gnupg\") (subpath \"$HOME/.config\")
   (subpath \"$HOME/Library/Keychains\") (subpath \"$HOME/Library/Cookies\") (subpath \"$HOME/Documents\") (subpath \"$HOME/Desktop\")
-  (subpath \"$HOME/Library/Application Support/Google\") (subpath \"$HOME/Library/Application Support/Firefox\"))"
+  (subpath \"$HOME/Library/Application Support/Google\") (subpath \"$HOME/Library/Application Support/Firefox\")
+  (regex #\"^$RSQ/browser(/|\$)\"))
+(deny file-write* (regex #\"^$RSQ/browser(/|\$)\"))
+(deny file-write-unlink (regex #\"^$RSQ\$\"))"
+  # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
+  # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
+  # browser's cookies in $STATE/browser, which the rules above close to every app. Not under --no-network, which would
+  # be no limit then, nor for a beamed app.
+  if [[ -z "${NO_NET:-}${APKSIM_BEAM_SANDBOX:-}" && "$RR" != *[\"\\]* ]]; then
+    PROFILE="$PROFILE
+(allow process-exec (with no-sandbox) (literal \"$RR/work/runtime/apksim-browser\"))"
+  fi
   # The control token may be kept in one of those folders (~/.config): that one file is readable. A warm launch's
   # standby has the profile it was started with, so there such a file stops the launch with a line saying so.
   if [[ -n "${CONTROL_TOKEN_FILE:-}" && "$CONTROL_TOKEN_FILE" != *[\"\\]* ]]; then
@@ -1543,8 +1558,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (allow file-read-metadata (subpath \"$RH\"))
 (deny file-read* file-write* (literal \"/dev/tty\") (regex #\"^/dev/ttys[0-9]+\$\"))
 (allow file-read* (subpath \"$RR\") (subpath \"$RL\") (subpath \"$RJ\") (subpath \"$RS\"))
-(deny file-read* (subpath \"$RS/autofill\") (subpath \"$RS/beam\") (subpath \"$RS/serve\") (subpath \"$RS/screenshots\") (subpath \"$RS/cache\") (subpath \"$RS/tmp\") (subpath \"$RS/instances\")
-  (subpath \"$RW/autofill\") (subpath \"$RW/beam\") (subpath \"$RW/serve\") (subpath \"$RW/screenshots\") (subpath \"$RW/cache\") (subpath \"$RW/tmp\") (subpath \"$RW/instances\"))
+(deny file-read* (subpath \"$RS/autofill\") (subpath \"$RS/browser\") (subpath \"$RS/beam\") (subpath \"$RS/serve\") (subpath \"$RS/screenshots\") (subpath \"$RS/cache\") (subpath \"$RS/tmp\") (subpath \"$RS/instances\")
+  (subpath \"$RW/autofill\") (subpath \"$RW/browser\") (subpath \"$RW/beam\") (subpath \"$RW/serve\") (subpath \"$RW/screenshots\") (subpath \"$RW/cache\") (subpath \"$RW/tmp\") (subpath \"$RW/instances\"))
 (allow file-read* (subpath \"$RS/beam/uploads\") (subpath \"$RS/beam/cache\") (subpath \"$RS/beam/out/$$\") (subpath \"$RS/tmp/$$\") (regex #\"$SLOTS\")
   (subpath \"$RS/cache/framework\"))
 (allow file-read-metadata (subpath \"$RS\"))

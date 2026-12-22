@@ -31,6 +31,7 @@ cask "apksim" do
         "~/Library/LaunchAgents/dev.apksim.beam.sweep.plist",
       ],
       trash:     [
+        "~/.apksim-browsers",
         "~/.apksim-secrets",
         "~/.apksim-versions",
         "~/Applications/apksim Open.app",

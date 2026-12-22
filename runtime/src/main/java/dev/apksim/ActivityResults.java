@@ -33,6 +33,12 @@ final class ActivityResults {
   private Request picking;
   private int pickTicket = -1;
   private boolean pickingMultiple;
+  /** Opens a web link in the instance's browser and runs the second argument when its page ends; false if it does not. */
+  private final java.util.function.BiPredicate<Intent, Runnable> browser;
+
+  ActivityResults(java.util.function.BiPredicate<Intent, Runnable> browser) {
+    this.browser = browser;
+  }
 
   /** Whether this just-started intent was started for a result; if so it is taken off Robolectric's queue. */
   boolean claim(Activity requester, Intent next) {
@@ -108,6 +114,7 @@ final class ActivityResults {
       System.err.println("[apksim] file picker waiting: answer with `pick FILE...` or `pick cancel`");
       return;
     }
+    if (browser.test(intent, () -> deliver(r, Activity.RESULT_CANCELED, null))) return;  // a page: cancelled as it closes
     System.err.println("[apksim] no activity for " + intent + ": answered RESULT_CANCELED");
     deliver(r, Activity.RESULT_CANCELED, null);
   }

@@ -1,0 +1,36 @@
+<!-- An app that opens pages outside itself and signs in with OAuth (scripts/browser-check.sh). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.browser">
+  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="27"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="Browser fixture" android:theme="@android:style/Theme.Material.Light">
+    <activity android:name=".Main" android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <!-- What the check drives the app with: fixture-do://visit?u=URL, ://signin?idp=BASE&back=REDIRECT, ://result?u=URL. -->
+    <activity android:name=".Do" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="fixture-do"/>
+      </intent-filter>
+    </activity>
+    <!-- Where a sign-in comes back: a custom scheme and an https App Link. -->
+    <activity android:name=".Back" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="test.browser.app"/>
+      </intent-filter>
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="app.example.test" android:pathPrefix="/signed-in"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

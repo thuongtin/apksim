@@ -42,6 +42,15 @@ clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/ru
 # The system shell (`apksim os`, docs/multi-app.md): several apps' screens in one window, from their shared surfaces.
 clang -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework IOSurface -framework ImageIO \
   -framework CoreText -framework CoreImage -framework UniformTypeIdentifiers -lbsm -o "$ROOT/work/runtime/apksim-shell.new" "$ROOT/native/shell.m" "$ROOT/native/surfaceclient.m"
+# An instance's own browser (docs/internals/browser.md). It runs outside the app's sandbox: the hardened runtime's
+# signature makes the loader ignore the app's DYLD_INSERT_LIBRARIES. The engine's names come from the pins.
+BROWSER_H="$(mktemp -d)"
+awk -F'\t' '$1 == "window" { printf "#define ENGINE_WINDOW_DIR \"%s-%s\"\n#define ENGINE_WINDOW_EXE \"%s\"\n", $1, $2, $7 }' \
+  "$ROOT/scripts/browser-engine.tsv" > "$BROWSER_H/browser_engine.h"
+clang -O2 -fobjc-arc -Wall -I"$BROWSER_H" -framework AppKit -o "$ROOT/work/runtime/apksim-browser.new" "$ROOT/native/browser.m"
+rm -rf "$BROWSER_H"
+codesign -f -s - -o runtime -i dev.apksim.browser "$ROOT/work/runtime/apksim-browser.new" 2>/dev/null
+mv -f "$ROOT/work/runtime/apksim-browser.new" "$ROOT/work/runtime/apksim-browser"
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"
 mv -f "$ROOT/work/runtime/apksim-shell.new" "$ROOT/work/runtime/apksim-shell"
 # Rename into place, so running instances keep the libraries they mapped.

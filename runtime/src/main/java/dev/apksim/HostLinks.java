@@ -44,6 +44,10 @@ final class HostLinks {
     }
   }
 
+  static boolean watched() {
+    return !WATCHERS.isEmpty();
+  }
+
   /** Tells the watchers of a link; false when nobody watches, or the link cannot be one line. */
   static boolean offer(String url, String redirect) {
     if (!oneToken(url) || (redirect != null && !oneToken(redirect))) return false;

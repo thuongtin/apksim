@@ -104,7 +104,7 @@ final class InstallState {
    * A browser, as an emulator image has one: a package whose activity answers the VIEW probes browser-detecting code sends (a
    * web link, with or without BROWSABLE), so `queryIntentActivities` and `resolveActivity` find it. OAuth SDKs (Auth0's
    * WebAuthProvider, AppAuth) ask for one before they start and stop with "no compatible browser" otherwise (issue
-   * 236). A launch for it leaves the app, so Host hands it to the Mac's browser (DeviceControls.openOnHost). It has no
+   * 236). A launch for it leaves the app, so Host opens it in the instance's own browser or the Mac's (DeviceControls.openOnHost). It has no
    * CustomTabsService, so those SDKs fall back to a plain VIEW launch. Not for an app that is itself a browser
    * (its own filters resolve first).
    */

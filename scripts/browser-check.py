@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""The driving half of browser-check.sh: a local site (with a sign-in), a proxy, and the instances."""
+import base64
+import hashlib
+import http.server
+import json
+import os
+import re
+import secrets
+import select
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+APKSIM, APK, TMP = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+MARK = "X-Through-Check-Proxy"
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    """/visit gives each browser an identity in a cookie; /authorize signs it in at once; /token checks PKCE."""
+    protocol_version = "HTTP/1.1"
+    hits = []  # (path, cookies, through the proxy)
+    codes = {}
+
+    def log_message(self, *a):
+        pass
+
+    def answer(self, code, body=b"", **headers):
+        self.send_response(code)
+        for k, v in headers.items():
+            for one in v if isinstance(v, list) else [v]:
+                self.send_header(k.replace("_", "-"), one)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path)
+        q = dict(urllib.parse.parse_qsl(u.query))
+        cookies = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
+        if u.path != "/favicon.ico":
+            Site.hits.append((u.path, q.get("t"), cookies, MARK in self.headers))
+        who = cookies.get("who") or "browser-" + secrets.token_hex(4)
+        # One that lasts and one of the browser's session, which a phone's Chrome keeps too when it is ended behind the app.
+        kept = [f"who={who}; Max-Age=86400; Path=/", f"session={who}; Path=/"]
+        if u.path == "/visit":
+            self.answer(200, f"<title>Visit</title><h1>{who}</h1>".encode(), Content_Type="text/html", Set_Cookie=kept)
+        elif u.path == "/authorize":
+            code = secrets.token_hex(8)
+            Site.codes[code] = (q["code_challenge"], who)
+            to = q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"]})
+            self.answer(302, Location=to, Set_Cookie=kept)
+        elif u.path == "/token":
+            challenge, who = Site.codes.pop(q["code"], (None, None))
+            proof = base64.urlsafe_b64encode(hashlib.sha256(q["verifier"].encode()).digest()).rstrip(b"=").decode()
+            self.answer(200, (who if proof == challenge else "bad-proof").encode())
+        else:
+            self.answer(404)
+
+
+class Proxy:
+    """An HTTP proxy that marks what it forwards and answers names itself: fixture.test is the site."""
+
+    def __init__(self, site):
+        self.site, self.targets, self.up, self.open = site, [], True, set()
+        self.sock = socket.create_server(("127.0.0.1", 0))
+        self.port = self.sock.getsockname()[1]
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        while True:
+            c, _ = self.sock.accept()
+            if not self.up:
+                return c.close()
+            threading.Thread(target=self.one, args=(c,), daemon=True).start()
+
+    def one(self, c):
+        self.open.add(c)
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                got = c.recv(65536)
+                if not got:
+                    return
+                head += got
+            line, rest = head.split(b"\r\n", 1)
+            method, target, version = line.decode().split(" ")
+            u = urllib.parse.urlsplit(target if method != "CONNECT" else "//" + target)
+            self.targets.append(f"{u.hostname}:{u.port or 80}")
+            if method == "CONNECT" or u.hostname not in ("fixture.test", "127.0.0.1"):
+                c.sendall(b"HTTP/1.1 502 Not here\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
+            time.sleep(0.5)  # long enough for the connection to be seen (proxied)
+            s = socket.create_connection(("127.0.0.1", self.site))
+            path = u.path + ("?" + u.query if u.query else "")
+            rest = re.sub(rb"(?i)(proxy-)?connection: [^\r]*\r\n", b"", rest)
+            s.sendall(f"{method} {path} {version}\r\n{MARK}: 1\r\nConnection: close\r\n".encode() + rest)
+            while True:
+                got = s.recv(65536)
+                if not got:
+                    return
+                c.sendall(got)
+        except OSError:
+            pass
+        finally:
+            self.open.discard(c)
+            c.close()
+
+    def stop(self):
+        self.up = False
+        socket.create_connection(("127.0.0.1", self.port)).close()  # ends the accept it is in, which outlives a close
+        self.thread.join()
+        self.sock.close()
+        for c in list(self.open):  # and what the browser has open ahead of its next request
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+class Instance:
+    all = []
+
+    def __init__(self, name, *args, **env):
+        Instance.all.append(self)
+        self.log = TMP / f"{name}.log"
+        self.name = name
+        self.at = 0
+        self.proc = subprocess.Popen([APKSIM, "--headless", "--control", "auto", "--timeout", "170", *args, APK],
+                                     stdout=self.log.open("w"), stderr=subprocess.STDOUT, env={**os.environ, **env})
+        port = self.wait(r"control port (\d+)", 60)
+        self.port = int(port[1])
+        self.wait(r"FIX resume", 60)
+
+    def text(self):
+        return self.log.read_text(errors="replace")
+
+    def wait(self, pattern, seconds=15):
+        """The next line that matches, after the last one waited for."""
+        end = time.monotonic() + seconds
+        while True:
+            m = re.compile(pattern).search(self.text(), self.at)
+            if m:
+                self.at = m.end()
+                return m
+            if time.monotonic() > end or self.proc.poll() is not None:
+                raise AssertionError(f"{self.name}: no {pattern!r} after:\n" + self.text()[self.at:][-3000:])
+            time.sleep(0.05)
+
+    def send(self, cmd):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s, s.makefile("rw") as f:
+            print(cmd, file=f, flush=True)
+            return f.readline().strip()
+
+    def do(self, what, **q):
+        # Not the address: `open` is this check's own.
+        answer = self.send(f"open fixture-do://{what}?" + urllib.parse.urlencode(q))
+        assert answer.startswith("opening"), answer
+
+    def browser_pids(self):
+        """This instance's browser: the helper is the JVM's child."""
+        rows = [l.split(None, 2) for l in subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines()]
+        found, todo = [], [str(self.proc.pid)]
+        while todo:
+            p = todo.pop()
+            for pid, parent, cmd in rows:
+                if parent == p:
+                    todo.append(pid)
+                    if ".apksim-browsers/" in cmd:
+                        found.append(pid)
+        return found
+
+    def quit(self):
+        browser = self.browser_pids()
+        self.send("quit")
+        assert self.proc.wait(timeout=20) == 0, self.name
+        end = time.monotonic() + 10  # the browser writes its cookies and goes
+        while any(subprocess.run(["ps", "-p", p], capture_output=True).returncode == 0 for p in browser):
+            assert time.monotonic() < end, "the browser outlived its instance"
+            time.sleep(0.1)
+
+
+def hits(path, tag=None):
+    return [h for h in Site.hits if h[0] == path and (tag is None or h[1] == tag)]
+
+
+def until(what, seconds=15):
+    end = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.05)
+
+
+def visit(i, tag, base):
+    i.do("visit", u=f"{base}/visit?t={tag}")
+    i.wait(r"opened in this instance's browser")
+    until(lambda: hits("/visit", tag))
+    i.wait(r"FIX stop")  # behind its page
+    assert "hidden=browser" in i.send("sysbars"), i.send("sysbars")
+    time.sleep(0.3)  # the answer's cookies
+    i.send("back")
+    i.wait(r"page was closed")
+    i.wait(r"FIX resume")
+    return hits("/visit", tag)[-1]
+
+
+def signin(i, base, back):
+    i.do("signin", idp=base, back=back)
+    i.wait(r"FIX back " + back.split(":")[0])
+    m = i.wait(r"FIX (resume.*)\n")
+    assert m[1] == "resume redirected", f"{i.name}: {m[1]} (the app saw a cancel before its redirect)"
+    return i.wait(r"FIX signin (.*)\n")[1]
+
+
+def together(*jobs):
+    out, bad = [None] * len(jobs), []
+
+    def run(n, job):
+        try:
+            out[n] = job()
+        except BaseException as e:
+            bad.append(e)
+    ts = [threading.Thread(target=run, args=(n, j), daemon=True) for n, j in enumerate(jobs)]
+    [t.start() for t in ts]
+    while not bad and any(t.is_alive() for t in ts):
+        time.sleep(0.02)
+    if bad:
+        raise bad[0]
+    return out
+
+
+def two_instances(base):
+    a = Instance("a1")
+    b = Instance("b1")  # after a: it takes the next data slot
+    first = together(lambda: visit(a, "a1", base), lambda: visit(b, "b1", base))
+    assert first[0][2] == first[1][2] == {}, first
+    who_a, who_b = together(lambda: signin(a, base, "test.browser.app:/cb"), lambda: signin(b, base, "https://app.example.test/signed-in"))
+    assert who_a.startswith("browser-") and who_b.startswith("browser-") and who_a != who_b, (who_a, who_b)
+    print("PASS sign-in: custom scheme and https App Link, state and PKCE checked, no cancel seen by the app")
+    # The other redirect in each, and an address of the App Link's host that is not the app's: the page goes on.
+    assert together(lambda: signin(a, base, "https://app.example.test/signed-in"), lambda: signin(b, base, "test.browser.app:/cb")) == [who_a, who_b]
+    a.do("result", u=base + "/visit?t=res")
+    until(lambda: hits("/visit", "res"))
+    assert "hidden=browser" in a.send("sysbars")
+    a.send("back")
+    a.wait(r"FIX result 7 0")
+    print("PASS a link opened for a result: cancelled when its page is closed")
+    together(a.quit, b.quit)
+    a = Instance("a2")
+    b = Instance("b2")
+    again = together(lambda: visit(a, "a2", base), lambda: visit(b, "b2", base))
+    assert again[0][2] == {"who": who_a, "session": who_a} and again[1][2] == {"who": who_b, "session": who_b}, again
+    print("PASS two instances: cookies apart, and kept over a restart")
+    together(a.quit, b.quit)
+    a = Instance("a3", "--fresh")
+    assert visit(a, "a3", base)[2] == {}
+    print("PASS --fresh: a new, empty browser")
+    a.quit()
+    for f in TMP.glob("[ab][123].log"):
+        assert not re.search(r"code=|state=|code_challenge", f.read_text()), f"{f.name} has a sign-in's address"
+    print("PASS no sign-in address in the logs")
+
+
+def proxied(base, site_port):
+    proxy = Proxy(site_port)
+    home = {"APKSIM_HOME": str(TMP / "state2")}  # beside the other two
+    p = Instance("proxy", **home, APKSIM_BROWSER_PROXY=f"http://127.0.0.1:{proxy.port}")
+    seen, stop = set(), threading.Event()
+
+    def watch():
+        while not stop.is_set():
+            pids = p.browser_pids()
+            if pids:
+                out = subprocess.run(["lsof", "-nP", "-a", "-i", "-p", ",".join(pids)], capture_output=True, text=True).stdout
+                seen.update(l.split("->")[1].split(" ")[0] for l in out.splitlines() if "->" in l)
+    w = threading.Thread(target=watch, daemon=True)
+    w.start()
+    assert visit(p, "p1", "http://fixture.test")[3]  # a name only the proxy knows
+    assert visit(p, "p2", base)[3]  # loopback too
+    who = signin(p, base, "test.browser.app:/cb")
+    assert who.startswith("browser-")
+    assert all(h[3] for h in Site.hits if h[1] in ("p1", "p2")), "a request went around the proxy"
+    proxy.stop()
+    p.do("visit", u=base + "/visit?t=dead")
+    p.wait(r"opened in this instance's browser")
+    time.sleep(3)
+    assert not hits("/visit", "dead"), f"fetched with the proxy down: {hits('/visit', 'dead')}"
+    p.send("back")
+    p.wait(r"page was closed")
+    stop.set()
+    w.join()
+    assert seen == {f"127.0.0.1:{proxy.port}"}, f"connections seen, not only to the proxy: {seen}"
+    p.quit()
+    print(f"PASS proxy: {len(proxy.targets)} requests through it, every connection seen was to it, none with it down")
+    bad = Instance("badproxy", **home, APKSIM_BROWSER_PROXY="direct://")
+    bad.do("visit", u=base + "/visit?t=bad")
+    bad.wait(r"could not be opened.*proxy")
+    assert not hits("/visit", "bad")
+    bad.quit()
+    print("PASS a proxy that is not one: refused")
+
+
+def main():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_port
+    base = f"http://127.0.0.1:{port}"
+    try:
+        together(lambda: two_instances(base), lambda: proxied(base, port))
+    finally:
+        for p in Instance.all:
+            if p.proc.poll() is None:
+                p.proc.kill()
+    print("browser-check: all passed")
+
+
+if __name__ == "__main__":
+    main()

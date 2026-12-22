@@ -12,7 +12,8 @@ App data, like simctl's listapps / get_app_container / erase (no instance needed
   ctl.py apps                      packages with data, and their data folders (default, instance-N)
   ctl.py container PKG             a package's data folder(s)
   ctl.py erase PKG                 deletes a package's data, as uninstalling would (refused while in use), with what
-                                   each slot keeps of the device beside it (SLOT.device: /sdcard, Settings values)
+                                   each slot keeps of the device beside it (SLOT.device: /sdcard, Settings values),
+                                   and its own browser's cookies
 
 Instances need --control PORT or --control auto. Commands are those of the control channel
 (see docs/internals/control-commands.md).
@@ -100,6 +101,7 @@ def data_command(argv):
         print(f"in use by a running instance: {', '.join(busy)}; quit it first", file=sys.stderr)
         return 1
     shutil.rmtree(pkg_dir)
+    shutil.rmtree(os.path.join(STATE, "browser", argv[1]), ignore_errors=True)  # its browsers' cookies (docs/internals/browser.md)
     print(f"erased {pkg_dir}")
     return 0
 
