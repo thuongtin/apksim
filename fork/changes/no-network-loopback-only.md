@@ -5,14 +5,14 @@
   sandbox's `localhost` also matched the Mac's own addresses on a network, and a UDP datagram whose address names
   another family than its socket's got past the sandbox's rule and left the Mac.
 - Behavior to keep:
-  - On macOS, the only place the option works: the app reaches loopback over TCP and UDP, IPv4 and
-    IPv6, and Unix sockets, except the resolver's.
+  - All of this is on macOS, the only place the option works, and in the sandbox: `--no-sandbox` turns it off too.
+  - The app reaches loopback over TCP and UDP, IPv4 and IPv6, and Unix sockets, except the resolver's.
   - TCP and UDP to the Mac's own network addresses are refused with `EPERM`, whichever of `connect`, `connectx`,
     `sendto` and `sendmsg` asks, and so is a datagram with a mislabelled address.
   - No name reaches the Mac's resolver: a lookup fails with `UnknownHostException`. `localhost`, `--network-host` and
     replay still work.
-  - A program the app starts (`curl`, `nc`) has no network, not loopback either; an APK from a URL on loopback is
-    downloaded by the JVM.
+  - A program the app starts (`curl`, `nc`) has no network, not loopback either, except the ports that the owner of a
+    beam agent opened (`apksim beam config allow-loopback`); an APK from a URL on loopback is downloaded by the JVM.
   - `InetAddress.getLocalHost()` is loopback.
   - Without `libloopback.dylib` the launch stops with status 2 and says why.
   - All of that for a cold launch, a standby, a standby that a running instance starts, and a `java` that is a link. A

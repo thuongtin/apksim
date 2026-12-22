@@ -32,21 +32,29 @@ secret. A later pull request that alters a recorded change updates its entry.
 - Depends on: other entries it needs, or none
 ```
 
-`Depends on` may be left out; every other field is required. A file under `Touches` is the first thing on its line, in
-backticks, one file per line. `python3 scripts/check-fork-changes.py` (a quick check) fails, naming the entry, when a
-field is missing or when a file under `Touches` or a script in `Proof` no longer exists. It does not run the proofs. CI
-skips the quick checks when a pull request changes only Markdown: run it by hand then.
+`Depends on` may be left out; every other field is required. An item under `Touches` starts with its file, or a list of
+them, in backticks, as paths from the root (after one, `Name.java` may stand for a file in the same folder); what it
+says about them follows a colon, not bullets of its own. `Proof` names its scripts by their paths from the root too.
+
+`python3 scripts/check-fork-changes.py` (a quick check) fails, naming the entry, when a field is missing or when a file
+under `Touches` or a script in `Proof` no longer exists. It does not run the proofs. CI skips the quick checks when a
+pull request changes only documentation (Markdown, `docs/`, `website/`, `.claude/`): run it by hand when such a one
+changes an entry, or moves a file.
 
 ## Bringing in upstream's work
 
 1. Read every file in `fork/changes/` before merging anything.
-2. Start a branch from `origin/main` and merge upstream into it. Do not rebase `main`.
+2. In a worktree of its own (other sessions may be working in this folder), start a branch from `origin/main` and merge
+   upstream into it. Do not rebase `main`.
 
    ```bash
    git fetch origin && git fetch upstream
-   git switch -c sync-upstream origin/main
+   git worktree add --no-track -b sync-upstream DIR origin/main && cd DIR
    git merge upstream/main
    ```
+
+   When `main` moves on meanwhile, `git merge origin/main` into this branch. Do not rebase it, although `AGENTS.md` asks
+   that of other branches: a rebase drops the merge and makes new commits of upstream's.
 
 3. Settle each conflict by hand, with the entries whose `Touches` names the file. Do not take upstream's version of a
    whole file (`git checkout --theirs`, `-X theirs`): that drops the fork's change without a word. A file that merged
@@ -57,8 +65,9 @@ skips the quick checks when a pull request changes only Markdown: run it by hand
 6. A change may be dropped only when upstream has its equivalent and the proof still passes with upstream's code. Delete
    its entry in the same pull request and say why under "Dropped changes" below. An entry whose files or proof moved is
    updated.
-7. Write the new upstream commit at the top of this file, and open a pull request into this fork's `main`
-   (`gh pr create --repo thuongtin/apksim --base main`), never into upstream. Say in it which proofs were run.
+7. Write the new upstream commit at the top of this file, push the branch (`git push -u origin sync-upstream`), and
+   open a pull request into this fork's `main` (`gh pr create --repo thuongtin/apksim --base main`), never into
+   upstream. Say in it which proofs were run.
 8. That pull request is merged with a merge commit, not squashed or rebased: otherwise git does not record that upstream
    was merged, and the next sync meets the same conflicts again. The fork's owner does it, with the GitHub noreply
    address as the commit's email: `.claude/hooks/guard-command.py` lets agents only squash or rebase.

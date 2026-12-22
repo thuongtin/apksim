@@ -6,6 +6,7 @@
 - Behavior to keep:
   - The JVM of an app has only the variables `app_env_ok` names, however it starts: cold, a standby's boot,
     `--no-sandbox`, `--instrument`, serve, beam, `os`, fleet, the MCP server. `--engine droidsim` is not covered.
+  - A beamed app also gets the variables its agent's owner set (`apksim beam config env`), as in upstream.
   - If the variables cannot be listed, the launch stops with status 2 rather than start unfiltered.
   - `--env NAME`, `--env NAME=VALUE` (the last of a name wins) and `APKSIM_PASS_ENV="NAME NAME"` pass more, and such a
     launch is cold. A standby and a beamed instance do not take `APKSIM_PASS_ENV`.

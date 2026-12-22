@@ -13,9 +13,11 @@ REQUIRED = ["PR", "Why", "Behavior to keep", "Touches", "Proof", "On upstream sy
 FIELDS = REQUIRED + ["Depends on"]
 GROUPS = ("Upstream files changed:", "New files of the fork:")
 FIELD = re.compile(r"^- (%s):(.*)$" % "|".join(FIELDS))
-FILES = re.compile(r"`[^`]+`(?:(?:,| and) `[^`]+`)*")
+BULLET = re.compile(r"\s*[-*+] (.*)$")
+# The files an item starts with: the first other word ends the list.
+FILES = re.compile(r"`[^`]+`(?:(?:[,;]| and|, and)? `[^`]+`)*")
 # A script's path from the root, not the end of an absolute path, a URL or $DIR/name.
-SCRIPT = re.compile(r"(?<![\w./~$+-])(?:\./)?((?:[\w.+-]+/)*[\w.+-]+\.(?:sh|py|mjs|cjs|java))(?![\w/])")
+SCRIPT = re.compile(r"(?<![\w./~$+-])(?:\./)?((?:[\w.+-]+/)*[\w.+-]+\.(?:sh|py|js|mjs|cjs|java))(?![\w/])")
 
 
 def fields(text):
@@ -39,20 +41,38 @@ def missing(root, path):
     return os.path.isabs(path) or ".." in path.split("/") or not os.path.exists(os.path.join(root, path))
 
 
+def items(text):
+    """Each bullet of a field on one line, with the lines that continue it."""
+    found = []
+    for line in text.splitlines():
+        m = BULLET.match(line)
+        if m:
+            found.append(m.group(1))
+        elif found:
+            found[-1] += " " + line.strip()
+    return [" ".join(item.split()) for item in found]
+
+
 def touched(root, text):
     """What is wrong with a Touches field."""
-    problems, group, files = [], False, 0
-    for item in re.findall(r"^\s*- (.*)$", text, re.M):
-        if item.startswith(GROUPS):
-            group = True
-            continue
+    problems, grouped, files = [], False, 0
+    for item in items(text):
+        group = next((g for g in GROUPS if item.startswith(g)), None)
+        if group:
+            grouped = True
+            item = item[len(group):].strip()  # its files may start on the same line
+            if item.rstrip(".") in ("", "none"):
+                continue
         m = FILES.match(item)
-        if not m or not group:
+        if not m or not grouped:
             problems.append("Touches: '%s' is not a file in backticks under '%s' or '%s'" % ((item[:60],) + GROUPS))
             continue
+        folder = ""
         for path in re.findall(r"`([^`]+)`", m.group()):
             files += 1
-            if missing(root, path):
+            if not missing(root, path):
+                folder = os.path.dirname(path.rstrip("/"))
+            elif "/" in path or not folder or missing(root, folder + "/" + path):  # else: beside the one before it
                 problems.append("Touches: no file %s in the repository" % path)
     if not files and not problems:
         problems.append("Touches: names no file")
@@ -155,6 +175,17 @@ def self_test():
                ["some-change.md: Touches: no file gone.sh"])
         expect("the second file of a line is gone", changed("`docs/b.md`", "`docs/c.md`"),
                ["Touches: no file docs/c.md"])
+        expect("files on the group's line and the next",
+               changed("  - Upstream files changed:\n    - `apksim`: `some_function`\n",
+                       "  - Upstream files changed: `apksim`,\n    `docs/a.md`\n"), [])
+        expect("a file by its name beside the one before it", changed("`docs/b.md`", "`b.md`"), [])
+        expect("a group without files", changed("\n    - `scripts/proof.sh`", " none"), [])
+        for how, old, new in (("on the group's line", "fork:\n    - `scripts/proof.sh`", "fork: `gone.sh`"),
+                              ("on the next line", "`docs/b.md`", "\n      `gone.sh`"),
+                              ("after a semicolon", ", `docs/b.md`", "; `gone.sh`"),
+                              ("after ', and'", ", `docs/b.md`", ", and `gone.sh`"),
+                              ("in another kind of bullet", "- `scripts/proof.sh`", "* `gone.sh`")):
+            expect("a file that is gone " + how, changed(old, new), ["Touches: no file gone.sh"])
         expect("a path outside the repository", changed("`apksim`", "`/bin/sh`"), ["Touches: no file /bin/sh"])
         expect("a file without backticks", changed("`apksim`", "apksim"),
                ["Touches: 'apksim: `some_function`' is not"])
