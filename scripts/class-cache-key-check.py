@@ -43,6 +43,8 @@ ALLOWED = {
         "dev/apksim/AppLoader$Added": "the same",
         "dev/apksim/AppInfo": "the manifest's classes and the activity a launch starts: which classes to translate ahead",
         "dev/apksim/BaselineProfile": "the APK's baseline profile: which classes to translate ahead",
+        "dev/apksim/LiveInstrumentation": "run time only: which file a loaded class came from, for ArtClasses' answers",
+        "dev/apksim/LiveInstrumentation$Loader": "the same",
         "dev/apksim/MappedClassPath": "decodes the name a class path URL asks for (decodePercent): which class is looked"
                                       " up, not how it is translated",
         "dev/apksim/MockMakers": "rewrites a resource the app's class loader serves, not a class",
@@ -87,8 +89,9 @@ LOADERS = {("java/lang/Class", "forName"), ("java/lang/ClassLoader", "loadClass"
            ("java/lang/ClassLoader", "getResources"), ("java/lang/ClassLoader", "getSystemResource"),
            ("java/lang/ClassLoader", "getSystemResourceAsStream"), ("java/util/ServiceLoader", "load")}
 # The translator's CI harness loads the fixture classes it translated; it translates nothing for an app. ArtFields runs
-# when translated code writes a final field, never in a translation, and names only a JDK class.
-LOADER_EXEMPT = {"dev/apksim/dex/TranslatorCheck", "dev/apksim/dex/ArtFields"}
+# when translated code writes a final field, never in a translation, and names only a JDK class. ArtClasses runs when
+# translated code asks how a class is nested: it finds the outer class through the asked class's own loader.
+LOADER_EXEMPT = {"dev/apksim/dex/TranslatorCheck", "dev/apksim/dex/ArtFields", "dev/apksim/dex/ArtClasses"}
 
 
 def java_check(jar):

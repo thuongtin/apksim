@@ -18,6 +18,7 @@
     - `runtime/src/main/java/dev/apksim/AppLoader.java`: `servedBy`, the added file a class of the app's loader came from
     - `runtime/src/main/java/dev/apksim/LiveInstrumentation.java`: `Loader.classes`
     - `scripts/check-translator.sh`: runs the fixture
+    - `scripts/class-cache-key-check.py`: why the new uses are outside the class cache's key
     - `testapks/translator-fixture/build.sh`: builds the fixture
     - `docs/internals/translator-and-caches.md`: the entry about it
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: the fixture in an instance, and a replaced class
@@ -35,4 +36,4 @@
   scripts/check-translator.sh testapks/translator-fixture/nested-classes
   ```
 - On upstream sync: drop this change when upstream's translator passes the proof without it (the fixture stays).
-- Depends on: #14 (the class cache's hierarchy questions) and #16 (the fixture's `build.sh`).
+- Depends on: #14 (the class cache's hierarchy questions).
