@@ -186,9 +186,9 @@ fun BackgroundAndKeys() {
           android.app.PendingIntent.FLAG_IMMUTABLE))
       context.startService(android.content.Intent(context, UploadService::class.java))
       val work = android.app.job.JobInfo.Builder(3, android.content.ComponentName(context, TripWorkService::class.java)).setOverrideDeadline(0).build()
-      for (trip in listOf("Alps", "Tokyo")) {
-        context.getSystemService(android.app.job.JobScheduler::class.java)
-          .enqueue(work, android.app.job.JobWorkItem(android.content.Intent().putExtra("trip", trip)))
+      val (alps, tokyo) = listOf("Alps", "Tokyo").map { android.app.job.JobWorkItem(android.content.Intent().putExtra("trip", it)) }
+      for (item in listOf(alps, tokyo, tokyo)) {  // the same object twice is two pieces of work
+        context.getSystemService(android.app.job.JobScheduler::class.java).enqueue(work, item)
       }
     })
     Text("background: $ran", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -285,11 +285,14 @@ class TripWorkService : android.app.Service() {
       override fun onStartJob(p: android.app.job.JobParameters): Boolean {
         kotlin.concurrent.thread {
           while (true) {
-            val work = p.dequeueWork() ?: break  // the last one ends the job
-            val prefs = getSharedPreferences("background", MODE_PRIVATE)
-            val before = prefs.getString("work", null)?.let { "$it + " } ?: ""
-            prefs.edit().putString("work", "$before${work.intent.getStringExtra("trip")} ${work.deliveryCount}").apply()
-            p.completeWork(work)
+            val taken = generateSequence { p.dequeueWork() }.toList()  // all there is, before any is completed
+            if (taken.isEmpty()) break  // asking with none in hand ends the job
+            for (work in taken) {
+              val prefs = getSharedPreferences("background", MODE_PRIVATE)
+              val before = prefs.getString("work", null)?.let { "$it + " } ?: ""
+              prefs.edit().putString("work", "$before${work.intent.getStringExtra("trip")} ${work.deliveryCount}").apply()
+              p.completeWork(work)
+            }
           }
         }
         return true

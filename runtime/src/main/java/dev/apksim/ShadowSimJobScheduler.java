@@ -4,6 +4,7 @@ import android.app.JobSchedulerImpl;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.app.job.JobWorkItem;
+import android.os.Parcel;
 import android.util.ArrayMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -76,11 +77,11 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     }
   }
 
-  /** Whether work waits for the job. */
-  static boolean hasWork(int id) {
+  /** Cancels the job unless work waits for it, with no work able to come in between and be lost. */
+  static void cancelUnlessWorkWaits(JobScheduler scheduler, int id) {
     synchronized (JOBS) {
       Work w = WORK.get(new Key(null, id));
-      return w != null && !w.pending.isEmpty();
+      if (w == null || w.pending.isEmpty()) scheduler.cancel(id);
     }
   }
 
@@ -130,10 +131,23 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       int result = job.equals(same) ? add(job) : schedule(job);
       if (result == JobScheduler.RESULT_SUCCESS && work != null) {
         Work w = WORK.computeIfAbsent(new Key(real.getNamespace(), job.getId()), k -> new Work());
-        work.setWorkId(w.nextId++);
-        w.pending.add(work);
+        JobWorkItem queued = copy(work);
+        queued.setWorkId(w.nextId++);
+        w.pending.add(queued);
       }
       return result;
+    }
+  }
+
+  /** What the service would receive: the caller may enqueue the same object again, or change it. */
+  private static JobWorkItem copy(JobWorkItem work) {
+    Parcel p = Parcel.obtain();
+    try {
+      work.writeToParcel(p, 0);
+      p.setDataPosition(0);
+      return JobWorkItem.CREATOR.createFromParcel(p);
+    } finally {
+      p.recycle();
     }
   }
 

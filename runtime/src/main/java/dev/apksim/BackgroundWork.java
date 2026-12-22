@@ -161,7 +161,7 @@ final class BackgroundWork {
     JobInfo j = js.getPendingJob(id);
     if (j != null && !j.isPeriodic()) {
       // A one-off job is done once it finishes, unless work was enqueued for it since: then it runs again.
-      if (!ShadowSimJobScheduler.hasWork(id)) js.cancel(id);
+      ShadowSimJobScheduler.cancelUnlessWorkWaits(js, id);
       firstSeen.remove(id);
       lastRun.remove(id);
     }

@@ -8,6 +8,7 @@
   - A job runs in any service whose binder is an `IJobService`, through the platform's own messages.
   - `dequeueWork` hands each piece of enqueued work out once, in order, with its delivery count, and the job is over when
     the last is completed.
+  - Each enqueue is a piece of its own, a copy of the caller's object, and one that arrives as the job ends is not lost.
   - Work enqueued for a job that is running reaches that run.
 - Touches:
   - Upstream files changed:

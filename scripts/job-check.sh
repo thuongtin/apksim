@@ -1,9 +1,9 @@
 #!/bin/bash
 # Checks the background work a running instance does for its app (BackgroundWork), with the test app's "Background" row:
 # a JobService's job, an alarm, a started service, and work enqueued for a job (JobScheduler.enqueue) whose service is a
-# plain Service with a JobServiceEngine's binder, as androidx.core's JobIntentService has: both pieces reach it in order,
-# once each, and the job is then over; a second tap does it all again. A launch and not an --instrument test, because
-# jobs do not run in a test run. docs/internals/control-commands.md, "Background work".
+# plain Service with a JobServiceEngine's binder, as androidx.core's JobIntentService has: three pieces, two of them the
+# same object, reach it in order, once each, and the job is then over; a second tap does it all again. A launch and not
+# an --instrument test, because jobs do not run in a test run. docs/internals/control-commands.md, "Background work".
 #   scripts/job-check.sh [APP.apk]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,7 +20,7 @@ for _ in $(seq 12); do
   drive nodes | grep -q "background: job" && break
   drive 'swipe 411 1300 411 500 300' 'wait 700' > /dev/null
 done
-WANT="background: job ran, alarm ran, service ran, work Alps 1 + Tokyo 1"
+WANT="background: job ran, alarm ran, service ran, work Alps 1 + Tokyo 1 + Tokyo 1"
 for round in 1 2; do
   drive 'tap-text Background' > /dev/null
   ok=0
