@@ -125,6 +125,10 @@ Options are grouped by what they set. A long explanation sits under its table.
 and the MCP server do not read these files. `apksim finder install` adds an "Open With" entry for `.apk` files in
 Finder (opt-in). Details: [saved options](https://github.com/aglose/apksim/blob/main/docs/saved-options.md).
 
+**Saved instances.** `apksim instance create app.apk --device galaxy-a56` saves an instance with a device, a random
+identity and data of its own, and `apksim instance start|stop|list|delete` works with it by its id. Details:
+[saved instances](https://github.com/aglose/apksim/blob/main/docs/instances.md).
+
 ### Start
 
 | Option | Effect |

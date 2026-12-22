@@ -11,6 +11,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   12 before the app starts and before `--fresh`, rather than run on another slot's data. The launcher checks the name (lower-case
   letters, digits and single dashes, 40 at most: it becomes a folder), warm launches honour it, and either option makes the
   instance print `[apksim] data slot DIR pid PID`. Checked by `scripts/data-slot-check.sh`.
+- `apksim instance` (`scripts/instance.py`, docs/instances.md) keeps an instance's description in `instances/ID/` of the state
+  folder and its data in the slot ID. Who runs is not written down anywhere: `run.lock` is an `flock` the launch's wrapper
+  shell inherits as its stdin (so it ends with the wrapper, whoever started it), and the app's PID is what `F_GETLK` says of the
+  slot's `.lock`. A warm launch's app is a standby's JVM, outside the wrapper's process group, so it is stopped by its slot; the
+  wrapper's group is signalled only while no app holds the slot. The launcher's sandbox denies writes to `instances/`
+  (`check-sandbox-writes.sh`): an app that could edit its `instance.json` could take its proxy out.
   `work/` is a checkout's state folder; an installed release's is `~/Library/Application Support/apksim` (a space in
   the path; launch.md "State folders"), and data slots and their `.device/` folders are under its `cache/data` the same way.
   `SlotDevice`: what a device keeps outside the app's data, beside the slot in `<slot>.device/`, taken with the slot

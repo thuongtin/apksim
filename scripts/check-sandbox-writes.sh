@@ -53,6 +53,7 @@ out="$(inside "$INST" \
   oldlink "ln -s \"$T\" \"$(dirname "$LINK")/apksim-0123456789ab\"" \
   trainlog "ln -s \"$HOME/x\" \"$STATE/train.log\"" \
   trainpid ": > \"$STATE/train.pid\"" \
+  instances "mkdir -p \"$STATE/instances/i0123456789\"" \
   home ": > \"$HOME/probe\"")"
 check "an install: the state folder is written" "$out" "state: wrote"
 check "an install: the temp folder is written" "$out" "temp: wrote"
@@ -67,6 +68,7 @@ check "an install: another install's library link is not planted" "$out" "otherl
 check "an install: nor one by the links' older name (apksim-HASH)" "$out" "oldlink: refused"
 check "an install: training's log is not linked elsewhere" "$out" "trainlog: refused"
 check "an install: training's pid file is not" "$out" "trainpid: refused"
+check "an install: what is saved of instances is not (instance.py)" "$out" "instances: refused"
 check "an install: the home folder is not" "$out" "home: refused"
 
 # The real places other programs run from: only refusals are tried, and anything that got through is removed.

@@ -1,0 +1,83 @@
+# Saved instances: `apksim instance`
+
+An instance is an app with a device, an identity and data of its own, under an id that stays the same. It is opened,
+closed and opened again as the same phone. Several of one APK run at once without sharing anything.
+
+```bash
+apksim instance create app.apk --device galaxy-a56 --name "Test A"    # prints the id: i3f09c1d2ab
+apksim instance start i3f09c1d2ab        # a window on a Mac; --headless for none
+apksim instance list
+apksim instance stop i3f09c1d2ab         # asks the app to quit and waits (--wait SEC, 15)
+apksim instance delete i3f09c1d2ab --yes # the instance and the app's data, for good
+```
+
+`create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
+name, category, tags (`--no-tags` clears them) and note. `start`, `stop` and `delete` take several ids. Every command
+takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
+
+## What is kept
+`instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which
+only you can read:
+
+- `instance.json`: `id`, `name`, `app` (`package` and the `apk`'s path), `device`, `identity`, `slot`, `proxy`,
+  `category`, `tags`, `note`, `created`, `schema` (1).
+- `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
+  ([exit statuses](exit-statuses.md)).
+
+**Identity.** The serial number and `ANDROID_ID` are drawn at random when the instance is created and are never
+changed; `create` does not accept them. `--locale` and `--timezone` are given as well when they were set.
+
+**Data.** The app's data is in the [data slot](internals/storage-and-device.md) named after the id
+(`cache/data/PACKAGE/ID`). The launch takes that slot or ends (`--data-slot`), so it never runs on another instance's data.
+
+**The APK** is not copied: a launch uses the file at the path as it is then. An app cannot write `instances/`: the
+sandbox of every launch refuses it.
+
+An instance is opened with these options alone. Saved defaults (`apksim config`) and `APKSIM_` variables of the shell
+do not apply to it.
+
+## Stop and delete touch one instance
+- The process to stop is the one that holds the instance's data slot, as the kernel says it, not a number kept in a
+  file. It is asked to quit only after its control port has answered with that process id and that slot. `stop --force`
+  ends the process after the wait, when it still holds the slot and is apksim's.
+- `delete` refuses an open instance. It removes the slot, what the slot keeps of the device (`ID.device`) and the
+  instance's folder, and follows no link.
+- An id is `i` and ten hexadecimal digits: nothing else is made into a path. An `instance.json` that says something
+  impossible (another instance's slot, a path for a package) makes the instance `broken`: it is listed with the reason,
+  and nothing is done with it.
+
+## A proxy is kept but not used yet
+A description given to `create --json` can hold a `proxy` (`scheme` `socks5` or `http`, `host`, `port`, and `secret`,
+the name of a Keychain item as `keychain:NAME`; a password is refused). apksim has no `--proxy` yet, so `start`
+**refuses** such an instance: it would use the Mac's own connection. (`apksim --data-slot ID app.apk`, typed by hand, is
+an ordinary launch: it knows nothing of `instance.json`.)
+
+## For a program
+`create --json` reads one description or a list of up to 200 from stdin and creates all of them or none:
+
+```bash
+echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"apk": "app.apk", "device": "tablet"}]' |
+  apksim instance create --json
+```
+
+`list --json` gives what `instance.json` has and the state now:
+
+| Field | Meaning |
+|---|---|
+| `state` | `opening` (until the first frame), `running`, `stopping`, `stopped`, `failed` (the last launch ended by itself with a status other than 0), `broken` (then only `id` and `error`) |
+| `pid`, `port` | the app's process and its [control port](internals/control-commands.md), while it is open |
+| `firstFrameMs` | how long the launch took to its first frame |
+| `exit` | `code` and `reason` of the last launch, once it ended |
+| `opened`, `created` | seconds since 1970 |
+| `log`, `data` | paths |
+| `blocked` | `proxy` when it cannot be opened |
+
+`start`, `stop` and `delete` answer `[{"id", "ok", "error"}]`.
+
+`events` prints one JSON object a line until its reader goes away: first `snapshot` (`instances`, all of them), then
+`changed` (`instance`), `deleted` (`id`) and a `tick` when 10 s passed without another. With `--stats SEC` also `stats`:
+the `memoryMB` and `cpuMs` (CPU time so far) of those running. Each has `at`, in milliseconds. Nothing keeps running
+for it: the state is read twice a second from the files and the kernel, so a program that is closed and opened again
+sees the instances that kept running.
+
+Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher; `--real APK` on a Mac opens five devices).

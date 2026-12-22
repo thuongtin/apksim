@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Checks `apksim instance` (scripts/instance.py, docs/instances.md).
+
+  instance-check.py                    with a stand-in for the launcher: no JVM, on any system (CI's quick checks)
+  instance-check.py --real APK [...]   on this Mac, with the checkout's own apksim: five devices at once, headless.
+                                       The first APK is opened five times, any others once each.
+
+Both work in a state folder or in instances of their own, which they remove.
+"""
+import base64
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+FAILED = []
+
+
+def check(what, good, more=""):
+    print(("ok   " if good else "FAIL ") + what + ("" if good or more == "" else f": {more}"), flush=True)
+    if not good:
+        FAILED.append(what)
+
+
+def until(what, seconds=20.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = what()
+        if got:
+            return got
+        time.sleep(0.05)
+    return what()
+
+
+# The stand-in ----------------------------------------------------------------------------------------------------------
+
+# What an app's JVM is to instance.py: it holds the slot's lock, answers `stats` and `quit`, and prints apksim's lines.
+# What it does is in the instance's name (APKSIM_OWNER). Its command line has "dev.apksim." in it, as a JVM's has.
+STAND_IN = r'''
+import fcntl, json, os, socket, sys, time
+a = sys.argv[1:]
+opt = {a[i]: a[i + 1] for i in range(len(a) - 1) if a[i].startswith("--")}
+state, does = os.environ["APKSIM_HOME"], os.environ.get("APKSIM_OWNER", "")
+with open(os.path.join(state, "launches"), "a") as f:
+    f.write(json.dumps({"args": a, "env": sorted(k for k in os.environ if k.startswith("APKSIM_")), "cwd": os.getcwd()}) + "\n")
+if "refuses" in does:
+    print("apksim: a bad option", flush=True); sys.exit(2)
+if "never starts" in does:
+    time.sleep(60)
+slot = os.path.join(state, "cache", "data", "p.app", opt["--data-slot"])
+os.makedirs(slot, exist_ok=True); os.makedirs(slot + ".device", exist_ok=True)
+lock = open(os.path.join(slot, ".lock"), "w")
+fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+open(os.path.join(slot, "saved"), "w").write(does)
+s = socket.create_server(("127.0.0.1", 0))
+here = os.path.join(state, "tmp", str(os.getpid())); os.makedirs(here)
+if "no port" not in does:
+    open(os.path.join(here, "control.port"), "w").write(str(s.getsockname()[1]))
+if "slow" in does:
+    time.sleep(1.5)
+print("[apksim] first-frame             431 ms", flush=True)
+if "crashes" in does:
+    print("[apksim] exit 10: java.lang.IllegalStateException: thrown\nafter it", flush=True); os._exit(10)
+says = os.getpid() + 1 if "another" in does else os.getpid()
+while True:
+    c, _ = s.accept()
+    cmd = c.makefile().readline().strip()
+    with open(os.path.join(slot, "asked"), "a") as f: f.write(cmd + "\n")
+    if cmd == "stats":
+        c.sendall(f"frames=3 heapUsedMb=20 footprintMb=92 cpuMs=2309 pid={says} data={slot} clockAheadMs=-1 x=0\n".encode())
+    if cmd == "quit" and "ignores quit" not in does:
+        c.sendall(b"ok\n"); print("[apksim] exit 0: quit command", flush=True); os._exit(0)
+    c.close()
+'''
+
+
+def manifest(package):
+    """A binary AndroidManifest.xml: <manifest package="...">, and nothing in it (as instrument-check.py's)."""
+    blob, offsets = b"", []
+    for w in (w.encode("utf-16le") for w in ("manifest", "package", package)):
+        offsets.append(len(blob))
+        blob += struct.pack("<H", len(w) // 2) + w + b"\0\0"
+    blob += b"\0" * (-len(blob) % 4)
+    strings = struct.pack("<HHIIIIII", 1, 28, 40 + len(blob), 3, 0, 0, 40, 0) + struct.pack("<3I", *offsets) + blob
+    element = struct.pack("<HHIIIiiHHHHHH", 0x0102, 16, 56, 1, 0xFFFFFFFF, -1, 0, 20, 20, 1, 0, 0, 0) \
+        + struct.pack("<iiiHBBI", -1, 1, 2, 8, 0, 3, 2)
+    return struct.pack("<HHI", 3, 8, 8 + len(strings) + len(element)) + strings + element
+
+
+class Tool:
+    def __init__(self, cmd, env):
+        self.cmd, self.env = cmd, env
+
+    def run(self, *args, given=None):
+        return subprocess.run([*self.cmd, *args], env=self.env, input=given, capture_output=True, text=True, timeout=120)
+
+    def rows(self, *iids):
+        return json.loads(self.run("list", "--json", *iids).stdout)
+
+    def row(self, iid):
+        return self.rows(iid)[0]
+
+    def state(self, iid):
+        return self.row(iid)["state"]
+
+    def create(self, given):
+        r = self.run("create", "--json", given=json.dumps(given))
+        return json.loads(r.stdout) if r.returncode == 0 else r.stderr
+
+
+def stand_in(tmp):
+    state = tmp / "a state folder"  # a space, as an installed release's has
+    state.mkdir()
+    (tmp / "dev.apksim.StandIn.py").write_text(STAND_IN)
+    launcher = tmp / "apksim"
+    launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{tmp}/dev.apksim.StandIn.py" "$@"\n')
+    launcher.chmod(0o755)
+    apk = str(tmp / "app.apk")
+    with zipfile.ZipFile(apk, "w") as z:
+        z.writestr("AndroidManifest.xml", manifest("p.app"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_")}
+    env.update(APKSIM_HOME=str(state), APKSIM_DEVICE_PROFILE="/nonexistent", APKSIM_STANDBY="0")
+    t = Tool([sys.executable, "-B", str(ROOT / "scripts/instance.py"), "--apksim", str(launcher)], env)
+    home, data = state / "instances", state / "cache/data/p.app"
+    new = lambda **k: t.create({"apk": apk, **k})[0]["id"]
+    refused = lambda given, why: (lambda e: check(f"create refuses {why}", isinstance(e, str) and "Traceback" not in e, e))(t.create(given))
+
+    # Create.
+    check("nothing at first", t.rows() == [])
+    before = t.create([{"apk": apk, "device": d, "name": n} for d, n in (("phone", "one"), ("galaxy-a56", "Zwei ä"), ("tablet", "3"))])
+    check("three created at once", isinstance(before, list) and len(before) == 3 and all(r["state"] == "stopped" for r in before), before)
+    check("their ids, serials and ANDROID_IDs differ", all(len({f(r) for r in before}) == 3 for f in
+          (lambda r: r["id"], lambda r: r["identity"]["serial"], lambda r: r["identity"]["androidID"])))
+    check("each has a slot of its own", all(r["slot"] == r["id"] and r["data"].endswith("/p.app/" + r["id"]) for r in before))
+    check("a second look finds the same", sorted(t.rows(), key=lambda r: r["id"]) == sorted(before, key=lambda r: r["id"]))
+    check("the files are the user's alone", all((home / r["id"]).stat().st_mode & 0o77 == 0
+          and (home / r["id"] / "instance.json").stat().st_mode & 0o77 == 0 for r in before))
+    count = len(t.rows())
+    refused([{"apk": apk}, {"apk": apk, "device": "nokia"}], "an unknown device, and the good one before it")
+    refused([{"apk": apk}] * 201, "201 at once")
+    refused([], "none")
+    refused({"apk": apk, "identity": {"serial": "A1"}}, "an identity from outside")
+    refused({"apk": apk, "id": "../../x"}, "an id from outside")
+    refused({"apk": str(tmp / "none.apk")}, "an APK that is not there")
+    refused({"apk": apk, "locale": "en-US -Dx=y"}, "a bad locale")
+    refused({"apk": apk, "timezone": "../etc"}, "a bad time zone")
+    refused({"apk": apk, "name": "a\nb"}, "a name of two lines")
+    refused({"apk": apk, "proxy": {"scheme": "socks5", "host": "h", "port": 1, "password": "hunter2"}}, "a proxy's password")
+    refused({"apk": apk, "proxy": {"scheme": "socks5", "host": "h", "port": 1, "secret": "hunter2"}}, "one as its secret's name")
+    r = t.create({"apk": apk, "proxy": {"scheme": "socks5", "host": "h", "port": 1, "secret": "hunter2"}})
+    check("and does not repeat it", "hunter2" not in r, r)
+    check("a refusal creates nothing", len(t.rows()) == count and len(os.listdir(home)) == count)
+
+    # Labels.
+    a, b, c = (r["id"] for r in before)
+    r = t.run("set", a, "--json", "--name", "Uno", "--tag", "x", "--tag", "x", "--tag", "y", "--category", "Work", "--note", "l1\nl2")
+    got = json.loads(r.stdout)
+    check("set changes the labels", (got["name"], got["tags"], got["category"], got["note"]) == ("Uno", ["x", "y"], "Work", "l1\nl2"), got)
+    check("and not the identity", got["identity"] == before[0]["identity"])
+    r = t.run("set", a, "--json", "--category", "", "--no-tags")
+    check("set clears them", (lambda g: g["category"] is None and g["tags"] == [])(json.loads(r.stdout)))
+
+    # Start, and what the launcher is told.
+    r = t.run("start", a, b, "--headless")
+    check("two started", r.returncode == 0, r.stderr)
+    check("both run", until(lambda: [t.state(i) for i in (a, b)] == ["running"] * 2), t.rows())
+    said = [json.loads(l) for l in (state / "launches").read_text().splitlines()]
+    mine = next(l for l in said if b in l["args"])
+    want = ["--data-slot", b, "--device", "galaxy-a56", "--serial", before[1]["identity"]["serial"], "--setting",
+            f"secure:android_id={before[1]['identity']['androidID']}"]
+    check("with their own slot, device and identity", " ".join(want) in " ".join(mine["args"]) and mine["args"][-1] == apk, mine)
+    check("and no APKSIM_ options of the shell's", mine["env"] == ["APKSIM_HOME", "APKSIM_NO_DEFAULTS", "APKSIM_OWNER", "APKSIM_STANDBY"], mine["env"])
+    row = t.row(a)
+    check("a row says the process, port and first frame", row["pid"] and row["port"] and row["firstFrameMs"] == 431, row)
+    check("one that is open is not opened again", t.run("start", a).returncode == 1)
+    r = t.run("delete", a, "--yes")
+    check("nor deleted", r.returncode == 1 and (data / a / "saved").exists() and t.state(a) == "running", r.stderr)
+    check("delete wants --yes", t.run("delete", c).returncode == 2 and t.state(c) == "stopped")
+
+    # Stop: that one and no other.
+    pid = t.row(b)["pid"]
+    r = t.run("stop", a)
+    check("one stopped", r.returncode == 0 and t.state(a) == "stopped", r.stderr)
+    check("the other runs on, the same process", t.row(b)["pid"] == pid and t.state(b) == "running")
+    check("and was not asked to quit", "quit" not in (data / b / "asked").read_text() if (data / b / "asked").exists() else True)
+    check("stopping a stopped one is no error", t.run("stop", a).returncode == 0)
+
+    # The process that answers must be the one that holds the slot.
+    d = new(name="another process")
+    t.run("start", d)
+    until(lambda: t.state(d) == "running")
+    r = t.run("stop", d, "--wait", "1")
+    check("a port that answers for another process gets no quit", r.returncode == 1 and "quit" not in (data / d / "asked").read_text(), r.stderr)
+    check("and it is still running", t.state(d) == "running")
+    r = t.run("stop", d, "--wait", "0.3", "--force")
+    check("--force ends the process that holds the slot", r.returncode == 0 and t.state(d) == "stopped" and t.state(b) == "running", r.stderr)
+    e = new(name="ignores quit")
+    t.run("start", e)
+    until(lambda: t.state(e) == "running")
+    check("an app that does not quit is reported", t.run("stop", e, "--wait", "1").returncode == 1 and t.state(e) == "running")
+    check("--force ends it", t.run("stop", e, "--wait", "0.3", "--force").returncode == 0 and t.state(e) == "stopped")
+    f = new(name="never starts")
+    t.run("start", f)
+    check("a launch without an app is opening", t.state(f) == "opening")
+    check("and is stopped", t.run("stop", f).returncode == 0 and t.state(f) == "stopped")
+    # A PID left in a file by a launch long gone: it is some other process's by now.
+    bystander = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    (home / f / "wrapper").write_text(str(bystander.pid))
+    t.run("stop", f, "--force", "--wait", "0")
+    check("a PID left in a file is never signalled", bystander.poll() is None)
+    bystander.kill()
+    # Another program in the slot.
+    (data / f).mkdir(parents=True, exist_ok=True)
+    held = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f,fcntl.LOCK_EX);"
+                             "print(1,flush=True); time.sleep(60)", str(data / f / ".lock")], stdout=subprocess.PIPE)
+    held.stdout.readline()
+    check("a slot in use is not deleted", t.run("delete", f, "--yes").returncode == 1 and (data / f).exists())
+    check("nor opened", t.run("start", f).returncode == 1)
+    check("a process that is not apksim's is not ended", t.run("stop", f, "--force", "--wait", "0.2").returncode == 1 and held.poll() is None)
+    held.kill()
+    held.wait()
+
+    # Failures.
+    g, h = new(name="crashes"), new(name="refuses")
+    t.run("start", g, h)
+    until(lambda: [t.state(i) for i in (g, h)] == ["failed"] * 2)
+    check("a crash is failed, with apksim's reason", (t.row(g)["exit"] or {}) == {"code": 10, "reason": "java.lang.IllegalStateException: thrown"}, t.row(g))
+    check("a refused launch is failed, with its last line", (t.row(h)["exit"] or {}) == {"code": 2, "reason": "apksim: a bad option"}, t.row(h))
+    check("the log is there", "thrown" in Path(t.row(g)["log"]).read_text())
+    t.run("start", g)
+    until(lambda: t.state(g) == "failed" and (home / g / "log.1").exists())
+    check("and the one before it", (home / g / "log.1").exists())
+
+    # A proxy: never opened without it.
+    n = len((state / "launches").read_text().splitlines())
+    p = new(name="proxied", proxy={"scheme": "socks5", "host": "proxy.example", "port": 1080, "secret": "keychain:p1"})
+    r = t.run("start", p)
+    check("an instance with a proxy is not opened", r.returncode == 1 and "proxy" in r.stderr and t.row(p)["blocked"] == "proxy", r.stderr)
+    check("the launcher was not called", len((state / "launches").read_text().splitlines()) == n)
+
+    # Ids, links and manifests that lead elsewhere.
+    outside = tmp / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("")
+    for bad in ("..", "../..", "/etc", "i123", "", "i0123456789/..", "I0123456789", "i0123456789\n"):
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            codes = list(pool.map(lambda c: t.run(*c).returncode, (("delete", bad, "--yes"), ("stop", bad), ("start", bad), ("list", bad))))
+        check(f"the id {bad!r} is refused", codes == [1] * 4, codes)
+    (home / "i0000000000").symlink_to(outside)
+    check("a link among the instances is not one", t.run("delete", "i0000000000", "--yes").returncode == 1 and (outside / "keep").exists()
+          and all(r["id"] != "i0000000000" for r in t.rows()))
+    (home / "i0000000000").unlink()
+    shutil.rmtree(data / g)
+    (data / g).symlink_to(outside)
+    check("a data folder that is a link is not followed", t.run("delete", g, "--yes").returncode == 1 and (outside / "keep").exists()
+          and t.state(g) == "broken")
+    (data / g).unlink()
+    (data / g).mkdir()
+    (data / g / ".lock").symlink_to(tmp / "planted")
+    (data / g / "link").symlink_to(outside)
+    check("nor links inside it", t.run("delete", g, "--yes").returncode == 0 and (outside / "keep").exists() and not (tmp / "planted").exists()
+          and not (data / g).exists())
+    good = (home / h / "instance.json").read_text()
+    for what, change in (("another's id", {"id": a}), ("another's slot", {"slot": b}), ("a path for a slot", {"slot": "../../.."}),
+                         ("a path for a package", {"app": {"package": "../p.app", "apk": apk}}), ("another schema", {"schema": 2}),
+                         ("a field too many", {"x": 1}), ("a device it does not know", {"device": "--no-sandbox"}),
+                         ("an option for a serial", {"identity": {"serial": "--x", "androidID": "0" * 16, "locale": None, "timezone": None}})):
+        (home / h / "instance.json").write_text(json.dumps({**json.loads(good), **change}))
+        check(f"instance.json with {what} is broken, and nothing is done with it", t.state(h) == "broken"
+              and [t.run(*x).returncode for x in (("start", h), ("stop", h), ("delete", h, "--yes"))] == [1] * 3 and (data / b).exists())
+    (home / h / "instance.json").write_text("[" * 100000)
+    check("nor does a broken file stop the list", t.state(h) == "broken" and len(t.rows()) > 3)
+    (home / h / "instance.json").write_text(good)
+
+    # Events, and a reader that starts late or leaves.
+    ev = subprocess.Popen([*t.cmd, "events", "--stats", "0.5"], env=env, stdout=subprocess.PIPE, text=True)
+    first = json.loads(ev.stdout.readline())
+    check("events begin with everything", first["event"] == "snapshot" and len(first["instances"]) == len(t.rows()))
+    check("an instance started before is found running", next(r for r in first["instances"] if r["id"] == b)["pid"] == pid)
+    s = new(name="slow")
+    t.run("start", s)
+    seen, got = [], {}
+    end = time.monotonic() + 15
+    while time.monotonic() < end and not (seen[-1:] == ["running"] and "stats" in got):
+        l = json.loads(ev.stdout.readline())
+        got[l["event"]] = l
+        if l["event"] == "changed" and l["instance"]["id"] == s and seen[-1:] != [l["instance"]["state"]]:
+            seen.append(l["instance"]["state"])
+    check("then each change", seen == ["stopped", "opening", "running"] or seen == ["opening", "running"], seen)
+    check("and the running ones' memory", got["stats"]["instances"].get(b) == {"memoryMB": 92, "cpuMs": 2309}, got.get("stats"))
+    t.run("stop", s)
+    t.run("delete", s, "--yes")
+    gone = None
+    while time.monotonic() < end + 10 and gone is None:
+        l = json.loads(ev.stdout.readline())
+        gone = l if l["event"] == "deleted" else None
+    check("and a deletion", gone and gone["id"] == s)
+    ev.stdout.close()
+    try:
+        ev.wait(5)
+    except subprocess.TimeoutExpired:
+        ev.kill()
+        check("events ends when its reader goes", False)
+    else:
+        check("events ends when its reader goes, the instances run on", t.state(b) == "running")
+
+    # Delete.
+    t.run("stop", b)
+    r = t.run("delete", b, "--yes")
+    check("deleted: the instance, its data, what is beside it", r.returncode == 0 and not (home / b).exists() and not (data / b).exists()
+          and not (data / f"{b}.device").exists(), r.stderr)
+    check("the others' data stays", (data / a / "saved").exists() and (home / a).exists())
+
+    # The device names it lists are the runtime's.
+    java = ROOT / "runtime/src/main/java/dev/apksim"
+    names = re.findall(r'new Device\("([^"]+)"', (java / "Device.java").read_text()) + re.findall(r'new Spec\("([^"]+)"', (java / "Fold.java").read_text())
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import instance
+    check("its devices are Device.java's and Fold.java's", sorted(names) == sorted(instance.DEVICES), set(names) ^ set(instance.DEVICES))
+    for r in t.rows():
+        if r.get("pid"):
+            t.run("stop", r["id"], "--force", "--wait", "1")
+
+
+def real(apks):
+    """The checkout's own apksim, five devices of one APK at once."""
+    t = Tool([str(ROOT / "apksim"), "instance"], dict(os.environ))
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import instance
+    devices = ["galaxy-a56", "phone", "pixel-10-pro-fold", "tablet", "galaxy-s25"]
+    made = t.create([{"apk": str(Path(apks[0]).resolve()), "device": d, "name": f"check {d}"} for d in devices]
+                    + [{"apk": str(Path(a).resolve()), "name": f"check {Path(a).stem}"} for a in apks[1:]])
+    if isinstance(made, str):
+        sys.exit(made)
+    every = [r["id"] for r in made]
+    five = every[:5]
+    try:
+        r = t.run("start", *every, "--headless")
+        check("started", r.returncode == 0, r.stderr)
+        until(lambda: all(t.state(i) not in ("opening", "stopped") for i in every), 90)
+        rows = {r["id"]: r for r in t.rows(*every)}
+        check("all run at once, each a process of its own", all(r["state"] == "running" for r in rows.values())
+              and len({r["pid"] for r in rows.values()}) == len(every), {i: (r["state"], r["exit"]) for i, r in rows.items()})
+        ask = lambda i, cmd: instance.control(rows[i]["port"], cmd, 20)
+
+        def android_id(i):
+            """What Settings.Secure in the app's process has."""
+            line = base64.b64encode(b"settings get secure android_id").decode()
+            return base64.b64decode(ask(i, f"tabshell full {line}").split()[-1]).decode().strip()
+
+        for m in made[:5]:
+            i = m["id"]
+            got = android_id(i)
+            check(f"{m['device']}: its ANDROID_ID is the instance's", got == m["identity"]["androidID"], got)
+            got = ask(i, "device")
+            check(f"{m['device']}: it is that device", m["device"] in got, got[:300])
+        for m in made:
+            s = instance.stats(rows[m["id"]]["pid"], rows[m["id"]]["port"], Path(rows[m["id"]]["data"]), 10) or {}
+            print(f"     {m['name']}: {s.get('footprintMb')} MB, first frame {rows[m['id']]['firstFrameMs']} ms")
+        (Path(rows[five[0]]["data"]) / "only-here").write_text("")
+        check("a file in one's data is not in another's", not any((Path(rows[i]["data"]) / "only-here").exists() for i in five[1:]))
+        r = t.run("stop", five[1])
+        after = {r["id"]: r for r in t.rows(*every)}
+        check("one stopped, the others run on in the same processes", after[five[1]]["state"] == "stopped" and all(
+              after[i]["pid"] == rows[i]["pid"] and after[i]["state"] == "running" for i in every if i != five[1]), r.stderr)
+        t.run("start", five[1], "--headless")
+        until(lambda: t.state(five[1]) == "running", 60)
+        rows = {r["id"]: r for r in t.rows(*every)}
+        check("opened again, it has the same ANDROID_ID", made[1]["identity"]["androidID"] == android_id(five[1]))
+    finally:
+        t.run("stop", *every, "--force")
+        r = t.run("delete", *every, "--yes")
+        check("deleted", r.returncode == 0 and not any((instance.root() / i).exists() for i in every), r.stderr)
+
+
+def main():
+    if sys.argv[1:2] == ["--real"] and len(sys.argv) > 2:
+        real(sys.argv[2:])
+    elif len(sys.argv) == 1:
+        with tempfile.TemporaryDirectory() as tmp:
+            stand_in(Path(os.path.realpath(tmp)))
+    else:
+        sys.exit(__doc__)
+    print(f"{len(FAILED)} failed" if FAILED else "apksim instance: ok")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

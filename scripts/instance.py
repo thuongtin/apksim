@@ -1,0 +1,789 @@
+#!/usr/bin/env python3
+"""Saved instances: one app, one device, one identity and one data slot under a name, opened and closed at will.
+
+  apksim instance create APK [--device D] [--name N] [--locale xx-YY] [--timezone ZONE]
+                             [--category C] [--tag T]... [--note TEXT]
+  apksim instance create --json        one description, or a list of them (all or none), on stdin
+  apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
+  apksim instance start ID... [--headless]
+  apksim instance stop ID... [--force] [--wait SEC]
+  apksim instance list [--json] [ID...]
+  apksim instance delete ID... --yes
+  apksim instance events [--stats SEC]  every change, one JSON object a line, until the reader goes away
+
+Each instance is a folder, instances/ID in the state folder, with instance.json and the log of its last launch. Its
+serial number and ANDROID_ID are drawn at random when it is made and never change; its data is in the slot named ID.
+Every command takes --json (docs/instances.md).
+"""
+import argparse
+import concurrent.futures
+import fcntl
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import select
+import shutil
+import signal
+import socket
+import string
+import struct
+import subprocess
+import sys
+import time
+import zipfile
+
+import ctl
+
+HERE = Path(__file__).resolve().parent
+SCHEMA = 1
+ID = re.compile(r"i[0-9a-f]{10}")
+PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
+LOCALE = re.compile(r"[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?")
+TIMEZONE = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}")
+SIZE = re.compile(r"[0-9]{2,5}x[0-9]{2,5}(@[0-9.]{1,6}|px@[0-9.]{1,6}dpi)?")
+# The names Device.java and Fold.java know (scripts/instance-check.py compares them).
+DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "watch-small", "watch-large", "auto",
+           "galaxy-s25", "galaxy-s25-plus", "galaxy-s25-ultra", "galaxy-a56", "pixel-10-pro-fold", "galaxy-z-fold7",
+           "galaxy-z-flip7", "galaxy-z-trifold")
+FIELDS = {"schema", "id", "name", "app", "device", "identity", "slot", "proxy", "category", "tags", "note", "created"}
+SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note"}
+MAX_BATCH = 200
+NO_PROXY = "it has a proxy and apksim has no --proxy yet: opening it would use this Mac's own connection"
+
+
+class Refused(Exception):
+    """The command cannot be done; the message says why. Nothing was changed."""
+
+
+# Files --------------------------------------------------------------------------------------------------------------
+
+def root():
+    return Path(ctl.STATE) / "instances"
+
+
+def folder(iid):
+    """An instance's folder. The id is the only part of a path that comes from outside: its form leaves no way out of
+    instances/, and a link in the folder's place is refused."""
+    if not ID.fullmatch(iid):
+        raise Refused(f"not an instance id: {printable(iid)!r}")
+    d = root() / iid
+    if d.is_symlink() or not d.is_dir():
+        raise Refused(f"no instance {iid}")
+    return d
+
+
+def slot_folder(m):
+    """The instance's data slot, checked to be where its name says once links are followed."""
+    data = Path(os.path.realpath(ctl.DATA))
+    slot = data / m["app"]["package"] / m["slot"]
+    for p in (slot, slot.with_name(slot.name + ".device")):
+        if os.path.realpath(p) != str(p):
+            raise Refused(f"{m['id']}: its data folder is a link to somewhere else")
+    return slot
+
+
+def write_file(path, text):
+    """Whole or not at all, readable by this user alone."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def printable(s):
+    return "".join(c if c.isprintable() else "?" for c in str(s))
+
+
+def text(value, what, limit, lines=False):
+    if not isinstance(value, str):
+        raise Refused(f"{what} must be text")
+    if any(not (c.isprintable() or lines and c in "\n\t") for c in value):
+        raise Refused(f"{what} has control characters")
+    if len(value) > limit:
+        raise Refused(f"{what} is longer than {limit} characters")
+    return value
+
+
+def labels(m):
+    """The fields `set` can change, checked."""
+    m["name"] = text(m["name"], "name", 120).strip()
+    if not m["name"]:
+        raise Refused("name is empty")
+    if m["category"] is not None:
+        m["category"] = text(m["category"], "category", 60).strip() or None
+    if not isinstance(m["tags"], list) or len(m["tags"]) > 32:
+        raise Refused("tags must be a list of at most 32")
+    tags = (text(t, "tag", 40).strip() for t in m["tags"])
+    m["tags"] = list(dict.fromkeys(t for t in tags if t))
+    m["note"] = text(m["note"], "note", 4000, lines=True)
+    return m
+
+
+def check_device(name):
+    if not isinstance(name, str) or not (name in DEVICES or SIZE.fullmatch(name)):
+        raise Refused(f"unknown device {printable(name)!r} ({', '.join(DEVICES)}, or a size: WxH[@density], WxHpx@Ndpi)")
+
+
+def check_region(locale, timezone):
+    if locale is not None and not (isinstance(locale, str) and LOCALE.fullmatch(locale)):
+        raise Refused(f"bad locale {printable(locale)!r} (as en-US)")
+    if timezone is not None and not (isinstance(timezone, str) and TIMEZONE.fullmatch(timezone)):
+        raise Refused(f"bad time zone {printable(timezone)!r} (as Europe/Berlin)")
+
+
+def check_proxy(p):
+    """A proxy is kept but not used yet. Its password is never here: `secret` names a Keychain item."""
+    if p is None:
+        return
+    if not isinstance(p, dict) or set(p) - {"scheme", "host", "port", "secret"}:
+        raise Refused("proxy takes scheme, host, port and secret (the name of a Keychain item, never a password)")
+    if p.get("scheme") not in ("socks5", "http"):
+        raise Refused("proxy scheme must be socks5 or http")
+    if not (isinstance(p.get("host"), str) and re.fullmatch(r"[A-Za-z0-9.:_-]{1,253}", p["host"])):
+        raise Refused("bad proxy host")
+    if type(p.get("port")) is not int or not 0 < p["port"] < 65536:
+        raise Refused("bad proxy port")
+    secret = p.get("secret")
+    if secret is not None and not (isinstance(secret, str) and re.fullmatch(r"keychain:[A-Za-z0-9._/-]{1,200}", secret)):
+        raise Refused("proxy secret must be keychain:NAME, never the password")
+
+
+def load(iid):
+    """instance.json, checked in full: what it says becomes launch options and paths that are deleted."""
+    d = folder(iid)
+    try:
+        fd = os.open(d / "instance.json", os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd) as f:
+            m = json.load(f)
+        if not isinstance(m, dict) or set(m) != FIELDS:
+            raise Refused("its fields are not those of this version")
+        if m["schema"] != SCHEMA:
+            raise Refused(f"schema {printable(m['schema'])} is not {SCHEMA}")
+        if m["id"] != iid or m["slot"] != iid:
+            raise Refused("it is another instance's")
+        app, who = m["app"], m["identity"]
+        if not isinstance(app, dict) or set(app) != {"package", "apk"} or not all(isinstance(v, str) for v in app.values()):
+            raise Refused("bad app")
+        if not PACKAGE.fullmatch(app["package"]):
+            raise Refused("bad package name")
+        if not os.path.isabs(app["apk"]):
+            raise Refused("the APK's path is not absolute")
+        if not isinstance(who, dict) or set(who) != {"serial", "androidID", "locale", "timezone"}:
+            raise Refused("bad identity")
+        for key, form in (("serial", r"[A-Z0-9]{8,20}"), ("androidID", r"[0-9a-f]{16}")):
+            if not isinstance(who[key], str) or not re.fullmatch(form, who[key]):
+                raise Refused("bad identity")
+        check_region(who["locale"], who["timezone"])
+        check_device(m["device"])
+        check_proxy(m["proxy"])
+        return labels(m)
+    except Refused as e:
+        raise Refused(f"{iid}: instance.json: {e}") from None
+    except (OSError, ValueError, RecursionError) as e:
+        raise Refused(f"{iid}: instance.json cannot be read: {printable(e)}") from None
+
+
+def save(d, m):
+    write_file(d / "instance.json", json.dumps(m, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+
+
+def ids():
+    try:
+        names = os.listdir(root())
+    except FileNotFoundError:
+        return []
+    return sorted(n for n in names if ID.fullmatch(n) and (root() / n).is_dir() and not (root() / n).is_symlink())
+
+
+# Processes ------------------------------------------------------------------------------------------------------------
+
+def run_lock(d):
+    """The lock a launch holds from before its process starts until after it ended, or None while one does. It is an
+    flock on an open file, which the launch's wrapper inherits, so it cannot outlive the wrapper or be left behind."""
+    tries = 0
+    while True:
+        try:
+            fd = os.open(d / "run.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except FileNotFoundError:
+            raise Refused(f"no instance {d.name}") from None  # deleted meanwhile
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(fd)
+            tries += 1
+            if tries > 10:
+                return None
+            time.sleep(0.02)  # run_locked holds it for a moment as it looks
+            continue
+        try:
+            if os.path.samestat(os.fstat(fd), os.stat(d / "run.lock")):
+                return fd
+        except FileNotFoundError:
+            pass
+        os.close(fd)
+
+
+def run_locked(d):
+    try:
+        fd = os.open(d / "run.lock", os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def slot_holder(slot):
+    """The PID that holds the data slot's lock now, as the kernel says it: the instance's app, or None. A number read
+    from a file could be another process's by now; this one cannot."""
+    try:
+        fd = os.open(slot / ".lock", os.O_RDWR | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        if sys.platform == "darwin":  # struct flock: start, len, pid, type, whence
+            form, at = "qqihh", 2
+            ask = struct.pack(form, 0, 0, 0, fcntl.F_WRLCK, 0)
+        else:  # type, whence, start, len, pid
+            form, at = "hhqqi4x", 4
+            ask = struct.pack(form, fcntl.F_WRLCK, 0, 0, 0, 0)
+        got = struct.unpack(form, fcntl.fcntl(fd, fcntl.F_GETLK, ask))
+        kind = got[3] if sys.platform == "darwin" else got[0]
+        return got[at] if kind != fcntl.F_UNLCK and got[at] > 0 else None
+    finally:
+        os.close(fd)
+
+
+def control(port, cmd, timeout=2.0):
+    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+        s.settimeout(timeout)
+        s.sendall(cmd.encode() + b"\n")
+        with s.makefile("rb") as f:
+            return f.readline(65536).decode("utf-8", "replace").strip()
+
+
+def control_port(pid):
+    try:
+        port = int((Path(ctl.STATE) / "tmp" / str(pid) / "control.port").read_text())
+    except (OSError, ValueError):
+        return None
+    return port if 0 < port < 65536 else None
+
+
+def stats(pid, port, slot, timeout=2.0):
+    """The instance's `stats`, or None when what answers on the port is not this process on this slot."""
+    try:
+        reply = control(port, "stats", timeout)
+    except OSError:
+        return None
+    # data= can hold spaces (the state folder's), so it is taken between its neighbours.
+    who = re.search(r" pid=(\d+) data=(.*) clockAheadMs=", reply)
+    if not who or int(who[1]) != pid or os.path.realpath(who[2]) != str(slot):
+        return None
+    return {k: int(v) for k, v in re.findall(r"(\w+)=(-?\d+)(?= |$)", reply[:who.start() + 1])}
+
+
+FRAME = re.compile(rb"^.*\bfirst-frame\s+(\d+) ms", re.M)
+EXIT = re.compile(rb"^\[apksim\] exit (\d+): (.*)$", re.M)
+frames = {}  # an instance's folder and when it was opened -> ms to the first frame, once seen
+
+
+def first_frame(d):
+    """How long the launch that runs now took to its first frame, or None before it."""
+    try:
+        key = (d, (d / "opened").stat().st_mtime_ns)
+        if key not in frames:
+            with open(d / "log", "rb") as f:
+                found = FRAME.search(f.read(4 << 20))
+            if not found:
+                return None
+            frames[key] = int(found[1])
+        return frames[key]
+    except OSError:
+        return None
+
+
+def tail(log, size=16384):
+    try:
+        with open(log, "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - size))
+            return f.read()
+    except OSError:
+        return b""
+
+
+def last_exit(d):
+    """How the last launch ended: its status, and apksim's own line about it (else the last line it printed)."""
+    try:
+        code = int((d / "exit").read_text())
+    except (OSError, ValueError):
+        return None
+    end = tail(d / "log")
+    said = EXIT.findall(end)
+    lines = [l for l in end.splitlines() if l.strip()]
+    why = said[-1][1] if said else lines[-1] if lines and code else b""
+    return {"code": code, "reason": printable(why.decode("utf-8", "replace"))[:400]}
+
+
+def exists(p):
+    return os.path.lexists(p)
+
+
+def view(iid):
+    """One row of `list`: what is saved and what is so now. Nothing here is remembered between calls but what the
+    kernel and the files say, so any copy of this script (or of a program over it) finds running instances again."""
+    d = folder(iid)
+    try:
+        m = load(iid)
+        slot = slot_folder(m)
+    except Refused as e:
+        return {"id": iid, "state": "broken", "error": str(e)}
+    row = {k: m[k] for k in FIELDS - {"schema"}}
+    pid, launched = slot_holder(slot), run_locked(d)
+    port = control_port(pid) if pid else None
+    frame = first_frame(d) if launched else None
+    ended = None if launched or pid else last_exit(d)
+    asked = exists(d / "stopping")
+    if launched or pid:
+        # A slot held without a launch of ours: somebody runs apksim --data-slot ID.
+        state = "stopping" if asked else "running" if frame is not None or not launched else "opening"
+    else:
+        state = "failed" if ended and ended["code"] and not asked else "stopped"
+    row.update(state=state, pid=pid, port=port, firstFrameMs=frame, exit=ended, log=str(d / "log"), data=str(slot),
+               blocked="proxy" if m["proxy"] is not None else None)
+    try:
+        row["opened"] = int((d / "opened").stat().st_mtime)
+    except OSError:
+        row["opened"] = None
+    return row
+
+
+# Commands ---------------------------------------------------------------------------------------------------------------
+
+def apk_package(apk):
+    spec = importlib.util.spec_from_file_location("subsystem_audit", HERE / "subsystem-audit.py")
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    try:
+        with zipfile.ZipFile(apk) as z:
+            package = audit.manifest_info(z.read("AndroidManifest.xml"))["package"]
+    except (OSError, KeyError, ValueError, IndexError, struct.error, zipfile.BadZipFile) as e:
+        raise Refused(f"cannot read the APK {printable(apk)}: {printable(e)}") from None
+    if not isinstance(package, str) or not PACKAGE.fullmatch(package):
+        raise Refused(f"{printable(apk)} names no package")
+    return package
+
+
+def describe(spec, packages):
+    """A new instance's instance.json from what was asked for."""
+    if not isinstance(spec, dict):
+        raise Refused("an instance is described by a JSON object")
+    if set(spec) - SPEC:
+        raise Refused(f"cannot be given: {', '.join(sorted(printable(k) for k in set(spec) - SPEC))} (known: {', '.join(sorted(SPEC))})")
+    if not isinstance(spec.get("apk"), str) or not spec["apk"]:
+        raise Refused("which APK? (apk)")
+    apk = os.path.abspath(spec["apk"])
+    if apk not in packages:
+        packages[apk] = apk_package(apk)
+    device = spec.get("device") or "phone"
+    check_device(device)
+    check_region(spec.get("locale"), spec.get("timezone"))
+    check_proxy(spec.get("proxy"))
+    letters = string.ascii_uppercase + string.digits
+    iid = "i" + secrets.token_hex(5)
+    return labels({
+        "schema": SCHEMA, "id": iid, "slot": iid,
+        "name": spec.get("name") or f"{packages[apk].rsplit('.', 1)[-1]} {iid[-4:]}",
+        "app": {"package": packages[apk], "apk": apk}, "device": device,
+        # As DeviceIdentity.defaultSerial makes them: a letter first and a digit second.
+        "identity": {"serial": secrets.choice(string.ascii_uppercase) + secrets.choice(string.digits)
+                     + "".join(secrets.choice(letters) for _ in range(9)),
+                     "androidID": secrets.token_hex(8),
+                     "locale": spec.get("locale"), "timezone": spec.get("timezone")},
+        "proxy": spec.get("proxy"), "category": spec.get("category"), "tags": spec.get("tags") or [],
+        "note": spec.get("note") or "", "created": int(time.time())})
+
+
+def create(specs):
+    if not specs or len(specs) > MAX_BATCH:
+        raise Refused(f"1 to {MAX_BATCH} instances at a time")
+    packages, made = {}, []
+    new = []
+    for i, spec in enumerate(specs):
+        try:
+            new.append(describe(spec, packages))
+        except Refused as e:
+            raise Refused(f"instance {i + 1} of {len(specs)}: {e}" if len(specs) > 1 else str(e)) from None
+    root().mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root().is_symlink():
+        raise Refused(f"{root()} is a link")
+    try:
+        for m in new:
+            d = root() / m["id"]
+            d.mkdir(mode=0o700)
+            made.append(d)
+            save(d, m)
+    except OSError as e:
+        for d in made:
+            shutil.rmtree(d, ignore_errors=True)
+        raise Refused(f"cannot save: {printable(e)}") from None
+    return [m["id"] for m in new]
+
+
+def edit(iid, changes):
+    d = folder(iid)
+    fd = os.open(d, os.O_RDONLY)  # one writer at a time: a lock on the folder itself
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        m = load(iid)
+        m.update(changes)
+        save(d, labels(m))
+    finally:
+        os.close(fd)
+
+
+# Holds run.lock (its stdin) for as long as the launch lasts, and leaves the status behind. Only it holds the lock: what
+# it runs gets /dev/null, so an app's leftover child cannot keep an instance "running".
+WRAPPER = 'echo $$ >"$1/wrapper"; D=$1; shift; "$@" </dev/null >"$D/log" 2>&1; echo $? >"$D/exit"'
+
+
+def start(iid, launcher, headless=False):
+    d = folder(iid)
+    m = load(iid)
+    if m["proxy"] is not None:
+        raise Refused(f"{iid}: not opened: {NO_PROXY}")
+    slot = slot_folder(m)
+    if not os.path.exists(m["app"]["apk"]):
+        raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
+    lock = run_lock(d)
+    if lock is None:
+        raise Refused(f"{iid} is already open")
+    try:
+        # Read again now that no other launch, and no delete, can come between.
+        m = load(iid)
+        if m["proxy"] is not None:
+            raise Refused(f"{iid}: not opened: {NO_PROXY}")
+        if slot_holder(slot):
+            raise Refused(f"{iid}: its data is in use by process {slot_holder(slot)}")
+        for old in ("exit", "stopping", "wrapper", "opened"):
+            (d / old).unlink(missing_ok=True)
+        if exists(d / "log"):
+            os.replace(d / "log", d / "log.1")
+        (d / "opened").write_text("")
+        who = m["identity"]
+        cmd = [launcher, "--control", "auto", "--no-autofill", "--data-slot", m["slot"], "--device", m["device"],
+               "--serial", who["serial"], "--setting", f"secure:android_id={who['androidID']}"]
+        if who["locale"]:
+            cmd += ["--locale", who["locale"]]
+        if who["timezone"]:
+            cmd += ["--timezone", who["timezone"]]
+        cmd += ["--headless"] if headless or sys.platform != "darwin" else ["--window", "canvas"]
+        # The launch is what instance.json says: no saved defaults, nor APKSIM_ options of the shell this came from.
+        keep = ("APKSIM_JAVA", "APKSIM_NO_PIN", "APKSIM_STANDBY", "APKSIM_CANVAS_PREVIEW")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_") or k in keep}
+        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_OWNER=m["name"][:64])
+        if "APKSIM_HOME" in os.environ:
+            env["APKSIM_HOME"] = os.path.abspath(ctl.STATE)
+        subprocess.Popen(["/bin/sh", "-c", WRAPPER, "apksim-instance", str(d), *cmd, m["app"]["apk"]],
+                         stdin=lock, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/", env=env,
+                         start_new_session=True)
+    finally:
+        os.close(lock)
+
+
+def is_apksim(pid):
+    """Whether a process is a JVM of apksim's: the last look before a signal."""
+    r = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
+    return "dev.apksim." in r.stdout
+
+
+def signal_app(slot, sig):
+    """Signals the process that holds the slot at this moment, if it is apksim's."""
+    pid = slot_holder(slot)
+    if pid and is_apksim(pid) and slot_holder(slot) == pid:
+        try:
+            os.kill(pid, sig)
+        except ProcessLookupError:
+            pass
+
+
+def signal_launch(d, sig):
+    """Signals a launch that has no app yet: the wrapper's process group. The wrapper wrote its PID, and holds run.lock
+    for all of its life, so while the lock is held the number is its own."""
+    try:
+        pid = int((d / "wrapper").read_text())
+    except (OSError, ValueError):
+        return
+    if pid > 1 and run_locked(d):
+        try:
+            os.killpg(pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def stop(iid, wait=15.0, force=False):
+    """Asks this instance's own app to quit, and waits for it. True when it ended (or was not open)."""
+    d = folder(iid)
+    m = load(iid)
+    slot = slot_folder(m)
+
+    def ended():
+        return not run_locked(d) and not slot_holder(slot)
+
+    def stayed_ended():
+        # A launch ended before its app was up: a standby handed the launch may take the slot for a moment yet.
+        for _ in range(5):
+            if not ended():
+                return False
+            time.sleep(0.1)
+        return True
+
+    if ended():
+        return True
+    (d / "stopping").write_text("")
+    asked, until = None, time.monotonic() + wait
+    while time.monotonic() < until:
+        if ended() if asked else stayed_ended():
+            return True
+        pid = slot_holder(slot)
+        if pid and pid != asked:
+            port = control_port(pid)
+            if port and stats(pid, port, slot) is not None:
+                try:
+                    control(port, "quit")
+                except OSError:
+                    pass  # it hung up as it went
+                asked = pid
+        elif not pid and asked is None:
+            signal_launch(d, signal.SIGTERM)  # nothing of the app has started
+        time.sleep(0.1)
+    if not force:
+        (d / "stopping").unlink(missing_ok=True)
+        return ended()
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        signal_app(slot, sig)
+        until = time.monotonic() + 3
+        while time.monotonic() < until:
+            if ended():
+                return True
+            time.sleep(0.1)
+        signal_launch(d, sig)
+    until = time.monotonic() + 3
+    while not ended() and time.monotonic() < until:
+        time.sleep(0.1)
+    return ended()
+
+
+def delete(iid):
+    d = folder(iid)
+    m = load(iid)
+    slot = slot_folder(m)
+    lock = run_lock(d)
+    if lock is None:
+        raise Refused(f"{iid} is open: stop it first")
+    data = None
+    try:
+        if slot.is_dir():
+            try:  # the app could write here: no link of its making is followed
+                data = os.open(slot / ".lock", os.O_RDWR | os.O_NOFOLLOW)
+                fcntl.lockf(data, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except (BlockingIOError, PermissionError):
+                raise Refused(f"{iid}: its data is in use: stop it first") from None
+            except OSError:
+                pass  # no lock file, so nobody holds it
+        # The data first: cut short, the instance is still listed and can be deleted again.
+        for p in (slot, slot.with_name(slot.name + ".device")):
+            if p.is_dir():
+                shutil.rmtree(p)
+        try:
+            slot.parent.rmdir()  # the package's folder, when this was its last slot
+        except OSError:
+            pass
+        shutil.rmtree(d)
+    except OSError as e:
+        raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
+    finally:
+        if data is not None:
+            os.close(data)
+        os.close(lock)
+
+
+def events(every):
+    """The whole list, then what changes. A line at least every 10 s, so a reader that went away is noticed."""
+    def say(event, **more):
+        sys.stdout.write(json.dumps({"event": event, "at": int(time.time() * 1000), **more}, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+    last, said, measured, parent = None, 0.0, 0.0, os.getppid()
+    measuring = None
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        while os.getppid() == parent:
+            rows = {}
+            for iid in ids():
+                try:
+                    rows[iid] = view(iid)
+                except Refused:
+                    pass  # deleted between the two
+            now = time.monotonic()
+            if last is None:
+                say("snapshot", instances=list(rows.values()))
+                said = now
+            else:
+                for iid in last.keys() - rows.keys():
+                    say("deleted", id=iid)
+                    said = now
+                for iid, row in rows.items():
+                    if last.get(iid) != row:
+                        say("changed", instance=row)
+                        said = now
+            last = rows
+            if measuring and all(f.done() for f in measuring.values()):
+                got = {i: f.result() for i, f in measuring.items()}
+                say("stats", instances={i: {"memoryMB": s.get("footprintMb"), "cpuMs": s.get("cpuMs")}
+                                        for i, s in got.items() if s})
+                said, measuring = now, None
+            if every and measuring is None and now - measured >= every:
+                measured = now
+                measuring = {i: pool.submit(stats, r["pid"], r["port"], Path(r["data"]))
+                             for i, r in rows.items() if r["state"] == "running" and r["pid"] and r["port"]} or None
+            if now - said > 10:
+                say("tick")
+                said = now
+            # Wakes early when the reader closes the pipe.
+            p = select.poll()
+            p.register(sys.stdout.fileno(), 0)
+            if any(e & (select.POLLHUP | select.POLLERR) for _, e in p.poll(500)):
+                return
+            time.sleep(max(0.0, now + 0.5 - time.monotonic()))
+
+
+def main(argv):
+    launcher = str(HERE.parent / "apksim")
+    if argv[:1] == ["--apksim"]:
+        launcher, argv = argv[1], argv[2:]
+    p = argparse.ArgumentParser(prog="apksim instance", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+
+    def command(name, **kw):
+        c = sub.add_parser(name, **kw)
+        c.add_argument("--json", action="store_true", help="answer in JSON" if name != "create" else "read descriptions from stdin, answer in JSON")
+        return c
+
+    def about(c):
+        c.add_argument("--name")
+        c.add_argument("--category")
+        c.add_argument("--tag", action="append")
+        c.add_argument("--note")
+
+    c = command("create", help="save a new instance")
+    c.add_argument("apk", nargs="?")
+    c.add_argument("--device", help=", ".join(DEVICES) + ", or a size")
+    c.add_argument("--locale")
+    c.add_argument("--timezone")
+    about(c)
+    c = command("set", help="change an instance's name, category, tags or note")
+    c.add_argument("id")
+    about(c)
+    c.add_argument("--no-tags", action="store_true")
+    c = command("start", help="open instances")
+    c.add_argument("id", nargs="+")
+    c.add_argument("--headless", action="store_true")
+    c = command("stop", help="close instances")
+    c.add_argument("id", nargs="+")
+    c.add_argument("--wait", type=float, default=15.0, metavar="SEC", help="how long the app has to end (15)")
+    c.add_argument("--force", action="store_true", help="after that, end its process")
+    c = command("list", help="the instances and their state")
+    c.add_argument("id", nargs="*")
+    c = command("delete", help="delete instances and their apps' data")
+    c.add_argument("id", nargs="+")
+    c.add_argument("--yes", action="store_true", help="needed: the data cannot be brought back")
+    c = command("events", help="a JSON line for every change")
+    c.add_argument("--stats", type=float, metavar="SEC", help="also the running instances' memory and CPU time, this often")
+    a = p.parse_args(argv)
+
+    if a.cmd == "events":
+        try:
+            events(a.stats)
+        except (BrokenPipeError, KeyboardInterrupt):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), 1)  # nothing left to flush to
+        return 0
+
+    try:
+        if a.cmd == "create":
+            if a.json:
+                try:
+                    given = json.loads(sys.stdin.read(4 << 20))
+                except (ValueError, RecursionError) as e:
+                    raise Refused(f"stdin is not JSON: {printable(e)}") from None
+                made = create(given if isinstance(given, list) else [given])
+            else:
+                made = create([{k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
+                                timezone=a.timezone, category=a.category, tags=a.tag, note=a.note).items() if v is not None}])
+            print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
+            return 0
+        if a.cmd == "set":
+            changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note,
+                                             tags=[] if a.no_tags else a.tag).items() if v is not None}
+            edit(a.id, changes)
+            print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
+            return 0
+        if a.cmd == "list":
+            rows = [view(i) for i in (a.id or ids())]
+            if a.json:
+                print(json.dumps(rows, ensure_ascii=False))
+                return 0
+            for r in rows:
+                if r["state"] == "broken":
+                    print(f"{r['id']}  broken    {r['error']}")
+                    continue
+                more = f"pid {r['pid']}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason']}" if r["state"] == "failed" else ""
+                print(f"{r['id']}  {r['state']:<8}  {r['device']:<17}  {r['app']['package']}  {r['name']}"
+                      + (f"  [{more}]" if more else "") + ("  [proxy: cannot be opened yet]" if r["blocked"] else ""))
+            return 0
+    except Refused as e:
+        print(f"apksim instance {a.cmd}: {e}", file=sys.stderr)
+        return 1
+
+    if a.cmd == "delete" and not a.yes:
+        print("apksim instance delete: deletes the apps' data for good; add --yes", file=sys.stderr)
+        return 2
+
+    def one(iid):
+        try:
+            if a.cmd == "start":
+                start(iid, launcher, a.headless)
+            elif a.cmd == "delete":
+                delete(iid)
+            elif not stop(iid, max(0.0, a.wait), a.force):
+                raise Refused(f"{iid} is still open: " + ("its process did not end" if a.force else "its app did not quit (--force ends its process)"))
+            return None
+        except Refused as e:
+            return str(e)
+
+    wanted = list(dict.fromkeys(a.id))
+    with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:
+        errors = dict(zip(wanted, pool.map(one, wanted)))
+    if a.json:
+        print(json.dumps([{"id": i, "ok": e is None, "error": e} for i, e in errors.items()], ensure_ascii=False))
+    for e in errors.values():
+        if e:
+            print(f"apksim instance {a.cmd}: {e}", file=sys.stderr)
+    return 1 if any(errors.values()) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
