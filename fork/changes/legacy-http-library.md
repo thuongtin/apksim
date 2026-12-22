@@ -1,6 +1,6 @@
 # Give an app the shared library org.apache.http.legacy
 
-- PR: #PRD, on thuongtin/apksim
+- PR: #51, on thuongtin/apksim
 - Why: a device gives Apache's HTTP client to an app whose manifest names the library, or that targets an SDK below 28.
   Without it a large video app ended before its first frame (`NoClassDefFoundError:
   org/apache/http/protocol/HttpRequestHandler`).
