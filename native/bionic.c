@@ -365,19 +365,32 @@ static int s_log_write(int prio, const char *tag, const char *msg) {
   fprintf(stderr, "%s/%s: %s\n", log_level(prio), tag ? tag : "", msg ? msg : "");
   return 1;
 }
-#define MAX_SCAN 12
-int impl_sscanf(const char *s, const char *f, AVaList *v) {
-  void *p[MAX_SCAN];
-  for (int i = 0; i < MAX_SCAN; i++) p[i] = (void *)va_gr(v);
-  return sscanf(s, f, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
+/** How many arguments the scanf format [f] stores through, or a few more when it is not well formed. */
+static size_t scan_targets(const char *f) {
+  size_t n = 0;
+  while ((f = strchr(f, '%'))) {
+    if (*++f == '%') { f++; continue; }
+    n += *f != '*';
+    f += strspn(f, "*0123456789hljqtzLm");
+    if (*f != '[') continue;
+    f += f[1] == '^' ? 2 : 1;
+    if (*f == ']') f++;                    // the first one belongs to the set, as a '%' in it does
+    f += strcspn(f, "]");
+  }
+  return n;
 }
+// Every argument is a pointer, so the host's va_list on a Mac (the 8-byte slots of the stack) is an array of them.
+// The format says how many: 12 were passed on once, and a UUID read byte by byte takes 17.
+#define SCAN(v, f, call)                                                                                        \
+  size_t n = scan_targets(f);                                                                                   \
+  void *slots[n + 1];                                                                                           \
+  for (size_t i = 0; i < n; i++) slots[i] = (void *)va_gr(v);                                                   \
+  va_list ap = (va_list)slots;                                                                                  \
+  return call
+int impl_sscanf(const char *s, const char *f, AVaList *v) { SCAN(v, f, vsscanf(s, f, ap)); }
 THUNK(sscanf_thunk, 2, impl_sscanf)
 int s_vsscanf(const char *s, const char *f, AVaList *v) { AVaList c = *v; return impl_sscanf(s, f, &c); }
-int impl_fscanf(FILE *in, const char *f, AVaList *v) {
-  void *p[MAX_SCAN];
-  for (int i = 0; i < MAX_SCAN; i++) p[i] = (void *)va_gr(v);
-  return fscanf(bionic_file(in), f, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11]);
-}
+int impl_fscanf(FILE *in, const char *f, AVaList *v) { SCAN(v, f, vfscanf(bionic_file(in), f, ap)); }
 THUNK(fscanf_thunk, 2, impl_fscanf)
 // Android's syslog goes to the log; here to stderr, like __android_log_print. libSystem's would read the arguments
 // the Apple way and crash (libwebrtc logs through it).

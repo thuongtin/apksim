@@ -367,10 +367,27 @@ static const char *check_variadics(const char *dir) {
   int a = 0, b = 0;
   wchar_t word[16];
   if (swscanf(L"12 euro 0x1f", L"%d %15ls %x", &a, word, &b) != 3 || a != 12 || b != 31 || wcscmp(word, L"euro")) FAIL("swscanf read %d and %d", a, b);
+  // More conversions than registers: a UUID read byte by byte, with where it ended. Neither a suppressed one, nor a '%'
+  // that is text or belongs to a set takes an argument.
+  static const char uuid[] = "00112233-4455-6677-8899-aabbccddeeff";
+#define BYTES(b) &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &b[6], &b[7], &b[8], &b[9], &b[10], &b[11], &b[12], &b[13], &b[14], &b[15]
+#define HEX4 "%2hhx%2hhx-%2hhx%2hhx"
+#define UUID "%2hhx%2hhx" HEX4 "-" HEX4 "-%2hhx%2hhx%2hhx%2hhx%2hhx%2hhx"
+  unsigned char id[16] = {0}, again[16] = {0};
+  int end = 0;
+  if (sscanf(uuid, UUID "%n", BYTES(id), &end) != 16 || end != 36) FAIL("sscanf of a UUID ended at %d", end);
+  for (int i = 0; i < 16; i++) if (id[i] != i * 0x11) FAIL("sscanf of a UUID: byte %d is %02x", i, id[i]);
+  char set[8] = "";
+  if (sscanf("5% 6 ]%a 9", "%d%% %*d %[]%a] %d", &a, set, &b) != 3 || a != 5 || b != 9 || strcmp(set, "]%a")) FAIL("sscanf read %d, \"%s\" and %d", a, set, b);
   char path[512];
   snprintf(path, sizeof path, "%s/libcfixture.txt", dir);
   FILE *f = fopen(path, "w+e");
   if (!f) FAIL("fopen: errno %d", errno);
+  if (fputs(uuid, f) < 0) FAIL("fputs");
+  rewind(f);
+  end = 0;
+  if (fscanf(f, UUID "%n", BYTES(again), &end) != 16 || end != 36 || memcmp(id, again, sizeof id)) FAIL("fscanf of a UUID ended at %d", end);
+  if (freopen(path, "w+e", f) != f) FAIL("freopen: errno %d", errno);
   // Longer than any fixed buffer a formatter might use.
   static char big[9001];
   memset(big, 'b', 9000);

@@ -368,7 +368,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `android.system.Os.uname()` (null: no shadow).
 - Variadic functions on the Mac: every one the NDK declares, and every one taking a `va_list`, has an entry in
   `bionic.c` (`dprintf`, `asprintf`, the wide printf and scanf families, `err.h`, `execl*`, zlib's `gzprintf`, the log
-  buffers), else it would be libSystem's, which reads its arguments from the stack. `scripts/native-census.py`
+  buffers), else it would be libSystem's, which reads its arguments from the stack. The scanf ones hand over as many
+  pointers as the format stores through (`scan_targets`): 12 at most went on once, and a UUID read byte by byte, 17 of them, was written
+  through whatever followed (`libcfixture.c` `variadics`). `%ms`, which has bionic allocate the text, is not translated. `scripts/native-census.py`
   (CI quick check) fails when one that `scripts/ndk-variadics.tsv` names is `host-same` on the Mac; `clone`, `error` and
   `error_at_line` are `missing`, macOS has none. Wide formats go through UTF-8 (`a_format`'s `wide`), strings are formatted by apksim (`%ls` by the host's locale
   ended in a negative length, `%.*s` read up to the NUL), and `fprintf` has no 4 KB limit any more. `ptrace` is 0 for PTRACE_TRACEME (macOS's 0 is PT_TRACE_ME, which
