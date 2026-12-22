@@ -1,6 +1,6 @@
 # A task that posts itself again until some time has passed ends
 
-- PR: #NN, on thuongtin/apksim
+- PR: #56, on thuongtin/apksim
 - Why: a turn of the main loop ran the queue until nothing was due, with the clock standing still. A task that posts
   itself again with no delay until its Scroller has ended (a wheel picker) was always due, so the turn never ended: a
   large messaging app hung at its first screen and the watchdog ended it (exit 11).
