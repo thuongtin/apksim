@@ -38,7 +38,7 @@ import Testing
         #expect(item.ids == ["galaxy-a56", "samsung/a56x/SM-A566U1"])
         // Each model is as well known, and as dense, as where it was read.
         let own = try #require(item.profile("galaxy-a56")), other = try #require(item.profile("samsung/a56x/SM-A566U1"))
-        #expect((own.real?.model, own.real?.data, own.density) == ("SM-A566B", .preset, 2.625))
+        #expect((own.real?.model, own.real?.data, own.density) == ("SM-A566B", .preset, 2.8125))
         #expect((other.real?.model, other.real?.data, other.density) == ("SM-A566U1", .measured, 2.8125))
         #expect(other.name == "Galaxy A56 5G (SM-A566U1)")
         #expect(item.known(["samsung/a56x/SM-A566U1"]).data == .measured)

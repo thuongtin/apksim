@@ -10,7 +10,7 @@
     space it gives later.
   - `WifiManager.setWifiEnabled` in the constructor switches Wi-Fi, and `onCreate` sees it: the sticky broadcast, the
     `wifi_on` setting and ConnectivityManager.
-  - `--device galaxy-a56` is 1080x2340 px at 450 dpi, 384x832 dp, in the runtime and in `apksim avd`.
+  - `--device galaxy-a56` is 1080x2340 px at 450 dpi, 384x832 dp, in the runtime, in `apksim avd` and in the manager app's list.
   - `scripts/bench.py N APK --warm` works with `APKSIM_HOME` set.
 - Touches:
   - Upstream files changed:
@@ -18,6 +18,11 @@
     - `runtime/src/main/java/dev/apksim/Radios.java`: `setWifi`, `activeType`
     - `runtime/src/main/java/dev/apksim/Device.java`: the preset
     - `scripts/avd.sh`: `lcd_for`
+    - `manager/Sources/ManagerCore/Model.swift`: the A56 in `DeviceProfile.all`
+    - `manager/Tests/ManagerCoreTests/DeviceSearchTests.swift`: its density
+    - `manager/Tests/ManagerCoreTests/Samples/presets.json`: its density
+    - `manager/Tests/ManagerCoreTests/Samples/show-preset.json`: its density
+    - `manager/Tests/ManagerCoreTests/Samples/twins.json`: its density
     - `scripts/bench.py`: `state_folder`, `standby_socket`
     - `scripts/display-size-check.py`: 1080x2340 px at 420 dpi by itself, as the A56 no longer rounds
     - `testapks/composeapp/device-probe-known.tsv`: two WebView lines, no differences since the WebView engine
@@ -37,6 +42,7 @@
     testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
   python3 scripts/display-size-check.py testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
   APKSIM_HOME=$(mktemp -d) python3 scripts/bench.py 2 testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk --warm --headless
+  (cd manager && swift test)
   ```
 - On upstream sync: keep the field `RuntimeEnvironment.application` where upstream's code still calls `getApplication()`. If
   upstream gives the A56 another density, its source decides; ours is in `docs/internals/device-profiles.md`.

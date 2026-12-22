@@ -110,7 +110,7 @@ public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
         DeviceProfile("galaxy-s25", "Galaxy S25", 1080, 2340, 2.8125),
         DeviceProfile("galaxy-s25-plus", "Galaxy S25+", 1080, 2340, 2.8125),
         DeviceProfile("galaxy-s25-ultra", "Galaxy S25 Ultra", 1080, 2340, 2.8125),
-        DeviceProfile("galaxy-a56", "Galaxy A56", 1080, 2340, 2.625),
+        DeviceProfile("galaxy-a56", "Galaxy A56", 1080, 2340, 2.8125),
         DeviceProfile("pixel-10-pro-fold", "Pixel 10 Pro Fold", 2076, 2152, 2.4375, .fold),
         DeviceProfile("galaxy-z-fold7", "Galaxy Z Fold7", 1968, 2184, 2.625, .fold),
         DeviceProfile("galaxy-z-flip7", "Galaxy Z Flip7", 1080, 2520, 2.625, .fold),

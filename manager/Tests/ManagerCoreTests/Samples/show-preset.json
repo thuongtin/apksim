@@ -16,7 +16,7 @@
  "screen": {
   "width": 1080,
   "height": 2340,
-  "dpi": 420
+  "dpi": 450
  },
  "ram": {
   "minMb": 8192,
