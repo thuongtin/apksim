@@ -87,6 +87,16 @@ app_first_checks() {
   elif grep -q "Mapped static  *region #0" "$OUT/first.log"; then echo "startup cache: mapped at its requested address"
   else echo "startup cache: not mapped"; fi
   test -s "$OUT/first.png" || { echo "no screenshot after the first frame" >&2; exit 1; }
+  # `apksim instance` in the image (docs/instances.md): created, opened, seen running, stopped by its own port, deleted.
+  docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" --entrypoint bash "$IMAGE" -ec '
+    id=$(apksim instance create --name smoke /work/app.apk)
+    apksim instance start "$id"
+    state() { apksim instance list --json "$id" | python3 -c "import json, sys; print(json.load(sys.stdin)[0][\"state\"])"; }
+    for _ in $(seq 120); do [ "$(state)" = opening ] || break; sleep 0.5; done
+    [ "$(state)" = running ] || { cat "$APKSIM_HOME/instances/$id/log"; exit 1; }
+    apksim instance stop "$id"; [ "$(state)" = stopped ]
+    apksim instance delete "$id" --yes; [ "$(apksim instance list --json)" = "[]" ]
+    echo "apksim instance in the image: ok"'
   # An app's own copy of a library the runtime uses (Guava) is the one its code gets, in the image's relocated class path
   # too (testapks/library-fixture; a hidden Joiner throws NoSuchMethodError before the first frame).
   cp "$ROOT/testapks/library-fixture/library-fixture.apk" "$OUT/"

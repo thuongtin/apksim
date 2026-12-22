@@ -61,7 +61,7 @@ class Refused(Exception):
 # Files --------------------------------------------------------------------------------------------------------------
 
 def root():
-    return Path(ctl.STATE) / "instances"
+    return Path(os.path.abspath(ctl.STATE)) / "instances"  # APKSIM_HOME may be relative, and a launch runs in /
 
 
 def folder(iid):
@@ -469,6 +469,10 @@ def start(iid, launcher, headless=False):
     slot = slot_folder(m)
     if not os.path.exists(m["app"]["apk"]):
         raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
+    # apksim keeps data under the package the APK names, and status, stop and delete look under the one saved here.
+    package = apk_package(m["app"]["apk"])
+    if package != m["app"]["package"]:
+        raise Refused(f"{iid}: its APK is another app now: {package}, not {m['app']['package']}")
     lock = run_lock(d)
     if lock is None:
         raise Refused(f"{iid} is already open")
@@ -507,6 +511,11 @@ def start(iid, launcher, headless=False):
 
 def is_apksim(pid):
     """Whether a process is a JVM of apksim's: the last look before a signal."""
+    if sys.platform != "darwin":  # the Linux image has no ps
+        try:
+            return b"dev.apksim." in Path(f"/proc/{pid}/cmdline").read_bytes()
+        except OSError:
+            return False
     r = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
     return "dev.apksim." in r.stdout
 

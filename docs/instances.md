@@ -30,7 +30,8 @@ changed; `create` does not accept them. `--locale` and `--timezone` are given as
 **Data.** The app's data is in the [data slot](internals/storage-and-device.md) named after the id
 (`cache/data/PACKAGE/ID`). The launch takes that slot or ends (`--data-slot`), so it never runs on another instance's data.
 
-**The APK** is not copied: a launch uses the file at the path as it is then. An app cannot write `instances/`: the
+**The APK** is not copied: a launch uses the file at the path as it is then. A newer build is
+fine; a file that became another app (another package) is refused. An app cannot write `instances/`: the
 sandbox of every launch refuses it.
 
 An instance is opened with these options alone. Saved defaults (`apksim config`) and `APKSIM_` variables of the shell
@@ -80,4 +81,5 @@ the `memoryMB` and `cpuMs` (CPU time so far) of those running. Each has `at`, in
 for it: the state is read twice a second from the files and the kernel, so a program that is closed and opened again
 sees the instances that kept running.
 
-Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher; `--real APK` on a Mac opens five devices).
+Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher; `--real APK` on a Mac opens five devices)
+and, in the Linux image, by one instance in `scripts/ci-smoke.sh`'s app leg.

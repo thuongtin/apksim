@@ -240,6 +240,25 @@ def stand_in(tmp):
     until(lambda: t.state(g) == "failed" and (home / g / "log.1").exists())
     check("and the one before it", (home / g / "log.1").exists())
 
+    # The APK at the saved path became another app's: apksim would keep its data under that one's package.
+    n = len((state / "launches").read_text().splitlines())
+    swapped = str(tmp / "swapped.apk")
+    shutil.copy(apk, swapped)
+    w = t.create({"apk": swapped})[0]["id"]
+    with zipfile.ZipFile(swapped, "w") as z:
+        z.writestr("AndroidManifest.xml", manifest("p.other"))
+    r = t.run("start", w)
+    check("an APK that is another app now is not opened", r.returncode == 1 and "p.other" in r.stderr and t.state(w) == "stopped", r.stderr)
+    check("nor is the launcher called", len((state / "launches").read_text().splitlines()) == n)
+
+    # A relative APKSIM_HOME is relative to where the command runs, not to where the launch does.
+    here = {"env": {**env, "APKSIM_HOME": state.name}, "cwd": tmp, "capture_output": True, "text": True}
+    k = subprocess.run([*t.cmd, "start", c, "--headless"], **here)
+    check("a relative APKSIM_HOME starts the instance it names", k.returncode == 0 and until(lambda: t.state(c) == "running"), k.stderr)
+    said = json.loads(subprocess.run([*t.cmd, "list", "--json", c], **here).stdout)
+    check("and rows name whole paths", os.path.isabs(said[0]["log"]) and os.path.isabs(said[0]["data"]), said)
+    t.run("stop", c)
+
     # A proxy: never opened without it.
     n = len((state / "launches").read_text().splitlines())
     p = new(name="proxied", proxy={"scheme": "socks5", "host": "proxy.example", "port": 1080, "secret": "keychain:p1"})
