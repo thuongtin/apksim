@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * What the translator may ask about the classes of the whole app, which one DEX file does not hold: R8 puts a class
@@ -32,11 +33,44 @@ public interface Hierarchy {
   /** Whether a class lists another as its member (DEX's MemberClasses); null: it is not the app's. */
   Boolean listsMember(String internalName, String member);
 
+  /** Whether the app defines a class of this name. The class cache keeps no note of this question, or of the next. */
+  boolean isApps(String internalName);
+
+  /**
+   * Whether the runtime or the framework has a class of this name too, which is then the one that is loaded: APKs carry
+   * stubs of platform classes ({@code android.app.AppComponentFactory}), some without a constructor.
+   */
+  boolean isRuntimes(String internalName);
+
+  /**
+   * The class whose constructor runs when app code calls {@code internalName.<init>} with this descriptor. ART looks in the
+   * superclasses too, as for any other method, and optimizers leave out a constructor that only passes its arguments on;
+   * HotSpot wants the class the call names to declare it (NoSuchMethodError).
+   */
+  default String constructorOwner(String internalName, String descriptor) {
+    String c = internalName;
+    for (int depth = 0; isApps(c); depth++) {
+      Shape s = of(c, "<init>", descriptor);
+      if (s == null || s.superclass() == null || depth == 64) return internalName;
+      if (s.declares()) return c;
+      if (isRuntimes(c)) return c;
+      c = s.superclass();
+    }
+    // The framework's, whose constructors are not read here. Object has one: any other is nowhere, and the error then
+    // names the class the call does.
+    return "java/lang/Object".equals(c) && !"()V".equals(descriptor) ? internalName : c;
+  }
+
   /** Where a class is defined: its DEX file and its index there. */
   record Definition(DexFile dex, int index) {}
 
   /** What the app's DEX files say, given where each class is (by internal name; null for one that is not the app's). */
   static Hierarchy of(Function<String, Definition> classes) {
+    return of(classes, cls -> false);
+  }
+
+  /** The same, given which classes the runtime has too ({@link #isRuntimes}). */
+  static Hierarchy of(Function<String, Definition> classes, Predicate<String> runtimes) {
     return new Hierarchy() {
       @Override
       public Shape of(String cls, String name, String desc) {
@@ -55,6 +89,16 @@ public interface Hierarchy {
       public Boolean listsMember(String cls, String member) {
         Definition at = classes.apply(cls);
         return at == null ? null : at.dex().listsMember(at.index(), member);
+      }
+
+      @Override
+      public boolean isApps(String cls) {
+        return classes.apply(cls) != null;
+      }
+
+      @Override
+      public boolean isRuntimes(String cls) {
+        return runtimes.test(cls);
       }
     };
   }

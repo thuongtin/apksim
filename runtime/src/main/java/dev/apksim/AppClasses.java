@@ -809,7 +809,7 @@ final class AppClasses {
 
   /** The class's content hash (see {@link dev.apksim.dex.ClassHash}), worked out when the cache asks, on a view of its DEX file. */
   private java.util.function.Supplier<byte[]> hashOf(int[] at, String name) {
-    return () -> dev.apksim.dex.ClassHash.of(dexes.get(at[0]).view(), at[1]);
+    return () -> dev.apksim.dex.ClassHash.of(dexes.get(at[0]).view(), at[1], hierarchy);
   }
 
   private boolean isInterface(String owner) {
@@ -854,7 +854,26 @@ final class AppClasses {
     return hierarchy.listsMember(cls, member);
   }
 
-  private final dev.apksim.dex.Hierarchy hierarchy = dev.apksim.dex.Hierarchy.of(this::definition);
+  private final dev.apksim.dex.Hierarchy hierarchy = dev.apksim.dex.Hierarchy.of(this::definition, AppClasses::isRuntimes);
+
+  /** {@link #isRuntimes}' answers. */
+  private static final ConcurrentHashMap<String, Boolean> RUNTIMES = new ConcurrentHashMap<>();
+  /** Set while a thread looks for a class past the APKs: they then have nothing (a miss would translate the class). */
+  private static final ThreadLocal<Boolean> PAST_APKS = new ThreadLocal<>();
+
+  /** Whether the JVM's class path has this class before the APKs, which come last on it. */
+  private static boolean isRuntimes(String cls) {
+    Boolean known = RUNTIMES.get(cls);
+    if (known != null) return known;
+    PAST_APKS.set(true);
+    try {
+      known = ClassLoader.getSystemResource(cls + ".class") != null;
+    } finally {
+      PAST_APKS.remove();
+    }
+    RUNTIMES.put(cls, known);
+    return known;
+  }
 
   /** Where a class is defined, for {@link #hierarchy}: this thread's view of its DEX file and its index there. */
   private dev.apksim.dex.Hierarchy.Definition definition(String cls) {
@@ -1119,6 +1138,16 @@ final class AppClasses {
           return AppClasses.this.listsMember(cls, member);
         }
 
+        @Override
+        public boolean isApps(String cls) {
+          return hierarchy.isApps(cls);
+        }
+
+        @Override
+        public boolean isRuntimes(String cls) {
+          return hierarchy.isRuntimes(cls);
+        }
+
         private void asked(String cls, String what) {
           String question = HIERARCHY + cls + HIERARCHY + what;
           answers.computeIfAbsent(question, o -> (byte) answer(o));
@@ -1210,7 +1239,7 @@ final class AppClasses {
           if (asked.contains(name)) continue;
           int[] at = find(name);
           if (views[at[0]] == null) views[at[0]] = dexes.get(at[0]).view();
-          if (cache.has(at[0], name, this::answer, () -> dev.apksim.dex.ClassHash.of(views[at[0]], at[1]))) continue;
+          if (cache.has(at[0], name, this::answer, () -> dev.apksim.dex.ClassHash.of(views[at[0]], at[1], hierarchy))) continue;
           CompletableFuture<Ahead> mine = new CompletableFuture<>();
           if (inFlight.putIfAbsent(name, mine) != null) continue;
           try {
@@ -1713,6 +1742,7 @@ final class AppClasses {
 
           @Override
           public void connect() throws IOException {
+            if (PAST_APKS.get() != null) throw new java.io.FileNotFoundException(u.getPath());
             if (in == null) in = classes.open(MappedClassPath.decodePercent(u.getPath()));
           }
 

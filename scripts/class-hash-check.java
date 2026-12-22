@@ -47,7 +47,7 @@ public class ClassHashCheck {
     MessageDigest md = MessageDigest.getInstance("SHA-1");
     for (DexFile d : dexes) {
       for (int i = 0; i < d.classDefsSize; i++) {
-        byte[] h = ClassHash.of(d, i);
+        byte[] h = ClassHash.of(d, i, all);
         String bytes;
         try {
           bytes = HexFormat.of().formatHex(md.digest(new ClassTranslator(d, i, n -> interfaces.contains("L" + n + ";"), all).translate()));

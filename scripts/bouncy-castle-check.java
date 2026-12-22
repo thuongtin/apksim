@@ -1,5 +1,6 @@
 import dev.apksim.dex.ClassHash;
 import dev.apksim.dex.DexFile;
+import dev.apksim.dex.Hierarchy;
 import java.nio.ByteBuffer;
 import java.security.*;
 import java.util.*;
@@ -64,11 +65,11 @@ public class BouncyCastleCheck {
     try (ZipFile z = new ZipFile(a[0])) {
       dex = new DexFile(ByteBuffer.wrap(z.getInputStream(z.getEntry("classes.dex")).readAllBytes()));
     }
-    byte[] want = ClassHash.of(dex, 0);
+    byte[] want = ClassHash.of(dex, 0, Hierarchy.of(dex));
     Security.insertProviderAt(new AppProvider(), 1);
     if (MessageDigest.getInstance("SHA-256").getProvider() instanceof AppProvider == false) throw new AssertionError("not first");
     asked = 0;
-    byte[] got = ClassHash.of(dex, 0);
+    byte[] got = ClassHash.of(dex, 0, Hierarchy.of(dex));
     if (want == null || asked != 0 || !Arrays.equals(want, got)) {
       System.out.println("FAIL a class's hash came from the app's security provider");
       System.exit(1);

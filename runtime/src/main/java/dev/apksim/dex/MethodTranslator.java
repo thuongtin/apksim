@@ -3022,7 +3022,10 @@ final class MethodTranslator implements Opcodes {
         case 0 -> call(INVOKEVIRTUAL, protectedCalls == null ? ownerName : protectedCalls.owner(ownerName, m), m, false);
         case 4 -> call(INVOKEINTERFACE, ownerName, m, true);
         default -> {
-          boolean itf = !"<init>".equals(m.name()) && isInterface.test(ownerName);
+          boolean init = "<init>".equals(m.name());
+          // Declared in this file's own copy of the class, as nearly all are: nothing to ask.
+          if (init && !dex.declaresMethod(b[i])) ownerName = hierarchy.constructorOwner(ownerName, m.descriptor());
+          boolean itf = !init && isInterface.test(ownerName);
           if (itf) {
             String d = directSuperinterface(ownerName, m);
             if (d.equals(ownerName) && !reachesThroughOwnInterfaces(ownerName, m)) {

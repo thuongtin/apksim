@@ -288,7 +288,9 @@ files, a class in `classes.dex` making a super call to a default method that onl
 reaches (issue 522): the translator asks the whole app for superclasses and interfaces (`dex/Hierarchy`, AppClasses'
 across every DEX file and the test APK's; the class cache keeps each answer used as 14 bits of a hash in two
 one-byte entries, under a `NUL class NUL method` key and the same key with a trailing NUL (`AppClasses.shapeAnswer`), so a pack still depends on other DEX files only through recorded answers). `enum-names/` (from `src-enum`) is a
-minified app of two DEX files whose annotations hold enum constants with renamed fields. The fixture's `build.sh` rebuilds the committed
+minified app of two DEX files whose annotations hold enum constants with renamed fields. `inherited-constructor/` calls constructors
+that a class only inherits, over two DEX files; no compiler here writes that, so it is smali (`src-inherited-constructor`, assembled by hand:
+the commands are in `build.sh`). The fixture's `build.sh` rebuilds the other committed
 `.dex` files. When the translator miscompiles a new shape, add it there and check it fails before the fix.
 The native loader's is `testapks/loader-fixture` (`loaderfixture.c`, built with the NDK by its `build.sh` into the
 test app's `jniLibs` for arm64-v8a and x86_64; the `.so` files are committed so the test app needs no NDK), run by

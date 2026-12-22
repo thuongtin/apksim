@@ -313,7 +313,10 @@ public class LinkCheck {
         where.putIfAbsent(t.substring(1, t.length() - 1), new int[] {k, i});
       }
     }
-    Hierarchy full = Hierarchy.of(dexes);
+    Hierarchy full = Hierarchy.of(n -> {
+      int[] at = where.get(n);
+      return at == null ? null : new Hierarchy.Definition(dexes.get(at[0]), at[1]);
+    }, n -> shadowed(n));
     // Self-test switch: -Dlinkcheck.hierarchy=single (each class sees only its own DEX file: before issue 522) or none
     // (no super-call retargeting: before issues 275 and 299). The check must then fail on the committed fixtures.
     String mode = System.getProperty("linkcheck.hierarchy", "all");

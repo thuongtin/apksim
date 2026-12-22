@@ -13,7 +13,6 @@ import java.util.function.Predicate;
  * {@code new-instance}, a constructor that hands the name on to {@code Enum.<init>}, {@code sput-object}.
  */
 final class EnumNames {
-  private static final String ENUM_INIT = "Ljava/lang/Enum;";
   /** A constant's own class calls the enum's constructor, which calls Enum's; R8 may leave a bridge in between. */
   private static final int MAX_DEPTH = 8;
 
@@ -104,10 +103,19 @@ final class EnumNames {
 
   /** The name a constructor hands on to {@code Enum.<init>(name, ordinal)} for these arguments, or null. */
   private String nameGiven(DexFile.MethodRef init, Object[] args, int depth) {
-    if (init.owner().equals(ENUM_INIT)) return args.length > 1 && args[1] instanceof String s ? s : null;
     if (depth >= MAX_DEPTH) return null;
-    Hierarchy.Definition at = classes.apply(init.ownerInternal());
-    int code = at == null ? 0 : at.dex().codeOf(at.index(), "<init>", init.descriptor());
+    // A constructor the class only inherits is a superclass's (Hierarchy.constructorOwner).
+    String owner = init.ownerInternal();
+    Hierarchy.Definition at = null;
+    for (int up = 0; up < MAX_DEPTH; up++) {
+      if (owner.equals("java/lang/Enum")) return args.length > 1 && args[1] instanceof String s ? s : null;
+      at = classes.apply(owner);
+      if (at == null) return null;
+      if (at.dex().declaresMethod(at.index(), "<init>", init.descriptor())) break;
+      owner = at.dex().superclassOf(at.index());
+      if (owner == null) return null;
+    }
+    int code = at.dex().codeOf(at.index(), "<init>", init.descriptor());
     if (code == 0) return null;
     // The arguments are a method's last registers.
     Object[] regs = new Object[at.dex().u16(code)];

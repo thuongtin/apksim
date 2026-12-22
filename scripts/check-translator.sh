@@ -14,7 +14,7 @@ JAVA=("$JDK/bin/java" --add-opens java.base/java.lang=ALL-UNNAMED --add-opens ja
 FIXTURES="$ROOT/testapks/translator-fixture"
 [[ $# -eq 0 ]] || exec "${JAVA[@]}" dev.apksim.dex.TranslatorCheck "$@"
 status=0
-"${JAVA[@]}" dev.apksim.dex.TranslatorCheck "$FIXTURES"/*.dex "$FIXTURES"/{multidex,enum-names,nested-classes} || status=1
+"${JAVA[@]}" dev.apksim.dex.TranslatorCheck "$FIXTURES"/*.dex "$FIXTURES"/{multidex,enum-names,nested-classes,inherited-constructor} || status=1
 echo "with line numbers (-Dapksim.debugInfo=true):" # Fixed when the JVM starts, so a second one.
 "${JAVA[@]}" -Dapksim.debugInfo=true dev.apksim.dex.TranslatorCheck "$FIXTURES"/monitors-*.dex || status=1
 exit $status

@@ -64,9 +64,9 @@ public final class ClassHash {
   }
 
   /** What {@link #of} hashes, for finding where two copies of a class differ (null as there). */
-  public static byte[] preimage(DexFile dex, int def) {
+  public static byte[] preimage(DexFile dex, int def, Hierarchy hierarchy) {
     try {
-      Walk w = new Walk(dex);
+      Walk w = new Walk(dex, hierarchy);
       w.classDef(dex.classDefOffset(def));
       return w.out.toByteArray();
     } catch (RuntimeException e) {
@@ -74,10 +74,14 @@ public final class ClassHash {
     }
   }
 
-  /** The 16-byte hash of class definition {@code def} of {@code dex}, or null when it cannot be worked out. */
-  public static byte[] of(DexFile dex, int def) {
+  /**
+   * The 16-byte hash of class definition {@code def} of {@code dex}, or null when it cannot be worked out.
+   * {@code hierarchy} tells the one thing of other classes that the hash covers: a constructor called on a class that
+   * only inherits it ({@link Hierarchy#constructorOwner}), which the next build of the app may declare.
+   */
+  public static byte[] of(DexFile dex, int def, Hierarchy hierarchy) {
     try {
-      Walk w = new Walk(dex);
+      Walk w = new Walk(dex, hierarchy);
       w.classDef(dex.classDefOffset(def));
       MessageDigest md = sha256();
       md.update(w.out.toByteArray());
@@ -91,10 +95,12 @@ public final class ClassHash {
 
   private static final class Walk {
     final DexFile dex;
+    final Hierarchy hierarchy;
     final ByteArrayOutputStream out = new ByteArrayOutputStream(4096);
 
-    Walk(DexFile dex) {
+    Walk(DexFile dex, Hierarchy hierarchy) {
       this.dex = dex;
+      this.hierarchy = hierarchy;
     }
 
     void i(int v) {
@@ -144,6 +150,16 @@ public final class ClassHash {
       str(m.owner());
       str(m.name());
       str(m.descriptor());
+    }
+
+    /** Says where a constructor called on a class that does not declare it is; nothing for the usual one. */
+    void constructor(int idx) {
+      DexFile.MethodRef m = dex.method(idx);
+      if (!"<init>".equals(m.name()) || dex.declaresMethod(idx)) return;
+      String at = hierarchy.constructorOwner(m.ownerInternal(), m.descriptor());
+      if (at.equals(m.ownerInternal())) return;
+      tag('I');
+      str(at);
     }
 
     void classDef(int def) {
@@ -371,7 +387,9 @@ public final class ClassHash {
           field(dex.u16(at + 2));
           tail = 2;
         } else if ((o >= 0x6e && o <= 0x72) || (o >= 0x74 && o <= 0x78)) {
-          method(dex.u16(at + 2));
+          int idx = dex.u16(at + 2);
+          method(idx);
+          if (o == 0x70 || o == 0x76) constructor(idx);
           tail = 2;
         } else if (o == 0xfa || o == 0xfb) {
           method(dex.u16(at + 2));

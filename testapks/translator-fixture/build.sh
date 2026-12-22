@@ -349,3 +349,8 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --no-desugaring --mi
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$OUT/nested/2" "$OUT/nested/Nested.class"
 cp "$OUT/nested/1/classes.dex" "$HERE/nested-classes/classes.dex"
 cp "$OUT/nested/2/classes.dex" "$HERE/nested-classes/classes2.dex"
+
+# inherited-constructor/ is not rebuilt here: no compiler in the SDK writes a call of a constructor its class only
+# inherits, so its source is smali. With smali 3 on the PATH, from this folder:
+#   smali assemble src-inherited-constructor/classes -o inherited-constructor/classes.dex
+#   smali assemble src-inherited-constructor/classes2 -o inherited-constructor/classes2.dex

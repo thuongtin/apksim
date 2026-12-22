@@ -31,6 +31,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `Hierarchy.enumConstant` asks the whole app, and the class cache records the answer. Checked (2026-12-22): `enum-names/` in
   the translator fixture fails without it, and without the look-up over DEX files; in two large apps every constant of the
   apps' own enums resolves, 243 (227 to a name the field no longer has) and 1,888 (none renamed).
+- A constructor call can name a class that only inherits the constructor: optimizers leave out one that just passes its
+  arguments on, and callers still name the class. ART looks for it as for any other method, in the superclasses too;
+  HotSpot wants the named class to declare it, and threw `NoSuchMethodError` (`'void <init>()' not found`) when a large
+  messaging app started. The `invokespecial` now names the closest superclass that declares it
+  (`Hierarchy.constructorOwner`), for `new` and for `super(...)`; the object is still of the class `new-instance` names.
+  The way up goes over the whole app's DEX files and stops at the first class that is the runtime's or the framework's:
+  those are what is loaded when an APK carries a stub of one, and some stubs have no constructor. A call of a constructor
+  that its class declares in the same DEX file, as nearly all are, asks nothing (`DexFile.declaresMethod`). The names of
+  enum constants follow the same rule. Checked (2026-12-23): `inherited-constructor/` in the translator fixture; of that
+  app's 255,448 classes 27,551 changed, and `link-check.java` finds 5 missing methods where it found 35,999; the test
+  app's 34,930 classes are identical, translated in the same time within noise. Not done: JNI's `GetMethodID` for a
+  constructor the class only inherits, which HotSpot refuses too.
 - How a class is nested, ART takes from the class's own `EnclosingClass` and `InnerClass`. HotSpot also wants the outer
   class to list it (`InnerClasses`), and throws `IncompatibleClassChangeError` from `getDeclaringClass`, `getSimpleName`
   and `isMemberClass`, and from its own reflection (`Field.getGenericType` of a parameterized type); minifiers strip
@@ -236,7 +248,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   in `<package>.index` (content hash -> the pack holding it, entries whose pack is gone dropped at each save), by
   `dex/ClassHash`: a hash of the class's definition (header, system and runtime annotations, fields, methods, static
   values, source file name, code walked instruction by instruction) with every index operand resolved to the name it
-  stands for. A class missing from its DEX file's pack is looked up there, and a hit is used and copied into the
+  stands for. A constructor call whose class only inherits it adds the class that has it, which other DEX files decide. A class missing from its DEX file's pack is looked up there, and a hit is used and copied into the
   new pack, so the next launch takes the ordinary path (`saved N translated classes (M found by content ...)`).
   Anything the walk cannot read (invoke-custom, method handles, an unknown opcode) gives no hash: that class is keyed
   by its DEX file alone. `has(..., null)` asks the class's own pack only. Hashes of classes this process translated are worked out at the save (before anything leaves `fresh`; an exit's `flush` makes the saver let go at once) (idle saver thread; an exit gives them 1.5 s, the rest go unindexed; a test run (`--instrument`) hashes on one thread and gives the saver and the exit 150 ms each, issue 602), not on the translating thread, and the load-ahead workers do the content lookup in parallel, not the planner serially (issue 571). Known miss: const-string/jumbo against const-string (a string index crossing 65,535 between

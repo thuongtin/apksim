@@ -36,6 +36,8 @@ public final class DexFile {
     volatile FieldRef[] fields;
     volatile String[] internalTypes;
     volatile int[] defsByType;
+    /** {@link #declaresMethod}'s answers: 0 not asked yet, 1 yes, 2 no. */
+    volatile byte[] declared;
   }
 
   /**
@@ -76,6 +78,7 @@ public final class DexFile {
     shared.methods = null;
     shared.fields = null;
     shared.internalTypes = null;
+    shared.declared = null;
   }
 
   private int findMethodHandles() {
@@ -193,10 +196,13 @@ public final class DexFile {
   /** The class definition index of {@code internalName} in this DEX, or -1; the type index is cached once, shared. */
   public int classDefIndex(String internalName) {
     int t = findClassType(internalName);
-    if (t < 0) return -1;
+    return t < 0 ? -1 : defsByType()[t];
+  }
+
+  private int[] defsByType() {
     int[] all = shared.defsByType;
     if (all == null) shared.defsByType = all = classDefsByType();
-    return all[t];
+    return all;
   }
 
   /** The superclass of class definition {@code def} as an internal name, or null (null for java.lang.Object's own; an interface's is java/lang/Object). */
@@ -219,6 +225,41 @@ public final class DexFile {
   /** Whether class definition {@code def} declares a method with this name and descriptor. */
   public boolean declaresMethod(int def, String name, String descriptor) {
     return methodAccess(def, name, descriptor) >= 0;
+  }
+
+  /**
+   * Whether this file defines the class method {@code methodIdx} names, and that definition declares the method. Kept by
+   * method, as every constructor call asks: a file has far fewer constructors than calls of them.
+   */
+  public boolean declaresMethod(int methodIdx) {
+    byte[] all = shared.declared;
+    if (all == null) shared.declared = all = new byte[methodIdsSize];
+    if (all[methodIdx] == 0) all[methodIdx] = (byte) (findDeclared(methodIdx) ? 1 : 2);
+    return all[methodIdx] == 1;
+  }
+
+  private boolean findDeclared(int methodIdx) {
+    int def = defsByType()[methodOwner(methodIdx)];
+    if (def < 0) return false;
+    int data = i32(classDefOffset(def) + 24);
+    if (data == 0) return false;
+    Cursor cur = new Cursor(data);
+    int fields = cur.uleb() + cur.uleb();
+    int[] methods = {cur.uleb(), cur.uleb()};
+    for (int i = 0; i < fields; i++) {
+      cur.uleb();
+      cur.uleb();
+    }
+    for (int n : methods) {
+      int idx = 0;
+      for (int i = 0; i < n; i++) {
+        idx += cur.uleb();
+        if (idx == methodIdx) return true;
+        cur.uleb();
+        cur.uleb();
+      }
+    }
+    return false;
   }
 
   /** The access flags of the method the class declares itself, or -1 when it declares none of that name and descriptor. */
