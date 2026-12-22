@@ -9,7 +9,8 @@
     within seconds: get `TYPE_NO_CREDENTIAL`, create `TYPE_NO_CREATE_OPTIONS`, clear an error, prepare a handle whose
     get is `TYPE_NO_CREDENTIAL`.
   - The answer comes after the call has returned (from the `apksim-credential-binder` thread), never inside it.
-  - A request with another app's origin, without the permission for it, throws `SecurityException`.
+  - A request that sets another app's origin, or the providers allowed to answer, throws `SecurityException` in an app
+    without the permission for it.
   - Google Play services stays reported as missing: this change signs nobody in.
 - Touches:
   - Upstream files changed:
@@ -23,7 +24,7 @@
     - `runtime/src/main/java/dev/apksim/CredentialService.java`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/CredentialServiceTest.kt`
 - Proof: after `scripts/build.sh`, `scripts/train.sh` and
-  `(cd testapks/composeapp && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)`, all 6 tests pass, none
+  `(cd testapks/composeapp && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)`, all 7 tests pass, none
   skipped:
 
   ```bash
@@ -36,5 +37,5 @@
   unanswered).
   After a Robolectric or `android-all` upgrade, compare `CredentialService` with the new `ICredentialManager`: a method
   the interface gained would return its default and leave the caller waiting. Drop this change when upstream answers
-  the "credential" service itself and the proof still passes with this change's files removed (the test stays).
+  the "credential" service itself and the proof still passes on upstream's versions of the files above (the test stays).
 - Depends on: none.

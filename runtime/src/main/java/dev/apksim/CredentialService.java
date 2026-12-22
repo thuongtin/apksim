@@ -5,7 +5,6 @@ import android.credentials.ClearCredentialStateRequest;
 import android.credentials.CreateCredentialException;
 import android.credentials.CreateCredentialRequest;
 import android.credentials.CredentialProviderInfo;
-import android.credentials.GetCandidateCredentialsException;
 import android.credentials.GetCredentialException;
 import android.credentials.GetCredentialRequest;
 import android.credentials.IClearCredentialStateCallback;
@@ -55,8 +54,10 @@ final class CredentialService extends ICredentialManager.Default {
       try {
         a.send();
       } catch (Throwable t) {
-        // The callback's own failure, in the framework's code: what the app runs is behind its executor.
+        // The framework's callback, or the app's own code when its executor runs in place: a binder thread too only
+        // logs what a one-way call throws.
         System.err.println("[apksim] credentials: answering a call failed: " + t);
+        t.printStackTrace();
       }
     });
   }
@@ -79,12 +80,11 @@ final class CredentialService extends ICredentialManager.Default {
     return CancellationSignal.createTransport();
   }
 
-  /** The autofill service's query (an EditText with a credential request); there is no Credential Autofill service. */
+  /** The query of the device's Credential Autofill service, which this device does not have. */
   @Override
   public ICancellationSignal getCandidateCredentials(GetCredentialRequest request,
       IGetCandidateCredentialsCallback callback, IBinder clientBinder, String callingPackage) {
-    answer(() -> callback.onError(GetCandidateCredentialsException.TYPE_NO_CREDENTIAL, NO_CREDENTIALS));
-    return CancellationSignal.createTransport();
+    throw new SecurityException("Credential Autofill service does not exist on this device.");
   }
 
   @Override
@@ -128,11 +128,13 @@ final class CredentialService extends ICredentialManager.Default {
 
   @Override
   public List<CredentialProviderInfo> getCredentialProviderServices(int userId, int filter) {
+    requireProviderList();
     return List.of();
   }
 
   @Override
   public List<CredentialProviderInfo> getCredentialProviderServicesForTesting(int filter) {
+    requireProviderList();
     return List.of();
   }
 
@@ -143,6 +145,17 @@ final class CredentialService extends ICredentialManager.Default {
 
   private static void checkGet(GetCredentialRequest request) {
     if (request.getOrigin() != null) requireOrigin();
+    if (request.getCredentialOptions().stream().anyMatch(o -> !o.getAllowedProviders().isEmpty())) {
+      SimServices.require("android.permission.CREDENTIAL_MANAGER_SET_ALLOWED_PROVIDERS",
+          "Permission Denial: requires android.permission.CREDENTIAL_MANAGER_SET_ALLOWED_PROVIDERS");
+    }
+  }
+
+  private static void requireProviderList() {
+    if (!SimServices.holds("android.permission.QUERY_ALL_PACKAGES")) {
+      SimServices.require("android.permission.LIST_ENABLED_CREDENTIAL_PROVIDERS",
+          "Caller is missing permission: QUERY_ALL_PACKAGES or LIST_ENABLED_CREDENTIAL_PROVIDERS");
+    }
   }
 
   private static void requireOrigin() {

@@ -54,12 +54,12 @@ class CredentialServiceTest {
     /** Held by the caller until its call has returned, to tell an answer from inside the call. */
     val returned = CountDownLatch(1)
 
-    override fun onResult(result: T & Any) {
-      queue.add(result)
-    }
+    override fun onResult(result: T & Any) = add(result)
 
-    override fun onError(error: E) {
-      queue.add(if (returned.await(5, TimeUnit.SECONDS)) error else "answered inside the call")
+    override fun onError(error: E) = add(error)
+
+    private fun add(answer: Any) {
+      queue.add(if (returned.await(5, TimeUnit.SECONDS)) answer else "answered inside the call")
     }
 
     fun next(): Any? {
@@ -122,10 +122,29 @@ class CredentialServiceTest {
   fun anotherAppsOriginNeedsThePermission() {
     val asked = GetCredentialRequest.Builder(Bundle()).setOrigin("https://example.com").addCredentialOption(
       CredentialOption.Builder("com.example.TYPE_ANY", Bundle(), Bundle()).build()).build()
-    withActivity {
-      assertThrows(SecurityException::class.java) {
-        manager.getCredential(it, asked, null, inline, Answer<GetCredentialResponse, GetCredentialException>())
-      }
+    val created = CreateCredentialRequest.Builder("com.example.TYPE_ANY", Bundle(), Bundle())
+      .setOrigin("https://example.com").build()
+    refused { manager.getCredential(it, asked, null, inline, Answer<GetCredentialResponse, GetCredentialException>()) }
+    refused {
+      manager.prepareGetCredential(asked, null, inline, Answer<PrepareGetCredentialResponse, GetCredentialException>())
     }
+    refused {
+      manager.createCredential(it, created, null, inline, Answer<CreateCredentialResponse, CreateCredentialException>())
+    }
+  }
+
+  @Test
+  fun namingTheProvidersNeedsThePermission() {
+    val asked = GetCredentialRequest.Builder(Bundle()).addCredentialOption(
+      CredentialOption.Builder("com.example.TYPE_ANY", Bundle(), Bundle())
+        .addAllowedProvider(ComponentName("com.example.other", "Any")).build()).build()
+    refused { manager.getCredential(it, asked, null, inline, Answer<GetCredentialResponse, GetCredentialException>()) }
+    refused {
+      manager.prepareGetCredential(asked, null, inline, Answer<PrepareGetCredentialResponse, GetCredentialException>())
+    }
+  }
+
+  private fun refused(call: (Activity) -> Unit) {
+    withActivity { assertThrows(SecurityException::class.java) { call(it) } }
   }
 }
