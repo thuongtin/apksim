@@ -56,10 +56,12 @@ def function(name):
 
 
 def bash(script, *args):
-    return subprocess.run(["bash", "-c", script, "bash", *map(str, args)], capture_output=True, text=True, timeout=60)
+    return subprocess.run(["/bin/bash", "-c", script, "bash", *map(str, args)], capture_output=True, text=True, timeout=60)
 
 
 def shell(up, down):
+    # The next check sees the defect with macOS's bash 3.2; this one holds the cure where bash tries the connect again.
+    check("bash ctl: connects in a subshell, which has no children", function("ctl").startswith("ctl() (\n"))
     # What the end of data-slot-check.sh does, many times: a command sent by the script's own shell, not in $(...), while
     # one of its children ends.
     r = bash(function("ctl") + """

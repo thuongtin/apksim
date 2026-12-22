@@ -361,6 +361,7 @@ erase with each slot's `<slot>.device/` (its /sdcard and Settings values, `SlotD
 `ctl.py` (for a chain of commands) and `drive.py` print the length instead of the text of `type`, `type64`, `autofill fill`,
 `devpush` (not its package), the last word (the extras) of `system deliver|result|bind|broadcast`, `clipboard set` and `auth`: the list the instance's own
 log line uses (`Host`), plus the last two. `scripts/control-echo-check.py` (CI quick check, a fake control socket) keeps both clients to it;
+both end with 1 and name the command on stderr when it gets no answer (`quit` apart, which the end of the connection answers; `scripts/control-senders-check.py`);
 `Host.sendChar` falls back to `InputConnection.commitText` (with UTF-16 surrogate pair
 buffering and `ACTION_MULTIPLE` fallback) for non-ASCII characters.
 Who the control channel lets in (`Control.admit`, 2026-11-19): a connection whose first line is an HTTP request
