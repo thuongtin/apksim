@@ -18,7 +18,7 @@ public class Do extends Activity {
       Main.tokens = u.getQueryParameter("idp") + "/token";
       page = view(u.getQueryParameter("idp") + "/authorize?response_type=code&client_id=fixture&redirect_uri=" + Uri.encode(u.getQueryParameter("back"))
           + "&state=" + Main.state + "&code_challenge_method=S256&code_challenge=" + Main.challenge(Main.verifier)
-          + (u.getQueryParameter("leave") == null ? "" : "&hold=1"));
+          + (u.getQueryParameter("leave") == null && u.getQueryParameter("hold") == null ? "" : "&hold=1"));
     } else {
       page = view(u.getQueryParameter("u"));
       if (u.getHost().equals("chrome")) page.setPackage("com.android.chrome");

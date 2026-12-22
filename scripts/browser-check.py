@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import select
+import signal
 import socket
 import subprocess
 import sys
@@ -56,6 +57,13 @@ class Site(http.server.BaseHTTPRequestHandler):
             if "hold" in q:
                 time.sleep(2.5)  # longer than an app with no activity left stays for nothing
             self.answer(302, Location=to + "#part", Set_Cookie=kept)
+        elif u.path == "/go":  # a page that goes on by itself
+            self.answer(200, f"<title>Go</title><script>location = {json.dumps(q['to'])}</script>".encode(), Content_Type="text/html")
+        elif u.path == "/download":
+            self.answer(200, b"x", Content_Type="application/octet-stream", Content_Disposition=f'attachment; filename="{q["name"]}"')
+        elif u.path in ("/app/one", "/app/two"):
+            to = "/app/two?" + u.query
+            self.answer(200, ("<title>App</title>" + (f"<script>location = {json.dumps(to)}</script>" if u.path == "/app/one" else "")).encode(), Content_Type="text/html")
         elif u.path == "/token":
             challenge, who = Site.codes.pop(q["code"], (None, None))
             proof = base64.urlsafe_b64encode(hashlib.sha256(q["verifier"].encode()).digest()).rstrip(b"=").decode()
@@ -128,12 +136,12 @@ class Proxy:
 class Instance:
     all = []
 
-    def __init__(self, name, *args, **env):
+    def __init__(self, name, *args, headless=True, **env):
         Instance.all.append(self)
         self.log = TMP / f"{name}.log"
         self.name = name
         self.at = 0
-        self.proc = subprocess.Popen([APKSIM, "--headless", "--control", "auto", "--timeout", "170", *args, APK],
+        self.proc = subprocess.Popen([APKSIM, *(["--headless"] if headless else ["--window", "background"]), "--control", "auto", "--timeout", "170", *args, APK],
                                      stdout=self.log.open("w"), stderr=subprocess.STDOUT, env={**os.environ, **env})
         port = self.wait(r"control port (\d+)", 60)
         self.port = int(port[1])
@@ -260,6 +268,27 @@ def two_instances(base):
     a.send("back")
     a.wait(r"page was closed")
     print("PASS an address the app's own filters take: shown")
+    # `home` while a sign-in runs: its way back brings the app to the front again.
+    a.do("signin", idp=base, back="test.browser.app:/cb", hold=1)
+    a.wait(r"opened in this instance's browser")
+    a.send("home")
+    assert "hidden=home" in a.send("sysbars"), a.send("sysbars")
+    a.wait(r"FIX back test.browser.app part\n")
+    assert a.wait(r"FIX (resume.*)\n")[1] == "resume redirected"
+    assert a.wait(r"FIX signin (.*)\n")[1] == who_a
+    assert "hidden=none" in a.send("sysbars"), a.send("sysbars")
+    print("PASS a sign-in that ends after `home`: the app is back in front")
+    # A download: cancelled, not written to the user's Downloads.
+    name = f"apksim-browser-check-{secrets.token_hex(4)}.bin"
+    a.do("visit", u=f"{base}/go?to=/download?name={name}")
+    until(lambda: hits("/download"))
+    time.sleep(1.5)
+    saved = list((Path.home() / "Downloads").glob(name + "*"))
+    [f.unlink() for f in saved]
+    assert not saved, "a page's download was written to Downloads"
+    a.send("back")
+    a.wait(r"page was closed")
+    print("PASS a page's download: cancelled")
     together(a.quit, b.quit)
     a = Instance("a2")
     b = Instance("b2")
@@ -318,6 +347,17 @@ def proxied(base, site_port):
     who = signin(p, base, "test.browser.app:/cb")
     assert who.startswith("browser-")
     assert all(h[3] for h in Site.hits if h[1] in ("p1", "p2")), "a request went around the proxy"
+    # A site the app takes part of: the page goes there from elsewhere on it, and stays when it was there already.
+    p.do("chrome", u="http://fixture.test/app/one?t=stays")
+    p.wait(r"opened in this instance's browser")
+    until(lambda: hits("/app/two", "stays"))
+    time.sleep(1)
+    assert "went back to the app" not in p.text()[p.at:]
+    p.send("back")
+    p.wait(r"page was closed")
+    p.do("visit", u="http://fixture.test/go?to=/app/two%23part")
+    p.wait(r"FIX back http part\n")
+    print("PASS a site the app takes part of: back to the app from the rest of it, and no way back from its own part")
     proxy.stop()
     p.do("visit", u=base + "/visit?t=dead")
     p.wait(r"opened in this instance's browser")
@@ -338,17 +378,125 @@ def proxied(base, site_port):
     print("PASS a proxy that is not one: refused")
 
 
+def standby(base, site_port):
+    """One launch's proxy is not the next one's, which a standby that the first started becomes."""
+    proxy = Proxy(site_port)
+    home = {"APKSIM_HOME": str(TMP / "state4"), "APKSIM_STANDBY": "1"}
+    try:
+        one = Instance("standby1", **home, APKSIM_BROWSER_PROXY=f"http://127.0.0.1:{proxy.port}")
+        assert visit(one, "s1", base)[3]
+        root = Path(APKSIM).parent
+        sock = subprocess.run([root / "work/runtime/apksim-client", "sock", f"{root}:{home['APKSIM_HOME']}", ""], capture_output=True, text=True).stdout.strip()
+        until(lambda: Path(sock).exists(), 60)
+        one.quit()
+        two = Instance("standby2", **home)
+        assert "apksim-client" in subprocess.run(["ps", "-o", "command=", "-p", str(two.proc.pid)], capture_output=True, text=True).stdout, "not a warm launch"
+        assert not visit(two, "s2", base)[3], "the second launch has the first one's proxy"
+        two.quit()
+        print("PASS a launch's proxy: not the next launch's")
+    finally:
+        proxy.stop()
+
+
+def no_network(base):
+    """--no-network: a browser, this instance's or the Mac's, would be the way around it. Nothing opens, and it says so."""
+    home = {"APKSIM_HOME": str(TMP / "state5")}
+    for i in together(lambda: Instance("nonet1", "--no-network", **home), lambda: Instance("nonet2", "--no-network", headless=False, **home)):
+        for what, q in (("visit", {"u": base + "/visit?t=nonet"}), ("chrome", {"u": base + "/visit?t=nonet"}), ("result", {"u": base + "/visit?t=nonet"}),
+                        ("signin", {"idp": base, "back": "test.browser.app:/cb"}), ("visit", {"u": "mailto:someone@example.test"})):
+            i.do(what, **q)
+            i.wait(r"FIX result 7 0" if what == "result" else r"link not opened: --no-network")
+        time.sleep(1.5)
+        assert not hits("/visit", "nonet") and not i.browser_pids()
+        assert not re.search(r"opened (on the Mac|in this instance)|code_challenge", i.text())
+        i.quit()
+    print("PASS --no-network, with and without a window: no link, sign-in or mail address opens anything, and the log says why")
+
+
+def boxed(kind):
+    """An app that starts the engine's program itself, its sandbox off: --no-network's is around it all the same.
+
+    The page asks for this check's server on loopback, at the Mac's own address on its network and by the Mac's .local
+    name, and has WebRTC send to a STUN server. Outside the sandbox they arrive, so the check would see them inside.
+    """
+    row = [r.split("\t") for r in (Path(APKSIM).parent / "scripts/browser-engine.tsv").read_text().splitlines() if r.startswith(kind)][0]
+    exe = Path.home() / ".apksim-browsers" / f"{kind}-{row[1]}" / row[6]
+    got = []
+
+    class Here(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            got.append(self.path[1:])
+            self.send_response(200)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+    server = http.server.ThreadingHTTPServer(("", 0), Here)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stun = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    stun.bind(("", 0))
+
+    def packets():
+        while True:
+            stun.recvfrom(2048)
+            got.append("udp")
+    threading.Thread(target=packets, daemon=True).start()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # sends nothing: which address it would send from
+            own = s.getsockname()[0]
+        except OSError:
+            own = "127.0.0.1"
+    hosts = {"loopback": "127.0.0.1", "own": own, "name": socket.gethostname().split(".")[0] + ".local"}
+    port = stun.getsockname()[1]
+    state = TMP / f"state-{kind}"
+    (state / "tmp").mkdir(parents=True, exist_ok=True)
+    page = state / "tmp/page.html"
+    page.write_text("<script>"
+                    + "".join(f"fetch('http://{h}:{server.server_port}/{k}', {{mode: 'no-cors'}}).catch(() => 0);" for k, h in hosts.items())
+                    + f"const p = new RTCPeerConnection({{iceServers: [{{urls: ['stun:127.0.0.1:{port}', 'stun:{own}:{port}']}}]}});"
+                    + "p.createDataChannel('x'); p.createOffer().then(o => p.setLocalDescription(o)); console.log('the page ran');</script>")
+
+    def run(way, enough, *command, **env):
+        """What came, and whether the page ran: until ENOUGH came, else for 4 s after the page did what it does."""
+        got.clear()
+        cmd = (f"'{exe}' --headless --no-sandbox --use-mock-keychain --enable-logging=stderr --user-data-dir='{state}/tmp/{way}'"
+               f" 'file://{page}'")
+        log = TMP / f"engine-{kind}-{way}.log"
+        p = subprocess.Popen([*command, *([] if env else [cmd])], env={**os.environ, "APKSIM_HOME": str(state), **{k: cmd for k in env}},
+                             stdout=log.open("w"), stderr=subprocess.STDOUT, start_new_session=True)
+        ran, end = None, time.monotonic() + 40
+        while p.poll() is None and time.monotonic() < (ran + 4 if ran else end) and not enough <= set(got):
+            if not ran and "the page ran" in log.read_text(errors="replace"):
+                ran = time.monotonic()
+            time.sleep(0.05)
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.wait()
+        return set(got), ran
+    out, _ = run("outside", {"loopback", "udp"}, "/bin/bash", "-c")
+    assert {"loopback", "udp"} <= out, f"the {kind} engine outside the sandbox: {out}"
+    inside, ran = run("inside", {"all of it"}, APKSIM, "--no-network", APK, APKSIM_SANDBOX_TEST=True)
+    assert not inside, f"the {kind} engine under --no-network reached: {inside}"
+    print(f"PASS --no-network, the {kind} engine started by the app itself: {'its page ran and' if ran else 'it does not start;'} nothing came"
+          f" ({', '.join(sorted(out))} outside it)")
+
+
 def main():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     port = server.server_port
     base = f"http://127.0.0.1:{port}"
     try:
-        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: tab(base))
+        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: tab(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
     finally:
         for p in Instance.all:
             if p.proc.poll() is None:
                 p.proc.kill()
+        subprocess.run([APKSIM, "--stop-standbys"], env={**os.environ, "APKSIM_HOME": str(TMP / "state4")}, capture_output=True)
     print("browser-check: all passed")
 
 

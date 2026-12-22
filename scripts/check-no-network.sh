@@ -9,7 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 T="$(cd "$(mktemp -d)" && pwd -P)"
 SERVERS=""
-trap '{ kill $SERVERS; wait; } 2>/dev/null || true; rm -rf "$T"' EXIT
+B="$(mktemp -d /private/tmp/com.google.chrome.for.testing.XXXXXX)"  # as a browser names its own (short: a socket's path)
+trap '{ kill $SERVERS; wait; } 2>/dev/null || true; rm -rf "$T" "$B"' EXIT
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=1; }
@@ -18,6 +19,7 @@ INST="$T/apksim-9.9.9"
 mkdir -p "$INST/scripts" "$INST/work/runtime/lib" "$INST/work/lib" "$T/home" "$T/tmp" "$T/jdk/bin" "$T/links"
 cp apksim "$INST/"; cp scripts/use.sh scripts/launch-config.sh "$INST/scripts/"
 printf '#!/bin/sh\n' > "$INST/work/runtime/apksim-client"; chmod +x "$INST/work/runtime/apksim-client"
+if [[ -x work/runtime/apksim-browser ]]; then cp work/runtime/apksim-browser "$INST/work/runtime/"; else echo "skip browser-helper (scripts/build-native.sh)"; fi
 : > "$INST/work/runtime/lib/stand-in.jar"; : > "$INST/work/apksim.jar"; : > "$T/app.apk"
 clang -O1 -Wall -Werror -o "$T/jdk/bin/java" scripts/no-network-probe.c
 clang -O2 -dynamiclib -o "$INST/work/runtime/libloopback.dylib" native/loopback.c
@@ -26,9 +28,12 @@ ln -s "$T/jdk" "$T/links/current"; ln -s ../links/current/bin/java "$T/links/jav
 "$T/jdk/bin/java" serve "$T/port" & SERVERS=$!
 for _ in $(seq 100); do [[ -s "$T/port" ]] && break; sleep 0.1; done
 P="$(cat "$T/port")"
-python3 - "$T/u.sock" <<'PY' &
+python3 - "$B/SingletonSocket" "$T/u.sock" <<'PY' &
 import socket, sys, time
-s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(64); time.sleep(300)
+all = []
+for path in sys.argv[1:]:
+    s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(64); all.append(s)
+time.sleep(300)
 PY
 SERVERS="$SERVERS $!"
 for _ in $(seq 100); do [[ -S "$T/u.sock" ]] && break; sleep 0.1; done
@@ -59,6 +64,12 @@ lan-tool tool lan4 $P
 loopback-tool tool 127.0.0.1 $P
 own-name name own
 resolver-socket unix /private/var/run/mDNSResponder
+resolver-service mach com.apple.dnssd.service
+download-service mach com.apple.nsurlsessiond
+signin-service mach com.apple.SafariLaunchAgent
+open-elsewhere may lsopen
+browser-helper browser $INST/work/runtime/apksim-browser
+browser-socket unix $B/SingletonSocket
 no-curl flag -Dapksim.noCurl=true
 loopback-only flag -Dapksim.loopbackOnly=true
 TRIES
@@ -74,16 +85,20 @@ run() {
 # expect WAY OUTPUT LABEL ANSWER
 expect() {
   local got; got="$(sed -n "s/^$3: //p" <<< "$2")"
-  if [[ "$got" == none ]]; then echo "skip $1: $3 (this Mac has no such address)"
+  if [[ "$got" == none ]]; then echo "skip $1: $3 (none here)"
   elif [[ "$got" == "$4" ]]; then ok "$1: $3 $4"
   else bad "$1: $3 is '${got:-no answer}', wanted '$4'"; fi
 }
 LOOPBACK="loopback-tcp loopback-tcp6 loopback-mapped loopback-connectx loopback-udp loopback-udp6 loopback-name unix-socket"
 LAN="lan-tcp lan-tcp6 lan-mapped lan-connectx lan-connectx6 lan-unspec lan-udp lan-udp6 lan-sendmsg lan-oddto lan-oddmsg out-oddto out-oddmsg lan-tool"
+# What fetches an address for the app from outside the sandbox: a service of the Mac's, a program that LaunchServices
+# starts (`open URL`, the Mac's browser), the instance's own browser.
+OUTSIDE="resolver-socket resolver-service download-service signin-service open-elsewhere browser-helper"
 
 # Without the option the same tries get through, so a refusal below is the option's doing.
 out="$(run -- "$T/app.apk")"
-for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-oddto lan-oddmsg lan-tool loopback-tool resolver-socket; do expect "no option" "$out" "$L" ok; done
+for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-oddto lan-oddmsg lan-tool loopback-tool $OUTSIDE; do expect "no option" "$out" "$L" ok; done
+expect "no option" "$out" browser-socket refused  # another instance's browser: nobody's
 # Whether this Mac's own .local name resolves at all depends on the network it is on.
 OWN="$(sed -n 's/^own-name: //p' <<< "$out")"
 [[ "$OWN" == ok ]] || echo "skip own-name (it does not resolve here without the option either)"
@@ -105,7 +120,7 @@ for W in cold standby refill link beam; do
   # A beamed instance has no loopback and no socket but the resolver's of its own (docs/beam.md "The beam sandbox").
   if [[ "$W" == beam ]]; then for L in loopback-tcp loopback-tcp6 unix-socket; do expect "$W" "$out" "$L" refused; done
   else for L in $LOOPBACK; do expect "$W" "$out" "$L" ok; done; fi
-  for L in $LAN loopback-tool resolver-socket; do expect "$W" "$out" "$L" refused; done
+  for L in $LAN loopback-tool $OUTSIDE browser-socket; do expect "$W" "$out" "$L" refused; done
   # curl is one of those programs, so the JVM fetches an APK from a URL on loopback itself.
   expect "$W" "$out" no-curl ok
   expect "$W" "$out" loopback-only ok

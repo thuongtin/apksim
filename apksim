@@ -579,6 +579,8 @@ if [[ "${1:-}" == --spawn-standby ]]; then
   if [[ "$FLAGS" == *m* ]]; then export APKSIM_CRAWL_MEM=1; else unset APKSIM_CRAWL_MEM; fi
   # A standby always maps device paths: one launch's APKSIM_DEVICE_PATHS=0 (cold, below) must not reach later launches.
   unset APKSIM_DEVICE_PATHS
+  # Nor one launch's proxy: a launch that sets none would get it from its standby.
+  unset APKSIM_BROWSER_PROXY
   exec "$CLIENT" detach "$SOCK.log" "$ROOT/apksim" "${ARGS[@]}"
 fi
 if [[ "${1:-}" == --stop-standbys ]]; then
@@ -1454,7 +1456,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
   for P in "${RR%%/Caskroom/*}" /opt/homebrew /usr/local /Applications; do
     [[ -d "$P" && "$P" != "$RR" && "$P" != *[\"\\]* ]] && KEEP_OUT="$KEEP_OUT (subpath \"$(cd "$P" && pwd -P)\")"
   done
-  RSQ="$(mkdir -p "$STATE" && cd "$STATE" && pwd -P | sed 's/[][\\.*^$()+?{}|]/\\&/g')"
+  RS="$(mkdir -p "$STATE" && cd "$STATE" && pwd -P)"
+  RSQ="$(printf '%s' "$RS" | sed 's/[][\\.*^$()+?{}|]/\\&/g')"
   RRQ="$(printf '%s' "$RR" | sed 's/[][\\.*^$()+?{}|]/\\&/g')"
   RTQ="$(printf '%s' "$RT" | sed 's/[][\\.*^$()+?{}|]/\\&/g')"
   X12="$(printf '[0-9a-f]%.0s' 1 2 3 4 5 6 7 8 9 10 11 12)"
@@ -1483,10 +1486,12 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
   # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
   # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
   # browser's cookies in $STATE/browser, which the rules above close to every app. Not under --no-network, which would
-  # be no limit then, nor for a beamed app.
-  if [[ -z "${NO_NET:-}${APKSIM_BEAM_SANDBOX:-}" && "$RR" != *[\"\\]* ]]; then
+  # be no limit then, nor for a beamed app. The Mach name is nobody's: that this sandbox refuses it is how the program
+  # knows the state folder it is told is this launch's own (browser.m "profileFolder").
+  if [[ -z "${NO_NET:-}${APKSIM_BEAM_SANDBOX:-}" && "$RR$RS" != *[\"\\]* ]]; then
     PROFILE="$PROFILE
-(allow process-exec (with no-sandbox) (literal \"$RR/work/runtime/apksim-browser\"))"
+(allow process-exec (with no-sandbox) (literal \"$RR/work/runtime/apksim-browser\"))
+(deny mach-lookup (global-name \"dev.apksim.state:$RS\"))"
   fi
   # The control token may be kept in one of those folders (~/.config): that one file is readable. A warm launch's
   # standby has the profile it was started with, so there such a file stops the launch with a line saying so.
@@ -1533,7 +1538,7 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     # Signals only to itself: not even its own sandbox, which every warm beamed instance shares (each spawns the next
     # standby inside its own), so one site's app could otherwise end another's session. No pasteboard (the Mac's clipboard, even through
     # native code or reflection past SimWindow's own check).
-    RS="$(cd "$STATE" && pwd -P)"; RR="$(cd "$ROOT" && pwd -P)"; RL="$(cd "$LIBDIR" && pwd -P)"
+    RR="$(cd "$ROOT" && pwd -P)"; RL="$(cd "$LIBDIR" && pwd -P)"
     RJ="$(cd "$(dirname "$JAVA")/.." && pwd -P)"; RH="$(cd "$HOME" && pwd -P)"
     # The checkout's own work/ too, which is the state folder unless APKSIM_HOME moves it (beam-check.py does): its
     # sign-ins, app data, scratch and serve's and the agent's files were readable through the apksim folder's rule.
@@ -1578,11 +1583,18 @@ ${BEAM_LB_RULES}(deny network-outbound (remote unix-socket))
   if [[ -n "${NO_NET:-}" ]]; then
     # No names either: the Mac's resolver looks them up outside the sandbox, over a local socket or a Mach service, and
     # a lookup alone carries data out. /etc/hosts (localhost) needs neither. After the beam rules, which allow the
-    # resolver's socket (later rules win).
+    # resolver's socket (later rules win). Nor what fetches an address for the app outside the sandbox: another program
+    # opened through LaunchServices (`open URL` is the Mac's browser), the system's sign-in sheet, a background download.
     PROFILE="$PROFILE
 (deny network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")) (remote ip \"localhost:53\"))
-(deny mach-lookup (global-name \"com.apple.dnssd.service\"))"
+(deny lsopen)
+(deny mach-lookup (global-name \"com.apple.dnssd.service\") (global-name \"com.apple.SafariLaunchAgent\") (global-name \"com.apple.nsurlsessiond\"))"
   fi
+  # Another instance's browser engine takes pages to open on a socket in the temp folder (Chromium's SingletonSocket),
+  # and would open them with that instance's cookies, network and proxy. Last: the rules above allow local sockets.
+  PROFILE="$PROFILE
+(deny file-read* file-write* (regex #\"/\\.?com\\.google\\.chrome\\.for\\.testing\\.[^/]+(/|\$)\"))
+(deny network-outbound (remote unix-socket (path-regex #\"/\\.?com\\.google\\.chrome\\.for\\.testing\\.[^/]+/\")))"
   SANDBOX=(sandbox-exec -p "$PROFILE")
 fi
 # Fail closed: a beamed instance runs in the beam profile or inside one, never otherwise (not on Linux either, which

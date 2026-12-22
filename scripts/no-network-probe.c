@@ -6,7 +6,9 @@
 // Ways: connect, connectx, unspec (connect() with the family left out, which macOS reads as IPv4 on a TCP socket),
 // sendto, sendmsg, oddto and oddmsg (the same two, from a socket bound to this Mac's own address, with a family that is
 // not IPv4's: macOS sends to the IPv4 address in it all the same), name (getaddrinfo), unix, tool (nc, one of the Mac's
-// own programs, as a child), and flag (whether the JVM got the argument TARGET: "ok" or "missing"). Targets: an address,
+// own programs, as a child), mach (a service of the Mac's, by name: what it does is outside the sandbox), may (whether the
+// sandbox allows the operation TARGET, asked and not done), browser (whether the helper TARGET, an instance's own
+// browser, may run outside the sandbox), and flag (whether the JVM got the argument TARGET: "ok" or "missing"). Targets: an address,
 // "lan4"/"lan6" (this Mac's own address on a network), "map4" (lan4 as ::ffff:a.b.c.d) or, for name, a host name ("own":
 // this Mac's .local name).
 //
@@ -19,6 +21,7 @@
 #include <mach-o/dyld.h>
 #include <net/if.h>
 #include <netdb.h>
+#include <servers/bootstrap.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +32,7 @@
 #include <unistd.h>
 
 extern char **environ;
+extern int sandbox_check(pid_t pid, const char *operation, int type, ...);  // 0: allowed
 
 // The Mac's own address on a network ([family]), as it would be named by another machine. 0: none.
 static int own_address(int family, char *out, size_t size) {
@@ -81,9 +85,28 @@ static const char *child(char *const argv[]) {
   return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? "ok" : "refused";
 }
 
+// The helper says so itself when the sandbox came with it (native/browser.m, BOXED).
+static const char *browser(const char *helper) {
+  char cmd[PATH_MAX + 40], line[512];
+  const char *r = "none";
+  if (access(helper, X_OK) != 0) return r;
+  snprintf(cmd, sizeof cmd, "'%s' status 2>&1", helper);
+  FILE *f = popen(cmd, "r");
+  while (f && fgets(line, sizeof line, f)) r = strstr(line, "sandbox has no browser") ? "refused" : "ok";
+  if (f) pclose(f);
+  return r;
+}
+
 static const char *try(const char *way, const char *target, int port) {
   struct sockaddr_storage s;
   char ip[128];
+  if (!strcmp(way, "browser")) return browser(target);
+  if (!strcmp(way, "may")) return sandbox_check(getpid(), target, 0) ? "refused" : "ok";
+  if (!strcmp(way, "mach")) {
+    mach_port_t service;
+    kern_return_t e = bootstrap_look_up(bootstrap_port, target, &service);
+    return e == KERN_SUCCESS ? "ok" : e == BOOTSTRAP_NOT_PRIVILEGED ? "refused" : "none";
+  }
   if (!strcmp(way, "name")) {
     char own[256];
     if (!strcmp(target, "own")) {

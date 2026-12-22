@@ -11,8 +11,9 @@
 //
 // One JSON object per line. In: {"cmd":"open","id":N,"url":U,"schemes":[S...],"hosts":[H...]}, {"cmd":"take","id":N},
 // {"cmd":"pass","id":N}, {"cmd":"front","id":N}, {"cmd":"close","id":N}; end of input quits the browser. Out:
-// {"ev":"ready"}, {"ev":"opened","id":N}, {"ev":"candidate","id":N,"url":U}, {"ev":"closed","id":N[,"why":W]},
-// {"ev":"gone"}, {"ev":"failed","why":W}. There is no way to ask for a page's picture or text.
+// {"ev":"ready"}, {"ev":"opened","id":N}, {"ev":"candidate","id":N,"url":U[,"from":U]}, {"ev":"closed","id":N[,"why":W]},
+// {"ev":"gone"}, {"ev":"failed","why":W}. ("from": the page it leaves, when that is on the same host; no query.) There is
+// no way to ask for a page's picture or text.
 // No address is ever written to stderr: they carry sign-in codes.
 #import <AppKit/AppKit.h>
 #include <errno.h>
@@ -30,7 +31,7 @@
 // libsystem_sandbox: whether a process's sandbox refuses an operation (0: allowed). NULL operation: whether it has one.
 extern int sandbox_check(pid_t pid, const char *operation, int type, ...);
 extern const int SANDBOX_CHECK_NO_REPORT;
-enum { FILTER_NONE = 0, FILTER_PATH = 1 };
+enum { FILTER_NONE = 0, FILTER_GLOBAL_NAME = 2 };
 
 static NSString *const BOXED = @"this instance's sandbox has no browser (--no-network, or a beamed app)";
 static dispatch_queue_t queue;  // everything below but the two reader threads runs here
@@ -93,19 +94,23 @@ static int folder(int at, const char *name) {
   return openat(at, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 }
 
-// STATE is the caller's word. It is the real one when the caller's own sandbox lets it write there but not in
-// STATE/browser, which only the launcher's profile arranges (the app cannot make such a folder, nor move this one).
+// STATE is the caller's word. The launcher's profile, which the app cannot change, says which one is the caller's: it
+// refuses the Mach name made of that folder's real path, and allows any other. (Not by asking what the caller may write:
+// a path's answer changes with what the app puts there between two questions.) The launcher has the path as it was typed,
+// links resolved: on a disk that ignores case that may not be how the folder is spelled, so STATE's own spelling counts too.
 static NSString *profileFolder(NSString *state, NSString *package, NSString *slot, NSString *ident, pid_t caller, int *lock) {
   char real[PATH_MAX];
   if (![state hasPrefix:@"/"] || !realpath(state.fileSystemRepresentation, real)) die(@"no such state folder");
   NSString *top = [@(real) stringByAppendingPathComponent:@"browser"];
   if (caller <= 1) die(@"the instance has gone");  // its parent, not sandboxed, would answer the checks below
   if (sandbox_check(caller, NULL, FILTER_NONE | SANDBOX_CHECK_NO_REPORT)) {
-    // (Asked about folders that exist: a path that does not is "refused" whatever the rules say.)
-    int f = FILTER_PATH | SANDBOX_CHECK_NO_REPORT;
-    BOOL its = sandbox_check(caller, "file-write-create", f, real) == 0 && (mkdir(top.fileSystemRepresentation, 0700) == 0 || errno == EEXIST)
-        && sandbox_check(caller, "file-write-create", f, top.fileSystemRepresentation) != 0;
-    if (!its) die(@"not this instance's state folder");
+    int f = FILTER_GLOBAL_NAME | SANDBOX_CHECK_NO_REPORT;
+    BOOL its = NO;
+    for (NSString *path in @[@(real), state]) {
+      its |= sandbox_check(caller, "mach-lookup", f, [@"dev.apksim.state:" stringByAppendingString:path].UTF8String) != 0;
+    }
+    // The empty one is asked too: a sandbox that refuses every name says nothing about this folder.
+    if (!its || sandbox_check(caller, "mach-lookup", f, "dev.apksim.state:") != 0) die(@"not this instance's state folder");
   }
   int s = open(real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   int b = s < 0 ? -1 : folder(s, "browser"), p = b < 0 ? -1 : folder(b, package.UTF8String);
@@ -164,6 +169,7 @@ static NSMutableDictionary<NSNumber *, void (^)(NSDictionary *)> *answers;
   NSString *target, *session;
   NSString *start;      // the address asked for: never a redirect back to the app
   BOOL started;         // its request was seen, and `start` is as the browser writes it
+  NSString *at;         // the web page it shows, or the one asked for before it shows any
   NSArray *schemes, *hosts;
   NSString *paused, *pausedSession;  // the request held while the caller is asked
 }
@@ -198,14 +204,18 @@ static void call(NSString *method, NSDictionary *params, NSString *session, void
 static BOOL startsWithPackage(NSString *url);
 static NSString *package;
 
+static BOOL web(NSString *url) {
+  NSString *scheme = [url componentsSeparatedByString:@":"].firstObject.lowercaseString;
+  return [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
+}
+
 // Whether the caller may be asked about URL: a scheme or host of its own, or an intent: link that names its package.
 static BOOL candidate(Page *p, NSString *url) {
   if (p->ident == 0 || [ended containsObject:@(p->ident)]) return NO;
   NSURLComponents *u = [NSURLComponents componentsWithString:url];
   NSString *scheme = [url componentsSeparatedByString:@":"].firstObject.lowercaseString;
   if ([scheme isEqualToString:@"intent"] || [scheme isEqualToString:@"android-app"]) return startsWithPackage(url);
-  BOOL web = [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
-  if (!web) return [p->schemes containsObject:scheme];
+  if (!web(url)) return [p->schemes containsObject:scheme];
   NSString *host = u.host.lowercaseString;
   if (!host || [url isEqualToString:p->start]) return NO;
   NSString *withPort = u.port ? [NSString stringWithFormat:@"%@:%@", host, u.port] : host;
@@ -230,10 +240,21 @@ static void end(Page *p) {
   say(@{@"ev": @"closed", @"id": @(p->ident)});
 }
 
+// The page P leaves for URL when both are on one host, without its query: a phone's Chrome stays on a site that the app
+// takes links to, and the caller knows whether the app takes both.
+static NSString *sameHost(Page *p, NSString *url) {
+  NSURLComponents *from = p->at ? [NSURLComponents componentsWithString:p->at] : nil;
+  NSString *host = [NSURLComponents componentsWithString:url].host;
+  if (!host || [from.host caseInsensitiveCompare:host] != NSOrderedSame) return nil;
+  from.query = from.fragment = from.user = from.password = nil;
+  return from.string;
+}
+
 static void ask(Page *p, NSString *url, NSString *request) {
   if (p->paused) call(@"Fetch.failRequest", @{@"requestId": p->paused, @"errorReason": @"Aborted"}, p->session, nil);
   p->paused = request;
-  say(@{@"ev": @"candidate", @"id": @(p->ident), @"url": url});
+  NSString *from = web(url) ? sameHost(p, url) : nil;
+  say(from ? @{@"ev": @"candidate", @"id": @(p->ident), @"url": url, @"from": from} : @{@"ev": @"candidate", @"id": @(p->ident), @"url": url});
 }
 
 static Page *pageOf(NSString *session) {
@@ -310,9 +331,8 @@ static void event(NSString *method, NSDictionary *a, NSString *session) {
       for (NSDictionary *h in a[@"responseHeaders"]) {
         if ([[h[@"name"] lowercaseString] isEqual:@"location"]) {
           NSString *to = h[@"value"];
-          NSString *scheme = [to componentsSeparatedByString:@":"].firstObject.lowercaseString;
           // Web addresses become a request of their own; relative ones are.
-          if ([to containsString:@":"] && ![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"] && candidate(p, to)) return ask(p, to, request);
+          if ([to containsString:@":"] && !web(to) && candidate(p, to)) return ask(p, to, request);
         }
       }
     }
@@ -320,8 +340,12 @@ static void event(NSString *method, NSDictionary *a, NSString *session) {
   } else if ([method isEqualToString:@"Page.frameRequestedNavigation"]) {
     // A link or a script going to the app's scheme: no request is made for it.
     Page *p = pageOf(session);
-    NSString *url = a[@"url"], *scheme = [url componentsSeparatedByString:@":"].firstObject.lowercaseString;
-    if (p && [a[@"frameId"] isEqual:p->target] && ![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"] && candidate(p, url)) ask(p, url, nil);
+    NSString *url = a[@"url"];
+    if (p && [a[@"frameId"] isEqual:p->target] && !web(url) && candidate(p, url)) ask(p, url, nil);
+  } else if ([method isEqualToString:@"Page.frameNavigated"]) {
+    Page *p = pageOf(session);
+    NSString *url = a[@"frame"][@"url"];
+    if (p && !a[@"frame"][@"parentId"] && web(url)) p->at = url;
   }
 }
 
@@ -353,14 +377,13 @@ static void command(NSDictionary *c) {
   long ident = [c[@"id"] respondsToSelector:@selector(longValue)] ? [c[@"id"] longValue] : 0;
   if ([cmd isEqual:@"open"]) {
     NSString *url = [c[@"url"] isKindOfClass:NSString.class] ? c[@"url"] : @"";
-    NSString *scheme = [NSURLComponents componentsWithString:url].scheme.lowercaseString;
-    if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) {
+    if (!web(url)) {
       say(@{@"ev": @"closed", @"id": @(ident), @"why": @"not an http(s) address"});
       return;
     }
     Page *p = [Page new];
     p->ident = ident;
-    p->start = url;
+    p->start = p->at = url;
     p->schemes = strings(c[@"schemes"]);
     p->hosts = strings(c[@"hosts"]);
     latest = ident;
@@ -537,6 +560,8 @@ int main(int argc, char **argv) {
     loose = [NSMutableDictionary dictionary];
     dispatch_async(queue, ^{
       start(exe, args);
+      // No downloads: a page could otherwise write any file into the user's Downloads folder, which the app's sandbox closes.
+      call(@"Browser.setDownloadBehavior", @{@"behavior": @"deny"}, nil, nil);
       call(@"Target.setDiscoverTargets", @{@"discover": @YES, @"filter": @[@{@"type": @"page"}]}, nil, nil);
       // The windows a page opens, held until their redirects are watched.
       call(@"Target.setAutoAttach", @{@"autoAttach": @YES, @"waitForDebuggerOnStart": @YES, @"flatten": @YES, @"filter": @[@{@"type": @"page"}]}, nil, ^(NSDictionary *m) {

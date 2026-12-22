@@ -12,7 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Predicate;
+import java.util.function.BiPredicate;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -73,7 +73,7 @@ public final class InstanceBrowser {
       if (web(u)) hosts.add(u.getPort() < 0 ? lower(u.getHost()) : lower(u.getHost()) + ":" + u.getPort());
       else schemes.add(lower(u.getScheme()));
     }
-    return open(url, schemes, hosts, u -> wanted.stream().anyMatch(w -> same(w, u)), callback);
+    return open(url, schemes, hosts, (from, u) -> wanted.stream().anyMatch(w -> same(w, u)), callback);
   }
 
   private static boolean same(Uri wanted, Uri u) {
@@ -111,12 +111,12 @@ public final class InstanceBrowser {
     final String url;
     final List<String> schemes;
     final List<String> hosts;
-    final Predicate<Uri> takes;
+    final BiPredicate<Uri, Uri> takes;
     final Callback callback;
     /** The helper has it: when it goes, so did the page. Before that (it was just ending) another helper gets it. */
     boolean shown;
 
-    Page(long id, String url, List<String> schemes, List<String> hosts, Predicate<Uri> takes, Callback callback) {
+    Page(long id, String url, List<String> schemes, List<String> hosts, BiPredicate<Uri, Uri> takes, Callback callback) {
       this.id = id;
       this.url = url;
       this.schemes = schemes;
@@ -142,9 +142,10 @@ public final class InstanceBrowser {
   /**
    * As the public one, for addresses only TAKES knows (the app's intent filters). SCHEMES (custom ones) and HOSTS
    * ({@code host}, {@code host:port}, {@code *.host}, for http and https) say which navigations it is asked about, on
-   * the main thread; the page waits meanwhile, and goes on to an address it refuses.
+   * the main thread: the page it leaves, when that is on the same host (else null), and the address. The page waits
+   * meanwhile, and goes on to an address it refuses.
    */
-  static Request open(String url, List<String> schemes, List<String> hosts, Predicate<Uri> takes, Callback callback) {
+  static Request open(String url, List<String> schemes, List<String> hosts, BiPredicate<Uri, Uri> takes, Callback callback) {
     synchronized (LOCK) {
       Page p = new Page(++lastId, url, schemes, hosts, takes, callback);
       pages.put(p.id, p);
@@ -157,17 +158,23 @@ public final class InstanceBrowser {
   /** Brings the browser's window to the front; false when no page is open. */
   static boolean front() {
     synchronized (LOCK) {
-      if (pages.isEmpty() || toHelper == null) return false;
-      send("front", lastId);
+      Page last = last();
+      if (last == null || toHelper == null) return false;
+      send("front", last.id);
       return true;
     }
+  }
+
+  private static Page last() {
+    Page last = null;
+    for (Page p : pages.values()) last = p;
+    return last;
   }
 
   /** Closes the page opened last. */
   static void closeLast() {
     synchronized (LOCK) {
-      Page last = null;
-      for (Page p : pages.values()) last = p;
+      Page last = last();
       if (last != null && toHelper != null) send("close", last.id);
     }
   }
@@ -286,7 +293,8 @@ public final class InstanceBrowser {
           }
           case "candidate" -> {
             Uri to = Uri.parse(o.getString("url"));
-            main(() -> decide(id, to));
+            Uri from = o.has("from") ? Uri.parse(o.getString("from")) : null;
+            main(() -> decide(id, from, to));
           }
           case "closed" -> end(id, new Result(o.has("why") ? Status.UNAVAILABLE : Status.CANCELLED, null, o.optString("why", null)));
           case "failed" -> failed = o.optString("why");
@@ -323,13 +331,13 @@ public final class InstanceBrowser {
   }
 
   /** On the main thread: is this address the app's? */
-  private static void decide(long id, Uri to) {
+  private static void decide(long id, Uri from, Uri to) {
     Page p;
     synchronized (LOCK) {
       p = pages.get(id);
     }
     if (p == null) return;
-    boolean take = p.takes.test(to);
+    boolean take = p.takes.test(from, to);
     synchronized (LOCK) {
       if (!pages.containsKey(id)) return;
       if (toHelper != null) send(take ? "take" : "pass", id);

@@ -254,7 +254,7 @@ final class DeviceControls {
   /**
    * A link the app opens outside itself: a web link goes to the instance's own browser ({@link InstanceBrowser}), or to
    * the Mac's when its engine is not installed; a mail link to the Mac's mail app. Other schemes stay ignored (they
-   * could launch arbitrary Mac apps).
+   * could launch arbitrary Mac apps). Under {@code --no-network} neither: a browser or a mail app is outside that limit.
    */
   boolean openOnHost(Intent intent) {
     if (Intent.ACTION_CHOOSER.equals(intent.getAction())) {
@@ -267,8 +267,9 @@ final class DeviceControls {
     String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
     boolean web = scheme.equals("http") || scheme.equals("https");
     if (!web && !scheme.equals("mailto")) return false;
-    boolean window = HostOs.MAC && !SimWindow.isHeadless();
-    if (web && ownBrowser()) {
+    boolean noNetwork = Boolean.getBoolean("apksim.loopbackOnly");
+    boolean window = HostOs.MAC && !SimWindow.isHeadless() && !noNetwork;  // one that may open something on the Mac
+    if (web && ownBrowser() && !noNetwork) {
       String no = InstanceBrowser.unavailableReason();
       if (no == null) {
         openInBrowser(uri, null);
@@ -287,6 +288,11 @@ final class DeviceControls {
     if (web && (!window || redirect != null) && HostLinks.offer(uri.toString(), redirect == null ? null : redirect.toString())) {
       System.err.println("[apksim] link handed to the watching tab: " + uri.getScheme() + "://" + uri.getAuthority()
           + (redirect != null ? " (a sign-in, back to " + redirect.getScheme() + "://)" : ""));
+      return true;
+    }
+    if (noNetwork) {
+      System.err.println("[apksim] link not opened: --no-network, and a browser or a mail app would go around it ("
+          + scheme + ":" + (web ? "//" + uri.getAuthority() : "...") + ")");
       return true;
     }
     if (!window) return false;
@@ -337,7 +343,7 @@ final class DeviceControls {
     linksTaken(schemes, hosts);
     System.err.println("[apksim] opened in this instance's browser: " + uri.getScheme() + "://" + uri.getAuthority());
     browserPages++;
-    InstanceBrowser.open(uri.toString(), List.copyOf(schemes), List.copyOf(hosts), to -> fromBrowser(to) != null, r -> {
+    InstanceBrowser.open(uri.toString(), List.copyOf(schemes), List.copyOf(hosts), this::takesFromBrowser, r -> {
       browserPages--;
       switch (r.status()) {
         case REDIRECT -> {
@@ -345,7 +351,9 @@ final class DeviceControls {
           System.err.println("[apksim] the browser went back to the app: " + r.redirect().getScheme() + ":... in " + back.getComponent().getClassName());
           // The new activity comes first and the stack is arranged with it: shown again before that, the one below would
           // resume and take the sign-in for cancelled (AppAuth's does).
-          if ("browser".equals(hiddenBy)) hiddenBy = null;
+          // Whatever hides the app by now (`home` after the page opened, `lock`): a link's activity comes to the front.
+          // (Under apksim os the shell says what is in front.)
+          if (!SystemLink.linked()) hiddenBy = null;
           AgentEvents.note("screen", "resume");
           ActivityController<? extends Activity> top = stack.peek();
           Crashes.app(() -> {
@@ -361,6 +369,17 @@ final class DeviceControls {
     });
     // At once: when the activity that opened the link finishes next, the one below stays stopped, as it does on a phone.
     if (!SystemLink.linked() && hiddenBy == null) hide("browser");
+  }
+
+  /**
+   * Whether an address goes to the app. Not from a page on the same host that the app takes too: the user chose to be
+   * on that site in the browser, and Chrome stays there (ExternalNavigationHandler.shouldStayWithinHost).
+   */
+  private boolean takesFromBrowser(Uri from, Uri to) {
+    Intent back = fromBrowser(to);
+    if (back == null || from == null) return back != null;
+    Intent there = fromBrowser(from);
+    return there == null || !back.getComponent().equals(there.getComponent());
   }
 
   /** The app's intent for an address its page in the browser goes to, as Chrome would send it; null when it has none. */

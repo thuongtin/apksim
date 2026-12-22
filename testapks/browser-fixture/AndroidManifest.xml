@@ -10,7 +10,7 @@
       </intent-filter>
     </activity>
     <!-- What the check drives the app with: fixture-do://visit?u=URL, ://chrome?u=URL (in Chrome by name), ://signin?idp=BASE&back=REDIRECT, ://result?u=URL;
-         leave=1 finishes every activity once the page is open. -->
+         leave=1 finishes every activity once the page is open; hold=1 has the sign-in take its time. -->
     <activity android:name=".Do" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>
@@ -31,6 +31,13 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="https" android:host="app.example.test" android:pathPrefix="/signed-in"/>
+      </intent-filter>
+      <!-- A part of a site that the browser can load (through the check's proxy). -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="http" android:host="fixture.test" android:pathPrefix="/app/"/>
       </intent-filter>
       <!-- Any host that ends so, a dot before it or not. -->
       <intent-filter>
