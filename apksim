@@ -173,7 +173,10 @@ pass_env() {  # WHERE, NAME or NAME=VALUE: added to PASS_ENVS, or exit 2
   if [[ "$2" == "$n" ]] && ! app_env_ok "$n" && grep -qE "(^|[^A-Za-z0-9_\$-])$n(\+?=|\[| in )" "$ROOT/apksim"; then
     echo "$1: the launcher uses the name $n itself: give the value, --env $n=VALUE" >&2; exit 2
   fi
-  PASS_ENVS+=("$2")
+  # The last --env of a name decides: `--env NAME` after a saved `--env NAME=VALUE` is the shell's value.
+  local p kept=()
+  for p in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "${p%%=*}" == "$n" ]] || kept+=("$p"); done
+  PASS_ENVS=("${kept[@]+"${kept[@]}"}" "$2")
 }
 # Puts the filter in front of ENVP, the `env` command that starts the JVM: `-u NAME` for each variable not listed above and
 # not passed on purpose. By name, so no value is on a command line; with env's -u rather than `unset`, which cannot
@@ -1218,7 +1221,8 @@ if [[ -n "${APKSIM_PASS_ENV:-}" && -z "$STANDBY_SOCK" && -z "${APKSIM_BEAM_SANDB
   IFS=$', \t\n' read -r -d '' -a PASS_NAMES <<< "$APKSIM_PASS_ENV" || true
   for N in "${PASS_NAMES[@]+"${PASS_NAMES[@]}"}"; do
     [[ "$N" != *=* ]] || { echo "APKSIM_PASS_ENV takes names, not values: ${N%%=*}" >&2; exit 2; }
-    # (--env NAME=VALUE wins: env takes its own assignments last.)
+    # What --env says of a name wins.
+    for P in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "${P%%=*}" == "$N" ]] && continue 2; done
     pass_env APKSIM_PASS_ENV "$N"
   done
 fi
