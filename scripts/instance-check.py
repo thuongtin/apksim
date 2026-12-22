@@ -405,11 +405,14 @@ def stand_in(tmp):
     for i in (a, b):
         (browser / i / "0" / "window").mkdir(parents=True)
         (browser / i / "0" / "window" / "Cookies").write_text(i)
-    with open(browser / b / ".lock", "w") as held:  # as the browser's helper, until its engine has gone
-        fcntl.flock(held, fcntl.LOCK_EX)
+    with open(browser / b / ".lock-webview", "w") as pages, open(browser / b / ".lock", "w") as window:  # as the helpers of its two engines
+        fcntl.flock(pages, fcntl.LOCK_EX)
+        fcntl.flock(window, fcntl.LOCK_EX)
         p = subprocess.Popen([*t.cmd, "delete", b, "--yes"], env=env, stdout=subprocess.DEVNULL)
         time.sleep(1)
-        check("delete waits for the browser to close", p.poll() is None and (browser / b / "0").exists() and (data / b).exists())
+        window.close()
+        time.sleep(1)
+        check("delete waits for the browser and the WebViews to close", p.poll() is None and (browser / b / "0").exists() and (data / b).exists())
     p.wait(20)
     check("deleted: the instance, its data, what is beside it", p.returncode == 0 and not (home / b).exists() and not (data / b).exists()
           and not (data / f"{b}.device").exists())
