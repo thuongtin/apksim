@@ -128,9 +128,10 @@ The flags (`proxyFlags`) and what each stops:
 Measured with a local proxy, a site, and STUN/TURN traps on loopback: every request, WebSocket and TURN connection was
 in the proxy's log and the traps got 0 packets; the same browser without the flags sent them 7 UDP packets and 2 TCP
 connections. With the proxy stopped: `ERR_PROXY_CONNECTION_FAILED` and 0 hits on the site. `browser-check.sh` holds the
-connections (`lsof` on the browser's processes must show the proxy's address and nothing else) and the dead proxy.
-Chromium's own net log also has a UDP `connect` to `[2001:4860:4860::8888]:443` 2 or 3 times: we take it for its IPv6
-reachability test, which sends nothing (inferred from the source's description, not from a packet capture).
+connections (`lsof` on the browser's processes: TCP to the proxy's address and nowhere else) and the dead proxy. The one
+other socket it allows is a UDP `connect` to `[2001:4860:4860::8888]:443`, which `lsof` sometimes catches and Chromium's
+own net log has 2 or 3 times: we take it for its IPv6 reachability test, which sends nothing (inferred from Chromium's
+source, not from a packet capture).
 
 ## Google and automation
 

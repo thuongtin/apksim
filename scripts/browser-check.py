@@ -339,7 +339,7 @@ def proxied(base, site_port):
             pids = p.browser_pids()
             if pids:
                 out = subprocess.run(["lsof", "-nP", "-a", "-i", "-p", ",".join(pids)], capture_output=True, text=True).stdout
-                seen.update(l.split("->")[1].split(" ")[0] for l in out.splitlines() if "->" in l)
+                seen.update((l.split()[7], l.split("->")[1].split(" ")[0]) for l in out.splitlines() if "->" in l)  # (TCP or UDP, to)
     w = threading.Thread(target=watch, daemon=True)
     w.start()
     assert visit(p, "p1", "http://fixture.test")[3]  # a name only the proxy knows
@@ -367,7 +367,9 @@ def proxied(base, site_port):
     p.wait(r"page was closed")
     stop.set()
     w.join()
-    assert seen == {f"127.0.0.1:{proxy.port}"}, f"connections seen, not only to the proxy: {seen}"
+    # Chromium connects a UDP socket there to learn whether this Mac has IPv6, which sends nothing (browser.md).
+    seen.discard(("UDP", "[2001:4860:4860::8888]:443"))
+    assert seen == {("TCP", f"127.0.0.1:{proxy.port}")}, f"connections seen, not only to the proxy: {seen}"
     p.quit()
     print(f"PASS proxy: {len(proxy.targets)} requests through it, every connection seen was to it, none with it down")
     bad = Instance("badproxy", **home, APKSIM_BROWSER_PROXY="direct://")
