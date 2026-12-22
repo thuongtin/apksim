@@ -7,6 +7,19 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - DEX `const-class` for a primitive emits the wrapper's `TYPE` field. An `ldc` of the descriptor would make
   HotSpot look for a class named e.g. `I`. `primitive-class.dex` exercises a primitive literal passed to
   `Array.newInstance` to make a multidimensional array.
+- The exception table leaves out instructions that cannot throw where a register the handler reads holds something else
+  (`MethodTranslator.uncover`). D8 lets a try range run over them: a `const-wide` of another path between two calls of
+  a synchronized block, where the lock's register is still that path's long. ART takes registers to a handler only from
+  instructions that can throw; the JVM merges them from its whole range, and HotSpot counts `ldc2_w` as able to trap.
+  Its garbage collector then found a local that was both a long and a reference in an interpreted frame and stopped
+  the process: `generateOopMap.cpp: fatal error: Rewriting method not allowed at this stage`, exit 134, in a large app
+  seconds after its first frame. `try-range.dex` stops the old translator the same way. A part between two holes that
+  cannot throw gets no entry (it may be empty bytecode, which the JVM refuses as a range). Methods split into chunks
+  keep registers in arrays, so they never had this. Checked (2026-12-22) with ASM's `BasicVerifier`,
+  taking registers to a handler only from bytecodes HotSpot says can trap: of the app's 193,572 methods it refused 15
+  before (3 a reference and a primitive in one local, 12 a local with no value on one path) and none after.
+  `translate-all.java`: 1,477 of the test app's 34,893 classes changed and 3,336 of the app's 51,163, the ones with
+  such an instruction in a try range.
 - Translated calls to `Thread.getStackTrace()` include ART's native `VMStack.getThreadStackTrace` frame when
   the thread captures its own stack. Some logging libraries index directly into the Android stack to find their
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no
