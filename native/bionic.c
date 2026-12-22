@@ -1414,22 +1414,13 @@ static long s_syscall(long n, long a, long b, long c, long d, long e, long f) {
   return -1;
 }
 static int s_prctl(int o, long a, long b, long c, long d) { return o == 15 ? 0 : (errno = EINVAL, -1); }
+// Only __system_property_get has the optional SDK level: bionic_property_find does not find it.
 static int s_system_property_get(const char *n, char *v) {
   if (n && v && !strcmp(n, "ro.build.version.sdk") && aaudio_enabled()) {
     strcpy(v, "37");
     return 2;
   }
-  if (v) v[0] = 0;
-  return 0;
-}
-// Only __system_property_get exposes the optional SDK override. Property handles are unsupported, as on Linux.
-// The readers take the NULL a caller should not pass them.
-static const void *s_system_property_find(const char *n) { return NULL; }
-static void s_system_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie) {}
-static int s_system_property_read(const void *pi, char *name, char *value) {
-  if (name) name[0] = 0;
-  if (value) value[0] = 0;
-  return 0;
+  return bionic_property_get(n, v);
 }
 static int s_api_level(void) { return 37; }
 static void s_stack_chk_fail(void) {
@@ -1795,8 +1786,8 @@ static const Entry table[] = {
     E("__android_log_print", log_print_thunk), E("__android_log_vprint", s_log_vprint), E("__android_log_write", s_log_write),
     E("__android_log_assert", log_assert_thunk),
     E("android_set_abort_message", s_set_abort_message), E("android_get_device_api_level", s_api_level),
-    E("__system_property_get", s_system_property_get), E("__system_property_find", s_system_property_find),
-    E("__system_property_read_callback", s_system_property_read_callback), E("__system_property_read", s_system_property_read),
+    E("__system_property_get", s_system_property_get), E("__system_property_find", bionic_property_find),
+    E("__system_property_read_callback", bionic_property_read_callback), E("__system_property_read", bionic_property_read),
     E("pthread_mutexattr_init", s_mutexattr_init), E("pthread_mutexattr_destroy", s_mutexattr_destroy),
     E("pthread_mutexattr_settype", s_mutexattr_settype), E("pthread_mutexattr_gettype", s_mutexattr_gettype),
     E("pthread_mutexattr_setprotocol", s_mutexattr_setprotocol), E("pthread_mutexattr_getprotocol", s_mutexattr_getprotocol),

@@ -121,6 +121,11 @@ FILE *bionic_file(FILE *f);
 // Takes every import and dlsym the shim has no function for from the host's libraries again, whatever the census says.
 extern volatile int native_fallthrough;  // -Dapksim.nativeFallthrough=true
 int bionic_host_has(const char *name);  // whether that switch finds it
+// __system_property_*: the CPU's names, and nothing else.
+const void *bionic_property_find(const char *name);
+int bionic_property_read(const void *pi, char *name, char *value);
+int bionic_property_get(const char *name, char *value);
+void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie);
 #ifdef __APPLE__
 int bionic_errno_to_host(int android);
 int bionic_errno_to_android(int host);

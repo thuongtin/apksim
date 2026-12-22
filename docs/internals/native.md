@@ -182,9 +182,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   socket, and epoll does not follow it), EPOLLPRI, EPOLLEXCLUSIVE and EPOLLWAKEUP (ignored), the signal mask of
   `epoll_pwait` (the JVM's), EPOLLHUP for an fd registered without EPOLLIN. `loaderfixture.c` `pipe2`,
   `eventfd`, `epoll` / `NativeLoaderTest.pipe2TakesLinuxFlags`, `eventfdCountsLikeLinux`, `epollLevelEdgeAndOneShot`.
-- Also for Flutter (Mac only): `__system_property_find` answers NULL for every name, as `__system_property_get`
-  answers "" (no property has a value; Linux's shim did so already), and `__system_property_read_callback`/`_read` take
-  the NULL (before, the stub's -1 came back as a pointer); `sched_setaffinity` succeeds and changes nothing,
+- `__system_property_get`, `_find`, `_read` and `_read_callback` (both shims, `bionic_common.c`) know the CPU's names,
+  `ro.product.cpu.abi`, `abilist` and `abilist64`: the ABI of the libraries the loader runs, as `Build` has it
+  (mac-window.md, `DeviceIdentity.cpu`). Every other name is absent (`find` NULL, `get` ""; the Mac's `get` also has
+  `ro.build.version.sdk` with `APKSIM_AAUDIO=1`), and the readers take the NULL, as Flutter's engine does (before, the
+  stub's -1 came back as a pointer). `loaderfixture.c` `properties`.
+- Also for Flutter (Mac only): `sched_setaffinity` succeeds and changes nothing,
   `sched_getaffinity` gives every CPU, `__sched_cpucount` (CPU_COUNT) counts them, `pthread_getschedparam` gives
   SCHED_OTHER (Linux's 0) at 0; `__openat_2`, `lseek64`, `malloc_usable_size` (`malloc_size`), and `__gnu_strerror_r`
   (Mac and Linux, issue 801: translates Android errno with `a2d_errno` on macOS, unlike host `strerror` fallthrough,

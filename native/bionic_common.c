@@ -361,6 +361,37 @@ static const char *s_dlerror(void) {
 // prints shows there without the detour.
 int bionic_keeps_output(int oldfd, int newfd) { return (newfd == 1 || newfd == 2) && oldfd != newfd && fcntl(oldfd, F_GETFD) >= 0; }
 
+// ---------------------------------------------------------------- system properties
+// The CPU's names, as Java's Build has them (DeviceIdentity.cpu): the ABI of the libraries this loader runs, and no 32-bit
+// one. Every other name is absent (but bionic.c's SDK level). A prop_info is an entry of this table.
+#ifdef __aarch64__
+#define ABI "arm64-v8a"
+#else
+#define ABI "x86_64"
+#endif
+typedef struct { const char *name, *value; } Property;
+static const Property properties[] = {
+    {"ro.product.cpu.abi", ABI}, {"ro.product.cpu.abilist", ABI}, {"ro.product.cpu.abilist64", ABI},
+};
+const void *bionic_property_find(const char *name) {
+  for (size_t i = 0; name && i < sizeof properties / sizeof *properties; i++) {
+    if (!strcmp(name, properties[i].name)) return &properties[i];
+  }
+  return NULL;
+}
+// The readers take the NULL a caller should not pass them: Flutter's did, with find's answer for an absent name.
+int bionic_property_read(const void *pi, char *name, char *value) {
+  const Property *p = pi;
+  if (name) strcpy(name, p ? p->name : "");
+  if (value) strcpy(value, p ? p->value : "");
+  return p ? (int)strlen(p->value) : 0;
+}
+int bionic_property_get(const char *name, char *value) { return bionic_property_read(bionic_property_find(name), NULL, value); }
+void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie) {
+  const Property *p = pi;
+  if (p && cb) cb(cookie, p->name, p->value, (uint32_t)strlen(p->value) << 24);  // bionic keeps the length in the serial's top byte
+}
+
 // ---------------------------------------------------------------- liblog's levels
 // With no log.tag property set: the app's own minimum if it set one, else the caller's default. Answering yes to
 // everything made native code format (and print) every verbose and debug line.

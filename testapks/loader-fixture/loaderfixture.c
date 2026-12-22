@@ -1495,6 +1495,23 @@ static void on_prop(void *cookie, const char *name, const char *value, uint32_t 
 static const char *check_properties(void) {
   if (__system_property_find("apksim.no.such.property") != NULL) FAIL("an absent property was found");
   char got[PROP_VALUE_MAX];
+#ifdef __aarch64__
+  const char *abi = "arm64-v8a";
+#else
+  const char *abi = "x86_64";
+#endif
+  // The CPU's names. A device may run other ABIs too, after this one; native bridges on an x86_64 one add to the list.
+  static const char *const names[] = {"ro.product.cpu.abi", "ro.product.cpu.abilist", "ro.product.cpu.abilist64"};
+  for (int i = 0; i < 3; i++) {
+    int n = __system_property_get(names[i], got);
+    if (n != (int)strlen(got) || strncmp(got, abi, strlen(abi))) FAIL("%s: __system_property_get %d \"%s\"", names[i], n, got);
+    const prop_info *cpu = __system_property_find(names[i]);
+    if (!cpu) FAIL("%s was not found", names[i]);
+    int called = 0;
+    __system_property_read_callback(cpu, on_prop, &called);
+    if (called != 1 || strcmp(prop_name, names[i]) || strcmp(prop_value, got))
+      FAIL("%s: read_callback ran %d times and gave %s=%s", names[i], called, prop_name, prop_value);
+  }
   int len = __system_property_get("ro.build.version.sdk", got);
   const prop_info *pi = __system_property_find("ro.build.version.sdk");
   if (!pi) return len == 0 ? "ok" : "ro.build.version.sdk: __system_property_get has a value find does not find";
