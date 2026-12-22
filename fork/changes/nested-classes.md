@@ -14,14 +14,16 @@
     - `runtime/src/main/java/dev/apksim/dex/Hierarchy.java`: `listsMember`
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `ART_CLASSES`, the calls sent to `ArtClasses`
     - `runtime/src/main/java/dev/apksim/dex/TranslatorCheck.java`: tells `ArtClasses` where the fixture's classes are
-    - `runtime/src/main/java/dev/apksim/AppClasses.java`: the class cache's question about it, and `definitionOf`
-    - `runtime/src/main/java/dev/apksim/AppLoader.java`: `servedBy`, the added file a class of the app's loader came from
+    - `runtime/src/main/java/dev/apksim/AppClasses.java`: the class cache's question about it, `definitionOf` and `defined`
+    - `runtime/src/main/java/dev/apksim/AppLoader.java`: `servedBy` and `served`, the added file a class of the app's loader came from
+    - `runtime/src/main/java/dev/apksim/DexLoading.java`: `defineClassNative` says which file a class was taken from
     - `runtime/src/main/java/dev/apksim/LiveInstrumentation.java`: `Loader.classes`
     - `scripts/check-translator.sh`: runs the fixture
     - `scripts/class-cache-key-check.py`: why the new uses are outside the class cache's key
     - `testapks/translator-fixture/build.sh`: builds the fixture
     - `docs/internals/translator-and-caches.md`: the entry about it
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: the fixture in an instance, and a replaced class
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/upgrade/UpgResources.kt`: `testApk` is no longer private
     - `testapks/composeapp/app/src/androidTest/java/dev/apksim/plugin/patch/Replaced.java`: a member class the plugin replaces
     - `testapks/composeapp/app/build.gradle.kts`: the fixture as assets of the test APK
   - New files of the fork:

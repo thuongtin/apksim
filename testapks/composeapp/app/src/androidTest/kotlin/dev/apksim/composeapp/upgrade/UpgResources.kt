@@ -76,7 +76,7 @@ internal object UpgResources {
   }
 
   /** The test APK's file: its context's package path, or else the last file its assets come from. */
-  private val testApk: String by lazy {
+  val testApk: String by lazy {
     val loaded = AssetManager::class.java.getDeclaredMethod("getApkAssets").invoke(instrumentation.context.assets) as Array<*>
     val paths = loaded.map { it!!.javaClass.getDeclaredMethod("getAssetPath").invoke(it) as String }
     paths.find { it == instrumentation.context.packageCodePath } ?: paths.last()

@@ -55,6 +55,11 @@ final class AppLoader {
     return SERVED.get(name);
   }
 
+  /** The app's loader has the class from this file, which its path need not have (DexFile.loadClass). */
+  static void served(String name, AppClasses from) {
+    SERVED.put(name, from);
+  }
+
   /** Files an app put on its own path: those ahead of its APKs, and those after them. */
   record Added(List<DexLoading.Opened> first, List<DexLoading.Opened> last, List<Object> elements) {
     /** The class ("a/b/C") from a file ahead of the app's, translated, or null. */

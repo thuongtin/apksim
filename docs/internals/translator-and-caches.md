@@ -37,7 +37,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `MemberClasses`. So a member that its outer class does not list (`Hierarchy.listsMember`; the class cache records the
   answer) is written as a top-level class with its modifiers, the one form that never throws: a local class's
   `EnclosingMethod` has the same check. App code's calls of the `Class` methods about nesting go to `dex/ArtClasses`, which
-  reads what the DEX file says; an outer class that cannot be loaded is a `NoClassDefFoundError`, as on ART. Members a
+  reads what the DEX file says (the one the class came from: `DexFile.loadClass` can name one past another that has the
+  name too, `AppClasses.defined`); an outer class that cannot be loaded is a `NoClassDefFoundError`, as on ART. Members a
   minifier renamed (no `Outer$` in the name) are now listed too. Not done: framework and library code outside the app sees
   such a class as top-level (`getSimpleName` gives `Outer$Inner`), and `getGenericType` finds no type variable of its outer
   class; and it is still refused a local or anonymous class whose outer class does not list it (a DEX file has no list of

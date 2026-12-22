@@ -8,6 +8,7 @@ import dalvik.system.DexClassLoader
 import dalvik.system.DexFile
 import dalvik.system.InMemoryDexClassLoader
 import dalvik.system.PathClassLoader
+import dev.apksim.composeapp.upgrade.UpgResources
 import java.io.File
 import java.io.IOException
 import java.lang.reflect.InvocationTargetException
@@ -431,6 +432,20 @@ class DexLoadingTest {
     val pathList = field(from, "pathList").get(from)!!
     val elements = (field(pathList, "dexElements").get(pathList) as Array<*>).toList()
     patched({ own -> own.toList() + elements }) { assertEquals("on the app's own path", "", wrong(appLoader)) }
+  }
+
+  /** DexFile.loadClass names the file: another one of the loader's has a class of that name too. */
+  @Suppress("DEPRECATION")
+  @Test
+  fun aClassTakenFromAFileIsNestedAsThatFileSays() {
+    val loader = DexClassLoader(UpgResources.testApk, null, null, null)
+    assertEquals("Replaced", loader.loadClass(REPLACED).simpleName)
+    for (by in listOf(loader, host)) {
+      val part = DexFile(pluginApk()).loadClass("$REPLACED\$Part", by)
+      assertSame(by, part.classLoader)
+      assertEquals("the plugin's is not a member", "Replaced\$Part", part.simpleName)
+      assertNull(part.declaringClass)
+    }
   }
 
   @Test

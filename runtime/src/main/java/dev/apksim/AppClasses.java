@@ -275,6 +275,28 @@ final class AppClasses {
     dev.apksim.dex.ArtClasses.definitions(AppClasses::definitionOf);
   }
 
+  /**
+   * The classes the loader has from this file though one it was given earlier has them too: {@code DexFile.loadClass}
+   * can name the file.
+   */
+  private final java.util.Set<String> definedPastOthers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  /** This file's class ("a/b/C") is the one its loader has now. */
+  void defined(String name) {
+    ClassLoader by = resolver.get();
+    if (by == ClassLoader.getSystemClassLoader()) {
+      AppLoader.served(name, this);
+      return;
+    }
+    for (AppClasses a : LOADED_BY.getOrDefault(by, List.of())) {
+      if (a == this) return;
+      if (a.find(name) != null) {
+        definedPastOthers.add(name);
+        return;
+      }
+    }
+  }
+
   /** Where a loaded class of the app's was defined, by the loader that defined it, or null: not from a DEX file. */
   private static dev.apksim.dex.Hierarchy.Definition definitionOf(Class<?> c) {
     ClassLoader by = c.getClassLoader();
@@ -286,10 +308,12 @@ final class AppClasses {
     }
     List<AppClasses> all = by instanceof LiveInstrumentation.Loader i ? i.classes() : LOADED_BY.get(by);
     if (all == null) return null;
+    AppClasses from = null;
     for (AppClasses a : all) {
-      if (a.find(name) != null) return a.definition(name);
+      if (a.definedPastOthers.contains(name)) return a.definition(name);
+      if (from == null && a.find(name) != null) from = a;
     }
-    return null;
+    return from == null ? null : from.definition(name);
   }
 
   static void onFirstFrame() {
