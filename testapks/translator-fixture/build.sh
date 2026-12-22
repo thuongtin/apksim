@@ -84,12 +84,18 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --debug --min-api 26 --lib "$A
   --output "$OUT/wide" "$OUT/wide/fixture/Checks.class"
 cp "$OUT/wide/classes.dex" "$HERE/wide-calls.dex"
 
-# Enum constants in annotations, in a minified app over two DEX files: the enums' fields are renamed, their names are
-# not, and the class that uses them is in the other file (R8 gives a feature its own).
+# Enum constants in annotations, in a minified app over several DEX files: the enums' fields are renamed, their names are
+# not, and the class that uses them is in another file (R8 gives a feature its own).
 mkdir -p "$OUT/enum/classes" "$OUT/enum/base" "$OUT/enum/feature" "$HERE/enum-names"
 javac --release 11 -nowarn -d "$OUT/enum/classes" "$HERE"/src-enum/fixture/*.java
 (cd "$OUT/enum/classes" && jar cf "$OUT/enum/base.jar" fixture/EnumMarks*.class && jar cf "$OUT/enum/feature.jar" fixture/Checks*.class)
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.R8 --release --min-api 26 --lib "$ANDROID_JAR" --pg-conf "$HERE/src-enum/rules.pro" \
   --output "$OUT/enum/base" --feature "$OUT/enum/feature.jar" "$OUT/enum/feature" "$OUT/enum/base.jar"
+# Each class of the base in a file of its own: a constant's own class can be in another DEX file than its enum.
+mkdir -p "$OUT/enum/split"
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --file-per-class --min-api 26 --lib "$ANDROID_JAR" \
+  --output "$OUT/enum/split" "$OUT/enum/base/classes.dex"
+rm -f "$HERE"/enum-names/*.dex
 cp "$OUT/enum/feature/classes.dex" "$HERE/enum-names/classes.dex"
-cp "$OUT/enum/base/classes.dex" "$HERE/enum-names/classes2.dex"
+n=2
+while IFS= read -r f; do cp "$f" "$HERE/enum-names/classes$n.dex"; n=$((n + 1)); done < <(find "$OUT/enum/split" -name '*.dex' | LC_ALL=C sort)

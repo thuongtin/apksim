@@ -264,9 +264,9 @@ final class AppClasses {
     return false;
   }
 
-  private static <T> T installedDefinition(String cls, Definition<T> read) {
+  private static dev.apksim.dex.Hierarchy.Definition installedDefinition(String cls) {
     for (AppClasses a : INSTALLED) {
-      if (a.find(cls) != null) return a.definition(cls, read);
+      if (a.find(cls) != null) return a.definition(cls);
     }
     return null;
   }
@@ -787,30 +787,28 @@ final class AppClasses {
    * puts a class and its superclass in different files.
    */
   private dev.apksim.dex.Hierarchy.Shape shape(String cls, String name, String desc) {
-    return definition(cls, (d, def) -> new dev.apksim.dex.Hierarchy.Shape(d.superclassOf(def), d.interfacesOf(def), d.declaresMethod(def, name, desc)));
+    return hierarchy.of(cls, name, desc);
   }
 
   /** The name of the constant a static field of the app's enum holds, or null; found as {@link #shape} finds a class. */
   private String enumConstant(String cls, String field, String fieldType) {
-    return definition(cls, (d, def) -> d.enumConstant(def, field, fieldType));
+    return hierarchy.enumConstant(cls, field, fieldType);
   }
 
-  /** Something read from a class's definition: its DEX file and its index there. */
-  private interface Definition<T> {
-    T read(DexFile dex, int def);
-  }
+  private final dev.apksim.dex.Hierarchy hierarchy = dev.apksim.dex.Hierarchy.of(this::definition);
 
-  private <T> T definition(String cls, Definition<T> read) {
+  /** Where a class is defined, for {@link #hierarchy}: this thread's view of its DEX file and its index there. */
+  private dev.apksim.dex.Hierarchy.Definition definition(String cls) {
     int[] at = find(cls);
     if (at == null) {
-      if (target != null) return target.definition(cls, read);
+      if (target != null) return target.definition(cls);
       if (resolver == null) return null;
       // Code loaded at run time: another file of its path, or the app's own classes, which its loader's parents
       // usually hold.
       AppClasses sibling = sibling(cls);
-      return sibling != null ? sibling.definition(cls, read) : installedDefinition(cls, read);
+      return sibling != null ? sibling.definition(cls) : installedDefinition(cls);
     }
-    return read.read(dexView(at[0]), at[1]);
+    return new dev.apksim.dex.Hierarchy.Definition(dexView(at[0]), at[1]);
   }
 
   /**

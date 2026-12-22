@@ -330,14 +330,6 @@ public final class DexFile {
     return 0;
   }
 
-  /**
-   * The {@link Enum#name()} of the constant a static field of an enum holds ({@link EnumNames}), or null when
-   * its static initializer does not tell.
-   */
-  public String enumConstant(int classDefIdx, String field, String fieldType) {
-    return EnumNames.of(this, classDefIdx, field, fieldType);
-  }
-
   public int classAccess(int classDefIdx) {
     return i32(classDefOffset(classDefIdx) + 4);
   }

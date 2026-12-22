@@ -74,19 +74,7 @@ public final class TranslatorCheck {
       dexes.add(d);
     }
     ClassLoader parent = TranslatorCheck.class.getClassLoader();
-    Hierarchy all = new Hierarchy() {
-      @Override
-      public Shape of(String cls, String name, String desc) {
-        int[] at = index.get(cls);
-        return at == null ? null : Hierarchy.of(dexes.get(at[0])).of(cls, name, desc);
-      }
-
-      @Override
-      public String enumConstant(String cls, String field, String fieldType) {
-        int[] at = index.get(cls);
-        return at == null ? null : Hierarchy.of(dexes.get(at[0])).enumConstant(cls, field, fieldType);
-      }
-    };
+    Hierarchy all = Hierarchy.of(dexes);
     ClassLoader loader = new ClassLoader(parent) {
       @Override
       protected Class<?> findClass(String name) throws ClassNotFoundException {

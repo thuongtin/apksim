@@ -37,21 +37,8 @@ public class TranslateAll {
     for (DexFile d : dexes) {
       for (int i = 0; i < d.classDefsSize; i++) if ((d.classAccess(i) & 0x200) != 0) interfaces.add(d.className(i));
     }
-    // Where each class is defined, the first DEX file winning, as on Android: the hierarchy the live translator sees.
-    java.util.Map<String, int[]> where = new java.util.HashMap<>();
-    for (int k = 0; k < dexes.size(); k++) {
-      DexFile d = dexes.get(k);
-      for (int i = 0; i < d.classDefsSize; i++) {
-        String t = d.className(i);
-        where.putIfAbsent(t.substring(1, t.length() - 1), new int[] {k, i});
-      }
-    }
-    Hierarchy all = (cls, name, desc) -> {
-      int[] at = where.get(cls);
-      if (at == null) return null;
-      DexFile d = dexes.get(at[0]);
-      return new Hierarchy.Shape(d.superclassOf(at[1]), d.interfacesOf(at[1]), d.declaresMethod(at[1], name, desc));
-    };
+    // The first DEX file with a class wins, as on Android: the hierarchy the live translator sees.
+    Hierarchy all = Hierarchy.of(dexes);
     int passes = a.length > 2 ? Integer.parseInt(a[2]) : 1;
     StringBuilder out = new StringBuilder();
     for (int p = 0; p < passes; p++) {

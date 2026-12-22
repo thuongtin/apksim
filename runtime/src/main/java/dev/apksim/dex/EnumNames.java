@@ -1,5 +1,6 @@
 package dev.apksim.dex;
 
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -22,17 +23,23 @@ final class EnumNames {
   }
 
   private final DexFile dex;
+  /** The app's classes, in any of its DEX files: a constant's own class can be in another one than the enum. */
+  private final Function<String, Hierarchy.Definition> classes;
 
-  private EnumNames(DexFile dex) {
+  private EnumNames(DexFile dex, Function<String, Hierarchy.Definition> classes) {
     this.dex = dex;
+    this.classes = classes;
   }
 
-  /** The name of the constant that a static field of the enum defined at {@code def} holds, or null if the code does not tell. */
-  static String of(DexFile dex, int def, String field, String fieldType) {
-    int code = dex.codeOf(def, "<clinit>", "()V");
+  /** The name of the constant that a static field of the enum holds, or null: not the app's, or the code does not tell. */
+  static String of(Function<String, Hierarchy.Definition> classes, String internalName, String field, String fieldType) {
+    Hierarchy.Definition at = classes.apply(internalName);
+    if (at == null) return null;
+    DexFile dex = at.dex();
+    int def = at.index(), code = dex.codeOf(def, "<clinit>", "()V");
     if (code == 0) return null;
     String type = dex.className(def);
-    return new EnumNames(dex).run(code, new Object[dex.u16(code)], null, f ->
+    return new EnumNames(dex, classes).run(code, new Object[dex.u16(code)], null, f ->
         f.name().equals(field) && f.owner().equals(type) && f.type().equals(fieldType), 0);
   }
 
@@ -99,28 +106,13 @@ final class EnumNames {
   private String nameGiven(DexFile.MethodRef init, Object[] args, int depth) {
     if (init.owner().equals(ENUM_INIT)) return args.length > 1 && args[1] instanceof String s ? s : null;
     if (depth >= MAX_DEPTH) return null;
-    int def = dex.classDefIndex(init.ownerInternal());
-    if (def < 0) return onlyString(init, args);
-    int code = dex.codeOf(def, "<init>", init.descriptor());
+    Hierarchy.Definition at = classes.apply(init.ownerInternal());
+    int code = at == null ? 0 : at.dex().codeOf(at.index(), "<init>", init.descriptor());
     if (code == 0) return null;
     // The arguments are a method's last registers.
-    Object[] regs = new Object[dex.u16(code)];
+    Object[] regs = new Object[at.dex().u16(code)];
     System.arraycopy(args, 0, regs, regs.length - args.length, args.length);
-    return run(code, regs, (Made) args[0], null, depth + 1);
-  }
-
-  /** A constant's own class can be in another DEX file than the enum: its one String argument is then the name. */
-  private static String onlyString(DexFile.MethodRef init, Object[] args) {
-    String only = null;
-    int at = 1;
-    for (String p : init.params()) {
-      if (p.equals("Ljava/lang/String;")) {
-        if (only != null || !(args[at] instanceof String s)) return null;
-        only = s;
-      }
-      at += p.equals("J") || p.equals("D") ? 2 : 1;
-    }
-    return only;
+    return new EnumNames(at.dex(), classes).run(code, regs, (Made) args[0], null, depth + 1);
   }
 
   /** The registers an invoke passes, a long's or double's two each. */

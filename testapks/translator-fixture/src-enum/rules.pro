@@ -7,3 +7,5 @@
 # Without this R8 gives the fields of constants with a class of their own that class's type, and leaves the annotations
 # with the fields' old names, which are then nowhere.
 -keepclassmembers,allowobfuscation enum fixture.EnumMarks$Rich { <fields>; <init>(...); }
+# And without this it drops those classes' constructors, and the enum's static initializer calls the enum's own on them.
+-keepclassmembers,allowobfuscation class fixture.EnumMarks$Rich$* { <init>(...); }

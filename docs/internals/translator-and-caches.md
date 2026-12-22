@@ -27,9 +27,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `AnnotationFormatError: Invalid default` for a default value, and a new field name that is another constant's name
   gave that other constant. The name is read from the enum's static initializer, followed in one line through
   `new-instance`, the constructor (to `Enum.<init>`) and `sput-object`; where it does not tell, and for the platform's
-  enums, the field's name is used as before. The enum can be in another DEX file: `Hierarchy.enumConstant` asks the whole
-  app, and the class cache records the answer. Checked (2026-12-22): `enum-names/` in the translator fixture fails without it;
-  in two large apps all 243 and 1,888 constants resolve, 227 of the first's to a name its field no longer has.
+  enums, the field's name is used as before. The enum can be in another DEX file, and a constant's own class in a third:
+  `Hierarchy.enumConstant` asks the whole app, and the class cache records the answer. Checked (2026-12-22): `enum-names/` in
+  the translator fixture fails without it, and without the look-up over DEX files; in two large apps every constant of the
+  apps' own enums resolves, 243 (227 to a name the field no longer has) and 1,888 (none renamed).
 - Translated calls to `Thread.getStackTrace()` include ART's native `VMStack.getThreadStackTrace` frame when
   the thread captures its own stack. Some logging libraries index directly into the Android stack to find their
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no

@@ -37,21 +37,12 @@ public class ClassHashCheck {
       }
     }
     Set<String> interfaces = new HashSet<>();
-    Map<String, int[]> where = new HashMap<>();
-    for (int k = 0; k < dexes.size(); k++) {
-      DexFile d = dexes.get(k);
+    for (DexFile d : dexes) {
       for (int i = 0; i < d.classDefsSize; i++) {
         if ((d.classAccess(i) & 0x200) != 0) interfaces.add(d.className(i));
-        String t = d.className(i);
-        where.putIfAbsent(t.substring(1, t.length() - 1), new int[] {k, i});
       }
     }
-    Hierarchy all = (cls, name, desc) -> {
-      int[] at = where.get(cls);
-      if (at == null) return null;
-      DexFile d = dexes.get(at[0]);
-      return new Hierarchy.Shape(d.superclassOf(at[1]), d.interfacesOf(at[1]), d.declaresMethod(at[1], name, desc));
-    };
+    Hierarchy all = Hierarchy.of(dexes);
     Map<String, Result> out = new HashMap<>();
     MessageDigest md = MessageDigest.getInstance("SHA-1");
     for (DexFile d : dexes) {
