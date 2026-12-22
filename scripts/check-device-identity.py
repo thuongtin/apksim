@@ -121,8 +121,8 @@ def drive(port, *cmds):
     return subprocess.run([sys.executable, os.path.join(ROOT, "scripts/drive.py"), str(port), *cmds], capture_output=True, text=True, timeout=180).stdout
 
 
-def probe(apk, *options):
-    """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options."""
+def probe(apk, *options, turned=False):
+    """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options; turned: then in landscape and dark."""
     port, adb = free_port(), free_port()
     env = dict(os.environ, APKSIM_STANDBY="0", APKSIM_DEVICE_PROFILE="")
     with tempfile.TemporaryFile("w+", errors="replace") as log:
@@ -141,6 +141,13 @@ def probe(apk, *options):
                 except (OSError, struct.error):
                     pass
                 time.sleep(0.25)
+            if turned:
+                drive(port, "rotate right", "appearance dark", "wait 300")
+                for _ in range(40):
+                    text = adb_shell(adb, "logcat -d -s DeviceProbe")[0]
+                    if text.count("changed done") >= 2:
+                        break
+                    time.sleep(0.25)
         finally:
             drive(port, "quit")
             try:
@@ -149,9 +156,11 @@ def probe(apk, *options):
                 p.kill()
         log.seek(0)
         launch = log.read()
-    stages = {"attach": {}, "create": {}, "activity": {}}
-    for stage, surface, key, value in re.findall(r"DeviceProbe\S*:? +(attach|create|activity) (\w+) ([\w.]+)=(.*)$", text, re.M):
+    stages = {"attach": {}, "create": {}, "activity": {}, "changed": {}}
+    for stage, surface, key, value in re.findall(r"DeviceProbe\S*:? +(attach|create|activity|changed) (\w+) ([\w.]+)=(.*)$", text, re.M):
         stages[stage].setdefault(surface, {})[key] = value.rstrip()
+    if not stages["changed"]:
+        del stages["changed"]
     if not stages["activity"] or not props:
         print(launch[-3000:])
     return stages, props, banner
@@ -174,6 +183,20 @@ def differences(lines, stages, props):
 
     get = lambda k: lines.get(k, ("",))[0]
     for stage, surfaces in stages.items():
+        s = lambda surface, key: surfaces.get(surface, {}).get(key)
+        if get("hw.refresh.hz"):
+            for key in ("refresh.hz", "mode.hz"):
+                same(f"{stage} display {key}", s("display", key), get("hw.refresh.hz"), 0.1)
+        size = s("display", "size")
+        for surface, key in (("display", "mode.size"), ("resources", "size"), ("window", "size")):
+            if stage != "changed" or key != "mode.size":  # the mode's is the panel's own way up
+                same(f"{stage} {surface} {key}", s(surface, key), size)
+        if get("hw.inches"):
+            w, h = map(int, s("display", "size").split("x"))
+            for surface, key in (("display", "xdpi"), ("display", "ydpi"), ("resources", "xdpi")):
+                same(f"{stage} {surface} {key}", s(surface, key), (w * w + h * h) ** 0.5 / float(get("hw.inches")), 1)
+        if stage == "changed":
+            continue
         for key in lines:
             if key.startswith("hw."):
                 continue
@@ -185,7 +208,6 @@ def differences(lines, stages, props):
                 same(f"{stage} Build {key}", build[key], value or "unknown")
             if stage == "activity":
                 same(f"getprop {key}", props.get(key, ""), value)
-        s = lambda surface, key: surfaces.get(surface, {}).get(key)
         groups = [g.split(":") for g in get("hw.cpus").split(",")]
         cpus = sum(int(g[0]) for g in groups)
         for surface, key in (("runtime", "cpus"), ("native", "cpus"), ("native", "affinity"), ("proc", "cpus")):
@@ -204,33 +226,31 @@ def differences(lines, stages, props):
         same(f"{stage} memory class", s("activitymanager", "heap.mb") + "m", get("dalvik.vm.heapgrowthlimit"))
         same(f"{stage} large memory class", s("activitymanager", "heap.large.mb") + "m", get("dalvik.vm.heapsize"))
         same(f"{stage} Runtime.maxMemory", int(s("runtime", "heap.kb")) // 1024, int(get("dalvik.vm.heapgrowthlimit")[:-1]))
-        for key in ("refresh.hz", "mode.hz"):
-            same(f"{stage} display {key}", s("display", key), get("hw.refresh.hz"), 0.1)
         same(f"{stage} battery", s("battery", "design.mah"), get("hw.battery.mah"), 0.5)
         kernel = get("hw.kernel")
         if kernel:
             same(f"{stage} uname", s("native", "kernel"), kernel)
         same(f"{stage} os.version", s("java", "os.version"), s("native", "kernel"))
         same(f"{stage} SecurityStateManager's kernel", s("security", "kernel"), s("native", "kernel").split("-")[0])
-        if get("hw.inches"):
-            w, h = map(int, s("display", "size").split("x"))
-            for surface, key in (("display", "xdpi"), ("display", "ydpi"), ("resources", "xdpi")):
-                same(f"{stage} {surface} {key}", s(surface, key), (w * w + h * h) ** 0.5 / float(get("hw.inches")), 1)
         for key, value in JAVA.items():
             same(f"{stage} System.getProperty {key}", s("java", key), value)
         model = get("ro.product.model")
         agent = f"Dalvik/2.1.0 (Linux; U; Android {RELEASE}; {model}" + f" Build/{get('ro.build.id') or 'unknown'})"
         same(f"{stage} http.agent", s("java", "http.agent"), agent)
     sizes = [stages[stage]["display"]["size"] for stage in ("attach", "create", "activity")]
-    same("the display's size in attachBaseContext, onCreate and the activity", sizes, sizes[2:] * 3)
+    same("the display's size in attachBaseContext, onCreate and the activity", sizes, [get("screen") or sizes[2]] * 3)
+    if "changed" in stages:
+        same("the display's size turned", stages["changed"]["display"]["size"], "x".join(reversed(sizes[2].split("x"))))
     charge = stages["activity"]["battery"]
     same("the battery's charge", int(charge["charge.uah"]) / 1000, int(get("hw.battery.mah")) * int(charge["level"]) / 100, 1)
     return wrong
 
 
 def check_device(apk, device, lines):
-    stages, props, banner = probe(apk, "--device", device)
+    stages, props, banner = probe(apk, "--device", device, turned=True)
     wrong = differences(lines, stages, props) if stages["activity"] and props else ["the app or the adb device did not answer"]
+    if "changed" not in stages:
+        wrong.append("no configuration change after rotate and appearance")
     model = lines["ro.product.model"][0]
     if f"ro.product.model={model};" not in banner:
         wrong.append(f"adb's banner: {banner}")

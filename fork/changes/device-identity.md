@@ -10,6 +10,7 @@
   - `Build`, `SystemProperties`, native `__system_property_get` and `getprop` agree, already in
     `Application.attachBaseContext`, in cold and warm launches.
   - `--build` and `--device-profile` win over the device, on every one of those surfaces.
+  - The named device's own pixels (#4) and xdpi/ydpi are there from `attachBaseContext` on, and after a rotation or a theme change.
   - Processors, memory, heap limits, battery capacity, refresh rate and xdpi/ydpi are the device's in Java, native code,
     `/proc` and `/sys`.
   - A launch without a named device, and every `--instrument` run, keeps the identity and hardware figures it had; the
@@ -22,7 +23,8 @@
     - `runtime/src/main/java/dev/apksim/SimRunner.java`: the calls of it, `forLaunch`, the `PowerProfile` shadow
     - `runtime/src/main/java/dev/apksim/AppProperties.java`: ART's values
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `System.getProperty` and `Runtime`'s four methods
-    - `runtime/src/main/java/dev/apksim/DisplayPixels.java`, `DeviceControls.java`: the panel's xdpi and ydpi after a change of display
+    - `runtime/src/main/java/dev/apksim/DisplayPixels.java`, `DeviceControls.java`: `launching`, and the panel's xdpi and
+      ydpi after a change of display
     - `runtime/src/main/java/org/robolectric/shadows/ShadowSimDisplayManagerGlobal.java`: the display's mode and xdpi/ydpi
     - `runtime/src/main/java/dev/apksim/ShadowSimActivityManager.java`, `ShadowSimBatteryManager.java`,
       `ShadowSimPackageParser.java`, `SimServices.java`: memory, battery, `largeHeap`, the kernel's version

@@ -15,7 +15,7 @@ import org.robolectric.shadows.ShadowSimDisplayManagerGlobal;
  * copying a frame into it read past the frame's end (SIGSEGV in nativePresent). Every change of the display's
  * qualifiers goes through here with the size it is to have, so the app, the renderer and the window agree on it.
  */
-final class DisplayPixels {
+public final class DisplayPixels {
   private DisplayPixels() {}
 
   /** RuntimeEnvironment.setQualifiers for a default display of {@code width} x {@code height} px. Main thread. */
@@ -35,10 +35,26 @@ final class DisplayPixels {
     if (app != null) DeviceProfile.panel(app.getResources().getDisplayMetrics());
   }
 
+  /**
+   * The size of the screen a named device's Application starts with (SimRunner.forLaunch gives Robolectric its
+   * qualifiers), or null for a launch whose screen comes after it. {@code c} and {@code m}, which Robolectric makes the
+   * first Resources from, get it here, so attachBaseContext measures what the activities will.
+   */
+  public static int[] launching(Configuration c, DisplayMetrics m) {
+    if (DeviceProfile.current() == null) return null;
+    Device d = Device.peek();
+    exact(c, m, d.widthPx(), d.heightPx());
+    return new int[] {d.widthPx(), d.heightPx()};
+  }
+
   private static void apply(Resources r, int width, int height) {
     DisplayMetrics m = new DisplayMetrics();
     m.setTo(r.getDisplayMetrics());
     Configuration c = new Configuration(r.getConfiguration());
+    if (exact(c, m, width, height)) r.updateConfiguration(c, m);
+  }
+
+  private static boolean exact(Configuration c, DisplayMetrics m, int width, int height) {
     boolean changed = false;
     if (rounded(m.widthPixels, m.heightPixels, width, height, m.density)) {
       m.widthPixels = m.noncompatWidthPixels = width;
@@ -54,7 +70,7 @@ final class DisplayPixels {
       c.windowConfiguration.setMaxBounds(display);
       changed = true;
     }
-    if (changed) r.updateConfiguration(c, m);
+    return changed;
   }
 
   private static boolean rounded(int w, int h, int width, int height, float density) {

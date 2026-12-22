@@ -67,7 +67,8 @@ To add a device: its screen in `Device.PRESETS` (or `Fold.SPECS`), its lines in 
 - **`--build` and `--device-profile` win**, in `DeviceIdentity.properties`, so for every surface at once. A `--build` that changes a part of
   the fingerprint takes the device's fingerprint away, unless it gives one: it names a build that is no longer the one described.
 - **A warm launch** has its own device whatever the standby booted with: the profile is read after the hand-off (`DeviceProfile.launching`).
-- **The screen** of a named device is there from attachBaseContext (`SimRunner.forLaunch`); other launches get theirs after `Application.onCreate`.
+- **The screen** of a named device is there from attachBaseContext (`SimRunner.forLaunch`), with its exact pixels
+  (`DisplayPixels.launching`: Robolectric's own are whole dp times the density); other launches get theirs after `Application.onCreate`.
 - **The control command `device NAME`** changes the screen of the running app, not who the device is: `Build` does not change in a
   running process on a phone either.
 - **The heap** is not made smaller. `maxMemory` is the device's `heapgrowthlimit` (`heapsize` with `android:largeHeap`), and an app is told
@@ -102,7 +103,7 @@ calls through reflection also give the JVM's.
 ## What was checked
 
 `scripts/check-device-identity.py` (a quick check): every key of every device in attachBaseContext, onCreate and the first
-activity, compared between Java, native code, /proc and `getprop`; `--build` over it; a device without a profile. By hand on
+activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; a device without a profile. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes
 that call the methods above and no other; flinging the test app's list, two interleaved runs, 118 fps on average, as without a
 device. Not checked: `Runtime.exec("getprop")` from an app, and the figures against a retail device in hand.

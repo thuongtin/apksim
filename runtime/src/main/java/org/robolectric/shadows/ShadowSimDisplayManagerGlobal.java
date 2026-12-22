@@ -6,6 +6,8 @@ import android.hardware.display.HdrConversionMode;
 import android.view.Display;
 import android.view.DisplayInfo;
 import dev.apksim.DeviceProfile;
+import dev.apksim.DisplayPixels;
+import org.robolectric.android.Bootstrap;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 
@@ -56,9 +58,12 @@ public class ShadowSimDisplayManagerGlobal extends ShadowDisplayManagerGlobal {
       // Once: changeDisplay keeps both, so flags a test sets (or takes away) stay.
       if (info.type == Display.TYPE_UNKNOWN) info.type = Display.TYPE_INTERNAL;
       info.flags |= Display.FLAG_SECURE | Display.FLAG_SUPPORTS_PROTECTED_BUFFERS | Display.FLAG_TRUSTED;
+      // The Application's first Resources copy these two.
+      int[] size = DisplayPixels.launching(Bootstrap.getConfiguration(), Bootstrap.getDisplayMetrics());
+      if (size != null) size(info, size[0], size[1]);
+      DeviceProfile.panel(Bootstrap.getDisplayMetrics());
     }
     complete(info, screen);
-    if (screen) DeviceProfile.panel(org.robolectric.android.Bootstrap.getDisplayMetrics());  // the Application's first Resources copy these
     return super.addDisplay(info);
   }
 

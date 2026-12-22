@@ -15,6 +15,7 @@ import android.os.SecurityStateManager
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.view.WindowManager
 import java.io.File
 
 /**
@@ -42,12 +43,20 @@ object DeviceProbe {
     "java.runtime.name", "java.runtime.version", "java.class.version", "java.class.path", "user.home", "user.dir",
     "user.name", "http.agent", "java.vm.info", "sun.arch.data.model", "jdk.debug")
 
-  /** Once more ("activity") as the first activity resumes, with it as the context. */
+  /**
+   * Once more ("activity") as the first activity resumes, with it as the context; and the display alone ("changed"), from
+   * the application's Resources, each time one resumes after that: made again for a rotation or another theme.
+   */
   fun logFirstActivity(app: Application) {
+    var first = true
     app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
       override fun onActivityResumed(activity: Activity) {
-        app.unregisterActivityLifecycleCallbacks(this)
-        log("activity", activity)
+        if (first) log("activity", activity)
+        else {
+          screen("changed", app)
+          Log.i(TAG, "changed done")
+        }
+        first = false
       }
       override fun onActivityCreated(activity: Activity, state: Bundle?) {}
       override fun onActivityStarted(activity: Activity) {}
@@ -114,16 +123,7 @@ object DeviceProbe {
     line("activitymanager", "heap.mb", activity.memoryClass)
     line("activitymanager", "heap.large.mb", activity.largeMemoryClass)
 
-    val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-    val metrics = DisplayMetrics()
-    @Suppress("DEPRECATION") display.getRealMetrics(metrics)
-    line("display", "refresh.hz", display.refreshRate)
-    line("display", "mode.hz", display.mode.refreshRate)
-    line("display", "xdpi", metrics.xdpi)
-    line("display", "ydpi", metrics.ydpi)
-    line("resources", "xdpi", context.resources.displayMetrics.xdpi)
-    line("display", "size", "${metrics.widthPixels}x${metrics.heightPixels}")
-    line("display", "mode.size", "${display.mode.physicalWidth}x${display.mode.physicalHeight}")
+    screen(stage, context)
 
     line("battery", "design.mah", try {
       val profile = Class.forName("com.android.internal.os.PowerProfile")
@@ -137,5 +137,26 @@ object DeviceProbe {
       line("battery", "level", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1))
     }
     Log.i(TAG, "$stage done")
+  }
+
+  /** The display as the app can ask for it; see [logFirstActivity] for when. */
+  private fun screen(stage: String, context: Context) {
+    fun line(surface: String, key: String, value: Any?) {
+      Log.i(TAG, "$stage $surface $key=${value ?: "<null>"}")
+    }
+    val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+    val metrics = DisplayMetrics()
+    @Suppress("DEPRECATION") display.getRealMetrics(metrics)
+    line("display", "refresh.hz", display.refreshRate)
+    line("display", "mode.hz", display.mode.refreshRate)
+    line("display", "xdpi", metrics.xdpi)
+    line("display", "ydpi", metrics.ydpi)
+    line("resources", "xdpi", context.resources.displayMetrics.xdpi)
+    line("display", "size", "${metrics.widthPixels}x${metrics.heightPixels}")
+    line("display", "mode.size", "${display.mode.physicalWidth}x${display.mode.physicalHeight}")
+    val resources = context.resources.displayMetrics
+    line("resources", "size", "${resources.widthPixels}x${resources.heightPixels}")
+    val bounds = if (Build.VERSION.SDK_INT >= 30) context.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds else null
+    line("window", "size", bounds?.run { "${width()}x${height()}" })
   }
 }
