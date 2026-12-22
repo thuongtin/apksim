@@ -1,6 +1,6 @@
 # More libc names: FORTIFY's checked calls, process-shared locks and thread cleanup
 
-- PR: #PRB, on thuongtin/apksim
+- PR: #49, on thuongtin/apksim
 - Why: an app's Cronet crashed or failed at its first disk cache write (`__pwrite64_chk` is not supported), and LMDB could not
   open its database without `pthread_mutexattr_setpshared`. Native code built with FORTIFY calls the checked names.
   A cleanup function pushed with `pthread_cleanup_push` never ran, so the lock it was to release stayed held.
