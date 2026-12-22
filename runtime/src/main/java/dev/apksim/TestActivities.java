@@ -1342,6 +1342,17 @@ public final class TestActivities {
     private final java.util.Set<android.content.ServiceConnection> refused =
         java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
 
+    /**
+     * Always, as Robolectric's own Instrumentation answers. The framework asks only before methods for tests, those of
+     * MessageQueue and PropertyInvalidatedCache (ActivityThread.throwIfNotInstrumenting), and Robolectric's looper runs on
+     * MessageQueue's. An app that puts an Instrumentation of its own into ActivityThread, one without an instrumentation
+     * context, stopped the main loop.
+     */
+    @Implementation
+    protected boolean isInstrumenting() {
+      return true;
+    }
+
     /** An instrumentation started over adb (LiveInstrumentation) reports to that `am instrument`, not a watcher. */
     @Implementation
     protected void sendStatus(int resultCode, Bundle results) {

@@ -77,6 +77,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `org.robolectric.shadows.ShadowSimDisplayManagerGlobal` (host.md) is apksim's subclass, not a copy: it overrides
   `ShadowDisplayManagerGlobal.addDisplay` and `changeDisplay` (a named device's panel, too: device-profiles.md). Check both still exist at a Robolectric upgrade (the
   `@Override`s fail the build).
+- **An app's own Instrumentation** (`ShadowSimInstrumentation.isInstrumenting`): Robolectric's looper runs on MessageQueue's
+  test methods, and the framework allows those only while ActivityThread's Instrumentation is instrumenting. Robolectric's
+  own Instrumentation always is; one an app puts in its place (plugin frameworks and start-up monitors do) has no
+  instrumentation context, so the main loop ended with an IllegalStateException. Every Instrumentation answers yes now.
+  The only other methods the framework guards so are PropertyInvalidatedCache's for tests. `OwnInstrumentationTest`.
 - **Replaced shadows and the classes below them** (issue 898): an object has one shadow, of its own class or the
   nearest superclass with one, and a method is called on the shadow class of the class that declares it. So when
   `SimRunner` replaces the shadow of a class, Robolectric's shadows of its subclasses must be replaced too, with ones that
