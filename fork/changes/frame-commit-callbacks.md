@@ -1,6 +1,6 @@
 # registerFrameCommitCallback is answered
 
-- PR: #44, on thuongtin/apksim. The code is upstream's open pull request
+- PR: #45, on thuongtin/apksim. The code is upstream's open pull request
   [1152](https://github.com/aglose/apksim/pull/1152), its authors kept.
 - Why: `ViewRootImpl` has no surface of its own here, so it never ran the callbacks given to
   `ViewTreeObserver.registerFrameCommitCallback`. An app that waits for one before it goes on waited for good.
