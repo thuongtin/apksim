@@ -5,9 +5,10 @@
 # framework has too, and all its code names is there (legacy-http.java check).
 # With --launch (the Mac): the fixture's three APKs launched to their first frame. Named, or by its target, the
 # library's classes answer, ahead of the app's own copy of one, and a request over loopback works; not named, the app
-# sees none of them and its own copy answers. --launch-only skips the static half (ci-smoke's legs have the image, with
+# sees none of them and its own copy answers. Then the first one with its per-APK AOT cache (ApkAot), in a state folder
+# of its own: the launch that uses the cache must find the same classes as the one before it. --launch-only skips the static half (ci-smoke's legs have the image, with
 # APKSIM="docker run ... IMAGE" and the APKs in its work folder, not a built checkout).
-# Needs scripts/build.sh. docs/internals/translator-and-caches.md "Shared libraries".
+# Needs scripts/build.sh, and scripts/train.sh for --launch. docs/internals/translator-and-caches.md "Shared libraries".
 #   scripts/legacy-http-check.sh [--launch | --launch-only]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,5 +49,29 @@ if [[ "${1:-}" == --launch || "${1:-}" == --launch-only ]]; then
       bad=1
     fi
   done
+  [[ "$1" == --launch && $bad == 0 ]] || exit $bad
+  STATE="${APKSIM_HOME:-$ROOT/work}"
+  [[ -f "$STATE/app.aot" ]] || { echo "FAIL no startup cache in $STATE: run scripts/train.sh"; exit 1; }
+  mkdir "$OUT/home"
+  cp -p "$STATE"/app.aot* "$OUT/home/"
+  cp "$ROOT/testapks/legacy-http-fixture/legacy-http-declared.apk" "$OUT/app.apk"
+  export APKSIM_HOME="$OUT/home" APKSIM_STANDBY=0 APKSIM_APK_AOT_AUTO=0 APKSIM_LOGCAT=1
+  for cache in null true; do
+    code=0
+    "$ROOT/apksim" --headless --exit-after-first-frame "$OUT/app.apk" > "$OUT/cache.log" 2>&1 || code=$?
+    if [[ "$code" != 0 ]] || ! grep -q "legacyhttp: ok (.*), AOT cache: $cache" "$OUT/cache.log"; then
+      echo "FAIL a launch with AOT cache: $cache (exit $code)"
+      grep -m 3 -E "legacyhttp:|Error|Exception" "$OUT/cache.log" || tail -5 "$OUT/cache.log"
+      bad=1
+    fi
+    [[ $cache == null ]] || break
+    "$ROOT/apksim" --build-apk-aot "$OUT/app.apk" > "$OUT/build.log" 2>&1 || true
+    JAR="$(ls "$OUT"/home/cache/cds/*.jar 2>/dev/null || true)"
+    [[ -n "$JAR" ]] || { echo "FAIL no AOT cache was built:"; grep -m 3 -E "legacyhttp|Error|Exception" "$OUT/build.log" || tail -5 "$OUT/build.log"; exit 1; }
+  done
+  [[ $bad != 0 ]] || echo "ok   declared, launched without its AOT cache and with it"
+  source "$ROOT/scripts/jdk.sh"
+  "$JDK/bin/java" -XX:+UseSerialGC -cp "$(ls "$ROOT"/work/runtime/lib/asm*.jar | tr '\n' ':')" "$ROOT/scripts/legacy-http.java" verify "$JAR" \
+    "$ROOT/work/apksim.jar:$ROOT/work/runtime/android-all-flat.jar:$(ls "$ROOT"/work/runtime/lib/*.jar | grep -v -e android-all-instrumented- | tr '\n' ':')$ROOT/work/runtime/optional/org.apache.http.legacy.jar" || bad=1
   exit $bad
 fi

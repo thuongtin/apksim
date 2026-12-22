@@ -528,11 +528,22 @@ org/apache/http/protocol/HttpRequestHandler`, a large video app).
   class path after the runtime's and before the app's own classes, as a device's loader asks an app's shared libraries
   before its DEX files. No other app sees it: it is not in `work/runtime/lib`, which every launch has on its class path. A
   named library that apksim does not have is ignored, as a device does with `required="false"`.
+- **With the per-APK AOT cache.** That cache's jar is on the class path the JVM starts with, ahead of a jar added while
+  the app loads, so a class of the library's that the app also brings must not be in it: the first launch would run the
+  library's copy and every launch with the cache the app's. `ApkAot` asks the same rule for the app
+  (`AppInfo.LegacyHttpRule`), leaves the library's classes out of the jar, and reads types from the class path before the
+  DEX files when it recomputes stack map frames, so that a merge of two types is worked out on the copies that will run.
 - Checked: `scripts/legacy-http-check.sh` (every method and field the library names resolves, no class is in both; with
-  `--launch`, `testapks/legacy-http-fixture`'s three APKs).
+  `--launch`, `testapks/legacy-http-fixture`'s three APKs, one of them without its AOT cache and with it, and the JVM's
+  verifier over the classes in that cache's jar: a launch runs with verification off, so it would not notice a wrong
+  frame).
 - Not done: `ApplicationInfo.sharedLibraryFiles` and `PackageManager.getSystemSharedLibraryNames` do not name it; a
-  `<uses-library>` in a test APK's own manifest is not read; `HttpsConnection` (`AndroidHttpClient` through an HTTPS
-  proxy) calls a Conscrypt method that has changed since 5.1.1.
+  `<uses-library>` in a test APK's own manifest is not read. `android.net.compatibility.WebAddress`, which the SDK's stub
+  of the library has, is not in the jar: 5.1.1 did not have it. `android.net.http.HttpsConnection` calls a Conscrypt
+  method that has changed since 5.1.1; only the old WebView's request queue in the same package (`Request`, `Connection`,
+  `CertificateChainValidator`) uses it, not `AndroidHttpClient`, and it is no part of the SDK's stub. `android.test.base`,
+  `android.test.mock` and `android.test.runner`, which a device gives by the same kind of rule (named, or a target SDK of
+  29 or below), are not there.
 
 ## Split APKs
 An app delivered as splits (`Splits`): `apksim app.apks`, `.xapk`, `.apkm` or a folder of APKs runs the base APK with

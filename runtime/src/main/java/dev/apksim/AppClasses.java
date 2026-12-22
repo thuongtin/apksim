@@ -1648,12 +1648,17 @@ final class AppClasses {
    * see them: many bring a copy of their own.
    */
   private static void addLegacyHttp() throws Exception {
-    Path jar = Path.of(System.getProperty("apksim.runtime"), "optional", LEGACY_HTTP + ".jar");
+    Path jar = legacyHttpJar();
     if (Files.isRegularFile(jar)) {
       addToClassPath(ClassLoader.getSystemClassLoader(), jar.toUri().toURL());
     } else {
       System.err.println("[apksim] the app uses the library " + LEGACY_HTTP + ", which this build lacks (in a checkout: scripts/setup.sh)");
     }
+  }
+
+  /** Where the runtime has {@link #LEGACY_HTTP}, if it does. */
+  static Path legacyHttpJar() {
+    return Path.of(System.getProperty("apksim.runtime"), "optional", LEGACY_HTTP + ".jar");
   }
 
   private static void addToClassPath(ClassLoader loader, URL url) throws Exception {

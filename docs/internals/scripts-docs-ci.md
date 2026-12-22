@@ -306,7 +306,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   just after `jobFinished`; a launch, because jobs do not run in a test run),
   `legacy-http-check.sh` (CI quick check, with `--launch` on the Mac, and `--launch-only` in ci-smoke's app leg: the shared
   library `org.apache.http.legacy`, statically through `legacy-http.java`, which also makes the jar for `build.sh`, and by
-  launching `testapks/legacy-http-fixture`; translator-and-caches.md "Shared libraries"),
+  launching `testapks/legacy-http-fixture`, on the Mac also with a per-APK AOT cache, whose classes it verifies;
+  translator-and-caches.md "Shared libraries"),
   `known-gaps-check.py` (`--static` a CI quick check, the launches in ci-smoke's app leg and on the Mac: `testapks/gaps-fixture`'s
   ignored manifest declarations, first WebView page without an engine (`--no-network` on the Mac), SMS and recording, and native crashes say so, word for word as
   `apksim compat` does, and an app that meets none says nothing; a startup that ends on one suggests `--engine droidsim`; robolectric-overrides.md "Known gaps"),

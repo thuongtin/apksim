@@ -1,5 +1,7 @@
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -26,12 +28,14 @@ import org.objectweb.asm.Opcodes;
  * <pre>
  * java -cp "$(ls work/lib/asm*.jar | tr '\n' :)" scripts/legacy-http.java make IN.jar OUT.jar        (build.sh)
  * java -cp "$(ls work/lib/asm*.jar | tr '\n' :)" scripts/legacy-http.java check JAR PLATFORM.jar...  (legacy-http-check.sh)
+ * java -cp "$(ls work/lib/asm*.jar | tr '\n' :)" scripts/legacy-http.java verify JAR CLASSPATH          (legacy-http-check.sh)
  * </pre>
  *
  * {@code make} writes OUT with the calls to System.arraycopy's overloads for one primitive type, which only ART has, as
  * calls to the one for Object. {@code check} resolves every method and field JAR's code names against JAR, the
  * PLATFORM jars and the JDK, and lists those found nowhere, each a NoSuchMethodError or NoClassDefFoundError on the
- * day an app gets there.
+ * day an app gets there. {@code verify} has the JVM's verifier look at each class of JAR, a per-APK AOT cache's, behind
+ * CLASSPATH: a launch does not verify, but the cache leaves out a class that fails.
  */
 public class LegacyHttp {
   static final String ARRAYCOPY = "(Ljava/lang/Object;ILjava/lang/Object;II)V";
@@ -41,8 +45,10 @@ public class LegacyHttp {
       make(Path.of(a[1]), Path.of(a[2]));
     } else if (a.length >= 3 && a[0].equals("check")) {
       System.exit(check(a[1], Arrays.asList(a).subList(1, a.length)) ? 0 : 1);
+    } else if (a.length == 3 && a[0].equals("verify")) {
+      System.exit(verify(a[1], a[2]) ? 0 : 1);
     } else {
-      System.err.println("usage: legacy-http.java make IN OUT | check JAR PLATFORM...");
+      System.err.println("usage: legacy-http.java make IN OUT | check JAR PLATFORM... | verify JAR CLASSPATH");
       System.exit(2);
     }
   }
@@ -171,5 +177,27 @@ public class LegacyHttp {
     }
     if (missing == 0) System.out.println("ok   the library's " + classes + " classes link (" + named.size() + " methods and fields)");
     return missing == 0;
+  }
+
+  // ------------------------------------------------------------------------------------------------ verify
+
+  static boolean verify(String jar, String classPath) throws IOException {
+    List<URL> path = new ArrayList<>();
+    for (String p : (classPath + ":" + jar).split(":")) if (!p.isEmpty()) path.add(Path.of(p).toUri().toURL());
+    int classes = 0, failed = 0;
+    try (ZipFile z = new ZipFile(jar); URLClassLoader loader = new URLClassLoader(path.toArray(new URL[0]), ClassLoader.getPlatformClassLoader())) {
+      for (ZipEntry e : z.stream().toList()) {
+        String name = e.getName().replace(".class", "").replace('/', '.');
+        classes++;
+        try {
+          Class.forName(name, false, loader).getDeclaredMethods();  // links the class, which verifies it, and runs none of its code
+        } catch (ClassNotFoundException | LinkageError x) {
+          System.out.println("FAIL " + name + ": " + x.toString().split("  Current Frame")[0].strip());
+          failed++;
+        }
+      }
+    }
+    if (failed == 0) System.out.println("ok   the " + classes + " classes in the cache's jar verify");
+    return failed == 0;
   }
 }

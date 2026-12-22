@@ -4,6 +4,8 @@ import dev.apksim.dex.DexFile;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -69,6 +71,14 @@ public final class ApkAot {
 
   private static final int TIMED_OUT = 124;  // (the launcher's status for --timeout too)
 
+  /**
+   * What a launch looks a class up in before the app's own: the runtime's class path and, for an app a device gives it
+   * to, the shared library {@link AppClasses#LEGACY_HTTP}. The cache's jar goes on the class path ahead of that library
+   * (which AppClasses adds as the app starts), so a class the library has must stay out of the jar, or a launch with the
+   * cache would run the app's copy and one without it the library's.
+   */
+  private static ClassLoader beforeApp = ClassLoader.getSystemClassLoader();
+
   private ApkAot() {}
 
   public static void main(String[] args) throws Exception {
@@ -116,7 +126,7 @@ public final class ApkAot {
       System.exit(1);
     }
 
-    String pkg = readPackageName(apk);
+    String pkg = readManifest(apk);
     if (pkg == null || pkg.isEmpty()) {
       System.err.println("[apksim] apk-aot: could not read package from " + apk);
       markFailed(failedPath, rtStat, 1);
@@ -362,8 +372,10 @@ public final class ApkAot {
     }
   }
 
-  private static String readPackageName(Path apk) throws IOException {
+  /** The APK's package; sets {@link #beforeApp} by what else its manifest says. */
+  private static String readManifest(Path apk) throws IOException {
     String[] pkgRef = {""};
+    AppInfo.LegacyHttpRule legacyHttp = new AppInfo.LegacyHttpRule();
     try (ZipFile zip = new ZipFile(apk.toFile())) {
       ZipEntry ze = zip.getEntry("AndroidManifest.xml");
       if (ze == null) return null;
@@ -374,16 +386,21 @@ public final class ApkAot {
             if ("manifest".equals(tag) && pkgRef[0].isEmpty()) {
               pkgRef[0] = attrs.getOrDefault("package", "");
             }
+            legacyHttp.startTag(tag, attrs);
           }
         });
       }
+    }
+    Path library = AppClasses.legacyHttpJar();
+    if (legacyHttp.given() && Files.isRegularFile(library)) {
+      beforeApp = new URLClassLoader(new URL[] {library.toUri().toURL()}, ClassLoader.getSystemClassLoader());
     }
     return pkgRef[0];
   }
 
   private static boolean isOnBaseCp(String internalName, Set<String> cache) {
     if (cache.contains(internalName)) return true;
-    boolean present = ClassLoader.getSystemResource(internalName + ".class") != null;
+    boolean present = beforeApp.getResource(internalName + ".class") != null;
     if (present) cache.add(internalName);
     return present;
   }
@@ -633,9 +650,13 @@ public final class ApkAot {
 
   private record TypeInfo(String superName, String[] interfaces, boolean isInterface) {}
 
-  /** Offline type hierarchy over the APK's DEX files plus lazy header reads from the JVM's base class path and jrt:. */
+  /**
+   * Offline type hierarchy as a launch sees it: lazy header reads from what comes before the app's classes ({@link
+   * #beforeApp}) and jrt:, then the APK's DEX files. An app's own copy of a class found there is never the one that runs.
+   */
   private static final class OfflineHierarchy {
     private static final TypeInfo MISSING = new TypeInfo("java/lang/Object", new String[0], false);
+    private final Map<String, TypeInfo> dexTypes = new HashMap<>(16384);
     private final Map<String, TypeInfo> cache = new ConcurrentHashMap<>(16384);
 
     OfflineHierarchy(List<DexFile> dexes) {
@@ -649,7 +670,7 @@ public final class ApkAot {
           String sup = dex.superclassOf(i);
           String[] ifaces = dex.interfacesOf(i);
           boolean isIface = (dex.classAccess(i) & Opcodes.ACC_INTERFACE) != 0;
-          cache.put(name, new TypeInfo(sup, ifaces, isIface));
+          dexTypes.put(name, new TypeInfo(sup, ifaces, isIface));
         }
       }
     }
@@ -659,12 +680,13 @@ public final class ApkAot {
       TypeInfo ti = cache.get(internalName);
       if (ti != null) return ti == MISSING ? null : ti;
       ti = readFromClassPath(internalName);
+      if (ti == null) ti = dexTypes.get(internalName);
       cache.put(internalName, ti != null ? ti : MISSING);
       return ti;
     }
 
     private static TypeInfo readFromClassPath(String internalName) {
-      try (InputStream in = ClassLoader.getSystemResourceAsStream(internalName + ".class")) {
+      try (InputStream in = beforeApp.getResourceAsStream(internalName + ".class")) {
         if (in == null) return null;
         ClassReader cr = new ClassReader(in.readAllBytes());
         return new TypeInfo(cr.getSuperName(), cr.getInterfaces(), (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0);

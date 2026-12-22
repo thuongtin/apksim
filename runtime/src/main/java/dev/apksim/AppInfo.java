@@ -49,6 +49,26 @@ final class AppInfo {
     return legacyHttp;
   }
 
+  /** {@link #usesLegacyHttp} of a manifest being read: {@link #load}'s, and the one {@link ApkAot} builds a cache for. */
+  static final class LegacyHttpRule {
+    private boolean named;
+    private boolean seenUsesSdk;
+    private int targetSdk;
+
+    void startTag(String tag, Map<String, String> attrs) {
+      if ("uses-library".equals(tag) && AppClasses.LEGACY_HTTP.equals(attrs.get(NS + "name"))) named = true;
+      if ("uses-sdk".equals(tag) && !seenUsesSdk) {
+        seenUsesSdk = true;
+        targetSdk = parseSdk(attrs.getOrDefault(NS + "targetSdkVersion", ""));
+        if (targetSdk <= 0) targetSdk = parseSdk(attrs.getOrDefault(NS + "minSdkVersion", ""));
+      }
+    }
+
+    boolean given() {
+      return named || targetSdk < android.os.Build.VERSION_CODES.P;
+    }
+  }
+
   /**
    * Returns a pre-populated {@link org.robolectric.manifest.AndroidManifest} built from {@link #load}'s single-pass
    * binary AXML parse, skipping Robolectric's JDK DOM re-parse of the text XML file.
@@ -168,7 +188,7 @@ final class AppInfo {
     int[] targetSdk = {0};
     int[] minSdk = {0};
     boolean[] seenUsesSdk = {false};
-    boolean[] namesLegacyHttp = {false};
+    LegacyHttpRule legacyHttpRule = new LegacyHttpRule();
     Map<String, ActivityEntry> activities = new LinkedHashMap<>();
     List<ActivityEntry> activityOrder = new ArrayList<>();
     List<ReceiverSpec> receivers = new ArrayList<>();
@@ -184,6 +204,7 @@ final class AppInfo {
 
       @Override
       public void startTag(String tag, Map<String, String> attrs) {
+        legacyHttpRule.startTag(tag, attrs);
         ignored.tag(tag, attrs);
         switch (tag) {
           case "manifest" -> {
@@ -205,9 +226,6 @@ final class AppInfo {
             if (n != null && !n.isEmpty()) appNameRef[0] = fullName(pkgRef[0], n);
             addSeed(seeds, pkgRef[0], f);
             addSeed(seeds, pkgRef[0], n);
-          }
-          case "uses-library" -> {
-            if (AppClasses.LEGACY_HTTP.equals(attrs.get(NS + "name"))) namesLegacyHttp[0] = true;
           }
           case "provider" -> {
             inProvider = !"false".equals(attrs.get(NS + "enabled"));
@@ -323,7 +341,7 @@ final class AppInfo {
     // The target SDK compat changes follow (CompatTable): the manifest's, as a device reads it; a launch sets it anew.
     int target = targetSdk[0] > 0 ? targetSdk[0] : minSdk[0];
     CompatTable.configure(pkg, target > 0 ? target : 1);
-    legacyHttp = namesLegacyHttp[0] || target < android.os.Build.VERSION_CODES.P;
+    legacyHttp = legacyHttpRule.given();
     Gaps.reset();
     KnownGaps.launched(ignored);
     dev.apksim.net.NetFailures.reset();  // a standby's own failures before the launch are not the app's

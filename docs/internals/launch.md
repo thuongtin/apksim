@@ -486,7 +486,8 @@ before the hand-off and after the first frame (`jcmd` cannot attach inside the s
   folder, the runtime jar's, flattened framework jar's and `app.aot`'s stat, and the class path, any change
   invalidating it). `ApkAot` takes the APK's startup hints (`PKG.classes`, recorded before the first frame by
   `AppClasses`; one sandboxed `--no-network --fresh --exit-after-first-frame` launch makes them if missing) and their
-  translated classes from the class cache, adds referenced APK classes one hop out with their supertypes, recomputes
+  translated classes from the class cache, adds referenced APK classes one hop out with their supertypes, leaves out what
+  the class path has first (an app's `org.apache.http.legacy` too: translator-and-caches.md "Shared libraries"), recomputes
   stack map frames offline (ASM `COMPUTE_FRAMES` over APK, framework and JDK), writes an uncompressed jar, then runs
   `-XX:AOTMode=record` in the normal sandbox (`--no-network --fresh --no-autofill`, a temporary data slot) and
   `-XX:AOTMode=create` (runs no app code). A cold launch with a current stamp puts that jar on the class path and that
