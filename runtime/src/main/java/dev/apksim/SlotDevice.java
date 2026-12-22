@@ -78,8 +78,8 @@ final class SlotDevice {
     return slot.resolveSibling(slot.getFileName() + ".device");
   }
 
-  /** Before Application.onCreate (Host.usePersistentDataDir): external storage and settings from the slot. */
-  static synchronized void take(Path slot, boolean fresh, android.app.Application app) throws IOException {
+  /** Before the app's Application is made (AppDataSlot): external storage and settings from the slot. */
+  static synchronized void take(Path slot, boolean fresh) throws IOException {
     Path d = dirFor(slot);
     if (fresh && Files.isDirectory(d)) Storage.clearDataDir(d);
     Path sd = d.resolve("sdcard");
@@ -91,7 +91,7 @@ final class SlotDevice {
     // Robolectric's are two temp folders that start "removed".
     ShadowEnvironment.setExternalStorageDirectory(shown);
     ShadowEnvironment.setExternalStoragePublicDirectory(shown);
-    mount(shown, app);
+    mount(shown);
 
     // The launch's seeds set the device up once: an app that restarted its process (Restarts) finds /sdcard and the
     // settings as it left them.
@@ -105,7 +105,7 @@ final class SlotDevice {
       if (!DeviceSettings.LIVE.contains(k.startsWith(DELETED) ? k.substring(DELETED.length()) : k)) apply(k, v);
     });
     // A restarted app has its --setting values in the slot, but for the LIVE ones, which no slot keeps.
-    applySeeds(app, restarted);
+    applySeeds(restarted);
     dir = d;
     saved = stored;
     flush();
@@ -114,12 +114,18 @@ final class SlotDevice {
     Runtime.getRuntime().addShutdownHook(new Thread(SlotDevice::close, "apksim-slot-settings"));
   }
 
+  /** What of {@link #take} needs the app's Application: from just before its onCreate and its providers'. */
+  static void applicationMade(android.app.Application app) {
+    noStorageManager(app);
+    if (!Restarts.restarted()) applyControlSeeds(app);  // a restarted app finds the settings as it left them
+  }
+
   /**
    * External storage at [shown] is a device's: mounted, emulated, not removable. Robolectric's starts "removed". Also at
    * each test's setup (MediaStoreProvider.install), where what the test sets afterwards replaces it. The File overloads
    * and the volumes: {@link ShadowSimEnvironment}, {@link ShadowSimStorageManager}.
    */
-  static void mount(Path shown, android.app.Application app) {
+  static void mount(Path shown) {
     // The framework's own list of external storage folders (Environment.UserEnvironment.getExternalDirs, Robolectric's
     // a list only tests add to): /sdcard first, as on a device. Empty, Environment.isExternalStorageManager() threw
     // ArrayIndexOutOfBoundsException reading its first entry (an app checking all-files access ended at its first
@@ -127,14 +133,6 @@ final class SlotDevice {
     java.util.List<java.io.File> dirs = ReflectionHelpers.getStaticField(ShadowEnvironment.class, "externalDirs");
     dirs.remove(shown.toFile());
     dirs.add(0, shown.toFile());
-    // All-files access is an app op that starts at its default, which isExternalStorageManager() then decides by the
-    // MANAGE_EXTERNAL_STORAGE permission (not granted at install): false, as on a device. Robolectric answers
-    // MODE_ALLOWED for an op nobody set, which made every app a storage manager.
-    if (app != null) {
-      org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.AppOpsManager.class)).setMode(
-          android.app.AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE, app.getApplicationInfo().uid, app.getPackageName(),
-          android.app.AppOpsManager.MODE_DEFAULT);
-    }
     ShadowEnvironment.setExternalStorageState(Environment.MEDIA_MOUNTED);
     ShadowEnvironment.setIsExternalStorageEmulated(true);
     // Emulated and removable cover only the folder named, so the app's own external folder is named too.
@@ -146,8 +144,19 @@ final class SlotDevice {
   }
 
   /**
+   * All-files access is an app op that starts at its default, which isExternalStorageManager() then decides by the
+   * MANAGE_EXTERNAL_STORAGE permission (not granted at install): false, as on a device. Robolectric answers
+   * MODE_ALLOWED for an op nobody set, which made every app a storage manager.
+   */
+  static void noStorageManager(android.app.Application app) {
+    org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.AppOpsManager.class)).setMode(
+        android.app.AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE, app.getApplicationInfo().uid, app.getPackageName(),
+        android.app.AppOpsManager.MODE_DEFAULT);
+  }
+
+  /**
    * Writes the launch's {@code --sdcard-file} seeds into the slot's /sdcard, over what the slot had (the option always
-   * wins), before Application.onCreate (after the Application is constructed and attached, as the slot's settings). Never through a link the app left in the slot: a seed whose path
+   * wins), before the app's Application is made. Never through a link the app left in the slot: a seed whose path
    * runs through one is refused.
    */
   static void seedFiles(Path sd) throws IOException {
@@ -170,7 +179,7 @@ final class SlotDevice {
 
   /**
    * Writes the launch's {@code --data-file} seeds into the app's data folder, the slot itself, before
-   * Application.onCreate, over what the app had there. The 72 KB in all is shared with {@code --sdcard-file}.
+   * its Application is made, over what the app had there. The 72 KB in all is shared with {@code --sdcard-file}.
    */
   static void seedDataFiles(Path slot) throws IOException {
     java.util.List<SdcardSeeds.File> seeds = new java.util.ArrayList<>();
@@ -234,8 +243,33 @@ final class SlotDevice {
    * {@code --setting NS:KEY=VALUE} (repeatable, -Dapksim.setting.N): set before the app starts, as {@code adb shell
    * settings put} before its first launch would. In a running instance they are kept with the slot's other settings;
    * in a test run each test's setup applies them again (InstallState). {@code liveOnly}: those of DeviceSettings.LIVE keys.
+   * Those a device control owns wait for the app's Application ({@link #applyControlSeeds}).
    */
-  static void applySeeds(android.app.Application app, boolean liveOnly) {
+  static void applySeeds(boolean liveOnly) {
+    seeds(true, (s, key, value) -> {
+      if (liveOnly && !DeviceSettings.LIVE.contains(key)) return;
+      if (key.equals("global/bluetooth_on")) {
+        // The adapter owns it (Bluetooth: --bluetooth, the bluetooth command, svc, settings put), and Bluetooth's
+        // setup writes it from the launch state before onCreate, so a seed alone would disagree with the adapter.
+        throw new IllegalArgumentException("--setting " + s + ": Bluetooth is set with --bluetooth on|off");
+      }
+      if (!NOT_KEPT.contains(key)) apply(key, value);
+    });
+  }
+
+  /** The {@code --setting} seeds of the keys a device control owns, whose code needs the app's Application. */
+  static void applyControlSeeds(android.app.Application app) {
+    seeds(false, (s, key, value) -> {
+      if (NOT_KEPT.contains(key)) deviceControl(app, s, key, value);
+    });
+  }
+
+  private interface Seed {
+    void set(String seed, String key, String value);
+  }
+
+  /** Each {@code --setting} of the launch; one that is none is said ([say]) and left out. */
+  private static void seeds(boolean say, Seed each) {
     for (int i = 0; ; i++) {
       String s = System.getProperty("apksim.setting." + i);
       if (s == null) return;
@@ -243,19 +277,11 @@ final class SlotDevice {
       int eq = s.indexOf('=', colon + 1);
       String ns = colon > 0 ? s.substring(0, colon) : "";
       if (!ns.matches("global|secure|system") || eq <= colon + 1) {
-        System.err.println("[apksim] --setting " + s + ": expected global|secure|system:KEY=VALUE");
+        if (say) System.err.println("[apksim] --setting " + s + ": expected global|secure|system:KEY=VALUE");
         continue;
       }
       String key = ns + "/" + s.substring(colon + 1, eq);
-      String value = s.substring(eq + 1);
-      if (liveOnly && !DeviceSettings.LIVE.contains(key)) continue;
-      if (key.equals("global/bluetooth_on")) {
-        // The adapter owns it (Bluetooth: --bluetooth, the bluetooth command, svc, settings put), and Bluetooth's
-        // setup writes it from the launch state before onCreate, so a seed alone would disagree with the adapter.
-        throw new IllegalArgumentException("--setting " + s + ": Bluetooth is set with --bluetooth on|off");
-      }
-      if (NOT_KEPT.contains(key)) deviceControl(app, s, key, value);
-      else apply(key, value);
+      each.set(s, key, s.substring(eq + 1));
     }
   }
 

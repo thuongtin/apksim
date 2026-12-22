@@ -43,6 +43,9 @@ open class ComposeApp : Application() {
     statAtAttach = readProc("stat")
     abisAtAttach = Build.SUPPORTED_ABIS.toList()
     if (System.getProperty(DeviceProbe.ASKED).toBoolean()) DeviceProbe.log("attach", base)
+    slotAtAttach = SlotStateActivity.describe(base)
+    startsAtAttach = SlotStateActivity.countStart(base)
+    dataAtAttach = SlotStateActivity.describeData(base)
     if (System.getProperty(CRASH_IN_ATTACH).toBoolean()) throw IllegalStateException("thrown in attachBaseContext")
   }
 
@@ -217,6 +220,10 @@ open class ComposeApp : Application() {
     @Volatile var slotAtCreate: String? = null
     /** The preference and file of the app's own that onCreate found (apksim's --data-file; SlotStateActivity). */
     @Volatile var dataAtCreate: String? = null
+    /** Both as attachBaseContext saw them, and how many starts it had counted in the app's data folder, with this one. */
+    @Volatile var slotAtAttach: String? = null
+    @Volatile var dataAtAttach: String? = null
+    @Volatile var startsAtAttach = 0
     /** BluetoothAdapter.isEnabled() in onCreate (null: no adapter, or the device refused: "unknown"). */
     @Volatile var bluetoothOnAtCreate: Boolean? = null
   }

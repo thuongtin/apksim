@@ -178,6 +178,7 @@ public class RelocateLibs {
     final String bcDesc = "L" + bc + ";";
     return new ClassVisitor(Opcodes.ASM9, next) {
       private boolean receivers;
+      private boolean dataFolder;
 
       @Override
       public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
@@ -235,6 +236,12 @@ public class RelocateLibs {
               return;
             }
             super.visitMethodInsn(op, o, n, d, itf);
+            // installAndCreateApplication: the app's folders are made and none of its objects is yet (AppDataSlot).
+            if (op == Opcodes.INVOKESTATIC && "org/robolectric/shadows/ShadowActivityThread".equals(o)
+                && "setApplicationInfo".equals(n)) {
+              super.visitMethodInsn(op, "dev/apksim/AppDataSlot", "beforeApplication", "()V", false);
+              dataFolder = true;
+            }
           }
         };
       }
@@ -242,6 +249,7 @@ public class RelocateLibs {
       @Override
       public void visitEnd() {
         if (!receivers) throw new IllegalStateException("AndroidTestEnvironment: no manifest receiver is made");
+        if (!dataFolder) throw new IllegalStateException("AndroidTestEnvironment: no place to link the app's data folder");
         super.visitEnd();
       }
     };

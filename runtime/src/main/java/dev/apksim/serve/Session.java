@@ -1853,7 +1853,7 @@ final class Session {
       ws.sendText("h {\"error\":\"the app has no data yet\"}");
       return;
     }
-    // The slot comes from the instance's output, which app code (attachBaseContext) can write first: it must be one
+    // The slot comes from the instance's output, which app code (its Application's static initializer) can write first: it must be one
     // of this server's slots, and one the session's own JVM (known by the kernel, not by what it prints) holds open,
     // checked while it still runs. Else the app could name any folder (the server user's, or another visitor's slot)
     // for the server to pack and hand to this tab.

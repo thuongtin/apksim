@@ -159,7 +159,8 @@ public final class MediaStoreProvider extends ContentProvider {
     // Robolectric has two temp folders, and a file saved by path in the public one would never be listed.
     if (TestActivities.testRun()) {
       ShadowEnvironment.setExternalStoragePublicDirectory(root().toPath());
-      SlotDevice.mount(root().toPath(), app);
+      SlotDevice.mount(root().toPath());
+      SlotDevice.noStorageManager(app);
     }
   }
 

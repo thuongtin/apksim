@@ -193,7 +193,6 @@ public class Host {
     // passes the next frame, and this loop moves the clock in real time.
     applyFrameDelay(true);
     ShadowChoreographer.setPaused(true);
-    usePersistentDataDir(RuntimeEnvironment.getApplication());
     if (Boolean.getBoolean("apksim.logcat")) org.robolectric.shadows.ShadowLog.stream = System.err;
     // A phone or tablet has a status bar and gesture navigation, so the app gets their insets as on a device.
     DeviceControls.applySystemUi(Device.current());
@@ -1476,49 +1475,9 @@ public class Host {
   private long clockBaseMs;
   private long clockBaseNanos;
 
-  /** The app data slot this instance holds (`stats` reports it, so `apksim serve` can erase it afterwards). */
-  private static Path dataDir;
-
   /** The app data slot this instance holds, or null before the app starts (the flight recorder clones it). */
   static Path dataDir() {
-    return dataDir;
-  }
-
-  /**
-   * Swaps the temp "pkg-dataDir" Robolectric made for a link to a directory that outlives the process. Once: the
-   * first call is from just before Application.onCreate (ShadowSimInstrumentation.callApplicationOnCreate), so the
-   * slot's serial (DeviceIdentity) is known and what onCreate writes lands in the slot; run's is then a no-op.
-   */
-  static synchronized void usePersistentDataDir(android.app.Application app) throws Exception {
-    if (dataDir != null) return;
-    String pkg = System.getProperty("apksim.package");
-    Path data = Storage.dataDir(Path.of(System.getProperty("apksim.cacheRoot")), pkg);
-    // --fresh: start as a just-installed app (as `ctl.py erase` would, but for the slot this instance holds).
-    // Not when the app restarted its process (Restarts): it comes back to the data it just wrote.
-    boolean fresh = Boolean.getBoolean("apksim.fresh") && !Restarts.restarted();
-    // --avd-wipe ID: Android Studio's Wipe Data of the AVD this instance is (scripts/avd.sh). Every start passes the last
-    // id; a slot whose record is another id still has the data from before the wipe.
-    String wipe = System.getProperty("apksim.avdWipe");
-    Path wiped = wipe == null ? null : Path.of(System.getProperty("apksim.cacheRoot"), "avd-wipes", pkg,
-        System.getProperty("apksim.avdName", "avd") + "@" + data.getFileName());
-    if (wiped != null && (!Files.exists(wiped) || !Files.readString(wiped).equals(wipe))) fresh = true;
-    if (fresh) Storage.clearDataDir(data);
-    // The slot's /sdcard and Settings values (SlotDevice), before onCreate reads them, as a device has them at app start.
-    SlotDevice.take(data, fresh, app);
-    if (fresh && wiped != null) {  // only now: a launch that fails before this leaves the wipe to the next one
-      Files.createDirectories(wiped.getParent());
-      Files.writeString(wiped, wipe);
-    }
-    SysFiles.seed();
-    dataDir = data;
-    // apksim serve learns the slot from here (not from `stats`, which waits for the activity to start): it empties the
-    // slot when the session ends, even if the app never got that far.
-    if (System.getProperty("apksim.dataSlots") != null || System.getProperty("apksim.dataSlot") != null) {
-      System.err.println("[apksim] data slot " + data + " pid " + ProcessHandle.current().pid());
-    }
-    Path link = RuntimeEnvironment.getTempDirectory().getBasePath().resolve(pkg + "-dataDir");
-    Storage.deleteTree(link);
-    Files.createSymbolicLink(link, data);
+    return AppDataSlot.dir();
   }
 
   private static void exit(int code, String reason) {
@@ -3132,7 +3091,7 @@ public class Host {
   private String killRestore(String[] a) throws Exception {
     if (a.length == 2 && a[1].equals("status")) return restoredTask == null ? "none" : restoredTask;
     if (a.length != 2 || !a[1].matches("[a-f0-9]{32}")) return "error: expected a task id";
-    if (stack.isEmpty() || dataDir == null || Control.port() == 0 || Restarts.mode() == Restarts.SESSION
+    if (stack.isEmpty() || dataDir() == null || Control.port() == 0 || Restarts.mode() == Restarts.SESSION
         || System.getProperty("apksim.replay") != null) return "error: need a standalone app with a task";
     boolean foreground = !controls.hidden();
     Path task = Files.createFile(taskFile(a[1]), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
@@ -3521,7 +3480,7 @@ public class Host {
         long fp = Footprint.bytes();
         return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d", frames,
             (rt.totalMemory() - rt.freeMemory()) >> 20, fp < 0 ? -1 : fp >> 20, Footprint.cpuMs(),
-            ProcessHandle.current().pid(), dataDir, ahead, lastDown, inputMerged, GpuFallbacks.total());
+            ProcessHandle.current().pid(), dataDir(), ahead, lastDown, inputMerged, GpuFallbacks.total());
       }
       case "redraw" -> {
         // Draws a frame now even if nothing changed (a frame stream that just started needs the current screen).

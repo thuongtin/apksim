@@ -82,7 +82,7 @@ public final class SysFiles {
   /** Seeds a page may give a launch. */
   public static final int SEED_MAX = 8;
 
-  /** `--sysfs PATH=VALUE` seeds of the launch (-Dapksim.sysfs.N), put in place before Application.onCreate. */
+  /** `--sysfs PATH=VALUE` seeds of the launch (-Dapksim.sysfs.N), put in place before the app's Application is made. */
   static void seed() {
     for (int i = 0; ; i++) {
       String s = System.getProperty("apksim.sysfs." + i);

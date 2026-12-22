@@ -4,7 +4,7 @@ import java.util.List;
 
 /**
  * {@code --data-file PATH=VALUE} (repeatable, -Dapksim.dataFile.N): a file written into the app's own data folder, in
- * its data slot, before Application.onCreate ({@link SlotDevice#seedDataFiles}), for apps that read their startup
+ * its data slot, before its Application is made ({@link SlotDevice#seedDataFiles}), for apps that read their startup
  * configuration from SharedPreferences or a file of their own (issue 752). PATH is relative to the data folder and
  * under one of {@link #DIRS}; VALUE is as {@link SdcardSeeds}' (inline, never a host file), with the same limits,
  * which the two options share. Unlike --sdcard-file it is written again when the app restarts its own process.

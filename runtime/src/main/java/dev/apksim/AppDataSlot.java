@@ -1,0 +1,67 @@
+package dev.apksim;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.robolectric.RuntimeEnvironment;
+
+/**
+ * The data slot of a running instance: the app's data folder and what the device keeps beside it ({@link SlotDevice}),
+ * in place before the app has any object, as on a device, where they are there before its process starts. What the
+ * Application's constructor, {@code attachBaseContext} and the providers read is what the last launch left, and what
+ * they write is kept.
+ *
+ * <p>scripts/relocate-libs.java calls {@link #beforeApplication} from Robolectric's {@code AndroidTestEnvironment}, once
+ * it has made the temp folder this replaces by a link. The link was made just before {@code Application.onCreate}, which
+ * deleted what the app had written until then; a thread of the app writing there meanwhile ended the launch.
+ */
+public final class AppDataSlot {
+  private AppDataSlot() {}
+
+  private static volatile Path dir;
+
+  /** The slot this instance holds, or null: before the app starts, in a test run and in a standby's warm-up. */
+  static Path dir() {
+    return dir;
+  }
+
+  /** From Robolectric, before the app's Application is made: nothing in a test run or a standby's warm-up (no APK). */
+  public static void beforeApplication() {
+    if (dir != null || TestActivities.testRun() || System.getProperty("apksim.package") == null) return;
+    try {
+      take();
+    } catch (Exception e) {
+      throw new IllegalStateException("app data slot", e);
+    }
+  }
+
+  private static void take() throws Exception {
+    String pkg = System.getProperty("apksim.package");
+    Path data = Storage.dataDir(Path.of(System.getProperty("apksim.cacheRoot")), pkg);
+    // --fresh: start as a just-installed app (as `ctl.py erase` would, but for the slot this instance holds).
+    // Not when the app restarted its process (Restarts): it comes back to the data it just wrote.
+    boolean fresh = Boolean.getBoolean("apksim.fresh") && !Restarts.restarted();
+    // --avd-wipe ID: Android Studio's Wipe Data of the AVD this instance is (scripts/avd.sh). Every start passes the last
+    // id; a slot whose record is another id still has the data from before the wipe.
+    String wipe = System.getProperty("apksim.avdWipe");
+    Path wiped = wipe == null ? null : Path.of(System.getProperty("apksim.cacheRoot"), "avd-wipes", pkg,
+        System.getProperty("apksim.avdName", "avd") + "@" + data.getFileName());
+    if (wiped != null && (!Files.exists(wiped) || !Files.readString(wiped).equals(wipe))) fresh = true;
+    if (fresh) Storage.clearDataDir(data);
+    // The slot's /sdcard and Settings values, as a device has them at app start.
+    SlotDevice.take(data, fresh);
+    if (fresh && wiped != null) {  // only now: a launch that fails before this leaves the wipe to the next one
+      Files.createDirectories(wiped.getParent());
+      Files.writeString(wiped, wipe);
+    }
+    SysFiles.seed();
+    dir = data;
+    // apksim serve learns the slot from here (not from `stats`, which waits for the activity to start): it empties the
+    // slot when the session ends, even if the app never got that far.
+    if (System.getProperty("apksim.dataSlots") != null || System.getProperty("apksim.dataSlot") != null) {
+      System.err.println("[apksim] data slot " + data + " pid " + ProcessHandle.current().pid());
+    }
+    Path link = RuntimeEnvironment.getTempDirectory().getBasePath().resolve(pkg + "-dataDir");
+    Storage.deleteTree(link);
+    Files.createSymbolicLink(link, data);
+  }
+}

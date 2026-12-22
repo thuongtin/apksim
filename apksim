@@ -729,7 +729,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
       [[ "$2" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo "--avd: an AVD name is letters, digits, '.', '_' and '-'" >&2; exit 2; }
       EXTRA+=("-Dapksim.avdName=$2"); AVD_NAME="$2"; shift 2 ;;
     --avd-path) [[ "$2" == /* ]] || { echo "--avd-path takes an absolute folder" >&2; exit 2; }; EXTRA+=("-Dapksim.avdPath=$2"); shift 2 ;;
-    # The AVD's last Wipe Data: the runtime erases the app's data once per id (Host.usePersistentDataDir).
+    # The AVD's last Wipe Data: the runtime erases the app's data once per id (AppDataSlot).
     --avd-wipe) [[ "$2" =~ ^[0-9-]+$ ]] || { echo "--avd-wipe takes the id of a Wipe Data (digits and '-')" >&2; exit 2; }; EXTRA+=("-Dapksim.avdWipe=$2"); shift 2 ;;
     # An app's own AOT cache is not used with the user's JVM options; gapsAtExit (corpus-run.py's) only prints at the end.
     # A test run's may go with the options CI jobs give: memory, the JIT's limits, logs and properties.

@@ -15,9 +15,12 @@ final class InstallState {
   static void beforeApplicationOnCreate(Application app) {
     SimKeyStore.install();
     // --setting, at each test's setup (Robolectric resets the settings between tests); a running instance applied them
-    // with its slot's settings already (SlotDevice.take, just before this). Before the ANDROID_ID, so a seeded one wins
+    // with its slot's settings already (SlotDevice). Before the ANDROID_ID, so a seeded one wins
     // in both, as one the slot kept does.
-    if (TestActivities.testRun()) SlotDevice.applySeeds(app, false);
+    if (TestActivities.testRun()) {
+      SlotDevice.applySeeds(false);
+      SlotDevice.applyControlSeeds(app);
+    }
     seedAndroidId(app);
     // The install time apps show (PackageInfo.firstInstallTime/lastUpdateTime): the launch (the app's clock, so --clock moves it), as apksim installs at launch.
     try {

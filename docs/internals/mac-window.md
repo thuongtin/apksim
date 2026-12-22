@@ -132,8 +132,8 @@ first frame. `Build.SUPPORTED_ABIS`, `CPU_ABI`, the `ro.product.cpu.*` propertie
 `--build` fields are set at that same moment in a running instance, so attachBaseContext, `SystemProperties`, native code
 and `getprop` agree, and `--build` wins over the device; test runs have no device identity, and get `--build` where they did. `--setting global|secure|system:KEY=VALUE` (repeatable) puts a Settings value
 before onCreate, as `adb shell settings put` before a first launch would (`SlotDevice`; kept with the slot, and in test
-runs set at each test's setup: `SlotStateTest`). `global:bluetooth_on` is refused (use `--bluetooth on|off`) and not kept per slot: the adapter's state follows the launch. A running instance takes its data slot in the same hook (`Host.usePersistentDataDir`,
-before onCreate, not in `Host.run` after it), so what onCreate writes is kept, it finds the slot's /sdcard and Settings
+runs set at each test's setup: `SlotStateTest`). `global:bluetooth_on` is refused (use `--bluetooth on|off`) and not kept per slot: the adapter's state follows the launch. A running instance takes its data slot earlier still (`AppDataSlot`,
+before the Application is made: storage-and-device.md), so what the app writes from its first line on is kept, it finds the slot's /sdcard and Settings
 values (`SlotDevice`, with the --setting seeds over them), and `APKSIM_LOGCAT` shows its log.
 Then, as in test runs, what installing gives the app (`InstallState`, see "Instrumentation tests"): normal permissions
 granted (one app's onCreate threw "Need BLUETOOTH permission" before), an ANDROID_ID (from the data slot, as the

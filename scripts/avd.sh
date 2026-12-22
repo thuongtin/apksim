@@ -25,7 +25,7 @@ NAME_RE='^[a-zA-Z0-9_][a-zA-Z0-9._-]*$'  # not .x (list's globs skip it), nor -x
 SUB=environments
 # Its first line is the id of the last Wipe Data ("kept" from install: none yet). Studio's Wipe Data deletes it; the start
 # that finds it gone writes a new id, and every start passes the id (--avd-wipe), so the runtime erases the app's data
-# once per id, however many starts fail before it gets that far (Host.usePersistentDataDir).
+# once per id, however many starts fail before it gets that far (AppDataSlot).
 KEPT=apksim-app-data
 # The devices --device takes by name (Device.java's PRESETS and Fold.java's SPECS; scripts/check-avd.sh compares).
 DEVICES=" phone foldable tablet desktop tv watch wear watch-small watch-large auto galaxy-s25 galaxy-s25-plus galaxy-s25-ultra galaxy-a56 pixel-10-pro-fold galaxy-z-fold7 galaxy-z-flip7 galaxy-z-trifold "

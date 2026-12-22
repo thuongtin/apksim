@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +35,10 @@ import java.io.File
 class SlotStateActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: android.os.Bundle?) {
     super.onCreate(savedInstanceState)
-    setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { Screen() } } }
+    // Small text: slot-check.sh reads every line from the screen, at a font scale of 1.3 too.
+    setContent {
+      MaterialTheme { Surface(Modifier.fillMaxSize()) { ProvideTextStyle(MaterialTheme.typography.bodySmall) { Screen() } } }
+    }
   }
 
   @Composable
@@ -48,6 +52,10 @@ class SlotStateActivity : ComponentActivity() {
       Text("Slot state", style = MaterialTheme.typography.titleLarge)
       Text("at app start: ${ComposeApp.slotAtCreate}")
       Text("own data at app start: ${ComposeApp.dataAtCreate}")
+      // The same in attachBaseContext, and a file it wrote: how often it had run in this data folder.
+      Text("at attach: ${ComposeApp.slotAtAttach}")
+      Text("own data at attach: ${ComposeApp.dataAtAttach}")
+      Text("starts: ${ComposeApp.startsAtAttach} at attach, ${starts(this@SlotStateActivity)} now")
       Text("now: $now")
       Text("typed: $typed")
       Text("storage: ${storage()}")
@@ -185,6 +193,7 @@ class SlotStateActivity : ComponentActivity() {
     const val SEED = "apksim_slot_seed"
     const val FILE = "apksim-slot-check.txt"
     const val DOWNLOAD = "apksim-slot-saved.txt"
+    const val STARTS = "apksim-starts.txt"
     const val INT = "apksim_slot_int"
     const val LONG = "apksim_slot_long"
     const val FLOAT = "apksim_slot_float"
@@ -237,6 +246,16 @@ class SlotStateActivity : ComponentActivity() {
       val file = File(context.filesDir, "apksim-seed.txt").takeIf { it.exists() }?.readText() ?: "missing"
       return "pref=$pref file=$file"
     }
+
+    /** Adds one start of the app to the file that counts them, and answers how many it has. */
+    fun countStart(context: Context): Int {
+      val n = starts(context) + 1
+      File(context.filesDir, STARTS).writeText("$n")
+      return n
+    }
+
+    /** The starts [countStart] counted in the app's data folder. */
+    fun starts(context: Context): Int = File(context.filesDir, STARTS).takeIf { it.exists() }?.readText()?.toInt() ?: 0
 
     /** The slot's Settings.Global values and the /sdcard file, as "setting=... seed=... sdcard=...". */
     fun describe(context: Context): String {

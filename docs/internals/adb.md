@@ -194,7 +194,7 @@ one step (under a `flock` on `apksim-start.lock`, which the kernel drops with it
 lock file and `uninstall` could remove a running AVD. **Wipe Data:** Studio
 does not pass `-wipe-data`; it deletes the folder's other entries, `apksim-app-data` among them (`install` writes it
 for a new AVD, a repair leaves it missing). A start that finds it gone writes a new id into it, and every start passes the id on as `--avd-wipe ID`.
-`Host.usePersistentDataDir` erases the data slot when the id is not the one recorded for it
+`AppDataSlot` erases the data slot when the id is not the one recorded for it
 (`work/cache/avd-wipes/PKG/NAME@SLOT`), and records it once that is done: so the data goes once per wipe, and a start
 that fails earlier (no APK, a bad `--config`) leaves the wipe to the next one. `install` writes `kept` for an id: a
 new AVD has the app's data as it is, and two AVDs of one app share its data slot. Then `exec LAUNCHER --avd
