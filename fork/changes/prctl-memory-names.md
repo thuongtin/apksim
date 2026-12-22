@@ -1,6 +1,6 @@
 # A native library can name its memory
 
-- PR: #NN, on thuongtin/apksim
+- PR: #47, on thuongtin/apksim
 - Why: `prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, ...)` was EINVAL. A large app's launcher library names the page it keeps its
   crash notes in, gave the page up when it could not, and the app ended at its start with an OutOfMemoryError.
 - Behavior to keep:
