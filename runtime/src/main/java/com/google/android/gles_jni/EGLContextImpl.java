@@ -6,18 +6,20 @@ import javax.microedition.khronos.opengles.GL;
 /**
  * apksim's copy of the framework's EGLContextImpl (ahead of it on the class path): the framework's constructor makes a
  * GLImpl, whose class initializer is a native nothing here implements (issue 574), and EGL10's own constants are
- * EGLContextImpls. {@link #getGL()} answers null: the GL10/GL11 interface is not done, apps render through GLES20.
+ * EGLContextImpls. {@link #getGL()} answers {@link GL10Calls} instead.
  */
 public class EGLContextImpl extends EGLContext {
   long mEGLContext;
+  private GL gl;
 
   public EGLContextImpl(long ctx) {
     mEGLContext = ctx;
   }
 
   @Override
-  public GL getGL() {
-    return null;
+  public synchronized GL getGL() {
+    if (gl == null) gl = GL10Calls.make();  // on first use: EGL10's constants and most contexts are never asked
+    return gl;
   }
 
   @Override

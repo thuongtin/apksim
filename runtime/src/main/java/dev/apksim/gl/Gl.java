@@ -104,10 +104,32 @@ public final class Gl {
     static native void bind(long getString, int stubVersion);
   }
 
+  /** The ES version of the thread's current context with the stand-in GL, 0 without one. */
+  private static final ThreadLocal<Integer> STUB_VERSION = ThreadLocal.withInitial(() -> 0);
+
   static void current(long context) {
+    STUB_VERSION.set(on() ? 0 : (int) context);
     if (context == 0) Native.bind(0, 0);
     else if (on()) Native.bind(gles.find("glGetString").orElseThrow().address(), 0);
     else Native.bind(0, (int) context); // ShadowEGL14 uses the requested client version as the handle.
+  }
+
+  /**
+   * glGetString with the stand-in GL: never null for a name a device has a string for, because apps do not check
+   * (jnigraphics.c's gl_get_string says the same to native code). Without a current context it is null, as on a device.
+   */
+  static String stubString(int name) {
+    int version = STUB_VERSION.get();
+    if (version == 0) return null;
+    return switch (name) {
+      case 0x1F00 /* GL_VENDOR */ -> "apksim";
+      case 0x1F01 /* GL_RENDERER */ -> "apksim stub";
+      case 0x1F02 /* GL_VERSION */ -> version == 1 ? "OpenGL ES-CM 1.1 (apksim stub)" : "OpenGL ES " + version + ".0 (apksim stub)";
+      case 0x1F03 /* GL_EXTENSIONS */ -> "";
+      case 0x8B8C /* GL_SHADING_LANGUAGE_VERSION */ ->
+          version == 1 ? null : "OpenGL ES GLSL ES " + (version == 2 ? "1" : version) + ".00 (apksim stub)";
+      default -> null;
+    };
   }
 
   // ---------------------------------------------------------------- calls

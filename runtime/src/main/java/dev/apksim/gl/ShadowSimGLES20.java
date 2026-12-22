@@ -883,7 +883,7 @@ public class ShadowSimGLES20 extends ShadowGLES20 {
 
   @Implementation
   protected static java.lang.String glGetString(int p0) {
-    if (!Gl.on()) return null;
+    if (!Gl.on()) return Gl.stubString(p0);
     return Gl.string(Gl.call("glGetString", "PI", p0));
   }
 

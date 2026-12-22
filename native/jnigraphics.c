@@ -281,7 +281,7 @@ done:
 }
 
 // glGetString must see this thread's Java EGL context, never a macOS desktop GL entry point (#811).
-// The real GLES library owns its strings. With the EGL stand-in only GL_VERSION is known.
+// The real GLES library owns its strings. The stand-in's are the ones dev.apksim.gl.Gl.stubString gives Java code.
 static __thread const unsigned char *(*get_string)(unsigned);
 static __thread int stub_version;
 
@@ -292,10 +292,21 @@ JNIEXPORT void JNICALL Java_dev_apksim_gl_Gl_00024Native_bind(JNIEnv *env, jclas
 
 static const unsigned char *gl_get_string(unsigned name) {
   if (get_string) return get_string(name);
-  if (name != 0x1f02 /* GL_VERSION */) return NULL;
-  if (stub_version == 2) return (const unsigned char *)"OpenGL ES 2.0 (apksim stub)";
-  if (stub_version == 3) return (const unsigned char *)"OpenGL ES 3.0 (apksim stub)";
-  return NULL;
+  int v = stub_version;
+  if (v < 1 || v > 3) return NULL;  // no context
+  const char *s = NULL;
+  switch (name) {
+    case 0x1f00 /* GL_VENDOR */: s = "apksim"; break;
+    case 0x1f01 /* GL_RENDERER */: s = "apksim stub"; break;
+    case 0x1f02 /* GL_VERSION */:
+      s = v == 1 ? "OpenGL ES-CM 1.1 (apksim stub)" : v == 2 ? "OpenGL ES 2.0 (apksim stub)" : "OpenGL ES 3.0 (apksim stub)";
+      break;
+    case 0x1f03 /* GL_EXTENSIONS */: s = ""; break;
+    case 0x8b8c /* GL_SHADING_LANGUAGE_VERSION */:
+      s = v == 1 ? NULL : v == 2 ? "OpenGL ES GLSL ES 1.00 (apksim stub)" : "OpenGL ES GLSL ES 3.00 (apksim stub)";
+      break;
+  }
+  return (const unsigned char *)s;
 }
 
 void *jnigraphics_lookup(const char *name) {

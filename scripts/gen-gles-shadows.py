@@ -90,6 +90,8 @@ def gen_method(name, ret, ps, pointer_ints):
         "glGetActiveAttrib(int,int,java.nio.IntBuffer,java.nio.IntBuffer)": "return Gl.active(false, p0, p1, p2, 0, p3, 0);",
         "glGetActiveUniform(int,int,java.nio.IntBuffer,java.nio.IntBuffer)": "return Gl.active(true, p0, p1, p2, 0, p3, 0);",
     }
+    if sig_java == "glGetString(int)":
+        fallback = "    if (!Gl.on()) return Gl.stubString(p0);\n"
     if sig_java in special:
         return head + fallback + "    " + special[sig_java] + "\n  }\n"
 

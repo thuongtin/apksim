@@ -144,7 +144,9 @@ macOS stops writing a program's crash reports when there are many of them (that 
 Without a library the shadows fall back to Robolectric's stand-ins.
 Native `glGetString` (issue 811): `ShadowSimEGL14` sets the thread's function pointer in `jnigraphics.c` on a
 successful make-current and clears it on unbind or release. ANGLE or Mesa owns the returned strings. With the
-stand-in, only GL_VERSION is known (the requested ES version, labelled as a stub). macOS's desktop GL entry
+stand-in, Java's and native code's `glGetString` answer the same strings (`Gl.stubString`): the requested ES version and
+the shading language's, a vendor and a renderer, each labelled as apksim's, and no extensions; null without a context.
+They were null in Java, and apps do not check. macOS's desktop GL entry
 points assume a CGL context and crashed on this call: `bionic_lookup` keeps other unimplemented gl* calls out
 of desktop GL too. `GlesTest` compares the Java and native version strings on a pbuffer and checks unbinding.
 The legacy `javax.microedition.khronos.egl.EGL10` (`EGLContext.getEGL()`) works too (issue 574): apksim.jar carries its
@@ -152,8 +154,12 @@ own `com.google.android.gles_jni.EGLImpl` and `EGLContextImpl` ahead of the fram
 instrumented, so its natives cannot be shadowed, and its class initializer, like GLImpl's, called one nothing
 implements: touching EGL10 ended the app). EGLImpl is EGL10 over `android.opengl.EGL14`, so a real EGL where
 `ShadowSimEGL14` has one and Robolectric's stand-ins otherwise; a window surface is EGL14's pbuffer (512 square for a SurfaceTexture: its
-default buffer size is not read). Not done: pixmap surfaces, `eglCopyBuffers`, `EGLContext.getGL()` (null; the GL10/GL11 interface). `GlesTest`
-renders through it.
+default buffer size is not read). Not done: pixmap surfaces, `eglCopyBuffers`. `GlesTest` renders through it.
+`EGLContext.getGL()`, a GLSurfaceView renderer's `GL10` argument, is `GL10Calls`: a proxy with all five interfaces of the
+framework's GLImpl. What ES 2 has too goes to `GLES20`. What only ES 1 has is accepted and draws nothing, because contexts here are ES 2: so are `glEnable` of a
+capability ES 2 lacks and a draw with no program, which would leave a GL error. Not done: ES 1's drawing; an ES 1 enum
+in another shared call (`glGetIntegerv` of a matrix) sets `GL_INVALID_ENUM`; `GLES10`'s and `GLES11`'s static methods
+are still unimplemented natives (see `Gaps`).
 GLSurfaceView (issue 898) runs its own code on `ShadowSimSurfaceView`'s surface in running instances: the GL thread makes
 its context when the surface comes up, and the renderer's three callbacks run, through onPause and onResume. Without
 `--gles on` that is Robolectric's stand-in GL: calls are accepted and nothing is drawn. With it, ANGLE or Mesa draws into
@@ -169,7 +175,7 @@ a pbuffer. Either way **the view stays blank**: nothing reads a window surface b
 - A config chosen for an alpha size of exactly 0 says it has none. ANGLE's all have alpha, and GLSurfaceView's default
   chooser takes only one without.
 - Test runs keep Robolectric's SurfaceHolder, so there no surface comes up and the renderer is not called.
-- Not done: `EGLContext.getGL()` is null, so an OpenGL ES 1 renderer that uses its `GL10` argument fails.
+- Not done: an OpenGL ES 1 renderer runs, and what it draws is dropped (`GL10Calls` above).
 `scripts/replaced-class-check.sh`.
 
 ### Visible GLES and native EGL plan

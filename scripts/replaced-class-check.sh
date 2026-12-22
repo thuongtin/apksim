@@ -36,16 +36,23 @@ check() {  # NAME ACTIVITY EXPECTED [OPTION...]
 }
 GL="GLSurfaceView made
 onSurfaceCreated on a GL thread
+its GL10 has GL11 true, the same version true, no error true
+every glGetString answers true
 onSurfaceChanged to the view's size true
 60 frames paced by the display true
 paused
 onSurfaceCreated on a GL thread
+its GL10 has GL11 true, the same version true, no error true
+every glGetString answers true
 onSurfaceChanged to the view's size true
 60 frames paced by the display true
 removed"
 check GLSurfaceView GlActivity "$GL"
 check "GLSurfaceView-gles-on" GlActivity "$GL" --gles on
-if grep -q "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-gles-on.log"; then
+if grep "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-gles-on.log" | grep -qv "apksim stub"; then
+  # What the renderer drew through its GL10 argument, read back through it.
+  grep -q "^I/replacedpixel: 255,0$" "$OUT/replaced-GLSurfaceView-gles-on.log" ||
+    { echo "FAIL GLSurfaceView-gles-on: its GL10 did not reach the context"; fail=1; }
   echo "     on $(sed -n 's/^I\/replacedversion: //p' "$OUT/replaced-GLSurfaceView-gles-on.log" | head -1)"
 else
   echo "     no GLES library here: the second run was the stand-in again"
