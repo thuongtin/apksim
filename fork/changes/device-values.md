@@ -21,7 +21,7 @@
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DeviceIdentityTest.kt`, `Target28Test.kt`
     - `testapks/composeapp/app/src/t28/AndroidManifest.xml`: `READ_PHONE_STATE`
     - `testapks/composeapp/device-probe-known.tsv`: the serial is no longer a known difference
-    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`: a comment
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`: the serial asked for in the constructor
     - `apksim`: a comment
     - `docs/internals/mac-window.md`, `storage-and-device.md`, `scripts-docs-ci.md`, `THIRD-PARTY-NOTICES.md`
     - `website/docs/devices-and-launch-options.md`, `website/pages/limitations.md`
