@@ -330,8 +330,16 @@ same classes as `checkDescriptorCalls` in the stub census, which verifies that e
     jdeps --multi-release 21 --ignore-missing-deps -verbose:class -e '^(jdk\.internal|sun)\..*' \
       work/lib/android-all-instrumented-*.jar
 
-Not done: `PackageManager.getVerifiedSigningInfo` still throws IllegalAccessError (the APK verifier maps the file into a
-`java.nio.DirectByteBuffer`), and `libcore.icu.TimeZoneNames` UnsatisfiedLinkError, for a native method there is none of;
+The framework's APK verifier maps the file into a `java.nio.DirectByteBuffer`, which only ART's libcore can make:
+`ApkSignatures$ShadowSimMemoryMappedFile` reads the piece instead, so `getPackageArchiveInfo` with signature flags and
+`getVerifiedSigningInfo` check v2 and v3 signatures and the content's digests as a device does (an APK with one byte
+changed has no info). `ShadowSimSigningInfo` answers with what the framework made it from; Robolectric's knew only
+what a test had set. Robolectric answers for the APK of an installed package from its own record, so
+`ShadowSimPackageManager` asks the verifier for that file; `getPackageInfo` keeps the certificate read without it.
+`InstalledPackageSignersTest`.
+
+Not done: an archive signed with v1 only (`StrictJarFile`'s native methods find no entries, so it has no info when its
+signers are asked for), and `libcore.icu.TimeZoneNames` UnsatisfiedLinkError, for a native method there is none of;
 reflection into the JDK's internals is not seen; nothing was compared with a device.
 
 ## Services Robolectric lacks

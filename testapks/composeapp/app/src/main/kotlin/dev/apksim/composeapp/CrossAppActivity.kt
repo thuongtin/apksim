@@ -215,12 +215,21 @@ class CrossAppActivity : androidx.activity.ComponentActivity() {
     } catch (e: Exception) {
       "no"
     }
+    val signer = try {
+      val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+      val der = packageManager.getPackageInfo(PEER, flags).signingInfo!!.apkContentsSigners[0].toByteArray()
+      val own = packageManager.getPackageInfo(packageName, flags).signingInfo!!.apkContentsSigners[0].toByteArray()
+      if (der.contentEquals(own)) "this app's" else "another"
+    } catch (e: Exception) {
+      e.toString()
+    }
     setContent {
       MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
           Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp)) {
             Text("Another app", style = MaterialTheme.typography.headlineMedium)
             Text("peer installed: $installed, at the app's start: ${if (ComposeApp.peerAtCreate) "yes" else "no"}", Modifier.padding(top = 16.dp))
+            Text("peer's signer: $signer", Modifier.padding(top = 8.dp))
             Text("answer: $answer", Modifier.padding(top = 8.dp))
             Button({ answer = "asking"; ask.launch(Intent("$PEER.ANSWER").putExtra("question", "six times seven?")) }, Modifier.fillMaxWidth().padding(top = 24.dp)) {
               Text("Ask the peer")

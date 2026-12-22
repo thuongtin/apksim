@@ -22,13 +22,27 @@ import org.robolectric.shadows.ShadowApplicationPackageManager;
  * {@code getGrantedPermissions()} on API 34+, so an app that had been granted everything still saw nothing granted.
  * {@code PackageManager.checkPermission} of the app's own package answers from that set too (Robolectric: granted,
  * whatever the manifest asks for). It also stamps the app's install
- * times ({@link #stampInstallTime}) and populates the app's own signing certificates lazily from its APK for
- * {@code GET_SIGNATURES}, {@code GET_SIGNING_CERTIFICATES} and {@code hasSigningCertificate} (issue 800).
+ * times ({@link #stampInstallTime}) and names every installed package's signer when it is asked for
+ * ({@code GET_SIGNATURES}, {@code GET_SIGNING_CERTIFICATES}, {@code hasSigningCertificate}; {@link #signers}).
  */
 @Implements(value = ApplicationPackageManager.class, isInAndroidSdk = false)
 public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
-  private record CachedSigners(String apkPath, SigningDetails details) {}
-  private static volatile CachedSigners cachedSigners;
+  private record CachedSigners(SigningDetails details) {}
+  /** By the path of an installed APK, which does not change while the app runs. */
+  private static final java.util.Map<String, CachedSigners> cachedSigners = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /**
+   * The certificate of a package that is not there as an APK (the stand-in browser and WebView): apksim's own, whose
+   * subject is "apksim stand-in package". Such a package is not its namesake, so it does not name the namesake's signer:
+   * an app that checks for that one is told no. Its key was not kept, so nothing else can be signed with it.
+   */
+  private static final String STAND_IN_CERTIFICATE =
+      "MIIBejCCASCgAwIBAgIUPsKzi7BPQWqSzaAO4zOynDFUPacwCgYIKoZIzj0EAwIwIjEgMB4GA1UEAwwXYXBrc2ltIHN0YW5kLWlu"
+          + "IHBhY2thZ2UwIBcNMjYxMjIyMDkzNTM3WhgPMjEyNjExMjgwOTM1MzdaMCIxIDAeBgNVBAMMF2Fwa3NpbSBzdGFuZC1pbiBwYWNr"
+          + "YWdlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4/f/TM1LUOue2UcoeGZId/RuQ5+6LLyb6UuI5rxKpRMrFp/ZW6aUxR+cDhNr"
+          + "SYE1BRFA73l3X/arKqyypoBOSqMyMDAwHQYDVR0OBBYEFPEhbihnYeMyUPNP+A1CDS3I2udvMA8GA1UdEwEB/wQFMAMBAf8wCgYI"
+          + "KoZIzj0EAwIDSAAwRQIgcRPQH6EQxP+54W5/3ZE6BnKG6WGnCwFXXyDiUsqOc94CIQDBoUP0Cnot0Va3vRjO3sIf09V94jmWax0D"
+          + "9CerqTa7rA==";
 
   @Implementation
   @Override
@@ -110,6 +124,25 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     return set.get(packageName);
   }
 
+  /** By name and version: Robolectric has no such query, and its IPackageManager's null read as "not installed". */
+  @Implementation(minSdk = 26)
+  protected PackageInfo getPackageInfo(android.content.pm.VersionedPackage versioned, int flags)
+      throws PackageManager.NameNotFoundException {
+    PackageInfo pi = getPackageInfo(versioned.getPackageName(), flags);
+    long version = versioned.getLongVersionCode();
+    if (version != PackageManager.VERSION_CODE_HIGHEST && version != pi.getLongVersionCode()) {
+      throw new PackageManager.NameNotFoundException(versioned.toString());
+    }
+    return pi;
+  }
+
+  @Implementation(minSdk = 33)
+  protected PackageInfo getPackageInfo(android.content.pm.VersionedPackage versioned,
+      @org.robolectric.annotation.ClassName("android.content.pm.PackageManager$PackageInfoFlags") Object flags)
+      throws PackageManager.NameNotFoundException {
+    return getPackageInfo(versioned, (int) ((PackageManager.PackageInfoFlags) flags).getValue());
+  }
+
   /** No instant app: no cookie (Robolectric's IPackageManager throws for the question). */
   @Implementation
   protected byte[] getInstantAppCookie() {
@@ -131,17 +164,9 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
       throw new IllegalArgumentException("Unknown certificate type " + type);
     }
     if (packageName == null || certificate == null) return false;
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    if (app != null && packageName.equals(app.getPackageName())) {
-      SigningDetails details = ownSigningDetails(app);
-      if (details != null) return matchesCertificate(details, certificate, type);
-    }
     PackageInfo info = getInternalMutablePackageInfo(packageName);
-    if (info == null) return false;
-    if (info.signingInfo != null && info.signingInfo.getSigningDetails() != null) {
-      return matchesCertificate(info.signingInfo.getSigningDetails(), certificate, type);
-    }
-    return false;
+    SigningDetails details = info == null ? null : signers(packageName, info);
+    return details != null && matchesCertificate(details, certificate, type);
   }
 
   @Implementation(minSdk = 28)
@@ -155,6 +180,9 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     if (uid == ownUid || uid == Process.myUid()) {
       return hasSigningCertificate(app.getPackageName(), certificate, type);
     }
+    String[] packages = getPackagesForUid(uid);
+    if (packages == null) return false;
+    for (String name : packages) if (hasSigningCertificate(name, certificate, type)) return true;
     return false;
   }
 
@@ -164,24 +192,138 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
         : details.hasSha256Certificate(certificate);
   }
 
-  private static void applySignatures(String packageName, long flags, PackageInfo pi) {
-    if (pi == null || packageName == null) return;
-    boolean wantLegacy = (flags & PackageManager.GET_SIGNATURES) != 0;
-    boolean wantInfo = (flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0;
-    if (!wantLegacy && !wantInfo) return;
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    if (app == null || !packageName.equals(app.getPackageName())) return;
-    SigningDetails details = ownSigningDetails(app);
-    if (details == null) return;
-    if (wantLegacy && pi.signatures == null) {
-      Signature[] sigs = details.getSignatures();
-      if (sigs != null) pi.signatures = sigs.clone();
+  /** Robolectric's list is made of the internal copies, which name no signer. */
+  @Implementation
+  @Override
+  public java.util.List<PackageInfo> getInstalledPackages(int flags) {
+    java.util.List<PackageInfo> all = super.getInstalledPackages(flags);
+    for (PackageInfo pi : all) applySignatures(pi.packageName, Integer.toUnsignedLong(flags), pi);
+    return all;
+  }
+
+  @Implementation(minSdk = 33)
+  @Override
+  protected java.util.List<PackageInfo> getInstalledPackages(
+      @org.robolectric.annotation.ClassName("android.content.pm.PackageManager$PackageInfoFlags") Object flags) {
+    java.util.List<PackageInfo> all = super.getInstalledPackages(flags);
+    long flagBits = flags instanceof PackageManager.PackageInfoFlags pif ? pif.getValue() : 0L;
+    for (PackageInfo pi : all) applySignatures(pi.packageName, flagBits, pi);
+    return all;
+  }
+
+  /** Robolectric answers with its internal object, so a copy is filled in. */
+  @Implementation(minSdk = 18)
+  @Override
+  protected java.util.List<PackageInfo> getPackagesHoldingPermissions(String[] permissions, int flags) {
+    java.util.List<PackageInfo> held = new java.util.ArrayList<>();
+    for (PackageInfo pi : super.getPackagesHoldingPermissions(permissions, flags)) {
+      held.add(withSignatures(pi, flags, () -> signers(pi.packageName, pi)));
     }
-    if (wantInfo && pi.signingInfo == null) {
-      SigningInfo info = new SigningInfo(details);
-      Signature[] sigs = details.getSignatures();
-      if (sigs != null) org.robolectric.Shadows.shadowOf(info).setSignatures(sigs.clone());
-      pi.signingInfo = info;
+    return held;
+  }
+
+  /** Robolectric has none for these flags: its IPackageManager answers null, and the framework stopped on that. */
+  @Implementation(minSdk = 33)
+  protected java.util.List<PackageInfo> getPackagesHoldingPermissions(String[] permissions,
+      @org.robolectric.annotation.ClassName("android.content.pm.PackageManager$PackageInfoFlags") Object flags) {
+    return getPackagesHoldingPermissions(permissions, (int) ((PackageManager.PackageInfoFlags) flags).getValue());
+  }
+
+  /**
+   * The archive's own certificates. For the APK of an installed package Robolectric answers with its internal object,
+   * which names none, so the framework's verifier ({@link ApkSignatures}) is asked here; for any other file the
+   * framework's parser asks it.
+   */
+  @Implementation
+  @Override
+  protected PackageInfo getPackageArchiveInfo(String archiveFilePath, int flags) {
+    PackageInfo pi = super.getPackageArchiveInfo(archiveFilePath, flags);
+    if (pi == null || !java.nio.file.Files.isRegularFile(Path.of(archiveFilePath))) return pi;
+    if (!wantsLegacy(flags, pi) && !wantsInfo(flags, pi)) return pi;
+    SigningDetails details = loadSigningDetails(archiveFilePath);
+    // The verifier cannot read a v1 signature here: those certificates are the file's word.
+    if (details != null && details.getSignatureSchemeVersion() >= SigningInfo.VERSION_SIGNING_BLOCK_V2) {
+      try {
+        details = PackageManager.getVerifiedSigningInfo(archiveFilePath, SigningInfo.VERSION_SIGNING_BLOCK_V2).getSigningDetails();
+      } catch (android.content.pm.SigningInfoException e) {
+        return null;  // as for any file whose content is not what was signed
+      }
+    }
+    SigningDetails found = details;
+    return withSignatures(pi, flags, () -> found);
+  }
+
+  /** A copy with the signers asked for; PI itself when it has them, as a copy keeps no public keys or scheme version. */
+  private static PackageInfo withSignatures(PackageInfo pi, int flags, java.util.function.Supplier<SigningDetails> signers) {
+    if (!wantsLegacy(flags, pi) && !wantsInfo(flags, pi)) return pi;
+    android.os.Parcel parcel = android.os.Parcel.obtain();
+    try {
+      pi.writeToParcel(parcel, 0);
+      parcel.setDataPosition(0);
+      PackageInfo copy = PackageInfo.CREATOR.createFromParcel(parcel);
+      applySignatures(flags, copy, signers);
+      return copy;
+    } finally {
+      parcel.recycle();
+    }
+  }
+
+  /** From the package manager's own record: this copy holds only what the flags asked for. */
+  private void applySignatures(String packageName, long flags, PackageInfo pi) {
+    if (pi == null || packageName == null) return;
+    applySignatures(flags, pi, () -> {
+      PackageInfo record = getInternalMutablePackageInfo(packageName);
+      return signers(packageName, record == null ? pi : record);
+    });
+  }
+
+  private static boolean wantsLegacy(long flags, PackageInfo pi) {
+    return (flags & PackageManager.GET_SIGNATURES) != 0 && pi.signatures == null;
+  }
+
+  private static boolean wantsInfo(long flags, PackageInfo pi) {
+    return (flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0 && pi.signingInfo == null;
+  }
+
+  private static void applySignatures(long flags, PackageInfo pi, java.util.function.Supplier<SigningDetails> signers) {
+    boolean wantLegacy = wantsLegacy(flags, pi);
+    boolean wantInfo = wantsInfo(flags, pi);
+    if (!wantLegacy && !wantInfo) return;
+    SigningDetails details = signers.get();
+    Signature[] sigs = details == null ? null : details.getSignatures();
+    if (sigs == null) return;
+    if (wantLegacy) pi.signatures = sigs.clone();
+    if (wantInfo) pi.signingInfo = new SigningInfo(details);
+  }
+
+  /**
+   * Who signed this installed package. A device installs no package without a signer, so an app reads
+   * {@code signingInfo} of one that is there without a null check (androidx's PackageInfoCompat.hasSignatures). In
+   * order: what the package was registered with (ExternalBinders, a test), the certificate in its own APK (the app's,
+   * a {@code --peer}'s), and {@link #STAND_IN_CERTIFICATE} for a package without one. Null for an APK that is not signed.
+   */
+  private static SigningDetails signers(String packageName, PackageInfo pi) {
+    android.app.Application app = RuntimeEnvironment.getApplication();
+    if (app != null && packageName.equals(app.getPackageName())) return ownSigningDetails(app);
+    if (pi.signingInfo != null) {
+      SigningDetails details = pi.signingInfo.getSigningDetails();  // UNKNOWN, without signatures, after a Parcel
+      if (details != null && details.getSignatures() != null) return details;
+      Signature[] set = pi.signingInfo.getApkContentsSigners();  // a copy through a Parcel keeps only these
+      if (set != null) return signingDetails(set, SigningInfo.VERSION_SIGNING_BLOCK_V3);
+    }
+    if (pi.signatures != null) return signingDetails(pi.signatures, SigningInfo.VERSION_SIGNING_BLOCK_V3);
+    String apk = pi.applicationInfo == null ? null : pi.applicationInfo.sourceDir;
+    if (apk != null && java.nio.file.Files.isRegularFile(Path.of(apk))) return apkSigningDetails(apk);
+    Signature standIn = new Signature(java.util.Base64.getDecoder().decode(STAND_IN_CERTIFICATE));
+    return signingDetails(new Signature[] {standIn}, SigningInfo.VERSION_SIGNING_BLOCK_V3);
+  }
+
+  private static SigningDetails signingDetails(Signature[] sigs, int version) {
+    try {
+      return new SigningDetails(sigs, version);
+    } catch (java.security.cert.CertificateException e) {
+      System.err.println("[apksim] signing certificates: " + e);
+      return null;
     }
   }
 
@@ -190,12 +332,11 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     if ((apk == null || apk.isEmpty()) && app.getApplicationInfo() != null) {
       apk = app.getApplicationInfo().sourceDir;
     }
-    if (apk == null || apk.isEmpty()) return null;
-    CachedSigners c = cachedSigners;
-    if (c != null && apk.equals(c.apkPath())) return c.details();
-    SigningDetails loaded = loadSigningDetails(apk);
-    cachedSigners = new CachedSigners(apk, loaded);
-    return loaded;
+    return apk == null || apk.isEmpty() ? null : apkSigningDetails(apk);
+  }
+
+  private static SigningDetails apkSigningDetails(String apk) {
+    return cachedSigners.computeIfAbsent(apk, path -> new CachedSigners(loadSigningDetails(path))).details();
   }
 
   private static SigningDetails loadSigningDetails(String apkPath) {

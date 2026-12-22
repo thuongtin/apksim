@@ -1,6 +1,7 @@
 package dev.apksim.web;
 
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
@@ -36,9 +37,18 @@ public final class WebShadows {
       installed = p;
     }
 
+    /** With its signer, which a device's names too. Read when asked for, not at the launch, which sets the package. */
     @Implementation
     protected static PackageInfo getCurrentWebViewPackage() {
-      return installed;
+      PackageInfo set = installed;
+      android.app.Application app = org.robolectric.RuntimeEnvironment.getApplication();
+      if (set == null || set.signingInfo != null || set.signatures != null || app == null) return set;
+      try {
+        return app.getPackageManager().getPackageInfo(set.packageName, PackageManager.GET_META_DATA
+            | PackageManager.GET_SIGNATURES | PackageManager.GET_SIGNING_CERTIFICATES);
+      } catch (PackageManager.NameNotFoundException e) {
+        return set; // one a test made up
+      }
     }
 
     @Resetter

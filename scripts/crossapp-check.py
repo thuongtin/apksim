@@ -141,6 +141,11 @@ def main():
         else:
             fail("the test app, started with --peer, did not have the peer from its start: "
                  + ", ".join(re.findall(r"peer installed: [^|\n\"]*", app.ctl("nodes"))))
+        # Both test APKs are signed with the machine's debug key: the peer's signer is read from its own APK.
+        if app.shows("peer's signer: this app's"):
+            ok("the peer's package names the signer of its APK")
+        else:
+            fail("the peer's signer: " + ", ".join(re.findall(r"peer's signer: [^|\n\"]*", app.ctl("nodes"))))
 
         # 1. Each learns about the other; visibility follows <queries>.
         a = app.ctl(f"system peer {peer.apk}")

@@ -127,7 +127,7 @@ public final class FrameworkFlattener {
       {"CryptoObject.getOpId, which asks, is shadowed", "android/security/keystore2/AndroidKeyStoreProvider",
           "java/security/Signature.getCurrentSpi", "javax/crypto/Cipher.getCurrentSpi",
           "javax/crypto/KeyAgreement.getCurrentSpi", "javax/crypto/Mac.getCurrentSpi"},
-      {"still fails: PackageManager.getVerifiedSigningInfo of a file; the package manager answers signatures without it",
+      {"feedIntoDataDigester, which maps the file, is shadowed (ApkSignatures)",
           "android/util/apk/MemoryMappedFileDataSource", "java/nio/DirectByteBuffer.<init>"},
       {"its native methods find no entries, so no entry gets this far",
           "android/util/jar/StrictJarFile", "java/util/zip/ZipEntry.getDataOffset"},

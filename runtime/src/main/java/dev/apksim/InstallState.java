@@ -120,7 +120,6 @@ final class InstallState {
       android.content.pm.PackageInfo pi = new android.content.pm.PackageInfo();
       pi.packageName = BROWSER;
       pi.versionName = "130.0.0.0";
-      pi.signatures = new android.content.pm.Signature[0];  // AppAuth iterates them (GET_SIGNATURES)
       pi.applicationInfo = new android.content.pm.ApplicationInfo();
       pi.applicationInfo.packageName = BROWSER;
       pi.applicationInfo.name = "Chrome";
