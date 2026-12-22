@@ -3,6 +3,7 @@ package fixture;
 import java.lang.reflect.Modifier;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * Asks how classes are nested when the outer class does not list them, as minifiers leave it. ART answers from the class
@@ -28,6 +29,9 @@ public final class Checks {
     kind(Nested.class, "Nested", "fixture.Nested", null, "top");
     kind(Nested.Unlisted[][].class, "Unlisted[][]", "fixture.Nested.Unlisted[][]", null, "top");
     kind(int[].class, "int[]", "int[]", null, "top");
+    Function<Class<?>, Object> simple = Class::getSimpleName, declaring = Class::getDeclaringClass;
+    check("Unlisted's simple name by a method reference", simple.apply(Nested.Unlisted.class), "Unlisted");
+    check("Unlisted's declaring class by a method reference", declaring.apply(Nested.Unlisted.class), Nested.class);
     check("a local class's encloser", Nested.local().getClass().getEnclosingMethod().getName(), "local");
     check("Unlisted's modifiers", Modifier.toString(Nested.Unlisted.class.getModifiers()), "protected abstract static");
     try {

@@ -5,7 +5,7 @@
   minifiers strip, and throws `IncompatibleClassChangeError` from `getSimpleName`, `getDeclaringClass` and its own
   reflection. A large app ended in its startup.
 - Behavior to keep:
-  - App code gets the outer class and the simple name the DEX file gives such a class.
+  - App code gets the outer class and the simple name the DEX file gives such a class, by a method reference as well.
   - Reflection inside the JDK on such a class, or on a field of its type, does not throw.
 - Touches:
   - Upstream files changed:

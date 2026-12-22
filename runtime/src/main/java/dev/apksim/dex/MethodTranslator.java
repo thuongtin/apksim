@@ -3564,6 +3564,10 @@ final class MethodTranslator implements Opcodes {
             "(Ljava/lang/Runtime;I)V", false);
       }
     }
+    // How a class is nested, as for a call.
+    if (kind == 5 && "java/lang/Class".equals(o) && ART_CLASSES.contains(m.name())) {
+      return new Handle(H_INVOKESTATIC, "dev/apksim/dex/ArtClasses", m.name(), "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
+    }
     return new Handle(tag, o, m.name(), m.descriptor(), kind == 8 || (kind != 6 && isInterface.test(o)));
   }
 

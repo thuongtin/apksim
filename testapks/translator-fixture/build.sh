@@ -118,7 +118,8 @@ javac --release 8 -nowarn -d "$OUT/nested/classes" "$HERE"/src-nested/fixture/*.
 java -cp "$HERE/../../work/lib/*" "$HERE/UnlistNested.java" "$OUT/nested/classes"
 rm "$OUT/nested/classes/fixture/Gone.class"
 mv "$OUT/nested/classes/fixture/Nested.class" "$OUT/nested/Nested.class"
-java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" \
+# (Not desugared: its method references stay call sites with method handles.)
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --no-desugaring --min-api 26 --lib "$ANDROID_JAR" \
   --output "$OUT/nested/1" "$OUT/nested/classes"/fixture/*.class
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$OUT/nested/2" "$OUT/nested/Nested.class"
 cp "$OUT/nested/1/classes.dex" "$HERE/nested-classes/classes.dex"
