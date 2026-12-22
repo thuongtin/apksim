@@ -32,6 +32,8 @@ CHECKS = [
     ("Affected-test CI planner check", [sys.executable, "scripts/affected-ci-check.py"]),
     ("Class cache key check", [sys.executable, "scripts/class-cache-key-check.py"]),
     ("Library fixture check", ["scripts/library-fixture-check.sh"]),
+    # Its launches on a Mac only; the image's are in ci-smoke's app leg.
+    ("Legacy HTTP library check", ["scripts/legacy-http-check.sh"] + (["--launch"] if sys.platform == "darwin" else [])),
     ("Call-site check", ["scripts/check-call-sites.sh"]),
     ("Compat-table check", ["scripts/check-compat-table.sh"]),
     ("Class-cache siblings check", ["scripts/check-class-cache-siblings.sh"]),

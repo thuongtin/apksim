@@ -163,6 +163,7 @@ RUN FF=/opt/ffmpeg && L=/opt/apksim/work/runtime/libsimaudio.so && \
 # The runtime's class path: work/lib with the runtime's own libraries relocated (scripts/build.sh, relocate-libs.java).
 # Copied after native builds so Java/lib changes keep every C and FFmpeg layer cached.
 COPY lib /opt/apksim/work/runtime/lib
+COPY optional /opt/apksim/work/runtime/optional
 # Robolectric's native runtime (Android's HWUI, Skia, SQLite for Linux), fonts and ICU data, unpacked once.
 # The newest of each, should an older one be left in work/runtime/lib; the others go.
 RUN cd /opt/apksim/work && ALL="$(ls runtime/lib/android-all-instrumented-*.jar | sort -V | tail -1)" && \

@@ -18,6 +18,7 @@ final class AppInfo {
   private static volatile List<String> startup = List.of();
   private static volatile String startActivity;
   private static volatile ParsedManifest parsed;
+  private static volatile boolean legacyHttp;
 
   private record ReceiverSpec(String name, String exportedAttr, List<String> actions) {
     boolean isExported() {
@@ -38,6 +39,14 @@ final class AppInfo {
   /** The class of the activity the launch starts (an internal name; an alias's target), or null when it starts none. */
   static String startActivityClass() {
     return startActivity;
+  }
+
+  /**
+   * Whether a device gives the app the shared library org.apache.http.legacy: its manifest names it (required or not:
+   * every device has it), or it targets an SDK below 28, for which the package parser adds it.
+   */
+  static boolean usesLegacyHttp() {
+    return legacyHttp;
   }
 
   /**
@@ -159,6 +168,7 @@ final class AppInfo {
     int[] targetSdk = {0};
     int[] minSdk = {0};
     boolean[] seenUsesSdk = {false};
+    boolean[] namesLegacyHttp = {false};
     Map<String, ActivityEntry> activities = new LinkedHashMap<>();
     List<ActivityEntry> activityOrder = new ArrayList<>();
     List<ReceiverSpec> receivers = new ArrayList<>();
@@ -195,6 +205,9 @@ final class AppInfo {
             if (n != null && !n.isEmpty()) appNameRef[0] = fullName(pkgRef[0], n);
             addSeed(seeds, pkgRef[0], f);
             addSeed(seeds, pkgRef[0], n);
+          }
+          case "uses-library" -> {
+            if (AppClasses.LEGACY_HTTP.equals(attrs.get(NS + "name"))) namesLegacyHttp[0] = true;
           }
           case "provider" -> {
             inProvider = !"false".equals(attrs.get(NS + "enabled"));
@@ -310,6 +323,7 @@ final class AppInfo {
     // The target SDK compat changes follow (CompatTable): the manifest's, as a device reads it; a launch sets it anew.
     int target = targetSdk[0] > 0 ? targetSdk[0] : minSdk[0];
     CompatTable.configure(pkg, target > 0 ? target : 1);
+    legacyHttp = namesLegacyHttp[0] || target < android.os.Build.VERSION_CODES.P;
     Gaps.reset();
     KnownGaps.launched(ignored);
     dev.apksim.net.NetFailures.reset();  // a standby's own failures before the launch are not the app's

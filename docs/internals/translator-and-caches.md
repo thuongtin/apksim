@@ -511,6 +511,29 @@ int)`, R8 having merged its own Guava's constructors, and the test app's 1,817 G
 - Not done: a check that an androidTest APK bringing Truth and its Guava runs on its own
   copy (the test app's androidTest suite brings none).
 
+## Shared libraries
+`org.apache.http.legacy`, Apache's HTTP client: Android took it out of the framework in 6.0 and since 9 gives it to an app
+that names it (`<uses-library android:name="org.apache.http.legacy">`) or whose target SDK is below 28. Without it an app
+that extends or implements one of its types ended before its first frame (`NoClassDefFoundError:
+org/apache/http/protocol/HttpRequestHandler`, a large video app).
+
+- **The jar.** `gradle deps` (`legacyHttpJar` in `build.gradle.kts`) takes the library's 453 classes from Robolectric's
+  build of Android 5.1.1, the last release whose framework had them, into `work/lib/optional`, less those the framework
+  still has (`org.apache.http.conn.ssl`, `org.apache.http.params` and a few interfaces: a class of the framework's stays
+  the framework's). `build.sh` then writes `work/runtime/optional/org.apache.http.legacy.jar` with
+  `scripts/legacy-http.java make`: ART's `System` has an `arraycopy` for each primitive array type, which the library was
+  compiled against and the JDK lacks (`NoSuchMethodError: System.arraycopy(byte[], int, byte[], int, int)` on the first
+  request), so its 13 calls go to the `Object` one.
+- **Who gets it.** `AppInfo.legacyHttp` reads the manifest and the target. `AppClasses.addLegacyHttp` puts the jar on the
+  class path after the runtime's and before the app's own classes, as a device's loader asks an app's shared libraries
+  before its DEX files. No other app sees it: it is not in `work/runtime/lib`, which every launch has on its class path. A
+  named library that apksim does not have is ignored, as a device does with `required="false"`.
+- Checked: `scripts/legacy-http-check.sh` (every method and field the library names resolves, no class is in both; with
+  `--launch`, `testapks/legacy-http-fixture`'s three APKs).
+- Not done: `ApplicationInfo.sharedLibraryFiles` and `PackageManager.getSystemSharedLibraryNames` do not name it; a
+  `<uses-library>` in a test APK's own manifest is not read; `HttpsConnection` (`AndroidHttpClient` through an HTTPS
+  proxy) calls a Conscrypt method that has changed since 5.1.1.
+
 ## Split APKs
 An app delivered as splits (`Splits`): `apksim app.apks`, `.xapk`, `.apkm` or a folder of APKs runs the base APK with
 its configuration (language, density, ABI) and feature splits seen as one app, as Android sees a package installed

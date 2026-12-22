@@ -1639,7 +1639,34 @@ final class AppClasses {
     }
   };
 
+  /** The shared library with Apache's HTTP client, which left the framework in Android 6. */
+  static final String LEGACY_HTTP = "org.apache.http.legacy";
+
+  /**
+   * Puts {@link #LEGACY_HTTP}'s classes on the class path, for an app a device gives them to ({@link
+   * AppInfo#usesLegacyHttp}), ahead of the app's own as a device looks shared libraries up first. Any other app does not
+   * see them: many bring a copy of their own.
+   */
+  private static void addLegacyHttp() throws Exception {
+    Path jar = Path.of(System.getProperty("apksim.runtime"), "optional", LEGACY_HTTP + ".jar");
+    if (Files.isRegularFile(jar)) {
+      addToClassPath(ClassLoader.getSystemClassLoader(), jar.toUri().toURL());
+    } else {
+      System.err.println("[apksim] the app uses the library " + LEGACY_HTTP + ", which this build lacks (in a checkout: scripts/setup.sh)");
+    }
+  }
+
+  private static void addToClassPath(ClassLoader loader, URL url) throws Exception {
+    Field ucp = loader.getClass().getSuperclass().getDeclaredField("ucp");
+    ucp.setAccessible(true);
+    Object path = ucp.get(loader);
+    Method add = path.getClass().getDeclaredMethod("addURL", URL.class);
+    add.setAccessible(true);
+    add.invoke(path, url);
+  }
+
   static AppClasses install(Path apk) throws Exception {
+    if (AppInfo.usesLegacyHttp()) addLegacyHttp();
     AppClasses c = install(apk, "/app/", null, System.getProperty("apksim.package"), true);
     activeApp = c;
     return c;
@@ -1737,12 +1764,7 @@ final class AppClasses {
       }
     };
     URL root = new URL(null, PROTOCOL + ":" + rootPath, handler);
-    Field ucp = classes.loader.getClass().getSuperclass().getDeclaredField("ucp");
-    ucp.setAccessible(true);
-    Object path = ucp.get(classes.loader);
-    Method add = path.getClass().getDeclaredMethod("addURL", URL.class);
-    add.setAccessible(true);
-    add.invoke(path, root);
+    addToClassPath(classes.loader, root);
     INSTALLED.add(classes);
     return classes;
   }

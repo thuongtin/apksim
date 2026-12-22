@@ -8,6 +8,14 @@ source "$ROOT/scripts/jdk.sh"
 # rebuilt only when work/lib or the script changes. docs/internals/translator-and-caches.md "The runtime's libraries".
 "$JDK/bin/java" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -cp "$(ls "$ROOT"/work/lib/asm*.jar | tr '\n' ':')" \
   "$ROOT/scripts/relocate-libs.java" "$ROOT/work/lib" "$ROOT/work/runtime/lib" "$ROOT/scripts/relocate-libs.java"
+# Libraries a device gives only an app whose manifest names them (org.apache.http.legacy): beside the class path.
+LEGACY_IN="$ROOT/work/lib/optional/org.apache.http.legacy.jar" LEGACY_OUT="$ROOT/work/runtime/optional/org.apache.http.legacy.jar"
+if [[ ! -f "$LEGACY_IN" ]]; then
+  echo "build.sh: $LEGACY_IN is missing (apps that use Apache's HTTP client will not find it): run scripts/setup.sh" >&2
+elif [[ ! "$LEGACY_OUT" -nt "$LEGACY_IN" || ! "$LEGACY_OUT" -nt "$ROOT/scripts/legacy-http.java" ]]; then
+  "$JDK/bin/java" -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -cp "$(ls "$ROOT"/work/lib/asm*.jar | tr '\n' ':')" \
+    "$ROOT/scripts/legacy-http.java" make "$LEGACY_IN" "$LEGACY_OUT"
+fi
 CP="$(ls "$ROOT"/work/runtime/lib/*.jar | tr '\n' ':')"
 rm -rf "$ROOT/work/classes"
 mkdir -p "$ROOT/work/classes"

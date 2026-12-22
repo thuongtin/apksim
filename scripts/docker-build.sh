@@ -23,6 +23,9 @@ cp -R "$ROOT/native" "$CTX/native"
 # The runtime's class path (build.sh relocates the runtime's own libraries out of the app's way), not work/lib.
 [[ -f "$ROOT/work/runtime/lib/.stamp" ]] || { echo "docker-build.sh: work/runtime/lib is missing: run scripts/build.sh" >&2; exit 1; }
 ln "$ROOT"/work/runtime/lib/*.jar "$CTX/lib/" 2>/dev/null || cp "$ROOT"/work/runtime/lib/*.jar "$CTX/lib/"
+# The shared library an app has to ask for (org.apache.http.legacy), which is not on the class path.
+[[ -d "$ROOT/work/runtime/optional" ]] || { echo "docker-build.sh: work/runtime/optional is missing: run scripts/build.sh" >&2; exit 1; }
+cp -R "$ROOT/work/runtime/optional" "$CTX/optional"
 cp "$ROOT/apksim" "$CTX/apksim"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD-PARTY-NOTICES.md" "$CTX/"
 cp "$ROOT/scripts/train.sh" "$ROOT/scripts/instrument.py" "$ROOT/scripts/throughput.py" "$ROOT/scripts/affected.py" "$ROOT/scripts/accounting.py" "$ROOT/scripts/suitetimes.py" "$ROOT/scripts/suites.py" "$ROOT/scripts/launch-options.tsv" "$ROOT/scripts/capacity.py" "$ROOT/scripts/workers.py" "$ROOT/scripts/coverage.py" "$ROOT/scripts/baseline-profile.py" "$ROOT/scripts/snapshot.py" \

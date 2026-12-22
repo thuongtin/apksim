@@ -10,6 +10,7 @@ good-faith summary, not legal advice.
 |---|---|---|
 | [Robolectric](https://github.com/robolectric/robolectric) (`robolectric`, `shadows-framework`, `sandbox`, `nativeruntime`, `annotations`, ...) | Android framework runtime on the JVM | MIT (some files copied from Android: Apache 2.0); notice below |
 | Android framework (`android-all-instrumented`, Robolectric's build of AOSP) and `libandroid_runtime`, fonts in `work/runtime` | The framework apps run on | Apache 2.0 (fonts: see the font files' own licenses, SIL OFL / Apache 2.0) |
+| `org.apache.http.legacy`: Android 5.1's copy of [Apache HttpClient](https://hc.apache.org/), Commons Logging and Commons Codec (from Robolectric's `android-all`) | The shared library of that name, for apps that ask for it | Apache 2.0 |
 | [ASM](https://asm.ow2.io/) | Class inspection and rewriting | BSD 3-Clause |
 | [Bouncy Castle](https://www.bouncycastle.org/) (`bcprov`) | `BKS` keystore and crypto providers | MIT (Bouncy Castle License) |
 | [Conscrypt](https://github.com/google/conscrypt) | TLS provider apps expect | Apache 2.0 |

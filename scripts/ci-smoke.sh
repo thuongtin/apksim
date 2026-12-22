@@ -114,6 +114,9 @@ app_first_checks() {
   # too (testapks/library-fixture; a hidden Joiner throws NoSuchMethodError before the first frame).
   cp "$ROOT/testapks/library-fixture/library-fixture.apk" "$OUT/"
   APKSIM="docker run --rm --platform $PLATFORM -v $OUT:/work $IMAGE" "$ROOT/scripts/library-fixture-check.sh" --launch-only
+  # The shared library org.apache.http.legacy, for the apps that ask for it only.
+  cp "$ROOT"/testapks/legacy-http-fixture/legacy-http-*.apk "$OUT/"
+  APKSIM="docker run --rm --platform $PLATFORM -v $OUT:/work $IMAGE" "$ROOT/scripts/legacy-http-check.sh" --launch-only
   # Lazy external binder registration, PackageManager service discovery, multi-service & rebind tokens, and SimRunner teardown isolation (#1051).
   docker run --rm --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" \
     --entrypoint bash "$IMAGE" /checks/external-binders-check.sh /work/library-fixture.apk /opt/apksim
