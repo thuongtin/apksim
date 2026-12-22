@@ -972,7 +972,8 @@ final class DeviceControls {
       case "device" -> {
         // device: what the app runs on; device phone|foldable|tablet|desktop|tv|watch|watch-small|watch-large|WxH[@density]: switch to another.
         if (a.length < 2) return Device.current().describe() + " (" + w + "x" + h + " px); presets: " + Device.names();
-        Device to = Device.named(a[1]);
+        // A catalogue device's name may have spaces (google/komodo/Pixel 9 Pro XL).
+        Device to = Device.named(String.join(" ", java.util.Arrays.copyOfRange(a, 1, a.length)));
         Fold.Spec folds = Fold.spec(to);
         if (folds != null) to = folds.display(Fold.state());  // in the posture it is in: closed, the cover display
         return reshape(to, to.widthPx(), to.heightPx(), true, before);

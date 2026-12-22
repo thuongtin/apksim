@@ -275,6 +275,7 @@ Usage: apksim [options] APP.apk      (or a set of splits: APP.apks, APP.xapk, AP
        apksim --instrument TEST.apk [-e KEY VALUE]... APP.apk
        apksim os [--control PORT|auto] APP.apk [APP.apk...]   several apps in one window: home, recents, switching
        apksim skin add|list|show|preview|remove|export   device skins (docs/skins.md)
+       apksim devices [TEXT...] [--runnable] [--json] | show DEVICE | stats | update   real devices for --device
        apksim replay [--apk APK] [--live-network] [OPTIONS] BUNDLE.apkrec   a flight recording replayed (docs/replay.md)
        apksim rec secrets [on|off|list|forget ID|all]   passwords typed while recording kept apart, for replays
        apksim --prepare [--instrument TEST.apk] APP.apk   fill the APKs' caches and exit, running nothing (docs/parallel.md)
@@ -292,7 +293,8 @@ Usage: apksim [options] APP.apk      (or a set of splits: APP.apks, APP.xapk, AP
 
 Common options (each is listed with its values in the README, "Devices and launch options"):
   --device NAME|WxH[@density]   phone, foldable, tablet, desktop, tv, pixel-10-pro-fold, galaxy-s25|-plus|-ultra,
-                                galaxy-a56, galaxy-z-fold7|flip7|trifold, or a size in dp (density 0.75-4)
+                                galaxy-a56, galaxy-z-fold7|flip7|trifold, or a size in dp (density 0.75-4), or a real
+                                device's BRAND/DEVICE (samsung/a16): `apksim devices search TEXT` finds it
   --fold open|half|closed       a folding device's posture at launch (closed: its cover display)
   --skin NAME                   a stored device skin drawn around the screen, and its device (docs/skins.md)
   --activity PKG/.Act           start this activity instead of the launcher one
@@ -446,6 +448,8 @@ EOF
   instance) refuse_engine "$@"; shift; exec python3 -B "$ROOT/scripts/instance.py" --apksim "$ROOT/apksim" "$@" ;;
   # Device skins (docs/skins.md): the local store and its commands, on a plain JVM like serve.
   skin) SERVE=1; SKIN=1; shift ;;
+  # The real devices --device knows, by maker, name or code (docs/internals/device-catalogue.md).
+  devices) SERVE=1; DEVICES=1; shift ;;
   # A browser session's app run on this Mac (docs/beam.md): serve in its loopback-only agent mode, same JVM below.
   # (The path it was run as, before links are followed: `apksim beam install` writes that into launchd's job, so a
   # Homebrew upgrade, which moves the install folder, leaves bin/apksim and the job working.)
@@ -1300,7 +1304,12 @@ if [[ ( -n "${APKSIM_BEAM_SANDBOX:-}" || -n "${APKSIM_COLD_WHY_LOG:-}" ) && -z "
 fi
 find_java
 if [[ -n "${SKIN:-}" ]]; then
-  exec "$JAVA" -XX:+UseSerialGC -Xmx512m -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -cp "$ROOT/work/apksim.jar" dev.apksim.skin.Skins "$@"
+  exec "$JAVA" -XX:+UseSerialGC -Xmx512m -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -Dapksim.state="$STATE" \
+    -cp "$ROOT/work/apksim.jar" dev.apksim.skin.Skins "$@"
+fi
+if [[ -n "${DEVICES:-}" ]]; then
+  exec "$JAVA" -XX:+UseSerialGC -Xmx512m -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -Dapksim.state="$STATE" \
+    -cp "$ROOT/work/apksim.jar" dev.apksim.DeviceSearch "$@"
 fi
 if [[ -n "${REPLAY:-}" ]]; then
   mkdir -p "$STATE/tmp"

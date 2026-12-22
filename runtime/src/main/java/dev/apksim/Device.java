@@ -10,7 +10,7 @@ import org.robolectric.android.Bootstrap;
 
 /**
  * Screen shapes selectable with --device and the `device` command: a preset name, or a custom size "WxH" in dp with
- * an optional "@density" (e.g. 1024x768@1.5). The kind decides what the app is told besides the size: a watch is round (UI_MODE_TYPE_WATCH); a TV has no
+ * an optional "@density" (e.g. 1024x768@1.5), or a real device's "brand/device" (DeviceCatalog). The kind decides what the app is told besides the size: a watch is round (UI_MODE_TYPE_WATCH); a TV has no
  * touchscreen, a D-pad and UI_MODE_TYPE_TELEVISION; desktop and TV have no status or navigation bar.
  */
 record Device(String name, String kind, int widthDp, int heightDp, float density, int exactWidthPx, int exactHeightPx) {
@@ -131,7 +131,10 @@ record Device(String name, String kind, int widthDp, int heightDp, float density
       // A custom size is a phone below 600 dp (the compact width class), otherwise a tablet: both have system bars.
       return new Device(name, Math.min(w, h) < 600 ? "phone" : "tablet", w, h, density);
     }
-    throw new IllegalArgumentException("unknown device: " + name + " (" + names() + ", or WxH[@density] in dp, or WxHpx@Ndpi)");
+    Device real = DeviceCatalog.device(name);  // samsung/a16
+    if (real != null) return real;
+    throw new IllegalArgumentException("unknown device: " + name + " (" + names()
+        + ", or WxH[@density] in dp, or WxHpx@Ndpi, or a real one's brand/device: apksim devices search " + name + ")");
   }
 
   static String names() {

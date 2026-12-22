@@ -1,0 +1,14 @@
+catalogue.date	2026-12-12
+catalogue.source	https://github.com/hossain-khan/android-device-catalog-parser
+catalogue.commit	96a2912f564bd6fbfc8b62a2c94e82b5b101989a
+catalogue.sha256	c98f0ede37cd178dfe0ef16fe896a0374d088fdbaa16658d4f63137d4e351b13
+catalogue.licence	Apache-2.0
+catalogue.records	25418
+measured.date	2026-10-04
+measured.source	https://github.com/ExperimentalMachines/execubench
+measured.commit	fffa8ee723ff95c053ed0cd41dcad29288c1af5e
+measured.sha256	717fdb8138d5e517effea273b01f9c1232fcab38ea5dd789c1e833a382ae121a
+measured.licence	Apache-2.0
+measured.probes	106
+measured.devices	83
+measured.android17	7

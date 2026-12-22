@@ -170,6 +170,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   the runtime and `native/`),
   `check-state-folders.sh` (CI quick check: where an installed release keeps its state, the one-time move out of `~/.apksim` that leaves droidsim's files, `APKSIM_HOME` and a checkout, on stand-in installs in a HOME of its own, a space in the Mac's path included; `--e2e APK` on a Mac also launches the APK from an installed release made of this checkout, cold and with a standby, and crashes it for the hook),
   `check-no-network.sh` (Mac only, a quick check and a step of the Mac jobs, about 5 s: what an app under `--no-network` reaches, with `no-network-probe.c` started in the JVM's place from a stand-in install, and `OwnNameCheck` in a real JVM once `work/apksim.jar` is built; network.md "What `--no-network` holds"),
+  `check-device-catalog.py [--apk APK [DEVICE...]]` (a quick check: the catalogue's files, `apksim devices` with a made-up list of model
+  codes, and with `--apk` devices of the catalogue launched and compared as `check-device-identity.py` does),
+  `import-device-catalog.py [--from DIR] [--check]` (writes the catalogue's files from two pinned commits, by hand; device-catalogue.md),
   `skin-check.py` (`apksim skin` against a frame drawn with a known hole), `share-check.py` and `share-swarm.java` (a
   shared serve session's view-only link and many viewers at once, see "apksim serve"), `rec-check.py` (the flight recorder against the test app and the network fixture: every channel, a checkpoint read
   back, the saved bundle, a crash bundle), `replay-check.py` (ci-smoke replay leg, the test app with the

@@ -22,6 +22,7 @@ title: "Android device profiles and launch options"
 | `tv` | 960 × 540 | 1080p; television UI mode, D-pad, no touchscreen |
 | `watch` (also `wear`), `watch-small`, `watch-large` | 227 × 227, 192 × 192, 240 × 240 | Wear OS: a round screen, watch UI mode, no system bars (below) |
 | `auto` | 1920 × 1080 at 160 dpi | Android Automotive's landscape head unit: car UI mode, the `android.hardware.type.automotive` feature, no phone system bars. It has no car services (no `CarService`, vehicle properties or car app library), so an app that needs them runs but gets none |
+| `BRAND/CODENAME` | the device's own | Any of 14,701 real phones and tablets, for example `samsung/a16` ([below](#real-devices)) |
 | `WxH[@density]` | custom | For example `1024x768@1.5` |
 
 **Folding phones** (`pixel-10-pro-fold`, `galaxy-z-fold7`, `galaxy-z-flip7`, `galaxy-z-trifold`):
@@ -78,6 +79,27 @@ refresh rate (no more than `--max-fps`) are the device's too.
 
 Density is 2 (xhdpi) unless given (the named phones and folds have their own). You can also switch devices while the app runs, from the Device menu or with the
 `device` command.
+
+### Real devices
+
+`apksim devices` searches 25,418 real devices by maker, name, code name or model code, and `--device` takes the key it prints:
+
+```bash
+apksim devices galaxy a16                      # search; --brand, --form, --sdk, --data and --runnable narrow it
+apksim devices show samsung/a16                # each value, and how it is known
+apksim devices update                          # fetch Google's list of model codes (SM-A165F), once
+apksim --device samsung/a16/SM-A165F app.apk   # one model code of several
+```
+
+- **What the app gets:** the device's screen, memory and names, and for the 83 devices somebody measured their processors, heap limits and
+    board too. A value nobody published is left out, and `Build` says `unknown` for it.
+- **Fingerprint:** seven Pixels have one, measured on Android 17, the version apksim runs. No other version's is used.
+- **Which run:** 14,701 phones and tablets with a 64-bit ARM processor. TVs, watches, cars and 32-bit devices are found, with the reason
+    they do not run.
+- **Android version:** apksim runs Android 17 whatever the device; a launch notes it when the device was never seen on it.
+- **Model codes** come from Google's own list, which `apksim devices update` downloads to your Mac. It also names devices that are not in the catalogue: those
+    are found by name only.
+- **For scripts:** `--json` gives the same as JSON.
 
 ## Check an APK before launch
 
@@ -173,7 +195,7 @@ instance the same, but only once it takes commands: an app that looks for a comp
 
 | Option | Effect |
 |---|---|
-| `--device NAME\|WxH[@density]\|WxHpx@Ndpi` | The device to simulate (table above); `1920x1080px@240dpi` takes `wm size`/`wm density` output |
+| `--device NAME\|BRAND/CODENAME\|WxH[@density]\|WxHpx@Ndpi` | The device to simulate (table above, or a [real device](#real-devices)); `1920x1080px@240dpi` takes `wm size`/`wm density` output |
 | `--device-profile FILE` | A profile: the display, `Build` fields, features and settings of a real device (captured with `scripts/device-profile.py [-s SERIAL] > FILE` over adb), or a `.json` file a team writes (below); options after it win |
 | `--location LAT,LNG` | Where the device is at launch, as the `location` command sets it (`51.5007,-0.1246`) |
 

@@ -73,6 +73,7 @@ command or issue number, `grep -rn NAME docs/internals docs`.
 - `media.md`: "Video", audio, "Camera", "Per-instance costs", `Autofill`.
 - `network.md`: "Network": the tap, record, replay, conditions, connectivity.
 - `storage-and-device.md`: data slots, /sdcard, Settings, `DevicePaths`, `SysFiles`.
+- `device-catalogue.md`: `--device BRAND/CODENAME`, `apksim devices`: 25,418 real devices, which value a launch takes, the JSON.
 - `adb.md`: "adb device". `serve-and-beam.md`: "apksim serve", `apksim beam`, "MCP server".
 - `recording.md`: the flight recorder, `apksim replay`, journeys, `--coverage`, `--record-profile`.
 - `fold-and-skins.md`: folding devices, skins. `external-binders.md`: `ExternalBinders`.

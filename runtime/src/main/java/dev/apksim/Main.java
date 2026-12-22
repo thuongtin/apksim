@@ -126,6 +126,8 @@ public final class Main {
     Path apkCacheRoot = BeamSandbox.ON ? BeamSandbox.apkCacheRoot() : Path.of(System.getProperty("apksim.cacheRoot"));
     // The APK's cache entry (a content key, locks, ~2 ms) while the ports and the window open.
     ApkCache.Taking taking = isUrl ? null : ApkCache.start(apkCacheRoot, Path.of(targetArg).toAbsolutePath());
+    String note = device.name().contains("/") ? DeviceCatalog.note(device.name()) : null;
+    if (note != null) System.err.println(note);
     String control = System.getProperty("apksim.control");
     if (control != null) {
       String tokenFile = System.getProperty("apksim.controlTokenFile");

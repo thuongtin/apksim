@@ -117,6 +117,8 @@ docs/droidsim-engine.md is the user's page. `--engine droidsim` hands the whole 
 Checked on a Mac: the test app in droidsim 0.1.0, every command above; the hint on `testapks/gaps-fixture`
 (`known-gaps-check.py`). Not checked: droidsim on Linux, the download question with the real CLI (only with the stand-in).
 
+`apksim devices` runs `DeviceSearch` on a plain JVM, without the framework or a standby (device-catalogue.md).
+
 ## Warm launches
 A launch is handed to a **standby**: a JVM started in the background that has booted everything that does not depend
 on the APK, as Android's zygote does, and waits on a Unix socket (`$TMPDIR/apksim-standby-<hash>.sock`, log beside

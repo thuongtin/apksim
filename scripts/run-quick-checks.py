@@ -87,6 +87,8 @@ CHECKS = [
      + ([] if sys.platform == "darwin" else ["--table-only"])),
     ("Device profile converter", [sys.executable, "scripts/device-profile-json-check.py", "--converter-only"]),
     ("Release promotion", [sys.executable, "scripts/promote-release-check.py"]),
+    # Its launches, as the named devices' above: on a Mac only.
+    ("Device catalogue", [sys.executable, "scripts/check-device-catalog.py"] + (["--apk", DEBUG_APK] if sys.platform == "darwin" else [])),
     ("serve-audio-check self-test", [sys.executable, "scripts/serve-audio-check.py", "--self-test"]),
     ("Approval of outside pull requests", [sys.executable, "scripts/outside-approval.py", "--self-test"]),
     ("The fork's record of its changes", [sys.executable, "scripts/check-fork-changes.py"]),

@@ -1,0 +1,128 @@
+soc	Google Tensor G2	ro.soc.manufacturer	Google	3
+soc	Google Tensor G2	ro.soc.model	GS201	3
+soc	Google Tensor G2	hw.cpus	4:0x41:0xd05:0x2:0:300000:1803000,2:0x41:0xd41:0x1:1:400000:2348000,2:0x41:0xd44:0x1:0:500000:2850000	3
+soc	Google Tensor G2	ro.board.platform	gs201	3
+soc	Google Tensor G3	ro.soc.manufacturer	Google	3
+soc	Google Tensor G3	ro.soc.model	Tensor G3	3
+soc	Google Tensor G3	hw.cpus	4:0x41:0xd46:0x1:1:324000:1704000,4:0x41:0xd4d:0x1:0:402000:2367000,1:0x41:0xd4e:0x1:0:500000:2914000	3
+soc	Google Tensor G3	ro.board.platform	zuma	3
+soc	Mediatek MT6765	hw.cpus	4:0x41:0xd03:0x0:4:900000:2301000,4:0x41:0xd03:0x0:4:400000:1800000	1
+soc	Mediatek MT6789V/CD	ro.soc.manufacturer	Mediatek	2
+soc	Mediatek MT6789V/CD	ro.soc.model	MT6789V/CD	2
+soc	Mediatek MT6789V/CD	hw.cpus	6:0x41:0xd05:0x2:0:500000:2000000,2:0x41:0xd0b:0x4:0:725000:2200000	2
+soc	Mediatek MT6789V/CD	ro.hardware	mt6789	2
+soc	Mediatek MT6789V/CD	ro.board.platform	mt6789	2
+soc	Mediatek MT6833P	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT6833P	ro.soc.model	MT6833	1
+soc	Mediatek MT6833P	hw.cpus	6:0x41:0xd05:0x2:0:500000:2000000,2:0x41:0xd0b:0x4:0:725000:2400000	1
+soc	Mediatek MT6833V/ZA	hw.cpus	6:0x41:0xd05:0x2:0:500000:2000000,2:0x41:0xd0b:0x4:0:725000:2203000	1
+soc	Mediatek MT6835V/ZA	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT6835V/ZA	ro.soc.model	MT6835	1
+soc	Mediatek MT6835V/ZA	hw.cpus	6:0x41:0xd05:0x2:0:650000:2000000,2:0x41:0xd0b:0x4:0:700000:2200000	1
+soc	Mediatek MT6877V/TTZA	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT6877V/TTZA	ro.soc.model	MT6877V/TTZA	1
+soc	Mediatek MT6877V/TTZA	hw.cpus	6:0x41:0xd05:0x2:0:500000:2000000,2:0x41:0xd41:0x1:0:650000:2600000	1
+soc	Mediatek MT6886	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT6886	ro.soc.model	MT6886	1
+soc	Mediatek MT6886	hw.cpus	6:0x41:0xd46:0x1:1:480000:2000000,2:0x41:0xd4d:0x1:0:400000:2800000	1
+soc	Mediatek MT6991	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT6991	ro.soc.model	MT6991	1
+soc	Mediatek MT6991	hw.cpus	4:0x41:0xd81:0x0:1:339000:2400000,3:0x41:0xd82:0x0:1:622000:3300000,1:0x41:0xd85:0x0:1:798000:3730000	1
+soc	Mediatek MT8768N	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT8768N	ro.soc.model	MT8768WT	1
+soc	Mediatek MT8768N	hw.cpus	4:0x41:0xd03:0x0:4:900000:2301000,4:0x41:0xd03:0x0:4:400000:1800000	1
+soc	Mediatek MT8781V/CA	ro.soc.manufacturer	Mediatek	1
+soc	Mediatek MT8781V/CA	ro.soc.model	MT8781V/NA	1
+soc	Mediatek MT8781V/CA	hw.cpus	6:0x41:0xd05:0x2:0:500000:2000000,2:0x41:0xd0b:0x4:0:725000:2200000	1
+soc	QTI SM8450	ro.soc.manufacturer	QTI	5
+soc	QTI SM8450	ro.soc.model	SM8450	5
+soc	QTI SM8450	hw.cpus	4:0x41:0xd46:0x0:2:307200:1785600,3:0x41:0xd47:0x2:0:633600:2496000,1:0x41:0xd48:0x2:0:806400:2995200	5
+soc	QTI SM8450	ro.hardware	qcom	5
+soc	QTI SM8450	ro.board.platform	taro	5
+soc	QTI SM8550	ro.soc.manufacturer	QTI	6
+soc	QTI SM8550	ro.soc.model	SM8550	6
+soc	QTI SM8550	ro.hardware	qcom	6
+soc	QTI SM8550	ro.board.platform	kalama	6
+soc	QTI SM8650	ro.soc.manufacturer	QTI	3
+soc	QTI SM8650	ro.soc.model	SM8650	3
+soc	QTI SM8650	hw.cpus	2:0x41:0xd80:0x0:1:364800:2265600,3:0x41:0xd81:0x0:1:499200:3148800,2:0x41:0xd81:0x0:1:499200:2956800,1:0x41:0xd82:0x0:1:480000:3398400	3
+soc	QTI SM8650	ro.hardware	qcom	3
+soc	QTI SM8650	ro.board.platform	pineapple	3
+soc	QTI SM8750	ro.soc.manufacturer	QTI	3
+soc	QTI SM8750	ro.soc.model	SM8750	3
+soc	QTI SM8750	hw.cpus	6:0x51:0x001:0x4:4:384000:3532800,2:0x51:0x001:0x3:4:1017600:4473600	3
+soc	QTI SM8750	ro.hardware	qcom	3
+soc	QTI SM8750	ro.board.platform	sun	3
+soc	QTI SM8850	ro.soc.manufacturer	QTI	3
+soc	QTI SM8850	ro.soc.model	SM8850	3
+soc	QTI SM8850	hw.cpus	6:0x51:0x002:0x2:1:384000:3628800,2:0x51:0x002:0x3:1:768000:4742400	3
+soc	QTI SM8850	ro.hardware	qcom	3
+soc	QTI SM8850	ro.board.platform	canoe	3
+soc	Qualcomm MSM8998	hw.cpus	4:0x51:0x801:0xa:4:300000:1900800,4:0x51:0x800:0xa:1:300000:2457600	1
+soc	Qualcomm SDM450	hw.cpus	8:0x41:0xd03:0x0:4:652800:1804800	1
+soc	Qualcomm SDM845	hw.cpus	4:0x51:0x803:0x7:12:300000:1766400,4:0x51:0x802:0x6:13:825600:2803200	4
+soc	Qualcomm SDM845	ro.board.platform	sdm845	4
+soc	Qualcomm SDM855	hw.cpus	4:0x51:0x805:0xd:14:300000:1785600,3:0x51:0x804:0xd:14:710400:2419200,1:0x51:0x804:0xd:14:825600:2841600	1
+soc	Qualcomm SM6475	ro.soc.manufacturer	QTI	1
+soc	Qualcomm SM6475	ro.soc.model	SM6475	1
+soc	Qualcomm SM6475	hw.cpus	4:0x41:0xd05:0x2:0:691200:1804800,4:0x41:0xd41:0x1:2:691200:2400000	1
+soc	Qualcomm SM7150	hw.cpus	6:0x51:0x805:0xd:14:300000:1804800,2:0x51:0x804:0xd:14:300000:2208000	2
+soc	Qualcomm SM7150	ro.board.platform	sm6150	2
+soc	Qualcomm SM7250	ro.soc.manufacturer	Qualcomm	2
+soc	Qualcomm SM7250	ro.soc.model	SM7250	2
+soc	Qualcomm SM7250	hw.cpus	6:0x51:0x805:0xd:14:300000:1804800,1:0x51:0x804:0xf:14:652800:2208000,1:0x51:0x804:0xf:14:806400:2400000	2
+soc	Qualcomm SM7250	ro.board.platform	lito	2
+soc	Qualcomm SM7325	ro.soc.manufacturer	QTI	1
+soc	Qualcomm SM7325	ro.soc.model	SM7325	1
+soc	Qualcomm SM7325	hw.cpus	4:0x41:0xd05:0x2:0:300000:1804800,3:0x41:0xd41:0x1:1:691200:2400000,1:0x41:0xd41:0x1:1:806400:2400000	1
+soc	Qualcomm SM8150	hw.cpus	4:0x51:0x805:0xd:14:300000:1785600,3:0x51:0x804:0xd:14:710400:2419200,1:0x51:0x804:0xd:14:825600:2841600	2
+soc	Qualcomm SM8150	ro.hardware	qcom	2
+soc	Qualcomm SM8150	ro.board.platform	msmnile	2
+soc	Qualcomm SM8250	ro.soc.manufacturer	QTI	1
+soc	Qualcomm SM8250	ro.soc.model	SM8250	1
+soc	Qualcomm SM8250	hw.cpus	4:0x51:0x805:0xd:14:300000:1804800,3:0x41:0xd0d:0x1:0:710400:2419200,1:0x41:0xd0d:0x1:0:844800:2841600	1
+soc	Qualcomm SM8250Pro	hw.cpus	4:0x51:0x805:0xd:14:300000:1804800,3:0x41:0xd0d:0x1:0:710400:2419200,1:0x41:0xd0d:0x1:0:844800:3091200	1
+soc	Qualcomm SM8350	ro.soc.manufacturer	QTI	2
+soc	Qualcomm SM8350	ro.soc.model	SM8350	2
+soc	Qualcomm SM8350	hw.cpus	4:0x41:0xd05:0x2:0:300000:1804800,3:0x41:0xd41:0x1:0:710400:2419200,1:0x41:0xd44:0x1:0:844800:2841600	2
+soc	Qualcomm SM8350	ro.hardware	qcom	2
+soc	Qualcomm SM8350	ro.board.platform	lahaina	2
+soc	Samsung Exynos 9611	ro.soc.manufacturer	Samsung	1
+soc	Samsung Exynos 9611	ro.soc.model	Exynos 9611	1
+soc	Samsung Exynos 9611	hw.cpus	4:0x41:0xd03:0x0:4:403000:1742000,4:0x41:0xd09:0x0:2:936000:2314000	1
+soc	Samsung Exynos 990	hw.cpus	4:0x41:0xd05:0x2:0:442000:2002000,2:0x41:0xd0b:0x3:1:507000:2504000,2:0x53:0x004:0x1:0:546000:2730000	1
+soc	Samsung s5e8535	ro.soc.manufacturer	Samsung	1
+soc	Samsung s5e8535	ro.soc.model	s5e8535	1
+soc	Samsung s5e8535	hw.cpus	6:0x41:0xd05:0x2:0:533000:2002000,2:0x41:0xd41:0x1:1:533000:2400000	1
+soc	Samsung s5e8825	ro.soc.manufacturer	Samsung	2
+soc	Samsung s5e8825	ro.soc.model	s5e8825	2
+soc	Samsung s5e8825	hw.cpus	6:0x41:0xd05:0x2:0:533000:2002000,2:0x41:0xd41:0x1:1:533000:2400000	2
+soc	Samsung s5e8825	ro.hardware	s5e8825	2
+soc	Samsung s5e8825	ro.board.platform	universal8825	2
+soc	Samsung s5e8835	ro.soc.manufacturer	Samsung	3
+soc	Samsung s5e8835	ro.soc.model	s5e8835	3
+soc	Samsung s5e8835	hw.cpus	4:0x41:0xd05:0x2:0:533000:2002000,4:0x41:0xd41:0x1:1:533000:2400000	3
+soc	Samsung s5e8835	ro.hardware	s5e8835	3
+soc	Samsung s5e8835	ro.board.platform	erd8835	3
+soc	Samsung s5e8845	ro.soc.manufacturer	Samsung	1
+soc	Samsung s5e8845	ro.soc.model	s5e8845	1
+soc	Samsung s5e8845	hw.cpus	4:0x41:0xd05:0x2:0:533000:2050000,4:0x41:0xd41:0x1:2:533000:2750000	1
+soc	Samsung s5e8855	ro.soc.manufacturer	Samsung	1
+soc	Samsung s5e8855	ro.soc.model	s5e8855	1
+soc	Samsung s5e8855	hw.cpus	4:0x41:0xd80:0x0:1:533000:1950000,3:0x41:0xd81:0x0:1:533000:2600000,1:0x41:0xd81:0x0:1:720000:2910000	1
+brand	Redmi	ro.product.manufacturer	Xiaomi	3
+brand	Redmi	dalvik.vm.heapgrowthlimit	256m	3
+brand	Redmi	dalvik.vm.heapsize	512m	3
+brand	Redmi	dalvik.vm.heapmaxfree	8m	3
+brand	Xiaomi	ro.product.manufacturer	Xiaomi	3
+brand	Xiaomi	dalvik.vm.heapgrowthlimit	256m	3
+brand	Xiaomi	dalvik.vm.heapsize	512m	3
+brand	google	ro.product.manufacturer	Google	28
+brand	google	dalvik.vm.heapsize	512m	28
+brand	lge	ro.product.manufacturer	LGE	2
+brand	lge	dalvik.vm.heapstartsize	8m	2
+brand	lge	dalvik.vm.heapmaxfree	8m	2
+brand	samsung	ro.product.manufacturer	samsung	47
+brand	samsung	dalvik.vm.heapsize	512m	47
+all		ro.build.type	user	83
+all		ro.build.tags	release-keys	83

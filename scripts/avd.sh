@@ -104,7 +104,7 @@ lock_avd() {
 }
 unlock_avd() { exec 9>&-; }
 
-# A device the runtime takes (Device.named): one of DEVICES, or a size of at least 160x160 dp at density 0.75-4.
+# A device an AVD takes: one of DEVICES (not a key of the catalogue, device-catalogue.md), or a size of at least 160x160 dp at density 0.75-4.
 device_ok() {
   local d
   for d in $DEVICES; do [[ "$d" == "$1" ]] && return 0; done
