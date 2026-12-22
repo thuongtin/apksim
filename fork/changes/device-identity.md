@@ -30,6 +30,7 @@
       `ShadowSimPackageParser.java`, `SimServices.java`: memory, battery, `largeHeap`, the kernel's version
     - `runtime/src/main/java/dev/apksim/ElfLoader.java`, `DevicePaths.java`, `LocalSockets.java`: what native code is told
     - `runtime/src/main/java/dev/apksim/AdbShell.java`, `AdbServer.java`: `getprop`, `uname`, the banner
+    - `runtime/src/main/java/dev/apksim/Device.java`: `token`, the name in those
     - `native/bionic.c`, `native/bionic_common.c`, `native/bionic_sys.c`, `native/devicepaths.c`, `native/elfloader.h`,
       `native/linux/bionic_linux.c`: `bionic_device`, `sysconf`, `uname`, `cpufreq`
     - `scripts/run-quick-checks.py`, `docs/stub-census.tsv`, `scripts/native-census.tsv`,

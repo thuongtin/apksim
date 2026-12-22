@@ -174,7 +174,7 @@ def near(a, b, tolerance):
 
 
 def differences(lines, stages, props):
-    """What each surface says that the device's lines do not, as text."""
+    """What each surface says that the device's lines do not, as text; a figure they do not have is not compared."""
     wrong = []
 
     def same(where, got, want, tolerance=None):
@@ -198,7 +198,7 @@ def differences(lines, stages, props):
         if stage == "changed":
             continue
         for key in lines:
-            if key.startswith("hw."):
+            if key.startswith("hw.") or key == "screen":
                 continue
             value = get(key)
             for surface in ("systemproperties", "native"):
@@ -209,9 +209,10 @@ def differences(lines, stages, props):
             if stage == "activity":
                 same(f"getprop {key}", props.get(key, ""), value)
         groups = [g.split(":") for g in get("hw.cpus").split(",")]
-        cpus = sum(int(g[0]) for g in groups)
+        cpus = sum(int(g[0]) for g in groups if g[0])  # they may not be known
         for surface, key in (("runtime", "cpus"), ("native", "cpus"), ("native", "affinity"), ("proc", "cpus")):
-            same(f"{stage} {surface} {key}", s(surface, key), str(cpus))
+            if cpus:
+                same(f"{stage} {surface} {key}", s(surface, key), str(cpus))
         parts = {}
         for g in groups:
             if len(g) > 1:
@@ -221,12 +222,16 @@ def differences(lines, stages, props):
             same(f"{stage} cpu0's highest frequency", s("sys", "cpu0.max.khz"), groups[0][6])
         for surface in ("native", "proc", "activitymanager"):  # sysconf counts 16 KB pages
             same(f"{stage} {surface} memory", s(surface, "memory.kb"), get("hw.mem.kb"), 16)
-        same(f"{stage} advertised memory", s("activitymanager", "memory.advertised"), str(int(get("hw.mem.advertised.mb")) << 20))
+        if get("hw.mem.advertised.mb"):
+            same(f"{stage} advertised memory", s("activitymanager", "memory.advertised"), str(int(get("hw.mem.advertised.mb")) << 20))
         same(f"{stage} available memory within the total", s("activitymanager", "available.fits"), "true")
-        same(f"{stage} memory class", s("activitymanager", "heap.mb") + "m", get("dalvik.vm.heapgrowthlimit"))
-        same(f"{stage} large memory class", s("activitymanager", "heap.large.mb") + "m", get("dalvik.vm.heapsize"))
-        same(f"{stage} Runtime.maxMemory", int(s("runtime", "heap.kb")) // 1024, int(get("dalvik.vm.heapgrowthlimit")[:-1]))
-        same(f"{stage} battery", s("battery", "design.mah"), get("hw.battery.mah"), 0.5)
+        if get("dalvik.vm.heapsize"):
+            same(f"{stage} large memory class", s("activitymanager", "heap.large.mb") + "m", get("dalvik.vm.heapsize"))
+        if get("dalvik.vm.heapgrowthlimit"):
+            same(f"{stage} memory class", s("activitymanager", "heap.mb") + "m", get("dalvik.vm.heapgrowthlimit"))
+            same(f"{stage} Runtime.maxMemory", int(s("runtime", "heap.kb")) // 1024, int(get("dalvik.vm.heapgrowthlimit")[:-1]))
+        if get("hw.battery.mah"):
+            same(f"{stage} battery", s("battery", "design.mah"), get("hw.battery.mah"), 0.5)
         kernel = get("hw.kernel")
         if kernel:
             same(f"{stage} uname", s("native", "kernel"), kernel)
@@ -234,7 +239,7 @@ def differences(lines, stages, props):
         same(f"{stage} SecurityStateManager's kernel", s("security", "kernel"), s("native", "kernel").split("-")[0])
         for key, value in JAVA.items():
             same(f"{stage} System.getProperty {key}", s("java", key), value)
-        model = get("ro.product.model")
+        model = get("ro.product.model") or "unknown"
         agent = f"Dalvik/2.1.0 (Linux; U; Android {RELEASE}; {model}" + f" Build/{get('ro.build.id') or 'unknown'})"
         same(f"{stage} http.agent", s("java", "http.agent"), agent)
     sizes = [stages[stage]["display"]["size"] for stage in ("attach", "create", "activity")]
@@ -242,7 +247,8 @@ def differences(lines, stages, props):
     if "changed" in stages:
         same("the display's size turned", stages["changed"]["display"]["size"], "x".join(reversed(sizes[2].split("x"))))
     charge = stages["activity"]["battery"]
-    same("the battery's charge", int(charge["charge.uah"]) / 1000, int(get("hw.battery.mah")) * int(charge["level"]) / 100, 1)
+    if get("hw.battery.mah"):
+        same("the battery's charge", int(charge["charge.uah"]) / 1000, int(get("hw.battery.mah")) * int(charge["level"]) / 100, 1)
     return wrong
 
 
@@ -251,7 +257,7 @@ def check_device(apk, device, lines):
     wrong = differences(lines, stages, props) if stages["activity"] and props else ["the app or the adb device did not answer"]
     if "changed" not in stages:
         wrong.append("no configuration change after rotate and appearance")
-    model = lines["ro.product.model"][0]
+    model = lines["ro.product.model"][0] or "apksim_" + re.sub(r"[^A-Za-z0-9._@-]", "_", device)
     if f"ro.product.model={model};" not in banner:
         wrong.append(f"adb's banner: {banner}")
     return wrong

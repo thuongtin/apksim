@@ -403,7 +403,7 @@ final class AdbServer {
     }
 
     private String banner() {
-      String device = "apksim_" + System.getProperty("apksim.device", "phone");
+      String device = "apksim_" + Device.token(System.getProperty("apksim.device", "phone"));
       // fixed_push_mkdir: the device makes a pushed file's folders (otherwise adb runs `mkdir -p` first).
       return "device::ro.product.name=" + named("ro.product.name", "apksim") + ";ro.product.model=" + named("ro.product.model", device)
           + ";ro.product.device=" + named("ro.product.device", device) + ";features=fixed_push_mkdir";

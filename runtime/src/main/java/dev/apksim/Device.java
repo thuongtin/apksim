@@ -92,6 +92,15 @@ record Device(String name, String kind, int widthDp, int heightDp, float density
     current = d;
   }
 
+  /** The name as one word of a property or a fingerprint. */
+  String token() {
+    return token(name);
+  }
+
+  static String token(String name) {
+    return name.replaceAll("[^A-Za-z0-9._@-]", "_");
+  }
+
   static Device named(String name) {
     for (Device d : ALL) {
       if (d.name.equals(name)) return d;

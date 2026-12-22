@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 
 /**
  * Who a named device is and what it is made of ({@code --device galaxy-a56}, {@code pixel-10-pro-fold}...), from one
@@ -58,10 +59,17 @@ public final class DeviceProfile {
     if (was == null || !was.device.equals(name)) current = TestActivities.testRun() ? null : of(name);
   }
 
-  /** The profile of the device of that name, or null when the file has none. */
+  /** Lines from elsewhere than the file, by the device's name (null for one it does not have): set by what knows more devices. */
+  static volatile Function<String, Map<String, Value>> others;
+
+  /** The profile of the device of that name, or null when nothing is known of it. */
   static DeviceProfile of(String device) {
-    if (device.isEmpty() || Character.isDigit(device.charAt(0)) || !device.contains("-")) return null;  // phone, tablet, 411x891
-    Map<String, Value> values = read().get(device);
+    Function<String, Map<String, Value>> more = others;
+    Map<String, Value> values = more == null ? null : more.apply(device);
+    if (values == null) {
+      if (device.isEmpty() || Character.isDigit(device.charAt(0)) || !device.contains("-")) return null;  // phone, tablet, 411x891
+      values = read().get(device);
+    }
     return values == null ? null : new DeviceProfile(device, values);
   }
 
@@ -165,7 +173,8 @@ public final class DeviceProfile {
   /** What the device is sold with, in bytes, or [otherwise]. */
   static long advertisedMemory(long otherwise) {
     DeviceProfile p = current;
-    return p == null ? otherwise : p.number("hw.mem.advertised.mb", otherwise >> 20) << 20;
+    // Without a published figure, what it is known to have rather than another device's.
+    return p == null ? otherwise : p.number("hw.mem.advertised.mb", p.number("hw.mem.kb", otherwise >> 10) >> 10) << 20;
   }
 
   /** The battery's typical capacity in mAh, or [otherwise]. */

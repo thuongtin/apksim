@@ -11,7 +11,7 @@
 @spec-rango	https://store.google.com/product/pixel_10_pro_fold_specs
 @play	https://storage.googleapis.com/play_public/supported_devices.csv (marketing name, code and model)
 @playcatalog	https://github.com/hossain-khan/android-device-catalog-parser (Apache-2.0; Google Play Console's device catalogue; MB are 10^6 bytes)
-@execubench	https://github.com/ExperimentalMachines/execubench (Apache-2.0; probes of retail devices, 2026-10-04: the US model of the same device)
+@execubench	https://github.com/ExperimentalMachines/execubench (Apache-2.0; probes of retail devices, 2026-10-04)
 @pixel17	https://github.com/ExperimentalMachines/execubench (Apache-2.0; seven other Pixels on Android 17, 2026-10-04)
 @spec-a56	https://www.samsung.com/uk/smartphones/galaxy-a/galaxy-a56-5g-awesome-lightgrey-256gb-sm-a566bzaceub/
 @spec-s25	https://news.samsung.com/global/samsung-galaxy-s25-series-sets-the-standard-of-ai-phone-as-a-true-ai-companion

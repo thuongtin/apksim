@@ -42,14 +42,15 @@ What was inferred:
 - `ro.build.type` and `ro.build.tags` of a Galaxy: a retail phone's.
 
 Data was taken from two projects under the Apache License 2.0: hossain-khan/android-device-catalog-parser (Google Play Console's device
-catalogue) and ExperimentalMachines/execubench (probes of retail devices). Single facts only; no file of theirs is in this repository.
+catalogue) and ExperimentalMachines/execubench (probes of retail devices). The table has single facts of theirs only.
 
 To add a device: its screen in `Device.PRESETS` (or `Fold.SPECS`), its lines in the table, then
 `scripts/check-device-identity.py NAME`.
 
 ## Who answers what
 
-`DeviceProfile` reads the table once, for a launch that names a device in it; every other launch and every test run
+`DeviceProfile` reads the table once, for a launch that names a device in it (`DeviceProfile.others` is where the lines of one that is
+not in it can come from); every other launch and every test run
 (`--instrument`) has no profile and reads what it read before, because suites compare with Robolectric's values.
 
 | Surface | Class |
