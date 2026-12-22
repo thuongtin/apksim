@@ -114,7 +114,7 @@ final class RemoteBroadcasts {
     List<ShadowApplication.Wrapper> wrappers = Shadows.shadowOf(app).getRegisteredReceivers();
     for (ShadowApplication.Wrapper w : wrappers) {
       BroadcastReceiver r = w.broadcastReceiver;
-      String cls = r.getClass().getName();
+      String cls = ManifestReceivers.className(r);
       Boolean manifestExported = manifest.get(cls);
       boolean fromManifest = manifestExported != null;
       // A manifest receiver is exported as its <receiver> says (Robolectric registers it with no flags); a runtime one

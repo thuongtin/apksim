@@ -385,11 +385,9 @@ code is compiled before a launch: gramophone 531 to 499 ms and markor 369 to 356
 idle standby grows from 151 to 161 MB and boots in 2.49 s instead of 2.12.
 
 Done since (2026-12-13): `AppInfo.fastManifest` feeds Robolectric a pre-populated `AndroidManifest` from `AppInfo.load`'s single-pass binary AXML parse (cold `-Dapksim.fastManifest=false` disables), skipping the JDK DOM XML parser (dropping `DocumentBuilderFactory` from `StandbyWarmup.oneOffs` and shrinking `app.aot` by ~2 MB, 101.4 -> 99.4 MB).
-Not done: Robolectric still instantiates every manifest-declared BroadcastReceiver as the process starts
-(`AndroidTestEnvironment.registerBroadcastReceivers`), which a device does only when a broadcast arrives:
-homeassistant's sensor receiver's constructor is ~50 ms of its launch (a lazy proxy must match by real receiver class
-name for explicit-component broadcasts and `RemoteBroadcasts`, forward `PendingResult`/`goAsync()`, and register before
-`Application.onCreate`). `PackageParser` on another thread at the hand-off. Copy-on-write theme types
+Done since (2026-12-22): a manifest receiver is made when a broadcast reaches it, not as the process starts
+(`ManifestReceivers`, instrumentation-tests.md), so its constructor and static initializer are out of the launch; what
+that saves was not measured. Not done: `PackageParser` on another thread at the hand-off. Copy-on-write theme types
 (`SetTo` still copies every set entry). The translator hoisting a static initializer's reads of its own fields
 (next section): no corpus app showed it in app code.
 

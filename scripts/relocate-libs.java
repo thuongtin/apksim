@@ -169,7 +169,8 @@ public class RelocateLibs {
 
   /**
    * Patches Robolectric's {@code AndroidTestEnvironment} so it does not eagerly construct {@code BouncyCastleProvider}
-   * (709 classes) in {@code <clinit>}, delegating instead to {@code dev.apksim.LazyBouncyCastle.provider()}.
+   * (709 classes) in {@code <clinit>}, delegating instead to {@code dev.apksim.LazyBouncyCastle.provider()}, and
+   * registers each manifest receiver without making it ({@code dev.apksim.ManifestReceivers.lazy}).
    */
   static ClassVisitor patchAndroidTestEnvironment(ClassVisitor next) {
     final String env = "org/robolectric/android/internal/AndroidTestEnvironment";
@@ -223,7 +224,52 @@ public class RelocateLibs {
             }
             super.visitFieldInsn(op, o, n, d);
           }
+          @Override
+          public void visitMethodInsn(int op, String o, String n, String d, boolean itf) {
+            // registerBroadcastReceivers: a manifest receiver is made when a broadcast reaches it (ManifestReceivers).
+            if (op == Opcodes.INVOKESTATIC && env.equals(o) && "newBroadcastReceiverFromP".equals(n)) {
+              super.visitMethodInsn(op, "dev/apksim/ManifestReceivers", "lazy", d, false);
+              return;
+            }
+            super.visitMethodInsn(op, o, n, d, itf);
+          }
         };
+      }
+    };
+  }
+
+  /**
+   * Patches Robolectric's {@code ShadowInstrumentation.broadcastReceiverMatchesIntent} to compare an explicit
+   * broadcast's component with the class a receiver stands for ({@code dev.apksim.ManifestReceivers.className}),
+   * where it asked {@code receiver.getClass().getName()}.
+   */
+  static ClassVisitor patchShadowInstrumentation(ClassVisitor next) {
+    return new ClassVisitor(Opcodes.ASM9, next) {
+      private boolean patched;
+
+      @Override
+      public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+        MethodVisitor mv = super.visitMethod(access, name, desc, sig, ex);
+        if (!"broadcastReceiverMatchesIntent".equals(name)) return mv;
+        return new MethodVisitor(Opcodes.ASM9, mv) {
+          @Override
+          public void visitMethodInsn(int op, String o, String n, String d, boolean itf) {
+            if (op == Opcodes.INVOKEVIRTUAL && "getClass".equals(n) && "()Ljava/lang/Class;".equals(d)) return;
+            if (op == Opcodes.INVOKEVIRTUAL && "java/lang/Class".equals(o) && "getName".equals(n)) {
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/ManifestReceivers", "className",
+                  "(Ljava/lang/Object;)Ljava/lang/String;", false);
+              patched = true;
+              return;
+            }
+            super.visitMethodInsn(op, o, n, d, itf);
+          }
+        };
+      }
+
+      @Override
+      public void visitEnd() {
+        if (!patched) throw new IllegalStateException("ShadowInstrumentation: no receiver class to compare");
+        super.visitEnd();
       }
     };
   }
@@ -783,6 +829,8 @@ public class RelocateLibs {
           String sup = r.getSuperName();
           if (n.equals("org/robolectric/android/internal/AndroidTestEnvironment.class")) {
             cv = patchAndroidTestEnvironment(cv);
+          } else if (n.equals("org/robolectric/shadows/ShadowInstrumentation.class")) {
+            cv = patchShadowInstrumentation(cv);
           } else if (n.equals("org/robolectric/res/android/ResStringPool.class")) {
             cv = patchResStringPool(cv);
           } else if (n.equals("org/robolectric/res/android/LoadedArsc$LoadedPackage.class")) {
