@@ -211,7 +211,7 @@ keeping a session to use later is the visitor's choice.
   start: no restart). For SDKs that read a switch from the environment, such as Flipper's Android client, which stays
   off with `BUDDY_SONAR_DISABLED=true` instead of retrying `ws://localhost:9089` every few seconds (a refused connect
   each time, most of the failed requests in the network inspector when no Flipper desktop app runs). A `serve` host
-  sets such a variable in serve's own environment; the agent is started by launchd, so this is its equivalent. Only
+  sets such a variable in serve's own environment and names it in `APKSIM_PASS_ENV`; the agent is started by launchd, so this is its equivalent. Only
   the Mac's owner sets them, never a page, and not by default (someone running Flipper desktop may want it to
   connect). Every beamed app of every trusted site reads them (`System.getenv`): they are for switches, never secrets
   such as an API key. Names that change how apksim, the JVM, the dynamic loader or the sandbox start are refused: `APKSIM_*`,
@@ -224,7 +224,7 @@ keeping a session to use later is the visitor's choice.
   (`~TAG`, as allowed loopback ports are `+PORT`): a launch is handed only to a standby booted with the same
   variables. `apksim --stop-standbys` does not find such standbys (nor those named for loopback ports): each quits
   after an hour unused. `apksim beam config` and `status` list them. `apksim beam run` (the owner's own terminal) does not
-  apply them: the shell's environment reaches that app already. Checked by `scripts/beam-check.py --only env`.
+  apply them: `APKSIM_PASS_ENV=NAME` there passes one of the shell's. Checked by `scripts/beam-check.py --only env`.
 - **When it is swept**: at the agent's start, hourly while it runs, and as each session ends (so `keep-days 0`
   deletes at once). An agent that is not running deletes nothing: the LaunchAgent (phase 1) also runs `apksim beam
   sweep` once a day (`StartInterval`).

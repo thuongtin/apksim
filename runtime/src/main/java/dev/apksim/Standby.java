@@ -338,8 +338,12 @@ final class Standby {
       List<String> cmd = new ArrayList<>();
       cmd.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
       for (String a : java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments()) {
-        // Not the state of a restart before this one, nor the --header file Main read and deleted (the APK is cached).
-        if (!a.startsWith("-Dapksim.restart=") && !a.startsWith("-Dapksim.downloadHeaders=")) cmd.add(a);
+        // Not the state of a restart before this one, nor the files Main read and deleted (--header, the download's
+        // proxy: the APK is cached).
+        if (!a.startsWith("-Dapksim.restart=") && !a.startsWith("-Dapksim.downloadHeaders=")
+            && !a.startsWith("-Dapksim.downloadEnv=")) {
+          cmd.add(a);
+        }
       }
       cmd.add("-Dapksim.restart=" + state);
       cmd.add("-cp");

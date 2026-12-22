@@ -59,6 +59,12 @@ public final class ApkDownloader {
 
   private record Range(long start, long end) {}
 
+  /**
+   * What the launching shell had for curl (proxies, certificates), on top of this process's environment, which the
+   * launcher keeps them out of (Main.takeDownloadEnvironment). Empty in serve, whose process has its shell's.
+   */
+  static volatile Map<String, String> curlEnvironment = Map.of();
+
   private ApkDownloader() {}
 
   public static boolean isUrl(String arg) {
@@ -366,7 +372,9 @@ public final class ApkDownloader {
     Thread monitor = null;
     java.util.concurrent.atomic.AtomicBoolean tooLarge = new java.util.concurrent.atomic.AtomicBoolean();
     try {
-      proc = new ProcessBuilder(cmd).start();
+      ProcessBuilder builder = new ProcessBuilder(cmd);
+      builder.environment().putAll(curlEnvironment);
+      proc = builder.start();
       try (java.io.OutputStream in = proc.getOutputStream()) {
         in.write(config.toString().getBytes(StandardCharsets.UTF_8));
       }

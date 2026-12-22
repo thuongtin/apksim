@@ -65,6 +65,7 @@ CHECKS = [
     ("Pinned releases (apksim use)", ["scripts/check-use.sh"]),
     ("State folders of an installed release", ["scripts/check-state-folders.sh"]),
     ("Saved launch options", ["scripts/check-launch-config.sh"]),
+    ("The environment an app gets", ["scripts/check-app-environment.sh"]),
     ("visual-diff.py check", [sys.executable, "scripts/visual-diff-check.py"]),
     ("replay-adb.py check", [sys.executable, "scripts/replay-adb-check.py"]),
     ("crawl.py replay check", [sys.executable, "scripts/crawl-replay-check.py"]),

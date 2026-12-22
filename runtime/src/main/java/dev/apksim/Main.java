@@ -62,6 +62,7 @@ public final class Main {
     if (Boolean.getBoolean("apksim.profile")) Sampler.start();
     if (System.getProperty("apksim.trace") != null) dev.apksim.trace.PerfettoTracer.startFromProperties(Storage::absolute);
     java.util.Map<String, String> downloadHeaders = takeDownloadHeaders();
+    ApkDownloader.curlEnvironment = takeDownloadEnvironment();
     boolean downloadNetrc = Boolean.parseBoolean(System.clearProperty("apksim.downloadNetrc"));
     launchArgs = args;
     String targetArg = args[0];
@@ -294,17 +295,39 @@ public final class Main {
     java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
     String file = System.clearProperty("apksim.downloadHeaders");
     if (file == null || file.isEmpty()) return out;
-    Path f = Path.of(file);
+    for (String raw : takeLines(Path.of(file), "--header: cannot read the headers")) {
+      int colon = raw.indexOf(':');
+      if (colon <= 0) continue;
+      String name = raw.substring(0, colon).trim();
+      String val = raw.substring(colon + 1).trim();
+      if (!name.isEmpty() && out.size() < 16) out.put(name, val);
+    }
+    return out;
+  }
+
+  /**
+   * The proxy and certificate variables of the launching shell (-Dapksim.downloadEnv, a file as for the headers): for the
+   * download's curl only, since this process's own environment, which app code reads, has none of them (app_env_ok in the
+   * launcher).
+   */
+  private static java.util.Map<String, String> takeDownloadEnvironment() {
+    java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+    String file = System.clearProperty("apksim.downloadEnv");
+    if (file == null || file.isEmpty()) return out;
+    for (String raw : takeLines(Path.of(file), "cannot read the download's proxy settings")) {
+      int eq = raw.indexOf('=');
+      if (eq > 0) out.put(raw.substring(0, eq), raw.substring(eq + 1));
+    }
+    return out;
+  }
+
+  /** The lines of a file the launcher wrote for this process alone, which is deleted. */
+  private static java.util.List<String> takeLines(Path f, String failure) {
     try {
-      for (String raw : java.nio.file.Files.readAllLines(f, java.nio.charset.StandardCharsets.UTF_8)) {
-        int colon = raw.indexOf(':');
-        if (colon <= 0) continue;
-        String name = raw.substring(0, colon).trim();
-        String val = raw.substring(colon + 1).trim();
-        if (!name.isEmpty() && out.size() < 16) out.put(name, val);
-      }
+      return java.nio.file.Files.readAllLines(f, java.nio.charset.StandardCharsets.UTF_8);
     } catch (java.io.IOException e) {
-      System.err.println("[apksim] --header: cannot read the headers the launcher wrote: " + e.getMessage());
+      System.err.println("[apksim] " + failure + " the launcher wrote: " + e.getMessage());
+      return java.util.List.of();
     } finally {
       try {
         java.nio.file.Files.deleteIfExists(f);
@@ -312,13 +335,13 @@ public final class Main {
         // the launch's STATE/tmp is the user's own; a file left there is read by nobody else
       }
     }
-    return out;
   }
 
   private static Path awaitDownload(java.util.concurrent.CompletableFuture<ApkDownloader.Result> future, String displayName) {
     ApkDownloader.Result dl;
     try {
       dl = future.join();
+      ApkDownloader.curlEnvironment = java.util.Map.of();  // no app code has run yet; none is to find a proxy's password
     } catch (java.util.concurrent.CompletionException e) {
       Throwable cause = e.getCause();
       if (cause instanceof java.io.UncheckedIOException uio && uio.getCause() != null) cause = uio.getCause();

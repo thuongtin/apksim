@@ -242,6 +242,20 @@ A4, 2026-12-13, ~147 MB on `v0.88.0`, ~350 MB before 2026-11-14).
   arguments (the ones it keeps for a cold fallback), so the shell still waits for the same PID. `-Dapksim.relaunch`
   and `-Dapksim.restart` are on the warm list. macOS's bash 3.2 refuses a regex repeat count above 255, hence the
   launcher's `+` and a length test for `APKSIM_RESTART`.
+- **The environment an app gets** (`app_env_ok`, `filter_app_env` in the launcher): a list of names, and nothing else of
+  the shell's, because an app reads all of its process's environment (`System.getenv`, `environ`, `/proc/self/environ`
+  on Linux) and shells and CI jobs export tokens. The filter is at the launcher's one exec of a JVM that runs an app, so
+  it covers a cold launch, a standby's boot, `--instrument`, and what serve, beam, os, fleet and the MCP server start.
+  It is `/usr/bin/env -u NAME` for each variable not on the list, on the command that already set `MallocSpaceEfficient`:
+  by name, so no value is on a command line, and with `env`, because bash cannot `unset` a name such as npm's
+  `//registry/:_authToken`. If the names cannot be listed the launch stops. **A variable the runtime or a native library
+  starts to read goes on the list**, or it is never set there (`scripts/check-app-environment.sh` fails for a
+  `getenv("NAME")` that is neither listed nor in its `NOT_PASSED`). `--env NAME`, `--env NAME=VALUE` and
+  `APKSIM_PASS_ENV="NAME NAME"` pass more, and launch cold, as a standby's environment is fixed when it boots; a restart
+  from the JVM keeps them. A URL launch's proxy and certificate variables go to its `curl` and not to the app
+  (`-Dapksim.downloadEnv`, a 0600 file `Main` deletes, as `--header`'s). Not covered: a native library that asks the
+  kernel for the environment of the user's other processes (`KERN_PROCARGS2`), and `--engine droidsim`, whose
+  processes are Google's.
 - An instance from a standby has the standby's environment and PID, not the launcher's: `scripts/ctl.py` reads the
   APK from `work/tmp/<pid>/launch.info`. Resolve paths from commands with `Storage.absolute`, not
   `Path.toAbsolutePath` (the JDK fixes that at JVM start).

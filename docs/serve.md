@@ -867,6 +867,8 @@ Not done: a structured message, and a push when it changes.
   `-XX:ArchiveRelocationMode=0`: ~38 MB of each session shared rather than private, docs/perf-plan.md), which gives up
   the random placement of its class metadata; a server that runs APKs with native code it does not trust can keep the
   JDK's relocation with `APKSIM_AOT_RELOCATE=1` in serve's environment (`docker run -e`), which its sessions inherit.
+  They inherit apksim's own switches and nothing else of it, so a token in serve's environment is not an app's to read;
+  `APKSIM_PASS_ENV="NAME NAME"` there passes the variables it names to every session's app (which then launches cold).
   This keeps sessions' data apart for ordinary apps; it is not a boundary between hostile APKs run
   by different people on one machine, which can read the state folder: give each trust boundary its own serve (its
   own container).

@@ -135,6 +135,64 @@ apk_cds_failed() {
   { read -r rt; read -r why; } 2>/dev/null < "$f" || true
   [[ "$rt" == "$APK_CDS_RT_STAT" && "$why" != timeout ]]
 }
+# The environment of an app's JVM: the variables below and no others of the launching shell's (a token exported there or in
+# a CI job, an agent's keys, a password manager's), since an app reads its process's whole environment: System.getenv,
+# environ in its native code, /proc/self/environ on Linux. `filter_app_env` drops the rest at the exec at the end of
+# this script, which every launch goes through (cold, a standby's boot, serve, beam, os, fleet, --instrument). A
+# variable the runtime or its native libraries start to read goes here (scripts/check-app-environment.sh compares the
+# two); a switch that becomes a -D property above does not need to.
+app_env_ok() {
+  case "$1" in
+    # What any program needs, and what starts the next standby or a restart from the JVM (this script again).
+    HOME|PATH|USER|LOGNAME|SHELL|TMPDIR|TZ|__CF_USER_TEXT_ENCODING) ;;
+    LANG|LANGUAGE|LC_ALL|LC_COLLATE|LC_CTYPE|LC_MESSAGES|LC_MONETARY|LC_NUMERIC|LC_TIME) ;;
+    XDG_CONFIG_HOME|XDG_STATE_HOME|XDG_CACHE_HOME|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|ANDROID_ADB_SERVER_PORT) ;;
+    # The JVM's own options, the C libraries' switches, and the image's (docker/Dockerfile).
+    JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS|LD_LIBRARY_PATH|LD_PRELOAD|EGL_PLATFORM) ;;
+    MALLOC_ARENA_MAX|MallocSpaceEfficient|MallocStackLogging) ;;
+    # apksim's: this script's, for the standby and the caches a JVM starts it for.
+    APKSIM_HOME|APKSIM_JAVA|APKSIM_CONFIG_DIR|APKSIM_NO_PIN|APKSIM_NO_DEFAULTS|APKSIM_NOCACHE|APKSIM_NO_CORE) ;;
+    APKSIM_STANDBY|APKSIM_STANDBYS|APKSIM_STANDBY_REFILL|APKSIM_STANDBY_SLOT|APKSIM_STANDBY_SPAWN_DELAY_MS) ;;
+    APKSIM_STANDBY_C2|APKSIM_STANDBY_POOL|APKSIM_CRAWL_MEM|APKSIM_AOT_RELOCATE|APKSIM_FLAT_FRAMEWORK) ;;
+    APKSIM_APK_AOT|APKSIM_APK_AOT_AUTO|APKSIM_APK_AOT_JAR|APKSIM_TEST_AOT|APKSIM_SKINS|APKSIM_SKINS_DIR) ;;
+    # apksim's: the runtime's and its native libraries'.
+    APKSIM_SANDBOXED|APKSIM_BEAM_SANDBOX|APKSIM_BEAM_LOOPBACK|APKSIM_SCRATCH|APKSIM_PRELOADED|APKSIM_DEVICE_PATHS) ;;
+    APKSIM_STANDBY_TIGHT|APKSIM_MAPPED_RESOURCES|APKSIM_MAPPED_CLASS_PATH|APKSIM_HEAP_TRIM|APKSIM_AOT_BASE) ;;
+    APKSIM_T0|APKSIM_GLES_DIR|APKSIM_H264_ENCODER|APKSIM_FOLD_DEBUG|APKSIM_FOLD_FRAMES) ;;
+    *) return 1 ;;
+  esac
+}
+# A variable a launch passes to its app (--env, APKSIM_PASS_ENV): not one of apksim's, the loader's or the JVM's.
+pass_env() {  # WHERE, NAME or NAME=VALUE: added to PASS_ENVS, or exit 2
+  local n="${2%%=*}" re='^[A-Za-z_][A-Za-z0-9_]*$'
+  [[ "$n" =~ $re ]] || { echo "$1 takes NAME or NAME=VALUE (letters, digits and _)" >&2; exit 2; }
+  case "$n" in
+    APKSIM_*|DYLD_*|LD_*|JAVA*|JDK_*|_JAVA*) echo "$1: $n is apksim's, the loader's or the JVM's own: it cannot be passed to an app" >&2; exit 2 ;;
+  esac
+  # This script's own variables: an exported one of the same name has lost its value by now.
+  if [[ "$2" == "$n" ]] && ! app_env_ok "$n" && grep -qE "(^|[^A-Za-z0-9_\$-])$n(\+?=|\[| in )" "$ROOT/apksim"; then
+    echo "$1: the launcher uses the name $n itself: give the value, --env $n=VALUE" >&2; exit 2
+  fi
+  PASS_ENVS+=("$2")
+}
+# Puts the filter in front of ENVP, the `env` command that starts the JVM: `-u NAME` for each variable not listed above and
+# not passed on purpose. By name, so no value is on a command line; with env's -u rather than `unset`, which cannot
+# take a name no shell variable can have (npm's //registry/:_authToken) or an exported function.
+filter_app_env() {
+  local kv n p keep seen="" drop=() given=()
+  while IFS= read -r -d '' kv; do
+    n="${kv%%=*}"; seen=1
+    [[ -n "$n" ]] || continue
+    app_env_ok "$n" && continue
+    keep=""
+    for p in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "$p" == "$n" ]] && keep=1; done
+    [[ -n "$keep" ]] || drop+=(-u "$n")
+  done < <(/usr/bin/env -0 2>/dev/null || LC_ALL=C awk 'BEGIN { for (k in ENVIRON) printf "%s=%c", k, 0 }')
+  # Without the names nothing can be dropped (bash always exports one, `_`): no launch, rather than an unfiltered one.
+  [[ -n "$seen" ]] || { echo "apksim: cannot list the environment's variables (env -0, awk), so cannot keep them from the app" >&2; exit 2; }
+  for p in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "$p" == *=* ]] && given+=("$p"); done
+  ENVP=(/usr/bin/env "${drop[@]+"${drop[@]}"}" "${given[@]+"${given[@]}"}" "${ENVP[@]:1}")
+}
 # Resolves the JDK binary into JAVA (shared by --build-apk-aot and normal launches).
 find_java() {
   if [[ "$OS" == Darwin ]]; then
@@ -256,6 +314,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --no-network, --no-sandbox, --fresh, --debug PORT, --jvm OPTION
   --timeout SEC                 end the run with status 124 after SEC seconds; --anr-timeout N (default 5, 0 off): status 11
                                 with every thread's stack when the main thread does not answer for N s (docs/exit-statuses.md)
+  --env NAME, --env NAME=VALUE  an environment variable for the app (repeatable); it gets none of the shell's others
   --header "NAME: VALUE", --netrc   HTTP headers or ~/.netrc credentials for URL launches (Artifactory, private releases)
   --skip-library NAME           the app's System.loadLibrary(NAME) throws UnsatisfiedLinkError (repeatable)
   --move-shared-data            macOS: load 4 KB-aligned libraries with data on a code page (experimental)
@@ -595,6 +654,7 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -gt 1 ]]; then
   fi
 fi
 ENGINE=""  # not one from the environment: only --engine chooses another
+PASS_ENVS=()  # --env and APKSIM_PASS_ENV: what of the environment this launch passes to its app
 while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
   case "$1" in
     # The activity to start instead of the first MAIN/LAUNCHER one: PKG/.Act, .Act, a full or simple class name;
@@ -617,6 +677,13 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
       case "$2" in apksim) ENGINE="" ;; droidsim) ENGINE=droidsim ;; *) echo "--engine takes apksim or droidsim" >&2; exit 2 ;; esac
       shift 2
       case "$ENGINE:${1:-}" in droidsim:serve|droidsim:beam|droidsim:mcp|droidsim:os) refuse_engine "$1" --engine ;; esac ;;
+    # A variable for the app (repeatable, the last of a name wins): NAME, with the value this shell exports (which is then on
+    # no command line), or NAME=VALUE. An app gets no others of the shell's (app_env_ok).
+    --env)
+      [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--env is not for a beamed instance: apksim beam config env" >&2; exit 2; }
+      pass_env --env "$2"
+      [[ "$2" == *=* || -n "${!2+x}" ]] || echo "[apksim] --env $2: not set here, so not passed" >&2
+      shift 2 ;;
     --exit-after-first-frame) EXTRA+=("-Dapksim.exitAfterFirstFrame=true"); shift ;;
     --control) EXTRA+=("-Dapksim.control=$2"); shift 2 ;;
     --control-bind) EXTRA+=("-Dapksim.controlBind=$2"); shift 2 ;;
@@ -1048,12 +1115,13 @@ for a in "${ORIG[@]}"; do
 done
 [[ -n "${HEADERS_FILE:-}" ]] && CLIENT_ARGS=(--header-file "$HEADERS_FILE" "${CLIENT_ARGS[@]+"${CLIENT_ARGS[@]}"}")
 # A bundle's repro.sh repeats this launch: its arguments (unit separators between them), folder and launcher; a
-# --header's value is left out (it is a credential: repro.sh is uploaded with CI artifacts).
+# --header's or --env's value is left out (it can be a credential: repro.sh is uploaded with CI artifacts).
 if [[ -n "${BUNDLES:-}" ]]; then
   REDACTED=(); PREV=""
   for a in "${ORIG[@]}"; do
     if [[ "$PREV" == --header ]]; then REDACTED+=("${a%%:*}: REDACTED")
     elif [[ "$PREV" == --header-file ]]; then REDACTED+=("REDACTED")
+    elif [[ "$PREV" == --env && "$a" == *=* ]]; then REDACTED+=("${a%%=*}=REDACTED")
     else REDACTED+=("$a"); fi
     PREV="$a"
   done
@@ -1144,12 +1212,24 @@ STANDBY_ON=""
 if [[ "$OS" == Darwin ]]; then [[ "${APKSIM_STANDBY:-1}" != 0 ]] && STANDBY_ON=1
 elif [[ "$OS" == Linux && ( "${APKSIM_STANDBY:-}" == 1 || "${APKSIM_STANDBY:-}" == cold ) ]]; then STANDBY_ON=1; fi
 WARM_OK="" COLD_OPT=""
+# APKSIM_PASS_ENV="NAME NAME...": --env NAME for launches somebody else types (apksim serve's sessions, a CI job's, a
+# suite's). Not for a standby, which any app may take, nor a beamed instance (`apksim beam config env`).
+if [[ -n "${APKSIM_PASS_ENV:-}" && -z "$STANDBY_SOCK" && -z "${APKSIM_BEAM_SANDBOX:-}" ]]; then
+  IFS=$', \t\n' read -r -d '' -a PASS_NAMES <<< "$APKSIM_PASS_ENV" || true
+  for N in "${PASS_NAMES[@]+"${PASS_NAMES[@]}"}"; do
+    [[ "$N" != *=* ]] || { echo "APKSIM_PASS_ENV takes names, not values: ${N%%=*}" >&2; exit 2; }
+    # (--env NAME=VALUE wins: env takes its own assignments last.)
+    pass_env APKSIM_PASS_ENV "$N"
+  done
+fi
 # Passwords typed while recording are kept, sealed to this key (apksim rec secrets on; Secrets.java).
 [[ -f "${HOME:-}/.apksim-secrets/public.key" ]] && EXTRA+=("-Dapksim.rec.seal=$HOME/.apksim-secrets/public.key")
 if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKSIM_SANDBOX_TEST:-}" && -z "$STANDBY_SOCK" ]]; then
   WARM_OK=1
   # A standby's JVM has the device-path library in front of libc from its start: a launch without it goes cold.
   [[ "${APKSIM_DEVICE_PATHS:-1}" == 0 ]] && { WARM_OK=""; COLD_OPT="APKSIM_DEVICE_PATHS=0"; }
+  # A process's environment is fixed at its start: a standby cannot take this launch's variables.
+  [[ -n "${PASS_ENVS[0]+x}" ]] && { WARM_OK=""; COLD_OPT="--env or APKSIM_PASS_ENV"; }
   for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
     case "$e" in
       -Dapksim.activity=*|-Dapksim.noActivity=*|-Dapksim.peer.*|-Dapksim.screenshot=*|-Dapksim.exitAfterFirstFrame=*|-Dapksim.control=*|-Dapksim.controlBind=*|-Dapksim.controlTokenFile=*|-Dapksim.adb=*|-Dapksim.adbServerPort=*|-Dapksim.consoleTokenFile=*|-Dapksim.avdName=*|-Dapksim.avdPath=*|-Dapksim.avdWipe=*) ;;
@@ -1168,7 +1248,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
       # Not java.net.preferIPv4Stack: the JDK reads it once at JVM start, so a standby would ignore it (a beamed
       # instance's own `=true` is its standby's, from the beam profile below, when that JVM starts).
       -Dapksim.beamSandbox=*|-Dapksim.beamBuildCache=*|-Dapksim.beamSiblingCaches=*) ;;
-      -Dapksim.classCache=*|-Dapksim.baselineProfile=*|-Dapksim.speculateThreads=*|-Dapksim.translateAheadThreads=*|-Dapksim.idleSleep=*|-Dapksim.apkCacheMB=*|-Dapksim.loadAhead=*|-Dapksim.loadAheadThreads=*|-Dapksim.peephole=*|-Dapksim.compatTable=*|-Dapksim.vsync=*|-Dapksim.freshDownload=*|-Dapksim.downloadConnections=*|-Dapksim.overlapDownload=*|-Dapksim.downloadHeaders=*|-Dapksim.downloadNetrc=*|-Dapksim.netrcFile=*) ;;
+      -Dapksim.classCache=*|-Dapksim.baselineProfile=*|-Dapksim.speculateThreads=*|-Dapksim.translateAheadThreads=*|-Dapksim.idleSleep=*|-Dapksim.apkCacheMB=*|-Dapksim.loadAhead=*|-Dapksim.loadAheadThreads=*|-Dapksim.peephole=*|-Dapksim.compatTable=*|-Dapksim.vsync=*|-Dapksim.freshDownload=*|-Dapksim.downloadConnections=*|-Dapksim.overlapDownload=*|-Dapksim.downloadHeaders=*|-Dapksim.downloadEnv=*|-Dapksim.downloadNetrc=*|-Dapksim.netrcFile=*) ;;
       # Recording launches cold: its sandbox must let it write the recording's folder (a standby's is fixed).
       -Dapksim.network=replay:*|-Dapksim.networkProfile=*|-Dapksim.networkRedact=*|-Dapksim.networkMatch=*) ;;
       # fetch:OUT writes OUT, which a standby's sandbox allows only under STATE; it fetches over the network, as conditions do.
@@ -1263,6 +1343,20 @@ if [[ -n "${1:-}" && ! -e "$1" && "$1" != */* && "$1" != *.apk ]]; then
   echo "apksim: '$1' is not a command or a file (apksim --help; --version prints the version)" >&2; exit 2
 fi
 if [[ "$1" == /* || "$1" == https://* || "$1" == http://* ]]; then APK="$1"; else APK="$PWD/${1#./}"; fi
+# A download goes through the shell's proxy and certificates, which the app is not told: in a file as --header's values are
+# (Main reads and deletes it, and gives them to curl).
+if [[ "$1" == https://* || "$1" == http://* ]]; then
+  DL_ENV=()
+  for N in http_proxy https_proxy HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR; do
+    [[ -n "${!N:-}" && "${!N}" != *$'\n'* ]] && DL_ENV+=("$N=${!N}")
+  done
+  if [[ -n "${DL_ENV[0]+x}" ]]; then
+    mkdir -p "$STATE/tmp/$$"
+    DL_ENV_FILE="$(umask 077; mktemp "$STATE/tmp/$$/download-env.XXXXXX")" || exit 2
+    printf '%s\n' "${DL_ENV[@]}" > "$DL_ENV_FILE"
+    EXTRA+=("-Dapksim.downloadEnv=$DL_ENV_FILE")
+  fi
+fi
 for i in "${!EXTRA[@]}"; do
   # Relative to this launch's directory, whatever the working directory of the JVM that takes it.
   [[ "${EXTRA[$i]}" == -Dapksim.screenshot=* && "${EXTRA[$i]#*=}" != /* ]] && EXTRA[$i]="-Dapksim.screenshot=$PWD/${EXTRA[$i]#*=}"
@@ -1482,6 +1576,7 @@ fi
 if [[ "$OS" != Darwin && -n "${NO_NET:-}" ]]; then
   echo "[apksim] --no-network is macOS-only; in a container use docker run --network none" >&2
 fi
+filter_app_env
 if [[ -n "${APKSIM_SANDBOX_TEST:-}" ]]; then exec "${SANDBOX[@]+"${SANDBOX[@]}"}" "${ENVP[@]+"${ENVP[@]}"}" /bin/sh -c "$APKSIM_SANDBOX_TEST"; fi
 # Cold launches, standbys and test runs stop at C1: after B2 framework flattening, C1 keeps the same 120 fps on flings
 # and GPU shaders while cutting launch time, CPU, CodeCache, Metaspace and C2 compiler arenas.

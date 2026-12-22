@@ -17,7 +17,7 @@ import java.util.Map;
  * Checks that URL launches' credentials (`--header`, `--netrc`) reach the first origin only (scripts/check-download-auth.sh,
  * CI): two loopback servers on different ports (two origins), the first requiring the credential and redirecting the
  * download to the second, which must never see it. Every case runs on curl's path and on the pure-Java one
- * (-Dapksim.noCurl=true). Exits 1 if any check fails.
+ * (-Dapksim.noCurl=true). And that curl gets the launching shell's proxy. Exits 1 if any check fails.
  */
 public final class DownloadAuthCheck {
   private static final byte[] BODY = body();
@@ -139,6 +139,16 @@ public final class DownloadAuthCheck {
         } catch (IOException e) {
           check(e.getMessage().contains("401"), what + ": a 401 fails the download", e.getMessage());
         }
+      }
+      // The launching shell's proxy, which this process's environment does not have: curl goes through it (server B, which
+      // answers any path, stands in for one). curl reads http_proxy in lower case only.
+      System.clearProperty("apksim.noCurl");
+      if (Files.isExecutable(Path.of("/usr/bin/curl"))) {
+        seenB.clear();
+        ApkDownloader.curlEnvironment = Map.of("http_proxy", bUrl, "no_proxy", "");
+        download("http://app.invalid/app.apk", dir, Map.of(), false, "curl: the shell's proxy");
+        check(seenB.any("host=app.invalid"), "curl: the shell's proxy got the request", seenB.lines.toString());
+        ApkDownloader.curlEnvironment = Map.of();
       }
     } finally {
       a.stop(0);

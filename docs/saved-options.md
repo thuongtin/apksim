@@ -16,6 +16,7 @@ rest of the line, spaces included). `--config` also takes a path to a file. A sa
 
 Order: defaults, then each `--config`, then the command line. The saved options go in front, so an option typed on the
 command line wins over them. Repeatable options (`--feature`, `--setting`, `--peer`...) add to the saved ones.
+`--env NAME` in a file passes the variable of the shell that launches; `--env NAME=VALUE` keeps the value in the file.
 `--config` and `--no-defaults` are not allowed inside a file, and `-e KEY VALUE` pairs cannot be saved. Serve, beam and
 the MCP server do not read these files, nor do the instances they start (`APKSIM_NO_DEFAULTS`); set it (or pass
 `--no-defaults`) in scripts that need the same launch on every machine. A value that starts with `--` cannot be saved.
