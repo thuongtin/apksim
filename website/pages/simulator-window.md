@@ -12,6 +12,8 @@ title: "The Android simulator window on a Mac"
 
 Activities receive the exact configuration change they would on a device: they recreate, or resize in place if they declare `screenSize` in `configChanges`. With a [skin](using-skins.md) active, the window locks to the frame's proportions and scales via the **Window** menu.
 
+To keep the device's resolution instead, launch with `--lock-display`: dragging an edge then scales the picture, in the device's proportions, and the app sees no change.
+
 <div class="sim-pills">
 <span class="sim-pill">Live freeform resize</span>
 <span class="sim-pill">Up to 120 fps</span>

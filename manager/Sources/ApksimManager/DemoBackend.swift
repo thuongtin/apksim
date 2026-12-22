@@ -42,7 +42,7 @@ import ManagerCore
         return row
     }
 
-    func start(_ ids: [String]) async throws -> [Outcome] {
+    func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         ids.map { id in
             guard let row = rows[id], row.details?.blocked == nil else { return Outcome(id: id, ok: false, error: "proxy") }
             rows[id]!.state = "opening"

@@ -7,7 +7,7 @@ On a Mac, a checkout can also build a window for these commands: `manager/script
 
 ```bash
 apksim instance create app.apk --device galaxy-a56 --name "Test A"    # prints the id: i3f09c1d2ab
-apksim instance start i3f09c1d2ab        # a window on a Mac; --headless for none
+apksim instance start i3f09c1d2ab        # its window opens; --headless for none
 apksim instance list
 apksim instance stop i3f09c1d2ab         # asks the app to quit and waits (--wait SEC, 15)
 apksim instance delete i3f09c1d2ab --yes # the instance and the app's data, for good
@@ -19,6 +19,16 @@ The app is an APK, or one delivered as [splits](internals/translator-and-caches.
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
 name, category, tags (`--no-tags` clears them) and note. `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
+
+## The window
+`start` opens the device's window on a Mac, in front of the others but without taking the keyboard (`--window nofocus`);
+another [`--window` mode](../website/docs/devices-and-launch-options.md) can be named: `canvas` waits in the menu bar.
+Windows open together are stepped right and down, and one that closes leaves its place to the next.
+
+The display is the device's and stays so. Dragging an edge scales the picture and keeps the device's shape; the
+resolution and density the app reads do not change. In full screen the display is centred on black. After a rotation or a
+fold the window has the new shape. (A plain `apksim app.apk` resizes the display instead, as a freeform window does;
+`--lock-display` gives it this behaviour.)
 
 ## What is kept
 `instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which

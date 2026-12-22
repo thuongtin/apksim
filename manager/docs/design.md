@@ -144,7 +144,9 @@ Loạt đo có cửa sổ ở trên không dùng `galaxy-a56`: lúc đó máy n�
 Một instance rời nhóm "đang mở" khi có khung hình đầu hoặc khi lỗi. Người dùng bấm mở bao nhiêu cũng được; phần dư nằm
 trong hàng và hiện thứ tự.
 
-Cửa sổ dùng `--window canvas`: nằm chờ, không giành focus. Lệnh "Hiện cửa sổ" đưa một cửa sổ ra trước.
+Bấm mở là cửa sổ thiết bị hiện ngay (`--window nofocus`: nằm trên các cửa sổ khác nhưng không giành bàn phím), xếp lệch
+nhau khi mở nhiều cái. "Mở ẩn" là lựa chọn phụ (`--window canvas`): chờ ở menu bar. Kéo cạnh cửa sổ chỉ phóng to thu nhỏ
+hình, giữ tỷ lệ của thiết bị; độ phân giải và mật độ app thấy không đổi.
 
 ## 5. Chưa hỗ trợ
 
@@ -155,7 +157,7 @@ apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, 
 | Proxy | `--proxy`: relay cho từng instance, chặn mạng khi proxy chết. Mật khẩu ở Keychain, chỉ relay đọc |
 | Nhân bản, snapshot, khôi phục | Chép slot bằng APFS clone; bản nhân có danh tính mới, khôi phục giữ danh tính cũ |
 | Model, fingerprint, nhà mạng theo máy thật | Profile v2 |
-| Xếp ô nhiều cửa sổ | Đặt vị trí dọc và màn hình; hiện chỉ có `--window-x` |
+| Xếp ô nhiều cửa sổ | Chọn màn hình và chia ô; hiện các cửa sổ chỉ xếp lệch nhau (`--window-cascade`) |
 
 **Instance có gán proxy thì không mở được**, từ giao diện lẫn từ `apksim instance start`: chạy nó bây giờ là chạy bằng
 mạng thật của máy.

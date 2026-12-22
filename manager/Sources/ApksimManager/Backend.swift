@@ -13,7 +13,8 @@ import ManagerCore
     func inspect(_ apks: [String]) async throws -> [AppFile]
     func create(_ new: [NewInstance]) async throws -> [Row]
     func set(_ id: String, _ labels: Labels) async throws -> Row
-    func start(_ ids: [String]) async throws -> [Outcome]
+    /// `hidden`: they wait in the menu bar, and `showWindow` brings one out.
+    func start(_ ids: [String], hidden: Bool) async throws -> [Outcome]
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
     func delete(_ ids: [String]) async throws -> [Outcome]
     func showWindow(port: Int) async throws
@@ -52,8 +53,10 @@ struct Refused: Error, LocalizedError {
 
     func set(_ id: String, _ labels: Labels) async throws -> Row { try await answer(["set", id] + labels.arguments) }
 
-    func start(_ ids: [String]) async throws -> [Outcome] {
-        try await answer(["start"] + ids + (Options.headless ? ["--headless"] : []))
+    func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
+        // A window opens above the others and leaves the keyboard where it is: they come one by one, for seconds.
+        let window = hidden ? "canvas" : Options.behind ? "background" : "nofocus"
+        return try await answer(["start"] + ids + (Options.headless ? ["--headless"] : ["--window", window]))
     }
 
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome] {

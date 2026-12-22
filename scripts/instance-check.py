@@ -234,6 +234,28 @@ def stand_in(tmp):
     check("nor deleted", r.returncode == 1 and (data / a / "saved").exists() and t.state(a) == "running", r.stderr)
     check("delete wants --yes", t.run("delete", c).returncode == 2 and t.state(c) == "stopped")
 
+    if sys.platform == "darwin":
+        def windows():
+            """What each open instance was last told about its window."""
+            said = [json.loads(l)["args"] for l in (state / "launches").read_text().splitlines()]
+            last = {l[l.index("--data-slot") + 1]: l for l in said}
+            return {i: l[l.index("--window"):l.index("--window") + 5] if "--window" in l else "--headless" in l for i, l in last.items()}
+
+        check("--headless opens no window", windows()[a] is True, windows())
+        four = [r["id"] for r in t.create([{"apk": apk, "name": f"w{n}"} for n in range(4)])]
+        r = t.run("start", *four[:3])
+        until(lambda: all(t.state(i) == "running" for i in four[:3]))
+        want = lambda n, mode="nofocus": ["--window", mode, "--lock-display", "--window-cascade", str(n)]
+        check("a window opens unless told otherwise, the display locked, each at a place of its own",
+              r.returncode == 0 and [windows()[i] for i in four[:3]] == [want(0), want(1), want(2)], windows())
+        t.run("stop", four[1])
+        t.run("start", four[3], "--window", "canvas")
+        until(lambda: t.state(four[3]) == "running")
+        check("one that closed leaves its place to the next", windows()[four[3]] == want(1, "canvas"), windows())
+        check("--window and --headless exclude each other", t.run("start", four[1], "--window", "front", "--headless").returncode == 2)
+        t.run("stop", *four)
+        t.run("delete", *four, "--yes")
+
     # Stop: that one and no other.
     pid = t.row(b)["pid"]
     r = t.run("stop", a)

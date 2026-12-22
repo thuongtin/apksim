@@ -50,6 +50,7 @@ option	value	cli	serve	beam	mcp	note
 --jvm	value	yes	no: the beam agent's own (its build cache)	server-only	no: changes the JVM	
 --locale	value	yes	yes	yes	yes	as a session option on serve and beam
 --location	value	yes	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; mcp has the `location` command	
+--lock-display	flag	yes	no: about the Mac window	no: about the Mac window	no: about the Mac window	
 --experimental-gms-location	flag	yes	no: opt-in local pilot (#1011)	no: opt-in local pilot (#1011)	no: opt-in local pilot (#1011)	
 --max-fps	value	yes	yes	yes	yes	
 --mock-maker	value	yes	no: test runs only	no: test runs only	no: test runs only	
@@ -120,6 +121,7 @@ option	value	cli	serve	beam	mcp	note
 --wifi	value	yes	yes	yes	yes	
 --wifi-signal	value	yes	yes	yes	yes	
 --window	value	yes	no: serve runs its instances headless	server-only	no: the MCP server has its own window argument	with --instrument: a window that only watches the tests (issue 881)
+--window-cascade	value	yes	no: places the Mac window	no: places the Mac window	no: places the Mac window	
 --window-x	value	yes	no: positions the Mac window	no: positions the Mac window	no: positions the Mac window	
 -e	pair	yes	no: test runs only	no: test runs only	no: test runs only	
 # Cells: yes | server-only | no: REASON (`no: undecided` only for the cells in launch-options-undecided.txt). See scripts/check-launch-options.py.

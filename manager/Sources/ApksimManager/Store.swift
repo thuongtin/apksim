@@ -56,6 +56,8 @@ final class Store {
     @ObservationIgnored private var pending: [String: Labels] = [:]
     @ObservationIgnored private var saving: Set<String> = []
     @ObservationIgnored private var stopAfterStart: Set<String> = []
+    /// Waiting in the queue to be opened without a window.
+    @ObservationIgnored private var startHidden: Set<String> = []
     @ObservationIgnored private var memory: [String: Int] = [:]
     @ObservationIgnored private var dataSize: [String: Double] = [:]
     @ObservationIgnored private var measuring: Set<String> = []
@@ -475,17 +477,21 @@ final class Store {
 
     /// Puts them in the queue. One with a proxy never gets in: apksim cannot use a proxy yet, and opening it would use
     /// this Mac's own connection. apksim refuses it too.
-    func start(_ ids: Set<String>) {
+    func start(_ ids: Set<String>, hidden: Bool = false) {
         let order = visible.map(\.id).filter(ids.contains), rest = ids.subtracting(order).sorted()
         let wanted = (order + rest).compactMap { byID[$0] }
-        for i in wanted where i.canOpen { refusals[i.id] = nil }
+        for i in wanted where i.canOpen {
+            refusals[i.id] = nil
+            if hidden { startHidden.insert(i.id) } else { startHidden.remove(i.id) }
+        }
         queue.enqueue(wanted.filter(\.canOpen).map(\.id))
         let blocked = wanted.count { $0.blocked && !$0.state.isOpen }
         if blocked > 0 { say("\(blocked) instance có proxy nên không mở: apksim chưa hỗ trợ proxy") }
         rebuild(Set())
     }
 
-    /// Hands what the queue lets go to apksim, in one command, which opens them one after another.
+    /// Hands what the queue lets go to apksim, in one command (one more for those without a window), which opens them one
+    /// after another.
     private func launchWaiting() {
         queue.adopt(starting: Set(truth.values.filter { $0.state == .starting }.map(\.id)),
                     running: Set(truth.values.filter { $0.state == .running || $0.state == .stopping }.map(\.id)),
@@ -502,10 +508,16 @@ final class Store {
         let opened = truth.compactMapValues(\.lastOpened)
         Task {
             @MainActor func refuse(_ id: String, _ why: String) { refusals[id] = Refusal(why, opened: opened[id]) }
-            do {
-                for outcome in try await backend.start(ids) where !outcome.ok { refuse(outcome.id, outcome.error ?? "") }
-            } catch {
-                for id in ids { refuse(id, error.localizedDescription) }
+            let quiet = ids.filter(startHidden.contains)
+            startHidden.subtract(ids)
+            for (group, hidden) in [(ids.filter { !quiet.contains($0) }, false), (quiet, true)] where !group.isEmpty {
+                do {
+                    for outcome in try await backend.start(group, hidden: hidden) where !outcome.ok {
+                        refuse(outcome.id, outcome.error ?? "")
+                    }
+                } catch {
+                    for id in group { refuse(id, error.localizedDescription) }
+                }
             }
             await reload(ids)
             let unwanted = stopAfterStart.intersection(ids)

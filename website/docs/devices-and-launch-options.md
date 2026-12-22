@@ -196,6 +196,8 @@ project and point `APKSIM_DEVICE_PROFILE` at it, and a team's runs and CI all se
 | `--headless` | No window; the app still runs and renders. Its windows have focus as on a device, and a focused field's caret is drawn but does not blink (`--jvm -Dapksim.caretBlink=true` makes it blink) |
 | `--window-x N` | The window's horizontal position on screen |
 | `--window canvas\|front\|nofocus\|background\|minimized\|hidden` | How the window shows itself. The default is `canvas`. Typed with `--instrument`, a window that only watches the tests (a saved `--window` does not open one) |
+| `--lock-display` | Resizing the window scales the picture and keeps the device's shape. The app's resolution and density do not change. Without it, dragging an edge resizes the display |
+| `--window-cascade N` | Opens the window at the Nth place (from 0) of a row of overlapping windows, each a step right and down of the one before |
 | `--float-on-top` | Keeps the Mac window above other apps' windows (Window > Float on Top) |
 
 The default **`--window canvas`** keeps new launches in one [menu-bar switcher](simulator-window.md#canvas) without taking focus. Set `APKSIM_OWNER` to label a run.

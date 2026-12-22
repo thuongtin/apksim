@@ -62,6 +62,9 @@ final class SimWindow {
     if (at != null) nativeSetOpenOrigin(at[0], at[1]);
     Boolean floating = Restarts.floating();  // and floating, or not, as it was
     if (floating != null ? floating : Boolean.getBoolean("apksim.floatOnTop")) nativeOpenFloating();
+    if (Boolean.getBoolean("apksim.lockDisplay")) nativeOpenLocked();
+    Integer place = Integer.getInteger("apksim.windowCascade");
+    if (place != null && place >= 0) nativeOpenCascade(place);
     openWindow(w, h, scale, title, m);
     synchronized (SimWindow.class) {
       windowOpen = true;
@@ -406,6 +409,12 @@ final class SimWindow {
 
   private static native void nativeOpenFixed();
 
+  /** Before {@link #open}'s window: the display keeps the device's size, and the window its shape (--lock-display). */
+  private static native void nativeOpenLocked();
+
+  /** Before {@link #open}'s window: its place among windows opened beside each other, from 0 (--window-cascade). */
+  private static native void nativeOpenCascade(int place);
+
   private static native void nativeSetFloat(int on);
 
   private static native boolean nativeFloating();
@@ -538,7 +547,8 @@ final class SimWindow {
 
   /**
    * Resizes the window's content to this many points as the user dragging its corner would: at once as a drag's end,
-   * or with ms over that much real time as a live drag (120 steps a second, then its end). Answers "ok", or why not.
+   * or with ms over that much real time as a live drag (120 steps a second, then its end). ms < 0: as full screen or a
+   * tile does, which do not keep a locked display's shape. Answers "ok", or why not.
    */
   static String dragResize(int wPts, int hPts, int ms) {
     if (headless) return "no window";

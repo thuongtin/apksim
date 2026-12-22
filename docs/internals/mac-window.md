@@ -40,6 +40,19 @@ each snapping the window back to its stale size. Each resize keeps the last fram
 size's first frame is presented and the layer is that size (`pinnedForResize`): cleared at the resize, the window flashed black ten times a second. Activities get the configuration change as on a device in a freeform
 window: recreated, or resized in place when they declare `screenSize` in configChanges. Zoom only
 scales the window. A display bigger than the Mac's screen (desktop, TV) opens zoomed out to fit.
+
+With `--lock-display` (`apksim instance start` passes it) the display keeps the device's pixels and density, and the window
+its shape: `contentAspectRatio` holds a drag to it, and the picture is scaled (`fitLocked` sets `deviceScale`, which input
+divides by), so no EV_RESIZE is sent and the app gets no configuration change. The overlays (bars, keyboard) are scaled
+with the picture during a drag and laid out again at its end. The screen view sits in a black container (`lockView`),
+because full screen gives the window another shape: all of the display shows, centred, and the black takes no clicks.
+A rotation or a fold in full screen or during a drag resizes the window afterwards (`sizeLater`). With a skin the window is the
+frame's size, as without the option. `scripts/window-lock-check.py APK` checks sizes, clicks, rotation, folding and a
+window of another shape (`window WxH fill`). Not checked: full screen itself, which takes the Mac's screen.
+
+`--window-cascade N` opens the window N steps right and down (36, 28 points) from a fifth of the screen in
+(`cascadeOrigin`), starting over at the bottom and the right. `apksim instance` gives each open instance the lowest N that is free
+(`take_place`). The first ones began at the left edge, where an app that keeps a sidebar there pushed them all to one x.
 Menus as in the iOS Simulator: File (Save Screen Cmd+S, Save Screen with Skin Cmd+Opt+S, Record Screen Cmd+R, Save Replay Cmd+Shift+S: the flight recorder), Device (Device Type > Phone/Foldable/
 Tablet/Desktop/TV Cmd+Shift+1-5, Pixel 10 Pro Fold Cmd+Shift+6, the Galaxy S25/S25+/S25 Ultra/A56, Z Fold7/Flip7/TriFold
 Cmd+Shift+7-9, Skin > None and the stored skins (menu tags from `SimWindow.TAG_SKIN_FIRST`), Back, Home Cmd+Shift+H, Lock

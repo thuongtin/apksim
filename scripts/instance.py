@@ -6,7 +6,7 @@
   apksim instance create --json        one description, or a list of them (all or none), on stdin
   apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
-  apksim instance start ID... [--headless]
+  apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
   apksim instance stop ID... [--force] [--wait SEC]
   apksim instance list [--json] [ID...]
   apksim instance delete ID... --yes
@@ -49,6 +49,8 @@ SIZE = re.compile(r"[0-9]{2,5}x[0-9]{2,5}(@[0-9.]{1,6}|px@[0-9.]{1,6}dpi)?")
 DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "watch-small", "watch-large", "auto",
            "galaxy-s25", "galaxy-s25-plus", "galaxy-s25-ultra", "galaxy-a56", "pixel-10-pro-fold", "galaxy-z-fold7",
            "galaxy-z-flip7", "galaxy-z-trifold")
+# As `apksim --window` has them. nofocus: in front of the other windows, the keyboard left where it is.
+WINDOWS = ("front", "nofocus", "background", "minimized", "hidden", "canvas")
 FIELDS = {"schema", "id", "name", "app", "device", "identity", "slot", "proxy", "category", "tags", "note", "created"}
 SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note"}
 MAX_BATCH = 200
@@ -529,7 +531,30 @@ def edit(iid, changes):
 WRAPPER = 'echo $$ >"$1/wrapper"; D=$1; shift; "$@" </dev/null >"$D/log" 2>&1; echo $? >"$D/exit"'
 
 
-def start(iid, launcher, headless=False):
+def take_place(iid):
+    """The window's place among those of the open instances: the lowest that none of them has (--window-cascade), so
+    windows opened together do not cover each other, and one closed leaves its place to the next. Called with the
+    instance's run.lock held, which is what makes a place taken; the lock on the folder of all of them keeps two
+    `start` commands from choosing at the same time."""
+    fd = os.open(root(), os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        taken = set()
+        for other in ids():
+            if other != iid and run_locked(root() / other):
+                try:
+                    taken.add(int((root() / other / "place").read_text()))
+                except (OSError, ValueError):
+                    pass  # open without a window of ours
+        place = next(n for n in range(len(taken) + 1) if n not in taken)
+        (root() / iid / "place").write_text(str(place))
+        return place
+    finally:
+        os.close(fd)
+
+
+def start(iid, launcher, window="nofocus"):
+    """Opens an instance; `window` is a --window mode, or None for no window at all (--headless)."""
     d = folder(iid)
     m = load(iid)
     if m["proxy"] is not None:
@@ -551,7 +576,7 @@ def start(iid, launcher, headless=False):
             raise Refused(f"{iid}: not opened: {NO_PROXY}")
         if slot_holder(slot):
             raise Refused(f"{iid}: its data is in use by process {slot_holder(slot)}")
-        for old in ("exit", "stopping", "wrapper", "opened"):
+        for old in ("exit", "stopping", "wrapper", "opened", "place"):
             (d / old).unlink(missing_ok=True)
         if os.path.lexists(d / "log"):
             os.replace(d / "log", d / "log.1")
@@ -563,7 +588,11 @@ def start(iid, launcher, headless=False):
             cmd += ["--locale", who["locale"]]
         if who["timezone"]:
             cmd += ["--timezone", who["timezone"]]
-        cmd += ["--headless"] if headless or sys.platform != "darwin" else ["--window", "canvas"]
+        if window is None or sys.platform != "darwin":
+            cmd += ["--headless"]
+        else:
+            # The display is the device's, whatever the window's size: what the app reads stays what the profile says.
+            cmd += ["--window", window, "--lock-display", "--window-cascade", str(take_place(iid))]
         # The launch is what instance.json says: no saved defaults, nor APKSIM_ options of the shell this came from.
         keep = ("APKSIM_JAVA", "APKSIM_NO_PIN", "APKSIM_STANDBY", "APKSIM_CANVAS_PREVIEW")
         env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_") or k in keep}
@@ -786,7 +815,10 @@ def main(argv):
     c.add_argument("--no-tags", action="store_true")
     c = command("start", help="open instances")
     c.add_argument("id", nargs="+")
-    c.add_argument("--headless", action="store_true")
+    how = c.add_mutually_exclusive_group()
+    how.add_argument("--window", choices=WINDOWS, default="nofocus",
+                     help="how its window opens (nofocus: shown, and the keyboard stays where it is; canvas: waits in the menu bar)")
+    how.add_argument("--headless", action="store_true", help="no window")
     c = command("stop", help="close instances")
     c.add_argument("id", nargs="+")
     c.add_argument("--wait", type=float, default=15.0, metavar="SEC", help="how long the app has to end (15)")
@@ -858,7 +890,7 @@ def main(argv):
     def one(iid):
         try:
             if a.cmd == "start":
-                start(iid, launcher, a.headless)
+                start(iid, launcher, None if a.headless else a.window)
             elif a.cmd == "delete":
                 delete(iid)
             elif not stop(iid, max(0.0, a.wait), a.force):

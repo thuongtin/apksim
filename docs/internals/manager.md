@@ -14,6 +14,8 @@ opens again. What the app keeps for itself is in its preferences: empty categori
 - `ApksimManager` is the window. The table is an `NSTableView` and the grid an `NSCollectionView`, for 1,000 rows.
 - **An instance with a proxy does not open**, here or in `scripts/instance.py`: apksim has no `--proxy`, and it would
   use the Mac's own connection. The day `--proxy` exists, both change together.
+- Opening shows the window (`--window nofocus`), of one instance or many. "Mở ẩn" (`BatchAction.startHidden`) opens
+  with `--window canvas`, waiting in the menu bar; the queue starts the two kinds with separate commands.
 - A command's answer is laid over the rows the events bring: a refusal stays on a closed row until it opens or fails by
   itself (`Refusal`), a row that cannot be decoded is shown as broken, and a line that cannot is said in the window.
 - What is typed or pasted is cleaned as `instance.py` wants it before it is sent (`printable`), and what is too long

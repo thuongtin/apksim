@@ -89,7 +89,7 @@ final class Interface {
 
 /// What can be done to the selected instances: one list for the bar, the context menu and the menu bar.
 enum BatchAction: String, CaseIterable, Identifiable {
-    case start, stop, window, category, tag, clone, snapshot, proxy, delete
+    case start, startHidden, stop, window, category, tag, clone, snapshot, proxy, delete
 
     var id: String { rawValue }
 
@@ -100,6 +100,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .start: "Mở"
+        case .startHidden: "Mở ẩn"
         case .stop: "Dừng"
         case .window: "Hiện cửa sổ"
         case .category: "Đổi category"
@@ -114,6 +115,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .start: "play.fill"
+        case .startHidden: "eye.slash"
         case .stop: "stop.fill"
         case .window: "macwindow"
         case .category: "folder"
@@ -134,7 +136,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: "k"
         case .tag: "t"
         case .delete: "\u{8}"
-        case .clone, .snapshot, .proxy: nil
+        case .startHidden, .clone, .snapshot, .proxy: nil
         }
     }
 
@@ -151,7 +153,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
 
     @MainActor func applies(to list: [Instance]) -> Bool {
         switch self {
-        case .start: list.contains(where: \.canOpen)
+        case .start, .startHidden: list.contains(where: \.canOpen)
         case .stop: list.contains(where: \.canStop)
         case .window: list.count == 1 && list[0].state == .running
         case .category, .tag: list.contains { !$0.broken }
@@ -165,6 +167,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         guard applies(to: store.library.instances.filter { ids.contains($0.id) }) else { return }
         switch self {
         case .start: store.start(ids)
+        case .startHidden: store.start(ids, hidden: true)
         case .stop: store.stop(ids)
         case .window: ids.forEach(store.showWindow)
         case .category: interface.assigning = .category

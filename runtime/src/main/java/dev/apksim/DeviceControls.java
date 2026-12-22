@@ -1065,7 +1065,8 @@ final class DeviceControls {
       }
       case "window" -> {
         // window WxH [MS]: sets the Mac window's content size in points as a drag of its corner would (checks that
-        // path); with MS as a live drag over that much real time.
+        // path); with MS as a live drag over that much real time; with "fill" to that size whatever the display's shape,
+        // as full screen does (--lock-display).
         // window front|show|background|minimize|hide: how the window shows itself (--window); window: its state;
         // window float on|off|toggle: Window > Float on Top (--float-on-top).
         // window close: as its close button (while a stream viewer is attached it only hides: apksim beam).
@@ -1088,8 +1089,8 @@ final class DeviceControls {
         int mode = SimWindow.mode(a[1]);
         if (mode >= 0) return SimWindow.setMode(mode) ? "ok" : "no window";
         String[] wh = a[1].split("x");
-        if (wh.length != 2) return "usage: window [WxH (points) [MS]|front|show|background|minimize|hide|float on|off|toggle]";
-        int ms = a.length > 2 ? Integer.parseInt(a[2]) : 0;
+        if (wh.length != 2) return "usage: window [WxH (points) [MS|fill]|front|show|background|minimize|hide|float on|off|toggle]";
+        int ms = a.length < 3 ? 0 : a[2].equals("fill") ? -1 : Integer.parseInt(a[2]);
         return SimWindow.dragResize(Integer.parseInt(wh[0]), Integer.parseInt(wh[1]), ms);
       }
       case "rotate" -> {
