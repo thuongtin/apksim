@@ -581,6 +581,7 @@ before the hand-off and after the first frame (`jcmd` cannot attach inside the s
   (`untracedDevice`: ShadowTrace's tags 0, every call a no-op), set before every setup since Robolectric's reset,
   the standby's warmup included, turns its checks back on: ShadowTrace threw "Section is already running" for an
   async section begun twice, which ended a large app opening a screen. Test runs keep ShadowTrace as it is.
+- `APKSIM_BROWSER_PROXY` is `-Dapksim.browser.proxy`, honoured by a warm launch (browser.md "Proxy").
 - `standby.c` (JNI) and `apksim-client.c` (the launcher's client): the warm-launch hand-off.
 - `ThreadQos`, `native/threadqos.c`: the priority of the main, drawing and VM threads ("Launches on a busy machine").
 - `heaptrim.c` (Mac and Linux): `HeapTrim`'s native side, see above.

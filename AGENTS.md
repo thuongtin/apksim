@@ -62,6 +62,7 @@ command or issue number, `grep -rn NAME docs/internals docs`.
 - `control-commands.md`: every `--control` command and the class behind it.
 - `manager.md`: `manager/`, the SwiftUI app over `apksim instance`.
 - `mac-window.md`: "Simulator features": the window, menus, launch options, device identity, the `apksim://` screens.
+- `browser.md`: an instance's own browser for links and sign-ins (`InstanceBrowser`, `apksim browser`), its engine, proxy.
 - `instrumentation-tests.md`: "Instrumentation tests": `--instrument`, `scripts/instrument.py`, the device behaviours a
   test run needs, the UiAutomator engine.
 - `translator-and-caches.md`: the DEX to JVM translator, `ClassCache`, "The runtime's libraries", "Code loaded at run

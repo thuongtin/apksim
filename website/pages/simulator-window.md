@@ -278,7 +278,7 @@ The Android clipboard stays in sync with your Mac's pasteboard in both direction
 <div class="sim-card-label">Outbound links</div>
 **Browser & Mail**
 
-`http(s)` and `mailto` intents open directly in your Mac's default browser and mail app.
+`mailto` opens your Mac's mail app. `http(s)` links open in [the instance's own browser](#links-and-sign-ins), or your Mac's default one until you install it.
 </div>
 <div class="sim-card" markdown>
 <div class="sim-card-label">System panels</div>
@@ -287,3 +287,22 @@ The Android clipboard stays in sync with your Mac's pasteboard in both direction
 Android sharing opens the macOS share menu, and document or photo pickers open the native macOS file panel.
 </div>
 </div>
+
+## Links and sign-ins
+
+A link that leaves the app, a Custom Tab and a sign-in page open in a browser window that belongs to this instance. Its cookies stay with the instance's data slot, so two instances can be signed in to the same site as different users, and nothing is shared with the browser you use yourself. Install its engine once (Google's Chrome for Testing, about 200 MB, downloaded from Google):
+
+```bash
+apksim browser install     # and: apksim browser status, apksim browser remove
+```
+
+- When the page goes to an address the app handles, a custom scheme or an `https` App Link, the page closes and the app gets the address, as on a phone.
+- **Back** in the simulator window, or closing the browser window, returns to the app without a result.
+- `--fresh` starts with an empty browser too. `--no-network` allows none.
+- `APKSIM_BROWSER_PROXY=http://HOST:PORT apksim app.apk` sends everything this browser does through a proxy (`http`, `https` or `socks5`, without a password). If the proxy is down, pages fail instead of going around it. It does not cover the app's own connections.
+
+![Two instances' browser windows on the same local test site, each known to it by another cookie, and the app's window meanwhile](site-assets/showcase/instance-browser.webp){ loading=lazy width=783 height=450 }
+
+Until the engine is installed, links open in your Mac's default browser, whose cookies every instance shares, and an `https` App Link cannot come back by itself: paste the final address into **Features > Open URL...**.
+
+A site may refuse to sign you in from a browser meant for testing. apksim does not disguise it.

@@ -127,6 +127,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `begin`/`endAsyncSection` and `setCounter` as no-ops. `loaderfixture.c` `bionicExtras` /
   `NativeLoaderTest.bionicFortifyHErrnoAndATraceWork`.
 - `simwindow.m`: Cocoa window and IOSurface present, input queue, Cmd+V paste, `wshot` self-capture.
+- `browser.m`: `apksim-browser`, the program that starts an instance's own browser outside the app's sandbox and drives
+  it (browser.md); hardened runtime, so no library of the app's gets into it.
 - `threadqos.c`: the main, drawing and VM threads' priority, with a window or headless (`ThreadQos`, launch.md
   "Launches on a busy machine").
 - `elfloader.c`, `bionic*.c`, `jnibridge.c`: the Android ELF loader, bionic→libSystem shim, and a JNI table wrapper
