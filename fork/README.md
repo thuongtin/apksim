@@ -1,0 +1,68 @@
+# What this fork changes
+
+This repository (thuongtin/apksim) is a fork of [aglose/apksim](https://github.com/aglose/apksim). `fork/changes/` has
+one file for each change of behavior the fork carries, so that whoever brings in upstream's work next knows what must
+still be true afterwards, and how to prove it. Git shows which lines differ; it does not say why, or what a conflict
+must not lose.
+
+- Last upstream commit synced: `daf0426bfc7f02cffaa2609af75c2d0173b47c22` (2026-12-21, upstream #1111)
+
+That is `git merge-base origin/main upstream/main`, with `upstream` a remote for aglose/apksim.
+
+## An entry
+
+A pull request that changes behavior adds `fork/changes/<slug>.md` in the same pull request: one file per change, so
+that pull requests do not conflict here. In English, short, with no email address, path of somebody's machine or
+secret. A later pull request that alters a recorded change updates its entry.
+
+```markdown
+# The change, in one line
+
+- PR: #N, on thuongtin/apksim
+- Why: the reason the fork needs it
+- Behavior to keep:
+  - what must be true after a sync, as something that can be checked
+- Touches:
+  - Upstream files changed:
+    - `path/from/the/root`: the functions or sections changed (where conflicts will be)
+  - New files of the fork:
+    - `path/from/the/root`
+- Proof: the commands that show the behavior is there, in backticks or a code block
+- On upstream sync: how to settle a conflict, and when the change may be dropped
+- Depends on: other entries it needs, or none
+```
+
+`Depends on` may be left out; every other field is required. A file under `Touches` is the first thing on its line, in
+backticks, one file per line. `python3 scripts/check-fork-changes.py` (a quick check) fails, naming the entry, when a
+field is missing or when a file under `Touches` or a script in `Proof` no longer exists. It does not run the proofs. CI
+skips the quick checks when a pull request changes only Markdown: run it by hand then.
+
+## Bringing in upstream's work
+
+1. Read every file in `fork/changes/` before merging anything.
+2. Start a branch from `origin/main` and merge upstream into it. Do not rebase `main`.
+
+   ```bash
+   git fetch origin && git fetch upstream
+   git switch -c sync-upstream origin/main
+   git merge upstream/main
+   ```
+
+3. Settle each conflict by hand, with the entries whose `Touches` names the file. Do not take upstream's version of a
+   whole file (`git checkout --theirs`, `-X theirs`): that drops the fork's change without a word. A file that merged
+   without a conflict can still have lost the behavior, for example when upstream moved the code to another place.
+4. Go through `Behavior to keep` of every entry against the merged code, not only those that conflicted.
+5. Rebuild what the merge changed (`scripts/build.sh`, `scripts/build-native.sh`, `scripts/train.sh`), then run the
+   `Proof` of every entry and `python3 scripts/run-quick-checks.py -j 4`.
+6. A change may be dropped only when upstream has its equivalent and the proof still passes with upstream's code. Delete
+   its entry in the same pull request and say why under "Dropped changes" below. An entry whose files or proof moved is
+   updated.
+7. Write the new upstream commit at the top of this file, and open a pull request into this fork's `main`
+   (`gh pr create --repo thuongtin/apksim --base main`), never into upstream. Say in it which proofs were run.
+8. That pull request is merged with a merge commit, not squashed or rebased: otherwise git does not record that upstream
+   was merged, and the next sync meets the same conflicts again. The fork's owner does it, with the GitHub noreply
+   address as the commit's email: `.claude/hooks/guard-command.py` lets agents only squash or rebase.
+
+## Dropped changes
+
+None yet. One line each: the change, its pull request, the sync that dropped it, and why.

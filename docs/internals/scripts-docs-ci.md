@@ -87,6 +87,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   repository: a squash without an author email, auto-merge, `pkill` on apksim's JVMs, and discarding uncommitted work in
   the main checkout but not in a linked worktree, dropping stashes. It reads the command's text, so `sh -c '...'` or a script passes it. A
   pull request that changes only `.claude/` skips the quick checks: run it by hand),
+  `check-fork-changes.py` (CI quick check, with its `--self-test`: each entry of the fork's record in `fork/changes/` has
+  every field, and the files and scripts it names exist; it does not run the proofs; `fork/README.md`),
   `check-launch-options.py` (CI quick check: every option the launcher parses has a row in `launch-options.tsv`, yes /
   server-only (the server adds it itself; a page cannot name it) / `no: REASON` for serve, beam (a surface of its own:
   its few `serve.beam` branches are named in the script) and mcp, matched by line against `Catalog.LAUNCH_OPTIONS`, what Session/Serve add and

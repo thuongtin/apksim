@@ -1,0 +1,53 @@
+# An app gets a list of environment variables, not the launching shell's
+
+- PR: #2
+- Why: an app reads its process's whole environment (`System.getenv`, `environ`, `/proc/self/environ`), and that was the
+  environment of the shell or CI job that started apksim, with the tokens those export.
+- Behavior to keep:
+  - The JVM of an app has only the variables `app_env_ok` names, however it starts: cold, a standby's boot,
+    `--no-sandbox`, `--instrument`, serve, beam, `os`, fleet, the MCP server. `--engine droidsim` is not covered.
+  - If the variables cannot be listed, the launch stops with status 2 rather than start unfiltered.
+  - `--env NAME`, `--env NAME=VALUE` (the last of a name wins) and `APKSIM_PASS_ENV="NAME NAME"` pass more, and such a
+    launch is cold. A standby and a beamed instance do not take `APKSIM_PASS_ENV`.
+  - `--env NAME` and the filter itself put no value on a command line, and a bundle's `repro.sh` leaves out the
+    values of `--env NAME=VALUE`.
+  - A URL launch's `curl` still gets the shell's proxy and certificate variables, through a 0600 file that `Main`
+    deletes; the app gets neither the variables nor a file left behind.
+  - `--spawn-standby` boots no standby while `APKSIM_PASS_ENV` is set, except beam's.
+- Touches:
+  - Upstream files changed:
+    - `apksim`: new `app_env_ok`, `pass_env` and `filter_app_env`, called just before the `exec` that starts the JVM;
+      the `--env` option, `APKSIM_PASS_ENV`, `--spawn-standby`, the `repro.sh` redaction, the options that allow a warm
+      launch, and `DL_ENV` for a URL launch
+    - `runtime/src/main/java/dev/apksim/Main.java`: `takeDownloadEnvironment`, and `takeLines`, now shared with the
+      `--header` file
+    - `runtime/src/main/java/dev/apksim/ApkDownloader.java`: `curlEnvironment`, given to `curl`
+    - `runtime/src/main/java/dev/apksim/Standby.java`: a restart does not repeat `-Dapksim.downloadEnv`
+    - `runtime/src/main/java/dev/apksim/DownloadAuthCheck.java`: `curl` goes through the shell's proxy
+    - `scripts/launch-options.tsv`: the `--env` row
+    - `scripts/run-quick-checks.py`: the check's line
+    - `docs/internals/launch.md`: "The environment an app gets"
+    - `docs/internals/scripts-docs-ci.md`: the check's description
+    - `docs/beam.md`: `beam config env`
+    - `docs/saved-options.md`: `--env` in a file
+    - `docs/serve.md`: what sessions inherit
+    - `website/docs/configuration-reference.md`: `APKSIM_PASS_ENV`
+    - `website/docs/devices-and-launch-options.md`: `--env`
+  - New files of the fork:
+    - `scripts/check-app-environment.sh`
+- Proof: after `scripts/build.sh` and `(cd testapks/composeapp && ./gradlew :app:assembleDebug)`; the last one is for a
+  Mac:
+
+  ```bash
+  scripts/check-app-environment.sh
+  scripts/check-download-auth.sh
+  python3 scripts/check-launch-options.py
+  python3 scripts/beam-check.py --only env testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
+  ```
+- On upstream sync: keep the call of `filter_app_env` between the last change to `ENVP` and the launcher's `exec`; if
+  upstream adds another place that starts an app's JVM (`grep -n 'SANDBOX\[@\]' apksim`), filter there too. When
+  upstream's code reads a new variable, `check-app-environment.sh` names it: add it to `app_env_ok` only if an app may
+  see it, else to the check's `NOT_PASSED` with the reason. A new `-Dapksim` option that upstream allows warm goes next
+  to `downloadEnv` in that list, not in place of it. Drop this change when upstream filters the environment itself and
+  the proof still passes.
+- Depends on: none

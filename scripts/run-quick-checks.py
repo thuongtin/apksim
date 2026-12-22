@@ -85,6 +85,8 @@ CHECKS = [
     ("Release promotion", [sys.executable, "scripts/promote-release-check.py"]),
     ("serve-audio-check self-test", [sys.executable, "scripts/serve-audio-check.py", "--self-test"]),
     ("Approval of outside pull requests", [sys.executable, "scripts/outside-approval.py", "--self-test"]),
+    ("The fork's record of its changes", [sys.executable, "scripts/check-fork-changes.py"]),
+    ("The fork's record: self-test", [sys.executable, "scripts/check-fork-changes.py", "--self-test"]),
 ]
 
 

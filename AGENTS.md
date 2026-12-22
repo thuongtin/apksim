@@ -17,6 +17,10 @@ read an area's file before changing or debugging it. The short rules that apply 
 3. 120 fps. The average is there; some frames still take 9-12 ms instead of 8.3 (docs/internals/open-work.md).
 4. The owner's app's device tests as a CI testbed: all pass (docs/ci-testbed.md; docs/plan.md phase 0 for what is left).
 
+## This is a fork
+thuongtin/apksim, of aglose/apksim. Read `fork/README.md` before bringing in upstream's work: `fork/changes/` records what
+must survive it. A pull request here that changes behavior adds its entry there.
+
 ## How to work here
 - Do what was asked. List other work worth doing at the end and leave it alone.
 - Run the checks for what you changed, once, and the wider suite once at the end. Benchmark when the change touches the
