@@ -3535,6 +3535,11 @@ final class MethodTranslator implements Opcodes {
           opcode == INVOKESTATIC ? m.descriptor() : "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
       return;
     }
+    if (!onHotSpot(owner) && opcode == INVOKEVIRTUAL && "java/lang/Thread".equals(ownerName) && "getContextClassLoader".equals(m.name())) {
+      // The same loader, for a thread that has the JVM's.
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppClassLoaders", m.name(), "(Ljava/lang/Thread;)Ljava/lang/ClassLoader;", false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Class".equals(ownerName)
         && ("getDeclaredField".equals(m.name()) || "getDeclaredFields".equals(m.name()))) {
       // java.lang.reflect.Field's own accessFlags, which code written for ART clears FINAL in (ArtFields).

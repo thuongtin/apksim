@@ -148,9 +148,22 @@ class NativeLoaderTest {
     assertEquals(8, CriticalMethods.ordinary(7))
   }
 
+  /**
+   * The loaders that have the app's classes: the Context's, which the app's classes say is theirs, and the one reflection
+   * and native code are told of (the JVM's own here, the same one on a device).
+   */
+  private fun appLoaders(): Set<ClassLoader> = setOf(
+    InstrumentationRegistry.getInstrumentation().targetContext.classLoader,
+    LoaderFixture::class.java.classLoader!!,
+    Class::class.java.getMethod("getClassLoader").invoke(LoaderFixture::class.java) as ClassLoader,
+  ).also { if (Build.FINGERPRINT == "robolectric") assertEquals("$it", 2, it.size) }
+
   @Test fun tailCallFromNativeToClassLoader() {
+    for (loader in appLoaders()) tailCallFromNativeToClassLoader(loader)
+  }
+
+  private fun tailCallFromNativeToClassLoader(loader: ClassLoader) {
     val app = LoaderFixture::class.java
-    val loader = app.classLoader!!
     assertEquals(app, LoaderFixture.load(loader, app.name))
     assertThrows(ClassNotFoundException::class.java) { LoaderFixture.load(loader, "missing.NoSuchClass") }
     val custom = object : ClassLoader(loader) {
@@ -159,8 +172,7 @@ class NativeLoaderTest {
     }
     assertEquals(app, LoaderFixture.load(custom, "my/alias"))
     assertEquals(app, LoaderFixture.loadA(custom, "my/alias"))
-    val contextLoader = InstrumentationRegistry.getInstrumentation().targetContext.classLoader
-    assertEquals(String::class.java, LoaderFixture.loadA(contextLoader, "java/lang/String"))
+    assertEquals(String::class.java, LoaderFixture.loadA(loader, "java/lang/String"))
     assertEquals(app, LoaderFixture.loadA(loader, app.name.replace('.', '/')))
     assertEquals(String::class.java, LoaderFixture.load(loader, "java/lang/String"))
     assertEquals(ByteArray::class.java, LoaderFixture.load(loader, "[B"))
@@ -172,11 +184,10 @@ class NativeLoaderTest {
   // takes it at every step: an own loader's overrides and its findClass see the name as it was asked for.
   @Test fun ownLoadersFindClassesByJniName() {
     val app = LoaderFixture::class.java
-    val parent = app.classLoader!!
     val context = InstrumentationRegistry.getInstrumentation().targetContext.classLoader
     val missing = "missing/NoSuchClass"
     for ((how, load) in loads()) {
-      for (root in listOf(parent, context)) {
+      for (root in appLoaders()) {
         val asked = mutableListOf<String>()
         val loaders = listOf(
           Finds(root, asked),
@@ -207,8 +218,10 @@ class NativeLoaderTest {
         override fun findClass(name: String): Class<*> = context.loadClass(name)
       }
       assertEquals(how, app, load(delegating, app.name.replace('.', '/')))
-      assertEquals(how, app, load(context, app.name.replace('.', '/')))
-      assertThrows(how, ClassNotFoundException::class.java) { load(context, missing) }
+      for (root in appLoaders()) {
+        assertEquals("$how, $root", app, load(root, app.name.replace('.', '/')))
+        assertThrows("$how, $root", ClassNotFoundException::class.java) { load(root, missing) }
+      }
     }
   }
 
@@ -323,7 +336,10 @@ class NativeLoaderTest {
 
   // A reflective call keeps what Method.invoke checks and how it reports, whatever the name.
   @Test fun reflectiveLoadClassKeepsMethodInvokesRules() {
-    val loader = LoaderFixture::class.java.classLoader!!
+    for (loader in appLoaders()) reflectiveLoadClassKeepsMethodInvokesRules(loader)
+  }
+
+  private fun reflectiveLoadClassKeepsMethodInvokesRules(loader: ClassLoader) {
     val load = ClassLoader::class.java.getMethod("loadClass", String::class.java)
     for (name in listOf("missing/NoSuchClass", "missing.NoSuchClass")) {
       val e = assertThrows(name, InvocationTargetException::class.java) { load.invoke(loader, name) }

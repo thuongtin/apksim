@@ -32,11 +32,14 @@ class AppResourcesTest {
     val bytes = entry(app, APP_ONLY)
     val loader = ComposeApp::class.java.classLoader!!
     val context = InstrumentationRegistry.getInstrumentation().targetContext.classLoader
+    // By reflection the JVM's own here, which was `loader` before the app's classes said the Context's; the same on a device.
+    val told = Class::class.java.getMethod("getClassLoader").invoke(ComposeApp::class.java) as ClassLoader
     for ((what, found) in mapOf(
       "Class" to ComposeApp::class.java.getResource("/$APP_ONLY"),
       "Class of an array" to Array<ComposeApp>::class.java.getResource("/$APP_ONLY"),
       "ClassLoader" to loader.getResource(APP_ONLY),
       "the Context's" to context.getResource(APP_ONLY),
+      "the one native code is told of" to told.getResource(APP_ONLY),
       "getResources" to loader.getResources(APP_ONLY).toList().single(),
     )) {
       assertEquals(what, expected, found?.toString())

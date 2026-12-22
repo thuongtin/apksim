@@ -598,6 +598,33 @@ class DexLoadingTest {
     assertNotSame(appLoader, android.app.Activity::class.java.classLoader)
   }
 
+  /** Code compares the two, or takes it for a BaseDexClassLoader. */
+  @Test
+  fun theContextClassLoaderIsTheAppsLoader() {
+    assertSame(appLoader, android.os.Looper.getMainLooper().thread.contextClassLoader)
+    assumeTrue("the JVM's loader", Build.FINGERPRINT == "robolectric")
+    // What a thread the host started has, and those made from it.
+    val thread = Thread.currentThread()
+    val before = thread.contextClassLoader
+    val own = object : ClassLoader(null) {}
+    try {
+      thread.contextClassLoader = jvmLoader()
+      assertSame(appLoader, thread.contextClassLoader)
+      var inherited: ClassLoader? = null
+      Thread { inherited = Thread.currentThread().contextClassLoader }.apply { start() }.join()
+      assertSame(appLoader, inherited)
+      thread.contextClassLoader = own
+      assertSame(own, thread.contextClassLoader)
+      thread.contextClassLoader = null
+      assertNull(thread.contextClassLoader)
+    } finally {
+      thread.contextClassLoader = before
+    }
+  }
+
+  /** The loader that has the app's classes, as reflection and native code are told: the JVM's here, the app's on a device. */
+  private fun jvmLoader() = Class::class.java.getMethod("getClassLoader").invoke(MainActivity::class.java) as ClassLoader
+
   internal interface NotPublic {
     fun said(): String
   }

@@ -1,11 +1,12 @@
 # The app's classes say the app's loader, and a loader put in its place is asked
 
-- PR: #55, on thuongtin/apksim
+- PR: #55 and #59, on thuongtin/apksim
 - Why: `SomeClass.class.getClassLoader()` was the JVM's application loader, which has no `pathList`, and
   `ClassLoader.class.getDeclaredField("parent")` threw. An app that unpacks its own code reads the first and sets the
   second, to have its own loader asked for the classes its APK lacks. Two such apps ended at launch.
 - Behavior to keep:
   - `getClassLoader()` of a class of the app's, called by the app's code, is the object `Context.getClassLoader()` answers.
+    So is `Thread.getContextClassLoader()`, unless the thread was given another; JDK code still sees the JVM's.
   - `ClassLoader.parent` is there for reflection, and a loader set there or among the shared libraries' loaders is asked
     for what the APKs lack, whether the class is asked by name, through the app's loader or by code that names it.
   - `DexFile.loadClass(name, appLoader)` defines the class beside the app's own.
@@ -22,7 +23,10 @@
     - `runtime/src/main/java/dev/apksim/dex/ArtAccess.java`: the field `parent`
     - `runtime/src/main/java/dev/apksim/dex/ArtFields.java`: `hidden`
     - `apksim`: `-XX:+AllowParallelDefineClass`
-    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: seven tests
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: eight tests
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`,
+      `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/AppResourcesTest.kt`: the JVM's loader, which
+      `getClassLoader()` no longer gives them, taken by reflection
     - `docs/internals/translator-and-caches.md`: the entry about it
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/AppClassLoaders.java`: the answers

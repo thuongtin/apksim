@@ -659,6 +659,8 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
     A launch makes the loader when either is first asked. It is one for the process: a test run's tests share it while the
     APKs' paths stay, as a device's do, and an app's statics may hold it. `Proxy.newProxyInstance` and `getProxyClass`
     with it make the proxy in the application loader, where the interfaces are: one that is not public is refused elsewhere.
+    `Thread.getContextClassLoader()` answers that loader too when the thread has the JVM's or Robolectric's
+    (`FlatLoader`, the main thread's), as on a device. The thread itself keeps what it has, for the JVM's own lookups.
   - **A loader the app puts in its place.** An app that unpacks its own code (Meta's, all by one library) makes a loader L,
     whose parent is the app's loader's, and sets the app's loader's `parent` to L (`ClassLoader.class.getDeclaredField(
     "parent")`, a field the JDK hides and `ArtAccess` now gives), or puts L in its `sharedLibraryLoadersAfter`. On a device
@@ -676,8 +678,8 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
     the files open for no loader, which L may be about to use: one that lacks the name is left as it was, so that
     `DexFile.close()` still frees a file open only to be listed (`Opened.classesWith`). Until an app does any of this, a
     class the app lacks costs three field reads more.
-  - Checked: `DexLoadingTest` (`theAppsClassesSayTheAppsLoader`, `aProxyInTheAppsLoader` and the three
-    `aLoaderPut...`, `aLoaderWithLocksOfItsOwnAboveTheApps` and `aFileOpenOnlyToBeListedIsNotKept`, which fail without
+  - Checked: `DexLoadingTest` (`theAppsClassesSayTheAppsLoader`, `theContextClassLoaderIsTheAppsLoader`,
+    `aProxyInTheAppsLoader` and the three `aLoaderPut...`, `aLoaderWithLocksOfItsOwnAboveTheApps` and `aFileOpenOnlyToBeListedIsNotKept`, which fail without
     this). Two of Meta's apps, which ended at launch over it, went on: one to its first screens, one to its next fault.
     `translate-all.java`: 75 of the test app's 34,904 classes changed, those with the calls.
 - **Hot fixes at the next launch** (`ReplacedClasses`): load-ahead and the per-APK AOT cache give the JVM the classes
@@ -766,10 +768,18 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   `-Dcom.android.tools.r8.dexContainerExperiment=1` for the test app: 5 files in one, all 34,850 classes translated,
   34,585 byte for byte as from the same D8's ordinary DEX files and 265 with the same instructions but their exception
   handlers laid out in another order.
-- Not done: `getClassLoader()` by reflection or from native code, and `Thread.getContextClassLoader()`, answer the
-  JVM's application loader; a loader put in the app's loader's place is asked after the APKs, not before them, and a class
-  it defines itself is found through it only, not by the app's code that names it; a `ClassLoader` subclass made with no parent argument has the app as its parent; a class the app has already used is
-  not replaced (nor on a device); the super-call retargeting does not see classes of another run-time loader; an app's
+- Not done: `getClassLoader()` and `getContextClassLoader()` by reflection or from native code answer the JVM's
+  application loader (so does the second on a subclass of `Thread` that the code names); the system loader set as a
+  thread's context loader by such code is read as the app's; a loader put in the app's loader's place is asked after the
+  APKs, not before them, and a class it defines itself is found through it only, not by the app's code that names it;
+  such a loader is asked for what the framework and the runtime look for and lack too (on a device only for what the app
+  looks for), and a `RuntimeException` it throws reads as "not found" (`URLClassPath` drops it) unless the app's loader
+  itself is asked, while an `Error` reaches whoever asked; such a loader that is `synchronized` itself can deadlock: one
+  thread holds the JVM's lock of a class and waits for the loader, another holds the loader and asks the app's for that
+  class (seen in the code, not in an app; ART locks no class name); `DexFile.loadClass(name, appLoader)` of a class the
+  APK has too is not written to `ReplacedClasses`, so that from the second launch on the APK's may have been loaded
+  ahead, and is the answer; a `ClassLoader` subclass made with no parent argument has the app as its parent; a class the
+  app has already used is not replaced (nor on a device); the super-call retargeting does not see classes of another run-time loader; an app's
   own APK whose `classes.dex` is a container; native libraries are never unloaded; `DexFile.loadClass` with a null
   loader. Hot fixes and loaded code were exercised in test runs only: no screen of the test app loads code (the shadows
   are the same list in both).

@@ -34,4 +34,6 @@
 - Proof: `NativeLoaderTest.dlopenExtLoadsAsAsked` (`scripts/native-loader-check.sh`) and the `DexLoadingTest` case above
 - On upstream sync: when upstream has its own `android_dlopen_ext`, take it if the fixture's check passes with it. Build the
   fixtures from the merged source again rather than choosing one side's `.so`.
+- Not checked: on Linux a page of each library's file stays mapped, so that a new file does not get a deleted one's number and
+  pass for that library (`elf_load_file`). That branch has only been through the NDK compiler's syntax check, never run.
 - Depends on: none.

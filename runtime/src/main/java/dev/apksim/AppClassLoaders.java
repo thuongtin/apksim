@@ -23,6 +23,16 @@ public final class AppClassLoaders {
   }
 
   /**
+   * On a device the main thread's is the app's loader too, and a new thread has its maker's. Here the main thread has
+   * Robolectric's, over the JVM's, and other threads the JVM's: the JVM's own code, which looks for services and resource
+   * bundles there, goes on with those, and no launch waits for the app's loader to be made.
+   */
+  public static ClassLoader getContextClassLoader(Thread t) {
+    ClassLoader l = t.getContextClassLoader();
+    return l == SYSTEM || l instanceof SimRunner.FlatLoader ? AppLoader.ofApp() : l;
+  }
+
+  /**
    * A proxy in the app's loader is made in the JVM's, beside the app's classes: an interface that is not public has to
    * be in the same loader as its proxy.
    */
