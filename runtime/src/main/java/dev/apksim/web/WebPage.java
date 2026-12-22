@@ -272,44 +272,73 @@ final class WebPage implements WebEngine.Target {
 
   private record Command(String method, JSONObject params, WebEngine.Reply reply) {}
 
+  private static final String SCRIPT = "Runtime.evaluate";
   private final ArrayList<Command> heldInput = new ArrayList<>(), droppedInput = new ArrayList<>();
   private boolean dialogOpen;
+  private int typing, scripts;  // keys and text, and scripts among them, that the page has not answered
 
   /**
    * Sends what a person did, in its order. While a dialog of the page's is open, and to the engine a bridge call that
    * waits for its answer is one, the engine drops keys and wheel turns but answers them (RenderWidgetHostImpl's
    * IsIgnoringWebInputEvents): they wait here until it has closed, and one that had crossed with its opening is sent again.
+   *
+   * <p>A script that edits has its turn too (Runtime.evaluate, in our world of every frame). Scripts and input reach the
+   * page by two ways that keep no order between them: text sent right after a script was there before it more often than
+   * not. So one waits for the other's answer.
    */
   void input(String method, JSONObject params, WebEngine.Reply reply) {
-    Command i = new Command(method, params, reply);
     synchronized (heldInput) {
-      if (dialogOpen) heldInput.add(i);
-      else input(i);
+      heldInput.add(new Command(method, params, reply));
+      sendInput();
+    }
+  }
+
+  private void sendInput() {
+    while (!dialogOpen && scripts == 0 && !heldInput.isEmpty()) {
+      if (!heldInput.get(0).method.equals(SCRIPT)) input(heldInput.remove(0));
+      else if (typing == 0) script(heldInput.remove(0));
+      else return;
     }
   }
 
   private void input(Command i) {
-    boolean drops = i.method.equals("Input.dispatchKeyEvent") || i.method.equals("Input.dispatchMouseEvent");
+    boolean key = i.method.equals("Input.dispatchKeyEvent"), drops = key || i.method.equals("Input.dispatchMouseEvent");
+    boolean types = key || i.method.equals("Input.insertText") || i.method.equals("Input.imeSetComposition");
+    if (types) typing++;
     send(i.method, i.params, (r, error) -> {
       synchronized (heldInput) {
+        if (types) typing--;
         if (drops && dialogOpen) {
           droppedInput.add(i);
           return;
         }
+        sendInput();
       }
       if (i.reply != null) i.reply.done(r, error);
     });
+  }
+
+  private void script(Command i) {
+    List<Integer> all = List.copyOf(worlds);
+    scripts = all.size();
+    for (int w : all) {
+      send(SCRIPT, json("expression", i.params.optString("expression"), "returnByValue", true, "contextId", w), (r, error) -> {
+        synchronized (heldInput) {
+          scripts--;
+          sendInput();
+        }
+        if (i.reply != null) i.reply.done(r, error);
+      });
+    }
   }
 
   private void dialogOpen(boolean open) {
     synchronized (heldInput) {
       dialogOpen = open;
       if (open) return;
-      List<Command> all = new ArrayList<>(droppedInput);
-      all.addAll(heldInput);
+      heldInput.addAll(0, droppedInput);
       droppedInput.clear();
-      heldInput.clear();
-      all.forEach(this::input);
+      sendInput();
     }
   }
 
@@ -451,7 +480,7 @@ final class WebPage implements WebEngine.Target {
     if (!opened) return;
     if (surface != null) surface.metrics();  // the wide viewport
     bridge.changed();  // DOM storage
-    String now = settings.getJavaScriptEnabled() + "|" + settings.ownUserAgent() + "|" + settings.getCacheMode() + "|"
+    String now = settings.getJavaScriptEnabled() + "|" + settings.ownUserAgent() + "|" + settings.getCacheMode() + "|" + cacheOnly() + "|"
         + settings.getDefaultFontSize() + "|" + settings.getDefaultFixedFontSize();
     if (now.equals(overrideSettings)) return;
     overrideSettings = now;
@@ -462,7 +491,16 @@ final class WebPage implements WebEngine.Target {
     prepare("Emulation.setTimezoneOverride", "timezoneId", java.util.TimeZone.getDefault().getID());
     prepare("Network.setUserAgentOverride", "userAgent", settings.getUserAgentString(), "acceptLanguage", languages());
     prepare("Network.setCacheDisabled", "cacheDisabled", settings.getCacheMode() == WebSettings.LOAD_NO_CACHE);
+    // Offline for its requests alone, so that navigator.onLine stays as it is: the cache still answers, the network does not.
+    JSONArray all = new JSONArray();
+    if (cacheOnly()) all.put(json("urlPattern", "", "offline", true, "latency", 0, "downloadThroughput", -1, "uploadThroughput", -1));
+    prepare("Network.emulateNetworkConditionsByRule", "offline", cacheOnly(), "matchedNetworkConditions", all);
     prepare("Page.setFontSizes", "fontSizes", json("standard", settings.getDefaultFontSize(), "fixed", settings.getDefaultFixedFontSize()));
+  }
+
+  /** Nothing past the engine's cache: blocked network loads are the same to Chromium's WebView as the cache mode. */
+  private boolean cacheOnly() {
+    return settings.getBlockNetworkLoads() || settings.getCacheMode() == WebSettings.LOAD_CACHE_ONLY;
   }
 
   static String languages() {
@@ -1086,7 +1124,15 @@ final class WebPage implements WebEngine.Target {
       }
       WebRequest r = WebRequest.of(request, document, p.has("redirectedRequestId"), document && gesture());
       post(() -> client.onLoadResource(view, r.getUrl().toString()));
-      WebResourceResponse given = client.shouldInterceptRequest(view, (WebResourceRequest) r);
+      WebResourceResponse given;
+      try {
+        given = client.shouldInterceptRequest(view, (WebResourceRequest) r);
+      } catch (Throwable e) {
+        // Chromium's WebView throws it again on the main thread, where it ends the app.
+        send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
+        WebViews.main(() -> WebPage.<RuntimeException>rethrow(e));
+        return;
+      }
       if (given == null && scheme(request.optString("url")).equals("file")) given = file(r.getUrl());
       if (given != null) {
         fulfill(id, given);
@@ -1110,15 +1156,16 @@ final class WebPage implements WebEngine.Target {
     } catch (FileNotFoundException e) {
       failures.put(p.optString("networkId"), "net::ERR_FILE_NOT_FOUND");
       send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
-    } catch (IOException | JSONException e) {
-      Log.w(TAG, "the answer to a request: " + e);
+    } catch (IOException | JSONException | RuntimeException e) {
+      // Whatever the stream of the app's answer throws ends the request and not the app, as on a device.
+      Log.w(TAG, "the answer to a request", e);
       send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
-    } catch (RuntimeException e) {
-      // As on a device, where this thread's uncaught exception ends the app.
-      send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
-      Thread.UncaughtExceptionHandler h = Thread.getDefaultUncaughtExceptionHandler();
-      if (h != null) h.uncaughtException(Thread.currentThread(), e);
     }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T extends Throwable> void rethrow(Throwable e) throws T {
+    throw (T) e;
   }
 
   /** The engine's request, with the method and the headers of the app's load: what its client is asked about. */
@@ -1143,7 +1190,6 @@ final class WebPage implements WebEngine.Target {
     String scheme = scheme(r.getUrl().toString());
     if (!scheme.startsWith("http") && !scheme.startsWith("ws")) return null;
     if (Net.offline()) return "net::ERR_INTERNET_DISCONNECTED";
-    if (settings.getBlockNetworkLoads()) return "net::ERR_CACHE_MISS";
     if (p.optString("resourceType").equals("Image") && (settings.getBlockNetworkImage() || !settings.getLoadsImagesAutomatically())) {
       return "net::ERR_BLOCKED_BY_CLIENT";
     }
@@ -1240,7 +1286,8 @@ final class WebPage implements WebEngine.Target {
   private void loadingFailed(JSONObject p) {
     String id = p.optString("requestId");
     JSONObject q = requests.remove(id);
-    String text = p.optString("errorText");
+    boolean missed = p.optString("errorText").equals("net::ERR_INTERNET_DISCONNECTED") && cacheOnly() && !Net.offline();
+    String text = missed ? "net::ERR_CACHE_MISS" : p.optString("errorText");
     if (q == null) return;
     if (q.optBoolean("main")) {
       if (text.equals("net::ERR_ABORTED")) {
@@ -1367,15 +1414,24 @@ final class WebPage implements WebEngine.Target {
   }
 
   private void evaluate(JSONObject p, Consumer<Object> done) {
-    send("Runtime.evaluate", p, done == null ? null : (r, error) -> {
+    send("Runtime.evaluate", p, value(done));
+  }
+
+  private static WebEngine.Reply value(Consumer<Object> done) {
+    return done == null ? null : (r, error) -> {
       JSONObject v = r == null ? null : r.optJSONObject("result");
       done.accept(v == null ? null : v.opt("value"));
-    });
+    };
   }
 
   /** In our world of every frame. */
   void evaluateEverywhere(String js, Consumer<Object> done) {
     for (int w : worlds) evaluate(json("expression", js, "returnByValue", true, "contextId", w), done);
+  }
+
+  /** The same for a script that edits, in its turn among the keys and the text. */
+  void inputEverywhere(String js, Consumer<Object> done) {
+    input(SCRIPT, json("expression", js), value(done));
   }
 
   private void console(String method, JSONObject p) {

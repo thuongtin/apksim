@@ -551,6 +551,12 @@ final class WebSurface {
     page.input("Input.insertText", json("text", text), null);
   }
 
+  /** Text around the selection, which stays: keys would delete the selection first. POINTS: counted in code points. */
+  void delete(int before, int after, boolean points) {
+    lastGesture = SystemClock.uptimeMillis();
+    page.inputEverywhere("apksimDelete(" + before + "," + after + "," + points + ")", null);
+  }
+
   void press(int keyCode, int times) {
     for (int i = 0; i < times; i++) {
       key(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
@@ -566,7 +572,7 @@ final class WebSurface {
       return;
     }
     // Every frame is asked, and the one with the focus answers.
-    page.evaluateEverywhere("apksimSelected(" + (keyCode == KeyEvent.KEYCODE_X) + ")", v -> {
+    page.inputEverywhere("apksimSelected(" + (keyCode == KeyEvent.KEYCODE_X) + ")", v -> {
       if (v instanceof String s && !s.isEmpty()) page.post(() -> c.setPrimaryClip(ClipData.newPlainText(null, s)));
     });
   }

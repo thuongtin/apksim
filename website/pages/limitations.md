@@ -91,6 +91,7 @@ These do not work:
 - Camera, microphone and location for a page.
 - JavaScript interfaces called from a frame of another origin, or while a page is being left (`pagehide`, `unload`).
 - Sending a form again: reload and back ask for a `postUrl` page with GET.
+- Pages from an expired cache: `LOAD_CACHE_ONLY` and `LOAD_CACHE_ELSE_NETWORK` use only what is still fresh.
 - Recording, replaying or inspecting a page's network traffic.
 - WebViews with `--no-network`, in `--instrument` runs and on Linux. The view shows the reason, and `onReceivedError` is called.
 

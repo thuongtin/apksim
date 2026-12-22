@@ -21,6 +21,9 @@
     `removeSessionCookies` leaves the other cookies, and what pages set meanwhile, alone.
   - `WebStorage` clears the storage of frames too, also when no WebView is left to do it: the next page does it first.
     What an open page stores after that goes with the next clearing. `clearCache` works through a view without a page.
+  - `LOAD_CACHE_ONLY` and `setBlockNetworkLoads(true)` ask no site for anything: what is not in the cache is an error.
+  - An exception thrown in the app's `shouldInterceptRequest` ends the app, as on a device.
+  - What a keyboard deletes around the selection leaves the selection, and keys, text and edits arrive in their order.
   - With `APKSIM_BROWSER_PROXY` everything a page does goes through that proxy, and a dead proxy is an error page.
   - The engine's own sandbox is on, and the app cannot read its profile.
 - Touches:

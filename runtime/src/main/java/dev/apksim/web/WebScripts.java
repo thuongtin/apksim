@@ -131,6 +131,28 @@ final class WebScripts {
           if (cut && s && typed(e)) document.execCommand('delete');
           return s;
         };
+        // Through the selection, which every field has, also one whose text and offsets a script may not have.
+        window.apksimDelete = (before, after, points) => {
+          let e = document.hasFocus() ? document.activeElement : null;
+          while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+          if (!typed(e) || e.readOnly || e.disabled) return;
+          const s = getSelection(), units = () => String(s).length, kept = units();
+          const grow = (way, n, size) => {
+            s.modify('extend', way, 'documentboundary');
+            if (size() <= n) return;
+            s.modify('move', way === 'forward' ? 'backward' : 'forward', 'character');
+            for (let was = -1, now; (now = size()) < n && now !== was; was = now) s.modify('extend', way, 'character');
+          };
+          const drop = (way, back, n, command) => {
+            if (n <= 0) return;
+            if (kept) s.modify('move', way, 'character');  // to that end of the selection
+            grow(way, n, points ? () => [...String(s)].length : units);
+            if (units()) document.execCommand(command);
+            if (kept) grow(back, kept, units);
+          };
+          drop('backward', 'forward', before, 'delete');
+          drop('forward', 'backward', after, 'forwardDelete');
+        };
         let found = [], at = 0;
         const show = () => {
           CSS.highlights.set('apksim-found', new Highlight(...found));

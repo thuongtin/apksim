@@ -96,14 +96,14 @@ final class WebInput extends BaseInputConnection {
 
   @Override
   public boolean deleteSurroundingText(int before, int after) {
-    surface.press(KeyEvent.KEYCODE_DEL, before);
-    surface.press(KeyEvent.KEYCODE_FORWARD_DEL, after);
+    surface.delete(before, after, false);
     return true;
   }
 
   @Override
   public boolean deleteSurroundingTextInCodePoints(int before, int after) {
-    return deleteSurroundingText(before, after);
+    surface.delete(before, after, true);
+    return true;
   }
 
   @Override

@@ -13,8 +13,8 @@ TOOLS="$SDK/build-tools/36.0.0" ANDROID="$SDK/platforms/android-35/android.jar"
 "$ROOT/work/runtime/apksim-browser" status webview >/dev/null || { echo "webview-check: run ./apksim browser install first" >&2; exit 2; }
 if [[ "${1:-}" == --keep ]]; then tmp="$2"; mkdir -p "$tmp"; else tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; fi
 tmp="$(cd "$tmp" && pwd -P)"
-rm -rf "$tmp"/{state,state2,state3,state4,state5,state6}  # a kept folder's last run
-mkdir -p "$tmp/classes" "$tmp/state" "$tmp/state2" "$tmp/state3" "$tmp/state4" "$tmp/state5" "$tmp/state6" "$tmp/config"
+rm -rf "$tmp"/{state,state2,state3,state4,state5,state6,state7}  # a kept folder's last run
+mkdir -p "$tmp/classes" "$tmp/state" "$tmp/state2" "$tmp/state3" "$tmp/state4" "$tmp/state5" "$tmp/state6" "$tmp/state7" "$tmp/config"
 javac --release 8 -Xlint:-options -cp "$ANDROID" -d "$tmp/classes" "$ROOT"/testapks/webview-fixture/*.java
 "$TOOLS/d8" --lib "$ANDROID" --output "$tmp" "$tmp"/classes/test/webview/*.class
 mkdir -p "$tmp/assets"

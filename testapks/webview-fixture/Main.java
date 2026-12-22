@@ -9,6 +9,8 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.os.Message;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -28,6 +30,7 @@ import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.Collections;
 
@@ -142,6 +145,23 @@ public class Main extends Activity {
       case "third": cookies.setAcceptThirdPartyCookies(web, a.equals("true")); say("third " + cookies.acceptThirdPartyCookies(web)); break;
       case "agent": say("agent " + web.getSettings().getUserAgentString()); break;
       case "dialogs": web.setWebChromeClient(new WebChromeClient()); say("dialogs"); break;
+      case "cachemode": web.getSettings().setCacheMode(Integer.parseInt(a)); say("cachemode"); break;
+      case "block": web.getSettings().setBlockNetworkLoads(a.equals("true")); say("block"); break;
+      case "erase":  // as a keyboard does: how much, before and after the cursor, and what it writes next
+        InputConnection k = web.onCreateInputConnection(new EditorInfo());
+        String[] n = a.split(" ");
+        if (a.equals("cut")) k.performContextMenuAction(android.R.id.cut);
+        else if (a.equals("mend")) {  // a word written wrong, taken back and written again, over and over
+          for (int i = 0; i < 20; i++) {
+            k.commitText("teh", 1);
+            k.deleteSurroundingText(3, 0);
+            k.commitText("the ", 1);
+          }
+        } else if (n.length > 2) k.deleteSurroundingTextInCodePoints(Integer.parseInt(n[0]), Integer.parseInt(n[1]));
+        else k.deleteSurroundingText(Integer.parseInt(n[0]), Integer.parseInt(n[1]));
+        if (b != null) k.commitText(b, 1);
+        say("erase");
+        break;
       case "trust": trustAll = true; say("trust"); break;
       case "destroy": root.removeView(web); web.destroy(); web = make(); root.addView(web, new FrameLayout.LayoutParams(-1, -1)); say("destroyed"); break;
       default: say("no command " + u.getHost());
@@ -211,6 +231,12 @@ public class Main extends Activity {
     }
 
     @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+      if ("/throws".equals(r.getUrl().getPath())) throw new IllegalStateException("from the interceptor");
+      if ("/torn".equals(r.getUrl().getPath())) {
+        return new WebResourceResponse("text/html", "utf-8", new InputStream() {
+          @Override public int read() { throw new IllegalStateException("from the stream"); }
+        });
+      }
       if (!"/from-app".equals(r.getUrl().getPath())) return null;
       say("intercept " + r.getMethod() + " " + r.isForMainFrame() + " " + (Looper.myLooper() == Looper.getMainLooper())
           + " " + r.getRequestHeaders().get("Content-Type") + " " + r.getRequestHeaders().get("X-App"));

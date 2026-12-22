@@ -87,6 +87,12 @@ final class WebPageSettings extends RoboWebSettings {
   }
 
   @Override
+  public void setBlockNetworkLoads(boolean block) {
+    super.setBlockNetworkLoads(block);
+    changed();
+  }
+
+  @Override
   public synchronized void setDefaultFontSize(int size) {
     super.setDefaultFontSize(size);
     changed();

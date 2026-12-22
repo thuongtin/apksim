@@ -139,6 +139,18 @@ What had to be found out, each held by `scripts/webview-check.sh`:
 - **Input is held while a dialog is open** (`WebPage.input`). Chromium drops keys and mouse events then and answers
   them as done, so a letter typed while the page was calling the app was lost (about 1 in 80). What crossed with
   the opening is sent again after it closes; touch and committed text take another way there and are only held.
+- **A script that edits has its turn in the same queue** (`WebPage.inputEverywhere`), and what comes after it waits for every
+  frame's answer. Scripts and input reach the page by two ways: text sent right after a script was there before it in 169 of 200
+  tries, a key in 165, so a word that a keyboard took back and wrote again came out wrong.
+- **What a keyboard deletes around the selection is not the selection** (`InputConnection.deleteSurroundingText`,
+  `apksimDelete`). Backspace deletes the selection first, and the protocol has no command for the rest. The script moves the
+  selection there, deletes as an edit (the page gets its `input` events, undo works) and puts the selection back. It uses
+  `Selection.modify`, which works in an `email` or `number` field too, whose offsets a script may not have.
+- **Nothing past the cache** for `LOAD_CACHE_ONLY` and `setBlockNetworkLoads(true)`, which Chromium's WebView treats alike
+  (`WebPage.cacheOnly`): the engine is told that it is offline (`Network.emulateNetworkConditionsByRule`), and what is not kept
+  is `ERR_CACHE_MISS`. `navigator.onLine` stays true.
+- **An exception in the app's `shouldInterceptRequest` ends the app**, as on a device: it is thrown again on the main thread,
+  with its own stack. It was swallowed with the request left waiting. One in the stream the app gave fails that request only.
 - **`onPageFinished` alone for an aborted load** (a link the app took, a refused certificate, one that was overtaken): Android's
   `AwWebContentsObserver` does the same.
 - **The app's changes reach a page that goes on by itself.** An interface added or removed, DOM storage and the cookie
@@ -213,6 +225,8 @@ Limits, all without a silent success where there is something to answer:
 - Reload, back and forward to a `postUrl` page ask for it with GET, and `onFormResubmission` is not called.
 - The app lives on whatever `onRenderProcessGone` returns; a device ends it for `false`.
 - `WebViewDatabase` keeps no HTTP passwords, and `useHttpAuthUsernamePassword()` says so with `false`.
+- With `LOAD_CACHE_ONLY` a kept answer that has expired counts as a miss, and with `LOAD_CACHE_ELSE_NETWORK` the site is asked
+  about it; Android shows it either way.
 - Kept but without effect: `setMediaPlaybackRequiresUserGesture`, `setMinimumFontSize`, `setAllowFileAccessFromFileURLs`,
   `setAllowUniversalAccessFromFileURLs`.
 - `setAcceptCookie(false)` stops the app's cookies and `document.cookie`, not a response's.
@@ -262,7 +276,7 @@ decision and stays that way.
 - `scripts/check-no-network.sh` (CI): the helper refuses under `--no-network` and in a beamed instance.
 - `scripts/webview-check.sh` (needs `apksim browser install webview` and the Android SDK; about a minute; not in CI): `testapks/webview-fixture`
   against a local site, all of "WebView" above: loads, callbacks and their order, the bridge, dialogs, errors, history, touch, typing,
-  the picture, two instances' cookies and storage, a restart, cleared data, the proxy alive and dead, a killed page process, no engine.
+  deleting around a selection, the cache alone, an app that throws, the picture, two instances' cookies and storage, a restart, cleared data, the proxy alive and dead, a killed page process, no engine.
   `--no-network`, from a cold start and from a standby: no engine process, no request, and an error that names the option, a
   reload's too. The app cannot go around that: the helper started inside its sandbox refuses, and the engine's program started
   there with its own sandbox off runs its page, but nothing it tries arrives (loopback, the Mac's address, its `.local` name, STUN

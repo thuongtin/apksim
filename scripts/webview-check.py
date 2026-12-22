@@ -103,6 +103,8 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.answer(200, "", Content_Type="image/png", Set_Cookie=["third=1; SameSite=None; Secure; Path=/", "apart=1; SameSite=None; Secure; Path=/; Partitioned"])
         elif u.path == "/book":
             self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
+        elif u.path == "/keep":
+            self.answer(200, HEAD + "<title>Keep</title>", Cache_Control="max-age=600")
         elif u.path == "/post":
             self.answer(200, HEAD + f"<title>{self.command} {posted}</title>")
         elif u.path == "/file":
@@ -372,6 +374,7 @@ def touching(a, base):
     time.sleep(0.3)
     a.send("type typed ahead")
     a.wait(r"FIX note t=typed ahead\n")
+    erasing(a)
     a.tap_on("p")
     time.sleep(0.3)
     a.send("type s3cret")
@@ -398,7 +401,67 @@ def touching(a, base):
         a.send("key X 1 ctrl")
         a.wait(r"FIX note field=\n")
         bc.until(lambda: "in " + id in a.send("clipboard"))
+        a.send("type abc")
+        a.wait(r"FIX note field=abc\n")
+        a.send("key DPAD_LEFT 1 shift")
+        a.web("erase", "1 0")
+        a.wait(r"FIX note field=ac\n")
+        a.web("erase", "0 0", "x")  # the selection is still there: written over
+        a.wait(r"FIX note field=ax\n")
+    print("PASS deleteSurroundingText: around the selection, which stays, in any field, a frame and a shadow tree too")
     print("PASS copy and cut: in the field that has the focus, in a frame and a shadow tree too")
+
+
+def erasing(a):
+    """What a keyboard deletes around the cursor, on /form with the textarea in focus: the selection is not part of it, and
+    what it writes before and after comes before and after."""
+    a.script("document.body.insertAdjacentHTML('beforeend', '<div id=c contenteditable></div><input id=e type=email>')")
+    text = "['t', 'e'].includes(document.activeElement.id) ? document.activeElement.value : c.innerText"
+    for id, value, start, end, erase, write, left in (
+            ("t", "one two three", 4, 7, "3 2", None, "otwohree"), ("t", "one two three", 4, 7, "3 2", "X", "oXhree"),
+            ("t", "a\nb\nc", 2, 3, "1 1", "X", "aXc"), ("t", "hello", 2, 3, "2147483647 2147483647", None, "l"),
+            ("t", "ab\U0001f600cd", 4, 4, "2 0", None, "abcd"), ("t", "ab\U0001f600cd", 4, 4, "1 1 points", None, "abd"),
+            ("t", "ab", 1, 1, "0 0", None, "ab"), ("e", "abcdef", 6, 6, "2 0", None, "abcd"), ("c", "one two three", 4, 7, "3 2", "X", "oXhree"),
+            ("t", "one two three", 4, 7, "cut", "X", "one X three"), ("t", "", 0, 0, "mend", "end", "the " * 20 + "end")):
+        a.script(f"(() => {{ {id}.focus(); const v = {json.dumps(value)}; if ({id} !== c) {{ {id}.value = v; if ({id} === t) t.setSelectionRange({start}, {end}); }}"
+                 f"else {{ c.textContent = v; getSelection().setBaseAndExtent(c.firstChild, {start}, c.firstChild, {end}); }} }})()")
+        time.sleep(0.3)
+        a.web("erase", erase, write)
+        a.wait(r"FIX erase\n")
+        until = time.monotonic() + 3
+        while (now := a.script(text)) != left:
+            assert time.monotonic() < until, f"{value!r}[{start}:{end}] less {erase}: {now!r}, not {left!r}"
+
+
+def strict(base):
+    """An app that lets nothing past the cache, and one whose own code throws."""
+    s = App("strict", APKSIM_HOME=str(TMP / "state7"))
+
+    def hits(path, query=""):
+        return sum(h[:2] == (path, query) for h in Site.hits)
+    s.load(base + "/keep")
+    s.load(base + "/two")
+    for what, on, off in (("cachemode", 3, -1), ("block", "true", "false")):  # LOAD_CACHE_ONLY, LOAD_DEFAULT
+        s.web(what, on)
+        s.wait(rf"FIX {what}\n")
+        assert "title Keep" in s.load(base + "/keep"), s.text()[-800:]
+        same([hits("/keep"), s.script("navigator.onLine")], [1, True])
+        s.web("script", f"fetch('/two?{what}').catch(() => App.note('kept from it'))")
+        s.wait(rf"FIX error -1 net::ERR_CACHE_MISS /two\?{what}\n")
+        assert f"error -1 net::ERR_CACHE_MISS /one?{what}" in s.load(f"{base}/one?{what}"), s.text()[-800:]
+        same([hits("/two", what), hits("/one", what)], [0, 0])
+        s.load(base + "/from-app")
+        same(s.script("document.body.textContent"), "made by the app")
+        s.web(what, off)
+        s.wait(rf"FIX {what}\n")
+        assert "title One" in s.load(f"{base}/one?{what}")
+    print("PASS cache only: what is kept is shown, the rest is a cache miss, and the site is asked for nothing")
+    assert any(l.startswith("error ") for l in s.load(base + "/torn")), s.text()[-800:]
+    s.load(base + "/one")
+    s.web("load", base + "/throws")
+    same(s.proc.wait(20), 10)
+    assert re.search(r"FATAL EXCEPTION: main[\s\S]*from the interceptor", s.text()), s.text()[-1500:]
+    print("PASS an exception: of the app's shouldInterceptRequest, which ends the app; of its stream, which fails the request")
 
 
 def framed(a, base):
@@ -669,7 +732,7 @@ def main():
     base = f"http://127.0.0.1:{port}"
     try:
         bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: without(base), lambda: warm(base),
-                    helper_boxed, lambda: bc.boxed("webview"), lambda: bad_proxy(base),
+                    helper_boxed, lambda: bc.boxed("webview"), lambda: bad_proxy(base), lambda: strict(base),
                     lambda: cookie_rules(base, f"https://localhost:{tls}"))
     finally:
         for p in bc.Instance.all:
