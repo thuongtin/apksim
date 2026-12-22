@@ -1,0 +1,543 @@
+import AppKit
+import ManagerCore
+import Observation
+import SwiftUI
+
+struct SavedFilter: Identifiable, Codable, Hashable {
+    var id = UUID().uuidString
+    var name: String
+    var query: Query
+}
+
+/// The window's state. What an instance is comes from the backend's rows; what is laid over them here is only what the
+/// rows cannot say yet: a place in the launch queue, a command on its way, a label being saved.
+@MainActor @Observable
+final class Store {
+    private(set) var library = Library()
+    private(set) var catalog = Catalog(Library())
+    private(set) var visible: [Instance] = []
+    private(set) var byID: [String: Instance] = [:]
+    private(set) var facets = Facets()
+    private(set) var scopeCounts: [Scope: Int] = [:]
+    private(set) var proxyUse: [String: Int] = [:]
+
+    var query = Query() { didSet { if query != oldValue { refresh(keepingSelection: false) } } }
+    /// What is in the search field after the tokens; it filters as it is typed.
+    var typed = "" { didSet { if typed != oldValue { refresh(keepingSelection: false) } } }
+    var scope = Scope.all { didSet { if scope != oldValue { refresh(keepingSelection: false) } } }
+    var sort: ListOrder { didSet { save(sort, "sort"); refresh() } }
+    var selection: Set<String> = []
+    var savedFilters: [SavedFilter] { didSet { save(savedFilters, "savedFilters") } }
+
+    private(set) var queue = LaunchQueue()
+    /// The queue waits for memory, not for a place.
+    private(set) var isShortOfMemory = false
+    private(set) var notice = ""
+    /// Why apksim cannot be heard; nil while it can.
+    private(set) var problem: String?
+    /// The first list has come.
+    private(set) var isReady = false
+    /// Instances that would not stop, with why. The window offers to end them by force.
+    var stuck: [String: String] = [:]
+    /// Bumped to put the insertion point in the search field.
+    var focusSearch = 0
+    @ObservationIgnored weak var undo: UndoManager?
+
+    /// nil: no apksim was found.
+    private(set) var backend: Backend?
+
+    @ObservationIgnored private var index = SearchIndex()
+    @ObservationIgnored private var noticeID = 0
+    /// The rows, as instances.
+    @ObservationIgnored private var truth: [String: Instance] = [:]
+    /// Commands on their way: the state to show until the row says it.
+    @ObservationIgnored private var busy: [String: RunState] = [:]
+    @ObservationIgnored private var refusals: [String: Fault] = [:]
+    @ObservationIgnored private var pending: [String: Labels] = [:]
+    @ObservationIgnored private var saving: Set<String> = []
+    @ObservationIgnored private var stopAfterStart: Set<String> = []
+    @ObservationIgnored private var memory: [String: Int] = [:]
+    @ObservationIgnored private var dataSize: [String: Double] = [:]
+    @ObservationIgnored private var measuring: Set<String> = []
+    /// In the order they are shown, with the empty ones.
+    @ObservationIgnored private var categories: [String] { didSet { save(categories, "categories") } }
+    /// APKs somebody chose, newest first.
+    @ObservationIgnored private var apks: [String] { didSet { save(apks, "apks") } }
+
+    init(_ backend: Backend?) {
+        sort = Self.load("sort") ?? ListOrder()
+        savedFilters = Self.load("savedFilters") ?? (Options.demo ? [
+            SavedFilter(name: "Galaxy đang lỗi", query: Query("device:Galaxy state:Lỗi")),
+        ] : [])
+        categories = Self.load("categories") ?? (Options.demo ? SampleData.categories : [])
+        apks = Self.load("apks") ?? []
+        queue.limits.reserveMB = min(queue.limits.reserveMB, Memory.totalMB / 6)
+        rebuild(Set())
+        connect(backend)
+    }
+
+    func connect(_ backend: Backend?) {
+        self.backend = backend
+        guard let backend else {
+            problem = "Không tìm thấy lệnh apksim"
+            return
+        }
+        problem = nil
+        backend.watch { [weak self] heard in self?.hear(heard) }
+        Task {
+            // macOS holds the command back, without a word to us, while it asks whether this app may use another disk.
+            try? await Task.sleep(for: .seconds(6))
+            if !isReady, problem == nil {
+                problem = "apksim chưa trả lời. Nếu macOS đang hỏi quyền dùng ổ đĩa hoặc thư mục, hãy cho phép rồi chờ một chút."
+            }
+        }
+    }
+
+    // MARK: Rows
+
+    private func hear(_ heard: Heard) {
+        switch heard {
+        case .lost(let why):
+            problem = "Mất kết nối với apksim, đang thử lại: \(why)"
+        case .event(.snapshot(let rows)):
+            problem = nil
+            isReady = true
+            let gone = Set(truth.keys).subtracting(rows.map(\.id))
+            for id in gone { forget(id) }
+            take(rows, gone)
+        case .event(.changed(let row)):
+            take([row])
+        case .event(.deleted(let id)):
+            forget(id)
+            rebuild([id])
+        case .event(.stats(let stats)):
+            memory = stats.compactMapValues(\.memoryMB)
+            rebuild(Set())
+        case .event(.tick):
+            // Memory another app gave back is news nobody sends.
+            if !queue.waiting.isEmpty { rebuild(Set()) }
+        case .event(.other):
+            break
+        }
+    }
+
+    private func take(_ rows: [Row], _ changed: Set<String> = []) {
+        for row in rows {
+            let old = truth[row.id], new = Instance(row)
+            truth[row.id] = new
+            if new.state != .stopped { refusals[row.id] = nil }
+            if !new.state.isOpen {
+                memory[row.id] = nil
+                stuck[row.id] = nil
+                if old == nil || old?.state.isOpen == true { measure(new) }
+            }
+        }
+        rebuild(changed.union(rows.map(\.id)))
+    }
+
+    private func forget(_ id: String) {
+        truth[id] = nil
+        (busy[id], refusals[id], pending[id], memory[id], dataSize[id], stuck[id]) = (nil, nil, nil, nil, nil, nil)
+        queue.ended(id)
+    }
+
+    /// The row with what is known here laid over it.
+    private func shown(_ row: Instance) -> Instance {
+        var i = row
+        if let labels = pending[i.id] { i.labels = labels }
+        if let state = busy[i.id] {
+            (i.state, i.fault) = (state, nil)
+        } else if !i.state.isOpen, queue.waiting.contains(i.id) {
+            (i.state, i.fault) = (.queued, nil)
+        } else if i.state == .stopped, let refusal = refusals[i.id] {
+            (i.state, i.fault) = (.failed, refusal)
+        }
+        i.memoryMB = i.state.isOpen ? memory[i.id] ?? 0 : 0
+        i.dataMB = dataSize[i.id] ?? 0
+        return i
+    }
+
+    /// Everything the window shows, from the rows. `changed` are the instances whose words may be different.
+    private func rebuild(_ changed: Set<String>) {
+        launchWaiting()
+        index.forget(changed)
+        library.instances = truth.values.sorted { $0.id < $1.id }.map(shown)
+        library.apps = apps()
+        let used = Set(library.instances.compactMap(\.categoryID)).subtracting(categories)
+        library.categories = (categories + used.sorted()).map(ManagerCore.Category.init)
+        catalog = Catalog(library)
+        libraryChanged()
+    }
+
+    private func apps() -> [AppInfo] {
+        var found: [String: Instance] = [:]
+        for i in library.instances where !i.broken {
+            // The newest instance has the APK somebody used last.
+            if let known = found[i.appID], (known.created ?? .distantPast) >= (i.created ?? .distantPast) { continue }
+            found[i.appID] = i
+        }
+        let named = backend?.apps ?? [], names = Set(named.map(\.id))
+        let files = Set(found.values.map(\.apk))
+        return apks.filter { !files.contains($0) }.map(AppInfo.init(file:)) + named
+            + found.values.filter { !names.contains($0.appID) }.map { AppInfo(package: $0.appID, apk: $0.apk) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Adds an APK to the apps instances can be made of; answers its id.
+    func addAPK(_ path: String) -> String {
+        if let known = library.apps.first(where: { $0.apk == path }) { return known.id }
+        apks = [path] + apks.filter { $0 != path }.prefix(19)
+        rebuild(Set())
+        return path
+    }
+
+    func deviceName(_ id: String) -> String { catalog.devices[id]?.name ?? id }
+
+    /// How much its data takes, read off the main thread. `data` is the row's own path.
+    func measure(_ i: Instance) {
+        guard !i.data.isEmpty, measuring.insert(i.id).inserted else { return }
+        Task {
+            let size = await Task.detached(priority: .utility) { Files.size(i.data) }.value
+            measuring.remove(i.id)
+            guard truth[i.id] != nil, dataSize[i.id] != size else { return }
+            dataSize[i.id] = size
+            rebuild(Set())
+        }
+    }
+
+    // MARK: Filtering
+
+    var effectiveQuery: Query { query.adding(typed) }
+
+    private func refresh(keepingSelection: Bool = true) {
+        let context = ScopeContext(library.instances), filter = Filter(effectiveQuery, catalog)
+        let inScope = library.instances.filter { scope.contains($0, context) }
+        visible = sort.sorted(inScope.filter { filter.matches($0, catalog, &index) }, catalog)
+        let facets = Facets(inScope, query, catalog, &index)
+        if facets != self.facets { self.facets = facets }
+        // A row that is filtered out must not stay selected: the next batch action would change it unseen.
+        let kept = selection.intersection(visible.lazy.map(\.id))
+        if kept != selection { selection = kept }
+    }
+
+    private func libraryChanged() {
+        byID = Dictionary(uniqueKeysWithValues: library.instances.map { ($0.id, $0) })
+        let context = ScopeContext(library.instances)
+        proxyUse = context.proxyUse
+        var counts: [Scope: Int] = [:]
+        for scope in Scope.smartLists + [.category(nil)] + library.categories.map({ .category($0.id) }) {
+            counts[scope] = library.instances.count { scope.contains($0, context) }
+        }
+        scopeCounts = counts
+        refresh()
+    }
+
+    func commitTyped() {
+        let parsed = Query(typed)
+        guard !parsed.tokens.isEmpty else { return }
+        query.tokens += parsed.tokens
+        typed = parsed.text
+    }
+
+    func clearFilters() {
+        query = Query()
+        typed = ""
+    }
+
+    func saveFilter(named name: String) {
+        savedFilters.append(SavedFilter(name: name, query: effectiveQuery))
+    }
+
+    func apply(_ filter: SavedFilter) {
+        scope = .all
+        typed = filter.query.text
+        query = Query(tokens: filter.query.tokens)
+    }
+
+    /// The saved filter that is showing now.
+    var activeFilter: SavedFilter? {
+        let now = effectiveQuery
+        return scope == .all && !now.isEmpty ? savedFilters.first { $0.query == now } : nil
+    }
+
+    // MARK: Editing
+
+    func selected() -> [Instance] { visible.filter { selection.contains($0.id) } }
+
+    /// Changes instances' labels in one undoable step. They show at once and are saved behind.
+    func edit(_ ids: Set<String>, _ name: String, _ change: (inout Labels) -> Void) {
+        var after: [String: Labels] = [:]
+        for i in library.instances where ids.contains(i.id) && !i.broken {
+            var labels = i.labels
+            change(&labels)
+            after[i.id] = labels
+        }
+        put(after, name)
+    }
+
+    private func put(_ after: [String: Labels], _ name: String) {
+        var before: [String: Labels] = [:]
+        for (id, labels) in after {
+            guard let i = byID[id], i.labels != labels else { continue }
+            before[id] = i.labels
+            pending[id] = labels
+        }
+        guard !before.isEmpty else { return }
+        undo?.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated {
+                store.put(before, name)
+            }
+        }
+        undo?.setActionName(name)
+        rebuild(Set(before.keys))
+        for id in before.keys { savePending(id) }
+    }
+
+    /// One `set` at a time for an instance, and another when it was edited again meanwhile.
+    private func savePending(_ id: String) {
+        guard let backend, saving.insert(id).inserted else { return }
+        Task {
+            while let labels = pending[id] {
+                do {
+                    let row = try await backend.set(id, labels)
+                    if pending[id] == labels { pending[id] = nil }
+                    if truth[id] != nil { take([row]) }
+                } catch {
+                    pending[id] = nil
+                    rebuild([id])
+                    say("Không lưu được \(truth[id]?.name ?? id): \(error.localizedDescription)")
+                }
+            }
+            saving.remove(id)
+        }
+    }
+
+    var isSaving: Bool { !saving.isEmpty }
+
+    func setCategory(_ ids: Set<String>, _ wanted: String?) {
+        let category = wanted.map { $0.label(Labels.longestCategory) }.flatMap { $0.isEmpty ? nil : $0 }
+        edit(ids, "Đổi category") { labels in labels.category = category }
+        say("\(ids.count) instance vào \(category ?? "Chưa xếp")")
+    }
+
+    func setTags(_ id: String, _ tags: [String]) {
+        var clean: [String] = []
+        for tag in tags.map({ $0.label(Labels.longestTag) }) where !tag.isEmpty && !clean.contains(tag) { clean.append(tag) }
+        edit([id], "Đổi tag") { labels in labels.tags = Array(clean.prefix(Labels.mostTags)) }
+    }
+
+    func rename(_ id: String, _ name: String) { edit([id], "Đổi tên") { labels in labels.name = name } }
+
+    func setNote(_ id: String, _ note: String) {
+        let clean = note.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }
+        edit([id], "Đổi ghi chú") { labels in labels.note = String(String.UnicodeScalarView(clean.prefix(Labels.longestNote))) }
+    }
+
+    func addTags(_ ids: Set<String>, _ tags: [String]) {
+        let new = tags.map { $0.label(Labels.longestTag) }.filter { !$0.isEmpty }
+        edit(ids, "Thêm tag") { labels in
+            labels.tags = Array((labels.tags + new.filter { !labels.tags.contains($0) }).prefix(Labels.mostTags))
+        }
+    }
+
+    func addCategory(_ wanted: String) -> String {
+        let base = wanted.label(Labels.longestCategory), names = Set(library.categories.map(\.name))
+        var name = base, n = 2
+        while names.contains(name) { (name, n) = ("\(base) \(n)", n + 1) }
+        categories.append(name)
+        rebuild(Set())
+        return name
+    }
+
+    func renameCategory(_ old: String, _ wanted: String) {
+        let name = wanted.label(Labels.longestCategory)
+        guard !name.isEmpty, name != old else { return }
+        guard !library.categories.contains(where: { $0.name == name }) else {
+            say("Đã có category \(name)")
+            return
+        }
+        categories = library.categories.map { $0.name == old ? name : $0.name }
+        if scope == .category(old) { scope = .category(name) }
+        let inside = Set(library.instances.filter { $0.categoryID == old }.map(\.id))
+        edit(inside, "Đổi tên category") { labels in labels.category = name }
+        rebuild(inside)
+    }
+
+    func moveCategories(from: IndexSet, to: Int) {
+        var names = library.categories.map(\.name)
+        names.move(fromOffsets: from, toOffset: to)
+        categories = names
+        rebuild(Set())
+    }
+
+    /// Its instances go back to "Chưa xếp".
+    func deleteCategory(_ name: String) {
+        categories.removeAll { $0 == name }
+        if scope == .category(name) { scope = .all }
+        let inside = Set(library.instances.filter { $0.categoryID == name }.map(\.id))
+        edit(inside, "Xóa category") { labels in labels.category = nil }
+        rebuild(inside)
+    }
+
+    // MARK: Creating and deleting
+
+    var canSaveFilter: Bool { !effectiveQuery.isEmpty && activeFilter == nil }
+
+    /// All of them or none; answers why not.
+    func create(_ spec: BatchSpec, start: Bool) async -> String? {
+        let plan = BatchPlan(spec, library)
+        guard let backend else { return problem }
+        guard plan.canCreate else { return "Còn dòng chưa tạo được" }
+        do {
+            let rows = try await backend.create(plan.requests(spec, library)), ids = Set(rows.map(\.id))
+            take(rows)
+            scope = .all
+            clearFilters()
+            selection = ids
+            say("Đã tạo \(rows.count) instance")
+            if start { self.start(ids) }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// The caller has asked first. Open ones are left alone, here and by apksim.
+    func delete(_ ids: Set<String>) {
+        let ids = library.instances.filter { ids.contains($0.id) && $0.canDelete }.map(\.id)
+        guard let backend, !ids.isEmpty else { return }
+        for id in ids { busy[id] = .stopping }
+        say("Đang xóa \(ids.count) instance")
+        rebuild(Set())
+        Task {
+            var failed: [String] = []
+            do {
+                for outcome in try await backend.delete(ids) {
+                    if outcome.ok { forget(outcome.id) } else { failed.append(outcome.error ?? outcome.id) }
+                }
+            } catch {
+                failed = [error.localizedDescription]
+            }
+            for id in ids { busy[id] = nil }
+            await reload(ids.filter { truth[$0] != nil })
+            say(failed.isEmpty ? "Đã xóa \(ids.count) instance" : "Không xóa được: \(failed[0])")
+        }
+    }
+
+    // MARK: Running
+
+    /// Puts them in the queue. One with a proxy never gets in: apksim cannot use a proxy yet, and opening it would use
+    /// this Mac's own connection. apksim refuses it too.
+    func start(_ ids: Set<String>) {
+        let order = visible.map(\.id).filter(ids.contains), rest = ids.subtracting(order).sorted()
+        let wanted = (order + rest).compactMap { byID[$0] }
+        for i in wanted where i.canOpen { refusals[i.id] = nil }
+        queue.enqueue(wanted.filter(\.canOpen).map(\.id))
+        let blocked = wanted.count { $0.blocked && !$0.state.isOpen }
+        if blocked > 0 { say("\(blocked) instance có proxy nên không mở: apksim chưa hỗ trợ proxy") }
+        rebuild(Set())
+    }
+
+    /// Hands what the queue lets go to apksim, in one command, which opens them one after another.
+    private func launchWaiting() {
+        queue.adopt(starting: Set(truth.values.filter { $0.state == .starting }.map(\.id)),
+                    running: Set(truth.values.filter { $0.state == .running || $0.state == .stopping }.map(\.id)),
+                    launching: Set(busy.filter { $0.value == .starting }.keys))
+        guard let backend, !queue.waiting.isEmpty else {
+            isShortOfMemory = false
+            return
+        }
+        let ids = queue.next(freeMB: Options.demo ? 90_000 : Memory.availableMB)
+        isShortOfMemory = !queue.waiting.isEmpty && queue.starting.count < queue.limits.startingAtOnce
+            && queue.starting.count + queue.running.count < queue.limits.running
+        guard !ids.isEmpty else { return }
+        for id in ids { busy[id] = .starting }
+        Task {
+            do {
+                for outcome in try await backend.start(ids) where !outcome.ok {
+                    refusals[outcome.id] = .refused(outcome.error ?? "")
+                }
+            } catch {
+                for id in ids { refusals[id] = .refused(error.localizedDescription) }
+            }
+            await reload(ids)
+            let unwanted = stopAfterStart.intersection(ids)
+            stopAfterStart.subtract(unwanted)
+            if !unwanted.isEmpty { stop(unwanted) }
+        }
+    }
+
+    func stop(_ ids: Set<String>, force: Bool = false) {
+        guard let backend else { return }
+        var now: [String] = []
+        for id in ids {
+            guard let i = byID[id] else { continue }
+            if i.state == .queued {
+                queue.ended(id)
+            } else if busy[id] == .starting {
+                stopAfterStart.insert(id)
+            } else if i.canStop || force {
+                now.append(id)
+                busy[id] = .stopping
+            }
+            stuck[id] = nil
+        }
+        rebuild(Set())
+        guard !now.isEmpty else { return }
+        Task { [now] in
+            var failed: [String: String] = [:]
+            do {
+                for outcome in try await backend.stop(now, force: force) where !outcome.ok {
+                    failed[outcome.id] = outcome.error ?? ""
+                }
+            } catch {
+                for id in now { failed[id] = error.localizedDescription }
+            }
+            await reload(now)
+            for (id, why) in failed where truth[id]?.state.isOpen == true { stuck[id] = why }
+        }
+    }
+
+    /// Asks for the rows a command has just changed, so its answer shows without waiting for the next event.
+    private func reload(_ ids: [String]) async {
+        var rows: [Row] = []
+        if !ids.isEmpty { rows = (try? await backend?.list(ids)) ?? [] }
+        for id in ids { busy[id] = nil }
+        take(rows, Set(ids))
+    }
+
+    func showWindow(_ id: String) {
+        guard let backend, let port = byID[id]?.controlPort else { return }
+        Task {
+            do { try await backend.showWindow(port: port) } catch { say("Không hiện được cửa sổ: \(error.localizedDescription)") }
+        }
+    }
+
+    /// What a double-click does: the window of an open one, and a closed one opens.
+    func open(_ id: String) {
+        guard let i = byID[id] else { return }
+        if i.state == .running { showWindow(id) } else { start([id]) }
+    }
+
+    func queuePosition(_ id: String) -> Int? { queue.waiting.firstIndex(of: id).map { $0 + 1 } }
+
+    func say(_ message: String) {
+        noticeID += 1
+        let mine = noticeID
+        notice = message
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if mine == noticeID { notice = "" }
+        }
+    }
+
+    // MARK: Remembered between launches
+
+    private static func load<T: Decodable>(_ key: String) -> T? {
+        Options.defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
+    }
+
+    private func save(_ value: some Encodable, _ key: String) {
+        Options.defaults.set(try? JSONEncoder().encode(value), forKey: key)
+    }
+}

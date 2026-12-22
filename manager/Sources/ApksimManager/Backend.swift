@@ -1,0 +1,190 @@
+import Foundation
+import ManagerCore
+
+/// What the window is run by: apksim itself, or the demo's played-out copy of it. Both speak in `apksim instance`'s rows.
+@MainActor protocol Backend: AnyObject {
+    /// Apps this backend can name better than their packages do.
+    var apps: [AppInfo] { get }
+
+    /// Says everything there is, then every change. `hear` gets `.lost` when that stops, and a snapshot when it is back.
+    func watch(_ hear: @escaping @MainActor (Heard) -> Void)
+    func list(_ ids: [String]) async throws -> [Row]
+    func create(_ new: [NewInstance]) async throws -> [Row]
+    func set(_ id: String, _ labels: Labels) async throws -> Row
+    func start(_ ids: [String]) async throws -> [Outcome]
+    func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
+    func delete(_ ids: [String]) async throws -> [Outcome]
+    func showWindow(port: Int) async throws
+}
+
+enum Heard: Sendable {
+    case event(Event)
+    case lost(String)
+}
+
+struct Refused: Error, LocalizedError {
+    var why: String
+    var errorDescription: String? { why }
+}
+
+/// Runs `apksim instance ... --json`. Instances are apksim's own processes in their own session, so they go on when this
+/// app quits, and the next one finds them in the first snapshot.
+@MainActor final class ApksimBackend: Backend {
+    let apps: [AppInfo] = []
+    let launcher: String
+    /// A `set` for each of hundreds of instances must not be hundreds of processes at once.
+    private let gate = Gate(6)
+    private var watcher: Thread?
+
+    init(launcher: String) { self.launcher = launcher }
+
+    func list(_ ids: [String]) async throws -> [Row] { try await answer(["list"] + ids) }
+
+    func create(_ new: [NewInstance]) async throws -> [Row] {
+        try await answer(["create"], input: JSONEncoder().encode(new))
+    }
+
+    func set(_ id: String, _ labels: Labels) async throws -> Row { try await answer(["set", id] + labels.arguments) }
+
+    func start(_ ids: [String]) async throws -> [Outcome] {
+        try await answer(["start"] + ids + (Options.headless ? ["--headless"] : []))
+    }
+
+    func stop(_ ids: [String], force: Bool) async throws -> [Outcome] {
+        try await answer(["stop"] + ids + (force ? ["--force"] : []))
+    }
+
+    func delete(_ ids: [String]) async throws -> [Outcome] { try await answer(["delete"] + ids + ["--yes"]) }
+
+    func showWindow(port: Int) async throws {
+        let answer = try await Task.detached { try Loopback.ask(port, "window front") }.value
+        if answer.hasPrefix("err") { throw Refused(why: answer) }
+    }
+
+    private func answer<T: Decodable & Sendable>(_ arguments: [String], input: Data? = nil) async throws -> T {
+        await gate.enter()
+        defer { Task { await gate.leave() } }
+        let launcher = launcher
+        let (out, err) = try await Task.detached { try Child.run(launcher, ["instance"] + arguments + ["--json"], input) }.value
+        // start, stop and delete answer for each instance even when some were refused, so the answer goes before the status.
+        if let value = try? JSONDecoder().decode(T.self, from: out) { return value }
+        let lines = err.split(separator: "\n").map(String.init)
+        throw Refused(why: (lines.last ?? "apksim không trả lời").replacing(#/^apksim instance \w+: /#, with: ""))
+    }
+
+    func watch(_ hear: @escaping @MainActor (Heard) -> Void) {
+        let launcher = launcher
+        let thread = Thread {
+            // The main queue keeps them in order.
+            func say(_ heard: Heard) { DispatchQueue.main.async { MainActor.assumeIsolated { hear(heard) } } }
+            while true {
+                do {
+                    let why = try Child.lines(launcher, ["instance", "events", "--stats", "3"]) { line in
+                        if let event = try? JSONDecoder().decode(Event.self, from: line) { say(.event(event)) }
+                    }
+                    say(.lost(why))
+                } catch {
+                    say(.lost(error.localizedDescription))
+                }
+                Thread.sleep(forTimeInterval: 2)
+            }
+        }
+        thread.name = "apksim-events"
+        thread.start()
+        watcher = thread
+    }
+}
+
+/// Lets `limit` callers in at a time, in the order they came.
+actor Gate {
+    private var free: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(_ limit: Int) { free = limit }
+
+    func enter() async {
+        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    func leave() {
+        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+    }
+}
+
+private enum Child {
+    static func make(_ launcher: String, _ arguments: [String]) -> Process {
+        let p = Process()
+        p.executableURL = URL(filePath: launcher)
+        p.arguments = arguments
+        p.environment = Launcher.environment(ProcessInfo.processInfo.environment)
+        p.standardInput = FileHandle.nullDevice
+        return p
+    }
+
+    /// Blocks until it ends. Its input and errors go through files: a pipe nobody reads yet would stop it, or us.
+    static func run(_ launcher: String, _ arguments: [String], _ input: Data?) throws -> (Data, String) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "apksim-manager-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let p = make(launcher, arguments), out = Pipe(), errors = folder.appending(path: "err")
+        try Data().write(to: errors)
+        if let input {
+            try input.write(to: folder.appending(path: "in"))
+            p.standardInput = try FileHandle(forReadingFrom: folder.appending(path: "in"))
+        }
+        p.standardOutput = out
+        p.standardError = try FileHandle(forWritingTo: errors)
+        try p.run()
+        let answer = try out.fileHandleForReading.readToEnd() ?? Data()
+        p.waitUntilExit()
+        return (answer, (try? String(contentsOf: errors, encoding: .utf8)) ?? "")
+    }
+
+    /// Hands over each line as it comes, until the child ends; answers what it said last on stderr.
+    static func lines(_ launcher: String, _ arguments: [String], _ hear: (Data) -> Void) throws -> String {
+        let p = make(launcher, arguments), out = Pipe(), errors = Pipe()
+        p.standardOutput = out
+        p.standardError = errors
+        try p.run()
+        var rest = Data()
+        while true {
+            let more = out.fileHandleForReading.availableData
+            if more.isEmpty { break }
+            rest.append(more)
+            while let end = rest.firstIndex(of: 10) {
+                hear(Data(rest[rest.startIndex..<end]))
+                rest = Data(rest[rest.index(after: end)...])
+            }
+        }
+        p.waitUntilExit()
+        let said = String(decoding: errors.fileHandleForReading.availableData, as: UTF8.self)
+        return said.split(separator: "\n").last.map(String.init) ?? "events đã dừng (mã \(p.terminationStatus))"
+    }
+}
+
+/// One control command to one instance on this Mac.
+private enum Loopback {
+    static func ask(_ port: Int, _ command: String) throws -> String {
+        guard let port = in_port_t(exactly: port) else { throw Refused(why: "cổng không hợp lệ") }
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw Refused(why: String(cString: strerror(errno))) }
+        defer { close(fd) }
+        var on: Int32 = 1, wait = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        var at = sockaddr_in()
+        at.sin_family = sa_family_t(AF_INET)
+        at.sin_port = port.bigEndian
+        at.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &at) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        let line = Array((command + "\n").utf8)
+        guard connected == 0, write(fd, line, line.count) == line.count else { throw Refused(why: "instance không trả lời") }
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let n = read(fd, &buffer, buffer.count)
+        guard n > 0 else { throw Refused(why: "instance không trả lời") }
+        return String(decoding: buffer[..<n], as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}

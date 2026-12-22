@@ -1,0 +1,180 @@
+# Trình quản lý instance apksim
+
+App macOS (SwiftUI) để tạo, mở, dừng, xóa và sắp xếp nhiều instance apksim. Nó không tự chạy app Android: mọi việc đi qua
+lệnh `apksim instance` ([docs/instances.md](../../docs/instances.md)), nên dòng lệnh và giao diện luôn thấy cùng một thứ.
+
+```bash
+manager/scripts/build-app.sh                       # build, in ra đường dẫn app, không cài gì
+open manager/.build/ApksimManager.app              # dùng apksim của checkout này
+open -n manager/.build/ApksimManager.app --args --demo --count 1000    # dữ liệu mẫu, không mở gì thật
+cd manager && swift test --scratch-path .build/tests
+```
+
+| Tùy chọn | Việc |
+|---|---|
+| `--apksim PATH` | Dùng lệnh `apksim` này thay cho lệnh tự tìm được |
+| `--headless-instances` | Mở instance không cửa sổ |
+| `--demo`, `--count N` | Dữ liệu mẫu, không chạy gì; cài đặt lưu riêng |
+| `--behind`, `--bench`, `--keys PIPE` | Để kiểm: mở dưới mọi cửa sổ khác, đo độ mượt, nhận phím qua named pipe |
+
+App nằm trên ổ ngoài thì macOS hỏi quyền dùng ổ đĩa ở lần mở đầu. Bản build ký ad hoc có chữ ký mới mỗi lần build, nên
+macOS hỏi lại; ký bằng một danh tính cố định (`SIGN_IDENTITY`) thì không.
+
+## 1. Mô hình
+
+Một app (APK) có nhiều instance. Mỗi instance là một thiết bị riêng:
+
+| Thuộc về instance | Dùng chung |
+|---|---|
+| Danh tính (ANDROID_ID, serial, vùng, múi giờ), slot dữ liệu, tên, category, tag, ghi chú, trạng thái | File APK, loại thiết bị |
+
+- Tên, category, tag và ghi chú nằm trong `instance.json`. Category trống, bộ lọc đã lưu và cách bày màn hình nằm trong cài
+  đặt của app.
+- Trạng thái: đã dừng, chờ trong hàng, đang mở, đang chạy, đang dừng, lỗi. Lỗi kèm nghĩa của mã thoát
+  ([exit-statuses.md](../../docs/exit-statuses.md)) và lý do apksim ghi trong log.
+- Thoát app quản lý thì instance vẫn chạy. Mở lại, app nhận ra chúng từ dòng `snapshot` đầu tiên của `events`.
+
+## 2. Màn hình
+
+| Ảnh (dữ liệu mẫu) | Nội dung |
+|---|---|
+| [01-table](images/01-table.png) | Bảng, kèm chi tiết instance bên phải |
+| [02-grid](images/02-grid.png) | Lưới |
+| [03-autocomplete-open](images/03-autocomplete-open.png) | Gợi ý đang mở |
+| [04-combined-filter](images/04-combined-filter.png) | Ba bộ lọc kết hợp |
+| [05-bulk-create](images/05-bulk-create.png) | Tạo hàng loạt |
+| [06-error-state](images/06-error-state.png) | Danh sách "Cần xử lý" |
+| [07-instance-detail](images/07-instance-detail.png) | Chi tiết, tab Thiết bị |
+
+**Một câu lọc duy nhất.** Ô tìm kiếm, các menu lọc và bộ lọc đã lưu cùng sửa một `Query`, nên không bao giờ hiện hai
+điều khác nhau. Ví dụ `app:clip device:galaxy -tag:smoke tết`:
+
+- Khác loại thì phải thỏa tất cả. Cùng loại thì thỏa một là đủ, riêng nhiều `tag:` thì phải có đủ.
+- `-` là loại trừ. Không cần gõ dấu tiếng Việt.
+- Số bên cạnh mỗi gợi ý là số instance sẽ còn lại nếu chọn nó.
+
+**Bàn phím.**
+
+| Phím | Việc |
+|---|---|
+| Cmd+F, Tab, mũi tên, Shift+mũi tên, Cmd+A | Tìm, sang bảng, chọn |
+| Cmd+N, Shift+Cmd+N | Tạo instance, tạo category |
+| Cmd+O, Cmd+. | Mở, dừng |
+| Cmd+E | Hiện cửa sổ của instance đang chạy |
+| Cmd+K, Cmd+T | Đổi category, thêm tag cho cả nhóm |
+| Cmd+Delete | Xóa, có hỏi lại |
+| Shift+Cmd+S | Lưu bộ lọc |
+| Cmd+1, Cmd+2, Opt+Cmd+I | Bảng, lưới, ẩn hoặc hiện chi tiết |
+| Cmd+Z | Hoàn tác sửa tên, category, tag, ghi chú |
+
+**Tạo hàng loạt.** Chọn app, nhiều thiết bị, số lượng (tối đa 200 mỗi lần, bằng giới hạn của `create --json`) và mẫu tên.
+Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. Tạo được hết hoặc không tạo cái nào.
+
+**Xóa** hỏi lại, chỉ nhận instance đã dừng, và xóa cả dữ liệu của app trong slot đó. Không hoàn tác được.
+
+**Học từ đâu.**
+
+- Tag, gom nhóm và thao tác hàng loạt: [Proxmox VE](https://pve.proxmox.com/pve-docs/chapter-pve-gui.html).
+- Mở lần lượt có khoảng cách, tự xếp cửa sổ: [LDPlayer](https://www.ldplayer.net/support/introduction-to-ldmultiplayer.html),
+  [BlueStacks](https://support.bluestacks.com/hc/articles/4407697180557).
+- Thư mục, trạng thái, tag, ghi chú và đổi proxy cả nhóm:
+  [Dolphin Anty](https://intercom.help/dolphinteam/en/articles/8010961-profile-management-in-dolphin-anty),
+  [GoLogin](https://gologin.com/docs/browser-profiles/profile-management/bulk-actions.md).
+- Token trong ô tìm kiếm: Apple HIG,
+  [Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields.md) và
+  [Token fields](https://developer.apple.com/design/human-interface-guidelines/token-fields.md).
+
+## 3. Độ mượt với 1.000 dòng
+
+Đo bằng `--bench --count 1000`, cửa sổ 2900x1500 pt, lúc máy đang bận (load 17). Thời gian là phần việc của main thread,
+gồm cả vẽ.
+
+| | Trung vị | p95 | Lâu nhất |
+|---|---|---|---|
+| Bảng, mỗi phím gõ | 17,9 ms | 146,4 ms | 202,6 ms |
+| Bảng, mỗi bước cuộn | 5,1 ms | 8,5 ms | 15,5 ms |
+| Lưới, mỗi phím gõ | 13,8 ms | 34,7 ms | 38,9 ms |
+| Lưới, mỗi bước cuộn | 5,9 ms | 7,9 ms | 9,0 ms |
+
+Cuộn mượt. Gõ trong bảng thỉnh thoảng chậm 0,15 đến 0,2 giây.
+
+## 4. Năng lực thật của apksim
+
+Mac M5 Ultra (30 nhân, 96 GB), app Compose mẫu của repo, mở nguội, `--no-network`, mỗi instance một slot. Máy đang
+chạy việc khác (load 13 đến 25). Áp lực bộ nhớ giữ ở mức bình thường trong mọi lần đo. Đo lại bằng
+`manager/scripts/measure-capacity.py`.
+
+| Cửa sổ | Số instance | Mở cùng lúc | Khung hình đầu, trung vị / lâu nhất | Xong tất cả | RAM mỗi cái / tổng | CPU nghỉ, tổng |
+|---|---|---|---|---|---|---|
+| Ẩn | 1 | 1 | 856 / 856 ms | 0,9 s | 73 / 73 MB | 0,3% |
+| Ẩn | 5 | 5 | 939 / 951 ms | 1,0 s | 73 / 366 MB | 1,6% |
+| Ẩn | 10 | 10 | 954 / 988 ms | 1,0 s | 73 / 732 MB | 3,2% |
+| Ẩn | 20 | 20 | 1179 / 1384 ms | 1,4 s | 73 / 1459 MB | 7,0% |
+| Ẩn | 20 | 8 | 883 / 934 ms | 2,7 s | 73 / 1464 MB | 6,3% |
+| Ẩn | 20 | 4 | 798 / 847 ms | 4,1 s | 73 / 1465 MB | 6,5% |
+| Có (`canvas`) | 1 | 4 | 800 / 800 ms | 0,8 s | 101 / 101 MB | 0,4% |
+| Có (`canvas`) | 5 | 4 | 898 / 906 ms | 1,8 s | 112 / 538 MB | 2,2% |
+| Có (`canvas`) | 10 | 4 | 871 / 926 ms | 2,7 s | 112 / 1092 MB | 4,6% |
+| Có (`canvas`) | 20 | 4 | 891 / 1019 ms | 4,6 s | 112 / 2194 MB | 8,4% |
+
+CPU tính theo một nhân. Mỗi instance dùng một cổng loopback và 150 đến 176 file descriptor.
+
+**Đây là mức sàn:** app mẫu nhẹ, không vào mạng, đứng yên. Đo thêm qua chính app quản lý, instance không cửa sổ:
+
+| | Số instance | Khung hình đầu | RAM mỗi cái / tổng |
+|---|---|---|---|
+| App mẫu, năm thiết bị khác nhau | 5 | 407 đến 1023 ms | 86 đến 99 / 407 đến 434 MB |
+| Markor (F-Droid, bản 164), `galaxy-s25` | 1 | 856 ms | 106 MB |
+
+Chưa đo app nặng (nhiều ảnh, video, mạng) và chưa đo quá 20 instance.
+
+Loạt đo có cửa sổ ở trên không dùng `galaxy-a56`: lúc đó máy này crash khi có cửa sổ. App vẽ khung 1078x2338, cửa sổ cần
+1080x2340, nên `nativePresent` đọc quá cuối vùng nhớ của khung. Đã sửa bằng cách cho app đúng số pixel của thiết bị
+(`scripts/display-size-check.py`).
+
+### Hàng đợi khởi động
+
+| | Mặc định | Lý do |
+|---|---|---|
+| Mở cùng lúc | 4 | Mở 20 cái mất khoảng 4 giây mà không làm khung hình đầu chậm đi |
+| Chạy cùng lúc | 40 | Gấp đôi mức đã đo; nâng lên sau khi đo app nặng |
+| Dự trù mỗi instance | 400 MB | Khoảng 3,5 lần app mẫu |
+| Chừa cho máy | 16 GB | Hết phần này thì hàng đợi dừng, không mở thêm |
+
+Một instance rời nhóm "đang mở" khi có khung hình đầu hoặc khi lỗi. Người dùng bấm mở bao nhiêu cũng được; phần dư nằm
+trong hàng và hiện thứ tự.
+
+Cửa sổ dùng `--window canvas`: nằm chờ, không giành focus. Lệnh "Hiện cửa sổ" đưa một cửa sổ ra trước.
+
+## 5. Chưa hỗ trợ
+
+apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, có ghi "chưa hỗ trợ":
+
+| Tính năng | Cần gì ở apksim |
+|---|---|
+| Proxy | `--proxy`: relay cho từng instance, chặn mạng khi proxy chết. Mật khẩu ở Keychain, chỉ relay đọc |
+| Nhân bản, snapshot, khôi phục | Chép slot bằng APFS clone; bản nhân có danh tính mới, khôi phục giữ danh tính cũ |
+| Model, fingerprint, nhà mạng theo máy thật | Profile v2 |
+| Xếp ô nhiều cửa sổ | Đặt vị trí dọc và màn hình; hiện chỉ có `--window-x` |
+
+**Instance có gán proxy thì không mở được**, từ giao diện lẫn từ `apksim instance start`: chạy nó bây giờ là chạy bằng
+mạng thật của máy.
+
+Theo phép tính, màn hình 6K (3008x1692 pt) chứa khoảng 7 điện thoại cỡ thật, hoặc 42 cái ở cỡ 50% (14 cột, 3 hàng).
+
+## 6. Giới hạn
+
+- Chỉ có giao diện tối và tiếng Việt.
+- Chưa sửa được thiết bị, vùng hoặc APK của instance đã tạo.
+- Đã kiểm bằng phím và accessibility ở nền. Chưa kiểm kéo thả bằng chuột thật và cửa sổ phủ hết màn hình 6K.
+- Chưa đóng gói phát hành, chưa công chứng.
+
+## 7. Ghi chú kỹ thuật
+
+- `ManagerCore` là logic thuần (lọc, token, gợi ý, kế hoạch tạo, hàng đợi, đọc `events`) và có test. `ApksimManager` là
+  giao diện SwiftUI; bảng dùng `NSTableView`, lưới dùng `NSCollectionView`.
+- `Backend.swift` là chỗ duy nhất gọi `apksim instance`; `DemoBackend.swift` thay nó khi có `--demo`.
+- Từ macOS 14, `NSView` không tự cắt phần vẽ tràn. Ô bảng tự vẽ phải đặt `clipsToBounds = true`.
+- Sau `noteNumberOfRowsChanged`, gọi `tile()`, nếu không thanh cuộn dọc còn lại của các dòng đã mất.
+- `--keys PIPE` nhận phím qua named pipe và gửi thẳng vào cửa sổ của app, nên kiểm được bàn phím mà không chiếm focus
+  (`KeyDriver.swift`). Popover ở nền không nhận phím theo cách này; hộp thoại và sheet thì nhận.

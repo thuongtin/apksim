@@ -1,0 +1,254 @@
+import ManagerCore
+import SwiftUI
+
+struct DetailView: View {
+    let store: Store
+    @Bindable var interface: Interface
+
+    var body: some View {
+        let list = store.selected()
+        if let i = list.first, list.count == 1 {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(i.name).font(.system(size: 19, weight: .semibold)).lineLimit(1).textSelection(.enabled)
+                StatusBlock(store: store, interface: interface, instance: i)
+                Picker("Mục", selection: $interface.tab) {
+                    ForEach(Interface.DetailTab.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                // A log is read from its end, and followed there.
+                ScrollView {
+                    tab(i).frame(maxWidth: .infinity, alignment: .topLeading).padding(.bottom, 16)
+                }
+                .defaultScrollAnchor(interface.tab == .log ? .bottom : .top)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .id(interface.tab)
+            }
+            .font(.system(size: 14))
+            .padding([.horizontal, .top], 16)
+            .id(i.id)
+        } else {
+            Text(list.isEmpty ? "Chọn một instance để xem chi tiết" : "\(list.count) instance đã chọn")
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private func tab(_ i: Instance) -> some View {
+        switch interface.tab {
+        case .overview: OverviewTab(store: store, instance: i)
+        case .device: DeviceTab(store: store, instance: i)
+        case .proxy: ProxyTab(store: store, instance: i)
+        case .snapshots: Text("Chưa hỗ trợ").foregroundStyle(.secondary)
+        case .log: LogTab(instance: i)
+        }
+    }
+}
+
+/// The same height in every state: an icon, what is going on, why, and the one thing to do next.
+struct StatusBlock: View {
+    let store: Store
+    let interface: Interface
+    let instance: Instance
+
+    var body: some View {
+        let i = instance, failed = i.state == .failed
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: i.state.symbol).font(.system(size: 18)).foregroundStyle(Color(nsColor: i.state.color)).frame(width: 24)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(i.fault?.title ?? (i.blocked && !i.state.isOpen ? "Có proxy, chưa mở được" : i.state.title)).font(.system(size: 15, weight: .semibold))
+                Text(why(i))
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(why(i))
+            }
+            Spacer(minLength: 0)
+            action(i)
+        }
+        .padding(12)
+        .frame(height: 98, alignment: .top)
+        .background(failed ? Color(nsColor: .systemRed).opacity(0.16) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(failed ? Color(nsColor: .systemRed).opacity(0.6) : .clear))
+    }
+
+    private func why(_ i: Instance) -> String {
+        if let fault = i.fault { return [fault.explanation, fault.detail].compactMap { $0 }.joined(separator: " ") }
+        if i.blocked && !i.state.isOpen {
+            return "apksim chưa hỗ trợ proxy. Instance này không được mở bằng mạng trực tiếp của Mac."
+        }
+        return store.stateDetail(i)
+    }
+
+    @ViewBuilder private func action(_ i: Instance) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            if i.canStop || i.state == .stopping {
+                Button("Dừng") { store.stop([i.id]) }.disabled(!i.canStop)
+            } else {
+                Button("Mở") { store.start([i.id]) }.disabled(!i.canOpen)
+            }
+            if i.state == .running { Button("Hiện cửa sổ") { store.showWindow(i.id) } }
+        }
+    }
+}
+
+struct Field: View {
+    var title: String
+    var value: String
+    var color: Color = .primary
+
+    init(_ title: String, _ value: String, color: Color = .primary) {
+        self.title = title
+        self.value = value
+        self.color = color
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).foregroundStyle(.secondary).frame(width: 118, alignment: .leading)
+            Text(value).foregroundStyle(color).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5)
+    }
+}
+
+private struct OverviewTab: View {
+    let store: Store
+    let instance: Instance
+    @State private var name = ""
+    @State private var note = ""
+    @FocusState private var focus: String?
+
+    var body: some View {
+        let i = instance
+        VStack(alignment: .leading, spacing: 12) {
+            labelled("Tên") {
+                TextField("Tên", text: $name).focused($focus, equals: "name").onSubmit(save)
+            }
+            labelled("Category") {
+                ChoiceField(store: store, key: .category, selection: Binding {
+                    [i.categoryID ?? Catalog.none]
+                } set: { new in store.setCategory([i.id], new.last.flatMap { $0 == Catalog.none ? nil : $0 }) },
+                multiple: false, allowsNew: true, allowsNone: true)
+            }
+            .zIndex(2)
+            labelled("Tag") {
+                ChoiceField(store: store, key: .tag, selection: Binding { i.tags } set: { new in
+                    store.setTags(i.id, new)
+                }, allowsNew: true)
+            }
+            .zIndex(1)
+            labelled("Ghi chú") {
+                TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(3...6).focused($focus, equals: "note").onSubmit(save)
+            }
+            VStack(spacing: 0) {
+                Field("App", i.appID)
+                Field("File APK", (i.apk as NSString).lastPathComponent).help(i.apk)
+                Field("Slot dữ liệu", i.dataMB == 0 ? i.slot : "\(i.slot), \(Format.megabytes(i.dataMB))")
+                Field("RAM", i.memoryMB == 0 ? "Không chạy" : Format.megabytes(Double(i.memoryMB)))
+                Field("Cổng điều khiển", i.controlPort.map { "127.0.0.1:\($0)" } ?? "Không chạy")
+                Field("PID", i.pid.map(String.init) ?? "Không chạy")
+                Field("Hình đầu tiên", i.firstFrameMs.map { "Sau \($0) ms" } ?? "Chưa có")
+                Field("Mở lần cuối", Format.ago(i.lastOpened))
+                Field("Tạo lúc", i.created.map(Format.date) ?? "")
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .controlSize(.large)
+        .disabled(i.broken)
+        .onAppear {
+            (name, note) = (i.name, i.note)
+            store.measure(i)
+        }
+        // Leaving a field keeps what was typed, as in the Finder.
+        .onChange(of: focus) { save() }
+        .onDisappear(perform: save)
+        .onChange(of: i.name) { name = i.name }
+        .onChange(of: i.note) { note = i.note }
+    }
+
+    private func save() {
+        let new = name.label(Labels.longestName)
+        if new.isEmpty { name = instance.name }
+        if !new.isEmpty, new != instance.name { store.rename(instance.id, new) }
+        if note != instance.note { store.setNote(instance.id, note) }
+    }
+
+    private func labelled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            content()
+        }
+    }
+}
+
+private struct DeviceTab: View {
+    let store: Store
+    let instance: Instance
+
+    var body: some View {
+        let i = instance, fallback = "Theo mặc định của apksim"
+        VStack(alignment: .leading, spacing: 0) {
+            Field("Thiết bị", store.deviceName(i.deviceID))
+            if let d = store.catalog.devices[i.deviceID] {
+                Field("Màn hình", "\(d.width) x \(d.height), tỉ lệ \(d.density.formatted())")
+            }
+            Field("Model, fingerprint", "Chưa hỗ trợ đặt theo máy thật")
+            Divider().padding(.vertical, 8)
+            Text("Danh tính riêng của instance").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            Field("Serial", i.identity.serial)
+            Field("ANDROID_ID", i.identity.androidID)
+            Field("Ngôn ngữ", i.identity.locale ?? fallback)
+            Field("Múi giờ", i.identity.timezone ?? fallback)
+        }
+    }
+}
+
+private struct ProxyTab: View {
+    let store: Store
+    let instance: Instance
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let p = instance.proxy {
+                Field("Proxy", "\(p.scheme)://\(p.name)")
+                Field("Tình trạng", "Chưa hỗ trợ")
+                Text("apksim chưa dùng được proxy, nên instance này không mở được. Nó không bao giờ được mở bằng mạng trực tiếp của Mac.")
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 10)
+            } else {
+                Field("Proxy", "Không có, dùng mạng của Mac")
+                Text("Gán proxy: chưa hỗ trợ").foregroundStyle(.secondary).padding(.top, 10)
+            }
+        }
+    }
+}
+
+/// The end of the instance's log file, read again while it is shown.
+private struct LogTab: View {
+    let instance: Instance
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text.isEmpty ? "Chưa có log" : text)
+                .font(.system(size: 12, design: .monospaced))
+                .textSelection(.enabled)
+            Button("Hiện file trong Finder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: instance.log)])
+            }
+            .disabled(text.isEmpty)
+        }
+        .task(id: instance.log) {
+            while !Task.isCancelled {
+                let path = instance.log
+                let new = await Task.detached { LogText.end(of: Files.tail(path), most: 30_000) }.value
+                if new != text { text = new }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+}

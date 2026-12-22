@@ -1,0 +1,288 @@
+import ManagerCore
+import SwiftUI
+
+struct MainView: View {
+    @Bindable var store: Store
+    @Bindable var interface: Interface
+    @Environment(\.undoManager) private var undo
+
+    private var sidebar: Binding<NavigationSplitViewVisibility> {
+        Binding { interface.showsSidebar ? .all : .detailOnly } set: { interface.showsSidebar = $0 != .detailOnly }
+    }
+
+    private var title: String {
+        if let filter = store.activeFilter { return filter.name }
+        if case .category(let id?) = store.scope { return id }
+        return store.scope == .category(nil) ? "Chưa xếp" : store.scope.title
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: sidebar) {
+            SidebarView(store: store, interface: interface).navigationSplitViewColumnWidth(min: 210, ideal: 250, max: 360)
+        } detail: {
+            VStack(spacing: 0) {
+                if let problem = store.problem { ProblemBar(problem: problem, store: store, interface: interface) }
+                SearchBar(store: store, interface: interface).zIndex(1)
+                ActionBar(store: store, interface: interface)
+                Divider()
+                list
+                Divider()
+                StatusBar(store: store)
+            }
+            .navigationTitle(title)
+            .navigationSubtitle("\(store.visible.count) instance")
+            .inspector(isPresented: $interface.showsDetail) {
+                DetailView(store: store, interface: interface).inspectorColumnWidth(min: 380, ideal: 440, max: 620)
+            }
+        }
+        .toolbar {
+            if Options.demo { ToolbarItem(placement: .principal) { SampleBadge() } }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Picker("Kiểu xem", selection: $interface.viewMode) {
+                    Image(systemName: "list.bullet").help("Bảng").accessibilityLabel("Bảng").tag(Interface.ViewMode.table)
+                    Image(systemName: "square.grid.2x2").help("Lưới").accessibilityLabel("Lưới").tag(Interface.ViewMode.grid)
+                }
+                .pickerStyle(.segmented)
+                Button { interface.creating = true } label: { Label("Tạo instance", systemImage: "plus") }
+                    .help("Tạo instance (Cmd+N)")
+                Button { interface.showsDetail.toggle() } label: { Label("Chi tiết", systemImage: "sidebar.trailing") }
+                    .help("Ẩn hoặc hiện chi tiết")
+            }
+        }
+        .sheet(isPresented: $interface.creating) { BatchSheet(store: store) }
+        .sheet(item: $interface.assigning) { AssignSheet(store: store, key: $0.key) }
+        .modifier(Questions(store: store, interface: interface))
+        .onChange(of: undo, initial: true) { store.undo = undo }
+    }
+
+    @ViewBuilder private var list: some View {
+        ZStack {
+            switch interface.viewMode {
+            case .table:
+                InstanceTable(store: store, interface: interface, rows: store.visible, selection: store.selection, sort: store.sort)
+            case .grid:
+                InstanceGrid(store: store, interface: interface, rows: store.visible, selection: store.selection)
+            }
+            if store.visible.isEmpty {
+                VStack(spacing: 10) {
+                    if !store.isReady {
+                        Text(store.problem == nil ? "Đang đọc danh sách instance" : "Chưa đọc được danh sách instance")
+                            .font(.system(size: 17, weight: .medium))
+                    } else if store.library.instances.isEmpty {
+                        Text("Chưa có instance nào").font(.system(size: 17, weight: .medium))
+                        Button("Tạo instance") { interface.creating = true }
+                    } else {
+                        Text("Không có instance nào khớp").font(.system(size: 17, weight: .medium))
+                        Button("Xóa bộ lọc") { store.clearFilters() }.disabled(store.effectiveQuery.isEmpty)
+                    }
+                }
+                .padding(24)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct SampleBadge: View {
+    var body: some View {
+        Label("Dữ liệu mẫu", systemImage: "testtube.2")
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 13, weight: .medium))
+            .padding(.horizontal, 12)
+            .help("Mọi app và instance ở đây là dữ liệu bịa. Không có tiến trình apksim nào được mở.")
+    }
+}
+
+/// apksim is not there or stopped talking: what is shown may be old, and says so.
+struct ProblemBar: View {
+    let problem: String
+    let store: Store
+    let interface: Interface
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemYellow))
+            Text(problem).lineLimit(2).textSelection(.enabled)
+            Spacer()
+            if store.backend == nil { Button("Chọn lệnh apksim") { interface.chooseLauncher(store) } }
+        }
+        .font(.system(size: 14))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(nsColor: .systemYellow).opacity(0.14))
+    }
+}
+
+/// What is asked before it is done: deleting, and ending what does not stop by itself.
+struct Questions: ViewModifier {
+    let store: Store
+    let interface: Interface
+
+    func body(content: Content) -> some View {
+        let asked = store.library.instances.filter { interface.deleting.contains($0.id) }
+        let going = asked.filter(\.canDelete), left = asked.count - going.count
+        let stuck = store.stuck.keys.sorted()
+        content
+            .alert(going.count == 1 ? "Xóa \(going[0].name)?" : "Xóa \(going.count) instance?",
+                   isPresented: Binding { !interface.deleting.isEmpty } set: { if !$0 { interface.deleting = [] } }) {
+                Button("Xóa", role: .destructive) { store.delete(Set(going.map(\.id))) }
+                Button("Hủy", role: .cancel) {}
+            } message: {
+                Text("Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
+                    + (left > 0 ? " \(left) instance đang mở hoặc không đọc được sẽ giữ nguyên." : ""))
+            }
+            .alert(stuck.count == 1 ? "\(store.byID[stuck[0]]?.name ?? stuck[0]) chưa dừng" : "\(stuck.count) instance chưa dừng",
+                   isPresented: Binding { !store.stuck.isEmpty } set: { if !$0 { store.stuck = [:] } }) {
+                Button("Buộc dừng", role: .destructive) { store.stop(Set(stuck), force: true) }
+                Button("Để chạy tiếp", role: .cancel) {}
+            } message: {
+                Text((stuck.first.flatMap { store.stuck[$0] } ?? "") + "\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
+            }
+    }
+}
+
+/// The token search and the filter menus: two ways to edit the same query.
+struct SearchBar: View {
+    @Bindable var store: Store
+    @Bindable var interface: Interface
+    @State private var name = ""
+
+    private var suggestions: [Suggestion] {
+        Completion.suggest(store.typed, query: store.query, catalog: store.catalog, counts: store.facets.counts)
+    }
+
+    private var chips: [TokenField.Chip] {
+        store.query.tokens.enumerated().map { n, token in
+            .init(id: "\(n) \(token.raw)", prefix: (token.negated ? "-" : "") + token.key.rawValue + ":",
+                  title: token.values.joined(separator: ", "))
+        }
+    }
+
+    var body: some View {
+        let suggestions = suggestions
+        // After `tag:` every line is a tag, so none of them says so.
+        let keyed = store.typed.split(separator: " ").last?.contains(":") ?? false
+        HStack(spacing: 10) {
+            TokenField(
+                label: "Tìm instance", placeholder: "Tìm theo tên, hoặc gõ app: device: proxy: tag:",
+                symbol: "magnifyingglass", chips: chips, text: $store.typed,
+                rows: suggestions.map { .init(id: $0.id, title: $0.title, detail: keyed ? "" : $0.detail, symbol: $0.symbol, count: $0.count) },
+                // "chat" and Return is a plain search; "app:ch" and Return means the first app.
+                preselects: keyed && !store.typed.hasSuffix(" "),
+                singleLine: true, focus: store.focusSearch,
+                accept: { id in
+                    guard let chosen = suggestions.first(where: { $0.id == id }) else { return }
+                    let next = Completion.accept(chosen, typed: store.typed, query: store.query)
+                    store.query = next.query
+                    store.typed = next.typed
+                },
+                remove: { id in
+                    if let n = chips.firstIndex(where: { $0.id == id }) { store.query.tokens.remove(at: n) }
+                },
+                submit: store.commitTyped)
+                .frame(minWidth: 260, maxWidth: 900)
+            HStack(spacing: 2) {
+                ForEach(Key.allCases, id: \.self) { FilterMenu(store: store, key: $0) }
+            }
+            .fixedSize()
+            IconButton(title: "Lưu bộ lọc", symbol: "bookmark") { interface.namingFilter = true }
+                .disabled(!store.canSaveFilter)
+                .alert("Lưu bộ lọc", isPresented: $interface.namingFilter) {
+                    TextField("Tên", text: $name)
+                    Button("Lưu", action: save).keyboardShortcut(.defaultAction).disabled(name.isEmpty)
+                    Button("Hủy", role: .cancel) {}
+                }
+                .onChange(of: interface.namingFilter) { name = "" }
+            IconButton(title: "Xóa bộ lọc", symbol: "xmark.circle") { store.clearFilters() }
+                .disabled(store.effectiveQuery.isEmpty)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+    }
+
+    private func save() {
+        guard !name.isEmpty else { return }
+        store.saveFilter(named: name)
+    }
+}
+
+struct FilterMenu: View {
+    let store: Store
+    let key: Key
+
+    /// Hundreds of tags or proxies do not fit a menu: it has the first ones, and the search field finds the others.
+    private var choices: [Choice] { Array((store.catalog.choices[key] ?? []).prefix(60)) }
+
+    var body: some View {
+        let counts = store.facets.counts[key] ?? [:]
+        let active = store.query.tokens.contains { $0.key == key }
+        Menu {
+            ForEach(choices) { choice in
+                Toggle(isOn: Binding { store.query.contains(key, choice.title) } set: { _ in store.query.toggle(key, choice.title) }) {
+                    Text("\(choice.title)  (\(counts[choice.id] ?? 0))")
+                }
+            }
+        } label: {
+            Text(key.title).foregroundStyle(active ? Color.accentColor : .primary)
+        }
+        .menuStyle(.borderlessButton)
+        .font(.system(size: 14))
+        .fixedSize()
+        .padding(.horizontal, 6)
+        .accessibilityLabel("Lọc \(key.title)")
+    }
+}
+
+/// Always there, so nothing moves when a selection starts; only the buttons turn on and off.
+struct ActionBar: View {
+    let store: Store
+    let interface: Interface
+
+    var body: some View {
+        let list = store.selected()
+        HStack(spacing: 6) {
+            Text(list.isEmpty ? "Chưa chọn" : "\(list.count) đã chọn")
+                .monospacedDigit()
+                .foregroundStyle(list.isEmpty ? .secondary : .primary)
+                .frame(width: 96, alignment: .leading)
+            ForEach(BatchAction.allCases) { action in
+                if action.startsGroup { Divider().frame(height: 18).padding(.horizontal, 4) }
+                IconButton(title: action.title, symbol: action.symbol) { action.run(store.selection, store, interface) }
+                    .disabled(!action.applies(to: list))
+            }
+            Text(store.notice).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 14)
+            Spacer()
+        }
+        .font(.system(size: 14))
+        .frame(height: 34)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+}
+
+struct StatusBar: View {
+    let store: Store
+
+    var body: some View {
+        let live = store.library.instances.filter { $0.controlPort != nil }
+        let failed = store.scopeCounts[.failed] ?? 0
+        HStack(spacing: 22) {
+            Text("\(live.count)/\(store.queue.limits.running) tiến trình").help("Đủ giới hạn thì instance mới đứng chờ")
+            Text("\(store.queue.waiting.count) đang chờ")
+            if store.isShortOfMemory { Text("Chờ RAM trống").help("Hàng đợi giữ lại \(Format.megabytes(Double(store.queue.limits.reserveMB))) cho phần còn lại của máy") }
+            Text("RAM \(Format.megabytes(Double(live.reduce(0) { $0 + $1.memoryMB })))")
+            Spacer()
+            Button { store.scope = .failed } label: { Text("\(failed) cần xử lý") }
+                .buttonStyle(.plain)
+                .foregroundStyle(failed == 0 ? Color.secondary : Color(nsColor: .systemRed))
+                .opacity(failed == 0 ? 0 : 1)
+        }
+        .font(.system(size: 13))
+        .monospacedDigit()
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .frame(height: 30)
+    }
+}

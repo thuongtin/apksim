@@ -1,0 +1,26 @@
+# Builds and tests the instance manager (manager/, a Swift package) when it changes. Not a required check: a workflow
+# with a path filter never reports on the pull requests it skips.
+name: manager
+on:
+  push:
+    branches: [main]
+    paths: ['manager/**', '.github/workflows/manager.yml']
+  pull_request:
+    paths: ['manager/**', '.github/workflows/manager.yml']
+
+concurrency:
+  group: manager-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  manager:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+        working-directory: manager
+      - run: manager/scripts/build-app.sh

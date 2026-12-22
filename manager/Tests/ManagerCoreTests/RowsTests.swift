@@ -1,0 +1,86 @@
+import Foundation
+import Testing
+@testable import ManagerCore
+
+@Suite struct RowsTests {
+    /// As `apksim instance list --json` answered.
+    static func row(_ state: String, _ more: String = "") -> String {
+        #"""
+        {"tags": ["a"], "note": "x\ny", "name": "Mau 1", "identity": {"androidID": "08212b8185048c32", "locale": "vi-VN",
+        "serial": "P58CF1T60I7", "timezone": null}, "created": 1797919583, "proxy": {"host": "px.example", "port": 1080,
+        "scheme": "socks5"}, "app": {"apk": "/a/app-debug.apk", "package": "dev.example.shop"}, "device": "galaxy-a56",
+        "category": null, "id": "i6e93b9331c", "slot": "i6e93b9331c", "state": "\#(state)", "pid": 71, "port": 7001,
+        "firstFrameMs": 357, "exit": null, "log": "/h/log", "data": "/h/data", "blocked": "proxy", "opened": 1797919590\#(more)}
+        """#
+    }
+
+    func row(_ json: String) throws -> Row { try JSONDecoder().decode(Row.self, from: Data(json.utf8)) }
+
+    @Test func aRowIsAnInstance() throws {
+        let i = Instance(try row(Self.row("running", #", "new": 1"#)))
+        #expect(i.id == "i6e93b9331c")
+        #expect(i.state == .running)
+        #expect(i.appID == "dev.example.shop")
+        #expect(i.identity == Identity(serial: "P58CF1T60I7", androidID: "08212b8185048c32", locale: "vi-VN"))
+        #expect(i.proxy?.name == "px.example:1080")
+        #expect(i.blocked && !i.canOpen)
+        #expect((i.pid, i.controlPort, i.firstFrameMs) == (71, 7001, 357))
+        #expect(i.created == Date(timeIntervalSince1970: 1_797_919_583))
+        #expect(i.categoryID == nil)
+        #expect(i.fault == nil)
+    }
+
+    @Test func everyStateIsKnown() throws {
+        for (theirs, ours) in [("opening", RunState.starting), ("running", .running), ("stopping", .stopping),
+                               ("stopped", .stopped), ("failed", .failed)] {
+            #expect(Instance(try row(Self.row(theirs))).state == ours)
+        }
+    }
+
+    @Test func aFailureSaysWhy() throws {
+        let text = Self.row("failed").replacingOccurrences(of: #""exit": null"#, with: #""exit": {"code": 10, "reason": "boom"}"#)
+        let fault = try #require(Instance(try row(text)).fault)
+        #expect(fault.title == "App dừng đột ngột")
+        #expect(fault.detail == "boom")
+        let titles = [1, 2, 10, 11, 12, 124, 137, 143, 7].map { Fault(exitCode: $0, reason: nil).title } + [Fault(exitCode: nil, reason: "").title]
+        #expect(Set(titles).count == titles.count)
+        // 134 is a native crash when apksim says so, and else what a warm launch's client says of a killed process.
+        #expect(Fault(exitCode: 134, reason: "native crash: SIGSEGV in libx.so").title == "Lỗi thư viện native")
+        #expect(Fault(exitCode: 134, reason: "").title == Fault(exitCode: 137, reason: nil).title)
+    }
+
+    @Test func aBrokenOneIsShownAndCannotBeUsed() throws {
+        let i = Instance(try row(#"{"id": "i00000000ff", "state": "broken", "error": "instance.json cannot be read"}"#))
+        #expect(i.broken && i.state == .failed && i.fault?.detail == "instance.json cannot be read")
+        #expect(!i.canOpen && !i.canStop && !i.canDelete)
+    }
+
+    @Test func rowsSurviveARoundTrip() throws {
+        for r in SampleData.rows(count: 40) + [Row(id: "i1", state: "broken", error: "x")] {
+            #expect(try JSONDecoder().decode(Row.self, from: JSONEncoder().encode(r)) == r)
+        }
+    }
+
+    @Test func events() throws {
+        func event(_ json: String) throws -> Event { try JSONDecoder().decode(Event.self, from: Data(json.utf8)) }
+        guard case .snapshot(let rows) = try event(#"{"event": "snapshot", "at": 1, "instances": [\#(Self.row("stopped"))]}"#)
+        else { Testing.Issue.record("not a snapshot"); return }
+        #expect(rows.count == 1)
+        guard case .changed(let r) = try event(#"{"event": "changed", "at": 1, "instance": \#(Self.row("opening"))}"#)
+        else { Testing.Issue.record("not a change"); return }
+        #expect(r.state == "opening")
+        guard case .stats(let s) = try event(#"{"event": "stats", "at": 1, "instances": {"i1": {"memoryMB": 123, "cpuMs": 9}}}"#)
+        else { Testing.Issue.record("not stats"); return }
+        #expect(s["i1"]?.memoryMB == 123)
+        guard case .deleted("i1") = try event(#"{"event": "deleted", "at": 1, "id": "i1"}"#) else { Testing.Issue.record("not a delete"); return }
+        guard case .other = try event(#"{"event": "later", "at": 1}"#) else { Testing.Issue.record("a new kind must not fail"); return }
+    }
+
+    @Test func labelsAsOptions() {
+        #expect(Labels(name: "-a", category: nil, tags: ["x", "-y"], note: "").arguments
+                == ["--name=-a", "--category=", "--note=", "--tag=x", "--tag=-y"])
+        #expect(Labels(name: "a", category: "c", note: "n").arguments.last == "--no-tags")
+        #expect("  a\nb\t ".label(40) == "a b")
+        #expect(String(repeating: "x", count: 50).label(40).count == 40)
+    }
+}

@@ -1,0 +1,276 @@
+import Foundation
+
+/// An app the instances run. One app has many instances.
+public struct AppInfo: Identifiable, Hashable, Codable, Sendable {
+    /// The package name; for an APK that was chosen and has no instance yet, its path.
+    public var id: String
+    public var name: String
+    public var apk: String
+    public var symbol: String
+
+    public init(id: String, name: String, apk: String, symbol: String = "app") {
+        self.id = id
+        self.name = name
+        self.apk = apk
+        self.symbol = symbol
+    }
+
+    /// A package as instances have it. apksim does not say the app's label, so its name is the package's last telling part.
+    public init(package: String, apk: String) {
+        let parts = package.split(separator: ".").map(String.init)
+        let last = parts.last { !["android", "app", "debug", "release", "mobile"].contains($0) } ?? package
+        self.init(id: package, name: last.prefix(1).uppercased() + last.dropFirst(), apk: apk)
+    }
+
+    /// An APK somebody chose. Creating an instance says its package.
+    public init(file apk: String) {
+        self.init(id: apk, name: URL(filePath: apk).deletingPathExtension().lastPathComponent, apk: apk, symbol: "doc")
+    }
+}
+
+/// A device of apksim's (`--device`): the screen an app gets. The maker's model and fingerprint are not part of it.
+public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
+    public enum Form: String, Codable, Sendable { case phone, fold, tablet, desktop, tv, watch, car }
+
+    public var id: String
+    public var name: String
+    public var width: Int
+    public var height: Int
+    public var density: Double
+    public var form: Form
+
+    public init(_ id: String, _ name: String, _ width: Int, _ height: Int, _ density: Double, _ form: Form = .phone) {
+        self.id = id
+        self.name = name
+        self.width = width
+        self.height = height
+        self.density = density
+        self.form = form
+    }
+
+    /// apksim's own list (Device.java, Fold.java), folding ones as they are unfolded. DeviceTests holds the two together.
+    public static let all = [
+        DeviceProfile("phone", "Điện thoại", 822, 1782, 2),
+        DeviceProfile("galaxy-s25", "Galaxy S25", 1080, 2340, 2.8125),
+        DeviceProfile("galaxy-s25-plus", "Galaxy S25+", 1080, 2340, 2.8125),
+        DeviceProfile("galaxy-s25-ultra", "Galaxy S25 Ultra", 1080, 2340, 2.8125),
+        DeviceProfile("galaxy-a56", "Galaxy A56", 1080, 2340, 2.625),
+        DeviceProfile("pixel-10-pro-fold", "Pixel 10 Pro Fold", 2076, 2152, 2.4375, .fold),
+        DeviceProfile("galaxy-z-fold7", "Galaxy Z Fold7", 1968, 2184, 2.625, .fold),
+        DeviceProfile("galaxy-z-flip7", "Galaxy Z Flip7", 1080, 2520, 2.625, .fold),
+        DeviceProfile("galaxy-z-trifold", "Galaxy Z TriFold", 2160, 1584, 2, .fold),
+        DeviceProfile("foldable", "Máy gập", 1682, 1402, 2, .fold),
+        DeviceProfile("tablet", "Tablet", 2560, 1600, 2, .tablet),
+        DeviceProfile("desktop", "Máy tính", 2880, 1800, 2, .desktop),
+        DeviceProfile("tv", "TV", 1920, 1080, 2, .tv),
+        DeviceProfile("auto", "Màn hình ô tô", 1920, 1080, 1, .car),
+        DeviceProfile("watch", "Đồng hồ", 454, 454, 2, .watch),
+        DeviceProfile("wear", "Đồng hồ Wear OS", 454, 454, 2, .watch),
+        DeviceProfile("watch-small", "Đồng hồ nhỏ", 384, 384, 2, .watch),
+        DeviceProfile("watch-large", "Đồng hồ lớn", 480, 480, 2, .watch),
+    ]
+}
+
+/// Where an instance's traffic is meant to go. apksim cannot do it yet, so one that has a proxy is not opened.
+public struct Proxy: Identifiable, Hashable, Codable, Sendable {
+    public var scheme: String
+    public var host: String
+    public var port: Int
+    /// The name of the Keychain item with its password; the password itself is never here.
+    public var secret: String?
+
+    public init(scheme: String, host: String, port: Int, secret: String? = nil) {
+        self.scheme = scheme
+        self.host = host
+        self.port = port
+        self.secret = secret
+    }
+
+    public var id: String { "\(scheme)://\(name)" }
+    public var name: String { "\(host):\(port)" }
+}
+
+/// A category is its name: that is all an instance keeps of it.
+public struct Category: Identifiable, Hashable, Codable, Sendable {
+    public var name: String
+    public var id: String { name }
+
+    public init(name: String) { self.name = name }
+}
+
+public enum RunState: String, Codable, CaseIterable, Sendable {
+    case running, starting, queued, stopping, failed, stopped
+
+    public var title: String {
+        switch self {
+        case .running: "Đang chạy"
+        case .starting: "Đang mở"
+        case .queued: "Đang chờ"
+        case .stopping: "Đang dừng"
+        case .failed: "Lỗi"
+        case .stopped: "Đã dừng"
+        }
+    }
+
+    public var isOpen: Bool { self != .failed && self != .stopped }
+}
+
+/// Why an instance is in `.failed`.
+public struct Fault: Hashable, Sendable {
+    public var title: String
+    public var explanation: String
+    /// What apksim itself said.
+    public var detail: String?
+    public var exitCode: Int?
+
+    /// The statuses are apksim's (docs/exit-statuses.md).
+    public init(exitCode: Int?, reason: String?) {
+        self.exitCode = exitCode
+        detail = reason.flatMap { $0.isEmpty ? nil : $0 }
+        let saved = "Dữ liệu trong slot còn nguyên."
+        (title, explanation) = switch exitCode {
+        case 1: ("apksim dừng vì lỗi", "Vòng lặp chính kết thúc với lỗi. Xem tab Log. \(saved)")
+        case 2: ("apksim không mở được app", "Tùy chọn hoặc file APK không dùng được. App chưa chạy.")
+        case 10: ("App dừng đột ngột", "App có exception không được bắt. \(saved)")
+        case 11: ("App không phản hồi", "Luồng chính bị treo quá thời hạn. \(saved)")
+        case 12: ("Slot dữ liệu đang được dùng", "Một tiến trình khác giữ slot này. App chưa chạy.")
+        case 124: ("Quá thời gian chạy", "apksim kết thúc phiên này vì quá thời hạn. \(saved)")
+        // apksim always says what a native crash was: without that, something outside ended the process.
+        case 134 where detail != nil: ("Lỗi thư viện native", "Thư viện native của app làm tiến trình dừng. \(saved)")
+        case 134, 137: ("Tiến trình bị kết thúc", "App tự kết thúc tiến trình hoặc nó bị kết thúc từ ngoài. \(saved)")
+        case 143: ("Tiến trình bị yêu cầu dừng", "Có tín hiệu dừng gửi từ ngoài app quản lý. \(saved)")
+        case let code?: ("App thoát với mã \(code)", "App tự thoát với mã này. \(saved)")
+        case nil: ("Dừng không rõ lý do", "Tiến trình kết thúc mà không để lại mã thoát. \(saved)")
+        }
+    }
+
+    init(title: String, explanation: String, detail: String?) {
+        (self.title, self.explanation, self.detail) = (title, explanation, detail)
+    }
+
+    public static func refused(_ why: String) -> Fault {
+        Fault(title: "Không mở được", explanation: "apksim từ chối mở instance này. App chưa chạy.", detail: why)
+    }
+
+    public static func broken(_ why: String) -> Fault {
+        Fault(title: "Không đọc được instance",
+              explanation: "instance.json hoặc thư mục dữ liệu không hợp lệ. App quản lý không đụng vào nó.", detail: why)
+    }
+}
+
+/// What makes two instances on the same device different ones. apksim makes it when the instance is created.
+public struct Identity: Hashable, Codable, Sendable {
+    public var serial: String
+    public var androidID: String
+    /// nil: apksim's own default.
+    public var locale: String?
+    public var timezone: String?
+
+    public init(serial: String, androidID: String, locale: String? = nil, timezone: String? = nil) {
+        self.serial = serial
+        self.androidID = androidID
+        self.locale = locale
+        self.timezone = timezone
+    }
+}
+
+public struct Instance: Identifiable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var appID: String
+    public var apk: String
+    public var deviceID: String
+    public var proxy: Proxy?
+    /// apksim refuses to open it as it is.
+    public var blocked: Bool
+    public var categoryID: String?
+    public var tags: [String]
+    public var note: String
+    public var identity: Identity
+    public var slot: String
+    public var state: RunState
+    public var fault: Fault?
+    /// Its files cannot be read: it is shown, and nothing can be done with it.
+    public var broken: Bool
+    public var created: Date?
+    public var lastOpened: Date?
+    public var pid: Int?
+    public var controlPort: Int?
+    public var firstFrameMs: Int?
+    public var log: String
+    public var data: String
+    /// Filled in here, not by the row: 0 until measured, and memory is 0 when it is not running.
+    public var dataMB: Double = 0
+    public var memoryMB: Int = 0
+
+    public init(id: String, name: String, appID: String, apk: String = "", deviceID: String, proxy: Proxy? = nil,
+                categoryID: String? = nil, tags: [String] = [], note: String = "",
+                identity: Identity = Identity(serial: "", androidID: ""), slot: String = "", state: RunState = .stopped,
+                fault: Fault? = nil, broken: Bool = false, created: Date? = nil, lastOpened: Date? = nil, pid: Int? = nil,
+                controlPort: Int? = nil, firstFrameMs: Int? = nil, log: String = "", data: String = "") {
+        self.id = id
+        self.name = name
+        self.appID = appID
+        self.apk = apk
+        self.deviceID = deviceID
+        self.proxy = proxy
+        blocked = proxy != nil
+        self.categoryID = categoryID
+        self.tags = tags
+        self.note = note
+        self.identity = identity
+        self.slot = slot
+        self.state = state
+        self.fault = fault
+        self.broken = broken
+        self.created = created
+        self.lastOpened = lastOpened
+        self.pid = pid
+        self.controlPort = controlPort
+        self.firstFrameMs = firstFrameMs
+        self.log = log
+        self.data = data
+    }
+
+    public var proxyID: String? { proxy?.id }
+    public var canOpen: Bool { !broken && !blocked && !state.isOpen }
+    public var canStop: Bool { !broken && state.isOpen && state != .stopping }
+    public var canDelete: Bool { !broken && !state.isOpen }
+}
+
+/// A language and a time zone to create instances with.
+public struct Region: Identifiable, Hashable, Sendable {
+    public var id: String
+    public var name: String
+    public var locale: String?
+    public var timezone: String?
+
+    public static let all = [
+        Region(id: "VN", name: "Việt Nam", locale: "vi-VN", timezone: "Asia/Ho_Chi_Minh"),
+        Region(id: "SG", name: "Singapore", locale: "en-SG", timezone: "Asia/Singapore"),
+        Region(id: "TH", name: "Thái Lan", locale: "th-TH", timezone: "Asia/Bangkok"),
+        Region(id: "JP", name: "Nhật Bản", locale: "ja-JP", timezone: "Asia/Tokyo"),
+        Region(id: "US", name: "Hoa Kỳ", locale: "en-US", timezone: "America/New_York"),
+        Region(id: "DE", name: "Đức", locale: "de-DE", timezone: "Europe/Berlin"),
+        Region(id: "", name: "Mặc định của apksim", locale: nil, timezone: nil),
+    ]
+    public static let home = all[0]
+
+    public static func of(_ id: String) -> Region { all.first { $0.id == id } ?? home }
+}
+
+/// Everything the window shows.
+public struct Library: Sendable {
+    public var apps: [AppInfo]
+    public var devices: [DeviceProfile]
+    public var categories: [Category]
+    public var instances: [Instance]
+
+    public init(apps: [AppInfo] = [], devices: [DeviceProfile] = DeviceProfile.all, categories: [Category] = [],
+                instances: [Instance] = []) {
+        self.apps = apps
+        self.devices = devices
+        self.categories = categories
+        self.instances = instances
+    }
+}

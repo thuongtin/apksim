@@ -1,0 +1,27 @@
+# The instance manager
+
+`manager/` is a SwiftUI app for macOS that creates, opens, stops, deletes and organises saved instances. Its design,
+screens, measurements and limits are in [manager/docs/design.md](../../manager/docs/design.md) (in Vietnamese, as is the
+app). It is built from source (`manager/scripts/build-app.sh`); no release ships it.
+
+**It has no other way in than `apksim instance`** ([instances.md](../instances.md)). `Backend.swift` runs `events --stats`
+and reads its JSON lines, and runs `create --json`, `set`, `start`, `stop` and `delete` for the rest. So the command line and
+the window agree, quitting the manager leaves the instances running, and the `snapshot` line brings them back when it
+opens again. What the app keeps for itself is in its preferences: empty categories, saved filters, the layout.
+
+- `ManagerCore` is the logic, without a window: the query and its completions, the plan of a batch, the launch queue
+  (4 starting at once, 40 running, 400 MB each with 16 GB left to the Mac), reading the events. `swift test` covers it.
+- `ApksimManager` is the window. The table is an `NSTableView` and the grid an `NSCollectionView`, for 1,000 rows.
+- **An instance with a proxy does not open**, here or in `scripts/instance.py`: apksim has no `--proxy`, and it would
+  use the Mac's own connection. The day `--proxy` exists, both change together.
+- Cloning, snapshots, assigning a proxy: shown off, marked as not supported.
+
+**Checking it.** `--demo` fills it with made-up instances and starts nothing (its preferences are separate).
+`--behind` opens it under every other window, `--keys PIPE` takes keys from a named pipe (`KeyDriver.swift`) and `--bench`
+prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
+measures memory, CPU and first frames of N instances. `.github/workflows/manager.yml` runs the tests and the build when
+`manager/` changes; ci.yml starts no Mac runner for it.
+
+Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
+together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and
+opened again. Not checked: bringing an instance's window to the front, the queue on a Mac short of memory.

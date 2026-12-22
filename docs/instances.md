@@ -3,6 +3,8 @@
 An instance is an app with a device, an identity and data of its own, under an id that stays the same. It is opened,
 closed and opened again as the same phone. Several of one APK run at once without sharing anything.
 
+On a Mac, a checkout can also build a window for these commands: `manager/scripts/build-app.sh` prints the path of the app.
+
 ```bash
 apksim instance create app.apk --device galaxy-a56 --name "Test A"    # prints the id: i3f09c1d2ab
 apksim instance start i3f09c1d2ab        # a window on a Mac; --headless for none

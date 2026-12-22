@@ -1,0 +1,153 @@
+import Foundation
+import Testing
+@testable import ManagerCore
+
+@Suite struct PlanTests {
+    func spec(_ change: (inout BatchSpec) -> Void = { _ in }) -> BatchSpec {
+        var s = BatchSpec()
+        s.appID = "com.example.lotusshop"
+        s.deviceIDs = ["galaxy-s25", "galaxy-a56"]
+        s.count = 3
+        change(&s)
+        return s
+    }
+
+    func codes(_ plan: BatchPlan) -> Set<String> { Set((plan.issues + plan.rows.flatMap(\.issues)).map(\.code)) }
+
+    @Test func dealsOutDevicesAndNames() {
+        let plan = BatchPlan(spec { $0.pattern = "{app} {device} {n:03}" }, Fixture.library)
+        #expect(plan.rows.map(\.name) == ["Shop Sen Galaxy S25 001", "Shop Sen Galaxy A56 002", "Shop Sen Galaxy S25 003"])
+        #expect(plan.rows.map(\.deviceID) == ["galaxy-s25", "galaxy-a56", "galaxy-s25"])
+        #expect(plan.canCreate)
+    }
+
+    @Test func requestsAreWhatCreateTakes() throws {
+        let s = spec { ($0.count, $0.region, $0.category, $0.tags) = (2, .of("JP"), "Đào tạo", ["mới"]) }
+        let requests = BatchPlan(s, Fixture.library).requests(s, Fixture.library)
+        #expect(requests.count == 2)
+        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(requests[0])) as? [String: Any])
+        #expect(Set(json.keys) == ["apk", "name", "device", "locale", "timezone", "category", "tags"])
+        #expect(json["apk"] as? String == "/Demo/lotusshop.apk")
+        #expect(json["locale"] as? String == "ja-JP")
+        let plain = spec { $0.region = .of("") }
+        let bare = try JSONEncoder().encode(BatchPlan(plain, Fixture.library).requests(plain, Fixture.library)[0])
+        #expect(!String(decoding: bare, as: UTF8.self).contains("locale"))  // apksim's own default
+    }
+
+    @Test func namePatterns() {
+        func fill(_ p: String) -> String { NamePattern.fill(p, app: "A", device: "D", number: 7) }
+        #expect(fill("{app}-{n:03} {device}") == "A-007 D")
+        #expect(fill(" {n}  {other}") == "7 {other}")
+        #expect(!NamePattern.isNumbered("{app}"))
+    }
+
+    @Test func continuesAfterNamesAlreadyTaken() {
+        var library = Fixture.library
+        library.instances[0].name = "shop sen 1"
+        let plan = BatchPlan(spec { $0.pattern = "{app} {n}" }, library)
+        #expect(plan.rows.map(\.name) == ["Shop Sen 2", "Shop Sen 3", "Shop Sen 4"])
+    }
+
+    @Test func whatApksimWouldRefuseBlocks() {
+        let same = BatchPlan(spec { $0.pattern = "{app}" }, Fixture.library)
+        #expect(!same.canCreate)
+        #expect(codes(same).isSuperset(of: ["name-taken", "pattern"]))
+        #expect(codes(BatchPlan(spec { $0.count = 201 }, Fixture.library)) == ["count"])
+        #expect(codes(BatchPlan(spec { $0.pattern = String(repeating: "x", count: 121) + "{n}" }, Fixture.library)) == ["name-long"])
+        #expect(codes(BatchPlan(spec { $0.tags = (0..<33).map(String.init) }, Fixture.library)) == ["tags"])
+        #expect(BatchPlan(BatchSpec(), Fixture.library).rows.isEmpty)
+    }
+}
+
+@Suite struct QueueTests {
+    @Test func startsAFewAtATimeInOrder() {
+        var q = LaunchQueue()
+        q.enqueue(["a", "b", "c", "d", "e", "f", "a"])
+        #expect(q.next(freeMB: 90_000) == ["a", "b", "c", "d"])
+        #expect(q.next(freeMB: 90_000) == [])
+        q.started("b")
+        #expect(q.next(freeMB: 90_000) == ["e"])
+        q.ended("a")
+        q.ended("f")  // taken out while waiting
+        #expect(q.next(freeMB: 90_000) == [])
+        #expect(q.waiting.isEmpty)
+        #expect(q.running == ["b"])
+    }
+
+    @Test func stopsAtTheRunningLimitAndTheMemoryReserve() {
+        var q = LaunchQueue(running: Set((0..<39).map(String.init)))
+        q.enqueue(["a", "b"])
+        #expect(q.next(freeMB: 90_000) == ["a"])
+        var low = LaunchQueue()
+        low.enqueue(["a", "b", "c"])
+        #expect(low.next(freeMB: 16_900) == ["a", "b"])
+        #expect(low.next(freeMB: 16_900) == [])  // the two starting ones have that memory
+        #expect(low.next(freeMB: 1_000) == [])
+    }
+
+    @Test func adoptsWhatIsAlreadyOpen() {
+        var q = LaunchQueue()
+        q.enqueue(["a", "b", "c"])
+        #expect(q.next(freeMB: 17_200) == ["a", "b", "c"])
+        q.enqueue(["d", "e"])
+        // "a" is asked for and not shown yet, "b" has drawn, "c" ended unseen, "d" was opened by somebody else.
+        q.adopt(starting: [], running: ["b", "d", "z"], launching: ["a"])
+        #expect(q.starting == ["a"])
+        #expect(q.running == ["b", "d", "z"])
+        #expect(q.waiting == ["e"])
+    }
+}
+
+@Suite struct SampleTests {
+    @Test func isLargeRepeatableAndConsistent() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let a = SampleData.library(now: now), b = SampleData.library(now: now)
+        #expect(a.instances == b.instances)
+        #expect(a.instances.count >= 300)
+        let catalog = Catalog(a)
+        #expect(a.instances.allSatisfy { catalog.apps[$0.appID] != nil && catalog.devices[$0.deviceID] != nil })
+        #expect(a.instances.allSatisfy { ($0.state == .failed) == ($0.fault != nil) })
+        #expect(Set(a.instances.map(\.name)).count == a.instances.count)
+        #expect(Set(a.instances.map(\.identity.androidID)).count == a.instances.count)
+        // One with a proxy is never open, in the demo either.
+        #expect(a.instances.contains { $0.blocked })
+        #expect(a.instances.allSatisfy { $0.proxy == nil || ($0.blocked && $0.state == .stopped) })
+        #expect(catalog.proxies.values.allSatisfy { $0.host.hasSuffix(".example") })
+    }
+}
+
+@Suite struct DeviceTests {
+    /// The sizes are Device.java's and Fold.java's; the names are held to what `apksim instance` takes.
+    @Test func devicesAreTheOnesApksimTakes() throws {
+        var root = URL(filePath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        let script = try String(contentsOf: root.appending(path: "scripts/instance.py"), encoding: .utf8)
+        let list = try #require(script.firstMatch(of: /(?s)\nDEVICES = \((.*?)\)/)).1
+        let names = list.matches(of: /"([^"]+)"/).map { String($0.1) }
+        #expect(names.count > 10)
+        #expect(Set(names) == Set(DeviceProfile.all.map(\.id)))
+        #expect(DeviceProfile.all.count == names.count)
+        let most = try #require(script.firstMatch(of: /\nMAX_BATCH = (\d+)/)).1
+        #expect(Int(most) == BatchPlan.most)
+    }
+}
+
+@Suite struct LauncherTests {
+    let app = URL(filePath: "/src/apksim/manager/.build/ApksimManager.app")
+
+    @Test func looksInTheOrderSomebodyWouldExpect() {
+        func find(_ argument: String?, _ saved: String?, _ there: Set<String>) -> String? {
+            Launcher.find(argument: argument, saved: saved, app: app) { there.contains($0) }
+        }
+        let checkout = "/src/apksim/apksim", brew = "/opt/homebrew/bin/apksim"
+        #expect(find(nil, nil, [checkout, brew]) == checkout)
+        #expect(find(nil, "/other/apksim", ["/other/apksim", checkout]) == "/other/apksim")
+        #expect(find(nil, "/gone/apksim", [brew]) == brew)
+        #expect(find("/wrong", nil, [checkout]) == nil)  // asked for by name: no other instead
+    }
+
+    @Test func childrenFindHomebrew() {
+        #expect(Launcher.environment(["PATH": "/usr/bin:/usr/local/bin", "APKSIM_HOME": "/x"])
+                == ["PATH": "/usr/bin:/usr/local/bin:/opt/homebrew/bin", "APKSIM_HOME": "/x"])
+    }
+}

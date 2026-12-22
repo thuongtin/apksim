@@ -1,0 +1,107 @@
+import Foundation
+
+/// The same sequence for the same seed, so screenshots and tests see the same library.
+public struct SeededGenerator: RandomNumberGenerator, Sendable {
+    private var state: UInt64
+
+    public init(seed: UInt64) { state = seed }
+
+    public mutating func next() -> UInt64 {  // SplitMix64
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// An invented library for `--demo` and the tests: no real app, person or server.
+public enum SampleData {
+    public static let apps = [
+        ("com.example.lotusshop", "Shop Sen", "bag"), ("com.example.quickchat", "Quick Chat", "message"),
+        ("com.example.clipbox", "Clipbox", "play.rectangle"), ("com.example.foodrun", "Giao Cơm", "takeoutbag.and.cup.and.straw"),
+        ("com.example.ridenow", "Ride Now", "car"), ("com.example.pocketbank", "Pocket Bank", "creditcard"),
+        ("com.example.travelmap", "Travel Map", "map"), ("com.example.photolab", "Photo Lab", "camera"),
+        ("com.example.newsdaily", "Tin Sáng", "newspaper"), ("com.example.fitlog", "Fit Log", "figure.run"),
+        ("com.example.storekeeper", "Quản Kho", "shippingbox"), ("com.example.musicbar", "Music Bar", "music.note"),
+    ].map { AppInfo(id: $0, name: $1, apk: "/Demo/\($0.split(separator: ".").last!).apk", symbol: $2) }
+
+    public static let categories = ["Bản phát hành", "Bản thử", "Hồi quy", "Hiệu năng", "Trình diễn", "Đào tạo", "Lưu trữ"]
+    static let tags = ["smoke", "ưu tiên", "chờ xem lại", "đã kiểm", "màn hình lớn", "tiếng Việt", "tiếng Anh", "ngoại tuyến",
+                       "dữ liệu mẫu", "tạm dừng"]
+    private static let devices = ["phone", "galaxy-s25", "galaxy-a56", "galaxy-s25-ultra", "pixel-10-pro-fold", "tablet",
+                                  "galaxy-z-fold7", "galaxy-z-flip7", "galaxy-s25-plus", "tv"]
+
+    /// Instances as `apksim instance list` would answer with them.
+    public static func rows(count: Int = 340, seed: UInt64 = 7, now: Date = Date()) -> [Row] {
+        var rng = SeededGenerator(seed: seed)
+        var numbers: [String: Int] = [:]
+        return (0..<count).map { n in
+            // Squaring the roll gives a few apps and devices most of the instances, as in a real library.
+            func skewed(_ size: Int) -> Int {
+                let x = Double.random(in: 0..<1, using: &rng)
+                return Int(x * x * Double(size))
+            }
+            func roll(_ size: Int) -> Int { Int.random(in: 0..<size, using: &rng) }
+            let app = apps[skewed(apps.count)], device = devices[skewed(devices.count)]
+            numbers[app.id, default: 0] += 1
+            let new = NewInstance(
+                apk: app.apk, name: "\(app.name) \(String(format: "%03d", numbers[app.id]!))", device: device,
+                locale: "vi-VN", timezone: "Asia/Ho_Chi_Minh",
+                category: roll(100) < 88 ? categories[skewed(categories.count)] : nil,
+                tags: Array(tags.shuffled(using: &rng).prefix([0, 1, 1, 2, 2, 3].randomElement(using: &rng)!)))
+            var row = row(String(format: "i%010x", n + 1), new, package: app.id, now: now, using: &rng)
+            if roll(6) == 0 { row.details!.note = "Dùng dữ liệu mẫu số 2 khi kiểm lại." }
+            row.details!.created = now.timeIntervalSince1970 - 6_000_000
+            row.details!.opened = now.timeIntervalSince1970 - Double.random(in: 40_000...5_000_000, using: &rng)
+            // Documentation names only (RFC 2606). One that has a proxy is never open: apksim cannot use it yet.
+            if roll(100) < 12 {
+                row.details!.proxy = Proxy(scheme: n % 4 == 0 ? "http" : "socks5",
+                                           host: String(format: "px-%02d.proxy.example", 1 + roll(max(4, count / 12))),
+                                           port: n % 4 == 0 ? 8080 : 1080)
+                row.details!.blocked = "proxy"
+                return row
+            }
+            switch roll(1000) {
+            case 0..<85: run(&row, port: 50_000 + n, at: now.addingTimeInterval(-Double.random(in: 60...30_000, using: &rng)))
+            case 85..<105:
+                row.state = "failed"
+                row.details!.exit = Row.Exit(code: [10, 11, 134, 12].randomElement(using: &rng)!, reason: nil)
+            default: break
+            }
+            return row
+        }
+    }
+
+    /// A new, closed instance.
+    public static func row(_ id: String, _ new: NewInstance, package: String, now: Date = Date(),
+                           using rng: inout some RandomNumberGenerator) -> Row {
+        let hex = Array("0123456789abcdef"), letters = Array("0123456789ABCDEFGHJKLMNPRSTVWXYZ")
+        let identity = Identity(serial: "R" + String((0..<10).map { _ in letters.randomElement(using: &rng)! }),
+                                androidID: String((0..<16).map { _ in hex.randomElement(using: &rng)! }),
+                                locale: new.locale, timezone: new.timezone)
+        return Row(id: id, state: "stopped", details: Row.Details(
+            name: new.name, app: Row.App(package: package, apk: new.apk), device: new.device, identity: identity, slot: id,
+            category: new.category, tags: new.tags, note: "", created: now.timeIntervalSince1970, log: "", data: ""))
+    }
+
+    public static func run(_ row: inout Row, port: Int, at: Date = Date()) {
+        row.state = "running"
+        row.details!.port = port
+        row.details!.pid = port
+        row.details!.firstFrameMs = 380
+        row.details!.opened = at.timeIntervalSince1970
+        row.details!.exit = nil
+    }
+
+    public static func library(count: Int = 340, seed: UInt64 = 7, now: Date = Date()) -> Library {
+        var rng = SeededGenerator(seed: seed &+ 1)
+        let instances = rows(count: count, seed: seed, now: now).map { row in
+            var i = Instance(row)
+            i.dataMB = .random(in: 12...420, using: &rng)
+            i.memoryMB = i.state == .running ? .random(in: 180...620, using: &rng) : 0
+            return i
+        }
+        return Library(apps: apps, categories: categories.map(Category.init), instances: instances)
+    }
+}
