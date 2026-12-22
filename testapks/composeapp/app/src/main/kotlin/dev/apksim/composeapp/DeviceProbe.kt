@@ -97,6 +97,13 @@ object DeviceProbe {
       line("systemproperties", key, get.invoke(null, key))
       line("native", key, LoaderFixture.deviceFact("prop:$key"))
     }
+    // A device keeps its serial number from an app: refused, "unknown", and nothing in either way to its property.
+    line("serial", "getSerial", try { Build.getSerial() } catch (e: SecurityException) { "refused" })
+    @Suppress("DEPRECATION") line("serial", "field", Build.SERIAL)
+    for (key in listOf("ro.serialno", "ro.boot.serialno")) {
+      line("serial", "systemproperties.$key", get.invoke(null, key))
+      line("serial", "native.$key", LoaderFixture.deviceFact("prop:$key"))
+    }
     for (key in JAVA) line("java", key, System.getProperty(key))
     val security = context.getSystemService(SecurityStateManager::class.java).globalSecurityState
     line("security", "kernel", security.getString(SecurityStateManager.KEY_KERNEL_VERSION))
@@ -110,6 +117,8 @@ object DeviceProbe {
     line("proc", "cpus", File("/proc/cpuinfo").readLines().count { it.startsWith("processor") })
     line("proc", "parts", File("/proc/cpuinfo").readLines().filter { it.startsWith("CPU part") }
       .groupingBy { it.substringAfter(":").trim() }.eachCount().map { (part, n) -> "$n:$part" }.joinToString(","))
+    line("proc", "implementers", File("/proc/cpuinfo").readLines().filter { it.startsWith("CPU implementer") }
+      .map { it.substringAfter(":").trim() }.distinct().joinToString(","))
     line("proc", "memory.kb", File("/proc/meminfo").readLines().first().filter(Char::isDigit))
     line("sys", "cpu0.max.khz", try {
       File("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").readText().trim()

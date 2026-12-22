@@ -26,8 +26,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / "runtime/src/main/resources/dev/apksim/catalog"
 RELEASE = "17"
 SHARDS = 16
-# Launched by part 3: measured with a build of the running release, measured without one, and known from the catalogue alone.
-LAUNCHED = ["google/grizzly", "samsung/a16", "Lenovo/TB336FU"]
+# Launched by part 3: measured with a build of the running release, measured without one, known from the
+# catalogue alone (its battery, rate and panel assumed), and with a battery and a rate from its open Android build.
+LAUNCHED = ["google/grizzly", "samsung/a16", "Lenovo/TB336FU", "Xiaomi/fuxi"]
 # Of one build, or of one phone. A probe's serial numbers and the like never belong in the files.
 BUILD = {"ro.build.id", "ro.build.display.id", "ro.build.version.incremental", "ro.build.version.security_patch",
          "ro.build.fingerprint", "ro.build.date.utc", "ro.build.user", "ro.build.host", "ro.bootloader", "hw.kernel"}
@@ -65,7 +66,7 @@ def check(ok, what):
 
 
 def files():
-    keys, wrong, seventeen, records = {}, [], [], 0
+    keys, wrong, seventeen, records, figures = {}, [], [], 0, {}
     for i in range(SHARDS):
         rows = [line.split("\t") for line in (DATA / f"{i:02d}.tsv").read_text(encoding="utf-8").rstrip("\n").split("\n")]
         records += len(rows)
@@ -73,9 +74,15 @@ def files():
             wrong.append(f"{i:02d}.tsv is not sorted by code name")
         for r in rows:
             key = f"{r[1]}/{r[0]}"
-            if len(r) != 14 or sum(r[0].lower().encode()) % SHARDS != i or key in keys:
+            if len(r) != 15 or sum(r[0].lower().encode()) % SHARDS != i or key in keys:
                 wrong.append(f"{key}: {len(r)} columns, in {i:02d}.tsv")
                 continue
+            for f in r[14].split("|") if r[14] else ():
+                m = re.fullmatch(r"(hw\.battery\.mah|hw\.refresh\.hz|hw\.inches)=(\d+(?:\.\d+)?)@(lineageos|androidsdk)", f)
+                if m and float(m[2]) > 0:
+                    figures[m[1]] = figures.get(m[1], 0) + 1
+                else:
+                    wrong.append(f"{key}: {f}")
             facts = dict(f.split("=", 1) for f in r[13].split("|")) if r[13] else {}
             keys[key] = facts
             other = set(facts) - MODEL - (BUILD if facts.get("hw.android") == RELEASE else set())
@@ -93,6 +100,8 @@ def files():
     counts = (records, sum(bool(f) for f in keys.values()), len(seventeen))
     said = tuple(int(about[k]) for k in ("catalogue.records", "measured.devices", "measured.android17"))
     check(counts == said, f"they have the devices, measured ones and Android {RELEASE} builds about.tsv counts ({counts}, {said})")
+    said = {k: int(about[f"figures.{n}"]) for k, n in (("hw.battery.mah", "battery"), ("hw.refresh.hz", "refresh"), ("hw.inches", "inches"))}
+    check(figures == said, f"and its batteries, refresh rates and panel sizes ({figures}, {said})")
     lines = [line.split("\t") for line in (DATA / "groups.tsv").read_text().rstrip("\n").split("\n")]
     bad = [g for g in lines if len(g) != 5 or g[2] in BUILD]
     check(not bad, f"what is inferred for a chip or a brand is never of a build {bad or ''}")
@@ -136,12 +145,12 @@ def command(work):
         bare = find("SM-A165M", at=empty)
         show = {k: ask("show", k, "--json") for k in ("SM-A165M", "SM-A165F", "samsung/a16x", "samsung/a16x/SM-A166B", "GRIZZLY",
                                                        "google/grizzly", "xiaomi/ginkgo", "LENOVO/tb336fu", "qti/kalama", "galaxy-a56",
-                                                       "samsung/q7q", "samsung/q7q/SM-F966B", "samsung/q7q/SM-F966U", "google/angler", "Redmi/sweet",
+                                                       "samsung/q7q", "samsung/q7q/SM-F966B", "samsung/q7q/SM-F966U", "google/angler", "Redmi/sweet", "Xiaomi/fuxi", "google/shiba",
                                                        "made up/nobodys_one", *SCREENS)}
         bad = {k: ask("show", k) for k in ("sweet", "SAME-1", "samsung/a16/SM-NONE", "samsung/none", "NB-1")}
         bare_show = ask("show", "samsung/a16x", at=empty)
         wrong = {" ".join(a): ask(*a) for a in (("--form", "toaster"), ("--sdk", "x"), ("--brand",), ("--what",))}
-        stats = ask("stats", "--json")
+        stats, plain = ask("stats", "--json"), {k: ask("show", k) for k in ("Xiaomi/fuxi", "samsung/a16x")}
 
         check(keys(by["SM-A165M"]) == ["samsung/a16"], f"a device is found by its model code {keys(by['SM-A165M'])}")
         check({"samsung/a16", "samsung/a16x"} <= set(keys(by["samsung galaxy a16"])), "by its maker's and its own name")
@@ -195,6 +204,13 @@ def command(work):
               "a device never seen on Android 17 is said to be assumed there")
         check(shown["qti/kalama"]["name"] is None and shown["qti/kalama"]["soc"] is None and value(shown["qti/kalama"], "ro.soc.model")["value"] is None,
               "what a record does not say stays empty")
+        figure = lambda k: [(value(shown[k], f)["value"], value(shown[k], f).get("basis")) for f in ("hw.battery.mah", "hw.refresh.hz", "hw.inches")]
+        got = {k: figure(k) for k in ("Xiaomi/fuxi", "google/shiba", "samsung/a16x", "galaxy-a56")}
+        check(got["Xiaomi/fuxi"][:2] == [("4500", "configured"), ("120", "configured")] and got["Xiaomi/fuxi"][2][1] == "assumed"
+              and got["google/shiba"][2] == ("6.17", "published") and got["samsung/a16x"][:2] == [("4000", "assumed"), ("60", "assumed")]
+              and all(b == "published" for _, b in got["galaxy-a56"]), f"a battery, rate and panel size nobody gives is said to be assumed {got}")
+        text = {k: [l for l in f.result()[1].splitlines() if "not a figure of this device" in l] for k, f in plain.items()}
+        check([len(t) for t in text.values()] == [1, 3], f"and says so on its line {text}")
         sources = {k: {f["source"] for f in d["fields"]} - {s["key"] if isinstance(s, dict) else s for s in d["sources"]} for k, d in shown.items()}
         check(not any(sources.values()) and all(f["basis"] for d in shown.values() for f in d["fields"]), f"every value has a basis and a source {sources}")
 

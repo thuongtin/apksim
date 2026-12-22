@@ -54,7 +54,7 @@ open class ComposeApp : Application() {
     peerAtCreate = try { packageManager.getPackageInfo("dev.apksim.peer", 0); true } catch (e: Exception) { false }
     vibrateAtCreate = checkSelfPermission(Manifest.permission.VIBRATE)
     providerBeforeCreate = StartupProvider.created
-    // A device or emulator refuses an app without privileged access (SecurityException); apksim answers.
+    // An app without privileged access is refused (SecurityException).
     serialAtCreate = try { Build.getSerial() } catch (e: SecurityException) { null }
     cameraAnyAtCreate = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
     modelAtCreate = Build.MODEL

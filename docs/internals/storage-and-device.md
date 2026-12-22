@@ -206,7 +206,7 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   task, where a device keeps the entry until it is removed; none in Application.onCreate before the first activity; `moveTaskTo` and
   `requestWindowingLayer` never call back; `getRunningTasks` and `getRecentTasks` are still empty.
 - `ShadowSimBatteryManager`: the properties come from the sticky ACTION_BATTERY_CHANGED (`SystemBroadcasts.battery`: full, discharging, as before; now with its
-  icon, cycle count and charging status), so the two agree, also after a sticky broadcast a test sends. 4,000 mAh when full, or a named device's own; the current is negative while
+  icon, cycle count and charging status), so the two agree, also after a sticky broadcast a test sends. 4,000 mAh when full, or a named device's own (`DeviceProfile.batteryMah`, as `PowerProfile` gives); the current is negative while
   discharging. The energy counter stays `Long.MIN_VALUE`, as on the emulator.
 - `ShadowSimUiModeManager`: the mode type and night mode of the system's Configuration, so `--device tv` and `appearance dark` are seen; not the caller's
   resources, whose night mode AppCompat overrides. After `setNightMode` the app's own value stays until the next `appearance`, and no configuration follows from it (as

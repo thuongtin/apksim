@@ -12,3 +12,9 @@ measured.licence	Apache-2.0
 measured.probes	106
 measured.devices	83
 measured.android17	7
+figures.lineageos	https://github.com/LineageOS (android_device_*, the commit of each value in scripts/device-figures.tsv)
+figures.androidsdk	https://android.googlesource.com/platform/tools/base (sdklib)
+figures.licence	Apache-2.0
+figures.battery	524
+figures.refresh	157
+figures.inches	37

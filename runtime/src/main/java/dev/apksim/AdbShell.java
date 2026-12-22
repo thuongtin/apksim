@@ -610,8 +610,11 @@ final class AdbShell {
     p.put("ro.product.cpu.abilist64", HostOs.apkAbi());
     p.put("ro.build.characteristics", d.characteristics());
     p.put("ro.sf.lcd_density", String.valueOf(Math.round(d.density() * 160)));
-    p.put("ro.serialno", "apksim-" + AdbServer.port);
-    p.put("ro.boot.serialno", "apksim-" + AdbServer.port);
+    String serial = DeviceIdentity.serialIfKnown();  // an app cannot read it (ShadowSimBuild)
+    if (serial != null) {
+      p.put("ro.serialno", serial);
+      p.put("ro.boot.serialno", serial);
+    }
     p.put("ro.debuggable", "1");
     p.put("ro.secure", "0");
     p.put("ro.adb.secure", "0");

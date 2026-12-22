@@ -27,6 +27,7 @@ TABLE = os.path.join(ROOT, "runtime/src/main/resources/dev/apksim/devices.tsv")
 RELEASE = "17"
 BASES = {"published", "measured", "inferred", "unpublished"}
 FAILED = []
+NO_SERIAL = {f"{by}.{key}": "" for by in ("systemproperties", "native") for key in ("ro.serialno", "ro.boot.serialno")}
 
 # What libcore of Android 17 answers (java.lang.AndroidHardcodedSystemProperties, sun.misc.Version), whatever the device.
 JAVA = {
@@ -208,6 +209,9 @@ def differences(lines, stages, props):
                 same(f"{stage} Build {key}", build[key], value or "unknown")
             if stage == "activity":
                 same(f"getprop {key}", props.get(key, ""), value)
+        own = props.get("ro.serialno", "")
+        same(f"{stage} the shell's serial is a device's", bool(re.fullmatch("[A-Z0-9]{8,}", own)) and props.get("ro.boot.serialno") == own, True)
+        same(f"{stage} serial", surfaces.get("serial"), {"getSerial": "refused", "field": "unknown", **NO_SERIAL})
         groups = [g.split(":") for g in get("hw.cpus").split(",")]
         cpus = sum(int(g[0]) for g in groups if g[0])  # they may not be known
         for surface, key in (("runtime", "cpus"), ("native", "cpus"), ("native", "affinity"), ("proc", "cpus")):
@@ -220,6 +224,8 @@ def differences(lines, stages, props):
         if parts:
             same(f"{stage} /proc/cpuinfo's parts", s("proc", "parts"), ",".join(f"{n}:{p}" for p, n in parts.items()))
             same(f"{stage} cpu0's highest frequency", s("sys", "cpu0.max.khz"), groups[0][6])
+        # Those of the device's cores, or none when they were not found: never the host's.
+        same(f"{stage} /proc/cpuinfo's implementers", s("proc", "implementers"), ",".join(dict.fromkeys(g[1] for g in groups if len(g) > 1)))
         for surface in ("native", "proc", "activitymanager"):  # sysconf counts 16 KB pages
             same(f"{stage} {surface} memory", s(surface, "memory.kb"), get("hw.mem.kb"), 16)
         if get("hw.mem.advertised.mb"):
@@ -284,6 +290,7 @@ def main():
         printed = [d for d in names if devices[d]["ro.build.fingerprint"][0]]
         release = pool.submit(probe, o.apk, "--device", printed[0], "--build", "VERSION.RELEASE=18") if printed else None
         plain = pool.submit(probe, o.apk)
+        given_serial = pool.submit(probe, o.apk, "--serial", "R5CT20ABCDE")
         for d, r in results.items():
             wrong = r.result()
             check(not wrong, f"{d}: Build, SystemProperties, native code, getprop and the figures agree with devices.tsv")
@@ -308,8 +315,13 @@ def main():
         check(java and not wrong, f"and System.getProperty answers as ART does there too {wrong or ''}")
         said = stages["attach"].get("javaset", {}).get("jdk.debug")
         check(said == "the app's", f"and gives a property the app set before it asked for any ({said})")
-        said = stages["activity"].get("battery", {}).get("design.mah")
-        check(said == "2.0", f"and the battery is the template's of the framework ({said} mAh)")
+        said = stages["activity"].get("battery", {})
+        check(near(said.get("design.mah"), 4000, 0.5) and near(said.get("charge.uah"), 40000 * int(said.get("level", 0)), 1000),
+              f"and its battery is one of 4000 mAh in PowerProfile and in its charge ({said})")
+        stages, props, _ = given_serial.result()
+        said = [s.get("serial") for s in stages.values()]
+        check(props.get("ro.serialno") == props.get("ro.boot.serialno") == "R5CT20ABCDE" and
+              said == [{"getSerial": "refused", "field": "unknown", **NO_SERIAL}] * 3, f"--serial is the shell's, and refused to the app ({said})")
     sys.exit(1 if FAILED else 0)
 
 

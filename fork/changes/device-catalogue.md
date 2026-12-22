@@ -7,7 +7,7 @@
   - `--device BRAND/CODENAME` and `BRAND/CODENAME/MODEL` give the app that device, on the surfaces of
     `device-identity.md`; the names of `devices.tsv` and the generic ones work as before.
   - A value is measured, from the catalogue or inferred by a written rule, and `apksim devices show` says which. What is
-    not known has no value; a fingerprint is only ever one measured on the running Android release.
+    not known has no value, but for the battery and panel (`device-values.md`); a fingerprint is only ever one measured on the running Android release.
   - A device that cannot be run is found, with the reason.
   - `apksim devices --json` has `format` 1: fields are added, never renamed, because other tools read it.
   - A launch without such a name reads none of the catalogue's files; one with it reads one of the 16.

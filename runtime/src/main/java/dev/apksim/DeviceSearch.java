@@ -242,6 +242,11 @@ public final class DeviceSearch {
         ram, ram, !text(profile, "ro.build.fingerprint").isEmpty());
   }
 
+  /** Whether the battery, the rate or the size is the device's own, and not assumed. */
+  private static boolean figure(Row r, String key) {
+    return r.entry.figures().containsKey(key) || r.preset != null && !text(DeviceProfile.read().get(r.preset), key).isEmpty();
+  }
+
   private static String text(Map<String, DeviceProfile.Value> profile, String key) {
     DeviceProfile.Value v = profile.get(key);
     return v == null ? "" : v.value();
@@ -334,7 +339,8 @@ public final class DeviceSearch {
       if (!row.fingerprint && !e.onThisAndroid()) line(out, "", "not seen on Android 17, which apksim runs: that is assumed");
     }
     line(out, "the app is told", "");
-    profile.forEach((k, v) -> out.append(String.format("  %-34s %s  [%s, %s]%n", k, v.value().isEmpty() ? "-" : v.value(), v.basis(), v.source())));
+    profile.forEach((k, v) -> out.append(String.format("  %-34s %s  [%s]%n", k, v.value().isEmpty() ? "-" : v.value(),
+        v.basis().equals(DeviceCatalog.ASSUMED) ? "assumed: not a figure of this device" : v.basis() + ", " + v.source())));
     line(out, "sources", "");
     profile.values().stream().map(DeviceProfile.Value::source).distinct().filter(sources::containsKey)
         .forEach(s -> out.append(String.format("  %-34s %s%n", s, sources.get(s))));
@@ -372,7 +378,8 @@ public final class DeviceSearch {
     Map<String, Integer> brands = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     for (String d : new String[] {"preset", "measured", "catalogue", "name"}) data.put(d, 0);
     String[] names = {"name", "screen", "ram", "soc", "gpu", "abis", "sdks", "gles", "model code", "one model code", "seen on Android 17",
-        "processors", "heap limits", "board and hardware", "fingerprint", "processors, with the chip's", "heap limits, with the brand's"};
+        "processors", "heap limits", "board and hardware", "fingerprint", "processors, with the chip's", "heap limits, with the brand's",
+        "battery", "refresh rate", "panel size"};
     for (String n : names) fields.put(n, 0);
     int runnable = 0, catalogue = 0;
     List<String[]> cpus = new ArrayList<>(), heaps = new ArrayList<>();
@@ -393,7 +400,8 @@ public final class DeviceSearch {
           !e.sdks().isEmpty(), !e.gles().isEmpty(), !r.models.isEmpty(), r.models.size() == 1, e.onThisAndroid(), e.measured().containsKey("hw.cpus"),
           e.measured().containsKey("dalvik.vm.heapsize"), e.measured().containsKey("ro.hardware"), r.fingerprint,
           e.measured().containsKey("hw.cpus") || cpus.stream().anyMatch(g -> DeviceCatalog.inGroup(e, g)),
-          e.measured().containsKey("dalvik.vm.heapsize") || heaps.stream().anyMatch(g -> DeviceCatalog.inGroup(e, g))};
+          e.measured().containsKey("dalvik.vm.heapsize") || heaps.stream().anyMatch(g -> DeviceCatalog.inGroup(e, g)),
+          figure(r, "hw.battery.mah"), figure(r, "hw.refresh.hz"), figure(r, "hw.inches")};
       for (int i = 0; i < has.length; i++) if (has[i]) fields.merge(names[i], 1, Integer::sum);
     }
     Map<String, String> about = DeviceCatalog.about();

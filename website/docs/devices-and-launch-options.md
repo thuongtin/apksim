@@ -62,6 +62,8 @@ refresh rate (no more than `--max-fps`) are the device's too.
     `unknown` for it.
 - **Fingerprint:** only `pixel-10-pro-fold` has one, of Google's own Android 17 release. Samsung publishes none, so
     `Build.FINGERPRINT` is `unknown` on a Galaxy.
+- **Serial number:** as on a device with Android 10 or later, `Build.getSerial()` throws a `SecurityException` for an ordinary app and `Build.SERIAL` is
+    `unknown`. `adb shell getprop ro.serialno` has the serial.
 - **Your own values win:** `--build` and `--device-profile` replace any of them, for all the ways an app can ask.
 - **Test runs** (`--instrument`) take the screen of the named device and keep the default identity.
 - **It is not proof of a device:** graphics, sensors and camera are still apksim's, and nothing here answers Play Integrity
@@ -93,6 +95,9 @@ apksim --device samsung/a16/SM-A165F app.apk   # one model code of several
 
 - **What the app gets:** the device's screen, memory and names, and for the 83 devices somebody measured their processors, heap limits and
     board too. A value nobody published is left out, and `Build` says `unknown` for it.
+- **Battery, refresh rate and panel size:** hundreds of devices have their battery's (524) or refresh rate's (157) from an open Android build for them, and 37 their panel's size
+    from Google. Every other device gets a default of 4,000 mAh, 60 Hz and the size its density implies. `apksim devices show` marks those
+    `assumed: not a figure of this device`.
 - **Fingerprint:** seven Pixels have one, measured on Android 17, the version apksim runs. No other version's is used.
 - **Which run:** 14,701 phones and tablets with a 64-bit ARM processor. TVs, watches, cars and 32-bit devices are found, with the reason
     they do not run.
@@ -309,7 +314,7 @@ is allowed in `serve` catalog lines and URL adds, and in beam.
 
 | Option | Effect |
 |---|---|
-| `--serial VALUE` | `Build.getSerial()` and `Build.SERIAL`. By default 16 letters and digits, the same every launch of one data slot (and in test runs), not Robolectric's `unknown` |
+| `--serial VALUE` | The serial number: `ro.serialno` in `adb shell getprop`, and `Build.SERIAL` for an app that targets Android 8.1 or older. Other apps are refused it, as on a device. By default 16 letters and digits, the same every launch of one data slot (and in test runs) |
 | `--feature NAME[=false]` | A system feature that `PackageManager.hasSystemFeature` reports; `=false` takes one away. Repeatable |
 | `--camera off\|fake\|fake=IMAGE` | Simulated cameras, a back and a front one (default off) |
 | `--bluetooth on\|off` | The Bluetooth adapter at launch (default on, as an emulator boots) |

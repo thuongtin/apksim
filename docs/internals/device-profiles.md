@@ -20,7 +20,9 @@ value, basis, source`, tab-separated. A key is a system property (`ro.product.mo
 | `hw.kernel` | The kernel's release, only an Android 17 one |
 
 The basis says how a value is known: `published` (the maker says it), `measured` (read from a retail device),
-`inferred` (below), `unpublished` (looked for and not found, so there is no value). The source is one of the `@` lines at the top.
+`inferred` (below), `unpublished` (looked for and not found, so there is no value). Two more come from the catalogue only: `configured`
+(an open Android build for the device sets it) and `assumed` (apksim's own default, not a figure of the device; device-catalogue.md). The
+source is one of the `@` lines at the top.
 
 Rules, the first three of which `scripts/check-device-identity.py --table-only` checks:
 
@@ -63,7 +65,7 @@ not in it can come from); every other launch and every test run
 | `sysconf`, `sched_getaffinity`, `uname` | the bionic shim (`nativeSetDevice`) |
 | `/proc/cpuinfo`, `/proc/meminfo`, `/sys/devices/system/cpu` | `DevicePaths`, `devicepaths.c` |
 | xdpi, ydpi, refresh rate, the display's mode | `Device`, `ShadowSimDisplayManagerGlobal` |
-| `BatteryManager`, `PowerProfile.getBatteryCapacity` | `ShadowSimBatteryManager`, `ShadowSimPowerProfile` |
+| `BatteryManager`, `PowerProfile.getBatteryCapacity` | `ShadowSimBatteryManager`, `ShadowSimPowerProfile`, both from `DeviceProfile.batteryMah` |
 
 - **`--build` and `--device-profile` win**, in `DeviceIdentity.properties`, so for every surface at once. A `--build` that changes a part of
   the fingerprint takes the device's fingerprint away, unless it gives one: it names a build that is no longer the one described.
@@ -75,6 +77,24 @@ not in it can come from); every other launch and every test run
 - **The heap** is not made smaller. `maxMemory` is the device's `heapgrowthlimit` (`heapsize` with `android:largeHeap`), and an app is told
   it uses at most three quarters of it.
 - **The refresh rate** is the panel's highest, at most `--max-fps`.
+- **The battery** is one number however an app asks, in a launch without a device and in a test run too: 4,000 mAh there. `PowerProfile` said
+  2 mAh, the framework's template, while `BatteryManager` counted from 4,000.
+- **Processors whose parts are not known** have no implementer, variant, part or revision line in `/proc/cpuinfo`. It named Apple, the
+  Mac's (0x61). A launch without a device still does.
+- **xdpi and ydpi** are the density's own where the panel's size is only assumed.
+
+## The serial number
+
+An app gets what the phone service gives it on Android 10 and later (`ShadowSimBuild`, `TelephonyPermissions` in AOSP), with or without a
+device and in test runs: `Build.getSerial()` is the serial for an app that holds `READ_PRIVILEGED_PHONE_STATE`, "unknown" for one that targets
+less than 29 and holds `READ_PHONE_STATE`, and a `SecurityException` for every other. `Build.SERIAL` is the serial only for an app that
+targets less than 28, from Application.onCreate on: the data slot, which the default serial comes from, is taken just before that. `ro.serialno` and
+`ro.boot.serialno` read empty to the app, in Java and in native code.
+
+The shell sees it, as a device's does: `adb shell getprop ro.serialno` (`AdbShell`, `DeviceIdentity.serialIfKnown`; empty until the slot is taken). The
+manager and `apksim instance` have the instance's serial in `instance.json`, and adb and the Android CLI go by the address (`localhost:PORT`).
+
+Not here: the other ways an app may be let in (a device or profile owner, a carrier's app, the `READ_DEVICE_IDENTIFIERS` app op).
 - **Compose's lazy lists prefetch** on a named device, as on a phone: Compose turns that off when `Build.FINGERPRINT` is
   "robolectric" (`TestActivities.prefetchFingerprint`), which it still is without a device.
 
@@ -95,16 +115,18 @@ calls through reflection also give the JVM's.
 - Sensors: names and vendors are Goldfish's, the emulator's. No published list with every sensor's name was found.
 - A Galaxy's `FINGERPRINT`, `ID`, `DISPLAY`, `HOST`, `PRODUCT` and `BOOTLOADER` read "unknown", which some apps' emulator checks look for.
   Samsung publishes a build's incremental and patch level only. Its kernel's name is not published for Android 17 either: `6.6.0-apksim`.
-- `getprop`: `ro.debuggable`, `ro.secure`, `ro.adb.secure`, `service.adb.root` and the serial are apksim's, because its adb is a debuggable device's.
+- `getprop`: `ro.debuggable`, `ro.secure`, `ro.adb.secure`, `service.adb.root` and the serial are apksim's, because its adb is a debuggable device's (the app does not see the serial).
   `ro.product.<partition>.*` and `ro.opengles.version` are absent.
-- `pixel-10-pro-fold`: the processors' parts were not found, so `/proc/cpuinfo` has the host's implementer; its kernel's name ends in
+- `pixel-10-pro-fold`: the processors' parts were not found, so `/proc/cpuinfo` does not name them; its kernel's name ends in
   `-4k`, and pages here are 16 KB.
 - Densities are the presets' (420 and 450), where retail phones were measured at 450 and 480.
 
 ## What was checked
 
 `scripts/check-device-identity.py` (a quick check): every key of every device in attachBaseContext, onCreate and the first
-activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; a device without a profile. By hand on
+activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; a device without a profile; the serial, refused to the app and there in the
+shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the serial's rules for the two targets, and a build of the test app for 27 had
+`Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes
 that call the methods above and no other; flinging the test app's list, two interleaved runs, 118 fps on average, as without a
 device. Not checked: `Runtime.exec("getprop")` from an app, and the figures against a retail device in hand.

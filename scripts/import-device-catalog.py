@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Makes the device catalogue (runtime/src/main/resources/dev/apksim/catalog) from its two published sources.
+"""Makes the device catalogue (runtime/src/main/resources/dev/apksim/catalog) from its two published sources and a list.
 
   scripts/import-device-catalog.py [--from DIR] [--check]
 
 Both are pinned by commit and by the SHA-256 of what is read, so a run gives the same files each time. Without --from
 they are downloaded (about 12 MB, plus a clone of execubench); DIR holds checkouts named playcatalog and execubench.
---check compares with the files in the repository and writes nothing.
+--check compares with the files in the repository and writes nothing. The list is scripts/device-figures.tsv, batteries,
+refresh rates and panel sizes, each with the file it is from: device-figures.py makes and checks it.
 
 What each file and column is, and which value a launch takes: docs/internals/device-catalogue.md.
 Only the properties in PROPERTIES are read from a probe: serial numbers, SIM and boot digests are one phone's own.
@@ -23,6 +24,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "runtime/src/main/resources/dev/apksim/catalog"
 SHARDS = 16
+FIGURES = ROOT / "scripts/device-figures.tsv"
 
 PLAY_REPO = "hossain-khan/android-device-catalog-parser"
 PLAY_COMMIT = "96a2912f564bd6fbfc8b62a2c94e82b5b101989a"
@@ -184,6 +186,20 @@ def groups(records, measured):
     return lines
 
 
+def figures(records):
+    """The list's values by device, KEY=VALUE@SOURCE, and what about.tsv says of the list."""
+    out = collections.defaultdict(list)
+    lines = [line.split("\t") for line in FIGURES.read_text().splitlines()]
+    for brand, device, key, value, source, *_ in lines:
+        if (brand, device) not in records:
+            fail(f"{FIGURES.name} has {brand}/{device}, which the catalogue does not")
+        out[brand, device].append(f"{key}={value}@{source}")
+    count = collections.Counter(f[2] for f in lines)
+    return out, [("figures.lineageos", "https://github.com/LineageOS (android_device_*, the commit of each value in scripts/device-figures.tsv)"),
+                 ("figures.androidsdk", "https://android.googlesource.com/platform/tools/base (sdklib)"), ("figures.licence", "Apache-2.0"),
+                 ("figures.battery", count["hw.battery.mah"]), ("figures.refresh", count["hw.refresh.hz"]), ("figures.inches", count["hw.inches"])]
+
+
 def build(play, bench):
     records = {}
     for r in catalogue(play):
@@ -197,6 +213,7 @@ def build(play, bench):
     for key in measured:
         if key not in records:
             fail(f"a probe of {key}, which the catalogue does not have")
+    listed, about = figures(records)
     shards = [[] for _ in range(SHARDS)]
     for (brand, device), r in records.items():
         facts = measured.get((brand, device), {})
@@ -205,7 +222,7 @@ def build(play, bench):
                "-".join(x for x in ram.groups() if x) if ram else "", known(r["processorName"]), known(r["gpu"]),
                ",".join(r["screenSizes"]), ",".join(map(str, r["screenDensities"])), ",".join(r["abis"]),
                ",".join(map(str, r["sdkVersions"])), ",".join(r["openGlEsVersions"]),
-               "|".join(f"{k}={v}" for k, v in sorted(facts.items()))]
+               "|".join(f"{k}={v}" for k, v in sorted(facts.items())), "|".join(sorted(listed[brand, device]))]
         if any("\t" in c or "\n" in c for c in row):
             fail(f"a separator in {row}")
         # The same sum in DeviceCatalog.shard.
@@ -222,7 +239,7 @@ def build(play, bench):
         ("measured.date", PROBE_DATE), ("measured.source", f"https://github.com/{PROBE_REPO}"),
         ("measured.commit", PROBE_COMMIT), ("measured.sha256", PROBE_SHA), ("measured.licence", "Apache-2.0"),
         ("measured.probes", count), ("measured.devices", len(measured)),
-        ("measured.android17", sum(f["hw.android"] == RELEASE for f in measured.values()))])
+        ("measured.android17", sum(f["hw.android"] == RELEASE for f in measured.values()))] + about)
     return files
 
 

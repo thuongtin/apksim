@@ -30,6 +30,9 @@ import java.util.function.Function;
 public final class DeviceProfile {
   private static final String FILE = "/dev/apksim/devices.tsv";
 
+  /** The battery of a device whose own is not known, in mAh: every way to ask gives this one number. */
+  static final int BATTERY_MAH = 4000;
+
   /** Whose lines a device's fields come from, with how each is known: for the documentation's table and the check. */
   record Value(String value, String basis, String source) {}
 
@@ -143,7 +146,8 @@ public final class DeviceProfile {
 
   /**
    * The processors for native code, six numbers each: implementer, part, variant and revision, as /proc/cpuinfo gives
-   * them, and the least and highest frequency in kHz; an implementer of 0 when they were not found. Null without a profile.
+   * them, and the least and highest frequency in kHz; an implementer of 0 when they were not found, whose cpuinfo then
+   * names none. Null without a profile.
    */
   static long[] processorTable() {
     DeviceProfile p = current;
@@ -177,10 +181,10 @@ public final class DeviceProfile {
     return p == null ? otherwise : p.number("hw.mem.advertised.mb", p.number("hw.mem.kb", otherwise >> 10) >> 10) << 20;
   }
 
-  /** The battery's typical capacity in mAh, or [otherwise]. */
-  static int batteryMah(int otherwise) {
+  /** The battery's typical capacity in mAh, or {@link #BATTERY_MAH}. */
+  static int batteryMah() {
     DeviceProfile p = current;
-    return p == null ? otherwise : (int) p.number("hw.battery.mah", otherwise);
+    return p == null ? BATTERY_MAH : (int) p.number("hw.battery.mah", BATTERY_MAH);
   }
 
   /** The panel's highest refresh rate that apksim's frames keep up with (--max-fps), or [otherwise]. */
@@ -210,10 +214,10 @@ public final class DeviceProfile {
     if (!d.name().equals(p.device)) return 0;  // the `device` command put the app on another screen
     Fold.Spec fold = Fold.spec(d);
     if (fold != null) return fold.ppi(Fold.state() == Fold.State.CLOSED);
-    String inches = p.get("hw.inches");
-    if (inches == null || inches.isEmpty()) return 0;
+    Value size = p.values.get("hw.inches");
+    if (size == null || size.value.isEmpty() || size.basis.equals("assumed")) return 0;  // assumed is from the density
     Device panel = Device.named(p.device);  // whatever size the window was dragged to
-    return Math.hypot(panel.widthPx(), panel.heightPx()) / Double.parseDouble(inches);
+    return Math.hypot(panel.widthPx(), panel.heightPx()) / Double.parseDouble(size.value);
   }
 
   private static volatile boolean largeHeap;

@@ -6,14 +6,14 @@ from: `DeviceCatalog.device` sets `DeviceProfile.others`, once a launch names on
 `--device samsung/a16` is any of 25,418 real devices by brand and code name, beside the eight of `devices.tsv`, whose old names
 keep working. `scripts/import-device-catalog.py` writes them to `runtime/src/main/resources/dev/apksim/catalog/` from two pinned
 commits (both Apache 2.0): Google Play Console's device catalogue as hossain-khan/android-device-catalog-parser has it, and what
-execubench's probes read of 83 of those devices. The same commits give the same bytes; `--check` compares. No serial number, SIM or boot digest is
-read from a probe.
+execubench's probes read of 83 of those devices. Battery, refresh rate and panel size are in neither: they come from `scripts/device-figures.tsv` ("Battery and
+panel" below). The same commits and list give the same bytes; `--check` compares. No serial number, SIM or boot digest is read from a probe.
 
 | File | What |
 | --- | --- |
-| `00.tsv` to `15.tsv` | A device a line, in the file its code name's bytes add up to modulo 16, sorted: code name, brand, maker, name, kind, RAM (a range), chip, GPU, screens, densities, ABIs, SDKs, GLES versions, and `key=value\|...` measured |
+| `00.tsv` to `15.tsv` | A device a line, in the file its code name's bytes add up to modulo 16, sorted: code name, brand, maker, name, kind, RAM (a range), chip, GPU, screens, densities, ABIs, SDKs, GLES versions, `key=value\|...` measured, and `key=value@source\|...` of the battery and panel |
 | `groups.tsv` | What measured devices of one chip, or one brand, agree on, and how many they were |
-| `about.tsv` | The sources: date, commit, SHA-256, licence, counts |
+| `about.tsv` | The sources: date, commit, SHA-256, licence, counts (`figures.*`: the battery and panel ones) |
 
 A launch reads one of the 16 files, and only for a name that is no preset, kind or size; any other launch reads none. A code name (`grizzly`) or a model
 code alone also works when only one device has it. `DeviceCatalog` reads them,
@@ -30,7 +30,8 @@ Google's list (`supported_devices.csv`) has no licence, so it is not in the repo
 to `STATE/devices/models.zip`. A launch needs it for the model code (`SM-A165F`) of a device nobody measured, and says so when it is missing.
 
 **Which value a launch takes.** `apksim devices show samsung/a16` says of each value how it is known: `measured`, `catalogue`, `inferred`,
-or `unpublished` for one that is not there.
+`configured`, `published`, `assumed` ("assumed: not a figure of this device"), or `unpublished` for one that is not there. `--json` has the same words in
+`basis`.
 
 - Screen: the measured density, else the highest one listed, and the size with the most pixels. The catalogue lists sizes and densities apart, some
   of them of a display mode the device does not come in, or of another device, so (`Entry.screen`): a device that is also a preset has the preset's
@@ -46,8 +47,30 @@ or `unpublished` for one that is not there.
 - Processors: measured, or those of the measured devices with the same chip (1,876 devices with both), when these all agree. The catalogue's chip name is not
   used where devices that share it have different chips (it calls the Pixel 11's a Tensor G5). Heap limits: measured, or what all measured devices of the brand have.
 - `ro.build.type` and `ro.build.tags`: a retail phone's.
-- Not in either source, so left as they are without a device: refresh rate (60 Hz), panel size, battery and, without a build, the kernel's name. A catalogue
-  device that is also a preset has the preset's.
+- Battery, refresh rate and panel size: below. A catalogue device that is also a preset has the preset's.
+- The kernel's name without a build: `6.6.0-apksim`, as without a device.
+
+## Battery and panel
+
+`scripts/device-figures.tsv` has 718 values, each with the repository, commit and file it was read in and the file with its Apache 2.0 notice:
+
+| Value | Devices | From | Basis |
+| --- | --- | --- | --- |
+| Battery | 524 | `battery.capacity` in the `power_profile.xml` of LineageOS's tree for the device | `configured` |
+| Refresh rate | 157 | `config_defaultPeakRefreshRate` there, or in the common tree it builds on: the rate Android goes up to by default | `configured` |
+| Panel size | 37 | Google's SDK definitions of its own devices (`nexus.xml`) | `published` |
+
+`scripts/device-figures.py` makes the list from downloaded trees and `check` fetches every file again and compares. A value is taken only when the device's code name
+is that of the tree (or one the tree's build file names), the brand is the tree's, and the file or one beside it has the notice. Left out by hand: 19 batteries more
+than 6% away from what LineageOS's wiki says (`DISPUTED`), and five entries sold with 144 Hz whose tree sets less (`SLOWER`). Another panel can still do more than its
+tree sets.
+
+**Every other device gets one default**, marked `assumed`: 4,000 mAh, 60 Hz, and a panel as large as its density says (diagonal pixels / dpi), so xdpi and
+ydpi are the density's. These are for the app to get one answer however it asks, and are no device's figures.
+
+Turned down: LineageOS's wiki and stf-device-db (CC BY-SA: used to compare, not copied), the kernels' device trees (GPL), lists without a licence or whose data's
+origin is unclear, makers' and review sites' pages whose terms forbid collecting, and Wikidata (few devices, no code names). So the Xiaomi 13's 6.36 inches are on
+its maker's page and not here: it has 5.98, `assumed`.
 
 **What cannot be run** is still found, with the reason: a TV, watch, car, desktop or PC (their shells and input differ; use the generic kinds), an
 unknown kind, a device without `arm64-v8a`, or a screen outside the limits of `--device WxH`. A device never seen on Android 17 runs, and the launch notes that this is
@@ -71,10 +94,10 @@ What device-profiles.md lists, and:
 ## What was checked
 
 `scripts/check-device-catalog.py` (a quick check): the files, then `apksim devices` with a list of 20,011 made-up model codes; with `--apk`, as
-on a Mac in the quick checks, it also launches `google/grizzly`, `samsung/a16` and `Lenovo/TB336FU`, or the devices named, and compares every
+on a Mac in the quick checks, it also launches `google/grizzly`, `samsung/a16`, `Lenovo/TB336FU` and `Xiaomi/fuxi`, or the devices named, and compares every
 surface with `check-device-identity.py`'s code.
 
 By hand on 2026-12-22: AIDA64 on `google/grizzly` (Pixel 11
 Pro), `samsung/a56x/SM-A566B`, `Xiaomi/fuxi`, `google/tangorpro` and `Lenovo/TB336FU` shows the values of `apksim devices show`, the same after a hand-off to a standby (the first
 and third). Cold first frame of the test app, eight interleaved runs each: 1592 ms without a device, 1594 on `galaxy-a56`, 1574 to 1636 on three catalogue devices. The files add 3.5 MB to the jar. Of the
-14,701 that can be run, those named here were.
+14,701 that can be run, those named here were. `scripts/device-figures.py check` on the same day: all 718 values are in the 716 files at their commits, with the notice.

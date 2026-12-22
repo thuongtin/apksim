@@ -390,11 +390,18 @@ static size_t proc_text(int file, int java, char *o) {
       // What Linux says on this processor (in a VM: no part number), or the device's own names for it, with the features getauxval's HWCAP has (bionic.c open_auxv).
       for (int i = 0; i < proc_cpus && n < PROC_MAX - 512; i++) {
         static const long long HOST[CPU_FIELDS] = {0x61};
-        const long long *cpu = proc_cpu && proc_cpu[i][CPU_IMPLEMENTER] ? proc_cpu[i] : HOST;
+        const long long *cpu = proc_cpu ? proc_cpu[i] : HOST;
         n += snprintf(o + n, (size_t)(PROC_MAX - n),
             "processor\t: %d\nBogoMIPS\t: 48.00\nFeatures\t: fp asimd aes pmull sha1 sha2 crc32 atomics fphp asimdhp jscvt "
-            "fcma lrcpc sha3 asimddp sha512 asimdfhm dit\nCPU implementer\t: 0x%02llx\nCPU architecture: 8\nCPU variant\t: 0x%llx\n"
-            "CPU part\t: 0x%03llx\nCPU revision\t: %lld\n\n", i, cpu[CPU_IMPLEMENTER], cpu[CPU_VARIANT], cpu[CPU_PART], cpu[CPU_REVISION]);
+            "fcma lrcpc sha3 asimddp sha512 asimdfhm dit\n", i);
+        // A named device whose cores were not found leaves out the lines that name them: the host's maker is not theirs.
+        if (cpu[CPU_IMPLEMENTER]) n += snprintf(o + n, (size_t)(PROC_MAX - n), "CPU implementer\t: 0x%02llx\n", cpu[CPU_IMPLEMENTER]);
+        n += snprintf(o + n, (size_t)(PROC_MAX - n), "CPU architecture: 8\n");
+        if (cpu[CPU_IMPLEMENTER]) {
+          n += snprintf(o + n, (size_t)(PROC_MAX - n), "CPU variant\t: 0x%llx\nCPU part\t: 0x%03llx\nCPU revision\t: %lld\n",
+              cpu[CPU_VARIANT], cpu[CPU_PART], cpu[CPU_REVISION]);
+        }
+        n += snprintf(o + n, (size_t)(PROC_MAX - n), "\n");
       }
       break;
   }

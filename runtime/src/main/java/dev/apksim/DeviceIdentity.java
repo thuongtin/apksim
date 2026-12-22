@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import org.robolectric.shadows.ShadowBuild;
 import org.robolectric.shadows.ShadowSystemProperties;
 import org.robolectric.shadows.ShadowVMRuntime;
 import org.robolectric.util.ReflectionHelpers;
@@ -24,10 +23,12 @@ import org.robolectric.util.ReflectionHelpers;
  * (AdbShell), all from {@link #properties}. Then, just before Application.onCreate, in running instances and test runs
  * alike (ShadowSimInstrumentation.callApplicationOnCreate):
  * <ul>
- *   <li>its serial number, Build.getSerial() and Build.SERIAL ({@code --serial VALUE}, -Dapksim.serial). Robolectric
- *       answers "unknown", which a backend that checks a serial's format rejects, so by default it is 16 letters and
- *       digits derived from the data slot: the same each launch of one slot (one device), another for another slot
- *       (instance-1, serve-0), and the default slot's in test runs.</li>
+ *   <li>its serial number ({@code --serial VALUE}, -Dapksim.serial; by default 16 letters and digits derived from the data
+ *       slot: the same each launch of one slot (one device), another for another slot (instance-1, serve-0), and the default
+ *       slot's in test runs). adb's shell has it as ro.serialno. An app gets what a device gives one ({@link ShadowSimBuild}):
+ *       a SecurityException from Build.getSerial() without the privileged permission, and "unknown" in Build.SERIAL unless it
+ *       targets less than 28. For such an app the field is set here and not before attachBaseContext, because the slot is not
+ *       taken earlier.</li>
  *   <li>system features (SystemFeatures: a device's defaults for its kind, then {@code --feature NAME}, repeatable,
  *       -Dapksim.features=a,b; {@code NAME=false} takes one away): Robolectric's package manager has only a few, so
  *       an app that tells device variants apart by FEATURE_CAMERA_ANY always saw the camera-less one. Then the
@@ -164,9 +165,8 @@ final class DeviceIdentity {
 
   static void beforeApplicationOnCreate(Application app) {
     try {
-      String serial = serial();
-      ShadowBuild.setSerial(serial);
-      ReflectionHelpers.setStaticField(Build.class, "SERIAL", serial);
+      boolean before28 = CompatTable.targetSdk() > 0 && CompatTable.targetSdk() < Build.VERSION_CODES.P;
+      ReflectionHelpers.setStaticField(Build.class, "SERIAL", before28 ? serial() : Build.UNKNOWN);
       try {
         Sensors.beforeApplicationOnCreate(app);  // before SystemFeatures, which lists its features; a failure here skips only the sensors
       } catch (RuntimeException e) {
@@ -207,6 +207,11 @@ final class DeviceIdentity {
     if (s != null && !s.isEmpty()) return s;
     // Storage, not Host: a standby's warm-up comes here too, and Host's statics must wait for the launch's properties.
     return defaultSerial(TestActivities.testRun() ? null : Storage.heldSlot());
+  }
+
+  /** {@link #serial}, or null while it depends on a data slot this instance has not taken yet (adb answers before that). */
+  static String serialIfKnown() {
+    return System.getProperty("apksim.serial", "").isEmpty() && !TestActivities.testRun() && Storage.heldSlot() == null ? null : serial();
   }
 
   /**

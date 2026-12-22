@@ -6,6 +6,8 @@
 # marked inferred makes every line it takes inferred for that device.
 # basis: published (the maker says it), measured (read from a retail device), inferred (from the source and the note
 # in device-profiles.md), unpublished (looked for and not found: no value, the app reads "unknown" or nothing).
+# The catalogue's devices (DeviceCatalog) also have configured (an open Android build for the device sets it) and assumed
+# (apksim's own default, not a figure of the device); neither is for this file.
 # A value is never made up, and a fingerprint is only ever a whole Android 17 build's own.
 @ota-rango	https://dl.google.com/dl/android/aosp/rango-ota-cp2a.260605.012-a920c8dd.zip (Google, developers.google.com/android/ota: vendor/build.prop, the kernel's version string)
 @spec-rango	https://store.google.com/product/pixel_10_pro_fold_specs
@@ -24,6 +26,9 @@
 @notes-s25-ultra	https://doc.samsungmobile.com/SM-S938B/032404250224/eng.html
 @notes-fold7	https://doc.samsungmobile.com/SM-F966B/034396250731/eng.html
 @notes-flip7	https://doc.samsungmobile.com/SM-F766B/034395250731/eng.html
+@lineageos	https://github.com/LineageOS (Apache-2.0; the device's own tree, android_device_*: power_profile.xml and config_defaultPeakRefreshRate, the rate it goes up to by default; the file and commit of each value: scripts/device-figures.tsv)
+@androidsdk	https://android.googlesource.com/platform/tools/base/+/cccf1d3ddfff6799912de45ad2e4c54cfffe210c/sdklib/src/main/resources/com/android/sdklib/devices/nexus.xml (Apache-2.0; Google's definitions of its own devices)
+@apksim	apksim's own default, the same for every device whose figure was not found: not a figure of the device
 
 # Pixel 10 Pro Fold: all but the last lines from the vendor image of Google's own Android 17 release.
 pixel-10-pro-fold	ro.product.brand	google	published	ota-rango

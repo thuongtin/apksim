@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -126,6 +127,20 @@ class Target28Test {
   fun theApkTargetsWhatTheBuildAskedFor() {
     assumeTrue("needs -Papksim.targetSdk", expected != null)
     assertEquals(expected, target)
+  }
+
+  /**
+   * Build.getSerial() (apksim's ShadowSimBuild) for a target below 29: refused without READ_PHONE_STATE, "unknown" with
+   * it. Only a target below 28 has the serial in Build.SERIAL.
+   */
+  @Test
+  @Suppress("DEPRECATION")
+  fun theSerialIsUnknownWithThePhonePermission() {
+    at(28)
+    if (!grant(Manifest.permission.READ_PHONE_STATE)) assertThrows(SecurityException::class.java) { Build.getSerial() }
+    assertEquals(Build.UNKNOWN, Build.SERIAL)
+    instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.READ_PHONE_STATE)
+    assertEquals(Build.UNKNOWN, Build.getSerial())
   }
 
   /**

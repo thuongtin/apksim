@@ -42,13 +42,23 @@ final class DeviceCatalog {
   static final String PLAY = "playcatalog";
   static final String PROBE = "execubench";
   static final String MODELS = "play";
+  /** An open Android build for the device sets it (LineageOS's device tree). */
+  static final String CONFIGURED = "configured";
+  /** Google's SDK definitions of its own devices. */
+  static final String SDK_DEFINITIONS = "androidsdk";
+  /** apksim's own default, because no source has the device's: a value every surface agrees on, and not a figure of the device. */
+  static final String ASSUMED = "assumed";
+  private static final String APKSIM = "apksim";
 
   record Screen(int width, int height, int dpi) {}
 
-  /** One device; lists are empty and strings "" where the catalogue says nothing. RAM is in MB of 10^6 bytes, 0 unknown. */
+  /**
+   * One device; lists are empty and strings "" where the catalogue says nothing. RAM is in MB of 10^6 bytes, 0 unknown.
+   * {@code figures}: battery, refresh rate and panel size, where scripts/device-figures.tsv has them.
+   */
   record Entry(String brand, String device, String manufacturer, String name, String form, int ramMin, int ramMax,
       String soc, String gpu, List<String> sizes, List<Integer> dpis, List<String> abis, List<Integer> sdks,
-      List<String> gles, Map<String, String> measured) {
+      List<String> gles, Map<String, String> measured, Map<String, DeviceProfile.Value> figures) {
     String key() {
       return brand + "/" + device;
     }
@@ -195,8 +205,16 @@ final class DeviceCatalog {
     if (!f[13].isEmpty()) {
       for (String kv : f[13].split("\\|")) measured.put(kv.substring(0, kv.indexOf('=')), kv.substring(kv.indexOf('=') + 1));
     }
+    Map<String, DeviceProfile.Value> figures = new LinkedHashMap<>();
+    if (!f[14].isEmpty()) {
+      for (String kv : f[14].split("\\|")) {
+        int eq = kv.indexOf('='), at = kv.lastIndexOf('@');
+        String source = kv.substring(at + 1);
+        put(figures, kv.substring(0, eq), kv.substring(eq + 1, at), source.equals(SDK_DEFINITIONS) ? "published" : CONFIGURED, source);
+      }
+    }
     return new Entry(f[1], f[0], f[2], f[3], f[4], ram[0], ram[1], f[6], f[7], list(f[8]), ints(f[9]), list(f[10]), ints(f[11]),
-        list(f[12]), measured);
+        list(f[12]), measured, figures);
   }
 
   private static List<String> list(String s) {
@@ -467,6 +485,8 @@ final class DeviceCatalog {
     // The low end: MemTotal of the smallest version, which devices of the same name have at least.
     if (e.ramMin > 0) put(out, "hw.mem.kb", String.valueOf(e.ramMin * 1000000L >> 10), CATALOGUE, PLAY);
     for (String[] f : groups()) if (inGroup(e, f)) put(out, f[2], f[3], "inferred", PROBE);
+    assumed(e, out);
+    out.putAll(e.figures);
     // What the maker says of a device that is also a preset, whichever of its models it is.
     String preset = preset(e);
     if (preset != null) {
@@ -482,6 +502,18 @@ final class DeviceCatalog {
       put(out, "ro.product.model", c.model, "published", MODELS);
     }
     return out;
+  }
+
+  /**
+   * What an app is told of the battery and the panel where nobody's figure was found: one value for all such devices, so that
+   * every way to ask gives the same, and marked as no figure of the device's. The panel is as large as its density says,
+   * so its pixels per inch are the density's own.
+   */
+  private static void assumed(Entry e, Map<String, DeviceProfile.Value> out) {
+    put(out, "hw.battery.mah", String.valueOf(DeviceProfile.BATTERY_MAH), ASSUMED, APKSIM);
+    put(out, "hw.refresh.hz", "60", ASSUMED, APKSIM);
+    Screen s = e.screen(preset(e));
+    if (s != null) put(out, "hw.inches", String.format(Locale.ROOT, "%.2f", Math.hypot(s.width, s.height) / s.dpi), ASSUMED, APKSIM);
   }
 
   /** groups.tsv: soc, brand or all; which one; a key; its value; how many measured devices have it. */
