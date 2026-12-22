@@ -105,7 +105,8 @@ The control command `google-account` answers the chooser from a script: `status`
 - On macOS the sandbox closes that file to every launch without the option, and to one with it that uses a slot of
   another name: it cannot be read, written, deleted, renamed, linked or copied, and no slot's device folder, nor a
   folder above it, can be renamed or cloned. A launch with the option can read, change and delete the accounts of slots
-  of the same name of your other apps (each app's first slot is `default`). `--no-sandbox` and Linux have none of these limits.
+  of the same name of your other apps (each app's first slot is `default`; with `--data-slot NAME` it is that name alone). `--no-sandbox` and Linux have
+  none of these limits.
 - `--fresh` with the option deletes the accounts. Without it, the launch may not touch the file, so it leaves a mark, and
   the accounts are deleted the next time a launch of that slot with the option looks for them. Until then the token stays
   on disk; `google-account remove EMAIL` first, or deleting the file yourself, removes it at once.
@@ -173,3 +174,6 @@ button, and see the app signed in. If Google's page refuses the browser, that is
 
 Known limits: a rotation while the sign-in is open ends it. Play services libraries of the 8.x versions speak an older protocol
 and get an error. The option starts a full launch (no warm standby) and is not for `apksim serve`, `beam` or `mcp`.
+`apksim instance start` has no way to pass it: `apksim --data-slot ID --google-sign-in FILE app.apk` signs in with a
+[saved instance](instances.md)'s data, but without its device and identity unless you give those options too. `apksim
+instance delete` deletes the accounts with the data.

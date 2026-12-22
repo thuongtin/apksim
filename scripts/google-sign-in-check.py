@@ -4,8 +4,8 @@ client libraries, against a local OpenID provider with made-up people. Nothing h
 
   scripts/google-sign-in-check.py [--keep DIR]    # DIR keeps the logs and the state folder
 
-Five instances at once, about 20 s: two of one app with an account each, one whose server takes another client's tokens,
-one with Google Maps, and one without the option. Needs the Android SDK the first time (the fixture's APK), and `apksim browser install` for the
+Up to five instances at once, about 20 s: two of one app with an account each, one whose server takes another client's
+tokens, one with Google Maps, one in a named slot, and one without the option. Needs the Android SDK the first time (the fixture's APK), and `apksim browser install` for the
 one sign-in through the instance's own browser, which is skipped without it.
 """
 import concurrent.futures
@@ -64,11 +64,11 @@ class Idp:
 class Instance:
     all = []
 
-    def __init__(self, tmp, name, slots, *args, apk=APK):
+    def __init__(self, tmp, name, slots, *args, apk=APK, option="--data-slots"):
         Instance.all.append(self)
         self.name, self.at, self.checks = name, 0, 0
         self.log = tmp / f"{name}.log"
-        self.proc = subprocess.Popen([str(ROOT / "apksim"), "--headless", "--control", "auto", "--timeout", "170", "--data-slots", slots, *args, str(apk)],
+        self.proc = subprocess.Popen([str(ROOT / "apksim"), "--headless", "--control", "auto", "--timeout", "170", option, slots, *args, str(apk)],
                                      stdout=self.log.open("w"), stderr=subprocess.STDOUT,
                                      env={**os.environ, "APKSIM_HOME": str(tmp / "state"), "APKSIM_CONFIG_DIR": str(tmp), "APKSIM_STANDBY": "0"})
         self.port = int(self.wait(r"control port (\d+)", 90)[1])
@@ -377,6 +377,19 @@ def failures(tmp, idp):
     return i
 
 
+def named(tmp, idp):
+    """One named slot, as a saved instance has (--data-slot): its sandbox lets it keep its own accounts."""
+    for name in ("named", "named-again"):
+        i = Instance(tmp, name, "work", "--google-sign-in", str(idp.config), option="--data-slot")
+        i.configure(server=DESKTOP, backend=idp.base)
+        if name == "named":
+            i.add("LEGACY", "dave", r"^OK email=dave@example\.com .*idToken=true")
+            i.quit()
+    assert i.slot().name == "work" and "dave@" in i.accounts_file().read_text(), i.slot()
+    i.expect("SILENT", r"^OK email=dave@example\.com .*idToken=true")
+    return i
+
+
 def without(tmp, idp):
     """No option: the fixture gets a phone without Play services, and cannot read what the others keep."""
     i = Instance(tmp, "without", "without")
@@ -419,13 +432,13 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             first = without(tmp, idp)  # translates the app's classes once, for all of them
             jobs = [pool.submit(person, tmp, idp, "alice", "bob"), pool.submit(person, tmp, idp, "bob", "alice"), pool.submit(failures, tmp, web),
-                    pool.submit(maps, tmp, idp)]
-            alice, bob, last, mapped = [j.result() for j in jobs]
+                    pool.submit(maps, tmp, idp), pool.submit(named, tmp, idp)]
+            alice, bob, last, mapped, saved = [j.result() for j in jobs]
             f = alice.accounts_file()
             first.configure(file=str(f))
             first.expect("READ", "^ERR FileNotFoundException.*not permitted")
             again = [pool.submit(after, tmp, idp, alice, "alice", "bob"), pool.submit(after, tmp, idp, bob, "bob", "alice")]
-            for i in [first, last, mapped] + [j.result() for j in again]:
+            for i in [first, last, mapped, saved] + [j.result() for j in again]:
                 i.quit()
         secret = re.compile(r"eyJ[\w-]{10}|test-(refresh|access|secret|firebase)|code_challenge|[?&](code|state)=")
         for i in Instance.all:

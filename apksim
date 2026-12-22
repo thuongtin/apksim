@@ -1535,6 +1535,7 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     for e in "${EXTRA[@]}"; do
       case "$e" in
         -Dapksim.dataSlots=*) SLOT_NAMES="${e#*=}-[0-9]+" ;;
+        -Dapksim.dataSlot=*) SLOT_NAMES="${e#*=}" ;;
         *) continue ;;
       esac
       [[ "${e#*=}" =~ ^[a-z0-9-]+$ ]] || SLOT_NAMES="none"

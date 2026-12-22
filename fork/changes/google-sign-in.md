@@ -16,7 +16,8 @@
   - The accounts file (`apksim-google-accounts.json` in the slot's device folder) has mode 0600. It is not in a slot
     archive, a flight recorder checkpoint or a crawl's copy of a slot. In the macOS sandbox an app launched without the
     option, or with it on a slot of another name, cannot read, write, rename or delete it, nor move or clone a folder
-    above it. Slots of the same name of other packages are open to a launch with the option.
+    above it. Slots of the same name of other packages are open to a launch with the option. `--data-slot NAME` opens
+    that name alone, so a saved instance's accounts are its own.
   - `--fresh` forgets the accounts: at once with the option, else when a launch with the option next asks for them.
   - No token, code, secret or sign-in address goes to the log.
 - Touches:
@@ -56,7 +57,7 @@
     - `testapks/google-signin-fixture`: an app with Google's own client libraries, and a local OpenID provider
     - `docs/google-sign-in.md`
 - Proof: on a Mac, after `scripts/build.sh`, `scripts/build-native.sh`, `scripts/train.sh` and
-  `./apksim browser install`. The first says "108 answers as expected"; nothing in it reaches Google:
+  `./apksim browser install`. The first says "110 answers as expected"; nothing in it reaches Google:
 
   ```bash
   python3 scripts/google-sign-in-check.py
@@ -64,10 +65,11 @@
   scripts/external-binders-check.sh
   ```
 - On upstream sync: in the launcher keep the `apksim-google-accounts.json` rules after the rule that allows the state
-  folder, keep an allow naming the same operation as the deny it undoes, and allow none by the file's name alone. A new
-  way upstream copies, packs or clears a slot (`rg -n '\.device' runtime/src apksim scripts`) must leave the accounts
+  folder, keep an allow naming the same operation as the deny it undoes, and allow none by the file's name alone. An option
+  that picks the slot another way needs its case in `SLOT_NAMES` there, or the launch is refused its own accounts and
+  given `default`'s. A new way upstream copies, packs or clears a slot (`rg -n '\.device' runtime/src apksim scripts`) must leave the accounts
   out. `SafeParcels` and `GmsSignInBinders` follow the wire format of the client libraries in the fixture, so a newer
   library needs the proof again. Drop this change when upstream signs in with the user's own client and the first proof
   passes on it.
 - Depends on: `credential-manager-answers.md` (the answers without a provider), `instance-browser.md` (Google's page
-  opens in the instance's browser)
+  opens in the instance's browser), `device-pixels-and-named-slot.md` (`--data-slot`, whose accounts the sandbox opens)

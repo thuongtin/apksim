@@ -178,6 +178,13 @@ accounts
 out="$(APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="cd \"$SLOTS/mine-0.device\" && if cat $GA >/dev/null && echo new > $GA.1.tmp && mv $GA.1.tmp $GA && rm $GA && cat \"$HOME/client.json\"; then echo wrote; else echo refused; fi" \
   "$CO/apksim" --data-slots mine --google-sign-in "$HOME/client.json" "$T/app.apk" 2>&1 || true)"
 check "with --google-sign-in: its own slot's accounts are kept" "$out" "wrote"
+# --data-slot names one slot (a saved instance's, docs/instances.md): that one's, and none whose name only begins or ends with it.
+for s in one one-0 a-one default; do mkdir -p "$SLOTS/$s.device"; echo token > "$SLOTS/$s.device/$GA"; done
+out="$(APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="cd \"$SLOTS\"; for s in one one-0 a-one default; do
+    if ( cat \$s.device/$GA && echo new > \$s.device/$GA.1.tmp && mv \$s.device/$GA.1.tmp \$s.device/$GA ) >/dev/null 2>&1; then echo \"[\$s] wrote\"; else echo \"[\$s] refused\"; fi; done" \
+  "$CO/apksim" --data-slot one --google-sign-in "$HOME/client.json" "$T/app.apk" 2>&1 || true)"
+check "with --google-sign-in and --data-slot: that slot's accounts are kept" "$out" "[one] wrote"
+for s in one-0 a-one default; do check "with --google-sign-in and --data-slot: not another's, $s" "$out" "[$s] refused"; done
 rm -rf "$CO/work/cache"
 out="$(inside "$CO" \
   cache ": > \"$CO/work/cache-probe\"" \
