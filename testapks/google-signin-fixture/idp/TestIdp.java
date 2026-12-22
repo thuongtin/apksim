@@ -36,7 +36,7 @@ public final class TestIdp {
   private static KeyPair key;
   private static String issuer, client;
   private static String[] redirects;
-  /** /test/mode?m=: ok, badsig, wrongaud, down. */
+  /** /test/mode?m=: ok, badsig, wrongaud, down, or what revoking gets: busy, refused. */
   private static volatile String mode = "ok";
   private static volatile String always;
   private static volatile int refreshes;
@@ -74,7 +74,12 @@ public final class TestIdp {
         }
         case "/authorize" -> authorize(x, q);
         case "/token" -> token(x, q);
-        case "/revoke" -> json(x, refresh.remove(String.valueOf(q.get("token"))) == null ? 400 : 200, "{}");
+        case "/revoke" -> {
+          if (mode.equals("busy")) json(x, 429, "{\"error\":\"rate_limit_exceeded\"}");
+          else if (mode.equals("refused")) json(x, 400, "{\"error\":\"invalid_request\"}");
+          else if (refresh.remove(String.valueOf(q.get("token"))) == null) json(x, 400, "{\"error\":\"invalid_token\"}");
+          else json(x, 200, "{}");
+        }
         case "/backend/verify" -> {
           String email = verified(q.get("id_token"), q.get("audience"));
           answer(x, email == null ? 401 : 200, "text/plain", email == null ? "refused" : "ok:" + email);

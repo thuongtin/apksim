@@ -336,6 +336,16 @@ def failures(tmp, idp):
     i.choose("carol")
     i.browse("carol")
     i.result("CREDMAN", n, token("carol"))
+    # Revoked only when the provider says so, or no longer knows the token: else the account stays, to try again with.
+    for mode, want in (("busy", r"ApiException\(7\)"), ("refused", r"ApiException\(12500\)")):
+        idp.test("mode", m=mode)
+        i.expect("REVOKE", want)
+        assert i.send("google-account list") == "carol@example.com"
+    idp.test("mode", m="ok")
+    idp.test("forget")
+    i.expect("REVOKE", "^OK")
+    assert i.send("google-account list") == "none"
+    i.add("CREDMAN", "carol", token("carol"))
     if subprocess.run([str(ROOT / "work/runtime/apksim-browser"), "status"], capture_output=True, text=True).stdout.strip() == "installed":
         idp.test("as", who="erin")  # the provider's page answers by itself: no click
         n = i.press("CREDMAN")

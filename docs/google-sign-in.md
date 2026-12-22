@@ -118,7 +118,8 @@ The control command `google-account` answers the chooser from a script: `status`
   phone.
 
 `google-account remove EMAIL` forgets an account here. To take the permission back at Google, use the app's `revokeAccess` or
-[your Google account's connections](https://myaccount.google.com/connections).
+[your Google account's connections](https://myaccount.google.com/connections). When Google does not take it back (no
+network, too many requests, a refusal), `revokeAccess` fails and the account stays here, so the app can try again.
 
 ## Whose token
 

@@ -144,11 +144,22 @@ final class GoogleOAuth {
     return signedIn(answer, null, hostedDomain, account);
   }
 
-  /** Takes back what the person allowed; a token Google no longer knows is as good as revoked. */
+  /**
+   * Takes back what the person allowed; a token Google no longer knows is as good as revoked. Any other answer fails, so
+   * that the caller keeps the token to try again with.
+   */
   void revoke(Account account) throws Failed {
     if (account.refreshToken() == null) return;
     Answer a = post(endpoint("revocation_endpoint"), Map.of("token", account.refreshToken()));
-    if (a.status() >= 500) throw new Failed(Why.NETWORK, "revoking: HTTP " + a.status());
+    if (a.status() == 200) return;
+    String error = word(a.json().optString("error", "no reason"));
+    if (a.status() == 400 && error.equals("invalid_token")) return;
+    throw new Failed(isPassing(a) ? Why.NETWORK : Why.REFUSED, "revoking: HTTP " + a.status() + ", " + error);
+  }
+
+  /** Whether the same request may get another answer later. */
+  private static boolean isPassing(Answer a) {
+    return a.status() >= 500 || a.status() == 429;
   }
 
   private Map<String, String> client() {
@@ -163,7 +174,7 @@ final class GoogleOAuth {
     JSONObject j = a.json();
     if (a.status() == 200) return j;
     String error = word(j.optString("error", "no reason"));
-    if (a.status() >= 500 || a.status() == 429) throw new Failed(Why.NETWORK, "HTTP " + a.status() + ", " + error);
+    if (isPassing(a)) throw new Failed(Why.NETWORK, "HTTP " + a.status() + ", " + error);
     throw new Failed(error.equals("invalid_grant") ? Why.SIGN_IN_AGAIN : Why.REFUSED, "HTTP " + a.status() + ", " + error);
   }
 

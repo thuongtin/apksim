@@ -18,6 +18,7 @@
     option, or with it on a slot of another name, cannot read, write, rename or delete it, nor move or clone a folder
     above it. Slots of the same name of other packages are open to a launch with the option. `--data-slot NAME` opens
     that name alone, so a saved instance's accounts are its own.
+  - `revokeAccess` forgets the account only when the provider took the permission back or no longer knows the token.
   - `--fresh` forgets the accounts: at once with the option, else when a launch with the option next asks for them.
   - No token, code, secret or sign-in address goes to the log.
 - Touches:
@@ -57,7 +58,7 @@
     - `testapks/google-signin-fixture`: an app with Google's own client libraries, and a local OpenID provider
     - `docs/google-sign-in.md`
 - Proof: on a Mac, after `scripts/build.sh`, `scripts/build-native.sh`, `scripts/train.sh` and
-  `./apksim browser install`. The first says "110 answers as expected"; nothing in it reaches Google:
+  `./apksim browser install`. The first says "114 answers as expected"; nothing in it reaches Google:
 
   ```bash
   python3 scripts/google-sign-in-check.py
