@@ -37,7 +37,7 @@ struct ChoiceField: View {
             submit: {
                 let new = text.trimmingCharacters(in: .whitespaces)
                 if allowsNew, !new.isEmpty, !selection.contains(new) {
-                    selection.append(new)
+                    if multiple { selection.append(new) } else { selection = [new] }
                     text = ""
                 }
             })

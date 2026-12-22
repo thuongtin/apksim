@@ -43,6 +43,8 @@ public struct Choice: Identifiable, Hashable, Sendable {
     public var symbol: String
     public var folded: String
     public var aliases: [String]
+    /// What a query says for this one: its title, or its id when another choice has the same title.
+    public var value: String
 
     public init(id: String, title: String, detail: String = "", symbol: String = "", aliases: [String] = []) {
         self.id = id
@@ -51,6 +53,21 @@ public struct Choice: Identifiable, Hashable, Sendable {
         self.symbol = symbol
         self.folded = title.folded
         self.aliases = aliases.map(\.folded)
+        self.value = title
+    }
+
+    /// Choices with one title between them (two packages both called "Chat", one proxy host under two schemes) get
+    /// their ids beside it, and mean only themselves when chosen.
+    static func distinct(_ choices: [Choice]) -> [Choice] {
+        let count = Dictionary(choices.map { ($0.folded, 1) }, uniquingKeysWith: +)
+        return choices.map { choice in
+            let name = choice.id.isEmpty ? choice.aliases.first ?? "" : choice.id
+            guard count[choice.folded]! > 1, name.folded != choice.folded else { return choice }
+            var one = Choice(id: choice.id, title: "\(choice.title) (\(name))", detail: choice.detail, symbol: choice.symbol,
+                             aliases: choice.aliases)
+            one.value = name
+            return one
+        }
     }
 }
 
@@ -88,7 +105,7 @@ public struct Catalog: Sendable {
             .tag: tags.map { Choice(id: $0, title: $0, symbol: Key.tag.symbol) },
             .category: library.categories.map { Choice(id: $0.id, title: $0.name, symbol: Key.category.symbol) }
                 + [Choice(id: Catalog.none, title: "Chưa xếp", symbol: "tray", aliases: ["none"])],
-        ]
+        ].mapValues(Choice.distinct)
     }
 
     /// The ids a typed value means: the choice with exactly that title or id, else that alias, else every title that

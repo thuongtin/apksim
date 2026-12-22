@@ -34,6 +34,25 @@ import Testing
         #expect(used.map(\.title) == ["px-10.proxy.example:1080", "px-01.proxy.example:1080"])
     }
 
+    /// Two packages with one name: the suggestion chosen means that package only, also after the other one is gone.
+    @Test func sameTitleMeansOnlyTheOneChosen() throws {
+        var library = Fixture.library
+        library.apps = ["com.alpha.chat", "com.beta.chat"].map { AppInfo(id: $0, name: "Chat", apk: "\($0).apk") }
+        library.categories.append(Category(name: "Chưa xếp"))
+        let both = Catalog(library)
+        let offered = Completion.suggest("app:chat", query: Query(), catalog: both)
+        #expect(offered.map(\.title) == ["Chat (com.alpha.chat)", "Chat (com.beta.chat)"])
+        let query = Completion.accept(try #require(offered.last), typed: "app:chat", query: Query()).query
+        #expect(query.tokens == [Token(.app, ["com.beta.chat"])])
+        #expect(both.resolve(.app, query.tokens[0].values[0]) == ["com.beta.chat"])
+        #expect(both.resolve(.app, "chat") == ["com.alpha.chat", "com.beta.chat"])
+        #expect(Completion.suggest("app:chat", query: query, catalog: both).map(\.title) == ["Chat (com.alpha.chat)"])
+        library.apps.removeFirst()
+        #expect(Catalog(library).resolve(.app, query.tokens[0].values[0]) == ["com.beta.chat"])
+        #expect(both.resolve(.category, "none") == [Catalog.none])
+        #expect(both.resolve(.category, "Chưa xếp") == ["Chưa xếp"])
+    }
+
     @Test func leavesOutWhatIsAlreadyChosen() {
         #expect(titles("app:", Query(#"app:"Shop Sen""#)) == ["Quick Chat", "Clipbox"])
         #expect(titles(#"app:"Shop Sen","#) == ["Quick Chat", "Clipbox"])

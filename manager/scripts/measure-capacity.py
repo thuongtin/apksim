@@ -16,7 +16,7 @@ import argparse, json, os, re, signal, socket, statistics, subprocess, sys, thre
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEVICES = ["phone", "galaxy-s25", "galaxy-a56", "galaxy-s25-plus", "galaxy-s25-ultra"]
-SETTLE, WINDOW, MIN_FREE = 8, 10, 25
+SETTLE, WINDOW, MIN_FREE, LAUNCH = 8, 10, 25, 120
 
 
 def clean_env():
@@ -54,6 +54,7 @@ class Instance:
     def __init__(self, i, apk, window):
         self.i, self.port, self.frame, self.error = i, None, None, None
         self.drawn = threading.Event()
+        self.begun = time.monotonic()
         shown = ["--headless"] if window == "headless" else ["--window", window]
         self.device = DEVICES[i % len(DEVICES)]
         self.proc = subprocess.Popen(
@@ -73,6 +74,14 @@ class Instance:
                 self.last = time.monotonic()
                 self.drawn.set()
         self.drawn.set()
+
+
+    def waiting(self):
+        """Still on its way to a first frame. One that takes too long is counted as failed and gives up its place."""
+        if not self.drawn.is_set() and time.monotonic() - self.begun > LAUNCH:
+            self.error = f"no first frame in {LAUNCH} s"
+            self.drawn.set()
+        return not self.drawn.is_set()
 
 
 def stop(instances):
@@ -115,11 +124,13 @@ def measure(n, options):
     begun = time.monotonic()
     try:
         for i in range(n):
-            while sum(not x.drawn.is_set() for x in instances) >= limit:
+            while sum(x.waiting() for x in instances) >= limit:
                 time.sleep(0.02)
             instances.append(Instance(i, options.apk, options.window))
         for x in instances:
-            if not x.drawn.wait(120) or x.frame is None:
+            while x.waiting():
+                time.sleep(0.02)
+            if x.frame is None and not x.error:
                 x.error = " | ".join(x.tail[-4:]) or "no first frame"
         good = [x for x in instances if not x.error]
         for x in instances:

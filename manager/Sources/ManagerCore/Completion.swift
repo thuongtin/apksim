@@ -74,7 +74,7 @@ public enum Completion {
             let partial = word.parts.count > 1 || !token.values.isEmpty ? lastPart(word) : ""
             let done = Set(token.values.dropLast(partial.isEmpty ? 0 : 1).map(\.folded))
             let open = (catalog.choices[token.key] ?? []).filter {
-                !done.contains($0.folded) && !query.contains(token.key, $0.title)
+                !done.contains($0.value.folded) && !query.contains(token.key, $0.value)
             }
             return best(open, partial, counts[token.key], limit: limit).map {
                 Suggestion(action: .value(token.key, $0, negated: token.negated), count: counts[token.key]?[$0.id])
@@ -88,7 +88,7 @@ public enum Completion {
         guard !partial.isEmpty else { return out }
         for key in Key.allCases {
             out += best(catalog.choices[key] ?? [], partial, counts[key], limit: 3)
-                .filter { !query.contains(key, $0.title) }
+                .filter { !query.contains(key, $0.value) }
                 .map { Suggestion(action: .value(key, $0, negated: negated), count: counts[key]?[$0.id]) }
         }
         return Array(out.prefix(limit))
@@ -108,7 +108,7 @@ public enum Completion {
             }
             let kept = query.adding(before)
             var next = Query(tokens: kept.tokens, text: query.text)
-            next.tokens.append(Token(key, values + [choice.title], negated: negated))
+            next.tokens.append(Token(key, values + [choice.value], negated: negated))
             return (next, Query(before).text.isEmpty ? "" : Query(before).text + " ")
         }
     }

@@ -220,7 +220,7 @@ struct FilterMenu: View {
         let active = store.query.tokens.contains { $0.key == key }
         Menu {
             ForEach(choices) { choice in
-                Toggle(isOn: Binding { store.query.contains(key, choice.title) } set: { _ in store.query.toggle(key, choice.title) }) {
+                Toggle(isOn: Binding { store.query.contains(key, choice.value) } set: { _ in store.query.toggle(key, choice.value) }) {
                     Text("\(choice.title)  (\(counts[choice.id] ?? 0))")
                 }
             }
