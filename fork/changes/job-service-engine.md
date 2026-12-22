@@ -1,6 +1,6 @@
 # Jobs of a JobServiceEngine, and the work enqueued for a job
 
-- PR: #PRC, on thuongtin/apksim
+- PR: #50, on thuongtin/apksim
 - Why: a job's service need not be a `JobService`. `JobIntentService` and others are plain services whose `onBind` answers
   with a `JobServiceEngine`'s binder: their jobs failed with a `ClassCastException`, and work given with
   `JobScheduler.enqueue` was lost.
