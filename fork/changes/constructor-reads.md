@@ -11,7 +11,7 @@
   - `WifiManager.setWifiEnabled` in the constructor switches Wi-Fi, and `onCreate` sees it: the sticky broadcast, the
     `wifi_on` setting and ConnectivityManager.
   - `--device galaxy-a56` is 1080x2340 px at 450 dpi, 384x832 dp, in the runtime and in `apksim avd`.
-  - `scripts/bench.py N APK --warm` works with `APKSIM_HOME` set, and for an installed release.
+  - `scripts/bench.py N APK --warm` works with `APKSIM_HOME` set.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/ShadowSimStatFs.java`: `restat`, `dataFolder`
