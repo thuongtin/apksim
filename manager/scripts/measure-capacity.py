@@ -110,8 +110,10 @@ def listening(pids):
     return sum(1 for line in out.splitlines() if line.startswith("n"))
 
 
-def descriptors(pid):
-    return len(subprocess.run(["lsof", "-p", str(pid), "-Ff"], capture_output=True, text=True).stdout.splitlines()) - 1
+def descriptors(pids):
+    """The most files one of the processes has open."""
+    out = subprocess.run(["lsof", "-p", ",".join(map(str, pids)), "-Ff"], capture_output=True, text=True).stdout
+    return max((block.count("\nf") for block in re.split(r"^p", out, flags=re.M)[1:]), default=0)
 
 
 def measure(n, options):
@@ -161,7 +163,7 @@ def measure(n, options):
                    firstFrameMaxMs=max(x.frame for x in good), allReadyS=round(wall, 1),
                    footprintMedianMb=round(statistics.median(memory)), footprintTotalMb=round(sum(memory)),
                    cpuIdleMedianPct=round(statistics.median(cpu), 2), cpuIdleTotalPct=round(sum(cpu), 1),
-                   ports=listening(pids), descriptorsMax=descriptors(pids[0]), slots=len(slots),
+                   ports=listening(pids), descriptorsMax=descriptors(pids), slots=len(slots),
                    pressureLevel=level, freePct=free)
         print(json.dumps(row), flush=True)
         if n == 1:

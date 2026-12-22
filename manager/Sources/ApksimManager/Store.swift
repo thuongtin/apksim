@@ -119,7 +119,7 @@ final class Store {
             rebuild(Set())
         case .event(.tick):
             // Memory another app gave back is news nobody sends.
-            if !queue.waiting.isEmpty { rebuild(Set()) }
+            if !queue.waiting.isEmpty { rebuild(Set()) } else { passTime() }
         case .event(.other):
             break
         }
@@ -227,6 +227,12 @@ final class Store {
         // A row that is filtered out must not stay selected: the next batch action would change it unseen.
         let kept = selection.intersection(visible.lazy.map(\.id))
         if kept != selection { selection = kept }
+    }
+
+    /// "Opened in the last 24 hours" loses instances with nothing happening to them.
+    private func passTime() {
+        let context = ScopeContext(library.instances)
+        if library.instances.count(where: { Scope.recent.contains($0, context) }) != scopeCounts[.recent] { libraryChanged() }
     }
 
     private func libraryChanged() {
