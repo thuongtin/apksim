@@ -7,21 +7,26 @@
 - Behavior to keep:
   - The Application class is initialized when the Application is made, after the data slot is linked and the package
     manager has the app.
-  - `ActivityThread.mBoundApplication.info` is the app's LoadedApk from then on.
+  - `ActivityThread.mBoundApplication.info` is the app's LoadedApk, and the package manager has the app, before its
+    AppComponentFactory is made.
 - Touches:
   - Upstream files changed:
     - `scripts/relocate-libs.java`: `patchAndroidTestEnvironment` calls `AppBinding`, and fails the build when the places
       are not found
     - `scripts/slot-check.sh`: what the static initializer reads
+    - `runtime/src/main/java/dev/apksim/AppDataSlot.java`: `packageInstalled` is called by `AppBinding`
+    - `runtime/src/main/java/dev/apksim/serve/Warmer.java`, `runtime/src/main/java/dev/apksim/serve/Session.java`: comments
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`: reads the bound app in its static
       initializer
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeAppComponentFactory.kt`: the same in its own
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/SlotStateActivity.kt`: shows it
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/InstallPermissionsTest.kt`: the same in a test
       run
     - `docs/internals/storage-and-device.md`: the entry about it
     - `website/docs/devices-and-launch-options.md`: what reads a `--data-file`
   - New files of the fork:
-    - `runtime/src/main/java/dev/apksim/AppBinding.java`: finds the class, sets the LoadedApk
+    - `runtime/src/main/java/dev/apksim/AppBinding.java`: finds the class, sets the LoadedApk, adds the package
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/BoundApp.kt`: what those initializers read
 - Proof: after `scripts/build.sh` and building the test app:
 
   ```bash

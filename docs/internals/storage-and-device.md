@@ -57,8 +57,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   finds the class with `Class.forName`, which ran it before the slot, the package manager's entry and the bound process
   were there; `relocate-libs.java` has it looked up without that. `ActivityThread.mBoundApplication.info`, which
   Robolectric leaves null, is the app's LoadedApk: code with no Context yet (a protected app's checks, all in that
-  initializer) reads its APK's path there. Checked: `slot-check.sh` (the test app's initializer reads its data folder and
-  its APK through it) and `InstallPermissionsTest`. Not done: the other fields of `AppBindData` (`providers`, `config`,
+  initializer) reads its APK's path there. The package manager gets the app at the same point, before the next step makes
+  the app's AppComponentFactory: Robolectric added it after that, so `getPackageInfo` of its own package threw in the
+  factory's static initializer and constructor, the first of the app's code to run. Checked: `slot-check.sh` (both
+  initializers read the data folder and the APK through the bound process, and ask for the package) and
+  `InstallPermissionsTest`. Not done: the other fields of `AppBindData` (`providers`, `config`,
   `compatInfo`).
 - `DeviceSettings`: the 37 settings of the probe's list that every device has and Robolectric lacks (the brightness, the
   rotation lock, `accessibility_enabled`, `default_input_method`, `device_name`...), so `getInt` without a default no

@@ -57,6 +57,7 @@ class SlotStateActivity : ComponentActivity() {
       Text("own data at attach: ${ComposeApp.dataAtAttach}")
       Text("installed, at attach: ${ComposeApp.installAtAttach}")
       Text("bound, at class init: ${ComposeApp.boundAtClassInit}")
+      Text("bound, at factory init: ${ComposeAppComponentFactory.boundAtClassInit}")
       Text("starts: ${ComposeApp.startsAtAttach} at attach, ${starts(this@SlotStateActivity)} now")
       Text("now: $now")
       Text("typed: $typed")

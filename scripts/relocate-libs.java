@@ -180,7 +180,7 @@ public class RelocateLibs {
     return new ClassVisitor(Opcodes.ASM9, next) {
       private boolean receivers;
       private boolean dataFolder;
-      private boolean installed;
+      private int installed;
       private int applicationClass;
       private boolean bound;
 
@@ -248,6 +248,19 @@ public class RelocateLibs {
               applicationClass++;
               return;
             }
+            // installAndCreateApplication: the package, given to AppBinding with the app's folders still to be made.
+            if ("installAndCreateApplication".equals(name) && env.equals(o) && "setUpPackageStorage".equals(n)) {
+              super.visitInsn(Opcodes.DUP);
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/AppBinding", "installing", "(Ljava/lang/Object;)V", false);
+              installed |= 1;
+            }
+            // Its own addition of the package is too late (AppBinding.bound adds it).
+            if (op == Opcodes.INVOKEVIRTUAL && "installAndCreateApplication".equals(name)
+                && "org/robolectric/shadows/ShadowPackageManager".equals(o) && "addPackageInternal".equals(n)) {
+              super.visitInsn(Opcodes.POP2);
+              installed |= 2;
+              return;
+            }
             super.visitMethodInsn(op, o, n, d, itf);
             // installAndCreateApplication: the LoadedApk of the app the process is bound to.
             if (op == Opcodes.INVOKEVIRTUAL && "installAndCreateApplication".equals(name)
@@ -262,12 +275,6 @@ public class RelocateLibs {
               super.visitMethodInsn(op, "dev/apksim/AppDataSlot", "beforeApplication", "()V", false);
               dataFolder = true;
             }
-            // The same method, a little later: the package manager knows the app.
-            if (op == Opcodes.INVOKEVIRTUAL && "org/robolectric/shadows/ShadowPackageManager".equals(o)
-                && "addPackageInternal".equals(n)) {
-              super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/AppDataSlot", "packageInstalled", "()V", false);
-              installed = true;
-            }
           }
         };
       }
@@ -278,7 +285,7 @@ public class RelocateLibs {
         if (!dataFolder) throw new IllegalStateException("AndroidTestEnvironment: no place to link the app's data folder");
         if (applicationClass != 5 || !bound) throw new IllegalStateException("AndroidTestEnvironment: not the lookups of "
             + "the app's Application class (" + applicationClass + ") or of its LoadedApk (" + bound + ")");
-        if (!installed) throw new IllegalStateException("AndroidTestEnvironment: the app's package is not added");
+        if (installed != 3) throw new IllegalStateException("AndroidTestEnvironment: the app's package is not added where expected (" + installed + ")");
         super.visitEnd();
       }
     };

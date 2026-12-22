@@ -1,5 +1,9 @@
 package dev.apksim;
 
+import android.content.pm.PackageParser;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowPackageManager;
 import org.robolectric.util.ReflectionHelpers;
 
 /**
@@ -22,12 +26,26 @@ public final class AppBinding {
     return applicationClass(name.contains(".") ? name : packageName + "." + name);
   }
 
+  private static PackageParser.Package installing;
+
+  /** The app's package as Robolectric parsed it, for {@link #bound}. */
+  public static void installing(Object parsedPackage) {
+    installing = (PackageParser.Package) parsedPackage;
+  }
+
   /**
-   * ActivityThread.mBoundApplication.info, which handleBindApplication sets before the app's class loader is made.
-   * Robolectric leaves it null; code with no Context yet reads the app's ApplicationInfo from it.
+   * The app's LoadedApk is made, and none of its code has run: the next step makes its AppComponentFactory. The package
+   * manager gets the app here (Robolectric added it after that step, so the factory's static initializer and constructor
+   * found no such package), and ActivityThread.mBoundApplication.info is set, as handleBindApplication does before the
+   * app's class loader is made. Robolectric leaves it null; code with no Context yet reads the app's ApplicationInfo
+   * from it.
    */
   public static void bound(Object loadedApk) {
     Object data = ReflectionHelpers.getField(android.app.ActivityThread.currentActivityThread(), "mBoundApplication");
     ReflectionHelpers.setField(data, "info", loadedApk);
+    ShadowPackageManager packages = Shadow.extract(RuntimeEnvironment.systemContext.getPackageManager());
+    packages.addPackageInternal(installing);
+    installing = null;
+    AppDataSlot.packageInstalled();
   }
 }

@@ -35,10 +35,10 @@ public final class AppDataSlot {
   }
 
   /**
-   * From Robolectric, once the package manager has the app and before its Application is made: what installing it left
+   * Once the package manager has the app and before any of its code runs (AppBinding.bound): what installing it left
    * (InstallState). Test runs too, but not for the runner's probe, nor in a standby's warm-up (no APK).
    */
-  public static void packageInstalled() {
+  static void packageInstalled() {
     if (System.getProperty("apksim.package") == null || TestActivities.testRun() && RunnerApplication.probing) return;
     InstallState.beforeApplication();
   }

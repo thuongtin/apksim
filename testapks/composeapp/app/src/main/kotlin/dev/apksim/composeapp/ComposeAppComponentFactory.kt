@@ -27,5 +27,8 @@ class ComposeAppComponentFactory : AppComponentFactory() {
 
   companion object {
     const val INJECTED_TAG = "from-factory"
+
+    /** What this class's static initializer finds of the app: the first of the app's code to run in its process. */
+    val boundAtClassInit: String = BoundApp.describe()
   }
 }

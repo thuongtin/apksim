@@ -117,8 +117,10 @@ echo "== the same slot again"
 start again.log
 expect "onCreate saw" "$(text 'at app start:')" '^at app start: setting=written seed=seeded sdcard=written$'
 expect "attachBaseContext saw" "$(text 'at attach:')" '^at attach: setting=written seed=seeded sdcard=written$'
-# The Application class's static initializer, which has no Context: the process is bound to the app and its folder is there.
-expect "its static initializer saw" "$(text 'bound, at class init:')" '^bound, at class init: dev\.apksim\.composeapp apk=true starts=1$'
+# The static initializers of the Application's class and the AppComponentFactory's, which have no Context: the process is
+# bound to the app, its folder is there and it is installed.
+expect "its static initializer saw" "$(text 'bound, at class init:')" '^bound, at class init: dev\.apksim\.composeapp apk=true starts=1 installed=true$'
+expect "its factory's saw" "$(text 'bound, at factory init:')" '^bound, at factory init: dev\.apksim\.composeapp apk=true starts=1 installed=true$'
 expect "what the last start wrote there" "$(text 'starts:')" '^starts: 2 at attach, 2 now$'
 expect "font scale" "$(text 'font scale:')" '^font scale: 1.0$'
 # MediaStore's list is the slot's, as a device's outlives the app's process.

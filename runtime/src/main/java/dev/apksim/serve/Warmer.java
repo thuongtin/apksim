@@ -210,8 +210,8 @@ final class Warmer {
           if (ds.find() && slot.get() == null) slot.set(Path.of(ds.group(1)));  // erased only if unlocked and serve's own
           // The JVM a warm launch runs in (the standby's, not the client started here), for ending it: the process the
           // kernel says listens on its control port, which Main opens and announces before any app code runs. Never
-          // the pid the data slot line names: app code (its Application's static initializer) runs before it and could print another
-          // session's JVM there, which cleanup would then kill.
+          // the pid the data slot line names: app code writes to the same output and could print another session's JVM
+          // there, which cleanup would then kill.
           Matcher cp = Session.CONTROL_PORT.matcher(line);
           if (cp.find() && j.jvmPid < 0) {
             long pid = Session.listenerPid(Integer.parseInt(cp.group(1)));
