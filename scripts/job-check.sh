@@ -14,6 +14,8 @@ drive() { python3 "$ROOT/scripts/drive.py" "$PORT" "$@"; }
 trap 'drive quit >/dev/null 2>&1 || true; wait; rm -f "$LOG"' EXIT
 if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then echo "job-check: port $PORT is in use (PORT=...)" >&2; trap - EXIT; exit 2; fi
 "$ROOT/apksim" --headless --control "$PORT" "$APK" > "$LOG" 2>&1 &
+APP=$!
+alive() { kill -0 "$APP" 2>/dev/null || { echo "FAIL: the app ended"; grep -A3 -E "FATAL|exit [0-9]" "$LOG" | head -8; exit 1; }; }
 for _ in $(seq 120); do grep -q "first-frame" "$LOG" && break; sleep 0.5; done
 drive 'wait 1500' 'tap 515 1690' 'wait 1500' > /dev/null
 for _ in $(seq 12); do
@@ -21,11 +23,19 @@ for _ in $(seq 12); do
   drive 'swipe 411 1300 411 500 300' 'wait 700' > /dev/null
 done
 WANT="background: job ran, alarm ran, service ran, work Alps 1 + Tokyo 1 + Tokyo 1"
+drive 'wait 1500' > /dev/null  # a tap while the list still glides only stops it
 for round in 1 2; do
   drive 'tap-text Background' > /dev/null
+  ok=0  # the tap clears what the last round, or the last launch, left: without that, its text would pass for this one's
+  for _ in $(seq 10); do
+    if ! drive nodes | grep -q "background: job ran, alarm ran"; then ok=1; break; fi
+    sleep 0.1
+  done
+  if [[ "$ok" != 1 ]]; then echo "FAIL round $round: the tap did not start the work"; exit 1; fi
   ok=0
   for _ in $(seq 30); do
     sleep 0.5
+    alive
     if drive nodes | grep -qF "$WANT"; then ok=1; break; fi
   done
   if [[ "$ok" != 1 ]]; then
