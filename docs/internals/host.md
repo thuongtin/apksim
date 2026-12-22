@@ -182,7 +182,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   back included); the window closing, `quit`, `--exit-after-first-frame`, the launcher's client going away (130) and
   crashes (10) say so. Host's loop ends only once no activity has been left for `Exits.LINGER_MS` (1 s) of real
   time, the app running meanwhile: a device's process lingers, and a hand-off that finished first and started the
-  next activity from a posted message or coroutine exited 0 before it landed. The app's own `System.exit`,
+  next activity from a posted message or coroutine exited 0 before it landed. A page open in the instance's browser holds
+  that second back until it is closed (browser.md). The app's own `System.exit`,
   `Runtime.exit` and `Runtime.halt` go here through the translator: logged with the code and caller, and that code
   reaches a warm launch's client (the standby's shutdown hook sent 0 for every exit, and a halt sent nothing: 134).
   `Process.killProcess(myPid())` and `sendSignal(myPid, SIGNAL_KILL)` end a running instance with 137, as a device

@@ -46,7 +46,10 @@ over the address (`take`) or lets it go on (`pass`). So an https App Link comes 
 (`assetlinks.json`) is not checked: every filter of the app counts as verified. The page that opened a link does not
 return at once to the same app: the first request is loaded, not matched (told by its order, since the browser writes an
 address its own way: `https://Host:443` becomes `https://host/`). `state`, PKCE and the code are
-the app's to check: nothing here reads or changes them.
+the app's to check: nothing here reads or changes them. A web address comes back with its fragment, which the protocol
+reports beside it (`urlFragment`), and a filter's host that starts with `*` stands for any beginning, as in
+`IntentFilter`. An app whose every activity has finished runs on while its page is open, as a phone keeps the process
+behind Chrome (a sign-in's state is in its memory), and ends `Exits.LINGER_MS` after the page.
 
 **Which browser when.** No engine: the Mac's (`ASWebAuthenticationSession` for a custom-scheme sign-in, else `open`),
 with a line saying the cookies are shared. `apksim serve` and a beamed instance: the watching tab, as before, from its

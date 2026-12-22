@@ -19,6 +19,7 @@ public class Main extends Activity {
   static String verifier;
   static String tokens;
   static Uri redirect;
+  static Activity open;
   TextView text;
 
   static void say(String s) {
@@ -37,11 +38,13 @@ public class Main extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
+    open = this;
     text = new TextView(this);
     text.setTextSize(24);
     text.setPadding(48, 48, 48, 48);
     text.setText("Signed out");
     setContentView(text);
+    if (b == null) redirect = getIntent().getData();  // a sign-in that every activity had left
   }
 
   @Override protected void onResume() {

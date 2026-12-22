@@ -488,13 +488,17 @@ public class Host {
           if (Inspect.wanted()) Inspect.serve(rootViews(), false, false, 0, w, h, null);  // answered, with no windows
           // The last activity finished. A device's process lingers, and a hand-off that finished first may start the
           // next activity from a posted message or a coroutine: the app runs on for a moment before apksim ends.
-          if (emptySince == 0) emptySince = System.nanoTime();
-          if (!background) {
+          // With a page of its in the instance's browser it stays, as the process a phone keeps behind Chrome: a sign-in
+          // comes back to what the app holds in memory. The moment starts when the page is closed.
+          boolean behindPage = controls.browserOpen();
+          if (behindPage) emptySince = 0;
+          else if (emptySince == 0) emptySince = System.nanoTime();
+          if (!background && !behindPage) {
             if (System.nanoTime() - emptySince >= Exits.LINGER_MS * 1_000_000L) break;
             pace(last, false);
             continue;
           }
-          // Started with no activity (--no-activity), it is a process a device keeps for its services and providers:
+          // Started with no activity (--no-activity) or behind its page, it is a process a device keeps for its services and providers:
           // it stays, before its first activity and after its last, until it is told to quit. Nothing on screen is
           // the state it is in, not a moment between two activities: a `settle` or a `wait-tree` is answered as for
           // an app with no window, and it sleeps until a message is due or something arrives (idleWait), where the

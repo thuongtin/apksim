@@ -211,7 +211,8 @@ static BOOL candidate(Page *p, NSString *url) {
   NSString *withPort = u.port ? [NSString stringWithFormat:@"%@:%@", host, u.port] : host;
   for (NSString *h in p->hosts) {
     if ([h isEqualToString:host] || [h isEqualToString:withPort]) return YES;
-    if ([h hasPrefix:@"*."] && [host hasSuffix:[h substringFromIndex:1]]) return YES;
+    // Android's: a leading * stands for any beginning, a dot after it or not (IntentFilter.AuthorityEntry).
+    if ([h hasPrefix:@"*"] && ([host hasSuffix:[h substringFromIndex:1]] || [withPort hasSuffix:[h substringFromIndex:1]])) return YES;
   }
   return NO;
 }
@@ -300,7 +301,10 @@ static void event(NSString *method, NSDictionary *a, NSString *session) {
       p->started = YES;
       p->start = url;
     }
-    if (main && !answered && [a[@"request"][@"method"] isEqual:@"GET"] && candidate(p, url)) return ask(p, url, request);
+    if (main && !answered && [a[@"request"][@"method"] isEqual:@"GET"] && candidate(p, url)) {
+      // Its fragment comes beside it, and some sign-ins answer in it.
+      return ask(p, [url stringByAppendingString:a[@"request"][@"urlFragment"] ?: @""], request);
+    }
     int status = [a[@"responseStatusCode"] intValue];
     if (main && status >= 300 && status < 400) {
       for (NSDictionary *h in a[@"responseHeaders"]) {

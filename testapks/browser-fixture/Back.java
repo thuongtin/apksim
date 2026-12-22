@@ -8,7 +8,7 @@ import android.os.Bundle;
 public class Back extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    Main.say("back " + getIntent().getScheme());
+    Main.say("back " + getIntent().getScheme() + " " + getIntent().getData().getFragment());
     startActivity(new Intent(this, Main.class).setData(getIntent().getData()).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
     finish();
   }

@@ -17,13 +17,15 @@ public class Do extends Activity {
       Main.redirect = null;
       Main.tokens = u.getQueryParameter("idp") + "/token";
       page = view(u.getQueryParameter("idp") + "/authorize?response_type=code&client_id=fixture&redirect_uri=" + Uri.encode(u.getQueryParameter("back"))
-          + "&state=" + Main.state + "&code_challenge_method=S256&code_challenge=" + Main.challenge(Main.verifier));
+          + "&state=" + Main.state + "&code_challenge_method=S256&code_challenge=" + Main.challenge(Main.verifier)
+          + (u.getQueryParameter("leave") == null ? "" : "&hold=1"));
     } else {
       page = view(u.getQueryParameter("u"));
       if (u.getHost().equals("chrome")) page.setPackage("com.android.chrome");
     }
     if (u.getHost().equals("result")) startActivityForResult(page, 7);
     else startActivity(page);
+    if (u.getQueryParameter("leave") != null) Main.open.finish();
     if (!u.getHost().equals("result")) finish();
   }
 

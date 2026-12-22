@@ -321,6 +321,11 @@ final class DeviceControls {
   /** Pages of the app's links open in the instance's browser. */
   private int browserPages;
 
+  /** Whether one is: its way back needs the app, though every activity may have finished (Host's loop). */
+  boolean browserOpen() {
+    return browserPages > 0;
+  }
+
   /**
    * A web link in the instance's own browser. The app is behind it meanwhile, as behind Chrome or a Custom Tab on a
    * phone, and comes back when the page is closed, or with the address when the page goes to one that the app's

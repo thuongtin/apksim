@@ -53,7 +53,9 @@ class Site(http.server.BaseHTTPRequestHandler):
             code = secrets.token_hex(8)
             Site.codes[code] = (q["code_challenge"], who)
             to = q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"]})
-            self.answer(302, Location=to, Set_Cookie=kept)
+            if "hold" in q:
+                time.sleep(2.5)  # longer than an app with no activity left stays for nothing
+            self.answer(302, Location=to + "#part", Set_Cookie=kept)
         elif u.path == "/token":
             challenge, who = Site.codes.pop(q["code"], (None, None))
             proof = base64.urlsafe_b64encode(hashlib.sha256(q["verifier"].encode()).digest()).rstrip(b"=").decode()
@@ -209,9 +211,9 @@ def visit(i, tag, base):
     return hits("/visit", tag)[-1]
 
 
-def signin(i, base, back):
-    i.do("signin", idp=base, back=back)
-    i.wait(r"FIX back " + back.split(":")[0])
+def signin(i, base, back, **q):
+    i.do("signin", idp=base, back=back, **q)
+    i.wait(r"FIX back " + back.split(":")[0] + " part\n")  # its fragment too
     m = i.wait(r"FIX (resume.*)\n")
     assert m[1] == "resume redirected", f"{i.name}: {m[1]} (the app saw a cancel before its redirect)"
     return i.wait(r"FIX signin (.*)\n")[1]
@@ -243,7 +245,7 @@ def two_instances(base):
     assert who_a.startswith("browser-") and who_b.startswith("browser-") and who_a != who_b, (who_a, who_b)
     print("PASS sign-in: custom scheme and https App Link, state and PKCE checked, no cancel seen by the app")
     # The other redirect in each, and an address of the App Link's host that is not the app's: the page goes on.
-    assert together(lambda: signin(a, base, "https://app.example.test/signed-in"), lambda: signin(b, base, "test.browser.app:/cb")) == [who_a, who_b]
+    assert together(lambda: signin(a, base, "https://appwild.test/signed-in"), lambda: signin(b, base, "test.browser.app:/cb")) == [who_a, who_b]
     a.do("result", u=base + "/visit?t=res")
     until(lambda: hits("/visit", "res"))
     assert "hidden=browser" in a.send("sysbars")
@@ -268,7 +270,17 @@ def two_instances(base):
     a = Instance("a3", "--fresh")
     assert visit(a, "a3", base)[2] == {}
     print("PASS --fresh: a new, empty browser")
-    a.quit()
+    # An app that finishes its last activity behind the page: still there for the way back, and gone after the page.
+    assert signin(a, base, "test.browser.app:/cb", leave=1).startswith("browser-")
+    assert "FIX newintent" not in a.text(), "the first activity had not finished"
+    a.do("visit", u=base + "/visit?t=left", leave=1)
+    until(lambda: hits("/visit", "left"))
+    a.wait(r"FIX stop")
+    time.sleep(2)
+    assert a.proc.poll() is None, "ended behind its page:\n" + a.text()[-2000:]
+    a.send("back")
+    assert a.proc.wait(timeout=10) == 0
+    print("PASS an app with no activity left: stays while its page is open, and no longer")
     for f in TMP.glob("[ab][123].log"):
         assert not re.search(r"code=|state=|code_challenge", f.read_text()), f"{f.name} has a sign-in's address"
     print("PASS no sign-in address in the logs")

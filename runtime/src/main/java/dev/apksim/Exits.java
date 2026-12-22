@@ -14,7 +14,8 @@ import org.robolectric.shadows.ShadowProcess;
  *       names the activity and the call, with the stack of the code that made it ({@link #finishing}). On a device the
  *       process would linger and the screen go home; apksim ends, but only once nothing has started another activity
  *       for {@link #LINGER_MS} (Host's loop runs the app meanwhile), so a hand-off that finishes first and starts the
- *       next activity from a posted message or a coroutine still lands.</li>
+ *       next activity from a posted message or a coroutine still lands. A page it opened in the instance's browser
+ *       keeps it too, until that is closed.</li>
  *   <li>The app's own {@code System.exit}, {@code Runtime.exit} and {@code Runtime.halt}: the translator sends those
  *       calls here, which logs the code and the caller and ends the process with that code. A warm launch's client
  *       gets it too (the standby's shutdown hook reported 0 for any exit, and nothing at all for a halt).</li>

@@ -9,7 +9,8 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <!-- What the check drives the app with: fixture-do://visit?u=URL, ://chrome?u=URL (in Chrome by name), ://signin?idp=BASE&back=REDIRECT, ://result?u=URL. -->
+    <!-- What the check drives the app with: fixture-do://visit?u=URL, ://chrome?u=URL (in Chrome by name), ://signin?idp=BASE&back=REDIRECT, ://result?u=URL;
+         leave=1 finishes every activity once the page is open. -->
     <activity android:name=".Do" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar">
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>
@@ -30,6 +31,13 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="https" android:host="app.example.test" android:pathPrefix="/signed-in"/>
+      </intent-filter>
+      <!-- Any host that ends so, a dot before it or not. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="https" android:host="*wild.test" android:pathPrefix="/signed-in"/>
       </intent-filter>
     </activity>
   </application>
