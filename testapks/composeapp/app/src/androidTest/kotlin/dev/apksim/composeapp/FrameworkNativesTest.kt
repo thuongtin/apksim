@@ -263,4 +263,77 @@ class FrameworkNativesTest {
     assertEquals(listOf("apksim.pushed"), host.list())
     file.delete()
   }
+
+  /**
+   * libcore.io.Memory as protobuf's Java runtime takes it, by reflection, for direct and native memory. It had no
+   * shadow: a poke wrote nothing and a peek was 0.
+   */
+  @Test
+  fun libcoreMemoryReadsAndWritesByAddress() {
+    val memory = Class.forName("libcore.io.Memory")
+    val long = Long::class.javaPrimitiveType!!
+    val int = Int::class.javaPrimitiveType!!
+    val boolean = Boolean::class.javaPrimitiveType!!
+    fun call(name: String, types: List<Class<*>>, vararg args: Any?) = memory.getMethod(name, *types.toTypedArray()).invoke(null, *args)
+    fun poke(name: String, type: Class<*>, at: Long, value: Any) = call("poke$name", listOf(long, type, boolean), at, value, false)
+    fun peek(name: String, at: Long, swap: Boolean = false) = call("peek$name", listOf(long, boolean), at, swap)
+
+    val unsafeClass = Class.forName("sun.misc.Unsafe")
+    val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+    val base = unsafeClass.getMethod("allocateMemory", long).invoke(unsafe, 64L) as Long
+    try {
+      val byteAt = unsafeClass.getMethod("getByte", long)
+      call("pokeByte", listOf(long, Byte::class.javaPrimitiveType!!), base, 0x7F.toByte())
+      assertEquals("pokeByte is seen by Unsafe", 0x7F.toByte(), byteAt.invoke(unsafe, base))
+      assertEquals(0x7F.toByte(), call("peekByte", listOf(long), base))
+
+      poke("Long", long, base + 1, 0x0102030405060708L)  // not aligned
+      assertEquals("little endian", 8.toByte(), byteAt.invoke(unsafe, base + 1))
+      assertEquals(0x0102030405060708L, peek("Long", base + 1))
+      assertEquals(0x0807060504030201L, peek("Long", base + 1, swap = true))
+      poke("Int", int, base + 16, 0x01020304)
+      assertEquals(0x01020304, peek("Int", base + 16))
+      poke("Short", Short::class.javaPrimitiveType!!, base + 24, 0x0102.toShort())
+      assertEquals(0x0201.toShort(), peek("Short", base + 24, swap = true))
+
+      val bytes = ByteArray(8) { it.toByte() }
+      call("pokeByteArray", listOf(long, ByteArray::class.java, int, int), base + 32, bytes, 2, 5)
+      val read = ByteArray(6)
+      call("peekByteArray", listOf(long, ByteArray::class.java, int, int), base + 32, read, 1, 5)
+      assertArrayEquals(byteArrayOf(0, 2, 3, 4, 5, 6), read)
+
+      call("pokeIntArray", listOf(long, IntArray::class.java, int, int, boolean), base + 40, intArrayOf(1, 2, 3), 1, 2, true)
+      assertEquals("swapped as it is written", 2 shl 24, peek("Int", base + 40))
+      val ints = IntArray(3)
+      call("peekIntArray", listOf(long, IntArray::class.java, int, int, boolean), base + 40, ints, 1, 2, true)
+      assertArrayEquals(intArrayOf(0, 2, 3), ints)
+    } finally {
+      unsafeClass.getMethod("freeMemory", long).invoke(unsafe, base)
+    }
+  }
+
+  /** The two between arrays: libcore's own bulk copies, and memmove, whose sides may be one array and overlap. */
+  @Test
+  fun libcoreMemoryCopiesBetweenArraysAndBuffers() {
+    val memory = Class.forName("libcore.io.Memory")
+    val int = Int::class.javaPrimitiveType!!
+    val any = Any::class.java
+    val memmove = memory.getMethod("memmove", any, int, any, int, Long::class.javaPrimitiveType!!)
+    val bytes = ByteArray(6) { it.toByte() }
+    memmove.invoke(null, bytes, 1, bytes, 0, 4L)
+    assertArrayEquals(byteArrayOf(0, 0, 1, 2, 3, 5), bytes)
+    val direct = ByteBuffer.allocateDirect(8).apply { position(3) }
+    memmove.invoke(null, direct, 2, bytes, 2, 3L)
+    assertEquals("from the buffer's start, not its position", listOf<Byte>(1, 2, 3), (2..4).map { direct.get(it) })
+
+    val boolean = Boolean::class.javaPrimitiveType!!
+    val shorts = ShortArray(3)
+    memory.getMethod("unsafeBulkGet", any, int, int, ByteArray::class.java, int, int, boolean)
+      .invoke(null, shorts, 1, 4, byteArrayOf(9, 1, 2, 3, 4), 1, 2, true)
+    assertArrayEquals("elements in the array, bytes in the source", shortArrayOf(0, 0x0102, 0x0304), shorts)
+    val packed = ByteArray(5)
+    memory.getMethod("unsafeBulkPut", ByteArray::class.java, int, int, any, int, int, boolean)
+      .invoke(null, packed, 1, 4, shorts, 1, 2, false)
+    assertArrayEquals(byteArrayOf(0, 2, 1, 4, 3), packed)
+  }
 }

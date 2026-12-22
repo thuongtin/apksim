@@ -6113,31 +6113,31 @@ libcore.io.Linux	unsetenv	(Ljava/lang/String;)V	unshadowed	public
 libcore.io.Linux	waitpid	(ILandroid/system/Int32Ref;I)I	unshadowed	public
 libcore.io.Linux	writeBytes	(Ljava/io/FileDescriptor;Ljava/lang/Object;II)I	unshadowed	internal
 libcore.io.Linux	writev	(Ljava/io/FileDescriptor;[Ljava/lang/Object;[I[I)I	unshadowed	public
-libcore.io.Memory	memmove	(Ljava/lang/Object;ILjava/lang/Object;IJ)V	unshadowed	public
-libcore.io.Memory	peekByte	(J)B	unshadowed	public
-libcore.io.Memory	peekByteArray	(J[BII)V	unshadowed	public
-libcore.io.Memory	peekCharArray	(J[CIIZ)V	unshadowed	public
-libcore.io.Memory	peekDoubleArray	(J[DIIZ)V	unshadowed	public
-libcore.io.Memory	peekFloatArray	(J[FIIZ)V	unshadowed	public
-libcore.io.Memory	peekIntArray	(J[IIIZ)V	unshadowed	public
-libcore.io.Memory	peekIntNative	(J)I	unshadowed	internal
-libcore.io.Memory	peekLongArray	(J[JIIZ)V	unshadowed	public
-libcore.io.Memory	peekLongNative	(J)J	unshadowed	internal
-libcore.io.Memory	peekShortArray	(J[SIIZ)V	unshadowed	public
-libcore.io.Memory	peekShortNative	(J)S	unshadowed	internal
-libcore.io.Memory	pokeByte	(JB)V	unshadowed	public
-libcore.io.Memory	pokeByteArray	(J[BII)V	unshadowed	public
-libcore.io.Memory	pokeCharArray	(J[CIIZ)V	unshadowed	public
-libcore.io.Memory	pokeDoubleArray	(J[DIIZ)V	unshadowed	public
-libcore.io.Memory	pokeFloatArray	(J[FIIZ)V	unshadowed	public
-libcore.io.Memory	pokeIntArray	(J[IIIZ)V	unshadowed	public
-libcore.io.Memory	pokeIntNative	(JI)V	unshadowed	internal
-libcore.io.Memory	pokeLongArray	(J[JIIZ)V	unshadowed	public
-libcore.io.Memory	pokeLongNative	(JJ)V	unshadowed	internal
-libcore.io.Memory	pokeShortArray	(J[SIIZ)V	unshadowed	public
-libcore.io.Memory	pokeShortNative	(JS)V	unshadowed	internal
-libcore.io.Memory	unsafeBulkGet	(Ljava/lang/Object;II[BIIZ)V	unshadowed	public
-libcore.io.Memory	unsafeBulkPut	([BIILjava/lang/Object;IIZ)V	unshadowed	public
+libcore.io.Memory	memmove	(Ljava/lang/Object;ILjava/lang/Object;IJ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekByte	(J)B	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekByteArray	(J[BII)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekCharArray	(J[CIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekDoubleArray	(J[DIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekFloatArray	(J[FIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekIntArray	(J[IIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekIntNative	(J)I	shadowed-by dev.apksim.ShadowSimMemory	internal
+libcore.io.Memory	peekLongArray	(J[JIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekLongNative	(J)J	shadowed-by dev.apksim.ShadowSimMemory	internal
+libcore.io.Memory	peekShortArray	(J[SIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	peekShortNative	(J)S	shadowed-by dev.apksim.ShadowSimMemory	internal
+libcore.io.Memory	pokeByte	(JB)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeByteArray	(J[BII)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeCharArray	(J[CIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeDoubleArray	(J[DIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeFloatArray	(J[FIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeIntArray	(J[IIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeIntNative	(JI)V	shadowed-by dev.apksim.ShadowSimMemory	internal
+libcore.io.Memory	pokeLongArray	(J[JIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeLongNative	(JJ)V	shadowed-by dev.apksim.ShadowSimMemory	internal
+libcore.io.Memory	pokeShortArray	(J[SIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	pokeShortNative	(JS)V	shadowed-by dev.apksim.ShadowSimMemory	internal
+libcore.io.Memory	unsafeBulkGet	(Ljava/lang/Object;II[BIIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
+libcore.io.Memory	unsafeBulkPut	([BIILjava/lang/Object;IIZ)V	shadowed-by dev.apksim.ShadowSimMemory	public
 libcore.math.NativeBN	BN_div	(JJJJ)V	unshadowed	public
 libcore.math.NativeBN	BN_free	(J)V	unshadowed	public
 libcore.math.NativeBN	BN_mod_exp	(JJJJ)V	unshadowed	public

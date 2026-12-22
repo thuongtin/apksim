@@ -94,6 +94,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     (macOS's and Linux's own, named alike), with the kernel's answers for flags, names and other namespaces (native.md, the same rules for native code). Before, nothing was kept, and
     `getxattr` and `listxattr` were null. Names under `user.apksim.` are apksim's (`markPushed`): not listed, ENODATA, and EPERM to set. EOPNOTSUPP where the host's file system has no attributes. Not done: external storage takes
     them too, where a device's (FUSE) may refuse.
+- `libcore.io.Memory` (`ShadowSimMemory`): `peek*` and `poke*` by address, their array forms and `memmove`, through the
+  JDK's foreign memory API. Its natives had no shadow, so a peek answered 0 and a poke wrote nothing: protobuf's and other
+  libraries' `Unsafe`-like code, which finds this class by reflection, lost what it wrote without an error. An address is
+  the process's own, as on a device: a wrong one crashes the app there and here. `FrameworkNativesTest.libcoreMemory*`.
 - `org.robolectric.shadows.ShadowSimDisplayManagerGlobal` (host.md) is apksim's subclass, not a copy: it overrides
   `ShadowDisplayManagerGlobal.addDisplay` and `changeDisplay` (a named device's panel, too: device-profiles.md). Check both still exist at a Robolectric upgrade (the
   `@Override`s fail the build).
