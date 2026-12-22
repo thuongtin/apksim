@@ -247,7 +247,8 @@ final class AppClasses {
     // (The app's own classes, too, may name one of a file it put beside them.)
     ClassLoader of = resolver == null ? loader : resolver.get();
     // (Files on the app's own path, by the path: it can change.)
-    List<AppClasses> all = of == null ? null : of == loader ? AppLoader.addedClasses() : LOADED_BY.get(of);
+    if (of == loader) return AppLoader.addedWith(internalName, this);
+    List<AppClasses> all = of == null ? null : LOADED_BY.get(of);
     if (all == null) return null;
     for (AppClasses a : all) {
       if (a != this && a.find(internalName) != null) return a;

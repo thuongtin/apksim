@@ -622,12 +622,15 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
     which comes back to the same question on the same thread: that one finds nothing (`AppLoader.Lookup`).
     Locks: a JDK loader that is not registered as parallel capable locks itself in `loadClass`, and one thread in L
     waiting for the JVM's loader would wait for one in the JVM's loader asking L. L and the app's loader are given the
-    application loader's own map of locks, one for each class name. Until an app does any of this, a class the app lacks
-    costs three field reads more.
+    application loader's own map of locks, one for each class name; so is an L that is registered and has a map of its
+    own, as two threads after one class would wait for each other there too. The names in a class are also looked for in
+    the files open for no loader, which L may be about to use: one that lacks the name is left as it was, so that
+    `DexFile.close()` still frees a file open only to be listed (`Opened.classesWith`). Until an app does any of this, a
+    class the app lacks costs three field reads more.
   - Checked: `DexLoadingTest` (`theAppsClassesSayTheAppsLoader`, `aProxyInTheAppsLoader` and the three
-    `aLoaderPut...`, which fail without this). Two of Meta's apps, which ended at launch over it, went on: one to its
-    first screens, one to its next fault. `translate-all.java`: 75 of the test app's 34,904 classes changed, those with
-    the calls.
+    `aLoaderPut...`, `aLoaderWithLocksOfItsOwnAboveTheApps` and `aFileOpenOnlyToBeListedIsNotKept`, which fail without
+    this). Two of Meta's apps, which ended at launch over it, went on: one to its first screens, one to its next fault.
+    `translate-all.java`: 75 of the test app's 34,904 classes changed, those with the calls.
 - **Hot fixes at the next launch** (`ReplacedClasses`): load-ahead and the per-APK AOT cache give the JVM the classes
   an app used last time before the app's code runs, so a fix installed in `attachBaseContext` would come too late from
   the second launch on. The names a file ahead of the APK replaces are written to

@@ -619,11 +619,34 @@ class DexLoadingTest {
       (if (name.startsWith(BESIDE)) file.loadClass(name, appLoader) else null) ?: super.loadClass(name, resolve)
   }
 
-  private fun <T> below(block: (Above) -> T): T {
+  /** A loader that locks the class it loads and not itself. */
+  private class LockingClasses(parent: ClassLoader) : ClassLoader(parent) {
+    companion object {
+      @JvmField val registered = registerAsParallelCapable()
+    }
+  }
+
+  /** Its parent, which the loader below asks while it has the class locked: the first to ask for [HELD] waits here for a second thread. */
+  private class Waiting(parent: ClassLoader, private val second: Thread) : ClassLoader(parent) {
+    val inside = java.util.concurrent.CountDownLatch(1)
+
+    override fun loadClass(name: String, resolve: Boolean): Class<*> {
+      if (name == HELD && Thread.currentThread() !== second) {
+        inside.countDown()
+        val until = System.nanoTime() + 5_000_000_000
+        while (second.state != Thread.State.BLOCKED && second.isAlive && System.nanoTime() < until) Thread.sleep(1)
+      }
+      return super.loadClass(name, resolve)
+    }
+  }
+
+  private fun <T> below(block: (Above) -> T): T = below(::Above, block)
+
+  private fun <L : ClassLoader, T> below(make: (ClassLoader) -> L, block: (L) -> T): T {
     val parent = ClassLoader::class.java.getDeclaredField("parent").apply { isAccessible = true }
     val before = parent.get(appLoader) as ClassLoader
     assertSame(before, appLoader.parent)
-    val above = Above(before)
+    val above = make(before)
     parent.set(appLoader, above)
     try {
       assertSame(above, appLoader.parent)
@@ -671,6 +694,37 @@ class DexLoadingTest {
       } finally {
         pool.shutdownNow()
       }
+    }
+  }
+
+  @Test(timeout = 30_000)
+  fun aLoaderWithLocksOfItsOwnAboveTheApps() {
+    // One thread in that loader on its way to the app's, one in the app's on its way to that loader, for one class.
+    assertTrue(LockingClasses.registered)
+    var missing = false
+    lateinit var between: Waiting
+    val second = Thread {
+      between.inside.await()
+      missing = runCatching { Class.forName(HELD) }.exceptionOrNull() is ClassNotFoundException
+    }.apply { isDaemon = true }
+    below({ LockingClasses(Waiting(it, second).also { made -> between = made }) }) { above ->
+      second.start()
+      assertThrows(ClassNotFoundException::class.java) { above.loadClass(HELD) }
+      second.join()
+      assertTrue(missing)
+    }
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun aFileOpenOnlyToBeListedIsNotKept() {
+    below { above ->
+      assertThrows(ClassNotFoundException::class.java) { Class.forName("${BESIDE}Missing") }
+      // The names in this class are looked for in the files that are open, and not found in this one.
+      val listed = DexFile(pluginApk("listed.apk"))
+      assertEquals("[plugin]", above.loadClass("${BESIDE}Listed").getMethod("who").invoke(null))
+      listed.close()
+      assertNull(field(listed, "mInternalCookie").get(listed))
     }
   }
 
@@ -890,6 +944,7 @@ class DexLoadingTest {
 
   private companion object {
     const val GREETER = "dev.apksim.plugin.Greeter"
+    const val HELD = "dev.apksim.plugin.patch.NoSuchClass"
     const val WHICH = "dev.apksim.plugin.Which"
     const val FAIL_INIT = "dev.apksim.plugin.FailInit"
     const val PING = "dev.apksim.plugin.Ping"

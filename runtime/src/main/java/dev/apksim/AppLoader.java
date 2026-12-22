@@ -272,31 +272,31 @@ final class AppLoader {
   }
 
   /**
-   * The files the app's loader has classes from besides its APKs, as their classes for it: what one of its classes may
-   * name. Those on its path in its order, then those classes were taken from ({@link #define}) or, once the app has a
-   * loader of its own in this one's place, may be.
+   * The classes of a file besides the APKs and {@code asking} that the app's loader has "a/b/C" from, or null: what one
+   * of its classes may name. The files on its path in its order, then those classes were taken from ({@link #define})
+   * or, once the app has a loader of its own in this one's place, may be.
    */
-  static List<AppClasses> addedClasses() {
+  static AppClasses addedWith(String name, AppClasses asking) {
     Added now = added();
-    if (now == null && !lookups) return List.of();
-    List<AppClasses> out = new ArrayList<>();
     if (now != null) {
-      for (List<DexLoading.Opened> files : List.of(now.first, now.last)) for (DexLoading.Opened o : files) add(out, o);
-    }
-    if (lookups) {
-      out.addAll(NAMED);
-      List<DexLoading.Opened> open;
-      synchronized (UNCLAIMED) {
-        open = List.copyOf(UNCLAIMED);
+      for (List<DexLoading.Opened> files : List.of(now.first, now.last)) {
+        for (DexLoading.Opened o : files) {
+          AppClasses c = o.classes(SYSTEM);
+          if (c != null && c != asking && c.has(name)) return c;
+        }
       }
-      for (DexLoading.Opened o : open) if (o.isFor(SYSTEM)) add(out, o);
     }
-    return out;
-  }
-
-  private static void add(List<AppClasses> out, DexLoading.Opened file) {
-    AppClasses c = file.classes(SYSTEM);
-    if (c != null && !out.contains(c)) out.add(c);
+    if (!lookups) return null;
+    for (AppClasses c : NAMED) if (c != asking && c.has(name)) return c;
+    List<DexLoading.Opened> open;
+    synchronized (UNCLAIMED) {
+      open = List.copyOf(UNCLAIMED);
+    }
+    for (DexLoading.Opened o : open) {
+      AppClasses c = o.classesWith(name, SYSTEM);
+      if (c != null && c != asking) return c;
+    }
+    return null;
   }
 
   // ---- A loader of the app's in this one's place
@@ -429,21 +429,24 @@ final class AppLoader {
   /**
    * Makes a loader lock the JVM's own lock of a class while it loads one, as a loader registered as parallel capable
    * has a lock for each. A JDK loader otherwise locks itself: one thread in it, waiting for the JVM's loader, and one in
-   * the JVM's loader, asking it here, would wait for each other. ART locks nothing.
+   * the JVM's loader, asking it here, would wait for each other. So would two of one class in a loader that has a map of
+   * its own, which is replaced for that. ART locks nothing.
    */
   private void shareLocks(ClassLoader other) {
     if (LOCKS == null) return;
     try {
       Object locks = LOCKS.get(SYSTEM);
       if (LOCKS.get(loader) == null) LOCKS.set(loader, locks);
-      for (ClassLoader l = other; l != null && l != SYSTEM; l = l.getParent()) {
-        if (LOCKS.get(l) == null) LOCKS.set(l, locks);
+      // (The JVM's own loaders, the application's and those above it, ask none of the app's.)
+      for (ClassLoader l = other; l != null && l != SYSTEM && l != PLATFORM; l = l.getParent()) {
+        if (LOCKS.get(l) != locks) LOCKS.set(l, locks);
       }
     } catch (IllegalAccessException e) {
       throw new IllegalStateException(e);
     }
   }
 
+  private static final ClassLoader PLATFORM = ClassLoader.getPlatformClassLoader();
   private static final Field LOCKS = dev.apksim.dex.ArtAccess.hiddenField(ClassLoader.class, "parallelLockMap");
 
   /** A library from a folder the app put on its own path, or null: not there, or the path is as it was made. */

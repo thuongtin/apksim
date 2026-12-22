@@ -51,6 +51,8 @@ final class DexLoading {
     private final String name;
     private final boolean cached;
     private boolean closed;
+    /** For {@link #classesWith}, while no loader has the files' classes. */
+    private List<dev.apksim.dex.DexFile> listed;
     /** The translations by the loader that defines them: nearly always one, the loader that opened the file. */
     private final Map<ClassLoader, AppClasses> byLoader = new WeakHashMap<>();
 
@@ -88,13 +90,26 @@ final class DexLoading {
         List<ByteBuffer> views = new ArrayList<>(dex().size());
         for (ByteBuffer b : dex) views.add(b.duplicate());
         byLoader.put(loader, c = AppClasses.loadedAtRunTime(views, loader, cached));
+        listed = null;
       }
       return c;
     }
 
-    /** Whether no loader but this one has classes of the files. */
-    synchronized boolean isFor(ClassLoader loader) {
-      return byLoader.isEmpty() || byLoader.size() == 1 && byLoader.containsKey(loader);
+    /**
+     * The files' classes for that loader if "a/b/C" is one and no other loader has any, or null. Without it the files
+     * are left as they were: they may be open only to be listed, and {@link #close} frees what no loader has read.
+     */
+    synchronized AppClasses classesWith(String internalName, ClassLoader loader) {
+      if (closed) return null;
+      AppClasses mine = byLoader.get(loader);
+      if (byLoader.size() > (mine == null ? 0 : 1)) return null;
+      if (mine != null) return mine.has(internalName) ? mine : null;
+      if (listed == null) {
+        listed = new ArrayList<>(dex().size());
+        for (ByteBuffer b : dex) listed.add(new dev.apksim.dex.DexFile(b.duplicate()));
+      }
+      for (dev.apksim.dex.DexFile d : listed) if (d.classDefIndex(internalName) >= 0) return classes(loader);
+      return null;
     }
 
     /** Every class of the files, "a.b.C", in the files' order. */
@@ -129,6 +144,7 @@ final class DexLoading {
       closed = true;
       List<ByteBuffer> buffers = whole;
       whole = dex = null;
+      listed = null;
       // These are the buffers allocated or mapped here: no view of them is left, and none was handed out.
       if (buffers != null) for (ByteBuffer b : buffers) DirectBuffers.free(b);
       return true;

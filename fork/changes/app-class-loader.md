@@ -9,7 +9,8 @@
   - `ClassLoader.parent` is there for reflection, and a loader set there or among the shared libraries' loaders is asked
     for what the APKs lack, whether the class is asked by name, through the app's loader or by code that names it.
   - `DexFile.loadClass(name, appLoader)` defines the class beside the app's own.
-  - Two threads asking at once get one class and do not wait for each other.
+  - Two threads asking at once get one class and do not wait for each other, whichever locks the app's loader has.
+  - A `DexFile` open only to be listed is still freed by `close()`.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AppLoader.java`: one loader for the process, `ofApp`, `beyond`, `define`, `named`
@@ -21,7 +22,7 @@
     - `runtime/src/main/java/dev/apksim/dex/ArtAccess.java`: the field `parent`
     - `runtime/src/main/java/dev/apksim/dex/ArtFields.java`: `hidden`
     - `apksim`: `-XX:+AllowParallelDefineClass`
-    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: five tests
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: seven tests
     - `docs/internals/translator-and-caches.md`: the entry about it
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/AppClassLoaders.java`: the answers
@@ -30,6 +31,7 @@
     - `testapks/composeapp/plugin/src/main/java/dev/apksim/plugin/patch/BesideByName.java`: the same
     - `testapks/composeapp/plugin/src/main/java/dev/apksim/plugin/patch/BesideHelper.java`: the same
     - `testapks/composeapp/plugin/src/main/java/dev/apksim/plugin/patch/BesideLibrary.java`: the same
+    - `testapks/composeapp/plugin/src/main/java/dev/apksim/plugin/patch/BesideListed.java`: the same
     - `testapks/composeapp/plugin/src/main/java/dev/apksim/plugin/patch/BesideRaced.java`: the same
 - Proof: `DexLoadingTest` in the test app, after `scripts/build.sh`:
 
