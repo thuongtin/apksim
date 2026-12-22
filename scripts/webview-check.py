@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""The driving half of webview-check.sh: a local site, a proxy, and the instances."""
+import http.server
+import importlib.util
+import json
+import os
+import re
+import secrets
+import signal
+import socket
+import ssl
+import subprocess
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("browser_check", Path(__file__).with_name("browser-check.py"))
+bc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bc)
+TMP, MARK = bc.TMP, bc.MARK
+ENGINE = re.search(r"\b\d+\.\d+\.\d+\.\d+\b", Path(__file__).with_name("browser-engine.tsv").read_text())[0]
+
+HEAD = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
+PAGES = {
+    "/one": "<title>One</title><body style='margin:0;background:#102030'>",
+    "/two": "<title>Two</title><a id=a href=/one>one</a>",
+    "/links": "<title>Links</title><style>a{display:block;height:60px}</style><a id=taken href=/taken>a</a><a id=scheme href='other.app:/x?y=1'>b</a>"
+              "<a id=moved href=/moved>c</a><a id=nobody href='nobody:/x'>e</a><a id=blank target=_blank href=/popup>d</a>",
+    "/popup": "<title>Popup</title><script>App.note('popup ' + App.add(1, 1) + ' ' + !!window.opener); setTimeout(() => window.close(), 300)</script>",
+    "/long": "<title>Long</title><body style='margin:0'><div style='height:900px;background:#ff0000'></div><div style='height:4000px;background:#0000ff'></div>",
+    "/form": "<title>Form</title><input id=f><textarea id=t></textarea><input id=p type=password><br>"
+             "<select id=s><option>red<option>green</select><br><input id=u type=file accept='.txt'><script>"
+             "s.onchange = () => App.note('s=' + s.value); u.onchange = async () => App.note('u=' + u.files[0].name + ' ' + await u.files[0].text());"
+             "t.addEventListener('input', () => App.slow(40));"  # keys come while the page waits for the app
+             "for (const e of document.querySelectorAll('#f,#t,#p')) e.oninput = () => App.note(e.id + '=' + e.value);"
+             "f.onkeydown = e => { if (e.key === 'Enter') App.note('enter ' + f.value); }</script>",
+    "/bridge": """<title>Bridge</title><script>
+        const r = [], t = f => { try { r.push(f()); } catch (e) { r.push('threw ' + e.message); } };
+        t(() => App.add(2, 40)); t(() => App.echo('ti\\u1ebfng Vi\\u1ec7t \\ud83d\\ude00 "q" <b>')); t(() => App.echo('x'.repeat(200000)).length);
+        t(() => App.echo(null)); t(() => App.join(['a', 'b'])); t(() => App.thread()); t(() => App.fail()); t(() => App.inner().name());
+        t(() => typeof App.hidden); t(() => window.prompt('ask', 'me')); t(() => window.confirm('sure')); t(() => { alert('hello'); return 'alerted'; });
+        App.note(JSON.stringify(r));</script>""",
+    "/fetch": "<title>Fetch</title><script>fetch('/from-app').then(async r => App.note([r.status, r.headers.get('X-From'), await r.text()].join('|')))</script>",
+    "/store": "<title>Store</title><script>const old = localStorage.getItem('k') || 'none'; if (old === 'none') localStorage.setItem('k', location.search);"
+              "App.note('store ' + old + ' ' + document.cookie.split('; ').sort().join(' '))</script>",
+    "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
+    "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
+              "c.onicecandidate = e => { if (e.candidate) all.push(e.candidate.candidate); }; c.createDataChannel('x');"
+              "await c.setLocalDescription(await c.createOffer()); setTimeout(() => App.note('ice ' + all.length), 1500); })()</script>",
+}
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    hits = []  # (path, query, headers)
+
+    def log_message(self, *a):
+        pass
+
+    def answer(self, code, body="", **headers):
+        body = body.encode()
+        self.send_response(code)
+        headers.setdefault("Content_Type", "text/html; charset=utf-8")
+        for k, v in headers.items():
+            for one in v if isinstance(v, list) else [v]:
+                self.send_header(k.replace("_", "-"), one)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        self.do_GET(self.rfile.read(int(self.headers["Content-Length"])).decode())
+
+    def do_GET(self, posted=None):
+        u = urllib.parse.urlsplit(self.path)
+        Site.hits.append((u.path, u.query, dict(self.headers)))
+        if u.path == "/moved":
+            self.answer(302, Location="/taken-away" if "taken" in u.query else "/one?moved")
+        elif u.path == "/leave":
+            self.answer(302, Location=("nobody" if u.query else "other.app") + ":/back?code=1#part")
+        elif u.path == "/visit":
+            who = "id-" + secrets.token_hex(3)
+            cookies = [] if "who=" in (self.headers.get("Cookie") or "") else [f"who={who}; Max-Age=86400; Path=/", "secret=1; HttpOnly; Path=/"]
+            self.answer(200, HEAD + "<title>Visit</title>", Set_Cookie=cookies)
+        elif u.path == "/embeds":
+            self.answer(200, HEAD + f"<title>Embeds</title><img src='{urllib.parse.unquote(u.query)}/third'>")
+        elif u.path == "/third":
+            self.answer(200, "", Content_Type="image/png", Set_Cookie="third=1; SameSite=None; Secure; Path=/")
+        elif u.path == "/post":
+            self.answer(200, HEAD + f"<title>{self.command} {posted}</title>")
+        elif u.path == "/file":
+            self.answer(200, "data", Content_Type="application/x-thing", Content_Disposition="attachment; filename=thing.bin")
+        elif u.path == "/auth":
+            self.answer(200, "<title>In</title>") if self.headers.get("Authorization") else self.answer(401, WWW_Authenticate='Basic realm="r"')
+        elif u.path in PAGES:
+            self.answer(200, HEAD + PAGES[u.path])
+        else:
+            self.answer(404, "<title>No</title>")
+
+
+def lines(text):
+    return re.findall(r"^FIX (.*)$", text, re.M)
+
+
+class App(bc.Instance):
+    def web(self, what, a=None, b=None):
+        q = {k: v for k, v in (("a", a), ("b", b)) if v is not None}
+        answer = self.send(f"open fixture-web://{what}?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote))
+        assert answer.startswith("opening"), answer
+
+    def load(self, url, b=None):
+        """Loads it, and what the app heard until it was finished."""
+        self.web("load", url, b)
+        return self.finished()
+
+    def finished(self):
+        at = self.at
+        self.wait(r"FIX finished .*\n")
+        return [l for l in lines(self.text()[at:self.at]) if l != "resume"]
+
+    def script(self, js):
+        self.web("script", js)
+        return json.loads(self.wait(r"FIX value (.*)\n")[1])
+
+    def tap_on(self, id):
+        # density 2, below the status bar
+        x, y = json.loads(self.script(f"(() => {{ const r = document.getElementById('{id}').getBoundingClientRect(); return JSON.stringify([r.x + 5, r.y + r.height / 2]) }})()"))
+        assert "ok" in self.send(f"tap {round(x * 2)} {round(y * 2) + 48}")
+
+    def pixel(self, x, y):
+        self.web("pixel", x, y)
+        return self.wait(r"FIX pixel (.*)\n")[1]
+
+    def shows(self, x, y, color):
+        end = time.monotonic() + 5
+        while (now := self.pixel(x, y)) != color:
+            assert time.monotonic() < end, f"{self.name}: {now} at {x},{y}, not {color}"
+
+    def where(self):
+        self.web("where")
+        return self.wait(r"FIX where (.*)\n")[1]
+
+
+def same(got, want):
+    assert got == want, f"\n got  {got}\n want {want}"
+
+
+def loading(a, base, tls):
+    assert not a.browser_pids(), "an engine before any page"
+    same(a.load(base + "/one"), ["started /one", "title One", "visible /one", "finished /one"])
+    a.shows(400, 400, "ff102030")
+    a.load(base + "/two", "from the app")
+    same(Site.hits[-1][2].get("X-App") or [h for h in Site.hits if h[0] == "/two"][-1][2].get("X-App"), "from the app")
+    a.web("post", base + "/post", "a=1&b=2")
+    assert "title POST a=1&b=2" in a.finished()
+    a.web("data", "text/html", "<title>Data</title><p>data</p>")
+    assert "title Data" in a.finished()
+    a.web("base", base + "/base/page.html", "<title>B</title><script>document.title = location.pathname + ' ' + origin</script>")
+    assert f"title /base/page.html {base}" in a.finished()
+    a.load("file:///android_asset/page.html")
+    same(a.script("getComputedStyle(document.getElementById('p')).color"), "rgb(1, 2, 3)")
+    print("PASS loading: callbacks in order, the picture, headers, POST, data, a base address, assets")
+
+    got = a.load(base + "/nothing-here")
+    assert "httperror 404 /nothing-here" in got, got
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        nobody = s.getsockname()[1]
+    got = a.load(f"http://127.0.0.1:{nobody}/closed")
+    assert "error -6 net::ERR_CONNECTION_REFUSED /closed" in got, got
+    got = a.load(tls + "/one")
+    assert "sslerror 3" in got and "title One" not in got, got
+    a.web("trust")
+    got = a.load(tls + "/one")
+    assert "sslerror 3" in got and "title One" in got, got
+    a.web("load", base + "/file")
+    a.wait(r"FIX download attachment; filename=thing.bin application/x-thing 4\n")
+    print("PASS errors: 404, a refused connection, a certificate refused and taken; a download")
+
+
+def scripts(a, base):
+    a.load(base + "/bridge")
+    said = [json.loads(l[5:]) for l in lines(a.text()) if l.startswith("note [")][-1]
+    same(said, [42, 'tiếng Việt 😀 "q" <b>', 200000, None, "a+b", "JavaBridge false",
+                "threw Java exception was raised during method invocation", "inner", "undefined", "askme!", False, "alerted"])
+    assert "alert hello" in lines(a.text())
+    same(a.script("({a: [1, 'x'], b: null})"), {"a": [1, "x"], "b": None})
+    same(a.script("undefined"), None)
+    a.load(base + "/fetch")
+    a.wait(r"FIX note 201\|app\|made by the app\n")
+    assert "intercept GET false false" in lines(a.text())
+    print("PASS scripts: the bridge both ways and its types, dialogs, evaluateJavascript, a request the app answers")
+
+
+def going(a, base):
+    a.load(base + "/links")
+    a.tap_on("taken")
+    a.wait(r"FIX override /taken redirect=false gesture=true main=true\n")
+    a.tap_on("scheme")
+    a.wait(r"FIX override other.app:/x\?y=1 redirect=false gesture=true main=true\n")
+    a.finished()
+    time.sleep(0.3)
+    same(a.script("document.title"), "Links")
+    same(lines(a.text()).count("finished other.app:/x?y=1"), 1)
+    a.tap_on("nobody")
+    same(a.finished(), ["override nobody:/x redirect=false gesture=true main=true", "started nobody:/x",
+                        "error -10 net::ERR_UNKNOWN_URL_SCHEME nobody:/x", "finished nobody:/x"])
+    a.tap_on("moved")
+    got = a.finished()
+    same([l for l in got if not l.startswith(("title", "visible"))], ["override /moved redirect=false gesture=true main=true",
+         "override /one?moved redirect=true gesture=true main=true", "started /one?moved", "finished /one?moved"])
+    a.web("load", base + "/leave")  # how a sign-in comes back
+    a.wait(r"FIX override other.app:/back\?code=1#part redirect=true .*\n")
+    a.finished()
+    same([l.replace("gesture=true", "").replace("gesture=false", "") for l in a.load(base + "/leave?nobody")],
+         ["override nobody:/back?code=1#part redirect=true  main=true", "started nobody:/back?code=1#part",
+          "error -10 net::ERR_UNKNOWN_URL_SCHEME nobody:/back?code=1#part", "finished nobody:/back?code=1"])
+    time.sleep(0.5)
+    same(len(re.findall("finished (nobody|other.app):/back", a.text())), 2)
+    a.load(base + "/links")
+    a.tap_on("blank")
+    a.wait(r"FIX window true\n")
+    a.wait(r"FIX note popup 2 (true|false)\n")
+    a.wait(r"FIX windowclosed true\n")
+    print("PASS going elsewhere: links, other apps' addresses, redirects, a window")
+    a.web("destroy")
+    a.wait("FIX destroyed")
+    for p in ("/one", "/two", "/links"):
+        a.load(base + p)
+    a.web("back")
+    assert "title Two" in a.finished()
+    assert a.where().startswith("0 true true One *Two Links; Two;"), a.where()
+    a.web("back")
+    a.finished()
+    a.web("forward")
+    a.finished()
+    a.load(base + "/fetch")
+    assert a.where().startswith("0 true false One Two *Fetch;"), a.where()
+    a.web("reload")
+    assert "started /fetch" in a.finished()
+    print("PASS history: a new view starts empty, back, forward, reload")
+
+
+def touching(a, base):
+    a.load(base + "/long")
+    a.shows(400, 1600, "ffff0000")
+    assert "ok" in a.send("swipe 400 1500 400 500")
+    end = time.monotonic() + 6
+    while (now := int(a.where().split()[0])) < 700:
+        assert time.monotonic() < end, now
+    time.sleep(1)  # the fling's end
+    at = int(a.where().split()[0])
+    assert abs(a.script("scrollY") * 2 - at) <= 2, (a.script("scrollY"), at)
+    a.web("scroll", 2000)
+    a.shows(400, 400, "ff0000ff")
+    assert abs(a.script("scrollY") - 1000) <= 1, a.script("scrollY")
+    assert a.where().endswith("; 4900"), a.where()
+    a.load(base + "/form")
+    a.tap_on("f")
+    time.sleep(0.3)
+    a.send("type hey you")
+    a.wait(r"FIX note f=hey you\n")
+    assert "unknown" not in a.send("key DEL")
+    a.wait(r"FIX note f=hey yo\n")
+    assert "unknown" not in a.send("key ENTER")
+    a.wait(r"FIX note enter hey yo\n")
+    a.tap_on("t")
+    time.sleep(0.3)
+    a.send("type typed ahead")
+    a.wait(r"FIX note t=typed ahead\n")
+    a.tap_on("p")
+    time.sleep(0.3)
+    a.send("type s3cret")
+    a.wait(r"FIX note p=s3cret\n")
+    a.tap_on("s")
+    bc.until(lambda: "green" in a.send("nodes"))
+    time.sleep(0.3)
+    assert a.send("tap-text green").startswith("tapped")
+    a.wait(r"FIX note s=green\n")
+    time.sleep(0.5)  # the list is gone
+    a.tap_on("u")
+    a.wait(r"FIX choose 0 \.txt\n")
+    a.wait(r"FIX note u=chosen.txt from the app\n")
+    time.sleep(0.3)  # the picture of it
+    print("PASS touch, fling, scrollTo, the picture at the scroll position, typing, delete, Enter, a list, a file")
+
+
+def stores(a, b, base):
+    ids = []
+    for i in (a, b):
+        i.load(base + "/visit")
+        i.web("cookies", base)
+        m = i.wait(r"FIX cookies (.*)\n")[1]
+        assert "secret=1" in m, m  # HttpOnly: the app sees it, the page does not
+        ids.append(re.search(r"who=(id-\w+)", m)[1])
+        i.web("setcookie", base, "app=1; Path=/; Max-Age=900")
+        assert "app=1" in i.wait(r"FIX setcookie true (.*)\n")[1]
+        i.load(f"{base}/store?{i.name}")
+        same(i.text()[:i.at].count(f"FIX note store none app=1 who={ids[-1]}"), 1)
+        sent = [h for h in Site.hits if h[1] == i.name][-1][2]["Cookie"]
+        assert "app=1" in sent and "secret=1" in sent, sent
+    assert ids[0] != ids[1]
+    return ids
+
+
+def cookie_rules(base, tls):
+    c = App("cookies", APKSIM_HOME=str(TMP / "state4"))
+    want = ("rules false false false false / narrow=1; wide=1 / wide=1 / safe=1; narrow=1; wide=1 / narrow=1; wide=1 true false"
+            " / year=1; short=1; session=1 true year=1; short=1 / year=1 / after=1")
+
+    def rules():
+        c.web("rules", base)
+        got = c.wait(r"FIX (rules .*)\n")[1]
+        same([sorted(p.split("; ")) for p in re.split(r" / | (?=true|false)", got)],
+             [sorted(p.split("; ")) for p in re.split(r" / | (?=true|false)", want)])
+    rules()
+    assert not c.browser_pids(), "cookies alone started the engine"
+    c.web("agent")
+    agent = c.wait(r"FIX agent (.*)\n")[1]
+    c.load(base + "/one?agent")
+    same([[h for h in Site.hits if h[1] == "agent"][0][2]["User-Agent"], c.script("navigator.userAgent")], [agent, agent])
+    assert "/" + ENGINE in agent, f"WebPageSettings.ENGINE is not {ENGINE}: {agent}"
+    rules()
+    for on, page in (("false", ""), ("true", "after=1; mine=1")):
+        c.web("accept", on)
+        c.wait(rf"FIX accept {on}\n")
+        c.load(base + "/jar")
+        assert f"FIX note jar {page}\n" in c.text(), c.text()[-600:]
+    c.web("trust")
+    c.wait(r"FIX trust\n")
+    for on, there in (("false", "null"), ("true", "third=1")):
+        c.web("third", on)
+        c.wait(rf"FIX third {on}\n")
+        c.load(f"{base}/embeds?{tls}")
+        c.web("cookies", tls)
+        c.wait(rf"FIX cookies {there}\n")
+    print("PASS cookies: the same rules before a page and behind it, other sites' only when asked for")
+    c.web("dialogs")
+    c.wait(r"FIX dialogs\n")
+    for button, answer in (("OK", True), ("Cancel", False)):
+        c.web("script", "confirm('really?')")
+        bc.until(lambda: "really?" in c.send("nodes"))
+        assert c.send(f"tap-text {button}").startswith("tapped"), button
+        same(json.loads(c.wait(r"FIX value (.*)\n")[1]), answer)
+    c.quit()
+    print("PASS dialogs: Android's own when the app has none")
+
+
+def two_instances(base, tls):
+    a = App("a1")
+    b = App("b1")
+    loading(a, base, tls)
+    scripts(a, base)
+    going(a, base)
+    touching(a, base)
+    a.send(f"shot {TMP}/form.png")
+    ids = stores(a, b, base)
+    pids = a.browser_pids()
+    renderer = [p for p in pids if "--type=renderer" in subprocess.run(["ps", "-o", "command=", "-p", p], capture_output=True, text=True).stdout]
+    assert renderer
+    [os.kill(int(p), signal.SIGKILL) for p in renderer]
+    a.wait(r"FIX gone true\n")
+    print("PASS the page's process killed: the app hears it")
+    bc.together(a.quit, b.quit)
+    a, b = App("a2"), App("b2")
+    for i, who, old in ((a, ids[0], "a1"), (b, ids[1], "b1")):
+        i.load(f"{base}/store?{i.name}")
+        assert f"FIX note store ?{old} app=1 who={who}" in i.text(), i.text()[-1500:]
+    print("PASS two instances: cookies and storage apart, and kept over a restart")
+    a.web("nocookies")
+    a.wait(r"FIX nocookies true false\n")
+    a.web("nostorage")
+    a.wait(r"FIX nostorage")
+    time.sleep(0.3)
+    a.load(base + "/store?cleared")
+    assert lines(a.text()[:a.at])[-3:] and "FIX note store none \n" in a.text() + "\n", a.text()[-800:]
+    bc.together(a.quit, b.quit)
+    b = App("b3", "--fresh")  # the slot that is free first: a's, which now has the page's data of ?cleared
+    b.load(base + "/store?fresh")
+    assert "FIX note store none " in b.text(), b.text()[-800:]
+    b.quit()
+    print("PASS cleared: by the app, and with the slot (--fresh)")
+
+
+def proxied(base, port):
+    proxy = bc.Proxy(port)
+    p = App("proxy", APKSIM_HOME=str(TMP / "state2"), APKSIM_BROWSER_PROXY=f"http://127.0.0.1:{proxy.port}")
+    seen, stop = set(), threading.Event()
+
+    def watch():
+        while not stop.is_set():
+            pids = p.browser_pids()
+            if pids:
+                out = subprocess.run(["lsof", "-nP", "-a", "-i", "-p", ",".join(pids)], capture_output=True, text=True).stdout
+                seen.update(l.split("->")[1].split(" ")[0] for l in out.splitlines() if "->" in l)
+    w = threading.Thread(target=watch, daemon=True)
+    w.start()
+    assert "title One" in p.load("http://fixture.test/one?p1")  # a name only the proxy knows
+    assert "title One" in p.load(base + "/one?p2")  # loopback too
+    same([MARK in h[2] for h in Site.hits if h[1] in ("p1", "p2")], [True, True])
+    p.load(base + "/leaky?p3")
+    p.wait(r"FIX note ice 0\n")
+    proxy.stop()
+    got = p.load(base + "/one?dead")
+    assert any("ERR_PROXY_CONNECTION_FAILED" in l for l in got), got
+    assert not [h for h in Site.hits if h[1] == "dead"]
+    stop.set()
+    w.join()
+    same(seen, {f"127.0.0.1:{proxy.port}"})
+    p.quit()
+    print("PASS proxy: everything through it, WebRTC finds no way around, an error page with it down")
+
+
+def without(base):
+    n = App("none", "--no-network", APKSIM_HOME=str(TMP / "state3"))
+    n.web("load", base + "/one?none")
+    n.wait(r"FIX error -1 apksim: no WebView engine: .*\n")
+    time.sleep(0.5)
+    assert not re.search(r"FIX (started|finished)", n.text()), n.text()[-1500:]
+    n.send(f"shot {TMP}/none.png")
+    n.quit()
+    print("PASS no engine: an error with the reason, and no page")
+
+
+def serve(tls=False):
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    if tls:
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        c.load_cert_chain(TMP / "cert.pem", TMP / "key.pem")
+        s.socket = c.wrap_socket(s.socket, server_side=True)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s.server_port
+
+
+def main():
+    port, tls = serve(), serve(True)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: without(base),
+                    lambda: cookie_rules(base, f"https://localhost:{tls}"))
+    finally:
+        for p in bc.Instance.all:
+            if p.proc.poll() is None:
+                p.proc.kill()
+    print("webview-check: all passed")
+
+
+if __name__ == "__main__":
+    main()

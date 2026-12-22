@@ -1,0 +1,19 @@
+<!-- An app whose screen is a WebView (scripts/webview-check.sh). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="test.webview">
+  <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="27"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="WebView fixture" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTask">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+      <!-- What the check drives the app with: fixture-web://COMMAND?... (Main.command). -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:scheme="fixture-web"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

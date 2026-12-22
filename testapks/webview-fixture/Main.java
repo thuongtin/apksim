@@ -1,0 +1,253 @@
+package test.webview;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Bundle;
+import android.os.Looper;
+import android.os.Message;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebHistoryItem;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebStorage;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Collections;
+
+/** One WebView, driven by links, that tells the log of every call it gets. */
+public class Main extends Activity {
+  WebView web, popup;
+  FrameLayout root;
+  boolean trustAll;
+
+  static void say(String s) {
+    System.err.println("FIX " + s.replace("\n", "\\n"));
+  }
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    root = new FrameLayout(this);
+    setContentView(root);
+    web = make();
+    root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+    root.setOnApplyWindowInsetsListener((v, i) -> i);
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    say("resume");
+  }
+
+  @Override protected void onNewIntent(Intent i) {
+    command(i.getData());
+  }
+
+  WebView make() {
+    WebView w = new WebView(this);
+    w.getSettings().setJavaScriptEnabled(true);
+    w.getSettings().setDomStorageEnabled(true);
+    w.getSettings().setSupportMultipleWindows(true);
+    w.addJavascriptInterface(new App(), "App");
+    w.setWebViewClient(new Client());
+    w.setWebChromeClient(new Chrome());
+    w.setDownloadListener((url, agent, disposition, mime, length) -> say("download " + disposition + " " + mime + " " + length));
+    return w;
+  }
+
+  void command(Uri u) {
+    String a = u.getQueryParameter("a"), b = u.getQueryParameter("b");
+    CookieManager cookies = CookieManager.getInstance();
+    switch (u.getHost()) {
+      case "load": web.loadUrl(a, b == null ? Collections.emptyMap() : Collections.singletonMap("X-App", b)); break;
+      case "post": web.postUrl(a, b.getBytes()); break;
+      case "data": web.loadData(b, a, null); break;
+      case "base": web.loadDataWithBaseURL(a, b, "text/html", "utf-8", null); break;
+      case "script": web.evaluateJavascript(a, v -> say("value " + v)); break;
+      case "back": web.goBack(); break;
+      case "forward": web.goForward(); break;
+      case "reload": web.reload(); break;
+      case "scroll": web.scrollTo(0, Integer.parseInt(a)); break;
+      case "where":
+        StringBuilder s = new StringBuilder("where " + web.getScrollY() + " " + web.canGoBack() + " " + web.canGoForward());
+        for (int i = 0; i < web.copyBackForwardList().getSize(); i++) {
+          WebHistoryItem h = web.copyBackForwardList().getItemAtIndex(i);
+          s.append(i == web.copyBackForwardList().getCurrentIndex() ? " *" : " ").append(h.getTitle());
+        }
+        say(s + "; " + web.getTitle() + "; " + web.getContentHeight());
+        break;
+      case "pixel":
+        Bitmap p = Bitmap.createBitmap(web.getWidth(), web.getHeight(), Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(p);
+        c.translate(-web.getScrollX(), -web.getScrollY());
+        web.draw(c);
+        say("pixel " + Integer.toHexString(p.getPixel(Integer.parseInt(a), Integer.parseInt(b))));
+        break;
+      case "cookies": say("cookies " + cookies.getCookie(a)); break;
+      case "setcookie": cookies.setCookie(a, b, ok -> say("setcookie " + ok + " " + cookies.getCookie(a))); break;
+      case "nocookies": cookies.removeAllCookies(ok -> say("nocookies " + ok + " " + cookies.hasCookies())); break;
+      case "nostorage": WebStorage.getInstance().deleteAllData(); say("nostorage"); break;
+      case "rules": rules(a); break;
+      case "accept": cookies.setAcceptCookie(a.equals("true")); say("accept " + cookies.acceptCookie()); break;
+      case "third": cookies.setAcceptThirdPartyCookies(web, a.equals("true")); say("third " + cookies.acceptThirdPartyCookies(web)); break;
+      case "agent": say("agent " + web.getSettings().getUserAgentString()); break;
+      case "dialogs": web.setWebChromeClient(new WebChromeClient()); say("dialogs"); break;
+      case "trust": trustAll = true; say("trust"); break;
+      case "destroy": root.removeView(web); web.destroy(); web = make(); root.addView(web, new FrameLayout.LayoutParams(-1, -1)); say("destroyed"); break;
+      default: say("no command " + u.getHost());
+    }
+  }
+
+  /** What a CookieManager keeps to, before a page and behind one (issue 916). */
+  void rules(String o) {
+    CookieManager c = CookieManager.getInstance();
+    StringBuilder s = new StringBuilder("rules");
+    ValueCallback<Boolean> told = ok -> s.append(' ').append(ok);
+    c.removeAllCookies(null);
+    c.setAcceptCookie(false);
+    c.setCookie(o, "refused=1", told);
+    c.setAcceptCookie(true);
+    c.setCookie(o, "=", told);
+    c.setCookie(o, "far=1; Domain=elsewhere.test", told);
+    s.append(' ').append(c.hasCookies());
+    c.setCookie("http://a.site.test/", "wide=1; Domain=site.test");
+    c.setCookie("http://a.site.test/", "narrow=1");
+    c.setCookie("https://a.site.test/", "safe=1; Secure; Path=/deep");
+    s.append(" / ").append(c.getCookie("http://a.site.test/deep")).append(" / ").append(c.getCookie("http://b.site.test/"));
+    s.append(" / ").append(c.getCookie("https://a.site.test/deep/er")).append(" / ").append(c.getCookie("https://a.site.test/deeper"));
+    c.removeAllCookies(told);
+    c.removeAllCookies(told);
+    c.setCookie(o, "year=1; Expires=Mon, 1 Jan 40 00:00:00 GMT");  // a Sunday, a day of one digit, a year of two
+    c.setCookie(o, "short=1; Max-Age=1");
+    c.setCookie(o, "gone=1");
+    c.setCookie(o, "gone=; Max-Age=0");
+    c.setCookie(o, "session=1");
+    s.append(" / ").append(c.getCookie(o));
+    c.removeSessionCookies(told);
+    s.append(' ').append(c.getCookie(o));
+    web.postDelayed(() -> {
+      s.append(" / ").append(c.getCookie(o));
+      c.removeAllCookies(ok -> c.setCookie(o, "after=1"));
+      say(s + " / " + c.getCookie(o));
+    }, 1100);
+  }
+
+  static class App {
+    @JavascriptInterface public void slow(int ms) { android.os.SystemClock.sleep(ms); }
+    @JavascriptInterface public int add(int a, int b) { return a + b; }
+    @JavascriptInterface public String echo(String s) { return s; }
+    @JavascriptInterface public String thread() { return Thread.currentThread().getName() + " " + (Looper.myLooper() == Looper.getMainLooper()); }
+    @JavascriptInterface public String join(String[] a) { return String.join("+", a); }
+    @JavascriptInterface public int fail() { throw new IllegalStateException("from the app"); }
+    @JavascriptInterface public Inner inner() { return new Inner(); }
+    @JavascriptInterface public void note(String s) { say("note " + s); }
+    public String hidden() { return "not for the page"; }
+  }
+
+  static class Inner {
+    @JavascriptInterface public String name() { return "inner"; }
+  }
+
+  static String tail(String url) {  // without the port, which differs from run to run
+    String s = Uri.parse(url).getSchemeSpecificPart();
+    if (!url.startsWith("http")) return url;
+    return s.substring(s.indexOf('/', 2));
+  }
+
+  class Client extends WebViewClient {
+    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+      say("override " + tail(r.getUrl().toString()) + " redirect=" + r.isRedirect() + " gesture=" + r.hasGesture() + " main=" + r.isForMainFrame());
+      return r.getUrl().toString().contains("taken") || r.getUrl().getScheme().equals("other.app");
+    }
+
+    @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+      if (!"/from-app".equals(r.getUrl().getPath())) return null;
+      say("intercept " + r.getMethod() + " " + r.isForMainFrame() + " " + (Looper.myLooper() == Looper.getMainLooper()));
+      return new WebResourceResponse("text/plain", "utf-8", 201, "Made", Collections.singletonMap("X-From", "app"),
+          new ByteArrayInputStream("made by the app".getBytes()));
+    }
+
+    @Override public void onPageStarted(WebView v, String url, Bitmap icon) { say("started " + tail(url)); }
+    @Override public void onPageCommitVisible(WebView v, String url) { say("visible " + tail(url)); }
+    @Override public void onPageFinished(WebView v, String url) { say("finished " + tail(url)); }
+
+    @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+      say("error " + e.getErrorCode() + " " + e.getDescription() + " " + tail(r.getUrl().toString()));
+    }
+
+    @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+      say("httperror " + e.getStatusCode() + " " + tail(r.getUrl().toString()));
+    }
+
+    @Override public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) {
+      say("sslerror " + e.getPrimaryError());
+      if (trustAll) h.proceed();
+      else h.cancel();
+    }
+
+    @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+      say("gone " + d.didCrash());
+      return true;
+    }
+  }
+
+  class Chrome extends WebChromeClient {
+    @Override public void onReceivedTitle(WebView v, String t) { say("title " + t); }
+
+    @Override public boolean onJsAlert(WebView v, String url, String m, JsResult r) {
+      say("alert " + m);
+      r.confirm();
+      return true;
+    }
+
+    @Override public boolean onJsConfirm(WebView v, String url, String m, JsResult r) {
+      r.cancel();
+      return true;
+    }
+
+    @Override public boolean onJsPrompt(WebView v, String url, String m, String d, JsPromptResult r) {
+      r.confirm(m + d + "!");
+      return true;
+    }
+
+    @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> files, FileChooserParams p) {
+      say("choose " + p.getMode() + " " + String.join(",", p.getAcceptTypes()));
+      File f = new File(getCacheDir(), "chosen.txt");
+      try {
+        Files.write(f.toPath(), "from the app".getBytes());
+      } catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+      files.onReceiveValue(new Uri[] {Uri.fromFile(f)});
+      return true;
+    }
+
+    @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message m) {
+      say("window " + gesture);
+      popup = make();
+      popup.setVisibility(View.GONE);
+      root.addView(popup, new FrameLayout.LayoutParams(-1, -1));
+      ((WebView.WebViewTransport) m.obj).setWebView(popup);
+      m.sendToTarget();
+      return true;
+    }
+
+    @Override public void onCloseWindow(WebView v) { say("windowclosed " + (v == popup)); }
+  }
+}
