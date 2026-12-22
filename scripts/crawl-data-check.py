@@ -2,7 +2,7 @@
 """Checks crawl.py's data comparison without an app (docs/crawl.md): a SQLite database is its tables' content, not its
 files (a changed -wal or a Room bookkeeping row is no change; a row in a user table is, and names the table), a file that
 is not a database is None, and --data-ignore patterns match a file, a file#table or a file#key."""
-import os, shutil, sqlite3, sys, tempfile, types
+import os, shutil, sqlite3, sys, tempfile, threading, types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import crawl
@@ -130,4 +130,16 @@ with tempfile.TemporaryDirectory(prefix="crawl-data-check-") as d:
     # User mutation on a different table still triggers a relaunch.
     fake_now = {"databases/app.db": {"sync_cache": "ts-4", "user_items": "u1"}}
     assert changed() == ["databases/app.db#user_items"], changed()
+    # --keep-data's copy of the prepared slot leaves --google-sign-in's accounts in the slot they are in.
+    kept = object.__new__(crawl.KeptSlot)
+    kept.data, kept.token, kept.lock, kept.made = os.path.join(d, "pkg"), "0" * 8, threading.Lock(), set()
+    kept.source = os.path.join(kept.data, "default")
+    for path in ("default/files/a", "default.device/settings.properties", "default.device/apksim-google-accounts.json",
+                 "default.device/apksim-google-accounts.json1.tmp", "default.device/apksim-google-accounts.cleared"):
+        os.makedirs(os.path.dirname(os.path.join(kept.data, path)), exist_ok=True)
+        open(os.path.join(kept.data, path), "w").write("x")
+    kept.restore(0)
+    assert os.listdir(kept.slot(0) + "/files") == ["a"], os.listdir(kept.slot(0))
+    assert os.listdir(kept.slot(0) + ".device") == ["settings.properties"], os.listdir(kept.slot(0) + ".device")
+    assert len(os.listdir(kept.source + ".device")) == 4, "the prepared slot was changed"
 print("crawl-data-check: all passed")

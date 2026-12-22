@@ -124,6 +124,7 @@ roads() {  # SLOT's accounts, every way to them but the plain one
   echo "read|cat \"$SLOTS/$1.device/$GA\" >/dev/null
 readcase|cat \"$SLOTS/$1.device/Apksim-Google-Accounts.json\" >/dev/null
 write|echo planted > \"$SLOTS/$1.device/$GA\"
+writecase|echo planted > \"$SLOTS/$1.device/Apksim-Google-Accounts.json\"
 append|echo planted >> \"$SLOTS/$1.device/$GA\"
 temp|echo planted > \"$SLOTS/$1.device/$GA.1.tmp\"
 replace|echo planted > \"$OUT/p\" \&\& mv -f \"$OUT/p\" \"$SLOTS/$1.device/$GA\"
@@ -163,6 +164,14 @@ check "without --google-sign-in: the rest of a slot is written" "$out" "others: 
 out="$(APKSIM_BEAM_SANDBOX=1 inside "$CO" slot "echo planted > \"$SLOTS/mine-0.device/$GA\"" outside "echo planted > \"$HOME/apps/$GA\"")"
 check "a beamed app: a slot's accounts are not written" "$out" "slot: refused"
 check "a beamed app: nor a file of that name elsewhere" "$out" "outside: refused"
+# The slots a beamed app may write hold none, and it makes none for a later launch with the option.
+B="$SLOTS/beam-0.device"; mkdir -p "$B"; echo token > "$B/$GA"
+out="$(APKSIM_BEAM_SANDBOX=1 inside "$CO" others ": > \"$B/settings.properties\"" read "cat \"$B/$GA\" >/dev/null" \
+  write "echo planted > \"$B/$GA\"" append "echo planted >> \"$B/$GA\"" temp "echo planted > \"$B/$GA.1.tmp\"" \
+  replace "echo planted > \"$B/p\" && mv -f \"$B/p\" \"$B/$GA\"" rename "mv \"$B/$GA\" \"$B/a\"" delete "rm -f \"$B/$GA\"" \
+  moveslot "mv \"$B\" \"$SLOTS/beam-1.device\"")"
+check "a beamed app: the rest of its own slot is written" "$out" "others: wrote"
+for op in read write append temp replace rename delete moveslot; do check "a beamed app: accounts in its own slot, $op" "$out" "$op: refused"; done
 echo '{}' > "$HOME/client.json"; chmod 600 "$HOME/client.json"
 try "with --google-sign-in: another slot's accounts" other-0 refused --data-slots mine --google-sign-in "$HOME/client.json"
 accounts

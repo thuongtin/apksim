@@ -21,6 +21,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,11 +44,14 @@ def get(url):
         return r.read().decode()
 
 
+def java():
+    jdk = ROOT / "work/jdk-24/Contents/Home"
+    return str(jdk / "bin/java") if jdk.exists() else "java"
+
+
 class Idp:
     def __init__(self, tmp, name, client, *redirects, **config):
-        jdk = ROOT / "work/jdk-24/Contents/Home"
-        java = str(jdk / "bin/java") if jdk.exists() else "java"
-        self.proc = subprocess.Popen([java, str(FIXTURE / "idp/TestIdp.java"), client, *redirects], stdout=subprocess.PIPE, text=True)
+        self.proc = subprocess.Popen([java(), str(FIXTURE / "idp/TestIdp.java"), client, *redirects], stdout=subprocess.PIPE, text=True)
         self.base = "http://127.0.0.1:" + self.proc.stdout.readline().split()[1]
         self.config = tmp / f"{name}.json"
         self.config.write_text(json.dumps({"client_id": client, "issuer": self.base, **config}))
@@ -345,6 +349,17 @@ def failures(tmp, idp):
     copies = list((tmp / "state/tmp").glob("*/rec/cp-*/slot.device"))
     assert copies and not [f for c in copies for f in c.glob("apksim-google-accounts*")], f"{answer}: {copies}"
     i.quit()
+    # Nor does a slot packed for another machine (serve's kept slots, beam's moved sessions) hold them.
+    device = i.accounts_file().parent
+    pack = tmp / "Pack.java"
+    pack.write_text("""void main(String[] a) throws Exception {
+      try (var out = java.nio.file.Files.newOutputStream(java.nio.file.Path.of(a[2])))
+        { dev.apksim.serve.SlotPack.pack(java.nio.file.Path.of(a[0]), java.nio.file.Path.of(a[1]), "a.b", out); }
+    }""")
+    subprocess.run([java(), "--enable-preview", "--source", "24", "-cp", str(ROOT / "work/apksim.jar"), str(pack), str(tmp / "state"),
+                    str(device.with_suffix("")), str(tmp / "slot.zip")], check=True, capture_output=True)
+    packed = zipfile.ZipFile(tmp / "slot.zip").namelist()
+    assert "device/settings.properties" in packed and not [n for n in packed if "google-accounts" in n], packed
     # --fresh forgets them in a launch without the option too, which may not touch their file: it leaves a mark, and the
     # next launch with the option deletes them, with what a launch that was killed as it wrote left.
     kept = i.accounts_file()

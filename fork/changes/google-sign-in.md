@@ -33,6 +33,7 @@
     - `runtime/src/main/java/dev/apksim/net/Net.java`: `replaying`
     - `runtime/src/main/java/dev/apksim/serve/SlotPack.java`: leaves the accounts out of an archive
     - `scripts/crawl.py`: `--keep-data` leaves the accounts out of its copies
+    - `scripts/crawl-data-check.py`: that copy, checked
     - `scripts/check-sandbox-writes.sh`: the accounts file and the folders above it are closed to the app
     - `scripts/launch-options.tsv`: the option
     - `scripts/subsystem-audit.py`: the `play-services` row

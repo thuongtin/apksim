@@ -1524,6 +1524,7 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
   # With the option, the accounts of the slots this launch can take are open, and its own file, which may be in one of
   # the folders above. An allow of file-read* does not undo a deny of file-read-data, so each allow names the operation
   # its deny named. Nor does a later deny of file-write* undo an allow of file-write-data, so none is given for the name alone.
+  # A beamed app's own rules, below, open its slots after these: they repeat the deny.
   PROFILE="$PROFILE
 (deny file-read-data (regex #\"/apksim-google-accounts\\.json\"))
 (deny file-write* (regex #\"/apksim-google-accounts\\.json\"))
@@ -1602,6 +1603,7 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (allow file-write-create (require-all (regex #\"^$QS/cache/data/[^/]+\$\") (vnode-type DIRECTORY)))
 (allow file-write* (subpath \"$RS/tmp/$$\") (subpath \"$RS/beam/out/$$\") (regex #\"$SLOTS\")
   (literal \"/dev/null\")${UCACHE:+ (subpath \"$UCACHE/com.apple.metal\")}${STANDBY_SOCK:+ (literal \"$(cd "$(dirname "$STANDBY_SOCK")" && pwd -P)/$(basename "$STANDBY_SOCK")\") (literal \"$(cd "$(dirname "$STANDBY_SOCK")" && pwd -P)/$(basename "$STANDBY_SOCK").$$\") (literal \"$(cd "$(dirname "$STANDBY_SOCK")" && pwd -P)/$(basename "$STANDBY_SOCK").pid\")})
+(deny file-write* (regex #\"/apksim-google-accounts\\.json\"))
 (deny file-read* (subpath \"$RH\"))
 (allow file-read-metadata (subpath \"$RH\"))
 (deny file-read* file-write* (literal \"/dev/tty\") (regex #\"^/dev/ttys[0-9]+\$\"))
