@@ -44,6 +44,10 @@ PAGES = {
     "/fetch": "<title>Fetch</title><script>fetch('/from-app').then(async r => App.note([r.status, r.headers.get('X-From'), await r.text()].join('|')))</script>",
     "/store": "<title>Store</title><script>const old = localStorage.getItem('k') || 'none'; if (old === 'none') localStorage.setItem('k', location.search);"
               "App.note('store ' + old + ' ' + document.cookie.split('; ').sort().join(' '))</script>",
+    "/holder": "<title>Holder</title><script>onmessage = e => App.note('frame ' + e.data)</script>"
+               "<body><script>document.body.append(Object.assign(document.createElement('iframe'), {src: decodeURIComponent(location.search.slice(1)) + '/inner'}))</script>",
+    "/inner": "<script>const old = localStorage.getItem('k') || 'none'; localStorage.setItem('k', 'kept'); parent.postMessage(old, '*')</script>",
+    "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
     "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
               "c.onicecandidate = e => { if (e.candidate) all.push(e.candidate.candidate); }; c.createDataChannel('x');"
@@ -163,7 +167,10 @@ def loading(a, base, tls):
     print("PASS loading: callbacks in order, the picture, headers, POST, data, a base address, assets")
 
     got = a.load(base + "/nothing-here")
-    assert "httperror 404 /nothing-here" in got, got
+    assert "httperror 404 GET /nothing-here" in got, got
+    a.web("post", base + "/nothing-here", "a=1")
+    got = a.finished()
+    assert "httperror 404 POST /nothing-here" in got, got
     with socket.create_server(("127.0.0.1", 0)) as s:
         nobody = s.getsockname()[1]
     got = a.load(f"http://127.0.0.1:{nobody}/closed")
@@ -188,7 +195,28 @@ def scripts(a, base):
     same(a.script("undefined"), None)
     a.load(base + "/fetch")
     a.wait(r"FIX note 201\|app\|made by the app\n")
-    assert "intercept GET false false" in lines(a.text())
+    assert "intercept GET false false null null" in lines(a.text())
+    a.web("post", base + "/from-app", "a=1")
+    assert "intercept POST true false application/x-www-form-urlencoded null" in a.finished()
+    assert "intercept GET true false null from the app" in a.load(base + "/from-app", "from the app")
+    # What the app changes behind an open page holds for the next one, though the page goes there by itself.
+    a.load(base + "/one")
+    for on, there in (("true", "object object"), ("false", "undefined undefined")):
+        a.web("face", on)
+        a.web("domstorage", on)
+        a.wait("FIX domstorage")
+        a.web("script", "location.href = '/two?" + on + "'")
+        a.finished()
+        same(a.script("typeof window.Late + ' ' + (window.localStorage ? 'object' : 'undefined')"), there)
+    a.web("domstorage", "true")
+    a.load(base + "/desktop")
+    narrow = a.script("innerWidth")
+    a.web("wide", "true")
+    a.wait("FIX wide")
+    bc.until(lambda: a.script("innerWidth") == 1200)
+    a.web("wide", "false")
+    a.wait("FIX wide")
+    bc.until(lambda: a.script("innerWidth") == narrow)
     print("PASS scripts: the bridge both ways and its types, dialogs, evaluateJavascript, a request the app answers")
 
 
@@ -285,6 +313,30 @@ def touching(a, base):
     print("PASS touch, fling, scrollTo, the picture at the scroll position, typing, delete, Enter, a list, a file")
 
 
+def framed(a, base):
+    """A frame's storage in another site's page is its own, and goes with the rest, WebView or none."""
+    other = base.replace("127.0.0.1", "localhost")
+
+    def frame(old):
+        a.web("load", f"{base}/holder?{urllib.parse.quote(other, safe='')}")
+        same(a.wait(r"FIX note frame (.*)\n")[1], old)
+        bc.until(lambda: "FIX finished /holder" in a.text()[a.text().rindex("FIX started /holder"):])
+    frame("none")
+    frame("kept")
+    a.web("origins")
+    same(a.wait(r"FIX origins (.*)\n")[1], f"[{base}]")
+    a.web("nostorage")
+    a.wait(r"FIX nostorage\n")
+    frame("none")
+    frame("kept")
+    a.web("nostorage-between")
+    a.wait(r"FIX nostorage-between\n")
+    a.web("origins")
+    same(a.wait(r"FIX origins (.*)\n")[1], "[]")
+    frame("none")
+    print("PASS storage: a frame's too, and cleared with no WebView left")
+
+
 def stores(a, b, base):
     ids = []
     for i in (a, b):
@@ -378,6 +430,7 @@ def two_instances(base, tls):
     b = App("b3", "--fresh")  # the slot that is free first: a's, which now has the page's data of ?cleared
     b.load(base + "/store?fresh")
     assert "FIX note store none " in b.text(), b.text()[-800:]
+    framed(b, base)
     b.quit()
     print("PASS cleared: by the app, and with the slot (--fresh)")
 
@@ -413,6 +466,8 @@ def proxied(base, port):
 
 def without(base):
     n = App("none", "--no-network", APKSIM_HOME=str(TMP / "state3"))
+    n.web("script", "1 + 1")
+    n.wait(r"FIX value null\n")
     n.web("load", base + "/one?none")
     n.wait(r"FIX error -1 apksim: no WebView engine: .*\n")
     time.sleep(0.5)

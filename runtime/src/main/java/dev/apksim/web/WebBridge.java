@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.Log;
 import android.webkit.JavascriptInterface;
+import dev.apksim.WebViews;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -41,6 +42,7 @@ final class WebBridge {
   private final java.util.Set<String> waiting = new java.util.HashSet<>();
   private String sent = "";
   private boolean bound;
+  private volatile boolean told;
   /** Guarded by this: the script in the engine, and which of ours it is. */
   private String scriptId;
   private int version;
@@ -64,10 +66,22 @@ final class WebBridge {
     int id = lastId.incrementAndGet();
     objects.put(id, object);
     names.put(name, id);
+    changed();
   }
 
   void remove(String name) {
-    names.remove(name);  // the object stays: the page that has it may still call it
+    // The object stays: the page that has it may still call it.
+    if (names.remove(name) != null) changed();
+  }
+
+  /** The page may go to its next document by itself: the engine is told soon, and once for several changes. */
+  void changed() {
+    if (told || !page.open()) return;
+    told = true;
+    WebViews.main(() -> {
+      told = false;
+      if (page.open()) beforeLoad();
+    });
   }
 
   void close() {

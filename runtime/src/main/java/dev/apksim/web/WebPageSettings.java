@@ -69,6 +69,12 @@ final class WebPageSettings extends RoboWebSettings {
   }
 
   @Override
+  public synchronized void setDomStorageEnabled(boolean on) {
+    super.setDomStorageEnabled(on);
+    changed();
+  }
+
+  @Override
   public void setUseWideViewPort(boolean on) {
     super.setUseWideViewPort(on);
     changed();

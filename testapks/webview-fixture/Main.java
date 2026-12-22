@@ -103,6 +103,22 @@ public class Main extends Activity {
       case "setcookie": cookies.setCookie(a, b, ok -> say("setcookie " + ok + " " + cookies.getCookie(a))); break;
       case "nocookies": cookies.removeAllCookies(ok -> say("nocookies " + ok + " " + cookies.hasCookies())); break;
       case "nostorage": WebStorage.getInstance().deleteAllData(); say("nostorage"); break;
+      case "nostorage-between":  // with no WebView to clear it through
+        root.removeView(web);
+        web.destroy();
+        WebStorage.getInstance().deleteAllData();
+        web = make();
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        say("nostorage-between");
+        break;
+      case "origins": WebStorage.getInstance().getOrigins(all -> say("origins " + new java.util.TreeSet<Object>(all.keySet()))); break;
+      case "wide": web.getSettings().setUseWideViewPort(a.equals("true")); say("wide"); break;
+      case "domstorage": web.getSettings().setDomStorageEnabled(a.equals("true")); say("domstorage"); break;
+      case "face":
+        if (a.equals("true")) web.addJavascriptInterface(new Inner(), "Late");
+        else web.removeJavascriptInterface("Late");
+        say("face");
+        break;
       case "rules": rules(a); break;
       case "accept": cookies.setAcceptCookie(a.equals("true")); say("accept " + cookies.acceptCookie()); break;
       case "third": cookies.setAcceptThirdPartyCookies(web, a.equals("true")); say("third " + cookies.acceptThirdPartyCookies(web)); break;
@@ -178,7 +194,8 @@ public class Main extends Activity {
 
     @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
       if (!"/from-app".equals(r.getUrl().getPath())) return null;
-      say("intercept " + r.getMethod() + " " + r.isForMainFrame() + " " + (Looper.myLooper() == Looper.getMainLooper()));
+      say("intercept " + r.getMethod() + " " + r.isForMainFrame() + " " + (Looper.myLooper() == Looper.getMainLooper())
+          + " " + r.getRequestHeaders().get("Content-Type") + " " + r.getRequestHeaders().get("X-App"));
       return new WebResourceResponse("text/plain", "utf-8", 201, "Made", Collections.singletonMap("X-From", "app"),
           new ByteArrayInputStream("made by the app".getBytes()));
     }
@@ -192,7 +209,7 @@ public class Main extends Activity {
     }
 
     @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
-      say("httperror " + e.getStatusCode() + " " + tail(r.getUrl().toString()));
+      say("httperror " + e.getStatusCode() + " " + r.getMethod() + " " + tail(r.getUrl().toString()));
     }
 
     @Override public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) {

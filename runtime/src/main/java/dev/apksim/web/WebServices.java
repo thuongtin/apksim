@@ -37,8 +37,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -383,46 +385,57 @@ final class WebServices {
   // ---------------------------------------------------------------- what pages stored
 
   /**
-   * WebStorage, and the promise that an app whose data was cleared finds its pages' data gone. The engine clears a
-   * site's storage by the site's name only, and only through a page: the names are kept beside the slot, and what is
-   * to go is cleared by the first page before it loads anything.
+   * WebStorage, and the promise that an app whose data was cleared finds its pages' data gone. The engine clears storage
+   * only by its key (a site's own is its origin and a slash; a frame's in another site's page names both), and only
+   * through a page: the keys are kept beside the slot. What is to go is so until the engine has said that it went, and
+   * with no page to say it to, the next one is told before it loads anything.
    */
   static final class Storage extends WebStorage {
     static final Storage INSTANCE = new Storage();
     private static final String TYPES = "local_storage,indexeddb,cache_storage,service_workers,file_systems,websql";
-    private Set<String> origins;  // guarded by this, as is the next
-    private final Set<String> doomed = new HashSet<>();
-    private WebPage last;
+    // Guarded by this, as is the rest. A line of the file is a key, or a key to clear after a "-".
+    private Set<String> keys;
+    private final Set<String> doomed = new TreeSet<>();
+    private final Map<String, WebPage> clearing = new HashMap<>();
+    private final Set<WebPage> live = new LinkedHashSet<>();
 
     private static Path file() {
       Path d = WebViews.deviceDir();
-      return d == null ? null : d.resolve("webview-origins");
+      return d == null ? null : d.resolve("webview-storage");
     }
 
-    private synchronized Set<String> origins() {
-      if (origins != null) return origins;
-      origins = new TreeSet<>();
+    private Set<String> keys() {
+      if (keys != null) return keys;
+      keys = new TreeSet<>();
       try {
         Path f = file();
-        if (f != null && Files.exists(f)) origins.addAll(Files.readAllLines(f));
+        if (f != null && Files.exists(f)) {
+          for (String l : Files.readAllLines(f)) {
+            if (l.startsWith("-")) doomed.add(l.substring(1));
+            else keys.add(l);
+          }
+        }
         // The app's folder has this one while the app has its data.
         Path data = WebViews.dataDir();
         Path mark = data == null ? null : data.resolve("app_webview").resolve("apksim");
         if (mark != null && !Files.exists(mark)) {
-          doomed.addAll(origins);
+          doom(List.copyOf(keys));
           Files.createDirectories(mark.getParent());
           Files.createFile(mark);
         }
       } catch (IOException e) {
         Log.w("WebView", "the list of sites with data: " + e);
       }
-      return origins;
+      return keys;
     }
 
     private void write() {
       try {
         Path f = file();
-        if (f != null) Files.write(f, origins);
+        if (f == null) return;
+        List<String> lines = new ArrayList<>(keys);
+        for (String k : doomed) lines.add("-" + k);
+        Files.write(f, lines);
       } catch (IOException e) {
         Log.w("WebView", "the list of sites with data: " + e);
       }
@@ -430,34 +443,67 @@ final class WebServices {
 
     /** PAGE is ready for commands, and has loaded nothing. Any thread. */
     synchronized void opened(WebPage page) {
-      last = page;
-      origins();
+      if (page.destroyed()) return;
+      live.add(page);
+      keys();
       clear();
     }
 
-    synchronized void visited(String url) {
+    /** PAGE takes no more commands, and may have left some without an answer. */
+    synchronized void closed(WebPage page) {
+      if (!live.remove(page)) return;
+      clearing.values().removeIf(p -> p == page);
+      clear();
+    }
+
+    /** A page or a frame was shown whose storage has KEY. Any thread. */
+    synchronized void visited(String key) {
+      if (key.startsWith("http") && keys().add(key)) write();
+    }
+
+    /** The key of the site of URL, or "". A name and a password in the address are not for the file. */
+    static String key(String url) {
       Uri u = Uri.parse(url);
-      if (u.getScheme() == null || !u.getScheme().startsWith("http") || u.getAuthority() == null) return;
-      if (origins().add(u.getScheme() + "://" + u.getAuthority())) write();
+      String at = u.getAuthority();
+      return u.getScheme() == null || at == null ? "" : u.getScheme() + "://" + at.substring(at.lastIndexOf('@') + 1) + "/";
+    }
+
+    private void doom(Collection<String> some) {
+      doomed.addAll(some);
+      some.forEach(keys::remove);  // one that is visited meanwhile is on the list again
+      some.forEach(clearing::remove);  // and may have stored more since the last command
+      write();
     }
 
     private void clear() {
-      if (last == null || doomed.isEmpty()) return;
-      for (String o : doomed) last.send("Storage.clearDataForOrigin", "origin", o, "storageTypes", TYPES);
-      if (origins().removeAll(doomed)) write();
-      doomed.clear();
+      if (live.isEmpty()) return;
+      WebPage page = live.iterator().next();
+      for (String k : List.copyOf(doomed)) {
+        if (clearing.putIfAbsent(k, page) != null) continue;
+        page.send("Storage.clearDataForStorageKey", json("storageKey", k, "storageTypes", TYPES), (r, error) -> cleared(k, page, error));
+      }
+    }
+
+    private synchronized void cleared(String key, WebPage by, String error) {
+      if (!clearing.remove(key, by)) return;  // closed meanwhile: another page was told
+      if (error != null) {
+        Log.w("WebView", "a site's data is not cleared yet: " + error);  // the next page tries again
+      } else if (doomed.remove(key)) {
+        write();
+      }
     }
 
     @Override
     public synchronized void deleteAllData() {
-      doomed.addAll(origins());
+      doom(List.copyOf(keys()));
       clear();
     }
 
     @Override
     public synchronized void deleteOrigin(String origin) {
-      if (origin == null) return;
-      doomed.add(origin.endsWith("/") ? origin.substring(0, origin.length() - 1) : origin);
+      if (origin == null || !origin.startsWith("http")) return;
+      keys();
+      doom(List.of(key(origin)));
       clear();
     }
 
@@ -466,7 +512,11 @@ final class WebServices {
     @SuppressWarnings("rawtypes")
     public synchronized void getOrigins(ValueCallback<Map> callback) {
       Map<String, Origin> all = new HashMap<>();
-      for (String o : origins()) all.put(o, new Named(o));
+      for (String k : keys()) {
+        if (k.indexOf('^') >= 0) continue;  // a frame's in another site's page
+        String o = k.substring(0, k.length() - 1);
+        all.put(o, new Named(o));
+      }
       WebViews.main(() -> callback.onReceiveValue(all));
     }
 

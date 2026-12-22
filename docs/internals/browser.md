@@ -141,6 +141,8 @@ What had to be found out, each held by `scripts/webview-check.sh`:
   the opening is sent again after it closes; touch and committed text take another way there and are only held.
 - **`onPageFinished` alone for an aborted load** (a link the app took, a refused certificate, one that was overtaken): Android's
   `AwWebContentsObserver` does the same.
+- **The app's changes reach a page that goes on by itself.** An interface added or removed, DOM storage and the cookie
+  settings hold from the next document on, whoever asked for it (`WebBridge.changed`, `WebPage.cookieSettings`).
 - **The picture** is the protocol's screencast at the view's own pixels, acknowledged after the main thread took it; JPEG
   while large pictures come often, else PNG. Text at 822x1782: 60 fps either way; a page of noise: 35 fps as PNG, 60 as JPEG.
   Touch goes to the engine, which scrolls and flings; the view's scroll position is the one in the picture.
@@ -148,8 +150,11 @@ What had to be found out, each held by `scripts/webview-check.sh`:
 **Cookies and storage.** Between runs the app's cookie file is the truth (`ShadowSimCookieManager`), so *clear data*, a copied
 slot and a slot from before there was an engine are right; `WebCookies` fills the engine's store at its start, and while it runs
 `CookieManager` asks the engine. `localStorage` and IndexedDB are in the profile, `STATE/browser/PACKAGE/SLOT/ID/webview`.
-A marker in the app's own data (`app_webview/apksim`) says whether they still belong to it: with the marker gone, the origins that
-`SLOT.device/webview-origins` lists are cleared before the first page. Session cookies end with the app, as on Android.
+A marker in the app's own data (`app_webview/apksim`) says whether they still belong to it: with the marker gone, what
+`SLOT.device/webview-storage` lists is cleared before the first page. That file has storage keys and not origins, because Chromium
+keeps a frame's storage apart in every site it is embedded in and clears it only by that key (`Storage.getStorageKeyForFrame`,
+`clearDataForStorageKey`); `clearDataForOrigin` leaves it and still answers with success. The engine clears only through a page: what `WebStorage`
+deletes with no WebView there stays in the file with a `-` in front until the engine has said that it is gone. Session cookies end with the app, as on Android.
 
 **What it costs**, with a small local page, the medians of one run (M-series, 30 cores, 96 GB, busy with other work; memory
 is `footprint` per process, added up, 6 s after the page):

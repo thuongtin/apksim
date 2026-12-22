@@ -106,7 +106,8 @@ final class WebPage implements WebEngine.Target {
   SslCertificate certificate;
 
   // The main thread's.
-  private boolean opened, destroyed;
+  private boolean opened;
+  private volatile boolean destroyed;
   private final ArrayDeque<Load> asked = new ArrayDeque<>();
   private final Set<String> byPage = new HashSet<>();
   private final Map<Integer, Load> given = new HashMap<>();
@@ -129,7 +130,8 @@ final class WebPage implements WebEngine.Target {
 
   // The reading thread's, or guarded.
   private volatile String session, targetId;
-  private final List<Runnable> early = new ArrayList<>();  // guarded by itself
+  private final List<Command> early = new ArrayList<>();  // guarded by itself, as is the next
+  private String never;  // why no session will come
   /** How many commands prepared documents to come, and how many of them the page's process had answered. */
   private final AtomicInteger prepared = new AtomicInteger();
   private volatile int inForce;
@@ -211,22 +213,25 @@ final class WebPage implements WebEngine.Target {
 
   /** To the page, once there is one. Any thread. */
   void send(String method, JSONObject params, WebEngine.Reply reply) {
+    String why;
     synchronized (early) {
-      if (session == null) {
-        early.add(() -> engine.send(session, method, params, reply));
+      why = never;
+      if (session == null && why == null) {
+        early.add(new Command(method, params, reply));
         return;
       }
     }
-    engine.send(session, method, params, reply);
+    if (session != null) engine.send(session, method, params, reply);
+    else if (reply != null) reply.done(null, why);
   }
 
   void send(String method, Object... params) {
     send(method, json(params), null);
   }
 
-  private record Input(String method, JSONObject params, WebEngine.Reply reply) {}
+  private record Command(String method, JSONObject params, WebEngine.Reply reply) {}
 
-  private final ArrayList<Input> heldInput = new ArrayList<>(), droppedInput = new ArrayList<>();
+  private final ArrayList<Command> heldInput = new ArrayList<>(), droppedInput = new ArrayList<>();
   private boolean dialogOpen;
 
   /**
@@ -235,14 +240,14 @@ final class WebPage implements WebEngine.Target {
    * IsIgnoringWebInputEvents): they wait here until it has closed, and one that had crossed with its opening is sent again.
    */
   void input(String method, JSONObject params, WebEngine.Reply reply) {
-    Input i = new Input(method, params, reply);
+    Command i = new Command(method, params, reply);
     synchronized (heldInput) {
       if (dialogOpen) heldInput.add(i);
       else input(i);
     }
   }
 
-  private void input(Input i) {
+  private void input(Command i) {
     boolean drops = i.method.equals("Input.dispatchKeyEvent") || i.method.equals("Input.dispatchMouseEvent");
     send(i.method, i.params, (r, error) -> {
       synchronized (heldInput) {
@@ -259,7 +264,7 @@ final class WebPage implements WebEngine.Target {
     synchronized (heldInput) {
       dialogOpen = open;
       if (open) return;
-      List<Input> all = new ArrayList<>(droppedInput);
+      List<Command> all = new ArrayList<>(droppedInput);
       all.addAll(heldInput);
       droppedInput.clear();
       heldInput.clear();
@@ -304,6 +309,10 @@ final class WebPage implements WebEngine.Target {
     return opened;
   }
 
+  boolean destroyed() {
+    return destroyed;
+  }
+
   private void ensureOpen() {
     if (opened || destroyed) return;
     opened = true;
@@ -329,6 +338,10 @@ final class WebPage implements WebEngine.Target {
   public void attached(String target, String s) {
     targetId = target;
     WebEngine e = engine;
+    if (destroyed) {  // meanwhile, when there was no target to close
+      e.close(target, this);
+      return;
+    }
     e.send(s, "Page.enable", null, null);
     e.send(s, "Runtime.enable", null, null);
     e.send(s, "Network.enable", null, null);
@@ -343,7 +356,7 @@ final class WebPage implements WebEngine.Target {
     synchronized (early) {
       session = s;
       WebServices.Storage.INSTANCE.opened(this);
-      for (Runnable r : early) r.run();
+      for (Command c : early) e.send(s, c.method, c.params, c.reply);
       early.clear();
     }
     e.send(s, "Runtime.runIfWaitingForDebugger", null, null);  // a window that a page opened begins only now
@@ -358,6 +371,14 @@ final class WebPage implements WebEngine.Target {
   private void ended(String reason, boolean crashed) {
     missing = reason;
     LOADING.remove(this);
+    WebServices.Storage.INSTANCE.closed(this);
+    List<Command> unsent;
+    synchronized (early) {
+      if (session == null) never = reason;
+      unsent = List.copyOf(early);
+      early.clear();
+    }
+    for (Command c : unsent) if (c.reply != null) c.reply.done(null, reason);  // evaluateJavascript's caller waits
     surface.ended();
     if (crashed) {
       Log.e(TAG, "the page's process ended: " + reason);
@@ -378,6 +399,7 @@ final class WebPage implements WebEngine.Target {
     destroyed = true;
     LOADING.remove(this);
     bridge.close();
+    WebServices.Storage.INSTANCE.closed(this);
     if (opened) engine.close(targetId, this);
   }
 
@@ -386,6 +408,8 @@ final class WebPage implements WebEngine.Target {
   /** What of the settings the engine has to be told, before the next load or at once. */
   private void settingsChanged() {
     if (!opened) return;
+    if (surface != null) surface.metrics();  // the wide viewport
+    bridge.changed();  // DOM storage
     String now = settings.getJavaScriptEnabled() + "|" + settings.ownUserAgent() + "|" + settings.getCacheMode() + "|"
         + settings.getDefaultFontSize() + "|" + settings.getDefaultFixedFontSize();
     if (now.equals(overrideSettings)) return;
@@ -398,7 +422,6 @@ final class WebPage implements WebEngine.Target {
     prepare("Network.setUserAgentOverride", "userAgent", settings.getUserAgentString(), "acceptLanguage", languages());
     prepare("Network.setCacheDisabled", "cacheDisabled", settings.getCacheMode() == WebSettings.LOAD_NO_CACHE);
     prepare("Page.setFontSizes", "fontSizes", json("standard", settings.getDefaultFontSize(), "fixed", settings.getDefaultFixedFontSize()));
-    if (surface != null) surface.metrics();
   }
 
   static String languages() {
@@ -410,6 +433,12 @@ final class WebPage implements WebEngine.Target {
 
   private void beforeLoad() {
     settingsChanged();
+    cookieSettings();
+    bridge.beforeLoad();
+    surface.beforeLoad();
+  }
+
+  private void cookieSettings() {
     CookieManager cookies = CookieManager.getInstance();
     boolean others = cookies.acceptThirdPartyCookies(view);
     if (thirdParty == null || others != thirdParty) {
@@ -422,8 +451,6 @@ final class WebPage implements WebEngine.Target {
       scriptCookies = any;
       prepare("Emulation.setDocumentCookieDisabled", "disabled", !any);
     }
-    bridge.beforeLoad();
-    surface.beforeLoad();
   }
 
   // ---------------------------------------------------------------- loading
@@ -691,7 +718,12 @@ final class WebPage implements WebEngine.Target {
   }
 
   private void frameNavigated(JSONObject frame) {
-    if (frame.has("parentId")) return;
+    if (frame.has("parentId")) {
+      send("Storage.getStorageKeyForFrame", json("frameId", frame.optString("id")), (r, error) -> {
+        if (r != null) WebServices.Storage.INSTANCE.visited(r.optString("storageKey"));  // none: a sandboxed one's
+      });
+      return;
+    }
     committedLoader = frame.optString("loaderId");
     Turn t = reserve();
     boolean first = firstCommit;
@@ -732,7 +764,7 @@ final class WebPage implements WebEngine.Target {
     visibleSaid = false;
     certificate = certificate(responses.remove(loader));
     LOADING.add(this);
-    WebServices.Storage.INSTANCE.visited(address);
+    WebServices.Storage.INSTANCE.visited(WebServices.Storage.key(address));
     surface.committed();
     client.onPageStarted(view, said, null);
     client.doUpdateVisitedHistory(view, url, type != null && type.startsWith("reload"));
@@ -856,6 +888,7 @@ final class WebPage implements WebEngine.Target {
   }
 
   private void document(JSONObject p, String type) {
+    cookieSettings();  // the page may go by itself, long after the app's last load
     JSONObject request = p.optJSONObject("request");
     boolean redirect = p.has("redirectedRequestId");
     String to = request.optString("url") + request.optString("urlFragment");
@@ -890,7 +923,8 @@ final class WebPage implements WebEngine.Target {
 
   private void answer(JSONObject p, Load l, boolean document) {
     String id = p.optString("requestId");
-    JSONObject request = p.optJSONObject("request");
+    boolean own = l != null && (l.post != null || !l.headers.isEmpty());
+    JSONObject request = own ? asAsked(p, l) : p.optJSONObject("request");
     try {
       if (l != null && l.data != null) {
         fulfill(id, 200, "OK", List.of(json("name", "Content-Type", "value", l.mime + "; charset=utf-8")),
@@ -913,18 +947,10 @@ final class WebPage implements WebEngine.Target {
         return;
       }
       JSONObject go = json("requestId", id);
-      if (l != null && (l.post != null || !l.headers.isEmpty())) {
-        Map<String, String> h = r.getRequestHeaders();
-        l.headers.forEach((k, v) -> {
-          h.keySet().removeIf(k::equalsIgnoreCase);
-          h.put(k, v);
-        });
-        if (l.post != null) {
-          h.put("Content-Type", "application/x-www-form-urlencoded");
-          go.put("method", "POST").put("postData", Base64.getEncoder().encodeToString(l.post));
-        }
+      if (own) {
+        if (l.post != null) go.put("method", "POST").put("postData", Base64.getEncoder().encodeToString(l.post));
         JSONArray list = new JSONArray();
-        h.forEach((k, v) -> list.put(json("name", k, "value", v)));
+        WebRequest.headers(request.optJSONObject("headers")).forEach((k, v) -> list.put(json("name", k, "value", v)));
         go.put("headers", list);
       }
       send("Fetch.continueRequest", go, null);
@@ -940,6 +966,23 @@ final class WebPage implements WebEngine.Target {
       Thread.UncaughtExceptionHandler h = Thread.getDefaultUncaughtExceptionHandler();
       if (h != null) h.uncaughtException(Thread.currentThread(), e);
     }
+  }
+
+  /** The engine's request, with the method and the headers of the app's load L: what its client is asked about. */
+  private JSONObject asAsked(JSONObject p, Load l) {
+    JSONObject request = p.optJSONObject("request");
+    Map<String, String> h = WebRequest.headers(request.optJSONObject("headers"));
+    l.headers.forEach((k, v) -> {
+      h.keySet().removeIf(k::equalsIgnoreCase);
+      h.put(k, v);
+    });
+    if (l.post != null) h.put("Content-Type", "application/x-www-form-urlencoded");
+    String method = l.post != null ? "POST" : request.optString("method");
+    JSONObject headers = new JSONObject(h);
+    // The errors of it name it so too.
+    requests.computeIfPresent(p.optString("networkId"), (k, q) ->
+        json("url", q.optString("url"), "method", method, "headers", headers, "main", q.optBoolean("main")));
+    return json("url", request.optString("url"), "urlFragment", request.optString("urlFragment"), "method", method, "headers", headers);
   }
 
   /** Why the app's settings, or the instance's network, do not let R out: the engine's error for it, or null. */
