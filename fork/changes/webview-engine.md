@@ -1,0 +1,80 @@
+# An app's WebViews show pages, in the instance's own headless Chromium
+
+- PR: #11
+- Why: a WebView had no engine. Pages stayed blank and `WebViewClient` was never called, so sign-ins and screens made of
+  web pages could not be used.
+- Behavior to keep:
+  - On a Mac with `apksim browser install webview` done, `loadUrl`, `loadData`, `loadDataWithBaseURL` and `postUrl` show
+    the page in the view, and touch, scrolling, typing and history work on it.
+  - `WebViewClient`, `WebChromeClient`, `shouldInterceptRequest`, `shouldOverrideUrlLoading`, `evaluateJavascript` and
+    `addJavascriptInterface` (synchronous, both ways) are called as on Android, from what the engine reports.
+  - The engine starts with the first page and not before. An app without a page has no engine process.
+  - Without an engine (not installed, Linux, `--no-network`, an `--instrument` run) the view says why and the app gets
+    `onReceivedError`. No callback claims a page that did not load.
+  - `CookieManager` and the pages share one store. It is apart from the store of the instance's browser window, and both
+    are apart from other instances'. Cookies and web storage outlive a restart; `--fresh` clears them.
+  - `WebStorage` clears the storage of frames too, also when no WebView is left to do it: the next page does it first.
+  - With `APKSIM_BROWSER_PROXY` everything a page does goes through that proxy, and a dead proxy is an error page.
+  - The engine's own sandbox is on, and the app cannot read its profile.
+- Touches:
+  - Upstream files changed:
+    - `runtime/src/main/java/dev/apksim/SimRunner.java`: `BASE_SHADOWS` rows of `android.webkit`, and the reset between tests
+    - `runtime/src/main/java/dev/apksim/ShadowKnownGaps.java`: `ShadowAnnouncedWebView` is gone, `WebShadows` says it
+    - `runtime/src/main/java/dev/apksim/KnownGaps.java`: the words for `webview`
+    - `runtime/src/main/java/dev/apksim/ShadowSimCookieManager.java`: `Engine`, `use`, and `refresh` before the list is used
+    - `runtime/src/main/java/dev/apksim/InstallState.java`: `standInWebView` sets the package on `WebShadows`
+    - `runtime/src/main/java/dev/apksim/Host.java`: what `settle` waits for, and `WebViews.exit`
+    - `runtime/src/main/java/dev/apksim/Crashes.java`: `WebViews.exit`
+    - `runtime/src/main/java/dev/apksim/Exits.java`: `WebViews.exit`
+    - `runtime/src/main/java/dev/apksim/Restarts.java`: `WebViews.exit`
+    - `runtime/src/main/java/dev/apksim/Standby.java`: `WebViews.exit`
+    - `scripts/build-native.sh`: `apksim-browser`
+    - `scripts/known-gaps-check.py`: `webview` is `partial`, and the launches are with `--no-network`
+    - `scripts/subsystem-audit.py`: the `webview` row
+    - `docs/exit-statuses.md`: WebView pages without an engine
+    - `docs/public-roadmap.md`: "WebView pages"
+    - `docs/internals/control-commands.md`: `gaps`
+    - `docs/internals/instrumentation-tests.md`: the WebView package
+    - `docs/internals/network.md`: cookies
+    - `docs/internals/robolectric-overrides.md`: when the WebView gap is said
+    - `docs/internals/scripts-docs-ci.md`: `webview-check.sh`
+    - `docs/internals/test-app.md`: `webview-fixture`
+    - `website/pages/limitations.md`: "WebView pages"
+    - `website/pages/simulator-window.md`: what the proxy covers
+  - New files of the fork:
+    - `runtime/src/main/java/dev/apksim/WebViews.java`
+    - `runtime/src/main/java/dev/apksim/web/WebBridge.java`
+    - `runtime/src/main/java/dev/apksim/web/WebCookies.java`
+    - `runtime/src/main/java/dev/apksim/web/WebEngine.java`
+    - `runtime/src/main/java/dev/apksim/web/WebErrors.java`
+    - `runtime/src/main/java/dev/apksim/web/WebInput.java`
+    - `runtime/src/main/java/dev/apksim/web/WebKeys.java`
+    - `runtime/src/main/java/dev/apksim/web/WebPage.java`
+    - `runtime/src/main/java/dev/apksim/web/WebPageSettings.java`
+    - `runtime/src/main/java/dev/apksim/web/WebProvider.java`
+    - `runtime/src/main/java/dev/apksim/web/WebRequest.java`
+    - `runtime/src/main/java/dev/apksim/web/WebScripts.java`
+    - `runtime/src/main/java/dev/apksim/web/WebServices.java`
+    - `runtime/src/main/java/dev/apksim/web/WebShadows.java`
+    - `runtime/src/main/java/dev/apksim/web/WebSurface.java`
+    - `runtime/src/main/java/dev/apksim/web/WebViewImpl.java`
+    - `scripts/webview-check.sh`
+    - `scripts/webview-check.py`
+    - `testapks/webview-fixture/AndroidManifest.xml`
+    - `testapks/webview-fixture/Main.java`
+    - `website/assets/showcase/webview.webp`
+- Proof: on a Mac, after `scripts/build.sh`, `scripts/build-native.sh` and `./apksim browser install webview`:
+
+  ```bash
+  scripts/webview-check.sh
+  scripts/known-gaps-check.py
+  scripts/subsystem-audit-check.py
+  scripts/stub-census.sh
+  ```
+- On upstream sync: an Android or Robolectric upgrade can add methods to `WebViewProvider` and its delegates: javac names
+  them in `WebViewImpl.java`. When upstream changes `ShadowKnownGaps.ShadowAnnouncedWebView` or the `webview` words, keep
+  this side. A new way for the process to end needs `WebViews.exit()`. Drop this change when upstream has an engine of its
+  own that keeps the statements above.
+- Depends on: `instance-browser.md`, whose files it changes further: the `webview` command in `native/browser.m`, either
+  engine in `InstanceBrowser.java`, the second engine in `scripts/browser.sh` and `scripts/browser-engine.tsv`, and
+  "WebView" in `docs/internals/browser.md`
