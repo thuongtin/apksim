@@ -132,14 +132,16 @@ command, the issue asked for one). A line that looks like an HTTP request ends t
 rotate, screenrecord...; their control commands are `adb shell apksim CMD`), `--adb emulator` with serve or beam
 (they choose ports themselves), and a check in CI (`scripts/adb-emu-check.py`, Mac, by hand: listed, shell, ping, avd,
 status, an unknown command, a wrong token on a raw socket, kill and the exit line, gone from `adb devices`; then under
-an isolated `$HOME`: `emu ping` with no token file, an unreadable one refusing `kill`, an empty one).
+an isolated `$HOME`: `emu ping` with no token file, an unreadable one refusing `kill`, an empty one, and the places of
+`emulator:N`).
 
 `--adb emulator:N` (saved instances: `scripts/instance.py` `adb_place`) asks for one place of the range, so an instance
 keeps its serial. When N is taken, the others are tried from 5584 down: a real emulator takes the lowest free pair, and
 the first one stays `emulator-5554`. With all sixteen taken it does not fail as `emulator` does: it listens on an
 ordinary loopback port, sends the adb server `host:connect:localhost:PORT` from a thread (the server connects before it
 answers) and `host:disconnect:` of the same serial when it ends, else adb keeps an `offline` line for it. Never another
-`host:` request: it is the adb server of every device on the Mac. A `kill -9` leaves the line.
+`host:` request: it is the adb server of every device on the Mac. A `kill -9` leaves the line. `adb_place` gives a
+seventeenth instance and later ones the place the fewest have, so each still asks for one place.
 
 **A taken port can look free.** Java sets `SO_REUSEADDR`, and with it macOS lets a process listen on 127.0.0.1:P while
 another listens on P at every address; that one's local clients would then reach apksim. `AdbServer.emulatorPort`

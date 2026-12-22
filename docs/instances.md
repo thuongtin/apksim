@@ -56,10 +56,14 @@ in it. That includes an app in another instance, which may connect to loopback l
 instances an app you do not trust runs beside. `create --no-adb`, or `set ID --adb off` from its next start, opens it without the adb device. (The control port
 that `list` shows is another way in, for processes on this Mac too.)
 
+**The app can tell.** With adb on, an app reads USB debugging as on (`Settings.Global.ADB_ENABLED`), as on a phone, and
+some refuse to run then. With `--adb off` it reads as off.
+
 **The serial stays the same** as far as it can. An instance takes a place among the sixteen adb has for emulators
 (`emulator-5554` to `emulator-5584`) at its first start and asks for that one each time (`instances/ID/adb`). Places are
 given from 5584 down, because a real emulator takes the lowest free one, and none in use is ever taken: when something
-else has the place, the instance uses another for that launch. So read the serial from `list` rather than assume it.
+else has the place, the instance uses another for that launch. From the seventeenth instance on, two or more have the
+same place, and the serial is the same each time only while the others with it are closed. So read the serial from `list` rather than assume it.
 
 **The sixteen places are shared** with every emulator on the Mac. With all of them taken, an instance uses an ordinary
 port and asks the adb server to connect to it: its serial is then `localhost:PORT`, another each time, and `adb emu`

@@ -7,7 +7,7 @@
   - An open instance is listed by `adb devices`, by default, for new instances and those saved before the switch;
     `create --no-adb`, `set ID --adb on|off` and the manager's switch turn it off or on from the next start.
   - `list --json` says `adb` and `adbSerial`; the manager shows the serial and copies it.
-  - An instance asks for the same emulator place each time. A place somebody else has is never taken, and only the
+  - An instance asks for the same emulator place each time; more than sixteen instances share places evenly. A place somebody else has is never taken, and only the
     instance's own serial is ever sent to the adb server.
   - With all sixteen emulator places taken it is `localhost:PORT`, connected at the start and disconnected at the end.
   - The adb ports are on loopback only.
@@ -18,6 +18,8 @@
     - `runtime/src/main/java/dev/apksim/AdbServer.java`: `startEmulator(int first)`, `emulatorPort`, `told`
     - `runtime/src/main/java/dev/apksim/EmulatorConsole.java`: `askServer`, split out of `announce`
     - `runtime/src/main/java/dev/apksim/Main.java`: `emulator:N`
+    - `runtime/src/main/java/dev/apksim/Standby.java`: the halt hooks also run when a warm launch's client goes away
+    - `scripts/adb-emu-check.py`: `one_place`, the cases of `emulator:N`
     - `docs/internals/adb.md`: `emulator:N` and the taken port that looks free
     - `website/docs/adb-device.md`: `emulator:N`, and that the port has no password
     - `website/docs/devices-and-launch-options.md`: the option's row

@@ -577,8 +577,8 @@ def number(path):
 
 def adb_place(iid):
     """The console port the instance asks for, N of emulator-N: the same each time, so its serial can be written down.
-    It is chosen at the first start, among those no other instance has and nothing listens on now. When the others have
-    all sixteen, it is one that is free now, for this launch. The runtime looks elsewhere if it is taken after all."""
+    It is chosen at the first start, among those nothing listens on now: one no other instance has, or with more than
+    sixteen instances one the fewest have. The runtime looks elsewhere if it is taken after all."""
     def free(n):
         try:
             for port in (n, n + 1):
@@ -594,13 +594,12 @@ def adb_place(iid):
         mine = root() / iid / "adb"
         if number(mine) in EMULATORS:
             return number(mine)
-        others = {number(root() / other / "adb") for other in ids()}
+        others = [number(root() / other / "adb") for other in ids()]
         now = [n for n in EMULATORS if free(n)]
-        for n in now:
-            if n not in others:
-                mine.write_text(str(n))
-                return n
-        return now[0] if now else EMULATORS[0]
+        n = min(now or EMULATORS, key=others.count)  # the first of those with the fewest
+        if now:
+            mine.write_text(str(n))
+        return n
     finally:
         os.close(fd)
 

@@ -204,6 +204,7 @@ final class Standby {
         SlotDevice.flush();
         ClassCache.flush();
         Storage.deleteScratch();
+        runHaltHooks();
         Runtime.getRuntime().halt(130);
       }, "apksim-client");
       hangup.setDaemon(true);
@@ -236,7 +237,7 @@ final class Standby {
 
   private static volatile java.util.concurrent.CopyOnWriteArrayList<Runnable> haltHooks;
 
-  /** Registers a cleanup hook run on normal exit ({@link #halt}) and relaunch ({@link #relaunch}), since both bypass JVM shutdown hooks. */
+  /** Registers a cleanup hook run on normal exit ({@link #halt}), on relaunch ({@link #relaunch}) and when the client goes away: all bypass JVM shutdown hooks. */
   public static void onHalt(Runnable hook) {
     if (hook == null) return;
     java.util.concurrent.CopyOnWriteArrayList<Runnable> list = haltHooks;

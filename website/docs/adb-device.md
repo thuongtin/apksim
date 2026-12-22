@@ -55,7 +55,7 @@ With all sixteen places taken, `--adb emulator` fails, and `--adb emulator:N` us
 server connect to it (`localhost:PORT`, without `adb emu`). [Saved instances](https://github.com/aglose/apksim/blob/main/docs/instances.md) are opened this way.
 
 **No password.** While an instance has an adb device, every process on the Mac can control it: adb's own key check is
-not there. The ports are on loopback, so other machines cannot.
+not there. The ports are on loopback, so other machines cannot, unless `--control-bind` opens `--adb PORT` to them.
 
 Tools that run an on-device server, such as the Android CLI's `android layout`, `input` and `screen capture`, work too.
 `scripts/adb-check.py` checks all of this.

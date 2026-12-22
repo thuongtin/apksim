@@ -6,6 +6,9 @@ a raw socket (when ~/.emulator_console_auth_token has one), and `kill`, which mu
 `[apksim] exit 0: adb emu kill` and drop it from `adb devices`. Then a second instance under an isolated $HOME:
 with no token file `adb emu ping` still prints its reply (adb's client skips two OKs even when it sends no auth),
 an unreadable token file makes the console refuse every command (fails closed), and an empty one opens it again.
+Last, `--adb emulator:N`: the place it asks for; another when something listens on N + 1 at every address; and with the
+whole range taken (the check holds what is free of it for a few seconds) `localhost:PORT`, connected to the adb server
+and gone from it after Ctrl-C.
 
   scripts/adb-emu-check.py APK        (Mac, by hand; adb from PATH, or $ADB)
 
@@ -14,6 +17,7 @@ failure. Ports 5554-5585 are adb's emulator range: a running emulator keeps its 
 """
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -47,17 +51,17 @@ def raw(console, data):
     return got.decode(errors="replace")
 
 
-def start(env=None):
-    """A headless `--adb emulator` instance, booted: (process, log file, serial, console port)."""
+def start(env=None, mode="emulator"):
+    """A headless `--adb MODE` instance, booted: (process, log file, serial, its port: the console's of an emulator-N)."""
     log = tempfile.NamedTemporaryFile(prefix="adb-emu-check-", suffix=".log", delete=False)
-    proc = subprocess.Popen([os.path.join(ROOT, "apksim"), "--headless", "--adb", "emulator", sys.argv[1]],
+    proc = subprocess.Popen([os.path.join(ROOT, "apksim"), "--headless", "--adb", mode, sys.argv[1]],
                             stdout=log, stderr=subprocess.STDOUT, env=env)
     serial = None
     deadline = time.time() + 120
     while time.time() < deadline and serial is None:
-        m = re.search(r"\(emulator-(\d+):", open(log.name).read())
+        m = re.search(r"\((emulator-\d+):|adb device on (localhost:\d+) instead", open(log.name).read())
         if m:
-            serial = "emulator-" + m.group(1)
+            serial = m.group(1) or m.group(2)
         elif proc.poll() is not None:
             fail("the instance ended: " + open(log.name).read()[-2000:])
         else:
@@ -72,7 +76,7 @@ def start(env=None):
     else:
         proc.kill()
         fail(serial + " never answered `shell getprop sys.boot_completed` with 1; adb devices: " + adb("devices")[1])
-    return proc, log, serial, int(serial.split("-")[1])
+    return proc, log, serial, int(re.split("[-:]", serial)[1])
 
 
 def kill(proc, log, serial, env=None):
@@ -122,6 +126,62 @@ def isolated_home():
             os.chmod(token, 0o600)
             os.unlink(token)
         os.rmdir(home)
+
+
+def hold(port, address):
+    """Listens on a port, or None when something else does."""
+    with socket.socket() as other:
+        if other.connect_ex(("127.0.0.1", port)) == 0:
+            return None  # which SO_REUSEADDR may let us listen beside
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # a pair just let go has connections in TIME_WAIT
+    try:
+        s.bind((address, port))
+        s.listen()
+        return s
+    except OSError:
+        s.close()
+
+
+def one_place():
+    """`--adb emulator:N`."""
+    held = []
+    try:
+        for n in range(5584, 5553, -2):
+            held = [hold(n, "127.0.0.1"), hold(n + 1, "0.0.0.0")]
+            if all(held):
+                break
+            [s.close() for s in held if s]
+        else:
+            fail("no free place in adb's emulator range to check with")
+        held[0].close()
+        proc, log, serial, _ = start(mode="emulator:%d" % n)
+        kill(proc, log, serial)
+        os.unlink(log.name)
+        if serial == "emulator-%d" % n:
+            fail("%s was taken though something listens on %d at every address" % (serial, n + 1))
+        print("ok: emulator:%d with port %d taken is %s" % (n, n + 1, serial))
+        held[1].close()
+        proc, log, serial, _ = start(mode="emulator:%d" % n)
+        kill(proc, log, serial)
+        os.unlink(log.name)
+        if serial != "emulator-%d" % n:
+            fail("emulator:%d is %s" % (n, serial))
+        print("ok: emulator:%d is %s" % (n, serial))
+        held = [hold(p, "127.0.0.1") for p in range(5554, 5586)]
+        proc, log, serial, _ = start(mode="emulator:%d" % n)
+        if not serial.startswith("localhost:"):
+            kill(proc, log, serial)
+            fail("a full range gave " + serial)
+        proc.send_signal(signal.SIGINT)
+        proc.wait(timeout=30)
+        os.unlink(log.name)
+        time.sleep(1)
+        if serial in adb("devices")[1]:
+            fail(serial + " is still listed after Ctrl-C")
+        print("ok: with the range full, " + serial + ", gone after Ctrl-C")
+    finally:
+        [s.close() for s in held if s]
 
 
 def main():
@@ -175,6 +235,7 @@ def main():
             proc.kill()
         os.unlink(log.name)
     isolated_home()
+    one_place()
     print("adb emu checks passed")
 
 

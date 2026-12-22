@@ -499,12 +499,20 @@ def adb_switch(t, home, state, new, refused, apk):
     check("created without it", all(t.row(i)["adb"] is False for i in off), off)
     refused({"apk": apk, "adb": "off"}, "a switch that is neither on nor off")
 
-    # More instances than places: a seventeenth takes one of a stopped instance's for the time it runs.
+    # More instances than places: a seventeenth shares one.
     for n, iid in zip(range(5554, 5586, 2), [*three, four, *(new(name=f"b{n}") for n in range(12))]):
         (home / iid / "adb").write_text(str(n))
     last = new(name="b17")
     opened(last)
-    check("with all sixteen remembered, one that is free now, and not for good", told(last).startswith("emulator:55") and not (home / last / "adb").exists(), told(last))
+    shared = told(last)
+    check("with all sixteen remembered, a seventeenth shares one", shared == "emulator:" + (home / last / "adb").read_text(), shared)
+    t.run("stop", last)
+    more = new(name="b18")
+    opened(more)
+    check("and an eighteenth another", told(more) != shared and told(more) == "emulator:" + (home / more / "adb").read_text(), (shared, told(more)))
+    t.run("stop", more)
+    opened(last)
+    check("which stays the same too", told(last) == shared, (shared, told(last)))
     t.run("stop", last)
     every = [r["id"] for r in t.rows() if r["name"][:1] in "ab" and r["name"][1:].isdigit() or r["id"] in (*three, *off)]
     t.run("delete", *every, "--yes")
