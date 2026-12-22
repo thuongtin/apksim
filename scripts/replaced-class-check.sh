@@ -38,12 +38,14 @@ GL="GLSurfaceView made
 onSurfaceCreated on a GL thread
 its GL10 has GL11 true, the same version true, no error true
 every glGetString answers true
+no log is null true
 onSurfaceChanged to the view's size true
 60 frames paced by the display true
 paused
 onSurfaceCreated on a GL thread
 its GL10 has GL11 true, the same version true, no error true
 every glGetString answers true
+no log is null true
 onSurfaceChanged to the view's size true
 60 frames paced by the display true
 removed"
@@ -56,6 +58,16 @@ if grep "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-gles-on.log
   echo "     on $(sed -n 's/^I\/replacedversion: //p' "$OUT/replaced-GLSurfaceView-gles-on.log" | head -1)"
 else
   echo "     no GLES library here: the second run was the stand-in again"
+fi
+# The same with the ES 1 context a GLSurfaceView makes when it is told no version. On a real one GL_TEXTURE_2D is a
+# capability like any other, so what the renderer enabled is on.
+check GLSurfaceView-es1 Gl1Activity "$GL"
+check "GLSurfaceView-es1-gles-on" Gl1Activity "$GL" --gles on
+if grep "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-es1-gles-on.log" | grep -qv "apksim stub"; then
+  grep -q "^I/replacedpixel: 255,0$" "$OUT/replaced-GLSurfaceView-es1-gles-on.log" &&
+    grep -q "^I/replacedtexture: true$" "$OUT/replaced-GLSurfaceView-es1-gles-on.log" ||
+    { echo "FAIL GLSurfaceView-es1-gles-on: its GL10 did not reach the ES 1 context"; fail=1; }
+  echo "     on $(sed -n 's/^I\/replacedversion: //p' "$OUT/replaced-GLSurfaceView-es1-gles-on.log" | head -1)"
 fi
 EGL="config draws into windows true, with ES 2 true, has an id true, its sizes add up true
 room for no config: true, 0

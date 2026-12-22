@@ -92,6 +92,8 @@ def gen_method(name, ret, ps, pointer_ints):
     }
     if sig_java == "glGetString(int)":
         fallback = "    if (!Gl.on()) return Gl.stubString(p0);\n"
+    if sig_java in ("glGetShaderInfoLog(int)", "glGetProgramInfoLog(int)", "glGetShaderSource(int)"):
+        fallback = '    if (!Gl.on()) return "";\n'  # as a device says there is nothing: never null
     if sig_java in special:
         return head + fallback + "    " + special[sig_java] + "\n  }\n"
 

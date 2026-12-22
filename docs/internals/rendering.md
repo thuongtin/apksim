@@ -146,7 +146,7 @@ Native `glGetString` (issue 811): `ShadowSimEGL14` sets the thread's function po
 successful make-current and clears it on unbind or release. ANGLE or Mesa owns the returned strings. With the
 stand-in, Java's and native code's `glGetString` answer the same strings (`Gl.stubString`): the requested ES version and
 the shading language's, a vendor and a renderer, each labelled as apksim's, and no extensions; null without a context.
-They were null in Java, and apps do not check. macOS's desktop GL entry
+They were null in Java, and apps do not check. A shader's and a program's log and source are empty there, not null. macOS's desktop GL entry
 points assume a CGL context and crashed on this call: `bionic_lookup` keeps other unimplemented gl* calls out
 of desktop GL too. `GlesTest` compares the Java and native version strings on a pbuffer and checks unbinding.
 The legacy `javax.microedition.khronos.egl.EGL10` (`EGLContext.getEGL()`) works too (issue 574): apksim.jar carries its
@@ -156,9 +156,11 @@ implements: touching EGL10 ended the app). EGLImpl is EGL10 over `android.opengl
 `ShadowSimEGL14` has one and Robolectric's stand-ins otherwise; a window surface is EGL14's pbuffer (512 square for a SurfaceTexture: its
 default buffer size is not read). Not done: pixmap surfaces, `eglCopyBuffers`. `GlesTest` renders through it.
 `EGLContext.getGL()`, a GLSurfaceView renderer's `GL10` argument, is `GL10Calls`: a proxy with all five interfaces of the
-framework's GLImpl. What ES 2 has too goes to `GLES20`. What only ES 1 has is accepted and draws nothing, because contexts here are ES 2: so are `glEnable` of a
-capability ES 2 lacks and a draw with no program, which would leave a GL error. Not done: ES 1's drawing; an ES 1 enum
-in another shared call (`glGetIntegerv` of a matrix) sets `GL_INVALID_ENUM`; `GLES10`'s and `GLES11`'s static methods
+framework's GLImpl. What ES 2 has too goes to `GLES20`. What only ES 1 has is accepted and draws nothing. In an ES 2 or 3 context
+so are `glEnable` of a capability ES 2 lacks and a draw with no program, which would leave a GL error; an ES 1 context (a
+GLSurfaceView told no version makes one, and ANGLE has them: its version string is "OpenGL ES 1.1.0", not the
+specification's "OpenGL ES-CM 1.1") takes them itself. Not done: ES 1's drawing; in an ES 2 context an ES 1 enum in
+another shared call (`glGetIntegerv` of a matrix) sets `GL_INVALID_ENUM`; `GLES10`'s and `GLES11`'s static methods
 are still unimplemented natives (see `Gaps`).
 GLSurfaceView (issue 898) runs its own code on `ShadowSimSurfaceView`'s surface in running instances: the GL thread makes
 its context when the surface comes up, and the renderer's three callbacks run, through onPause and onResume. Without

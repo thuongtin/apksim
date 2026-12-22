@@ -18,8 +18,8 @@ import javax.microedition.khronos.opengles.GL11ExtensionPack;
 /**
  * What {@link EGLContextImpl#getGL()} answers: every interface the framework's GLImpl has (that class cannot load here:
  * its initializer is a native nothing implements). A call OpenGL ES 2 has too, also under an {@code OES} name, goes to
- * {@link GLES20}, so it reaches the context there is. Contexts here are ES 2 or later, so what only ES 1 has (matrices,
- * lights, client arrays, fixed-point values) is accepted, answers 0, and draws nothing.
+ * {@link GLES20}, so it reaches the context there is. What only ES 1 has (matrices, lights, client arrays, fixed-point
+ * values) is accepted, answers 0, and draws nothing, also in an ES 1 context, which ANGLE has.
  */
 final class GL10Calls implements InvocationHandler {
   private static final Class<?>[] INTERFACES =
@@ -47,7 +47,7 @@ final class GL10Calls implements InvocationHandler {
       }
     }
     Method shared = SHARED.computeIfAbsent(method, GL10Calls::shared).orElse(null);
-    if (shared == null || !es2Takes(method.getName(), args)) return zero(method.getReturnType());
+    if (shared == null || !contextTakes(method.getName(), args)) return zero(method.getReturnType());
     try {
       return shared.invoke(null, args);
     } catch (InvocationTargetException e) {
@@ -66,21 +66,28 @@ final class GL10Calls implements InvocationHandler {
     }
   }
 
-  /** False for a call of ES 1's that ES 2 has by name and refuses, leaving an error an ES 1 context does not have. */
-  private static boolean es2Takes(String name, Object[] args) {
+  /** False for a call of ES 1's that the context, an ES 2 one, has by name and refuses: ES 1 leaves no error there. */
+  private static boolean contextTakes(String name, Object[] args) {
     switch (name) {
       case "glEnable":
       case "glDisable":
       case "glIsEnabled":
-        return ES2_CAPABILITIES.contains((Integer) args[0]);
+        return ES2_CAPABILITIES.contains((Integer) args[0]) || es1Context();
       case "glDrawArrays":
       case "glDrawElements":  // without a program: ES 1's own drawing, from client arrays
+        if (es1Context()) return true;
         int[] program = new int[1];
         GLES20.glGetIntegerv(GLES20.GL_CURRENT_PROGRAM, program, 0);
         return program[0] != 0;
       default:
         return true;
     }
+  }
+
+  /** Whether the current context is an OpenGL ES 1 one: "OpenGL ES-CM 1.1" by the specification, ANGLE's "OpenGL ES 1.1.0". */
+  private static boolean es1Context() {
+    String version = GLES20.glGetString(GLES20.GL_VERSION);
+    return version != null && (version.startsWith("OpenGL ES-C") || version.startsWith("OpenGL ES 1."));
   }
 
   private static Object zero(Class<?> type) {

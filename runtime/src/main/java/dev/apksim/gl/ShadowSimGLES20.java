@@ -786,7 +786,7 @@ public class ShadowSimGLES20 extends ShadowGLES20 {
 
   @Implementation
   protected static java.lang.String glGetProgramInfoLog(int p0) {
-    if (!Gl.on()) return null;
+    if (!Gl.on()) return "";
     return Gl.infoLog(true, p0);
   }
 
@@ -835,7 +835,7 @@ public class ShadowSimGLES20 extends ShadowGLES20 {
 
   @Implementation
   protected static java.lang.String glGetShaderInfoLog(int p0) {
-    if (!Gl.on()) return null;
+    if (!Gl.on()) return "";
     return Gl.infoLog(false, p0);
   }
 
@@ -877,7 +877,7 @@ public class ShadowSimGLES20 extends ShadowGLES20 {
 
   @Implementation
   protected static java.lang.String glGetShaderSource(int p0) {
-    if (!Gl.on()) return null;
+    if (!Gl.on()) return "";
     return Gl.shaderSource(p0);
   }
 

@@ -20,10 +20,15 @@ public class GlActivity extends Activity implements GLSurfaceView.Renderer {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     view = new GLSurfaceView(this);
-    view.setEGLContextClientVersion(2);
+    if (version() != 1) view.setEGLContextClientVersion(version());
     view.setRenderer(this);
     setContentView(view);
     Say.line("GLSurfaceView made");
+  }
+
+  /** The OpenGL ES version asked for: 1 is what a GLSurfaceView asks for when it is told none. */
+  int version() {
+    return 2;
   }
 
   @Override
@@ -40,12 +45,17 @@ public class GlActivity extends Activity implements GLSurfaceView.Renderer {
     Say.line("its GL10 has GL11 " + (gl instanceof GL11 && gl instanceof GL11ExtensionPack)
         + ", the same version " + java.util.Objects.equals(version, gl.glGetString(GL10.GL_VERSION))
         + ", no error " + (gl.glGetError() == GL10.GL_NO_ERROR));
+    android.util.Log.i("replacedtexture", String.valueOf(((GL11) gl).glIsEnabled(GL10.GL_TEXTURE_2D)));
     boolean named = true;
     for (int name : new int[] {GLES20.GL_VENDOR, GLES20.GL_RENDERER, GLES20.GL_VERSION, GLES20.GL_EXTENSIONS,
         GLES20.GL_SHADING_LANGUAGE_VERSION}) {
-      named &= GLES20.glGetString(name) != null;
+      // ES 1 has no shading language.
+      named &= GLES20.glGetString(name) != null || name == GLES20.GL_SHADING_LANGUAGE_VERSION && version() == 1;
     }
     Say.line("every glGetString answers " + named);
+    int shader = GLES20.glCreateShader(GLES20.GL_VERTEX_SHADER);
+    Say.line("no log is null " + (GLES20.glGetShaderInfoLog(shader) != null && GLES20.glGetShaderSource(shader) != null
+        && GLES20.glGetProgramInfoLog(GLES20.glCreateProgram()) != null));
   }
 
   @Override
