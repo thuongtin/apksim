@@ -28,6 +28,10 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
         public var log: String
         public var data: String
         public var blocked: String?
+        /// Whether it is opened as an adb device. nil from an apksim that does not say.
+        public var adb: Bool?
+        /// What `adb -s` takes while it is open.
+        public var adbSerial: String?
     }
 
     public var id: String
@@ -86,6 +90,7 @@ extension Instance {
                   lastOpened: d.opened.map(Date.init(timeIntervalSince1970:)), pid: d.pid, controlPort: d.port,
                   firstFrameMs: d.firstFrameMs, log: d.log, data: d.data)
         blocked = blocked || d.blocked != nil
+        (adb, adbSerial) = (d.adb, d.adbSerial)
     }
 }
 
@@ -135,23 +140,28 @@ public struct NewInstance: Codable, Hashable, Sendable {
     public var timezone: String?
     public var category: String?
     public var tags: [String]
+    /// Sent only as false: apksim's own default is on.
+    public var adb: Bool?
 }
 
-/// What `set` changes: an instance's labels, whole.
+/// What `set` changes: an instance's labels and its adb switch, whole.
 public struct Labels: Hashable, Sendable {
     public var name: String
     public var category: String?
     public var tags: [String]
     public var note: String
+    /// Whether adb and the Android CLI may drive it. nil leaves it as it is.
+    public var adb: Bool?
 
-    public init(name: String, category: String? = nil, tags: [String] = [], note: String = "") {
-        (self.name, self.category, self.tags, self.note) = (name, category, tags, note)
+    public init(name: String, category: String? = nil, tags: [String] = [], note: String = "", adb: Bool? = nil) {
+        (self.name, self.category, self.tags, self.note, self.adb) = (name, category, tags, note, adb)
     }
 
     /// The options of `apksim instance set`. The `=` keeps a value that begins with a dash a value.
     public var arguments: [String] {
         ["--name=\(name)", "--category=\(category ?? "")", "--note=\(note)"]
             + (tags.isEmpty ? ["--no-tags"] : tags.map { "--tag=\($0)" })
+            + (adb.map { ["--adb=\($0 ? "on" : "off")"] } ?? [])
     }
 
     // apksim's own limits (scripts/instance.py), said here before it refuses.
@@ -174,8 +184,11 @@ public struct Refusal: Hashable, Sendable {
 
 extension Instance {
     public var labels: Labels {
-        get { Labels(name: name, category: categoryID, tags: tags, note: note) }
-        set { (name, categoryID, tags, note) = (newValue.name, newValue.category, newValue.tags, newValue.note) }
+        get { Labels(name: name, category: categoryID, tags: tags, note: note, adb: adb) }
+        set {
+            (name, categoryID, tags, note) = (newValue.name, newValue.category, newValue.tags, newValue.note)
+            adb = newValue.adb ?? adb
+        }
     }
 }
 

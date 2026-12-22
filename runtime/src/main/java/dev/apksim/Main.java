@@ -155,7 +155,8 @@ public final class Main {
       }
     }
     String adb = System.getProperty("apksim.adb");
-    if (adb != null && adb.equals("emulator")) AdbServer.startEmulator();
+    if (adb != null && adb.equals("emulator")) AdbServer.startEmulator(0);
+    else if (adb != null && adb.startsWith("emulator:")) AdbServer.startEmulator(Integer.parseInt(adb.substring(9)));
     else if (adb != null) AdbServer.start(adb.equals("auto") ? 0 : Integer.parseInt(adb));
     String testApk = System.getProperty("apksim.instrument");
     if (testApk != null) EngineHint.silence();  // the other engine runs no tests

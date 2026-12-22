@@ -36,6 +36,7 @@ public enum SampleData {
     public static func rows(count: Int = 340, seed: UInt64 = 7, now: Date = Date()) -> [Row] {
         var rng = SeededGenerator(seed: seed)
         var numbers: [String: Int] = [:]
+        var places = places
         return (0..<count).map { n in
             // Squaring the roll gives a few apps and devices most of the instances, as in a real library.
             func skewed(_ size: Int) -> Int {
@@ -63,7 +64,7 @@ public enum SampleData {
                 return row
             }
             switch roll(1000) {
-            case 0..<85: run(&row, port: 50_000 + n, at: now.addingTimeInterval(-Double.random(in: 60...30_000, using: &rng)))
+            case 0..<85: run(&row, port: 50_000 + n, place: places.popLast(), at: now.addingTimeInterval(-Double.random(in: 60...30_000, using: &rng)))
             case 85..<105:
                 row.state = "failed"
                 row.details!.exit = Row.Exit(code: [10, 11, 134, 12].randomElement(using: &rng)!, reason: nil)
@@ -82,16 +83,21 @@ public enum SampleData {
                                 locale: new.locale, timezone: new.timezone)
         return Row(id: id, state: "stopped", details: Row.Details(
             name: new.name, app: Row.App(package: package, apk: new.apk), device: new.device, identity: identity, slot: id,
-            category: new.category, tags: new.tags, note: "", created: now.timeIntervalSince1970, log: "", data: ""))
+            category: new.category, tags: new.tags, note: "", created: now.timeIntervalSince1970, log: "", data: "", adb: new.adb ?? true))
     }
 
-    public static func run(_ row: inout Row, port: Int, at: Date = Date()) {
+    /// Sixteen of them can be emulators of the adb server at once.
+    public static let places = Array(stride(from: 5554, through: 5584, by: 2))
+
+    /// A new start. `place` is its emulator place, nil when all are taken.
+    public static func run(_ row: inout Row, port: Int, place: Int? = nil, at: Date = Date()) {
         row.state = "running"
         row.details!.port = port
         row.details!.pid = port
         row.details!.firstFrameMs = 380
         row.details!.opened = at.timeIntervalSince1970
         row.details!.exit = nil
+        row.details!.adbSerial = row.details!.adb == false ? nil : place.map { "emulator-\($0)" } ?? "localhost:\(port + 1)"
     }
 
     public static func library(count: Int = 340, seed: UInt64 = 7, now: Date = Date()) -> Library {

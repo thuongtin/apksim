@@ -256,6 +256,11 @@ final class EmulatorConsole {
    * nothing happens; one started later finds it by itself when the ports are in its range (5555-5585).
    */
   static boolean announce(int adbPort) {
+    return askServer("host:emulator:" + adbPort);
+  }
+
+  /** Sends the local adb server one request and waits for it to have read it. False without a server. */
+  static boolean askServer(String req) {
     int serverPort = 5037;
     try {
       // The launcher always passes its port (5037 when ANDROID_ADB_SERVER_PORT is unset): a warm launch has the
@@ -265,12 +270,11 @@ final class EmulatorConsole {
     } catch (NumberFormatException e) {
       // adb's default
     }
-    String req = "host:emulator:" + adbPort;
     try (Socket s = new Socket(InetAddress.getLoopbackAddress(), serverPort)) {
       s.setSoTimeout(2000);
       s.getOutputStream().write((String.format("%04x", req.length()) + req).getBytes(StandardCharsets.US_ASCII));
       s.getOutputStream().flush();
-      // The server answers nothing to this request; it closes the connection once it has read it.
+      // The server answers nothing to host:emulator; it closes the connection once it has read it.
       try {
         s.getInputStream().read();
       } catch (IOException e) {

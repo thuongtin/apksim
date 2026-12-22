@@ -381,7 +381,7 @@ rate (a [named device](#devices)'s is at most N). It is the biggest saving for m
 | `--control PORT\|auto` | Open the [control channel](automation.md) |
 | `--control-bind ADDR` | The address the control channel and adb listen on (containers) |
 | `--control-token-file FILE` | The control channel answers only connections that first send `auth` and the token in FILE (16+ characters): for a port other programs can reach |
-| `--adb PORT\|auto` | Make the instance an [adb device](adb-device.md) |
+| `--adb PORT\|auto\|emulator\|emulator:N` | Make the instance an [adb device](adb-device.md) (`emulator`: listed as `emulator-N` without `adb connect`; `:N` asks for that one) |
 | `--avd NAME --avd-path DIR` | The AVD the instance is, for [Android Studio's Device Manager](adb-device.md#in-android-studios-device-manager) (`apksim avd install` sets it up; implies `--adb emulator`) |
 | `--avd-wipe ID` | The AVD's last Wipe Data: the app's data is erased once per ID (`apksim avd` passes it) |
 | `--shot FILE` | Save a screenshot of the first frame |

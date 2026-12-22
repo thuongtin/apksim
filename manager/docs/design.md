@@ -148,6 +148,15 @@ Bấm mở là cửa sổ thiết bị hiện ngay (`--window nofocus`: nằm tr
 nhau khi mở nhiều cái. "Mở ẩn" là lựa chọn phụ (`--window canvas`): chờ ở menu bar. Kéo cạnh cửa sổ chỉ phóng to thu nhỏ
 hình, giữ tỷ lệ của thiết bị; độ phân giải và mật độ app thấy không đổi.
 
+### adb và Android CLI
+
+Mỗi instance đang mở là một thiết bị adb riêng, nên `adb -s` và `android --device=` điều khiển được nhiều cái cùng lúc.
+Công tắc "Cho Android CLI/adb điều khiển" nằm trong tab Tổng quan và form tạo, mặc định bật, có hiệu lực từ lần mở sau.
+Serial hiện ở cột ADB và tab Tổng quan, có nút chép; menu "Chép serial adb" chép của mọi instance đang chọn, mỗi dòng
+một cái. Cổng adb chỉ nghe loopback nhưng không có mật khẩu, nên mọi tiến trình trên máy đều điều khiển được instance khi
+công tắc bật; dòng chú thích dưới công tắc nói điều này. Serial giữ nguyên qua các lần mở nếu chỗ đó còn trống; hết 16
+chỗ emulator thì dùng `localhost:PORT` (docs/instances.md, "adb and the Android CLI").
+
 ## 5. Chưa hỗ trợ
 
 apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, có ghi "chưa hỗ trợ":

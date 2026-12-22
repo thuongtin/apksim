@@ -2,10 +2,11 @@
 """Saved instances: one app, one device, one identity and one data slot under a name, opened and closed at will.
 
   apksim instance create APK [--device D] [--name N] [--locale xx-YY] [--timezone ZONE]
-                             [--category C] [--tag T]... [--note TEXT]
+                             [--category C] [--tag T]... [--note TEXT] [--no-adb]
   apksim instance create --json        one description, or a list of them (all or none), on stdin
   apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
+                             [--adb on|off]   whether adb and the Android CLI see it (from its next start)
   apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
   apksim instance stop ID... [--force] [--wait SEC]
   apksim instance list [--json] [ID...]
@@ -52,7 +53,10 @@ DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "wat
 # As `apksim --window` has them. nofocus: in front of the other windows, the keyboard left where it is.
 WINDOWS = ("front", "nofocus", "background", "minimized", "hidden", "canvas")
 FIELDS = {"schema", "id", "name", "app", "device", "identity", "slot", "proxy", "category", "tags", "note", "created"}
-SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note"}
+SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb"}
+# The console ports of adb's emulator range, one per device it can list as emulator-N. From the top, because a real
+# emulator takes the lowest that is free: the first one stays emulator-5554.
+EMULATORS = range(5584, 5552, -2)
 MAX_BATCH = 200
 NO_PROXY = "it has a proxy and apksim has no --proxy yet: opening it would use this Mac's own connection"
 
@@ -158,6 +162,10 @@ def labels(m):
     tags = (text(t, "tag", 40).strip() for t in m["tags"])
     m["tags"] = list(dict.fromkeys(t for t in tags if t))
     m["note"] = text(m["note"], "note", 4000, lines=True)
+    if m.get("adb", True) is True:
+        m.pop("adb", None)  # saved only when off: a file from before the switch means on, and older versions read this one
+    elif m["adb"] is not False:
+        raise Refused("adb must be true or false")
     return m
 
 
@@ -197,7 +205,7 @@ def load(iid):
         fd = os.open(d / "instance.json", os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd) as f:
             m = json.load(f)
-        if not isinstance(m, dict) or set(m) != FIELDS:
+        if not isinstance(m, dict) or set(m) - {"adb"} != FIELDS:
             raise Refused("its fields are not those of this version")
         if m["schema"] != SCHEMA:
             raise Refused(f"schema {printable(m['schema'])} is not {SCHEMA}")
@@ -310,12 +318,18 @@ def control(port, cmd, timeout=2.0):
             return f.readline(65536).decode("utf-8", "replace").strip()
 
 
-def control_port(pid):
+def control_port(pid, name="control.port"):
     try:
-        port = int((Path(ctl.STATE) / "tmp" / str(pid) / "control.port").read_text())
+        port = int((Path(ctl.STATE) / "tmp" / str(pid) / name).read_text())
     except (OSError, ValueError):
         return None
     return port if 0 < port < 65536 else None
+
+
+def adb_serial(pid):
+    """The serial adb lists the instance's app under, or None without an adb port (--adb emulator:N, AdbServer)."""
+    port = control_port(pid, "adb.port")
+    return None if port is None else f"emulator-{port - 1}" if port - 1 in EMULATORS else f"localhost:{port}"
 
 
 def stats(pid, port, slot, timeout=2.0):
@@ -402,6 +416,7 @@ def view(iid):
     except Refused as e:
         return {"id": iid, "state": "broken", "error": str(e)}
     row = {k: m[k] for k in FIELDS - {"schema"}}
+    row["adb"] = m.get("adb", True)
     pid, launched = slot_holder(slot), run_locked(d)
     port = control_port(pid) if pid else None
     frame = first_frame(d) if launched else None
@@ -412,8 +427,8 @@ def view(iid):
         state = "stopping" if asked else "running" if frame is not None or not launched else "opening"
     else:
         state = "failed" if ended and ended["code"] and not asked else "stopped"
-    row.update(state=state, pid=pid, port=port, firstFrameMs=frame, exit=ended, log=str(d / "log"), data=str(slot),
-               blocked="proxy" if m["proxy"] is not None else None)
+    row.update(state=state, pid=pid, port=port, adbSerial=adb_serial(pid) if pid else None, firstFrameMs=frame,
+               exit=ended, log=str(d / "log"), data=str(slot), blocked="proxy" if m["proxy"] is not None else None)
     try:
         row["opened"] = int((d / "opened").stat().st_mtime)
     except OSError:
@@ -485,7 +500,7 @@ def describe(spec, apps):
                      "androidID": secrets.token_hex(8),
                      "locale": spec.get("locale"), "timezone": spec.get("timezone")},
         "proxy": spec.get("proxy"), "category": spec.get("category"), "tags": spec.get("tags") or [],
-        "note": spec.get("note") or "", "created": int(time.time())})
+        "note": spec.get("note") or "", "adb": spec.get("adb", True), "created": int(time.time())})
 
 
 def create(specs):
@@ -553,6 +568,43 @@ def take_place(iid):
         os.close(fd)
 
 
+def number(path):
+    try:
+        return int(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def adb_place(iid):
+    """The console port the instance asks for, N of emulator-N: the same each time, so its serial can be written down.
+    It is chosen at the first start, among those no other instance has and nothing listens on now. When the others have
+    all sixteen, it is one that is free now, for this launch. The runtime looks elsewhere if it is taken after all."""
+    def free(n):
+        try:
+            for port in (n, n + 1):
+                with socket.socket() as s:  # no SO_REUSEADDR: with it macOS allows a port another process listens on
+                    s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+    fd = os.open(root(), os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        mine = root() / iid / "adb"
+        if number(mine) in EMULATORS:
+            return number(mine)
+        others = {number(root() / other / "adb") for other in ids()}
+        now = [n for n in EMULATORS if free(n)]
+        for n in now:
+            if n not in others:
+                mine.write_text(str(n))
+                return n
+        return now[0] if now else EMULATORS[0]
+    finally:
+        os.close(fd)
+
+
 def start(iid, launcher, window="nofocus"):
     """Opens an instance; `window` is a --window mode, or None for no window at all (--headless)."""
     d = folder(iid)
@@ -588,6 +640,8 @@ def start(iid, launcher, window="nofocus"):
             cmd += ["--locale", who["locale"]]
         if who["timezone"]:
             cmd += ["--timezone", who["timezone"]]
+        if m.get("adb", True):
+            cmd += ["--adb", f"emulator:{adb_place(iid)}"]
         if window is None or sys.platform != "darwin":
             cmd += ["--headless"]
         else:
@@ -807,11 +861,13 @@ def main(argv):
     c.add_argument("--locale")
     c.add_argument("--timezone")
     about(c)
+    c.add_argument("--no-adb", action="store_true", help="adb and the Android CLI do not see it")
     c = command("inspect", help="what an APK or a set of splits says of its app")
     c.add_argument("apk", nargs="+")
-    c = command("set", help="change an instance's name, category, tags or note")
+    c = command("set", help="change an instance's name, category, tags or note, and whether adb sees it")
     c.add_argument("id")
     about(c)
+    c.add_argument("--adb", choices=("on", "off"), help="whether adb and the Android CLI see it, from its next start")
     c.add_argument("--no-tags", action="store_true")
     c = command("start", help="open instances")
     c.add_argument("id", nargs="+")
@@ -849,13 +905,14 @@ def main(argv):
                 made = create(given if isinstance(given, list) else [given])
             else:
                 made = create([{k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
-                                timezone=a.timezone, category=a.category, tags=a.tag, note=a.note).items() if v is not None}])
+                                timezone=a.timezone, category=a.category, tags=a.tag, note=a.note,
+                                adb=False if a.no_adb else None).items() if v is not None}])
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
             return 0
         if a.cmd == "inspect":
             return report(a.apk, a.json)
         if a.cmd == "set":
-            changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note,
+            changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note, adb=a.adb and a.adb == "on",
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}
             edit(a.id, changes)
             print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
@@ -875,7 +932,8 @@ def main(argv):
                 if r["state"] == "broken":
                     print(f"{r['id']}  broken    {r['error']}")
                     continue
-                more = f"pid {r['pid']}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason'] or 'ended from outside'}" if r["state"] == "failed" else ""
+                adb = f", {r['adbSerial']}" if r["adbSerial"] else ""
+                more = f"pid {r['pid']}{adb}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason'] or 'ended from outside'}" if r["state"] == "failed" else ""
                 print(f"{r['id']}  {r['state']:<8}  {r['device']:<17}  {r['app']['package']}  {r['name']}"
                       + (f"  [{more}]" if more else "") + ("  [proxy: cannot be opened yet]" if r["blocked"] else ""))
             return 0

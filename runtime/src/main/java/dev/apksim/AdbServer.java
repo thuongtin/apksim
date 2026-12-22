@@ -71,43 +71,83 @@ final class AdbServer {
   static void start(int requested) throws IOException {
     String bind = System.getProperty("apksim.controlBind");
     ServerSocket server = LoopbackPorts.listen(requested, bind == null ? InetAddress.getLoopbackAddress() : InetAddress.getByName(bind));
-    port = server.getLocalPort();
-    Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "adb.port"), String.valueOf(port));
+    told(server);
     System.err.println("[apksim] adb device on localhost:" + port + " (adb connect localhost:" + port + ")");
     serve(server);
+  }
+
+  /** The port, for whoever launched this: tmp/PID/adb.port. */
+  private static void told(ServerSocket server) throws IOException {
+    port = server.getLocalPort();
+    Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "adb.port"), String.valueOf(port));
   }
 
   /**
    * `--adb emulator` (issue 879): the device as an emulator is, so `adb emu` reaches it (EmulatorConsole). The first
    * free pair in adb's emulator range, console port N (even, 5554-5584) and adb port N + 1, on loopback; then the adb
    * server is told of it and lists it as `emulator-N`, with no `adb connect`.
+   *
+   * <p>{@code first}, the N of `--adb emulator:N`, is tried before the others, so a device can have the same serial each
+   * time; and with all sixteen pairs taken that form serves an ordinary port and connects the adb server to it
+   * (`localhost:PORT`, no console), where plain `emulator` (0 here) fails.
    */
-  static void startEmulator() throws IOException {
+  static void startEmulator(int first) throws IOException {
     InetAddress lo = InetAddress.getLoopbackAddress();
     if (System.getProperty("apksim.controlBind") != null) {
       System.err.println("[apksim] --adb emulator listens on loopback only (adb's emulator ports): --control-bind does not apply to it");
     }
     ServerSocket console = null;
     ServerSocket server = null;
-    for (int n = 5554; n <= 5584 && server == null; n += 2) {
+    for (int i = first == 0 ? 1 : 0; i <= 16 && server == null; i++) {
+      int n = i == 0 ? first : first == 0 ? 5552 + 2 * i : 5586 - 2 * i;  // from the top: a real emulator takes the lowest
       try {
-        console = new ServerSocket(n, 8, lo);
-        server = new ServerSocket(n + 1, 8, lo);
+        console = emulatorPort(n, lo);
+        server = emulatorPort(n + 1, lo);
       } catch (IOException e) {
         if (console != null) console.close();
         console = null;
       }
     }
-    if (server == null) throw new IOException("--adb emulator: no free port pair in 5554-5585 (each emulator and instance takes two)");
-    port = server.getLocalPort();
+    if (server == null) {
+      String full = "--adb emulator: no free port pair in 5554-5585 (each emulator and instance takes two)";
+      if (first == 0) throw new IOException(full);
+      server = LoopbackPorts.listen(0, lo);
+      told(server);
+      serve(server);
+      System.err.println("[apksim] " + full + ": adb device on localhost:" + port + " instead, without `adb emu`");
+      String serial = "localhost:" + port;
+      Runnable gone = () -> EmulatorConsole.askServer("host:disconnect:" + serial);  // else adb keeps an offline entry
+      Standby.onHalt(gone);
+      Runtime.getRuntime().addShutdownHook(new Thread(gone, "apksim-adb-disconnect"));
+      Thread t = new Thread(() -> System.err.println("[apksim] adb: " + (EmulatorConsole.askServer("host:connect:" + serial)
+          ? "the adb server was asked to connect to " + serial : "no adb server running: adb connect " + serial)), "apksim-adb-connect");
+      t.setDaemon(true);
+      t.start();
+      return;
+    }
+    told(server);
     int n = console.getLocalPort();
-    Files.writeString(Path.of(System.getProperty("java.io.tmpdir"), "adb.port"), String.valueOf(port));
     EmulatorConsole.serve(console);
     serve(server);
     boolean told = EmulatorConsole.announce(port);
     System.err.println("[apksim] adb device on localhost:" + port + " (emulator-" + n + ": adb -s emulator-" + n
         + " shell|emu ...; console on localhost:" + n
         + (told ? "" : "; no adb server running: one started later lists it by itself") + ")");
+  }
+
+  /**
+   * A listener on one port of adb's emulator range. macOS gives 127.0.0.1:PORT to a socket with SO_REUSEADDR (Java's)
+   * though another process listens on that port at every address, and would send that process's local clients here: such
+   * a port answers a connection once it is let go, and counts as taken.
+   */
+  private static ServerSocket emulatorPort(int port, InetAddress lo) throws IOException {
+    new ServerSocket(port, 8, lo).close();  // fails when something listens on loopback, an emulator for one
+    try (Socket s = new Socket()) {
+      s.connect(new java.net.InetSocketAddress(lo, port), 200);
+    } catch (IOException e) {
+      return new ServerSocket(port, 8, lo);
+    }
+    throw new java.net.BindException("port " + port + " is in use");
   }
 
   private static void serve(ServerSocket server) {

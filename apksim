@@ -306,7 +306,8 @@ Common options (each is listed with its values in the README, "Devices and launc
   --control PORT|auto           command channel (scripts/drive.py, scripts/ctl.py)
   --control-token-file FILE     the channel answers only connections that first send `auth` and FILE's token
   --no-relaunch-on-exit         an app that restarts its own process ends the instance (default: it is launched again)
-  --adb PORT|auto|emulator      adb device (adb connect localhost:PORT); emulator: listed as emulator-N, adb emu works
+  --adb PORT|auto|emulator      adb device (adb connect localhost:PORT); emulator: listed as emulator-N, adb emu works;
+                                emulator:N asks for that N, and uses an ordinary port when all sixteen are taken
   --avd NAME --avd-path DIR     the AVD this instance is, for Android Studio (`apksim avd install` sets it up)
   --avd-wipe ID                 its last Wipe Data: the app's data is erased once per ID
   --headless, --window canvas|front|nofocus|background|minimized|hidden
@@ -714,9 +715,12 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
       EXTRA+=("-Dapksim.controlTokenFile=$CONTROL_TOKEN_FILE"); shift 2 ;;
     # emulator: the adb server to tell (default 5037, always passed: a warm launch has the environment its standby
     # booted with) and the console's token file, $HOME's as adb's client reads it (Java's user.home is the passwd one).
+    # emulator:N tries that serial first, and past the sixteenth connects an ordinary port instead of failing.
     --adb) EXTRA+=("-Dapksim.adb=$2")
-      [[ "$2" == emulator ]] && EXTRA+=("-Dapksim.adbServerPort=${ANDROID_ADB_SERVER_PORT:-5037}")
-      [[ "$2" == emulator && -n "${HOME:-}" ]] && EXTRA+=("-Dapksim.consoleTokenFile=$HOME/.emulator_console_auth_token")
+      [[ "$2" != emulator:* || "$2" =~ ^emulator:55(5[4-9]|[67][0-9]|8[0-4])$ && "$2" == *[02468] ]] ||
+        { echo "--adb emulator:N: N is an even number from 5554 to 5584" >&2; exit 2; }
+      [[ "$2" == emulator* ]] && EXTRA+=("-Dapksim.adbServerPort=${ANDROID_ADB_SERVER_PORT:-5037}")
+      [[ "$2" == emulator* && -n "${HOME:-}" ]] && EXTRA+=("-Dapksim.consoleTokenFile=$HOME/.emulator_console_auth_token")
       shift 2 ;;
     # The AVD this instance is (`apksim avd`, which the AVD's shim passes): the console's `avd name|path` answer them,
     # and Android Studio's Device Manager claims the instance by that path. Implies --adb emulator.
@@ -1116,7 +1120,7 @@ if [[ -n "${AVD_NAME:-}" ]]; then
   if [[ -z "$ADB_OPT" ]]; then
     EXTRA+=("-Dapksim.adb=emulator" "-Dapksim.adbServerPort=${ANDROID_ADB_SERVER_PORT:-5037}")
     [[ -n "${HOME:-}" ]] && EXTRA+=("-Dapksim.consoleTokenFile=$HOME/.emulator_console_auth_token")
-  elif [[ "$ADB_OPT" != emulator ]]; then
+  elif [[ "$ADB_OPT" != emulator && "$ADB_OPT" != emulator:* ]]; then
     echo "--avd needs --adb emulator (it implies it), not --adb $ADB_OPT" >&2; exit 2
   fi
 fi

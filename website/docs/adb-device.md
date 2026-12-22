@@ -50,6 +50,13 @@ read, the console refuses every command. It answers `kill`, `ping`, `avd name`
 `power`, `network`, `sensor`...) answer `KO: unknown command`: use `adb shell apksim CMD` (location, network, sensor,
 battery). The ports are on loopback only, whatever `--control-bind` says. `scripts/adb-emu-check.py` checks it.
 
+`--adb emulator:5580` asks for one serial: the instance is `emulator-5580` unless that place is taken, and then another.
+With all sixteen places taken, `--adb emulator` fails, and `--adb emulator:N` uses an ordinary port and has the adb
+server connect to it (`localhost:PORT`, without `adb emu`). [Saved instances](https://github.com/aglose/apksim/blob/main/docs/instances.md) are opened this way.
+
+**No password.** While an instance has an adb device, every process on the Mac can control it: adb's own key check is
+not there. The ports are on loopback, so other machines cannot.
+
 Tools that run an on-device server, such as the Android CLI's `android layout`, `input` and `screen capture`, work too.
 `scripts/adb-check.py` checks all of this.
 

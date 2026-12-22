@@ -24,6 +24,8 @@ public struct BatchSpec: Hashable, Sendable {
     public var pattern = "{app} {n:03}"
     public var category: String?
     public var tags: [String] = []
+    /// Whether adb and the Android CLI may drive them.
+    public var adb = true
 
     public init() {}
 }
@@ -106,7 +108,8 @@ public struct BatchPlan: Sendable {
         let category = spec.category?.label(), tags = spec.tags.map { $0.label() }.filter { !$0.isEmpty }
         return rows.map {
             NewInstance(apk: app.apk, name: $0.name, device: $0.deviceID, locale: spec.region.locale,
-                        timezone: spec.region.timezone, category: category == "" ? nil : category, tags: tags)
+                        timezone: spec.region.timezone, category: category == "" ? nil : category, tags: tags,
+                        adb: spec.adb ? nil : false)
         }
     }
 }

@@ -27,6 +27,7 @@ struct InstanceTable: NSViewRepresentable {
         Column(field: .state, id: "state", title: "Trạng thái", width: 215, min: 215, max: 320),
         Column(field: .app, id: "app", title: "App", width: 115, min: 90, max: 260),
         Column(field: .device, id: "device", title: "Thiết bị", width: 130, min: 90, max: 280),
+        Column(field: nil, id: "adb", title: "ADB", width: 125, min: 115, max: 170),
         Column(field: .proxy, id: "proxy", title: "Proxy", width: 80, min: 70, max: 200),
         Column(field: .category, id: "category", title: "Category", width: 130, min: 90, max: 280),
         Column(field: nil, id: "tags", title: "Tag", width: 90, min: 80, max: 900),
@@ -151,6 +152,7 @@ struct InstanceTable: NSViewRepresentable {
                 let app = apps[i.appID]
                 cell.set(app?.name ?? "", symbol: app?.symbol)
             case "device": cell.set(store.deviceName(i.deviceID))
+            case "adb": cell.set(i.adbSerial ?? (i.adb == false ? "Tắt" : ""), color: .secondaryLabelColor)
             case "proxy":
                 cell.set(store.proxyName(i))
             case "category": cell.set(store.categoryName(i))

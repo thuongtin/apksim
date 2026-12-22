@@ -16,6 +16,10 @@ opens again. What the app keeps for itself is in its preferences: empty categori
   use the Mac's own connection. The day `--proxy` exists, both change together.
 - Opening shows the window (`--window nofocus`), of one instance or many. "Mở ẩn" (`BatchAction.startHidden`) opens
   with `--window canvas`, waiting in the menu bar; the queue starts the two kinds with separate commands.
+- The switch "Cho Android CLI/adb điều khiển" is `set --adb on|off`, part of an instance's `Labels`, so it is undone like
+  one; it is read at the next start, and the details say so while the instance runs otherwise. The serial is in the
+  "ADB" column and the details, with "Chép serial adb" in the menus (one a line for several). An apksim that does not
+  send `adb` gets no `--adb` and the switch is not shown.
 - A command's answer is laid over the rows the events bring: a refusal stays on a closed row until it opens or fails by
   itself (`Refusal`), a row that cannot be decoded is shown as broken, and a line that cannot is said in the window.
 - What is typed or pasted is cleaned as `instance.py` wants it before it is sent (`printable`), and what is too long

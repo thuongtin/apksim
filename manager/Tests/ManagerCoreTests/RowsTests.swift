@@ -30,6 +30,20 @@ import Testing
         #expect(i.fault == nil)
     }
 
+    @Test func adbIsAsApksimSays() throws {
+        var i = Instance(try row(Self.row("running", #", "adb": true, "adbSerial": "emulator-5584""#)))
+        #expect((i.adb, i.adbSerial, i.needsConnect) == (true, "emulator-5584", false))
+        i.labels = Labels(name: "b")
+        #expect(i.adb == true)
+        i.labels.adb = false
+        #expect(i.adb == false)
+        #expect(Instance(try row(Self.row("running", #", "adb": true, "adbSerial": "localhost:50123""#))).needsConnect)
+        // An apksim from before the switch says neither, and is not sent an option it does not know.
+        i = Instance(try row(Self.row("running")))
+        #expect((i.adb, i.adbSerial) == (nil, nil))
+        #expect(!i.labels.arguments.contains { $0.hasPrefix("--adb") })
+    }
+
     @Test func everyStateIsKnown() throws {
         for (theirs, ours) in [("opening", RunState.starting), ("running", .running), ("stopping", .stopping),
                                ("stopped", .stopped), ("failed", .failed)] {
@@ -102,6 +116,8 @@ import Testing
         #expect(Labels(name: "-a", category: nil, tags: ["x", "-y"], note: "").arguments
                 == ["--name=-a", "--category=", "--note=", "--tag=x", "--tag=-y"])
         #expect(Labels(name: "a", category: "c", note: "n").arguments.last == "--no-tags")
+        #expect(Labels(name: "a", adb: false).arguments.last == "--adb=off")
+        #expect(Labels(name: "a", adb: true).arguments.last == "--adb=on")
         #expect("  a\nb\t ".label(40) == "a b")
         #expect("\u{A0}a\u{2009}b\u{200B}\u{FEFF}\u{E000}\u{AD}".label(40) == "a b")
         #expect("👩\u{200D}💻".label(40) == "👩\u{200D}💻")

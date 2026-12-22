@@ -29,6 +29,8 @@ import Testing
         #expect(Set(json.keys) == ["apk", "name", "device", "locale", "timezone", "category", "tags"])
         #expect(json["apk"] as? String == "/Demo/lotusshop.apk")
         #expect(json["locale"] as? String == "ja-JP")
+        let quiet = spec { $0.adb = false }
+        #expect(BatchPlan(quiet, Fixture.library).requests(quiet, Fixture.library).allSatisfy { $0.adb == false })
         let plain = spec { $0.region = .of("") }
         let bare = try JSONEncoder().encode(BatchPlan(plain, Fixture.library).requests(plain, Fixture.library)[0])
         #expect(!String(decoding: bare, as: UTF8.self).contains("locale"))  // apksim's own default

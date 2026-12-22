@@ -144,7 +144,25 @@ private struct OverviewTab: View {
             labelled("Ghi chú") {
                 TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(3...6).focused($focus, equals: "note").onSubmit(save)
             }
+            if let adb = i.adb {
+                VStack(alignment: .leading, spacing: 5) {
+                    Toggle("Cho Android CLI/adb điều khiển", isOn: Binding { adb } set: { store.setAdb([i.id], $0) })
+                        .toggleStyle(.switch)
+                        .controlSize(.regular)
+                    Text(adbNote(i, adb)).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             VStack(spacing: 0) {
+                if let serial = i.adbSerial {
+                    HStack {
+                        Field("Serial adb", serial)
+                        Button("Chép serial", systemImage: "doc.on.doc") { store.copySerials([i.id]) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .help("Chép \(serial)")
+                    }
+                }
                 Field("App", i.appID)
                 Field("File APK", (i.apk as NSString).lastPathComponent).help(i.apk)
                 Field("Slot dữ liệu", i.dataMB == 0 ? i.slot : "\(i.slot), \(Format.megabytes(i.dataMB))")
@@ -168,6 +186,13 @@ private struct OverviewTab: View {
         .onDisappear(perform: save)
         .onChange(of: i.name) { name = i.name }
         .onChange(of: i.note) { note = i.note }
+    }
+
+    /// What the switch means now: it is read when the instance opens, and the port has no password.
+    private func adbNote(_ i: Instance, _ on: Bool) -> String {
+        if i.state == .running, on != (i.adbSerial != nil) { return "Có hiệu lực từ lần mở sau." }
+        if i.needsConnect { return "Đã hết chỗ emulator nên dùng cổng thường. Nếu adb không thấy: adb connect \(i.adbSerial!)" }
+        return on ? "Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở." : "adb không thấy instance này."
     }
 
     private func save() {

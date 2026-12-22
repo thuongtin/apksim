@@ -122,6 +122,8 @@ struct BatchSheet: View {
                 ChoiceField(store: store, key: .tag, selection: $spec.tags, allowsNew: true, visibleRows: 2)
             }
             .zIndex(5)
+            Toggle("Cho Android CLI/adb điều khiển", isOn: $spec.adb)
+                .help("Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở")
             Spacer(minLength: 0)
         }
         .textFieldStyle(.roundedBorder)

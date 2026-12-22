@@ -38,6 +38,7 @@ import ManagerCore
         row.details!.category = labels.category
         row.details!.tags = labels.tags
         row.details!.note = labels.note
+        row.details!.adb = labels.adb ?? row.details!.adb
         rows[id] = row
         return row
     }
@@ -48,7 +49,9 @@ import ManagerCore
             rows[id]!.state = "opening"
             later(.random(in: 0.9...2.2)) { [self] in
                 guard rows[id]?.state == "opening" else { return }
-                SampleData.run(&rows[id]!, port: 50_000 + (Int(id.dropFirst(2), radix: 16) ?? 0) % 10_000)
+                let taken = Set(rows.values.compactMap(\.details?.adbSerial))
+                let place = SampleData.places.last { !taken.contains("emulator-\($0)") }
+                SampleData.run(&rows[id]!, port: 50_000 + (Int(id.dropFirst(2), radix: 16) ?? 0) % 10_000, place: place)
                 changed(id)
                 stats()
             }
@@ -62,6 +65,7 @@ import ManagerCore
             rows[id]?.state = "stopped"
             rows[id]?.details?.port = nil
             rows[id]?.details?.pid = nil
+            rows[id]?.details?.adbSerial = nil
             return Outcome(id: id, ok: true)
         }
     }

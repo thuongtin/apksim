@@ -17,7 +17,7 @@ The app is an APK, or one delivered as [splits](internals/translator-and-caches.
 `.apkm` file or a folder of APKs. Without `--name` an instance gets the app's own label and the end of its id.
 
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
-name, category, tags (`--no-tags` clears them) and note. `start`, `stop` and `delete` take several ids. Every command
+name, category, tags (`--no-tags` clears them), note and [adb](#adb-and-the-android-cli) (`--adb on|off`). `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
 ## The window
@@ -30,12 +30,50 @@ resolution and density the app reads do not change. In full screen the display i
 fold the window has the new shape. (A plain `apksim app.apk` resizes the display instead, as a freeform window does;
 `--lock-display` gives it this behaviour.)
 
+## adb and the Android CLI
+An open instance is an adb device of its own, so `adb` and Google's Android CLI can drive several at once, each by its
+serial:
+
+```bash
+apksim instance start i3f09c1d2ab i52c7e90a14
+apksim instance list                     # ... Test A  [pid 4242, emulator-5584]
+android layout --device=emulator-5584 --pretty
+android screen capture --device=emulator-5582 -o b.png
+adb -s emulator-5584 shell input tap 400 900
+```
+
+A script finds the serial of an instance by its name:
+
+```bash
+apksim instance list --json | python3 -c 'import json, sys
+for i in json.load(sys.stdin):
+    if i.get("name") == "Test A": print(i["adbSerial"] or "")'
+```
+
+**It has no password.** The adb device listens on loopback only, but adb has no authentication here: while an instance
+is open, every process on this Mac, of any user, can read its screen and its app's data, type into it and run commands
+in it. That includes an app in another instance, which may connect to loopback like any program: switch adb off for the
+instances an app you do not trust runs beside. `create --no-adb`, or `set ID --adb off` from its next start, opens it without the adb device. (The control port
+that `list` shows is another way in, for processes on this Mac too.)
+
+**The serial stays the same** as far as it can. An instance takes a place among the sixteen adb has for emulators
+(`emulator-5554` to `emulator-5584`) at its first start and asks for that one each time (`instances/ID/adb`). Places are
+given from 5584 down, because a real emulator takes the lowest free one, and none in use is ever taken: when something
+else has the place, the instance uses another for that launch. So read the serial from `list` rather than assume it.
+
+**The sixteen places are shared** with every emulator on the Mac. With all of them taken, an instance uses an ordinary
+port and asks the adb server to connect to it: its serial is then `localhost:PORT`, another each time, and `adb emu`
+does not reach it. If `adb devices` does not list it, type `adb connect localhost:PORT`. It disconnects itself when it
+closes; one ended by `kill -9` leaves an `offline` line, which `adb disconnect localhost:PORT` removes. A real emulator
+started when instances have all the places finds none: close one first.
+
 ## What is kept
 `instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which
 only you can read:
 
 - `instance.json`: `id`, `name`, `app` (`package` and the `apk`'s path), `device`, `identity`, `slot`, `proxy`,
-  `category`, `tags`, `note`, `created`, `schema` (1).
+  `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`.
+- `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
   ([exit statuses](exit-statuses.md)).
 
@@ -86,6 +124,8 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 |---|---|
 | `state` | `opening` (until the first frame), `running`, `stopping`, `stopped`, `failed` (the last launch ended by itself with a status other than 0), `broken` (then only `id` and `error`) |
 | `pid`, `port` | the app's process and its [control port](internals/control-commands.md), while it is open |
+| `adb` | whether it is opened as an adb device: `true` unless it was switched off |
+| `adbSerial` | the serial for `adb -s` and `android --device=`, while it is open: `emulator-N` or `localhost:PORT` |
 | `firstFrameMs` | how long the launch took to its first frame |
 | `exit` | `code` and `reason` of the last launch, once it ended. The reason is empty when something outside ended the process (`kill -9`): apksim had no time to say one |
 | `opened`, `created` | seconds since 1970 |

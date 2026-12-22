@@ -89,7 +89,7 @@ final class Interface {
 
 /// What can be done to the selected instances: one list for the bar, the context menu and the menu bar.
 enum BatchAction: String, CaseIterable, Identifiable {
-    case start, startHidden, stop, window, category, tag, clone, snapshot, proxy, delete
+    case start, startHidden, stop, window, serial, category, tag, clone, snapshot, proxy, delete
 
     var id: String { rawValue }
 
@@ -103,6 +103,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .startHidden: "Mở ẩn"
         case .stop: "Dừng"
         case .window: "Hiện cửa sổ"
+        case .serial: "Chép serial adb"
         case .category: "Đổi category"
         case .tag: "Thêm tag"
         case .clone: "Nhân bản (chưa hỗ trợ)"
@@ -118,6 +119,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .startHidden: "eye.slash"
         case .stop: "stop.fill"
         case .window: "macwindow"
+        case .serial: "doc.on.doc"
         case .category: "folder"
         case .tag: "tag"
         case .clone: "plus.square.on.square"
@@ -136,7 +138,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: "k"
         case .tag: "t"
         case .delete: "\u{8}"
-        case .startHidden, .clone, .snapshot, .proxy: nil
+        case .startHidden, .serial, .clone, .snapshot, .proxy: nil
         }
     }
 
@@ -156,6 +158,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .start, .startHidden: list.contains(where: \.canOpen)
         case .stop: list.contains(where: \.canStop)
         case .window: list.count == 1 && list[0].state == .running
+        case .serial: list.contains { $0.adbSerial != nil }
         case .category, .tag: list.contains { !$0.broken }
         case .delete: list.contains(where: \.canDelete)
         case .clone, .snapshot, .proxy: false
@@ -170,6 +173,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .startHidden: store.start(ids, hidden: true)
         case .stop: store.stop(ids)
         case .window: ids.forEach(store.showWindow)
+        case .serial: store.copySerials(ids)
         case .category: interface.assigning = .category
         case .tag: interface.assigning = .tag
         case .delete: interface.deleting = ids

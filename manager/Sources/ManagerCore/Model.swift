@@ -241,6 +241,10 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var firstFrameMs: Int?
     public var log: String
     public var data: String
+    /// Whether adb and the Android CLI may drive it. nil from an apksim that does not say.
+    public var adb: Bool?
+    /// The adb device it is now, `emulator-5584`, or `localhost:PORT` when no emulator place was free.
+    public var adbSerial: String?
     /// Filled in here, not by the row: 0 until measured, and memory is 0 when it is not running.
     public var dataMB: Double = 0
     public var memoryMB: Int = 0
@@ -278,6 +282,8 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var canOpen: Bool { !broken && !blocked && !state.isOpen }
     public var canStop: Bool { !broken && state.isOpen && state != .stopping }
     public var canDelete: Bool { !broken && !state.isOpen }
+    /// It is an ordinary network device, which another adb server finds only after `adb connect`.
+    public var needsConnect: Bool { adbSerial.map { !$0.hasPrefix("emulator-") } ?? false }
 }
 
 /// A language and a time zone to create instances with.

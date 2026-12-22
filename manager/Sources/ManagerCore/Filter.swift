@@ -70,7 +70,7 @@ public struct SearchIndex: Sendable {
     public mutating func text(of i: Instance, _ catalog: Catalog) -> String {
         if let known = text[i.id] { return known }
         let made = [i.name, catalog.apps[i.appID]?.name, i.appID, catalog.devices[i.deviceID]?.name, i.deviceID,
-                    i.proxy?.name, i.categoryID, i.note, i.identity.serial, i.id]
+                    i.proxy?.name, i.categoryID, i.note, i.identity.serial, i.adbSerial, i.id]
             .compactMap { $0 }.joined(separator: "\n") + "\n" + i.tags.joined(separator: "\n")
         let folded = made.folded
         text[i.id] = folded

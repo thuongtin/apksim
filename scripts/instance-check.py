@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -67,6 +68,8 @@ s = socket.create_server(("127.0.0.1", 0))
 here = os.path.join(state, "tmp", str(os.getpid())); os.makedirs(here)
 if "no port" not in does:
     open(os.path.join(here, "control.port"), "w").write(str(s.getsockname()[1]))
+if "--adb" in opt:
+    open(os.path.join(here, "adb.port"), "w").write("40001" if "no room" in does else str(int(opt["--adb"].split(":")[1]) + 1))
 if "slow" in does:
     time.sleep(1.5)
 print("[apksim] first-frame             431 ms", flush=True)
@@ -255,6 +258,8 @@ def stand_in(tmp):
         check("--window and --headless exclude each other", t.run("start", four[1], "--window", "front", "--headless").returncode == 2)
         t.run("stop", *four)
         t.run("delete", *four, "--yes")
+
+    adb_switch(t, home, state, new, refused, apk)
 
     # Stop: that one and no other.
     pid = t.row(b)["pid"]
@@ -450,6 +455,69 @@ def stand_in(tmp):
     for r in t.rows():
         if r.get("pid"):
             t.run("stop", r["id"], "--force", "--wait", "1")
+
+
+def adb_switch(t, home, state, new, refused, apk):
+    """Whether adb sees an instance, and the serial it is listed under."""
+    def told(iid):
+        """What the launcher was told of adb at the instance's last start."""
+        last = [l for l in (json.loads(x)["args"] for x in (state / "launches").read_text().splitlines()) if iid in l][-1]
+        return last[last.index("--adb") + 1] if "--adb" in last else None
+
+    def opened(*some):
+        r = t.run("start", *some, "--headless")
+        until(lambda: all(t.state(i) == "running" for i in some))
+        return r.returncode == 0 and [t.row(i)["adbSerial"] for i in some]
+
+    saved = lambda i: json.loads((home / i / "instance.json").read_text())
+    three = [new(name=n) for n in ("a1", "a2", "no room")]
+    check("adb sees a new instance, and one saved before there was a switch", all(t.row(i)["adb"] is True and "adb" not in saved(i) for i in three))
+    check("a stopped one has no serial", t.row(three[0])["adbSerial"] is None)
+    first = opened(*three)
+    ports = [int(told(i).removeprefix("emulator:")) for i in three]
+    check("each asks for a place of its own", len(set(ports)) == 3 and all(n in range(5554, 5585, 2) for n in ports), ports)
+    check("list says each one's serial, on an ordinary port too", first == [f"emulator-{ports[0]}", f"emulator-{ports[1]}", "localhost:40001"], first)
+    check("and so does its text", f", emulator-{ports[0]}]" in t.run("list", three[0]).stdout, t.run("list", three[0]).stdout)
+    t.run("stop", *three)
+    check("the same serial at the next start, in another order too", opened(*reversed(three[:2])) == first[1::-1], first)
+    t.run("stop", *three)
+
+    with socket.socket() as other:  # at every address, where a listener with SO_REUSEADDR could take 127.0.0.1 from it
+        spot = next((n for n in range(min(ports) - 2, 5552, -2) if bound(other, n + 1)), None)
+        four = new(name="a4")
+        opened(four)
+        check("a place somebody listens on is not chosen", spot is None or told(four) != f"emulator:{spot}", (spot, told(four)))
+        t.run("stop", four)
+
+    r = t.run("set", four, "--adb", "off", "--json")
+    check("switched off", r.returncode == 0 and json.loads(r.stdout)["adb"] is False and saved(four)["adb"] is False, r.stderr)
+    check("the launch has no adb port", opened(four) == [None] and told(four) is None, told(four))
+    t.run("stop", four)
+    r = t.run("set", four, "--adb", "on", "--json")
+    check("and on again", r.returncode == 0 and json.loads(r.stdout)["adb"] is True and "adb" not in saved(four), r.stderr)
+    off = [t.run("create", apk, "--no-adb").stdout.strip(), new(name="a5", adb=False)]
+    check("created without it", all(t.row(i)["adb"] is False for i in off), off)
+    refused({"apk": apk, "adb": "off"}, "a switch that is neither on nor off")
+
+    # More instances than places: a seventeenth takes one of a stopped instance's for the time it runs.
+    for n, iid in zip(range(5554, 5586, 2), [*three, four, *(new(name=f"b{n}") for n in range(12))]):
+        (home / iid / "adb").write_text(str(n))
+    last = new(name="b17")
+    opened(last)
+    check("with all sixteen remembered, one that is free now, and not for good", told(last).startswith("emulator:55") and not (home / last / "adb").exists(), told(last))
+    t.run("stop", last)
+    every = [r["id"] for r in t.rows() if r["name"][:1] in "ab" and r["name"][1:].isdigit() or r["id"] in (*three, *off)]
+    t.run("delete", *every, "--yes")
+
+
+def bound(s, port):
+    """Listens on a port at every address; False when it is taken."""
+    try:
+        s.bind(("0.0.0.0", port))
+        s.listen()
+        return True
+    except OSError:
+        return False
 
 
 def app_files(t, tmp, refused):

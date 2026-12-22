@@ -382,6 +382,19 @@ final class Store {
         edit([id], "Đổi ghi chú") { labels in labels.note = String(String.UnicodeScalarView(clean.prefix(Labels.longestNote))) }
     }
 
+    func setAdb(_ ids: Set<String>, _ on: Bool) {
+        edit(ids, on ? "Bật adb" : "Tắt adb") { labels in labels.adb = on }
+    }
+
+    /// Puts the adb serials of the open ones on the clipboard, one a line.
+    func copySerials(_ ids: Set<String>) {
+        let serials = visible.filter { ids.contains($0.id) }.compactMap(\.adbSerial)
+        guard !serials.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(serials.joined(separator: "\n"), forType: .string)
+        say(serials.count == 1 ? "Đã chép \(serials[0])" : "Đã chép \(serials.count) serial adb")
+    }
+
     func addTags(_ ids: Set<String>, _ tags: [String]) {
         let new = tags.map { $0.label(Labels.longestTag) }.filter { !$0.isEmpty }
         edit(ids, "Thêm tag") { labels in
