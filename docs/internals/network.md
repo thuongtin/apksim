@@ -201,7 +201,8 @@ restarted later keeps recorded networking only for `replayNetwork=recorded`.
   own. `network-check.sh` has an in-memory pass.
 - **What `--no-network` holds** (macOS; `scripts/check-no-network.sh`, a quick check and a step of CI's Mac jobs, runs
   `scripts/no-network-probe.c` in the JVM's place, in the real profile with the real preloads, cold, as a standby,
-  through a linked JVM and with the beam profile). Three parts:
+  as the standby a running instance starts inside its own sandbox, through a linked JVM and with the beam profile). Three
+  parts:
   - *The sandbox* denies every IP destination but `localhost:*`, and that only to the JVM's binary (`process-path`, its
     real path: a link matches nothing). `localhost` is the narrowest name the profile language has (an address is a
     syntax error), and measured on macOS 27.2 it matches every address of the Mac's own, those on its networks
@@ -209,7 +210,8 @@ restarted later keeps recorded networking only for `replayNetwork=recorded`.
   - *`loopback.c`* tells loopback from the rest: `connect`, `connectx`, `sendto` and `sendmsg` to an address that is not
     loopback answer EPERM, as the sandbox does. An `AF_UNSPEC` address counts as IPv4, since that is how macOS reads it on
     a TCP socket. A program the app starts (`nc`, `curl`) does not carry the library, so it gets no loopback either
-    (hence `-Dapksim.noCurl=true`: an APK from a URL on loopback is fetched by the JVM). Without the library the launch
+    (hence `-Dapksim.noCurl=true`, for every JVM under the option, a standby inside an inherited sandbox too: an APK from a
+    URL on loopback is fetched by the JVM). Without the library the launch
     stops with status 2.
   - *Names*: the resolver's socket (`/private/var/run/mDNSResponder`), its Mach service (`com.apple.dnssd.service`) and
     port 53 on loopback are denied, since `mDNSResponder` asks the network from outside the sandbox and a lookup alone

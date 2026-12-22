@@ -1,12 +1,11 @@
 // What an app under --no-network can reach, tried from the place the app would run: check-no-network.sh has the launcher
-// start this instead of the JVM (APKSIM_JAVA), so it gets the real sandbox profile and preloaded libraries. It ignores
-// the JVM's arguments and reads what to try from `tries` beside it: one "LABEL WAY TARGET [PORT]" per line. Prints
+// start this instead of the JVM (APKSIM_JAVA), so it gets the real sandbox profile and preloaded libraries. It reads what to try from `tries` beside it: one "LABEL WAY TARGET [PORT]" per line. Prints
 // "LABEL: ok", "LABEL: refused" (the sandbox's EPERM, or a name that does not resolve), "LABEL: none" (this Mac has no
 // such address) or "LABEL: error N". Never prints an address or a host name.
 //
 // Ways: connect, connectx, unspec (connect() with the family left out, which macOS reads as IPv4 on a TCP socket),
-// sendto, sendmsg, name (getaddrinfo), unix, and tool (nc, one of the Mac's own programs, as a child). Targets: an
-// address, "lan4"/"lan6" (this Mac's own address on a network), "map4" (lan4 as ::ffff:a.b.c.d) or, for name, a host
+// sendto, sendmsg, name (getaddrinfo), unix, tool (nc, one of the Mac's own programs, as a child), and flag (whether the
+// JVM got the argument TARGET: "ok" or "missing"). Targets: an address, "lan4"/"lan6" (this Mac's own address on a network), "map4" (lan4 as ::ffff:a.b.c.d) or, for name, a host
 // name ("own": this Mac's .local name).
 //
 //   no-network-probe serve FILE   listens on every address, TCP and UDP, writes the port to FILE, until killed
@@ -133,6 +132,11 @@ static const char *try(const char *way, const char *target, int port) {
   return r;
 }
 
+static const char *flag(const char *wanted, char **argv) {
+  while (*++argv) if (!strcmp(*argv, wanted)) return "ok";
+  return "missing";
+}
+
 static int serve(const char *file) {
   int fds[4], port = 0, on = 1;
   for (int i = 0; i < 4; i++) {
@@ -167,7 +171,7 @@ int main(int argc, char **argv) {
   while (fgets(line, sizeof line, f)) {
     int port = 0;
     if (sscanf(line, "%63s %15s %1023s %d", label, way, target, &port) < 3) continue;
-    printf("%s: %s\n", label, try(way, target, port));
+    printf("%s: %s\n", label, strcmp(way, "flag") ? try(way, target, port) : flag(target, argv));
     fflush(stdout);
   }
   return 0;

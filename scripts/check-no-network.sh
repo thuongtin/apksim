@@ -55,6 +55,7 @@ lan-tool tool lan4 $P
 loopback-tool tool 127.0.0.1 $P
 own-name name own
 resolver-socket unix /private/var/run/mDNSResponder
+no-curl flag -Dapksim.noCurl=true
 TRIES
 
 # run NAME=VALUE... -- ARGS...: what the probe says from where the JVM would be.
@@ -82,10 +83,16 @@ for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-tool loopback-too
 OWN="$(sed -n 's/^own-name: //p' <<< "$out")"
 [[ "$OWN" == ok ]] || echo "skip own-name (it does not resolve here without the option either)"
 
-for W in cold standby link beam; do
+expect "no option" "$out" no-curl missing
+
+# refill: an instance starts the next standby from inside its own sandbox (Standby.spawnNext), so that launcher builds no
+# profile and must still give its JVM the rest.
+for W in cold standby refill link beam; do
   case "$W" in
     cold) out="$(run -- --no-network "$T/app.apk")" ;;
     standby) out="$(run -- --standby "$T/s.sock" --no-network)" ;;
+    refill) out="$(run APKSIM_SANDBOX_TEST="unset APKSIM_SANDBOX_TEST; exec '$INST/apksim' --standby '$T/s.sock' --no-network" \
+      -- --no-network "$T/app.apk")" ;;
     link) out="$(run APKSIM_JAVA="$T/links/java" -- --no-network "$T/app.apk")" ;;
     beam) out="$(run APKSIM_BEAM_SANDBOX=1 -- --no-network "$T/app.apk")" ;;
   esac
@@ -93,6 +100,8 @@ for W in cold standby link beam; do
   if [[ "$W" == beam ]]; then for L in loopback-tcp loopback-tcp6 unix-socket; do expect "$W" "$out" "$L" refused; done
   else for L in $LOOPBACK; do expect "$W" "$out" "$L" ok; done; fi
   for L in $LAN loopback-tool resolver-socket; do expect "$W" "$out" "$L" refused; done
+  # curl is one of those programs, so the JVM fetches an APK from a URL on loopback itself.
+  expect "$W" "$out" no-curl ok
   [[ "$OWN" != ok ]] || expect "$W" "$out" own-name refused
 done
 

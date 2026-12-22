@@ -1375,7 +1375,6 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     PROFILE="$PROFILE
 (deny network-outbound (remote ip))
 (allow network-outbound (require-all (remote ip \"localhost:*\") (process-path \"$RJAVA\")))"
-    EXTRA+=("-Dapksim.noCurl=true")  # an APK from a URL on loopback: fetched by the JVM, as curl has no network
   fi
   if [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]]; then
     # A beamed instance runs an APK a web site sent (docs/beam.md "The beam sandbox"). Rules name real paths (the
@@ -1478,6 +1477,9 @@ if [[ "$OS" == Darwin && -n "${NO_NET:-}" && -z "${NO_SANDBOX:-}" ]]; then
     exit 2
   fi
   PRELOAD="${PRELOAD:+$PRELOAD:}$ROOT/work/runtime/libloopback.dylib"
+  # curl has no network in this sandbox, so the JVM fetches an APK from a URL on loopback itself. Here, not where the
+  # profile is built: a standby that a running instance starts inherits its sandbox and builds none.
+  EXTRA+=("-Dapksim.noCurl=true")
 fi
 if [[ -n "$PRELOAD" && "$OS" == Darwin ]]; then ENVP=(/usr/bin/env "DYLD_INSERT_LIBRARIES=$PRELOAD")
 elif [[ -n "$PRELOAD" ]]; then
