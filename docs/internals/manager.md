@@ -22,7 +22,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
   25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
   search waits 250 ms for the typing to stop and ends the command of the one before; until its answer is there, Return
-  chooses nothing. A preset and the catalogue's device that it is are one line when a search finds both: `create` gets
+  chooses nothing and the select-all button is off. A preset and the catalogue's device that it is are one line when a search finds both: `create` gets
   the preset's name, or `KEY/MODEL` for another model code, chosen in the line's menu or typed whole. Found alone, by a
   model code or level that only the catalogue has, the device is run by its key. A folding one is its preset only, so
   alone it is dimmed. A device that does not run is dimmed, says why, and cannot be chosen; the level of the data is said

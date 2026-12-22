@@ -96,7 +96,7 @@ struct DevicePicker: View {
                 store.know(open.compactMap { $0.profile($0.id) })
                 chosen += open.map(\.id)
             }
-            .disabled(open.isEmpty)
+            .disabled(open.isEmpty || !browser.isCurrent)
         }
         .foregroundStyle(.secondary)
         .controlSize(.regular)
