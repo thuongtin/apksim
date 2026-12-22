@@ -1,6 +1,6 @@
 # The app's classes say the app's loader, and a loader put in its place is asked
 
-- PR: #0, on thuongtin/apksim
+- PR: #55, on thuongtin/apksim
 - Why: `SomeClass.class.getClassLoader()` was the JVM's application loader, which has no `pathList`, and
   `ClassLoader.class.getDeclaredField("parent")` threw. An app that unpacks its own code reads the first and sets the
   second, to have its own loader asked for the classes its APK lacks. Two such apps ended at launch.
