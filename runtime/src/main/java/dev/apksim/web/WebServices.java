@@ -398,7 +398,7 @@ final class WebServices {
     // Guarded by this, as is the rest. A line of the file is a key, or a key (or CACHE) to clear after a "-".
     private Set<String> keys;
     private final Set<String> doomed = new TreeSet<>();
-    private final Map<String, WebPage> clearing = new HashMap<>();
+    private final Map<String, Command> clearing = new HashMap<>();
     /** The pages, each with the keys of what it shows: that may store more at any time. */
     private final Map<WebPage, Set<String>> live = new LinkedHashMap<>();
 
@@ -456,7 +456,7 @@ final class WebServices {
     /** PAGE takes no more commands, and may have left some without an answer, or with an error for one. Any thread. */
     synchronized void closed(WebPage page) {
       if (live.remove(page) == null) return;
-      clearing.values().removeIf(p -> p == page);
+      clearing.values().removeIf(c -> c.by == page);
       clear();
     }
 
@@ -489,15 +489,25 @@ final class WebServices {
       if (live.isEmpty()) return;
       WebPage page = live.keySet().iterator().next();
       for (String k : List.copyOf(doomed)) {
-        if (clearing.putIfAbsent(k, page) != null) continue;
-        WebEngine.Reply done = (r, error) -> cleared(k, page, error);
+        Command c = new Command(page);
+        if (clearing.putIfAbsent(k, c) != null) continue;
+        WebEngine.Reply done = (r, error) -> cleared(k, c, error);
         if (k.equals(CACHE)) page.send("Network.clearBrowserCache", null, done);
         else page.send("Storage.clearDataForStorageKey", json("storageKey", k, "storageTypes", TYPES), done);
       }
     }
 
-    private synchronized void cleared(String key, WebPage by, String error) {
-      if (!clearing.remove(key, by)) return;  // closed meanwhile: another page was told
+    /** One time that a page was told to clear a key: the answer to an earlier one says nothing of a later one. */
+    private static final class Command {
+      final WebPage by;
+
+      Command(WebPage by) {
+        this.by = by;
+      }
+    }
+
+    private synchronized void cleared(String key, Command of, String error) {
+      if (!clearing.remove(key, of)) return;  // told again meanwhile, this page or another
       if (error != null) {
         Log.w("WebView", "a site's data is not cleared yet: " + error);  // the next page tries again
       } else if (doomed.remove(key)) {
@@ -521,8 +531,10 @@ final class WebServices {
     @Override
     public synchronized void deleteOrigin(String origin) {
       if (origin == null || !origin.startsWith("http")) return;
-      keys();
-      doom(List.of(key(origin)));
+      String site = key(origin);
+      Set<String> all = new TreeSet<>(Set.of(site));  // and what its frames keep in other sites' pages
+      for (String k : keys()) if (k.startsWith(site + "^")) all.add(k);
+      doom(all);
       clear();
     }
 

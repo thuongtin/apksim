@@ -143,6 +143,18 @@ What had to be found out, each held by `scripts/webview-check.sh`:
   `AwWebContentsObserver` does the same.
 - **The app's changes reach a page that goes on by itself.** An interface added or removed, DOM storage and the cookie
   settings hold from the next document on, whoever asked for it (`WebBridge.changed`, `WebPage.cookieSettings`).
+- **Whose document a request or a commit is, is known by its loader's id** (`WebPage.started`, `Navigation`), not by its
+  address: the engine writes an address in its own way, and two loads may share one. It begins the app's loads one by one, with
+  a `Page.frameStartedNavigating` each. It ignores a second load of the address it is just loading, so a second one that brings
+  something else is sent after a `Page.stopLoading`.
+- **"Committed" comes from the page's process, and the engine's own may not know it yet.** Asked at once, it told of
+  the history entry before, or `Not attached to an active page`, and for a frame of its parent's storage key: the page
+  was kept under another entry (going back showed an error), and the frame's site was not on the list of what to clear.
+  `WebPage.historyWith` and `storageOf` ask again until the answer is about this document, for half a second at most.
+- **A page of more than 2 MB is no address** (`WebPage.unnamed`): Chromium drops a longer `data:` URL. The page is given as the
+  answer to a request for `http://apksim.invalid/N`, with a CSP `sandbox` that gives it the origin of a `data:` page, none.
+- **Extra headers stay with the address** (`WebPage.extra`), for a reload, history and a link to it, until a load of it
+  brings others or none; `Referer` goes with the one load. So does Chromium's `AwContents`.
 - **The picture** is the protocol's screencast at the view's own pixels, acknowledged after the main thread took it; JPEG
   while large pictures come often, else PNG. Text at 822x1782: 60 fps either way; a page of noise: 35 fps as PNG, 60 as JPEG.
   Touch goes to the engine, which scrolls and flings; the view's scroll position is the one in the picture.
@@ -192,6 +204,13 @@ Limits, all without a silent success where there is something to answer:
 - A page gets no camera, microphone or location. Service workers' requests do not come to `shouldInterceptRequest`,
   nor do `content:` pages load. `MIXED_CONTENT_ALWAYS_ALLOW` is not followed.
 - Bridge calls from a frame of another origin or a sandboxed one are not answered.
+- A bridge call in `beforeunload` is made, but returns `undefined` (a page that is leaving gets no `prompt`). One in `pagehide`,
+  `unload` or a `visibilitychange` on leaving is never made: the engine does not deliver the binding's call then (measured).
+- Reload, back and forward to a `postUrl` page ask for it with GET, and `onFormResubmission` is not called.
+- The app lives on whatever `onRenderProcessGone` returns; a device ends it for `false`.
+- `WebViewDatabase` keeps no HTTP passwords, and `useHttpAuthUsernamePassword()` says so with `false`.
+- Kept but without effect: `setMediaPlaybackRequiresUserGesture`, `setMinimumFontSize`, `setAllowFileAccessFromFileURLs`,
+  `setAllowUniversalAccessFromFileURLs`.
 - `setAcceptCookie(false)` stops the app's cookies and `document.cookie`, not a response's.
 - `saveState` keeps addresses and `restoreState` loads only the current one. In `onReceivedSslError` the certificate itself is
   empty; its error and address are right.
@@ -237,9 +256,13 @@ decision and stays that way.
   the engine's program started inside that sandbox with its own off, on a page that tries loopback, the Mac's address, its
   `.local` name and STUN: nothing arrives, though all of it does outside. Its site and provider are local.
 - `scripts/check-no-network.sh` (CI): the helper refuses under `--no-network` and in a beamed instance.
-- `scripts/webview-check.sh` (needs `apksim browser install webview` and the Android SDK; about 40 s; not in CI): `testapks/webview-fixture`
+- `scripts/webview-check.sh` (needs `apksim browser install webview` and the Android SDK; about a minute; not in CI): `testapks/webview-fixture`
   against a local site, all of "WebView" above: loads, callbacks and their order, the bridge, dialogs, errors, history, touch, typing,
   the picture, two instances' cookies and storage, a restart, cleared data, the proxy alive and dead, a killed page process, no engine.
+  `--no-network`, from a cold start and from a standby: no engine process, no request, and an error that names the option, a
+  reload's too. The app cannot go around that: the helper started inside its sandbox refuses, and the engine's program started
+  there with its own sandbox off runs its page, but nothing it tries arrives (loopback, the Mac's address, its `.local` name, STUN
+  over UDP), though all of it does outside.
 - `scripts/check-sandbox-writes.sh` (CI): `STATE/browser` closed to the app.
 - By hand: `--window background`, two instances side by side.
 

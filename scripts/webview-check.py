@@ -18,11 +18,13 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location("browser_check", Path(__file__).with_name("browser-check.py"))
 bc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bc)
-TMP, MARK = bc.TMP, bc.MARK
+APKSIM, APK, TMP, MARK = bc.APKSIM, bc.APK, bc.TMP, bc.MARK
 ENGINE = re.search(r"\b\d+\.\d+\.\d+\.\d+\b", Path(__file__).with_name("browser-engine.tsv").read_text())[0]
 
 HEAD = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
 PAGES = {
+    "/": "<title>Root</title><a id=again href='/?x=1'>again</a>",
+    "/left": "<title>Left</title><script>addEventListener('beforeunload', () => App.note('left ' + App.add(1, 2)))</script>",
     "/one": "<title>One</title><body style='margin:0;background:#102030'>",
     "/two": "<title>Two</title><a id=a href=/one>one</a>",
     "/links": "<title>Links</title><style>a{display:block;height:60px}</style><a id=taken href=/taken>a</a><a id=scheme href='other.app:/x?y=1'>b</a>"
@@ -111,6 +113,10 @@ def lines(text):
 
 
 class App(bc.Instance):
+    def __init__(self, name, *args, **env):
+        self.home = env.get("APKSIM_HOME", os.environ["APKSIM_HOME"])
+        super().__init__(name, *args, **env)
+
     def web(self, what, a=None, b=None):
         q = {k: v for k, v in (("a", a), ("b", b)) if v is not None}
         answer = self.send(f"open fixture-web://{what}?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote))
@@ -143,6 +149,10 @@ class App(bc.Instance):
         end = time.monotonic() + 5
         while (now := self.pixel(x, y)) != color:
             assert time.monotonic() < end, f"{self.name}: {now} at {x},{y}, not {color}"
+
+    def cleared(self):
+        """What the app cleared is gone: the list of sites has nothing left to clear."""
+        bc.until(lambda: not any(re.search("^-", f.read_text(), re.M) for f in Path(self.home).glob("cache/data/*/*.device/webview-storage")))
 
     def where(self):
         self.web("where")
@@ -220,6 +230,11 @@ def scripts(a, base):
     a.web("wide", "false")
     a.wait("FIX wide")
     bc.until(lambda: a.script("innerWidth") == narrow)
+    told = a.script("App.add.toString()")
+    assert "secret" in told and not re.search(r"[0-9a-f]{8}", told), told
+    a.load(base + "/left")
+    a.load(base + "/one")
+    bc.until(lambda: re.search(r"FIX note left undefined\n", a.text()))
     print("PASS scripts: the bridge both ways and its types, dialogs, evaluateJavascript, a request the app answers")
 
 
@@ -270,6 +285,54 @@ def going(a, base):
     a.web("reload")
     assert "started /fetch" in a.finished()
     print("PASS history: a new view starts empty, back, forward, reload")
+
+
+def whose(a, base):
+    """Which page is the app's own load, whatever the engine writes its address like."""
+    def url():
+        a.web("url")
+        return a.wait(r"FIX url (.*)\n")[1]
+
+    def sent():
+        return [h for h in Site.hits if h[0] == "/" and h[1] == "x=1"][-1][2].get("X-App")
+    a.load(base + "/two")
+    same(a.load(base + "?x=1", "mine"), ["started /?x=1", "title Root", "visible /?x=1", "finished /?x=1"])
+    same([sent(), url()], ["mine", "/?x=1"])
+    n = len(Site.hits)
+    a.web("reload")
+    a.finished()
+    same([len(Site.hits) > n, sent()], [True, "mine"])
+    a.tap_on("again")
+    assert "override /?x=1 redirect=false gesture=true main=true" in a.finished()
+    same(sent(), "mine")  # a device remembers them by the address
+    a.load(base + "?x=1")
+    same(sent(), None)
+    a.load(base + "/moved")
+    same(url(), "/one?moved")
+    a.web("twice", base + "/twice", "<title>Second</title><script>App.note('second ' + location.pathname)</script>")
+    a.wait(r"FIX note second /twice\n")
+    a.finished()
+    a.web("script", "location.reload()")
+    a.wait(r"FIX note second /twice\n")
+    a.finished()
+    a.load(base + "/two")
+    a.web("back")
+    a.wait(r"FIX note second /twice\n")
+    a.finished()
+    same([url(), [h[0] for h in Site.hits if h[0] == "/twice"]], ["about:blank", []])
+    page = "<title>Big</title><script>addEventListener('load', () => App.note('big ' + origin + ' ' + App.add(3, 4) + ' ' + (document.lastChild.outerHTML.length > 3e6)))</script>"
+    for kind, shown in (("data", r"data:text/html,<titl\.\.\. 31\d{5}"), ("https://history.test/x", "/x")):
+        a.web("big", kind, page)
+        a.wait(r"FIX note big null 7 true\n")
+        a.finished()
+        assert re.fullmatch(shown, url()), url()
+        a.load(base + "/two")
+        a.web("back")
+        a.wait(r"FIX note big null 7 true\n")
+        a.finished()
+        assert re.fullmatch(shown, url()), url()
+    assert "apksim.invalid" not in a.text()
+    print("PASS whose page: an address the engine writes otherwise, headers kept by address, two pages of one address, 3 MB of page")
 
 
 def touching(a, base):
@@ -330,6 +393,11 @@ def framed(a, base):
     same(a.wait(r"FIX origins (.*)\n")[1], f"[{base}]")
     a.web("nostorage")
     a.wait(r"FIX nostorage\n")
+    a.cleared()
+    frame("none")
+    a.web("noorigin", other)
+    a.wait(r"FIX noorigin\n")
+    a.cleared()
     frame("none")
     frame("kept")
     a.web("nostorage-between")
@@ -429,6 +497,7 @@ def two_instances(base, tls):
     loading(a, base, tls)
     scripts(a, base)
     going(a, base)
+    whose(a, base)
     touching(a, base)
     a.send(f"shot {TMP}/form.png")
     ids = stores(a, b, base)
@@ -493,16 +562,63 @@ def proxied(base, port):
 
 
 def without(base):
+    """--no-network: a WebView has no engine, so there is nothing that could go around it, and the app is told why."""
     n = App("none", "--no-network", APKSIM_HOME=str(TMP / "state3"))
-    n.web("script", "1 + 1")
-    n.wait(r"FIX value null\n")
-    n.web("load", base + "/one?none")
-    n.wait(r"FIX error -1 apksim: no WebView engine: .*\n")
-    time.sleep(0.5)
-    assert not re.search(r"FIX (started|finished)", n.text()), n.text()[-1500:]
+    no_page(n, base, "none", "--no-network")
+    n.web("reload")
+    n.wait(r"FIX error -1 apksim: no WebView engine: .*--no-network.*\n")
     n.send(f"shot {TMP}/none.png")
     n.quit()
-    print("PASS no engine: an error with the reason, and no page")
+    print("PASS --no-network: no engine starts, nothing is asked for, and the error says so, as a reload's does")
+
+
+def no_page(n, base, tag, why):
+    n.web("script", "1 + 1")
+    n.wait(r"FIX value null\n")
+    n.web("load", f"{base}/one?{tag}")
+    n.wait(rf"FIX error -1 apksim: no WebView engine: .*{why}.*\n")
+    time.sleep(0.5)
+    assert not re.search(r"FIX (started|finished)", n.text()), n.text()[-1500:]
+    assert not n.browser_pids() and not [h for h in Site.hits if h[1] == tag]
+
+
+def warm(base):
+    """The same of a launch that takes over a standby, which is of the same kind; one of the other kind does not take it."""
+    root, home = Path(APKSIM).parent, {"APKSIM_HOME": str(TMP / "state5"), "APKSIM_STANDBY": "1"}
+    try:
+        one = App("warm1", "--no-network", **home)
+        sock = subprocess.run([root / "work/runtime/apksim-client", "sock", f"{root}:{home['APKSIM_HOME']}", "n"], capture_output=True, text=True).stdout.strip()
+        bc.until(lambda: Path(sock).exists(), 60)
+        one.quit()
+        for name, args in (("warm2", ("--no-network",)), ("warm3", ())):
+            two = App(name, *args, **home)
+            if args:
+                assert "apksim-client" in subprocess.run(["ps", "-o", "command=", "-p", str(two.proc.pid)], capture_output=True, text=True).stdout, "not a warm launch"
+                no_page(two, base, name, "--no-network")
+            else:
+                assert "title One" in two.load(f"{base}/one?{name}")
+            two.quit()
+    finally:
+        subprocess.run([APKSIM, "--stop-standbys"], env={**os.environ, **home}, capture_output=True)
+    print("PASS --no-network, a launch after another: still no engine, and one in the launch without it")
+
+
+def helper_boxed():
+    """The app may start the helper itself: inside --no-network's sandbox it says that it has none."""
+    root = Path(APKSIM).parent
+    state = TMP / "state-helper"
+    state.mkdir(exist_ok=True)
+    out = subprocess.run([APKSIM, "--no-network", APK], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60, env={
+        **os.environ, "APKSIM_HOME": str(state), "APKSIM_SANDBOX_TEST": f"'{root}/work/runtime/apksim-browser' webview '{state}' test.webview 0 x"})
+    assert "sandbox has no browser (--no-network" in out.stdout + out.stderr, (out.stdout + out.stderr)[-1500:]
+    print("PASS --no-network, the helper started by the app itself: refused")
+
+
+def bad_proxy(base):
+    n = App("badproxy", APKSIM_HOME=str(TMP / "state6"), APKSIM_BROWSER_PROXY="ftp://127.0.0.1:1")
+    no_page(n, base, "badproxy", "the proxy is not")
+    n.quit()
+    print("PASS a proxy that is not one: no page, and the error says why")
 
 
 def serve(tls=False):
@@ -519,7 +635,8 @@ def main():
     port, tls = serve(), serve(True)
     base = f"http://127.0.0.1:{port}"
     try:
-        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: without(base),
+        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: without(base), lambda: warm(base),
+                    helper_boxed, lambda: bc.boxed("webview"), lambda: bad_proxy(base),
                     lambda: cookie_rules(base, f"https://localhost:{tls}"))
     finally:
         for p in bc.Instance.all:

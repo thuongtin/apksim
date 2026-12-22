@@ -89,7 +89,8 @@ These do not work:
 - WebGL, fullscreen video, zoom, date and colour pickers, and `createWebMessageChannel`.
 - Web content in the accessibility tree: `nodes`, `tap-text` and UiAutomator do not see inside a page. Use coordinates or `evaluateJavascript`.
 - Camera, microphone and location for a page.
-- JavaScript interfaces called from a frame of another origin.
+- JavaScript interfaces called from a frame of another origin, or while a page is being left (`pagehide`, `unload`).
+- Sending a form again: reload and back ask for a `postUrl` page with GET.
 - Recording, replaying or inspecting a page's network traffic.
 - WebViews with `--no-network`, in `--instrument` runs and on Linux. The view shows the reason, and `onReceivedError` is called.
 

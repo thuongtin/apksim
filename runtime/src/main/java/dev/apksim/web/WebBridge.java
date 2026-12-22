@@ -11,7 +11,6 @@ import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -37,8 +36,14 @@ final class WebBridge {
   private final Map<String, Integer> names = new LinkedHashMap<>();
   private final Map<Integer, Object> objects = new ConcurrentHashMap<>();
   private final AtomicInteger lastId = new AtomicInteger();
-  /** The reading thread's: calls whose prompt has not come yet. */
-  private final Map<String, JSONObject> calls = new HashMap<>();
+  /** Guarded by itself, as is the next: answers whose prompt has not come, and may not: a beforeunload has none. */
+  private final Map<String, String> answers = new LinkedHashMap<>() {
+    @Override
+    protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+      return size() > 64;
+    }
+  };
+  /** The prompts without an answer yet. */
   private final java.util.Set<String> waiting = new java.util.HashSet<>();
   private String sent = "";
   private boolean bound;
@@ -141,12 +146,13 @@ final class WebBridge {
 
   private static final String PAGE = """
       (() => {
+        'use strict';
         const raw = window.$BINDING; delete window.$BINDING;
         if (!raw) return;
         const ask = window.prompt.bind(window), str = JSON.stringify, parse = JSON.parse, E = Error, ids = new WeakMap(),
             get = WeakMap.prototype.get.bind(ids), set = WeakMap.prototype.set.bind(ids), list = Array.isArray,
             view = ArrayBuffer.isView, from = Array.from, me = Math.random().toString(36).slice(2), O = Object,
-            define = Object.defineProperty, S = String;
+            define = Object.defineProperty, S = String, secret = '$SECRET';  // not in a function: its text is anybody's
         let n = 0;
         const arg = v => {
           const t = typeof v;
@@ -168,7 +174,7 @@ final class WebBridge {
               const a = [], k = me + ++n;
               for (let j = 0; j < arguments.length; j++) a[j] = arg(arguments[j]);
               raw(str({k, o, m, a}));
-              const said = ask('$SECRET', k);
+              const said = ask(secret, k);
               if (said === null) return undefined;
               const r = parse(said);
               if (r.e !== undefined) throw new E(r.e);
@@ -198,10 +204,7 @@ final class WebBridge {
   void called(JSONObject p) {
     if (!p.optString("name").equals(binding)) return;
     try {
-      JSONObject c = new JSONObject(p.optString("payload"));
-      String k = c.optString("k");
-      if (waiting.remove(k)) run(c);
-      else calls.put(k, c);
+      run(new JSONObject(p.optString("payload")));
     } catch (JSONException e) {
       // not of our script
     }
@@ -210,22 +213,35 @@ final class WebBridge {
   /** Whether that dialog is a call that waits. */
   boolean waits(JSONObject dialog) {
     if (!dialog.optString("type").equals("prompt") || !dialog.optString("message").equals(secret)) return false;
-    String k = dialog.optString("defaultPrompt");
-    JSONObject c = calls.remove(k);
-    if (c == null) waiting.add(k);
-    else run(c);
+    String k = dialog.optString("defaultPrompt"), answer;
+    synchronized (answers) {
+      answer = answers.remove(k);
+      if (answer == null) waiting.add(k);
+    }
+    if (answer != null) say(answer);
     return true;
   }
 
+  private void say(String answer) {
+    page.send("Page.handleJavaScriptDialog", "accept", true, "promptText", answer);
+  }
+
+  /** At once: the engine opens no prompt in a beforeunload, whose calls would never be made. */
   private void run(JSONObject c) {
     thread().post(() -> {
-      JSONObject answer;
+      String answer;
       try {
-        answer = answer(c);
+        answer = answer(c).toString();
       } catch (JSONException e) {
-        answer = json("e", "Java bridge method can't be invoked");
+        answer = json("e", "Java bridge method can't be invoked").toString();
       }
-      page.send("Page.handleJavaScriptDialog", "accept", true, "promptText", answer.toString());
+      synchronized (answers) {
+        if (!waiting.remove(c.optString("k"))) {
+          answers.put(c.optString("k"), answer);
+          return;
+        }
+      }
+      say(answer);
     });
   }
 

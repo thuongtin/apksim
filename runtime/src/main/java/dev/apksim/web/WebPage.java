@@ -46,12 +46,14 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.json.JSONArray;
@@ -74,9 +76,12 @@ final class WebPage implements WebEngine.Target {
     final String url;
     final Map<String, String> headers;
     byte[] post;
-    /** loadDataWithBaseURL's: the page's text, kept as long as the history has it. */
-    String data;
+    /** The page itself, where the app gave it and the engine asks for it: kept as long as the history has it. */
+    byte[] data;
+    /** Its Content-Type. */
     String mime;
+    /** {@link #url} is only what the engine calls it ({@link #LONGEST}): the page has no site, and nobody hears of it. */
+    boolean unnamed;
     /** What {@code getUrl} says of it, where that is not {@link #url}. */
     String shownAs;
     /** The method the app called. */
@@ -90,7 +95,34 @@ final class WebPage implements WebEngine.Target {
     String shown() {
       return shownAs != null ? shownAs : url;
     }
+
+    /** Than the address says. */
+    boolean bringsMore() {
+      return data != null || post != null || !headers.isEmpty();
+    }
   }
+
+  /** A navigation of the main frame, by the engine's word for it. */
+  private static final class Navigation {
+    final String type;
+    /** The page said that it would go there. */
+    final boolean page;
+    /** Whose document it brings: the app's load, or the one that a reload or the history shows again. Null: neither. */
+    Load load;
+
+    Navigation(String type, boolean page, Load load) {
+      this.type = type;
+      this.page = page;
+      this.load = load;
+    }
+  }
+
+  /** The engine takes no longer address. A page of the app's that is one is given to it like a site's. */
+  private static final int LONGEST = 2 << 20;
+  private static final String UNNAMED = "http://apksim.invalid/";
+  /** What a data: page has: scripts, and an origin that is nobody's. */
+  private static final String NO_SITE = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox"
+      + " allow-pointer-lock allow-downloads allow-top-navigation";
 
   record Entry(int id, String url, String original, String title) {}
 
@@ -108,10 +140,12 @@ final class WebPage implements WebEngine.Target {
   // The main thread's.
   private boolean opened;
   private volatile boolean destroyed;
+  /** The app's loads that the engine has not answered. */
   private final ArrayDeque<Load> asked = new ArrayDeque<>();
-  private final Set<String> byPage = new HashSet<>();
+  private Load latest;
   private final Map<Integer, Load> given = new HashMap<>();
-  private final Map<String, Load> byLoader = new HashMap<>();
+  /** The headers the app gave with an address: as on a device they go with it whenever it is asked for again. */
+  private final Map<String, Map<String, String>> extra = new HashMap<>();
   private List<Entry> history = new ArrayList<>();
   private int index = -1;
   private int goingTo = -1;
@@ -142,7 +176,14 @@ final class WebPage implements WebEngine.Target {
   private final Map<String, JSONObject> requests = new ConcurrentHashMap<>();
   private final Map<String, String> failures = new ConcurrentHashMap<>();
   private String committedLoader = "";  // the reading thread's
-  private final Map<String, String> navigationTypes = new ConcurrentHashMap<>();
+  /**
+   * The app's loads that the engine was told of and has not begun, in that order; guarded by itself, as are the next two.
+   * It begins each of them, or answers that it will not, before it looks at the next: so a navigation is known by its
+   * loader's id, not by an address, which the engine writes in its own way and which two loads may share.
+   */
+  private final ArrayDeque<Load> sent = new ArrayDeque<>();
+  private final Map<String, Navigation> navigations = new LinkedHashMap<>();
+  private String announced;  // where the page said it goes
   private final Map<String, JSONObject> responses = new ConcurrentHashMap<>();
   private volatile WebEngine engine;
 
@@ -287,16 +328,16 @@ final class WebPage implements WebEngine.Target {
    * browser's process takes a navigation by itself, and a document was there, and its scripts had run, before a process
    * that was still starting had read about the app's interfaces.
    */
-  private void navigate(String method, JSONObject params, WebEngine.Reply reply) {
+  private void navigate(Runnable command) {
     int now = prepared.get(), stop = stops;
     if (now == inForce) {
-      send(method, params, reply);
+      command.run();
       return;
     }
     send("Runtime.runIfWaitingForDebugger", null, (r, error) -> {
-      inForce = now;
-      if (stop == stops) send(method, params, reply);
+      if (stop == stops) command.run();
       else post(this::stopped);
+      inForce = now;  // only now: the main thread's next one goes after this one
     });
   }
 
@@ -485,33 +526,59 @@ final class WebPage implements WebEngine.Target {
   }
 
   void loadData(String data, String mime, String encoding) {
-    Load l = new Load(dataUrl(data, mime, encoding), Map.of());
+    String type = mime == null || mime.isEmpty() ? "text/html" : mime, d = data == null ? "" : data;
+    boolean base64 = "base64".equals(encoding);
+    Load l = new Load("data:" + type + (base64 ? ";base64" : "") + "," + d, Map.of());
+    if (l.url.length() > LONGEST) {
+      byte[] page = unescaped(d);
+      l = unnamed(l.url, base64 ? Base64.getMimeDecoder().decode(page) : page, type);
+    }
     l.by = "loadData";
     load(l);
   }
 
-  private static String dataUrl(String data, String mime, String encoding) {
-    boolean base64 = "base64".equals(encoding);
-    return "data:" + (mime == null || mime.isEmpty() ? "text/html" : mime) + (base64 ? ";base64" : "") + "," + (data == null ? "" : data);
+  /** What stands in a data: address, up to its fragment. */
+  private static byte[] unescaped(String d) {
+    byte[] in = d.getBytes(StandardCharsets.UTF_8);
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(in.length);
+    for (int i = 0; i < in.length && in[i] != '#'; i++) {
+      int high = in[i] == '%' && i + 2 < in.length ? Character.digit(in[i + 1], 16) : -1;
+      int low = high < 0 ? -1 : Character.digit(in[i + 2], 16);
+      out.write(low < 0 ? in[i] : high << 4 | low);
+      if (low >= 0) i += 2;
+    }
+    return out.toByteArray();
+  }
+
+  private static Load unnamed(String shown, byte[] page, String mime) {
+    Load l = new Load(UNNAMED + System.nanoTime(), Map.of());
+    l.unnamed = true;
+    l.shownAs = shown;
+    l.data = page;
+    l.mime = mime;
+    return l;
   }
 
   void loadDataWithBaseURL(String base, String data, String mime, String encoding, String historyUrl) {
     String d = data == null ? "" : data;
+    if ("base64".equals(encoding)) d = new String(Base64.getMimeDecoder().decode(d), StandardCharsets.UTF_8);
     String type = mime == null || mime.isEmpty() ? "text/html" : mime;
     String shown = historyUrl == null || historyUrl.isEmpty() ? "about:blank" : historyUrl;
     String scheme = base == null ? "" : scheme(base);
     if (scheme.equals("data")) {
-      loadData(d, mime, encoding);
+      loadData(data, mime, encoding);
       return;
     }
+    byte[] page = d.getBytes(StandardCharsets.UTF_8);
     Load l;
     if (scheme.equals("http") || scheme.equals("https") || scheme.equals("file")) {
       l = new Load(base, Map.of());
-      l.data = d;
-      l.mime = type;
+      l.data = page;
+      l.mime = type + "; charset=utf-8";
     } else {
       // Nothing the engine could have as the page's address: a page without one. Its text whole, whatever is in it.
-      l = new Load("data:" + type + ";charset=utf-8;base64," + Base64.getEncoder().encodeToString(d.getBytes(StandardCharsets.UTF_8)), Map.of());
+      l = new Load("data:" + type + ";charset=utf-8;base64," + Base64.getEncoder().encodeToString(page), Map.of());
+      if (l.url.length() > LONGEST) l = unnamed(shown, page, type + "; charset=utf-8");
     }
     l.shownAs = shown;
     l.by = "loadDataWithBaseURL";
@@ -520,10 +587,10 @@ final class WebPage implements WebEngine.Target {
 
   private void load(Load l) {
     url = l.shown();
+    Load before = latest;
+    latest = l;
     if (missing != null) {
-      asked.clear();
-      asked.add(l);
-      WebViews.main(() -> ended(missing, false));
+      missed();
       return;
     }
     ensureOpen();
@@ -535,18 +602,40 @@ final class WebPage implements WebEngine.Target {
       post(() -> failed(l.url, error));
       return;
     }
+    // The engine leaves out a load of the address it is just loading, though this one may bring something else.
+    boolean again = before != null && LOADING.contains(this) && plain(before.url).equals(plain(l.url))
+        && (before.bringsMore() || l.bringsMore());
     asked.add(l);
     begin();
-    navigate("Page.navigate", json("url", l.url), (r, error) -> {
-      if (error != null) {
-        post(() -> {
-          if (asked.remove(l)) {
-            stopped();
-            if (missing == null) failed(l.url, "net::ERR_INVALID_URL");
-          }
-        });
+    navigate(() -> {
+      if (again) send("Page.stopLoading");
+      synchronized (sent) {
+        sent.add(l);
       }
+      send("Page.navigate", json("url", l.url), (r, error) -> answered(l, r, error));
     });
+  }
+
+  /** On the reading thread: the engine has begun to load L, or will not. */
+  private void answered(Load l, JSONObject r, String error) {
+    synchronized (sent) {
+      String loader = r == null ? "" : r.optString("loaderId");
+      if (sent.remove(l) && !loader.isEmpty()) navigations.putIfAbsent(loader, new Navigation("", false, l));
+    }
+    if (engine.ended()) return;  // `ended` tells the app
+    post(() -> {
+      if (!asked.remove(l) || error == null) return;
+      stopped();
+      failed(l.url, error.contains("invalid URL") ? "net::ERR_INVALID_URL" : "net::ERR_FAILED");
+    });
+  }
+
+  /** The app asks for its latest load where there is no engine: the same error every time. */
+  private void missed() {
+    if (latest == null) return;
+    asked.clear();
+    asked.add(latest);
+    WebViews.main(() -> ended(missing, false));
   }
 
   private void begin() {
@@ -581,28 +670,23 @@ final class WebPage implements WebEngine.Target {
     return u.endsWith("/") ? u.substring(0, u.length() - 1).toLowerCase(Locale.ROOT) : u.toLowerCase(Locale.ROOT);
   }
 
-  /** The app's load that REQUEST is of, and none before it any more; null when the page itself goes there. */
-  private Load askedFor(String request) {
-    String p = plain(request);
-    Load found = null;
-    for (Load l : asked) if (plain(l.url).equals(p)) found = l;
-    if (found == null) return null;
-    while (asked.peek() != found) asked.remove();
-    asked.remove();
-    return found;
-  }
-
   void stopLoading() {
     asked.clear();
+    goingTo = -1;
     stops++;
     if (opened) send("Page.stopLoading");
   }
 
   void reload() {
-    if (!opened) return;
+    if (!opened || destroyed) return;
+    if (missing != null) {
+      missed();
+      return;
+    }
     beforeLoad();
     begin();
-    navigate("Page.reload", json("ignoreCache", settings.getCacheMode() == WebSettings.LOAD_NO_CACHE), null);
+    boolean fresh = settings.getCacheMode() == WebSettings.LOAD_NO_CACHE;
+    navigate(() -> send("Page.reload", "ignoreCache", fresh));
   }
 
   // ---------------------------------------------------------------- events, on the reading thread
@@ -610,14 +694,15 @@ final class WebPage implements WebEngine.Target {
   @Override
   public void event(String method, JSONObject p) {
     switch (method) {
-      case "Page.frameStartedNavigating" -> navigationTypes.put(p.optString("loaderId"), p.optString("navigationType"));
-      case "Page.frameRequestedNavigation" -> post(() -> requestedByPage(p));
+      case "Page.frameStartedNavigating" -> started(p);
+      case "Page.frameRequestedNavigation" -> requestedByPage(p);
       case "Page.frameNavigated" -> frameNavigated(p.optJSONObject("frame"));
       case "Page.navigatedWithinDocument" -> {
         if (main(p.optString("frameId"))) {
           withHistory(() -> {
             String to = p.optString("url");
             url = to;
+            goingTo = -1;
             client.doUpdateVisitedHistory(view, to, false);
             if (p.optString("navigationType").equals("fragment")) client.onPageFinished(view, to);
           });
@@ -715,22 +800,30 @@ final class WebPage implements WebEngine.Target {
           l != null ? l.shown() : e.optString("userTypedURL"), e.optString("title")));
     }
     history = now;
+    given.keySet().retainAll(now.stream().map(Entry::id).toList());
   }
 
   private void frameNavigated(JSONObject frame) {
     if (frame.has("parentId")) {
-      send("Storage.getStorageKeyForFrame", json("frameId", frame.optString("id")), (r, error) -> {
-        if (r != null) WebServices.Storage.INSTANCE.visited(this, r.optString("storageKey"), false);  // none: a sandboxed one's
-      });
+      String origin = frame.optString("securityOrigin");
+      if (origin.startsWith("http")) storageOf(frame.optString("id"), origin + "/", 1);  // a sandboxed one has none
       return;
     }
     committedLoader = frame.optString("loaderId");
     String failed = frame.optString("unreachableUrl");
     WebServices.Storage.INSTANCE.visited(this, WebServices.Storage.key(failed.isEmpty() ? frame.optString("url") : failed), true);
+    Navigation navigation;
+    synchronized (sent) {
+      navigation = navigations.get(committedLoader);
+      if (navigation != null) {  // what was begun before it will not come any more
+        for (var i = navigations.keySet().iterator(); !i.next().equals(committedLoader); ) i.remove();
+      }
+    }
     Turn t = reserve();
     boolean first = firstCommit;
     firstCommit = false;
-    engine.send(session, "Page.getNavigationHistory", null, (h, error) -> {
+    String at = failed.isEmpty() ? frame.optString("url") + frame.optString("urlFragment") : failed;
+    historyWith(at, committedLoader, 1, h -> {
       if (first) {
         // Before the app's first page is the empty one that the engine began with.
         engine.send(session, "Page.resetNavigationHistory", null, null);
@@ -741,26 +834,56 @@ final class WebPage implements WebEngine.Target {
         }
       }
       JSONObject entries = h;
-      fill(t, () -> committed(frame, entries));
+      fill(t, () -> committed(frame, entries, navigation));
     });
   }
 
-  private void committed(JSONObject frame, JSONObject h) {
+  // It is the page's process that says a document has committed. The engine's own, which is asked about it here, may hear
+  // of it a moment later: both ask again, after 1, 2, 4... ms, while the answer is about the document before.
+  private static final int PATIENCE = 256;
+
+  private static void after(int ms, Runnable r) {
+    CompletableFuture.delayedExecutor(ms, TimeUnit.MILLISECONDS, WebEngine.POOL).execute(r);
+  }
+
+  /** The history with the document of LOADER, which is at AT, as its current entry. */
+  private void historyWith(String at, String loader, int wait, Consumer<JSONObject> then) {
+    engine.send(session, "Page.getNavigationHistory", null, (h, error) -> {
+      JSONObject now = h == null ? null : h.optJSONArray("entries").optJSONObject(h.optInt("currentIndex"));
+      // It has no history to tell of while a page changes its process.
+      boolean early = now == null ? error != null && error.contains("Not attached") : !now.optString("url").equals(at);
+      if (early && wait <= PATIENCE && loader.equals(committedLoader)) after(wait, () -> historyWith(at, loader, wait * 2, then));
+      else then.accept(h);
+    });
+  }
+
+  /** Lists the storage of a frame's document, whose key begins with SITE; before it the frame has its parent's, or none. */
+  private void storageOf(String frame, String site, int wait) {
+    send("Storage.getStorageKeyForFrame", json("frameId", frame), (r, error) -> {
+      String key = r == null ? "" : r.optString("storageKey");
+      if (key.startsWith(site)) WebServices.Storage.INSTANCE.visited(this, key, false);
+      else if (wait <= PATIENCE && !destroyed) after(wait, () -> storageOf(frame, site, wait * 2));
+    });
+  }
+
+  private void committed(JSONObject frame, JSONObject h, Navigation navigation) {
     String loader = frame.optString("loaderId");
     String address = frame.optString("url") + frame.optString("urlFragment");
     String unreachable = frame.optString("unreachableUrl");
     if (!unreachable.isEmpty()) address = unreachable;
-    Load l = byLoader.remove(loader);
-    if (l == null) l = askedFor(address);  // a data: page asks for nothing first
+    Load l = navigation == null ? null : navigation.load;
     if (h != null) {
       int id = h.optJSONArray("entries").optJSONObject(h.optInt("currentIndex")).optInt("id");
+      boolean same = navigation == null || navigation.type.startsWith("reload") || navigation.type.startsWith("history");
+      if (l == null && same) l = given.get(id);  // a data: page asks for nothing
       if (l != null && l.shownAs != null) given.put(id, l);
+      else if (!same) given.remove(id);
       history(h);
     }
+    boolean named = l != null && l.shownAs != null;
     goingTo = -1;
-    String type = navigationTypes.remove(loader);
-    url = l != null ? l.shown() : address;
-    String said = l != null && l.shownAs != null && l.data == null ? l.shownAs : address;
+    url = named ? l.shownAs : address;
+    String said = named && (l.data == null || l.unnamed) ? l.shownAs : address;
     title = "";
     unfinished = said;
     visibleSaid = false;
@@ -768,7 +891,7 @@ final class WebPage implements WebEngine.Target {
     LOADING.add(this);
     surface.committed();
     client.onPageStarted(view, said, null);
-    client.doUpdateVisitedHistory(view, url, type != null && type.startsWith("reload"));
+    client.doUpdateVisitedHistory(view, url, navigation != null && navigation.type.startsWith("reload"));
     if (!unreachable.isEmpty()) {
       String error = failures.remove(loader);
       if (error == null) error = "net::ERR_FAILED";
@@ -821,14 +944,31 @@ final class WebPage implements WebEngine.Target {
 
   // ---------------------------------------------------------------- navigations the app may take
 
+  /** On the reading thread: a script or a link asks for another document. */
   private void requestedByPage(JSONObject p) {
     String to = p.optString("url");
-    if (WEB_SCHEMES.contains(scheme(to))) {
-      if (main(p.optString("frameId"))) byPage.add(to);
-      return;
+    boolean main = main(p.optString("frameId"));
+    if (main) {
+      synchronized (sent) {
+        announced = to;
+      }
     }
     // Another app's: the engine drops it, and the end of that (loadingFailed) is its onPageFinished.
-    offered(new WebRequest(Uri.parse(to), main(p.optString("frameId")), false, gesture(), "GET", Map.of()));
+    if (!WEB_SCHEMES.contains(scheme(to))) post(() -> offered(new WebRequest(Uri.parse(to), main, false, gesture(), "GET", Map.of())));
+  }
+
+  /** On the reading thread: whose navigation is it? */
+  private void started(JSONObject p) {
+    if (!main(p.optString("frameId"))) return;
+    String type = p.optString("navigationType"), to = plain(p.optString("url"));
+    synchronized (sent) {
+      boolean page = announced != null && plain(announced).equals(to);
+      announced = null;
+      Load l = type.endsWith("Document") && !type.startsWith("history") ? sent.peek() : null;
+      if (l != null && page && !plain(l.url).equals(to)) l = null;
+      if (l != null) sent.remove();
+      navigations.put(p.optString("loaderId"), new Navigation(type, page && l == null, l));
+    }
   }
 
   /** An address of another app's, which nothing here can show when the app does not take it. */
@@ -881,34 +1021,43 @@ final class WebPage implements WebEngine.Target {
   private void paused(JSONObject p) {
     boolean document = p.optString("resourceType").equals("Document") && main(p.optString("frameId"));
     if (!document) {
-      WebEngine.POOL.execute(() -> answer(p, null, false));
+      WebEngine.POOL.execute(() -> answer(p, null, Map.of(), false));
       return;
     }
-    String type = navigationTypes.getOrDefault(p.optString("networkId"), "");
-    post(() -> document(p, type));
+    Navigation navigation = navigation(p.optString("networkId"));
+    post(() -> document(p, navigation != null ? navigation : new Navigation("", true, null)));
   }
 
-  private void document(JSONObject p, String type) {
+  private Navigation navigation(String loader) {
+    synchronized (sent) {
+      return navigations.get(loader);
+    }
+  }
+
+  private void document(JSONObject p, Navigation n) {
     cookieSettings();  // the page may go by itself, long after the app's last load
     JSONObject request = p.optJSONObject("request");
     boolean redirect = p.has("redirectedRequestId");
     String to = request.optString("url") + request.optString("urlFragment");
-    boolean page = byPage.remove(to) || byPage.remove(request.optString("url"));
-    byPage.clear();
-    Load l = null;
+    String address = request.optString("url");
+    Load l = redirect ? null : n.load;
     boolean ask = redirect;
-    if (!redirect) {
-      l = page ? null : askedFor(to);
-      if (l == null && !page && type.startsWith("reload") && index >= 0 && index < history.size()) {
+    if (l != null) {
+      Map<String, String> kept = new HashMap<>(l.headers);
+      kept.keySet().removeIf("Referer"::equalsIgnoreCase);  // of this one load only
+      if (kept.isEmpty()) extra.remove(address);
+      else extra.put(address, kept);
+    } else if (!redirect) {
+      if (n.type.startsWith("reload") && index >= 0 && index < history.size()) {
         l = given.get(history.get(index).id());
-      } else if (l == null && !page && type.startsWith("history")) {
-        l = goingTo >= 0 ? given.get(goingTo) : null;
-        if (l == null) for (Load g : given.values()) if (g.data != null && plain(g.url).equals(plain(to))) l = g;
-      } else if (l == null) {
-        ask = request.optString("method").equals("GET");
+      } else if (n.type.startsWith("history")) {
+        if (goingTo >= 0) l = given.get(goingTo);
+        else for (Load g : given.values()) if (g.data != null && plain(g.url).equals(plain(to))) l = g;
+        goingTo = -1;
       }
+      n.load = l;
+      ask = request.optString("method").equals("GET") && (n.page || !n.type.startsWith("reload") && !n.type.startsWith("history"));
     }
-    if (l != null) byLoader.put(p.optString("networkId"), l);
     WebRequest r = WebRequest.of(request, true, redirect, gesture());
     if (ask && taken(r)) {
       send("Fetch.failRequest", "requestId", p.optString("requestId"), "errorReason", "Aborted");
@@ -917,19 +1066,23 @@ final class WebPage implements WebEngine.Target {
     LOADING.add(this);
     progress(10);
     Load given = l;
-    WebEngine.POOL.execute(() -> answer(p, given, true));
+    Map<String, String> headers = redirect ? Map.of() : l != null && !l.headers.isEmpty() ? l.headers : extra.getOrDefault(address, Map.of());
+    WebEngine.POOL.execute(() -> answer(p, given, headers, true));
   }
 
   // ---------------------------------------------------------------- requests, on the pool
 
-  private void answer(JSONObject p, Load l, boolean document) {
+  /** HEADERS: the app's own for this address. */
+  private void answer(JSONObject p, Load l, Map<String, String> headers, boolean document) {
     String id = p.optString("requestId");
-    boolean own = l != null && (l.post != null || !l.headers.isEmpty());
-    JSONObject request = own ? asAsked(p, l) : p.optJSONObject("request");
+    byte[] post = l == null ? null : l.post;
+    boolean own = post != null || !headers.isEmpty();
+    JSONObject request = own ? asAsked(p, post != null, headers) : p.optJSONObject("request");
     try {
       if (l != null && l.data != null) {
-        fulfill(id, 200, "OK", List.of(json("name", "Content-Type", "value", l.mime + "; charset=utf-8")),
-            l.data.getBytes(StandardCharsets.UTF_8));
+        List<JSONObject> with = new ArrayList<>(List.of(json("name", "Content-Type", "value", l.mime)));
+        if (l.unnamed) with.add(json("name", "Content-Security-Policy", "value", NO_SITE));
+        fulfill(id, 200, "OK", with, l.data);
         return;
       }
       WebRequest r = WebRequest.of(request, document, p.has("redirectedRequestId"), document && gesture());
@@ -949,7 +1102,7 @@ final class WebPage implements WebEngine.Target {
       }
       JSONObject go = json("requestId", id);
       if (own) {
-        if (l.post != null) go.put("method", "POST").put("postData", Base64.getEncoder().encodeToString(l.post));
+        if (post != null) go.put("method", "POST").put("postData", Base64.getEncoder().encodeToString(post));
         JSONArray list = new JSONArray();
         WebRequest.headers(request.optJSONObject("headers")).forEach((k, v) -> list.put(json("name", k, "value", v)));
         go.put("headers", list);
@@ -969,16 +1122,16 @@ final class WebPage implements WebEngine.Target {
     }
   }
 
-  /** The engine's request, with the method and the headers of the app's load L: what its client is asked about. */
-  private JSONObject asAsked(JSONObject p, Load l) {
+  /** The engine's request, with the method and the headers of the app's load: what its client is asked about. */
+  private JSONObject asAsked(JSONObject p, boolean post, Map<String, String> own) {
     JSONObject request = p.optJSONObject("request");
     Map<String, String> h = WebRequest.headers(request.optJSONObject("headers"));
-    l.headers.forEach((k, v) -> {
+    own.forEach((k, v) -> {
       h.keySet().removeIf(k::equalsIgnoreCase);
       h.put(k, v);
     });
-    if (l.post != null) h.put("Content-Type", "application/x-www-form-urlencoded");
-    String method = l.post != null ? "POST" : request.optString("method");
+    if (post) h.put("Content-Type", "application/x-www-form-urlencoded");
+    String method = post ? "POST" : request.optString("method");
     JSONObject headers = new JSONObject(h);
     // The errors of it name it so too.
     requests.computeIfPresent(p.optString("networkId"), (k, q) ->
@@ -1094,7 +1247,9 @@ final class WebPage implements WebEngine.Target {
       if (text.equals("net::ERR_ABORTED")) {
         // Taken by the app, refused by it, stopped or overtaken: Android's WebView says no more of it than that it is
         // finished. One with a response is a download, of which it says nothing, or the page that is shown.
-        if (!responses.containsKey(id) && !id.equals(committedLoader)) post(() -> client.onPageFinished(view, q.optString("url")));
+        Navigation n = navigation(id);
+        String of = n != null && n.load != null && n.load.unnamed ? n.load.shownAs : q.optString("url");
+        if (!responses.containsKey(id) && !id.equals(committedLoader)) post(() -> client.onPageFinished(view, of));
         return;
       }
       failures.putIfAbsent(id, text);  // for the error page, which commits next
@@ -1357,8 +1512,8 @@ final class WebPage implements WebEngine.Target {
   void go(int steps) {
     if (!canGo(steps) || steps == 0) return;
     beforeLoad();
-    goingTo = history.get(index + steps).id();
-    navigate("Page.navigateToHistoryEntry", json("entryId", goingTo), null);
+    int entry = goingTo = history.get(index + steps).id();
+    navigate(() -> send("Page.navigateToHistoryEntry", "entryId", entry));
   }
 
   void clearHistory() {

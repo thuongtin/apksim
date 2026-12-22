@@ -79,6 +79,16 @@ public class Main extends Activity {
       case "post": web.postUrl(a, b.getBytes()); break;
       case "data": web.loadData(b, a, null); break;
       case "base": web.loadDataWithBaseURL(a, b, "text/html", "utf-8", null); break;
+      case "twice":  // the same address, before the first is there
+        web.loadDataWithBaseURL(a, "<title>First</title>", "text/html", "utf-8", null);
+        web.loadDataWithBaseURL(a, b, "text/html", "utf-8", null);
+        break;
+      case "big":  // longer than any address the engine takes
+        String big = b + "<!--" + new String(new char[3 << 20]).replace('\0', 'x') + "-->";
+        if (a.equals("data")) web.loadData(big, "text/html", null);
+        else web.loadDataWithBaseURL(null, big, "text/html", "utf-8", a);
+        break;
+      case "url": say("url " + tail(String.valueOf(web.getUrl()))); break;
       case "script": web.evaluateJavascript(a, v -> say("value " + v)); break;
       case "back": web.goBack(); break;
       case "forward": web.goForward(); break;
@@ -103,6 +113,7 @@ public class Main extends Activity {
       case "setcookie": cookies.setCookie(a, b, ok -> say("setcookie " + ok + " " + cookies.getCookie(a))); break;
       case "nocookies": cookies.removeAllCookies(ok -> say("nocookies " + ok + " " + cookies.hasCookies())); break;
       case "nostorage": WebStorage.getInstance().deleteAllData(); say("nostorage"); break;
+      case "noorigin": WebStorage.getInstance().deleteOrigin(a); say("noorigin"); break;
       case "nostorage-between":  // with no WebView to clear it through
         root.removeView(web);
         web.destroy();
@@ -187,8 +198,8 @@ public class Main extends Activity {
   }
 
   static String tail(String url) {  // without the port, which differs from run to run
+    if (!url.startsWith("http")) return url.length() > 100 ? url.substring(0, 20) + "... " + url.length() : url;
     String s = Uri.parse(url).getSchemeSpecificPart();
-    if (!url.startsWith("http")) return url;
     return s.substring(s.indexOf('/', 2));
   }
 

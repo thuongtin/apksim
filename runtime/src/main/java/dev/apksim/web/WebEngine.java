@@ -118,12 +118,16 @@ final class WebEngine {
         Process p = WebViews.start(Resources.getSystem().getDisplayMetrics().density);
         process = p;
         out = p.getOutputStream();
-        daemon(() -> read(p), "apksim-webview-in").start();
+        Thread reader = daemon(() -> read(p), "apksim-webview-in");
+        reader.start();
         WebViews.atExit = this::close;
         CompletableFuture<String> answer = new CompletableFuture<>();
         write(null, "Browser.getVersion", null, (r, e) -> answer.complete(e));
         String e = answer.get(30, TimeUnit.SECONDS);
-        if (e != null) why = e;
+        if (e != null) {
+          why = e;
+          reader.join(2000);  // it knows more, when the helper said why there is no engine
+        }
       } catch (IOException e) {
         why = "it cannot start: " + e.getMessage();
       } catch (Exception e) {
@@ -132,6 +136,7 @@ final class WebEngine {
     }
     if (why != null) {
       fail(why, false);
+      if (process != null) process.destroy();  // slow or not, nobody speaks to it any more
       return;
     }
     // What the app keeps is the truth between runs: the engine's own file lags behind it, and `clear data` empties it.
@@ -184,6 +189,10 @@ final class WebEngine {
     for (Target t : all) t.gone(why, crashed);
     writer.shutdown();
     later.shutdownNow();
+  }
+
+  boolean ended() {
+    return gone != null;
   }
 
   // ---------------------------------------------------------------- commands
@@ -328,7 +337,12 @@ final class WebEngine {
         }
         part.write(buf, from, n - from);
       }
-    } catch (IOException e) {
+      String last = part.toString(StandardCharsets.UTF_8).trim();  // the helper's own lines end with no zero
+      for (String l : last.isEmpty() ? new String[0] : last.split("\n")) {
+        String failed = message(l.getBytes(StandardCharsets.UTF_8));
+        if (failed != null) why = failed;
+      }
+    } catch (IOException | JSONException e) {
       // destroyed
     }
     fail(why != null ? why : "it ended", why == null && !closing);
@@ -353,8 +367,8 @@ final class WebEngine {
       return null;
     }
     String text = new String(m, StandardCharsets.UTF_8);
-    if (text.startsWith("{\"ev\"")) return new JSONObject(text).optString("why");
     JSONObject o = new JSONObject(text);
+    if (o.has("ev")) return o.optString("why");
     if (o.has("id")) {
       Reply r = pending.remove(o.getInt("id"));
       if (r != null) {

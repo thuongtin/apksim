@@ -116,6 +116,10 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         this.expiresAt = expiresAt;
       }
 
+      Cookie ended() {
+        return new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, 0, sameSite, partition);
+      }
+
       boolean isExpired(long now) {
         return expiresAt != SESSION && expiresAt <= now;
       }
@@ -361,11 +365,12 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       Engine e = engine;
       synchronized (store) {
         purgeExpiredLocked(now);
-        removed = store.removeIf(c -> c.expiresAt == SESSION);
-        if (removed && e != null) {
-          e.clear();
-          e.set(toEngine(store));
-        }
+        removed = store.removeIf(c -> {
+          if (c.expiresAt != SESSION) return false;
+          // Each by itself: the engine sets none of a list that has one it refuses, and pages go on setting others.
+          if (e != null) e.set(toEngine(List.of(c.ended())));
+          return true;
+        });
       }
       if (callback != null) callback.onReceiveValue(removed);
     }

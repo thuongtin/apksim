@@ -11,8 +11,13 @@
   - The engine starts with the first page and not before. An app without a page has no engine process.
   - Without an engine (not installed, Linux, `--no-network`, an `--instrument` run) the view says why and the app gets
     `onReceivedError`. No callback claims a page that did not load.
+  - With `--no-network` no engine starts, from a standby either, and the app cannot start one that gets out: not to
+    loopback, not by DNS and not by WebRTC. The error names the option.
+  - A page the app gave as text is shown again by reload, back and forward, whatever its size, also when another load had
+    the same address. The headers of a `loadUrl` go with its address, `Referer` with the one load.
   - `CookieManager` and the pages share one store. It is apart from the store of the instance's browser window, and both
     are apart from other instances'. Cookies and web storage outlive a restart; `--fresh` clears them.
+    `removeSessionCookies` leaves the other cookies, and what pages set meanwhile, alone.
   - `WebStorage` clears the storage of frames too, also when no WebView is left to do it: the next page does it first.
     What an open page stores after that goes with the next clearing. `clearCache` works through a view without a page.
   - With `APKSIM_BROWSER_PROXY` everything a page does goes through that proxy, and a dead proxy is an error page.
