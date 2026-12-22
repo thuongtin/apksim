@@ -1,5 +1,6 @@
 package dev.apksim.composeapp
 
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -41,5 +42,7 @@ class DecoderFactoryTest {
     val factory = DefaultVideoDecoderFactory(Named("VP8"), Named("VP9"))
     assertEquals(listOf("VP8", "VP9"), codecs(factory))
     assertEquals("VP9", factory.createDecoder(VideoCodecInfo("VP9", emptyMap(), emptyList()))?.implementationName)
+    // On apksim it is apksim's own, or these tests would pass with the app's class and check nothing.
+    if (Build.FINGERPRINT == "robolectric") assertEquals("dev.apksim.video.SimVideoDecoderFactory", factory.javaClass.name)
   }
 }
