@@ -30,6 +30,9 @@ object LoaderFixture {
   /** Bionic-only fortified stdio/unistd calls, h_errno and ATrace, on a file in [dir] (a writable folder). */
   external fun bionicExtras(dir: String): String
 
+  /** The fortified file, socket, poll and copy calls Cronet and libuv import, on a file in [dir] (a writable folder). */
+  external fun fortifiedIo(dir: String): String
+
   /**
    * Recurses in native code until the stack runs out, on the calling thread or ([ownThread]) on one the library
    * starts with pthread_create: ends the process (issue 876).

@@ -606,6 +606,17 @@ static pthread_mutex_t *host_mutex(void *m) {
   return atomic_load(&s->host);
 }
 
+// Bionic's three attribute objects that are one long keep what was set: the process-shared flag in this bit, with the
+// type, protocol or clock below it. There is one process here, so a shared object (LMDB's lock file is a mapping with a
+// mutex in it) is an ordinary one: everything that maps the memory reads the same host object's address from it.
+#define ATTR_SHARED (1L << 16)
+static int s_attr_setpshared(long *a, int shared) {
+  if (shared != 0 && shared != 1) return EINVAL;  // 22 on both; macOS's own numbers are 1 and 2
+  *a = shared ? *a | ATTR_SHARED : *a & ~ATTR_SHARED;
+  return 0;
+}
+static int s_attr_getpshared(const long *a, int *shared) { *shared = (*a & ATTR_SHARED) != 0; return 0; }
+
 static int s_mutexattr_init(long *a) { *a = 0; return 0; }
 static int s_mutexattr_destroy(long *a) { return 0; }
 // The type in the low byte, as bionic's; the protocol (0 PTHREAD_PRIO_NONE, 1 INHERIT) is remembered only.
@@ -613,10 +624,10 @@ static int s_mutexattr_settype(long *a, int t) { *a = (*a & ~0xffL) | t; return 
 static int s_mutexattr_gettype(long *a, int *t) { *t = (int)(*a & 0xff); return 0; }
 static int s_mutexattr_setprotocol(long *a, int p) {
   if (p < 0 || p > 1) return EINVAL;  // 22 on both
-  *a = (*a & 0xff) | (long)p << 8;
+  *a = (*a & ~0xff00L) | (long)p << 8;
   return 0;
 }
-static int s_mutexattr_getprotocol(long *a, int *p) { *p = (int)(*a >> 8); return 0; }
+static int s_mutexattr_getprotocol(long *a, int *p) { *p = (int)(*a >> 8 & 0xff); return 0; }
 static int s_mutex_init(void *m, long *attr) {
   pthread_mutex_t *n = malloc(sizeof *n);
   pthread_mutexattr_t a;
@@ -673,7 +684,7 @@ static int s_cond_init(void *c, void *a) {
   pthread_cond_t *n = malloc(sizeof *n);
   pthread_cond_init(n, NULL);
   // Android's pthread_condattr_t is a long; ours holds the clock pthread_condattr_setclock set (see s_condattr_init).
-  cond_shell(c)->clock = a ? (int)*(long *)a : 0;
+  cond_shell(c)->clock = a ? (int)(*(long *)a & 0xff) : 0;
   atomic_store(&shell_of(c)->host, n);
   return 0;
 }
@@ -716,10 +727,10 @@ static int s_condattr_init(void *a) { *(long *)a = 0; return 0; }
 static int s_condattr_noop(void *a) { return 0; }
 static int s_condattr_setclock(void *a, int clk) {
   if (clk != 0 && clk != 1) return 22;
-  *(long *)a = clk;
+  *(long *)a = (*(long *)a & ~0xffL) | clk;
   return 0;
 }
-static int s_condattr_getclock(const void *a, int *clk) { *clk = (int)*(const long *)a; return 0; }
+static int s_condattr_getclock(const void *a, int *clk) { *clk = (int)(*(const long *)a & 0xff); return 0; }
 
 // Barriers: macOS has none. Android's pthread_barrier_t is 32 bytes, 8-aligned; it holds a pointer to this.
 // `leaving` counts released threads that have not yet let go of the mutex: destroy waits for them, so a thread
@@ -1105,8 +1116,10 @@ static int s_getschedparam(pthread_t t, int *policy, int *param) {
 static int s_atfork(void (*a)(void), void (*b)(void), void (*c)(void), void *d) { return 0; }
 // As Process.myTid and /proc/self/task have it (devicepaths.c): the main thread's is the process's id.
 static long (*thread_number)(void);
+static long (*thread_number_of)(pthread_t);
 __attribute__((constructor)) static void find_thread_number(void) {
   thread_number = (long (*)(void))dlsym(RTLD_DEFAULT, "apksim_thread_id");  // that library is in the process from its start
+  thread_number_of = (long (*)(pthread_t))dlsym(RTLD_DEFAULT, "apksim_thread_id_of");
   name_thread = (int (*)(pthread_t, const char *))dlsym(RTLD_DEFAULT, "apksim_name_thread");
   thread_name = (int (*)(pthread_t, char *))dlsym(RTLD_DEFAULT, "apksim_thread_name");
 }
@@ -1115,6 +1128,11 @@ static long s_gettid(void) {
   uint64_t id;
   pthread_threadid_np(NULL, &id);
   return (long)id;
+}
+static int s_pthread_gettid_np(pthread_t t) {
+  if (thread_number_of) return (int)thread_number_of(t);
+  uint64_t id;
+  return pthread_threadid_np(t, &id) ? -1 : (int)id;
 }
 
 // ---------------------------------------------------------------- files
@@ -1822,6 +1840,10 @@ static const Entry table[] = {
     E("pthread_mutexattr_init", s_mutexattr_init), E("pthread_mutexattr_destroy", s_mutexattr_destroy),
     E("pthread_mutexattr_settype", s_mutexattr_settype), E("pthread_mutexattr_gettype", s_mutexattr_gettype),
     E("pthread_mutexattr_setprotocol", s_mutexattr_setprotocol), E("pthread_mutexattr_getprotocol", s_mutexattr_getprotocol),
+    E("pthread_mutexattr_setpshared", s_attr_setpshared), E("pthread_mutexattr_getpshared", s_attr_getpshared),
+    E("pthread_condattr_setpshared", s_attr_setpshared), E("pthread_condattr_getpshared", s_attr_getpshared),
+    E("pthread_rwlockattr_init", s_mutexattr_init), E("pthread_rwlockattr_destroy", s_mutexattr_destroy),
+    E("pthread_rwlockattr_setpshared", s_attr_setpshared), E("pthread_rwlockattr_getpshared", s_attr_getpshared),
     E("pthread_mutex_init", s_mutex_init), E("pthread_mutex_destroy", s_mutex_destroy), E("pthread_mutex_lock", s_mutex_lock),
     E("pthread_mutex_trylock", s_mutex_trylock), E("pthread_mutex_unlock", s_mutex_unlock),
     E("pthread_cond_init", s_cond_init), E("pthread_cond_destroy", s_cond_destroy), E("pthread_cond_signal", s_cond_signal),
@@ -1852,7 +1874,8 @@ static const Entry table[] = {
     E("sem_unlink", s_sem_unlink),
     E("pthread_create", s_pthread_create), E("pthread_detach", s_pthread_detach), E("pthread_join", s_pthread_join), E("pthread_setname_np", s_pthread_setname), E("pthread_getname_np", s_pthread_getname), E("pthread_setschedparam", s_setschedparam), E("setpriority", s_setpriority), E("getpriority", s_getpriority),
     E("pthread_getschedparam", s_getschedparam), E("sched_setaffinity", s_sched_setaffinity), E("sched_getaffinity", s_sched_getaffinity), E("__sched_cpucount", s_sched_cpucount), E("sched_getcpu", s_sched_getcpu),
-    E("pthread_atfork", s_atfork), E("__register_atfork", s_atfork), E("gettid", s_gettid),
+    E("pthread_atfork", s_atfork), E("__register_atfork", s_atfork), E("gettid", s_gettid), E("pthread_gettid_np", s_pthread_gettid_np),
+    E("funopen64", funopen),  // its offsets are 64-bit in both names, as funopen's are here
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("fstatat64", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
     E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
     E("readdir", s_readdir), E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),

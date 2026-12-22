@@ -144,6 +144,21 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   macOS's global, glibc's per-thread one); libandroid's `ATrace_beginSection`, `endSection`, `isEnabled` (false),
   `begin`/`endAsyncSection` and `setCounter` as no-ops. `loaderfixture.c` `bionicExtras` /
   `NativeLoaderTest.bionicFortifyHErrnoAndATraceWork`.
+- The rest of the libc names Cronet and LMDB import: `ppoll`, `__ppoll_chk`, `__pread64_chk`,
+  `__pwrite64_chk`, `__readlinkat_chk`, `__recvfrom_chk`, `__sendto_chk`, `__getcwd_chk`, `__umask_chk`, `mempcpy`,
+  `__mempcpy_chk`, `__memrchr_chk` and `__stpncpy_chk2` (`bionic_common.c`, "FORTIFY's names": the call, after bionic's
+  size check, which aborts); on the Mac also `funopen64` and `pthread_gettid_np`. An unbound import is a crash only when
+  it is called: Cronet's disk cache calls `__pwrite64_chk` for each write. `loaderfixture.c` `fortifiedIo` /
+  `NativeLoaderTest.fortifiedFileSocketAndPollCallsWork`.
+- `__pthread_cleanup_push` and `__pthread_cleanup_pop`, which bionic's `pthread_cleanup_push`/`pop` macros call, with `pthread_exit`
+  running what is left: an unimplemented pop does nothing, so a lock the cleanup was to release stays held.
+  `loaderfixture.c` `cleanup` / `NativeLoaderTest.threadCleanupFunctionsRun`.
+- `pthread_mutexattr_`, `pthread_condattr_` and `pthread_rwlockattr_setpshared`/`getpshared` keep the value and accept
+  only bionic's two (EINVAL otherwise). The lock itself is an ordinary one: an app is one process here, so a mutex in a
+  shared mapping is only ever locked by this process. The one difference is a mapping of a file that outlives the
+  process, where a device finds the lock's state and this finds a stale one; LMDB, the library that asked, initialises
+  its mutexes again whenever it is the first to open the lock file. `loaderfixture.c` `pshared` /
+  `NativeLoaderTest.processSharedAttributesAreKept`.
 - `simwindow.m`: Cocoa window and IOSurface present, input queue, Cmd+V paste, `wshot` self-capture.
 - `browser.m`: `apksim-browser`, the program that starts an instance's own browser outside the app's sandbox and drives
   it (browser.md); hardened runtime, so no library of the app's gets into it.

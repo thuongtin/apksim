@@ -373,6 +373,19 @@ class NativeLoaderTest {
     LoaderFixture.bionicExtras(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.path),
   )
 
+  // The fortified calls Cronet's libraries import (__pread64_chk, __pwrite64_chk) and the others of their kind, with
+  // pthread_gettid_np where the system has it: unbound, the first call of one stopped the thread that made it.
+  @Test fun fortifiedFileSocketAndPollCallsWork() = assertEquals(
+    "ok",
+    LoaderFixture.fortifiedIo(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.path),
+  )
+
+  // pthread_mutexattr_setpshared and its condition and read-write lock kin, which LMDB calls for its lock file.
+  @Test fun processSharedAttributesAreKept() = assertEquals("ok", LoaderFixture.check("pshared"))
+
+  // pthread_cleanup_push and pop call two functions of bionic's own; what is left runs when the thread exits.
+  @Test fun threadCleanupFunctionsRun() = assertEquals("ok", LoaderFixture.check("cleanup"))
+
   // Bionic's structs, constants and variadic functions against the host's (libcfixture.c), each struct with guard bytes
   // after it: macOS's statfs, utsname, termios and mbstate_t are larger and overran the caller's, and its msync,
   // unlinkat, signal and rlimit numbers differ.

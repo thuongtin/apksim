@@ -1505,6 +1505,149 @@ static const char *check_bionic_extras(const char *dir) {
   return "ok";
 }
 
+// The rest of the fortified names a Cronet (pread64, pwrite64, recvfrom) or a libuv (poll) build imports, with the calls
+// they fortify: each does what its plain call does. A name one system's shim leaves out is looked up, not imported.
+#include <signal.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+ssize_t __pread64_chk(int, void *, size_t, off64_t, size_t);
+ssize_t __pwrite64_chk(int, const void *, size_t, off64_t, size_t);
+int __poll_chk(struct pollfd *, nfds_t, int, size_t);
+int __ppoll_chk(struct pollfd *, nfds_t, const struct timespec *, const sigset_t *, size_t);
+int __ppoll64_chk(struct pollfd *, nfds_t, const struct timespec *, const sigset64_t *, size_t);
+ssize_t __recvfrom_chk(int, void *, size_t, size_t, int, struct sockaddr *, socklen_t *);
+ssize_t __sendto_chk(int, const void *, size_t, size_t, int, const struct sockaddr *, socklen_t);
+ssize_t __readlinkat_chk(int, const char *, char *, size_t, size_t);
+char *__getcwd_chk(char *, size_t, size_t);
+mode_t __umask_chk(mode_t);
+void *__mempcpy_chk(void *, const void *, size_t, size_t);
+void *__memrchr_chk(const void *, int, size_t, size_t);
+char *__stpncpy_chk2(char *, const char *, size_t, size_t, size_t);
+static const char *check_fortified_io(const char *dir) {
+  char path[512], link[512], got[600];
+  snprintf(path, sizeof path, "%s/loaderfixture-io64.txt", dir);
+  snprintf(link, sizeof link, "%s/loaderfixture-io64.lnk", dir);
+  unlink(path);
+  unlink(link);
+  int fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0) FAIL("open(%s): errno %d", path, errno);
+  if (__pwrite64_chk(fd, "hello", 5, 3, 5) != 5) FAIL("__pwrite64_chk: errno %d", errno);
+  memset(got, 0, sizeof got);
+  if (__pread64_chk(fd, got, 9, 4, sizeof got) != 4 || strcmp(got, "ello")) FAIL("__pread64_chk read '%s' (errno %d)", got, errno);
+  if (__pread64_chk(-1, got, 1, 0, sizeof got) != -1 || errno != EBADF) FAIL("__pread64_chk of no file: errno %d", errno);
+  close(fd);
+  if (symlink("loaderfixture-io64.txt", link)) FAIL("symlink: errno %d", errno);
+  memset(got, 0, sizeof got);
+  if (__readlinkat_chk(AT_FDCWD, link, got, sizeof got, sizeof got) != 22 || strcmp(got, "loaderfixture-io64.txt")) FAIL("__readlinkat_chk gave '%s'", got);
+  unlink(link);
+  unlink(path);
+  char cwd[600];
+  if (!getcwd(cwd, sizeof cwd) || __getcwd_chk(got, sizeof got, sizeof got) != got || strcmp(got, cwd)) FAIL("__getcwd_chk gave '%s'", got);
+  mode_t old = __umask_chk(022);
+  if (__umask_chk(old) != 022) FAIL("__umask_chk did not set the mask");
+
+  int s[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, s)) FAIL("socketpair: errno %d", errno);
+  struct pollfd pfd = {.fd = s[1], .events = POLLIN};
+  struct timespec none = {0, 0}, bad = {0, 1000000000};
+  if (__poll_chk(&pfd, 1, 0, sizeof pfd) != 0) FAIL("__poll_chk found something to read");
+  if (__ppoll_chk(&pfd, 1, &none, NULL, sizeof pfd) != 0) FAIL("__ppoll_chk found something to read");
+  if (ppoll(&pfd, 1, &bad, NULL) != -1 || errno != EINVAL) FAIL("ppoll took a timeout of 10^9 ns: errno %d", errno);
+  if (__sendto_chk(s[0], "abc", 3, 3, 0, NULL, 0) != 3) FAIL("__sendto_chk: errno %d", errno);
+  if (__poll_chk(&pfd, 1, 1000, sizeof pfd) != 1 || pfd.revents != POLLIN) FAIL("__poll_chk missed the data");
+  if (__ppoll_chk(&pfd, 1, NULL, NULL, sizeof pfd) != 1 || pfd.revents != POLLIN) FAIL("__ppoll_chk missed the data");
+  if (__ppoll64_chk(&pfd, 1, &none, NULL, sizeof pfd) != 1 || pfd.revents != POLLIN) FAIL("__ppoll64_chk missed the data");
+  memset(got, 0, sizeof got);
+  if (__recvfrom_chk(s[1], got, sizeof got, sizeof got, 0, NULL, NULL) != 3 || strcmp(got, "abc")) FAIL("__recvfrom_chk read '%s'", got);
+  close(s[0]);
+  close(s[1]);
+
+  char dst[8];
+  memset(dst, 'x', sizeof dst);
+  if (__mempcpy_chk(dst, "abab", 4, sizeof dst) != dst + 4 || memcmp(dst, "ababxxxx", 8)) FAIL("__mempcpy_chk copied wrongly");
+  if (__memrchr_chk(dst, 'a', 4, sizeof dst) != dst + 2 || __memrchr_chk(dst, 'x', 4, sizeof dst)) FAIL("__memrchr_chk searched the wrong range");
+  if (__stpncpy_chk2(dst, "ab", 5, sizeof dst, 3) != dst + 2 || memcmp(dst, "ab\0\0\0xxx", 8)) FAIL("__stpncpy_chk2 did not copy and pad");
+  pid_t (*tid_of)(pthread_t) = (pid_t(*)(pthread_t))dlsym(RTLD_DEFAULT, "pthread_gettid_np");
+  if (tid_of && tid_of(pthread_self()) != gettid()) FAIL("pthread_gettid_np gave %d in thread %d", tid_of(pthread_self()), gettid());
+  return "ok";
+}
+
+// What bionic's pthread_cleanup_push and pop call: the functions that release what a thread holds.
+static int cleaned;
+static void clean(void *arg) { cleaned = cleaned * 10 + (int)(intptr_t)arg; }
+static void *exits(void *arg) {
+  pthread_cleanup_push(clean, (void *)1);
+  pthread_cleanup_push(clean, (void *)2);
+  pthread_exit(arg);
+  pthread_cleanup_pop(0);
+  pthread_cleanup_pop(0);
+  return NULL;
+}
+// pthread_cleanup_pop runs its function when asked to, and pthread_exit all that are left, the last first.
+static const char *check_cleanup(void) {
+  cleaned = 0;
+  pthread_cleanup_push(clean, (void *)3);
+  pthread_cleanup_push(clean, (void *)4);
+  pthread_cleanup_pop(0);
+  pthread_cleanup_pop(1);
+  if (cleaned != 3) FAIL("popped: %d", cleaned);
+  cleaned = 0;
+  pthread_t t;
+  void *result = NULL;
+  if (pthread_create(&t, NULL, exits, &t) || pthread_join(t, &result)) FAIL("no thread");
+  if (cleaned != 21 || result != &t) FAIL("at the thread's exit: %d, %p", cleaned, result);
+  return "ok";
+}
+
+// The process-shared flag of a mutex's, a condition's and a read-write lock's attributes, which LMDB sets on the mutex it
+// keeps in its lock file's mapping: kept beside the type and the clock, private to begin with, 0 or 1 only.
+static const char *check_pshared(void) {
+  int got = -1;
+  pthread_mutexattr_t m;
+  pthread_mutexattr_init(&m);
+  if (pthread_mutexattr_getpshared(&m, &got) || got != PTHREAD_PROCESS_PRIVATE) FAIL("a new mutex attribute is %d", got);
+  pthread_mutexattr_settype(&m, PTHREAD_MUTEX_RECURSIVE);
+  if (pthread_mutexattr_setpshared(&m, PTHREAD_PROCESS_SHARED)) FAIL("pthread_mutexattr_setpshared failed");
+  if (pthread_mutexattr_getpshared(&m, &got) || got != PTHREAD_PROCESS_SHARED) FAIL("the mutex attribute is %d", got);
+  if (pthread_mutexattr_gettype(&m, &got) || got != PTHREAD_MUTEX_RECURSIVE) FAIL("the mutex type became %d", got);
+  if (pthread_mutexattr_setpshared(&m, 2) != EINVAL) FAIL("pthread_mutexattr_setpshared took 2");
+  pthread_mutex_t *lock = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  if (lock == MAP_FAILED) FAIL("mmap: errno %d", errno);
+  if (pthread_mutex_init(lock, &m) || pthread_mutex_lock(lock) || pthread_mutex_lock(lock)) FAIL("a shared recursive mutex did not lock twice");
+  pthread_mutex_unlock(lock);
+  pthread_mutex_unlock(lock);
+  pthread_mutex_destroy(lock);
+  munmap(lock, 4096);
+  pthread_mutexattr_destroy(&m);
+
+  pthread_condattr_t c;
+  clockid_t clock = -1;
+  pthread_condattr_init(&c);
+  pthread_condattr_setpshared(&c, PTHREAD_PROCESS_SHARED);
+  pthread_condattr_setclock(&c, CLOCK_MONOTONIC);
+  if (pthread_condattr_getpshared(&c, &got) || got != PTHREAD_PROCESS_SHARED) FAIL("the condition attribute is %d", got);
+  if (pthread_condattr_getclock(&c, &clock) || clock != CLOCK_MONOTONIC) FAIL("the condition's clock is %d", (int)clock);
+  pthread_cond_t cond;
+  pthread_mutex_t held = PTHREAD_MUTEX_INITIALIZER;
+  struct timespec until;
+  clock_gettime(CLOCK_MONOTONIC, &until);
+  pthread_cond_init(&cond, &c);
+  pthread_mutex_lock(&held);
+  if (pthread_cond_timedwait(&cond, &held, &until) != ETIMEDOUT) FAIL("a shared condition's wait did not time out");
+  pthread_mutex_unlock(&held);
+  pthread_cond_destroy(&cond);
+  pthread_condattr_destroy(&c);
+
+  pthread_rwlockattr_t r;
+  if (pthread_rwlockattr_init(&r) || pthread_rwlockattr_getpshared(&r, &got) || got != PTHREAD_PROCESS_PRIVATE) FAIL("a new lock attribute is %d", got);
+  if (pthread_rwlockattr_setpshared(&r, PTHREAD_PROCESS_SHARED) || pthread_rwlockattr_getpshared(&r, &got) || got != PTHREAD_PROCESS_SHARED) FAIL("the lock attribute is %d", got);
+  pthread_rwlock_t rw;
+  if (pthread_rwlock_init(&rw, &r) || pthread_rwlock_rdlock(&rw) || pthread_rwlock_unlock(&rw)) FAIL("a shared lock did not lock");
+  pthread_rwlock_destroy(&rw);
+  pthread_rwlockattr_destroy(&r);
+  return "ok";
+}
+
 // JNI's IsAssignableFrom(clazz1, clazz2): whether an object of clazz1 can be cast to clazz2 (the JNI spec; ART returns
 // c2->IsAssignableFrom(c1)). Issue 812 read the arguments the other way round; apksim is right, and this pins it.
 static const char *check_assignable(JNIEnv *env) {
@@ -1665,6 +1808,14 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_bionicExtras(
   return (*env)->NewStringUTF(env, r);
 }
 
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_fortifiedIo(JNIEnv *env, jobject self, jstring jdir) {
+  (void)self;
+  const char *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
+  const char *r = check_fortified_io(dir);
+  (*env)->ReleaseStringUTFChars(env, jdir, dir);
+  return (*env)->NewStringUTF(env, r);
+}
+
 // Overloaded natives, so each is bound by its long name (issue 813): the first one's signature names a nested class,
 // whose '$' the name spells _00024 (JNI escapes every character but [A-Za-z0-9] as _0xxxx).
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_overloaded__Ldev_apksim_composeapp_LoaderFixture_00024Callback_2(
@@ -1784,6 +1935,8 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_check(JNIEnv 
                   : !strcmp(name, "epoll")    ? check_epoll()
                   : !strcmp(name, "closebadfd") ? check_close_bad_fd()
                   : !strcmp(name, "properties") ? check_properties()
+                  : !strcmp(name, "pshared") ? check_pshared()
+                  : !strcmp(name, "cleanup") ? check_cleanup()
                   : !strcmp(name, "libcNames") ? check_libc_names()
                   : !strcmp(name, "ioctl")    ? check_ioctl()
                   : !strcmp(name, "rtldNext") ? check_rtld_next()

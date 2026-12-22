@@ -11,6 +11,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -518,6 +520,101 @@ static char *s_getenv(const char *name) {
   return getenv(name);
 }
 
+// ---------------------------------------------------------------- FORTIFY's names
+// What NDK code built with FORTIFY calls instead of poll, recvfrom, umask and the rest when the compiler knew the
+// buffer's size (Cronet, WebRTC and most of what is built with _FORTIFY_SOURCE=2). As in bionic, a call that would go
+// past that size ends the process; any other is the plain call, made through the shim's own function of that name, so
+// addresses, flags and folders are converted as in one that was not fortified. The older ones (memcpy to readlink)
+// are in each host's file.
+static void fortify_fatal(const char *fn, size_t n, size_t c) {
+  fprintf(stderr, "F/libc: FORTIFY: %s: prevented %zu-byte access past a %zu-byte buffer\n", fn, n, c);
+  abort();
+}
+// The shim's function [name], looked up once.
+#define SHIM(type, name) ({ static _Atomic(void *) at; void *f_ = atomic_load(&at); if (!f_) atomic_store(&at, f_ = bionic_lookup(name)); (type)f_; })
+// pthread_cleanup_push and pop, which are macros over these two, with the caller's 24 bytes for the entry. An exiting
+// thread runs what is left, before its keys' destructors.
+typedef struct Cleanup { struct Cleanup *before; void (*run)(void *); void *arg; } Cleanup;
+static __thread Cleanup *cleanups;
+static void s_cleanup_push(Cleanup *c, void (*run)(void *), void *arg) {
+  *c = (Cleanup){cleanups, run, arg};
+  cleanups = c;
+}
+static void s_cleanup_pop(Cleanup *c, int execute) {
+  cleanups = c->before;
+  if (execute) c->run(c->arg);
+}
+static void s_pthread_exit(void *result) {
+  while (cleanups) s_cleanup_pop(cleanups, 1);
+  pthread_exit(result);
+}
+struct pollfd;
+// bionic's nfds_t is an unsigned int, its sigset_t 8 bytes.
+static int s_ppoll(struct pollfd *fds, unsigned n, const struct timespec *t, const uint64_t *mask) {
+#ifdef __linux__
+  // The kernel writes what is left of the time to its argument, which is the caller's const one.
+  struct timespec left = t ? *t : (struct timespec){0};
+  return result((int)syscall(SYS_ppoll, fds, n, t ? &left : NULL, mask, sizeof *mask));
+#else
+  if (t && (t->tv_sec < 0 || t->tv_nsec < 0 || t->tv_nsec > 999999999)) return fail(EINVAL);
+  // No such call on macOS: poll, whose milliseconds are the time rounded up. The signal mask is the JVM's (rawsyscalls.c).
+  int ms = !t ? -1 : t->tv_sec > 2000000 ? 2000000000 : (int)(t->tv_sec * 1000 + (t->tv_nsec + 999999) / 1000000);
+  return SHIM(int (*)(struct pollfd *, unsigned, int), "poll")(fds, n, ms);
+#endif
+}
+enum { POLLFD_SIZE = 8 };
+static int s_ppoll_chk(struct pollfd *fds, unsigned n, const struct timespec *t, const uint64_t *mask, size_t c) {
+  if (c / POLLFD_SIZE < n) fortify_fatal("ppoll", (size_t)n * POLLFD_SIZE, c);
+  return s_ppoll(fds, n, t, mask);
+}
+static ssize_t s_pread64_chk(int fd, void *b, size_t n, int64_t at, size_t c) {
+  if (n > c) fortify_fatal("pread64", n, c);
+  return pread(fd, b, n, at);
+}
+static ssize_t s_pwrite64_chk(int fd, const void *b, size_t n, int64_t at, size_t c) {
+  if (n > c) fortify_fatal("pwrite64", n, c);
+  return pwrite(fd, b, n, at);
+}
+static ssize_t s_readlinkat_chk(int dir, const char *path, char *b, size_t n, size_t c) {
+  if (n > c) fortify_fatal("readlinkat", n, c);
+  return SHIM(ssize_t (*)(int, const char *, char *, size_t), "readlinkat")(dir, path, b, n);
+}
+static ssize_t s_recvfrom_chk(int s, void *b, size_t n, size_t c, int flags, void *from, void *from_size) {
+  if (n > c) fortify_fatal("recvfrom", n, c);
+  return SHIM(ssize_t (*)(int, void *, size_t, int, void *, void *), "recvfrom")(s, b, n, flags, from, from_size);
+}
+static ssize_t s_sendto_chk(int s, const void *b, size_t n, size_t c, int flags, const void *to, unsigned to_size) {
+  if (n > c) fortify_fatal("sendto", n, c);
+  return SHIM(ssize_t (*)(int, const void *, size_t, int, const void *, unsigned), "sendto")(s, b, n, flags, to, to_size);
+}
+static char *s_getcwd_chk(char *b, size_t n, size_t c) {
+  if (n > c) fortify_fatal("getcwd", n, c);
+  return SHIM(char *(*)(char *, size_t), "getcwd")(b, n);
+}
+static mode_t s_umask_chk(mode_t mode) {
+  if ((mode & 0777) != mode) {
+    fprintf(stderr, "F/libc: FORTIFY: umask: called with invalid mask %o\n", (unsigned)mode);
+    abort();
+  }
+  return umask(mode);
+}
+static void *s_mempcpy(void *d, const void *s, size_t n) { return (char *)memcpy(d, s, n) + n; }
+static void *s_mempcpy_chk(void *d, const void *s, size_t n, size_t c) {
+  if (n > c) fortify_fatal("mempcpy", n, c);
+  return s_mempcpy(d, s, n);
+}
+static void *s_memrchr_chk(const void *s, int ch, size_t n, size_t c) {
+  if (n > c) fortify_fatal("memrchr", n, c);
+  const unsigned char *p = s;
+  while (n--) if (p[n] == (unsigned char)ch) return (void *)(p + n);
+  return NULL;
+}
+static char *s_stpncpy_chk2(char *d, const char *s, size_t n, size_t dst_size, size_t src_size) {
+  if (n > dst_size) fortify_fatal("stpncpy", n, dst_size);
+  if (n > src_size && strnlen(s, src_size) == src_size) fortify_fatal("stpncpy (read)", n, src_size);
+  return stpncpy(d, s, n);
+}
+
 typedef struct { const char *name; void *fn; } Entry;
 #define E(a, b) {a, (void *)b}
 void *common_lookup(const char *name) {
@@ -534,6 +631,13 @@ void *common_lookup(const char *name) {
       E("__android_log_is_loggable", s_log_is_loggable), E("__android_log_is_loggable_len", s_log_is_loggable_len),
       E("__android_log_set_minimum_priority", s_log_set_minimum), E("__android_log_get_minimum_priority", s_log_get_minimum),
       E("getenv", s_getenv),
+      E("__pthread_cleanup_push", s_cleanup_push), E("__pthread_cleanup_pop", s_cleanup_pop), E("pthread_exit", s_pthread_exit),
+      E("ppoll", s_ppoll), E("ppoll64", s_ppoll), E("mempcpy", s_mempcpy),
+      E("__ppoll_chk", s_ppoll_chk), E("__ppoll64_chk", s_ppoll_chk),
+      E("__pread64_chk", s_pread64_chk), E("__pwrite64_chk", s_pwrite64_chk), E("__readlinkat_chk", s_readlinkat_chk),
+      E("__recvfrom_chk", s_recvfrom_chk), E("__sendto_chk", s_sendto_chk), E("__getcwd_chk", s_getcwd_chk),
+      E("__umask_chk", s_umask_chk), E("__mempcpy_chk", s_mempcpy_chk), E("__memrchr_chk", s_memrchr_chk),
+      E("__stpncpy_chk2", s_stpncpy_chk2),
   };
   for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
     if (!strcmp(table[i].name, name)) return table[i].fn;
