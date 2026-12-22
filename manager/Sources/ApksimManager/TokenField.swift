@@ -37,7 +37,10 @@ struct TokenField: View {
     @State private var isOpen = false
     @State private var highlighted: Int?
 
-    private var current: Int? { highlighted.map { min($0, rows.count - 1) } ?? (preselects && !rows.isEmpty ? 0 : nil) }
+    /// The rows can go while one is highlighted: a tag's last instance is deleted in another terminal.
+    private var current: Int? {
+        rows.isEmpty ? nil : highlighted.map { min($0, rows.count - 1) } ?? (preselects ? 0 : nil)
+    }
 
     var body: some View {
         HStack(spacing: 8) {

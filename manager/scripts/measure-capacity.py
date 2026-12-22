@@ -154,7 +154,7 @@ def measure(n, options):
         pids = [x.proc.pid for x in good]
         stats = [ctl(x.port, "stats") for x in good]
         memory = [float(re.search(r"footprintMb[= ]([\d.]+)", s)[1]) for s in stats]
-        slots = {re.search(r" data=(\S+)", s)[1] for s in stats}
+        slots = {re.search(r" data=(.*) clockAheadMs=", s)[1] for s in stats}
         level, free = pressure()
         row = dict(instances=n, window=options.window, atOnce=limit, alive=len(good), load1=round(load, 1),
                    firstFrameMedianMs=round(statistics.median(x.frame for x in good)),
