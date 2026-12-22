@@ -1,6 +1,6 @@
 # The keyboard's insets belong to the window that has the input
 
-- PR: #43, on thuongtin/apksim. The code is upstream's open pull request
+- PR: #44, on thuongtin/apksim. The code is upstream's open pull request
   [1151](https://github.com/aglose/apksim/pull/1151), its author kept.
 - Why: `View.getWindowVisibleDisplayFrame` answered with the whole display, the navigation bar and the keyboard included,
   and apps measure it to find the keyboard. The keyboard's insets also went to the topmost window, so a dialog opened
