@@ -26,6 +26,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no
   apksim frame to the capture. `stack-trace.dex` checks the caller positions and that a terminated thread
   still returns an empty stack.
+- An annotation type without `@Retention` is written with `@Retention(RUNTIME)` (`ClassTranslator.writeRuntimeRetention`).
+  ART shows an annotation when the DEX file marks that use as visible at run time and does not ask its type; the JVM
+  asks the type, where none means CLASS, and hides the annotation. Minifiers drop `@Retention` from the type, so
+  `getAnnotation` gave null for annotations the app reads. A `@Retention` that is there is left as it is. Seen by an app
+  only as a `Retention` on the annotation type that a device would not show. Checked (2026-12-22):
+  `annotation-retention.dex` fails without it; of two large apps' annotation types 19 of 130 and 162 of 162 have none.
 - `AppClasses`: adds an `apksim:` URL to the JVM app class path. Class bytes are translated from DEX on demand.
   The JDK percent-encodes the name it asks that URL for, so its handler decodes it (`MappedClassPath.decodePercent`, as
   the runtime's own class path does). Without that, a class or Java resource with a space or a non-ASCII letter in its

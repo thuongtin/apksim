@@ -55,6 +55,17 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --debug --min-api 26 --lib "$A
   --output "$OUT/long" "$OUT/long/fixture/Checks.class"
 cp "$OUT/long/classes.dex" "$HERE/long-block.dex"
 
+# Annotations whose types carry no @Retention, as some minifiers leave them: the uses are compiled against the types as
+# written, and the types once more without it.
+mkdir -p "$OUT/retention/classes" "$OUT/retention/bare" "$OUT/retention/dex"
+javac --release 11 -nowarn -d "$OUT/retention/classes" "$HERE"/src-retention/fixture/*.java
+grep -v Retention "$HERE/src-retention/fixture/Storage.java" > "$OUT/retention/bare/Storage.java"
+javac --release 11 -nowarn -d "$OUT/retention/classes" "$OUT/retention/bare/Storage.java"
+# --intermediate: D8 leaves annotations for the build only out of a final DEX file.
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --intermediate --min-api 26 --lib "$ANDROID_JAR" \
+  --output "$OUT/retention/dex" "$OUT/retention/classes"/fixture/*.class
+cp "$OUT/retention/dex/classes.dex" "$HERE/annotation-retention.dex"
+
 # Calls with 40 arguments: 3 DEX code units each, over 200 bytes of JVM code in a chunk of a split method, so chunks of
 # the usual size are over the JVM's limit too. In a static initializer, and in two overloads, whose chunks must not
 # share names (issue 1047): their array is in different registers, so either one's code fails for the other.
