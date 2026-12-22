@@ -376,8 +376,16 @@ def slot_holder(slot):
         os.close(fd)
 
 
+class NotSent(OSError):
+    """No connection, so the instance never saw the command."""
+
+
 def control(port, cmd, timeout=2.0):
-    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+    try:
+        s = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    except OSError as e:
+        raise NotSent(str(e)) from e
+    with s:
         s.settimeout(timeout)
         s.sendall(cmd.encode() + b"\n")
         with s.makefile("rb") as f:
@@ -793,9 +801,11 @@ def stop(iid, wait=15.0, force=False):
                 if port and stats(pid, port, slot) is not None:
                     try:
                         control(port, "quit")
+                        asked = pid
+                    except NotSent:
+                        pass  # it still has to be asked
                     except OSError:
-                        pass  # it hung up as it went
-                    asked = pid
+                        asked = pid  # it hung up as it went
             elif not pid and asked is None:
                 signal_launch(d, signal.SIGTERM)  # nothing of the app has started
             time.sleep(0.1)

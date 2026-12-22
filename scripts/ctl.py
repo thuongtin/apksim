@@ -15,6 +15,7 @@ App data, like simctl's listapps / get_app_container / erase (no instance needed
                                    each slot keeps of the device beside it (SLOT.device: /sdcard, Settings values),
                                    and its own browser's cookies
 
+A command that gets no answer ends it with 1 and a line on stderr; only `quit` may close the connection instead.
 Instances need --control PORT or --control auto. Commands are those of the control channel
 (see docs/internals/control-commands.md).
 """
@@ -158,7 +159,11 @@ def main(argv):
             return 2
         lease_id, argv = argv[1], argv[2:]
     cmds = [c.strip() for c in " ".join(argv).split(";") if c.strip()]
-    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    try:
+        s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    except OSError as e:
+        print(f"nothing was sent to 127.0.0.1:{port}: {e}", file=sys.stderr)
+        return 1
     s.settimeout(60)
     f = s.makefile("rw")
     if lease:
@@ -174,9 +179,18 @@ def main(argv):
             continue
         # Allow the full 60 s condition wait plus time for the reply.
         s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 60)
-        f.write(cmd + "\n")
-        f.flush()
-        reply = f.readline().strip()
+        line, why, quitting = "", "the instance closed the connection", False
+        try:
+            f.write(cmd + "\n")
+            f.flush()
+            quitting = cmd.split()[0] == "quit"  # sent: hanging up is its answer
+            line = f.readline()
+        except OSError as e:
+            why, quitting = str(e), quitting and not isinstance(e, socket.timeout)
+        if not line and not quitting:
+            print(f"no answer to `{shown_command(cmd)}` on 127.0.0.1:{port}: {why}", file=sys.stderr)
+            return 1
+        reply = line.strip()
         print(reply if len(cmds) == 1 else f"{shown_command(cmd)} -> {reply}")
         if reply.startswith("error:") and ("write lease" in reply or cmd.startswith("claim")):
             return 1

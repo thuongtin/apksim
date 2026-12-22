@@ -52,6 +52,7 @@ CHECKS = [
     ("serve adaptive bitrate check", ["scripts/check-bitrate.sh"]),
     ("control channel gate check", ["scripts/check-control-auth.sh"]),
     ("control clients do not echo typed text", [sys.executable, "scripts/control-echo-check.py"]),
+    ("Control commands that do not arrive", [sys.executable, "scripts/control-senders-check.py"]),
     ("AndroidKeyStore entry API check", ["scripts/check-simkeystore.sh"]),
     ("virtual audio output check", ["scripts/check-virtual-out.sh"]),
     ("Opus packet check", ["scripts/check-opus-tap.sh"]),

@@ -96,11 +96,16 @@ while True:
     c, _ = s.accept()
     cmd = c.makefile().readline().strip()
     with open(os.path.join(slot, "asked"), "a") as f: f.write(cmd + "\n")
+    deaf = cmd == "stats" and os.path.exists(os.path.join(slot, "deaf"))
+    if deaf:  # the next connection is refused, once, for a second
+        os.unlink(os.path.join(slot, "deaf")); port = s.getsockname()[1]; s.close()
     if cmd == "stats":
         c.sendall(f"frames=3 heapUsedMb=20 footprintMb=92 cpuMs=2309 pid={says} data={slot} clockAheadMs=-1 x=0\n".encode())
     if cmd == "quit" and "ignores quit" not in does:
         c.sendall(b"ok\n"); print("[apksim] exit 0: quit command", flush=True); os._exit(0)
     c.close()
+    if deaf:
+        time.sleep(1); s = socket.create_server(("127.0.0.1", port))
 '''
 
 
@@ -334,6 +339,13 @@ def stand_in(tmp):
     until(lambda: t.state(e) == "running")
     check("an app that does not quit is reported", t.run("stop", e, "--wait", "1").returncode == 1 and t.state(e) == "running")
     check("--force ends it", t.run("stop", e, "--wait", "0.3", "--force").returncode == 0 and t.state(e) == "stopped")
+    e = new(name="misses a connection")
+    t.run("start", e)
+    until(lambda: t.state(e) == "running")
+    (data / e / "deaf").touch()
+    r = t.run("stop", e, "--wait", "8")
+    check("a quit that could not be sent is not taken for one that was", r.returncode == 0 and t.state(e) == "stopped", r.stderr)
+    check("and was sent once", (data / e / "asked").read_text().split().count("quit") == 1)
     f = new(name="never starts")
     t.run("start", f)
     check("a launch without an app is opening", t.state(f) == "opening")

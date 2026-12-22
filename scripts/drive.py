@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Drives a running instance over its --control port. Usage: drive.py PORT 'cmd' ['cmd' ...] ; 'wait MS' sleeps.
+A command that gets no answer ends it with 1 and a line on stderr; only `quit` may close the connection instead.
 APKSIM_CONTROL_TOKEN_FILE names the token file of an instance started with --control-token-file."""
 import os, socket, sys, time
 port = int(sys.argv[1])
@@ -50,5 +51,14 @@ for cmd in sys.argv[2:]:
         time.sleep(int(cmd.split()[1]) / 1000); continue
     # Allow the full 60 s condition wait plus time for the reply.
     s.settimeout(65 if cmd.split()[:2] == ["wait", "until"] else 30)
-    f.write(cmd + "\n"); f.flush()
-    print(shown_command(cmd), "->", f.readline().strip())
+    reply, why, quitting = "", "the instance closed the connection", False
+    try:
+        f.write(cmd + "\n"); f.flush()
+        quitting = cmd.split()[:1] == ["quit"]  # sent: hanging up is its answer
+        reply = f.readline()
+    except OSError as e:
+        why, quitting = str(e), quitting and not isinstance(e, socket.timeout)
+    if not reply and not quitting:
+        sys.stdout.flush()
+        sys.exit(f"drive.py: no answer to `{shown_command(cmd)}` on 127.0.0.1:{port}: {why}")
+    print(shown_command(cmd), "->", reply.strip())

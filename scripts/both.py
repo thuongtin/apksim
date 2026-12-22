@@ -16,7 +16,10 @@ f = s.makefile("rw")
 def sim(cmd):
     f.write(cmd + "\n")
     f.flush()
-    return f.readline().strip()
+    reply = f.readline()
+    if not reply:
+        sys.exit(f"both.py: no answer to `{cmd.split()[0]}` on 127.0.0.1:{port}: the instance closed the connection")
+    return reply.strip()
 
 
 def emu(*args):

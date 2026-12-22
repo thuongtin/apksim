@@ -14,16 +14,23 @@ fail=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1" >&2; [[ -n "${2:-}" ]] && tail -20 "$OUT/$2" >&2; fail=1; }
 
-ctl() {  # ctl PORT COMMAND: its one-line answer (bash only: the image has no scripts of ours to spare)
-  local line=""
-  { exec 3<>"/dev/tcp/127.0.0.1/$1"; } 2>/dev/null || return 1
-  printf '%s\n' "$2" >&3
+# ctl PORT COMMAND: its one-line answer, empty when the instance hung up instead, as at quit; 1 when COMMAND was not sent
+# (bash only: the image has no scripts of ours to spare). A subshell, which has no children: bash's connect() fails with
+# "Interrupted system call" when a child of the same shell ends during it, as the instance that was asked to quit just
+# before does, and bash does not try again.
+ctl() (
+  line=""
+  exec 3<>"/dev/tcp/127.0.0.1/$1" && printf '%s\n' "$2" >&3 || { echo "ctl: '$2' was not sent to port $1" >&2; exit 1; }
   IFS= read -r -t 20 line <&3
-  exec 3>&-
   printf '%s\n' "$line"
-}
+)
+# unasked PORT PID LOG: a quit that was not sent fails the check, and ends the instance by its PID: a `wait` for it would
+# not end.
+unasked() { bad "$mode: quit did not reach the instance on port $1" "$3"; kill "$2" 2>/dev/null; }
+a="" b=""  # the instances' PIDs, while they run
 cleanup() {
-  ctl "$PORT_A" quit >/dev/null; ctl "$PORT_B" quit >/dev/null
+  [[ -z "$a" ]] || ctl "$PORT_A" quit >/dev/null 2>&1 || kill "$a" 2>/dev/null
+  [[ -z "$b" ]] || ctl "$PORT_B" quit >/dev/null 2>&1 || kill "$b" 2>/dev/null
   wait
   rm -rf "$OUT" "$DATA"/dscheck-*
 }
@@ -32,7 +39,7 @@ trap cleanup EXIT
 up() {  # up PORT: waits for its app's first activity
   local i
   for i in $(seq 1 480); do
-    [[ "$(ctl "$1" activity)" == *Activity* ]] && return 0
+    [[ "$(ctl "$1" activity 2>/dev/null)" == *Activity* ]] && return 0
     sleep 0.25
   done
   return 1
@@ -40,7 +47,7 @@ up() {  # up PORT: waits for its app's first activity
 slot_of() { ctl "$1" stats | sed -n 's/.* data=\([^ ]*\).*/\1/p' | sed 's|.*/||'; }
 
 for port in "$PORT_A" "$PORT_B"; do
-  [[ -z "$(ctl "$port" ping)" ]] || { echo "port $port already has an instance on it: set DATASLOTCHECK_PORT" >&2; trap - EXIT; exit 1; }
+  [[ -z "$(ctl "$port" ping 2>/dev/null)" ]] || { echo "port $port already has an instance on it: set DATASLOTCHECK_PORT" >&2; trap - EXIT; exit 1; }
 done
 
 long="$(printf 'a%.0s' $(seq 1 41))" stopped=1
@@ -81,8 +88,11 @@ for mode in $modes; do
   up "$PORT_A" && [[ "$(slot_of "$PORT_A")" == dscheck-a && -e "$DATA/dscheck-a/files/marker" ]] && grep -q 'restart: the app started' "$OUT/a.log" \
     && ok "$mode: an app that restarts itself comes back in its slot" || bad "$mode: the restarted app is in '$(slot_of "$PORT_A")'" a.log
 
-  ctl "$PORT_A" quit >/dev/null; ctl "$PORT_B" quit >/dev/null
+  # Back to back: the first one's end interrupts whatever this shell is doing when it asks the second.
+  ctl "$PORT_A" quit >/dev/null || unasked "$PORT_A" "$a" a.log
+  ctl "$PORT_B" quit >/dev/null || unasked "$PORT_B" "$b" b.log
   wait "$a" "$b"
+  a="" b=""
 done
 ((fail)) && { echo "data slot check FAILED" >&2; exit 1; }
 echo "data slot check passed"
