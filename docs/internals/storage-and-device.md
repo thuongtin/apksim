@@ -118,6 +118,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - On a Mac: `stat`, `status`, `comm`, `statm` and `cmdline`, `/proc/meminfo` (what `getMemoryInfo` says, as at the process's start) and `/proc/cpuinfo`.
     Each open for reading gets a fresh text (CPU times, threads and memory are the process's now) in an unlinked file of the scratch folder; `stat`, `access`
     and `opendir` see a folder of empty files (`STATE/tmp/PID/device-proc`), as a device's /proc says 0 bytes.
+    `task` has one folder, `task/PID`, the main thread's, with the process's files: a monitoring library lists the folder and does not
+    check that it could (`readdir` of a null pointer ended a large app). Not done: the other threads, so `Threads:` in `status` is higher
+    than the folders are many, and `task/TID` of a thread's own `gettid()` is not found.
   - On Linux the kernel's `stat`, `status` and `comm`, with the app's name, uid and start put in, and only for the JDK's opens: native code and the
     JVM (`ProcessHandle` uses `fopen`) go on reading the kernel's.
   - Field 22 of `stat`, the start, is in ticks of 1/100 s (`Os.sysconf(_SC_CLK_TCK)`, which answered -1, as the page size and the processor
@@ -131,7 +134,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` does on a named device (device-profiles.md) and tells of the host's memory without one (bionic.c).
   - The name in brackets is the last 15 characters of the process name, as the runtime sets it.
   - Not there on a Mac (ENOENT, as before): `/proc/stat`, `uptime`, `loadavg` and `version`, which SELinux refuses an app on a device (there: EACCES;
-    in the Linux image the host's can be read), and, though a device has them, `maps` (native hooking libraries would patch code by it), `smaps`, `limits`, `io`, `fd`, `task` and other processes. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
+    in the Linux image the host's can be read), and, though a device has them, `maps` (native hooking libraries would patch code by it), `smaps`, `limits`, `io`, `fd` and other processes. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
   - The processors' files (Mac only; Linux has its own): `/sys/devices/system/cpu` goes the same way as `/proc` (`kernels` in `devicepaths.c`; issue 1045; why,
     native.md), from the same moment and with the same refusals. `possible`, `present`, `online`, `offline`, `kernel_max` and `cpuN/topology/` (one package,
     no hyperthreads) hold their text, as it never changes: they are written in `device-proc/sys` at the first look at one of them, so a launch that reads

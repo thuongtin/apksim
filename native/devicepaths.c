@@ -282,7 +282,8 @@ static char *const *fts_paths(char *const *argv, char **store, char (*bufs)[PATH
 // initializer included.
 //
 // The files, written afresh at each open: stat, status and comm of this process on both, and on a Mac statm, cmdline,
-// and /proc/meminfo (its figures are those at the process's start) and cpuinfo. Asking about one (stat, access, opendir)
+// and /proc/meminfo (its figures are those at the process's start) and cpuinfo; the same of the main thread, in task/PID,
+// which is the only thread listed on a Mac. Asking about one (stat, access, opendir)
 // reaches an empty file, as long as a device says they are. Nothing there can be written, made, renamed or deleted
 // (proc_refuses). Everything else under /proc is not found on a Mac, among it what a device refuses an app (/proc/stat,
 // uptime, loadavg: SELinux), and /proc/self/maps, which native hooking libraries would patch code by.
@@ -324,6 +325,9 @@ static int proc_file(const char *p) {
   if (!strncmp(f, "/proc/self/", 11)) r = f + 11;
   else if (!strncmp(f, me, n)) r = f + n;
   if (r) {
+    char task[32];  // the main thread's, which has the process's id
+    size_t tn = (size_t)snprintf(task, sizeof task, "task/%d/", (int)getpid());
+    if (!strncmp(r, task, tn)) r += tn;
     if (!strcmp(r, "stat")) return P_STAT;
     if (!strcmp(r, "status")) return P_STATUS;
     if (!strcmp(r, "comm")) return P_COMM;
@@ -441,6 +445,15 @@ static int proc_folder(void) {
     mkdir(d, 0755);
     for (size_t i = 0; i < sizeof OWN / sizeof OWN[0]; i++) {
       snprintf(f, sizeof f, "%s/%s", d, OWN[i]);
+      close(open(f, O_CREAT | O_WRONLY, 0444));
+    }
+    // The threads: the main one, whose files are the process's.
+    snprintf(f, sizeof f, "%s/task", d);
+    mkdir(f, 0755);
+    snprintf(f, sizeof f, "%s/task/%s", d, me);
+    mkdir(f, 0755);
+    for (size_t i = 0; i < sizeof OWN / sizeof OWN[0]; i++) {
+      snprintf(f, sizeof f, "%s/task/%s/%s", d, me, OWN[i]);
       close(open(f, O_CREAT | O_WRONLY, 0444));
     }
     if (realpath(proc_root, proc_root_real)) proc_root_real_len = strlen(proc_root_real);

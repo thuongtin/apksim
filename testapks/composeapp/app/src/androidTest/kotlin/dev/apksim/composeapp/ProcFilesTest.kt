@@ -128,6 +128,22 @@ class ProcFilesTest {
     assertTrue(File("/proc/self").list()!!.toList().containsAll(listOf("stat", "status", "cmdline")))
   }
 
+  /** Monitoring libraries go through the threads' folders. The main thread's has the process's id. */
+  @Test
+  fun theMainThreadHasItsFolder() {
+    for (path in listOf("/proc/self/task", "/proc/$pid/task")) {
+      val threads = File(path).list()
+      assertNotNull("$path cannot be listed", threads)
+      assertTrue("$path: ${threads!!.toList()}", "$pid" in threads)
+      assertTrue(File("$path/$pid").list()!!.toList().containsAll(listOf("stat", "status", "comm")))
+      val stat = File("$path/$pid/stat").readText()
+      assertTrue(stat, stat.startsWith("$pid ($comm) "))
+      assertEquals(comm, File("$path/$pid/comm").readText().trim())
+      assertThrows(IOException::class.java) { File("$path/$pid/apksim-probe").createNewFile() }
+      assertThrows(FileNotFoundException::class.java) { FileReader("$path/1/stat").close() }
+    }
+  }
+
   @Test
   fun theMachinesMemoryAndProcessorsCanBeRead() {
     val mem = File("/proc/meminfo").readLines().associate { it.substringBefore(':') to it.substringAfter(':').trim() }
