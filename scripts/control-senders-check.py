@@ -3,7 +3,7 @@
 
   control-senders-check.py             against a stand-in for the instance: no JVM, a few seconds
 
-data-slot-check.sh's `ctl` (bash's /dev/tcp), drive.py and ctl.py. instance.py's `stop` is in instance-check.py.
+data-slot-check.sh's `ctl` (bash's /dev/tcp), drive.py, ctl.py and both.py. instance.py's `stop` is in instance-check.py.
 """
 import os
 from pathlib import Path
@@ -113,6 +113,13 @@ def main():
     run = lambda *cmd, **env: subprocess.run([sys.executable, *map(str, cmd)], capture_output=True, text=True, timeout=60,
                                              env={**os.environ, **env})
     python(up, down, "drive.py", lambda port, *cmds: run(HERE / "drive.py", port, *cmds, APKSIM_DRIVE_TRIES="1"))
+    both = lambda *cmds: run(HERE / "both.py", up.port, "/nonexistent", *cmds)  # `sim` uses neither adb nor the folder
+    r = both("sim ping", "sim quit")
+    check("both.py: a quit is answered by the end of the connection",
+          r.returncode == 0 and "pong" in r.stdout and not r.stderr, r)
+    r = both("sim lost", "sim ping")
+    check("both.py: a command without an answer is an error and says so",
+          r.returncode == 1 and "no answer to `lost`" in r.stderr and "pong" not in r.stdout, r)
     with tempfile.TemporaryDirectory() as state:
         mine = Path(state) / "tmp" / str(os.getpid())  # an instance is a running PID with a control.port
         mine.mkdir(parents=True)

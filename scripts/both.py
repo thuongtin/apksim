@@ -14,11 +14,16 @@ f = s.makefile("rw")
 
 
 def sim(cmd):
-    f.write(cmd + "\n")
-    f.flush()
-    reply = f.readline()
-    if not reply:
-        sys.exit(f"both.py: no answer to `{cmd.split()[0]}` on 127.0.0.1:{port}: the instance closed the connection")
+    reply, why, quitting = "", "the instance closed the connection", False
+    try:
+        f.write(cmd + "\n")
+        f.flush()
+        quitting = cmd.split()[:1] == ["quit"]  # sent: hanging up is its answer
+        reply = f.readline()
+    except OSError as e:
+        why, quitting = str(e), quitting and not isinstance(e, socket.timeout)
+    if not reply and not quitting:
+        sys.exit(f"both.py: no answer to `{cmd.split()[0]}` on 127.0.0.1:{port}: {why}")
     return reply.strip()
 
 
