@@ -36,7 +36,41 @@ import Testing
         #expect(item.id == "galaxy-a56")
         #expect(item.models.map(\.id) == ["galaxy-a56", "samsung/a56x/SM-A566U1"])
         #expect(item.ids == ["galaxy-a56", "samsung/a56x/SM-A566U1"])
-        #expect(item.profile("samsung/a56x/SM-A566U1")?.name == "Galaxy A56 5G (SM-A566U1)")
+        // Each model is as well known, and as dense, as where it was read.
+        let own = try #require(item.profile("galaxy-a56")), other = try #require(item.profile("samsung/a56x/SM-A566U1"))
+        #expect((own.real?.model, own.real?.data, own.density) == ("SM-A566B", .preset, 2.625))
+        #expect((other.real?.model, other.real?.data, other.density) == ("SM-A566U1", .measured, 2.8125))
+        #expect(other.name == "Galaxy A56 5G (SM-A566U1)")
+        #expect(item.known(["samsung/a56x/SM-A566U1"]).data == .measured)
+        #expect(item.known(["samsung/a56x/SM-A566U1", "galaxy-a56"]).data == .preset)
+        #expect(item.known([]).data == .preset)
+    }
+
+    /// Looked for by a model code or a level that the preset does not have.
+    @Test func thePresetsDeviceAlone() throws {
+        var page = try DeviceAnswer.page(Self.sample("twins"))
+        page.devices.removeFirst()
+        page.total = 1
+        var results = DeviceResults()
+        results.add(page)
+        let item = try #require(results.items.first)
+        #expect(item.id(typed: "SM-A566U1") == "samsung/a56x")
+        let profile = try #require(item.profile(item.id))
+        #expect((profile.id, profile.real?.model, profile.real?.data) == ("samsung/a56x", "SM-A566U1", .measured))
+    }
+
+    /// apksim runs one only as its preset, and refuses the catalogue's other models of it.
+    @Test func aFoldingDeviceIsItsPreset() throws {
+        let fold = try #require(results("presets").items.first { $0.id == "galaxy-z-fold7" })
+        var row = try DeviceAnswer.page(Self.sample("twins")).devices[1]
+        (row.key, row.preset, row.models, row.form) = ("samsung/q7q", "galaxy-z-fold7", ["SM-F966B", "SM-F966U"], "tablet")
+        let item = DeviceItem(row)
+        #expect(item.refusal == "Máy gập: hãy dùng dòng Galaxy Z Fold7 mức Đủ nhất")
+        #expect(item.form == .fold)
+        var line = fold
+        line.take(item)
+        #expect(line == fold)
+        #expect(line.models.map(\.id) == ["galaxy-z-fold7"])
     }
 
     @Test func whatCannotRunSaysWhy() throws {

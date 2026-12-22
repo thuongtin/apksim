@@ -124,7 +124,8 @@ private struct DeviceLine: View {
     let toggle: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 11) {
+        let known = item.known(picked)
+        return HStack(spacing: 11) {
             Image(systemName: picked.isEmpty ? "circle" : "checkmark.circle.fill")
                 .font(.system(size: 17))
                 .foregroundStyle(picked.isEmpty ? Color.secondary : Color.accentColor)
@@ -138,13 +139,13 @@ private struct DeviceLine: View {
             Spacer(minLength: 8)
             if item.refusal == nil, item.models.count > 1 { models.frame(width: 150) }
             VStack(alignment: .trailing, spacing: 2) {
-                Text(verbatim: item.screen.map { "\($0.width) x \($0.height)" } ?? "").monospacedDigit()
-                Text(verbatim: item.screen.map { "\($0.dpi) dpi" } ?? "").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+                Text(verbatim: known.screen.map { "\($0.width) x \($0.height)" } ?? "").monospacedDigit()
+                Text(verbatim: known.screen.map { "\($0.dpi) dpi" } ?? "").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
             }
             .frame(width: 100, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.data?.title ?? "Máy của apksim")
-                Text(item.android17Assumed ? "Android 17: giả định" : "").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(known.data?.title ?? "Máy của apksim")
+                Text(known.android17Assumed ? "Android 17: giả định" : "").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             .frame(width: 155, alignment: .leading)
         }

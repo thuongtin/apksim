@@ -158,7 +158,7 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
         public var id: String
     }
 
-    /// What `--device` takes: a preset's name before the catalogue's.
+    /// What `--device` takes: the name of a preset, or the catalogue's of the device this line is about.
     public let id: String
     public let title: String
     public let maker: String
@@ -172,13 +172,21 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
     public let refusal: String?
     public private(set) var models: [Model]
     private let fingerprint: Bool
+    /// The preset that is this device, on the catalogue's own line of it.
+    let preset: String?
+    /// On a preset's line, the catalogue's (at most one): its other models are known from there, not from the preset.
+    private var catalogue: [DeviceItem] = []
 
     public init(_ row: DeviceRow) {
-        id = row.preset ?? row.key
+        id = row.key
+        preset = row.preset == row.key ? nil : row.preset
+        // Whichever of its names it is run by, a folding device is the preset, with the preset's model.
+        let folding = DeviceProfile.all.first { $0.id == row.preset && $0.form == .fold && $0.id != row.key }
         codename = row.codename ?? ""
         title = row.name ?? (codename.isEmpty ? row.key : codename)
         maker = row.manufacturer ?? row.brand
         form = switch row.form {
+        case _ where folding != nil: .fold
         case "foldable": .fold
         case "pc": .desktop
         default: DeviceProfile.Form(rawValue: row.form) ?? .phone
@@ -187,7 +195,8 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
         data = DeviceData(rawValue: row.data)
         android17Assumed = row.android17 == "assumed"
         fingerprint = row.fingerprint ?? false
-        refusal = !row.runnable ? Self.words(row.reason) : row.screen == nil ? "Không rõ kích thước màn hình" : nil
+        refusal = !row.runnable ? Self.words(row.reason) : row.screen == nil ? "Không rõ kích thước màn hình"
+            : folding.map { "Máy gập: hãy dùng dòng \($0.name) mức \(DeviceData.preset.title)" }
         // A preset is one model of its device; the others are run by the catalogue's name.
         models = row.models.map { Model(name: $0, id: row.key == row.preset ? row.key : "\(row.key)/\($0)") }
     }
@@ -195,11 +204,20 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
     public init(_ own: DeviceProfile) {
         (id, title, maker, codename, form) = (own.id, own.name, "", "", own.form)
         screen = .init(width: own.width, height: own.height, dpi: Int((own.density * 160).rounded()))
-        (data, android17Assumed, refusal, models, fingerprint) = (nil, false, nil, [], false)
+        (data, android17Assumed, refusal, models, fingerprint, preset) = (nil, false, nil, [], false, nil)
     }
 
     /// The catalogue has a preset's device too: they are one line, with the model codes of both.
-    mutating func take(_ other: DeviceItem) { models += other.models.filter { m in !models.contains { $0.name == m.name } } }
+    mutating func take(_ other: DeviceItem) {
+        guard other.refusal == nil else { return }
+        models += other.models.filter { m in !models.contains { $0.name == m.name } }
+        catalogue = [other]
+    }
+
+    /// What is known of `ids` of this line: another model than the preset's has the catalogue's screen and level.
+    public func known(_ ids: some Collection<String>) -> DeviceItem {
+        ids.isEmpty || ids.contains(id) ? self : catalogue.first ?? self
+    }
 
     /// Every id this line can be chosen as.
     public var ids: [String] { [id] + models.map(\.id).filter { $0 != id } }
@@ -221,10 +239,11 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
 
     /// The device as the library keeps it, or nil without a screen. `id` is one of `ids`, or as `show` gave it.
     public func profile(_ id: String) -> DeviceProfile? {
+        if id != self.id, let other = catalogue.first { return other.profile(id) }
         guard let screen else { return nil }
         // BRAND/DEVICE/MODEL, where MODEL may have a slash of its own.
         let parts = id.split(separator: "/", maxSplits: 2).map(String.init)
-        let model = parts.count == 3 ? parts[2] : models.count == 1 ? models[0].name : nil
+        let model = parts.count == 3 ? parts[2] : (models.first { $0.id == id } ?? (models.count == 1 ? models[0] : nil))?.name
         var profile = DeviceProfile(id, parts.count == 3 && parts[2] != title ? "\(title) (\(parts[2]))" : title, screen.width, screen.height,
                                     Double(screen.dpi) / 160, form)
         if let data {
@@ -285,8 +304,8 @@ public struct DeviceResults: Sendable {
 
     private mutating func merge(_ rows: ArraySlice<DeviceRow>) {
         for item in rows.map(DeviceItem.init) {
-            if let known = items.firstIndex(where: { $0.id == item.id }) {
-                items[known].take(item)
+            if let known = items.firstIndex(where: { $0.id == item.preset ?? item.id }) {
+                if item.preset != nil { items[known].take(item) }
                 total -= 1
             } else {
                 items.append(item)

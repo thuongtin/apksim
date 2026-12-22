@@ -20,10 +20,13 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   (4 starting at once, 40 running, 400 MB each with 16 GB left to the Mac), reading the events. `swift test` covers it.
 - `ApksimManager` is the window. The table is an `NSTableView` and the grid an `NSCollectionView`, for 1,000 rows.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
-  25,000 devices stay in apksim: the list is one search, 60 at a time, the next page when its end comes into view. A new
-  search waits 250 ms for the typing to stop and ends the command of the one before. `create` gets the preset's name when
-  the device has one, else its key, or `KEY/MODEL` for a model code chosen in the line's menu or typed whole. A device
-  that does not run is dimmed, says why, and cannot be chosen; the level of the data is said on each line.
+  25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
+  search waits 250 ms for the typing to stop and ends the command of the one before; until its answer is there, Return
+  chooses nothing. A preset and the catalogue's device that it is are one line when a search finds both: `create` gets
+  the preset's name, or `KEY/MODEL` for another model code, chosen in the line's menu or typed whole. Found alone, by a
+  model code or level that only the catalogue has, the device is run by its key. A folding one is its preset only, so
+  alone it is dimmed. A device that does not run is dimmed, says why, and cannot be chosen; the level of the data is said
+  on each line.
 - What the catalogue said of the chosen devices is kept in the preferences (`devices`), for the table, the details and
   the names. For an instance made elsewhere `devices show` is asked once (`Store.readDevices`).
 - An apksim without `devices`, or with another `format`, gets the list from before the catalogue and a line that says

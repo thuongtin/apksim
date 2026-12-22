@@ -155,7 +155,7 @@ struct BatchSheet: View {
             text: $deviceText, rows: items.map { .init(id: $0.id, title: $0.title) }, preselects: !deviceText.isEmpty,
             elsewhere: { highlighted = $0 }, opened: { pane = .devices },
             accept: { id in
-                guard let item = items.first(where: { $0.id == id }), item.refusal == nil else { return }
+                guard store.browser.isCurrent, let item = items.first(where: { $0.id == id }), item.refusal == nil else { return }
                 DevicePicker.toggle(item, item.id(typed: deviceText), &spec.deviceIDs, store)
                 deviceText = ""
             },
