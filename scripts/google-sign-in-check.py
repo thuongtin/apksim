@@ -176,7 +176,7 @@ class Instance:
 
     def accounts_file(self):
         slot = self.slot()
-        return slot.with_name(slot.name + ".device") / "google-accounts.json"
+        return slot.with_name(slot.name + ".device") / "apksim-google-accounts.json"
 
     def quit(self):
         self.send("quit")
@@ -248,7 +248,7 @@ def person(tmp, idp, who, other):
 
 def after(tmp, idp, i, who, other):
     """Once both have an account: apart, and what a new start remembers."""
-    i.configure(file=str(tmp / f"state/cache/data/dev.apksim.gsi/{other}-0.device/google-accounts.json"))
+    i.configure(file=str(tmp / f"state/cache/data/dev.apksim.gsi/{other}-0.device/apksim-google-accounts.json"))
     i.expect("READ", "^ERR FileNotFoundException.*not permitted")
     assert i.send("google-account list") == f"{who}@example.com"
     i.quit()
@@ -343,17 +343,22 @@ def failures(tmp, idp):
     # A flight recording's checkpoint copies the slot, without them.
     answer = i.send("rec checkpoint")
     copies = list((tmp / "state/tmp").glob("*/rec/cp-*/slot.device"))
-    assert copies and not [f for c in copies for f in c.glob("google-accounts*")], f"{answer}: {copies}"
+    assert copies and not [f for c in copies for f in c.glob("apksim-google-accounts*")], f"{answer}: {copies}"
     i.quit()
-    # --fresh forgets them in a launch without the option too, which may empty their file and not delete it.
+    # --fresh forgets them in a launch without the option too, which may not touch their file: it leaves a mark, and the
+    # next launch with the option deletes them, with what a launch that was killed as it wrote left.
     kept = i.accounts_file()
     assert "carol@" in kept.read_text()
-    i = Instance(tmp, "web-fresh", "web", "--fresh")
-    assert i.accounts_file() == kept and kept.read_text() == "", kept
-    i.expect("CREDMAN", NONE)
-    i.quit()
+    (kept.parent / (kept.name + "1.tmp")).write_text("cut short")
+    mark = kept.with_name("apksim-google-accounts.cleared")
+    for name in ("web-fresh", "web-fresh-again"):
+        i = Instance(tmp, name, "web", "--fresh")
+        assert i.accounts_file() == kept and "carol@" in kept.read_text() and mark.exists(), kept
+        i.expect("CREDMAN", NONE)
+        i.quit()
     i = Instance(tmp, "web-last", "web", "--google-sign-in", str(idp.config))
     assert i.send("google-account list") == "none"
+    assert not list(kept.parent.glob("apksim-google-accounts*")), list(kept.parent.iterdir())
     return i
 
 

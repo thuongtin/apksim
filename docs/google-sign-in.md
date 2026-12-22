@@ -68,7 +68,8 @@ Never commit this file, and never put a client of somebody else's app in it.
   browser tells the app that the person cancelled.
 - Accounts belong to the data slot, as the browser's cookies do: two instances can be two people. `silentSignIn` and
   auto-select use only the account of their own slot. Once the app signs out or clears the credential state, neither
-  signs in by itself until somebody has chosen an account again.
+  signs in by itself until somebody has chosen an account again. An app that names one of the slot's accounts
+  (`setAccountName`) gets that one without the chooser, signed out or not.
 - An app that asks only for accounts used before (`setFilterByAuthorizedAccounts(true)`) gets a chooser without "Add an
   account", and `NoCredentialException` (16 for One Tap) if somebody new comes back from Google's page. That person is
   not kept.
@@ -99,12 +100,15 @@ The control command `google-account` answers the chooser from a script: `status`
 
 ## Where the tokens are
 
-- The refresh token and profile are in `google-accounts.json` in the slot's device folder, readable by you only (0600).
-  It is left out of slot archives and flight recordings. ID tokens stay in memory. A test run (`--instrument`) writes nothing.
+- The refresh token and profile are in `apksim-google-accounts.json` in the slot's device folder, readable by you only (0600).
+  It is left out of slot archives, flight recordings and `crawl.py --keep-data`'s copies. ID tokens stay in memory. A test run (`--instrument`) writes nothing.
 - On macOS the sandbox closes that file to every launch without the option, and to one with it that uses a slot of
-  another name: it cannot be read, renamed, linked or copied, and no slot's device folder, nor a folder above it,
-  can be renamed or cloned. Slots of the same name of other packages stay readable. A `--fresh` launch may only empty
-  the file, which forgets the accounts.
+  another name: it cannot be read, written, deleted, renamed, linked or copied, and no slot's device folder, nor a
+  folder above it, can be renamed or cloned. A launch with the option can read the accounts of slots of the same name of
+  your other apps (each app's first slot is `default`). `--no-sandbox` and Linux have none of these limits.
+- `--fresh` with the option deletes the accounts. Without it, the launch may not touch the file, so it leaves a mark, and
+  the accounts are deleted the next time a launch of that slot with the option looks for them. Until then the token stays
+  on disk; `google-account remove EMAIL` first, or deleting the file yourself, removes it at once.
 - No token, code, secret or sign-in address goes to the log.
 - **The app shares a process with apksim.** An app you launch with this option could read the file you gave and its
   slot's accounts if it tried to. On a phone they are in another process. So use the option with apps you trust, which
@@ -157,7 +161,7 @@ Measured here, on a Mac:
 
 - `scripts/google-sign-in-check.py`: Google's unmodified libraries in `testapks/google-signin-fixture`, against a local provider
   with made-up people. Two instances with an account each, cancel, denial, another audience, wrong signatures, a forged
-  answer, refresh, restart, sign-out and revoke, a Maps build, and a launch without the option.
+  answer, refresh, restart, sign-out and revoke, `--fresh`, a Maps build, and a launch without the option.
 - Omnivore 0.230.0 (AGPL-3.0, its published release, whose button uses Credential Manager), with and without the option:
   "Continue with Google" gives the app's own message, "Failed to authenticate with Google.", and its other ways in keep
   working.

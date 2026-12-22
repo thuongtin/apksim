@@ -142,15 +142,18 @@ final class Storage {
     try (Stream<Path> all = Files.walk(dir)) {
       paths = all.filter(p -> !p.equals(dir) && !p.equals(dir.resolve(".lock"))).sorted(Comparator.reverseOrder()).toList();
     }
+    boolean kept = false;
     for (Path p : paths) {
       try {
         Files.delete(p);  // walking does not follow links, so a link is removed, not its target
       } catch (IOException e) {
-        // The launcher's sandbox lets no launch without --google-sign-in delete (so none renames) these, only empty them.
-        if (!p.equals(dir.resolve(SlotDevice.GOOGLE_ACCOUNTS))) throw e;
-        Files.newOutputStream(p, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, java.nio.file.LinkOption.NOFOLLOW_LINKS).close();
+        // The launcher's sandbox lets no launch without --google-sign-in touch these, so they are left with a mark for
+        // the next launch that may (GoogleAccounts).
+        if (!p.getParent().equals(dir) || !p.getFileName().toString().startsWith(SlotDevice.GOOGLE_ACCOUNTS)) throw e;
+        kept = true;
       }
     }
+    if (kept) Files.createFile(dir.resolve(SlotDevice.GOOGLE_ACCOUNTS_CLEARED));
   }
 
   /**

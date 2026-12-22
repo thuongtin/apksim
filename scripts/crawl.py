@@ -27,7 +27,7 @@ line of JSON per finished screen and level on stdout.
 """
 import xml.etree.ElementTree as ET
 import argparse, base64, concurrent.futures, difflib, hashlib, html, itertools, json, os, re, shlex, shutil, signal, subprocess, sys
-import fnmatch, sqlite3, struct, tempfile, threading, time, urllib.parse
+import fnmatch, glob, sqlite3, struct, tempfile, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import snapshot  # noqa: E402  (scripts/snapshot.py: instances, matrix axes, captures)
@@ -1470,6 +1470,8 @@ class KeptSlot:
         for s, d in ((self.source, dst), (self.source + ".device", dst + ".device")):
             if os.path.isdir(s):
                 copy_tree(s, d)
+        for f in glob.glob(glob.escape(dst + ".device") + "/apksim-google-accounts.*"):
+            os.remove(f)  # --google-sign-in's accounts stay in their own slot
         return ["--data-slots", name]
 
     def remove_one(self, i, gen=0):

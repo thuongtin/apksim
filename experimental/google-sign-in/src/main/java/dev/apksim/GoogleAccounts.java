@@ -1,6 +1,7 @@
 package dev.apksim;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -16,7 +17,7 @@ import org.json.JSONObject;
 
 /**
  * The accounts signed in to this instance's app, kept in the data slot's device folder ({@link SlotDevice}), so two
- * slots never share one and `--fresh` forgets them. Only the refresh token is kept, readable by the Mac's user alone; ID
+ * slots never share one and `--fresh` forgets them (at once, or at the next launch that may delete them). Only the refresh token is kept, readable by the Mac's user alone; ID
  * tokens stay in memory. A test run has no slot and keeps nothing.
  */
 final class GoogleAccounts {
@@ -40,11 +41,11 @@ final class GoogleAccounts {
   GoogleAccounts(Path folder, String client) {
     this.client = client;
     file = folder == null ? null : folder.resolve(FILE);
-    if (file == null || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
+    if (file == null) return;
     try {
-      String text = Files.readString(file);
-      if (text.isEmpty()) return;  // emptied by a --fresh launch without the option, which may not delete it
-      JSONObject j = new JSONObject(text);
+      sweep(folder);
+      if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
+      JSONObject j = new JSONObject(Files.readString(file));
       if (!client.equals(j.optString("client"))) {
         System.err.println("[apksim] google sign-in: this slot's accounts are another OAuth client's; sign in again");
         return;
@@ -60,6 +61,20 @@ final class GoogleAccounts {
       accounts.clear();
       System.err.println("[apksim] google sign-in: cannot read this slot's accounts (" + e.getClass().getSimpleName() + "); sign in again");
     }
+  }
+
+  /**
+   * Deletes what a launch that ended while it wrote left behind, and after a {@code --fresh} launch without the option
+   * the accounts, which that one may not delete ({@link Storage#clearDataDir}). Its mark goes last, so a sweep cut short
+   * is done again.
+   */
+  private static void sweep(Path folder) throws IOException {
+    Path mark = folder.resolve(SlotDevice.GOOGLE_ACCOUNTS_CLEARED);
+    boolean cleared = Files.exists(mark, LinkOption.NOFOLLOW_LINKS);
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, FILE + "*")) {
+      for (Path p : files) if (cleared || !p.getFileName().toString().equals(FILE)) Files.delete(p);
+    }
+    if (cleared) Files.delete(mark);
   }
 
   private static String text(JSONObject o, String key) {

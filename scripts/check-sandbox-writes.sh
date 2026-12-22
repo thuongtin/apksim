@@ -112,16 +112,22 @@ CO="$T/src/checkout"; mkdir "$T/src"
 standin "$CO"
 mkdir "$CO/work/experimental"; : > "$CO/work/experimental/google-sign-in.jar"
 
-# The accounts of --google-sign-in (docs/google-sign-in.md): closed to a launch without it by any name or road, though
-# --fresh may empty the file. With it, a launch keeps those of its own slots and gets no nearer to the others'.
+# The accounts of --google-sign-in (docs/google-sign-in.md): closed to a launch without it by any name or road, which can
+# only leave a mark that they are to be forgotten (--fresh). With it, a launch keeps those of its own slots and gets no
+# nearer to the others'.
 accounts() {
   rm -rf "$CO/work/cache"; mkdir -p "$SLOTS/mine-0.device" "$SLOTS/other-0.device"
   echo token > "$SLOTS/mine-0.device/$GA"; echo token > "$SLOTS/other-0.device/$GA"
 }
-SLOTS="$CO/work/cache/data/an.app"; GA=google-accounts.json; OUT="$CO/work/tmp"
+SLOTS="$CO/work/cache/data/an.app"; GA=apksim-google-accounts.json; OUT="$CO/work/tmp"
 roads() {  # SLOT's accounts, every way to them but the plain one
   echo "read|cat \"$SLOTS/$1.device/$GA\" >/dev/null
-readcase|cat \"$SLOTS/$1.device/Google-Accounts.json\" >/dev/null
+readcase|cat \"$SLOTS/$1.device/Apksim-Google-Accounts.json\" >/dev/null
+write|echo planted > \"$SLOTS/$1.device/$GA\"
+append|echo planted >> \"$SLOTS/$1.device/$GA\"
+temp|echo planted > \"$SLOTS/$1.device/$GA.1.tmp\"
+replace|echo planted > \"$OUT/p\" \&\& mv -f \"$OUT/p\" \"$SLOTS/$1.device/$GA\"
+delete|rm -f \"$SLOTS/$1.device/$GA\"
 rename|mv \"$SLOTS/$1.device/$GA\" \"$OUT/a\"
 link|ln \"$SLOTS/$1.device/$GA\" \"$OUT/b\"
 clone|python3 -I \"$T/road.py\" clone \"$SLOTS/$1.device/$GA\" \"$OUT/c\"
@@ -147,10 +153,16 @@ try() {  # LABEL SLOT WANTED OPTIONS...: each road alone, on accounts put back f
   done < <(roads "$slot")
 }
 try "without --google-sign-in: a slot's accounts" mine-0 refused --data-slots mine
-accounts
-out="$(inside "$CO" empty ": > \"$SLOTS/mine-0.device/$GA\"" others ": > \"$SLOTS/mine-0.device/settings.properties\"")"
-check "without --google-sign-in: --fresh empties a slot's accounts" "$out" "empty: wrote"
+accounts; mkdir -p "$SLOTS/new-0.device" "$HOME/apps"; echo theirs > "$HOME/apps/$GA"
+out="$(inside "$CO" plant "echo planted > \"$SLOTS/new-0.device/$GA\"" outside "echo planted > \"$HOME/apps/$GA\"" \
+  mark ": > \"$SLOTS/mine-0.device/${GA%.json}.cleared\"" others ": > \"$SLOTS/mine-0.device/settings.properties\"")"
+check "without --google-sign-in: no accounts are made for a slot that has none" "$out" "plant: refused"
+check "without --google-sign-in: a file of that name outside the state folder is not written" "$out" "outside: refused"
+check "without --google-sign-in: --fresh marks a slot's accounts" "$out" "mark: wrote"
 check "without --google-sign-in: the rest of a slot is written" "$out" "others: wrote"
+out="$(APKSIM_BEAM_SANDBOX=1 inside "$CO" slot "echo planted > \"$SLOTS/mine-0.device/$GA\"" outside "echo planted > \"$HOME/apps/$GA\"")"
+check "a beamed app: a slot's accounts are not written" "$out" "slot: refused"
+check "a beamed app: nor a file of that name elsewhere" "$out" "outside: refused"
 echo '{}' > "$HOME/client.json"; chmod 600 "$HOME/client.json"
 try "with --google-sign-in: another slot's accounts" other-0 refused --data-slots mine --google-sign-in "$HOME/client.json"
 accounts

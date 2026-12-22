@@ -1188,7 +1188,7 @@ final class FlightRecorder {
     try (DirectoryStream<Path> children = Files.newDirectoryStream(from)) {
       for (Path p : children) {
         String name = p.getFileName().toString();
-        if (!name.startsWith(SlotDevice.GOOGLE_ACCOUNTS)) cloneTree(p, to.resolve(name), List.of(), notes);
+        if (!name.startsWith(SlotDevice.GOOGLE_PREFIX)) cloneTree(p, to.resolve(name), List.of(), notes);
       }
     }
   }

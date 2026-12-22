@@ -10,25 +10,29 @@
     give the app the ID token Google issued to the client in FILE. Its signature, issuer, audience, time, nonce and
     domain are checked first. Nothing makes up a token, or claims to be another app, signature or client.
   - An app that asks for tokens of another client gets status 10 or `NoCredentialException`, and the log says why.
-  - An account is chosen without asking only while it is the one signed in. Two instances keep their accounts apart.
+  - An account is chosen without asking only while it is the one signed in, or when the app names it
+    (`setAccountName`). Two instances of an app keep their accounts apart.
   - Cancel, busy, network and refusal each answer with the API's own code. A bind to any other Play service fails.
-  - The accounts file (`google-accounts.json` in the slot's device folder) has mode 0600. It is not in a slot archive or
-    a flight recorder checkpoint. An app launched without the option, or with it on another slot, cannot read, rename or
-    delete it, nor move or clone a folder above it. `--fresh` empties it.
+  - The accounts file (`apksim-google-accounts.json` in the slot's device folder) has mode 0600. It is not in a slot
+    archive, a flight recorder checkpoint or a crawl's copy of a slot. In the macOS sandbox an app launched without the
+    option, or with it on a slot of another name, cannot read, write, rename or delete it, nor move or clone a folder
+    above it. Slots of the same name of other packages are open to a launch with the option.
+  - `--fresh` forgets the accounts: at once with the option, else when a launch with the option next asks for them.
   - No token, code, secret or sign-in address goes to the log.
 - Touches:
   - Upstream files changed:
-    - `apksim`: the option, and the sandbox profile's rules for `google-accounts.json` and the folders above it
+    - `apksim`: the option, and the sandbox profile's rules for `apksim-google-accounts.json` and the folders above it
     - `runtime/src/main/java/dev/apksim/ActivityResults.java`: a sign-in started for a result, and `forgetPending`
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`: the `google-account` command
     - `runtime/src/main/java/dev/apksim/ExternalBinders.java`: `refuseOthers`, and what `bind` returns with no entry
     - `runtime/src/main/java/dev/apksim/FlightRecorder.java`: `cloneDevice` leaves the accounts out of a checkpoint
     - `runtime/src/main/java/dev/apksim/SimRunner.java`: the reset of the pilot between tests
-    - `runtime/src/main/java/dev/apksim/SlotDevice.java`: the accounts file's name
-    - `runtime/src/main/java/dev/apksim/Storage.java`: clearing a slot empties the accounts it may not delete
+    - `runtime/src/main/java/dev/apksim/SlotDevice.java`: the names of the accounts file and of the mark that clears it
+    - `runtime/src/main/java/dev/apksim/Storage.java`: clearing a slot marks the accounts it may not delete
     - `runtime/src/main/java/dev/apksim/TestActivities.java`: where the pilot is installed
     - `runtime/src/main/java/dev/apksim/net/Net.java`: `replaying`
     - `runtime/src/main/java/dev/apksim/serve/SlotPack.java`: leaves the accounts out of an archive
+    - `scripts/crawl.py`: `--keep-data` leaves the accounts out of its copies
     - `scripts/check-sandbox-writes.sh`: the accounts file and the folders above it are closed to the app
     - `scripts/launch-options.tsv`: the option
     - `scripts/subsystem-audit.py`: the `play-services` row
@@ -51,17 +55,18 @@
     - `testapks/google-signin-fixture`: an app with Google's own client libraries, and a local OpenID provider
     - `docs/google-sign-in.md`
 - Proof: on a Mac, after `scripts/build.sh`, `scripts/build-native.sh`, `scripts/train.sh` and
-  `./apksim browser install`. The first says "107 answers as expected"; nothing in it reaches Google:
+  `./apksim browser install`. The first says "108 answers as expected"; nothing in it reaches Google:
 
   ```bash
   python3 scripts/google-sign-in-check.py
   scripts/check-sandbox-writes.sh
   scripts/external-binders-check.sh
   ```
-- On upstream sync: in the launcher keep the `google-accounts.json` rules after the rule that allows the state folder,
-  and keep an allow naming the same operation as the deny it undoes. A new way upstream copies, packs or clears a slot
-  (`rg -n '\.device' runtime/src apksim scripts`) must leave the accounts out. `SafeParcels` and `GmsSignInBinders`
-  follow the wire format of the client libraries in the fixture, so a newer library needs the proof again. Drop this
-  change when upstream signs in with the user's own client and the first proof passes on it.
+- On upstream sync: in the launcher keep the `apksim-google-accounts.json` rules after the rule that allows the state
+  folder, keep an allow naming the same operation as the deny it undoes, and allow none by the file's name alone. A new
+  way upstream copies, packs or clears a slot (`rg -n '\.device' runtime/src apksim scripts`) must leave the accounts
+  out. `SafeParcels` and `GmsSignInBinders` follow the wire format of the client libraries in the fixture, so a newer
+  library needs the proof again. Drop this change when upstream signs in with the user's own client and the first proof
+  passes on it.
 - Depends on: `credential-manager-answers.md` (the answers without a provider), `instance-browser.md` (Google's page
   opens in the instance's browser)

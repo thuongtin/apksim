@@ -41,10 +41,17 @@ import org.robolectric.util.ReflectionHelpers;
 final class SlotDevice {
   private static final String SETTINGS = "settings.properties";
   /**
-   * The accounts of {@code --google-sign-in} (experimental/google-sign-in). Its name is also in SlotPack, which leaves it
-   * out, and in the launcher's sandbox, which lets no launch without the option read one.
+   * The files of {@code --google-sign-in} (experimental/google-sign-in) start with this. It is also in SlotPack and
+   * scripts/crawl.py, which leave them out of a slot's copy.
    */
-  static final String GOOGLE_ACCOUNTS = "google-accounts.json";
+  static final String GOOGLE_PREFIX = "apksim-google-accounts.";
+  /**
+   * The accounts. The launcher's sandbox lets no launch without the option read or write a file of this name, in any
+   * folder, so it is one no app would use.
+   */
+  static final String GOOGLE_ACCOUNTS = GOOGLE_PREFIX + "json";
+  /** Left by a {@code --fresh} launch that may not delete the accounts: the next launch that may, does so first. */
+  static final String GOOGLE_ACCOUNTS_CLEARED = GOOGLE_PREFIX + "cleared";
   /** Keys that the device controls own. */
   private static final Set<String> NOT_KEPT =
       Set.of("global/animator_duration_scale", "system/font_scale", "global/bluetooth_on");
