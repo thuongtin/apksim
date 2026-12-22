@@ -392,6 +392,7 @@ static const char *memoryNames(void) {
   CHECK(prctl(SET_VMA, ANON_NAME, p, page, "[no brackets]") == -1 && errno == EINVAL);
   CHECK(prctl(SET_VMA, ANON_NAME, p, page, "one\nline") == -1 && errno == EINVAL);
   CHECK(prctl(SET_VMA, ANON_NAME, p, (size_t)-1, "past the end") == -1 && errno == EINVAL);
+  errno = 0;  // EINVAL is left from the line above
   CHECK(prctl(SET_VMA, 1, p, page, "another request") == -1 && errno == EINVAL);
   CHECK(RAW(__NR_prctl, SET_VMA, ANON_NAME, p, page, "raw") == 0 && RAW(__NR_prctl, SET_VMA, ANON_NAME, p + 1, page, "raw") == -EINVAL);
   p[0] = p[page] = 1;  // still ours to use
