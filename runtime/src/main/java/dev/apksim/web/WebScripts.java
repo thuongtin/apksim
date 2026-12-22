@@ -123,8 +123,9 @@ final class WebScripts {
           return r;
         };
         window.apksimSelected = cut => {
-          const e = document.activeElement;
-          if (e && e.type === 'password') return '';
+          let e = document.activeElement;
+          while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+          if (e && (e.type === 'password' || /^I?FRAME$/.test(e.tagName)) || window !== top && !document.hasFocus()) return '';
           const v = e && /^(INPUT|TEXTAREA)$/.test(e.tagName) && e.selectionStart !== null;
           const s = v ? e.value.slice(e.selectionStart, e.selectionEnd) : String(getSelection());
           if (cut && s && typed(e)) document.execCommand('delete');

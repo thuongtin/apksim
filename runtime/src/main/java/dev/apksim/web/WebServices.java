@@ -223,7 +223,7 @@ final class WebServices {
     try {
       new AlertDialog.Builder(page.context()).setSingleChoiceItems(labels, said.optInt("x"), (d, i) -> {
         if (options.optJSONArray(i).optBoolean(1)) return;
-        page.evaluateEverywhere("apksimPick(" + JSONObject.quote(frame) + "," + i + ")");
+        page.evaluateEverywhere("apksimPick(" + JSONObject.quote(frame) + "," + i + ")", null);
         d.dismiss();
       }).show();
     } catch (RuntimeException e) {

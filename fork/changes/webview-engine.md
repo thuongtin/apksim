@@ -17,6 +17,7 @@
     the same address. The headers of a `loadUrl` go with its address, `Referer` with the one load.
   - `CookieManager` and the pages share one store. It is apart from the store of the instance's browser window, and both
     are apart from other instances'. Cookies and web storage outlive a restart; `--fresh` clears them.
+    An app sees the partitioned cookies of the address's own site, not those the host has in other sites' pages.
     `removeSessionCookies` leaves the other cookies, and what pages set meanwhile, alone.
   - `WebStorage` clears the storage of frames too, also when no WebView is left to do it: the next page does it first.
     What an open page stores after that goes with the next clearing. `clearCache` works through a view without a page.

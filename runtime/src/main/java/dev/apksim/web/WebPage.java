@@ -560,8 +560,6 @@ final class WebPage implements WebEngine.Target {
   }
 
   void loadDataWithBaseURL(String base, String data, String mime, String encoding, String historyUrl) {
-    String d = data == null ? "" : data;
-    if ("base64".equals(encoding)) d = new String(Base64.getMimeDecoder().decode(d), StandardCharsets.UTF_8);
     String type = mime == null || mime.isEmpty() ? "text/html" : mime;
     String shown = historyUrl == null || historyUrl.isEmpty() ? "about:blank" : historyUrl;
     String scheme = base == null ? "" : scheme(base);
@@ -569,7 +567,8 @@ final class WebPage implements WebEngine.Target {
       loadData(data, mime, encoding);
       return;
     }
-    byte[] page = d.getBytes(StandardCharsets.UTF_8);
+    // For any other base the text is the page as it is, whatever ENCODING says: so Android has it.
+    byte[] page = (data == null ? "" : data).getBytes(StandardCharsets.UTF_8);
     Load l;
     if (scheme.equals("http") || scheme.equals("https") || scheme.equals("file")) {
       l = new Load(base, Map.of());
@@ -1364,6 +1363,10 @@ final class WebPage implements WebEngine.Target {
     JSONObject p = json("expression", js, "returnByValue", true);
     Integer context = isolated;
     if (own && context != null) p = json("expression", js, "returnByValue", true, "contextId", context);
+    evaluate(p, done);
+  }
+
+  private void evaluate(JSONObject p, Consumer<Object> done) {
     send("Runtime.evaluate", p, done == null ? null : (r, error) -> {
       JSONObject v = r == null ? null : r.optJSONObject("result");
       done.accept(v == null ? null : v.opt("value"));
@@ -1371,8 +1374,8 @@ final class WebPage implements WebEngine.Target {
   }
 
   /** In our world of every frame. */
-  void evaluateEverywhere(String js) {
-    for (int w : worlds) send("Runtime.evaluate", "expression", js, "contextId", w);
+  void evaluateEverywhere(String js, Consumer<Object> done) {
+    for (int w : worlds) evaluate(json("expression", js, "returnByValue", true, "contextId", w), done);
   }
 
   private void console(String method, JSONObject p) {

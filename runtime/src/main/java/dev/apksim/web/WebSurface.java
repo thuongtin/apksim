@@ -565,7 +565,8 @@ final class WebSurface {
       if (d != null && d.getItemCount() > 0) insert(d.getItemAt(0).coerceToText(view.getContext()).toString());
       return;
     }
-    page.evaluate("apksimSelected(" + (keyCode == KeyEvent.KEYCODE_X) + ")", true, v -> {
+    // Every frame is asked, and the one with the focus answers.
+    page.evaluateEverywhere("apksimSelected(" + (keyCode == KeyEvent.KEYCODE_X) + ")", v -> {
       if (v instanceof String s && !s.isEmpty()) page.post(() -> c.setPrimaryClip(ClipData.newPlainText(null, s)));
     });
   }

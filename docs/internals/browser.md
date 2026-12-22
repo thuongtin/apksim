@@ -155,13 +155,17 @@ What had to be found out, each held by `scripts/webview-check.sh`:
   answer to a request for `http://apksim.invalid/N`, with a CSP `sandbox` that gives it the origin of a `data:` page, none.
 - **Extra headers stay with the address** (`WebPage.extra`), for a reload, history and a link to it, until a load of it
   brings others or none; `Referer` goes with the one load. So does Chromium's `AwContents`.
+- **Every frame is asked for what Copy and Cut take**, and the one with the focus answers (`apksimSelected`): the frames' scripts
+  are apart, and only the main one was asked. A cross-site frame is in the page's process, so its script is in the same session.
 - **The picture** is the protocol's screencast at the view's own pixels, acknowledged after the main thread took it; JPEG
   while large pictures come often, else PNG. Text at 822x1782: 60 fps either way; a page of noise: 35 fps as PNG, 60 as JPEG.
   Touch goes to the engine, which scrolls and flings; the view's scroll position is the one in the picture.
 
 **Cookies and storage.** Between runs the app's cookie file is the truth (`ShadowSimCookieManager`), so *clear data*, a copied
 slot and a slot from before there was an engine are right; `WebCookies` fills the engine's store at its start, and while it runs
-`CookieManager` asks the engine. `localStorage` and IndexedDB are in the profile, `STATE/browser/PACKAGE/SLOT/ID/webview`.
+`CookieManager` asks the engine. A partitioned cookie is kept under the site of the page around it: `getCookie` gives the ones of the
+address's own site only and `setCookie` with `Partitioned` stores there, as Chromium's `android_webview/browser/cookie_manager.cc`
+does (the engine lists those of every site, and they were all given). `localStorage` and IndexedDB are in the profile, `STATE/browser/PACKAGE/SLOT/ID/webview`.
 A marker in the app's own data (`app_webview/apksim`) says whether they still belong to it: with the marker gone, what
 `SLOT.device/webview-storage` lists is cleared before the first page. That file has storage keys and not origins, because Chromium
 keeps a frame's storage apart in every site it is embedded in and clears it only by that key (`Storage.getStorageKeyForFrame`,

@@ -4,6 +4,7 @@ import android.app.Application;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
+import apksim.relocated.com.google.common.net.InternetDomainName;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -100,7 +101,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       final boolean httpOnly;
       final long expiresAt; // SESSION for session cookies, else epoch millis
       final String sameSite; // Strict, Lax, None or "" (not said)
-      final String partition; // the engine's partitionKey as JSON, or ""
+      final String partition; // the engine's partitionKey as JSON (partition()), or ""
 
       Cookie(String name, String value, String domain, boolean hostOnly, String path,
           boolean secure, boolean httpOnly, long expiresAt, String sameSite, String partition) {
@@ -145,6 +146,30 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       }
     }
 
+    /** A partition key as the engine says it, always written alike: two of them are the same as text. */
+    private static String partition(String topLevelSite, boolean crossSiteAncestor) {
+      try {
+        return new JSONObject().put("topLevelSite", topLevelSite).put("hasCrossSiteAncestor", crossSiteAncestor).toString();
+      } catch (JSONException e) {
+        throw new IllegalArgumentException(e);
+      }
+    }
+
+    /** The partition of a page of U's own site, the one an app reads and writes, as Chromium's cookie_manager.cc has it. */
+    private static String ownPartition(ParsedUrl u) {
+      String site = u.host;
+      try {
+        InternetDomainName n = InternetDomainName.from(u.host);
+        if (n.isUnderPublicSuffix()) site = n.topPrivateDomain().toString();
+        else if (!n.hasPublicSuffix() && n.parts().size() > 1) {  // a last part nobody runs is a suffix too
+          site = String.join(".", n.parts().subList(n.parts().size() - 2, n.parts().size()));
+        }
+      } catch (IllegalArgumentException e) {
+        // an address: its own site
+      }
+      return partition(u.scheme.toLowerCase(Locale.ROOT) + "://" + site, false);
+    }
+
     private static JSONArray toEngine(List<Cookie> cookies) {
       JSONArray out = new JSONArray();
       for (Cookie c : cookies) {
@@ -178,7 +203,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         now.add(new Cookie(o.optString("name"), o.optString("value"), domain.startsWith(".") ? domain.substring(1) : domain,
             !domain.startsWith("."), o.optString("path", "/"), o.optBoolean("secure"), o.optBoolean("httpOnly"),
             o.optBoolean("session") ? SESSION : (long) (o.optDouble("expires") * 1000), o.optString("sameSite"),
-            partition == null ? "" : partition.toString()));
+            partition == null ? "" : partition(partition.optString("topLevelSite"), partition.optBoolean("hasCrossSiteAncestor"))));
       }
       synchronized (store) {
         store.clear();
@@ -248,6 +273,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       long maxAgeExpires = SESSION;
       long expiresAttr = SESSION;
       String sameSite = "";
+      boolean partitioned = false;
 
       for (int i = 1; i < parts.length; i++) {
         String attr = parts[i].trim();
@@ -270,6 +296,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
             default -> "";
           };
           case "httponly" -> httpOnly = true;
+          case "partitioned" -> partitioned = true;
           case "max-age" -> {
             Long secs = parseMaxAge(attrVal);
             if (secs != null) {
@@ -290,6 +317,8 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         }
       }
 
+      if (partitioned && !secure) return false;
+
       String domain;
       boolean hostOnly;
       if (domainAttr != null) {
@@ -305,11 +334,13 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
 
       String path = pathAttr != null ? pathAttr : defaultPath(u.path);
       long expiresAt = hasMaxAge ? maxAgeExpires : expiresAttr;
-      Cookie cookie = new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, expiresAt, sameSite, "");
+      Cookie cookie = new Cookie(name, value, domain, hostOnly, path, secure, httpOnly, expiresAt, sameSite,
+          partitioned ? ownPartition(u) : "");
 
       synchronized (store) {
         purgeExpiredLocked(now);
-        store.removeIf(c -> c.name.equals(cookie.name) && c.domain.equals(cookie.domain) && c.path.equals(cookie.path));
+        store.removeIf(c -> c.name.equals(cookie.name) && c.domain.equals(cookie.domain) && c.path.equals(cookie.path)
+            && c.partition.equals(cookie.partition));
         if (!cookie.isExpired(now)) {
           store.add(cookie);
         }
@@ -333,12 +364,17 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       boolean isHttps = "https".equalsIgnoreCase(u.scheme);
       long now = System.currentTimeMillis();
       List<Cookie> matched = new ArrayList<>();
+      String own = null;
       synchronized (store) {
         purgeExpiredLocked(now);
         for (Cookie c : store) {
           if (c.secure && !isHttps) continue;
           if (c.hostOnly ? !u.host.equals(c.domain) : !domainMatches(u.host, c.domain)) continue;
           if (!pathMatches(u.path, c.path)) continue;
+          if (!c.partition.isEmpty()) {
+            if (own == null) own = ownPartition(u);
+            if (!c.partition.equals(own)) continue;  // what the host has in other sites' pages
+          }
           matched.add(c);
         }
       }

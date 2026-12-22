@@ -49,6 +49,13 @@ PAGES = {
     "/holder": "<title>Holder</title><script>onmessage = e => App.note('frame ' + e.data)</script>"
                "<body><script>document.body.append(Object.assign(document.createElement('iframe'), {src: decodeURIComponent(location.search.slice(1)) + '/inner'}))</script>",
     "/inner": "<script>const old = localStorage.getItem('k') || 'none'; localStorage.setItem('k', 'kept'); parent.postMessage(old, '*')</script>",
+    "/field": "<style>*{margin:0;border:0;padding:0}input{display:block;width:100%;height:80px}</style><input id=f><script>"
+              "f.value = 'in ' + location.search.slice(1); f.oninput = () => App.note('field=' + f.value)</script>",
+    "/fields": "<title>Fields</title><style>iframe,#shade{display:block;width:300px;height:80px;border:0}</style>"
+               "<iframe id=near src=/field?near></iframe><div id=shade></div><script>"
+               "document.body.append(Object.assign(document.createElement('iframe'), {id: 'far', src: decodeURIComponent(location.search.slice(1)) + '/field?far'}));"
+               "const i = document.createElement('input'); i.value = 'in shade'; i.style = 'width:300px;height:80px';"
+               "i.oninput = () => App.note('field=' + i.value); shade.attachShadow({mode: 'open'}).append(i)</script>",
     "/shelf": "<title>Shelf</title><script>document.write(`<script src='/book${location.search}'><\\/script>`)</script>",
     "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
@@ -93,7 +100,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif u.path == "/embeds":
             self.answer(200, HEAD + f"<title>Embeds</title><img src='{urllib.parse.unquote(u.query)}/third'>")
         elif u.path == "/third":
-            self.answer(200, "", Content_Type="image/png", Set_Cookie="third=1; SameSite=None; Secure; Path=/")
+            self.answer(200, "", Content_Type="image/png", Set_Cookie=["third=1; SameSite=None; Secure; Path=/", "apart=1; SameSite=None; Secure; Path=/; Partitioned"])
         elif u.path == "/book":
             self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
         elif u.path == "/post":
@@ -175,6 +182,9 @@ def loading(a, base, tls):
     assert "title Data" in a.finished()
     a.web("base", base + "/base/page.html", "<title>B</title><script>document.title = location.pathname + ' ' + origin</script>")
     assert f"title /base/page.html {base}" in a.finished()
+    a.web("base64", base + "/base64", "PHRpdGxlPg==")  # left as it is, whatever the app says of it: only a data: base is decoded
+    a.finished()
+    same(a.script("document.body.textContent"), "PHRpdGxlPg==")
     a.load("file:///android_asset/page.html")
     same(a.script("getComputedStyle(document.getElementById('p')).color"), "rgb(1, 2, 3)")
     print("PASS loading: callbacks in order, the picture, headers, POST, data, a base address, assets")
@@ -377,6 +387,18 @@ def touching(a, base):
     a.wait(r"FIX note u=chosen.txt from the app\n")
     time.sleep(0.3)  # the picture of it
     print("PASS touch, fling, scrollTo, the picture at the scroll position, typing, delete, Enter, a list, a file")
+    a.load(f"{base}/fields?{urllib.parse.quote(base.replace('127.0.0.1', 'localhost'), safe='')}")
+    for id in ("near", "shade", "far"):  # a frame of the same site, a shadow tree, a frame of another site
+        a.tap_on(id)
+        time.sleep(0.3)
+        a.send("key A 1 ctrl")
+        a.send("key C 1 ctrl")
+        bc.until(lambda: "in " + id in a.send("clipboard"))
+        a.send("clipboard set none")
+        a.send("key X 1 ctrl")
+        a.wait(r"FIX note field=\n")
+        bc.until(lambda: "in " + id in a.send("clipboard"))
+    print("PASS copy and cut: in the field that has the focus, in a frame and a shadow tree too")
 
 
 def framed(a, base):
@@ -479,6 +501,17 @@ def cookie_rules(base, tls):
         c.load(f"{base}/embeds?{tls}")
         c.web("cookies", tls)
         c.wait(rf"FIX cookies {there}\n")
+    # "apart" is the engine's, under the site of the page around it: a page of its own site has another one, or none.
+    c.load(f"{base}/embeds?{tls}")
+    assert "apart=1" in [h for h in Site.hits if h[0] == "/third"][-1][2]["Cookie"], "no partitioned cookie to tell apart"
+    for on, cookie, got in ((base, "own=1; Partitioned", "false after=1; mine=1"), (tls, "apart=2; Path=/; Secure; Partitioned", "true third=1; apart=2"),
+                            (tls, "apart=3; Path=/; Secure", "true third=1; apart=2; apart=3"),
+                            (tls, "apart=; Path=/; Secure; Partitioned; Max-Age=0", "true third=1; apart=3")):
+        c.web("setcookie", on, cookie)
+        said = c.wait(r"FIX setcookie (.*)\n")[1]
+        same(sorted(re.split("; | ", said)), sorted(re.split("; | ", got)))
+    c.load(f"{base}/embeds?{tls}")
+    assert "apart=1" in [h for h in Site.hits if h[0] == "/third"][-1][2]["Cookie"], "the app's cookie took the other site's"
     print("PASS cookies: the same rules before a page and behind it, other sites' only when asked for")
     c.web("dialogs")
     c.wait(r"FIX dialogs\n")

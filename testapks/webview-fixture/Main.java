@@ -79,6 +79,7 @@ public class Main extends Activity {
       case "post": web.postUrl(a, b.getBytes()); break;
       case "data": web.loadData(b, a, null); break;
       case "base": web.loadDataWithBaseURL(a, b, "text/html", "utf-8", null); break;
+      case "base64": web.loadDataWithBaseURL(a, b, "text/html", "base64", null); break;
       case "twice":  // the same address, before the first is there
         web.loadDataWithBaseURL(a, "<title>First</title>", "text/html", "utf-8", null);
         web.loadDataWithBaseURL(a, b, "text/html", "utf-8", null);
