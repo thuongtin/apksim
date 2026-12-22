@@ -9,7 +9,8 @@ and reads its JSON lines, and runs `create --json`, `inspect`, `set`, `start`, `
 the window agree, quitting the manager leaves the instances running, and the `snapshot` line brings them back when it
 opens again. What the app keeps for itself is in its preferences: empty categories, saved filters, the layout.
 They are under its bundle id, `com.thuongtin.apksim.manager`. It was `dev.apksim.manager`: the first launch under the
-new id copies the settings the new one lacks (`EarlierSettings`) and leaves the old ones where they are.
+new id copies the settings the new one lacks (`EarlierSettings`) and leaves the old ones where they are. It happens in
+`Options.defaults`, through which every setting is read, so it comes before the first one is.
 
 **The icon is code**: `build-app.sh` runs `make-icon.swift`, which draws every size of `AppIcon.icns`. Up to 32 pixels it
 is another drawing, screens only, on whole pixels. `swift manager/scripts/make-icon.swift OUT.icns FOLDER` also writes

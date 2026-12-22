@@ -16,7 +16,13 @@ import SwiftUI
     static let demo = arguments.contains("--demo") || bench
     static let headless = arguments.contains("--headless-instances")
     /// The demo's settings are its own: what is tried there must not show up among real instances.
-    static let defaults = demo ? UserDefaults(suiteName: "com.thuongtin.apksim.manager.demo")! : .standard
+    /// Everything that reads a setting comes through here, so the earlier ones are there by then. For the demo too: AppKit
+    /// saves its window and columns with the app's own, which would then count as set here.
+    static let defaults: UserDefaults = {
+        EarlierSettings.bring(from: "dev.apksim.manager", to: .standard,
+                              named: Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName)
+        return demo ? UserDefaults(suiteName: "com.thuongtin.apksim.manager.demo")! : .standard
+    }()
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -25,7 +31,6 @@ import SwiftUI
     override init() {
         // AppKit takes an option's value for a file to open (the 60 of `--demo --count 60`), and then shows no window.
         UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
-        if !Options.demo { EarlierSettings.bring(from: "dev.apksim.manager", to: .standard) }
         store = Store(Options.demo ? DemoBackend(count: Options.count) : Self.apksim())
         super.init()
     }
