@@ -33,6 +33,7 @@ open class ComposeApp : Application() {
    */
   override fun attachBaseContext(base: android.content.Context) {
     super.attachBaseContext(base)
+    DeviceProbe.setBeforeAsking()  // first: a read of its switch would be the first question
     brightnessAtAttach = try { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (e: Settings.SettingNotFoundException) { null }
     statAtAttach = readProc("stat")
     abisAtAttach = Build.SUPPORTED_ABIS.toList()

@@ -12,7 +12,8 @@
   - `--build` and `--device-profile` win over the device, on every one of those surfaces.
   - Processors, memory, heap limits, battery capacity, refresh rate and xdpi/ydpi are the device's in Java, native code,
     `/proc` and `/sys`.
-  - A launch without a named device, and every `--instrument` run, keeps the identity and figures it had.
+  - A launch without a named device, and every `--instrument` run, keeps the identity and hardware figures it had; the
+    changes for every launch are the `java.*` properties and `Os.uname`, which answered null.
   - App code reads ART's `java.*` properties on every device ("The Android Project"); Objenesis, Mockito, Byte Buddy and
     MockK read the JVM's.
 - Touches:

@@ -58,11 +58,21 @@ object DeviceProbe {
     })
   }
 
+  private var setBeforeAsking: String? = null
+
+  /** Before this app asks for any property: one it sets is its own then too, not taken for the host's. */
+  fun setBeforeAsking() {
+    System.setProperty("jdk.debug", "the app's")
+    setBeforeAsking = System.getProperty("jdk.debug")
+    System.clearProperty("jdk.debug")
+  }
+
   @SuppressLint("PrivateApi")
   fun log(stage: String, context: Context) {
     fun line(surface: String, key: String, value: Any?) {
       Log.i(TAG, "$stage $surface $key=${value ?: "<null>"}")
     }
+    if (stage == "attach") line("javaset", "jdk.debug", setBeforeAsking)
     mapOf(
       "ro.product.brand" to Build.BRAND, "ro.product.manufacturer" to Build.MANUFACTURER, "ro.product.model" to Build.MODEL,
       "ro.product.name" to Build.PRODUCT, "ro.product.device" to Build.DEVICE, "ro.product.board" to Build.BOARD,

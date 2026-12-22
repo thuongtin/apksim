@@ -50,10 +50,12 @@ public final class DeviceProfile {
     return current;
   }
 
-  /** As an app starts, before any of its code: at each launch, a standby's warm-up included, and each test's setup. */
+  /** As a launch knows its device (Main), and as an app starts, before any of its code: a standby's warm-up and each test's setup too. */
   static void launching() {
     // peek: a warm-up must not fix the device before the launch's --device is known.
-    current = TestActivities.testRun() ? null : of(Device.peek().name());
+    String name = Device.peek().name();
+    DeviceProfile was = current;
+    if (was == null || !was.device.equals(name)) current = TestActivities.testRun() ? null : of(name);
   }
 
   /** The profile of the device of that name, or null when the file has none. */

@@ -73,6 +73,8 @@ To add a device: its screen in `Device.PRESETS` (or `Fold.SPECS`), its lines in 
 - **The heap** is not made smaller. `maxMemory` is the device's `heapgrowthlimit` (`heapsize` with `android:largeHeap`), and an app is told
   it uses at most three quarters of it.
 - **The refresh rate** is the panel's highest, at most `--max-fps`.
+- **Compose's lazy lists prefetch** on a named device, as on a phone: Compose turns that off when `Build.FINGERPRINT` is
+  "robolectric" (`TestActivities.prefetchFingerprint`), which it still is without a device.
 
 ## System.getProperty
 

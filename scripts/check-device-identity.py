@@ -255,6 +255,8 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(o.j) as pool:
         results = {d: pool.submit(check_device, o.apk, d, devices[d]) for d in names}
         given = pool.submit(probe, o.apk, "--device", names[0], "--build", "MODEL=Given", "--build", "BRAND=given")
+        printed = [d for d in names if devices[d]["ro.build.fingerprint"][0]]
+        release = pool.submit(probe, o.apk, "--device", printed[0], "--build", "VERSION.RELEASE=18") if printed else None
         plain = pool.submit(probe, o.apk)
         for d, r in results.items():
             wrong = r.result()
@@ -267,12 +269,21 @@ def main():
         check(said == ["Given", "given"] * 10, f"--build wins over the named device on every surface ({said})")
         said = stages["attach"].get("build", {}).get("ro.build.fingerprint")
         check(said == "unknown", f"and the device's fingerprint does not stay on another brand's ({said})")
+        if release:
+            stages, props, _ = release.result()
+            said = [surfaces.get(s, {}).get("ro.build.fingerprint") for surfaces in stages.values() for s in ("build", "systemproperties", "native")]
+            check(said == ["unknown", "", ""] * 3 and "ro.build.fingerprint" not in props and props.get("ro.build.version.release") == "18",
+                  f"nor on another Android release's ({said})")
         stages, props, _ = plain.result()
         said = [surfaces.get("build", {}).get(k) for surfaces in stages.values() for k in ("ro.product.model", "ro.build.fingerprint")]
         check(said == ["robolectric", "robolectric"] * 3, f"a launch with no --device keeps its identity ({said})")
         java = stages["attach"].get("java", {})
         wrong = {k: java.get(k) for k, v in JAVA.items() if java.get(k) != v}
         check(java and not wrong, f"and System.getProperty answers as ART does there too {wrong or ''}")
+        said = stages["attach"].get("javaset", {}).get("jdk.debug")
+        check(said == "the app's", f"and gives a property the app set before it asked for any ({said})")
+        said = stages["activity"].get("battery", {}).get("design.mah")
+        check(said == "2.0", f"and the battery is the template's of the framework ({said} mAh)")
     sys.exit(1 if FAILED else 0)
 
 

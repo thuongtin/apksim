@@ -62,17 +62,25 @@ public final class AppProperties {
     };
   }
 
-  /** The host's values of the properties an app may have set over, as they were before its first question. */
-  private static final java.util.Map<String, String> HOSTS = new java.util.HashMap<>();
-  static {
-    for (String k : DESKTOP) HOSTS.put(k, System.getProperty(k));
-    HOSTS.put("user.home", System.getProperty("user.home"));
-    HOSTS.put("user.dir", System.getProperty("user.dir"));
+  /** The host's values of the properties an app may set over. */
+  private static volatile java.util.Map<String, String> hosts = hosts();
+
+  private static java.util.Map<String, String> hosts() {
+    java.util.Map<String, String> out = new java.util.HashMap<>();
+    for (String k : DESKTOP) out.put(k, System.getProperty(k));
+    out.put("user.home", System.getProperty("user.home"));
+    out.put("user.dir", System.getProperty("user.dir"));
+    return out;
+  }
+
+  /** Before any app code (Main): one the app sets before it first asks for any is the app's, and a standby has the launch's folder. */
+  static void beforeApp() {
+    hosts = hosts();
   }
 
   private static String changed(String key, String android) {
     String now = System.getProperty(key);
-    return java.util.Objects.equals(now, HOSTS.get(key)) ? android : now;
+    return java.util.Objects.equals(now, hosts.get(key)) ? android : now;
   }
 
   /** getpwuid's name for the app's uid: user 0's 124th app is u0_a123. */

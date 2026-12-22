@@ -91,7 +91,9 @@ final class DeviceIdentity {
     }
     Map<String, String> given = buildOptions();
     if (given.isEmpty()) return out;
-    boolean fingerprintStands = true;
+    String print = out.getOrDefault("ro.build.fingerprint", "");
+    // The release went into the map above: it is compared with the one in the fingerprint itself.
+    boolean fingerprintStands = print.contains(":" + given.getOrDefault("VERSION.RELEASE", Build.VERSION.RELEASE) + "/");
     for (String[] f : FIELDS) {
       String v = given.get(f[0]);
       if (v == null) continue;
@@ -103,6 +105,20 @@ final class DeviceIdentity {
     String time = given.get("TIME");
     if (time != null && time.matches("\\d{4,18}")) out.put("ro.build.date.utc", time.substring(0, time.length() - 3));
     return out;
+  }
+
+  /**
+   * One of those that name the product, or null when nothing says it: for adb's banner, which a client may ask for
+   * before the framework is up, so without Build.
+   */
+  static String product(String property) {
+    for (String[] f : FIELDS) {
+      if (!f[1].equals(property)) continue;
+      String given = buildOptions().get(f[0]);
+      if (given != null) return given;
+    }
+    DeviceProfile profile = DeviceProfile.current();
+    return profile == null ? null : profile.get(property);
   }
 
   private static void apply(Map<String, String> properties) {

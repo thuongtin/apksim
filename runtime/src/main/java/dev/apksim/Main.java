@@ -116,11 +116,13 @@ public final class Main {
     Device device;
     try {
       device = Device.current();
+      DeviceProfile.launching();  // who it is, for adb's banner: before the framework is up, and again as the app starts
     } catch (IllegalArgumentException e) {
       System.err.println("[apksim] --device: " + e.getMessage());
       Standby.halt(2);
       return;
     }
+    AppProperties.beforeApp();
     Path apkCacheRoot = BeamSandbox.ON ? BeamSandbox.apkCacheRoot() : Path.of(System.getProperty("apksim.cacheRoot"));
     // The APK's cache entry (a content key, locks, ~2 ms) while the ports and the window open.
     ApkCache.Taking taking = isUrl ? null : ApkCache.start(apkCacheRoot, Path.of(targetArg).toAbsolutePath());

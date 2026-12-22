@@ -325,7 +325,7 @@ never come.
 | `--gles on\|off` | Offscreen GLES (on in test runs by default; off falls back to Robolectric's stand-ins) |
 
 **`--max-fps`** keeps animations at their speed in fewer frames, and the app still sees the display's refresh
-rate. It is the biggest saving for many headless instances: the test app's Shader tab costs about 0.7 of a core at
+rate (a [named device](#devices)'s is at most N). It is the biggest saving for many headless instances: the test app's Shader tab costs about 0.7 of a core at
 120 fps and 0.2 at 30.
 
 ### Native library options
