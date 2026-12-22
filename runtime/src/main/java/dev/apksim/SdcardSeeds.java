@@ -4,8 +4,8 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * {@code --sdcard-file PATH=VALUE} (repeatable, -Dapksim.sdcard.N): a file written to /sdcard in the data slot before
- * Application.onCreate (the Application object itself is already constructed and attached, as with --setting) ({@link SlotDevice#seedFiles}), for apps that read a config file once at
- * Application.onCreate. VALUE is inline, never a host file: {@code text:TEXT} as UTF-8, else base64. apksim serve and
+ * the app's Application is made, as with --setting ({@link SlotDevice#seedFiles}), for apps that read a config file once
+ * as they start. VALUE is inline, never a host file: {@code text:TEXT} as UTF-8, else base64. apksim serve and
  * beam check their launch options with {@link #parse} too.
  */
 public final class SdcardSeeds {

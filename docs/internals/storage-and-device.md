@@ -45,9 +45,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   wrote in its Application's constructor, `attachBaseContext` or an `AppComponentFactory` was lost at every launch, what
   the last launch had left was not there to read, and a thread of the app that made the folder again between the two
   ended the launch (`FileAlreadyExistsException`, "app data slot": a large app that installs its patches and crash
-  handlers in `attachBaseContext`). What needs the Application stays just before its onCreate
-  (`SlotDevice.applicationMade`). Checked: `scripts/slot-check.sh` (the test app counts its starts in `attachBaseContext`,
-  and reads the slot's settings, /sdcard and `--data-file` there). Not done: Robolectric resolves the Application's class
+  handlers in `attachBaseContext`). A second call there, once the package manager has the app
+  (`InstallState.beforeApplication`, test runs too), leaves what installing it does: its ANDROID_ID, its normal
+  permissions, no all-files access; they were missing until `onCreate`. The package manager
+  shadow tells the app's own package by the bound process (`ActivityThread.currentPackageName`), not by asking for the
+  Application, which made a second one before there was one and threw before `super.attachBaseContext`. What needs the Application stays just before its
+  onCreate (`SlotDevice.applicationMade`). Checked: `scripts/slot-check.sh` (the test app counts its starts in
+  `attachBaseContext`, and reads the slot's settings, /sdcard, `--data-file`, `--sysfs` and the three of the install
+  there), `AndroidIdTest` and `InstallPermissionsTest`. Not done: Robolectric resolves the Application's class
   before this, so its static initializer still runs first; the device-protected folder is a temp one, as before.
 - `DeviceSettings`: the 37 settings of the probe's list that every device has and Robolectric lacks (the brightness, the
   rotation lock, `accessibility_enabled`, `default_input_method`, `device_name`...), so `getInt` without a default no

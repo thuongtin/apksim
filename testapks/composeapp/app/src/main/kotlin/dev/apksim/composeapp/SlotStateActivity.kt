@@ -55,6 +55,7 @@ class SlotStateActivity : ComponentActivity() {
       // The same in attachBaseContext, and a file it wrote: how often it had run in this data folder.
       Text("at attach: ${ComposeApp.slotAtAttach}")
       Text("own data at attach: ${ComposeApp.dataAtAttach}")
+      Text("installed, at attach: ${ComposeApp.installAtAttach}")
       Text("starts: ${ComposeApp.startsAtAttach} at attach, ${starts(this@SlotStateActivity)} now")
       Text("now: $now")
       Text("typed: $typed")
@@ -139,13 +140,6 @@ class SlotStateActivity : ComponentActivity() {
     "failed: ${e.message}"
   }
 
-  /** The first line of /sys/devices/apksim-test/state through FileReader, "missing" without it. */
-  private fun sysfs(): String = try {
-    java.io.FileReader("/sys/devices/apksim-test/state").useLines { it.firstOrNull() ?: "empty" }
-  } catch (e: java.io.FileNotFoundException) {
-    "missing"
-  }
-
   /** /proc/self/stat as the app start read it (ComposeApp's static initializer and attachBaseContext), one answer if they agree. */
   private fun proc() = listOf(ComposeApp.statAtClassInit, ComposeApp.statAtAttach).map(::proc).distinct().joinToString(" / ")
 
@@ -177,15 +171,8 @@ class SlotStateActivity : ComponentActivity() {
     val ownState = own?.let {
       Environment.getExternalStorageState(it) + if (Environment.isExternalStorageEmulated(it)) " emulated" else ""
     }
-    // All-files access (API 30+): false for an app nobody granted it, as on a device; reading it threw
-    // ArrayIndexOutOfBoundsException while the framework's list of external storage folders was empty.
-    val manager = try {
-      if (android.os.Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager().toString() else "n/a"
-    } catch (e: RuntimeException) {
-      e.javaClass.simpleName
-    }
     return "${Environment.getExternalStorageState()}, Download ${if (inside) "inside" else "outside"} /sdcard, " +
-        "app folder $ownState, manager $manager"
+        "app folder $ownState, manager ${manager()}"
   }
 
   companion object {
@@ -258,6 +245,30 @@ class SlotStateActivity : ComponentActivity() {
     fun starts(context: Context): Int = File(context.filesDir, STARTS).takeIf { it.exists() }?.readText()?.toInt() ?: 0
 
     /** The slot's Settings.Global values and the /sdcard file, as "setting=... seed=... sdcard=...". */
+    /** The first line of /sys/devices/apksim-test/state through FileReader, "missing" without it. */
+    private fun sysfs(): String = try {
+      java.io.FileReader("/sys/devices/apksim-test/state").useLines { it.firstOrNull() ?: "empty" }
+    } catch (e: java.io.FileNotFoundException) {
+      "missing"
+    }
+
+    // All-files access (API 30+): false for an app nobody granted it, as on a device; reading it threw
+    // ArrayIndexOutOfBoundsException while the framework's list of external storage folders was empty.
+    private fun manager(): String = try {
+      if (android.os.Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager().toString() else "n/a"
+    } catch (e: RuntimeException) {
+      e.javaClass.simpleName
+    }
+
+    /** What the app has from being installed (its ANDROID_ID, a normal permission, no all-files access), and [sysfs]. */
+    @android.annotation.SuppressLint("HardwareIds")
+    fun describeInstall(context: Context): String {
+      val id = Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+      val granted = context.checkSelfPermission(android.Manifest.permission.INTERNET) ==
+          android.content.pm.PackageManager.PERMISSION_GRANTED
+      return "id=${if (id == null) "missing" else "${id.length} digits"} internet=$granted manager=${manager()} sysfs=${sysfs()}"
+    }
+
     fun describe(context: Context): String {
       val cr = context.contentResolver
       val sdcard = try {

@@ -160,7 +160,7 @@ public final class MediaStoreProvider extends ContentProvider {
     if (TestActivities.testRun()) {
       ShadowEnvironment.setExternalStoragePublicDirectory(root().toPath());
       SlotDevice.mount(root().toPath());
-      SlotDevice.noStorageManager(app);
+      SlotDevice.noStorageManager(app, app.getPackageName());
     }
   }
 

@@ -21,11 +21,12 @@ class AndroidIdTest {
     assertEquals(id, Settings.Secure.getString(cr, Settings.Secure.ANDROID_ID))
   }
 
-  /** As on a device, it is there before the app starts: the app's Application (ComposeApp) reads it in onCreate. */
+  /** As on a device, it is there before the app starts: the app's Application (ComposeApp) reads it in attachBaseContext and onCreate. */
   @Test
   fun androidIdIsSetBeforeTheApplicationStarts() {
     val cr = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
     assertEquals(Settings.Secure.getString(cr, Settings.Secure.ANDROID_ID), ComposeApp.androidIdAtCreate)
+    assertEquals("in attachBaseContext", ComposeApp.androidIdAtCreate, ComposeApp.androidIdAtAttach)
     assertNotNull("ANDROID_ID in Application.onCreate", ComposeApp.androidIdAtCreate)
   }
 }

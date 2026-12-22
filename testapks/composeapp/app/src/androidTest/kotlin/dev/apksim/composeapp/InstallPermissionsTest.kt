@@ -40,6 +40,14 @@ class InstallPermissionsTest {
     assertEquals(PackageManager.PERMISSION_GRANTED, ComposeApp.vibrateAtCreate)
   }
 
+  /** The app's own PackageInfo says so before its Application is attached to a Context, and reading it there works. */
+  @Test
+  fun theOwnPackageInfoIsThereBeforeTheApplicationIsAttached() {
+    val flags = ComposeApp.vibrateBeforeAttach
+    assertNotNull("the app asks for VIBRATE", flags)
+    assertTrue("VIBRATE granted: $flags", flags!! and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0)
+  }
+
   /** A signature permission of the platform is not an ordinary APK's, whatever it asks for (even with `-e permissions grant`). */
   @Test
   fun signaturePermissionsAreNot() {

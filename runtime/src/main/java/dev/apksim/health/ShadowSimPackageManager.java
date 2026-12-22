@@ -1,5 +1,6 @@
 package dev.apksim.health;
 
+import android.app.ActivityThread;
 import android.app.ApplicationPackageManager;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -64,8 +65,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   @Implementation
   @Override
   protected int checkPermission(String permission, String packageName) {
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    if (app != null && app.getPackageName().equals(packageName)) return app.checkPermission(permission, Process.myPid(), Process.myUid());
+    if (isOwn(packageName)) return granted(permission);
     return super.checkPermission(permission, packageName);
   }
 
@@ -152,8 +152,8 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   /** Null unless a test suspended the app with extras (setPackagesSuspended); Robolectric's IPackageManager throws here too. */
   @Implementation(minSdk = 28)
   protected android.os.Bundle getSuspendedPackageAppExtras() {
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    PackageSetting self = app == null ? null : getPackageSetting(app.getPackageName());
+    String own = ActivityThread.currentPackageName();
+    PackageSetting self = own == null ? null : getPackageSetting(own);
     android.os.PersistableBundle extras = self == null ? null : self.getSuspendedAppExtras();
     return extras == null ? null : new android.os.Bundle(extras);
   }
@@ -174,11 +174,12 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     if (type != PackageManager.CERT_INPUT_RAW_X509 && type != PackageManager.CERT_INPUT_SHA256) {
       throw new IllegalArgumentException("Unknown certificate type " + type);
     }
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    if (app == null || certificate == null) return false;
-    int ownUid = app.getApplicationInfo() != null ? app.getApplicationInfo().uid : Process.myUid();
+    String own = ActivityThread.currentPackageName();
+    if (own == null || certificate == null) return false;
+    PackageInfo self = getInternalMutablePackageInfo(own);
+    int ownUid = self != null && self.applicationInfo != null ? self.applicationInfo.uid : Process.myUid();
     if (uid == ownUid || uid == Process.myUid()) {
-      return hasSigningCertificate(app.getPackageName(), certificate, type);
+      return hasSigningCertificate(own, certificate, type);
     }
     String[] packages = getPackagesForUid(uid);
     if (packages == null) return false;
@@ -303,8 +304,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
    * a {@code --peer}'s), and {@link #STAND_IN_CERTIFICATE} for a package without one. Null for an APK that is not signed.
    */
   private static SigningDetails signers(String packageName, PackageInfo pi) {
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    if (app != null && packageName.equals(app.getPackageName())) return ownSigningDetails(app);
+    if (isOwn(packageName)) return ownSigningDetails(pi);
     if (pi.signingInfo != null) {
       SigningDetails details = pi.signingInfo.getSigningDetails();  // UNKNOWN, without signatures, after a Parcel
       if (details != null && details.getSignatures() != null) return details;
@@ -327,10 +327,10 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     }
   }
 
-  private static SigningDetails ownSigningDetails(android.app.Application app) {
+  private static SigningDetails ownSigningDetails(PackageInfo pi) {
     String apk = System.getProperty("apksim.apk");
-    if ((apk == null || apk.isEmpty()) && app.getApplicationInfo() != null) {
-      apk = app.getApplicationInfo().sourceDir;
+    if ((apk == null || apk.isEmpty()) && pi.applicationInfo != null) {
+      apk = pi.applicationInfo.sourceDir;
     }
     return apk == null || apk.isEmpty() ? null : apkSigningDetails(apk);
   }
@@ -385,9 +385,20 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     info.applicationInfo.credentialProtectedDataDir = own.credentialProtectedDataDir;
   }
 
+  /**
+   * Whether this is the package the process runs, as it was bound: also before the app has an Application, which
+   * RuntimeEnvironment.getApplication() would then make a second time, and before that one is attached to a Context.
+   */
+  private static boolean isOwn(String packageName) {
+    return packageName != null && packageName.equals(ActivityThread.currentPackageName());
+  }
+
+  private static int granted(String permission) {
+    return RuntimeEnvironment.systemContext.checkPermission(permission, Process.myPid(), Process.myUid());
+  }
+
   private void syncPackageInfo(String packageName) {
-    android.app.Application app = RuntimeEnvironment.getApplication();
-    if (app == null || packageName == null || !packageName.equals(app.getPackageName())) return;
+    if (!isOwn(packageName)) return;
     PackageInfo info = getInternalMutablePackageInfo(packageName);
     if (info == null || info.requestedPermissions == null) return;
     if (info.requestedPermissionsFlags == null || info.requestedPermissionsFlags.length != info.requestedPermissions.length) {
@@ -400,7 +411,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     for (int i = 0; i < info.requestedPermissions.length; i++) {
       String p = info.requestedPermissions[i];
       if (p == null) continue;
-      boolean granted = app.checkPermission(p, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
+      boolean granted = granted(p) == PackageManager.PERMISSION_GRANTED;
       info.requestedPermissionsFlags[i] = granted
           ? info.requestedPermissionsFlags[i] | PackageInfo.REQUESTED_PERMISSION_GRANTED
           : info.requestedPermissionsFlags[i] & ~PackageInfo.REQUESTED_PERMISSION_GRANTED;

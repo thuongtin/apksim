@@ -116,7 +116,6 @@ final class SlotDevice {
 
   /** What of {@link #take} needs the app's Application: from just before its onCreate and its providers'. */
   static void applicationMade(android.app.Application app) {
-    noStorageManager(app);
     if (!Restarts.restarted()) applyControlSeeds(app);  // a restarted app finds the settings as it left them
   }
 
@@ -148,9 +147,9 @@ final class SlotDevice {
    * MANAGE_EXTERNAL_STORAGE permission (not granted at install): false, as on a device. Robolectric answers
    * MODE_ALLOWED for an op nobody set, which made every app a storage manager.
    */
-  static void noStorageManager(android.app.Application app) {
-    org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.AppOpsManager.class)).setMode(
-        android.app.AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE, app.getApplicationInfo().uid, app.getPackageName(),
+  static void noStorageManager(android.content.Context context, String pkg) {
+    org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.AppOpsManager.class)).setMode(
+        android.app.AppOpsManager.OPSTR_MANAGE_EXTERNAL_STORAGE, android.os.Process.myUid(), pkg,
         android.app.AppOpsManager.MODE_DEFAULT);
   }
 

@@ -12,16 +12,25 @@ import android.provider.Settings;
 final class InstallState {
   private InstallState() {}
 
-  static void beforeApplicationOnCreate(Application app) {
-    SimKeyStore.install();
+  /**
+   * What an install leaves that needs only the package, right after the package manager has it and before the app has
+   * any object (AppDataSlot.packageInstalled): its constructor and attachBaseContext read these too.
+   */
+  static void beforeApplication() {
+    android.content.Context system = org.robolectric.RuntimeEnvironment.systemContext;
+    String pkg = System.getProperty("apksim.package");
     // --setting, at each test's setup (Robolectric resets the settings between tests); a running instance applied them
     // with its slot's settings already (SlotDevice). Before the ANDROID_ID, so a seeded one wins
     // in both, as one the slot kept does.
-    if (TestActivities.testRun()) {
-      SlotDevice.applySeeds(false);
-      SlotDevice.applyControlSeeds(app);
-    }
-    seedAndroidId(app);
+    if (TestActivities.testRun()) SlotDevice.applySeeds(false);
+    seedAndroidId(system);
+    grantInstallPermissions(system, pkg);
+    SlotDevice.noStorageManager(system, pkg);
+  }
+
+  static void beforeApplicationOnCreate(Application app) {
+    SimKeyStore.install();
+    if (TestActivities.testRun()) SlotDevice.applyControlSeeds(app);
     // The install time apps show (PackageInfo.firstInstallTime/lastUpdateTime): the launch (the app's clock, so --clock moves it), as apksim installs at launch.
     try {
       dev.apksim.health.ShadowSimPackageManager.stampInstallTime(app, SimClock.currentTimeMillis());
@@ -29,7 +38,6 @@ final class InstallState {
     } catch (Exception | Error e) {
       System.err.println("[apksim] install time: " + e);
     }
-    grantInstallPermissions(app);
     nameRunningProcess(app);
     launchPeers(app);
     if (TestActivities.testRun() || dev.apksim.net.Net.offline() || Radios.custom()) hostNetworks(app);
@@ -235,35 +243,40 @@ final class InstallState {
    * modelled here and those are normal on a device. Robolectric's package manager has no PermissionInfo for the
    * framework's permissions, so their levels come from the framework's own manifest (frameworkProtection).
    */
-  private static void grantInstallPermissions(Application app) {
-    var permissions = granted(app, "grant".equals(System.getProperty("apksim.permissions")));
+  private static void grantInstallPermissions(android.content.Context system, String pkg) {
+    var permissions = granted(system, pkg, "grant".equals(System.getProperty("apksim.permissions")));
     // The Maestro device survives its worker. Apply pm grant/revoke to requested runtime
     // permissions before Application.onCreate, keeping normal and signature permissions intact.
     String changes = System.getProperty("apksim.maestroPermissions", "");
     if (!changes.isEmpty()) {
-      var runtime = granted(app, true);
-      runtime.removeAll(granted(app, false));
+      var runtime = granted(system, pkg, true);
+      runtime.removeAll(granted(system, pkg, false));
       for (String change : changes.split(",")) {
         if (change.length() < 2 || !runtime.contains(change.substring(1))) continue;
         if (change.startsWith("+")) permissions.add(change.substring(1));
         else if (change.startsWith("-")) permissions.remove(change.substring(1));
       }
     }
-    org.robolectric.Shadows.shadowOf(app).grantPermissions(permissions.toArray(new String[0]));
+    // (Kept by process and user, so it does not matter which Context's shadow is told.)
+    org.robolectric.Shadows.shadowOf(new android.content.ContextWrapper(system)).grantPermissions(permissions.toArray(new String[0]));
   }
 
   /** The permissions the app asks for that an install grants: the normal ones, and with [runtime] (`adb install -g`) the runtime ones. */
   static java.util.List<String> granted(Application app, boolean runtime) {
+    return granted(app, app.getPackageName(), runtime);
+  }
+
+  private static java.util.List<String> granted(android.content.Context context, String pkg, boolean runtime) {
     java.util.List<String> grant = new java.util.ArrayList<>();
-    for (String p : requested(app)) {
-      if (eligible(app.getPackageManager(), app.getPackageName(), p, runtime)) grant.add(p);
+    for (String p : requested(context, pkg)) {
+      if (eligible(context.getPackageManager(), pkg, p, runtime)) grant.add(p);
     }
     return grant;
   }
 
-  private static java.util.List<String> requested(android.content.Context context) {
+  private static java.util.List<String> requested(android.content.Context context, String pkg) {
     try {
-      String[] r = context.getPackageManager().getPackageInfo(context.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS)
+      String[] r = context.getPackageManager().getPackageInfo(pkg, android.content.pm.PackageManager.GET_PERMISSIONS)
           .requestedPermissions;
       return r == null ? java.util.List.of() : java.util.List.of(r);
     } catch (android.content.pm.PackageManager.NameNotFoundException e) {
@@ -273,7 +286,7 @@ final class InstallState {
 
   /** What a permission request gets with no dialog shown (ShadowSimActivity.requestPermissions), or null when one would be. */
   static int[] answerWithoutDialog(android.app.Activity a, String[] permissions) {
-    java.util.List<String> requested = requested(a);
+    java.util.List<String> requested = requested(a, a.getPackageName());
     boolean deny = "deny".equals(System.getProperty("apksim.permissions"));
     int[] results = new int[permissions.length];
     for (int i = 0; i < permissions.length; i++) {
@@ -381,8 +394,8 @@ final class InstallState {
    * its data slot, as its serial does (DeviceIdentity): the same each launch of a slot, another for another slot, so
    * two instances side by side are two devices to a backend.
    */
-  private static void seedAndroidId(Application app) {
-    android.content.ContentResolver cr = app.getContentResolver();
+  private static void seedAndroidId(android.content.Context context) {
+    android.content.ContentResolver cr = context.getContentResolver();
     if (Settings.Secure.getString(cr, Settings.Secure.ANDROID_ID) == null) {
       Settings.Secure.putString(cr, Settings.Secure.ANDROID_ID, TestActivities.testRun() ? "a75e5101d0c0ffee" : slotAndroidId());
     }

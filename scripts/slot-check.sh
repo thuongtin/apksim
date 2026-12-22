@@ -88,10 +88,11 @@ stop() {
 
 echo "== a fresh slot, seeded"
 start fresh.log --fresh --setting global:apksim_slot_seed=seeded --setting system:font_scale=1.15 \
-  --setting system:font_scale=1.3
+  --setting system:font_scale=1.3 --sysfs /sys/devices/apksim-test/state=1
 expect "onCreate saw" "$(text 'at app start:')" '^at app start: setting=null seed=seeded sdcard=missing$'
 # The slot is there before the Application is made: attachBaseContext sees it too, and what it writes is kept.
 expect "attachBaseContext saw" "$(text 'at attach:')" '^at attach: setting=null seed=seeded sdcard=missing$'
+expect "of its install, there" "$(text 'installed, at attach:')" '^installed, at attach: id=16 digits internet=true manager=false sysfs=1$'
 expect "written in attachBaseContext" "$(text 'starts:')" '^starts: 1 at attach, 1 now$'
 expect "external storage" "$(text 'storage:')" '^storage: mounted, Download inside /sdcard, app folder mounted emulated, manager false$'
 # The app is told a device's path (DevicePaths, native/devicepaths.c), not the host folder of the slot that backs it.

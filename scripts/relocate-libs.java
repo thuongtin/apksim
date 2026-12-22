@@ -179,6 +179,7 @@ public class RelocateLibs {
     return new ClassVisitor(Opcodes.ASM9, next) {
       private boolean receivers;
       private boolean dataFolder;
+      private boolean installed;
 
       @Override
       public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
@@ -242,6 +243,12 @@ public class RelocateLibs {
               super.visitMethodInsn(op, "dev/apksim/AppDataSlot", "beforeApplication", "()V", false);
               dataFolder = true;
             }
+            // The same method, a little later: the package manager knows the app.
+            if (op == Opcodes.INVOKEVIRTUAL && "org/robolectric/shadows/ShadowPackageManager".equals(o)
+                && "addPackageInternal".equals(n)) {
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/AppDataSlot", "packageInstalled", "()V", false);
+              installed = true;
+            }
           }
         };
       }
@@ -250,6 +257,7 @@ public class RelocateLibs {
       public void visitEnd() {
         if (!receivers) throw new IllegalStateException("AndroidTestEnvironment: no manifest receiver is made");
         if (!dataFolder) throw new IllegalStateException("AndroidTestEnvironment: no place to link the app's data folder");
+        if (!installed) throw new IllegalStateException("AndroidTestEnvironment: the app's package is not added");
         super.visitEnd();
       }
     };
