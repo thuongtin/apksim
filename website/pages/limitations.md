@@ -97,6 +97,12 @@ Apps targeting any `targetSdk` run on Android 17, with `targetSdk`-gated compati
 Libraries must match the host CPU (`arm64-v8a` on Apple Silicon & arm64 Linux; `x86_64` on x86_64 Linux). On macOS, 4 KB-aligned libraries (pre-NDK r27) fail with a catchable `UnsatisfiedLinkError` if writable `.data`/`.bss` shares a 16 KB page with executable code. Rebuild for 16 KB pages, or use `--skip-library NAME` / experimental `--move-shared-data`.
 </div>
 <div class="sim-card" markdown>
+<div class="sim-card-label">Native self-checks</div>
+**Libraries that check their own code**
+
+A library that makes Linux system calls itself (`svc #0`) does not have the bytes of its file in memory: the arm64 loader replaces those instructions as it loads the library. One large app was seen to stop there: about 1.5 seconds after launch, before its first screen, a native library hashed its own code, got another value than it expected, and the process ended with SIGSEGV. That the replaced instructions are why the value differs is likely, not shown. apksim does not hide the change from such a check or work around it, so use a device for an app that has one.
+</div>
+<div class="sim-card" markdown>
 <div class="sim-card-label">Native graphics &amp; C shim</div>
 **JNI class names**
 
