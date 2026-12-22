@@ -1,0 +1,71 @@
+# Each instance has its own browser for links and sign-ins
+
+- PR: #8
+- Why: web links, Custom Tabs and sign-in pages opened in the Mac's own browser, so all instances shared one set of
+  cookies and one network address, and an https App Link could not come back to the app.
+- Behavior to keep:
+  - An http(s) link, a Custom Tab and a sign-in page of an app open in a browser window of that instance, with a profile
+    of its own in `browser/<package>/<slot>/` of the state folder. Two instances share no cookie, and a restart keeps them.
+  - A redirect to a custom scheme or an https address that an intent filter of the app matches comes back to the app, and
+    closes the page. The app checks its own state and PKCE. No address with a code or a token goes to the log.
+  - `InstanceBrowser.open(url, redirects, callback)` answers once: the redirect, cancelled, or unavailable with a reason.
+  - With `APKSIM_BROWSER_PROXY` every connection of the browser goes through that proxy, names, WebRTC and QUIC too. With
+    the proxy down the page is an error; nothing goes out directly. A value that is no proxy opens no page. A warm launch
+    and a restart keep the setting.
+  - The app cannot read `browser/` of the state folder, and the browser's own sandbox is on.
+  - Until the engine is installed links open in the Mac's own browser, as upstream's do. A link of a session in a browser
+    tab goes to that tab, also one that is opened before the tab is there.
+  - An app whose last activity has ended stays while its page is open, and leaves when that is closed.
+  - Under `--no-network` and in a beamed instance the app cannot start the browser's helper.
+  - The engine is downloaded only by `apksim browser install`, checked against `scripts/browser-engine.tsv`, and is not in
+    a release.
+- Touches:
+  - Upstream files changed:
+    - `apksim`: the `browser` command, `-Dapksim.browser.proxy` and its place in the list of options that allow a warm
+      launch, and the sandbox profile's rules for `browser/` and `apksim-browser`
+    - `runtime/src/main/java/dev/apksim/DeviceControls.java`: `openOnHost` and what it asks first
+    - `runtime/src/main/java/dev/apksim/Host.java`: `openOnHost` of `controls`, *Back* and clicks behind a page, and the
+      exit with no activity left
+    - `runtime/src/main/java/dev/apksim/HostLinks.java`: `forTab`
+    - `runtime/src/main/java/dev/apksim/ActivityResults.java`: a link opened for a result
+    - `runtime/src/main/java/dev/apksim/Exits.java`: a comment
+    - `runtime/src/main/java/dev/apksim/InstallState.java`: a comment
+    - `runtime/src/main/java/dev/apksim/serve/Session.java`: `-Dapksim.linksToTab` for a tab's instance
+    - `scripts/build-native.sh`: builds `apksim-browser`
+    - `scripts/package-release.sh`: the helper and the scripts in a release
+    - `scripts/check-sandbox-writes.sh`: `browser/` is closed to the app
+    - `scripts/ctl.py`: `erase` takes the browser's profile too
+    - `packaging/homebrew/apksim.rb`: `zap` removes `~/.apksim-browsers`
+    - `AGENTS.md`: the line for `browser.md`
+    - `THIRD-PARTY-NOTICES.md`: the engine's licence
+    - `docs/internals/host.md`: the exit with no activity left
+    - `docs/internals/launch.md`: `APKSIM_BROWSER_PROXY`
+    - `docs/internals/mac-window.md`: links
+    - `docs/internals/native.md`: `browser.m`
+    - `docs/internals/scripts-docs-ci.md`: `browser-check.sh`
+    - `website/pages/limitations.md`: links
+    - `website/pages/simulator-window.md`: "Links and sign-ins"
+  - New files of the fork:
+    - `runtime/src/main/java/dev/apksim/InstanceBrowser.java`
+    - `native/browser.m`
+    - `scripts/browser.sh`
+    - `scripts/browser-engine.tsv`
+    - `scripts/browser-check.sh`
+    - `scripts/browser-check.py`
+    - `testapks/browser-fixture/AndroidManifest.xml`
+    - `testapks/browser-fixture/Main.java`
+    - `testapks/browser-fixture/Do.java`
+    - `testapks/browser-fixture/Back.java`
+    - `docs/internals/browser.md`
+    - `website/assets/showcase/instance-browser.webp`
+- Proof: on a Mac, after `scripts/build.sh`, `scripts/build-native.sh` and `./apksim browser install window`:
+
+  ```bash
+  scripts/browser-check.sh
+  scripts/check-sandbox-writes.sh
+  ```
+- On upstream sync: a new way upstream opens a web address (`grep -rn 'usr/bin/open\|ASWebAuthenticationSession'
+  runtime/src native`) has to go through `DeviceControls.openOnHost`. In the launcher keep both sides: the options that
+  allow a warm launch are one list, and the `(deny ... browser ...)` rules stand after the rule that allows the state
+  folder. Drop this change when upstream gives each instance a browser profile and a proxy of its own and the proof passes.
+- Depends on: `no-network-loopback-only.md`: the helper runs outside the app's sandbox, so its rule must stay off there
