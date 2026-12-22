@@ -201,7 +201,10 @@ final class ElfLoader {
     // With no named device too: libraries read the level and refuse to start, or take an old Android's path, without it.
     is.put("ro.build.version.sdk", String.valueOf(android.os.Build.VERSION.SDK_INT));
     is.put("ro.build.version.codename", android.os.Build.VERSION.CODENAME);
+    is.put("ro.build.version.preview_sdk", String.valueOf(android.os.Build.VERSION.PREVIEW_SDK_INT));
     is.putIfAbsent("ro.build.version.release", android.os.Build.VERSION.RELEASE);
+    is.putIfAbsent("ro.build.version.release_or_codename", android.os.Build.VERSION.RELEASE_OR_CODENAME);
+    is.putIfAbsent("ro.build.version.security_patch", android.os.Build.VERSION.SECURITY_PATCH);
     DeviceProfile p = DeviceProfile.current();
     String kernel = p == null ? "" : DeviceProfile.kernel();
     int cpus = p == null ? 0 : DeviceProfile.processors();

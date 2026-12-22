@@ -212,7 +212,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `ro.product.cpu.abi`, `abilist` and `abilist64`: the ABI of the libraries the loader runs, as `Build` has it
   (mac-window.md, `DeviceIdentity.cpu`), and in a running instance of a named device that device's properties and what
   `--build` changes of them (device-profiles.md: `ElfLoader` hands the names over before a library loads, a later launch's in a
-  standby too), and with or without one the Android version: `ro.build.version.sdk`, `.codename` and `.release`, from
+  standby too), and with or without one the Android version: `ro.build.version.sdk`, `.codename`, `.release`,
+  `.release_or_codename`, `.preview_sdk` and `.security_patch`, from
   `Build.VERSION` (`ElfLoader.device`; before a table came, SDK 37). `android_get_device_api_level` reads the property,
   as bionic's does. Without the level, libraries take the device for an old one (Meta's `libfbbuild` ends the process:
   "Device SDK version should have been at least 28 but was 0"). Every other name is absent (`find` NULL, `get` ""), and
