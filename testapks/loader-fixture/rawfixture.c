@@ -212,6 +212,7 @@ static const char *futex(void) {
   for (int i = 0; i < 400 && !gone[1]; i++) RAW(__NR_nanosleep, &tick, 0);
   int reached = gone[1];
   go[0] = 1;
+  word = 1;  // one on its way into its wait after this wake is not let in, and looks at `go` again
   RAW(__NR_futex, &word, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 2);
   for (int i = 0; i < 2; i++) pthread_join(waiters[i], NULL);
   CHECK(reached);
