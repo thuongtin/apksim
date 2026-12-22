@@ -40,6 +40,11 @@ import org.robolectric.util.ReflectionHelpers;
  */
 final class SlotDevice {
   private static final String SETTINGS = "settings.properties";
+  /**
+   * The accounts of {@code --google-sign-in} (experimental/google-sign-in). Its name is also in SlotPack, which leaves it
+   * out, and in the launcher's sandbox, which lets no launch without the option read one.
+   */
+  static final String GOOGLE_ACCOUNTS = "google-accounts.json";
   /** Keys that the device controls own. */
   private static final Set<String> NOT_KEPT =
       Set.of("global/animator_duration_scale", "system/font_scale", "global/bluetooth_on");

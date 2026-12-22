@@ -131,6 +131,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
 - `testapks/fd-fixture`: a small native library (`libfdfixture.so`) that opens, reads, writes and closes raw descriptors
   and tells which inode one has open, for `DescriptorOwnershipTest`. Built by its `build.sh` (needs the NDK) into the
   test app's `jniLibs`, committed there.
+- `testapks/google-signin-fixture`: a button per Google sign-in API, over Google's unmodified client libraries (downloaded by
+  its Gradle build, nothing of theirs committed), a `maps` build type that adds Google Maps, and `idp/TestIdp.java`, a local OpenID
+  provider with made-up people that can also answer wrongly. `scripts/google-sign-in-check.py` builds and drives it.
 - `testapks/loader-fixture`: a native library of loader and bionic checks inside the test app (see "Instrumentation tests").
 
 ## Comparing with the emulator

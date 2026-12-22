@@ -821,6 +821,11 @@ final class DeviceControls {
         // pick FILE... | pick cancel: answers a document or photo picker the app opened.
         return results.pick(a);
       }
+      case "google-account" -> {
+        // google-account status | list | url | pick EMAIL | add | cancel | remove EMAIL (docs/google-sign-in.md)
+        SignInProvider provider = SignInProvider.current;
+        return provider == null ? "error: needs a launch with --google-sign-in" : provider.command(a);
+      }
       case "biometrics" -> {
         if (a.length > 1 && a[1].equals("toggle")) a = new String[] {"biometrics", Biometrics.enrolled ? "unenroll" : "enroll"};
         String r = Biometrics.run(a);

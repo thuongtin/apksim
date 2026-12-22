@@ -45,6 +45,7 @@ public final class ExternalBinders {
   private static volatile CopyOnWriteArrayList<Entry> entries;
   private static volatile ConcurrentHashMap<String, PackageInfo> syntheticPackages;
   private static volatile ConcurrentHashMap<ServiceConnection, Object> activeBindings;
+  private static volatile Set<String> refused = Set.of();
   private static volatile boolean hasEntries;
 
   private ExternalBinders() {}
@@ -113,6 +114,19 @@ public final class ExternalBinders {
   }
 
   /**
+   * Binds to {@code packageName} that no entry matches fail ({@code bindService} is {@code false}), whenever the entries
+   * came: a client that sees the package would otherwise get a null binder for a service nobody stands in for.
+   */
+  public static void refuseOthers(String packageName) {
+    synchronized (LOCK) {
+      Set<String> all = new LinkedHashSet<>(refused);
+      all.add(packageName);
+      refused = Set.copyOf(all);
+      hasEntries = true;
+    }
+  }
+
+  /**
    * Registers synthetic package, activity, and service visibility on {@code PackageManager}.
    *
    * <p>Multiple callers targeting the same external package (for example {@code com.google.android.gms}
@@ -172,14 +186,14 @@ public final class ExternalBinders {
    * Attempts to bind {@code intent} to a registered external Binder.
    *
    * <p>Returns {@link #BOUND} if bound, {@link #REFUSED} if an entry matched but its factory
-   * returned {@code null} (so {@code bindService} returns {@code false} without falling through to
+   * returned {@code null} or its package is one of {@link #refuseOthers} (so {@code bindService} returns {@code false} without falling through to
    * Robolectric's {@code onServiceConnected(null, null)}), or {@link #NOT_HANDLED} if no entry
    * matched.
    */
   static int bind(Intent intent, Executor executor, ServiceConnection connection) {
     if (!hasEntries || intent == null || connection == null) return NOT_HANDLED;
     CopyOnWriteArrayList<Entry> list = entries;
-    if (list == null) return NOT_HANDLED;
+    if (list == null) return refuses(intent) ? REFUSED : NOT_HANDLED;
     for (Entry e : list) {
       if (!e.matcher.test(intent)) continue;
       IBinder binder = e.factory.apply(intent);
@@ -206,7 +220,12 @@ public final class ExternalBinders {
       }
       return BOUND;
     }
-    return NOT_HANDLED;
+    return refuses(intent) ? REFUSED : NOT_HANDLED;
+  }
+
+  private static boolean refuses(Intent intent) {
+    String to = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
+    return to != null && refused.contains(to);
   }
 
   /** Unbinds {@code connection} if it was bound via {@link #bind}; returns {@code true} if owned here. */
@@ -265,6 +284,7 @@ public final class ExternalBinders {
         activeBindings.clear();
         activeBindings = null;
       }
+      refused = Set.of();
       hasEntries = false;
     }
   }
@@ -432,6 +452,17 @@ public final class ExternalBinders {
         return "fail: rebind delivered " + deliveredComps;
       }
       app.unbindService(reused);
+
+      // A refused package: what has an entry still binds, the rest fails.
+      refuseOthers(pkg);
+      if (!app.bindService(intentA.setPackage(pkg), android.content.Context.BIND_AUTO_CREATE, Runnable::run, connA)) {
+        return "fail: refuseOthers took a registered service";
+      }
+      app.unbindService(connA);
+      if (app.bindService(new Intent(pkg + ".OTHER").setPackage(pkg), android.content.Context.BIND_AUTO_CREATE, Runnable::run, connB)
+          || calledB.get()) {
+        return "fail: refuseOthers let an unknown service bind";
+      }
 
       clear();
       if (hasEntries() || entries != null || syntheticPackages != null || activeBindings != null) {

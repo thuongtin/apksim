@@ -42,3 +42,33 @@ in both live launches and `--instrument` runs.
   (not wired into `ci-smoke.sh`, since the Docker image does not stage `work/experimental/`). It
   verifies out-of-JAR packaging, disabled zero-classload baseline, fine/coarse-only/date-line/
   revoked/cleared/fresh-launch cases, and an `--instrument` journey (`FusedLocationInstrumentTest`).
+
+## Google sign-in (`--google-sign-in FILE`)
+
+User documentation, the research behind it and which apps it can serve: [google-sign-in.md](../google-sign-in.md).
+Built from `experimental/google-sign-in/` into `work/experimental/google-sign-in.jar`, cold launches only, installed by
+`GoogleSignInPilot.install` before `Application.onCreate`, like the location pilot. A launch without the option loads
+none of it; the runtime holds the seam only (`SignInProvider`).
+
+- **Classes:** `GoogleSignInPilot` (the ways in: Credential Manager, the two sign-in screens, the control command),
+  `GmsSignInBinders` (the two bound services and the package stand-ins), `SignInFlow` (one turn at a time: chooser,
+  browser, token, answer), `GoogleOAuth` (the code flow and every check of an ID token), `LoopbackRedirect`,
+  `GoogleAccounts` (the slot's file), `GoogleSignInConfig`, `SafeParcels` (the library's parcel format).
+- **Ways in:** `CredentialService` offers each Credential Manager request to `SignInProvider.current` first and answers
+  as a phone without a provider when it declines. `ActivityResults.outside` does the same for an intent that leaves the
+  app, before the browser. The older API's own `SignInHubActivity` starts `GOOGLE_SIGN_IN` in Play services;
+  Identity's service gives a `PendingIntent` whose number stands for the request.
+- **`ExternalBinders.refuseOthers(package)`:** a bind to any other service of that package answers `false`, so an API
+  without a stand-in fails with its usual status instead of waiting. Services registered by another pilot stay.
+- **The packages look installed only to the app's own library** (version and Google's public certificate, as in the
+  other pilots): it stops before the first bind otherwise. Nothing of this reaches Google.
+- **The version is a promise.** With a current one, the Maps library (which asks for 13.4) loads its code from the
+  package and throws `IllegalStateException` out of `onCreate`. So an app with a Maps key is told 12.8.74: older than
+  Maps wants, newer than GoogleSignInClient wants (12.4.51). One Tap wants 17.8.95 and reports an update too.
+- **A wrong audience is never handed out.** `SignInFlow.unserved` compares the app's server client ID with the file's
+  `client_id` and `serves` before anything is shown.
+- **The sandbox:** the launcher's profile denies `file-read-data` on every `google-accounts.json`, and with the option
+  allows this launch's slot names again. The allow must name the same operation: measured, an `(allow file-read* ...)`
+  after a `(deny file-read-data ...)` leaves the file closed.
+- **Check:** `scripts/google-sign-in-check.py` (by hand; scripts-docs-ci.md). Not done: rotation while a sign-in is
+  open, scopes beyond the profile, server auth codes, phone number hints, warm launches, an account at Google itself.

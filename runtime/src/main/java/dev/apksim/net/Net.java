@@ -542,6 +542,11 @@ public final class Net {
     offlineListeners.add(l);
   }
 
+  /** The network is a recording's: nothing may go out. */
+  public static boolean replaying() {
+    return mode == Mode.REPLAY;
+  }
+
   public static boolean offline() {
     return conditions.offline();
   }

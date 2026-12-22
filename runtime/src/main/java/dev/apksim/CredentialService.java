@@ -4,9 +4,11 @@ import android.content.ComponentName;
 import android.credentials.ClearCredentialStateRequest;
 import android.credentials.CreateCredentialException;
 import android.credentials.CreateCredentialRequest;
+import android.credentials.Credential;
 import android.credentials.CredentialProviderInfo;
 import android.credentials.GetCredentialException;
 import android.credentials.GetCredentialRequest;
+import android.credentials.GetCredentialResponse;
 import android.credentials.IClearCredentialStateCallback;
 import android.credentials.ICreateCredentialCallback;
 import android.credentials.ICredentialManager;
@@ -17,6 +19,7 @@ import android.credentials.ISetEnabledProvidersCallback;
 import android.credentials.PrepareGetCredentialResponseInternal;
 import android.credentials.RegisterCredentialDescriptionRequest;
 import android.credentials.UnregisterCredentialDescriptionRequest;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.IBinder;
 import android.os.ICancellationSignal;
@@ -24,12 +27,13 @@ import android.os.RemoteException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The "credential" service behind android.credentials.CredentialManager and, from API 34, androidx's: a phone with no
- * credential provider, whose answers are AOSP's CredentialManagerService's. Robolectric's proxy
+ * credential provider, whose answers are AOSP's CredentialManagerService's (docs/google-sign-in.md). Robolectric's proxy
  * for it never called back, so an app's `getCredential` waited forever and its other ways to sign in stayed behind a
- * spinner.
+ * spinner. With a {@link SignInProvider} the requests it can serve go to it.
  *
  * <p>Answers come from a thread of their own, as from a binder thread: a caller may pass an executor that runs the
  * callback in place, which must not happen inside the call.
@@ -66,11 +70,19 @@ final class CredentialService extends ICredentialManager.Default {
   public ICancellationSignal executeGetCredential(GetCredentialRequest request, IGetCredentialCallback callback,
       String callingPackage) {
     checkGet(request);
-    answer(() -> callback.onError(GetCredentialException.TYPE_NO_CREDENTIAL, NO_CREDENTIALS));
-    return CancellationSignal.createTransport();
+    ICancellationSignal transport = CancellationSignal.createTransport();
+    CancellationSignal cancel = CancellationSignal.fromTransport(transport);
+    SignInProvider provider = SignInProvider.current;
+    if (provider == null || !provider.getCredential(request, cancel, new Once(callback, cancel))) {
+      answer(() -> callback.onError(GetCredentialException.TYPE_NO_CREDENTIAL, NO_CREDENTIALS));
+    }
+    return transport;
   }
 
-  /** Nothing prepared: the handle's `show` then gives NO_CREDENTIAL. */
+  /**
+   * Nothing prepared, which is also the answer while a provider is set: the handle's `show` then gives
+   * NO_CREDENTIAL, and an app falls back to `getCredential`, as where the first query finds nothing.
+   */
   @Override
   public ICancellationSignal executePrepareGetCredential(GetCredentialRequest request,
       IPrepareGetCredentialCallback prepared, IGetCredentialCallback callback, String callingPackage) {
@@ -98,7 +110,13 @@ final class CredentialService extends ICredentialManager.Default {
   @Override
   public ICancellationSignal clearCredentialState(ClearCredentialStateRequest request,
       IClearCredentialStateCallback callback, String callingPackage) {
-    answer(() -> callback.onError("UNKNOWN", "No credentials available on this device"));  // AOSP's own words
+    SignInProvider provider = SignInProvider.current;
+    if (provider == null) {
+      answer(() -> callback.onError("UNKNOWN", "No credentials available on this device"));  // AOSP's own words
+    } else {
+      provider.clearCredentialState();
+      answer(callback::onSuccess);
+    }
     return CancellationSignal.createTransport();
   }
 
@@ -161,5 +179,29 @@ final class CredentialService extends ICredentialManager.Default {
   private static void requireOrigin() {
     SimServices.require("android.permission.CREDENTIAL_MANAGER_SET_ORIGIN",
         "Permission Denial: requires android.permission.CREDENTIAL_MANAGER_SET_ORIGIN");
+  }
+
+  /** A provider's answer to one request; nothing after the first, or after the app cancelled. */
+  private static final class Once implements SignInProvider.CredentialAnswer {
+    private final AtomicBoolean done = new AtomicBoolean();
+    private final IGetCredentialCallback callback;
+    private final CancellationSignal cancel;
+
+    Once(IGetCredentialCallback callback, CancellationSignal cancel) {
+      this.callback = callback;
+      this.cancel = cancel;
+    }
+
+    @Override
+    public void credential(String type, Bundle data) {
+      if (done.compareAndSet(false, true) && !cancel.isCanceled()) {
+        answer(() -> callback.onResponse(new GetCredentialResponse(new Credential(type, data))));
+      }
+    }
+
+    @Override
+    public void error(String type, String message) {
+      if (done.compareAndSet(false, true) && !cancel.isCanceled()) answer(() -> callback.onError(type, message));
+    }
   }
 }

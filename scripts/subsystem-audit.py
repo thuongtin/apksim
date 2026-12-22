@@ -28,7 +28,7 @@ STATUS = {
                 '(docs/internals/control-commands.md, `sensor`)'),
     'health-connect': ('simulated', '--health, health', 'scripted records answer HealthConnectClient (docs/health-connect.md)'),
     'play-location': ('missing', '', 'FusedLocationProviderClient needs Play Services; the plain LocationManager is simulated'),
-    'play-services': ('missing', '', 'no Play Services: a bind to a missing service returns false (FCM pushes alone work, see firebase)'),
+    'play-services': ('missing', '', 'no Play Services: a bind to a missing service returns false (FCM pushes alone work, see firebase); Google sign-in for your own project: docs/google-sign-in.md'),
     'firebase': ('partial', 'push', 'FCM messages are delivered by `push`; other Firebase services reach the network only'),
     'ble': ('simulated', '--ble FILE|PRESET, ble', 'scripted peripherals through the framework scanner and GATT'),
     'bluetooth-classic': ('missing', '', 'adapter state only (`bluetooth on|off`); no sockets, A2DP or headset profiles'),

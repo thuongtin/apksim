@@ -1291,6 +1291,9 @@ public final class TestActivities {
         if (Boolean.getBoolean("apksim.experimental.gmsLocation")) {
           SimRunner.installExperimentalPilot("dev.apksim.FusedLocationPilot", app);
         }
+        if (System.getProperty("apksim.experimental.googleSignIn") != null) {
+          SimRunner.installExperimentalPilot("dev.apksim.GoogleSignInPilot", app);
+        }
         try {
           InstallState.beforeApplicationOnCreate(app);
         } catch (Throwable crash) {

@@ -137,6 +137,9 @@ only to a registered binder). Checked with the owner's app: its messaging servic
 (`dev.apksim.ble`, docs/ble.md): scripted BLE peripherals that the framework's own BluetoothLeScanner and BluetoothGatt
 find and talk to (apksim answers their IBluetoothScan/IBluetoothGatt binders), in running instances and test runs
 (`BleTest`; `scripts/ble-check.py` drives `apksim://ble`).
+`google-account [status|list|url|pick EMAIL|add|cancel|remove EMAIL]` (`GoogleSignInPilot.command`, only with
+`--google-sign-in FILE`; docs/google-sign-in.md): the sign-in on the screen and the slot's accounts. `url` gives the address a
+browser would open, on this channel only: it is never logged.
 `health [add FILE|PRESET|JSON|clear [TYPE]|list TYPE|types]` and `--health FILE|PRESET` (repeatable; `dev.apksim.health`,
 docs/health-connect.md): Health Connect. On API 34+ AndroidX's HealthConnectClient asks `getSystemService("healthconnect")`
 (null before: no such service in Robolectric's ServiceManager, so SDK_UNAVAILABLE) and uses the framework's own

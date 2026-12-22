@@ -67,6 +67,8 @@ Neither client required per-frame callbacks, framework shadow overrides, or expo
 - **Client B test (sibling PR #1065, `scripts/fused-location-pilot-check.sh`):** out-of-JAR
   verification; disabled baseline + 0-classload check; fine, coarse-only, date-line, revoked,
   cleared, and fresh-launch cases; plus an `--instrument` journey.
+- **A third client, sign-in** (`play-services-auth:21.5.1`, `--google-sign-in FILE`): the same availability check and tx 46
+  handshake, then a screen as well as a service, so it also needs an activity seam (external-binders.md "Google sign-in").
 - **Limits:** `WearablePilot` intentionally scopes to `NodeClient` + `MessageClient` + live
   `OnMessageReceivedListener` (no `DataClient` / `CapabilityClient` / `WearableListenerService`
   cold wake) and currently installs in `Host.run()` — which runs **after** `Application.onCreate`

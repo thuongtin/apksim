@@ -19,7 +19,8 @@ import org.robolectric.shadows.ShadowActivity;
  * Results of activities started for one (startActivityForResult, ActivityResult APIs). The framework leaves
  * delivering them to the system, so without this a requester waits forever. In the app: the started activity's
  * setResult goes back when it finishes. Leaving the app: document and photo pickers open a Mac file panel and return
- * the file as a content:// URI (PickedFiles); anything else is cancelled, as if the user pressed Back.
+ * the file as a content:// URI (PickedFiles); a Google sign-in goes to the {@link SignInProvider}, when the launch has
+ * one; anything else is cancelled, as if the user pressed Back.
  */
 final class ActivityResults {
   private record Request(Activity requester, Intent intent) {}
@@ -114,6 +115,8 @@ final class ActivityResults {
       System.err.println("[apksim] file picker waiting: answer with `pick FILE...` or `pick cancel`");
       return;
     }
+    SignInProvider signIn = SignInProvider.current;
+    if (signIn != null && signIn.startForResult(requester, intent, (code, data) -> deliver(r, code, data))) return;
     if (browser.test(intent, () -> deliver(r, Activity.RESULT_CANCELED, null))) return;  // a page: cancelled as it closes
     System.err.println("[apksim] no activity for " + intent + ": answered RESULT_CANCELED");
     deliver(r, Activity.RESULT_CANCELED, null);
@@ -130,6 +133,7 @@ final class ActivityResults {
     if (pickTicket >= 0) SimWindow.dismissPick();
     pickTicket = -1;
     picking = null;
+    if (SignInProvider.current != null) SignInProvider.current.forgetPending();
   }
 
   /** Polled each loop turn: the Mac panel's answer. */

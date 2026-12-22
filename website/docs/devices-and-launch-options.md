@@ -363,6 +363,7 @@ rate (a [named device](#devices)'s is at most N). It is the biggest saving for m
 |---|---|
 | `--no-network` | Only localhost (127.0.0.1 and ::1) is reachable: not this Mac's own address on a network, and no other host name resolves. What listens on localhost still answers, a local proxy included. macOS only, enforced by the sandbox (not with `--no-sandbox`); in a Linux container use `docker run --network none` |
 | `--no-sandbox` | Run without the `sandbox-exec` profile (macOS) |
+| `--google-sign-in FILE` | Native Google sign-in for your own project's apps, with your OAuth client in FILE (source checkout, experimental; [Google sign-in](google-sign-in.md)) |
 | `--network record\|replay FILE` | Record the app's HTTP(S) into a HAR file, or answer from one with no backend ([below](network-overview.md)) |
 | `--network-profile NAME` | Start with `offline`, `3g`, `lossy`, `latency:MS` or `bandwidth:KBPS` |
 | `--network-host H=ADDR[:PORT]` | Send connections for host H to a fixture server instead (`--network-trust CERT` for its certificate) |
