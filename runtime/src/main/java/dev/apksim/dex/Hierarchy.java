@@ -25,6 +25,9 @@ public interface Hierarchy {
    */
   String enumConstant(String internalName, String field, String fieldType);
 
+  /** Whether a class lists another as its member (DEX's MemberClasses); null: it is not the app's. */
+  Boolean listsMember(String internalName, String member);
+
   /** Where a class is defined: its DEX file and its index there. */
   record Definition(DexFile dex, int index) {}
 
@@ -42,6 +45,12 @@ public interface Hierarchy {
       @Override
       public String enumConstant(String cls, String field, String fieldType) {
         return EnumNames.of(classes, cls, field, fieldType);
+      }
+
+      @Override
+      public Boolean listsMember(String cls, String member) {
+        Definition at = classes.apply(cls);
+        return at == null ? null : at.dex().listsMember(at.index(), member);
       }
     };
   }

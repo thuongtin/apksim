@@ -27,7 +27,7 @@ public final class ClassTranslator implements Opcodes {
   /** Coverage (-Dapksim.coverage): counters per method and line, see {@link Coverage}. Off, classes are unchanged. */
   static final boolean COVERAGE = Coverage.ON;
   private static final int VIS_RUNTIME = 1;
-  private static final int VIS_SYSTEM = 2;
+  static final int VIS_SYSTEM = 2;
 
   private final DexFile dex;
   private final int def;
@@ -195,20 +195,23 @@ public final class ClassTranslator implements Opcodes {
 
     int src = dex.i32(def + 16);
     if (src != -1 || sourceDebug != null) cw.visitSource(src == -1 ? null : dex.string(src), sourceDebug);
+    boolean member = innerAccess != -1 && outerClass != null && innerName != null && outerMethod == null;
+    // ART takes the class's own word for what it is a member of; the JVM asks the outer class too, which minifiers strip
+    // of the list, and throws IncompatibleClassChangeError. Such a member is written without its outer class, which
+    // ArtClasses gives the app from the DEX file.
+    boolean listed = !member || !Boolean.FALSE.equals(hierarchy.listsMember(outerClass, name));
     if (outerMethod != null) {
       cw.visitOuterClass(outerMethod[0], outerMethod[1], outerMethod[2]);
     } else if (outerClass != null && innerName == null && innerAccess != -1) {
       cw.visitOuterClass(outerClass, null, null);
     }
-    if (innerAccess != -1) {
-      boolean member = outerClass != null && innerName != null && outerMethod == null;
-      cw.visitInnerClass(name, member ? outerClass : null, innerName, innerAccess & 0xffff);
-    }
+    if (innerAccess != -1) cw.visitInnerClass(name, member && listed ? outerClass : null, innerName, innerAccess & 0xffff);
     if (memberClasses != null) {
       for (String m : memberClasses) {
         String im = internal(m);
-        if (!im.startsWith(name + "$")) continue;
-        cw.visitInnerClass(im, name, im.substring(name.length() + 1), ACC_PUBLIC | ACC_STATIC);
+        // The JVM reads a member's name from the member itself, so the one here is only for show.
+        String simple = im.startsWith(name + "$") ? im.substring(name.length() + 1) : im.substring(im.lastIndexOf('/') + 1);
+        cw.visitInnerClass(im, name, simple, ACC_PUBLIC | ACC_STATIC);
       }
     }
     boolean retained = classAnnots != 0 && writeAnnotations(classAnnots, (d, v) -> cw.visitAnnotation(d, v)).contains(RETENTION);

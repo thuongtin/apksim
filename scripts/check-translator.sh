@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
 CP="${APKSIM_CHECK_CP:-}$ROOT/work/apksim.jar:$(ls "$ROOT"/work/runtime/lib/*.jar | tr '\n' ':')"
-[[ $# -gt 0 ]] || set -- "$ROOT"/testapks/translator-fixture/*.dex "$ROOT"/testapks/translator-fixture/{multidex,enum-names}
+[[ $# -gt 0 ]] || set -- "$ROOT"/testapks/translator-fixture/*.dex "$ROOT"/testapks/translator-fixture/{multidex,enum-names,nested-classes}
 # Translated classes carry no stack map frames: apksim loads them unverified, as here. The packages are opened as the
 # launcher opens them (dev.apksim.dex.ArtFields).
 exec "$JDK/bin/java" --add-opens java.base/java.lang=ALL-UNNAMED --add-opens java.base/java.lang.reflect=ALL-UNNAMED -XX:+UnlockDiagnosticVMOptions -XX:-BytecodeVerificationRemote -cp "$CP" dev.apksim.dex.TranslatorCheck "$@"

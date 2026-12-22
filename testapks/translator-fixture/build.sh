@@ -110,3 +110,16 @@ rm -f "$HERE"/enum-names/*.dex
 cp "$OUT/enum/feature/classes.dex" "$HERE/enum-names/classes.dex"
 n=2
 while IFS= read -r f; do cp "$f" "$HERE/enum-names/classes$n.dex"; n=$((n + 1)); done < <(find "$OUT/enum/split" -name '*.dex' | LC_ALL=C sort)
+
+# Classes whose outer class does not list them, as some minifiers leave them: the outer class (in a DEX file of its own)
+# loses its list but for two members, one of them renamed; and a member of a class that is not in the app.
+mkdir -p "$OUT/nested/classes" "$OUT/nested/1" "$OUT/nested/2" "$HERE/nested-classes"
+javac --release 8 -nowarn -d "$OUT/nested/classes" "$HERE"/src-nested/fixture/*.java
+java -cp "$HERE/../../work/lib/*" "$HERE/UnlistNested.java" "$OUT/nested/classes"
+rm "$OUT/nested/classes/fixture/Gone.class"
+mv "$OUT/nested/classes/fixture/Nested.class" "$OUT/nested/Nested.class"
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" \
+  --output "$OUT/nested/1" "$OUT/nested/classes"/fixture/*.class
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$OUT/nested/2" "$OUT/nested/Nested.class"
+cp "$OUT/nested/1/classes.dex" "$HERE/nested-classes/classes.dex"
+cp "$OUT/nested/2/classes.dex" "$HERE/nested-classes/classes2.dex"

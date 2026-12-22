@@ -1,0 +1,33 @@
+# A nested class whose outer class does not list it
+
+- PR: #21, on thuongtin/apksim
+- Why: ART takes a class's word for what it is a member of; the JVM also wants the outer class to list it, which
+  minifiers strip, and throws `IncompatibleClassChangeError` from `getSimpleName`, `getDeclaringClass` and its own
+  reflection. A large app ended in its startup.
+- Behavior to keep:
+  - App code gets the outer class and the simple name the DEX file gives such a class.
+  - Reflection inside the JDK on such a class, or on a field of its type, does not throw.
+- Touches:
+  - Upstream files changed:
+    - `runtime/src/main/java/dev/apksim/dex/ClassTranslator.java`: the form an unlisted member is written in; renamed members are listed
+    - `runtime/src/main/java/dev/apksim/dex/DexFile.java`: `listsMember` and `membership`
+    - `runtime/src/main/java/dev/apksim/dex/Hierarchy.java`: `listsMember`
+    - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `ART_CLASSES`, the calls sent to `ArtClasses`
+    - `runtime/src/main/java/dev/apksim/dex/TranslatorCheck.java`: tells `ArtClasses` where the fixture's classes are
+    - `runtime/src/main/java/dev/apksim/AppClasses.java`: the class cache's question about it, and `definitionOf`
+    - `runtime/src/main/java/dev/apksim/LiveInstrumentation.java`: `Loader.classes`
+    - `scripts/check-translator.sh`: runs the fixture
+    - `testapks/translator-fixture/build.sh`: builds the fixture
+    - `docs/internals/translator-and-caches.md`: the entry about it
+  - New files of the fork:
+    - `runtime/src/main/java/dev/apksim/dex/ArtClasses.java`: ART's answers for app code
+    - `testapks/translator-fixture/src-nested/`: the fixture's source
+    - `testapks/translator-fixture/UnlistNested.java`: takes the members out of its outer class's list
+    - `testapks/translator-fixture/nested-classes/`: the fixture
+- Proof: after `scripts/build.sh`:
+
+  ```bash
+  scripts/check-translator.sh testapks/translator-fixture/nested-classes
+  ```
+- On upstream sync: drop this change when upstream's translator passes the proof without it (the fixture stays).
+- Depends on: #14 (the class cache's hierarchy questions) and #16 (the fixture's `build.sh`).

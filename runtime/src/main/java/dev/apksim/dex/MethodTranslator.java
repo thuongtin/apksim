@@ -3420,6 +3420,10 @@ final class MethodTranslator implements Opcodes {
           "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
       return;
     }
+    if (opcode == INVOKEVIRTUAL && "java/lang/Class".equals(ownerName) && ART_CLASSES.contains(m.name())) {
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/dex/ArtClasses", m.name(), "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName) && ("loadLibrary".equals(m.name()) || "load".equals(m.name()))) {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/Natives", "loadLibrary".equals(m.name()) ? "runtimeLoadLibrary" : "runtimeLoad",
           "(Ljava/lang/Runtime;Ljava/lang/String;)V", false);
@@ -3440,6 +3444,9 @@ final class MethodTranslator implements Opcodes {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");
   }
+
+  /** Class's questions about nesting that {@link ArtClasses} answers. */
+  private static final Set<String> ART_CLASSES = Set.of("getDeclaringClass", "getEnclosingClass", "isMemberClass", "getSimpleName", "getCanonicalName");
 
   /** The reflective calls ArtAccess checks first, as owner.name+descriptor. */
   private static final Set<String> ART_ACCESS = artAccess();

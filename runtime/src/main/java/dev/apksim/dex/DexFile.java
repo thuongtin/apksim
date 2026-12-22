@@ -242,6 +242,61 @@ public final class DexFile {
     return false;
   }
 
+  /** Whether class definition {@code def} lists the class {@code member} (an internal name) in its MemberClasses. */
+  public boolean listsMember(int def, String member) {
+    int wanted = findClassType(member);
+    Cursor cur = wanted < 0 ? null : systemAnnotation(def, "Ldalvik/annotation/MemberClasses;");
+    // One element, "value": an array of types.
+    if (cur == null || cur.uleb() != 1) return false;
+    cur.uleb();
+    if ((cur.u1() & 0x1f) != 0x1c) return false;
+    for (int left = cur.uleb(); left > 0; left--) {
+      if (index(cur, cur.u1()) == wanted) return true;
+    }
+    return false;
+  }
+
+  /** What a class says it is a member of: that class (an internal name) and its own name there. */
+  public record Membership(String outer, String name) {}
+
+  /** The class definition's {@link Membership}, or null: a top-level, local or anonymous class. */
+  public Membership membership(int def) {
+    Cursor outer = systemAnnotation(def, "Ldalvik/annotation/EnclosingClass;");
+    Cursor inner = outer == null ? null : systemAnnotation(def, "Ldalvik/annotation/InnerClass;");
+    if (inner == null || outer.uleb() != 1) return null;
+    outer.uleb();
+    int head = outer.u1();
+    if ((head & 0x1f) != 0x18) return null;
+    String type = type(index(outer, head));
+    for (int left = inner.uleb(); left > 0; left--) {
+      String element = string(inner.uleb());
+      head = inner.u1();
+      if ((head & 0x1f) == 0x1e) continue; // null: an anonymous class's name
+      int value = index(inner, head);
+      if ("name".equals(element)) return new Membership(type.substring(1, type.length() - 1), string(value));
+    }
+    return null;
+  }
+
+  /** A cursor at the elements of a class's system annotation, or null when it has none of the type. */
+  private Cursor systemAnnotation(int def, String type) {
+    int dir = i32(classDefOffset(def) + 20);
+    int set = dir == 0 ? 0 : i32(dir);
+    if (set == 0) return null;
+    for (int i = 0, n = i32(set); i < n; i++) {
+      Cursor cur = new Cursor(i32(set + 4 + i * 4));
+      if (cur.u1() == ClassTranslator.VIS_SYSTEM && type.equals(type(cur.uleb()))) return cur;
+    }
+    return null;
+  }
+
+  /** The rest of an encoded value that is a number or an index: its first byte says how many bytes follow. */
+  private static int index(Cursor cur, int head) {
+    int v = 0;
+    for (int b = 0; b <= head >>> 5; b++) v |= cur.u1() << 8 * b;
+    return v;
+  }
+
   /**
    * The type index of class {@code internalName} ("a/b/C"), or -1. DEX keeps type_ids sorted by their descriptor
    * (string_ids are sorted by UTF-16 value), so this is a binary search that decodes no strings. Only absolute reads:

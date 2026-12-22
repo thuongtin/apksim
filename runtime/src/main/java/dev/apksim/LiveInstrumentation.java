@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -236,6 +237,10 @@ final class LiveInstrumentation {
     Loader(AppClasses... classes) {
       super("apksim-instrumentation", ClassLoader.getSystemClassLoader());
       this.classes = classes;
+    }
+
+    List<AppClasses> classes() {
+      return List.of(classes);
     }
 
     @Override

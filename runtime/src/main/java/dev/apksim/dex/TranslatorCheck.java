@@ -93,6 +93,10 @@ public final class TranslatorCheck {
         return defineClass(name, b, 0, b.length);
       }
     };
+    ArtClasses.definitions(c -> {
+      int[] at = c.getClassLoader() == loader ? index.get(c.getName().replace('.', '/')) : null;
+      return at == null ? null : new Hierarchy.Definition(dexes.get(at[0]), at[1]);
+    });
     String checks = index.containsKey("fixture/MultiImpl") ? "fixture.MultiImpl" : "fixture.Checks";
     String failures = (String) loader.loadClass(checks).getMethod("run").invoke(null);
     if (!failures.isEmpty()) {
