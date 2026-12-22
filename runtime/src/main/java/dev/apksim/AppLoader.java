@@ -47,6 +47,14 @@ final class AppLoader {
   private Object[] seen;
   private volatile Added added;
 
+  /** The file each class ("a/b/C") of an added one came from: the APK may have another class of that name. */
+  private static final java.util.Map<String, AppClasses> SERVED = new java.util.concurrent.ConcurrentHashMap<>();
+
+  /** The added file whose class of this name the app's loader has, or null: not from an added one. */
+  static AppClasses servedBy(String name) {
+    return SERVED.get(name);
+  }
+
   /** Files an app put on its own path: those ahead of its APKs, and those after them. */
   record Added(List<DexLoading.Opened> first, List<DexLoading.Opened> last, List<Object> elements) {
     /** The class ("a/b/C") from a file ahead of the app's, translated, or null. */
@@ -62,7 +70,10 @@ final class AppLoader {
       for (DexLoading.Opened file : files) {
         AppClasses classes = file.classes(SYSTEM);
         byte[] b = classes == null ? null : classes.translate(name);
-        if (b != null) return b;
+        if (b != null) {
+          SERVED.putIfAbsent(name, classes);
+          return b;
+        }
       }
       return null;
     }

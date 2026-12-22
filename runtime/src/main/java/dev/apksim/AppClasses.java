@@ -279,12 +279,12 @@ final class AppClasses {
   private static dev.apksim.dex.Hierarchy.Definition definitionOf(Class<?> c) {
     ClassLoader by = c.getClassLoader();
     String name = c.getName().replace('.', '/');
-    List<AppClasses> all = by instanceof LiveInstrumentation.Loader i ? i.classes() : LOADED_BY.get(by);
     if (!INSTALLED.isEmpty() && INSTALLED.get(0).loader == by) {
-      dev.apksim.dex.Hierarchy.Definition at = installedDefinition(name);
-      if (at != null) return at;
-      all = AppLoader.addedClasses();
+      // A file an app put ahead of its APK can have replaced the APK's class of this name.
+      AppClasses added = AppLoader.servedBy(name);
+      return added != null ? added.definition(name) : installedDefinition(name);
     }
+    List<AppClasses> all = by instanceof LiveInstrumentation.Loader i ? i.classes() : LOADED_BY.get(by);
     if (all == null) return null;
     for (AppClasses a : all) {
       if (a.find(name) != null) return a.definition(name);

@@ -7,4 +7,7 @@ public final class Replaced {
   public static String who() {
     return "host";
   }
+
+  /** The plugin's class of this binary name is a top-level one. */
+  public static final class Part {}
 }

@@ -15,14 +15,17 @@
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `ART_CLASSES`, the calls sent to `ArtClasses`
     - `runtime/src/main/java/dev/apksim/dex/TranslatorCheck.java`: tells `ArtClasses` where the fixture's classes are
     - `runtime/src/main/java/dev/apksim/AppClasses.java`: the class cache's question about it, and `definitionOf`
+    - `runtime/src/main/java/dev/apksim/AppLoader.java`: `servedBy`, the added file a class of the app's loader came from
     - `runtime/src/main/java/dev/apksim/LiveInstrumentation.java`: `Loader.classes`
     - `scripts/check-translator.sh`: runs the fixture
     - `testapks/translator-fixture/build.sh`: builds the fixture
     - `docs/internals/translator-and-caches.md`: the entry about it
-    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: the fixture in an instance
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`: the fixture in an instance, and a replaced class
+    - `testapks/composeapp/app/src/androidTest/java/dev/apksim/plugin/patch/Replaced.java`: a member class the plugin replaces
     - `testapks/composeapp/app/build.gradle.kts`: the fixture as assets of the test APK
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/dex/ArtClasses.java`: ART's answers for app code
+    - `testapks/composeapp/plugin/src/main/java/dev/apksim/plugin/patch/Replaced$Part.java`: the top-level class in its place
     - `testapks/translator-fixture/src-nested/`: the fixture's source
     - `testapks/translator-fixture/UnlistNested.java`: takes the members out of its outer class's list
     - `testapks/translator-fixture/nested-classes/`: the fixture

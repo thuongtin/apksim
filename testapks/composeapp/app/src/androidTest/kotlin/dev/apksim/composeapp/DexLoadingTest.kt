@@ -445,6 +445,10 @@ class DexLoadingTest {
     val plugin = pluginElements()
     patched({ own -> plugin.toList() + own }) {
       assertEquals("plugin", Class.forName(REPLACED).getMethod("who").invoke(null))
+      // How a class is nested is what the file it came from says, not the APK's class of the same name.
+      val part = Class.forName("$REPLACED\$Part")
+      assertEquals("Replaced\$Part", part.simpleName)
+      assertNull(part.declaringClass)
     }
   }
 
