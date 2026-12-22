@@ -159,6 +159,18 @@ class Instance:
         self.choose(who)
         return self.result(label, n, want)
 
+    def known_only(self, label, who, want):
+        """An app that asks for the accounts here before gets those alone: no way to add one."""
+        n = self.press(label)
+        self.until("choosing")
+        self.wait_shown(f"{who}@example.com")
+        shown = self.send("nodes")
+        assert "Add an" not in shown, f"{self.name}: {label}: {shown}"
+        answer = self.send("google-account add")
+        assert answer.startswith("error: "), f"{self.name}: {label}: {answer}"
+        self.choose(who)
+        return self.result(label, n, want)
+
     def slot(self):
         return Path(re.search(r"data slot (.*) pid", self.log.read_text(errors="replace"))[1])
 
@@ -209,7 +221,8 @@ def person(tmp, idp, who, other):
     i.pick("ONETAP", who, token(who))
     i.pick("GSIINTENT", who, token(who))
     i.pick("CREDMAN", who, token(who))
-    i.pick("CREDMANKNOWN", who, token(who))
+    i.known_only("CREDMANKNOWN", who, token(who))
+    i.known_only("ONETAPKNOWN", who, token(who))
     i.pick("CREDMANBUTTON", who, token(who))
     i.cancel("ONETAP", r"ApiException\(16\)")
     i.cancel("GSIINTENT", r"ApiException\(16\)")
@@ -252,6 +265,13 @@ def after(tmp, idp, i, who, other):
     i.choose(who)
     i.browse(who)
     i.result("CREDMAN", n, token(who, "n-" + who))
+    # Chosen here, and then somebody new on the provider's page: not whom an app that wants known accounts asked for.
+    n = i.press("CREDMANKNOWN")
+    i.until("choosing")
+    i.choose(who)
+    i.browse("mallory")
+    i.result("CREDMANKNOWN", n, NONE)
+    assert i.send("google-account list") == f"{who}@example.com"
     if who == "alice":
         i.expect("SIGNOUT", "^OK")
         i.expect("SILENT", r"ApiException\(4\)")
@@ -275,7 +295,13 @@ def failures(tmp, idp):
     i.add("LEGACYEMAIL", "carol", r"^OK email=carol@example\.com name=Carol Test .*idToken=false")  # asks for no token
     i.expect("SIGNOUT", "^OK")
     i.configure(server=WEB)
-    i.pick("CREDMAN", "carol", token("carol"))
+    # Automatic only while the app has the account signed in; after either way out, a person chooses again.
+    i.pick("CREDMANAUTO", "carol", token("carol"))
+    i.expect("CREDMANAUTO", token("carol"))
+    i.expect("SIGNOUT", "^OK")
+    i.pick("CREDMANAUTO", "carol", token("carol"))
+    i.expect("CREDMANCLEAR", "^OK")
+    i.pick("CREDMANAUTO", "carol", token("carol"))
     for mode, want in (("badsig", r"ApiException\(12500\)"), ("wrongaud", r"ApiException\(12500\)")):
         idp.test("mode", m=mode)
         i.add("LEGACY", "dave", want)
@@ -314,6 +340,20 @@ def failures(tmp, idp):
         i.result("CREDMAN", n, token("erin"), 30)
     else:
         print("SKIP the instance's own browser: apksim browser install")
+    # A flight recording's checkpoint copies the slot, without them.
+    answer = i.send("rec checkpoint")
+    copies = list((tmp / "state/tmp").glob("*/rec/cp-*/slot.device"))
+    assert copies and not [f for c in copies for f in c.glob("google-accounts*")], f"{answer}: {copies}"
+    i.quit()
+    # --fresh forgets them in a launch without the option too, which may empty their file and not delete it.
+    kept = i.accounts_file()
+    assert "carol@" in kept.read_text()
+    i = Instance(tmp, "web-fresh", "web", "--fresh")
+    assert i.accounts_file() == kept and kept.read_text() == "", kept
+    i.expect("CREDMAN", NONE)
+    i.quit()
+    i = Instance(tmp, "web-last", "web", "--google-sign-in", str(idp.config))
+    assert i.send("google-account list") == "none"
     return i
 
 

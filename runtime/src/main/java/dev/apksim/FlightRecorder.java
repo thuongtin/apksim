@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -904,7 +905,7 @@ final class FlightRecorder {
         try {
           cloneTree(data, dir.resolve("slot"), live, notes);
           Path device = data.resolveSibling(data.getFileName() + ".device");
-          if (Files.isDirectory(device)) cloneTree(device, dir.resolve("slot.device"), List.of(), notes);
+          if (Files.isDirectory(device)) cloneDevice(device, dir.resolve("slot.device"), notes);
         } finally {
           release(held.values());
         }
@@ -1179,6 +1180,17 @@ final class FlightRecorder {
   private static void writeBytes(DataOutputStream out, byte[] b) throws IOException {
     out.writeInt(b == null ? -1 : b.length);
     if (b != null) out.write(b);
+  }
+
+  /** Clones a slot's device folder without its Google accounts: they stay in the slot, and most launches cannot read them. */
+  private static void cloneDevice(Path from, Path to, List<String> notes) throws IOException {
+    Files.createDirectories(to);
+    try (DirectoryStream<Path> children = Files.newDirectoryStream(from)) {
+      for (Path p : children) {
+        String name = p.getFileName().toString();
+        if (!name.startsWith(SlotDevice.GOOGLE_ACCOUNTS)) cloneTree(p, to.resolve(name), List.of(), notes);
+      }
+    }
   }
 
   /**

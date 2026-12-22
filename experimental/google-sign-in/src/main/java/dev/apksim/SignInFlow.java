@@ -40,7 +40,8 @@ final class SignInFlow {
 
   /**
    * What an app asked for. {@code serverClientId}: whom the ID token must be for, or null when it wants the profile alone.
-   * {@code knownOnly}: only accounts signed in here before. {@code auto}: one such account may be taken without asking.
+   * {@code knownOnly}: only accounts signed in here before. {@code auto}: the one account there is may be taken without
+   * asking, unless the app signed it out since.
    * {@code email}: the account the app names, or null. {@code refused}: why this cannot be served, or null.
    */
   record Wants(String serverClientId, String nonce, String hostedDomain, boolean knownOnly, boolean auto, String email, String refused) {
@@ -181,6 +182,7 @@ final class SignInFlow {
   /** {@code email} null: another account. */
   String choose(String email) {
     if (now == null) return "error: no app is asking";
+    if (email == null && now.wants.knownOnly()) return "error: the app asked for accounts already here only";
     Account a = email == null ? null : accounts().byEmail(email);
     if (email != null && (a == null || !ofDomain(a, now.wants.hostedDomain()))) return "error: not an account to choose here";
     if (a == null) browser(now, null);
@@ -212,15 +214,15 @@ final class SignInFlow {
     now = t;
     Account named = t.wants.email() == null ? null : accounts().byEmail(t.wants.email());
     if (named != null && list.contains(named)) take(t, named);
-    else if (t.wants.auto() && list.size() == 1 && t.wants.nonce() == null) take(t, list.get(0));
+    else if (t.wants.auto() && list.size() == 1 && t.wants.nonce() == null && list.get(0).equals(accounts().signedIn())) take(t, list.get(0));
     else chooser(t, list);
   }
 
   private void chooser(Turn t, List<Account> list) {
-    CharSequence[] rows = new CharSequence[list.size() + 1];
-    for (int i = 0; i < list.size(); i++) rows[i] = list.get(i).email();
-    rows[list.size()] = list.isEmpty() ? "Add an account" : "Add another account";
-    show(t, dialog(t).setTitle("Google account for " + app(t.on)).setItems(rows, (d, i) -> {
+    List<String> rows = new ArrayList<>();
+    for (Account a : list) rows.add(a.email());
+    if (!t.wants.knownOnly()) rows.add(list.isEmpty() ? "Add an account" : "Add another account");
+    show(t, dialog(t).setTitle("Google account for " + app(t.on)).setItems(rows.toArray(new CharSequence[0]), (d, i) -> {
       if (i < list.size()) take(t, list.get(i));
       else browser(t, null);
     }));
@@ -295,6 +297,11 @@ final class SignInFlow {
       SignedIn s = oauth.finish(v, answer);
       main.post(() -> {
         if (now != t) return;  // cancelled meanwhile: not kept
+        if (t.wants.knownOnly() && accounts().get(s.account().id()) == null) {  // chose one here, then another on Google's page
+          log("the browser came back with an account new here; the app asked for those already here");
+          end(t, End.NO_ACCOUNT);
+          return;
+        }
         Account a = accounts().put(s.account());
         // A token with the app's nonce is this request's alone.
         if (v.nonce() == null) tokens.put(a.id(), s);

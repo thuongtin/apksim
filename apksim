@@ -1516,11 +1516,16 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     PROFILE="$PROFILE
 (allow file-read* (literal \"$CONTROL_TOKEN_FILE\"))"
   fi
-  # The accounts of --google-sign-in, kept beside each slot (GoogleAccounts), are closed to every app; with it, those of
+  # The accounts of --google-sign-in, kept beside each slot (GoogleAccounts), are closed to every app, by their name
+  # wherever a folder of them is moved, and cannot be renamed; --fresh may empty them (Storage.clearDataDir). A slot's
+  # device folder keeps its name too, or it could take that of a slot a launch may read. With the option, the accounts of
   # the slots this launch can take are open, and its own file, which may be in one of the folders above. An allow of
   # file-read* does not undo a deny of file-read-data, so each allow names the operation its deny named.
   PROFILE="$PROFILE
-(deny file-read-data (regex #\"^$RSQ/.*/google-accounts\\.json\"))"
+(deny file-read-data (regex #\"/google-accounts\\.json\"))
+(deny file-write* (regex #\"/google-accounts\\.json\"))
+(allow file-write-data (regex #\"/google-accounts\\.json\"))
+(deny file-write-unlink (regex #\"^$RSQ/cache/data/[^/]+/[^/]+\\.device\$\"))"
   if [[ -n "${SIGN_IN_FILE:-}" && "$SIGN_IN_FILE" != *[\"\\]* ]]; then
     SLOT_NAMES="(default|instance-[0-9]+)"
     for e in "${EXTRA[@]}"; do
@@ -1532,8 +1537,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
       [[ "${e#*=}" =~ ^[a-z0-9-]+$ ]] || SLOT_NAMES="none"
     done
     PROFILE="$PROFILE
-(allow file-read* (literal \"$SIGN_IN_FILE\"))
-(allow file-read-data (regex #\"^$RSQ/.*/$SLOT_NAMES\\.device/google-accounts\\.json\"))"
+(allow file-read* file-read-data (literal \"$SIGN_IN_FILE\"))
+(allow file-read-data file-write* (regex #\"^$RSQ/cache/data/[^/]+/$SLOT_NAMES\\.device/google-accounts\\.json\"))"
   fi
   if [[ -n "${NO_NET:-}" ]]; then
     # `localhost` is the narrowest the sandbox takes, and matches the Mac's own addresses on a network too. libloopback,

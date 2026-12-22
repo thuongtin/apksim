@@ -42,7 +42,9 @@ final class GoogleAccounts {
     file = folder == null ? null : folder.resolve(FILE);
     if (file == null || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return;
     try {
-      JSONObject j = new JSONObject(Files.readString(file));
+      String text = Files.readString(file);
+      if (text.isEmpty()) return;  // emptied by a --fresh launch without the option, which may not delete it
+      JSONObject j = new JSONObject(text);
       if (!client.equals(j.optString("client"))) {
         System.err.println("[apksim] google sign-in: this slot's accounts are another OAuth client's; sign in again");
         return;
@@ -66,6 +68,10 @@ final class GoogleAccounts {
 
   synchronized List<Account> list() {
     return new ArrayList<>(accounts.values());
+  }
+
+  synchronized Account get(String id) {
+    return accounts.get(id);
   }
 
   synchronized Account byEmail(String email) {

@@ -67,7 +67,11 @@ Never commit this file, and never put a client of somebody else's app in it.
   instance's browser; your password goes to Google there, never to apksim or the app. **Cancel**, Back, or closing the
   browser tells the app that the person cancelled.
 - Accounts belong to the data slot, as the browser's cookies do: two instances can be two people. `silentSignIn` and
-  auto-select use only the account of their own slot.
+  auto-select use only the account of their own slot. Once the app signs out or clears the credential state, neither
+  signs in by itself until somebody has chosen an account again.
+- An app that asks only for accounts used before (`setFilterByAuthorizedAccounts(true)`) gets a chooser without "Add an
+  account", and `NoCredentialException` (16 for One Tap) if somebody new comes back from Google's page. That person is
+  not kept.
 - When Play services would answer without a page, so does this: a new token comes from the refresh token. An app that
   sends a nonce gets a visit to the browser each time, since only that puts the nonce in the token.
 
@@ -96,9 +100,10 @@ The control command `google-account` answers the chooser from a script: `status`
 ## Where the tokens are
 
 - The refresh token and profile are in `google-accounts.json` in the slot's device folder, readable by you only (0600).
-  It is left out of slot archives. ID tokens stay in memory. A test run (`--instrument`) writes nothing.
+  It is left out of slot archives and flight recordings. ID tokens stay in memory. A test run (`--instrument`) writes nothing.
 - On macOS the sandbox closes that file to every launch without the option, and to one with it that uses a slot of
-  another name. Slots of the same name of other packages stay readable.
+  another name: it cannot be read, renamed, linked or copied, and no slot's device folder can be renamed. Slots of the
+  same name of other packages stay readable. A `--fresh` launch may only empty the file, which forgets the accounts.
 - No token, code, secret or sign-in address goes to the log.
 - **The app shares a process with apksim.** An app you launch with this option could read the file you gave and its
   slot's accounts if it tried to. On a phone they are in another process. So use the option with apps you trust, which

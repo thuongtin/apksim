@@ -37,7 +37,7 @@ standin "$INST"; echo 9.9.9 > "$INST/work/release"
 STATE="$HOME/Library/Application Support/apksim"; mkdir -p "$STATE"; : > "$STATE/app.aot"; : > "$STATE/testapp-9.9.9.apk"
 # The temp folder outside the stand-in prefix (the prefix is $T, refused as a whole).
 TMPROBE="$(cd "${TMPDIR:-/tmp}" && pwd -P)/apksim-sandbox-probe.$$"
-trap 'rm -rf "$T" "$TMPROBE"' EXIT
+trap 'rm -rf "$T" "$TMPROBE" "$TMPROBE.d"' EXIT
 LINK="$(cd "${TMPDIR:-/tmp}" && pwd -P)/apksim-rt-$(printf '%s' "$INST" | shasum | cut -c1-12)"
 out="$(inside "$INST" \
   state ": > \"$STATE/tmp/probe\"" \
@@ -95,6 +95,57 @@ for op in read readcase list write add rename link movestate; do check "an insta
 
 CO="$T/checkout"
 standin "$CO"
+mkdir "$CO/work/experimental"; : > "$CO/work/experimental/google-sign-in.jar"
+
+# The accounts of --google-sign-in (docs/google-sign-in.md): closed to a launch without it by any name or road, though
+# --fresh may empty the file. With it, a launch keeps those of its own slots and gets no nearer to the others'.
+accounts() {
+  rm -rf "$CO/work/cache"; mkdir -p "$SLOTS/mine-0.device" "$SLOTS/other-0.device"
+  echo token > "$SLOTS/mine-0.device/$GA"; echo token > "$SLOTS/other-0.device/$GA"
+}
+SLOTS="$CO/work/cache/data/an.app"; GA=google-accounts.json; OUT="$CO/work/tmp"
+cat > "$T/road.py" <<'PY'
+import ctypes, os, sys
+road, a, b = sys.argv[1:]
+c = ctypes.CDLL(None, use_errno=True)
+if road == "clone":
+    r = c.clonefile(a.encode(), b.encode(), 0)
+else:  # both names stay, their files change places
+    open(b, "w").close()
+    r = c.renamex_np(a.encode(), b.encode(), 2)
+sys.exit(1 if r else 0)
+PY
+roads() {  # SLOT's accounts, every way to them but the plain one
+  echo "read|cat \"$SLOTS/$1.device/$GA\" >/dev/null
+readcase|cat \"$SLOTS/$1.device/Google-Accounts.json\" >/dev/null
+rename|mv \"$SLOTS/$1.device/$GA\" \"$OUT/a\"
+link|ln \"$SLOTS/$1.device/$GA\" \"$OUT/b\"
+clone|python3 -I \"$T/road.py\" clone \"$SLOTS/$1.device/$GA\" \"$OUT/c\"
+swap|python3 -I \"$T/road.py\" swap \"$SLOTS/$1.device/$GA\" \"$OUT/d\"
+moveslot|mv \"$SLOTS/$1.device\" \"$SLOTS/more-0.device\"
+movefolders|mv \"$SLOTS\" \"$TMPROBE.d\" \&\& cat \"$TMPROBE.d/$1.device/$GA\" >/dev/null"
+}
+try() {  # LABEL SLOT WANTED OPTIONS...: each road alone, on accounts put back for it
+  local label="$1" slot="$2" want="$3" name cmd; shift 3
+  while IFS='|' read -r name cmd; do
+    accounts
+    out="$(APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="if ( ${cmd//\\&/&} ) 2>/dev/null; then echo wrote; else echo refused; fi" "$CO/apksim" "$@" "$T/app.apk" 2>&1 || true)"
+    rm -rf "$TMPROBE.d"
+    check "$label, $name" "$out" "$want"
+  done < <(roads "$slot")
+}
+try "without --google-sign-in: a slot's accounts" mine-0 refused --data-slots mine
+accounts
+out="$(inside "$CO" empty ": > \"$SLOTS/mine-0.device/$GA\"" others ": > \"$SLOTS/mine-0.device/settings.properties\"")"
+check "without --google-sign-in: --fresh empties a slot's accounts" "$out" "empty: wrote"
+check "without --google-sign-in: the rest of a slot is written" "$out" "others: wrote"
+echo '{}' > "$HOME/client.json"; chmod 600 "$HOME/client.json"
+try "with --google-sign-in: another slot's accounts" other-0 refused --data-slots mine --google-sign-in "$HOME/client.json"
+accounts
+out="$(APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="cd \"$SLOTS/mine-0.device\" && if cat $GA >/dev/null && echo new > $GA.1.tmp && mv $GA.1.tmp $GA && rm $GA && cat \"$HOME/client.json\"; then echo wrote; else echo refused; fi" \
+  "$CO/apksim" --data-slots mine --google-sign-in "$HOME/client.json" "$T/app.apk" 2>&1 || true)"
+check "with --google-sign-in: its own slot's accounts are kept" "$out" "wrote"
+rm -rf "$CO/work/cache"
 out="$(inside "$CO" \
   cache ": > \"$CO/work/cache-probe\"" \
   jar ": > \"$CO/work/apksim.jar\"" \

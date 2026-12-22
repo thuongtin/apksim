@@ -133,6 +133,8 @@ public final class MainActivity extends Activity {
     button("ONETAPOUT", n -> report(n, Identity.getSignInClient(this).signOut(), v -> "signed out"));
     button("CREDMAN", n -> credential(n, googleId(false)));
     button("CREDMANKNOWN", n -> credential(n, googleId(true)));
+    button("CREDMANAUTO", n -> credential(n, new GetGoogleIdOption.Builder().setServerClientId(server)
+        .setFilterByAuthorizedAccounts(true).setAutoSelectEnabled(true).build()));
     button("CREDMANBUTTON", n -> {
       GetSignInWithGoogleOption.Builder b = new GetSignInWithGoogleOption.Builder(server);
       if (nonce != null) b.setNonce(nonce);

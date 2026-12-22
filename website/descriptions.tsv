@@ -31,3 +31,4 @@ shared-surfaces.md	Shared surfaces: a screen in another Mac process	Show a runni
 ui-inspection.md	UI inspection: view and Compose hierarchy as JSON	The ui control commands return every window, view and Compose layout node as one JSON tree, with composable names, recomposition counts and hit tests.
 public-roadmap.md	apksim roadmap and contributor tasks	Choose an apksim contribution, from testing an Android app to improving WebView, Flutter and framework support. Find issues and ways to verify each change.
 changelog.md		The apksim changelog: the release notes of every version, newest first, as published with each release on GitHub.
+google-sign-in.md	Google sign-in in an Android app on a Mac	Test the native Sign in with Google button without Play services: your own OAuth client, an account per instance, which apps it can serve and the errors.

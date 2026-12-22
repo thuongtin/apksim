@@ -69,6 +69,14 @@ none of it; the runtime holds the seam only (`SignInProvider`).
   `client_id` and `serves` before anything is shown.
 - **The sandbox:** the launcher's profile denies `file-read-data` on every `google-accounts.json`, and with the option
   allows this launch's slot names again. The allow must name the same operation: measured, an `(allow file-read* ...)`
-  after a `(deny file-read-data ...)` leaves the file closed.
+  after a `(deny file-read-data ...)` leaves the file closed. Reading is not the only road: without the write rules, a
+  launch renamed the file (or its folder, or swapped it with `renamex_np`) and read it under the new name. So the file
+  is matched by name in any folder, its writes are denied except `file-write-data`, and no `NAME.device` folder may be
+  unlinked. Deleting and renaming are one operation (`file-write-unlink`), so `--fresh` empties the file instead
+  (`Storage.clearDataDir`). `scripts/check-sandbox-writes.sh` tries each road.
+- **Copies of the device folder** leave the accounts out: `SlotPack.add` and `FlightRecorder.cloneDevice`.
+- **Without asking:** `SignInFlow.begin` takes the one account by itself only while it is the one signed in
+  (`GoogleAccounts.signedIn`), so sign-out and `clearCredentialState` end auto-select. A `knownOnly` request offers no
+  new account, and `back` refuses one that arrives through a known account's visit to the browser.
 - **Check:** `scripts/google-sign-in-check.py` (by hand; scripts-docs-ci.md). Not done: rotation while a sign-in is
   open, scopes beyond the profile, server auth codes, phone number hints, warm launches, an account at Google itself.
