@@ -569,11 +569,11 @@ static int s_ppoll_chk(struct pollfd *fds, unsigned n, const struct timespec *t,
 }
 static ssize_t s_pread64_chk(int fd, void *b, size_t n, int64_t at, size_t c) {
   if (n > c) fortify_fatal("pread64", n, c);
-  return pread(fd, b, n, at);
+  return SHIM(ssize_t (*)(int, void *, size_t, int64_t), "pread64")(fd, b, n, at);
 }
 static ssize_t s_pwrite64_chk(int fd, const void *b, size_t n, int64_t at, size_t c) {
   if (n > c) fortify_fatal("pwrite64", n, c);
-  return pwrite(fd, b, n, at);
+  return SHIM(ssize_t (*)(int, const void *, size_t, int64_t), "pwrite64")(fd, b, n, at);
 }
 static ssize_t s_readlinkat_chk(int dir, const char *path, char *b, size_t n, size_t c) {
   if (n > c) fortify_fatal("readlinkat", n, c);

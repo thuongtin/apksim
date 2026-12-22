@@ -544,9 +544,9 @@ __p_time	c	missing	missing
 __p_type	c	missing	missing
 __p_type_syms	c	missing	missing
 __poll_chk	c	shim	host-same	arm64: declared nowhere; x86_64: declared nowhere	FORTIFY's: glibc has the same arguments
-__ppoll64_chk	c	missing	missing
-__ppoll_chk	c	missing	host-same	arm64: declared nowhere; x86_64: declared nowhere	FORTIFY's: glibc has the same arguments
-__pread64_chk	c	missing	host-same	arm64: declared nowhere; x86_64: declared nowhere	FORTIFY's: glibc has the same arguments
+__ppoll64_chk	c	shim	shim
+__ppoll_chk	c	shim	shim
+__pread64_chk	c	shim	shim
 __pread_chk	c	shim	shim
 __progname	c	host-same	host-same	mac: declared nowhere; arm64: declared nowhere; x86_64: declared nowhere	Mac: not declared, the same; Linux: undeclared on one side; the same arguments, structs and numbers
 __pthread_cleanup_pop	c	shim	shim
@@ -1197,7 +1197,7 @@ getc	c	shim	shim
 getc_unlocked	c	shim	shim
 getchar	c	host-same	host-same
 getchar_unlocked	c	host-same	host-same
-getcwd	c	host-same	host-same
+getcwd	c	shim	host-same
 getdelim	c	shim	shim
 getdomainname	c	host-same	host-same	mac: int (char*, unsigned long) against int (char*, int)	Mac: the length is an int here: the low half of the size_t there
 getegid	c	host-same	host-same
@@ -2345,7 +2345,7 @@ powl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE qu
 ppoll	c	shim	shim
 ppoll64	c	shim	shim
 prctl	c	shim	host-same
-pread	c	host-same	host-same
+pread	c	shim	host-same
 pread64	c	shim	host-same
 preadv	c	host-same	host-same
 preadv2	c	missing	host-same
@@ -2477,7 +2477,7 @@ puts	c	host-same	host-same
 pututline	c	missing	host-same/host-differs	x86_64: utmp is 400 bytes against 384	x86_64 Linux: utmp is 400 bytes there, 384 in glibc
 putwc	c	shim	shim
 putwchar	c	host-same	host-same
-pwrite	c	host-same	host-same
+pwrite	c	shim	host-same
 pwrite64	c	shim	host-same
 pwritev	c	host-same	host-same
 pwritev2	c	missing	host-same

@@ -410,7 +410,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     call (clang keeps `__errno()`'s answer): `errno = 0; strtol(...); errno == ERANGE` in one function reads 0 on the Mac.
     These do reach it (`REPORTED` in `bionic_net.c`, `socketErrno` in `libcfixture.c`): `socket`, `socketpair`, `close`,
     `bind`, `connect`, `accept`, `accept4`, `getsockname`, `getpeername`, `send`, `sendto`, `sendmsg`, `recv`, `recvfrom`,
-    `recvmsg`, `setsockopt`, `getsockopt`, `poll`, the interface `ioctl`s, `read` and `write`. BoringSSL clears errno before
+    `recvmsg`, `setsockopt`, `getsockopt`, `poll`, the interface `ioctl`s, `read`, `write`, `pread`, `pwrite` and
+    `getcwd` (also by their 64-bit and fortified names; `bionic_libc.c`, `fortifiedIo`). BoringSSL clears errno before
     every operation, so Cronet took EINPROGRESS for connected and EAGAIN for end of stream. Not done: the host's `listen`,
     `shutdown`, `readv`, `writev` and `select`, and `inet_pton`, `inet_ntop`, `getifaddrs` and `getaddrinfo`, which set
     errno for some failures.

@@ -1534,7 +1534,17 @@ static const char *check_fortified_io(const char *dir) {
   if (__pwrite64_chk(fd, "hello", 5, 3, 5) != 5) FAIL("__pwrite64_chk: errno %d", errno);
   memset(got, 0, sizeof got);
   if (__pread64_chk(fd, got, 9, 4, sizeof got) != 4 || strcmp(got, "ello")) FAIL("__pread64_chk read '%s' (errno %d)", got, errno);
-  if (__pread64_chk(-1, got, 1, 0, sizeof got) != -1 || errno != EBADF) FAIL("__pread64_chk of no file: errno %d", errno);
+  // A failure's errno reaches the address a caller already has, as a compiler keeps the one __errno() gave.
+  int *volatile where = &errno;
+#define FAILS(call, no, want) *where = 0; if ((call) != (no) || *where != (want)) FAIL(#call ": errno %d", *where)
+  FAILS(__pread64_chk(-1, got, 1, 0, sizeof got), -1, EBADF);
+  FAILS(__pwrite64_chk(-1, "a", 1, 0, 1), -1, EBADF);
+  FAILS(__pread_chk(-1, got, 1, 0, sizeof got), -1, EBADF);
+  FAILS(__pwrite_chk(-1, "a", 1, 0, 1), -1, EBADF);
+  FAILS(pread(-1, got, 1, 0), -1, EBADF);
+  FAILS(pwrite(-1, "a", 1, 0), -1, EBADF);
+  FAILS(__getcwd_chk(got, 1, sizeof got), NULL, ERANGE);
+#undef FAILS
   close(fd);
   if (symlink("loaderfixture-io64.txt", link)) FAIL("symlink: errno %d", errno);
   memset(got, 0, sizeof got);

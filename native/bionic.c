@@ -1718,11 +1718,15 @@ static size_t s_fread_chk(void *b, size_t size, size_t count, FILE *f, size_t c)
 }
 static ssize_t s_pread_chk(int fd, void *b, size_t n, off_t off, size_t c) {
   if (n > c) fortify_fatal("pread", n, c);
-  return pread(fd, b, n, off);
+  ssize_t r = pread(fd, b, n, off);
+  if (r < 0) set_errno(errno);
+  return r;
 }
 static ssize_t s_pwrite_chk(int fd, const void *b, size_t n, off_t off, size_t c) {
   if (n > c) fortify_fatal("pwrite", n, c);
-  return pwrite(fd, b, n, off);
+  ssize_t r = pwrite(fd, b, n, off);
+  if (r < 0) set_errno(errno);
+  return r;
 }
 static ssize_t s_readlink_chk(const char *p, char *b, size_t n, size_t c) {
   if (n > c) fortify_fatal("readlink", n, c);
