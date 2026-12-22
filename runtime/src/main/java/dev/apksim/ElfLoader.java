@@ -423,5 +423,17 @@ final class ElfLoader {
 
   private static native String nativeJavaSymbols(long handle);
 
+  /**
+   * Links a class, which RegisterNatives needs to list its methods (native/critical.h), without running its static
+   * initializer. A constructor of a type the APK lacks makes the listing fail once the class is linked, which is enough.
+   */
+  static void link(Class<?> c) {
+    try {
+      c.getDeclaredConstructors();
+    } catch (LinkageError | TypeNotPresentException e) {
+      // The class stays as it was: its natives are registered as ordinary ones.
+    }
+  }
+
   private static native void nativeBind(long handle, Class<?> target, String name, String signature, String symbol);
 }

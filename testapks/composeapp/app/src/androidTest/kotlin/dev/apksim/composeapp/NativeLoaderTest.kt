@@ -111,6 +111,31 @@ class NativeLoaderTest {
     assertEquals(-41, LoaderFixture.stackArgs(1, 2, 3, 4, 5, 6, -7, 8))
   }
 
+  // ART passes a @CriticalNative method its arguments alone. With JNIEnv* and the class before them, native code took the
+  // class for its first argument, a pointer, and wrote over it.
+  @Test fun criticalNativesGetTheirArgumentsAlone() {
+    val cell = CriticalFixture.cell()
+    CriticalFixture.store(cell, 0x123456789abcdefL)
+    assertEquals(0x123456789abcdefL, CriticalFixture.load(cell))
+    assertFalse("registering ran the static initializer", CriticalMethodsProbe.initialized)
+    assertEquals(654321, CriticalMethods.six(1, 2, 3, 4, 5, 6))
+    assertTrue(CriticalMethodsProbe.initialized)
+    assertEquals(-80000000L - 7000000 + 654321, CriticalMethods.eight(1, 2, 3, 4, 5, 6, -7, -8))
+    val integers = -1L + 2 * -2 + 3 * 40000 + 5 + 7 * -5 + 11 * 6000000000 + 13 * -7 + 17 * -8 + 19 * -9 + 23 * -10 + 29 * -11000000000
+    val floats = 1.5 + 2 * 2.5 + 3 * 3.5 + 5 * 4.5 + 7 * 5.5 + 11 * 6.5 + 13 * 7.5 + 17 * 8.5 + 19 * 9.5 + 23 * 10.5
+    assertEquals(
+      integers + floats / 1024,
+      CriticalMethods.mixed(
+        -1, 1.5, -2, 2.5f, 40000.toChar(), 3.5, true, 4.5f, -5, 5.5, 6000000000, 6.5f, -7, 7.5, -8, 8.5f, -9, 9.5f, -10, 10.5, -11000000000,
+      ),
+      0.0,
+    )
+    assertEquals(-1.25f, CriticalMethods.half(-2.5f), 0f)
+    assertTrue(CriticalMethods.negative(-1))
+    assertFalse(CriticalMethods.negative(1))
+    assertEquals(8, CriticalMethods.ordinary(7))
+  }
+
   @Test fun tailCallFromNativeToClassLoader() {
     val app = LoaderFixture::class.java
     val loader = app.classLoader!!

@@ -109,6 +109,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   An ARM64 split APK failed before its first frame when this path sent a slashed class name to HotSpot.
   `NativeLoaderTest.tailCallFromNativeToClassLoader` (the arm64
   fixture ends in `br x4`) and `nativeEntryRebuildsStackArguments` cover both entry paths.
+- `@CriticalNative` methods (static, primitive arguments and result): ART calls the native function with the arguments
+  alone, HotSpot always with `JNIEnv*` and the class first. A large video app's native code took the class for its first
+  argument, a pointer, and zeroed its header; the next garbage collection crashed. The annotation is one of the build's,
+  which no reflection shows, so `ClassTranslator.isCritical` marks such a method with `ACC_STRICT` (no meaning on a native
+  method), and `critical.h` asks JVMTI for the mark at every RegisterNatives, by-name binding included. On the Mac the
+  method's `jt_common` stub then moves the integer registers down by two and takes the first two integers from the stack
+  into the freed ones; `linux/jnibridge_linux.c` has a stub per method (4,096, up to 24 stack words). JVMTI lists the methods
+  of a linked class only, so `ElfLoader.link` links one no code has used yet, without its static initializer. A class
+  that cannot be linked keeps the ordinary call. Not done: `@FastNative` needs nothing (it has both arguments), and the `!`
+  prefix of a signature, ART's old way to say it, is not taken off. `criticalfixture.c` /
+  `NativeLoaderTest.criticalNativesGetTheirArgumentsAlone`: found by name and registered, arguments of every size past
+  both register files, and the class's initializer not run.
 - Stack overflows in ELF code (issue 876; Mac only). ELF code called from Java runs on the calling thread's own stack,
   not one apksim maps: a Java thread's (2 MB, the launcher's `-Xss2m`, unless the app's `Thread` asked for another
   size; HotSpot keeps its lowest 48 KB unreadable as its red, yellow and reserved zones), or for a thread the library

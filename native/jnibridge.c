@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "critical.h"
 #include "elfloader.h"
 #include "jninames.h"
 
@@ -211,17 +212,24 @@ extern char jni_stubs[];
 #define MAX_TRAMPOLINES 16384
 #define STR_IMPL(x) #x
 #define STR(x) STR_IMPL(x)
-typedef struct { void *target; int count; uint8_t size[48], sign[48]; } Layout;
+typedef struct { void *target; int count, critical; uint8_t size[48], sign[48], fp[48]; } Layout;
 static Layout layouts[MAX_TRAMPOLINES];
 static pthread_mutex_t layout_lock = PTHREAD_MUTEX_INITIALIZER;
 // Most methods have no stack arguments. Jump straight to their target without spilling registers.
 void *jt_direct[MAX_TRAMPOLINES];
+// The same for @CriticalNative (critical.h), whose code does not know the first two arguments: they are dropped.
+void *jt_critical[MAX_TRAMPOLINES];
 
 uint64_t jt_stack_bytes(long slot) { return ((uint64_t)layouts[slot].count * 8 + 15) & ~15UL; }
 
-void *jt_fill(long slot, const char *apple, uint64_t *dst) {
+void *jt_fill(long slot, const char *apple, uint64_t *dst, Saved *r) {
   Layout *l = &layouts[slot];
   size_t off = 0;
+  int gp = 8;
+  if (l->critical) {  // without env and the class, the first two integer arguments on the stack fit in registers
+    memmove(&r->x[0], &r->x[2], 6 * sizeof r->x[0]);
+    gp = 6;
+  }
   for (int i = 0; i < l->count; i++) {
     size_t sz = l->size[i];
     off = (off + sz - 1) & ~(sz - 1);
@@ -231,7 +239,8 @@ void *jt_fill(long slot, const char *apple, uint64_t *dst) {
       int shift = 64 - 8 * (int)sz;
       v = (uint64_t)((int64_t)(v << shift) >> shift);
     }
-    dst[i] = v;
+    if (!l->fp[i] && gp < 8) r->x[gp++] = v;
+    else *dst++ = v;
     off += sz;
   }
   return l->target;
@@ -306,11 +315,14 @@ __asm__(
     "  ldp q0, q1, [sp, #64]\n  ldp q2, q3, [sp, #96]\n  ldp q4, q5, [sp, #128]\n  ldp q6, q7, [sp, #160]\n"
     "  add sp, sp, #208\n2:\n  ldp x0, x16, [sp], #16\n"
     "  adrp x17, _jt_direct@PAGE\n  add x17, x17, _jt_direct@PAGEOFF\n"
-    "  ldr x17, [x17, x16, lsl #3]\n  cbnz x17, 1f\n  sub sp, sp, #192\n"
+    "  ldr x17, [x17, x16, lsl #3]\n  cbnz x17, 1f\n"
+    "  adrp x17, _jt_critical@PAGE\n  add x17, x17, _jt_critical@PAGEOFF\n"
+    "  ldr x17, [x17, x16, lsl #3]\n  cbz x17, 3f\n"
+    "  mov x0, x2\n  mov x1, x3\n  mov x2, x4\n  mov x3, x5\n  mov x4, x6\n  mov x5, x7\n  b 1f\n3:\n  sub sp, sp, #192\n"
     "  stp x0, x1, [sp, #0]\n  stp x2, x3, [sp, #16]\n  stp x4, x5, [sp, #32]\n  stp x6, x7, [sp, #48]\n"
     "  stp q0, q1, [sp, #64]\n  stp q2, q3, [sp, #96]\n  stp q4, q5, [sp, #128]\n  stp q6, q7, [sp, #160]\n"
     "  stp x16, x17, [sp, #-16]!\n  mov x0, x16\n  bl _jt_stack_bytes\n  ldp x16, x17, [sp], #16\n"
-    "  sub sp, sp, x0\n  mov x0, x16\n  add x1, x29, #16\n  mov x2, sp\n  bl _jt_fill\n  mov x16, x0\n"
+    "  sub sp, sp, x0\n  mov x0, x16\n  add x1, x29, #16\n  mov x2, sp\n  sub x3, x29, #192\n  bl _jt_fill\n  mov x16, x0\n"
     "  sub x17, x29, #192\n"
     "  ldp x0, x1, [x17, #0]\n  ldp x2, x3, [x17, #16]\n  ldp x4, x5, [x17, #32]\n  ldp x6, x7, [x17, #48]\n"
     "  ldp q0, q1, [x17, #64]\n  ldp q2, q3, [x17, #96]\n  ldp q4, q5, [x17, #128]\n  ldp q6, q7, [x17, #160]\n"
@@ -319,10 +331,10 @@ __asm__(
     ".set i, 0\n.rept " STR(MAX_TRAMPOLINES) "\n  mov x16, #i\n  b _jt_common\n.set i, i+1\n.endr\n");
 extern char jt_stubs[];
 
-static void *native_entry(const char *sig, void *target) {
+static void *native_entry(const char *sig, void *target, int critical) {
   if (!sig || !target) return target;
   int gp = 2, fp = 0, n = 0;  // JNIEnv* and the class or receiver come first.
-  uint8_t size[48], sign[48];
+  uint8_t size[48], sign[48], isfloat[48];
   for (const char *p = sig + 1; *p && *p != ')'; p++) {
     int isfp = 0, sz = 8, sg = 0;
     switch (*p) {
@@ -342,9 +354,10 @@ static void *native_entry(const char *sig, void *target) {
       default: return target;
     }
     if (isfp ? fp++ < 8 : gp++ < 8) continue;
-    if (n == 48) return target;
+    if (n == 48) return critical ? NULL : target;
     size[n] = (uint8_t)sz;
     sign[n] = (uint8_t)sg;
+    isfloat[n] = (uint8_t)isfp;
     n++;
   }
   // Repeated System.loadLibrary calls rebind exports. Reuse the stub for the same target and stack
@@ -353,17 +366,21 @@ static void *native_entry(const char *sig, void *target) {
   pthread_mutex_lock(&layout_lock);
   for (unsigned i = 0; i < MAX_TRAMPOLINES; i++, slot = (slot + 1) % MAX_TRAMPOLINES) {
     Layout *l = &layouts[slot];
-    if (!jt_direct[slot] && !l->target) {
+    void **registers = critical ? &jt_critical[slot] : &jt_direct[slot];  // no argument on the stack
+    if (!jt_direct[slot] && !jt_critical[slot] && !l->target) {
       if (!n) {
-        jt_direct[slot] = target;
+        *registers = target;
       } else {
         l->target = target;
+        l->critical = critical;
         l->count = n;
         memcpy(l->size, size, (size_t)n);
         memcpy(l->sign, sign, (size_t)n);
+        memcpy(l->fp, isfloat, (size_t)n);
       }
-    } else if (n ? l->target != target || l->count != n || memcmp(l->size, size, n) || memcmp(l->sign, sign, n)
-                 : jt_direct[slot] != target) {
+    } else if (n ? l->target != target || l->critical != critical || l->count != n || memcmp(l->size, size, n) ||
+                       memcmp(l->sign, sign, n) || memcmp(l->fp, isfloat, n)
+                 : *registers != target) {
       continue;
     }
     pthread_mutex_unlock(&layout_lock);
@@ -374,15 +391,19 @@ static void *native_entry(const char *sig, void *target) {
 }
 
 // RegisterNatives from ELF code (JNI_OnLoad): methods implemented in the ELF arena get the same trampolines.
+static jmethodID link_class;  // ElfLoader.link
+
 static jint s_register_natives(JNIEnv *env, jclass c, const JNINativeMethod *methods, jint n) {
   JNINativeMethod *copy = malloc(sizeof *copy * (size_t)(n > 0 ? n : 1));
+  char *critical = critical_methods(env, jvmti, elf_loader, link_class, c, methods, n);
   for (jint i = 0; i < n; i++) {
     copy[i] = methods[i];
     uintptr_t f = (uintptr_t)methods[i].fnPtr;
     if (f >= elf_arena_lo && f < elf_arena_hi) {
-      copy[i].fnPtr = native_entry(methods[i].signature, methods[i].fnPtr);
+      copy[i].fnPtr = native_entry(methods[i].signature, methods[i].fnPtr, critical && critical[i]);
       if (!copy[i].fnPtr) {
         free(copy);
+        free(critical);
         (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError"), "out of native JNI trampolines");
         return JNI_ERR;
       }
@@ -390,6 +411,7 @@ static jint s_register_natives(JNIEnv *env, jclass c, const JNINativeMethod *met
   }
   jint r = jni_orig->RegisterNatives(env, c, copy, n);
   free(copy);
+  free(critical);
   return r;
 }
 
@@ -449,6 +471,7 @@ static void install_table(JNIEnv *env, jclass cls) {
   copy->CallNonvirtualObjectMethodA = s_call_nonvirtual_object_method_a;
   copy->RegisterNatives = s_register_natives;
   find_from_elf = (*env)->GetStaticMethodID(env, cls, "findFromNative", "(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;");
+  link_class = (*env)->GetStaticMethodID(env, cls, "link", "(Ljava/lang/Class;)V");
   find_class = orig->FindClass;
   copy->FindClass = s_find_class;
   (*jvmti)->SetJNIFunctionTable(jvmti, copy);

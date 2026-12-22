@@ -26,6 +26,7 @@ public final class ClassTranslator implements Opcodes {
   public static final boolean PEEPHOLE = !DEBUG_INFO && Boolean.parseBoolean(System.getProperty("apksim.peephole", "true"));
   /** Coverage (-Dapksim.coverage): counters per method and line, see {@link Coverage}. Off, classes are unchanged. */
   static final boolean COVERAGE = Coverage.ON;
+  private static final int VIS_BUILD = 0;
   private static final int VIS_RUNTIME = 1;
   static final int VIS_SYSTEM = 2;
 
@@ -387,6 +388,7 @@ public final class ClassTranslator implements Opcodes {
       if (annots != null) {
         sig = signatureFrom(annots);
         exceptions = throwsFrom(annots);
+        if (isCritical(access, m, annots)) access |= ACC_STRICT;
       }
       // Direct peephole runs inside MethodTranslator without allocating an ASM MethodNode; only probes and counters buffer.
       boolean counted = MethodCounts.ON && code != 0 && dex.countBase >= 0;
@@ -529,6 +531,23 @@ public final class ClassTranslator implements Opcodes {
       }
     }
     return null;
+  }
+
+  /**
+   * Whether ART calls this native method without JNIEnv* and the class: static, of primitive types alone and annotated
+   * {@code @CriticalNative}. The JVM always passes both, so the JNI bridge has to know (native/critical.h). It reads
+   * ACC_STRICT, which the JVM ignores on a native method and no compiler puts there.
+   */
+  private boolean isCritical(int access, DexFile.MethodRef m, int set) {
+    if ((access & (ACC_NATIVE | ACC_STATIC | ACC_SYNCHRONIZED)) != (ACC_NATIVE | ACC_STATIC)) return false;
+    String desc = m.descriptor();
+    if (desc.indexOf('L') >= 0 || desc.indexOf('[') >= 0) return false;
+    int n = dex.i32(set);
+    for (int i = 0; i < n; i++) {
+      int[] item = setItem(set, i);
+      if (item[0] == VIS_BUILD && "Ldalvik/annotation/optimization/CriticalNative;".equals(dex.type(dex.new Cursor(item[1]).uleb()))) return true;
+    }
+    return false;
   }
 
   private static String joinSignature(Object value) {

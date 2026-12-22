@@ -309,6 +309,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   from the frame itself and idle callbacks already use Android uptime. To check the full path, use the
   [Expo example in #1055](https://github.com/aglose/apksim/issues/1055) and verify the rendered text contains
   `setTimeout-0`, `setTimeout-200`, `setTimeout-3000` and `requestAnimationFrame` after the first frame.
+- **`@CriticalNative`** (`isCritical`): a static native method of primitive types with this annotation gets `ACC_STRICT`,
+  which the JNI bridges read to call it as ART does (native.md). No other method's bytecode changes. The app's
+  reflection sees `strictfp` in that method's modifiers, which a device's does not have.
 - **Super calls to an interface's default**: HotSpot takes an `invokespecial` of an interface method only through a
   direct superinterface of the caller; ART's invoke-super naming an interface runs that interface's default
   (`FindVirtualMethodForInterfaceSuper` on the named interface) whatever the path to it. R8 leaves calls naming an
