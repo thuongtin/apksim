@@ -1,6 +1,6 @@
 # VMRuntime names the runtime it is
 
-- PR: #0, on thuongtin/apksim
+- PR: #61, on thuongtin/apksim
 - Why: `VMRuntime.vmInstructionSet()`, `vmVersion()`, `vmLibrary()` and `classPath()` had no shadow and answered null. A
   native library loader that several large apps share puts the instruction set into a path, and the app ended in a
   NullPointerException as it started.
