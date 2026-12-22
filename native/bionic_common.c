@@ -428,8 +428,8 @@ int bionic_keeps_output(int oldfd, int newfd) { return (newfd == 1 || newfd == 2
 
 // ---------------------------------------------------------------- system properties
 // The CPU's names, as Java's Build has them (DeviceIdentity.cpu): the ABI of the libraries this loader runs, and no 32-bit
-// one; and the properties Java gives with the device (DeviceIdentity.properties), which come first. Every other name is
-// absent (but bionic.c's SDK level). A prop_info is an entry of either table.
+// one; the Android version; and what Java gives (ElfLoader.device: Build.VERSION's and the named device's), which comes
+// first. Every other name is absent. A prop_info is an entry of either table.
 #ifdef __aarch64__
 #define ABI "arm64-v8a"
 #else
@@ -438,6 +438,7 @@ int bionic_keeps_output(int oldfd, int newfd) { return (newfd == 1 || newfd == 2
 typedef struct { const char *name, *value; } Property;
 static const Property properties[] = {
     {"ro.product.cpu.abi", ABI}, {"ro.product.cpu.abilist", ABI}, {"ro.product.cpu.abilist64", ABI},
+    {"ro.build.version.sdk", "37"},
 };
 Device bionic_device;
 static Property *_Atomic device_properties;  // up to one without a name; an older table stays, as a library may hold its entries
@@ -488,6 +489,12 @@ int bionic_property_read(const void *pi, char *name, char *value) {
   return p ? (int)strlen(p->value) : 0;
 }
 int bionic_property_get(const char *name, char *value) { return bionic_property_read(bionic_property_find(name), NULL, value); }
+// android_get_device_api_level: bionic's reads the property too, and says -1 when that is no level.
+int bionic_api_level(void) {
+  char v[PROPERTY_MAX + 1];
+  int level = bionic_property_get("ro.build.version.sdk", v) ? atoi(v) : 0;
+  return level > 0 ? level : -1;
+}
 void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie) {
   const Property *p = pi;
   if (p && cb) cb(cookie, p->name, p->value, (uint32_t)strlen(p->value) << 24);  // bionic keeps the length in the serial's top byte

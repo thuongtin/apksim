@@ -198,12 +198,16 @@ final class ElfLoader {
   private static void device() {
     java.util.Map<String, String> is = DeviceIdentity.properties();
     is.values().removeIf(String::isEmpty);
+    // With no named device too: libraries read the level and refuse to start, or take an old Android's path, without it.
+    is.put("ro.build.version.sdk", String.valueOf(android.os.Build.VERSION.SDK_INT));
+    is.put("ro.build.version.codename", android.os.Build.VERSION.CODENAME);
+    is.putIfAbsent("ro.build.version.release", android.os.Build.VERSION.RELEASE);
     DeviceProfile p = DeviceProfile.current();
     String kernel = p == null ? "" : DeviceProfile.kernel();
     int cpus = p == null ? 0 : DeviceProfile.processors();
     long memory = p == null ? 0 : DeviceProfile.memory(0);
     java.util.List<Object> now = java.util.List.of(is, kernel, cpus, memory);
-    if (now.equals(told) || told == null && is.isEmpty() && p == null) return;
+    if (now.equals(told)) return;
     nativeSetDevice(is.keySet().toArray(new String[0]), is.values().toArray(new String[0]), cpus, memory, kernel);
     told = now;
   }
