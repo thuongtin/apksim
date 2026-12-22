@@ -540,7 +540,7 @@ sandbox of their own (`APKSIM_BEAM_SANDBOX`, set by the agent; standbys named wi
   `/tmp`, or anything another process runs or loads.
 - **Reads**: nothing in the home folder but apksim, its libraries and the JDK (metadata only for the rest: resolving a
   path stats the folders above it; listing is refused); in the state folder not the agent's folder (but the uploaded
-  builds and its build caches), serve's files, autofill, screenshots, `cache/` (other apps' data, the shared class
+  builds and its build caches), serve's files, autofill, screenshots, saved instances (`instances/`), `cache/` (other apps' data, the shared class
   and APK caches) or `tmp/` (another instance's scratch, where files it shares are copied), except `beam-N` slots,
   its own scratch and `cache/framework/` (the Android framework's inflated resource table, which it maps: public
   data other launches wrote and it cannot).

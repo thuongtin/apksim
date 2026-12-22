@@ -107,7 +107,8 @@ def printable(s):
 def text(value, what, limit, lines=False):
     if not isinstance(value, str):
         raise Refused(f"{what} must be text")
-    if any(not (c.isprintable() or lines and c in "\n\t") for c in value):
+    # Joiners too: emoji and several scripts are spelled with them, and they show nothing by themselves.
+    if any(not (c.isprintable() or c in "\u200c\u200d" or lines and c in "\n\t") for c in value):
         raise Refused(f"{what} has control characters")
     if len(value) > limit:
         raise Refused(f"{what} is longer than {limit} characters")
@@ -186,6 +187,8 @@ def load(iid):
         check_region(who["locale"], who["timezone"])
         check_device(m["device"])
         check_proxy(m["proxy"])
+        if type(m["created"]) is not int or not 0 <= m["created"] < 1 << 53:
+            raise Refused("bad creation time")
         return labels(m)
     except Refused as e:
         raise Refused(f"{iid}: instance.json: {e}") from None
@@ -341,8 +344,21 @@ def last_exit(d):
     return {"code": code, "reason": printable(why.decode("utf-8", "replace"))[:400]}
 
 
-def exists(p):
-    return os.path.lexists(p)
+def ask_to_stop(d, until):
+    """Notes that the instance is asked to stop: however it ends before `until` (seconds since 1970) is no failure. A
+    `stop` that was itself killed leaves the note behind, and what happens later has nothing to do with it."""
+    (d / "stopping").write_text(str(until))
+
+
+def asked_to_stop(d):
+    try:
+        until = float((d / "stopping").read_text() or "inf")
+    except (OSError, ValueError):
+        return False
+    try:
+        return (d / "exit").stat().st_mtime <= until
+    except OSError:
+        return time.time() <= until
 
 
 def view(iid):
@@ -359,7 +375,7 @@ def view(iid):
     port = control_port(pid) if pid else None
     frame = first_frame(d) if launched else None
     ended = None if launched or pid else last_exit(d)
-    asked = exists(d / "stopping")
+    asked = asked_to_stop(d)
     if launched or pid:
         # A slot held without a launch of ours: somebody runs apksim --data-slot ID.
         state = "stopping" if asked else "running" if frame is not None or not launched else "opening"
@@ -377,6 +393,8 @@ def view(iid):
 # Commands ---------------------------------------------------------------------------------------------------------------
 
 def apk_package(apk):
+    if os.path.isdir(apk) or apk.lower().endswith((".apks", ".xapk", ".apkm")):
+        raise Refused(f"{printable(apk)} is a set of splits: an instance takes one APK file")
     spec = importlib.util.spec_from_file_location("subsystem_audit", HERE / "subsystem-audit.py")
     audit = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(audit)
@@ -487,7 +505,7 @@ def start(iid, launcher, headless=False):
             raise Refused(f"{iid}: its data is in use by process {slot_holder(slot)}")
         for old in ("exit", "stopping", "wrapper", "opened"):
             (d / old).unlink(missing_ok=True)
-        if exists(d / "log"):
+        if os.path.lexists(d / "log"):
             os.replace(d / "log", d / "log.1")
         (d / "opened").write_text("")
         who = m["identity"]
@@ -501,7 +519,8 @@ def start(iid, launcher, headless=False):
         # The launch is what instance.json says: no saved defaults, nor APKSIM_ options of the shell this came from.
         keep = ("APKSIM_JAVA", "APKSIM_NO_PIN", "APKSIM_STANDBY", "APKSIM_CANVAS_PREVIEW")
         env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_") or k in keep}
-        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_OWNER=m["name"][:64])
+        # An empty profile is none: ~/.config/apksim/device.json (a model, features, settings) would be read without it.
+        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="", APKSIM_OWNER=m["name"][:64])
         if "APKSIM_HOME" in os.environ:
             env["APKSIM_HOME"] = os.path.abspath(ctl.STATE)
         subprocess.Popen(["/bin/sh", "-c", WRAPPER, "apksim-instance", str(d), *cmd, m["app"]["apk"]],
@@ -511,21 +530,20 @@ def start(iid, launcher, headless=False):
         os.close(lock)
 
 
-def is_apksim(pid):
-    """Whether a process is a JVM of apksim's: the last look before a signal."""
+def command_line(pid):
+    """What a process runs: the last look before a signal."""
     if sys.platform != "darwin":  # the Linux image has no ps
         try:
-            return b"dev.apksim." in Path(f"/proc/{pid}/cmdline").read_bytes()
+            return Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace")
         except OSError:
-            return False
-    r = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True)
-    return "dev.apksim." in r.stdout
+            return ""
+    return subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True).stdout.decode("utf-8", "replace")
 
 
 def signal_app(slot, sig):
     """Signals the process that holds the slot at this moment, if it is apksim's."""
     pid = slot_holder(slot)
-    if pid and is_apksim(pid) and slot_holder(slot) == pid:
+    if pid and "dev.apksim." in command_line(pid) and slot_holder(slot) == pid:
         try:
             os.kill(pid, sig)
         except ProcessLookupError:
@@ -534,12 +552,14 @@ def signal_app(slot, sig):
 
 def signal_launch(d, sig):
     """Signals a launch that has no app yet: the wrapper's process group. The wrapper wrote its PID, and holds run.lock
-    for all of its life, so while the lock is held the number is its own."""
+    for all of its life. A `start` or a `delete` holds the lock too, beside the number of a launch long gone, so the
+    process must also be the wrapper of this instance."""
     try:
         pid = int((d / "wrapper").read_text())
     except (OSError, ValueError):
         return
-    if pid > 1 and run_locked(d):
+    said = command_line(pid) if pid > 1 else ""
+    if "apksim-instance" in said and d.name in said and run_locked(d):
         try:
             os.killpg(pid, sig)
         except (ProcessLookupError, PermissionError):
@@ -565,38 +585,39 @@ def stop(iid, wait=15.0, force=False):
 
     if ended():
         return True
-    (d / "stopping").write_text("")
-    asked, until = None, time.monotonic() + wait
-    while time.monotonic() < until:
-        if ended() if asked else stayed_ended():
-            return True
-        pid = slot_holder(slot)
-        if pid and pid != asked:
-            port = control_port(pid)
-            if port and stats(pid, port, slot) is not None:
-                try:
-                    control(port, "quit")
-                except OSError:
-                    pass  # it hung up as it went
-                asked = pid
-        elif not pid and asked is None:
-            signal_launch(d, signal.SIGTERM)  # nothing of the app has started
-        time.sleep(0.1)
-    if not force:
-        (d / "stopping").unlink(missing_ok=True)
-        return ended()
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        signal_app(slot, sig)
-        until = time.monotonic() + 3
+    ask_to_stop(d, time.time() + wait + 15)  # and what --force takes
+    try:
+        asked, until = None, time.monotonic() + wait
         while time.monotonic() < until:
-            if ended():
+            if ended() if asked else stayed_ended():
                 return True
+            pid = slot_holder(slot)
+            if pid and pid != asked:
+                port = control_port(pid)
+                if port and stats(pid, port, slot) is not None:
+                    try:
+                        control(port, "quit")
+                    except OSError:
+                        pass  # it hung up as it went
+                    asked = pid
+            elif not pid and asked is None:
+                signal_launch(d, signal.SIGTERM)  # nothing of the app has started
             time.sleep(0.1)
-        signal_launch(d, sig)
-    until = time.monotonic() + 3
-    while not ended() and time.monotonic() < until:
-        time.sleep(0.1)
-    return ended()
+        for sig in (signal.SIGTERM, signal.SIGKILL) if force else ():
+            signal_app(slot, sig)
+            until = time.monotonic() + 3
+            while time.monotonic() < until:
+                if ended():
+                    return True
+                time.sleep(0.1)
+            signal_launch(d, sig)
+        until = time.monotonic() + (3 if force else 0)
+        while not ended() and time.monotonic() < until:
+            time.sleep(0.1)
+        return ended()
+    finally:
+        if not ended():
+            (d / "stopping").unlink(missing_ok=True)
 
 
 def delete(iid):
@@ -616,6 +637,7 @@ def delete(iid):
                 raise Refused(f"{iid}: its data is in use: stop it first") from None
             except OSError:
                 pass  # no lock file, so nobody holds it
+        ask_to_stop(d, "inf")  # this holds the locks of a launch: `list` would call the instance running
         # The data first: cut short, the instance is still listed and can be deleted again.
         for p in (slot, slot.with_name(slot.name + ".device")):
             if p.is_dir():
@@ -753,7 +775,13 @@ def main(argv):
             print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
             return 0
         if a.cmd == "list":
-            rows = [view(i) for i in (a.id or ids())]
+            rows = []
+            for i in a.id or ids():
+                try:
+                    rows.append(view(i))
+                except Refused:
+                    if a.id:
+                        raise  # else deleted between the two
             if a.json:
                 print(json.dumps(rows, ensure_ascii=False))
                 return 0
@@ -765,7 +793,7 @@ def main(argv):
                 print(f"{r['id']}  {r['state']:<8}  {r['device']:<17}  {r['app']['package']}  {r['name']}"
                       + (f"  [{more}]" if more else "") + ("  [proxy: cannot be opened yet]" if r["blocked"] else ""))
             return 0
-    except Refused as e:
+    except (Refused, OSError) as e:
         print(f"apksim instance {a.cmd}: {e}", file=sys.stderr)
         return 1
 
@@ -784,6 +812,8 @@ def main(argv):
             return None
         except Refused as e:
             return str(e)
+        except OSError as e:  # a full disk, or deleted meanwhile
+            return f"{printable(iid)}: {printable(e)}"
 
     wanted = list(dict.fromkeys(a.id))
     with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:

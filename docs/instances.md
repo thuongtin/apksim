@@ -31,16 +31,20 @@ changed; `create` does not accept them. `--locale` and `--timezone` are given as
 (`cache/data/PACKAGE/ID`). The launch takes that slot or ends (`--data-slot`), so it never runs on another instance's data.
 
 **The APK** is not copied: a launch uses the file at the path as it is then. A newer build is
-fine; a file that became another app (another package) is refused. An app cannot write `instances/`: the
-sandbox of every launch refuses it.
+fine; a file that became another app (another package) is refused. It is one APK file: a set of splits (`.apks`, `.xapk`,
+`.apkm`, a folder) is refused.
 
-An instance is opened with these options alone. Saved defaults (`apksim config`) and `APKSIM_` variables of the shell
-do not apply to it.
+On a Mac an app cannot write `instances/`: a launch's sandbox refuses it (there is none on Linux, or with
+`--no-sandbox`). An app that a website opened (`apksim beam`) cannot read it either.
+
+An instance is opened with these options alone. Saved defaults (`apksim config`), a default device profile
+(`~/.config/apksim/device.json`) and `APKSIM_` variables of the shell do not apply to it.
 
 ## Stop and delete touch one instance
 - The process to stop is the one that holds the instance's data slot, as the kernel says it, not a number kept in a
   file. It is asked to quit only after its control port has answered with that process id and that slot. `stop --force`
-  ends the process after the wait, when it still holds the slot and is apksim's.
+  ends the process after the wait, when it still holds the slot and is apksim's. A launch whose app has not started yet is
+  ended by its process group, when that process still is this instance's launch.
 - `delete` refuses an open instance. It removes the slot, what the slot keeps of the device (`ID.device`) and the
   instance's folder, and follows no link.
 - An id is `i` and ten hexadecimal digits: nothing else is made into a path. An `instance.json` that says something

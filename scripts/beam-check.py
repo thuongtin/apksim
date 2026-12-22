@@ -198,16 +198,18 @@ def sandbox_checks(apksim, apk):
     os.makedirs(os.path.join(STATE, "cache", "data", "dev.example", "beam-0"), exist_ok=True)
     os.makedirs(os.path.join(STATE, "cache", "data", "dev.example.empty"), exist_ok=True)
     os.makedirs(os.path.join(STATE, "cache", "framework"), exist_ok=True)
-    for f in (os.path.join(STATE, "beam", "trust.json"), os.path.join(STATE, "autofill", "x.properties"), os.path.join(other, "x"),
+    os.makedirs(os.path.join(STATE, "instances", "i0123456789"), exist_ok=True)
+    for f in (os.path.join(STATE, "instances", "i0123456789", "instance.json"), os.path.join(STATE, "beam", "trust.json"), os.path.join(STATE, "autofill", "x.properties"), os.path.join(other, "x"),
               os.path.join(STATE, "cache", "framework", "probe.arsc")):
         if not os.path.exists(f):
             open(f, "w").write("secret\n")
     # The checkout's own work/ (the state folder unless APKSIM_HOME moves it, as here): planted files, removed below.
     rw = os.path.join(os.path.realpath(os.path.dirname(HERE)), "work")
     planted = [os.path.join(rw, "autofill", "beam-check-probe.properties"),
-               os.path.join(rw, "cache", "data", "dev.example.beamcheck", "default", "x")]
+               os.path.join(rw, "cache", "data", "dev.example.beamcheck", "default", "x"),
+               os.path.join(rw, "instances", "beam-check-probe", "log")]
     made = [f for f in planted if not os.path.exists(f)]
-    autofill_was = os.path.isdir(os.path.join(rw, "autofill"))
+    mine = [os.path.join(rw, d) for d in ("autofill", "instances") if not os.path.isdir(os.path.join(rw, d))]
     for f in made:
         os.makedirs(os.path.dirname(f), exist_ok=True)
         open(f, "w").write("secret\n")
@@ -215,6 +217,8 @@ def sandbox_checks(apksim, apk):
         ("allowed", "write its own scratch", "touch $S/tmp/$$/probe"),
         ("denied", "read sign-ins saved in the apksim folder's work/ (the state folder elsewhere)", "cat $R/work/autofill/beam-check-probe.properties"),
         ("denied", "read app data in the apksim folder's work/", "cat $R/work/cache/data/dev.example.beamcheck/default/x"),
+        ("denied", "read saved instances in the apksim folder's work/", "cat $R/work/instances/beam-check-probe/log"),
+        ("denied", "read saved instances (names, APK paths, identities, logs)", "cat $S/instances/i0123456789/instance.json"),
         ("allowed", "write a beam data slot", "touch $S/cache/data/dev.example/beam-0/probe"),
         ("allowed", "read apksim's jar", "head -c 4 $R/work/apksim.jar"),
         ("allowed", "reach the internet's resolver", "nslookup -timeout=3 example.com"),
@@ -273,9 +277,10 @@ def sandbox_checks(apksim, apk):
         for f in made:
             os.remove(f)
         shutil.rmtree(os.path.join(rw, "cache", "data", "dev.example.beamcheck"), ignore_errors=True)
-        if not autofill_was:
+        shutil.rmtree(os.path.join(rw, "instances", "beam-check-probe"), ignore_errors=True)
+        for d in mine:
             try:
-                os.rmdir(os.path.join(rw, "autofill"))  # the check made it
+                os.rmdir(d)  # the check made it
             except OSError:
                 pass
     got = dict(line.split(" ", 1)[::-1] for line in r.stdout.split("\n") if line.strip())

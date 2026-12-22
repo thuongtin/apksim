@@ -9,6 +9,7 @@ Both work in a state folder or in instances of their own, which they remove.
 """
 import base64
 import concurrent.futures
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -51,7 +52,7 @@ a = sys.argv[1:]
 opt = {a[i]: a[i + 1] for i in range(len(a) - 1) if a[i].startswith("--")}
 state, does = os.environ["APKSIM_HOME"], os.environ.get("APKSIM_OWNER", "")
 with open(os.path.join(state, "launches"), "a") as f:
-    f.write(json.dumps({"args": a, "env": sorted(k for k in os.environ if k.startswith("APKSIM_")), "cwd": os.getcwd()}) + "\n")
+    f.write(json.dumps({"args": a, "env": sorted(k for k in os.environ if k.startswith("APKSIM_")), "profile": os.environ.get("APKSIM_DEVICE_PROFILE"), "cwd": os.getcwd()}) + "\n")
 if "refuses" in does:
     print("apksim: a bad option", flush=True); sys.exit(2)
 if "never starts" in does:
@@ -153,6 +154,7 @@ def stand_in(tmp):
     refused({"apk": apk, "identity": {"serial": "A1"}}, "an identity from outside")
     refused({"apk": apk, "id": "../../x"}, "an id from outside")
     refused({"apk": str(tmp / "none.apk")}, "an APK that is not there")
+    refused({"apk": str(tmp / "app.xapk")}, "a set of splits")
     refused({"apk": apk, "locale": "en-US -Dx=y"}, "a bad locale")
     refused({"apk": apk, "timezone": "../etc"}, "a bad time zone")
     refused({"apk": apk, "name": "a\nb"}, "a name of two lines")
@@ -164,6 +166,8 @@ def stand_in(tmp):
 
     # Labels.
     a, b, c = (r["id"] for r in before)
+    r = t.run("set", c, "--json", "--name", "\U0001f469\u200d\U0001f4bb")
+    check("a name may have an emoji made of several", r.returncode == 0 and json.loads(r.stdout)["name"] == "\U0001f469\u200d\U0001f4bb", r.stderr)
     r = t.run("set", a, "--json", "--name", "Uno", "--tag", "x", "--tag", "x", "--tag", "y", "--category", "Work", "--note", "l1\nl2")
     got = json.loads(r.stdout)
     check("set changes the labels", (got["name"], got["tags"], got["category"], got["note"]) == ("Uno", ["x", "y"], "Work", "l1\nl2"), got)
@@ -180,7 +184,9 @@ def stand_in(tmp):
     want = ["--data-slot", b, "--device", "galaxy-a56", "--serial", before[1]["identity"]["serial"], "--setting",
             f"secure:android_id={before[1]['identity']['androidID']}"]
     check("with their own slot, device and identity", " ".join(want) in " ".join(mine["args"]) and mine["args"][-1] == apk, mine)
-    check("and no APKSIM_ options of the shell's", mine["env"] == ["APKSIM_HOME", "APKSIM_NO_DEFAULTS", "APKSIM_OWNER", "APKSIM_STANDBY"], mine["env"])
+    check("and no APKSIM_ options of the shell's", mine["env"] == ["APKSIM_DEVICE_PROFILE", "APKSIM_HOME", "APKSIM_NO_DEFAULTS",
+          "APKSIM_OWNER", "APKSIM_STANDBY"], mine["env"])
+    check("nor a default device profile", mine["profile"] == "", mine["profile"])
     row = t.row(a)
     check("a row says the process, port and first frame", row["pid"] and row["port"] and row["firstFrameMs"] == 431, row)
     check("one that is open is not opened again", t.run("start", a).returncode == 1)
@@ -219,7 +225,14 @@ def stand_in(tmp):
     (home / f / "wrapper").write_text(str(bystander.pid))
     t.run("stop", f, "--force", "--wait", "0")
     check("a PID left in a file is never signalled", bystander.poll() is None)
+    with open(home / f / "run.lock", "w") as lock:  # as a `delete` holds it, beside that file
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        t.run("stop", f, "--force", "--wait", "0.3")
+        check("nor while another command holds the launch's lock", bystander.poll() is None)
     bystander.kill()
+    (home / b / "stopping").write_text("1")
+    check("a stop cut short long ago does not leave it stopping", t.state(b) == "running")
+    (home / b / "stopping").unlink()
     # Another program in the slot.
     (data / f).mkdir(parents=True, exist_ok=True)
     held = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f,fcntl.LOCK_EX);"
@@ -228,8 +241,18 @@ def stand_in(tmp):
     check("a slot in use is not deleted", t.run("delete", f, "--yes").returncode == 1 and (data / f).exists())
     check("nor opened", t.run("start", f).returncode == 1)
     check("a process that is not apksim's is not ended", t.run("stop", f, "--force", "--wait", "0.2").returncode == 1 and held.poll() is None)
+    check("nor called stopping for good", t.state(f) == "running")
     held.kill()
     held.wait()
+
+    # A file that cannot be written is an answer, not a traceback.
+    if os.getuid():
+        (home / f).chmod(0o500)
+        r = t.run("start", "--json", f, c)
+        (home / f).chmod(0o700)
+        said = {x["id"]: x["ok"] for x in json.loads(r.stdout or "[]")}
+        check("a folder that cannot be written fails that instance alone", said == {f: False, c: True} and "Traceback" not in r.stderr, r.stderr)
+        t.run("stop", c)
 
     # Failures.
     g, h, k = new(name="crashes"), new(name="refuses"), new(name="is killed")
@@ -295,7 +318,7 @@ def stand_in(tmp):
     good = (home / h / "instance.json").read_text()
     for what, change in (("another's id", {"id": a}), ("another's slot", {"slot": b}), ("a path for a slot", {"slot": "../../.."}),
                          ("a path for a package", {"app": {"package": "../p.app", "apk": apk}}), ("another schema", {"schema": 2}),
-                         ("a field too many", {"x": 1}), ("a device it does not know", {"device": "--no-sandbox"}),
+                         ("a field too many", {"x": 1}), ("a date for its creation time", {"created": "today"}), ("a device it does not know", {"device": "--no-sandbox"}),
                          ("an option for a serial", {"identity": {"serial": "--x", "androidID": "0" * 16, "locale": None, "timezone": None}})):
         (home / h / "instance.json").write_text(json.dumps({**json.loads(good), **change}))
         check(f"instance.json with {what} is broken, and nothing is done with it", t.state(h) == "broken"
