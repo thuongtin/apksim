@@ -315,6 +315,9 @@ def main():
         p = subprocess.run([sys.executable, CRAWL, args.apk, "--out", os.path.join(args.out, "unit-keep"), "--keep-data", "--base", args.apk],
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         check(p.returncode == 2 and "--keep-data" in p.stdout, "--keep-data with --base is refused", p.stdout[-200:])
+        p = subprocess.run([sys.executable, CRAWL, args.apk, "--out", os.path.join(args.out, "unit-slot"), "--", "--data-slot", "a"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        check(p.returncode == 2 and "--data-slots NAME" in p.stdout, "--data-slot is refused", p.stdout[-200:])
         doc7, _, _ = crawl(args.apk, os.path.join(args.out, "budget"), "--start", "apksim://composeapp/home", "--max-seconds", "4",
                            "--no-captures", "-j", "1")
         check(bool(doc7["incomplete"]), "a deadline that falls inside a level says the walk is incomplete", str(doc7["incomplete"]))

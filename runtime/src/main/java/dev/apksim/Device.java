@@ -14,6 +14,11 @@ import org.robolectric.android.Bootstrap;
  * touchscreen, a D-pad and UI_MODE_TYPE_TELEVISION; desktop and TV have no status or navigation bar.
  */
 record Device(String name, String kind, int widthDp, int heightDp, float density, int exactWidthPx, int exactHeightPx) {
+  /** Android's densities are whole dpi, and the qualifiers say them so: 1.33 is 213 dpi, which the sizes are worked out with. */
+  Device {
+    density = Math.round(density * 160) / 160f;
+  }
+
   /** A device whose pixels are the dp times the density (0 = derive them). */
   Device(String name, String kind, int widthDp, int heightDp, float density) {
     this(name, kind, widthDp, heightDp, density, 0, 0);
@@ -94,7 +99,7 @@ record Device(String name, String kind, int widthDp, int heightDp, float density
     // WxHpx@Ndpi: pixels and dpi as `wm size` and `wm density` report them (1920x1080px@240dpi).
     java.util.regex.Matcher px = java.util.regex.Pattern.compile("(\\d+)x(\\d+)px@([\\d.]+)dpi").matcher(name);
     if (px.matches()) {
-      float density = Float.parseFloat(px.group(3)) / 160f;
+      float density = Math.round(Float.parseFloat(px.group(3))) / 160f;
       int w = Math.round(Integer.parseInt(px.group(1)) / density);
       int h = Math.round(Integer.parseInt(px.group(2)) / density);
       if (w < 160 || h < 160 || density < 0.75f || density > 4f) throw new IllegalArgumentException("bad size: " + name);

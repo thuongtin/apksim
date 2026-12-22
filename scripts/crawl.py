@@ -4376,6 +4376,8 @@ def parse(argv):
         recording = "--freeze-network" if args.freeze_network else recording_option(args.apksim) or recording_option(base_opts)
         if recording:
             fail(AUTOFILL_NO_RECORDING.format(recording))
+    if "--data-slot" in args.apksim + (args.base_option or "").split():
+        fail("--data-slot names one slot, and every instance of a walk has its own: use --data-slots NAME")
     if args.keep_data:
         if args.base or args.base_option:
             fail("--keep-data cannot be used with --base: two walks cannot start from one prepared data slot")

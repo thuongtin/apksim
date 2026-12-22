@@ -277,7 +277,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   whole dp, and Robolectric's display is those times the density, cut: a Galaxy A56 (1080x2340 px, 411x891 dp at 420 dpi) was
   1078x2338 to the app, and `nativePresent` copied 1080x2340 pixels out of its frame, reading past the buffer's end: every
   windowed launch ended in a SIGSEGV (headless ones ran, at the wrong size). A custom `411x891@2.625` rounds to 1079 and did the
-  same. Every change of the default display's qualifiers now goes through `DisplayPixels` with the size it is to have:
+  same. A density is made whole dpi first, as the qualifiers say it (`@1.33` is 213 dpi: 1280x800 dp is 1704x1065 px, which
+  1.33 itself would make 1702x1064). Every change of the default display's qualifiers now goes through `DisplayPixels` with the size it is to have:
   `ShadowSimDisplayManagerGlobal.withPixels` puts it in the DisplayInfo, and the resources' metrics and WindowConfiguration
   bounds (WindowMetrics) are corrected after, only where they differ by the rounding. `nativePresent` also takes the frame's own
   size and copies no more than it has. Checked: `scripts/display-size-check.py`, headless in CI and `--window` on a Mac. Not

@@ -43,12 +43,12 @@ for port in "$PORT_A" "$PORT_B"; do
   [[ -z "$(ctl "$port" ping)" ]] || { echo "port $port already has an instance on it: set DATASLOTCHECK_PORT" >&2; trap - EXIT; exit 1; }
 done
 
-long="$(printf 'a%.0s' $(seq 1 41))"
+long="$(printf 'a%.0s' $(seq 1 41))" stopped=1
 for name in "" A a/b ../a .. a--b a- -a a.b "a b" 1a "$long"; do
   code=0; "$APKSIM" --headless --data-slot "$name" "$APK" > "$OUT/name.log" 2>&1 || code=$?
-  [[ "$code" == 2 ]] && grep -q -- '--data-slot takes a name' "$OUT/name.log" || bad "the name '$name' ended with $code" name.log
+  [[ "$code" == 2 ]] && grep -q -- '--data-slot takes a name' "$OUT/name.log" || { bad "the name '$name' ended with $code" name.log; stopped=; }
 done
-ok "names that are not a slot's stop the launch"
+[[ -z "$stopped" ]] || ok "names that are not a slot's stop the launch"
 code=0; "$APKSIM" --headless --data-slot dscheck-a --data-slots dscheck "$APK" > "$OUT/both.log" 2>&1 || code=$?
 [[ "$code" == 2 ]] && ok "--data-slot with --data-slots stops the launch" || bad "--data-slot with --data-slots ended with $code" both.log
 
