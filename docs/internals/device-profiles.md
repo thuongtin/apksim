@@ -82,6 +82,8 @@ not in it can come from); every other launch and every test run
 - **Processors whose parts are not known** have no implementer, variant, part or revision line in `/proc/cpuinfo`. It named Apple, the
   Mac's (0x61). A launch without a device still does.
 - **xdpi and ydpi** are the density's own where the panel's size is only assumed.
+- **Compose's lazy lists prefetch** on a named device, as on a phone: Compose turns that off when `Build.FINGERPRINT` is
+  "robolectric" (`TestActivities.prefetchFingerprint`), which it still is without a device.
 
 ## The serial number
 
@@ -95,8 +97,6 @@ The shell sees it, as a device's does: `adb shell getprop ro.serialno` (`AdbShel
 manager and `apksim instance` have the instance's serial in `instance.json`, and adb and the Android CLI go by the address (`localhost:PORT`).
 
 Not here: the other ways an app may be let in (a device or profile owner, a carrier's app, the `READ_DEVICE_IDENTIFIERS` app op).
-- **Compose's lazy lists prefetch** on a named device, as on a phone: Compose turns that off when `Build.FINGERPRINT` is
-  "robolectric" (`TestActivities.prefetchFingerprint`), which it still is without a device.
 
 ## System.getProperty
 

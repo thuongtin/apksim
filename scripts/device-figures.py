@@ -207,15 +207,16 @@ def lineage(folder, play):
                 break  # the nearest tree that says something is the one that counts
 
 
-def definitions(folder, play):
-    """Google's own devices as Android Studio's SDK defines them, by the name Play has for them too."""
+def definitions(data, play):
+    """Google's own devices as Android Studio's SDK defines them (its nexus.xml), by the name Play has for them too."""
     names = {}
     for rows in play.values():
         for r in rows:
             if r[0] == "google" or r[2].lower() in ("google", "lge", "samsung", "asus", "htc", "motorola", "huawei"):
                 names.setdefault(re.sub(r"\W+", " ", r[3]).strip().lower(), []).append(r)
-    ns = "{" + re.match(r"\{(.*?)\}", ET.parse(folder / "sdklib/nexus.xml").getroot().tag).group(1) + "}"
-    for d in ET.parse(folder / "sdklib/nexus.xml").getroot().iter(ns + "device"):
+    root = ET.fromstring(data)
+    ns = "{" + re.match(r"\{(.*?)\}", root.tag).group(1) + "}"
+    for d in root.iter(ns + "device"):
         name = re.sub(r"\W+", " ", re.sub(r"\((\d+)\)", r"\1", d.findtext(ns + "name", ""))).strip().lower()
         inches = d.findtext(f".//{ns}diagonal-length", "")
         # Two displays need Fold.Spec's two sizes: a folding device is run as its preset.
@@ -230,7 +231,7 @@ def definitions(folder, play):
 
 def make(folder):
     play = catalogue()
-    rows = sorted(set(lineage(folder, play)) | set(definitions(folder, play)))
+    rows = sorted(set(lineage(folder, play)) | set(definitions((folder / "sdklib/nexus.xml").read_bytes(), play)))
     keys = [r[:3] for r in rows]
     twice = {k for k in keys if keys.count(k) > 1}
     rows = [r for r in rows if r[:3] not in twice]
@@ -254,10 +255,10 @@ def check(limit):
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         text = dict(zip(files, pool.map(download, files)))
     wrong = []
+    panels = {(d[0], d[1]): d[3] for f in files if f[2] == SDK_FILE for d in definitions(text[f], catalogue())}
     for brand, device, key, value, _, repo, commit, path, under in rows:
         data = text[repo, commit, path]
-        got = {"hw.battery.mah": battery, "hw.refresh.hz": refresh}[key](data) if key != "hw.inches" else \
-            value if f">{value}<".encode() in data else None
+        got = panels.get((brand, device)) if key == "hw.inches" else {"hw.battery.mah": battery, "hw.refresh.hz": refresh}[key](data)
         if str(got) != value:
             wrong.append(f"{brand}/{device} {key}: {path} of {repo} has {got}, not {value}")
         if not APACHE.search(text[repo, commit, under]):
