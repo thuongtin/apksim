@@ -80,30 +80,7 @@ for P in /opt/homebrew /usr/local /Applications; do
   check "an install: $P is not written" "$out" "$P: refused"
 done
 
-# The cookies of the instances' own browsers (docs/internals/browser.md): no app reads or changes them, or moves them out.
-mkdir -p "$STATE/browser/p/s"; echo cookie > "$STATE/browser/p/s/Cookies"
-out="$(inside "$INST" \
-  read "cat \"$STATE/browser/p/s/Cookies\" >/dev/null" \
-  readcase "cat \"$STATE/Browser/p/s/Cookies\" >/dev/null" \
-  list "ls \"$STATE/browser\" >/dev/null" \
-  write ": > \"$STATE/browser/p/s/Cookies\"" \
-  add "mkdir \"$STATE/browser/other\"" \
-  rename "mv \"$STATE/browser\" \"$STATE/tmp/b\"" \
-  link "ln \"$STATE/browser/p/s/Cookies\" \"$STATE/tmp/c\"" \
-  movestate "mv \"$STATE\" \"$STATE.moved\"")"
-for op in read readcase list write add rename link movestate; do check "an install: the browsers' cookies, $op" "$out" "$op: refused"; done
-
-CO="$T/checkout"
-standin "$CO"
-mkdir "$CO/work/experimental"; : > "$CO/work/experimental/google-sign-in.jar"
-
-# The accounts of --google-sign-in (docs/google-sign-in.md): closed to a launch without it by any name or road, though
-# --fresh may empty the file. With it, a launch keeps those of its own slots and gets no nearer to the others'.
-accounts() {
-  rm -rf "$CO/work/cache"; mkdir -p "$SLOTS/mine-0.device" "$SLOTS/other-0.device"
-  echo token > "$SLOTS/mine-0.device/$GA"; echo token > "$SLOTS/other-0.device/$GA"
-}
-SLOTS="$CO/work/cache/data/an.app"; GA=google-accounts.json; OUT="$CO/work/tmp"
+# road.py clone|swap A B: the system calls no command makes.
 cat > "$T/road.py" <<'PY'
 import ctypes, os, sys
 road, a, b = sys.argv[1:]
@@ -115,6 +92,33 @@ else:  # both names stay, their files change places
     r = c.renamex_np(a.encode(), b.encode(), 2)
 sys.exit(1 if r else 0)
 PY
+
+# The cookies of the instances' own browsers (docs/internals/browser.md): no app reads or changes them, or moves them out.
+mkdir -p "$STATE/browser/p/s"; echo cookie > "$STATE/browser/p/s/Cookies"
+out="$(inside "$INST" \
+  read "cat \"$STATE/browser/p/s/Cookies\" >/dev/null" \
+  readcase "cat \"$STATE/Browser/p/s/Cookies\" >/dev/null" \
+  list "ls \"$STATE/browser\" >/dev/null" \
+  write ": > \"$STATE/browser/p/s/Cookies\"" \
+  add "mkdir \"$STATE/browser/other\"" \
+  rename "mv \"$STATE/browser\" \"$STATE/tmp/b\"" \
+  link "ln \"$STATE/browser/p/s/Cookies\" \"$STATE/tmp/c\"" \
+  clone "python3 -I \"$T/road.py\" clone \"$STATE/browser\" \"$TMPROBE.d\"" \
+  clonestate "python3 -I \"$T/road.py\" clone \"$STATE\" \"$TMPROBE.d\"" \
+  movestate "mv \"$STATE\" \"$STATE.moved\"")"
+for op in read readcase list write add rename link clone clonestate movestate; do check "an install: the browsers' cookies, $op" "$out" "$op: refused"; done
+
+CO="$T/src/checkout"; mkdir "$T/src"
+standin "$CO"
+mkdir "$CO/work/experimental"; : > "$CO/work/experimental/google-sign-in.jar"
+
+# The accounts of --google-sign-in (docs/google-sign-in.md): closed to a launch without it by any name or road, though
+# --fresh may empty the file. With it, a launch keeps those of its own slots and gets no nearer to the others'.
+accounts() {
+  rm -rf "$CO/work/cache"; mkdir -p "$SLOTS/mine-0.device" "$SLOTS/other-0.device"
+  echo token > "$SLOTS/mine-0.device/$GA"; echo token > "$SLOTS/other-0.device/$GA"
+}
+SLOTS="$CO/work/cache/data/an.app"; GA=google-accounts.json; OUT="$CO/work/tmp"
 roads() {  # SLOT's accounts, every way to them but the plain one
   echo "read|cat \"$SLOTS/$1.device/$GA\" >/dev/null
 readcase|cat \"$SLOTS/$1.device/Google-Accounts.json\" >/dev/null
@@ -123,7 +127,15 @@ link|ln \"$SLOTS/$1.device/$GA\" \"$OUT/b\"
 clone|python3 -I \"$T/road.py\" clone \"$SLOTS/$1.device/$GA\" \"$OUT/c\"
 swap|python3 -I \"$T/road.py\" swap \"$SLOTS/$1.device/$GA\" \"$OUT/d\"
 moveslot|mv \"$SLOTS/$1.device\" \"$SLOTS/more-0.device\"
-movefolders|mv \"$SLOTS\" \"$TMPROBE.d\" \&\& cat \"$TMPROBE.d/$1.device/$GA\" >/dev/null"
+movefolders|mv \"$SLOTS\" \"$TMPROBE.d\" \&\& cat \"$TMPROBE.d/$1.device/$GA\" >/dev/null
+moveapp|mv \"$SLOTS\" \"$TMPROBE.d\"
+movedata|mv \"${SLOTS%/*}\" \"$TMPROBE.d\"
+movecache|mv \"$CO/work/cache\" \"$TMPROBE.d\"
+moveabove|mv \"${CO%/*}\" \"$TMPROBE.d\" \&\& mv \"$TMPROBE.d\" \"${CO%/*}\"
+swapapp|python3 -I \"$T/road.py\" swap \"$SLOTS\" \"$OUT/e\"
+takename|mv \"$SLOTS\" \"$TMPROBE.d\" \&\& mv \"$TMPROBE.d/$1.device\" \"$TMPROBE.d/mine-1.device\" \&\& mv \"$TMPROBE.d\" \"$SLOTS.new\" \&\& cat \"$SLOTS.new/mine-1.device/$GA\" >/dev/null
+cloneslot|python3 -I \"$T/road.py\" clone \"$SLOTS/$1.device\" \"$SLOTS/mine-1.device\" \&\& cat \"$SLOTS/mine-1.device/$GA\" >/dev/null
+cloneapp|python3 -I \"$T/road.py\" clone \"$SLOTS\" \"$TMPROBE.d\" \&\& mv \"$TMPROBE.d/$1.device\" \"$TMPROBE.d/mine-1.device\" \&\& mv \"$TMPROBE.d\" \"$SLOTS.new\" \&\& cat \"$SLOTS.new/mine-1.device/$GA\" >/dev/null"
 }
 try() {  # LABEL SLOT WANTED OPTIONS...: each road alone, on accounts put back for it
   local label="$1" slot="$2" want="$3" name cmd; shift 3

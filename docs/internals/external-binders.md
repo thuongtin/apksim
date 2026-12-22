@@ -72,8 +72,14 @@ none of it; the runtime holds the seam only (`SignInProvider`).
   after a `(deny file-read-data ...)` leaves the file closed. Reading is not the only road: without the write rules, a
   launch renamed the file (or its folder, or swapped it with `renamex_np`) and read it under the new name. So the file
   is matched by name in any folder, its writes are denied except `file-write-data`, and no `NAME.device` folder may be
-  unlinked. Deleting and renaming are one operation (`file-write-unlink`), so `--fresh` empties the file instead
-  (`Storage.clearDataDir`). `scripts/check-sandbox-writes.sh` tries each road.
+  unlinked. Nor may any folder above it, up to the root (`path-ancestors`): measured, an app moved the package's folder
+  out, renamed the device folder there to a slot it may read, and moved it back. `file-clone` is denied on the same
+  folders, because `clonefile` copies a whole folder and the sandbox asks about none of the files in it; a clone of the
+  state folder also held the browsers' cookies. Folders inside a device folder still clone (the flight recorder).
+  The profile was tried on macOS 27.2, and CI's `startup-gate` runs the check on macOS 15; nothing older was tried, and
+  a system without the `file-clone` operation would refuse the whole profile. Deleting and renaming are one operation
+  (`file-write-unlink`), so `--fresh` empties the file instead (`Storage.clearDataDir`).
+  `scripts/check-sandbox-writes.sh` tries each road.
 - **Copies of the device folder** leave the accounts out: `SlotPack.add` and `FlightRecorder.cloneDevice`.
 - **Without asking:** `SignInFlow.begin` takes the one account by itself only while it is the one signed in
   (`GoogleAccounts.signedIn`), so sign-out and `clearCredentialState` end auto-select. A `knownOnly` request offers no

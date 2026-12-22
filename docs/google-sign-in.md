@@ -102,8 +102,9 @@ The control command `google-account` answers the chooser from a script: `status`
 - The refresh token and profile are in `google-accounts.json` in the slot's device folder, readable by you only (0600).
   It is left out of slot archives and flight recordings. ID tokens stay in memory. A test run (`--instrument`) writes nothing.
 - On macOS the sandbox closes that file to every launch without the option, and to one with it that uses a slot of
-  another name: it cannot be read, renamed, linked or copied, and no slot's device folder can be renamed. Slots of the
-  same name of other packages stay readable. A `--fresh` launch may only empty the file, which forgets the accounts.
+  another name: it cannot be read, renamed, linked or copied, and no slot's device folder, nor a folder above it,
+  can be renamed or cloned. Slots of the same name of other packages stay readable. A `--fresh` launch may only empty
+  the file, which forgets the accounts.
 - No token, code, secret or sign-in address goes to the log.
 - **The app shares a process with apksim.** An app you launch with this option could read the file you gave and its
   slot's accounts if it tried to. On a phone they are in another process. So use the option with apps you trust, which
