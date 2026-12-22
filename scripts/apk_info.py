@@ -2,11 +2,13 @@
 its label and its icon. `apksim instance` uses it (docs/instances.md); Splits.java is what a launch uses for sets, and
 which APK of a set is the base is decided here as it is there.
 
-Files are only read: no APK is unpacked, merged or signed again.
+Files are only read: no APK is merged or signed again, and one that is compressed in its archive is unpacked into a
+temporary file that is gone when this ends.
 """
 import base64
 import io
 import os
+import shutil
 import struct
 import tempfile
 import zipfile
@@ -16,6 +18,14 @@ MAX_APKS = 256
 MAX_MANIFEST = 1 << 20
 MAX_TABLE = 64 << 20
 MAX_ICON = 2 << 20
+MAX_COPY = 4 << 30  # of APKs compressed in an archive, all together; and at most half of the free space
+SDK = 37  # Splits.java's
+# What one icon and one label may cost, since a few kilobytes of a made-up APK can name each other without end.
+MAX_ELEMENTS = 5000
+MAX_DRAWN = 8 << 20
+MAX_VALUES = 50_000
+MAX_CHARS = 16 << 20
+MAX_FILES = 20
 # Attributes by resource id: a shrunk APK can have lost their names.
 ATTRS = {0x01010001: "label", 0x01010002: "icon", 0x01010199: "drawable", 0x01010119: "src", 0x010101a5: "color",
          0x01010155: "height", 0x01010159: "width", 0x01010402: "viewportWidth", 0x01010403: "viewportHeight",
@@ -90,6 +100,60 @@ def inner(outer, f, entry):
         raise
 
 
+def messages(b, want):
+    """The bytes of each embedded message of field `want` in a protobuf message."""
+    at = 0
+
+    def varint():
+        nonlocal at
+        n = shift = 0
+        while True:
+            if at >= len(b) or shift > 63:
+                raise ValueError("a bad varint")
+            n |= (b[at] & 0x7f) << shift
+            at += 1
+            if b[at - 1] < 0x80:
+                return n
+            shift += 7
+    while at < len(b):
+        tag = varint()
+        kind = tag & 7
+        if kind == 0:
+            value = varint()
+        elif kind in (1, 5):
+            at += 8 if kind == 1 else 4
+            value = None
+        elif kind == 2:
+            size = varint()
+            value, at = b[at:at + size], at + size
+        else:
+            raise ValueError("a bad field")
+        if tag >> 3 == 0 or at > len(b):
+            raise ValueError("a bad field")
+        if tag >> 3 == want and kind in (0, 2):
+            yield value
+
+
+def variant(toc):
+    """The names of the split APKs that bundletool's table of contents gives this SDK, or None: Splits.java's Toc, which
+    says what the fields are."""
+    best, best_min = None, -1
+    try:
+        for v in messages(toc, 1):
+            low = 0
+            for targeting in messages(v, 1):
+                said = [next(iter(reversed(list(messages(value, 1)))), 0) for sdk in messages(targeting, 1)
+                        for version in messages(sdk, 1) for value in messages(version, 1)]
+                low = max(low, min(said, default=0))
+            names = {bytes(path).decode("utf-8", "replace") for apks in messages(v, 2) for apk in messages(apks, 2)
+                     if any(True for _ in messages(apk, 3)) for path in list(messages(apk, 2))[-1:]}
+            if names and best_min < low <= SDK:
+                best, best_min = names, low
+    except (ValueError, TypeError):
+        return None
+    return best
+
+
 def read(z, name, limit):
     """An entry, or None when there is none or it is over the limit."""
     try:
@@ -123,8 +187,8 @@ class App:
             self.package = self.open(path)
         except BaseException as e:
             self.close()
-            if isinstance(e, (OSError, KeyError, ValueError, IndexError, struct.error, NotImplementedError, RuntimeError,
-                              RecursionError, zipfile.BadZipFile)) and not isinstance(e, Unreadable):
+            # A damaged archive raises what its reader or its decompressor has: zlib.error, EOFError, lzma.LZMAError...
+            if isinstance(e, Exception) and not isinstance(e, Unreadable):
                 raise Unreadable(str(e) or type(e).__name__) from None
             raise
 
@@ -148,31 +212,38 @@ class App:
         if not is_set(path):
             self.apks = [self.zip(open(path, "rb"))]
             return identity(self.apks[0], os.path.basename(path))[0]
-        several = False
         if os.path.isdir(path):
             names = sorted(n for n in os.listdir(path) if n.lower().endswith(".apk") and os.path.isfile(os.path.join(path, n)))
             opened = lambda n: open(os.path.join(path, n), "rb")
         else:
             f = open(path, "rb")
             outer = self.zip(f)
+            # bundletool's table of contents: the set can hold a base, and splits, for each range of Android versions.
+            chosen = variant(read(outer, "toc.pb", MAX_MANIFEST) or b"")
+            wanted = lambda n: n in chosen if chosen else not n.startswith(("standalones/", "instant/", "system/"))
             names = [e for e in outer.infolist() if not e.is_dir() and e.filename.lower().endswith(".apk")
-                     and not e.filename.replace("\\", "/").startswith(("standalones/", "instant/", "system/"))]
+                     and wanted(e.filename.replace("\\", "/"))]
             opened = lambda e: inner(outer, f, e)
-            # bundletool's table of contents: the set can hold a base for each range of Android versions.
-            several = "toc.pb" in outer.namelist()
+            # ZipFile gives no more of an entry than the size it states.
+            copied = sum(e.file_size for e in names if e.compress_type != zipfile.ZIP_STORED)
+            if copied > min(MAX_COPY, shutil.disk_usage(tempfile.gettempdir()).free // 2):
+                raise Unreadable(f"its compressed APKs take {copied >> 20} MB unpacked: too much to look into")
         if len(names) > MAX_APKS:
             raise Unreadable(f"more than {MAX_APKS} APKs in it")
         if not names:
             raise Unreadable("no APKs in it")
-        bases, splits = [], []
+        bases, splits, seen = [], [], set()
         for n in names:
             z = self.zip(opened(n))
             package, split = identity(z, getattr(n, "filename", n))
             (splits if split else bases).append((package, z))
+            if split and split in seen:
+                raise Unreadable(f"two splits named {split} in it")
+            seen.add(split)
         if not bases:
             raise Unreadable("no base APK in it (every APK is a split)")
         package = bases[0][0]
-        if len(bases) > 1 and (not several or any(p != package for p, _ in bases)):
+        if len(bases) > 1:
             raise Unreadable(f"more than one base APK in it ({package}, {bases[1][0]}): one app's splits only")
         other = next((p for p, _ in splits if p != package), None)
         if other:
@@ -198,7 +269,7 @@ class Element:
 def strings(d, at):
     """The string pool chunk at `at`, as a function from an index to its string."""
     count, _, flags, start = struct.unpack_from("<4I", d, at + 8)
-    utf8 = flags & 0x100
+    utf8, known, left = flags & 0x100, {}, MAX_CHARS
 
     def length(p, wide):
         if wide:
@@ -206,15 +277,27 @@ def strings(d, at):
             return ((n & 0x7fff) << 16 | struct.unpack_from("<H", d, p + 2)[0], p + 4) if n & 0x8000 else (n, p + 2)
         return ((d[p] & 0x7f) << 8 | d[p + 1], p + 2) if d[p] & 0x80 else (d[p], p + 1)
 
+    def decode(i):
+        nonlocal left
+        p = at + start + struct.unpack_from("<I", d, at + 28 + 4 * i)[0]
+        n, p = length(length(p, False)[1], False) if utf8 else length(p, True)
+        left -= n
+        if left < 0:
+            raise ValueError("too many strings")
+        if not utf8:
+            return d[p:p + 2 * n].decode("utf-16le", "replace")
+        try:
+            # aapt2 writes a character past U+FFFF, an emoji, as the two halves of its UTF-16.
+            return d[p:p + n].decode("utf-8", "surrogatepass").encode("utf-16le", "surrogatepass").decode("utf-16le", "replace")
+        except UnicodeDecodeError:
+            return d[p:p + n].decode("utf-8", "replace")
+
     def get(i):
         if not 0 <= i < count:
             return ""
-        p = at + start + struct.unpack_from("<I", d, at + 28 + 4 * i)[0]
-        if utf8:
-            n, p = length(length(p, False)[1], False)
-            return d[p:p + n].decode("utf-8", "replace")
-        n, p = length(p, True)
-        return d[p:p + 2 * n].decode("utf-16le", "replace")
+        if i not in known:
+            known[i] = decode(i)
+        return known[i]
     return get
 
 
@@ -240,6 +323,8 @@ def xml(d):
             ids = struct.unpack_from(f"<{(size - head) // 4}I", d, at + head)
         elif kind == 0x102:
             name, start, step, count = struct.unpack_from("<iHHH", d, at + 20)
+            if count and (step < 20 or 16 + start + count * step > size):
+                raise ValueError("bad attributes")
             e = Element(pool(name), {})
             for p in range(at + 16 + start, at + 16 + start + count * step, step):
                 ns, key, _, _, _, typ, data = struct.unpack_from("<iiiHBBI", d, p)
@@ -315,7 +400,7 @@ class Resources:
     """The resource tables of an app's APKs together, as a device has them."""
 
     def __init__(self, app):
-        self.tables = []
+        self.tables, self.left = [], MAX_VALUES
         for z in app.apks:
             raw = read(z, "resources.arsc", MAX_TABLE)
             if raw:
@@ -329,6 +414,9 @@ class Resources:
             return
         for t in self.tables:
             for config, typ, data in t.find(rid):
+                self.left -= 1
+                if self.left < 0:
+                    raise ValueError("too many values")
                 if typ == REF:
                     for deeper, table, value in self.values(data, depth + 1):
                         yield deeper if density(deeper) else config, table, value
@@ -369,10 +457,21 @@ def number(value, default=0.0):
 
 
 class Drawing:
-    """An adaptive icon as SVG: its layers are 108 units wide, of which a launcher shows the middle 72."""
+    """An icon as SVG. An adaptive one's layers are 108 units wide, of which a launcher shows the middle 72."""
 
     def __init__(self, res):
-        self.res, self.defs, self.ids = res, [], 0
+        self.res, self.defs, self.ids, self.elements, self.size = res, [], 0, 0, 0
+
+    def file(self, table, name):
+        return self.spend(read(table.z, name, MAX_ICON))
+
+    def spend(self, data):
+        """Counts an element, and the data it brings (a file, a path's shape), which it answers."""
+        self.elements += 1
+        self.size += len(data or "")
+        if self.elements > MAX_ELEMENTS or self.size > MAX_DRAWN:
+            raise ValueError("too much to draw")
+        return data
 
     def icon(self, root):
         layers = [k for name in ("background", "foreground") for k in root.kids if k.name == name]
@@ -382,6 +481,14 @@ class Drawing:
         return ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="432" height="432" '
                 'viewBox="18 18 72 72"><defs><clipPath id="icon"><rect x="18" y="18" width="72" height="72" rx="16"/></clipPath>'
                 + "".join(self.defs) + f'</defs><g clip-path="url(#icon)">{drawn}</g></svg>')
+
+    def flat(self, root):
+        """Another drawable (a vector, a shape, a list of layers) as SVG: all of it, with nothing cut off."""
+        drawn = self.element(root, 0)
+        if not drawn:
+            return None
+        return ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="432" height="432" '
+                'viewBox="0 0 108 108"><defs>' + "".join(self.defs) + f'</defs>{drawn}</svg>')
 
     def layer(self, e, depth=0):
         """An element that names a drawable, or holds one."""
@@ -399,7 +506,7 @@ class Drawing:
         for _, table, v in found:
             if isinstance(v, Value):
                 return self.fill(self.solid(v.data)) if 0x1c <= v.kind <= 0x1f else ""
-            raw = read(table.z, v, MAX_ICON)
+            raw = self.file(table, v)
             if raw and image_type(raw):
                 data = base64.b64encode(raw).decode()
                 return f'<image width="108" height="108" preserveAspectRatio="none" xlink:href="data:{image_type(raw)};base64,{data}"/>'
@@ -408,6 +515,7 @@ class Drawing:
         return ""
 
     def element(self, e, depth):
+        self.spend(e.name)
         if depth > 8:
             return ""
         if e.name == "vector":
@@ -447,7 +555,7 @@ class Drawing:
         for _, table, v in self.res.values(value.data):
             if isinstance(v, Value):
                 return self.solid(v.data) if 0x1c <= v.kind <= 0x1f else None
-            raw = read(table.z, v, MAX_ICON)
+            raw = self.file(table, v)
             if not raw or raw[:2] != b"\x03\0":
                 continue
             e = xml(raw)
@@ -458,6 +566,8 @@ class Drawing:
         return None
 
     def gradient(self, e, across=None):
+        for _ in e.kids:
+            self.spend(None)
         stops = [(number(k.a.get("offset")), self.paint(k.a.get("color"))) for k in e.kids if k.name == "item"] \
             or [(0, self.paint(e.a.get("startColor"))), (1, self.paint(e.a.get("endColor")))]
         stops = [(at, p) for at, p in stops if p]
@@ -480,6 +590,7 @@ class Drawing:
     def paths(self, e, depth):
         out = ""
         for k in e.kids:
+            self.spend(None)
             if k.name == "group" and depth < 32:
                 n = {name: number(k.a.get(name), 1.0 if name.startswith("scale") else 0.0)
                      for name in ("translateX", "translateY", "pivotX", "pivotY", "scaleX", "scaleY", "rotation")}
@@ -487,7 +598,7 @@ class Drawing:
                     n["translateX"] + n["pivotX"], n["translateY"] + n["pivotY"], n["rotation"], n["scaleX"], n["scaleY"],
                     -n["pivotX"], -n["pivotY"])) + self.paths(k, depth + 1) + "</g>"
             elif k.name == "path" and isinstance(k.a.get("pathData"), str):
-                shape = k.a["pathData"].replace("&", "").replace("<", "").replace('"', "")
+                shape = self.spend(k.a["pathData"]).replace("&", "").replace("<", "").replace('"', "")
                 fill, stroke = self.paint(k.a.get("fillColor")), self.paint(k.a.get("strokeColor"))
                 rule = k.a.get("fillType")
                 out += f'<path d="{shape}"' + (f' fill="{fill[0]}" fill-opacity="{fill[1] * number(k.a.get("fillAlpha"), 1.0):.4g}"' if fill else ' fill="none"') \
@@ -498,22 +609,21 @@ class Drawing:
 
 
 def icon(res, value):
-    """(media type, bytes) of the icon: its largest picture, else its adaptive icon drawn as SVG; None when neither works."""
+    """(media type, bytes) of the icon: its largest picture, else its drawable drawn as SVG; None when neither works."""
     if not isinstance(value, Value) or value.kind != REF:
         return None
     files = [(density(c), t, v) for c, t, v in res.values(value.data) if isinstance(v, str)]
-    for _, t, v in sorted((f for f in files if f[0] < 0xfffe), key=lambda f: f[0], reverse=True):
+    for _, t, v in sorted((f for f in files if f[0] < 0xfffe), key=lambda f: f[0], reverse=True)[:MAX_FILES]:
         raw = read(t.z, v, MAX_ICON)
         if raw and image_type(raw):
             return image_type(raw), raw
-    for _, t, v in files:
+    for _, t, v in files[:MAX_FILES]:
         raw = read(t.z, v, MAX_ICON)
         if raw and raw[:2] == b"\x03\0":
             root = xml(raw)
-            if root.name == "adaptive-icon":
-                drawn = Drawing(res).icon(root)
-                if drawn:
-                    return "image/svg+xml", drawn.encode()
+            drawn = Drawing(res).icon(root) if root.name == "adaptive-icon" else Drawing(res).flat(root)
+            if drawn:
+                return "image/svg+xml", drawn.encode()
     return None
 
 
@@ -530,7 +640,6 @@ def describe(path):
             found = icon(res, a.get("icon"))
             if found:
                 out["icon"] = {"type": found[0], "data": base64.b64encode(found[1]).decode()}
-        except (OSError, KeyError, ValueError, IndexError, struct.error, NotImplementedError, RuntimeError, RecursionError,
-                AttributeError, TypeError, zipfile.BadZipFile):
+        except Exception:  # as in App: whatever a damaged file makes a reader raise
             pass
         return out

@@ -451,17 +451,56 @@ def app_files(t, tmp, refused):
     t.run("delete", *[m[0]["id"] for m in made], "--yes")
     (tmp / "a state folder" / "launches").unlink()
 
-    toc = archive("toc.apks", {"toc.pb": b"", "splits/base-master.apk": base, "splits/base-master_2.apk": base, "standalones/x.apk": split("", "p.other")})
-    check("bundletool's: a base for each range of Android versions, and whole apps beside them", t.run("inspect", toc).stdout == "p.app  \n")
+    # bundletool's table of contents (as scripts/split-fixture-check.sh writes one): a variant is its lowest SDK and paths.
+    field = lambda n, b: bytes([n << 3 | 2, len(b)]) + b
+    variants = lambda *all_: b"".join(field(1, field(1, field(1, field(1, field(1, bytes([8, low]))))) + field(2, b"".join(
+        field(2, field(2, p.encode()) + field(3, b"")) for p in paths))) for low, *paths in all_)
+    named = lambda label: apk({"AndroidManifest.xml": manifest("p.app", app={"label": label})})
+    toc = archive("toc.apks", {"toc.pb": variants((21, "splits/base-master.apk"), (31, "splits/base-master_2.apk", "splits/en.apk"), (99, "splits/base-master_3.apk")),
+                               "splits/base-master.apk": named("old"), "splits/base-master_2.apk": named("ours"), "splits/base-master_3.apk": named("new"),
+                               "splits/en.apk": split("config.en"), "standalones/x.apk": split("", "p.other"),
+                               **{f"splits/old-{i}.apk": b"" for i in range(260)}})
+    check("bundletool's: the base for this Android version, of several, and whole apps beside them", t.run("inspect", toc).stdout == "p.app  ours\n",
+          t.run("inspect", toc))
+    refused({"apk": archive("toc.apks", {"toc.pb": b"\xff", "a.apk": base, "b.apk": base})}, "two bases, and a table that cannot be read")
+    import apk_info
+    check("its Android version is Splits.java's", f"int SDK = {apk_info.SDK};" in (ROOT / "runtime/src/main/java/dev/apksim/Splits.java").read_text())
+    huge = apk({"AndroidManifest.xml": manifest("p.app"), "zeros": b"\0" * (3 << 20)})
+    big = archive("big.xapk", {"base.apk": huge, "en.apk": split("config.en")}, zipfile.ZIP_DEFLATED)
+    limit, apk_info.MAX_COPY = apk_info.MAX_COPY, 2 << 20
+    try:
+        apk_info.App(big).close()
+        said = "it was read"
+    except apk_info.Unreadable as e:
+        said = str(e)
+    finally:
+        apk_info.MAX_COPY = limit
+    check("compressed APKs over the limit are not unpacked", said.startswith("its compressed APKs take 3 MB"), said)
     for files, why in (({"a.apk": split("config.en")}, "a set without its base"),
                        ({"a.apk": base, "b.apk": apk({"AndroidManifest.xml": manifest("p.other")})}, "a set of two apps"),
                        ({"a.apk": base, "b.apk": base}, "a set with two bases"),
                        ({"a.apk": base, "b.apk": split("config.en", "p.other")}, "a set with another app's split"),
+                       ({"a.apk": base, "b.apk": split("config.en"), "c.apk": split("config.en")}, "a set with two splits of one name"),
                        ({"a.apk": base, "b.apk": b"no"}, "a set with a file that is no APK"),
                        ({"readme.txt": b"no"}, "a set without APKs")):
         refused({"apk": archive("bad.xapk", files)}, why)
     (tmp / "empty.xapk").write_bytes(b"")
     refused({"apk": str(tmp / "empty.xapk")}, "an empty file")
+
+    def damaged(name, files, entry):
+        """An archive whose `entry` has compressed data that no decompressor takes."""
+        path = archive(name, files, zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(path) as z:
+            at = z.getinfo(entry).header_offset + 30 + len(entry)
+        with open(path, "r+b") as f:
+            f.seek(at)
+            f.write(b"\xff" * 8)
+        return path
+
+    bad = damaged("damaged.apk", {"AndroidManifest.xml": manifest("p.app")}, "AndroidManifest.xml")
+    refused({"apk": bad}, "an APK with a damaged manifest")
+    r = t.run("inspect", "--json", bad, str(source))
+    check("inspect: a damaged APK, and still the one after it", [bool(x["error"]) for x in json.loads(r.stdout or "[]")] == [True, False], r)
 
     # Its label and its icon.
     png = lambda n: b"\x89PNG\r\n\x1a\n" + n
@@ -481,6 +520,21 @@ def app_files(t, tmp, refused):
     kind, drawn = of(row) or ("", b"")
     check("inspect: an adaptive icon as SVG", kind == "image/svg+xml" and b"#102030" in drawn and b'd="M0,0h24v24z" fill="#aabbcc"' in drawn
           and b"scale(4.5 4.5)" in drawn and xml.etree.ElementTree.fromstring(drawn) is not None, row)
+    plain = {**adaptive, "c.xml": axml("vector", {"viewportWidth": (4, 0x41c00000), "viewportHeight": (4, 0x41c00000)},
+                                       ("path", {"pathData": "M0,0h24v24z", "fillColor": (0x1d, 0xffaabbcc)}))}
+    kind, drawn = of(look(archive("vector.apk", plain))) or ("", b"")
+    check("inspect: an icon that is a vector by itself", kind == "image/svg+xml" and b'viewBox="0 0 108 108"' in drawn
+          and b'd="M0,0h24v24z" fill="#aabbcc"' in drawn, drawn)
+    row = look(damaged("dented.apk", {**raster, "a.png": png(b"small")}, "a.png"))
+    check("inspect: a damaged picture leaves the name", (row["package"], row["label"], row["icon"], row["error"]) == ("p.app", "Ứng dụng 1", None, None), row)
+    itself = {"drawable": icon}
+    began = time.monotonic()
+    row = look(archive("endless.apk", {**adaptive, "c.xml": axml("layer-list", {}, *[("item", itself)] * 60)}))
+    check("inspect: an icon that holds itself sixty times is given up", row["icon"] is None and time.monotonic() - began < 5, row)
+    halves = "a\U0001f600".encode("utf-16le")
+    halves = b"".join(chr(u).encode("utf-8", "surrogatepass") for u in struct.unpack(f"<{len(halves) // 2}H", halves))
+    chunk = struct.pack("<HHIIIIIII", 1, 28, 40 + len(halves), 1, 0, 0x100, 32, 0, 0) + bytes([3, len(halves)]) + halves
+    check("an emoji as aapt2 writes one", apk_info.strings(chunk, 0)(0) == "a\U0001f600", apk_info.strings(chunk, 0)(0))
     row = look(archive("torn.apk", {**raster, "resources.arsc": raster["resources.arsc"][:-9]}))
     check("inspect: a damaged table leaves the package", (row["package"], row["icon"], row["error"]) == ("p.app", None, None), row)
     r = t.run("inspect", "--json", str(tmp / "none.apk"), str(source))

@@ -393,10 +393,15 @@ def view(iid):
 
 # Commands ---------------------------------------------------------------------------------------------------------------
 
-def inspect(apk):
+def package_only(apk):
+    with apk_info.App(apk) as app:
+        return {"package": app.package}
+
+
+def inspect(apk, read=apk_info.describe):
     """What an APK or a set of splits says of its app: package, label, icon."""
     try:
-        app = apk_info.describe(apk)
+        app = read(apk)
     except apk_info.Unreadable as e:
         raise Refused(f"cannot read the APK {printable(apk)}: {printable(e)}") from None
     if not PACKAGE.fullmatch(app["package"]):
@@ -505,7 +510,7 @@ def start(iid, launcher, headless=False):
     if not os.path.exists(m["app"]["apk"]):
         raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
     # apksim keeps data under the package the APK names, and status, stop and delete look under the one saved here.
-    package = inspect(m["app"]["apk"])["package"]
+    package = inspect(m["app"]["apk"], package_only)["package"]
     if package != m["app"]["package"]:
         raise Refused(f"{iid}: its APK is another app now: {package}, not {m['app']['package']}")
     lock = run_lock(d)

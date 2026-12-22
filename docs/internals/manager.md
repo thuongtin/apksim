@@ -20,8 +20,9 @@ opens again. What the app keeps for itself is in its preferences: empty categori
   blocks the batch form.
 - An app's name and icon come from `apksim instance inspect`, asked once for each new path (`Store.readAPKs`); until it
   answers, and when it fails, the name is made from the package. A saved filter written with that older name still finds
-  the app (`AppInfo.alias`). An APK, a set of splits (`.xapk`, `.apks`, `.apkm`) or a folder of APKs dropped on the window
-  opens the batch form with it (`AppDrop`).
+  the app (`AppInfo.alias`). An APK, a set of splits (`.xapk`, `.apks`, `.apkm`) or a folder of APKs dropped on the
+  middle of the window (the table and what is above it, not the sidebar or the details) opens the batch form with it
+  (`AppDrop`).
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
 - Cloning, snapshots, assigning a proxy: shown off, marked as not supported.
 
@@ -29,7 +30,7 @@ opens again. What the app keeps for itself is in its preferences: empty categori
 `--behind` opens it under every other window, `--keys PIPE` takes keys and dropped files (`drop PATH`) from a named pipe (`KeyDriver.swift`) and `--bench`
 prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
 measures memory, CPU and first frames of N instances. `.github/workflows/manager.yml` runs the tests and the build when
-`manager/` or `scripts/instance.py` changes; ci.yml starts no Mac runner for it.
+`manager/`, `scripts/instance.py` or `scripts/apk_info.py` changes; ci.yml starts no Mac runner for it.
 
 Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
 together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and

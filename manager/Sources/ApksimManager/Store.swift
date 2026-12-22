@@ -70,6 +70,8 @@ final class Store {
     @ObservationIgnored private var files: [String: (AppFile, icon: String?)] = [:]
     /// Each is asked about once, and again when somebody chooses it again.
     @ObservationIgnored private var asked: Set<String> = []
+    /// Requests in a row for names and icons that failed as a whole.
+    @ObservationIgnored private var unanswered = 0
 
     init(_ backend: Backend?) {
         sort = Self.load("sort") ?? ListOrder()
@@ -185,8 +187,15 @@ final class Store {
         guard let backend, !new.isEmpty else { return }
         asked.formUnion(new)
         Task {
-            // An apksim from before `inspect` refuses, and the packages' names stay.
-            guard let answers = try? await backend.inspect(new), !answers.isEmpty else { return }
+            guard let answers = try? await backend.inspect(new) else {
+                // Asked again with the next change, a few times: an apksim from before `inspect` always refuses, and
+                // the packages' names stay.
+                unanswered += 1
+                if unanswered < 3 { asked.subtract(new) }
+                return
+            }
+            unanswered = 0
+            guard !answers.isEmpty else { return }
             for file in answers { files[file.apk] = (file, file.icon.flatMap(Style.keep)) }
             index.forgetAll()
             rebuild(Set())
