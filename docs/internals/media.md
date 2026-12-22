@@ -8,7 +8,10 @@ WebRTC (libwebrtc in the APK) works end to end: `bionic_net.c` translates socket
 interface dump; `HostNetworks` shows the host's interfaces to ConnectivityManager (libwebrtc ignores unnamed ones);
 `SimVideoDecoderFactory` adds H.264 (`VtH264Decoder`: VideoToolbox, `native/videotoolbox.m`; on Linux libavcodec, below); `SimEglRenderer`
 draws frames without GL into TextureViews via `ShadowSimTextureView` and `VideoSurfaces`. The translator substitutes
-these for `DefaultVideoDecoderFactory` and `EglRenderer` (`MethodTranslator.SUBSTITUTES`). `runtime/stubs/` holds
+these for `DefaultVideoDecoderFactory` and `EglRenderer` (`MethodTranslator.SUBSTITUTES`). A substitute needs every
+constructor its class has in any libwebrtc: a messaging app's build has `DefaultVideoDecoderFactory(VideoDecoderFactory,
+VideoDecoderFactory)` in place of the one with one factory, and stopped with NoSuchMethodError (`DecoderFactoryTest`, whose
+test APK has a few `org.webrtc` classes of its own). `runtime/stubs/` holds
 compile-only org.webrtc signatures: never give a stub field an initializer, javac inlines constants. Code that runs
 for every app (startup, shadows) must not touch a class that references org.webrtc: APKs without libwebrtc then fail
 to start (NoClassDefFoundError). `VideoToolbox` holds the natives for both paths and references no APK library.

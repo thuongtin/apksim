@@ -24,6 +24,11 @@ public class SimVideoDecoderFactory extends DefaultVideoDecoderFactory {
     super(hardwareVideoDecoderFactory);
   }
 
+  /** Only some builds of libwebrtc have this one, where it takes the place of the constructor above. */
+  public SimVideoDecoderFactory(VideoDecoderFactory hardwareVideoDecoderFactory, VideoDecoderFactory platformSoftwareVideoDecoderFactory) {
+    super(hardwareVideoDecoderFactory, platformSoftwareVideoDecoderFactory);
+  }
+
   @Override
   public VideoCodecInfo[] getSupportedCodecs() {
     List<VideoCodecInfo> codecs = new ArrayList<>();
