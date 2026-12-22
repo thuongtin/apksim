@@ -33,7 +33,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   library's DT_NEEDED (`Module.jni_onload_done`), as ART keeps its own list of libraries loaded from Java. Before it
   ran only for a library not loaded yet: libfbjni, which React Native's libreactnative needs and `HybridData` then loads,
   never registered its natives (`UnsatisfiedLinkError: NativeRunnable.run()` on the JS thread). `onloadfixture.c` /
-  `NativeLoaderTest.jniOnLoadRunsForALibraryFirstLoadedAsADependency`.
+  `NativeLoaderTest.jniOnLoadRunsForALibraryFirstLoadedAsADependency`. ART finds it with `dlsym(handle)`
+  (`JavaVMExt::LoadNativeLibrary`), so a library without a `JNI_OnLoad` runs the one of the first library it needs that has one
+  (`elf_find_in_group`), which runs again when the app loads that library itself. Before, none ran, and a
+  messaging app whose WebRTC has its `JNI_OnLoad` in a library the loaded one needs aborted (`Check failed: g_jvm`).
+  `NativeLoaderTest.jniOnLoadOfALibraryTheLoadedOneNeedsRunsForIt`.
 - `dlsym(RTLD_NEXT, name)` (bionic's handle -1) finds the next definition after the calling library, never its own
   (issue 875): `s_dlsym` takes the caller from its return address and `elf_find_next` searches the libraries loaded
   after it (ahead of it in the newest-first `modules` list; the nearest wins), then its local group past it (its
@@ -83,8 +87,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   searches `handle`'s local group (`elf_find_in_group`) before falling back to `elf_find_visible`. `depjavafixture.c` /
   `NativeLoaderTest.javaSymbolsInDtNeededDependenciesAreBound`, `rebindingDependencyDoesNotOverwriteRegisterNatives`,
   and `pluginfixture.c` / `DexLoadingTest` check direct and transitive `DT_NEEDED` `Java_*` exports, precedence,
-  `RegisterNatives` preservation, `dlsym(handle)` against a newer conflicting global library, plugin class loaders, and
-  that a dependency's `JNI_OnLoad` still does not run prematurely. An overload's long name (`Java_cls_method__SIG`) is matched by mangling each native method's argument
+  `RegisterNatives` preservation, `dlsym(handle)` against a newer conflicting global library, and plugin class
+  loaders. An overload's long name (`Java_cls_method__SIG`) is matched by mangling each native method's argument
   descriptor as JNI does: `/` `_`, `_` `_1`, `;` `_2`, `[` `_3`, and every other character but ASCII letters and
   digits `_0xxxx` (lowercase hex). Before, only the first four were escaped, so an overload whose signature named a
   nested class (`Outer$Inner`, `_00024` in the symbol) or any other such character was never bound

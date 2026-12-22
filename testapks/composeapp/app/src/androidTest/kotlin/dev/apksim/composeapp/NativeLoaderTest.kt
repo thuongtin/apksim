@@ -40,7 +40,7 @@ class NativeLoaderTest {
 
   // Exported Java_* functions in direct and transitive DT_NEEDED dependencies are bound when their dependent library is
   // loaded (matching ART's FindNativeMethod -> bionic dlsym(handle)), with the loaded library taking precedence over its
-  // dependencies and without running a dependency's JNI_OnLoad prematurely.
+  // dependencies.
   @Test fun javaSymbolsInDtNeededDependenciesAreBound() {
     DepJavaFixture.loadParentOnly()
     // Load an unrelated library afterwards exporting depjava_grand_helper (999) so dlsym(parent_handle, ...) can only
@@ -51,7 +51,18 @@ class NativeLoaderTest {
     assertEquals(30, DepJavaFixture.grandValue())
     assertEquals(1, DepJavaFixture.shadowedValue())
     assertEquals(30, DepJavaFixture.dlsymHandleDep())
-    assertEquals(false, DepJavaFixture.childOnLoadRan)
+  }
+
+  // The loaded library has no JNI_OnLoad and one it needs has: ART finds JNI_OnLoad with dlsym(handle) as well, so it runs
+  // that one (WebRTC's in a messaging app is in such a library), and again when the app loads the other itself.
+  @Test fun jniOnLoadOfALibraryTheLoadedOneNeedsRunsForIt() {
+    DepJavaFixture.loadParentOnly()
+    DepJavaFixture.childOnLoads.let { assertTrue("ran $it times", it == 1 || it == 2) }  // 2: this test's second run in the process
+    DepJavaFixture.loadChild()
+    assertEquals(2, DepJavaFixture.childOnLoads)
+    DepJavaFixture.loadParentOnly()
+    DepJavaFixture.loadChild()
+    assertEquals(2, DepJavaFixture.childOnLoads)
   }
 
   // Loading a dependent library afterwards must not re-bind an already-loaded dependency's Java_* export over a

@@ -3,14 +3,19 @@ package dev.apksim.composeapp
 /**
  * testapks/loader-fixture/depjavafixture.c: libdepjavaparent.so needs libdepjavachild.so, which needs
  * libdepjavagrand.so. Only libdepjavaparent.so is passed to System.loadLibrary; exported Java_* natives in its direct
- * and transitive DT_NEEDED dependencies must still be bound, with parent winning over child and without running the
- * dependency's JNI_OnLoad.
+ * and transitive DT_NEEDED dependencies must still be bound, with parent winning over child. The parent has no JNI_OnLoad,
+ * so its load runs the child's, as ART does.
  */
 object DepJavaFixture {
-  @JvmField var childOnLoadRan = false
+  /** How often libdepjavachild.so's JNI_OnLoad ran. */
+  @JvmField var childOnLoads = 0
 
   fun loadParentOnly() {
     System.loadLibrary("depjavaparent")
+  }
+
+  fun loadChild() {
+    System.loadLibrary("depjavachild")
   }
 
   /** Unrelated library exporting a conflicting depjava_grand_helper (999). */
