@@ -107,6 +107,15 @@ const char *check_kernel_files(void) {
       CPU "cpu0/topology/core_siblings_list", CPU "cpu0/topology/physical_package_id", CPU "cpu0/topology/thread_siblings_list"};
   static char text[1 << 18];
   size_t at = 0;
+  // The threads' folders, which monitoring libraries list. The main thread's has the process's id.
+  char name[64];
+  int listed_main = 0;
+  DIR *d = opendir("/proc/self/task");
+  if (!d) FAIL("opendir(/proc/self/task): errno %d", errno);
+  for (struct dirent *e; (e = readdir(d));) listed_main |= atoi(e->d_name) == getpid();
+  closedir(d);
+  snprintf(name, sizeof name, "/proc/self/task/%d/stat", getpid());
+  if (!listed_main || slurp(name, text, sizeof text) <= 0 || atoi(text) != getpid()) FAIL("%s: listed %d, errno %d", name, listed_main, errno);
   err[0] = 0;
   for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
     if (slurp(files[i], text, sizeof text) <= 0 && at < sizeof err) at += (size_t)snprintf(err + at, sizeof err - at, "%s%s", at ? ", " : "missing or empty: ", files[i]);

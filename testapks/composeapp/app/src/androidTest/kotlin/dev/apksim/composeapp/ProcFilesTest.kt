@@ -140,7 +140,7 @@ class ProcFilesTest {
       assertTrue(stat, stat.startsWith("$pid ($comm) "))
       assertEquals(comm, File("$path/$pid/comm").readText().trim())
       assertThrows(IOException::class.java) { File("$path/$pid/apksim-probe").createNewFile() }
-      assertThrows(FileNotFoundException::class.java) { FileReader("$path/1/stat").close() }
+      assertThrows(FileNotFoundException::class.java) { FileReader("$path/0/stat").close() }
     }
   }
 

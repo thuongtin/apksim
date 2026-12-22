@@ -120,7 +120,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     and `opendir` see a folder of empty files (`STATE/tmp/PID/device-proc`), as a device's /proc says 0 bytes.
     `task` has one folder, `task/PID`, the main thread's, with the process's files: a monitoring library lists the folder and does not
     check that it could (`readdir` of a null pointer ended a large app). Not done: the other threads, so `Threads:` in `status` is higher
-    than the folders are many, and `task/TID` of a thread's own `gettid()` is not found.
+    than the folders are many, and `task/TID` of a thread's own `gettid()` is not found, the main thread's among them (`gettid()` there is
+    not the process's id).
   - On Linux the kernel's `stat`, `status` and `comm`, with the app's name, uid and start put in, and only for the JDK's opens: native code and the
     JVM (`ProcessHandle` uses `fopen`) go on reading the kernel's.
   - Field 22 of `stat`, the start, is in ticks of 1/100 s (`Os.sysconf(_SC_CLK_TCK)`, which answered -1, as the page size and the processor

@@ -11,6 +11,7 @@
   - Upstream files changed:
     - `native/devicepaths.c`: `proc_file`, `proc_folder`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/ProcFilesTest.kt`: `theMainThreadHasItsFolder`
+    - `testapks/loader-fixture/processorfixture.c`: `check_kernel_files`, and `libloaderfixture.so` built from it
     - `docs/internals/storage-and-device.md`: the entry about /proc
 - Proof: `scripts/native-loader-check.sh`, which runs `ProcFilesTest`
 - On upstream sync: drop this change when upstream lists the threads itself and the test passes (the test stays).
