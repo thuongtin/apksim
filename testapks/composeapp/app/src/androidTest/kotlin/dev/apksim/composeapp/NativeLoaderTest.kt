@@ -417,6 +417,12 @@ class NativeLoaderTest {
     LoaderFixture.fortifiedIo(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.path),
   )
 
+  // funopen64: a stream of the app's own functions, whose offsets are 64-bit. glibc has no funopen to answer it with.
+  @Test fun aStreamOfTheAppsOwnFunctionsWorks() {
+    assumeTrue(mac || System.getProperties().stringPropertyNames().none { it.startsWith("apksim.") })
+    assertEquals("ok", libc("cookieStream"))
+  }
+
   // pthread_mutexattr_setpshared and its condition and read-write lock kin, which LMDB calls for its lock file.
   @Test fun processSharedAttributesAreKept() = assertEquals("ok", LoaderFixture.check("pshared"))
 
@@ -781,6 +787,9 @@ class NativeLoaderTest {
   @Test fun everyThreadHasItsOwnThreadSlot() = raw("threadSlot")
 
   @Test fun rawFutexesWaitAndWake() = raw("futex")
+
+  // Takes 5.3 s: the shim reads a far deadline's clock again every 5 s, and must not end the wait there.
+  @Test fun aRawFutexWaitGoesOnToAFarDeadline() = raw("futexFar")
 
   @Test fun rawFileCallsAnswerAsTheKernel() = raw("files")
 

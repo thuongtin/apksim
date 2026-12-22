@@ -4,7 +4,7 @@
 - Why: the natives of `libcore.io.Memory` had no shadow: a peek answered 0 and a poke wrote nothing, so code that finds the
   class by reflection (a large video app's) lost what it wrote, without an error.
 - Behavior to keep: `peek*` and `poke*` read and write the process's memory at an address, with the bytes swapped when
-  asked; `memmove` copies between primitive arrays and direct buffers, overlapping ranges included.
+  asked; `memmove` copies between `byte[]`s and direct buffers, overlapping ranges included.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/SimRunner.java`: the shadow's row

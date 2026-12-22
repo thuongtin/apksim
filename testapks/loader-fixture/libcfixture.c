@@ -726,6 +726,44 @@ static const char *check_futex(void) {
   return "ok";
 }
 
+// A stream of an app's own functions. funopen64 is looked up, not imported: apksim on Linux has neither name.
+typedef struct { char text[32]; int64_t at; int closed; } Cookie;
+static int cookie_read(void *c, char *to, int n) {
+  Cookie *k = c;
+  int left = (int)strlen(k->text) - (int)k->at;
+  if (n > left) n = left;
+  memcpy(to, k->text + k->at, n);
+  k->at += n;
+  return n;
+}
+static int cookie_write(void *c, const char *from, int n) {
+  Cookie *k = c;
+  if (k->at + n >= (int64_t)sizeof k->text) return -1;
+  memcpy(k->text + k->at, from, n);
+  k->at += n;
+  return n;
+}
+static fpos64_t cookie_seek(void *c, fpos64_t to, int whence) { return whence == SEEK_SET ? ((Cookie *)c)->at = to : -1; }
+static int cookie_close(void *c) { return ((Cookie *)c)->closed++; }
+static const char *check_cookie_stream(void) {
+  FILE *(*open64)(const void *, int (*)(void *, char *, int), int (*)(void *, const char *, int),
+                  fpos64_t (*)(void *, fpos64_t, int), int (*)(void *)) = dlsym(RTLD_DEFAULT, "funopen64");
+  if (!open64) FAIL("no funopen64");
+  Cookie k = {0};
+  FILE *f = open64(&k, NULL, cookie_write, NULL, cookie_close);
+  if (!f) FAIL("funopen64 to write: errno %d", errno);
+  if (fputs("written", f) < 0 || fclose(f) || strcmp(k.text, "written") || k.closed != 1) FAIL("wrote '%s', closed %d times", k.text, k.closed);
+  k.at = 0;
+  f = open64(&k, cookie_read, NULL, cookie_seek, cookie_close);
+  if (!f) FAIL("funopen64 to read: errno %d", errno);
+  char got[32] = "";
+  if (!fgets(got, sizeof got, f) || strcmp(got, "written")) FAIL("read '%s'", got);
+  // Its offsets are 64-bit.
+  if (fseeko(f, 5000000000, SEEK_SET) || k.at != 5000000000) FAIL("a seek to 5000000000 went to %lld (errno %d)", (long long)k.at, errno);
+  if (fclose(f) || k.closed != 2) FAIL("closed %d times", k.closed);
+  return "ok";
+}
+
 // hostfixture.c
 const char *check_numbers(void);
 const char *check_locale(void);
@@ -782,6 +820,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "deviceFiles")  ? check_device_files()
                   : !strcmp(name, "asyncRuntime") ? check_async_runtime()
                   : !strcmp(name, "futex")        ? check_futex()
+                  : !strcmp(name, "cookieStream") ? check_cookie_stream()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);

@@ -1574,7 +1574,9 @@ static const char *check_fortified_io(const char *dir) {
 
   char dst[8];
   memset(dst, 'x', sizeof dst);
-  if (__mempcpy_chk(dst, "abab", 4, sizeof dst) != dst + 4 || memcmp(dst, "ababxxxx", 8)) FAIL("__mempcpy_chk copied wrongly");
+  // Through a pointer clang cannot see through: it turns the plain call into memcpy, and the library then imports no __mempcpy_chk.
+  void *(*volatile mempcpy_chk)(void *, const void *, size_t, size_t) = __mempcpy_chk;
+  if (mempcpy_chk(dst, "abab", 4, sizeof dst) != dst + 4 || memcmp(dst, "ababxxxx", 8)) FAIL("__mempcpy_chk copied wrongly");
   if (__memrchr_chk(dst, 'a', 4, sizeof dst) != dst + 2 || __memrchr_chk(dst, 'x', 4, sizeof dst)) FAIL("__memrchr_chk searched the wrong range");
   if (__stpncpy_chk2(dst, "ab", 5, sizeof dst, 3) != dst + 2 || memcmp(dst, "ab\0\0\0xxx", 8)) FAIL("__stpncpy_chk2 did not copy and pad");
   pid_t (*tid_of)(pthread_t) = (pid_t(*)(pthread_t))dlsym(RTLD_DEFAULT, "pthread_gettid_np");

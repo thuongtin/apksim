@@ -21,6 +21,7 @@
     - `scripts/native-census.tsv`: a row for each name
     - `docs/internals/native.md`: the entries about them
     - `testapks/loader-fixture/loaderfixture.c`: `fortifiedIo`, `pshared` and `cleanup`
+    - `testapks/loader-fixture/libcfixture.c`: `cookieStream`, for `funopen64`
     - `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libloaderfixture.so`: the fixture, built
     - `testapks/composeapp/app/src/main/jniLibs/x86_64/libloaderfixture.so`: the fixture, built
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/LoaderFixture.kt`: its two calls
