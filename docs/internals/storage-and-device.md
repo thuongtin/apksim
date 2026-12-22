@@ -196,7 +196,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   process's scratch folder (value plus a newline). The translator sends the path String of `new File(String)`,
   `new FileInputStream(String)` and `new FileReader(String)` through `SysFiles.map`, so File.exists, FileReader and
   `File.toPath()` reads see it; `Paths.get`/`Path.of` and `File(parent, child)` are not mapped. Only `/sys/` paths (at most 32 entries); a page may carry `--sysfs` (8 seeds, values to 128 characters) and send `sysfs /sys/PATH VALUE` and `sysfs clear /sys/PATH` (`SysFiles.validPath`: 1-16 plain segments, no `.`/`..`; a tab's runs of spaces in a value become one); the app sees the backing file's path from `File.getPath`. Seeded before the Application is made (`AppDataSlot`). The translator's output for every class calling those three constructors changed on purpose.
-  Running instances only (seeded in `Host` after `SlotDevice.take`). The test app's `apksim://slot` shows
+  Running instances only (seeded in `AppDataSlot` after `SlotDevice.take`). The test app's `apksim://slot` shows
   `/sys/devices/apksim-test/state` ("sysfs: 1") with a Reread button.
 
 ## System state an app reads
