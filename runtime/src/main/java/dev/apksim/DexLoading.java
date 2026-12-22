@@ -92,6 +92,11 @@ final class DexLoading {
       return c;
     }
 
+    /** Whether no loader but this one has classes of the files. */
+    synchronized boolean isFor(ClassLoader loader) {
+      return byLoader.isEmpty() || byLoader.size() == 1 && byLoader.containsKey(loader);
+    }
+
     /** Every class of the files, "a.b.C", in the files' order. */
     synchronized String[] classNames() {
       if (closed) return new String[0];
@@ -189,6 +194,7 @@ final class DexLoading {
     try {
       Opened opened = new Opened(whole, logicalFiles(whole, name), name, cached);
       if (loader != null) opened.classes(loader);
+      else AppLoader.unclaimed(opened);
       return opened;
     } catch (RuntimeException e) {
       throw new IOException("Failed to open dex file '" + name + "': " + e, e);
@@ -453,11 +459,16 @@ final class DexLoading {
       String binary = name.replace('/', '.');
       if (AppLoader.hasOnPath(loader, opened)) {
         // The app's path is the JVM's application loader's here (AppLoader): a class of it is that one's.
+        if (!AppLoader.pathHas(binary.replace('.', '/'))) return null;
         try {
           return Class.forName(binary, false, SYSTEM);
         } catch (ClassNotFoundException e) {
           return null;
         }
+      }
+      if (AppLoader.isCurrent(loader)) {
+        AppClasses classes = opened.classes(SYSTEM);
+        return classes == null ? null : AppLoader.define(binary.replace('.', '/'), classes);
       }
       AppClasses classes = opened.classes(loader);
       byte[] bytes = classes == null ? null : classes.translate(binary.replace('.', '/'));

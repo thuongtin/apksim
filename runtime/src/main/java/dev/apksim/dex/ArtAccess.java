@@ -54,13 +54,33 @@ public final class ArtAccess {
   /** Whether the app has had ART's Field.accessFlags: only then can a Field's modifiers differ from its field's. */
   private static volatile boolean flagsGiven;
 
-  /** App code's {@code Class.getDeclaredField}: Field's own {@code accessFlags} is there, as on ART ({@link ArtFields}). */
+  /** App code's {@code Class.getDeclaredField}: Field's own {@code accessFlags} is there, as on ART ({@link ArtFields}), and
+   *  ClassLoader's {@code parent}. */
   public static Field getDeclaredField(Class<?> c, String name) throws NoSuchFieldException {
     if (c == Field.class && "accessFlags".equals(name)) {
       Field flags = accessFlags();
       if (flags != null) return flags;
     }
+    if (c == ClassLoader.class && "parent".equals(name)) {
+      Field parent = loaderParent();
+      if (parent != null) return parent;
+    }
     return c.getDeclaredField(name);
+  }
+
+  /**
+   * {@code ClassLoader.parent}, private and final on ART too, which code that puts a loader of its own above the app's
+   * sets (translator-and-caches.md "The app's own loader"). The JDK keeps every field of the class from reflection.
+   */
+  private static Field loaderParent() {
+    Field parent = hiddenField(ClassLoader.class, "parent");
+    if (parent != null) parent.setAccessible(false);  // the app asks for that itself
+    return parent;
+  }
+
+  /** A field of a JDK class that reflection leaves out, accessible, or null where this JDK has none. */
+  public static Field hiddenField(Class<?> c, String name) {
+    return ArtFields.hidden(c, name);
   }
 
   /** App code's {@code Class.getDeclaredFields}, which lists what {@link #getDeclaredField} finds. */
@@ -68,6 +88,10 @@ public final class ArtAccess {
     if (c == Field.class) {
       Field flags = accessFlags();
       if (flags != null) return new Field[] {flags};
+    }
+    if (c == ClassLoader.class) {
+      Field parent = loaderParent();
+      if (parent != null) return new Field[] {parent};
     }
     return c.getDeclaredFields();
   }

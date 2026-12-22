@@ -33,6 +33,13 @@ public final class AppBinding {
     installing = (PackageParser.Package) parsedPackage;
   }
 
+  /** The app's LoadedApk from {@link #bound} on, or null. */
+  static android.app.LoadedApk boundApk() {
+    android.app.ActivityThread thread = android.app.ActivityThread.currentActivityThread();
+    Object data = thread == null ? null : ReflectionHelpers.getField(thread, "mBoundApplication");
+    return data == null ? null : ReflectionHelpers.getField(data, "info");
+  }
+
   /**
    * The app's LoadedApk is made, and none of its code has run: the next step makes its AppComponentFactory. The package
    * manager gets the app here (Robolectric added it after that step, so the factory's static initializer and constructor

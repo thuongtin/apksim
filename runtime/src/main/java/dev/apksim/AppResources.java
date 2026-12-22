@@ -66,8 +66,8 @@ public final class AppResources {
 
   /** Whether the loader asks the app's before it looks further: it is that one, or a platform's loader below it. */
   private static boolean asksApp(ClassLoader l) {
-    while (l != null && PARENT_FIRST.contains(l.getClass().getName())) l = l.getParent();
-    return l != null && (l == SYSTEM || l instanceof SimRunner.FlatLoader);
+    while (l != null && !AppLoader.isCurrent(l) && PARENT_FIRST.contains(l.getClass().getName())) l = l.getParent();
+    return l != null && (l == SYSTEM || AppLoader.isCurrent(l) || l instanceof SimRunner.FlatLoader);
   }
 
   /** As Class.getResource names it to its loader: from the root after a '/', else beside the class. */

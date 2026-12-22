@@ -131,11 +131,16 @@ final class ArtFields {
     }
   }
 
-  /** A field of java.lang.reflect.Field, which reflection's own listing leaves out; a new, accessible object. */
+  /** A field of java.lang.reflect.Field, as {@link #hidden}. */
   private static Field fieldOfField(String name) {
+    return hidden(Field.class, name);
+  }
+
+  /** A field of a JDK class that reflection's own listing leaves out; a new, accessible object, or null. */
+  static Field hidden(Class<?> c, String name) {
     if (DECLARED == null) return null;
     try {
-      for (Field x : (Field[]) DECLARED.invoke(Field.class, false)) {
+      for (Field x : (Field[]) DECLARED.invoke(c, false)) {
         if (x.getName().equals(name) && x.trySetAccessible()) return x;
       }
     } catch (ReflectiveOperationException e) {

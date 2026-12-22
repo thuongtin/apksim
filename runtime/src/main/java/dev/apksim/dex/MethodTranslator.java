@@ -3524,6 +3524,14 @@ final class MethodTranslator implements Opcodes {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppProperties", "getProperty", m.descriptor(), false);
       return;
     }
+    if (!onHotSpot(owner) && (opcode == INVOKEVIRTUAL && "java/lang/Class".equals(ownerName) && "getClassLoader".equals(m.name())
+        || opcode == INVOKESTATIC && "java/lang/reflect/Proxy".equals(ownerName)
+            && ("newProxyInstance".equals(m.name()) || "getProxyClass".equals(m.name())))) {
+      // The app's classes say the loader its Context has, a PathClassLoader; proxies are made in the JVM's (AppClassLoaders).
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppClassLoaders", m.name(),
+          opcode == INVOKESTATIC ? m.descriptor() : "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Class".equals(ownerName)
         && ("getDeclaredField".equals(m.name()) || "getDeclaredFields".equals(m.name()))) {
       // java.lang.reflect.Field's own accessFlags, which code written for ART clears FINAL in (ArtFields).
@@ -3555,7 +3563,7 @@ final class MethodTranslator implements Opcodes {
   /** Runtime's methods that tell of the machine, all without parameters (AppRuntime). */
   private static final Set<String> RUNTIME_FIGURES = Set.of("availableProcessors", "maxMemory", "totalMemory", "freeMemory");
 
-  /** Whether System.getProperty is the host JVM's in this class. */
+  /** Whether System.getProperty, and the loader of a class, are the host JVM's in this class. */
   private static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");

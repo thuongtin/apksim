@@ -244,7 +244,8 @@ final class AppClasses {
 
   /** Another file of the same loader that defines the class ("a/b/C"), or null. */
   private AppClasses sibling(String internalName) {
-    ClassLoader of = resolver == null ? null : resolver.get();
+    // (The app's own classes, too, may name one of a file it put beside them.)
+    ClassLoader of = resolver == null ? loader : resolver.get();
     // (Files on the app's own path, by the path: it can change.)
     List<AppClasses> all = of == null ? null : of == loader ? AppLoader.addedClasses() : LOADED_BY.get(of);
     if (all == null) return null;
@@ -257,6 +258,11 @@ final class AppClasses {
   private static volatile AppClasses activeApp;
   /** The app's classes and, in a test run, the test APK's: what is on the class path. */
   private static final List<AppClasses> INSTALLED = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+  /** Whether these files define the class ("a/b/C"). */
+  boolean has(String internalName) {
+    return find(internalName) != null;
+  }
 
   /** Whether the app or its test APK defines the class ("a/b/C"). */
   static boolean installedHas(String internalName) {
@@ -854,7 +860,10 @@ final class AppClasses {
     int[] at = find(cls);
     if (at == null) {
       if (target != null) return target.definition(cls);
-      if (resolver == null) return null;
+      if (resolver == null) {
+        AppClasses added = sibling(cls);
+        return added == null ? null : added.definition(cls);
+      }
       // Code loaded at run time: another file of its path, or the app's own classes, which its loader's parents
       // usually hold.
       AppClasses sibling = sibling(cls);
@@ -1538,10 +1547,13 @@ final class AppClasses {
     if (path.endsWith(".class")) {
       String name = path.substring(0, path.length() - 6);
       // Files the app put on its own path while it runs (AppLoader): nearly always none.
-      AppLoader.Added added = "/app/".equals(root) ? AppLoader.added() : null;
-      byte[] b = added == null ? null : added.first(name);
+      boolean app = "/app/".equals(root);
+      AppLoader.Added added = app ? AppLoader.added() : null;
+      byte[] b = app ? AppLoader.named(name) : null;
+      if (b == null && added != null) b = added.first(name);
       if (b == null && find(name) != null) b = translate(name);
       if (b == null && added != null && !installedHas(name)) b = added.last(name);
+      if (b == null && app && !installedHas(name)) b = AppLoader.beyond(name);
       if (b != null) return new ByteArrayInputStream(b);
     } else {
       ZipFile zip = zipFile();

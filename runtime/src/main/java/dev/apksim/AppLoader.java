@@ -26,19 +26,26 @@ import org.robolectric.annotation.RealObject;
  * for a class of the app's, so one is found through this loader, through {@code Class.forName} and by the app's code
  * that names it, and is defined beside the app's own; a file put ahead of the app's replaces its classes, if the app has
  * not loaded them yet. Likewise {@link #addedLibrary} for native library folders.
+ *
+ * <p>{@code SomeClass.class.getClassLoader()} answers it too ({@link AppClassLoaders}), and an app may put a loader of its
+ * own in this one's place for lookups: as its parent (its {@code parent} field), or among its shared libraries' loaders.
+ * On a device every lookup by the app's code then comes to that loader. Here {@link #beyond} asks it for the classes the
+ * APKs and the added files lack, and {@link #define} puts what it takes from a DEX file beside the app's own classes.
  */
 final class AppLoader {
   private static final ClassLoader SYSTEM = ClassLoader.getSystemClassLoader();
 
-  /** The app's, once its Context has been asked for it (in a test run: the running test's). */
+  /** The app's, once its Context or one of its classes has been asked for it. One for the process, all tests of a run. */
   private static volatile AppLoader current;
   /** The thread making one: the files it opens meanwhile are the app's own APKs (DexLoading), which nothing reads. */
   private static volatile Thread making;
 
-  /** Every one made: a test run makes one for each test, and a test may leave its own somewhere static. */
+  /** Every one made: more than one only if a test run's APKs change place, and a test may keep the earlier one. */
   private static final java.util.Set<ClassLoader> ALL = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
   private final ClassLoader loader;
+  /** What it was made of: its APKs, and the folder of their libraries. */
+  private final String path, libraryDir;
   private final Object pathList;
   /** The path's elements as they were made: the app's own. */
   private final Object[] own;
@@ -104,6 +111,8 @@ final class AppLoader {
     static final Field DEX_FILE = field("dalvik.system.DexPathList$Element", "dexFile");
     static final Field INITIALIZED = field("dalvik.system.DexPathList$Element", "initialized");
     static final Field COOKIE = field("dalvik.system.DexFile", "mCookie");
+    static final Field LIBRARY_LOADERS = field("dalvik.system.BaseDexClassLoader", "sharedLibraryLoaders");
+    static final Field LIBRARY_LOADERS_AFTER = field("dalvik.system.BaseDexClassLoader", "sharedLibraryLoadersAfter");
     static final Method FIND_RESOURCE;
 
     static {
@@ -126,9 +135,14 @@ final class AppLoader {
     }
   }
 
+  private static String pathOf(android.content.pm.ApplicationInfo app) {
+    if (app.splitSourceDirs == null) return app.sourceDir;
+    return app.sourceDir + java.io.File.pathSeparator + String.join(java.io.File.pathSeparator, app.splitSourceDirs);
+  }
+
   private AppLoader(android.content.pm.ApplicationInfo app) throws IllegalAccessException {
-    String path = app.sourceDir;
-    if (app.splitSourceDirs != null) path += java.io.File.pathSeparator + String.join(java.io.File.pathSeparator, app.splitSourceDirs);
+    path = pathOf(app);
+    libraryDir = app.nativeLibraryDir;
     synchronized (AppLoader.class) {  // one at a time, as `making` names one thread
       making = Thread.currentThread();
       try {
@@ -153,6 +167,34 @@ final class AppLoader {
     android.content.pm.ApplicationInfo none = new android.content.pm.ApplicationInfo();
     none.sourceDir = none.nativeLibraryDir = "/";
     new AppLoader(none);
+  }
+
+  /** The app's loader, made if nothing has asked for it yet; the JVM's while there is no app to make one for. */
+  static ClassLoader ofApp() {
+    AppLoader a = current;
+    if (a != null) return a.loader;
+    android.app.LoadedApk apk = AppBinding.boundApk();
+    a = apk == null ? null : of(apk);
+    return a == null ? SYSTEM : a.loader;
+  }
+
+  /** The loader of the app's own package, or null for any other. */
+  private static AppLoader of(android.app.LoadedApk apk) {
+    android.content.pm.ApplicationInfo app = apk.getApplicationInfo();
+    String pkg = System.getProperty("apksim.package");
+    if (pkg == null || app == null || app.sourceDir == null || !pkg.equals(apk.getPackageName())) return null;
+    synchronized (AppLoader.class) {
+      AppLoader a = current;
+      // Each test has a LoadedApk of its own; a device's process has one loader, which the app's statics may hold.
+      if (a == null || !a.path.equals(pathOf(app)) || !java.util.Objects.equals(a.libraryDir, app.nativeLibraryDir)) {
+        try {
+          current = a = new AppLoader(app);
+        } catch (IllegalAccessException e) {
+          throw new IllegalStateException(e);
+        }
+      }
+      return a;
+    }
   }
 
   static boolean isCurrent(ClassLoader loader) {
@@ -199,6 +241,20 @@ final class AppLoader {
     return added;
   }
 
+  /** Whether a file on the app's path has the class ("a/b/C"): one of its APKs (or the test APK), or one added. */
+  static boolean pathHas(String name) {
+    if (AppClasses.installedHas(name)) return true;
+    Added now = added();
+    if (now == null) return false;
+    for (List<DexLoading.Opened> files : List.of(now.first, now.last)) {
+      for (DexLoading.Opened o : files) {
+        AppClasses c = o.classes(SYSTEM);
+        if (c != null && c.has(name)) return true;
+      }
+    }
+    return false;
+  }
+
   /** Whether {@code loader} is the app's (or an earlier test's) and the file on its path now: one of its APKs, or one added. */
   static boolean hasOnPath(ClassLoader loader, DexLoading.Opened file) {
     synchronized (ALL) {
@@ -215,19 +271,180 @@ final class AppLoader {
     }
   }
 
-  /** The files on the app's path, in its order, as their classes for the app's loader: what an added class may name. */
+  /**
+   * The files the app's loader has classes from besides its APKs, as their classes for it: what one of its classes may
+   * name. Those on its path in its order, then those classes were taken from ({@link #define}) or, once the app has a
+   * loader of its own in this one's place, may be.
+   */
   static List<AppClasses> addedClasses() {
     Added now = added();
-    if (now == null) return List.of();
+    if (now == null && !lookups) return List.of();
     List<AppClasses> out = new ArrayList<>();
-    for (List<DexLoading.Opened> files : List.of(now.first, now.last)) {
-      for (DexLoading.Opened o : files) {
-        AppClasses c = o.classes(SYSTEM);
-        if (c != null) out.add(c);
+    if (now != null) {
+      for (List<DexLoading.Opened> files : List.of(now.first, now.last)) for (DexLoading.Opened o : files) add(out, o);
+    }
+    if (lookups) {
+      out.addAll(NAMED);
+      List<DexLoading.Opened> open;
+      synchronized (UNCLAIMED) {
+        open = List.copyOf(UNCLAIMED);
       }
+      for (DexLoading.Opened o : open) if (o.isFor(SYSTEM)) add(out, o);
     }
     return out;
   }
+
+  private static void add(List<AppClasses> out, DexLoading.Opened file) {
+    AppClasses c = file.classes(SYSTEM);
+    if (c != null && !out.contains(c)) out.add(c);
+  }
+
+  // ---- A loader of the app's in this one's place
+
+  /** Set once an app has named a file for its loader's class, or put a loader in its place: until then nothing below runs. */
+  private static volatile boolean lookups;
+
+  /** The files {@link #define} took classes from: they stay, as the app's classes do. */
+  private static final List<AppClasses> NAMED = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+  /** Files opened for no loader ({@code DexFile.loadDex}), which the app gives classes of to a loader it names later. */
+  private static final java.util.Set<DexLoading.Opened> UNCLAIMED = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+  static void unclaimed(DexLoading.Opened file) {
+    synchronized (UNCLAIMED) {
+      UNCLAIMED.add(file);
+    }
+  }
+
+  /** A class ("a/b/C") this thread is finding: taken from a file, or (null) asked of the app's loader. */
+  private static final class Lookup {
+    final String name;
+    final AppClasses from;
+    final Lookup outer;
+    /** The class's bytes, once a lookup inside this one has defined it. */
+    byte[] bytes;
+
+    Lookup(String name, AppClasses from) {
+      this.name = name;
+      this.from = from;
+      outer = LOOKUP.get();
+      LOOKUP.set(this);
+    }
+
+    void done() {
+      if (outer == null) LOOKUP.remove();
+      else LOOKUP.set(outer);
+    }
+  }
+
+  private static final ThreadLocal<Lookup> LOOKUP = new ThreadLocal<>();
+
+  /**
+   * {@code DexFile.loadClass(name, loader)} with the app's loader: the class ("a/b/C") from that file, beside the app's
+   * own; the one it has already if it does; null if the file has none.
+   */
+  static Class<?> define(String name, AppClasses from) {
+    if (!from.has(name)) return null;
+    lookups = true;
+    if (!NAMED.contains(from)) {
+      synchronized (NAMED) {
+        if (!NAMED.contains(from)) NAMED.add(from);
+      }
+    }
+    Lookup mine = new Lookup(name, from);
+    try {
+      return Class.forName(name.replace('/', '.'), false, SYSTEM);
+    } catch (ClassNotFoundException e) {
+      return null;
+    } finally {
+      mine.done();
+    }
+  }
+
+  /**
+   * The JVM looks for the app's class ("a/b/C") while this thread is in {@link #define} for it: its bytes, from that
+   * file. When the JVM's own question for that class led there ({@link #beyond}), the class is defined twice, the
+   * second time by the JVM's loader with the same bytes, which -XX:+AllowParallelDefineClass answers with the first.
+   */
+  static byte[] named(String name) {
+    if (!lookups) return null;
+    for (Lookup l = LOOKUP.get(); l != null; l = l.outer) {
+      if (!l.name.equals(name)) continue;
+      if (l.from == null) return null;
+      byte[] b = l.from.translate(name);
+      if (b == null) return null;
+      SERVED.put(name, l.from);
+      for (Lookup o = l; o != null; o = o.outer) if (o.name.equals(name)) o.bytes = b;
+      return b;
+    }
+    return null;
+  }
+
+  /**
+   * A class the APKs and the added files lack, from the loader the app has put in this one's place, or null. That one
+   * usually asks its parent first, which comes back here: the same question on the same thread finds nothing.
+   */
+  static byte[] beyond(String name) throws IOException {
+    AppLoader a = current;
+    List<ClassLoader> others = a == null ? List.of() : a.others();
+    if (others.isEmpty()) return null;
+    for (Lookup l = LOOKUP.get(); l != null; l = l.outer) if (l.name.equals(name)) return null;
+    lookups = true;
+    Lookup mine = new Lookup(name, null);
+    try {
+      for (ClassLoader other : others) {
+        a.shareLocks(other);
+        try {
+          Class<?> c = other.loadClass(name.replace('/', '.'));
+          // (One it defined itself is not the app's loader's to give the JVM: only this loader's own callers get it.)
+          if (c != null && c.getClassLoader() == SYSTEM) return mine.bytes;
+        } catch (ClassNotFoundException e) {
+          // the next one's
+        }
+      }
+      return null;
+    } finally {
+      mine.done();
+    }
+  }
+
+  /** The loaders this one asks that it was not made with: its parent, then its shared libraries'. */
+  private List<ClassLoader> others() {
+    try {
+      ClassLoader parent = loader.getParent();
+      ClassLoader[] before = (ClassLoader[]) Fields.LIBRARY_LOADERS.get(loader);
+      ClassLoader[] after = (ClassLoader[]) Fields.LIBRARY_LOADERS_AFTER.get(loader);
+      if (parent == SYSTEM && before == null && after == null) return List.of();
+      List<ClassLoader> out = new ArrayList<>();
+      if (parent != null && parent != SYSTEM) out.add(parent);
+      if (before != null) out.addAll(Arrays.asList(before));
+      if (after != null) out.addAll(Arrays.asList(after));
+      out.removeIf(java.util.Objects::isNull);
+      return out;
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /**
+   * Makes a loader lock the JVM's own lock of a class while it loads one, as a loader registered as parallel capable
+   * has a lock for each. A JDK loader otherwise locks itself: one thread in it, waiting for the JVM's loader, and one in
+   * the JVM's loader, asking it here, would wait for each other. ART locks nothing.
+   */
+  private void shareLocks(ClassLoader other) {
+    if (LOCKS == null) return;
+    try {
+      Object locks = LOCKS.get(SYSTEM);
+      if (LOCKS.get(loader) == null) LOCKS.set(loader, locks);
+      for (ClassLoader l = other; l != null && l != SYSTEM; l = l.getParent()) {
+        if (LOCKS.get(l) == null) LOCKS.set(l, locks);
+      }
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static final Field LOCKS = dev.apksim.dex.ArtAccess.hiddenField(ClassLoader.class, "parallelLockMap");
 
   /** A library from a folder the app put on its own path, or null: not there, or the path is as it was made. */
   static String addedLibrary(String name) {
@@ -264,20 +481,10 @@ final class AppLoader {
       AppLoader a = made;
       if (a != null) return a.loader;
       ClassLoader system = super.getClassLoader();  // also makes the app's AppComponentFactory, the first time
-      android.content.pm.ApplicationInfo app = self.getApplicationInfo();
-      String pkg = System.getProperty("apksim.package");
-      if (pkg == null || app == null || app.sourceDir == null || !pkg.equals(self.getPackageName())) return system;
-      synchronized (this) {
-        if (made == null) {
-          try {
-            made = new AppLoader(app);
-          } catch (IllegalAccessException e) {
-            throw new IllegalStateException(e);
-          }
-          current = made;
-        }
-        return made.loader;
-      }
+      a = of(self);
+      if (a == null) return system;
+      made = a;
+      return a.loader;
     }
   }
 }
