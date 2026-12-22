@@ -604,6 +604,30 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   Making it takes about 2 ms of a launch, less in a warm one (`AppLoader.warm` in a standby's warm-up). Its two natives
   about oat files (`isBackedByOatFile`, `verifyInBackgroundNative`), which every `PathClassLoader` calls, are answered:
   none, and nothing to verify.
+  - **`SomeClass.class.getClassLoader()`** is that loader too for a class of the APK's, of a file the app put beside it or
+    for a proxy (`AppClassLoaders`; the translator sends the call there, but for Byte Buddy, Mockito and Objenesis, which
+    make classes for the JVM). It was the JVM's application loader, which has no `pathList` and is no `BaseDexClassLoader`.
+    A launch makes the loader when either is first asked. It is one for the process: a test run's tests share it while the
+    APKs' paths stay, as a device's do, and an app's statics may hold it. `Proxy.newProxyInstance` and `getProxyClass`
+    with it make the proxy in the application loader, where the interfaces are: one that is not public is refused elsewhere.
+  - **A loader the app puts in its place.** An app that unpacks its own code (Meta's, all by one library) makes a loader L,
+    whose parent is the app's loader's, and sets the app's loader's `parent` to L (`ClassLoader.class.getDeclaredField(
+    "parent")`, a field the JDK hides and `ArtAccess` now gives), or puts L in its `sharedLibraryLoadersAfter`. On a device
+    every lookup by the app's code then reaches L, which answers from its files with `DexFile.loadClass(name, appLoader)`.
+    Here the JVM asks `AppClasses.open`, and what neither the APKs nor the added files have is asked of L
+    (`AppLoader.beyond`): the parent, then the libraries before and after. `DexFile.loadClass` for the app's loader defines
+    the class in the application loader (`AppLoader.define`), so package-private access among the app's classes holds.
+    The JVM's lookup that led there then defines the same bytes again: `-XX:+AllowParallelDefineClass` (the launcher's
+    flags) makes that answer the class already there instead of a LinkageError. A loader usually asks its parent first,
+    which comes back to the same question on the same thread: that one finds nothing (`AppLoader.Lookup`).
+    Locks: a JDK loader that is not registered as parallel capable locks itself in `loadClass`, and one thread in L
+    waiting for the JVM's loader would wait for one in the JVM's loader asking L. L and the app's loader are given the
+    application loader's own map of locks, one for each class name. Until an app does any of this, a class the app lacks
+    costs three field reads more.
+  - Checked: `DexLoadingTest` (`theAppsClassesSayTheAppsLoader`, `aProxyInTheAppsLoader` and the three
+    `aLoaderPut...`, which fail without this). Two of Meta's apps, which ended at launch over it, went on: one to its
+    first screens, one to its next fault. `translate-all.java`: 75 of the test app's 34,904 classes changed, those with
+    the calls.
 - **Hot fixes at the next launch** (`ReplacedClasses`): load-ahead and the per-APK AOT cache give the JVM the classes
   an app used last time before the app's code runs, so a fix installed in `attachBaseContext` would come too late from
   the second launch on. The names a file ahead of the APK replaces are written to
@@ -681,7 +705,7 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   copy is what its classes get from a `DelegateLastClassLoader`, and from a `PathClassLoader` or `DexClassLoader` whose
   parent is null or `getSystemClassLoader()`. With the app's loader as parent, a parent-first loader gives the
   runtime's copy, where a device, whose app has none, gives the plugin's.
-- Checked: `DexLoadingTest` (testapks/composeapp, 36 tests over the `:plugin` module's APK, test-app.md). The first 14
+- Checked: `DexLoadingTest` (testapks/composeapp, 43 tests over the `:plugin` module's APK, test-app.md). The first 14
   also passed on an API 37 emulator; the later ones follow libcore's source and the DEX format's specification, not a
   device. The failed-initialization tests (`FailInit`) have been run on apksim only: the ART cause chain of a second
   initialization is expected, not yet observed (docs/conformance.md). `scripts/dex-cache-check.sh` (CI): a second
@@ -690,9 +714,9 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   `-Dcom.android.tools.r8.dexContainerExperiment=1` for the test app: 5 files in one, all 34,850 classes translated,
   34,585 byte for byte as from the same D8's ordinary DEX files and 265 with the same instructions but their exception
   handlers laid out in another order.
-- Not done: `SomeClass.class.getClassLoader()` is the JVM's application loader, not the object
-  `Context.getClassLoader()` answers, so code that looks for `pathList` in that one finds no such field; a
-  `ClassLoader` subclass made with no parent argument has the app as its parent; a class the app has already used is
+- Not done: `getClassLoader()` by reflection or from native code, and `Thread.getContextClassLoader()`, answer the
+  JVM's application loader; a loader put in the app's loader's place is asked after the APKs, not before them, and a class
+  it defines itself is found through it only, not by the app's code that names it; a `ClassLoader` subclass made with no parent argument has the app as its parent; a class the app has already used is
   not replaced (nor on a device); the super-call retargeting does not see classes of another run-time loader; an app's
   own APK whose `classes.dex` is a container; native libraries are never unloaded; `DexFile.loadClass` with a null
   loader. Hot fixes and loaded code were exercised in test runs only: no screen of the test app loads code (the shadows
