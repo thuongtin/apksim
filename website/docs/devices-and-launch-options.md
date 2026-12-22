@@ -299,8 +299,8 @@ server.
   process. A value the app changed is put back.
 - A `NAME.xml.bak` beside a written preferences file, and the `-journal`, `-wal` and `-shm` files beside a written
   database, are deleted, since they would undo it.
-- It is written before the app's `Application` is made, so its constructor, `attachBaseContext` and `onCreate` all read
-  it. Only a static initializer of the `Application`'s class runs earlier.
+- It is written before any code of the app runs, so its `Application`'s static initializer, constructor,
+  `attachBaseContext` and `onCreate` all read it.
 - Test runs (`--instrument`) do not write it.
 
 **`--broadcast`** is for debug receivers that set flag overrides: what

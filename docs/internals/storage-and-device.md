@@ -52,8 +52,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Application, which made a second one before there was one and threw before `super.attachBaseContext`. What needs the Application stays just before its
   onCreate (`SlotDevice.applicationMade`). Checked: `scripts/slot-check.sh` (the test app counts its starts in
   `attachBaseContext`, and reads the slot's settings, /sdcard, `--data-file`, `--sysfs` and the three of the install
-  there), `AndroidIdTest` and `InstallPermissionsTest`. Not done: Robolectric resolves the Application's class
-  before this, so its static initializer still runs first; the device-protected folder is a temp one, as before.
+  there), `AndroidIdTest` and `InstallPermissionsTest`. Not done: the device-protected folder is a temp one, as before.
+- `AppBinding`: the Application class's static initializer runs when the Application is made, as on a device. Robolectric
+  finds the class with `Class.forName`, which ran it before the slot, the package manager's entry and the bound process
+  were there; `relocate-libs.java` has it looked up without that. `ActivityThread.mBoundApplication.info`, which
+  Robolectric leaves null, is the app's LoadedApk: code with no Context yet (a protected app's checks, all in that
+  initializer) reads its APK's path there. Checked: `slot-check.sh` (the test app's initializer reads its data folder and
+  its APK through it) and `InstallPermissionsTest`. Not done: the other fields of `AppBindData` (`providers`, `config`,
+  `compatInfo`).
 - `DeviceSettings`: the 37 settings of the probe's list that every device has and Robolectric lacks (the brightness, the
   rotation lock, `accessibility_enabled`, `default_input_method`, `device_name`...), so `getInt` without a default no
   longer throws SettingNotFoundException. `seed` puts them straight into the shadows' maps where nothing is there yet:

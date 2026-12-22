@@ -195,6 +195,9 @@ open class ComposeApp : Application() {
       try { java.io.RandomAccessFile(java.io.File("/proc/self/$name"), "r").use { it.readLine() } } catch (e: java.io.IOException) { null }
     /** /proc/self/stat and cmdline in this class's static initializer, before there is an Application (ProcFilesTest). */
     val statAtClassInit: String? = readProc("stat")
+
+    /** What this class's static initializer finds of the app, as a protected app's reads it there: no Context yet. */
+    val boundAtClassInit: String = boundApp()
     val cmdlineAtClassInit: String? = readProc("cmdline")
     /** Build.SUPPORTED_ABIS in attachBaseContext, where a native library loader picks its ABI (DeviceAbiTest). */
     @Volatile var abisAtAttach: List<String>? = null
@@ -237,5 +240,24 @@ open class ComposeApp : Application() {
     @Volatile var startsAtAttach = 0
     /** BluetoothAdapter.isEnabled() in onCreate (null: no adapter, or the device refused: "unknown"). */
     @Volatile var bluetoothOnAtCreate: Boolean? = null
+
+    /**
+     * The app the process is bound to, from ActivityThread.mBoundApplication.info (its LoadedApk): whether its APK is
+     * there and how many starts its data folder has counted (SlotStateActivity.countStart). The fields are not SDK ones.
+     */
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+    private fun boundApp(): String = try {
+      val threads = Class.forName("android.app.ActivityThread")
+      val thread = threads.getMethod("currentActivityThread").invoke(null)
+      val data = threads.getDeclaredField("mBoundApplication").apply { isAccessible = true }.get(thread)!!
+      val apk = data.javaClass.getDeclaredField("info").apply { isAccessible = true }.get(data)
+      if (apk == null) "no LoadedApk" else {
+        val info = apk.javaClass.getMethod("getApplicationInfo").invoke(apk) as android.content.pm.ApplicationInfo
+        val starts = java.io.File(info.dataDir, "files/${SlotStateActivity.STARTS}").takeIf { it.exists() }?.readText()
+        "${info.packageName} apk=${java.io.File(info.sourceDir).isFile} starts=${starts ?: 0}"
+      }
+    } catch (e: Exception) {
+      "$e"
+    }
   }
 }

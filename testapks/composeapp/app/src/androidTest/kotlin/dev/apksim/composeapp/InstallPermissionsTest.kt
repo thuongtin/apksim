@@ -48,6 +48,13 @@ class InstallPermissionsTest {
     assertTrue("VIBRATE granted: $flags", flags!! and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0)
   }
 
+  /** The Application class's static initializer runs once the process is bound to the app, and knows its APK. */
+  @Test
+  fun theProcessIsBoundBeforeTheApplicationClassIsInitialized() {
+    val bound = ComposeApp.boundAtClassInit
+    assertTrue(bound, bound.startsWith("${context.packageName} apk=true "))
+  }
+
   /** A signature permission of the platform is not an ordinary APK's, whatever it asks for (even with `-e permissions grant`). */
   @Test
   fun signaturePermissionsAreNot() {
