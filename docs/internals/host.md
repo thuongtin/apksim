@@ -118,6 +118,19 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   In a session over the test app's tabs, scrolls, a popup and a bottom sheet (~1,470 frames) no such message came, so no window was
   recorded twice. Anything that hears of a frame from its view's `draw()` is now told before the messages posted earlier
   in that frame: `ShadowSimSurfaceView` notified its callbacks there and does so before the draw instead (media.md).
+- `ApksimLooper` (`idleFor(ms, nanos)`): how the loop runs the main queue. Robolectric's `idle` runs messages until none is
+  due, and only the loop moves the clock, between two of those calls. A task that posts itself again with no delay
+  until some time has passed is therefore always due, and the time never passes: a wheel picker that polls its `Scroller`
+  from a Handler (a sign-up form's birthday picker) hung the app at its first frame, and the watchdog ended it
+  (exit 11). On a device the clock goes on, and vsyncs and input get their turn between two messages. So once a turn has run
+  messages for 16 ms, one that was posted at the time the clock still shows is left for the next turn; one due earlier
+  never is, and what comes due by the turn's end gets 4 ms more, or the frame waited for a second turn (17 frames a
+  second under such a task, 48 with it). While an activity starts (`ActivityController`) and until the first frame the
+  limit is 100 ms, as the launch's chains of messages run long. The clock moves by the whole step either way. Test runs
+  keep Robolectric's `idle`: their waits run the queue one task at a time already (`TestActivities.runDue`). Checked by
+  `scripts/self-post-check.sh` on `apksim://self-post` (`ci-smoke.sh`). Not done: a task that posts itself at the front
+  of the queue (`sendMessageAtFrontOfQueue`, time 0) without end still holds the loop, and a single long message is as long
+  as it is.
 - `Host.dispatchOnDraw`: each window about to be drawn (in its traversal, or by `render`) gets `ViewTreeObserver.dispatchOnDraw`, as from
   ViewRootImpl.draw, which never reaches its own call here (its surface is not valid). Without it `OnDrawListener`s
   never ran, and androidx's ComponentActivity, whose `FullyDrawnReporter` (`ReportDrawnWhen`) waits for one, never

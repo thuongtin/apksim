@@ -197,6 +197,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   not set). `StartActivityTest` has the orders, also for a rotation's new
   instance and for an activity that the test launches itself; `ci-smoke.sh`'s sign-in steps open `SignInRedirectActivity`, which throws
   when it is started, resumed or stopped.
+  Also, the four places where it ran the main looper until nothing was due call
+  `ApksimLooper.idleStarting`, which stops after 100 ms in a running instance (a test run keeps Robolectric's idle).
+- `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:
+  `TestLooperManagerCompat`, `ShadowPausedLooper.shadowMsg`, `ShadowPausedMessageQueue.getIdleHandlersCopy`):
+  `ShadowPausedLooper.idle` and `idleFor` with a limit on the real time they take (host.md `ApksimLooper`). Compare it
+  with `ShadowPausedLooper.IdlingRunnable` at every Robolectric upgrade.
 - `org.robolectric.res.android.CppAssetManager2` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class
   path) and `ResourceHits`: two hook lines (`GetResource`, and `GetBag(int, List)` before its cache) record every
   resource id the framework resolves, for the `deps resources` command and `crawl.py --record-deps`. Off unless

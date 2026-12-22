@@ -527,6 +527,9 @@ said="$(drive 'back' 'open apksim://sensors?redraw=0' 'wait 1500' 'settle 5000 3
 # and a view that asks for its next draw from onDraw is drawn once a frame.
 "$ROOT/scripts/frame-order-check.sh" "$PORT" /work || exit 1
 drive 'back' >/dev/null
+# A task that posts itself again with no delay until some time has passed ends, with frames and taps meanwhile: the
+# clock stands still while the loop runs messages, so the first such task (a wheel picker's) hung the app (exit 11).
+"$ROOT/scripts/self-post-check.sh" "$PORT" || exit 1
 # A focused EditText's caret blink (Editor$Blink, every 500 ms) is not pending work either (issue 479). Headless
 # carets are steady unless asked, so this instance runs with -Dapksim.caretBlink=true: without it there is no blink.
 said="$(drive 'open apksim://edittext' 'wait 1500' 'settle 5000 300' | tail -1)"

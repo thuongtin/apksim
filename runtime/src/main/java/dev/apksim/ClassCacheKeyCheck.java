@@ -35,6 +35,8 @@ public final class ClassCacheKeyCheck {
   private static final Map<String, String> OWN = Map.of(
       "org/robolectric/shadows/ApksimClock.class",
       "apksim's clock, in Robolectric's package for its package-private members: no app or test APK names it",
+      "org/robolectric/shadows/ApksimLooper.class",
+      "idle with a limit, for Host's loop, in Robolectric's package for its package-private members: no app or test APK names it",
       "org/robolectric/shadows/ShadowSimDisplayManagerGlobal.class",
       "the display's shadow, in Robolectric's package for addDisplay and changeDisplay: no app or test APK names it",
       "org/robolectric/internal/bytecode/LazyShadows.class",

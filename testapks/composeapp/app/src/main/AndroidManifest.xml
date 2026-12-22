@@ -229,6 +229,15 @@
                 <data android:scheme="apksim" android:host="edittext" />
             </intent-filter>
         </activity>
+        <!-- apksim://self-post: a task that posts itself again with no delay until a Scroller has ended. -->
+        <activity android:name=".SelfPostActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="apksim" android:host="self-post" />
+            </intent-filter>
+        </activity>
         <!-- apksim://frame-order: what runs first, a frame's drawing or a message posted in the frame (issue 1079). -->
         <activity android:name=".FrameOrderActivity" android:exported="true">
             <intent-filter>

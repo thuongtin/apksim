@@ -43,6 +43,7 @@ import org.robolectric.annotation.ConscryptMode;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.annotation.SQLiteMode;
+import org.robolectric.shadows.ApksimLooper;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowLooper;
 import org.robolectric.util.ReflectionHelpers;
@@ -299,7 +300,7 @@ public class Host {
           lastIdleSleepMs = 0;
           if (catchMs > 0) {
             last += catchMs * 1_000_000L;
-            looper.idleFor(Duration.ofMillis(catchMs));
+            ApksimLooper.idleFor(catchMs, ApksimLooper.TURN_NANOS);
           }
         }
         long start = System.nanoTime();
@@ -482,12 +483,9 @@ public class Host {
         // A worker can start a timer midway through idleFor or a draw. Its deadline must include
         // time since the last clock advance. Rebase after dropped time and fast transitions.
         FrameTimerClock.anchor(nowMs + (boosting ? stepMs : 0), last);
-        if (stepMs > 0) {
-          if (!boosting) last += stepMs * 1_000_000;
-          looper.idleFor(Duration.ofMillis(stepMs));
-        } else {
-          looper.idle();
-        }
+        if (stepMs > 0 && !boosting) last += stepMs * 1_000_000;
+        // Not looper.idle(): a task that posts itself again until some time has passed would never let it return.
+        ApksimLooper.idleFor(Math.max(0, stepMs), firstFrame ? ApksimLooper.STARTING_NANOS : ApksimLooper.TURN_NANOS);
         looperNanos += System.nanoTime() - looperStart - (hw.recordNanos - recordedBefore);  // recordIfRunning's part
         updateActivityStack();
         if (stack.isEmpty()) {
@@ -1395,27 +1393,26 @@ public class Host {
 
   private void fastDrag(float x1, float y1, float x2, float y2, long ms) {
     if (controls.hidden()) return;
-    ShadowLooper looper = shadowOf(Looper.getMainLooper());
     int n = (int) Math.max(1, Math.round(Math.max(0, ms) / 8.333333));
     Crashes.app(() -> {
       dispatch(new SimWindow.Event(SimWindow.DOWN, x1, y1, 0));
-      looper.idle();
+      ApksimLooper.idleFor(0, ApksimLooper.TURN_NANOS);
       for (int s = 1; s < n; s++) {
-        looper.idleFor(Duration.ofMillis(8));
+        ApksimLooper.idleFor(8, ApksimLooper.TURN_NANOS);
         float f = (float) s / n;
         dispatch(new SimWindow.Event(SimWindow.MOVE, x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, 0));
-        looper.idle();
+        ApksimLooper.idleFor(0, ApksimLooper.TURN_NANOS);
       }
       for (int h = 0; h < HOLD_MOVES; h++) {
-        looper.idleFor(Duration.ofMillis(8));
+        ApksimLooper.idleFor(8, ApksimLooper.TURN_NANOS);
         dispatch(new SimWindow.Event(SimWindow.MOVE, x2, y2, 0));
-        looper.idle();
+        ApksimLooper.idleFor(0, ApksimLooper.TURN_NANOS);
       }
-      looper.idleFor(Duration.ofMillis(8));
+      ApksimLooper.idleFor(8, ApksimLooper.TURN_NANOS);
       dispatch(new SimWindow.Event(SimWindow.UP, x2, y2, 0));
-      looper.idle();
+      ApksimLooper.idleFor(0, ApksimLooper.TURN_NANOS);
       for (int i = 0; i < 2; i++) {
-        looper.idleFor(Duration.ofMillis(16));
+        ApksimLooper.idleFor(16, ApksimLooper.TURN_NANOS);
         List<View> r = rootViews();
         if (!controls.hidden() && needsFrame(r)) render(r);
       }

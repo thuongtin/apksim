@@ -45,6 +45,7 @@ import apksim.relocated.com.google.errorprone.annotations.CanIgnoreReturnValue;
 import javax.annotation.Nullable;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ApksimLooper;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowContextThemeWrapper;
 import org.robolectric.shadows.ShadowPackageManager;
@@ -257,12 +258,12 @@ public class ActivityController<T extends Activity>
           activityReflector.makeVisible();
         });
 
-    shadowMainLooper.idleIfPaused();
+    ApksimLooper.idleStarting(shadowMainLooper);  // apksim: not for ever
     ViewRootImpl root = getViewRoot();
     // root can be null if activity does not have content attached, or if looper is paused.
     // this is unusual but leave the check here for legacy compatibility
     if (root != null) {
-      shadowMainLooper.idleIfPaused();
+      ApksimLooper.idleStarting(shadowMainLooper);  // apksim: not for ever
     }
     return this;
   }
@@ -281,7 +282,7 @@ public class ActivityController<T extends Activity>
     if (root == null && component.isFinishing()) return this;
     if (root == null) {
       // root can be null if looper was paused during visible. Flush the looper and try again
-      shadowMainLooper.idle();
+      ApksimLooper.idleStarting(shadowMainLooper);  // apksim: not for ever
 
       root = requireNonNull(getViewRoot());
       callDispatchResized(root);
@@ -289,7 +290,7 @@ public class ActivityController<T extends Activity>
 
     ((ShadowViewRootImpl) extract(root)).callWindowFocusChanged(hasFocus);
 
-    shadowMainLooper.idleIfPaused();
+    ApksimLooper.idleStarting(shadowMainLooper);  // apksim: not for ever
     return this;
   }
 
