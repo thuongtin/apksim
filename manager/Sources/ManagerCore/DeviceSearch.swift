@@ -204,9 +204,10 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
     /// Every id this line can be chosen as.
     public var ids: [String] { [id] + models.map(\.id).filter { $0 != id } }
 
-    /// What typing `text` and pressing Return means: a whole model code is that model, anything else the device.
+    /// What typing `text` and pressing Return means: a whole model code is that model, anything else the device, and so
+    /// is the code of one that has no other.
     public func id(typed text: String) -> String {
-        models.first { $0.name.folded == text.trimmingCharacters(in: .whitespaces).folded }?.id ?? id
+        models.count == 1 ? id : models.first { $0.name.folded == text.trimmingCharacters(in: .whitespaces).folded }?.id ?? id
     }
 
     /// `chosen` after a click on `id`, one of `ids`. A click on a chosen line leaves none of its models chosen.
@@ -224,7 +225,7 @@ public struct DeviceItem: Identifiable, Hashable, Sendable {
         // BRAND/DEVICE/MODEL, where MODEL may have a slash of its own.
         let parts = id.split(separator: "/", maxSplits: 2).map(String.init)
         let model = parts.count == 3 ? parts[2] : models.count == 1 ? models[0].name : nil
-        var profile = DeviceProfile(id, parts.count == 3 ? "\(title) (\(parts[2]))" : title, screen.width, screen.height,
+        var profile = DeviceProfile(id, parts.count == 3 && parts[2] != title ? "\(title) (\(parts[2]))" : title, screen.width, screen.height,
                                     Double(screen.dpi) / 160, form)
         if let data {
             profile.real = .init(maker: maker, codename: codename, model: model, data: data,

@@ -101,6 +101,9 @@ import Testing
         #expect(item.ids == ["google/husky", "google/husky/Pixel 8 Pro", "google/husky/A/B C"])
         #expect(item.profile("google/husky/A/B C")?.real?.model == "A/B C")
         #expect(item.profile("google/husky")?.real?.model == nil)
+        // The name is not said twice.
+        #expect(item.profile("google/husky/Pixel 8 Pro")?.name == "Pixel 8 Pro")
+        #expect(item.profile("google/husky/A/B C")?.name == "Pixel 8 Pro (A/B C)")
     }
 
     @Test func choosingAModel() throws {
@@ -109,6 +112,8 @@ import Testing
         let plain = DeviceItem(row), pro = "google/husky/Pixel 8 Pro", code = "google/husky/G1MNW"
         #expect(plain.id(typed: " pixel 8 pro ") == pro)
         #expect(plain.id(typed: "pixel 8") == "google/husky")
+        row.models = ["Pixel 8 Pro"]
+        #expect(DeviceItem(row).id(typed: "pixel 8 pro") == "google/husky")
         #expect(plain.toggled("google/husky", in: ["phone"]) == ["phone", "google/husky"])
         #expect(plain.toggled(code, in: ["google/husky", "phone"]) == ["phone", code])
         #expect(plain.toggled(pro, in: [code]) == [code, pro])

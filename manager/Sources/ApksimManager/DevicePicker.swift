@@ -44,7 +44,7 @@ struct DevicePicker: View {
 
     private var list: some View {
         let picked = Set(chosen)
-        return ScrollViewReader { scroll in
+        return GeometryReader { box in ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(browser.results.items.enumerated()), id: \.element.id) { n, item in
@@ -55,13 +55,15 @@ struct DevicePicker: View {
                     }
                 }
                 .padding(5)
+                // As wide with the scroll bar as without it, so that a short list has its columns in the same places.
+                .frame(width: max(0, box.size.width - NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)))
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.visible)
             .onChange(of: highlighted) {
                 if let item = browser.results.items[safe: highlighted ?? -1] { scroll.scrollTo(item.id) }
             }
             .onChange(of: browser.search) { if let first = browser.results.items.first { scroll.scrollTo(first.id, anchor: .top) } }
-        }
+        } }
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
         .overlay {
