@@ -22,7 +22,7 @@ macOS hỏi lại; ký bằng một danh tính cố định (`SIGN_IDENTITY`) th
 
 ## 1. Mô hình
 
-Một app (APK) có nhiều instance. Mỗi instance là một thiết bị riêng:
+Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục APK) có nhiều instance. Mỗi instance là một thiết bị riêng:
 
 | Thuộc về instance | Dùng chung |
 |---|---|

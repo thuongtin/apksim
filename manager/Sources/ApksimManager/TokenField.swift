@@ -108,7 +108,7 @@ struct TokenField: View {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
                         HStack(spacing: 9) {
-                            Image(systemName: row.symbol).frame(width: 20).foregroundStyle(.secondary)
+                            RowSymbol(name: row.symbol)
                             Text(row.title)
                             Spacer(minLength: 12)
                             Text(row.detail).foregroundStyle(.secondary).font(.system(size: 12))

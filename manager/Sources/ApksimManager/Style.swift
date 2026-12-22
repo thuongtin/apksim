@@ -15,6 +15,33 @@ import SwiftUI
         symbols[name] = image
         return image
     }
+
+    private static var icons: [String: NSImage] = [:]
+
+    /// Keeps an app's icon and answers the name to show it by, or nil when it is not a picture. It is drawn once, small:
+    /// an adaptive icon is an SVG, which a list would draw again for each row.
+    static func keep(_ icon: AppFile.Icon) -> String? {
+        guard let picture = NSImage(data: icon.data), picture.size.width > 0, picture.size.height > 0,
+              let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96, bitsPerSample: 8, samplesPerPixel: 4,
+                                            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        let scale = 96 / max(picture.size.width, picture.size.height)
+        let size = NSSize(width: picture.size.width * scale, height: picture.size.height * scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .high
+        // As a launcher shows them: a store's icon is often a plain square.
+        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: 96, height: 96), xRadius: 21, yRadius: 21).addClip()
+        picture.draw(in: NSRect(x: (96 - size.width) / 2, y: (96 - size.height) / 2, width: size.width, height: size.height))
+        NSGraphicsContext.restoreGraphicsState()
+        let image = NSImage(size: NSSize(width: 18, height: 18)), name = "icon \(icons.count)"
+        image.addRepresentation(bitmap)
+        (icons[name], symbols[name]) = (image, image)
+        return name
+    }
+
+    /// An app's icon by the name `keep` gave it.
+    static func icon(_ name: String) -> NSImage? { icons[name] }
 }
 
 extension RunState {
@@ -80,6 +107,19 @@ extension RunState {
 
     func proxyName(_ i: Instance) -> String { i.proxyID.flatMap { catalog.proxies[$0]?.name } ?? "" }
     func categoryName(_ i: Instance) -> String { i.categoryID ?? "" }
+}
+
+/// A symbol, or an app's icon, at the start of a row.
+struct RowSymbol: View {
+    let name: String
+
+    var body: some View {
+        if let icon = Style.icon(name) {
+            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 20, height: 20)
+        } else {
+            Image(systemName: name).frame(width: 20).foregroundStyle(.secondary)
+        }
+    }
 }
 
 struct StateIcon: View {

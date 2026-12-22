@@ -5,8 +5,8 @@ import SwiftUI
 struct BatchSheet: View {
     let store: Store
     @Environment(\.dismiss) private var dismiss
-    @State private var spec = BatchSpec()
-    @State private var app: [String] = []
+    @State private var spec: BatchSpec
+    @State private var app: [String]
     @State private var category: [String] = []
     @State private var countText = "1"
     @State private var countTouched = false
@@ -15,6 +15,14 @@ struct BatchSheet: View {
     @State private var working = false
     /// Why apksim made none of them.
     @State private var refusal = ""
+
+    init(store: Store, app: String? = nil) {
+        self.store = store
+        var spec = BatchSpec()
+        spec.appID = app
+        _spec = State(initialValue: spec)
+        _app = State(initialValue: app.map { [$0] } ?? [])
+    }
 
     var body: some View {
         let plan = BatchPlan(spec, store.library)
@@ -47,6 +55,7 @@ struct BatchSheet: View {
         }
         .font(.system(size: 14))
         .frame(width: 1320, height: 780)
+        .modifier(AppDrop(store: store) { app = [$0] })
         .onChange(of: app) {
             // What is typed instead of chosen is a file.
             if let typed = app.first, store.catalog.apps[typed] == nil {
@@ -68,7 +77,7 @@ struct BatchSheet: View {
             field("App") {
                 HStack(alignment: .top) {
                     ChoiceField(store: store, key: .app, selection: $app, multiple: false, allowsNew: true,
-                                placeholder: "Chọn app, hoặc dán đường dẫn APK", focus: 1)
+                                placeholder: "Chọn app, dán đường dẫn hoặc thả APK vào đây", focus: 1)
                     Button("Chọn APK...") { if let path = Interface.chooseAPK() { app = [store.addAPK(path)] } }
                 }
             }

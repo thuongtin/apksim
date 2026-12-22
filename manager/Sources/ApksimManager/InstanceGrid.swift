@@ -7,6 +7,7 @@ struct InstanceGrid: NSViewRepresentable {
     let store: Store
     let interface: Interface
     let rows: [Instance]
+    let apps: [String: AppInfo]
     let selection: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator(store, interface) }
@@ -42,25 +43,29 @@ struct InstanceGrid: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, selection) }
+    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection) }
 
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate {
         let store: Store, batchMenu: BatchMenu
         weak var grid: NSCollectionView?
         private var rows: [Instance] = []
+        private var apps: [String: AppInfo] = [:]
 
         init(_ store: Store, _ interface: Interface) {
             self.store = store
             batchMenu = BatchMenu(store, interface)
         }
 
-        func show(_ new: [Instance], _ selection: Set<String>) {
+        func show(_ new: [Instance], _ apps: [String: AppInfo], _ selection: Set<String>) {
             guard let grid else { return }
             let old = rows
             rows = new
+            let renamed = apps != self.apps
+            self.apps = apps
             if old.count == new.count && zip(old, new).allSatisfy({ $0.id == $1.id }) {
                 // Set in place: reloading an item would drop its selection.
-                for path in grid.indexPathsForVisibleItems() where old[path.item] != new[path.item] || new[path.item].state == .queued {
+                for path in grid.indexPathsForVisibleItems() 
+                where renamed || old[path.item] != new[path.item] || new[path.item].state == .queued {
                     (grid.item(at: path) as? Item)?.show(new[path.item], store)
                 }
             } else {
@@ -188,7 +193,12 @@ struct InstanceGrid: NSViewRepresentable {
                 NSColor.quaternaryLabelColor.setFill()
                 NSRect(x: device.midX - 0.5, y: device.minY + 2, width: 1, height: device.height - 4).fill()
             }
-            symbol(content.symbol, 26, live ? .labelColor : .tertiaryLabelColor, center: NSPoint(x: device.midX, y: device.midY))
+            if let icon = Style.icon(content.symbol) {
+                icon.draw(in: NSRect(x: device.midX - 22, y: device.midY - 22, width: 44, height: 44), from: .zero,
+                          operation: .sourceOver, fraction: live ? 1 : 0.5, respectFlipped: true, hints: nil)
+            } else {
+                symbol(content.symbol, 26, live ? .labelColor : .tertiaryLabelColor, center: NSPoint(x: device.midX, y: device.midY))
+            }
 
             let inner = bounds.width - 24
             text(content.name, .systemFont(ofSize: 14, weight: .medium), .labelColor, NSRect(x: 12, y: 174, width: inner, height: 19))

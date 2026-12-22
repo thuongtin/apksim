@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,17 +87,55 @@ while True:
 '''
 
 
-def manifest(package):
-    """A binary AndroidManifest.xml: <manifest package="...">, and nothing in it (as instrument-check.py's)."""
+def pool(words):
+    """A string pool chunk, UTF-16."""
     blob, offsets = b"", []
-    for w in (w.encode("utf-16le") for w in ("manifest", "package", package)):
+    for w in words:
+        w = w.encode("utf-16le")
         offsets.append(len(blob))
         blob += struct.pack("<H", len(w) // 2) + w + b"\0\0"
     blob += b"\0" * (-len(blob) % 4)
-    strings = struct.pack("<HHIIIIII", 1, 28, 40 + len(blob), 3, 0, 0, 40, 0) + struct.pack("<3I", *offsets) + blob
-    element = struct.pack("<HHIIIiiHHHHHH", 0x0102, 16, 56, 1, 0xFFFFFFFF, -1, 0, 20, 20, 1, 0, 0, 0) \
-        + struct.pack("<iiiHBBI", -1, 1, 2, 8, 0, 3, 2)
-    return struct.pack("<HHI", 3, 8, 8 + len(strings) + len(element)) + strings + element
+    start = 28 + 4 * len(words)
+    return struct.pack("<HHIIIIII", 1, 28, start + len(blob), len(words), 0, 0, start, 0) + struct.pack(f"<{len(words)}I", *offsets) + blob
+
+
+def axml(*element):
+    """A binary XML file of (name, {attribute: value}, *children): a str, or a (type, data) pair for a typed value."""
+    words, body = [], b""
+
+    def word(w):
+        if w not in words:
+            words.append(w)
+        return words.index(w)
+
+    def add(name, attrs, *kids):
+        nonlocal body
+        body += struct.pack("<HHIIiiiHHHHHH", 0x102, 16, 36 + 20 * len(attrs), 1, -1, -1, word(name), 20, 20, len(attrs), 0, 0, 0)
+        for k, v in attrs.items():
+            typ, data = (3, word(v)) if isinstance(v, str) else v
+            body += struct.pack("<iiiHBBI", -1, word(k), data if typ == 3 else -1, 8, 0, typ, data)
+        for kid in kids:
+            add(*kid)
+        body += struct.pack("<HHIIiii", 0x103, 16, 24, 1, -1, -1, word(name))
+    add(*element)
+    body = pool(words) + body
+    return struct.pack("<HHI", 3, 8, 8 + len(body)) + body
+
+
+def manifest(package, split=None, app=None):
+    return axml("manifest", {"package": package, **({"split": split} if split else {})}, *([("application", app)] if app else []))
+
+
+def table(*values):
+    """A resources.arsc whose 0x7f010000 is each (density, file) of `values`."""
+    chunks = b""
+    for i, (dpi, _) in enumerate(values):
+        config = struct.pack("<I10xHI", 20, dpi, 0)
+        head = 20 + len(config)
+        chunks += struct.pack("<HHIBBHII", 0x201, head, head + 4 + 16, 1, 0, 0, 1, head + 4) + config + struct.pack("<IHHIHBBI", 0, 8, 0, 0, 8, 0, 3, i)
+    package = struct.pack("<HHII256x5I", 0x200, 288, 288 + len(chunks), 0x7f, 0, 0, 0, 0, 0) + chunks
+    body = pool([f for _, f in values]) + package
+    return struct.pack("<HHII", 2, 12, 12 + len(body), 1) + body
 
 
 class Tool:
@@ -137,6 +176,8 @@ def stand_in(tmp):
     new = lambda **k: t.create({"apk": apk, **k})[0]["id"]
     refused = lambda given, why: (lambda e: check(f"create refuses {why}", isinstance(e, str) and "Traceback" not in e, e))(t.create(given))
 
+    app_files(t, tmp, refused)
+
     # Create.
     check("nothing at first", t.rows() == [])
     before = t.create([{"apk": apk, "device": d, "name": n} for d, n in (("phone", "one"), ("galaxy-a56", "Zwei ä"), ("tablet", "3"))])
@@ -154,7 +195,6 @@ def stand_in(tmp):
     refused({"apk": apk, "identity": {"serial": "A1"}}, "an identity from outside")
     refused({"apk": apk, "id": "../../x"}, "an id from outside")
     refused({"apk": str(tmp / "none.apk")}, "an APK that is not there")
-    refused({"apk": str(tmp / "app.xapk")}, "a set of splits")
     refused({"apk": apk, "locale": "en-US -Dx=y"}, "a bad locale")
     refused({"apk": apk, "timezone": "../etc"}, "a bad time zone")
     refused({"apk": apk, "name": "a\nb"}, "a name of two lines")
@@ -375,6 +415,77 @@ def stand_in(tmp):
     for r in t.rows():
         if r.get("pid"):
             t.run("stop", r["id"], "--force", "--wait", "1")
+
+
+def app_files(t, tmp, refused):
+    """An APK and a set of splits in each of its forms: what create and inspect take, and what they say of the app."""
+    source = ROOT / "testapks/split-fixture/split-fixture.apks"
+    with zipfile.ZipFile(source) as z:
+        real_set = {n: z.read(n) for n in z.namelist() if n.endswith(".apk")}
+
+    def archive(name, files, how=zipfile.ZIP_STORED):
+        with zipfile.ZipFile(tmp / name, "w", how) as z:
+            for n, b in files.items():
+                z.writestr(n, b)
+        return str(tmp / name)
+
+    def apk(files):
+        archive("one", files)
+        return (tmp / "one").read_bytes()
+
+    base, split = apk({"AndroidManifest.xml": manifest("p.app")}), lambda name, package="p.app": apk({"AndroidManifest.xml": manifest(package, name)})
+    whole = tmp / "a folder"
+    whole.mkdir()
+    for n, b in real_set.items():
+        (whole / Path(n).name).write_bytes(b)
+    (whole / "notes.txt").write_text("not an APK")
+    top = {Path(n).name: b for n, b in real_set.items()}
+    forms = [str(source), archive("set.XAPK", {"manifest.json": b"{}", **top}), archive("set.apkm", top, zipfile.ZIP_DEFLATED), str(whole)]
+    made = [t.create({"apk": f}) for f in forms]
+    check("a set of splits as .apks, .xapk, .apkm and a folder", all(isinstance(m, list) and m[0]["app"] == {"package": "dev.apksim.splitfixture", "apk": f}
+          and m[0]["name"].startswith("split fixture ") for m, f in zip(made, forms)), made)
+    r = t.run("start", made[1][0]["id"])
+    asked = until(lambda: (tmp / "a state folder" / "launches").exists() and (tmp / "a state folder" / "launches").read_text())
+    check("a launch is given the set as it is", r.returncode == 0 and json.loads(asked.splitlines()[-1])["args"][-1] == forms[1], r.stderr or asked)
+    t.run("stop", made[1][0]["id"], "--force")
+    t.run("delete", *[m[0]["id"] for m in made], "--yes")
+    (tmp / "a state folder" / "launches").unlink()
+
+    toc = archive("toc.apks", {"toc.pb": b"", "splits/base-master.apk": base, "splits/base-master_2.apk": base, "standalones/x.apk": split("", "p.other")})
+    check("bundletool's: a base for each range of Android versions, and whole apps beside them", t.run("inspect", toc).stdout == "p.app  \n")
+    for files, why in (({"a.apk": split("config.en")}, "a set without its base"),
+                       ({"a.apk": base, "b.apk": apk({"AndroidManifest.xml": manifest("p.other")})}, "a set of two apps"),
+                       ({"a.apk": base, "b.apk": base}, "a set with two bases"),
+                       ({"a.apk": base, "b.apk": split("config.en", "p.other")}, "a set with another app's split"),
+                       ({"a.apk": base, "b.apk": b"no"}, "a set with a file that is no APK"),
+                       ({"readme.txt": b"no"}, "a set without APKs")):
+        refused({"apk": archive("bad.xapk", files)}, why)
+    (tmp / "empty.xapk").write_bytes(b"")
+    refused({"apk": str(tmp / "empty.xapk")}, "an empty file")
+
+    # Its label and its icon.
+    png = lambda n: b"\x89PNG\r\n\x1a\n" + n
+    icon, look = (1, 0x7f010000), lambda path: json.loads(t.run("inspect", "--json", path).stdout)[0]
+    of = lambda row: row["icon"] and (row["icon"]["type"], base64.b64decode(row["icon"]["data"]))
+    raster = {"AndroidManifest.xml": manifest("p.app", app={"label": "Ứng dụng\n1", "icon": icon}), "a.png": png(b"small"), "c.xml": b"",
+              "resources.arsc": table((160, "a.png"), (0xfffe, "c.xml"))}
+    row = look(archive("icon.apk", raster))
+    check("inspect: the label on one line, and the picture", (row["package"], row["label"], of(row)) == ("p.app", "Ứng dụng 1", ("image/png", png(b"small"))), row)
+    dense = {"AndroidManifest.xml": manifest("p.app", "config.xxhdpi"), "b.png": png(b"large"), "resources.arsc": table((480, "b.png"))}
+    row = look(archive("icon.xapk", {"base.apk": apk(raster), "dense.apk": apk(dense)}))
+    check("inspect: a denser picture in a split", of(row) == ("image/png", png(b"large")), row)
+    adaptive = {"AndroidManifest.xml": manifest("p.app", app={"icon": icon}), "resources.arsc": table((0xfffe, "c.xml")), "c.xml": axml(
+        "adaptive-icon", {}, ("background", {"drawable": (0x1c, 0xff102030)}), ("foreground", {}, ("vector", {"viewportWidth": (4, 0x41c00000),
+        "viewportHeight": (4, 0x41c00000)}, ("path", {"pathData": "M0,0h24v24z", "fillColor": (0x1d, 0xffaabbcc)}))))}
+    row = look(archive("adaptive.apk", adaptive))
+    kind, drawn = of(row) or ("", b"")
+    check("inspect: an adaptive icon as SVG", kind == "image/svg+xml" and b"#102030" in drawn and b'd="M0,0h24v24z" fill="#aabbcc"' in drawn
+          and b"scale(4.5 4.5)" in drawn and xml.etree.ElementTree.fromstring(drawn) is not None, row)
+    row = look(archive("torn.apk", {**raster, "resources.arsc": raster["resources.arsc"][:-9]}))
+    check("inspect: a damaged table leaves the package", (row["package"], row["icon"], row["error"]) == ("p.app", None, None), row)
+    r = t.run("inspect", "--json", str(tmp / "none.apk"), str(source))
+    rows = json.loads(r.stdout)
+    check("inspect answers for each file", r.returncode == 1 and rows[0]["error"] and rows[1]["label"] == "split fixture", rows)
 
 
 def real(apks):

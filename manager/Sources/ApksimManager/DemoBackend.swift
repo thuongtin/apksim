@@ -19,6 +19,9 @@ import ManagerCore
 
     func list(_ ids: [String]) async throws -> [Row] { ids.isEmpty ? Array(rows.values) : ids.compactMap { rows[$0] } }
 
+    /// The sample apps have names and no files.
+    func inspect(_ apks: [String]) async throws -> [AppFile] { [] }
+
     func create(_ new: [NewInstance]) async throws -> [Row] {
         new.map { one in
             made += 1

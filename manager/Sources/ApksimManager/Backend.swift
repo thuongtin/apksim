@@ -9,6 +9,8 @@ import ManagerCore
     /// Says everything there is, then every change. `hear` gets `.lost` when that stops, and a snapshot when it is back.
     func watch(_ hear: @escaping @MainActor (Heard) -> Void)
     func list(_ ids: [String]) async throws -> [Row]
+    /// What these APKs say of their apps.
+    func inspect(_ apks: [String]) async throws -> [AppFile]
     func create(_ new: [NewInstance]) async throws -> [Row]
     func set(_ id: String, _ labels: Labels) async throws -> Row
     func start(_ ids: [String]) async throws -> [Outcome]
@@ -41,6 +43,8 @@ struct Refused: Error, LocalizedError {
     init(launcher: String) { self.launcher = launcher }
 
     func list(_ ids: [String]) async throws -> [Row] { try await answer(["list"] + ids) }
+
+    func inspect(_ apks: [String]) async throws -> [AppFile] { try await answer(["inspect"] + apks) }
 
     func create(_ new: [NewInstance]) async throws -> [Row] {
         try await answer(["create"], input: JSONEncoder().encode(new))

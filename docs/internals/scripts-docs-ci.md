@@ -161,6 +161,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `osascript` and GitHub; with an APK also switches before and after running sessions and their saves, with `--page` the
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
+  `apk_info.py` (used by `instance.py`: package, label and icon of an APK or a set of splits, read from the manifest and
+  resource table without aapt2; the icon is the largest bitmap, or an adaptive or vector icon written as SVG),
   `check-launch-config.sh` (the launcher's saved-options loader and `launch-config.sh`; `finder.sh` is Mac-only),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
   launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in

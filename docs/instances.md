@@ -13,6 +13,9 @@ apksim instance stop i3f09c1d2ab         # asks the app to quit and waits (--wai
 apksim instance delete i3f09c1d2ab --yes # the instance and the app's data, for good
 ```
 
+The app is an APK, or one delivered as [splits](internals/translator-and-caches.md#split-apks): an `.xapk`, `.apks` or
+`.apkm` file or a folder of APKs. Without `--name` an instance gets the app's own label and the end of its id.
+
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
 name, category, tags (`--no-tags` clears them) and note. `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
@@ -33,8 +36,8 @@ changed; `create` does not accept them. `--locale` and `--timezone` are given as
 (`cache/data/PACKAGE/ID`). The launch takes that slot or ends (`--data-slot`), so it never runs on another instance's data.
 
 **The APK** is not copied: a launch uses the file at the path as it is then. A newer build is
-fine; a file that became another app (another package) is refused. It is one APK file: a set of splits (`.apks`, `.xapk`,
-`.apkm`, a folder) is refused.
+fine; a file that became another app (another package) is refused. A set of splits is given to the launch as it is, neither
+merged nor signed again; its package, label and icon are the base APK's.
 
 On a Mac an app cannot write `instances/`: a launch's sandbox refuses it (there is none on Linux, or with
 `--no-sandbox`). An app that a website opened (`apksim beam`) cannot read it either.
@@ -78,6 +81,10 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `opened`, `created` | seconds since 1970 |
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
+
+`inspect APK... --json` says what is in APKs or sets without creating anything: `[{"apk", "package", "label", "icon",
+"error"}]`, in the order given. `icon` is `{"type", "data"}` (a media type such as `image/png` or `image/svg+xml`, and
+base64) or null; an APK that cannot be read has only `apk` and `error`, and the status is then 1.
 
 `start`, `stop` and `delete` answer `[{"id", "ok", "error"}]`.
 

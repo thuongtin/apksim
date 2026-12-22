@@ -1,8 +1,9 @@
 import AppKit
 
 /// `--keys PATH`: works the app from the keyboard without giving it the user's focus, for checks and screenshots.
-/// PATH is a named pipe; each line is `type TEXT` or `key NAME` (`down`, `return`, `cmd+shift+n`, ...). The events go
-/// straight to this app's own window, so they take the same path as real keys and no other app sees them.
+/// PATH is a named pipe; each line is `type TEXT`, `key NAME` (`down`, `return`, `cmd+shift+n`, ...) or `drop PATH`, a file
+/// let go in the middle of the window. The events go straight to this app's own window, so they take the same path as
+/// real ones and no other app sees them.
 @MainActor enum KeyDriver {
     private static let named: [String: (UInt16, String)] = [
         "return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "escape": (53, "\u{1b}"),
@@ -27,6 +28,8 @@ import AppKit
         guard parts.count == 2 else { return }
         if parts[0] == "type" {
             for character in parts[1] { await send(0, String(character), []) }
+        } else if parts[0] == "drop" {
+            drop(URL(filePath: parts[1]))
         } else {
             var keys = parts[1].split(separator: "+").map(String.init)
             let name = keys.removeLast()
@@ -40,10 +43,31 @@ import AppKit
         }
     }
 
+    private static var front: NSWindow? {
+        let main = NSApp.windows.first { $0.isVisible && $0.sheetParent == nil && $0.contentView != nil }
+        return main?.attachedSheet ?? main
+    }
+
+    /// Drops a file at the window's middle. SwiftUI registers a view of its own for drops, laid over what it covers and
+    /// left out of hit tests, so the one that takes the file is looked for among all views there.
+    private static func drop(_ file: URL) {
+        guard let window = front, let content = window.contentView else { return }
+        let drag = Drag(file, window, NSPoint(x: content.bounds.midX, y: content.bounds.midY))
+        func taker(_ view: NSView) -> NSView? {
+            for one in view.subviews.reversed() { if let found = taker(one) { return found } }
+            return !view.registeredDraggedTypes.isEmpty && view.bounds.contains(view.convert(drag.draggingLocation, from: nil))
+                && !view.draggingEntered(drag).isEmpty ? view : nil
+        }
+        guard let view = taker(content) else {
+            return FileHandle.standardError.write(Data("nobody takes \(file.path)\n".utf8))
+        }
+        _ = view.draggingUpdated(drag)
+        if view.prepareForDragOperation(drag), view.performDragOperation(drag) { view.concludeDragOperation(drag) }
+        view.draggingEnded(drag)
+    }
+
     private static func send(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) async {
-        guard let main = NSApp.windows.first(where: { $0.isVisible && $0.sheetParent == nil && $0.contentView != nil }) else { return }
-        let window = main.attachedSheet ?? main
-        guard let event = NSEvent.keyEvent(
+        guard let window = front, let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
             isARepeat: false, keyCode: code) else { return }
@@ -74,4 +98,34 @@ import AppKit
         }
         return false
     }
+}
+
+/// One file being dragged in from elsewhere.
+@MainActor private final class Drag: NSObject, NSDraggingInfo {
+    let draggingDestinationWindow: NSWindow?
+    let draggingLocation: NSPoint
+    let draggingPasteboard: NSPasteboard
+    let draggingSourceOperationMask: NSDragOperation = [.copy, .generic]
+    let draggedImage: NSImage? = nil
+    let draggingSource: Any? = nil
+    let draggingSequenceNumber = 1
+    let springLoadingHighlight = NSSpringLoadingHighlight.none
+    var draggedImageLocation: NSPoint { draggingLocation }
+    var draggingFormation = NSDraggingFormation.default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+
+    init(_ file: URL, _ window: NSWindow, _ at: NSPoint) {
+        (draggingDestinationWindow, draggingLocation) = (window, at)
+        // Its own: the user's clipboard is not touched.
+        draggingPasteboard = NSPasteboard.withUniqueName()
+        super.init()
+        draggingPasteboard.writeObjects([file as NSURL])
+    }
+
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions = [], for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    func resetSpringLoading() {}
 }

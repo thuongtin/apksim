@@ -5,7 +5,7 @@ screens, measurements and limits are in [manager/docs/design.md](../../manager/d
 app). It is built from source (`manager/scripts/build-app.sh`); no release ships it.
 
 **It has no other way in than `apksim instance`** ([instances.md](../instances.md)). `Backend.swift` runs `events --stats`
-and reads its JSON lines, and runs `create --json`, `set`, `start`, `stop` and `delete` for the rest. So the command line and
+and reads its JSON lines, and runs `create --json`, `inspect`, `set`, `start`, `stop` and `delete` for the rest. So the command line and
 the window agree, quitting the manager leaves the instances running, and the `snapshot` line brings them back when it
 opens again. What the app keeps for itself is in its preferences: empty categories, saved filters, the layout.
 
@@ -18,11 +18,15 @@ opens again. What the app keeps for itself is in its preferences: empty categori
   itself (`Refusal`), a row that cannot be decoded is shown as broken, and a line that cannot is said in the window.
 - What is typed or pasted is cleaned as `instance.py` wants it before it is sent (`printable`), and what is too long
   blocks the batch form.
+- An app's name and icon come from `apksim instance inspect`, asked once for each new path (`Store.readAPKs`); until it
+  answers, and when it fails, the name is made from the package. A saved filter written with that older name still finds
+  the app (`AppInfo.alias`). An APK, a set of splits (`.xapk`, `.apks`, `.apkm`) or a folder of APKs dropped on the window
+  opens the batch form with it (`AppDrop`).
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
 - Cloning, snapshots, assigning a proxy: shown off, marked as not supported.
 
 **Checking it.** `--demo` fills it with made-up instances and starts nothing (its preferences are separate).
-`--behind` opens it under every other window, `--keys PIPE` takes keys from a named pipe (`KeyDriver.swift`) and `--bench`
+`--behind` opens it under every other window, `--keys PIPE` takes keys and dropped files (`drop PATH`) from a named pipe (`KeyDriver.swift`) and `--bench`
 prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
 measures memory, CPU and first frames of N instances. `.github/workflows/manager.yml` runs the tests and the build when
 `manager/` or `scripts/instance.py` changes; ci.yml starts no Mac runner for it.

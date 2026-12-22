@@ -9,6 +9,7 @@ struct InstanceTable: NSViewRepresentable {
     let interface: Interface
     // Read here so SwiftUI calls updateNSView when they change.
     let rows: [Instance]
+    let apps: [String: AppInfo]
     let selection: Set<String>
     let sort: ListOrder
 
@@ -74,12 +75,13 @@ struct InstanceTable: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, selection) }
+    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection) }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
         let store: Store, interface: Interface, batchMenu: BatchMenu
         weak var table: NSTableView?
         private(set) var rows: [Instance] = []
+        private var apps: [String: AppInfo] = [:]
         private var updating = false
 
         init(_ store: Store, _ interface: Interface) {
@@ -88,15 +90,17 @@ struct InstanceTable: NSViewRepresentable {
             batchMenu = BatchMenu(store, interface)
         }
 
-        func show(_ new: [Instance], _ selection: Set<String>) {
+        func show(_ new: [Instance], _ apps: [String: AppInfo], _ selection: Set<String>) {
             guard let table else { return }
             updating = true
             defer { updating = false }
             let old = rows
             rows = new
+            let renamed = apps != self.apps
+            self.apps = apps
             if old.count == new.count && zip(old, new).allSatisfy({ $0.id == $1.id }) {
                 // The same rows in the same places: redraw only those that changed, and waiting ones, whose place moves.
-                let changed = IndexSet(new.indices.filter { old[$0] != new[$0] || new[$0].state == .queued })
+                let changed = IndexSet(new.indices.filter { renamed || old[$0] != new[$0] || new[$0].state == .queued })
                 if !changed.isEmpty {
                     table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(0..<table.numberOfColumns))
                 }
@@ -144,7 +148,7 @@ struct InstanceTable: NSViewRepresentable {
                 cell.set(detail, symbol: i.state.symbol, tint: i.state.color,
                          color: i.state == .failed ? .systemRed : .secondaryLabelColor, spoken: "\(i.state.title) \(detail)")
             case "app":
-                let app = store.catalog.apps[i.appID]
+                let app = apps[i.appID]
                 cell.set(app?.name ?? "", symbol: app?.symbol)
             case "device": cell.set(store.deviceName(i.deviceID))
             case "proxy":

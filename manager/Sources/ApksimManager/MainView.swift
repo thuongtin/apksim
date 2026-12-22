@@ -29,6 +29,7 @@ struct MainView: View {
                 Divider()
                 StatusBar(store: store)
             }
+            .modifier(AppDrop(store: store) { interface.create($0) })
             .navigationTitle(title)
             .navigationSubtitle("\(store.visible.count) instance")
             .inspector(isPresented: $interface.showsDetail) {
@@ -49,7 +50,7 @@ struct MainView: View {
                     .help("Ẩn hoặc hiện chi tiết")
             }
         }
-        .sheet(isPresented: $interface.creating) { BatchSheet(store: store) }
+        .sheet(isPresented: $interface.creating) { interface.dropped = nil } content: { BatchSheet(store: store, app: interface.dropped) }
         .sheet(item: $interface.assigning) { AssignSheet(store: store, key: $0.key) }
         .modifier(Questions(store: store, interface: interface))
         .onChange(of: undo, initial: true) { store.undo = undo }
@@ -59,9 +60,11 @@ struct MainView: View {
         ZStack {
             switch interface.viewMode {
             case .table:
-                InstanceTable(store: store, interface: interface, rows: store.visible, selection: store.selection, sort: store.sort)
+                InstanceTable(store: store, interface: interface, rows: store.visible, apps: store.catalog.apps,
+                              selection: store.selection, sort: store.sort)
             case .grid:
-                InstanceGrid(store: store, interface: interface, rows: store.visible, selection: store.selection)
+                InstanceGrid(store: store, interface: interface, rows: store.visible, apps: store.catalog.apps,
+                             selection: store.selection)
             }
             if store.visible.isEmpty {
                 VStack(spacing: 10) {
@@ -81,6 +84,27 @@ struct MainView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Takes an APK, a set of splits or a folder of APKs dropped from Finder.
+struct AppDrop: ViewModifier {
+    let store: Store
+    /// Given the app's id.
+    let take: (String) -> Void
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay { if targeted { Rectangle().strokeBorder(Color.accentColor, lineWidth: 3).allowsHitTesting(false) } }
+            .dropDestination(for: URL.self) { files, _ in
+                guard let path = AppFile.dropped(files) else {
+                    store.say("Chỉ nhận một APK, XAPK, APKS, APKM hoặc thư mục")
+                    return false
+                }
+                take(store.addAPK(path))
+                return true
+            } isTargeted: { targeted = $0 }
     }
 }
 

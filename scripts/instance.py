@@ -4,6 +4,7 @@
   apksim instance create APK [--device D] [--name N] [--locale xx-YY] [--timezone ZONE]
                              [--category C] [--tag T]... [--note TEXT]
   apksim instance create --json        one description, or a list of them (all or none), on stdin
+  apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
   apksim instance start ID... [--headless]
   apksim instance stop ID... [--force] [--wait SEC]
@@ -13,12 +14,12 @@
 
 Each instance is a folder, instances/ID in the state folder, with instance.json and the log of its last launch. Its
 serial number and ANDROID_ID are drawn at random when it is made and never change; its data is in the slot named ID.
+APK is one file or a set of splits: .apks, .xapk, .apkm or a folder of APKs.
 Every command takes --json (docs/instances.md).
 """
 import argparse
 import concurrent.futures
 import fcntl
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -33,8 +34,8 @@ import struct
 import subprocess
 import sys
 import time
-import zipfile
 
+import apk_info
 import ctl
 
 HERE = Path(__file__).resolve().parent
@@ -392,23 +393,36 @@ def view(iid):
 
 # Commands ---------------------------------------------------------------------------------------------------------------
 
-def apk_package(apk):
-    if os.path.isdir(apk) or apk.lower().endswith((".apks", ".xapk", ".apkm")):
-        raise Refused(f"{printable(apk)} is a set of splits: an instance takes one APK file")
-    spec = importlib.util.spec_from_file_location("subsystem_audit", HERE / "subsystem-audit.py")
-    audit = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(audit)
+def inspect(apk):
+    """What an APK or a set of splits says of its app: package, label, icon."""
     try:
-        with zipfile.ZipFile(apk) as z:
-            package = audit.manifest_info(z.read("AndroidManifest.xml"))["package"]
-    except (OSError, KeyError, ValueError, IndexError, struct.error, zipfile.BadZipFile) as e:
+        app = apk_info.describe(apk)
+    except apk_info.Unreadable as e:
         raise Refused(f"cannot read the APK {printable(apk)}: {printable(e)}") from None
-    if not isinstance(package, str) or not PACKAGE.fullmatch(package):
+    if not PACKAGE.fullmatch(app["package"]):
         raise Refused(f"{printable(apk)} names no package")
-    return package
+    return app
 
 
-def describe(spec, packages):
+def report(apks, as_json):
+    """`inspect`: every file is answered for, and the status says whether all could be read."""
+    rows = []
+    for apk in apks:
+        try:
+            rows.append({"apk": apk, **inspect(os.path.abspath(apk)), "error": None})
+        except Refused as e:
+            rows.append({"apk": apk, "error": str(e)})
+            print(f"apksim instance inspect: {e}", file=sys.stderr)
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False))
+    else:
+        for r in rows:
+            if not r["error"]:
+                print(f"{r['package']}  {r['label']}")
+    return 1 if any(r["error"] for r in rows) else 0
+
+
+def describe(spec, apps):
     """A new instance's instance.json from what was asked for."""
     if not isinstance(spec, dict):
         raise Refused("an instance is described by a JSON object")
@@ -417,8 +431,9 @@ def describe(spec, packages):
     if not isinstance(spec.get("apk"), str) or not spec["apk"]:
         raise Refused("which APK? (apk)")
     apk = os.path.abspath(spec["apk"])
-    if apk not in packages:
-        packages[apk] = apk_package(apk)
+    if apk not in apps:
+        apps[apk] = inspect(apk)
+    package = apps[apk]["package"]
     device = spec.get("device") or "phone"
     check_device(device)
     check_region(spec.get("locale"), spec.get("timezone"))
@@ -427,8 +442,8 @@ def describe(spec, packages):
     iid = "i" + secrets.token_hex(5)
     return labels({
         "schema": SCHEMA, "id": iid, "slot": iid,
-        "name": spec.get("name") or f"{packages[apk].rsplit('.', 1)[-1]} {iid[-4:]}",
-        "app": {"package": packages[apk], "apk": apk}, "device": device,
+        "name": spec.get("name") or f"{apps[apk]['label'][:80] or package.rsplit('.', 1)[-1]} {iid[-4:]}",
+        "app": {"package": package, "apk": apk}, "device": device,
         # As DeviceIdentity.defaultSerial makes them: a letter first and a digit second.
         "identity": {"serial": secrets.choice(string.ascii_uppercase) + secrets.choice(string.digits)
                      + "".join(secrets.choice(letters) for _ in range(9)),
@@ -441,11 +456,11 @@ def describe(spec, packages):
 def create(specs):
     if not specs or len(specs) > MAX_BATCH:
         raise Refused(f"1 to {MAX_BATCH} instances at a time")
-    packages, made = {}, []
+    apps, made = {}, []
     new = []
     for i, spec in enumerate(specs):
         try:
-            new.append(describe(spec, packages))
+            new.append(describe(spec, apps))
         except Refused as e:
             raise Refused(f"instance {i + 1} of {len(specs)}: {e}" if len(specs) > 1 else str(e)) from None
     root().mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -490,7 +505,7 @@ def start(iid, launcher, headless=False):
     if not os.path.exists(m["app"]["apk"]):
         raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
     # apksim keeps data under the package the APK names, and status, stop and delete look under the one saved here.
-    package = apk_package(m["app"]["apk"])
+    package = inspect(m["app"]["apk"])["package"]
     if package != m["app"]["package"]:
         raise Refused(f"{iid}: its APK is another app now: {package}, not {m['app']['package']}")
     lock = run_lock(d)
@@ -728,6 +743,8 @@ def main(argv):
     c.add_argument("--locale")
     c.add_argument("--timezone")
     about(c)
+    c = command("inspect", help="what an APK or a set of splits says of its app")
+    c.add_argument("apk", nargs="+")
     c = command("set", help="change an instance's name, category, tags or note")
     c.add_argument("id")
     about(c)
@@ -768,6 +785,8 @@ def main(argv):
                                 timezone=a.timezone, category=a.category, tags=a.tag, note=a.note).items() if v is not None}])
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
             return 0
+        if a.cmd == "inspect":
+            return report(a.apk, a.json)
         if a.cmd == "set":
             changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note,
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}

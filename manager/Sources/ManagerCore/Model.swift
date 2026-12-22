@@ -6,7 +6,12 @@ public struct AppInfo: Identifiable, Hashable, Codable, Sendable {
     public var id: String
     public var name: String
     public var apk: String
+    /// An SF Symbol, or the app's own icon as the window keeps it (`Style.keep`).
     public var symbol: String
+    /// What it was called before its label was known: a saved filter may still say that.
+    public var alias = ""
+    /// Why apksim cannot read its APK.
+    public var problem: String?
 
     public init(id: String, name: String, apk: String, symbol: String = "app") {
         self.id = id
@@ -15,7 +20,7 @@ public struct AppInfo: Identifiable, Hashable, Codable, Sendable {
         self.symbol = symbol
     }
 
-    /// A package as instances have it. apksim does not say the app's label, so its name is the package's last telling part.
+    /// A package as instances have it. Until its APK has been read its name is the package's last telling part.
     public init(package: String, apk: String) {
         let parts = package.split(separator: ".").map(String.init)
         let last = parts.last { !["android", "app", "debug", "release", "mobile"].contains($0) } ?? package
@@ -25,6 +30,43 @@ public struct AppInfo: Identifiable, Hashable, Codable, Sendable {
     /// An APK somebody chose. Creating an instance says its package.
     public init(file apk: String) {
         self.init(id: apk, name: URL(filePath: apk).deletingPathExtension().lastPathComponent, apk: apk, symbol: "doc")
+    }
+
+    /// The same app, called and shown as its APK says.
+    public func described(by file: AppFile, icon: String?) -> AppInfo {
+        var app = self
+        app.problem = file.error
+        guard file.error == nil else { return app }
+        let label = file.label?.label(Labels.longestName) ?? ""
+        if !label.isEmpty { (app.name, app.alias) = (label, name) }
+        app.symbol = icon ?? "app"
+        return app
+    }
+}
+
+/// What `apksim instance inspect` says of one APK or set of splits.
+public struct AppFile: Decodable, Hashable, Sendable {
+    public struct Icon: Decodable, Hashable, Sendable {
+        /// `image/png` and the like.
+        public var type: String
+        public var data: Data
+    }
+
+    /// The path that was asked about.
+    public var apk: String
+    public var package, label: String?
+    public var icon: Icon?
+    public var error: String?
+
+    /// The kinds `apksim FILE` runs; a folder of APKs is one too.
+    public static let extensions = ["apk", "xapk", "apks", "apkm"]
+
+    /// The one app in what somebody dropped, or nil: several files at once would be a guess.
+    public static func dropped(_ files: [URL]) -> String? {
+        guard files.count == 1, let file = files.first, file.isFileURL else { return nil }
+        var folder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: file.path, isDirectory: &folder) else { return nil }
+        return folder.boolValue || extensions.contains(file.pathExtension.lowercased()) ? file.path : nil
     }
 }
 

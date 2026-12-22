@@ -80,6 +80,7 @@ public struct BatchPlan: Sendable {
             rows.append(PlannedInstance(id: row, name: made, deviceID: device.id, issues: problems))
         }
 
+        if let problem = app.problem { issues.append(Issue("apk", .warning, problem)) }
         if spec.count < 1 {
             issues.append(Issue("count", .blocking, "Nhập số lượng từ 1 đến \(Self.most)"))
         } else if spec.count > Self.most {

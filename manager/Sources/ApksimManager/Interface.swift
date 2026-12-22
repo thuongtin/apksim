@@ -35,6 +35,8 @@ final class Interface {
     var closed: Set<String> { didSet { defaults.set(closed.sorted(), forKey: "closedSections") } }
 
     var creating = false
+    /// The app the form for new instances opens with.
+    var dropped: String?
     var namingFilter = false
     var assigning: Assign?
     var renamingCategory: String?
@@ -49,6 +51,11 @@ final class Interface {
         showsDetail = defaults.object(forKey: "showsDetail") as? Bool ?? true
         showsSidebar = defaults.object(forKey: "showsSidebar") as? Bool ?? true
         closed = Set(defaults.stringArray(forKey: "closedSections") ?? [])
+    }
+
+    func create(_ app: String) {
+        dropped = app
+        creating = true
     }
 
     func newCategory(_ store: Store) {
@@ -70,11 +77,12 @@ final class Interface {
         if store.backend == nil { store.connect(ApksimBackend(launcher: path)) } else { store.say("Mở lại app quản lý để dùng \(path)") }
     }
 
-    /// The APK somebody picks, or nil.
+    /// The APK, set of splits or folder of APKs somebody picks, or nil.
     static func chooseAPK() -> String? {
         let panel = NSOpenPanel()
-        panel.message = "Chọn file APK"
-        panel.allowedContentTypes = [UTType(filenameExtension: "apk") ?? .data]
+        panel.message = "Chọn file APK, XAPK, APKS, APKM, hoặc thư mục chứa bộ APK chia nhỏ"
+        panel.canChooseDirectories = true
+        panel.allowedContentTypes = AppFile.extensions.compactMap { UTType(filenameExtension: $0) }
         return panel.runModal() == .OK ? panel.url?.path : nil
     }
 }

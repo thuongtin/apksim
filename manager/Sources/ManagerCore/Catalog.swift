@@ -90,7 +90,8 @@ public struct Catalog: Sendable {
         let tags = Set(library.instances.flatMap(\.tags)).sorted { $0.folded < $1.folded }
         choices = [
             .app: library.apps.map {
-                Choice(id: $0.id, title: $0.name, detail: $0.id, symbol: $0.symbol, aliases: [$0.id])
+                Choice(id: $0.id, title: $0.name, detail: $0.id, symbol: $0.symbol,
+                       aliases: [$0.id] + ($0.alias.isEmpty ? [] : [$0.alias]))
             },
             .device: library.devices.map {
                 Choice(id: $0.id, title: $0.name, detail: "\($0.width) x \($0.height)", symbol: $0.form.symbol,
