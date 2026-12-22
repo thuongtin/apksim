@@ -125,12 +125,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (exit 11). On a device the clock goes on, and vsyncs and input get their turn between two messages. So once a turn has run
   messages for 16 ms, one that was posted at the time the clock still shows is left for the next turn; one due earlier
   never is, and what comes due by the turn's end gets 4 ms more, or the frame waited for a second turn (17 frames a
-  second under such a task, 48 with it). While an activity starts (`ActivityController`) and until the first frame the
+  second under such a task, 48 with it). None is left while the Choreographer's frame waits behind it
+  (`FrameDisplayEventReceiver.mHavePendingVsync`): `run` takes a vsync the clock has passed for one that ran, and drew
+  before its `doFrame`. `getNextVsyncTimeNanos` cannot tell, as Robolectric clears it when the clock passes the vsync, before
+  the message with the frame runs. It takes asynchronous messages (a coroutine on `Dispatchers.Main`), as the others wait
+  behind a traversal's barrier: with 6 ms of work in each, 56 turns in a 1.5 s run left the frame, which then showed what
+  the frame before had recorded, a turn late, and the first drew the window outside a frame. While an activity starts (`ActivityController`) and until the first frame the
   limit is 100 ms, as the launch's chains of messages run long. The clock moves by the whole step either way. Test runs
   keep Robolectric's `idle`: their waits run the queue one task at a time already (`TestActivities.runDue`). Checked by
   `scripts/self-post-check.sh` on `apksim://self-post` (`ci-smoke.sh`). Not done: a task that posts itself at the front
-  of the queue (`sendMessageAtFrontOfQueue`, time 0) without end still holds the loop, and a single long message is as long
-  as it is.
+  of the queue (`sendMessageAtFrontOfQueue`, time 0) or at a fixed time that has passed (`postAtTime(this, start)`) without
+  end still holds the loop until the watchdog ends it (exit 11), as such a message is always due earlier than the clock; and
+  a single long message is as long as it is.
 - `Host.dispatchOnDraw`: each window about to be drawn (in its traversal, or by `render`) gets `ViewTreeObserver.dispatchOnDraw`, as from
   ViewRootImpl.draw, which never reaches its own call here (its surface is not valid). Without it `OnDrawListener`s
   never ran, and androidx's ComponentActivity, whose `FullyDrawnReporter` (`ReportDrawnWhen`) waits for one, never

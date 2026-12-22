@@ -4,6 +4,8 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.MessageQueue;
 import android.os.SystemClock;
+import android.view.Choreographer;
+import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.List;
 import org.robolectric.shadow.api.Shadow;
@@ -17,7 +19,8 @@ import org.robolectric.shadow.api.Shadow;
  * ends: the call did not return and the app hung. On a device the clock goes on, and frames and input get their turn
  * between two messages. So once {@code nanos} of real time have passed, a message posted at the time the clock still
  * shows is left for the next call: with a clock that had gone on, it would be due then. A message that was due earlier is
- * never left.
+ * never left, and none is while the Choreographer's frame waits behind it: Host draws the frame of a vsync the clock has
+ * passed.
  */
 public final class ApksimLooper {
   /** How long a turn of Host's loop runs messages before it leaves one: two frames at 120 Hz. */
@@ -73,13 +76,36 @@ public final class ApksimLooper {
         Long when = manager.peekWhen();
         long now = SystemClock.uptimeMillis();
         if (when == null || when > now) return true;
-        if (when == now && System.nanoTime() - start >= nanos) return false;
+        if (when == now && System.nanoTime() - start >= nanos && !frameWaits()) return false;
         msg = manager.poll();
       }
       if (msg == null) return true;
       msg.getTarget().dispatchMessage(msg);
       ShadowPausedLooper.shadowMsg(msg).recycleUnchecked();
       runIdleHandlers(queue);
+    }
+  }
+
+  private static Field receiver, pending;
+
+  /**
+   * Whether the message with the main Choreographer's frame is in the queue: its vsync has come, and doFrame has not run.
+   * What is ahead of it is what was posted before it, so this ends.
+   */
+  private static boolean frameWaits() {
+    Choreographer main = Choreographer.getMainThreadInstance();
+    if (main == null) return false;
+    try {
+      if (pending == null) {
+        receiver = Choreographer.class.getDeclaredField("mDisplayEventReceiver");
+        receiver.setAccessible(true);
+        Field f = receiver.getType().getDeclaredField("mHavePendingVsync");
+        f.setAccessible(true);
+        pending = f;
+      }
+      return pending.getBoolean(receiver.get(main));
+    } catch (ReflectiveOperationException e) {
+      throw new AssertionError(e);
     }
   }
 
