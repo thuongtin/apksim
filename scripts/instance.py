@@ -15,6 +15,7 @@
 
 Each instance is a folder, instances/ID in the state folder, with instance.json and the log of its last launch. Its
 serial number and ANDROID_ID are drawn at random when it is made and never change; its data is in the slot named ID.
+D is one of apksim's own devices, a size, or a real device as `apksim devices` lists it.
 APK is one file or a set of splits: .apks, .xapk, .apkm or a folder of APKs.
 Every command takes --json (docs/instances.md).
 """
@@ -170,8 +171,65 @@ def labels(m):
 
 
 def check_device(name):
-    if not isinstance(name, str) or not (name in DEVICES or SIZE.fullmatch(name)):
-        raise Refused(f"unknown device {printable(name)!r} ({', '.join(DEVICES)}, or a size: WxH[@density], WxHpx@Ndpi)")
+    """A device `apksim --device` takes: one of its own, a size, or one of the catalogue's as BRAND/DEVICE[/MODEL]. A model
+    code may have spaces and slashes. Whether the catalogue has it is asked once, when an instance is made (Devices)."""
+    if isinstance(name, str) and (name in DEVICES or SIZE.fullmatch(name)):
+        return
+    parts = name.split("/", 2) if isinstance(name, str) and name.isprintable() and len(name) <= 200 else []
+    if len(parts) < 2 or not all(p.strip() for p in parts) or name.startswith("-"):
+        raise unknown_device(name)
+
+
+def unknown_device(name):
+    return Refused(f"unknown device {printable(name)!r} ({', '.join(DEVICES)}, or a size: WxH[@density], WxHpx@Ndpi)")
+
+
+class Devices:
+    """The names of real devices, as `apksim devices show` answers for them: each is asked once, several at a time."""
+
+    def __init__(self, launcher):
+        self.launcher, self.answers = launcher, {}
+
+    def ask(self, names):
+        """Looks up those that are not apksim's own; `named` says what became of each."""
+        ours = lambda n: n in DEVICES or SIZE.fullmatch(n)
+        new = {n for n in names if isinstance(n, str) and n and not ours(n)} - set(self.answers)
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            self.answers.update(zip(new, pool.map(self.show, new)))
+
+    def named(self, name):
+        """The name to save: the catalogue's own spelling, so that the next start is the same device."""
+        got = self.answers.get(name) if isinstance(name, str) else None
+        if isinstance(got, Refused):
+            raise got
+        check_device(got or name)
+        return got or name
+
+    def show(self, name):
+        # It is one argument, and never an option.
+        if name.startswith("-") or not name.isprintable() or len(name) > 200:
+            return unknown_device(name)
+        try:
+            r = subprocess.run([self.launcher, "devices", "show", name, "--json"], stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return Refused(f"device {name!r} cannot be looked up: {printable(e)}")
+        if r.returncode:
+            why = printable(r.stderr.decode("utf-8", "replace").strip().split("\n")[0])
+            # An apksim from before the catalogue: what these say is that it has no `devices` command.
+            if not why or "unknown option devices" in why or "'devices' is not a command" in why:
+                return unknown_device(name)
+            return Refused(why)
+        try:
+            d = json.loads(r.stdout)
+            if d["format"] != 1:
+                raise ValueError
+            if d["runnable"] is not True:
+                return Refused(f"device {name!r}: {printable(d.get('reason') or 'apksim cannot run it')}")
+            check_device(d["device"])
+            return d["device"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return Refused(f"device {name!r}: `apksim devices show` answered in a form this version does not know")
 
 
 def check_region(locale, timezone):
@@ -472,7 +530,7 @@ def report(apks, as_json):
     return 1 if any(r["error"] for r in rows) else 0
 
 
-def describe(spec, apps):
+def describe(spec, apps, devices):
     """A new instance's instance.json from what was asked for."""
     if not isinstance(spec, dict):
         raise Refused("an instance is described by a JSON object")
@@ -484,8 +542,7 @@ def describe(spec, apps):
     if apk not in apps:
         apps[apk] = inspect(apk)
     package = apps[apk]["package"]
-    device = spec.get("device") or "phone"
-    check_device(device)
+    device = devices.named(spec.get("device") or "phone")
     check_region(spec.get("locale"), spec.get("timezone"))
     check_proxy(spec.get("proxy"))
     letters = string.ascii_uppercase + string.digits
@@ -503,14 +560,15 @@ def describe(spec, apps):
         "note": spec.get("note") or "", "adb": spec.get("adb", True), "created": int(time.time())})
 
 
-def create(specs):
+def create(specs, launcher):
     if not specs or len(specs) > MAX_BATCH:
         raise Refused(f"1 to {MAX_BATCH} instances at a time")
-    apps, made = {}, []
+    apps, devices, made = {}, Devices(launcher), []
+    devices.ask([s.get("device") for s in specs if isinstance(s, dict)])
     new = []
     for i, spec in enumerate(specs):
         try:
-            new.append(describe(spec, apps))
+            new.append(describe(spec, apps, devices))
         except Refused as e:
             raise Refused(f"instance {i + 1} of {len(specs)}: {e}" if len(specs) > 1 else str(e)) from None
     root().mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -856,7 +914,7 @@ def main(argv):
 
     c = command("create", help="save a new instance")
     c.add_argument("apk", nargs="?")
-    c.add_argument("--device", help=", ".join(DEVICES) + ", or a size")
+    c.add_argument("--device", help=", ".join(DEVICES) + ", a size, or a real device by its name in `apksim devices`")
     c.add_argument("--locale")
     c.add_argument("--timezone")
     about(c)
@@ -901,11 +959,11 @@ def main(argv):
                     given = json.loads(sys.stdin.read(4 << 20))
                 except (ValueError, RecursionError) as e:
                     raise Refused(f"stdin is not JSON: {printable(e)}") from None
-                made = create(given if isinstance(given, list) else [given])
+                made = create(given if isinstance(given, list) else [given], launcher)
             else:
                 made = create([{k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
                                 timezone=a.timezone, category=a.category, tags=a.tag, note=a.note,
-                                adb=False if a.no_adb else None).items() if v is not None}])
+                                adb=False if a.no_adb else None).items() if v is not None}], launcher)
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
             return 0
         if a.cmd == "inspect":
