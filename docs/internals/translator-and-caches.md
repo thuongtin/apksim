@@ -46,6 +46,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `nested-classes/` fails without it, and `DexLoadingTest` runs it in an instance, from a `DexClassLoader` and from the
   app's own path; 302 of the 1,351 member classes of one large app and 47,854 of the 50,285 of another are not listed,
   and the second ended in its startup for it.
+- `AppResources`: app code's calls of `getResource`, `getResources` and `getResourceAsStream` on a `Class` or a
+  platform's class loader (and method handles on them) go here. The app's files are on the JVM's class path after the
+  runtime's jars, so the JVM answered `getResource("/AndroidManifest.xml")` with the framework's, and an `apksim:` URL for
+  what only the app has. On a device the app's loader has the APKs alone and answers `jar:file:/.../base.apk!/NAME`; code
+  that has no Context yet cuts the APK's path out of it, and opened the framework's jar here. Now a file of the APKs is
+  found first, by that URL: the test APK's, then the base's, then its splits', as `LoadedApk.makePaths` puts them on the
+  path. `getResources` lists those, then what else the class path has. A stream is read from the archive that is open
+  already. A loader the app wrote, or one with a parent that is not the app's, answers as it did. `AppResourcesTest`
+  checks it. Not done: what only the class path has is still found (a runtime jar's file, the framework's under
+  `assets/`, a class by its `.class` name), and so are the app's files through a platform class (`View.class`), all
+  null on a device; JDK and library code outside the APK (`ServiceLoader`), native code and reflection get the
+  JVM's answer; a file put on the app's path while it runs keeps its `apksim:` URL.
 - Translated calls to `Thread.getStackTrace()` include ART's native `VMStack.getThreadStackTrace` frame when
   the thread captures its own stack. Some logging libraries index directly into the Android stack to find their
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no

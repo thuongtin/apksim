@@ -97,6 +97,8 @@ final class AppClasses {
   private volatile List<ZipFile> splitZips;
   private volatile ClassCache cache;
   private volatile boolean stripKotlinMetadata;
+  /** The protocol of the URLs the app's files have on the JVM's class path. App code sees them as {@link AppResources}. */
+  static final String PROTOCOL = "apksim";
   /** Where this APK's files appear on the class path: "/app/", or "/test/" for a test APK. */
   private final String root;
   /** Classes of the APK this one is tested against (a test APK calls the app's classes), or null. */
@@ -1563,6 +1565,60 @@ final class AppClasses {
     throw NOT_FOUND;
   }
 
+  /** The first of the test APK's and the app's files of that name (never a class), by a device's URL for it, or null. */
+  static URL resource(String path) {
+    List<URL> all = resources(path, true);
+    return all.isEmpty() ? null : all.get(0);
+  }
+
+  /** All of them: the test APK's (on a device's path it is before the app it tests), the app's base APK's, its splits'. */
+  static List<URL> resources(String path) {
+    return resources(path, false);
+  }
+
+  private static List<URL> resources(String path, boolean first) {
+    List<URL> out = new ArrayList<>(1);
+    if (path.equals(MockMakers.RESOURCE)) return out;  // which open() answers with another file's text
+    for (AppClasses a : INSTALLED.reversed()) {
+      try {
+        for (int i = 0; i < a.apks.size(); i++) {
+          ZipFile zip = i == 0 ? a.zipFile() : a.splitZips().get(i - 1);
+          URL url = zip.getEntry(path) == null ? null : entryUrl(a.apks.get(i).toFile(), path);
+          if (url == null) continue;
+          out.add(url);
+          if (first) return out;
+        }
+      } catch (IOException e) {
+        // An APK that cannot be opened has no resources to give.
+      }
+    }
+    return out;
+  }
+
+  /** The URL a device's class loaders give an entry of an archive: {@code jar:file:/path/base.apk!/a/b.txt}. */
+  static URL entryUrl(java.io.File file, String entryName) {
+    try {
+      // The entry's name as a URI path, so a '#' or a space in it survives.
+      String entry = new java.net.URI(null, null, "/" + entryName, null).getRawPath();
+      return new URL("jar:" + file.toURI() + "!" + entry);
+    } catch (java.net.URISyntaxException | java.net.MalformedURLException e) {
+      return null;
+    }
+  }
+
+  /** What {@link #resource}'s URL would read, from the archive that is open already; null when there is none. */
+  static InputStream resourceAsStream(String path) {
+    if (path.endsWith(".class")) return null;
+    for (AppClasses a : INSTALLED.reversed()) {
+      try {
+        return a.open(path);
+      } catch (IOException e) {
+        // The next one's.
+      }
+    }
+    return null;
+  }
+
   private static final FileNotFoundException NOT_FOUND = new FileNotFoundException() {
     @Override
     public synchronized Throwable fillInStackTrace() {
@@ -1667,7 +1723,7 @@ final class AppClasses {
         };
       }
     };
-    URL root = new URL(null, "apksim:" + rootPath, handler);
+    URL root = new URL(null, PROTOCOL + ":" + rootPath, handler);
     Field ucp = classes.loader.getClass().getSuperclass().getDeclaredField("ucp");
     ucp.setAccessible(true);
     Object path = ucp.get(classes.loader);

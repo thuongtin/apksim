@@ -240,7 +240,7 @@ final class AppCallbacks {
   static boolean fromApk(Class<?> c) {
     CodeSource source = c.getProtectionDomain().getCodeSource();
     if (source == null || source.getLocation() == null) return false;
-    if ("apksim".equals(source.getLocation().getProtocol())) return true;
+    if (AppClasses.PROTOCOL.equals(source.getLocation().getProtocol())) return true;
     String path = source.getLocation().getPath();
     return path != null && path.contains("/cache/cds/");
   }

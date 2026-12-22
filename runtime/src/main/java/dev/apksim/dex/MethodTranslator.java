@@ -3420,6 +3420,11 @@ final class MethodTranslator implements Opcodes {
           "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
       return;
     }
+    String resources = opcode == INVOKEVIRTUAL ? resources(ownerName, m) : null;
+    if (resources != null) {
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppResources", m.name(), resources, false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Class".equals(ownerName) && ART_CLASSES.contains(m.name())) {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/dex/ArtClasses", m.name(), "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
       return;
@@ -3443,6 +3448,22 @@ final class MethodTranslator implements Opcodes {
   private static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");
+  }
+
+  /**
+   * The descriptor of the method of {@code dev.apksim.AppResources} that answers this call for a Java resource (a name
+   * and what is found) of a class or a platform's class loader, which goes before the name; null for any other call.
+   */
+  private static String resources(String ownerName, DexFile.MethodRef m) {
+    boolean ofClass = "java/lang/Class".equals(ownerName);
+    if (!ofClass && !CLASS_LOADERS.contains(ownerName) && !DELEGATE_LAST.equals(ownerName)) return null;
+    boolean asked = switch (m.name()) {
+      case "getResource", "getResourceAsStream" -> true;
+      case "getResources" -> !ofClass;
+      default -> false;
+    };
+    if (!asked || !m.descriptor().startsWith("(Ljava/lang/String;)")) return null;
+    return (ofClass ? "(Ljava/lang/Class;" : "(Ljava/lang/ClassLoader;") + m.descriptor().substring(1);
   }
 
   /** Class's questions about nesting that {@link ArtClasses} answers. */
@@ -3568,6 +3589,8 @@ final class MethodTranslator implements Opcodes {
     if (kind == 5 && "java/lang/Class".equals(o) && ART_CLASSES.contains(m.name())) {
       return new Handle(H_INVOKESTATIC, "dev/apksim/dex/ArtClasses", m.name(), "(Ljava/lang/Class;" + m.descriptor().substring(1), false);
     }
+    String resources = kind == 5 ? resources(o, m) : null;
+    if (resources != null) return new Handle(H_INVOKESTATIC, "dev/apksim/AppResources", m.name(), resources, false);
     return new Handle(tag, o, m.name(), m.descriptor(), kind == 8 || (kind != 6 && isInterface.test(o)));
   }
 

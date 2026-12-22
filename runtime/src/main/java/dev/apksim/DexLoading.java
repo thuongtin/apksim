@@ -655,14 +655,7 @@ final class DexLoading {
 
     @Implementation
     protected URL getEntryUrlOrNull(String entryName) {
-      if (zip == null || zip.getEntry(entryName) == null) return null;
-      try {
-        // The entry's name as a URI path, so a '#' or a space in it survives.
-        String entry = new java.net.URI(null, null, "/" + entryName, null).getRawPath();
-        return new URL("jar:" + file.toURI() + "!" + entry);
-      } catch (java.net.URISyntaxException | java.net.MalformedURLException e) {
-        return null;
-      }
+      return zip == null || zip.getEntry(entryName) == null ? null : AppClasses.entryUrl(file, entryName);
     }
 
     @Implementation
