@@ -47,7 +47,13 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
         id = try c.decode(String.self, forKey: .id)
         state = try c.decode(String.self, forKey: .state)
         error = try c.decodeIfPresent(String.self, forKey: .error)
-        details = state == "broken" ? nil : try Details(from: decoder)
+        guard state != "broken" else { return }
+        do {
+            details = try Details(from: decoder)
+        } catch {
+            // One row this app cannot read is shown as such. It must not take the others of its snapshot with it.
+            (state, self.error) = ("broken", "\(error)")
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -152,6 +158,20 @@ public struct Labels: Hashable, Sendable {
     public static let longestName = 120, longestCategory = 60, longestTag = 40, mostTags = 32, longestNote = 4000
 }
 
+/// A `start` that apksim refused.
+public struct Refusal: Hashable, Sendable {
+    public var fault: Fault
+    /// When the instance had been opened last before that `start`.
+    public var opened: Date?
+
+    public init(_ why: String, opened: Date?) { (fault, self.opened) = (.refused(why), opened) }
+
+    /// Whether it is what to say about a row: news to a stopped or failed one, until it opens, or did and failed by itself.
+    public func covers(_ row: Instance) -> Bool {
+        row.state == .stopped || row.state == .failed && row.lastOpened == opened
+    }
+}
+
 extension Instance {
     public var labels: Labels {
         get { Labels(name: name, category: categoryID, tags: tags, note: note) }
@@ -160,10 +180,28 @@ extension Instance {
 }
 
 extension String {
+    /// Without what apksim refuses in a label (`text` in scripts/instance.py): any space is a plain one, and characters
+    /// that show nothing go, but for the joiners that emoji and several scripts are spelled with. `lines` keeps line
+    /// ends and tabs, for a note.
+    public func printable(lines: Bool = false) -> String {
+        var out = String.UnicodeScalarView()
+        for c in unicodeScalars {
+            switch c.properties.generalCategory {
+            case .control where lines && (c == "\n" || c == "\t"): out.append(c)
+            case .lineSeparator, .paragraphSeparator: out.append(lines ? "\n" : " ")
+            case .control: if !lines { out.append(" ") }
+            case .spaceSeparator: out.append(" ")
+            case .format where c == "\u{200C}" || c == "\u{200D}": out.append(c)
+            case .format, .surrogate, .privateUse, .unassigned: break
+            default: out.append(c)
+            }
+        }
+        return String(out)
+    }
+
     /// One line of at most `length` characters, as apksim takes a name, a category or a tag.
-    public func label(_ length: Int) -> String {
-        let line = String(String.UnicodeScalarView(unicodeScalars.map { $0.properties.generalCategory == .control ? " " : $0 }))
-        var out = line.trimmingCharacters(in: .whitespacesAndNewlines)
+    public func label(_ length: Int = .max) -> String {
+        var out = printable().trimmingCharacters(in: .whitespacesAndNewlines)
         while out.unicodeScalars.count > length { out.removeLast() }  // apksim counts code points
         return out
     }

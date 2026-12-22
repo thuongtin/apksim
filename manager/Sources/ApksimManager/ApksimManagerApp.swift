@@ -23,6 +23,8 @@ import SwiftUI
     let store: Store, interface = Interface()
 
     override init() {
+        // AppKit takes an option's value for a file to open (the 60 of `--demo --count 60`), and then shows no window.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
         store = Store(Options.demo ? DemoBackend(count: Options.count) : Self.apksim())
         super.init()
     }

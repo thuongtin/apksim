@@ -10,5 +10,6 @@ import Testing
     @Test func keepsTheEndFromAWholeLineOn() {
         #expect(LogText.end(of: "first\nsecond\nthird", most: 14) == "second\nthird")
         #expect(LogText.end(of: "", most: 14) == "")
+        #expect(LogText.end(of: "first\n" + String(repeating: "x", count: 20) + "end", most: 5) == "xxend")
     }
 }

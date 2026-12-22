@@ -55,6 +55,28 @@ import Testing
         #expect(!i.canOpen && !i.canStop && !i.canDelete)
     }
 
+    @Test func aRowThatCannotBeReadLeavesTheOthers() throws {
+        let odd = Self.row("running").replacingOccurrences(of: #""pid": 71"#, with: #""pid": "x""#)
+        let json = #"{"event": "snapshot", "at": 1, "instances": [\#(odd), \#(Self.row("stopped"))]}"#
+        guard case .snapshot(let rows) = try JSONDecoder().decode(Event.self, from: Data(json.utf8))
+        else { Testing.Issue.record("not a snapshot"); return }
+        #expect(rows.map(\.state) == ["broken", "stopped"])
+        #expect(Instance(rows[0]).broken && rows[0].error?.isEmpty == false)
+    }
+
+    @Test func aRefusalIsShownUntilTheInstanceOpens() throws {
+        var i = Instance(try row(Self.row("failed")))
+        let refusal = Refusal("its APK is gone", opened: i.lastOpened)
+        #expect(refusal.fault.detail == "its APK is gone")
+        #expect(refusal.covers(i))  // it had failed before, and was refused now
+        i.lastOpened = i.lastOpened?.addingTimeInterval(60)
+        #expect(!refusal.covers(i))  // it opened after all, and has a reason of its own
+        i.state = .stopped
+        #expect(refusal.covers(i))
+        i.state = .running
+        #expect(!refusal.covers(i))
+    }
+
     @Test func rowsSurviveARoundTrip() throws {
         for r in SampleData.rows(count: 40) + [Row(id: "i1", state: "broken", error: "x")] {
             #expect(try JSONDecoder().decode(Row.self, from: JSONEncoder().encode(r)) == r)
@@ -81,6 +103,9 @@ import Testing
                 == ["--name=-a", "--category=", "--note=", "--tag=x", "--tag=-y"])
         #expect(Labels(name: "a", category: "c", note: "n").arguments.last == "--no-tags")
         #expect("  a\nb\t ".label(40) == "a b")
+        #expect("\u{A0}a\u{2009}b\u{200B}\u{FEFF}\u{E000}\u{AD}".label(40) == "a b")
+        #expect("👩\u{200D}💻".label(40) == "👩\u{200D}💻")
+        #expect("a\r\n\tb\u{2029}c\u{7}\u{A0}d".printable(lines: true) == "a\n\tb\nc d")
         #expect(String(repeating: "x", count: 50).label(40).count == 40)
     }
 }

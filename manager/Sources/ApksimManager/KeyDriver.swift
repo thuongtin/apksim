@@ -9,6 +9,9 @@ import AppKit
         "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
     ]
 
+    /// The key being sent and where to. For a real one these are the app's current event and key window.
+    private(set) static var pressed: (NSEvent?, NSWindow?)?
+
     static func listen(_ path: String) {
         Task.detached {
             while let pipe = FileHandle(forReadingAtPath: path) {  // waits for a writer; one connection per command
@@ -44,6 +47,8 @@ import AppKit
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
             isARepeat: false, keyCode: code) else { return }
+        pressed = (event, window)
+        defer { pressed = nil }
         // A field in an alert passes Return to the default button through `NSApp.currentEvent`, which this event never is.
         if window.className.contains("Alert"), code == 36, window.performKeyEquivalent(with: event) { return }
         if !(flags.contains(.command) && (choose(characters, flags, NSApp.mainMenu, window) || window.performKeyEquivalent(with: event))) {

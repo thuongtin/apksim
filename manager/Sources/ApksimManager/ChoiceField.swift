@@ -7,7 +7,7 @@ struct ChoiceField: View {
     let key: Key
     @Binding var selection: [String]
     var multiple = true
-    /// Tags: Return on a word no suggestion matches adds it.
+    /// What is typed can be taken as it is: Return does when nothing matches it, and else its own row under the best match.
     var allowsNew = false
     /// Offers "Chưa xếp".
     var allowsNone = false
@@ -17,11 +17,21 @@ struct ChoiceField: View {
 
     @State private var text = ""
 
+    /// The id of the row that takes what is typed.
+    private static let new = "\u{0}new"
+
+    private var typed: String { text.trimmingCharacters(in: .whitespaces) }
+
     private var choices: [Choice] { store.catalog.choices[key] ?? [] }
 
     private var rows: [TokenField.Row] {
         let open = choices.filter { (allowsNone || $0.id != Catalog.none) && !selection.contains($0.id) }
-        return Completion.rank(open, text).map { TokenField.Row(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol) }
+        var rows = Completion.rank(open, text).map { TokenField.Row(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol) }
+        if allowsNew, !typed.isEmpty, !selection.contains(typed), !choices.contains(where: { $0.title == typed }) {
+            let title = key == .app ? "Dùng file \(typed)" : "Tạo \"\(typed)\""
+            rows.insert(TokenField.Row(id: Self.new, title: title, symbol: "plus"), at: min(rows.count, 1))
+        }
+        return rows
     }
 
     var body: some View {
@@ -30,16 +40,14 @@ struct ChoiceField: View {
             chips: selection.map { id in .init(id: id, title: choices.first { $0.id == id }?.title ?? id) },
             text: $text, rows: rows, visibleRows: visibleRows, focus: focus,
             accept: { id in
-                if multiple { selection.append(id) } else { selection = [id] }
-                text = ""
+                add(id == Self.new ? typed : id)
             },
             remove: { id in selection.removeAll { $0 == id } },
-            submit: {
-                let new = text.trimmingCharacters(in: .whitespaces)
-                if allowsNew, !new.isEmpty, !selection.contains(new) {
-                    if multiple { selection.append(new) } else { selection = [new] }
-                    text = ""
-                }
-            })
+            submit: { if allowsNew, !typed.isEmpty, !selection.contains(typed) { add(typed) } })
+    }
+
+    private func add(_ value: String) {
+        if multiple { selection.append(value) } else { selection = [value] }
+        text = ""
     }
 }

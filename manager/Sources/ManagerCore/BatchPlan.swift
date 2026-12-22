@@ -53,7 +53,7 @@ public struct BatchPlan: Sendable {
         guard let app = library.apps.first(where: { $0.id == spec.appID }) else { return }
         let devices = spec.deviceIDs.compactMap { id in library.devices.first { $0.id == id } }
         guard !devices.isEmpty else { return }
-        let count = min(max(spec.count, 1), Self.most)
+        let count = min(max(spec.count, 0), Self.most)
 
         var names = Set(library.instances.map(\.name.folded))
         let numbered = NamePattern.isNumbered(spec.pattern)
@@ -80,11 +80,19 @@ public struct BatchPlan: Sendable {
             rows.append(PlannedInstance(id: row, name: made, deviceID: device.id, issues: problems))
         }
 
-        if spec.count > Self.most {
+        if spec.count < 1 {
+            issues.append(Issue("count", .blocking, "Nhập số lượng từ 1 đến \(Self.most)"))
+        } else if spec.count > Self.most {
             issues.append(Issue("count", .blocking, "Mỗi lần tạo tối đa \(Self.most) instance"))
+        }
+        if let category = spec.category?.label(), category.unicodeScalars.count > Labels.longestCategory {
+            issues.append(Issue("category-long", .blocking, "Category dài quá \(Labels.longestCategory) ký tự"))
         }
         if spec.tags.count > Labels.mostTags {
             issues.append(Issue("tags", .blocking, "Mỗi instance có tối đa \(Labels.mostTags) tag"))
+        }
+        if spec.tags.contains(where: { $0.label().unicodeScalars.count > Labels.longestTag }) {
+            issues.append(Issue("tag-long", .blocking, "Tag dài quá \(Labels.longestTag) ký tự"))
         }
         if count > 1 && !numbered && rows.contains(where: { $0.issues.contains { $0.code == "name-taken" } }) {
             issues.append(Issue("pattern", .blocking, "Thêm {n} vào mẫu tên để các tên khác nhau"))
@@ -94,9 +102,10 @@ public struct BatchPlan: Sendable {
     /// The planned rows as `apksim instance create --json` takes them. Their identities are apksim's to make.
     public func requests(_ spec: BatchSpec, _ library: Library) -> [NewInstance] {
         guard let app = library.apps.first(where: { $0.id == spec.appID }) else { return [] }
+        let category = spec.category?.label(), tags = spec.tags.map { $0.label() }.filter { !$0.isEmpty }
         return rows.map {
             NewInstance(apk: app.apk, name: $0.name, device: $0.deviceID, locale: spec.region.locale,
-                        timezone: spec.region.timezone, category: spec.category, tags: spec.tags)
+                        timezone: spec.region.timezone, category: category == "" ? nil : category, tags: tags)
         }
     }
 }
@@ -116,6 +125,6 @@ public enum NamePattern {
                 let digits = String(number), width = match.2.flatMap { Int($0) } ?? 0
                 return String(repeating: "0", count: max(0, width - digits.count)) + digits
             }
-        }.split(separator: " ").joined(separator: " ")
+        }.printable().split(separator: " ").joined(separator: " ")
     }
 }

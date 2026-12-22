@@ -52,13 +52,15 @@ final class Store {
     @ObservationIgnored private var truth: [String: Instance] = [:]
     /// Commands on their way: the state to show until the row says it.
     @ObservationIgnored private var busy: [String: RunState] = [:]
-    @ObservationIgnored private var refusals: [String: Fault] = [:]
+    @ObservationIgnored private var refusals: [String: Refusal] = [:]
     @ObservationIgnored private var pending: [String: Labels] = [:]
     @ObservationIgnored private var saving: Set<String> = []
     @ObservationIgnored private var stopAfterStart: Set<String> = []
     @ObservationIgnored private var memory: [String: Int] = [:]
     @ObservationIgnored private var dataSize: [String: Double] = [:]
     @ObservationIgnored private var measuring: Set<String> = []
+    /// New sizes are about to be shown.
+    @ObservationIgnored private var sizesWait = false
     /// In the order they are shown, with the empty ones.
     @ObservationIgnored private var categories: [String] { didSet { save(categories, "categories") } }
     /// APKs somebody chose, newest first.
@@ -99,6 +101,8 @@ final class Store {
         switch heard {
         case .lost(let why):
             problem = "Mất kết nối với apksim, đang thử lại: \(why)"
+        case .unreadable(let why):
+            problem = "Có tin từ apksim không đọc được, trạng thái có thể đã cũ: \(why)"
         case .event(.snapshot(let rows)):
             problem = nil
             isReady = true
@@ -125,7 +129,7 @@ final class Store {
         for row in rows {
             let old = truth[row.id], new = Instance(row)
             truth[row.id] = new
-            if new.state != .stopped { refusals[row.id] = nil }
+            if new.state.isOpen { refusals[row.id] = nil }
             if !new.state.isOpen {
                 memory[row.id] = nil
                 stuck[row.id] = nil
@@ -149,8 +153,8 @@ final class Store {
             (i.state, i.fault) = (state, nil)
         } else if !i.state.isOpen, queue.waiting.contains(i.id) {
             (i.state, i.fault) = (.queued, nil)
-        } else if i.state == .stopped, let refusal = refusals[i.id] {
-            (i.state, i.fault) = (.failed, refusal)
+        } else if let refusal = refusals[i.id], refusal.covers(i) {
+            (i.state, i.fault) = (.failed, refusal.fault)
         }
         i.memoryMB = i.state.isOpen ? memory[i.id] ?? 0 : 0
         i.dataMB = dataSize[i.id] ?? 0
@@ -199,8 +203,13 @@ final class Store {
         Task {
             let size = await Task.detached(priority: .utility) { Files.size(i.data) }.value
             measuring.remove(i.id)
-            guard truth[i.id] != nil, dataSize[i.id] != size else { return }
+            guard truth[i.id] != nil, dataSize[i.id] ?? 0 != size else { return }
             dataSize[i.id] = size
+            // The first snapshot measures every closed one: the sizes that come together are shown together.
+            guard !sizesWait else { return }
+            sizesWait = true
+            try? await Task.sleep(for: .milliseconds(200))
+            sizesWait = false
             rebuild(Set())
         }
     }
@@ -329,7 +338,7 @@ final class Store {
     func rename(_ id: String, _ name: String) { edit([id], "Đổi tên") { labels in labels.name = name } }
 
     func setNote(_ id: String, _ note: String) {
-        let clean = note.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }
+        let clean = note.printable(lines: true).unicodeScalars
         edit([id], "Đổi ghi chú") { labels in labels.note = String(String.UnicodeScalarView(clean.prefix(Labels.longestNote))) }
     }
 
@@ -452,13 +461,13 @@ final class Store {
             && queue.starting.count + queue.running.count < queue.limits.running
         guard !ids.isEmpty else { return }
         for id in ids { busy[id] = .starting }
+        let opened = truth.compactMapValues(\.lastOpened)
         Task {
+            @MainActor func refuse(_ id: String, _ why: String) { refusals[id] = Refusal(why, opened: opened[id]) }
             do {
-                for outcome in try await backend.start(ids) where !outcome.ok {
-                    refusals[outcome.id] = .refused(outcome.error ?? "")
-                }
+                for outcome in try await backend.start(ids) where !outcome.ok { refuse(outcome.id, outcome.error ?? "") }
             } catch {
-                for id in ids { refusals[id] = .refused(error.localizedDescription) }
+                for id in ids { refuse(id, error.localizedDescription) }
             }
             await reload(ids)
             let unwanted = stopAfterStart.intersection(ids)

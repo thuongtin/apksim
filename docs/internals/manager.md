@@ -14,13 +14,18 @@ opens again. What the app keeps for itself is in its preferences: empty categori
 - `ApksimManager` is the window. The table is an `NSTableView` and the grid an `NSCollectionView`, for 1,000 rows.
 - **An instance with a proxy does not open**, here or in `scripts/instance.py`: apksim has no `--proxy`, and it would
   use the Mac's own connection. The day `--proxy` exists, both change together.
+- A command's answer is laid over the rows the events bring: a refusal stays on a closed row until it opens or fails by
+  itself (`Refusal`), a row that cannot be decoded is shown as broken, and a line that cannot is said in the window.
+- What is typed or pasted is cleaned as `instance.py` wants it before it is sent (`printable`), and what is too long
+  blocks the batch form.
+- Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
 - Cloning, snapshots, assigning a proxy: shown off, marked as not supported.
 
 **Checking it.** `--demo` fills it with made-up instances and starts nothing (its preferences are separate).
 `--behind` opens it under every other window, `--keys PIPE` takes keys from a named pipe (`KeyDriver.swift`) and `--bench`
 prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
 measures memory, CPU and first frames of N instances. `.github/workflows/manager.yml` runs the tests and the build when
-`manager/` changes; ci.yml starts no Mac runner for it.
+`manager/` or `scripts/instance.py` changes; ci.yml starts no Mac runner for it.
 
 Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
 together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and

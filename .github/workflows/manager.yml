@@ -1,12 +1,12 @@
-# Builds and tests the instance manager (manager/, a Swift package) when it changes. Not a required check: a workflow
-# with a path filter never reports on the pull requests it skips.
+# Builds and tests the instance manager (manager/, a Swift package) when it or the command it runs changes. Not a
+# required check: a workflow with a path filter never reports on the pull requests it skips.
 name: manager
 on:
   push:
     branches: [main]
-    paths: ['manager/**', '.github/workflows/manager.yml']
+    paths: ['manager/**', 'scripts/instance.py', '.github/workflows/manager.yml']
   pull_request:
-    paths: ['manager/**', '.github/workflows/manager.yml']
+    paths: ['manager/**', 'scripts/instance.py', '.github/workflows/manager.yml']
 
 concurrency:
   group: manager-${{ github.event_name }}-${{ github.ref }}

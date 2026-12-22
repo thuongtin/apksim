@@ -130,6 +130,17 @@ enum BatchAction: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Command-Delete and Command-Period pressed in a text field are the field's: there they delete to the start of the
+    /// line and cancel. A click on the menu, or Return in it, is not.
+    @MainActor private var belongsToText: Bool {
+        let (event, window) = KeyDriver.pressed ?? (NSApp.currentEvent, NSApp.keyWindow)
+        guard self == .delete || self == .stop, let event, event.type == .keyDown, event.modifierFlags.contains(.command),
+              let text = window?.firstResponder as? NSTextView else { return false }
+        text.doCommand(by: self == .delete ? #selector(NSResponder.deleteToBeginningOfLine(_:))
+                                           : #selector(NSResponder.cancelOperation(_:)))
+        return true
+    }
+
     @MainActor func applies(to list: [Instance]) -> Bool {
         switch self {
         case .start: list.contains(where: \.canOpen)
@@ -142,6 +153,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
     }
 
     @MainActor func run(_ ids: Set<String>, _ store: Store, _ interface: Interface) {
+        guard !belongsToText else { return }
         guard applies(to: store.library.instances.filter { ids.contains($0.id) }) else { return }
         switch self {
         case .start: store.start(ids)

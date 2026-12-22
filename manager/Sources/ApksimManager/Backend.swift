@@ -20,6 +20,8 @@ import ManagerCore
 enum Heard: Sendable {
     case event(Event)
     case lost(String)
+    /// apksim said something this app cannot read, so what is shown may be old.
+    case unreadable(String)
 }
 
 struct Refused: Error, LocalizedError {
@@ -80,7 +82,11 @@ struct Refused: Error, LocalizedError {
             while true {
                 do {
                     let why = try Child.lines(launcher, ["instance", "events", "--stats", "3"]) { line in
-                        if let event = try? JSONDecoder().decode(Event.self, from: line) { say(.event(event)) }
+                        do {
+                            say(.event(try JSONDecoder().decode(Event.self, from: line)))
+                        } catch {
+                            say(.unreadable("\(error)"))
+                        }
                     }
                     say(.lost(why))
                 } catch {

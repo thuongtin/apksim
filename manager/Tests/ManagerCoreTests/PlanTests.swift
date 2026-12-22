@@ -34,6 +34,12 @@ import Testing
         #expect(!String(decoding: bare, as: UTF8.self).contains("locale"))  // apksim's own default
     }
 
+    @Test func whatIsPastedIsMadePrintable() {
+        let s = spec { ($0.count, $0.pattern, $0.category, $0.tags) = (1, "a\u{A0}\u{FEFF}b", "\u{200B}", ["x\u{2028}y", "\u{200B}"]) }
+        let made = BatchPlan(s, Fixture.library).requests(s, Fixture.library)[0]
+        #expect((made.name, made.category, made.tags) == ("a b", nil, ["x y"]))
+    }
+
     @Test func namePatterns() {
         func fill(_ p: String) -> String { NamePattern.fill(p, app: "A", device: "D", number: 7) }
         #expect(fill("{app}-{n:03} {device}") == "A-007 D")
@@ -55,7 +61,11 @@ import Testing
         #expect(codes(BatchPlan(spec { $0.count = 201 }, Fixture.library)) == ["count"])
         #expect(codes(BatchPlan(spec { $0.pattern = String(repeating: "x", count: 121) + "{n}" }, Fixture.library)) == ["name-long"])
         #expect(codes(BatchPlan(spec { $0.tags = (0..<33).map(String.init) }, Fixture.library)) == ["tags"])
+        #expect(codes(BatchPlan(spec { $0.category = String(repeating: "x", count: 61) }, Fixture.library)) == ["category-long"])
+        #expect(codes(BatchPlan(spec { $0.tags = [String(repeating: "x", count: 41)] }, Fixture.library)) == ["tag-long"])
         #expect(BatchPlan(BatchSpec(), Fixture.library).rows.isEmpty)
+        let none = BatchPlan(spec { $0.count = 0 }, Fixture.library)  // an empty number
+        #expect(none.rows.isEmpty && !none.canCreate && codes(none) == ["count"])
     }
 }
 
