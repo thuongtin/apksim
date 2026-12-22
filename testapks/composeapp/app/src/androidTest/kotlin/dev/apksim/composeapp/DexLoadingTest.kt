@@ -2,6 +2,7 @@ package dev.apksim.composeapp
 
 import android.os.Build
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dalvik.system.DelegateLastClassLoader
@@ -810,6 +811,19 @@ class DexLoadingTest {
     load(natives, File(libraries, "libonloadgrand.so").path, "loadFile")
     load(natives, File(libraries, "libpluginfixture.so").path, "loadFile")
     assertPluginNatives(natives)
+  }
+
+  @Test
+  fun aLibraryOpenedFromADescriptorFindsThoseBesideItsCaller() {
+    val libraries = pluginLibraries("libs5")
+    File(libraries, "libonloadgrand.so").copyTo(File(libraries, "libbeside.so"))
+    val natives = native(DexClassLoader(pluginApk().path, null, libraries.path, host))
+    load(natives, "onloadgrand")
+    val through = natives.getMethod("depOpensThrough", Int::class.javaPrimitiveType, String::class.java)
+    ParcelFileDescriptor.open(File(libraries, "libpluginfixture.so"), ParcelFileDescriptor.MODE_READ_ONLY).use {
+      assertNull(through.invoke(null, it.fd, "libbeside.so"))
+      assertNotNull(through.invoke(null, it.fd, "libnosuch.so"))
+    }
   }
 
   @Test

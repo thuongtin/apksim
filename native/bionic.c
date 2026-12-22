@@ -1915,6 +1915,7 @@ static const Entry table[] = {
     E("__gnu_strerror_r", s_gnu_strerror_r), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
     E("__cxa_finalize", s_cxa_finalize), E("__cxa_atexit", s_cxa_atexit), E("__cxa_thread_atexit_impl", s_cxa_thread_atexit),
     E("dladdr", s_dladdr), E("dl_iterate_phdr", s_dl_iterate_phdr),
+    E("__loader_dladdr", s_dladdr), E("__loader_dl_iterate_phdr", s_dl_iterate_phdr),
 };
 
 void *bionic_lookup(const char *name) {

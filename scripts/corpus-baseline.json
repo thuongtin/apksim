@@ -366,12 +366,8 @@
     "link no-such-method org.nift4.mediastorecompat.MediaStoreCompat$$ExternalSyntheticApiModelOutline7.m(Landroid/content/ContentResolver;Ljava/lang/String;)V invokestatic android/provider/MediaStore.trashFile(Landroid/content/ContentResolver;Ljava/lang/String;)Ljava/lang/String;"
    ],
    "imports": {
-    "darwin": {
-     "libhificore.so": ["android_dlopen_ext"]
-    },
-    "linux": {
-     "libhificore.so": ["android_dlopen_ext"]
-    }
+    "darwin": {},
+    "linux": {}
    },
    "sha256": "fe36158a4ba3829f74aa43c50f3048c26f0a9e15635460b9d823cf01dbff034c",
    "unreadable": []

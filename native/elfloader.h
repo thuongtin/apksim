@@ -33,6 +33,8 @@ typedef struct Module {
   uint64_t space;
   char *dir;  // the folder it came from, where what it needs is looked for first; NULL for the app's
   uint64_t file_dev, file_ino;
+  int64_t file_offset;  // where it begins there, when another file holds it (android_dlopen_ext)
+  int copy;  // android_dlopen_ext loaded it although its file or its name was loaded: its opener's only, by the handle
   uintptr_t base;
   size_t size;
   const void *symtab;
@@ -77,6 +79,11 @@ extern uintptr_t elf_arena_lo, elf_arena_hi;
 Module *elf_load(const char *path, char *err, size_t errlen);
 // For a class loader of the app's own making (space, not 0): its libraries are told apart by file, not by name alone.
 Module *elf_load_for(uint64_t space, const char *path, char *err, size_t errlen);
+// android_dlopen_ext's: from the open descriptor fd, OFFSET into it, with PATH only its name (or from PATH: fd -1).
+// again: one more copy, though it is loaded already. loaded_only: RTLD_NOLOAD. dir: where its neighbours are when PATH
+// has no folder.
+typedef struct { int fd; int64_t offset; int again, loaded_only; const char *dir; } ElfFile;
+Module *elf_load_file(uint64_t space, const char *path, const ElfFile *from, char *err, size_t errlen);
 void elf_set_search_dir(const char *dir);
 #ifdef __APPLE__
 void elf_set_move_shared_data(int on);  // --move-shared-data

@@ -4,11 +4,13 @@
 // landed on whatever the caller kept next to it. Also the variadic functions (Android passes their arguments in
 // registers, macOS on the stack) and dlopen's failures. A device passes all of it. NativeLoaderTest runs it.
 #define _GNU_SOURCE
+#include <android/dlext.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <link.h>
 #include <linux/futex.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -484,6 +486,101 @@ static const char *check_dlopen(const char *dir) {
   return "ok";
 }
 
+// android_dlopen_ext as bionic's (superpack opens its archives with it, a loader of compressed libraries gives it a
+// descriptor), and the linker's entrances with a caller's address that crash reporters look up in libdl.so. DIR/ext has
+// libonloadext.so, whose onload_ext is 13, in a file of its own and 4096 bytes into another.
+static int ext_value(void *library) {
+  int (*f)(void) = library ? (int (*)(void))dlsym(library, "onload_ext") : NULL;
+  return f ? f() : -1;
+}
+static int count_library(struct dl_phdr_info *info, size_t size, void *n) { return ++*(int *)n, 0; }
+static const char *check_dlopen_ext(const char *dir) {
+  char path[600], holder[600];
+  snprintf(path, sizeof path, "%s/ext/libext.so", dir);
+  snprintf(holder, sizeof holder, "%s/ext/holder", dir);
+  dlerror();
+  void *self = android_dlopen_ext("libloaderfixture.so", RTLD_NOW, NULL);
+  if (!self || self != dlopen("libloaderfixture.so", RTLD_NOW)) FAIL("without info it is not dlopen: %s", dlerror());
+  android_dlextinfo info = {.flags = 0};
+  if (android_dlopen_ext("libloaderfixture.so", RTLD_NOW, &info) != self) FAIL("with no flags it is not dlopen: %s", dlerror());
+  if (android_dlopen_ext("libdoesnotexist.so", RTLD_NOW, NULL)) FAIL("a library that is not there gave a handle");
+  const char *why = dlerror();
+  if (!why || !strstr(why, "libdoesnotexist.so")) FAIL("dlerror for a library that is not there: %s", why ? why : "NULL");
+
+  info = (android_dlextinfo){.flags = ANDROID_DLEXT_USE_LIBRARY_FD, .library_fd = open(path, O_RDONLY | O_CLOEXEC)};
+  void *by_fd = android_dlopen_ext("libextdescriptor.so", RTLD_NOW, &info);
+  if (ext_value(by_fd) != 13) FAIL("from a descriptor: %s", dlerror());
+  if (fcntl(info.library_fd, F_GETFD) < 0) FAIL("the caller's descriptor was closed");
+  close(info.library_fd);
+  info = (android_dlextinfo){.flags = ANDROID_DLEXT_USE_LIBRARY_FD | ANDROID_DLEXT_USE_LIBRARY_FD_OFFSET, .library_fd = open(holder, O_RDONLY | O_CLOEXEC), .library_fd_offset = 4096};
+  void *inside = android_dlopen_ext("libextinside.so", RTLD_NOW, &info);
+  if (ext_value(inside) != 13) FAIL("from the middle of a file: %s", dlerror());
+  if (dlsym(inside, "onload_ext") == dlsym(by_fd, "onload_ext")) FAIL("two files are one library");
+  // A path given with a descriptor is only a name: which library it is, the file and the offset say.
+  if (android_dlopen_ext("/none/libsame.so", RTLD_NOW, &info) != inside) FAIL("the same place in a file is loaded twice");
+  int whole = open(path, O_RDONLY | O_CLOEXEC);
+  android_dlextinfo other = {.flags = ANDROID_DLEXT_USE_LIBRARY_FD, .library_fd = whole};
+  if (android_dlopen_ext("/none/libsame.so", RTLD_NOW | RTLD_NOLOAD, &other) != by_fd) FAIL("one name for two files gave the first: %s", dlerror());
+  other.flags |= ANDROID_DLEXT_FORCE_LOAD;
+  if (android_dlopen_ext("/none/libsame.so", RTLD_NOW | RTLD_NOLOAD, &other) || !(why = dlerror()) || !strstr(why, "RTLD_NOLOAD")) FAIL("RTLD_NOLOAD loaded: %s", why ? why : "NULL");
+  close(whole);
+  if (dlopen("libonloadext.so", RTLD_NOW) != by_fd) FAIL("it is not found by its own name: %s", dlerror());
+  other = (android_dlextinfo){.flags = ANDROID_DLEXT_USE_LIBRARY_FD, .library_fd = -1};
+  if (android_dlopen_ext("libloaderfixture2.so", RTLD_NOW, &other) || !(why = dlerror()) || !strstr(why, "fd -1")) FAIL("no descriptor: %s", why ? why : "NULL");
+  info.library_fd_offset = 0;
+  if (android_dlopen_ext("libextnoelf.so", RTLD_NOW, &info) || !dlerror()) FAIL("what is no library gave a handle");
+  info.library_fd_offset = 100;
+  if (android_dlopen_ext("libextodd.so", RTLD_NOW, &info) || !(why = dlerror()) || !strstr(why, "page-aligned")) FAIL("an odd offset: %s", why ? why : "NULL");
+  close(info.library_fd);
+
+  void *first = dlopen(path, RTLD_NOW);
+  info = (android_dlextinfo){.flags = ANDROID_DLEXT_FORCE_LOAD};
+  void *again = android_dlopen_ext(path, RTLD_NOW, &info);
+  if (ext_value(first) != 13 || ext_value(again) != 13) FAIL("a second copy: %s", dlerror());
+  if (dlsym(first, "onload_ext") == dlsym(again, "onload_ext")) FAIL("FORCE_LOAD gave the copy that was loaded");
+  if (first != by_fd || dlopen(path, RTLD_NOW) != first || dlopen("libonloadext.so", RTLD_NOW) != first) FAIL("the second copy took the first one's name");
+  // Nor its functions: a search of all libraries finds the first one's (on a device it finds none), and so does a library
+  // that needs it, loaded after the copy, for its imports and with RTLD_NEXT. A copy itself finds its own.
+  void *of_first = dlsym(first, "onload_ext"), *any = dlsym(RTLD_DEFAULT, "onload_ext");
+  dlerror();
+  if (any && any != of_first) FAIL("RTLD_DEFAULT found the second copy's");
+  void *(*own)(void) = (void *(*)(void))dlsym(again, "onload_ext_default");
+  if (!own || own() != dlsym(again, "onload_ext")) FAIL("the second copy does not find its own function");
+  void *user = dlopen("libonloadextuser.so", RTLD_NOW);
+  void *(*import)(void) = user ? (void *(*)(void))dlsym(user, "onload_ext_import") : NULL;
+  void *(*next)(void) = user ? (void *(*)(void))dlsym(user, "onload_ext_next") : NULL;
+  if (!import || !next) FAIL("libonloadextuser.so: %s", dlerror());
+  if (import() != of_first) FAIL("a library loaded later took the second copy's function");
+  if (!android_dlopen_ext(path, RTLD_NOW, &info)) FAIL("a third copy: %s", dlerror());
+  if (next() != of_first) FAIL("RTLD_NEXT found the third copy's");
+
+  info = (android_dlextinfo){.flags = 0x100000};
+  if (android_dlopen_ext(path, RTLD_NOW, &info) || !(why = dlerror()) || !strstr(why, "invalid extended flags")) FAIL("an unknown flag: %s", why ? why : "NULL");
+  info = (android_dlextinfo){.flags = ANDROID_DLEXT_USE_LIBRARY_FD_OFFSET};
+  if (android_dlopen_ext(path, RTLD_NOW, &info) || !(why = dlerror()) || !strstr(why, "invalid extended flag combination")) FAIL("an offset with no descriptor: %s", why ? why : "NULL");
+
+  void *libdl = dlopen("libdl.so", RTLD_NOW);
+  void *(*loader_dlopen)(const char *, int, const void *) = (void *(*)(const char *, int, const void *))dlsym(libdl, "__loader_dlopen");
+  void *(*loader_open_ext)(const char *, int, const android_dlextinfo *, const void *) =
+      (void *(*)(const char *, int, const android_dlextinfo *, const void *))dlsym(libdl, "__loader_android_dlopen_ext");
+  void *(*loader_dlsym)(void *, const char *, const void *) = (void *(*)(void *, const char *, const void *))dlsym(libdl, "__loader_dlsym");
+  int (*loader_dladdr)(const void *, Dl_info *) = (int (*)(const void *, Dl_info *))dlsym(libdl, "__loader_dladdr");
+  char *(*loader_dlerror)(void) = (char *(*)(void))dlsym(libdl, "__loader_dlerror");
+  int (*loader_iterate)(int (*)(struct dl_phdr_info *, size_t, void *), void *) =
+      (int (*)(int (*)(struct dl_phdr_info *, size_t, void *), void *))dlsym(libdl, "__loader_dl_iterate_phdr");
+  if (!loader_dlopen || !loader_open_ext || !loader_dlsym || !loader_dladdr || !loader_dlerror || !loader_iterate) FAIL("libdl.so lacks an entrance: %s", dlerror());
+  const void *here = (const void *)check_dlopen_ext;
+  if (loader_dlopen("libloaderfixture.so", RTLD_NOW, here) != self || loader_open_ext("libloaderfixture.so", RTLD_NOW, NULL, here) != self) FAIL("__loader_dlopen: %s", dlerror());
+  if (loader_dlsym(by_fd, "onload_ext", here) != dlsym(by_fd, "onload_ext")) FAIL("__loader_dlsym");
+  if (loader_dlopen("libdoesnotexist.so", RTLD_NOW, here) || !loader_dlerror()) FAIL("__loader_dlopen of no library");
+  Dl_info where;
+  int libraries = 0;
+  if (!loader_dladdr(here, &where) || !where.dli_fname || !strstr(where.dli_fname, "loaderfixture")) FAIL("__loader_dladdr");
+  loader_iterate(count_library, &libraries);
+  if (libraries < 2) FAIL("__loader_dl_iterate_phdr saw %d libraries", libraries);
+  return "ok";
+}
+
 // Whether a probe for a system library apksim has nothing of finds it (a device has these).
 static const char *probe_unimplemented(void) {
   static const char *libs[] = {"libvulkan.so", "libaaudio.so", "libOpenSLES.so", "libneuralnetworks.so", "/system/lib64/libvulkan.so"};
@@ -680,6 +777,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "ownMemory")    ? check_own_memory()
                   : !strcmp(name, "walk")         ? check_walk(dir)
                   : !strcmp(name, "dlopen")       ? check_dlopen(dir)
+                  : !strcmp(name, "dlopenExt")    ? check_dlopen_ext(dir)
                   : !strcmp(name, "unimplemented") ? probe_unimplemented()
                   : !strcmp(name, "deviceFiles")  ? check_device_files()
                   : !strcmp(name, "asyncRuntime") ? check_async_runtime()

@@ -36,6 +36,7 @@
 #define DT_RELA 7
 #define DT_RELASZ 8
 #define DT_INIT 12
+#define DT_SONAME 14
 #define DT_JMPREL 23
 #define DT_INIT_ARRAY 25
 #define DT_INIT_ARRAYSZ 27
@@ -177,7 +178,7 @@ void *elf_find(Module *m, const char *name) { return lookup_in(m, name); }
 
 void *elf_find_global(const char *name) {
   for (Module *m = modules; m; m = m->next) {
-    if (m->space) continue;  // a plugin's library never answers for the app's
+    if (m->space || m->copy) continue;  // a plugin's library never answers for the app's, nor a second copy for the first
     void *p = lookup_in(m, name);
     if (p) return p;
   }
@@ -188,11 +189,20 @@ void *elf_find_global(const char *name) {
 // with no Module (system ones) are left out: the shim has their symbols. At most GROUP_MAX: a group past that (no
 // app comes near it) is cut short, and a symbol only its tail defines falls through to the shim and host libraries.
 enum { GROUP_MAX = 256 };
+// The first one loaded of that name: a second copy (android_dlopen_ext) is its opener's only.
 static Module *loaded_in(uint64_t space, const char *basename) {
+  Module *first = NULL;
   for (Module *m = modules; m; m = m->next) {
-    if (m->space == space && !strcmp(m->name, basename)) return m;
+    if (m->space == space && !strcmp(m->name, basename)) first = m;
   }
-  return NULL;
+  return first;
+}
+static Module *loaded_file(uint64_t space, const struct stat *file, int64_t offset) {
+  Module *first = NULL;
+  for (Module *m = modules; m; m = m->next) {
+    if (m->space == space && m->file_dev == (uint64_t)file->st_dev && m->file_ino == (uint64_t)file->st_ino && m->file_offset == offset) first = m;
+  }
+  return first;
 }
 
 // The library a DT_NEEDED name of m's means: its own loader's, else the app's.
@@ -255,7 +265,7 @@ void *elf_find_next(const void *caller, const char *name) {
   if (self) {
     Module *group[GROUP_MAX];
     for (Module *m = modules; m && m != self; m = m->next) {
-      if (m->space != self->space) continue;
+      if (m->space != self->space || m->copy) continue;
       void *q = lookup_in(m, name);
       if (!q) continue;
       int n = local_group(m, group, GROUP_MAX), needs_caller = 0;
@@ -280,7 +290,7 @@ Module *elf_module_for(const void *addr) {
 }
 
 void *elf_find_visible(Module *from, const char *name) {
-  if (from && from->space) {
+  if (from && (from->space || from->copy)) {
     void *p = elf_find_in_group(from, name);
     if (p) return p;
   }
@@ -1041,11 +1051,52 @@ void elf_set_search_dir(const char *dir) { strlcpy(search_dir, dir, sizeof searc
 
 Module *elf_loaded(const char *basename) { return loaded_in(0, basename); }
 
-static Module *load_in(uint64_t space, const char *path, char *err, size_t errlen);
+static Module *load_in(uint64_t space, const char *path, const ElfFile *from, char *err, size_t errlen);
 
-Module *elf_load(const char *path, char *err, size_t errlen) { return load_in(0, path, err, errlen); }
+Module *elf_load(const char *path, char *err, size_t errlen) { return load_in(0, path, NULL, err, errlen); }
 
-Module *elf_load_for(uint64_t space, const char *path, char *err, size_t errlen) { return load_in(space, path, err, errlen); }
+Module *elf_load_for(uint64_t space, const char *path, char *err, size_t errlen) { return load_in(space, path, NULL, err, errlen); }
+
+Module *elf_load_file(uint64_t space, const char *path, const ElfFile *from, char *err, size_t errlen) { return load_in(space, path, from, err, errlen); }
+
+// A descriptor of the ELF file OFFSET into fd (an APK's entry), alone: a copy, as the host's pages may be larger than the
+// alignment it has there. -1 and errno.
+static int copy_out(int fd, int64_t offset) {
+  struct stat st;
+  uint8_t head[64];
+  Phdr ph;
+  if (fstat(fd, &st)) return -1;
+  if (offset >= st.st_size || pread(fd, head, sizeof head, offset) != sizeof head || memcmp(head, "\177ELF", 4)) return errno = ENOEXEC, -1;
+  // The section headers end a linked file, but not one a tool changed later; without any, up to the end of what holds it.
+  uint64_t size = *(uint64_t *)(head + 40), left = (uint64_t)(st.st_size - offset);
+  size = size ? size + (uint64_t)*(uint16_t *)(head + 58) * *(uint16_t *)(head + 60) : left;
+  for (int i = 0; i < *(uint16_t *)(head + 56); i++) {
+    if (pread(fd, &ph, sizeof ph, offset + (int64_t)(*(uint64_t *)(head + 32) + (uint64_t)i * sizeof ph)) != sizeof ph) return errno = ENOEXEC, -1;
+    if (ph.type == PT_LOAD && ph.offset + ph.filesz > left) return errno = ENOEXEC, -1;
+    if (ph.type == PT_LOAD && ph.offset + ph.filesz > size) size = ph.offset + ph.filesz;
+  }
+  if (size > left) size = left;
+  char name[1100];
+  const char *dir = getenv("APKSIM_SCRATCH");  // the one folder a beamed instance may write to
+  if (!dir || !*dir) dir = getenv("TMPDIR");
+  snprintf(name, sizeof name, "%s/apksim-library-XXXXXX", dir && *dir ? dir : "/tmp");
+  int out = mkstemp(name);
+  if (out < 0) return -1;
+  unlink(name);
+  static const size_t step = 1 << 20;
+  uint8_t *buf = malloc(step);
+  for (uint64_t at = 0; at < size;) {
+    ssize_t n = pread(fd, buf, size - at < step ? (size_t)(size - at) : step, offset + (int64_t)at);
+    if (n <= 0 || write(out, buf, (size_t)n) != n) {
+      free(buf);
+      close(out);
+      return errno = EIO, -1;
+    }
+    at += (uint64_t)n;
+  }
+  free(buf);
+  return out;
+}
 
 static void free_module(Module *m) {
   free(m->dir);
@@ -1053,29 +1104,31 @@ static void free_module(Module *m) {
   free(m);
 }
 
-static Module *load_in(uint64_t space, const char *path, char *err, size_t errlen) {
+static Module *load_in(uint64_t space, const char *path, const ElfFile *from, char *err, size_t errlen) {
   pthread_mutex_lock(&load_lock);
   Module *result = NULL;
   const char *base_name = strrchr(path, '/');
   base_name = base_name ? base_name + 1 : path;
-  struct stat st;
-  if (!space) {
-    if ((result = elf_loaded(base_name))) goto done;
-  } else if (!stat(path, &st)) {
-    for (Module *m = modules; m; m = m->next) {
-      if (m->space == space && m->file_dev == (uint64_t)st.st_dev && m->file_ino == (uint64_t)st.st_ino) {
-        result = m;
-        goto done;
-      }
-    }
+  struct stat st, named;
+  int given = from && from->fd >= 0;
+  int64_t offset = given ? from->offset : 0;
+  int found = given ? !fstat(from->fd, &named) : !stat(path, &named);
+  // As bionic: a plain name is one loaded already, else the file decides. The app's own are also known by a path's last
+  // part, as they are not where a device keeps them.
+  if ((given ? base_name == path : !space && !from) && (result = loaded_in(space, base_name))) goto done;
+  if (found && !(from && from->again) && (result = loaded_file(space, &named, offset))) goto done;
+  if (from && from->loaded_only) {
+    snprintf(err, errlen, "library \"%s\" wasn't loaded and RTLD_NOLOAD prevented it", path);
+    goto done;
   }
   if (init_arena()) {
     snprintf(err, errlen, "cannot reserve address space");
     goto done;
   }
-  int fd = open(path, O_RDONLY);
+  int fd = !given ? open(path, O_RDONLY) : offset ? copy_out(from->fd, offset) : dup(from->fd);
   if (fd < 0) {
-    if (errno == ENOENT) snprintf(err, errlen, APK_ENTRY " is not in the APK", base_name);
+    if (given) snprintf(err, errlen, "library \"%s\" cannot be read from descriptor %d at %lld: %s", path, from->fd, (long long)offset, strerror(errno));
+    else if (errno == ENOENT) snprintf(err, errlen, APK_ENTRY " is not in the APK", base_name);
     else snprintf(err, errlen, APK_ENTRY " cannot be opened: %s", base_name, strerror(errno));
     goto done;
   }
@@ -1171,9 +1224,11 @@ static Module *load_in(uint64_t space, const char *path, char *err, size_t errle
   Module *m = calloc(1, sizeof(Module));
   strlcpy(m->name, base_name, sizeof m->name);
   m->space = space;
-  if (space) m->dir = strndup(path, base_name > path ? (size_t)(base_name - path - 1) : 0);
-  m->file_dev = (uint64_t)st.st_dev;
-  m->file_ino = (uint64_t)st.st_ino;
+  // (A descriptor's PATH is no place its libraries are in either: they are the caller's.)
+  if (space) m->dir = (given || base_name == path) && from && from->dir ? strdup(from->dir) : strndup(path, base_name > path ? (size_t)(base_name - path - 1) : 0);
+  m->file_dev = (uint64_t)(offset ? named : st).st_dev;
+  m->file_ino = (uint64_t)(offset ? named : st).st_ino;
+  m->file_offset = offset;
   m->base = base;
   m->size = total;
 #ifdef __APPLE__
@@ -1288,6 +1343,15 @@ static Module *load_in(uint64_t space, const char *path, char *err, size_t errle
       m->tls_memsz = ph[i].memsz;
     }
   }
+  // From a descriptor PATH says little (/proc/self/fd/57), and a second copy must not take the name of the first: others
+  // need it by the name it gives itself.
+  for (const uint64_t *e = d; from && e[0] != DT_NULL; e += 2) {
+    if (e[0] == DT_SONAME) strlcpy(m->name, m->strtab + e[1], sizeof m->name);
+  }
+  if (from) {
+    base_name = m->name;  // for the messages below too
+    m->copy = loaded_file(space, &named, offset) || loaded_in(space, m->name);
+  }
   // Dependencies first: their symbols must be visible to our relocations.
   for (const uint64_t *e = d; e[0] != DT_NULL; e += 2) {
     if (e[0] != DT_NEEDED) continue;
@@ -1312,7 +1376,7 @@ static Module *load_in(uint64_t space, const char *path, char *err, size_t errle
         if (loaded_in(space, dep)) continue;
         snprintf(dep_path, sizeof dep_path, "%s/%s", m->dir, dep);
         if (!access(dep_path, F_OK)) {
-          if (load_in(space, dep_path, err, errlen)) continue;
+          if (load_in(space, dep_path, NULL, err, errlen)) continue;
           goto dep_failed;
         }
       }
@@ -1338,7 +1402,7 @@ static Module *load_in(uint64_t space, const char *path, char *err, size_t errle
     if (dir && snprintf(path, sizeof path, "%s/elf-modules", dir) < (int)sizeof path) {
       int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
       if (fd >= 0) {
-        int n = snprintf(line, sizeof line, "0x%lx 0x%lx " APK_ENTRY "\n", (unsigned long)base, (unsigned long)total, base_name);
+        int n = snprintf(line, sizeof line, "0x%lx 0x%lx " APK_ENTRY "\n", (unsigned long)base, (unsigned long)total, m->name);
         if (n > 0 && n < (int)sizeof line) (void)!write(fd, line, n);
         close(fd);
       }
@@ -1435,7 +1499,14 @@ static Module *load_in(uint64_t space, const char *path, char *err, size_t errle
       }
     }
   }
+#ifdef __APPLE__
   munmap(file, st.st_size);
+#else
+  // One page of the file stays mapped (it was copied here, not mapped): the number of a deleted file that nothing holds
+  // is given to a new one, which loaded_file would take for this library. APFS gives none twice.
+  if (offset) munmap(file, st.st_size), mmap(NULL, page, PROT_NONE, MAP_PRIVATE, from->fd, 0);
+  else if ((size_t)st.st_size > page) munmap(file + page, st.st_size - page);
+#endif
 
   if (init) ((void (*)(int, char **, char **))(base + init))(0, NULL, NULL);
   if (inita) {

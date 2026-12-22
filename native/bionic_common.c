@@ -348,13 +348,23 @@ static char all_libraries, system_library;
 #define A_RTLD_NOLOAD 4
 #define A_RTLD_NEXT ((void *)-1L)  // LP64 bionic: RTLD_DEFAULT is 0 and RTLD_NEXT -1, whatever the host's are
 
-static void *s_dlopen(const char *name, int flags) {
+// file: a library's file that is open already (android_dlopen_ext), or NULL.
+static void *open_library(const char *name, int flags, const ElfFile *file, const void *from) {
   if (!name) return &all_libraries;
   const char *base = strrchr(name, '/');
   base = base ? base + 1 : name;
   Module *m;
   // From a library of a class loader the app made (a plugin's): the file it names, or its neighbour, before the app's.
-  Module *caller = elf_module_for(__builtin_return_address(0));
+  Module *caller = elf_module_for(from);
+  // A file of its own; for a second copy by a plain name bionic too finds the loaded one first.
+  if (file && (file->fd >= 0 || (base != name && !access(name, F_OK)))) {
+    char why[400] = "";
+    ElfFile asked = *file;
+    asked.loaded_only = (flags & A_RTLD_NOLOAD) != 0;
+    asked.dir = caller ? caller->dir : NULL;
+    if ((m = elf_load_file(caller ? caller->space : 0, name, &asked, why, sizeof why))) return m;
+    return DL_FAIL("dlopen failed: %s", why);
+  }
   if (caller && caller->space && elf_system_lib(base) != ELF_SYSTEM) {
     char own[1200], why[400] = "";
     if (base != name) strlcpy(own, name, sizeof own);
@@ -389,6 +399,45 @@ static void *s_dlopen(const char *name, int flags) {
   return DL_FAIL("dlopen failed: %s", err);
 }
 
+static void *s_dlopen(const char *name, int flags) { return open_library(name, flags, NULL, __builtin_return_address(0)); }
+
+// android_dlextinfo and its flags (android/dlext.h).
+typedef struct {
+  uint64_t flags;
+  void *reserved_addr;
+  size_t reserved_size;
+  int relro_fd, library_fd;
+  int64_t library_fd_offset;
+  void *library_namespace;
+} DlExtInfo;
+enum { EXT_RESERVED = 0x1, EXT_LIBRARY_FD = 0x10, EXT_FD_OFFSET = 0x20, EXT_FORCE_LOAD = 0x40, EXT_NAMESPACE = 0x200, EXT_VALID = 0x67f };
+
+// Without info it is dlopen. Its own file or a second copy of a library is loaded as asked. The address hint and the
+// shared RELRO only save memory, and are left; a namespace can only be one that an app cannot get here.
+static void *open_ext(const char *name, int flags, const DlExtInfo *info, const void *caller) {
+  if (!info || !name) return open_library(name, flags, NULL, caller);
+  uint64_t f = info->flags;
+  if (f & ~(uint64_t)EXT_VALID) return DL_FAIL("dlopen failed: invalid extended flags to android_dlopen_ext: 0x%llx", (unsigned long long)f);
+  if ((f & EXT_FD_OFFSET) && !(f & EXT_LIBRARY_FD)) {
+    return DL_FAIL("dlopen failed: invalid extended flag combination (ANDROID_DLEXT_USE_LIBRARY_FD_OFFSET without ANDROID_DLEXT_USE_LIBRARY_FD): 0x%llx", (unsigned long long)f);
+  }
+  if ((f & EXT_NAMESPACE) && !info->library_namespace) return DL_FAIL("dlopen failed: ANDROID_DLEXT_USE_NAMESPACE is set but extinfo->library_namespace is null");
+  if (f & EXT_RESERVED) {
+    fprintf(stderr, "[apksim] android_dlopen_ext(\"%s\") fails: apksim loads no library at an address the app chose\n", name);
+    return DL_FAIL("dlopen failed: library \"%s\" cannot be loaded in the reserved address space", name);
+  }
+  if (!(f & (EXT_LIBRARY_FD | EXT_FORCE_LOAD))) return open_library(name, flags, NULL, caller);
+  struct stat st;
+  if ((f & EXT_LIBRARY_FD) && fstat(info->library_fd, &st)) {
+    return DL_FAIL("dlopen failed: unable to stat file for the library \"%s\" fd %d: %s", name, info->library_fd, strerror(errno));
+  }
+  ElfFile file = {.fd = f & EXT_LIBRARY_FD ? info->library_fd : -1, .offset = f & EXT_FD_OFFSET ? info->library_fd_offset : 0, .again = (f & EXT_FORCE_LOAD) != 0};
+  if (file.offset < 0) return DL_FAIL("dlopen failed: file offset for the library \"%s\" is negative: %lld", name, (long long)file.offset);
+  if (file.offset % 4096) return DL_FAIL("dlopen failed: file offset for the library \"%s\" is not page-aligned: %lld", name, (long long)file.offset);
+  return open_library(name, flags, &file, caller);
+}
+static void *s_dlopen_ext(const char *name, int flags, const DlExtInfo *info) { return open_ext(name, flags, info, __builtin_return_address(0)); }
+
 static void *symbol(void *handle, const char *name, const void *caller) {
   void *p = NULL;
   if (handle == A_RTLD_NEXT) {
@@ -410,6 +459,11 @@ static void *symbol(void *handle, const char *name, const void *caller) {
 static void *s_dlsym(void *handle, const char *name) { return symbol(handle, name, __builtin_return_address(0)); }
 // The libraries' version definitions are not read. The host's own would take apksim's handles for its.
 static void *s_dlvsym(void *handle, const char *name, const char *version) { return symbol(handle, name, __builtin_return_address(0)); }
+
+// The dynamic linker's own entrances, which take the caller's address: crash reporters and hooking libraries look them up
+// in libdl.so to load a library as if from another one. The two that differ by host are in its table.
+static void *loader_dlopen(const char *name, int flags, const void *caller) { return open_library(name, flags, NULL, caller); }
+static void *loader_dlvsym(void *handle, const char *name, const char *version, const void *caller) { return symbol(handle, name, caller); }
 
 static int s_dlclose(void *handle) { return 0; }
 
@@ -627,6 +681,9 @@ typedef struct { const char *name; void *fn; } Entry;
 void *common_lookup(const char *name) {
   static const Entry table[] = {
       E("dlopen", s_dlopen), E("dlsym", s_dlsym), E("dlvsym", s_dlvsym), E("dlclose", s_dlclose), E("dlerror", s_dlerror),
+      E("android_dlopen_ext", s_dlopen_ext),
+      E("__loader_dlopen", loader_dlopen), E("__loader_android_dlopen_ext", open_ext), E("__loader_dlsym", symbol),
+      E("__loader_dlvsym", loader_dlvsym), E("__loader_dlclose", s_dlclose), E("__loader_dlerror", s_dlerror),
       E("sigaction", s_sigaction), E("sigaction64", s_sigaction), E("signal", s_signal), E("bsd_signal", s_signal),
       E("sigemptyset", s_sigemptyset), E("sigemptyset64", s_sigemptyset), E("sigfillset", s_sigfillset), E("sigfillset64", s_sigfillset),
       E("sigaddset", s_sigaddset), E("sigaddset64", s_sigaddset), E("sigdelset", s_sigdelset), E("sigdelset64", s_sigdelset),

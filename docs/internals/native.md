@@ -381,6 +381,21 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   load as a DT_NEEDED, with stubs (the APK's own copy first). Before, every name gave a handle. EGL and GLES keep
   theirs (`dlsym` finds `glGetString` and `eglGetCurrentContext`, and the other `gl*` functions once Java has a real context: rendering.md "GLES"; with native EGL every function the library has). `libcfixture.c` `dlopen`,
   `unimplemented`.
+- `android_dlopen_ext` (`bionic_common.c` `open_ext`) without info, or with no flag, is `dlopen`. A library from a
+  descriptor, with an offset or not, is told apart as bionic does: by a plain name that is loaded already, else by its
+  file and offset (`loaded_file`), whatever path came with it; its module has the name it gives itself (`DT_SONAME`),
+  and what it needs or opens is looked for beside its caller. `RTLD_NOLOAD` loads nothing. A second copy
+  (`ANDROID_DLEXT_FORCE_LOAD`) is its opener's only (`Module.copy`): names still mean the first one,
+  and so do lookups in all libraries (`RTLD_DEFAULT`, `RTLD_NEXT`, other libraries' imports), while its own lookups find it.
+  A library of a name that is loaded, from another file, is taken the same way. At an offset (a library inside an
+  APK) the library is copied to an unlinked file in `APKSIM_SCRATCH` first, as the offset is a multiple of 4 KB and the
+  Mac's pages are 16. The address hint and shared RELRO are left out, which costs memory only; an address the app
+  reserved itself is refused with a line on stderr. Bionic's errors for flags that do not go together. Superpack (Meta's
+  packed libraries) opens every library of its archives this way; an app with it ended in an `UnsatisfiedLinkError`. The
+  linker's entrances with a caller's address, `__loader_dlopen`, `__loader_android_dlopen_ext`, `__loader_dlsym`,
+  `__loader_dlvsym`, `__loader_dladdr`, `__loader_dlclose`, `__loader_dlerror` and `__loader_dl_iterate_phdr`, are found
+  by `dlsym` in `libdl.so`, where crash reporters look for them. `libcfixture.c` `dlopenExt`. Not done: a library opened
+  `RTLD_LOCAL` still answers other libraries' lookups, as with `dlopen`.
 - On macOS, `APKSIM_AAUDIO=1` exposes `libaaudio.so`, so Oboe (which also reads the SDK level, always there) can
   open a shared output callback stream. `native/aaudio.c` adapts mono/stereo PCM16 or float blocks to the default
   AudioUnit output, with the unit muted. The first non-silent block is logged before volume control. This path

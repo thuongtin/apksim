@@ -664,7 +664,7 @@ static const Entry table[] = {
     E("__pwrite_chk", s_pwrite_chk), E("__write_chk", s_write_chk), E("__readlink_chk", s_readlink_chk), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
     E("__cxa_atexit", s_cxa_atexit), E("__cxa_finalize", s_cxa_finalize), E("__cxa_thread_atexit_impl", s_cxa_atexit),
     E("dladdr", s_dladdr),
-    E("dl_iterate_phdr", s_dl_iterate_phdr),
+    E("dl_iterate_phdr", s_dl_iterate_phdr), E("__loader_dladdr", s_dladdr), E("__loader_dl_iterate_phdr", s_dl_iterate_phdr),
 };
 
 void *bionic_lookup(const char *name) {

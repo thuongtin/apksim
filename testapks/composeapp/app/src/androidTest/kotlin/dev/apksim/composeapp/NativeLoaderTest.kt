@@ -1,6 +1,7 @@
 package dev.apksim.composeapp
 
 import android.graphics.SurfaceTexture
+import android.os.Build
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -460,6 +461,20 @@ class NativeLoaderTest {
 
   // dlopen of a library that does not exist is NULL with a dlerror, so an app's probe falls back as on a device.
   @Test fun dlopenFailsForALibraryThatIsNotThere() = assertEquals("ok", libc("dlopen"))
+
+  // android_dlopen_ext with a descriptor, a library inside another file and a second copy, and libdl's __loader_* names.
+  @Test fun dlopenExtLoadsAsAsked() {
+    val app = InstrumentationRegistry.getInstrumentation().targetContext
+    val library = java.util.zip.ZipFile(app.applicationInfo.sourceDir).use { apk ->
+      apk.getInputStream(apk.getEntry("lib/${Build.SUPPORTED_ABIS[0]}/libonloadext.so")).readBytes()
+    }
+    val dir = File(app.cacheDir, "ext").apply { mkdirs() }
+    File(dir, "libext.so").writeBytes(library)
+    // Section headers said to be at 64, as after a tool changed the file: they are not where the library ends.
+    java.nio.ByteBuffer.wrap(library).order(java.nio.ByteOrder.LITTLE_ENDIAN).putLong(40, 64).putShort(60, 0)
+    File(dir, "holder").writeBytes(ByteArray(4096) { 1 } + library + ByteArray(5000) { 2 })
+    assertEquals("ok", libc("dlopenExt"))
+  }
 
   // System libraries apksim has nothing of (Vulkan, AAudio, OpenSL ES, NNAPI) are not there for a probe either.
   @Test fun dlopenOfASystemLibraryWithNoImplementationFails() {

@@ -9,8 +9,9 @@
 //   (also defining it): the first loaded after the caller wins, ahead of the child's own definition (301);
 // - onload_chain: a chain of interposers, parent to child to grandchild, each forwarding with RTLD_NEXT (123). The
 //   child's must reach the grandchild's, never the parent's, which needs the child (that would loop forever).
-// Built five times (build.sh): libonloadgrand.so (-DGRAND), libonloadchild.so (-DCHILD), which needs it,
-// libonloadlater1.so and libonloadlater2.so (-DLATER=1, 2), and libonloadparent.so, which needs the child.
+// Built seven times (build.sh): libonloadgrand.so (-DGRAND), libonloadchild.so (-DCHILD), which needs it,
+// libonloadlater1.so and libonloadlater2.so (-DLATER=1, 2), libonloadparent.so, which needs the child, libonloadext.so
+// (-DEXT), whose copies libcfixture.c opens with android_dlopen_ext, and libonloadextuser.so (-DEXTUSER), which needs it.
 #include <dlfcn.h>
 #include <jni.h>
 
@@ -20,6 +21,20 @@ static __thread int chain_depth __attribute__((unused));
 #if defined(GRAND)
 int onload_deep(void) { return 13; }
 int onload_chain(void) { return 3; }
+#elif defined(EXT)
+int onload_ext(void) { return 13; }
+// (Kept in a variable: a tail call would leave dlsym with the caller's library to look from.)
+void *onload_ext_default(void) {
+  void *volatile p = dlsym(RTLD_DEFAULT, "onload_ext");
+  return p;
+}
+#elif defined(EXTUSER)
+int onload_ext(void);
+void *onload_ext_import(void) { return (void *)onload_ext; }
+void *onload_ext_next(void) {
+  void *volatile p = dlsym(RTLD_NEXT, "onload_ext");  // (as above)
+  return p;
+}
 #elif defined(LATER)
 int onload_later(void) { return LATER; }
 #elif defined(CHILD)

@@ -518,6 +518,14 @@ __libc_init	c	host-differs	missing	mac: declared nowhere	macOS's C start-up, not
 __libc_iterate_dynamic_tls	c	missing	missing
 __libc_register_dynamic_tls_listeners	c	missing	missing
 __libc_register_thread_exit_callback	c	missing	missing
+__loader_android_dlopen_ext	-	shim	shim
+__loader_dl_iterate_phdr	-	shim	shim
+__loader_dladdr	-	shim	shim
+__loader_dlclose	-	shim	shim
+__loader_dlerror	-	shim	shim
+__loader_dlopen	-	shim	shim
+__loader_dlsym	-	shim	shim
+__loader_dlvsym	-	shim	shim
 __loc_aton	c	missing	missing
 __loc_ntoa	c	missing	missing
 __malloc_hook	c	missing	missing
@@ -672,7 +680,7 @@ android_crash_detail_register	c	missing	missing
 android_crash_detail_replace_data	c	missing	missing
 android_crash_detail_replace_name	c	missing	missing
 android_crash_detail_unregister	c	missing	missing
-android_dlopen_ext	dl	missing	missing
+android_dlopen_ext	dl	shim	shim
 android_fdsan_close_with_tag	c	missing	shim
 android_fdsan_create_owner_tag	c	missing	missing
 android_fdsan_exchange_owner_tag	c	missing	shim

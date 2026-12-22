@@ -23,6 +23,12 @@ public final class PluginNative {
   /** Exported by the plugin library's DT_NEEDED dependency, never passed to System.loadLibrary itself. */
   public static native int depAnswer();
 
+  /**
+   * The dependency opens the plugin's library from this descriptor of it, and that one opens another by its name alone;
+   * what is wrong, or null.
+   */
+  public static native String depOpensThrough(int fd, String name);
+
   /** How many times JNI_OnLoad ran in this copy of the library. */
   public static native int loads();
 
