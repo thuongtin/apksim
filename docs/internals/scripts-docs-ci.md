@@ -160,7 +160,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `check-launch-config.sh` (the launcher's saved-options loader and `launch-config.sh`; `finder.sh` is Mac-only),
   `check-state-folders.sh` (CI quick check: where an installed release keeps its state, the one-time move out of `~/.apksim` that leaves droidsim's files, `APKSIM_HOME` and a checkout, on stand-in installs in a HOME of its own, a space in the Mac's path included; `--e2e APK` on a Mac also launches the APK from an installed release made of this checkout, cold and with a standby, and crashes it for the hook),
-  `check-no-network.sh` (Mac only, a quick check and a step of the Mac jobs, about 2 s: what an app under `--no-network` reaches, with `no-network-probe.c` started in the JVM's place from a stand-in install; network.md "What `--no-network` holds"),
+  `check-no-network.sh` (Mac only, a quick check and a step of the Mac jobs, about 2 s: what an app under `--no-network` reaches, with `no-network-probe.c` started in the JVM's place from a stand-in install, and `OwnNameCheck` in a real JVM once `work/apksim.jar` is built; network.md "What `--no-network` holds"),
   `skin-check.py` (`apksim skin` against a frame drawn with a known hole), `share-check.py` and `share-swarm.java` (a
   shared serve session's view-only link and many viewers at once, see "apksim serve"), `rec-check.py` (the flight recorder against the test app and the network fixture: every channel, a checkpoint read
   back, the saved bundle, a crash bundle), `replay-check.py` (ci-smoke replay leg, the test app with the

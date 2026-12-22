@@ -203,10 +203,12 @@ restarted later keeps recorded networking only for `replayNetwork=recorded`.
   `scripts/no-network-probe.c` in the JVM's place, in the real profile with the real preloads, cold, as a standby,
   as the standby a running instance starts inside its own sandbox, through a linked JVM and with the beam profile). Three
   parts:
-  - *The sandbox* denies every IP destination but `localhost:*`, and that only to the JVM's binary (`process-path`, its
-    real path: a link matches nothing). `localhost` is the narrowest name the profile language has (an address is a
-    syntax error), and measured on macOS 27.2 it matches every address of the Mac's own, those on its networks
-    included, with a port too (`localhost:8080`).
+  - *The sandbox* denies everything outbound but Unix sockets and `localhost:*`, the latter only to the JVM's binary
+    (`process-path`, its real path: a link matches nothing). Denying `(remote ip)` alone let UDP out to any address: an
+    IPv4 socket bound to an address sends to the IPv4 address it is given whatever family that names, and the rule
+    matches only the real ones (the probe's `oddto` and `oddmsg`). `localhost` is the narrowest name the profile
+    language has (an address is a syntax error), and measured on macOS 27.2 it matches every address of the Mac's own,
+    those on its networks included, with a port too (`localhost:8080`).
   - *`loopback.c`* tells loopback from the rest: `connect`, `connectx`, `sendto` and `sendmsg` to an address that is not
     loopback answer EPERM, as the sandbox does. An `AF_UNSPEC` address counts as IPv4, since that is how macOS reads it on
     a TCP socket. A program the app starts (`nc`, `curl`) does not carry the library, so it gets no loopback either
@@ -217,6 +219,9 @@ restarted later keeps recorded networking only for `replayNetwork=recorded`.
     port 53 on loopback are denied, since `mDNSResponder` asks the network from outside the sandbox and a lookup alone
     carries data out. `localhost` comes from `/etc/hosts`. An app sees `UnknownHostException`, where before a name
     resolved and the connect failed. `--network-host` and replay name hosts without the resolver, so both still work.
+    `InetAddress.getLocalHost()` is loopback, as on a device (`NetResolver`, `-Dapksim.loopbackOnly=true`): the JDK
+    looks the Mac's own name up, and with no resolver answers with the addresses of its interfaces, which are refused.
+    The script runs `OwnNameCheck` in the real JVM for it, where `work/apksim.jar` is built.
 
   Not held: native code that makes a macOS system call itself (`svc` with a number other than 0, or a second copy of the
   JVM's binary started without the preloads) still reaches the Mac's own network addresses, though nothing beyond the Mac;

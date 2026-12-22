@@ -1,9 +1,12 @@
 package dev.apksim.net;
 
 import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.net.spi.InetAddressResolver;
 import java.net.spi.InetAddressResolverProvider;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -13,7 +16,8 @@ import java.util.stream.Stream;
  * Name lookups for the whole JVM (META-INF/services), so the JDK's own HttpURLConnection and every library see the
  * network as Net has it: offline, a lookup fails as on a device in airplane mode; replaying, a recorded host needs no
  * DNS (it gets a placeholder address in 198.18.0.0/15, the benchmarking range, which Net.connect maps back); a host
- * --network-host sends elsewhere resolves the same way. Inactive, it is the JDK's resolver.
+ * --network-host sends elsewhere resolves the same way. Under --no-network this Mac's own name is loopback. Otherwise,
+ * inactive, it is the JDK's resolver.
  */
 public final class NetResolver extends InetAddressResolverProvider {
   private static final Map<String, String> hostByAddress = new ConcurrentHashMap<>();
@@ -35,7 +39,7 @@ public final class NetResolver extends InetAddressResolverProvider {
         if (local(host)) return builtin.lookupByName(host, policy);
         if (!Net.active) {
           try {
-            return builtin.lookupByName(host, policy);
+            return lookup(builtin, host, policy);
           } catch (UnknownHostException e) {
             NetFailures.note("DNS lookup of " + host + " failed: " + e.getMessage());
             throw e;
@@ -54,7 +58,7 @@ public final class NetResolver extends InetAddressResolverProvider {
           return Stream.of(placeholder(h));
         }
         try {
-          Stream<InetAddress> found = builtin.lookupByName(host, policy);
+          Stream<InetAddress> found = lookup(builtin, host, policy);
           unresolved.remove(h);
           return found;
         } catch (UnknownHostException e) {
@@ -89,6 +93,33 @@ public final class NetResolver extends InetAddressResolverProvider {
   @Override
   public String name() {
     return "apksim";
+  }
+
+  /** --no-network leaves the app loopback alone, and no name lookups (the launcher sets it with the sandbox that does). */
+  private static final boolean LOOPBACK_ONLY = Boolean.getBoolean("apksim.loopbackOnly");
+
+  /**
+   * The JDK's answer, except under --no-network for this Mac's own name (InetAddress.getLocalHost()): with no resolver to
+   * ask, the JDK answers with the addresses of the Mac's interfaces, which are refused there. A device's name is
+   * localhost, so the app gets that.
+   */
+  private static Stream<InetAddress> lookup(InetAddressResolver builtin, String host, InetAddressResolver.LookupPolicy policy)
+      throws UnknownHostException {
+    Stream<InetAddress> found = builtin.lookupByName(host, policy);
+    if (!LOOPBACK_ONLY) return found;
+    List<InetAddress> addresses = found.toList();
+    for (InetAddress a : addresses) {
+      if (!a.isLoopbackAddress() && ownAddress(a)) return builtin.lookupByName("localhost", policy);
+    }
+    return addresses.stream();
+  }
+
+  private static boolean ownAddress(InetAddress a) {
+    try {
+      return NetworkInterface.getByInetAddress(a) != null;
+    } catch (SocketException e) {
+      return false;
+    }
   }
 
   private static boolean local(String host) {

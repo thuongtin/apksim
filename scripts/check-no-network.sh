@@ -51,11 +51,16 @@ lan-unspec unspec lan4 $P
 lan-udp sendto lan4 $P
 lan-udp6 sendto lan6 $P
 lan-sendmsg sendmsg lan4 $P
+lan-oddto oddto lan4 $P
+lan-oddmsg oddmsg lan4 $P
+out-oddto oddto 192.0.2.1 9
+out-oddmsg oddmsg 192.0.2.1 9
 lan-tool tool lan4 $P
 loopback-tool tool 127.0.0.1 $P
 own-name name own
 resolver-socket unix /private/var/run/mDNSResponder
 no-curl flag -Dapksim.noCurl=true
+loopback-only flag -Dapksim.loopbackOnly=true
 TRIES
 
 # run NAME=VALUE... -- ARGS...: what the probe says from where the JVM would be.
@@ -74,16 +79,17 @@ expect() {
   else bad "$1: $3 is '${got:-no answer}', wanted '$4'"; fi
 }
 LOOPBACK="loopback-tcp loopback-tcp6 loopback-mapped loopback-connectx loopback-udp loopback-udp6 loopback-name unix-socket"
-LAN="lan-tcp lan-tcp6 lan-mapped lan-connectx lan-connectx6 lan-unspec lan-udp lan-udp6 lan-sendmsg lan-tool"
+LAN="lan-tcp lan-tcp6 lan-mapped lan-connectx lan-connectx6 lan-unspec lan-udp lan-udp6 lan-sendmsg lan-oddto lan-oddmsg out-oddto out-oddmsg lan-tool"
 
 # Without the option the same tries get through, so a refusal below is the option's doing.
 out="$(run -- "$T/app.apk")"
-for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-tool loopback-tool resolver-socket; do expect "no option" "$out" "$L" ok; done
+for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-oddto lan-oddmsg lan-tool loopback-tool resolver-socket; do expect "no option" "$out" "$L" ok; done
 # Whether this Mac's own .local name resolves at all depends on the network it is on.
 OWN="$(sed -n 's/^own-name: //p' <<< "$out")"
 [[ "$OWN" == ok ]] || echo "skip own-name (it does not resolve here without the option either)"
 
 expect "no option" "$out" no-curl missing
+expect "no option" "$out" loopback-only missing
 
 # refill: an instance starts the next standby from inside its own sandbox (Standby.spawnNext), so that launcher builds no
 # profile and must still give its JVM the rest.
@@ -102,8 +108,31 @@ for W in cold standby refill link beam; do
   for L in $LAN loopback-tool resolver-socket; do expect "$W" "$out" "$L" refused; done
   # curl is one of those programs, so the JVM fetches an APK from a URL on loopback itself.
   expect "$W" "$out" no-curl ok
+  expect "$W" "$out" loopback-only ok
   [[ "$OWN" != ok ]] || expect "$W" "$out" own-name refused
 done
+
+# InetAddress.getLocalHost() in the JVM: the JDK looks this Mac's name up, and without the resolver answers with the
+# addresses of its interfaces, which are refused. The real JVM runs OwnNameCheck where Main would start: a stand-in
+# sandbox-exec takes the launcher's profile, preloads and flag, and leaves the rest of its arguments.
+JAVA="$(ROOT="$PWD"; source scripts/jdk.sh >/dev/null 2>&1; echo "$JDK")" || JAVA=""
+if [[ -n "$JAVA" && -f work/apksim.jar ]]; then
+  mkdir "$T/bin"
+  cat > "$T/bin/sandbox-exec" <<STUB
+#!/bin/bash
+set -- "\$@"; profile="\$2"; shift 2; before=(); flag=()
+while [[ "\$1" != */bin/java ]]; do before+=("\$1"); shift; done
+java="\$1"
+for a in "\$@"; do [[ "\$a" != -Dapksim.loopbackOnly=* ]] || flag=("\$a"); done
+exec /usr/bin/sandbox-exec -p "\$profile" "\${before[@]}" "\$java" \${flag[@]+"\${flag[@]}"} -cp "$PWD/work/apksim.jar" dev.apksim.net.OwnNameCheck
+STUB
+  chmod +x "$T/bin/sandbox-exec"
+  out="$(run PATH="$T/bin:$PATH" APKSIM_JAVA="$JAVA/bin/java" -- --no-network "$T/app.apk")"
+  sed -E 's/^(ok  |FAIL) /&java: /' <<< "$out"
+  [[ "$(grep -c '^ok ' <<< "$out")" == 2 && "$out" != *FAIL* ]] || { fails=1; cat "$T/err"; }
+else
+  echo "skip java: getLocalHost (no JDK or work/apksim.jar here: scripts/build.sh)"
+fi
 
 # Without the library that tells loopback from the Mac's other addresses there is no --no-network: said, not skipped.
 mv "$INST/work/runtime/libloopback.dylib" "$T/"

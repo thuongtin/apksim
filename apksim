@@ -1365,7 +1365,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
   if [[ -n "${NO_NET:-}" ]]; then
     # `localhost` is the narrowest the sandbox takes, and matches the Mac's own addresses on a network too. libloopback,
     # in the JVM, refuses those; a program the app starts (curl, nc) does not have it, so only the JVM gets loopback.
-    # Named by its real path: the sandbox matches no other.
+    # Named by its real path: the sandbox matches no other. Everything outbound is denied, not `(remote ip)` alone: that
+    # misses a datagram whose address names another family than its IPv4 socket's, which macOS sends all the same.
     RJAVA="$JAVA"; [[ "$RJAVA" == */* ]] || RJAVA="$(command -v "$RJAVA" || true)"
     while [[ -L "$RJAVA" ]]; do
       P="$(readlink "$RJAVA")"
@@ -1373,7 +1374,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     done
     RJAVA="$(cd "$(dirname "$RJAVA")" && pwd -P)/$(basename "$RJAVA")"
     PROFILE="$PROFILE
-(deny network-outbound (remote ip))
+(deny network-outbound)
+(allow network-outbound (remote unix-socket))
 (allow network-outbound (require-all (remote ip \"localhost:*\") (process-path \"$RJAVA\")))"
   fi
   if [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]]; then
@@ -1479,7 +1481,8 @@ if [[ "$OS" == Darwin && -n "${NO_NET:-}" && -z "${NO_SANDBOX:-}" ]]; then
   PRELOAD="${PRELOAD:+$PRELOAD:}$ROOT/work/runtime/libloopback.dylib"
   # curl has no network in this sandbox, so the JVM fetches an APK from a URL on loopback itself. Here, not where the
   # profile is built: a standby that a running instance starts inherits its sandbox and builds none.
-  EXTRA+=("-Dapksim.noCurl=true")
+  # And its getLocalHost() is loopback (NetResolver).
+  EXTRA+=("-Dapksim.noCurl=true" "-Dapksim.loopbackOnly=true")
 fi
 if [[ -n "$PRELOAD" && "$OS" == Darwin ]]; then ENVP=(/usr/bin/env "DYLD_INSERT_LIBRARIES=$PRELOAD")
 elif [[ -n "$PRELOAD" ]]; then

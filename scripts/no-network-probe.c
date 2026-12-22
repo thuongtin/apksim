@@ -4,9 +4,11 @@
 // such address) or "LABEL: error N". Never prints an address or a host name.
 //
 // Ways: connect, connectx, unspec (connect() with the family left out, which macOS reads as IPv4 on a TCP socket),
-// sendto, sendmsg, name (getaddrinfo), unix, tool (nc, one of the Mac's own programs, as a child), and flag (whether the
-// JVM got the argument TARGET: "ok" or "missing"). Targets: an address, "lan4"/"lan6" (this Mac's own address on a network), "map4" (lan4 as ::ffff:a.b.c.d) or, for name, a host
-// name ("own": this Mac's .local name).
+// sendto, sendmsg, oddto and oddmsg (the same two, from a socket bound to this Mac's own address, with a family that is
+// not IPv4's: macOS sends to the IPv4 address in it all the same), name (getaddrinfo), unix, tool (nc, one of the Mac's
+// own programs, as a child), and flag (whether the JVM got the argument TARGET: "ok" or "missing"). Targets: an address,
+// "lan4"/"lan6" (this Mac's own address on a network), "map4" (lan4 as ::ffff:a.b.c.d) or, for name, a host name ("own":
+// this Mac's .local name).
 //
 //   no-network-probe serve FILE   listens on every address, TCP and UDP, writes the port to FILE, until killed
 #include <arpa/inet.h>
@@ -112,9 +114,16 @@ static const char *try(const char *way, const char *target, int port) {
     char *nc[] = {"/usr/bin/nc", "-z", "-w", "3", ip, p, NULL};
     return child(nc);
   }
-  int dgram = !strcmp(way, "sendto") || !strcmp(way, "sendmsg");
+  int odd = !strncmp(way, "odd", 3), msg = !strcmp(way, "sendmsg") || !strcmp(way, "oddmsg");
+  int dgram = odd || msg || !strcmp(way, "sendto");
   int fd = socket(s.ss_family, dgram ? SOCK_DGRAM : SOCK_STREAM, 0);
   int failed;
+  if (odd) {
+    struct sockaddr_storage own;
+    socklen_t l = address("lan4", 0, &own);
+    if (!l || bind(fd, (struct sockaddr *)&own, l) != 0) { close(fd); return "none"; }
+    s.ss_family = AF_UNIX;
+  }
   if (!strcmp(way, "connect")) failed = connect(fd, (struct sockaddr *)&s, len) != 0;
   else if (!strcmp(way, "unspec")) {
     s.ss_family = AF_UNSPEC;
@@ -122,7 +131,7 @@ static const char *try(const char *way, const char *target, int port) {
   } else if (!strcmp(way, "connectx")) {
     sa_endpoints_t to = {.sae_dstaddr = (struct sockaddr *)&s, .sae_dstaddrlen = len};
     failed = connectx(fd, &to, SAE_ASSOCID_ANY, 0, NULL, 0, NULL, NULL) != 0;
-  } else if (!strcmp(way, "sendmsg")) {
+  } else if (msg) {
     struct iovec v = {.iov_base = "x", .iov_len = 1};
     struct msghdr m = {.msg_name = &s, .msg_namelen = len, .msg_iov = &v, .msg_iovlen = 1};
     failed = sendmsg(fd, &m, 0) < 0;
