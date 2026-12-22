@@ -57,7 +57,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   checks it. Not done: what only the class path has is still found (a runtime jar's file, the framework's under
   `assets/`, a class by its `.class` name), and so are the app's files through a platform class (`View.class`), all
   null on a device; JDK and library code outside the APK (`ServiceLoader`), native code and reflection get the
-  JVM's answer; a file put on the app's path while it runs keeps its `apksim:` URL.
+  JVM's answer; a file put on the app's path while it runs keeps its `apksim:` URL, and so does what a
+  `DelegateLastClassLoader` over the app's loader finds; an instrumentation installed over adb gets the answers it got. A
+  space in the APK's path on the Mac is `%20` in the URL, as `java.net` writes it. No path on a device has one, so an app
+  that cuts the path out without decoding it still fails there: put such an APK in a folder without spaces.
 - Translated calls to `Thread.getStackTrace()` include ART's native `VMStack.getThreadStackTrace` frame when
   the thread captures its own stack. Some logging libraries index directly into the Android stack to find their
   caller. The translator applies the adjustment after the call so it preserves virtual dispatch and adds no
