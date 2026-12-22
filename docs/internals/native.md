@@ -509,7 +509,8 @@ memory, and loading read all of it before too (for `mrs`).
 Not done: a WireGuard tunnel was not brought up (`VpnService`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
 calls is not interrupted) and its profiler's timers; child processes (`clone` is ENOSYS) and a raw thread `exit`; futex
 operations other than WAIT, WAKE and their BITSET forms (Rust's thread parking, whose deadline is absolute: answered with ENOSYS, each idle
-tokio worker kept a core busy; the bits are not looked at, a wake reaches every waiter; `libcfixture.c` `futex`); inotify, netlink (Go lists no network interfaces, as on Android 11 and
+tokio worker kept a core busy; the bits a thread waits for are not kept, so a wake for some of them reaches every waiter; `libcfixture.c` and
+`rawfixture.c` `futex`. macOS's wait does not count the time the Mac sleeps, so a deadline's clock is read again every 5 s); inotify, netlink (Go lists no network interfaces, as on Android 11 and
 later); a bad pointer is a crash where the kernel says EFAULT. `svc` with another number than 0, or in code made at run time, still ends with
 SIGSYS (host.md "Fatal signals"; `gaps-fixture`). A 4 KB-aligned library of this kind under `--move-shared-data` was not tried.
 Any arm64 library that hashes its own code sees the replaced `mrs` and `svc` sites; hiding them would be working around an app's own check, so they are

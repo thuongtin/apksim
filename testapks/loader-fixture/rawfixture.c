@@ -177,6 +177,14 @@ static void *waker(void *arg) {
   word = 1;
   return (void *)RAW(__NR_futex, &word, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 1);
 }
+// Two threads wait for one bit each: a wake for one of the bits, of one thread, has to reach the thread that waits for it.
+static _Atomic int go[2], gone[2];
+static void *bit_waiter(void *arg) {
+  int i = (int)(intptr_t)arg;
+  while (!go[i]) RAW(__NR_futex, &word, FUTEX_WAIT_BITSET | FUTEX_PRIVATE_FLAG, 0, 0, 0, 1 << i);
+  gone[i] = 1;
+  return NULL;
+}
 static const char *futex(void) {
   word = 0;
   CHECK(RAW(__NR_futex, &word, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, 1, 0) == -EAGAIN);
@@ -191,6 +199,24 @@ static const char *futex(void) {
   CHECK(!pthread_create(&t, NULL, waker, NULL));
   while (!word) RAW(__NR_futex, &word, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, 0, 0);
   pthread_join(t, NULL);
+  pthread_t waiters[2];
+  struct timespec settle = {0, 50000000}, tick = {0, 5000000};
+  word = 0;
+  for (int i = 0; i < 2; i++) {
+    go[i] = gone[i] = 0;
+    CHECK(!pthread_create(&waiters[i], NULL, bit_waiter, (void *)(intptr_t)i));
+    RAW(__NR_nanosleep, &settle, 0);  // so that they wait in this order
+  }
+  go[1] = 1;
+  RAW(__NR_futex, &word, FUTEX_WAKE_BITSET | FUTEX_PRIVATE_FLAG, 1, 0, 0, 2);
+  for (int i = 0; i < 400 && !gone[1]; i++) RAW(__NR_nanosleep, &tick, 0);
+  int reached = gone[1];
+  go[0] = 1;
+  RAW(__NR_futex, &word, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 2);
+  for (int i = 0; i < 2; i++) pthread_join(waiters[i], NULL);
+  CHECK(reached);
+  CHECK(RAW(__NR_futex, &word, FUTEX_WAIT_BITSET | FUTEX_PRIVATE_FLAG, 1, &none, 0, 0) == -EINVAL);  // no bits
+  CHECK(RAW(__NR_futex, &word, FUTEX_WAKE_BITSET | FUTEX_PRIVATE_FLAG, 1, 0, 0, 0) == -EINVAL);
   return "ok";
 }
 
