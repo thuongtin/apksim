@@ -1,6 +1,6 @@
 # A device's battery and panel are one number each, and an app is refused the serial
 
-- PR: #0
+- PR: #30
 - Why: a device-information app saw Apple as the maker of the Pixel 10 Pro Fold's processors, a battery of 2 mAh or
   4,000 mAh depending on how it asked, and the serial number, which Android 10 and later refuse to ordinary apps.
 - Behavior to keep:
