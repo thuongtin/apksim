@@ -2,8 +2,12 @@
 # Checks the background work a running instance does for its app (BackgroundWork), with the test app's "Background" row:
 # a JobService's job, an alarm, a started service, and work enqueued for a job (JobScheduler.enqueue) whose service is a
 # plain Service with a JobServiceEngine's binder, as androidx.core's JobIntentService has: three pieces, two of them the
-# same object, reach it in order, once each, and the job is then over; a second tap does it all again. A launch and not
-# an --instrument test, because jobs do not run in a test run. docs/internals/control-commands.md, "Background work".
+# same object, reach it in order, once each, and the job is then over; a second tap does it all again. Then with its
+# "Ending jobs" row: a job cancelled while it holds a piece of work (cancel and an enqueue under the same id, then
+# cancelAll) is told to stop and may still complete that piece, the new work goes to a run of its own, and work enqueued
+# just after a JobService's jobFinished runs too. A launch and not an --instrument test, because jobs do not run in a test
+# run. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
+# work".
 #   scripts/job-check.sh [APP.apk]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,7 +23,7 @@ alive() { kill -0 "$APP" 2>/dev/null || { echo "FAIL: the app ended"; grep -A3 -
 for _ in $(seq 120); do grep -q "first-frame" "$LOG" && break; sleep 0.5; done
 drive 'wait 1500' 'tap 515 1690' 'wait 1500' > /dev/null
 for _ in $(seq 12); do
-  drive nodes | grep -q "background: job" && break
+  drive nodes | grep -q "ended: stop" && break
   drive 'swipe 411 1300 411 500 300' 'wait 700' > /dev/null
 done
 WANT="background: job ran, alarm ran, service ran, work Alps 1 + Tokyo 1 + Tokyo 1"
@@ -47,3 +51,22 @@ for round in 1 2; do
   if drive jobs | grep "TripWorkService"; then echo "FAIL round $round: the job is still pending after its work"; exit 1; fi
   echo "ok   round $round: $WANT"
 done
+for how in cancel cancelAll; do  # the row does one, then the other
+  WANT="ended: stop told, held completed, again Andes, late Alps + Tokyo"
+  [[ "$how" == cancelAll ]] && WANT="ended: stop told, held completed, again -, late -"
+  drive 'tap-text Ending jobs' 'wait 1000' > /dev/null
+  ok=0
+  for _ in $(seq 20); do
+    sleep 0.5
+    alive
+    if drive nodes | grep -qF "$WANT" && [[ "$(drive jobs)" != *WorkService* ]]; then ok=1; break; fi
+  done
+  if [[ "$ok" != 1 ]]; then
+    echo "FAIL $how: wanted \"$WANT\" and no job left, got: $(drive nodes | grep -o 'ended: [^"]*' | head -1); jobs: $(drive jobs | tail -1)"
+    grep -E "job |jobs" "$LOG" | tail -10
+    FAILED=1
+  else
+    echo "ok   $how: $WANT"
+  fi
+done
+exit "${FAILED:-0}"

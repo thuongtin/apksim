@@ -166,8 +166,10 @@ fun BackgroundAndKeys() {
   // records when it ran (scripts/job-check.sh).
   val prefs = context.getSharedPreferences("background", android.content.Context.MODE_PRIVATE)
   var ran by remember { mutableStateOf("") }
+  var ended by remember { mutableStateOf("") }
   LaunchedEffect(Unit) {
     while (true) {
+      ended = listOf("stop", "held", "again", "late").joinToString(", ") { "$it " + (prefs.getString(it, null) ?: "-") }
       ran = listOf("job", "alarm", "service").joinToString(", ") { "$it " + (if (prefs.getBoolean(it, false)) "ran" else "-") } +
         ", work " + (prefs.getString("work", null) ?: "-")
       kotlinx.coroutines.delay(300)
@@ -192,6 +194,16 @@ fun BackgroundAndKeys() {
       }
     })
     Text("background: $ran", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Jobs that end with work about: one cancelled while it holds a piece (every other tap with cancelAll, and then with
+    // nothing enqueued after it), and a JobService that is given more just after its jobFinished.
+    FeatureRow("Ending jobs", null, {
+      val all = !prefs.getBoolean("all", true)
+      prefs.edit().clear().putBoolean("all", all).commit()
+      val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+      jobs.enqueue(CancelledWorkService.job(context), tripWork("Alps").apply { intent.putExtra("all", all) })
+      if (!all) jobs.enqueue(LateWorkJob.job(context), tripWork("Alps"))  // cancelAll would take it too
+    })
+    Text("ended: $ended", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FeatureRow("Keystore", "keystore: $keystore", { keystore = runCatching { keystoreCheck() }.getOrElse { "failed: $it" } })
     // Binding a service whose onBind returns null: a device reports it with onNullBinding, then the unbind is clean.
     FeatureRow("Bind", "bind: $binding", {
@@ -302,6 +314,87 @@ class TripWorkService : android.app.Service() {
   }
 
   override fun onBind(i: android.content.Intent?): android.os.IBinder = engine.binder
+}
+
+private fun tripWork(trip: String) = android.app.job.JobWorkItem(android.content.Intent().putExtra("trip", trip))
+
+private fun android.content.Context.record(key: String, value: String) {
+  getSharedPreferences("background", android.content.Context.MODE_PRIVATE).edit().putString(key, value).apply()
+}
+
+/**
+ * Its job is cancelled while it holds the first piece of work, and "Andes" enqueued under the same id. A device then calls
+ * onStopJob, lets the stopped run complete what it held, and gives "Andes" to a run of its own.
+ */
+class CancelledWorkService : android.app.Service() {
+  private lateinit var engine: android.app.job.JobServiceEngine
+  private val stopped = java.util.concurrent.CountDownLatch(1)
+
+  override fun onCreate() {
+    engine = object : android.app.job.JobServiceEngine(this) {
+      override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        kotlin.concurrent.thread {
+          val work = p.dequeueWork() ?: return@thread
+          val trip = work.intent.getStringExtra("trip")
+          if (trip == "Andes") {
+            record("again", if (stopped.count == 1L) "Andes" else "Andes in the stopped run")
+            p.completeWork(work)
+            p.dequeueWork()
+            return@thread
+          }
+          val jobs = getSystemService(android.app.job.JobScheduler::class.java)
+          if (work.intent.getBooleanExtra("all", false)) {
+            jobs.cancelAll()
+          } else {
+            jobs.cancel(JOB)
+            jobs.enqueue(job(this@CancelledWorkService), tripWork("Andes"))
+          }
+          val told = stopped.await(3, java.util.concurrent.TimeUnit.SECONDS)
+          val more = p.dequeueWork()?.intent?.getStringExtra("trip")
+          record("stop", if (told) "told" else "not told")
+          // Not caught by the app on a device, where nothing is thrown.
+          record("held", runCatching { p.completeWork(work); "completed" }.getOrElse { it.javaClass.simpleName } + (more?.let { " and given $it" } ?: ""))
+        }
+        return true
+      }
+
+      override fun onStopJob(p: android.app.job.JobParameters): Boolean {
+        stopped.countDown()
+        return true  // no use: a cancelled job is not run again
+      }
+    }
+  }
+
+  override fun onBind(i: android.content.Intent?): android.os.IBinder = engine.binder
+
+  companion object {
+    private const val JOB = 4
+    fun job(c: android.content.Context) =
+      android.app.job.JobInfo.Builder(JOB, android.content.ComponentName(c, CancelledWorkService::class.java)).setOverrideDeadline(0).build()
+  }
+}
+
+/** A JobService whose job is given "Tokyo" just after it said jobFinished for "Alps": that is for the job's next run. */
+class LateWorkJob : android.app.job.JobService() {
+  override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+    android.os.Handler(mainLooper).post {
+      val work = p.dequeueWork() ?: return@post
+      val trip = work.intent.getStringExtra("trip")!!
+      val before = getSharedPreferences("background", MODE_PRIVATE).getString("late", null)?.let { "$it + " } ?: ""
+      record("late", before + trip)
+      p.completeWork(work)
+      jobFinished(p, false)
+      if (trip == "Alps") getSystemService(android.app.job.JobScheduler::class.java).enqueue(job(this), tripWork("Tokyo"))
+    }
+    return true
+  }
+
+  override fun onStopJob(p: android.app.job.JobParameters) = false
+
+  companion object {
+    fun job(c: android.content.Context) =
+      android.app.job.JobInfo.Builder(5, android.content.ComponentName(c, LateWorkJob::class.java)).setOverrideDeadline(0).build()
+  }
 }
 
 class ReminderReceiver : android.content.BroadcastReceiver() {

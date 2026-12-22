@@ -5,7 +5,7 @@
   with the id as a signed Java byte, so an app with a split built at 0x80 or above ended before its first frame
   (`ArrayIndexOutOfBoundsException: Index -128 out of bounds for length 256` in `AssetManager.nativeSetApkAssets`).
 - Behavior to keep:
-  - Every package id from 0x01 to 0xff can be mapped and looked up.
+  - Every package id from 0x02 to 0xff can be mapped and looked up (what the check covers).
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/MappedResourcesCheck.java`: `packageIds`, the check

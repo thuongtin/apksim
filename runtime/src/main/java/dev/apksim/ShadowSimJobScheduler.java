@@ -1,10 +1,14 @@
 package dev.apksim;
 
 import android.app.JobSchedulerImpl;
+import android.app.job.IJobCallback;
 import android.app.job.JobInfo;
+import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
+import android.app.job.JobService;
 import android.app.job.JobWorkItem;
 import android.os.Parcel;
+import android.os.RemoteException;
 import android.util.ArrayMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -17,6 +21,7 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.shadows.ShadowJobScheduler;
+import org.robolectric.shadows.ShadowJobService;
 
 /**
  * JobSchedulerService's one list of the app's jobs, by namespace (JobScheduler.forNamespace): every context's scheduler
@@ -27,23 +32,36 @@ import org.robolectric.shadows.ShadowJobScheduler;
  * replace a job of the same id too. Work added to a job whose JobInfo is unchanged is not a new schedule.
  *
  * <p>And the work enqueued for each job, which Robolectric drops: {@link BackgroundWork} hands it to the running job
- * through JobParameters.dequeueWork. It stays with the job's id when the job is replaced, and goes when it is cancelled.
+ * through JobParameters.dequeueWork. It stays with the job's id when the job is replaced, and goes when it is cancelled;
+ * what the job's {@link Run} holds by then is that run's until it stops, so work enqueued under the id again is not mixed
+ * with it.
  */
 @Implements(className = "android.app.JobSchedulerImpl", isInAndroidSdk = false)
 public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobSchedulerImpl {
   private static final int MAX_JOBS_PER_APP = 150;
   private static final Map<String, Map<Integer, JobInfo>> JOBS = new LinkedHashMap<>();  // guarded by itself; null: no namespace
 
-  /** A job's work: waiting, and by work id what the job has taken and not completed. Guarded by JOBS. */
+  /** The work that waits for a job. Guarded by JOBS. */
   private static final class Work {
     final ArrayDeque<JobWorkItem> pending = new ArrayDeque<>();
-    final Map<Integer, JobWorkItem> executing = new HashMap<>();
     int nextId = 1;
+  }
+
+  /** One run of a job: by work id what it has taken and not completed. Guarded by JOBS. */
+  static final class Run {
+    private final int id;
+    private final Map<Integer, JobWorkItem> executing = new HashMap<>();
+    private boolean cancelled;  // the job was, while this run was on: work and a job of the same id since are not its own
+
+    private Run(int id) {
+      this.id = id;
+    }
   }
 
   private record Key(String namespace, int id) {}
 
   private static final Map<Key, Work> WORK = new HashMap<>();
+  private static final Map<Integer, Run> RUNS = new HashMap<>();  // by job id; guarded by JOBS
 
   @RealObject private JobSchedulerImpl real;
 
@@ -52,50 +70,83 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       JOBS.clear();
       WORK.clear();
+      cancelRuns();
     }
   }
 
   // The jobs BackgroundWork runs are those of no namespace.
 
-  /** The next piece of the job's work, now the job's to complete; null when none waits. */
-  static JobWorkItem dequeueWork(int id) {
+  static Run startRun(int id) {
     synchronized (JOBS) {
-      Work w = WORK.get(new Key(null, id));
+      Run run = new Run(id);
+      RUNS.put(id, run);
+      return run;
+    }
+  }
+
+  /** The run is over and its service gone: a cancel from now on is not about it. */
+  static void endRun(Run run) {
+    synchronized (JOBS) {
+      RUNS.remove(run.id, run);
+    }
+  }
+
+  private static void cancelRuns() {
+    synchronized (JOBS) {
+      for (Run run : RUNS.values()) run.cancelled = true;
+      RUNS.clear();
+    }
+  }
+
+  /** Whether the job was cancelled while this run of it was on. */
+  static boolean isCancelled(Run run) {
+    synchronized (JOBS) {
+      return run.cancelled;
+    }
+  }
+
+  /** The next piece of the job's work, now this run's to complete; null when none waits for it. */
+  static JobWorkItem dequeueWork(Run run) {
+    synchronized (JOBS) {
+      Work w = run.cancelled ? null : WORK.get(new Key(null, run.id));
       JobWorkItem next = w == null ? null : w.pending.poll();
       if (next == null) return null;
       next.bumpDeliveryCount();
-      w.executing.put(next.getWorkId(), next);
+      run.executing.put(next.getWorkId(), next);
       return next;
     }
   }
 
-  /** Whether that piece of work was the job's to complete. */
-  static boolean completeWork(int id, int workId) {
+  /**
+   * Whether that piece of work was the run's to complete: with false JobParameters.completeWork throws. The service says
+   * true to a run it has stopped (JobServiceContext.doCompleteWork), which cannot know that yet.
+   */
+  static boolean completeWork(Run run, int workId) {
     synchronized (JOBS) {
-      Work w = WORK.get(new Key(null, id));
-      return w != null && w.executing.remove(workId) != null;
+      return run.executing.remove(workId) != null || run.cancelled;
     }
   }
 
-  /** Cancels the job unless work waits for it, with no work able to come in between and be lost. */
-  static void cancelUnlessWorkWaits(JobScheduler scheduler, int id) {
+  /** Cancels the job this run did, unless work waits for it (with none able to come in between and be lost) or it is a new one. */
+  static void cancelUnlessWorkWaits(JobScheduler scheduler, Run run) {
     synchronized (JOBS) {
-      Work w = WORK.get(new Key(null, id));
-      if (w == null || w.pending.isEmpty()) scheduler.cancel(id);
+      Work w = WORK.get(new Key(null, run.id));
+      if (!run.cancelled && (w == null || w.pending.isEmpty())) scheduler.cancel(run.id);
     }
   }
 
-  /** Whether the job has taken work it has not completed. */
-  static boolean isWorking(int id) {
+  /** Whether the run has taken work it has not completed. */
+  static boolean isWorking(Run run) {
     synchronized (JOBS) {
-      Work w = WORK.get(new Key(null, id));
-      return w != null && !w.executing.isEmpty();
+      return !run.executing.isEmpty();
     }
   }
 
-  static void dropWork(int id) {
+  /** The job is done with its work, what waits too: work enqueued from here on is for its next run. */
+  static void dropWork(Run run) {
     synchronized (JOBS) {
-      WORK.remove(new Key(null, id));
+      run.executing.clear();
+      if (!run.cancelled) WORK.remove(new Key(null, run.id));
     }
   }
 
@@ -159,6 +210,8 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       Map<Integer, JobInfo> mine = JOBS.get(real.getNamespace());
       if (mine != null && mine.remove(id) != null && mine.isEmpty()) JOBS.remove(real.getNamespace());
       WORK.remove(new Key(real.getNamespace(), id));
+      Run run = real.getNamespace() == null ? RUNS.remove(id) : null;
+      if (run != null) run.cancelled = true;
     }
   }
 
@@ -169,6 +222,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       JOBS.remove(real.getNamespace());
       WORK.keySet().removeIf(k -> Objects.equals(k.namespace(), real.getNamespace()));
+      if (real.getNamespace() == null) cancelRuns();
     }
   }
 
@@ -202,6 +256,26 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       Map<Integer, JobInfo> mine = JOBS.get(real.getNamespace());
       return mine == null ? null : mine.get(id);
+    }
+  }
+
+  /**
+   * jobFinished also reaches the job's callback, as the real one does through JobServiceEngine: Robolectric's only notes
+   * it, and noticed at a later tick it would take with it the work enqueued in between.
+   */
+  @Implements(JobService.class)
+  public static class ShadowSimJobService extends ShadowJobService {
+    @Implementation
+    @Override
+    protected void jobFinished(JobParameters params, boolean wantsReschedule) {
+      super.jobFinished(params, wantsReschedule);
+      IJobCallback callback = params == null ? null : params.getCallback();  // none in parameters a test made
+      if (callback == null) return;
+      try {
+        callback.jobFinished(params.getJobId(), wantsReschedule);
+      } catch (RemoteException e) {
+        throw e.rethrowFromSystemServer();
+      }
     }
   }
 }

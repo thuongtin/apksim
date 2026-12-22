@@ -118,7 +118,8 @@ final class BackgroundWork {
     long now = SystemClock.uptimeMillis();
     String result = force >= 0 ? "no pending job " + force : null;
     runningJobs.entrySet().removeIf(e -> {
-      if (!e.getValue().isFinished()) return false;
+      if (ShadowSimJobScheduler.isCancelled(e.getValue().run)) e.getValue().stop();
+      if (!e.getValue().finished) return false;
       finished(js, e.getKey(), e.getValue());
       return true;
     });
@@ -143,7 +144,7 @@ final class BackgroundWork {
       System.err.println("[apksim] job " + j.getId() + " runs in " + j.getService().getShortClassName());
       runningJobs.put(j.getId(), job);
       job.start(j, p);
-      if (job.isFinished()) {
+      if (job.finished) {
         runningJobs.remove(j.getId());
         finished(js, j.getId(), job);
       }
@@ -157,15 +158,17 @@ final class BackgroundWork {
   }
 
   private void finished(JobScheduler js, int id, RunningJob job) {
-    job.destroy();
+    boolean cancelled = ShadowSimJobScheduler.isCancelled(job.run);
     JobInfo j = js.getPendingJob(id);
-    if (j != null && !j.isPeriodic()) {
-      // A one-off job is done once it finishes, unless work was enqueued for it since: then it runs again.
-      ShadowSimJobScheduler.cancelUnlessWorkWaits(js, id);
+    if (cancelled || j == null || !j.isPeriodic()) {
+      // A one-off job is done once it finishes, unless work was enqueued for it since: then it runs again. A cancelled one
+      // is gone already, and a job of its id now is a new one.
+      ShadowSimJobScheduler.cancelUnlessWorkWaits(js, job.run);
       firstSeen.remove(id);
       lastRun.remove(id);
     }
-    System.err.println("[apksim] job " + id + " finished");
+    job.destroy();
+    System.err.println("[apksim] job " + id + (cancelled ? " stopped: cancelled" : " finished"));
   }
 
   /**
@@ -185,37 +188,57 @@ final class BackgroundWork {
 
     private final int id;
     private final ServiceController<? extends Service> service;
+    private final ShadowSimJobScheduler.Run run;
     private volatile boolean finished;  // set from whichever thread the app works on; the service goes at the next tick
+    private JobParameters params;
+    private IJobService binder;  // null for a JobService
+    private boolean stopping;
 
     RunningJob(int id, ServiceController<? extends Service> service) {
       this.id = id;
       this.service = service;
+      run = ShadowSimJobScheduler.startRun(id);
     }
 
     void start(JobInfo j, JobParameters p) throws RemoteException {
-      // Robolectric keeps JobService.jobFinished to its shadow, so a JobService is called without its binder.
+      params = p;
+      // A JobService is called directly: its onStartJob has run when `jobs run` answers.
       if (service.get() instanceof JobService s) {
         acknowledgeStartMessage(id, s.onStartJob(p));
         return;
       }
       IBinder binder = service.get().onBind(new Intent().setComponent(j.getService()));
       if (binder == null) throw new IllegalStateException(j.getService().getShortClassName() + " returned no binder from onBind");
-      IJobService.Stub.asInterface(binder).startJob(p);  // posts to the main thread; onStartJob's answer comes to the callback
+      this.binder = IJobService.Stub.asInterface(binder);
+      this.binder.startJob(p);  // posts to the main thread; onStartJob's answer comes to the callback
     }
 
-    boolean isFinished() {
-      if (!finished && service.get() instanceof JobService s && shadowOf(s).getIsJobFinished()) finish();
-      return finished;
+    /** Tells the service its job was cancelled; whether it wants another run (onStopJob's answer) counts for nothing then. */
+    void stop() {
+      if (finished || stopping) return;
+      stopping = true;
+      params.setStopReason(JobParameters.STOP_REASON_CANCELLED_BY_APP, JobParameters.INTERNAL_STOP_REASON_CANCELED, "cancelled by app");
+      try {
+        if (binder != null) {
+          binder.stopJob(params);  // posts, as startJob; the answer comes to acknowledgeStopMessage
+          return;
+        }
+        ((JobService) service.get()).onStopJob(params);
+      } catch (RemoteException | RuntimeException e) {
+        System.err.println("[apksim] job " + id + " failed to stop: " + e);
+      }
+      finished = true;
     }
 
     /** Work the job left undone goes with it, as on a device. */
-    private void finish() {
+    private synchronized void finish() {
       if (finished) return;
-      ShadowSimJobScheduler.dropWork(id);
+      ShadowSimJobScheduler.dropWork(run);
       finished = true;
     }
 
     void destroy() {
+      ShadowSimJobScheduler.endRun(run);
       service.destroy();
       SystemLimits.destroyed(service.get());
     }
@@ -239,19 +262,21 @@ final class BackgroundWork {
     @Override
     public JobWorkItem dequeueWork(int jobId) {
       if (finished) return null;
-      JobWorkItem next = ShadowSimJobScheduler.dequeueWork(id);
-      // Not finish(): work enqueued from here on is for the job's next run.
-      if (next == null && !ShadowSimJobScheduler.isWorking(id)) finished = true;
+      JobWorkItem next = ShadowSimJobScheduler.dequeueWork(run);
+      // Not finish(): work enqueued from here on is for the job's next run. A cancelled run ends once it is told to stop.
+      if (next == null && !ShadowSimJobScheduler.isWorking(run) && !ShadowSimJobScheduler.isCancelled(run)) finished = true;
       return next;
     }
 
     @Override
     public boolean completeWork(int jobId, int workId) {
-      return ShadowSimJobScheduler.completeWork(id, workId);
+      return ShadowSimJobScheduler.completeWork(run, workId);
     }
 
     @Override
-    public void acknowledgeStopMessage(int jobId, boolean reschedule) {}
+    public void acknowledgeStopMessage(int jobId, boolean reschedule) {
+      finished = true;
+    }
 
     @Override
     public void acknowledgeGetTransferredDownloadBytesMessage(int jobId, int workId, long bytes) {}

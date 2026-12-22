@@ -112,7 +112,10 @@ Downloads. ACTION_SEND (and choosers) go to the Mac share menu and the log.
 Background work (`BackgroundWork`): started services run (and stop on stopSelf), JobScheduler jobs run once their
 delay passes (charging/idle ones wait for `jobs run ID`; WorkManager rides on this), in a JobService or in any service
 whose onBind answers with a JobServiceEngine's binder (JobIntentService), and take the work enqueued for them with
-`JobParameters.dequeueWork`; not done: onStopJob, a reschedule asked for with jobFinished. `scripts/job-check.sh` checks it. Alarms fire on the simulated clock
+`JobParameters.dequeueWork`. A job cancelled while it runs gets onStopJob and may still complete the work it holds; a job
+of the same id since then waits for that run to stop and has its own work. Not done: a reschedule asked for with jobFinished
+or onStopJob, and onStopJob for a job replaced while it runs. `scripts/job-check.sh` checks it (by hand on the Mac, not in
+CI). Alarms fire on the simulated clock
 (Robolectric's auto-schedule) and reach manifest receivers. `jobs [run ID]`, `services`, `alarms` list them.
 Bound services (`BoundServices`, from `TestActivities.ShadowSimInstrumentation`'s bindService/unbindService, so in
 test runs and running instances alike): Robolectric never runs a service on bind and calls onServiceConnected with a
