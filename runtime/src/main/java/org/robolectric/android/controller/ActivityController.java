@@ -1,6 +1,6 @@
 package org.robolectric.android.controller;
 
-// apksim's copy of Robolectric 4.18.1's ActivityController, ahead of it on the class path. Two changes:
+// apksim's copy of Robolectric 4.18.1's ActivityController, ahead of it on the class path. Three changes:
 // 1. In configurationChange: no System.gc() after the old activity is destroyed. It is a full stop-the-world collection
 //    inside every rotation, appearance, locale or font-scale change that recreates an activity (any in the stack, shown
 //    or not): ~60 ms on the test app's heap, 180-250 ms with 500 MB live, with every thread stopped, where a device
@@ -10,6 +10,9 @@ package org.robolectric.android.controller;
 //    API 28+ (as Robolectric.buildActivity does) before falling back to ReflectionHelpers.callConstructor, so
 //    constructor-injected activities (no default no-arg constructor) survive window resize, configuration changes and
 //    ActivityScenario.recreate() (issue 867).
+// 3. An activity that called finish() is not started, resumed or shown, nor paused when it was not resumed, and one
+//    that did so in onCreate is not stopped either: it goes from onCreate to onDestroy, as ActivityThread takes it
+//    (handleStartActivity, performResumeActivity, performPauseActivity and performStopActivityInner look at mFinished).
 
 import static android.os.Build.VERSION_CODES.N_MR1;
 import static android.os.Build.VERSION_CODES.O_MR1;
@@ -172,7 +175,13 @@ public class ActivityController<T extends Activity>
     return this;
   }
 
+  /** apksim: finished in onCreate, so it was never started: what follows onStart, and onStop, do not come either. */
+  private boolean finishedBeforeStart() {
+    return currentState == LifecycleState.CREATED && component.isFinishing();
+  }
+
   public ActivityController<T> start() {
+    if (component.isFinishing()) return this;
     // Start and stop are tricky cases. Unlike other lifecycle methods such as
     // Instrumentation#callActivityOnPause calls Activity#performPause, Activity#performStop calls
     // Instrumentation#callActivityOnStop internally so the dependency direction is the opposite.
@@ -189,17 +198,20 @@ public class ActivityController<T extends Activity>
   }
 
   public ActivityController<T> restoreInstanceState(Bundle bundle) {
+    if (finishedBeforeStart()) return this;
     shadowMainLooper.runPaused(
         () -> getInstrumentation().callActivityOnRestoreInstanceState(component, bundle));
     return this;
   }
 
   public ActivityController<T> postCreate(@Nullable Bundle bundle) {
+    if (finishedBeforeStart()) return this;
     invokeWhilePaused(() -> activityReflector.onPostCreate(bundle));
     return this;
   }
 
   public ActivityController<T> resume() {
+    if (component.isFinishing()) return this;
     invokeWhilePaused(
         () -> {
           if (RuntimeEnvironment.getApiLevel() <= O_MR1) {
@@ -226,6 +238,7 @@ public class ActivityController<T extends Activity>
     if (RuntimeEnvironment.getApiLevel() < Q) {
       return this;
     }
+    if (component.isFinishing() && !component.isResumed()) return this;
     invokeWhilePaused(
         () ->
             activityReflector.performTopResumedActivityChanged(
@@ -234,6 +247,7 @@ public class ActivityController<T extends Activity>
   }
 
   public ActivityController<T> visible() {
+    if (component.isFinishing()) return this;
     shadowMainLooper.runPaused(
         () -> {
           // emulate logic of ActivityThread#handleResumeActivity
@@ -283,6 +297,7 @@ public class ActivityController<T extends Activity>
   }
 
   public ActivityController<T> pause() {
+    if (component.isFinishing() && !component.isResumed()) return this;
     shadowMainLooper.runPaused(
         () -> {
           getInstrumentation().callActivityOnPause(component);
@@ -298,6 +313,7 @@ public class ActivityController<T extends Activity>
   }
 
   public ActivityController<T> stop() {
+    if (finishedBeforeStart()) return this;
     // Stop and start are tricky cases. Unlike other lifecycle methods such as
     // Instrumentation#callActivityOnPause calls Activity#performPause, Activity#performStop calls
     // Instrumentation#callActivityOnStop internally so the dependency direction is the opposite.
@@ -620,6 +636,10 @@ public class ActivityController<T extends Activity>
 
             // Create lifecycle
             getInstrumentation().callActivityOnCreate(recreatedActivity, outState);
+            if (recreatedActivity.isFinishing()) {
+              currentState = LifecycleState.CREATED;
+              return;
+            }
 
             if (RuntimeEnvironment.getApiLevel() <= O_MR1) {
 
@@ -631,6 +651,10 @@ public class ActivityController<T extends Activity>
 
             getInstrumentation().callActivityOnRestoreInstanceState(recreatedActivity, outState);
             activityReflector.onPostCreate(outState);
+            if (recreatedActivity.isFinishing()) {
+              currentState = LifecycleState.STARTED;
+              return;
+            }
             if (RuntimeEnvironment.getApiLevel() <= O_MR1) {
               activityReflector.performResume();
             } else {
@@ -715,6 +739,7 @@ public class ActivityController<T extends Activity>
     restoreInstanceState(outState);
     postCreate(outState);
     resume();
+    if (component.isFinishing()) return this;  // it has no window to focus
     postResume();
     visible();
     windowFocusChanged(true);

@@ -169,7 +169,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`throwException`, `subscriptionList`), and `ShadowTelecomManager` (`accounts`). Re-check those field names at every
   Robolectric upgrade (`PermissionGuardsTest`, `Target28Test`).
 - `org.robolectric.android.controller.ActivityController` (apksim's copy of Robolectric 4.18.1's, ahead of it on the
-  class path), two changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
+  class path), three changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
   Robolectric collects there after destroying the old activity (its activities share one base context, and
   it wants AppCompat's weak per-context caches flushed so tests do not depend on when a collection last ran): a full
   stop-the-world collection inside every rotation, appearance, locale or font-scale change, for each activity of the
@@ -186,7 +186,15 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (matching `Robolectric.buildActivity`) before falling back to `ReflectionHelpers.callConstructor`, so activities
   created via `AppComponentFactory` constructor injection (no default no-arg constructor) survive window resize,
   configuration changes and `ActivityScenario.recreate()` (issue 867; `InjectedActivity`, `ActivityConformanceTest`
-  and `ci-smoke.sh`).
+  and `ci-smoke.sh`). Third, an activity that
+  called finish() goes no further up: `start`, `resume` and `visible` do nothing, `pause` nothing unless it was resumed, and
+  for one that finished in onCreate `restoreInstanceState`, `postCreate` and `stop` nothing either, so it gets onCreate and
+  then onDestroy, as ActivityThread's handleStartActivity, performResumeActivity, performPauseActivity and
+  performStopActivityInner have it (finished in onStart: onStop and onDestroy). `recreate` and `configurationChange` do the
+  same with the new instance. Robolectric took it through onStart, onResume and the rest, so a splash or sign-in
+  trampoline ran code that a device never reaches (`IllegalStateException` in an onResume that reads what onCreate had
+  not set). `StartActivityTest` has the three orders; `ci-smoke.sh`'s sign-in steps open `SignInRedirectActivity`, which throws
+  when it is started, resumed or stopped.
 - `org.robolectric.res.android.CppAssetManager2` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class
   path) and `ResourceHits`: two hook lines (`GetResource`, and `GetBag(int, List)` before its cache) record every
   resource id the framework resolves, for the `deps resources` command and `crawl.py --record-deps`. Off unless

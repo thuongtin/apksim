@@ -77,7 +77,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   finishes every activity that was in the stack (issue 892: one more per app restart); CLEAR_TOP alone on a standard
   activity finishes it and those above it, then makes it again; a no-history activity (FLAG_ACTIVITY_NO_HISTORY or
   android:noHistory) finishes once an opaque start covers it (a see-through one leaves it paused). Not done: one
-  stopped later (`home`, or an opaque start over the see-through one), which a device also finishes; `ci-smoke.sh` checks it on `apksim://signin`; an activity that finishes in onCreate, a redirect trampoline, is not arranged in `Host.start`, so the one below stays paused until the pending start's onNewIntent, issue 435: `apksim://signin?strict=1` cancels on a resume with no callback).
+  stopped later (`home`, or an opaque start over the see-through one), which a device also finishes; `ci-smoke.sh` checks it on `apksim://signin`; an activity that finishes in onCreate, a redirect trampoline, is neither started nor resumed (robolectric-overrides.md `ActivityController`) and is not arranged in `Host.start`, so the one below stays paused until the pending start's onNewIntent, issue 435: `apksim://signin?strict=1` cancels on a resume with no callback).
   The stack is kept as a device's activity manager keeps it (`Host.arrange`, where every
   path that changes it ends: start, finish (of the top or of one below it), `home`/`resume`, configuration changes,
   `recreate`, `process-death`, test runs' launches): the top resumed; below it, while everything above is translucent or floating (a

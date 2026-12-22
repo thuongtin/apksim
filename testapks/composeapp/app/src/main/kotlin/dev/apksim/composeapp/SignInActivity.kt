@@ -80,7 +80,10 @@ class SignInActivity : Activity() {
   }
 }
 
-/** The redirect's receiver, as an OAuth SDK's: passes the callback to the waiting [SignInActivity] and finishes. */
+/**
+ * The redirect's receiver, as an OAuth SDK's: passes the callback to the waiting [SignInActivity] and finishes.
+ * A device then goes straight to onDestroy, so what it would do once started has nothing to work with: it throws here.
+ */
 class SignInRedirectActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -88,5 +91,20 @@ class SignInRedirectActivity : Activity() {
         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .setData(intent.data))
     finish()
+  }
+
+  override fun onStart() {
+    super.onStart()
+    error("started after finish() in onCreate")
+  }
+
+  override fun onResume() {
+    super.onResume()
+    error("resumed after finish() in onCreate")
+  }
+
+  override fun onStop() {
+    super.onStop()
+    error("stopped, though never started")
   }
 }

@@ -1,10 +1,15 @@
 package dev.apksim.composeapp
 
+import android.app.Activity
+import android.app.Application
 import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.Collections
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -50,6 +55,80 @@ class StartActivityTest {
           .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).toList()
       }
       assertTrue("a new MainActivity is resumed: $resumed", resumed.any { it is MainActivity && it !== first })
+    }
+  }
+
+  /** finish() in onCreate: onDestroy is next, with no onStart, onResume, onPause or onStop, and the one below resumes. */
+  @Test
+  fun anActivityFinishedInOnCreateIsNotStarted() {
+    assumeTrue(InstrumentationRegistry.getArguments().getString("startActivities") == "true")
+    assertEquals(listOf("created", "destroyed"), eventsOfOneThatFinishesWhen("created"))
+  }
+
+  /** finish() in onStart: no onResume and so no onPause, but onStop. */
+  @Test
+  fun anActivityFinishedInOnStartIsNotResumed() {
+    assumeTrue(InstrumentationRegistry.getArguments().getString("startActivities") == "true")
+    assertEquals(listOf("created", "started", "stopped", "destroyed"), eventsOfOneThatFinishesWhen("started"))
+  }
+
+  /** The same for the new instance of a relaunch, which recreate() makes. */
+  @Test
+  fun aRecreatedActivityFinishedInOnCreateIsNotStarted() {
+    val events = Collections.synchronizedList(mutableListOf<String>())
+    ActivityScenario.launch(SecondActivity::class.java).use { scenario ->
+      lateinit var first: Activity
+      scenario.onActivity { first = it }
+      recording({ if (it is SecondActivity) (if (it === first) "old" else "new") else null }, { event, a ->
+        events += event
+        if (event == "new created") a.finish()
+      }) {
+        scenario.onActivity { it.recreate() }
+        awaitEvent(events, "new destroyed")
+      }
+    }
+    assertEquals(listOf("old paused", "old stopped", "old destroyed", "new created", "new destroyed"), events)
+  }
+
+  private fun eventsOfOneThatFinishesWhen(finishAt: String): List<String> {
+    val events = Collections.synchronizedList(mutableListOf<String>())
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      recording({ if (it is SecondActivity) "" else null }, { event, a ->
+        events += event
+        if (event == finishAt) a.finish()
+      }) {
+        scenario.onActivity { it.startActivity(Intent(it, SecondActivity::class.java)) }
+        awaitEvent(events, "destroyed")
+      }
+      assertEquals(Lifecycle.State.RESUMED, scenario.state)
+    }
+    return events
+  }
+
+  private fun awaitEvent(events: List<String>, event: String) {
+    val end = SystemClock.uptimeMillis() + 8_000
+    while (event !in events && SystemClock.uptimeMillis() < end) SystemClock.sleep(20)
+    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+  }
+
+  /** Runs [block] while [on] gets each lifecycle event of the activities [name] names, as "name event". */
+  private fun recording(name: (Activity) -> String?, on: (String, Activity) -> Unit, block: () -> Unit) {
+    val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
+    val callbacks = object : Application.ActivityLifecycleCallbacks {
+      private fun event(a: Activity, what: String) { name(a)?.let { on("$it $what".trim(), a) } }
+      override fun onActivityCreated(a: Activity, s: Bundle?) = event(a, "created")
+      override fun onActivityStarted(a: Activity) = event(a, "started")
+      override fun onActivityResumed(a: Activity) = event(a, "resumed")
+      override fun onActivityPaused(a: Activity) = event(a, "paused")
+      override fun onActivityStopped(a: Activity) = event(a, "stopped")
+      override fun onActivitySaveInstanceState(a: Activity, s: Bundle) {}
+      override fun onActivityDestroyed(a: Activity) = event(a, "destroyed")
+    }
+    app.registerActivityLifecycleCallbacks(callbacks)
+    try {
+      block()
+    } finally {
+      app.unregisterActivityLifecycleCallbacks(callbacks)
     }
   }
 }
