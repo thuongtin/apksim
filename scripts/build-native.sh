@@ -45,7 +45,7 @@ clang -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework IOS
 # An instance's own browser (docs/internals/browser.md). It runs outside the app's sandbox: the hardened runtime's
 # signature makes the loader ignore the app's DYLD_INSERT_LIBRARIES. The engine's names come from the pins.
 BROWSER_H="$(mktemp -d)"
-awk -F'\t' '$1 == "window" { printf "#define ENGINE_WINDOW_DIR \"%s-%s\"\n#define ENGINE_WINDOW_EXE \"%s\"\n", $1, $2, $7 }' \
+awk -F'\t' '!/^#/ { n = toupper($1); printf "#define ENGINE_%s_DIR \"%s-%s\"\n#define ENGINE_%s_EXE \"%s\"\n", n, $1, $2, n, $7 }' \
   "$ROOT/scripts/browser-engine.tsv" > "$BROWSER_H/browser_engine.h"
 clang -O2 -fobjc-arc -Wall -I"$BROWSER_H" -framework AppKit -o "$ROOT/work/runtime/apksim-browser.new" "$ROOT/native/browser.m"
 rm -rf "$BROWSER_H"

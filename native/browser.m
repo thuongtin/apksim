@@ -1,7 +1,11 @@
 // apksim-browser: starts an instance's own browser (docs/internals/browser.md) from inside the app's sandbox.
 //
 //   apksim-browser window STATE PACKAGE SLOT ID [--proxy SCHEME://HOST:PORT] [--headless] [--background]
-//   apksim-browser status
+//   apksim-browser webview STATE PACKAGE SLOT ID [--proxy SCHEME://HOST:PORT] [--scale N]
+//   apksim-browser status [window|webview]
+//
+// `window` is the browser for pages outside the app (links, Custom Tabs, sign-ins), described next. `webview` is the
+// engine behind the app's own WebViews: see webview() below.
 //
 // Chromium's own sandbox cannot start inside the app's (a seatbelt cannot be nested), so the launcher's profile lets this
 // one program, and no other, start outside it. The app shares the JVM that starts it, so nothing the caller says is
@@ -26,7 +30,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "browser_engine.h"  // ENGINE_WINDOW_DIR, ENGINE_WINDOW_EXE: written by build-native.sh from scripts/browser-engine.tsv
+#include "browser_engine.h"  // ENGINE_WINDOW_DIR, ENGINE_WINDOW_EXE, ENGINE_WEBVIEW_DIR, ...: written by build-native.sh from scripts/browser-engine.tsv
 
 // libsystem_sandbox: whether a process's sandbox refuses an operation (0: allowed). NULL operation: whether it has one.
 extern int sandbox_check(pid_t pid, const char *operation, int type, ...);
@@ -74,9 +78,9 @@ static BOOL ours(NSString *path, mode_t type) {
       && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
 }
 
-static NSString *windowEngine(void) {
-  NSString *root = engineRoot(), *dir = [root stringByAppendingPathComponent:@ENGINE_WINDOW_DIR];
-  NSString *exe = [dir stringByAppendingPathComponent:@ENGINE_WINDOW_EXE];
+static NSString *engine(BOOL web) {
+  NSString *root = engineRoot(), *dir = [root stringByAppendingPathComponent:web ? @ENGINE_WEBVIEW_DIR : @ENGINE_WINDOW_DIR];
+  NSString *exe = [dir stringByAppendingPathComponent:web ? @ENGINE_WEBVIEW_EXE : @ENGINE_WINDOW_EXE];
   return ours(root, S_IFDIR) && ours(dir, S_IFDIR) && ours(exe, S_IFREG) ? exe : nil;
 }
 
@@ -98,7 +102,8 @@ static int folder(int at, const char *name) {
 // refuses the Mach name made of that folder's real path, and allows any other. (Not by asking what the caller may write:
 // a path's answer changes with what the app puts there between two questions.) The launcher has the path as it was typed,
 // links resolved: on a disk that ignores case that may not be how the folder is spelled, so STATE's own spelling counts too.
-static NSString *profileFolder(NSString *state, NSString *package, NSString *slot, NSString *ident, pid_t caller, int *lock) {
+// KIND: "window" or "webview", a folder each, so that a page outside the app and a WebView share no cookie, as on a phone.
+static NSString *profileFolder(NSString *kind, NSString *state, NSString *package, NSString *slot, NSString *ident, pid_t caller, int *lock) {
   char real[PATH_MAX];
   if (![state hasPrefix:@"/"] || !realpath(state.fileSystemRepresentation, real)) die(@"no such state folder");
   NSString *top = [@(real) stringByAppendingPathComponent:@"browser"];
@@ -116,28 +121,35 @@ static NSString *profileFolder(NSString *state, NSString *package, NSString *slo
   int b = s < 0 ? -1 : folder(s, "browser"), p = b < 0 ? -1 : folder(b, package.UTF8String);
   int d = p < 0 ? -1 : folder(p, slot.UTF8String);
   if (d < 0) die([NSString stringWithFormat:@"cannot make the browser's folder: %s", strerror(errno)]);
-  // One browser at a time in a slot: the last instance's may still be writing its cookies.
-  int l = openat(d, ".lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+  // One browser of a kind at a time in a slot: the last instance's may still be writing its cookies.
+  BOOL web = [kind isEqualToString:@"webview"];
+  const char *mine = web ? ".lock-webview" : ".lock", *others = web ? ".lock" : ".lock-webview";
+  int l = openat(d, mine, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
   for (int i = 0; l >= 0 && flock(l, LOCK_EX | LOCK_NB) != 0; i++) {
     if (i == 100) die(@"another browser holds this data slot");
     usleep(100000);
   }
   if (l < 0) die(@"cannot lock the browser's folder");
   *lock = l;
-  // ID is kept with the slot's data: a slot that was emptied or deleted has another, and what the last one left goes.
+  // ID is kept with the slot's data: a slot that was emptied or deleted has another, and what the last one left goes,
+  // unless the slot's other browser runs (it may be the last instance's, on its way out: the next start does it).
   NSString *dir = [NSString pathWithComponents:@[top, package, slot]];
-  for (NSString *old in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
-    if (![old isEqualToString:ident] && ![old isEqualToString:@".lock"]) [NSFileManager.defaultManager removeItemAtPath:[dir stringByAppendingPathComponent:old] error:nil];
+  int o = openat(d, others, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (o >= 0 && flock(o, LOCK_EX | LOCK_NB) == 0) {
+    for (NSString *old in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:nil]) {
+      if (![old isEqualToString:ident] && ![old hasPrefix:@".lock"]) [NSFileManager.defaultManager removeItemAtPath:[dir stringByAppendingPathComponent:old] error:nil];
+    }
   }
+  if (o >= 0) close(o);
   int i = folder(d, ident.UTF8String);
-  int f = i < 0 ? -1 : folder(i, "window");
+  int f = i < 0 ? -1 : folder(i, kind.UTF8String);
   if (f < 0) die(@"cannot make the browser's profile");  // (a WebView's store is another folder)
   // By its real name: on a volume that ignores case, a folder an app made as "Browser" would be this one to open and not
   // the one the profile's rule names.
   char at[PATH_MAX];
-  if (fcntl(f, F_GETPATH, at) != 0 || ![@(at) isEqualToString:[NSString pathWithComponents:@[dir, ident, @"window"]]]) die(@"the browser's folder is not where it should be");
+  if (fcntl(f, F_GETPATH, at) != 0 || ![@(at) isEqualToString:[NSString pathWithComponents:@[dir, ident, kind]]]) die(@"the browser's folder is not where it should be");
   if (getppid() != caller) die(@"the instance has gone");  // what was checked above may have been another process
-  return [NSString pathWithComponents:@[dir, ident, @"window"]];
+  return [NSString pathWithComponents:@[dir, ident, kind]];
 }
 
 // The proxy flags (docs/internals/browser.md "Proxy"): everything through it, names resolved by it, loopback too, and
@@ -505,6 +517,68 @@ static void start(NSString *exe, NSArray<NSString *> *args) {
   });
 }
 
+// ---------------------------------------------------------------- the engine of the app's WebViews
+
+// Becomes the headless engine, its DevTools pipe on this program's own stdin and stdout, so that the app's JVM speaks to
+// it directly: on a phone too an app has all of its WebViews (their pages, scripts and cookies). What the app must not get
+// this way is anything its own sandbox refuses it, so the engine gets a sandbox here that allows less than the app has: it
+// reads nothing of the home folder, other volumes or apksim's state but its own program and profile (the app's files
+// reach a page through the JVM, which reads them), writes only its profile, and with a proxy reaches nothing else.
+//
+// Chromium's own sandbox stays on for its renderers and the rest: they start outside this one (`kid`, a second name for
+// the program, the only one that may) and shut themselves into theirs, which are tighter. The network code runs in the
+// main process, inside this one. A page that broke out of a renderer is where it would be in Chrome; one that broke the
+// main process as well could start `kid` as it likes.
+static void webview(NSString *exe, NSString *profile, NSString *state, NSArray *viaProxy, NSString *proxy, NSString *scale) {
+  NSString *dir = [exe stringByDeletingLastPathComponent], *kid = [dir stringByAppendingPathComponent:@"kid"];
+  if (!ours(kid, S_IFREG)) die(@"the WebView engine is not complete: run `apksim browser install`");
+  // Chromium's temporary files, by the name it gives them: it takes the folder from the system, not from TMPDIR.
+  char real[PATH_MAX], tmp[PATH_MAX], temp[PATH_MAX];
+  if (confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof tmp) == 0 || !realpath(tmp, temp)) die(@"no temporary folder");
+  if (!realpath(state.fileSystemRepresentation, real)) die(@"no such state folder");
+  for (NSString *p in @[dir, profile, home(), @(real), @(temp)]) if ([p rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"\"\\\n"]].location != NSNotFound) die(@"a folder's name has a quote or a backslash");
+  NSMutableString *box = [NSMutableString stringWithFormat:@"(version 1)(allow default)"
+      "(deny file-read-data (subpath \"%@\") (subpath \"%@\") (subpath \"/Volumes\"))(deny file-write*)"
+      "(allow file-read-data (subpath \"%@\") (subpath \"%@\"))"
+      "(allow file-write* (subpath \"%@\") (literal \"/dev/null\") (literal \"/dev/dtracehelper\") (prefix \"%@/.org.chromium.Chromium.\"))"
+      "(deny process-exec)(allow process-exec (literal \"%@\"))(allow process-exec (with no-sandbox) (literal \"%@\"))",
+      home(), @(real), dir, profile, profile, @(temp), exe, kid];
+  if (proxy) {
+    NSURLComponents *u = [NSURLComponents componentsWithString:proxy];
+    BOOL here = [@[@"localhost", @"127.0.0.1", @"[::1]"] containsObject:u.host.lowercaseString];
+    [box appendFormat:@"(deny network-outbound (remote ip))(allow network-outbound (remote ip \"%@:%@\"))", here ? @"localhost" : @"*", u.port];
+  }
+  NSMutableArray *av = [@[@"/usr/bin/sandbox-exec", @"-p", box, exe, @"--remote-debugging-pipe", [@"--user-data-dir=" stringByAppendingString:profile],
+    [@"--browser-subprocess-path=" stringByAppendingString:kid], @"--no-first-run", @"--no-default-browser-check",
+    @"--use-mock-keychain", @"--password-store=basic", @"--disable-background-networking", @"--disable-component-update",
+    @"--disable-sync", @"--disable-popup-blocking",  // the app's WebSettings decide about windows, in the JVM
+    [@"--force-device-scale-factor=" stringByAppendingString:scale],
+    // A frame of another site is in its page's process and session, as in a WebView on a phone, and may ask the app.
+    @"--disable-site-isolation-trials",
+    @"--disable-features=SuppressDifferentOriginSubframeJSDialogs,IsolateOrigins,site-per-process,BackForwardCache,OptimizationHints",
+    @"--enable-features=NetworkServiceInProcess2,NetworkServiceInProcess"] mutableCopy];
+  [av addObjectsFromArray:viaProxy];
+  NSArray *env = @[[@"HOME=" stringByAppendingString:home()], @"PATH=/usr/bin:/bin", @"LANG=en_US.UTF-8"];
+  char **a = calloc(av.count + 1, sizeof *a), **e = calloc(env.count + 1, sizeof *e);
+  for (NSUInteger i = 0; i < av.count; i++) a[i] = strdup([av[i] UTF8String]);
+  for (NSUInteger i = 0; i < env.count; i++) e[i] = strdup([env[i] UTF8String]);
+  setpgid(0, 0);  // Ctrl-C in the terminal ends the instance; the engine writes its cookies when its pipe closes
+  signal(SIGINT, SIG_DFL);
+  signal(SIGHUP, SIG_DFL);
+  signal(SIGPIPE, SIG_DFL);
+  int in = fcntl(0, F_DUPFD_CLOEXEC, 10), out = fcntl(1, F_DUPFD_CLOEXEC, 10);
+  if (in < 0 || out < 0) die(@"no pipe");
+  int null = open("/dev/null", O_RDWR | O_CLOEXEC);
+  dup2(in, 3);
+  dup2(out, 4);
+  dup2(null, 0);
+  dup2(null, 1);
+  dup2(null, 2);  // its log names addresses
+  execve(a[0], a, e);
+  dup2(out, 1);
+  die([NSString stringWithFormat:@"the engine did not start: %s", strerror(errno)]);
+}
+
 int main(int argc, char **argv) {
   @autoreleasepool {
     signal(SIGPIPE, SIG_IGN);
@@ -513,34 +587,41 @@ int main(int argc, char **argv) {
     pid_t caller = getppid();
     NSMutableArray<NSString *> *a = [NSMutableArray array];
     for (int i = 1; i < argc; i++) [a addObject:@(argv[i]) ?: @""];
-    if (a.count == 1 && [a[0] isEqualToString:@"status"]) {
+    BOOL web = a.count > 0 && [a[a.count == 2 ? 1 : 0] isEqualToString:@"webview"];
+    if (a.count >= 1 && a.count <= 2 && [a[0] isEqualToString:@"status"]) {
       BOOL boxed = sandbox_check(getpid(), NULL, FILTER_NONE | SANDBOX_CHECK_NO_REPORT);
-      NSString *w = boxed ? nil : windowEngine();
+      NSString *w = boxed ? nil : engine(web);
       printf("%s\n", boxed ? BOXED.UTF8String : w ? "installed" : "missing");
       return w ? 0 : 1;
     }
-    if (a.count < 5 || ![a[0] isEqualToString:@"window"]) {
-      fprintf(stderr, "usage: apksim-browser window STATE PACKAGE SLOT ID [--proxy URL] [--headless] [--background] | status\n");
+    if (a.count < 5 || (!web && ![a[0] isEqualToString:@"window"])) {
+      fprintf(stderr, "usage: apksim-browser window STATE PACKAGE SLOT ID [--proxy URL] [--headless] [--background]"
+          " | webview STATE PACKAGE SLOT ID [--proxy URL] [--scale N] | status [window|webview]\n");
       return 2;
     }
     // Under --no-network and in the beam sandbox the launcher gives this program no way out, and there is no browser.
     if (sandbox_check(getpid(), NULL, FILTER_NONE | SANDBOX_CHECK_NO_REPORT)) die(BOXED);
     package = a[2];
     if (!plain(a[2], 200) || !plain(a[3], 100) || !plain(a[4], 64)) die(@"bad package, slot or id");
-    NSString *proxy = nil;
+    NSString *proxy = nil, *scale = @"1";
     BOOL headless = NO;
     for (NSUInteger i = 5; i < a.count; i++) {
       if ([a[i] isEqualToString:@"--proxy"] && i + 1 < a.count) proxy = a[++i];
-      else if ([a[i] isEqualToString:@"--headless"]) headless = YES;
-      else if ([a[i] isEqualToString:@"--background"]) background = YES;
+      else if (web && [a[i] isEqualToString:@"--scale"] && i + 1 < a.count) scale = [NSString stringWithFormat:@"%.4f", MIN(8, MAX(0.5, a[++i].doubleValue))];
+      else if (!web && [a[i] isEqualToString:@"--headless"]) headless = YES;
+      else if (!web && [a[i] isEqualToString:@"--background"]) background = YES;
       else die(@"unknown option");
     }
     NSArray *viaProxy = proxy ? proxyFlags(proxy) : @[];
     if (!viaProxy) die(@"the proxy is not http, https or socks5://HOST:PORT without a sign-in");
-    NSString *exe = windowEngine();
+    NSString *exe = engine(web);
     if (!exe) die(@"no browser engine: run `apksim browser install`");
     int lock;
-    NSString *profile = profileFolder(a[1], a[2], a[3], a[4], caller, &lock);
+    NSString *profile = profileFolder(a[0], a[1], a[2], a[3], a[4], caller, &lock);
+    if (web) {
+      fcntl(lock, F_SETFD, 0);  // the engine holds it for as long as it runs
+      webview(exe, profile, a[1], viaProxy, proxy, scale);
+    }
     NSMutableArray *args = [@[@"--remote-debugging-pipe", [@"--user-data-dir=" stringByAppendingString:profile],
       @"--no-first-run", @"--no-default-browser-check", @"--no-startup-window", @"--hide-crash-restore-bubble",
       // Session cookies outlive the browser's process, as they do on a phone, where Chrome's is ended behind the app.
