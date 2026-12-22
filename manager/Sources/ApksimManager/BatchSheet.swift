@@ -12,9 +12,19 @@ struct BatchSheet: View {
     @State private var countTouched = false
     @State private var startsNow = false
     @State private var onlyProblems = false
+    @State private var pane = Pane.devices
+    @State private var deviceText = ""
+    /// The line of the device list the keyboard is on.
+    @State private var highlighted: Int?
     @State private var working = false
     /// Why apksim made none of them.
     @State private var refusal = ""
+
+    private enum Pane: String, CaseIterable {
+        case devices, preview
+
+        var title: String { self == .devices ? "Thiết bị" : "Xem trước" }
+    }
 
     init(store: Store, app: String? = nil) {
         self.store = store
@@ -30,7 +40,7 @@ struct BatchSheet: View {
             HStack(alignment: .top, spacing: 0) {
                 form.frame(width: 430)
                 Divider()
-                preview(plan)
+                side(plan)
             }
             Divider()
             HStack(spacing: 14) {
@@ -66,6 +76,11 @@ struct BatchSheet: View {
             }
             spec.appID = app.first
         }
+        .onAppear { store.browser.open() }
+        .onChange(of: deviceText) {
+            store.browser.search.text = deviceText
+            if !deviceText.isEmpty { pane = .devices }
+        }
         .onChange(of: category) { spec.category = category.first }
         .onChange(of: countText) { spec.count = Int(countText) ?? 0 }
         .onChange(of: spec.deviceIDs) { if !countTouched { countText = "\(max(1, spec.deviceIDs.count))" } }
@@ -83,7 +98,7 @@ struct BatchSheet: View {
             }
             .zIndex(9)
             field("Thiết bị") {
-                ChoiceField(store: store, key: .device, selection: $spec.deviceIDs, placeholder: "Chọn một hoặc nhiều")
+                deviceField
             }
             .zIndex(8)
             field("Số lượng") {
@@ -131,6 +146,22 @@ struct BatchSheet: View {
         .padding(20)
     }
 
+    /// Typed here, listed and chosen on the right: Up and Down move there, Return chooses and starts a new search.
+    private var deviceField: some View {
+        let items = store.browser.results.items
+        return TokenField(
+            label: "Thiết bị", placeholder: "Tìm theo hãng, tên, mã model, codename",
+            chips: spec.deviceIDs.map { .init(id: $0, title: store.deviceName($0)) },
+            text: $deviceText, rows: items.map { .init(id: $0.id, title: $0.title) }, preselects: !deviceText.isEmpty,
+            elsewhere: { highlighted = $0 }, opened: { pane = .devices },
+            accept: { id in
+                guard let item = items.first(where: { $0.id == id }), item.refusal == nil else { return }
+                DevicePicker.toggle(item, item.id(typed: deviceText), &spec.deviceIDs, store)
+                deviceText = ""
+            },
+            remove: { id in spec.deviceIDs.removeAll { $0 == id } })
+    }
+
     private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
@@ -138,33 +169,21 @@ struct BatchSheet: View {
         }
     }
 
-    private func preview(_ plan: BatchPlan) -> some View {
+    private func side(_ plan: BatchPlan) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 18) {
-                Text("Xem trước").font(.system(size: 16, weight: .semibold))
+                Picker("Bảng bên phải", selection: $pane) { ForEach(Pane.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 260)
                 Spacer()
                 count(plan.blockingRows, "không tạo được", "xmark.octagon.fill", .systemRed)
-                Toggle("Chỉ dòng có vấn đề", isOn: $onlyProblems)
+                Toggle("Chỉ dòng có vấn đề", isOn: $onlyProblems).opacity(pane == .preview ? 1 : 0).disabled(pane != .preview)
             }
             .frame(height: 26)
-            Table(onlyProblems ? plan.rows.filter { !$0.issues.isEmpty } : plan.rows) {
-                TableColumn("Tên") { Text($0.name) }.width(min: 150, ideal: 195)
-                TableColumn("Thiết bị") { Text(store.catalog.devices[$0.deviceID]?.name ?? "") }.width(min: 110, ideal: 150)
-                TableColumn("Vấn đề") { row in
-                    if let worst = row.issues.max(by: { $0.severity.rawValue < $1.severity.rawValue }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: worst.severity == .blocking ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(Color(nsColor: worst.severity == .blocking ? .systemRed : .systemYellow))
-                                .accessibilityLabel(worst.severity == .blocking ? "Không tạo được" : "Cảnh báo")
-                            Text(worst.message + (row.issues.count > 1 ? " (+\(row.issues.count - 1))" : ""))
-                        }
-                        .help(row.issues.map(\.message).joined(separator: "\n"))
-                    }
-                }
-                .width(min: 180, ideal: 325)
-            }
-            .overlay {
-                if plan.rows.isEmpty { Text("Chọn app và thiết bị để xem trước").foregroundStyle(.secondary) }
+            switch pane {
+            case .devices: DevicePicker(store: store, browser: store.browser, chosen: $spec.deviceIDs, highlighted: highlighted)
+            case .preview: preview(plan)
             }
             // Two lines are kept for messages about the whole form, so the table does not jump.
             VStack(alignment: .leading, spacing: 4) {
@@ -176,6 +195,28 @@ struct BatchSheet: View {
             .frame(height: 42, alignment: .topLeading)
         }
         .padding(20)
+    }
+
+    private func preview(_ plan: BatchPlan) -> some View {
+        Table(onlyProblems ? plan.rows.filter { !$0.issues.isEmpty } : plan.rows) {
+            TableColumn("Tên") { Text($0.name) }.width(min: 150, ideal: 195)
+            TableColumn("Thiết bị") { Text(store.catalog.devices[$0.deviceID]?.name ?? "") }.width(min: 110, ideal: 150)
+            TableColumn("Vấn đề") { row in
+                if let worst = row.issues.max(by: { $0.severity.rawValue < $1.severity.rawValue }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: worst.severity == .blocking ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(Color(nsColor: worst.severity == .blocking ? .systemRed : .systemYellow))
+                            .accessibilityLabel(worst.severity == .blocking ? "Không tạo được" : "Cảnh báo")
+                        Text(worst.message + (row.issues.count > 1 ? " (+\(row.issues.count - 1))" : ""))
+                    }
+                    .help(row.issues.map(\.message).joined(separator: "\n"))
+                }
+            }
+            .width(min: 180, ideal: 325)
+        }
+        .overlay {
+            if plan.rows.isEmpty { Text("Chọn app và thiết bị để xem trước").foregroundStyle(.secondary) }
+        }
     }
 
     private func count(_ n: Int, _ title: String, _ symbol: String, _ color: NSColor) -> some View {

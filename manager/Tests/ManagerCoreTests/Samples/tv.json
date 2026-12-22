@@ -1,0 +1,75 @@
+{
+ "format": 1,
+ "catalogue": "2026-12-12",
+ "models": null,
+ "total": 3139,
+ "offset": 0,
+ "devices": [
+  {
+   "key": "google/gambit",
+   "brand": "google",
+   "manufacturer": "Google",
+   "name": "gambit",
+   "codename": "gambit",
+   "models": [],
+   "form": "tv",
+   "runnable": false,
+   "reason": "a TV: --device tv is apksim's own",
+   "data": "catalogue",
+   "screen": {
+    "width": 2160,
+    "height": 3840,
+    "dpi": 320
+   },
+   "ram": {
+    "minMb": 2993,
+    "maxMb": 2993
+   },
+   "soc": "Mediatek MT9687",
+   "gpu": "2x ARM Mali G52 (650 MHz)",
+   "abis": [
+    "armeabi",
+    "armeabi-v7a"
+   ],
+   "sdks": [
+    36
+   ],
+   "android17": "assumed",
+   "fingerprint": false,
+   "preset": null
+  },
+  {
+   "key": "THOMSON/YYR",
+   "brand": "THOMSON",
+   "manufacturer": "Thomson",
+   "name": "150",
+   "codename": "YYR",
+   "models": [],
+   "form": "tv",
+   "runnable": false,
+   "reason": "a TV: --device tv is apksim's own",
+   "data": "catalogue",
+   "screen": {
+    "width": 720,
+    "height": 1280,
+    "dpi": 320
+   },
+   "ram": {
+    "minMb": 2012,
+    "maxMb": 2012
+   },
+   "soc": "Amlogic AMLS905Y4",
+   "gpu": "2x ARM Mali G31 (850 MHz)",
+   "abis": [
+    "armeabi",
+    "armeabi-v7a"
+   ],
+   "sdks": [
+    34
+   ],
+   "android17": "assumed",
+   "fingerprint": false,
+   "preset": null
+  }
+ ]
+}

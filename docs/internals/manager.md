@@ -19,6 +19,15 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - `ManagerCore` is the logic, without a window: the query and its completions, the plan of a batch, the launch queue
   (4 starting at once, 40 running, 400 MB each with 16 GB left to the Mac), reading the events. `swift test` covers it.
 - `ApksimManager` is the window. The table is an `NSTableView` and the grid an `NSCollectionView`, for 1,000 rows.
+- **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
+  25,000 devices stay in apksim: the list is one search, 60 at a time, the next page when its end comes into view. A new
+  search waits 250 ms for the typing to stop and ends the command of the one before. `create` gets the preset's name when
+  the device has one, else its key, or `KEY/MODEL` for a model code chosen in the line's menu or typed whole. A device
+  that does not run is dimmed, says why, and cannot be chosen; the level of the data is said on each line.
+- What the catalogue said of the chosen devices is kept in the preferences (`devices`), for the table, the details and
+  the names. For an instance made elsewhere `devices show` is asked once (`Store.readDevices`).
+- An apksim without `devices`, or with another `format`, gets the list from before the catalogue and a line that says
+  so. The catalogue goes to the network only for the button "Tải danh sách mã model" (`devices update`).
 - **An instance with a proxy does not open**, here or in `scripts/instance.py`: apksim has no `--proxy`, and it would
   use the Mac's own connection. The day `--proxy` exists, both change together.
 - Opening shows the window (`--window nofocus`), of one instance or many. "Mở ẩn" (`BatchAction.startHidden`) opens

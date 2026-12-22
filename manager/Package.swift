@@ -8,6 +8,8 @@ let package = Package(
         // Model, query language, filtering, completion, batch planning. No UI imports, so all of it is unit tested.
         .target(name: "ManagerCore"),
         .executableTarget(name: "ApksimManager", dependencies: ["ManagerCore"]),
-        .testTarget(name: "ManagerCoreTests", dependencies: ["ManagerCore"]),
+        .testTarget(name: "ManagerCoreTests", dependencies: ["ManagerCore"],
+                    // What `apksim devices` really answered, shortened.
+                    resources: [.copy("Samples")]),
     ]
 )

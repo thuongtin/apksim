@@ -70,7 +70,7 @@ public struct AppFile: Decodable, Hashable, Sendable {
     }
 }
 
-/// A device of apksim's (`--device`): the screen an app gets. The maker's model and fingerprint are not part of it.
+/// A device apksim can be (`--device`): the screen an app gets, and what is known of the real one.
 public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
     public enum Form: String, Codable, Sendable { case phone, fold, tablet, desktop, tv, watch, car }
 
@@ -80,6 +80,20 @@ public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
     public var height: Int
     public var density: Double
     public var form: Form
+    /// What is known of the real device; nil for one of apksim's own shapes, or before apksim has been asked.
+    public var real: Real?
+
+    public struct Real: Hashable, Codable, Sendable {
+        public var maker: String
+        public var codename: String
+        /// Its model code, when it is one.
+        public var model: String?
+        public var data: DeviceData
+        /// It was never seen on Android 17, which apksim runs.
+        public var android17Assumed: Bool
+        /// The build's fingerprint is the real device's.
+        public var fingerprint: Bool
+    }
 
     public init(_ id: String, _ name: String, _ width: Int, _ height: Int, _ density: Double, _ form: Form = .phone) {
         self.id = id
@@ -111,6 +125,9 @@ public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
         DeviceProfile("watch-small", "Đồng hồ nhỏ", 384, 384, 2, .watch),
         DeviceProfile("watch-large", "Đồng hồ lớn", 480, 480, 2, .watch),
     ]
+
+    /// The shapes in `all` that are nobody's real device.
+    public static let own = all.filter { !$0.id.hasPrefix("galaxy-") && !$0.id.hasPrefix("pixel-") }
 }
 
 /// Where an instance's traffic is meant to go. apksim cannot do it yet, so one that has a proxy is not opened.

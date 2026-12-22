@@ -1,0 +1,291 @@
+{
+ "format": 1,
+ "catalogue": "2026-12-12",
+ "models": null,
+ "total": 8,
+ "offset": 0,
+ "devices": [
+  {
+   "key": "galaxy-a56",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy A56 5G",
+   "codename": "a56x",
+   "models": [
+    "SM-A566B"
+   ],
+   "form": "phone",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1080,
+    "height": 2340,
+    "dpi": 420
+   },
+   "ram": {
+    "minMb": 8192,
+    "maxMb": 8192
+   },
+   "soc": "Samsung s5e8855",
+   "gpu": "2x Samsung Xclipse 540 (1300 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    35,
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-a56"
+  },
+  {
+   "key": "galaxy-s25",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy S25",
+   "codename": "pa1q",
+   "models": [
+    "SM-S931B"
+   ],
+   "form": "phone",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1080,
+    "height": 2340,
+    "dpi": 450
+   },
+   "ram": {
+    "minMb": 12288,
+    "maxMb": 12288
+   },
+   "soc": "QTI SM8750",
+   "gpu": "Qualcomm Adreno 830 (1100 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    35,
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-s25"
+  },
+  {
+   "key": "galaxy-s25-ultra",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy S25 Ultra",
+   "codename": "pa3q",
+   "models": [
+    "SM-S938B"
+   ],
+   "form": "phone",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1080,
+    "height": 2340,
+    "dpi": 450
+   },
+   "ram": {
+    "minMb": 12288,
+    "maxMb": 12288
+   },
+   "soc": "QTI SM8750",
+   "gpu": "Qualcomm Adreno 830 (1100 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    35,
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-s25-ultra"
+  },
+  {
+   "key": "galaxy-s25-plus",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy S25+",
+   "codename": "pa2q",
+   "models": [
+    "SM-S936B"
+   ],
+   "form": "phone",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1080,
+    "height": 2340,
+    "dpi": 450
+   },
+   "ram": {
+    "minMb": 12288,
+    "maxMb": 12288
+   },
+   "soc": "QTI SM8750",
+   "gpu": "Qualcomm Adreno 830 (1100 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    35,
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-s25-plus"
+  },
+  {
+   "key": "galaxy-z-flip7",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy Z Flip7",
+   "codename": "b7s",
+   "models": [
+    "SM-F766B"
+   ],
+   "form": "foldable",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1078,
+    "height": 2520,
+    "dpi": 420
+   },
+   "ram": {
+    "minMb": 12288,
+    "maxMb": 12288
+   },
+   "soc": "Samsung s5e9955",
+   "gpu": "Samsung Xclipse 950 (1110 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-z-flip7"
+  },
+  {
+   "key": "galaxy-z-fold7",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy Z Fold7",
+   "codename": "q7q",
+   "models": [
+    "SM-F966B"
+   ],
+   "form": "foldable",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1968,
+    "height": 2184,
+    "dpi": 420
+   },
+   "ram": {
+    "minMb": 12288,
+    "maxMb": 12288
+   },
+   "soc": "QTI SM8750",
+   "gpu": "Qualcomm Adreno 830 (1100 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-z-fold7"
+  },
+  {
+   "key": "galaxy-z-trifold",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy Z TriFold",
+   "codename": "q7mq",
+   "models": [
+    "SM-F968B"
+   ],
+   "form": "foldable",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 2160,
+    "height": 1584,
+    "dpi": 320
+   },
+   "ram": {
+    "minMb": 16384,
+    "maxMb": 16384
+   },
+   "soc": "QTI SM8750",
+   "gpu": "Qualcomm Adreno 830 (1100 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-z-trifold"
+  },
+  {
+   "key": "pixel-10-pro-fold",
+   "brand": "google",
+   "manufacturer": "Google",
+   "name": "Pixel 10 Pro Fold",
+   "codename": "rango",
+   "models": [
+    "Pixel 10 Pro Fold"
+   ],
+   "form": "foldable",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 2076,
+    "height": 2152,
+    "dpi": 390
+   },
+   "ram": {
+    "minMb": 16384,
+    "maxMb": 16384
+   },
+   "soc": "Google Tensor G5",
+   "gpu": "Imagination Tech DXT 48-1536 (1300 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": true,
+   "preset": "pixel-10-pro-fold"
+  }
+ ]
+}

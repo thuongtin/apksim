@@ -218,10 +218,20 @@ private struct DeviceTab: View {
         let i = instance, fallback = "Theo mặc định của apksim"
         VStack(alignment: .leading, spacing: 0) {
             Field("Thiết bị", store.deviceName(i.deviceID))
-            if let d = store.catalog.devices[i.deviceID] {
+            let device = store.catalog.devices[i.deviceID]
+            if let d = device {
                 Field("Màn hình", "\(d.width) x \(d.height), tỉ lệ \(d.density.formatted())")
             }
-            Field("Model, fingerprint", "Chưa hỗ trợ đặt theo máy thật")
+            if let real = device?.real {
+                Field("Hãng", real.maker)
+                Field("Model", real.model ?? "Mã thường dùng của máy")
+                Field("Codename", real.codename)
+                Field("Mức dữ liệu", real.data.title)
+                Field("Fingerprint", real.fingerprint ? "Có, đo từ máy thật" : "Chưa có")
+                if real.android17Assumed { Field("Android 17", "Giả định: chưa thấy máy này chạy Android 17") }
+            } else if DeviceProfile.own.contains(where: { $0.id == i.deviceID }) {
+                Field("Máy thật", "Không, đây là máy của apksim")
+            }
             Divider().padding(.vertical, 8)
             Text("Danh tính riêng của instance").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
             Field("Serial", i.identity.serial)

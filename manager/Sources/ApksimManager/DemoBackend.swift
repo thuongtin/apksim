@@ -8,6 +8,7 @@ import ManagerCore
     private var hear: (@MainActor (Heard) -> Void)?
     private var rng = SeededGenerator(seed: 11)
     private var made = 0
+    private var catalogue = SampleDevices()
 
     init(count: Int) { rows = Dictionary(uniqueKeysWithValues: SampleData.rows(count: count).map { ($0.id, $0) }) }
 
@@ -76,6 +77,11 @@ import ManagerCore
     }
 
     func showWindow(port: Int) async throws { throw Refused(why: "Dữ liệu mẫu không có cửa sổ nào") }
+
+    func devices(_ arguments: [String]) async throws -> CommandOutput {
+        try await Task.sleep(for: .milliseconds(arguments.first == "update" ? 2500 : 300))
+        return catalogue.answer(arguments)
+    }
 
     private func changed(_ id: String) { if let row = rows[id] { hear?(.event(.changed(row))) } }
 

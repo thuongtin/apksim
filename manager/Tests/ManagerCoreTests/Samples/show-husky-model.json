@@ -1,0 +1,220 @@
+{
+ "format": 1,
+ "device": "google/husky",
+ "key": "google/husky",
+ "brand": "google",
+ "manufacturer": "Google",
+ "name": "Pixel 8 Pro",
+ "codename": "husky",
+ "models": [
+  "Pixel 8 Pro"
+ ],
+ "form": "phone",
+ "runnable": true,
+ "reason": null,
+ "data": "measured",
+ "screen": {
+  "width": 1344,
+  "height": 2992,
+  "dpi": 480
+ },
+ "ram": {
+  "minMb": 11751,
+  "maxMb": 12135
+ },
+ "soc": "Google Tensor G3",
+ "gpu": "7x ARM Mali G715 (848 MHz)",
+ "abis": [
+  "arm64-v8a"
+ ],
+ "sdks": [
+  36,
+  37
+ ],
+ "android17": "reported",
+ "fingerprint": false,
+ "preset": null,
+ "screens": [
+  "1344x2992"
+ ],
+ "densities": [
+  480
+ ],
+ "gles": [
+  "3.2"
+ ],
+ "fields": [
+  {
+   "key": "ro.product.model",
+   "value": "Pixel 8 Pro",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.name",
+   "value": "husky",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.board",
+   "value": "husky",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.hardware",
+   "value": "husky",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.board.platform",
+   "value": "zuma",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.soc.manufacturer",
+   "value": "Google",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.soc.model",
+   "value": "Tensor G3",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.first_api_level",
+   "value": "34",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.id",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.build.display.id",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.build.version.incremental",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.build.fingerprint",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.build.date.utc",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.build.user",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.build.host",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.bootloader",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "hw.kernel",
+   "value": null,
+   "basis": "unpublished",
+   "source": "playcatalog"
+  },
+  {
+   "key": "ro.product.brand",
+   "value": "google",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.device",
+   "value": "husky",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.manufacturer",
+   "value": "Google",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "hw.mem.kb",
+   "value": "11827328",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "hw.cpus",
+   "value": "4:0x41:0xd46:0x1:1:324000:1704000,4:0x41:0xd4d:0x1:0:402000:2367000,1:0x41:0xd4e:0x1:0:500000:2914000",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapsize",
+   "value": "512m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.type",
+   "value": "user",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.tags",
+   "value": "release-keys",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapgrowthlimit",
+   "value": "256m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapmaxfree",
+   "value": "32m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapstartsize",
+   "value": "16m",
+   "basis": "measured",
+   "source": "execubench"
+  }
+ ],
+ "sources": {
+  "execubench": "https://github.com/ExperimentalMachines/execubench (Apache-2.0; probes of retail devices, 2026-10-04)",
+  "playcatalog": "https://github.com/hossain-khan/android-device-catalog-parser (Apache-2.0; Google Play Console's device catalogue; MB are 10^6 bytes)"
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "format": 1,
+ "catalogue": "2026-12-12",
+ "models": null,
+ "devices": 25418,
+ "runnable": 14701,
+ "data": {
+  "preset": 8,
+  "measured": 83,
+  "catalogue": 25335,
+  "name": 0
+ },
+ "forms": {
+  "car": 29,
+  "desktop": 77,
+  "pc": 1,
+  "phone": 14421,
+  "tablet": 7590,
+  "tv": 3139,
+  "unknown": 21,
+  "watch": 140
+ },
+ "fields": {
+  "name": 25349,
+  "screen": 25418,
+  "ram": 25410,
+  "soc": 25349,
+  "gpu": 24416,
+  "abis": 25418,
+  "sdks": 25418,
+  "gles": 25418,
+  "model code": 83,
+  "one model code": 83,
+  "seen on Android 17": 428,
+  "processors": 83,
+  "heap limits": 83,
+  "board and hardware": 83,
+  "fingerprint": 7
+ },
+ "brands": [
+  {
+   "brand": "10or",
+   "devices": 4
+  },
+  {
+   "brand": "1u1",
+   "devices": 3
+  },
+  {
+   "brand": "2E",
+   "devices": 3
+  }
+ ],
+ "about": {
+  "catalogue.date": "2026-12-12",
+  "catalogue.source": "https://github.com/hossain-khan/android-device-catalog-parser",
+  "catalogue.commit": "96a2912f564bd6fbfc8b62a2c94e82b5b101989a",
+  "catalogue.sha256": "c98f0ede37cd178dfe0ef16fe896a0374d088fdbaa16658d4f63137d4e351b13",
+  "catalogue.licence": "Apache-2.0",
+  "catalogue.records": "25418",
+  "measured.date": "2026-10-04",
+  "measured.source": "https://github.com/ExperimentalMachines/execubench",
+  "measured.commit": "fffa8ee723ff95c053ed0cd41dcad29288c1af5e",
+  "measured.sha256": "717fdb8138d5e517effea273b01f9c1232fcab38ea5dd789c1e833a382ae121a",
+  "measured.licence": "Apache-2.0",
+  "measured.probes": "106",
+  "measured.devices": "83",
+  "measured.android17": "7"
+ }
+}

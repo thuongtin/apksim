@@ -30,6 +30,9 @@ struct TokenField: View {
     var singleLine = false
     var visibleRows = 9
     var focus = 0
+    /// Set when the rows are listed elsewhere: it is told which one is highlighted, nil while the field is left alone.
+    var elsewhere: ((Int?) -> Void)?
+    var opened: () -> Void = {}
     var accept: (Row.ID) -> Void
     var remove: (Chip.ID) -> Void
     var submit: () -> Void = {}
@@ -65,10 +68,12 @@ struct TokenField: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
         .overlay(alignment: .topLeading) {
             GeometryReader { box in
-                if isOpen && !rows.isEmpty { list.offset(y: box.size.height + 4).frame(width: max(box.size.width, 260)) }
+                if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + 4).frame(width: max(box.size.width, 260)) }
             }
         }
         .onChange(of: text) { highlighted = nil }
+        .onChange(of: isOpen) { if isOpen { opened() } }
+        .onChange(of: isOpen ? current : nil) { _, now in elsewhere?(now) }
     }
 
     /// A form keeps its shape with a hundred proxies chosen: the newest few are shown and the rest are one chip.
@@ -175,10 +180,6 @@ struct TokenField: View {
         }
         return true
     }
-}
-
-extension Array {
-    subscript(safe at: Int) -> Element? { indices.contains(at) ? self[at] : nil }
 }
 
 /// A borderless NSTextField that reports the keys a suggestion list needs. SwiftUI's TextField keeps some of them.

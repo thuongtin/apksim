@@ -20,6 +20,20 @@ The app is an APK, or one delivered as [splits](internals/translator-and-caches.
 name, category, tags (`--no-tags` clears them), note and [adb](#adb-and-the-android-cli) (`--adb on|off`). `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
+## The device
+`--device` is one of apksim's own (`phone`, `tablet`, `galaxy-s25`, ...), a size (`1080x2400px@420dpi`), or a real device as
+`apksim devices` names it: its key (`BRAND/DEVICE`), or its key and a model code (`BRAND/DEVICE/MODEL`, one argument even
+with a space in it).
+
+```bash
+apksim devices search pixel 8 pro
+apksim instance create app.apk --device "google/husky/Pixel 8 Pro"
+```
+
+The catalogue is asked once, by `create`, and what is saved is its own spelling of the name, so the instance opens as that
+device each time. A device apksim cannot run is refused with the reason. An apksim without the `devices` command takes its
+own names and sizes only.
+
 ## The window
 `start` opens the device's window on a Mac, in front of the others but without taking the keyboard (`--window nofocus`);
 another [`--window` mode](../website/docs/devices-and-launch-options.md) can be named: `canvas` waits in the menu bar.
@@ -148,5 +162,5 @@ the `memoryMB` and `cpuMs` (CPU time so far) of those running. Each has `at`, in
 for it: the state is read twice a second from the files and the kernel, so a program that is closed and opened again
 sees the instances that kept running.
 
-Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher; `--real APK` on a Mac opens five devices)
+Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher, its catalogue too; `--real APK` on a Mac opens five devices)
 and, in the Linux image, by one instance in `scripts/ci-smoke.sh`'s app leg.

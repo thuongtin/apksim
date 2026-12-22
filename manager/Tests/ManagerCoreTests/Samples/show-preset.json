@@ -1,0 +1,253 @@
+{
+ "format": 1,
+ "device": "galaxy-a56",
+ "key": "galaxy-a56",
+ "brand": "samsung",
+ "manufacturer": "samsung",
+ "name": "Galaxy A56 5G",
+ "codename": "a56x",
+ "models": [
+  "SM-A566B"
+ ],
+ "form": "phone",
+ "runnable": true,
+ "reason": null,
+ "data": "preset",
+ "screen": {
+  "width": 1080,
+  "height": 2340,
+  "dpi": 420
+ },
+ "ram": {
+  "minMb": 8192,
+  "maxMb": 8192
+ },
+ "soc": "Samsung s5e8855",
+ "gpu": "2x Samsung Xclipse 540 (1300 MHz)",
+ "abis": [
+  "arm64-v8a"
+ ],
+ "sdks": [
+  35,
+  36,
+  37
+ ],
+ "android17": "reported",
+ "fingerprint": false,
+ "preset": "galaxy-a56",
+ "screens": [
+  "1080x2340"
+ ],
+ "densities": [
+  450
+ ],
+ "gles": [
+  "3.2"
+ ],
+ "fields": [
+  {
+   "key": "ro.product.brand",
+   "value": "samsung",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.manufacturer",
+   "value": "samsung",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapstartsize",
+   "value": "8m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapgrowthlimit",
+   "value": "256m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapsize",
+   "value": "512m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "dalvik.vm.heapmaxfree",
+   "value": "16m",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.type",
+   "value": "user",
+   "basis": "inferred",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.tags",
+   "value": "release-keys",
+   "basis": "inferred",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.name",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.id",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.display.id",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.fingerprint",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.date.utc",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.user",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.build.host",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.bootloader",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "hw.kernel",
+   "value": null,
+   "basis": "unpublished",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.model",
+   "value": "SM-A566B",
+   "basis": "published",
+   "source": "play"
+  },
+  {
+   "key": "ro.product.device",
+   "value": "a56x",
+   "basis": "published",
+   "source": "play"
+  },
+  {
+   "key": "ro.build.version.incremental",
+   "value": "A566BXXSGDZL1",
+   "basis": "published",
+   "source": "notes-a56"
+  },
+  {
+   "key": "ro.build.version.security_patch",
+   "value": "2026-12-05",
+   "basis": "published",
+   "source": "notes-a56"
+  },
+  {
+   "key": "ro.product.first_api_level",
+   "value": "35",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.hardware",
+   "value": "s5e8855",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.product.board",
+   "value": "s5e8855",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.board.platform",
+   "value": "erd8855",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.soc.manufacturer",
+   "value": "Samsung",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "ro.soc.model",
+   "value": "s5e8855",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "hw.cpus",
+   "value": "4:0x41:0xd80:0x0:1:533000:1950000,3:0x41:0xd81:0x0:1:533000:2600000,1:0x41:0xd81:0x0:1:720000:2910000",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "hw.mem.kb",
+   "value": "7603024",
+   "basis": "measured",
+   "source": "execubench"
+  },
+  {
+   "key": "hw.mem.advertised.mb",
+   "value": "8192",
+   "basis": "published",
+   "source": "spec-a56"
+  },
+  {
+   "key": "hw.battery.mah",
+   "value": "5000",
+   "basis": "published",
+   "source": "spec-a56"
+  },
+  {
+   "key": "hw.refresh.hz",
+   "value": "120",
+   "basis": "published",
+   "source": "spec-a56"
+  },
+  {
+   "key": "hw.inches",
+   "value": "6.7",
+   "basis": "published",
+   "source": "spec-a56"
+  }
+ ],
+ "sources": {
+  "execubench": "https://github.com/ExperimentalMachines/execubench (Apache-2.0; probes of retail devices, 2026-10-04)",
+  "play": "https://storage.googleapis.com/play_public/supported_devices.csv (marketing name, code and model)",
+  "notes-a56": "https://doc.samsungmobile.com/SM-A566B/033284250424/eng.html",
+  "spec-a56": "https://www.samsung.com/uk/smartphones/galaxy-a/galaxy-a56-5g-awesome-lightgrey-256gb-sm-a566bzaceub/"
+ }
+}

@@ -1,0 +1,191 @@
+import ManagerCore
+import SwiftUI
+
+/// The real devices and apksim's own, to choose any number of. The form's field types into it.
+struct DevicePicker: View {
+    let store: Store
+    @Bindable var browser: DeviceBrowser
+    @Binding var chosen: [String]
+    /// The line the keyboard is on.
+    let highlighted: Int?
+
+    static let rowHeight: CGFloat = 54
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            filters.disabled(browser.isOld).zIndex(1)
+            list
+            status.frame(height: 28)
+        }
+    }
+
+    private var filters: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Group {
+                BrandField(brands: browser.brands, brand: $browser.search.brand).frame(width: 220)
+                Picker("Loại máy", selection: $browser.search.form) {
+                    Text("Mọi loại máy").tag(String?.none)
+                    ForEach(DeviceSearch.forms, id: \.0) { Text($0.1).tag(String?.some($0.0)) }
+                }
+                .frame(width: 160)
+                Picker("Mức dữ liệu", selection: $browser.search.data) {
+                    Text("Mọi mức dữ liệu").tag(DeviceData?.none)
+                    ForEach(DeviceData.allCases, id: \.self) { Text($0.title).tag(DeviceData?.some($0)) }
+                }
+                .frame(width: 200)
+            }
+            .labelsHidden()
+            Spacer(minLength: 0)
+            Toggle("Chỉ máy chạy được", isOn: $browser.search.runnable).frame(height: 34)
+        }
+        .controlSize(.large)
+        .frame(height: 34, alignment: .top)
+    }
+
+    private var list: some View {
+        let picked = Set(chosen)
+        return ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(browser.results.items.enumerated()), id: \.element.id) { n, item in
+                        DeviceLine(item: item, picked: picked.intersection(item.ids), isHighlighted: n == highlighted) { id in
+                            Self.toggle(item, id, &chosen, store)
+                        }
+                        .onAppear { if n >= browser.results.items.count - 10 { browser.more() } }
+                    }
+                }
+                .padding(5)
+            }
+            .scrollIndicators(.visible)
+            .onChange(of: highlighted) {
+                if let item = browser.results.items[safe: highlighted ?? -1] { scroll.scrollTo(item.id) }
+            }
+            .onChange(of: browser.search) { if let first = browser.results.items.first { scroll.scrollTo(first.id, anchor: .top) } }
+        }
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
+        .overlay {
+            if browser.results.items.isEmpty {
+                Text(browser.isLooking ? "Đang tìm" : "Không có máy nào khớp").foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Danh sách thiết bị")
+    }
+
+    private var status: some View {
+        HStack(spacing: 10) {
+            if let failure = browser.failure {
+                Text(failure).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(1).help(failure).textSelection(.enabled)
+                Button("Thử lại") { browser.look() }
+            } else if browser.isOld {
+                Text("Bản apksim này chưa có danh mục máy thật, nên chỉ có danh sách máy cũ")
+            } else {
+                Text("\(browser.results.total.formatted(.number.locale(Locale(identifier: "vi_VN")))) máy").monospacedDigit()
+            }
+            ProgressView().controlSize(.small).opacity(browser.isLooking ? 1 : 0)
+            Spacer()
+            if !browser.results.hasModels {
+                Button(browser.isUpdating ? "Đang tải mã model" : "Tải danh sách mã model") { browser.update() }
+                    .disabled(browser.isUpdating)
+                    .help("Tải danh sách của Google về máy này, để tìm và chọn được theo mã model")
+            }
+            Button("Chọn \(open.count) máy đang hiện") {
+                store.know(open.compactMap { $0.profile($0.id) })
+                chosen += open.map(\.id)
+            }
+            .disabled(open.isEmpty)
+        }
+        .foregroundStyle(.secondary)
+        .controlSize(.regular)
+    }
+
+    /// The lines that are here and can still be chosen, as many as one batch takes.
+    private var open: [DeviceItem] {
+        let picked = Set(chosen)
+        return Array(browser.results.items.filter { $0.refusal == nil && picked.isDisjoint(with: $0.ids) }
+            .prefix(max(0, BatchPlan.most - chosen.count)))
+    }
+
+    /// `id` is one of the line's: the device, or one model of it.
+    static func toggle(_ item: DeviceItem, _ id: String, _ chosen: inout [String], _ store: Store) {
+        guard item.refusal == nil, let profile = item.profile(id) else { return }
+        store.know([profile])
+        chosen = item.toggled(id, in: chosen)
+    }
+}
+
+private struct DeviceLine: View {
+    let item: DeviceItem
+    let picked: Set<String>
+    let isHighlighted: Bool
+    let toggle: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: picked.isEmpty ? "circle" : "checkmark.circle.fill")
+                .font(.system(size: 17))
+                .foregroundStyle(picked.isEmpty ? Color.secondary : Color.accentColor)
+                .opacity(item.refusal == nil ? 1 : 0)
+            RowSymbol(name: item.form.symbol)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                Text(item.refusal ?? about).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .help(item.refusal ?? about)
+            Spacer(minLength: 8)
+            if item.refusal == nil, item.models.count > 1 { models.frame(width: 150) }
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(verbatim: item.screen.map { "\($0.width) x \($0.height)" } ?? "").monospacedDigit()
+                Text(verbatim: item.screen.map { "\($0.dpi) dpi" } ?? "").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .frame(width: 100, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.data?.title ?? "Máy của apksim")
+                Text(item.android17Assumed ? "Android 17: giả định" : "").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .frame(width: 155, alignment: .leading)
+        }
+        .font(.system(size: 14))
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(height: DevicePicker.rowHeight)
+        .background(isHighlighted ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .opacity(item.refusal == nil ? 1 : 0.5)
+        .onTapGesture { toggle(item.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(picked.isEmpty ? .isButton : [.isButton, .isSelected])
+        .accessibilityAction { toggle(item.id) }
+    }
+
+    /// Who makes it and what else it is known by.
+    private var about: String {
+        ([item.maker] + (item.models.count == 1 ? [item.models[0].name] : [item.codename])).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private var models: some View {
+        let names = item.models.filter { picked.contains($0.id) }.map(\.name)
+        return Menu(names.isEmpty ? "\(item.models.count) mã model" : names.joined(separator: ", ")) {
+            ForEach(item.models) { model in
+                Toggle(model.name, isOn: Binding { picked.contains(model.id) } set: { _ in toggle(model.id) })
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .accessibilityLabel("Mã model của \(item.title)")
+    }
+}
+
+/// One of a thousand brands: typed, not scrolled to.
+private struct BrandField: View {
+    let brands: [Choice]
+    @Binding var brand: String?
+    @State private var text = ""
+
+    var body: some View {
+        TokenField(label: "Hãng", placeholder: "Mọi hãng", chips: brand.map { [.init(id: $0, title: $0)] } ?? [], text: $text,
+                   rows: Completion.rank(brands, text, limit: 60).map { .init(id: $0.id, title: $0.title, detail: $0.detail, symbol: "building.2") },
+                   accept: { id in (brand, text) = (id, "") }, remove: { _ in brand = nil })
+    }
+}

@@ -71,6 +71,20 @@ Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục
 | Cmd+1, Cmd+2, Opt+Cmd+I | Bảng, lưới, ẩn hoặc hiện chi tiết |
 | Cmd+Z | Hoàn tác sửa tên, category, tag, ghi chú |
 
+**Chọn thiết bị.** Bên phải form tạo là danh sách máy, tìm theo hãng, tên, mã model hoặc codename, lọc theo hãng, loại
+máy và mức dữ liệu. Mặc định chỉ hiện máy chạy được; máy không chạy được thì mờ, ghi lý do và không chọn được. Bấm một dòng
+để chọn hoặc bỏ, menu cuối dòng để chọn đúng một mã model. Bàn phím: gõ trong ô Thiết bị, mũi tên, Return.
+
+| Mức dữ liệu | Nghĩa |
+|---|---|
+| Đủ nhất | Máy apksim dựng sẵn |
+| Đo từ máy thật | Có số đo từ máy thật |
+| Google Play công bố | Chỉ có thông số Google Play công bố |
+| Chỉ có tên | Không có thông số màn hình, không tạo được |
+
+Không mức nào nghĩa là giống hệt máy thật. "Android 17: giả định" là máy chưa được công bố chạy Android 17. Danh sách mã
+model của Google chỉ được tải khi bấm "Tải danh sách mã model".
+
 **Tạo hàng loạt.** Chọn app, nhiều thiết bị, số lượng (tối đa 200 mỗi lần, bằng giới hạn của `create --json`) và mẫu tên.
 Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. Tạo được hết hoặc không tạo cái nào.
 
@@ -169,7 +183,7 @@ apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, 
 |---|---|
 | Proxy | `--proxy`: relay cho từng instance, chặn mạng khi proxy chết. Mật khẩu ở Keychain, chỉ relay đọc |
 | Nhân bản, snapshot, khôi phục | Chép slot bằng APFS clone; bản nhân có danh tính mới, khôi phục giữ danh tính cũ |
-| Model, fingerprint, nhà mạng theo máy thật | Profile v2 |
+| Nhà mạng theo máy thật | Profile v2 |
 | Xếp ô nhiều cửa sổ | Chọn màn hình và chia ô; hiện các cửa sổ chỉ xếp lệch nhau (`--window-cascade`) |
 
 **Instance có gán proxy thì không mở được**, từ giao diện lẫn từ `apksim instance start`: chạy nó bây giờ là chạy bằng
@@ -188,7 +202,7 @@ Theo phép tính, màn hình 6K (3008x1692 pt) chứa khoảng 7 điện thoại
 
 - `ManagerCore` là logic thuần (lọc, token, gợi ý, kế hoạch tạo, hàng đợi, đọc `events`) và có test. `ApksimManager` là
   giao diện SwiftUI; bảng dùng `NSTableView`, lưới dùng `NSCollectionView`.
-- `Backend.swift` là chỗ duy nhất gọi `apksim instance`; `DemoBackend.swift` thay nó khi có `--demo`.
+- `Backend.swift` là chỗ duy nhất gọi `apksim instance` và `apksim devices`; `DemoBackend.swift` thay nó khi có `--demo`.
 - Từ macOS 14, `NSView` không tự cắt phần vẽ tràn. Ô bảng tự vẽ phải đặt `clipsToBounds = true`.
 - Sau `noteNumberOfRowsChanged`, gọi `tile()`, nếu không thanh cuộn dọc còn lại của các dòng đã mất.
 - `--keys PIPE` nhận phím qua named pipe và gửi thẳng vào cửa sổ của app, nên kiểm được bàn phím mà không chiếm focus

@@ -18,6 +18,8 @@ import ManagerCore
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
     func delete(_ ids: [String]) async throws -> [Outcome]
     func showWindow(port: Int) async throws
+    /// `apksim devices` with these words after it; a cancelled task stops it.
+    func devices(_ arguments: [String]) async throws -> CommandOutput
 }
 
 enum Heard: Sendable {
@@ -70,14 +72,25 @@ struct Refused: Error, LocalizedError {
         if answer.hasPrefix("err") { throw Refused(why: answer) }
     }
 
+    func devices(_ arguments: [String]) async throws -> CommandOutput {
+        let launcher = launcher, stopper = Stopper()
+        return try await withTaskCancellationHandler {
+            let output = try await Task.detached { try Child.run(launcher, ["devices"] + arguments, nil, stopper) }.value
+            try Task.checkCancellation()
+            return output
+        } onCancel: {
+            stopper.stop()
+        }
+    }
+
     private func answer<T: Decodable & Sendable>(_ arguments: [String], input: Data? = nil) async throws -> T {
         await gate.enter()
         defer { Task { await gate.leave() } }
         let launcher = launcher
-        let (out, err) = try await Task.detached { try Child.run(launcher, ["instance"] + arguments + ["--json"], input) }.value
+        let output = try await Task.detached { try Child.run(launcher, ["instance"] + arguments + ["--json"], input) }.value
         // start, stop and delete answer for each instance even when some were refused, so the answer goes before the status.
-        if let value = try? JSONDecoder().decode(T.self, from: out) { return value }
-        let lines = err.split(separator: "\n").map(String.init)
+        if let value = try? JSONDecoder().decode(T.self, from: output.out) { return value }
+        let lines = output.error.split(separator: "\n").map(String.init)
         throw Refused(why: (lines.last ?? "apksim không trả lời").replacing(#/^apksim instance \w+: /#, with: ""))
     }
 
@@ -124,6 +137,31 @@ actor Gate {
     }
 }
 
+/// Ends a child from another thread, also one that has not started yet.
+private final class Stopper: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var stopped = false
+
+    /// Starts it, or answers false when it is no longer wanted.
+    func start(_ p: Process) throws -> Bool {
+        try lock.withLock {
+            if !stopped {
+                try p.run()
+                process = p
+            }
+            return !stopped
+        }
+    }
+
+    func stop() {
+        lock.withLock {
+            stopped = true
+            process?.terminate()
+        }
+    }
+}
+
 private enum Child {
     static func make(_ launcher: String, _ arguments: [String]) -> Process {
         let p = Process()
@@ -135,7 +173,7 @@ private enum Child {
     }
 
     /// Blocks until it ends. Its input and errors go through files: a pipe nobody reads yet would stop it, or us.
-    static func run(_ launcher: String, _ arguments: [String], _ input: Data?) throws -> (Data, String) {
+    static func run(_ launcher: String, _ arguments: [String], _ input: Data?, _ stopper: Stopper = Stopper()) throws -> CommandOutput {
         let folder = FileManager.default.temporaryDirectory.appending(path: "apksim-manager-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
@@ -148,10 +186,10 @@ private enum Child {
         }
         p.standardOutput = out
         p.standardError = try FileHandle(forWritingTo: errors)
-        try p.run()
+        guard try stopper.start(p) else { throw CancellationError() }
         let answer = try out.fileHandleForReading.readToEnd() ?? Data()
         p.waitUntilExit()
-        return (answer, (try? String(contentsOf: errors, encoding: .utf8)) ?? "")
+        return CommandOutput(out: answer, error: (try? String(contentsOf: errors, encoding: .utf8)) ?? "", status: p.terminationStatus)
     }
 
     /// Hands over each line as it comes, until the child ends; answers what it said last on stderr.

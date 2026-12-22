@@ -1,0 +1,81 @@
+{
+ "format": 1,
+ "catalogue": "2026-12-12",
+ "models": null,
+ "total": 2,
+ "offset": 0,
+ "devices": [
+  {
+   "key": "galaxy-a56",
+   "brand": "samsung",
+   "manufacturer": "samsung",
+   "name": "Galaxy A56 5G",
+   "codename": "a56x",
+   "models": [
+    "SM-A566B"
+   ],
+   "form": "phone",
+   "runnable": true,
+   "reason": null,
+   "data": "preset",
+   "screen": {
+    "width": 1080,
+    "height": 2340,
+    "dpi": 420
+   },
+   "ram": {
+    "minMb": 8192,
+    "maxMb": 8192
+   },
+   "soc": "Samsung s5e8855",
+   "gpu": "2x Samsung Xclipse 540 (1300 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    35,
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-a56"
+  },
+  {
+   "key": "samsung/a56x",
+   "brand": "samsung",
+   "manufacturer": "Samsung",
+   "name": "Galaxy A56 5G",
+   "codename": "a56x",
+   "models": [
+    "SM-A566U1"
+   ],
+   "form": "phone",
+   "runnable": true,
+   "reason": null,
+   "data": "measured",
+   "screen": {
+    "width": 1080,
+    "height": 2340,
+    "dpi": 450
+   },
+   "ram": {
+    "minMb": 7777,
+    "maxMb": 11954
+   },
+   "soc": "Samsung s5e8855",
+   "gpu": "2x Samsung Xclipse 540 (1300 MHz)",
+   "abis": [
+    "arm64-v8a"
+   ],
+   "sdks": [
+    35,
+    36,
+    37
+   ],
+   "android17": "reported",
+   "fingerprint": false,
+   "preset": "galaxy-a56"
+  }
+ ]
+}

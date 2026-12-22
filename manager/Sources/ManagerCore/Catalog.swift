@@ -1,5 +1,9 @@
 import Foundation
 
+extension Array {
+    public subscript(safe at: Int) -> Element? { indices.contains(at) ? self[at] : nil }
+}
+
 extension String {
     /// Lower case without diacritics, so "dien thoai" finds "Điện thoại". Foundation leaves "đ" alone.
     public var folded: String {

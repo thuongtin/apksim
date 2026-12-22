@@ -72,6 +72,13 @@ final class Store {
     @ObservationIgnored private var files: [String: (AppFile, icon: String?)] = [:]
     /// Each is asked about once, and again when somebody chooses it again.
     @ObservationIgnored private var asked: Set<String> = []
+    /// What has been learnt of real devices, by the id an instance keeps.
+    @ObservationIgnored private var devices: [String: DeviceProfile] { didSet { save(devices, "devices") } }
+    /// Chosen in this window's forms: they have a name there before any instance has them.
+    @ObservationIgnored private var chosen: Set<String> = []
+    @ObservationIgnored private var askedDevices: Set<String> = []
+    /// The list of devices to choose from.
+    @ObservationIgnored private(set) lazy var browser = DeviceBrowser(self)
     /// Requests in a row for names and icons that failed as a whole.
     @ObservationIgnored private var unanswered = 0
 
@@ -82,6 +89,7 @@ final class Store {
         ] : [])
         categories = Self.load("categories") ?? (Options.demo ? SampleData.categories : [])
         apks = Self.load("apks") ?? []
+        devices = Self.load("devices") ?? [:]
         queue.limits.reserveMB = min(queue.limits.reserveMB, Memory.totalMB / 6)
         rebuild(Set())
         connect(backend)
@@ -176,11 +184,13 @@ final class Store {
         index.forget(changed)
         library.instances = truth.values.sorted { $0.id < $1.id }.map(shown)
         library.apps = apps()
+        library.devices = profiles()
         let used = Set(library.instances.compactMap(\.categoryID)).subtracting(categories)
         library.categories = (categories + used.sorted()).map(ManagerCore.Category.init)
         catalog = Catalog(library)
         libraryChanged()
         readAPKs()
+        readDevices()
     }
 
     /// Asks for the names and icons of the apps that are new here. They have their packages' names until the answer.
@@ -227,6 +237,50 @@ final class Store {
         apks = [path] + apks.filter { $0 != path }.prefix(19)
         rebuild(Set())
         return path
+    }
+
+    /// apksim's own list, with what is known of the real ones in it, and the catalogue's that are in use here.
+    private func profiles() -> [DeviceProfile] {
+        let listed = Set(DeviceProfile.all.map(\.id)), used = Set(library.instances.map(\.deviceID)).union(chosen)
+        return DeviceProfile.all.map { profile in
+            var profile = profile
+            profile.real = devices[profile.id]?.real
+            return profile
+        } + devices.values.filter { used.contains($0.id) && !listed.contains($0.id) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func know(_ profiles: [DeviceProfile]) {
+        devices.merge(profiles.map { ($0.id, $0) }) { _, new in new }
+        chosen.formUnion(profiles.map(\.id))
+        rebuild(Set())
+    }
+
+    /// Asks for the real devices instances have that this window has never seen, one after another and once each.
+    private func readDevices() {
+        let own = Set(DeviceProfile.own.map(\.id))
+        let new = Set(library.instances.filter { !$0.broken }.map(\.deviceID)).subtracting(devices.keys).subtracting(askedDevices)
+            .filter { !own.contains($0) && !$0.isEmpty && !$0.hasPrefix("-") }.sorted()
+        guard let backend, !new.isEmpty else { return }
+        askedDevices.formUnion(new)
+        Task {
+            var found: [DeviceProfile] = []
+            for id in new {
+                do {
+                    var profile = try DeviceAnswer.profile(await backend.devices(["show", id, "--json"]))
+                    profile.id = id
+                    found.append(profile)
+                } catch DeviceSearchError.unsupported {
+                    break
+                } catch {
+                    // A size such as 1080x2400 is nobody's device. It is shown as it is written.
+                }
+            }
+            guard !found.isEmpty else { return }
+            devices.merge(found.map { ($0.id, $0) }) { _, new in new }
+            index.forgetAll()
+            rebuild(Set())
+        }
     }
 
     func deviceName(_ id: String) -> String { catalog.devices[id]?.name ?? id }
