@@ -50,8 +50,8 @@ An instance is opened with these options alone. Saved defaults (`apksim config`)
   file. It is asked to quit only after its control port has answered with that process id and that slot. `stop --force`
   ends the process after the wait, when it still holds the slot and is apksim's. A launch whose app has not started yet is
   ended by its process group, when that process still is this instance's launch.
-- `delete` refuses an open instance. It removes the slot, what the slot keeps of the device (`ID.device`) and the
-  instance's folder, and follows no link.
+- `delete` refuses an open instance. It removes the slot, what the slot keeps of the device (`ID.device`), the cookies
+  of [its own browser](internals/browser.md) (`browser/PACKAGE/ID`) and the instance's folder, and follows no link.
 - An id is `i` and ten hexadecimal digits: nothing else is made into a path. An `instance.json` that says something
   impossible (another instance's slot, a path for a package) makes the instance `broken`: it is listed with the reason,
   and nothing is done with it.

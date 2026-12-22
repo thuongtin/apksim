@@ -401,10 +401,20 @@ def stand_in(tmp):
 
     # Delete.
     t.run("stop", b)
-    r = t.run("delete", b, "--yes")
-    check("deleted: the instance, its data, what is beside it", r.returncode == 0 and not (home / b).exists() and not (data / b).exists()
-          and not (data / f"{b}.device").exists(), r.stderr)
-    check("the others' data stays", (data / a / "saved").exists() and (home / a).exists())
+    browser = home.parent / "browser" / data.name
+    for i in (a, b):
+        (browser / i / "0" / "window").mkdir(parents=True)
+        (browser / i / "0" / "window" / "Cookies").write_text(i)
+    with open(browser / b / ".lock", "w") as held:  # as the browser's helper, until its engine has gone
+        fcntl.flock(held, fcntl.LOCK_EX)
+        p = subprocess.Popen([*t.cmd, "delete", b, "--yes"], env=env, stdout=subprocess.DEVNULL)
+        time.sleep(1)
+        check("delete waits for the browser to close", p.poll() is None and (browser / b / "0").exists() and (data / b).exists())
+    p.wait(20)
+    check("deleted: the instance, its data, what is beside it", p.returncode == 0 and not (home / b).exists() and not (data / b).exists()
+          and not (data / f"{b}.device").exists())
+    check("and its browser's cookies", not (browser / b).exists())
+    check("the others' data stays", (data / a / "saved").exists() and (home / a).exists() and (browser / a / "0" / "window" / "Cookies").exists())
 
     # The device names it lists are the runtime's.
     java = ROOT / "runtime/src/main/java/dev/apksim"

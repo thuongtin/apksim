@@ -22,6 +22,7 @@
   - Under `--no-network` a link, a sign-in page and a mail address open nothing, not the Mac's own browser either, and the
     log says so. A tab that watches the instance still gets its links. The sandbox refuses the app itself the same:
     LaunchServices, the sign-in sheet's service and background downloads.
+  - `apksim instance delete` removes what that instance's browser kept, after the browser has closed.
   - No app reaches the browser of another instance through its socket in the temp folder.
   - One launch's `APKSIM_BROWSER_PROXY` does not reach the next launch.
   - The engine is downloaded only by `apksim browser install`, checked against `scripts/browser-engine.tsv`, and is not in
@@ -75,9 +76,11 @@
   scripts/browser-check.sh
   scripts/check-sandbox-writes.sh
   scripts/check-no-network.sh
+  python3 -B scripts/instance-check.py
   ```
 - On upstream sync: a new way upstream opens a web address (`grep -rn 'usr/bin/open\|ASWebAuthenticationSession'
   runtime/src native`) has to go through `DeviceControls.openOnHost`. In the launcher keep both sides: the options that
   allow a warm launch are one list, and the `(deny ... browser ...)` rules stand after the rule that allows the state
   folder, and those for the temp folder after every rule that allows Unix sockets. Drop this change when upstream gives each instance a browser profile and a proxy of its own and the proof passes.
-- Depends on: `no-network-loopback-only.md`: the helper runs outside the app's sandbox, so its rule must stay off there
+- Depends on: `no-network-loopback-only.md`: the helper runs outside the app's sandbox, so its rule must stay off there;
+  `instance-command.md`: its `instance.py` deletes the browser's folder with the slot

@@ -102,7 +102,8 @@ that runs with `--no-sandbox` can read everything anyway.
 ## Where the cookies are
 
 `STATE/browser/PACKAGE/SLOT/ID/window`. ID is 32 random hex digits in `SLOT.device/browser-profile`: a slot that was emptied
-(`--fresh`) or deleted gets a new ID, and what the old one left goes at the next start. `ctl.py erase PKG` removes the package's.
+(`--fresh`) or deleted gets a new ID, and what the old one left goes at the next start. `ctl.py erase PKG` removes the package's,
+`apksim instance delete ID` the instance's.
 The profiles of a slot deleted in another way stay until a browser starts for that slot name. `.lock` keeps two browsers out of one slot.
 Session cookies outlive the browser's own exit (`--restore-last-session`), as they do in Chrome on a phone that only
 goes to the background. A WebView's cookies are never here, as on Android: its store will be a folder beside `window`.

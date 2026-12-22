@@ -86,6 +86,34 @@ def slot_folder(m):
     return slot
 
 
+def browser_folder(m):
+    """What the instance's own browser keeps for the slot (docs/internals/browser.md "Where the cookies are")."""
+    state = Path(os.path.realpath(ctl.STATE))
+    kept = state / "browser" / m["app"]["package"] / m["slot"]
+    if os.path.realpath(kept) != str(kept):
+        raise Refused(f"{m['id']}: its browser's folder is a link to somewhere else")
+    return kept
+
+
+def browser_locks(kept, wait=5.0):
+    """Holds the locks on the browser's folder, as its helper does until the engine has written its cookies and gone, a
+    moment after the app. The open files; none when there is no browser's folder."""
+    held, until = [], time.monotonic() + wait
+    for path in sorted(kept.glob(".lock*")):
+        held.append(os.open(path, os.O_RDWR | os.O_NOFOLLOW))
+        while True:
+            try:
+                fcntl.flock(held[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > until:
+                    for fd in held:
+                        os.close(fd)
+                    raise Refused("its browser is still closing: try again") from None
+                time.sleep(0.1)
+    return held
+
+
 def write_file(path, text):
     """Whole or not at all, readable by this user alone."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}")
@@ -643,11 +671,11 @@ def stop(iid, wait=15.0, force=False):
 def delete(iid):
     d = folder(iid)
     m = load(iid)
-    slot = slot_folder(m)
+    slot, kept = slot_folder(m), browser_folder(m)
     lock = run_lock(d)
     if lock is None:
         raise Refused(f"{iid} is open: stop it first")
-    data = None
+    data, browser = None, []
     try:
         if slot.is_dir():
             try:  # the app could write here: no link of its making is followed
@@ -657,22 +685,24 @@ def delete(iid):
                 raise Refused(f"{iid}: its data is in use: stop it first") from None
             except OSError:
                 pass  # no lock file, so nobody holds it
+        browser = browser_locks(kept)
         ask_to_stop(d, "inf")  # this holds the locks of a launch: `list` would call the instance running
         # The data first: cut short, the instance is still listed and can be deleted again.
-        for p in (slot, slot.with_name(slot.name + ".device")):
+        for p in (slot, slot.with_name(slot.name + ".device"), kept):
             if p.is_dir():
                 shutil.rmtree(p)
-        try:
-            slot.parent.rmdir()  # the package's folder, when this was its last slot
-        except OSError:
-            pass
+        for p in (slot, kept):
+            try:
+                p.parent.rmdir()  # the package's folder, when this was its last slot
+            except OSError:
+                pass
         shutil.rmtree(d)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:
-        if data is not None:
-            os.close(data)
-        os.close(lock)
+        for fd in (data, *browser, lock):
+            if fd is not None:
+                os.close(fd)
 
 
 def events(every):
