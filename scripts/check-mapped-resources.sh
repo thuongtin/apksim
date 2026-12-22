@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks resource tables mapped from a file (dev.apksim.MappedResources) against the same tables read into an array,
-# on a plain JVM (dev.apksim.MappedResourcesCheck): string decoding from a buffer with no array, then the framework
+# on a plain JVM (dev.apksim.MappedResourcesCheck): string decoding from a buffer with no array, the dynamic reference
+# table with every package id, then the framework
 # jar's table (deflated: inflated once into a cache folder, then mapped from there) and each APK's given (stored:
 # mapped in place), whose every string must be the same either way, and with a cache folder that cannot be written;
 # and the framework table's re-parse for a second language (MappedResourcesCheck --system-locales).

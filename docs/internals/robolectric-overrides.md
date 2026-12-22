@@ -195,6 +195,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Robolectric 4.18.1 adopted the sparse `Theme.SetTo` and reverse-loop `Theme.ApplyStyle` optimizations upstream;
   apksim's copy keeps clearing absent types (`packages_[p].types[t] = null`) in `Theme.SetTo` and adds `trimIdle()`
   (clearing `cached_bags_` and `cachedResolvedValues` via `ConcurrentHashMap` on standby ready and first idle trim).
+- `org.robolectric.res.android.DynamicRefTable` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class path):
+  package ids are read as unsigned (`addMapping`, `lookupResourceId`), as AOSP's `uint8_t` is. aapt2 gives a feature
+  split any id from 0x7f to 0xff, and one built at 0x80 ended the launch in `AssetManager.nativeSetApkAssets` with
+  `ArrayIndexOutOfBoundsException: Index -128 out of bounds for length 256`. The other readers of a package id
+  (`CppAssetManager2.package_ids_` and its theme's `packages_`, `ResourceUtils.get_package_id`) shift unsigned already.
+  `scripts/check-mapped-resources.sh` maps and looks up every id. Re-copy the file and make the two changes again at
+  every Robolectric upgrade.
 - `org.robolectric.internal.bytecode.ShadowWrangler` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class
   path): Robolectric 4.18.1 added a permanent `ClassValueMap<ShadowMethods>` cache (`cachedShadowMethods`) that eagerly
   calls `method.getParameters()` on every shadow method and pins ~1.9 MB of reflected `Method`, `Parameter`,

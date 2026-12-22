@@ -12,7 +12,7 @@ import org.robolectric.res.android.ResourceString;
 /**
  * Checks a mapped resource table against one read into an array (scripts/check-mapped-resources.sh, on a plain JVM).
  * First {@code ResourceString.decodeString} on a buffer with no array, for each encoding, at an offset, with strings
- * past the one-byte length forms. Then, for each file given (`system:PATH` for the framework jar, else an APK), the
+ * past the one-byte length forms, and {@code DynamicRefTable} with every package id. Then, for each file given (`system:PATH` for the framework jar, else an APK), the
  * table loaded as apksim loads it and one line printed: whether it was mapped, how many strings its value pool has,
  * how many are not ASCII, and a hash over all of them. The script runs this with the switch on (twice: the first
  * inflates a deflated table into the cache, the second finds it there) and off, and compares the lines.
@@ -24,6 +24,7 @@ public final class MappedResourcesCheck {
       return;
     }
     decoding();
+    packageIds();
     for (String arg : args) {
       boolean system = arg.startsWith("system:");
       String path = system ? arg.substring(7) : arg;
@@ -126,6 +127,41 @@ public final class MappedResourcesCheck {
     if (cookie.intValue() < 0) throw new AssertionError("android:string/cancel did not resolve");
     ResStringPool pool = am.GetApkAssets().get(cookie.intValue()).GetLoadedArsc().GetStringPool();
     return pool.stringAt(value.get().data);
+  }
+
+  /**
+   * A dynamic reference table maps every package id a build can give, those from 0x80 (feature splits are given ids
+   * from 0x7f) as the unsigned bytes they are: Robolectric's own indexed its table with the signed byte, and an app with
+   * a split at 0x80 ended at launch with "Index -128 out of bounds for length 256".
+   */
+  private static void packageIds() throws Exception {
+    Class<?> type = Class.forName("org.robolectric.res.android.DynamicRefTable");
+    var make = type.getDeclaredConstructor(byte.class, boolean.class);
+    var entries = type.getDeclaredField("mEntries");
+    var map = type.getDeclaredMethod("addMapping", String.class, byte.class);
+    var lookup = type.getDeclaredMethod("lookupResourceId", org.robolectric.res.android.Ref.class);
+    for (var member : new java.lang.reflect.AccessibleObject[] {make, entries, map, lookup}) member.setAccessible(true);
+    Object table = make.newInstance((byte) 0x7f, false);
+    @SuppressWarnings("unchecked")
+    var names = (java.util.Map<String, Byte>) entries.get(table);
+    // Each build-time id to another run-time id, so that an answer read from the wrong slot shows.
+    int checked = 0;
+    for (int id = 2; id <= 0xff; id++) {
+      if (id != 0x7f) names.put("split" + id, (byte) id);
+    }
+    for (int id = 2; id <= 0xff; id++) {
+      if (id != 0x7f) map.invoke(table, "split" + id, (byte) (0x101 - id));
+    }
+    for (int id = 2; id <= 0xff; id++) {
+      var ref = new org.robolectric.res.android.Ref<Integer>(id << 24 | 0x010002);
+      int error = (int) lookup.invoke(table, ref);
+      int want = (id == 0x7f ? id : 0x101 - id) << 24 | 0x010002;
+      if (error != 0 || ref.get() != want) {
+        throw new AssertionError(String.format("package id 0x%02x: 0x%08x (error %d), not 0x%08x", id, ref.get(), error, want));
+      }
+      checked++;
+    }
+    System.out.println("package ids: " + checked + " mapped and looked up");
   }
 
   /** decodeString gives the same string from a heap buffer, a direct one and a read-only direct one. */
