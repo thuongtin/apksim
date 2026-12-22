@@ -38,6 +38,8 @@
     - `website/docs/devices-and-launch-options.md`: `--data-slot`
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/DisplayPixels.java`
+    - `runtime/src/main/java/dev/apksim/AppDataSlot.java`: names the slot in the log (moved from `Host.java` by
+      `data-folder-before-app.md`)
     - `scripts/data-slot-check.sh`
     - `scripts/display-size-check.py`
 - Proof: with the test app built, `APK` being its `app-debug.apk`; `--window` is for a Mac:

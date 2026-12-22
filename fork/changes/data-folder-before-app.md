@@ -48,4 +48,4 @@
   scripts/slot-check.sh testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk /tmp/slot-check
   ```
 - On upstream sync: drop this change when upstream passes the proof without it (the test app's part of it stays).
-- Depends on: none (stacked on #21 for the order of the branches only).
+- Depends on: #13 and #17, for changes in the same places (`ShadowSimPackageManager.java`, `scripts/relocate-libs.java`).

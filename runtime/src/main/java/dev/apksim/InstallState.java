@@ -4,9 +4,10 @@ import android.app.Application;
 import android.provider.Settings;
 
 /**
- * What a device has before an app's process starts, set up just before Application.onCreate
- * (ShadowSimInstrumentation.callApplicationOnCreate) in test runs and running instances alike, warm or cold: an app
- * reads it from its first line of startup. Running instances got none of it before onCreate (the host's networks only
+ * What a device has before an app's process starts, set up in test runs and running instances alike, warm or cold:
+ * what needs only the package before the app has any object ({@link #beforeApplication}), the rest just before
+ * Application.onCreate (ShadowSimInstrumentation.callApplicationOnCreate). An app reads it from its first line of
+ * startup. Running instances got none of it before onCreate (the host's networks only
  * after it, from Host.run), and one app's onCreate died on a normal permission's check (BLUETOOTH).
  */
 final class InstallState {
@@ -65,7 +66,7 @@ final class InstallState {
 
   /**
    * {@code --peer OTHER.apk} (repeatable, -Dapksim.peer.N): the other apps of the device this one is on, in its
-   * PackageManager as its {@code <queries>} allow before its first line runs, as installed apps are on a device. The
+   * PackageManager as its {@code <queries>} allow before its onCreate runs (installed apps are there earlier on a device). The
    * system's `system peer` says the same once the instance takes commands, which is after Application.onCreate and
    * the first activity's: an app that looked for a companion app or bound its service at startup found nothing
    * (getPackageInfo threw NameNotFoundException, bindService answered false). A running instance's only: a test run

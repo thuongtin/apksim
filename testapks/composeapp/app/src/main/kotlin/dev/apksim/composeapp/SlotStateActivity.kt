@@ -244,7 +244,6 @@ class SlotStateActivity : ComponentActivity() {
     /** The starts [countStart] counted in the app's data folder. */
     fun starts(context: Context): Int = File(context.filesDir, STARTS).takeIf { it.exists() }?.readText()?.toInt() ?: 0
 
-    /** The slot's Settings.Global values and the /sdcard file, as "setting=... seed=... sdcard=...". */
     /** The first line of /sys/devices/apksim-test/state through FileReader, "missing" without it. */
     private fun sysfs(): String = try {
       java.io.FileReader("/sys/devices/apksim-test/state").useLines { it.firstOrNull() ?: "empty" }
@@ -269,6 +268,7 @@ class SlotStateActivity : ComponentActivity() {
       return "id=${if (id == null) "missing" else "${id.length} digits"} internet=$granted manager=${manager()} sysfs=${sysfs()}"
     }
 
+    /** The slot's Settings.Global values and the /sdcard file, as "setting=... seed=... sdcard=...". */
     fun describe(context: Context): String {
       val cr = context.contentResolver
       val sdcard = try {
