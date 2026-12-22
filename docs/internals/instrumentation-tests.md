@@ -443,7 +443,9 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   killed on an emulator near its 100th test.
   - Jobs: one list, by namespace, shared by the JobScheduler of every context, as the system server keeps it
     (Robolectric's has a list per scheduler object). `forNamespace`, `getPendingJobsInAllNamespaces` and
-    `cancelInAllNamespaces` read it, and the cap counts over all namespaces. Not done: `BackgroundWork` runs only the
+    `cancelInAllNamespaces` read it, and the cap counts over all namespaces. A job's
+    enqueued work is kept with its id (Robolectric drops it) and handed to the running job
+    (`scripts/job-check.sh`, a launch: jobs do not run in a test run). Not done: `BackgroundWork` runs only the
     default namespace's jobs.
   - Network requests: 99 outstanding per uid, the 100th throws `ConnectivityManager.TooManyRequestsException` in the
     caller (`MAX_NETWORK_REQUESTS_PER_UID` is 100, and the service passes its counter 100 - 1). registerNetworkCallback

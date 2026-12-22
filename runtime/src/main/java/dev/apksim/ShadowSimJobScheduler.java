@@ -5,10 +5,13 @@ import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.app.job.JobWorkItem;
 import android.util.ArrayMap;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
@@ -21,11 +24,25 @@ import org.robolectric.shadows.ShadowJobScheduler;
  * <p>And its cap on an app's jobs. MAX_JOBS_PER_APP is 150, but the service compares the jobs already there with
  * {@code >} before it adds the new one, so an app gets 151; after that every schedule is refused, one that would
  * replace a job of the same id too. Work added to a job whose JobInfo is unchanged is not a new schedule.
+ *
+ * <p>And the work enqueued for each job, which Robolectric drops: {@link BackgroundWork} hands it to the running job
+ * through JobParameters.dequeueWork. It stays with the job's id when the job is replaced, and goes when it is cancelled.
  */
 @Implements(className = "android.app.JobSchedulerImpl", isInAndroidSdk = false)
 public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobSchedulerImpl {
   private static final int MAX_JOBS_PER_APP = 150;
   private static final Map<String, Map<Integer, JobInfo>> JOBS = new LinkedHashMap<>();  // guarded by itself; null: no namespace
+
+  /** A job's work: waiting, and by work id what the job has taken and not completed. Guarded by JOBS. */
+  private static final class Work {
+    final ArrayDeque<JobWorkItem> pending = new ArrayDeque<>();
+    final Map<Integer, JobWorkItem> executing = new HashMap<>();
+    int nextId = 1;
+  }
+
+  private record Key(String namespace, int id) {}
+
+  private static final Map<Key, Work> WORK = new HashMap<>();
 
   @RealObject private JobSchedulerImpl real;
 
@@ -33,6 +50,51 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   static void reset() {
     synchronized (JOBS) {
       JOBS.clear();
+      WORK.clear();
+    }
+  }
+
+  // The jobs BackgroundWork runs are those of no namespace.
+
+  /** The next piece of the job's work, now the job's to complete; null when none waits. */
+  static JobWorkItem dequeueWork(int id) {
+    synchronized (JOBS) {
+      Work w = WORK.get(new Key(null, id));
+      JobWorkItem next = w == null ? null : w.pending.poll();
+      if (next == null) return null;
+      next.bumpDeliveryCount();
+      w.executing.put(next.getWorkId(), next);
+      return next;
+    }
+  }
+
+  /** Whether that piece of work was the job's to complete. */
+  static boolean completeWork(int id, int workId) {
+    synchronized (JOBS) {
+      Work w = WORK.get(new Key(null, id));
+      return w != null && w.executing.remove(workId) != null;
+    }
+  }
+
+  /** Whether work waits for the job. */
+  static boolean hasWork(int id) {
+    synchronized (JOBS) {
+      Work w = WORK.get(new Key(null, id));
+      return w != null && !w.pending.isEmpty();
+    }
+  }
+
+  /** Whether the job has taken work it has not completed. */
+  static boolean isWorking(int id) {
+    synchronized (JOBS) {
+      Work w = WORK.get(new Key(null, id));
+      return w != null && !w.executing.isEmpty();
+    }
+  }
+
+  static void dropWork(int id) {
+    synchronized (JOBS) {
+      WORK.remove(new Key(null, id));
     }
   }
 
@@ -63,8 +125,16 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   @Implementation
   @Override
   public int enqueue(JobInfo job, JobWorkItem work) {
-    JobInfo same = getPendingJob(job.getId());
-    return job.equals(same) ? add(job) : schedule(job);
+    synchronized (JOBS) {  // so that the job does not start before its work is there
+      JobInfo same = getPendingJob(job.getId());
+      int result = job.equals(same) ? add(job) : schedule(job);
+      if (result == JobScheduler.RESULT_SUCCESS && work != null) {
+        Work w = WORK.computeIfAbsent(new Key(real.getNamespace(), job.getId()), k -> new Work());
+        work.setWorkId(w.nextId++);
+        w.pending.add(work);
+      }
+      return result;
+    }
   }
 
   @Implementation
@@ -74,6 +144,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       Map<Integer, JobInfo> mine = JOBS.get(real.getNamespace());
       if (mine != null && mine.remove(id) != null && mine.isEmpty()) JOBS.remove(real.getNamespace());
+      WORK.remove(new Key(real.getNamespace(), id));
     }
   }
 
@@ -83,6 +154,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     super.cancelAll();
     synchronized (JOBS) {
       JOBS.remove(real.getNamespace());
+      WORK.keySet().removeIf(k -> Objects.equals(k.namespace(), real.getNamespace()));
     }
   }
 

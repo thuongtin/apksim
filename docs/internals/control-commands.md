@@ -110,7 +110,9 @@ headless: `pick`) and return `content://dev.apksim.files/N/NAME` (`PickedFiles`:
 leaving the app answers RESULT_CANCELED. The launcher sandbox blocks ~/Documents and ~/Desktop, so pick from
 Downloads. ACTION_SEND (and choosers) go to the Mac share menu and the log.
 Background work (`BackgroundWork`): started services run (and stop on stopSelf), JobScheduler jobs run once their
-delay passes (charging/idle ones wait for `jobs run ID`; WorkManager rides on this), alarms fire on the simulated clock
+delay passes (charging/idle ones wait for `jobs run ID`; WorkManager rides on this), in a JobService or in any service
+whose onBind answers with a JobServiceEngine's binder (JobIntentService), and take the work enqueued for them with
+`JobParameters.dequeueWork`; not done: onStopJob, a reschedule asked for with jobFinished. `scripts/job-check.sh` checks it. Alarms fire on the simulated clock
 (Robolectric's auto-schedule) and reach manifest receivers. `jobs [run ID]`, `services`, `alarms` list them.
 Bound services (`BoundServices`, from `TestActivities.ShadowSimInstrumentation`'s bindService/unbindService, so in
 test runs and running instances alike): Robolectric never runs a service on bind and calls onServiceConnected with a

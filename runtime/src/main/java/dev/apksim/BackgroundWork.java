@@ -3,14 +3,21 @@ package dev.apksim;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.app.Notification;
 import android.app.Service;
+import android.app.job.IJobCallback;
+import android.app.job.IJobService;
 import android.app.job.JobInfo;
 import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
 import android.app.job.JobService;
+import android.app.job.JobWorkItem;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
+import android.os.Binder;
+import android.os.IBinder;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,7 +38,7 @@ final class BackgroundWork {
   private final Map<String, ServiceController<? extends Service>> services = new HashMap<>();
   private final Map<Integer, Long> firstSeen = new HashMap<>();  // job id -> uptime it was first seen
   private final Map<Integer, Long> lastRun = new HashMap<>();
-  private final Map<Integer, ServiceController<? extends Service>> runningJobs = new HashMap<>();
+  private final Map<Integer, RunningJob> runningJobs = new HashMap<>();
   private int startId;
 
   BackgroundWork(Application app) {
@@ -111,7 +118,7 @@ final class BackgroundWork {
     long now = SystemClock.uptimeMillis();
     String result = force >= 0 ? "no pending job " + force : null;
     runningJobs.entrySet().removeIf(e -> {
-      if (!shadowOf((JobService) e.getValue().get()).getIsJobFinished()) return false;
+      if (!e.getValue().isFinished()) return false;
       finished(js, e.getKey(), e.getValue());
       return true;
     });
@@ -129,34 +136,138 @@ final class BackgroundWork {
   private String run(JobScheduler js, JobInfo j) {
     try {
       Class<? extends Service> cls = Class.forName(j.getService().getClassName(), true, app.getClassLoader()).asSubclass(Service.class);
-      ServiceController<? extends Service> c = Robolectric.buildService(cls).create();
-      JobParameters p = new JobParameters(null, null, j.getId(), j.getExtras(), j.getTransientExtras(), j.getClipData(), 0, false,
+      RunningJob job = new RunningJob(j.getId(), Robolectric.buildService(cls).create());
+      JobParameters p = new JobParameters(job, null, j.getId(), j.getExtras(), j.getTransientExtras(), j.getClipData(), 0, false,
           j.isExpedited(), j.isUserInitiated(), null, null, null);
       lastRun.put(j.getId(), SystemClock.uptimeMillis());
       System.err.println("[apksim] job " + j.getId() + " runs in " + j.getService().getShortClassName());
-      boolean more = ((JobService) c.get()).onStartJob(p);
-      if (more) {
-        runningJobs.put(j.getId(), c);
-      } else {
-        finished(js, j.getId(), c);
+      runningJobs.put(j.getId(), job);
+      job.start(j, p);
+      if (job.isFinished()) {
+        runningJobs.remove(j.getId());
+        finished(js, j.getId(), job);
       }
       return "ran job " + j.getId();
-    } catch (ReflectiveOperationException | RuntimeException e) {
+    } catch (ReflectiveOperationException | RemoteException | RuntimeException e) {
+      RunningJob job = runningJobs.remove(j.getId());
+      if (job != null) job.destroy();
       System.err.println("[apksim] job " + j.getId() + " failed: " + e);
       return "job " + j.getId() + " failed: " + e;
     }
   }
 
-  private void finished(JobScheduler js, int id, ServiceController<? extends Service> c) {
-    c.destroy();
-    SystemLimits.destroyed(c.get());
+  private void finished(JobScheduler js, int id, RunningJob job) {
+    job.destroy();
     JobInfo j = js.getPendingJob(id);
     if (j != null && !j.isPeriodic()) {
-      js.cancel(id);  // a one-off job is done once it finishes
+      // A one-off job is done once it finishes, unless work was enqueued for it since: then it runs again.
+      if (!ShadowSimJobScheduler.hasWork(id)) js.cancel(id);
       firstSeen.remove(id);
       lastRun.remove(id);
     }
     System.err.println("[apksim] job " + id + " finished");
+  }
+
+  /**
+   * One run of a job: the system's end of the binder in its JobParameters. A device binds the job's service and calls
+   * the IJobService it returns, which is JobService's own or, in a plain Service, that of a JobServiceEngine
+   * (androidx.core's JobIntentService, which is how work enqueued for a job is usually done).
+   */
+  private static final class RunningJob extends IJobCallback.Stub {
+    // Robolectric's instrumented Binder has this, which javac does not see (as LaunchBroadcasts').
+    public Object $$robo$getData() {
+      try {
+        return Binder.class.getField("__robo_data__").get(this);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException(e);
+      }
+    }
+
+    private final int id;
+    private final ServiceController<? extends Service> service;
+    private volatile boolean finished;  // set from whichever thread the app works on; the service goes at the next tick
+
+    RunningJob(int id, ServiceController<? extends Service> service) {
+      this.id = id;
+      this.service = service;
+    }
+
+    void start(JobInfo j, JobParameters p) throws RemoteException {
+      // Robolectric keeps JobService.jobFinished to its shadow, so a JobService is called without its binder.
+      if (service.get() instanceof JobService s) {
+        acknowledgeStartMessage(id, s.onStartJob(p));
+        return;
+      }
+      IBinder binder = service.get().onBind(new Intent().setComponent(j.getService()));
+      if (binder == null) throw new IllegalStateException(j.getService().getShortClassName() + " returned no binder from onBind");
+      IJobService.Stub.asInterface(binder).startJob(p);  // posts to the main thread; onStartJob's answer comes to the callback
+    }
+
+    boolean isFinished() {
+      if (!finished && service.get() instanceof JobService s && shadowOf(s).getIsJobFinished()) finish();
+      return finished;
+    }
+
+    /** Work the job left undone goes with it, as on a device. */
+    private void finish() {
+      if (finished) return;
+      ShadowSimJobScheduler.dropWork(id);
+      finished = true;
+    }
+
+    void destroy() {
+      service.destroy();
+      SystemLimits.destroyed(service.get());
+    }
+
+    @Override
+    public void acknowledgeStartMessage(int jobId, boolean workOngoing) {
+      if (!workOngoing) finish();
+    }
+
+    @Override
+    public void jobFinished(int jobId, boolean reschedule) {
+      finish();
+    }
+
+    @Override
+    public void handleAbandonedJob(int jobId) {
+      finish();
+    }
+
+    /** The next piece of work, or null; with none left and none in hand, the job is over without a jobFinished. */
+    @Override
+    public JobWorkItem dequeueWork(int jobId) {
+      if (finished) return null;
+      JobWorkItem next = ShadowSimJobScheduler.dequeueWork(id);
+      // Not finish(): work enqueued from here on is for the job's next run.
+      if (next == null && !ShadowSimJobScheduler.isWorking(id)) finished = true;
+      return next;
+    }
+
+    @Override
+    public boolean completeWork(int jobId, int workId) {
+      return ShadowSimJobScheduler.completeWork(id, workId);
+    }
+
+    @Override
+    public void acknowledgeStopMessage(int jobId, boolean reschedule) {}
+
+    @Override
+    public void acknowledgeGetTransferredDownloadBytesMessage(int jobId, int workId, long bytes) {}
+
+    @Override
+    public void acknowledgeGetTransferredUploadBytesMessage(int jobId, int workId, long bytes) {}
+
+    @Override
+    public void updateEstimatedNetworkBytes(int jobId, JobWorkItem work, long down, long up) {}
+
+    @Override
+    public void updateTransferredNetworkBytes(int jobId, JobWorkItem work, long down, long up) {}
+
+    /** The notification of a user-initiated job, which the system posts for the app. */
+    @Override
+    public void setNotification(int jobId, int notificationId, Notification notification, int endPolicy) {}
   }
 
   /** jobs | jobs run ID | services | alarms */

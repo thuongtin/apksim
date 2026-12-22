@@ -162,12 +162,14 @@ fun DeviceFeatures() {
 @Composable
 fun BackgroundAndKeys() {
   val context = LocalContext.current
-  // Background work: a job, an exact alarm to a manifest receiver, a started service. Each records when it ran.
+  // Background work: a job, an exact alarm to a manifest receiver, a started service, work enqueued for a job. Each
+  // records when it ran (scripts/job-check.sh).
   val prefs = context.getSharedPreferences("background", android.content.Context.MODE_PRIVATE)
   var ran by remember { mutableStateOf("") }
   LaunchedEffect(Unit) {
     while (true) {
-      ran = listOf("job", "alarm", "service").joinToString(", ") { "$it " + (if (prefs.getBoolean(it, false)) "ran" else "-") }
+      ran = listOf("job", "alarm", "service").joinToString(", ") { "$it " + (if (prefs.getBoolean(it, false)) "ran" else "-") } +
+        ", work " + (prefs.getString("work", null) ?: "-")
       kotlinx.coroutines.delay(300)
     }
   }
@@ -183,6 +185,11 @@ fun BackgroundAndKeys() {
         android.app.PendingIntent.getBroadcast(context, 0, android.content.Intent(context, ReminderReceiver::class.java),
           android.app.PendingIntent.FLAG_IMMUTABLE))
       context.startService(android.content.Intent(context, UploadService::class.java))
+      val work = android.app.job.JobInfo.Builder(3, android.content.ComponentName(context, TripWorkService::class.java)).setOverrideDeadline(0).build()
+      for (trip in listOf("Alps", "Tokyo")) {
+        context.getSystemService(android.app.job.JobScheduler::class.java)
+          .enqueue(work, android.app.job.JobWorkItem(android.content.Intent().putExtra("trip", trip)))
+      }
     })
     Text("background: $ran", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FeatureRow("Keystore", "keystore: $keystore", { keystore = runCatching { keystoreCheck() }.getOrElse { "failed: $it" } })
@@ -267,6 +274,31 @@ class TripSyncJob : android.app.job.JobService() {
     return false
   }
   override fun onStopJob(p: android.app.job.JobParameters) = false
+}
+
+/** A job's service that is no JobService: its binder is a JobServiceEngine's, as androidx.core's JobIntentService does it. */
+class TripWorkService : android.app.Service() {
+  private lateinit var engine: android.app.job.JobServiceEngine
+
+  override fun onCreate() {
+    engine = object : android.app.job.JobServiceEngine(this) {
+      override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        kotlin.concurrent.thread {
+          while (true) {
+            val work = p.dequeueWork() ?: break  // the last one ends the job
+            val prefs = getSharedPreferences("background", MODE_PRIVATE)
+            val before = prefs.getString("work", null)?.let { "$it + " } ?: ""
+            prefs.edit().putString("work", "$before${work.intent.getStringExtra("trip")} ${work.deliveryCount}").apply()
+            p.completeWork(work)
+          }
+        }
+        return true
+      }
+      override fun onStopJob(p: android.app.job.JobParameters) = true
+    }
+  }
+
+  override fun onBind(i: android.content.Intent?): android.os.IBinder = engine.binder
 }
 
 class ReminderReceiver : android.content.BroadcastReceiver() {
