@@ -10,7 +10,7 @@ import org.robolectric.shadows.ShadowSimDisplayManagerGlobal;
 
 /**
  * Qualifiers with the display's own pixels. A qualifier string has the display's size in whole dp, and Robolectric's
- * display is those dp times the density, cut to whole pixels: a Galaxy A56 (1080x2340 px, 411x891 dp at 420 dpi) was
+ * display is those dp times the density, cut to whole pixels: 1080x2340 px at 420 dpi (411x891 dp) was
  * 1078x2338 to the app and the renderer while the Mac window, sized from {@link Device#widthPx}, was 1080x2340, and
  * copying a frame into it read past the frame's end (SIGSEGV in nativePresent). Every change of the display's
  * qualifiers goes through here with the size it is to have, so the app, the renderer and the window agree on it.

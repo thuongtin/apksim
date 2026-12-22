@@ -21,6 +21,9 @@ translator-and-caches.md.
 - **Warm launches:** a system property read while a standby booted is ignored by the launch it becomes; only the `-D`
   switches listed in the launcher are honoured, read after the hand-off. A standby's JVM also fixed its directory at
   start: resolve paths from commands with `Storage.absolute`, not `Path.toAbsolutePath`.
+- **A shadow an app can call** reads the field `RuntimeEnvironment.application`, null in the Application's constructor and
+  static initializers. `RuntimeEnvironment.getApplication()` makes the Application when there is none, so there it calls
+  that constructor again until the stack overflows.
 - **Threads:** name every thread apksim starts `apksim-...` (`Crashes` takes any other for the app's). One that a person's
   eyes wait for (it draws or presents frames) calls `ThreadQos.ui()` as it starts.
 - **Free native-backed objects eagerly** (Bitmap pixels, renderers, Metal textures): HotSpot does not count native memory

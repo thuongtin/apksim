@@ -34,6 +34,10 @@ Rules, the first three of which `scripts/check-device-identity.py --table-only` 
 - Published wins over measured, for the exact model of the preset. The probes in execubench are of the US models: only what the
   models share is taken from them (chip, processors, memory, heap), never the model, the device's code or the build.
 
+A preset's screen is in `Device.PRESETS`, not in the table. The Galaxy A56's density, 450, is `ro.sf.lcd_density` in execubench's
+`getprop` of an SM-A566U1 (`data/devices/probe/2026-10-04-v2/SM-A566U1-android15`), and the only density Play's catalogue lists for
+`a56x`, the code name of the SM-A566B too. It was 420 until 2026-12-22, a guess. The S25 presets' 450 is not read from a device.
+
 What was inferred:
 
 - `pixel-10-pro-fold`: `ro.hardware`, `ro.build.display.id` and `ro.build.user` follow the rule all seven measured Android 17 Pixels

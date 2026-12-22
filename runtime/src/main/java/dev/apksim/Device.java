@@ -41,7 +41,8 @@ record Device(String name, String kind, int widthDp, int heightDp, float density
     new Device("galaxy-s25", "phone", 384, 832, 450 / 160f, 1080, 2340),
     new Device("galaxy-s25-plus", "phone", 384, 832, 450 / 160f, 1080, 2340),
     new Device("galaxy-s25-ultra", "phone", 384, 832, 450 / 160f, 1080, 2340),
-    new Device("galaxy-a56", "phone", 411, 891, 420 / 160f, 1080, 2340),
+    // Read from a device: ro.sf.lcd_density 450 in execubench's getprop of an SM-A566U1 (device-profiles.md).
+    new Device("galaxy-a56", "phone", 384, 832, 450 / 160f, 1080, 2340),
   };
 
   private static final Device[] ALL = all();

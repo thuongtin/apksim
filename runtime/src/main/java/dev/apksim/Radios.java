@@ -146,7 +146,7 @@ final class Radios {
 
   @SuppressWarnings("deprecation")
   private static String activeType() {
-    Application app = RuntimeEnvironment.getApplication();
+    Application app = RuntimeEnvironment.application;  // as in setWifi
     ConnectivityManager cm = app == null ? null : app.getSystemService(ConnectivityManager.class);
     NetworkInfo info = cm == null ? null : cm.getActiveNetworkInfo();
     if (info == null || !info.isConnected()) return null;
@@ -157,10 +157,14 @@ final class Radios {
     return wifi ? WifiManager.WIFI_STATE_ENABLED : WifiManager.WIFI_STATE_DISABLED;
   }
 
-  /** Wi-Fi switched (the command, `svc wifi`, the app's own WifiManager.setWifiEnabled). */
+  /**
+   * Wi-Fi switched (the command, `svc wifi`, the app's own WifiManager.setWifiEnabled). The app can do it in its
+   * Application's constructor, before there is one to send broadcasts to: the field, as getApplication() would make a
+   * second Application there, for ever. What onCreate sees is then posted from the state (SystemBroadcasts).
+   */
   static void setWifi(boolean on) {
     if (wifi == on) return;
-    Application app = RuntimeEnvironment.getApplication();
+    Application app = RuntimeEnvironment.application;
     if (app != null) SystemBroadcasts.wifiState(app, on ? WifiManager.WIFI_STATE_ENABLING : WifiManager.WIFI_STATE_DISABLING);
     wifi = on;
     changed();

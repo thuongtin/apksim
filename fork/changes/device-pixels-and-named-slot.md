@@ -1,7 +1,7 @@
 # The app has the device's exact pixels, and --data-slot names one slot
 
 - PR: #4
-- Why: a display whose dp do not come out whole (Galaxy A56, 1080x2340 at 420 dpi) was cut to 1078x2338 for the app while
+- Why: a display whose dp do not come out whole (1080x2340 at 420 dpi, as the Galaxy A56 then was) was cut to 1078x2338 for the app while
   the window kept 1080x2340, and copying a frame read past its end: every windowed A56 crashed. And a caller that wants
   one known set of data could not ask for it: `--data-slots` takes the first free of a row.
 - Behavior to keep:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks that the app, the renderer and the Mac window agree on the display's size in pixels.
 
-A device's size is given in pixels or in whole dp, and dp times the density is often not whole (a Galaxy A56: 1080x2340
-px, 411x891 dp at 420 dpi; 411 x 2.625 = 1078.9). The app's display was cut to 1078x2338 while the window was
+A device's size is given in pixels or in whole dp, and dp times the density is often not whole (1080x2340 px at
+420 dpi is 411x891 dp; 411 x 2.625 = 1078.9). The app's display was cut to 1078x2338 while the window was
 1080x2340, and showing a frame read past its end: a SIGSEGV in nativePresent. For each device below, launched or
 switched to while the app runs, and after a rotation, a theme change and a `size`:
   - `device` says the pixels expected of it;
@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # Name or WxH[@density], and its size in pixels: given ones, whole ones, and dp sizes that do not come out whole.
 DEVICES = [
+    ("1080x2340px@420dpi", 1080, 2340),
     ("galaxy-a56", 1080, 2340),
     ("galaxy-s25", 1080, 2340),
     ("phone", 822, 1782),

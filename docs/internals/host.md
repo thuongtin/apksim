@@ -275,7 +275,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   manager leaves them empty from API 33 on. Made only when an app asks for the insets; other displays have none. A test
   run has no bars, so none there either (`DisplayDetailsTest`).
 - The display's size in pixels is `Device.widthPx`/`heightPx`, for the app, the renderer and the window alike. Qualifiers have
-  whole dp, and Robolectric's display is those times the density, cut: a Galaxy A56 (1080x2340 px, 411x891 dp at 420 dpi) was
+  whole dp, and Robolectric's display is those times the density, cut: 1080x2340 px at 420 dpi (411x891 dp, the Galaxy A56 as it was then) was
   1078x2338 to the app, and `nativePresent` copied 1080x2340 pixels out of its frame, reading past the buffer's end: every
   windowed launch ended in a SIGSEGV (headless ones ran, at the wrong size). A custom `411x891@2.625` rounds to 1079 and did the
   same. A density is made whole dpi first, as the qualifiers say it (`@1.33` is 213 dpi: 1280x800 dp is 1704x1065 px, which

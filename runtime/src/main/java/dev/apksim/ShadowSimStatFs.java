@@ -41,11 +41,10 @@ public class ShadowSimStatFs extends ShadowStatFs {
     if (registered) return;
     File f = new File(path);
     if (!f.exists()) {
-      Application app = DEVICE.matcher(path).matches() ? RuntimeEnvironment.getApplication() : null;
-      if (app == null) {
+      if (!DEVICE.matcher(path).matches()) {
         throw new IllegalArgumentException("Invalid path: " + path, new ErrnoException("statvfs", OsConstants.ENOENT));
       }
-      f = new File(app.getApplicationInfo().dataDir);
+      f = dataFolder();
     }
     total = f.getTotalSpace() / BLOCK_SIZE;
     free = f.getFreeSpace() / BLOCK_SIZE;
@@ -54,6 +53,15 @@ public class ShadowSimStatFs extends ShadowStatFs {
       total = BEAM_TOTAL;
       free = available = BEAM_TOTAL / 2;
     }
+  }
+
+  /**
+   * The app's data folder, or before there is an Application (its constructor, a static initializer) the folder the data
+   * slots are in. The field and not getApplication(), which would make a second Application inside the first's constructor.
+   */
+  private static File dataFolder() {
+    Application app = RuntimeEnvironment.application;
+    return new File(app != null ? app.getApplicationInfo().dataDir : System.getProperty("apksim.cacheRoot", "/"));
   }
 
   private static int clamp(long blocks) {

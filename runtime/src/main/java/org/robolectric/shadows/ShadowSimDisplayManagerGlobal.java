@@ -31,7 +31,7 @@ public class ShadowSimDisplayManagerGlobal extends ShadowDisplayManagerGlobal {
 
   /**
    * Runs {@code change}, in which every size Robolectric works out for the default display from its dp, cut to whole
-   * pixels, is the device's own instead: a Galaxy A56 has 1080x2340 px, and 411x891 dp at 420 dpi is 1078x2338. Only
+   * pixels, is the device's own instead: 1080x2340 px at 420 dpi is 411x891 dp, and those are 1078x2338. Only
    * sizes that differ by the rounding ({@link #sameSize}): another size (a portrait default on the way to a landscape
    * display) is not this one.
    */

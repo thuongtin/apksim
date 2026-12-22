@@ -127,8 +127,27 @@ class Load:
             p.wait()
 
 
+def state_folder():
+    """The state folder these launches use, as the launcher chooses it (`STATE=` in apksim)."""
+    if os.environ.get("APKSIM_HOME"):
+        return os.environ["APKSIM_HOME"]
+    if not os.path.exists(os.path.join(root, "work", "release")):
+        return os.path.join(root, "work")
+    home = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Application Support", "apksim")
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"), "apksim")
+
+
+def standby_socket():
+    """The socket of the standby these launches are handed to: one an install and state folder (`KEY=` in apksim)."""
+    state = state_folder()
+    key = root if state == os.path.join(root, "work") else f"{root}:{state}"
+    return subprocess.run([client, "sock", key, "n"], capture_output=True, text=True).stdout.strip()
+
+
 def standby_ready(timeout=20):
-    sock = subprocess.run([client, "sock", root, "n"], capture_output=True, text=True).stdout.strip()
+    sock = standby_socket()
     if not os.path.exists(sock):
         subprocess.run([launcher, "--spawn-standby", "n"])
     end = time.time() + timeout
@@ -148,7 +167,7 @@ def launch(apk, mode, load):
         print("standby did not come up", file=sys.stderr)
         return None
     if mem and mode == "warm":
-        sock = subprocess.run([client, "sock", root, "n"], capture_output=True, text=True).stdout.strip()
+        sock = standby_socket()
         try:
             standby = footprint_mb(int(open(sock + ".pid").read().strip()))
         except (OSError, ValueError):

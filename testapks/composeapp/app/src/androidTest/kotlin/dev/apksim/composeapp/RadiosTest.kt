@@ -78,6 +78,12 @@ class RadiosTest {
     override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) { caps = c }
   }
 
+  @Test
+  fun wifiSwitchedInTheApplicationsConstructor() {
+    defaultLaunch()
+    assertEquals(listOf(false, true), HarnessTestApplication.atConstruction!!.wifi)
+  }
+
   @Suppress("DEPRECATION")
   @Test
   fun a_wifiOffWithoutMobileDataLeavesNoNetwork() {

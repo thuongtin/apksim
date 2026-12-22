@@ -87,6 +87,11 @@ class DeviceStateTest {
   }
 
   @Test
+  fun statFsOfDataInTheApplicationsConstructor() {
+    assertEquals(StatFs("/data").totalBytes, HarnessTestApplication.atConstruction!!.dataBytes)
+  }
+
+  @Test
   fun storageManagerAllocatesFromTheSameDisk() {
     val storage = context.getSystemService(StorageManager::class.java)
     val id = storage.getUuidForPath(context.filesDir)

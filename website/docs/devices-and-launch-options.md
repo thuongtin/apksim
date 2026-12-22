@@ -13,7 +13,7 @@ title: "Android device profiles and launch options"
 | `foldable` | 841 × 701 | System bars and gesture navigation |
 | `pixel-10-pro-fold` | 852 × 883 open, 443 × 970 closed | A folding phone at 390 dpi, with an inner and a cover display (below) |
 | `galaxy-s25`, `galaxy-s25-plus`, `galaxy-s25-ultra` | 384 × 832 | 1080 × 2340 px at 450 dpi, the resolution Samsung ships them at |
-| `galaxy-a56` | 411 × 891 | 1080 × 2340 px at 420 dpi |
+| `galaxy-a56` | 384 × 832 | 1080 × 2340 px at 450 dpi |
 | `galaxy-z-fold7` | 750 × 832 open, 411 × 960 closed | Samsung's book fold (below) |
 | `galaxy-z-flip7` | 411 × 960 open, 361 × 399 closed | Samsung's clamshell: the fold runs across the screen, and the cover display is the 4.1" FlexWindow |
 | `galaxy-z-trifold` | 1080 × 792 open, 411 × 960 closed | Samsung's tri-fold: two folds, at a third and two thirds of the inner display |

@@ -181,8 +181,7 @@ lcd_for() {
     tablet) LCD="2560 1600 320" ;;
     desktop) LCD="2880 1800 320" ;;
     tv) LCD="1920 1080 320" ;;
-    galaxy-s25|galaxy-s25-plus|galaxy-s25-ultra) LCD="1080 2340 450" ;;
-    galaxy-a56) LCD="1080 2340 420" ;;
+    galaxy-s25|galaxy-s25-plus|galaxy-s25-ultra|galaxy-a56) LCD="1080 2340 450" ;;
     *)
       if [[ "$d" =~ ^([0-9]+)x([0-9]+)px@([0-9]+)dpi$ ]]; then LCD="$((10#${BASH_REMATCH[1]})) $((10#${BASH_REMATCH[2]})) $((10#${BASH_REMATCH[3]}))"
       elif [[ "$d" =~ ^([0-9]+)x([0-9]+)$ ]]; then LCD="$((10#${BASH_REMATCH[1]} * 2)) $((10#${BASH_REMATCH[2]} * 2)) 320"
