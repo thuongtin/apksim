@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import java.util.Collections
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -88,6 +89,71 @@ class StartActivityTest {
       }
     }
     assertEquals(listOf("old paused", "old stopped", "old destroyed", "new created", "new destroyed"), events)
+  }
+
+  /** The same for the new instance a rotation makes: the activity handles no configuration change itself. */
+  @Test
+  fun anActivityRecreatedForARotationAndFinishedInOnCreateIsNotStarted() {
+    assertEquals(listOf("new created", "new destroyed"), eventsAfterARotationOfOneThatFinishesWhen("new created"))
+  }
+
+  /** And one that finishes in onStart is stopped, but not resumed and so not paused. */
+  @Test
+  fun anActivityRecreatedForARotationAndFinishedInOnStartIsNotResumed() {
+    assertEquals(
+      listOf("new created", "new started", "new stopped", "new destroyed"),
+      eventsAfterARotationOfOneThatFinishesWhen("new started"),
+    )
+  }
+
+  /** Launched by the test itself: such an activity has no window, so there is none to give the focus to. */
+  @Test
+  fun aLaunchedActivityFinishedInOnStartIsDestroyed() {
+    assertEquals(listOf("created", "started", "stopped", "destroyed"), eventsOfALaunchedOneThatFinishesWhen("started"))
+  }
+
+  @Test
+  fun aLaunchedActivityFinishedInOnResumeIsDestroyed() {
+    assertEquals(
+      listOf("created", "started", "resumed", "paused", "stopped", "destroyed"),
+      eventsOfALaunchedOneThatFinishesWhen("resumed"),
+    )
+  }
+
+  private fun eventsOfALaunchedOneThatFinishesWhen(finishAt: String): List<String> {
+    val events = Collections.synchronizedList(mutableListOf<String>())
+    recording({ if (it is SecondActivity) "" else null }, { event, a ->
+      events += event
+      if (event == finishAt) a.finish()
+    }) {
+      ActivityScenario.launch(SecondActivity::class.java).use { scenario ->
+        awaitEvent(events, "destroyed")
+        assertEquals(Lifecycle.State.DESTROYED, scenario.state)
+      }
+    }
+    return events
+  }
+
+  private fun eventsAfterARotationOfOneThatFinishesWhen(finishAt: String): List<String> {
+    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    val events = Collections.synchronizedList(mutableListOf<String>())
+    ActivityScenario.launch(SecondActivity::class.java).use { scenario ->
+      lateinit var first: Activity
+      scenario.onActivity { first = it }
+      recording({ if (it is SecondActivity && it !== first) "new" else null }, { event, a ->
+        events += event
+        if (event == finishAt) a.finish()
+      }) {
+        try {
+          device.setOrientationLeft()
+          awaitEvent(events, "new destroyed")
+        } finally {
+          device.setOrientationNatural()
+          device.unfreezeRotation()
+        }
+      }
+    }
+    return events
   }
 
   private fun eventsOfOneThatFinishesWhen(finishAt: String): List<String> {

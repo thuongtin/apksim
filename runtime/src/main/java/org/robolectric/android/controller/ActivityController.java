@@ -277,6 +277,8 @@ public class ActivityController<T extends Activity>
 
   public ActivityController<T> windowFocusChanged(boolean hasFocus) {
     ViewRootImpl root = getViewRoot();
+    // apksim: finished in onCreate, onStart or onResume, so visible() gave it no window to focus
+    if (root == null && component.isFinishing()) return this;
     if (root == null) {
       // root can be null if looper was paused during visible. Flush the looper and try again
       shadowMainLooper.idle();

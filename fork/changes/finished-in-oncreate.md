@@ -7,15 +7,17 @@
 - Behavior to keep:
   - finish() in onCreate: onCreate, onDestroy. finish() in onStart: onCreate, onStart, onStop, onDestroy.
   - The same for an instance made by `recreate()` or by a configuration change.
-  - Such an activity's window is never shown, and pausing the one on top does not give it an onPause.
+  - Such an activity's window is never shown, a test that launches one gets it destroyed (not a NullPointerException in
+    `windowFocusChanged`), and pausing the one on top does not give it an onPause.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/org/robolectric/android/controller/ActivityController.java`: `finishedBeforeStart` and the
-      returns in `start`, `restoreInstanceState`, `postCreate`, `resume`, `topActivityResumed`, `visible`, `pause`, `stop`,
+      returns in `start`, `restoreInstanceState`, `postCreate`, `resume`, `topActivityResumed`, `visible`,
+      `windowFocusChanged`, `pause`, `stop`,
       `configurationChange` and `recreate`
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/SignInActivity.kt`: `SignInRedirectActivity` throws once
       started, resumed or stopped
-    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/StartActivityTest.kt`: three tests
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/StartActivityTest.kt`: seven tests
     - `docs/internals/robolectric-overrides.md`, `docs/internals/host.md`
 - Proof:
   ```bash
