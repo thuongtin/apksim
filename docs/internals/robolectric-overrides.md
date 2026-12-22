@@ -436,12 +436,26 @@ when called, not a default. Public API that still fails so, seen in a probe of 2
 
 - `android.util.Xml.parse` with a SAX handler: `org.apache.harmony.xml.ExpatParser`. It needs a parser of its own.
   `javax.xml.parsers` is the JDK's and works.
-- `android.util.TimeUtils.getTimeZone` and `getTimeZoneIdsForCountryCode`: `com.android.i18n.util.Log`, reporting that the
-  time zone module's files are missing. The log alone would not help: without the files `android.text.format.Time` fails
-  too, in its constructor (NullPointerException in `com.android.i18n.timezone.ZoneInfoDb`). Nor would the files alone:
-  `ZoneInfoDb` maps `tzdata` with `Os.mmap`, which is unshadowed and answers 0, and reads the mapping through the `peek`
-  natives of `com.android.i18n.timezone.internal.Memory`, whose 22 have no answer (read in the bytecode, not run). It
-  needs all three: the files, a mapping, and those natives (or a `MemoryMappedFile` and iterator on a ByteBuffer).
+
+The time zone module's files were another such case, now answered (`android.text.format.Time` threw a
+NullPointerException in its constructor, `TimeUtils.getTimeZone` and `getTimeZoneIdsForCountryCode` an
+UnsatisfiedLinkError; `TimeZoneDataTest`). Three things were missing, and apksim.jar now has its own copy of a class
+for each, ahead of the framework's on the class path as `com.google.android.gles_jni` is:
+
+- **The files.** `TimeZoneDataFiles` makes its paths from `ANDROID_TZDATA_ROOT`, which this process does not have. The
+  framework jar itself carries `tzdata`, `tzlookup.xml` and `telephonylookup.xml` under `usr/share/zoneinfo/`, and the
+  readers take paths, so `dev.apksim.TimeZoneData` copies one into the process's scratch folder when it is first asked
+  for. An app that never asks pays nothing.
+- **The mapping.** `com.android.i18n.timezone.internal.MemoryMappedFile` used `Os.mmap` (unshadowed, answers 0) and the
+  `peek` natives of its package's `Memory` (absent). The copy maps the file as a ByteBuffer and hands it to the
+  framework's own `ByteBufferIterator`.
+- **The log.** `com.android.i18n.util.Log` has a native that writes to liblog; the copy writes to logcat, tag `Log`.
+
+`java.util.TimeZone` and `java.time` are the JDK's and read its data, `android.icu` reads ICU's: the three can be of
+different releases. Not done: native code that opens `/apex/com.android.tzdata/etc/tz/versioned/*/tzdata` itself, or asks
+for `ANDROID_TZDATA_ROOT`, finds nothing; the module's `tz_version` is not in the framework jar, so the hidden
+`TzDataSetVersion.read` fails; `Os.mmap` still answers 0, for `libcore.io.MemoryMappedFile` too. Nothing was compared
+with a device.
 
 `com.android.org.conscrypt.NativeCrypto` has the most such methods, and the probe found no public API that gets to one:
 `X509TrustManagerExtensions` and `SSLSockets` are shadowed; `SSLEngines` takes Conscrypt's engines only, and those here are
