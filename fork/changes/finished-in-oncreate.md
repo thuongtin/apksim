@@ -1,6 +1,6 @@
 # An activity that finished in onCreate is not started
 
-- PR: #0, on thuongtin/apksim
+- PR: #41, on thuongtin/apksim
 - Why: a splash or sign-in screen that starts the next one and calls finish() in onCreate goes straight to onDestroy on a
   device. Here it went on through onStart, onResume and onStop, and a large messaging app crashed in an onResume that reads
   what its onCreate had not set.
