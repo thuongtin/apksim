@@ -1339,8 +1339,33 @@ public final class TestActivities {
      * unbindService would call onServiceDisconnected(null), which a Kotlin connection throws on as well. Weak: an app
      * need not unbind a refused connection.
      */
-    private final java.util.Set<android.content.ServiceConnection> refused =
+    private java.util.Set<android.content.ServiceConnection> refused =
         java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+
+    /**
+     * What a process has registered, been granted and started is kept in the shadow of ActivityThread's Instrumentation. One
+     * that an app makes, to put it there in place of the first or in front of it, shares what the first has: with a
+     * shadow of its own the app lost its permissions, its receivers and the activities it starts. Robolectric's own, one
+     * for each test, begins empty.
+     */
+    @Implementation
+    protected void __constructor__() {
+      Shadow.invokeConstructor(Instrumentation.class, self);
+      if (self.getClass().getName().equals("org.robolectric.android.internal.RoboMonitoringInstrumentation")) return;
+      Object thread = org.robolectric.RuntimeEnvironment.getActivityThread();
+      Instrumentation first = thread == null ? null : ((android.app.ActivityThread) thread).getInstrumentation();
+      if (first == null || !(Shadow.<Object>extract(first) instanceof ShadowSimInstrumentation from)) return;
+      try {
+        for (java.lang.reflect.Field f : ShadowInstrumentation.class.getDeclaredFields()) {
+          if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+          f.setAccessible(true);
+          f.set(this, f.get(from));
+        }
+      } catch (IllegalAccessException e) {
+        throw new LinkageError("ShadowInstrumentation's state", e);
+      }
+      refused = from.refused;
+    }
 
     /**
      * Always, as Robolectric's own Instrumentation answers. The framework asks only before methods for tests, those of

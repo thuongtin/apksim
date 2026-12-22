@@ -81,7 +81,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   test methods, and the framework allows those only while ActivityThread's Instrumentation is instrumenting. Robolectric's
   own Instrumentation always is; one an app puts in its place (plugin frameworks and start-up monitors do) has no
   instrumentation context, so the main loop ended with an IllegalStateException. Every Instrumentation answers yes now.
-  The only other methods the framework guards so are PropertyInvalidatedCache's for tests. `OwnInstrumentationTest`.
+  The only other methods the framework guards so are PropertyInvalidatedCache's for tests. Robolectric also keeps what the
+  system keeps of a process (receivers, permissions, sticky broadcasts, bindings, the activities being started) in that Instrumentation's
+  shadow, so the app lost them: one that an app makes now shares the state of the one in ActivityThread (`__constructor__`). A
+  wrapper that hands its calls to the first one works for the same reason. Not done: an Instrumentation made before the
+  process's first one, or kept from an earlier test of a run, has a state of its own. `OwnInstrumentationTest`.
 - **Replaced shadows and the classes below them** (issue 898): an object has one shadow, of its own class or the
   nearest superclass with one, and a method is called on the shadow class of the class that declares it. So when
   `SimRunner` replaces the shadow of a class, Robolectric's shadows of its subclasses must be replaced too, with ones that
