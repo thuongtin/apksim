@@ -1,6 +1,6 @@
 # The decoder factory's constructor with two factories
 
-- PR: #NN, on thuongtin/apksim
+- PR: #46, on thuongtin/apksim
 - Why: apksim gives an app a subclass of libwebrtc's `DefaultVideoDecoderFactory`, and it lacked the constructor that one
   build of libwebrtc has: a large messaging app stopped a few seconds after its start with NoSuchMethodError.
 - Behavior to keep:
