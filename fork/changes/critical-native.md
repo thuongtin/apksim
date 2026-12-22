@@ -1,6 +1,6 @@
 # @CriticalNative methods get their arguments alone
 
-- PR: #PRF, on thuongtin/apksim
+- PR: #52, on thuongtin/apksim
 - Why: ART calls a `@CriticalNative` method's code without `JNIEnv*` and the class. The JVM passes both, so a large video
   app's native code took the class for its first argument, a pointer, wrote over its header, and the next garbage collection
   crashed.
