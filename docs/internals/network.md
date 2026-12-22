@@ -199,9 +199,31 @@ restarted later keeps recorded networking only for `replayNetwork=recorded`.
   loopback), as does a socket the app made itself (`new Socket()`): the tap still reads them, but no rule or condition
   reaches them, one log line each (issue 317). Observing alone needs none of this there: the tap has no socket of its
   own. `network-check.sh` has an in-memory pass.
+- **What `--no-network` holds** (macOS; `scripts/check-no-network.sh`, a quick check and a step of CI's Mac jobs, runs
+  `scripts/no-network-probe.c` in the JVM's place, in the real profile with the real preloads, cold, as a standby,
+  through a linked JVM and with the beam profile). Three parts:
+  - *The sandbox* denies every IP destination but `localhost:*`, and that only to the JVM's binary (`process-path`, its
+    real path: a link matches nothing). `localhost` is the narrowest name the profile language has (an address is a
+    syntax error), and measured on macOS 27.2 it matches every address of the Mac's own, those on its networks
+    included, with a port too (`localhost:8080`).
+  - *`loopback.c`* tells loopback from the rest: `connect`, `connectx`, `sendto` and `sendmsg` to an address that is not
+    loopback answer EPERM, as the sandbox does. An `AF_UNSPEC` address counts as IPv4, since that is how macOS reads it on
+    a TCP socket. A program the app starts (`nc`, `curl`) does not carry the library, so it gets no loopback either
+    (hence `-Dapksim.noCurl=true`: an APK from a URL on loopback is fetched by the JVM). Without the library the launch
+    stops with status 2.
+  - *Names*: the resolver's socket (`/private/var/run/mDNSResponder`), its Mach service (`com.apple.dnssd.service`) and
+    port 53 on loopback are denied, since `mDNSResponder` asks the network from outside the sandbox and a lookup alone
+    carries data out. `localhost` comes from `/etc/hosts`. An app sees `UnknownHostException`, where before a name
+    resolved and the connect failed. `--network-host` and replay name hosts without the resolver, so both still work.
+
+  Not held: native code that makes a macOS system call itself (`svc` with a number other than 0, or a second copy of the
+  JVM's binary started without the preloads) still reaches the Mac's own network addresses, though nothing beyond the Mac;
+  a proxy or tunnel listening on loopback carries traffic out; a server listening on every address is reached at
+  127.0.0.1; connections *into* the app are not refused. An app that dials its own server by the Mac's network address is
+  refused now. On Linux it is `docker run --network none`.
 - `loopback.c`: under `--no-network` only (`DYLD_INSERT_LIBRARIES`, set through `/usr/bin/env` after
-  `sandbox-exec`, since dyld drops DYLD_* variables for system binaries). The sandbox can allow only
-  `localhost` (127.0.0.1 over IPv4, ::1 over IPv6), and the JDK reaches 127.0.0.1 on a dual-stack socket as
+  `sandbox-exec`, since dyld drops DYLD_* variables for system binaries). Besides the refusals above: the sandbox
+  allows 127.0.0.1 over IPv4 and ::1 over IPv6, and the JDK reaches 127.0.0.1 on a dual-stack socket as
   ::ffff:127.0.0.1, which it refused; a TCP `connect()` to a mapped 127.x address swaps the socket for an IPv4
   one on the same descriptor (`dup2`, keeping a bound port), and an already swapped one connects in place.
   `dup2` drops the old socket's kqueue filters (a Selector registered before connect would hang), so it also

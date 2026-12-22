@@ -34,7 +34,8 @@ clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -frame
   -o "$ROOT/work/runtime/libsharedsurface.dylib.new" "$ROOT/native/sharedsurface.m"
 # The scheduling class of the threads a launch waits for (ThreadQos.java).
 clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libthreadqos.dylib.new" "$ROOT/native/threadqos.c"
-# --no-network: Java's IPv4 loopback connects over IPv4 sockets, which the sandbox allows (loopback.c).
+# --no-network: refuses this Mac's own network addresses, which the sandbox cannot tell from loopback, and connects
+# Java's IPv4 loopback over IPv4 sockets, which the sandbox allows (loopback.c).
 clang -O2 -dynamiclib -o "$ROOT/work/runtime/libloopback.dylib.new" "$ROOT/native/loopback.c"
 # External storage at /storage/emulated/0 (DevicePaths): file calls on it reach the data slot's sdcard folder.
 clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libdevicepaths.dylib.new" "$ROOT/native/devicepaths.c"

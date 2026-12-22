@@ -33,7 +33,8 @@ Five things decide whether the result means anything. Check them first.
    app that locks its saved session behind a biometric prompt needs that sign-in saved too; `--keep-data` answers the
    prompt. A baseline that finds one or two screens is the sign-in screen: `baseline` says so.
 3. **`--no-network` is a sandbox rule, not a recording.** After `--`, it leaves the app only `localhost`: nothing a
-   walk taps can reach a real server, and a local fake server still answers. It neither records nor replays. To walk
+   walk taps can reach a real server or look one up, and a local fake server still answers (at 127.0.0.1, not at the
+   Mac's address on its network). It neither records nor replays. To walk
    against recorded answers use `crawl.py --freeze-network`, or `-- --network replay FILE`.
 4. **A screen at the depth limit has no dependencies.** `--depth N` (crawl.py's `--max-depth`) explores the screens
    fewer than N actions from a start. A screen exactly N away is found, drawn and listed, but its controls are not

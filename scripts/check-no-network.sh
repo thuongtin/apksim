@@ -1,0 +1,108 @@
+#!/bin/bash
+# What an app under --no-network reaches (macOS only): loopback, and nothing else. Not a name through the Mac's
+# resolver (a lookup carries data out by itself), not the Mac's own address on a network (the sandbox's `localhost`
+# matches that too), whichever call asks, and not through one of the Mac's programs, which gets none of the preloads.
+# scripts/no-network-probe.c stands in for the JVM (APKSIM_JAVA), in a stand-in install in a temporary folder, so it
+# runs in the real profile with the real preload, for each way an app starts. Prints no address and no host name.
+set -euo pipefail
+[[ "$(uname -s)" == Darwin ]] || { echo "check-no-network: macOS only, skipped"; exit 0; }
+cd "$(dirname "$0")/.."
+T="$(cd "$(mktemp -d)" && pwd -P)"
+SERVERS=""
+trap '{ kill $SERVERS; wait; } 2>/dev/null || true; rm -rf "$T"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fails=1; }
+
+INST="$T/apksim-9.9.9"
+mkdir -p "$INST/scripts" "$INST/work/runtime/lib" "$INST/work/lib" "$T/home" "$T/tmp" "$T/jdk/bin" "$T/links"
+cp apksim "$INST/"; cp scripts/use.sh scripts/launch-config.sh "$INST/scripts/"
+printf '#!/bin/sh\n' > "$INST/work/runtime/apksim-client"; chmod +x "$INST/work/runtime/apksim-client"
+: > "$INST/work/runtime/lib/stand-in.jar"; : > "$INST/work/apksim.jar"; : > "$T/app.apk"
+clang -O1 -Wall -Werror -o "$T/jdk/bin/java" scripts/no-network-probe.c
+clang -O2 -dynamiclib -o "$INST/work/runtime/libloopback.dylib" native/loopback.c
+ln -s "$T/jdk" "$T/links/current"; ln -s ../links/current/bin/java "$T/links/java"
+
+"$T/jdk/bin/java" serve "$T/port" & SERVERS=$!
+for _ in $(seq 100); do [[ -s "$T/port" ]] && break; sleep 0.1; done
+P="$(cat "$T/port")"
+python3 - "$T/u.sock" <<'PY' &
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(64); time.sleep(300)
+PY
+SERVERS="$SERVERS $!"
+for _ in $(seq 100); do [[ -S "$T/u.sock" ]] && break; sleep 0.1; done
+
+cat > "$T/jdk/bin/tries" <<TRIES
+loopback-tcp connect 127.0.0.1 $P
+loopback-tcp6 connect ::1 $P
+loopback-mapped connect ::ffff:127.0.0.1 $P
+loopback-connectx connectx 127.0.0.1 $P
+loopback-udp sendto 127.0.0.1 $P
+loopback-udp6 sendmsg ::1 $P
+loopback-name name localhost
+unix-socket unix $T/u.sock
+lan-tcp connect lan4 $P
+lan-tcp6 connect lan6 $P
+lan-mapped connect map4 $P
+lan-connectx connectx lan4 $P
+lan-connectx6 connectx lan6 $P
+lan-unspec unspec lan4 $P
+lan-udp sendto lan4 $P
+lan-udp6 sendto lan6 $P
+lan-sendmsg sendmsg lan4 $P
+lan-tool tool lan4 $P
+loopback-tool tool 127.0.0.1 $P
+own-name name own
+resolver-socket unix /private/var/run/mDNSResponder
+TRIES
+
+# run NAME=VALUE... -- ARGS...: what the probe says from where the JVM would be.
+run() {
+  local vars=()
+  rm -f "$T/s.sock.pid"  # a standby claims its slot with it: free for each call
+  while [[ "$1" != -- ]]; do vars+=("$1"); shift; done; shift
+  env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" LANG=en_US.UTF-8 APKSIM_HOME="$T/state" APKSIM_STANDBY=0 \
+    APKSIM_NO_DEFAULTS=1 APKSIM_JAVA="$T/jdk/bin/java" ${vars[@]+"${vars[@]}"} "$INST/apksim" "$@" 2>"$T/err" || echo "exit=$?"
+}
+# expect WAY OUTPUT LABEL ANSWER
+expect() {
+  local got; got="$(sed -n "s/^$3: //p" <<< "$2")"
+  if [[ "$got" == none ]]; then echo "skip $1: $3 (this Mac has no such address)"
+  elif [[ "$got" == "$4" ]]; then ok "$1: $3 $4"
+  else bad "$1: $3 is '${got:-no answer}', wanted '$4'"; fi
+}
+LOOPBACK="loopback-tcp loopback-tcp6 loopback-mapped loopback-connectx loopback-udp loopback-udp6 loopback-name unix-socket"
+LAN="lan-tcp lan-tcp6 lan-mapped lan-connectx lan-connectx6 lan-unspec lan-udp lan-udp6 lan-sendmsg lan-tool"
+
+# Without the option the same tries get through, so a refusal below is the option's doing.
+out="$(run -- "$T/app.apk")"
+for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-tool loopback-tool resolver-socket; do expect "no option" "$out" "$L" ok; done
+# Whether this Mac's own .local name resolves at all depends on the network it is on.
+OWN="$(sed -n 's/^own-name: //p' <<< "$out")"
+[[ "$OWN" == ok ]] || echo "skip own-name (it does not resolve here without the option either)"
+
+for W in cold standby link beam; do
+  case "$W" in
+    cold) out="$(run -- --no-network "$T/app.apk")" ;;
+    standby) out="$(run -- --standby "$T/s.sock" --no-network)" ;;
+    link) out="$(run APKSIM_JAVA="$T/links/java" -- --no-network "$T/app.apk")" ;;
+    beam) out="$(run APKSIM_BEAM_SANDBOX=1 -- --no-network "$T/app.apk")" ;;
+  esac
+  # A beamed instance has no loopback and no socket but the resolver's of its own (docs/beam.md "The beam sandbox").
+  if [[ "$W" == beam ]]; then for L in loopback-tcp loopback-tcp6 unix-socket; do expect "$W" "$out" "$L" refused; done
+  else for L in $LOOPBACK; do expect "$W" "$out" "$L" ok; done; fi
+  for L in $LAN loopback-tool resolver-socket; do expect "$W" "$out" "$L" refused; done
+  [[ "$OWN" != ok ]] || expect "$W" "$out" own-name refused
+done
+
+# Without the library that tells loopback from the Mac's other addresses there is no --no-network: said, not skipped.
+mv "$INST/work/runtime/libloopback.dylib" "$T/"
+out="$(run -- --no-network "$T/app.apk")"
+if [[ "$out" == exit=2 ]] && grep -q libloopback "$T/err"; then ok "without libloopback the launch stops and says why"
+else bad "without libloopback --no-network launches anyway"; fi
+out="$(run -- "$T/app.apk")"
+expect "no option, no libloopback" "$out" loopback-tcp ok
+
+[[ $fails -eq 0 ]] && echo "check-no-network: all passed"
+exit $fails

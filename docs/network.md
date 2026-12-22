@@ -486,8 +486,8 @@ saw a server error in the replay and retried it (16 times, in one large app). So
 entry of its own: method `CONNECT`, URL `host:port` as the app named them (not where `--network-host` sent them),
 status 0, `_apksimError: "connect failed: java.net.ConnectException: Connection refused"` (the exception as it was
 thrown), and how long it took. Both ways a connect is made record it: through the engine (a host `--network-host` maps
-to a port nothing listens on, any host under network conditions) and directly (the tap: a host the `--no-network`
-sandbox refuses, an address with no route). Loopback connects are left out, as all of loopback is.
+to a port nothing listens on, any host under network conditions) and directly (the tap: an address the `--no-network`
+sandbox refuses, or one with no route). Loopback connects are left out, as all of loopback is.
 
 Replaying, a connect to a host and port the recording has such entries for, and no answer from, fails with the recorded
 exception's class and message (after the recorded time with `--network-replay-timing recorded`); the entries are

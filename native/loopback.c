@@ -1,10 +1,14 @@
-// --no-network's sandbox allows only `(remote ip "localhost:*")`, which macOS matches for 127.0.0.1 over an IPv4
-// socket and ::1 over an IPv6 one. The JDK makes dual-stack IPv6 sockets and reaches 127.0.0.1 through them as
-// ::ffff:127.0.0.1, which the sandbox refuses ("Operation not permitted"), and its profile language has no way to
-// name that address. So this library (DYLD_INSERT_LIBRARIES, only under --no-network) interposes connect(): an IPv6
-// TCP socket connecting to a v4-mapped loopback address is swapped for an IPv4 socket on the same descriptor, which
-// then connects to the plain IPv4 address, from the same local port and address if the socket was bound. A socket
-// that is IPv4 already (swapped before) connects in place, and one already connected is left to connect() as it is.
+// --no-network's sandbox allows only `(remote ip "localhost:*")`, the narrowest the profile language has. macOS matches
+// it for every address of the Mac's own: 127.0.0.1 over an IPv4 socket and ::1 over an IPv6 one, but its addresses on a
+// network too, where a server meant for that network answers. The sandbox cannot tell them apart, so this library
+// (DYLD_INSERT_LIBRARIES, only under --no-network) does: it interposes the calls that name a destination (connect(),
+// connectx(), sendto(), sendmsg()) and answers EPERM, as the sandbox does, for one that is not loopback.
+//
+// The JDK makes dual-stack IPv6 sockets and reaches 127.0.0.1 through them as ::ffff:127.0.0.1, which the sandbox
+// refuses ("Operation not permitted"), with no way to name that address. So an IPv6 TCP socket connecting to a
+// v4-mapped loopback address is swapped for an IPv4 socket on the same descriptor, which then connects to the plain
+// IPv4 address, from the same local port and address if the socket was bound. A socket that is IPv4 already (swapped
+// before) connects in place, and one already connected is left to connect() as it is.
 //
 // Swapping closes the old socket, and with it its kqueue filters: a channel registered with a Selector before it
 // connects would never hear of its readiness. macOS has no public call that lists a kqueue's filters, so this
@@ -16,6 +20,7 @@
 #include <netinet/tcp.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/event.h>
@@ -153,7 +158,7 @@ static void restore_filters(int fd) {
   pthread_mutex_unlock(&filters_lock);
 }
 
-// ---------------------------------------------------------------- connect
+// ---------------------------------------------------------------- destinations
 
 static int copy_opt(int from, int to, int level, int name, size_t size) {
   char v[32];
@@ -162,7 +167,54 @@ static int copy_opt(int from, int to, int level, int name, size_t size) {
   return setsockopt(to, level, name, v, len);
 }
 
+// Whether [a] is an internet address that is not loopback. 0.0.0.0 and :: (this Mac, to a connect; every address, to
+// the sandbox) and what is too short to hold an address are the kernel's to answer. AF_UNSPEC counts as IPv4, which is
+// how macOS reads it on a TCP socket (getsockaddr()); on a datagram one it disconnects: loopback_connect lets it by.
+static int outside(const struct sockaddr *a, socklen_t alen) {
+  const uint8_t *b;
+  if (!a) return 0;
+  if (a->sa_family == AF_INET || a->sa_family == AF_UNSPEC) {
+    if (alen < (socklen_t)(offsetof(struct sockaddr_in, sin_addr) + 4)) return 0;
+    b = (const uint8_t *)&((const struct sockaddr_in *)a)->sin_addr;
+  } else if (a->sa_family == AF_INET6) {
+    if (alen < (socklen_t)(offsetof(struct sockaddr_in6, sin6_addr) + 16)) return 0;
+    const struct in6_addr *a6 = &((const struct sockaddr_in6 *)a)->sin6_addr;
+    if (IN6_IS_ADDR_LOOPBACK(a6) || IN6_IS_ADDR_UNSPECIFIED(a6)) return 0;
+    if (!IN6_IS_ADDR_V4MAPPED(a6)) return 1;
+    b = a6->s6_addr + 12;
+  } else {
+    return 0;
+  }
+  return b[0] != 127 && (b[0] | b[1] | b[2] | b[3]) != 0;
+}
+
+static int refuse(void) {
+  errno = EPERM;
+  return -1;
+}
+
+static int is_datagram(int fd) {
+  int type;
+  socklen_t l = sizeof type;
+  return getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &l) == 0 && type != SOCK_STREAM;
+}
+
+static ssize_t loopback_sendto(int fd, const void *buf, size_t n, int flags, const struct sockaddr *a, socklen_t alen) {
+  return outside(a, alen) ? refuse() : sendto(fd, buf, n, flags, a, alen);
+}
+
+static ssize_t loopback_sendmsg(int fd, const struct msghdr *m, int flags) {
+  return m && outside(m->msg_name, m->msg_namelen) ? refuse() : sendmsg(fd, m, flags);
+}
+
+static int loopback_connectx(int fd, const sa_endpoints_t *to, sae_associd_t aid, unsigned int flags,
+                             const struct iovec *iov, unsigned int niov, size_t *len, sae_connid_t *cid) {
+  if (to && outside(to->sae_dstaddr, to->sae_dstaddrlen)) return refuse();
+  return connectx(fd, to, aid, flags, iov, niov, len, cid);
+}
+
 static int loopback_connect(int fd, const struct sockaddr *a, socklen_t alen) {
+  if (outside(a, alen) && !(a->sa_family == AF_UNSPEC && is_datagram(fd))) return refuse();
   if (!a || a->sa_family != AF_INET6 || alen < (socklen_t)sizeof(struct sockaddr_in6)) return connect(fd, a, alen);
   const struct sockaddr_in6 *a6 = (const struct sockaddr_in6 *)a;
   const uint8_t *b = a6->sin6_addr.s6_addr;
@@ -235,6 +287,9 @@ static int loopback_connect(int fd, const struct sockaddr *a, socklen_t alen) {
 __attribute__((used)) static struct { const void *replacement, *replacee; } interposers[]
     __attribute__((section("__DATA,__interpose"))) = {
         {(const void *)loopback_connect, (const void *)connect},
+        {(const void *)loopback_connectx, (const void *)connectx},
+        {(const void *)loopback_sendto, (const void *)sendto},
+        {(const void *)loopback_sendmsg, (const void *)sendmsg},
         {(const void *)loopback_kevent, (const void *)kevent},
         {(const void *)loopback_close, (const void *)close},
 };

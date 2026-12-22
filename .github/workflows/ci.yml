@@ -898,6 +898,8 @@ jobs:
             mac-arm64-gradle-
       - name: Sandbox writes (nothing that runs outside the sandbox is writable from it)
         run: scripts/check-sandbox-writes.sh
+      - name: No network (--no-network leaves an app loopback and no name lookups)
+        run: scripts/check-no-network.sh
       - name: Fetch the anchor release
         env:
           ANCHOR_INPUT: ${{ inputs.startup_anchor }}

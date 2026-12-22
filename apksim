@@ -1363,9 +1363,19 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (allow file-read* (literal \"$CONTROL_TOKEN_FILE\"))"
   fi
   if [[ -n "${NO_NET:-}" ]]; then
+    # `localhost` is the narrowest the sandbox takes, and matches the Mac's own addresses on a network too. libloopback,
+    # in the JVM, refuses those; a program the app starts (curl, nc) does not have it, so only the JVM gets loopback.
+    # Named by its real path: the sandbox matches no other.
+    RJAVA="$JAVA"; [[ "$RJAVA" == */* ]] || RJAVA="$(command -v "$RJAVA" || true)"
+    while [[ -L "$RJAVA" ]]; do
+      P="$(readlink "$RJAVA")"
+      [[ "$P" == /* ]] && RJAVA="$P" || RJAVA="$(dirname "$RJAVA")/$P"
+    done
+    RJAVA="$(cd "$(dirname "$RJAVA")" && pwd -P)/$(basename "$RJAVA")"
     PROFILE="$PROFILE
 (deny network-outbound (remote ip))
-(allow network-outbound (remote ip \"localhost:*\"))"
+(allow network-outbound (require-all (remote ip \"localhost:*\") (process-path \"$RJAVA\")))"
+    EXTRA+=("-Dapksim.noCurl=true")  # an APK from a URL on loopback: fetched by the JVM, as curl has no network
   fi
   if [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]]; then
     # A beamed instance runs an APK a web site sent (docs/beam.md "The beam sandbox"). Rules name real paths (the
@@ -1432,6 +1442,14 @@ ${BEAM_LB_RULES}(deny network-outbound (remote unix-socket))
     # Its crash report where it may write (its scratch), for the agent to summarise (Session.beamHsErr).
     EXTRA+=("-XX:ErrorFile=$RS/tmp/$$/hs_err_pid%p.log")
   fi
+  if [[ -n "${NO_NET:-}" ]]; then
+    # No names either: the Mac's resolver looks them up outside the sandbox, over a local socket or a Mach service, and
+    # a lookup alone carries data out. /etc/hosts (localhost) needs neither. After the beam rules, which allow the
+    # resolver's socket (later rules win).
+    PROFILE="$PROFILE
+(deny network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")) (remote ip \"localhost:53\"))
+(deny mach-lookup (global-name \"com.apple.dnssd.service\"))"
+  fi
   SANDBOX=(sandbox-exec -p "$PROFILE")
 fi
 # Fail closed: a beamed instance runs in the beam profile or inside one, never otherwise (not on Linux either, which
@@ -1440,8 +1458,9 @@ if [[ -n "${APKSIM_BEAM_SANDBOX:-}" && ${#SANDBOX[@]} -eq 0 && -z "$BEAM_INSIDE"
   echo "apksim: a beamed instance runs only in the beam sandbox (macOS); refusing to start it without one" >&2
   exit 2
 fi
-# The JDK reaches 127.0.0.1 as ::ffff:127.0.0.1 on a dual-stack socket, which the rule above cannot allow, so under
-# --no-network libloopback moves those connects to IPv4 sockets. Set through env: dyld drops DYLD_* variables when
+# Under --no-network libloopback refuses this Mac's own network addresses, which the sandbox's `localhost` matches like
+# loopback, and as the JDK reaches 127.0.0.1 as ::ffff:127.0.0.1 on a dual-stack socket, which the rule above cannot
+# allow, moves those connects to IPv4 sockets. Set through env: dyld drops DYLD_* variables when
 # it starts sandbox-exec (a system binary), and so would not pass them on. A standby's instance inherits it.
 # libdevicepaths in every JVM (DevicePaths, native/devicepaths.c): the app sees its external storage at
 # /storage/emulated/0, and file calls on that path reach the data slot's sdcard folder (APKSIM_DEVICE_PATHS=0: the host
@@ -1453,7 +1472,11 @@ if [[ "${APKSIM_DEVICE_PATHS:-1}" != 0 ]]; then
   if [[ "$OS" == Darwin && -f "$ROOT/work/runtime/libdevicepaths.dylib" ]]; then PRELOAD="$ROOT/work/runtime/libdevicepaths.dylib"
   elif [[ "$OS" != Darwin && -f "$ROOT/work/runtime/libdevicepaths.so" ]]; then PRELOAD="$ROOT/work/runtime/libdevicepaths.so"; fi
 fi
-if [[ "$OS" == Darwin && -n "${NO_NET:-}" && -z "${NO_SANDBOX:-}" && -f "$ROOT/work/runtime/libloopback.dylib" ]]; then
+if [[ "$OS" == Darwin && -n "${NO_NET:-}" && -z "${NO_SANDBOX:-}" ]]; then
+  if [[ ! -f "$ROOT/work/runtime/libloopback.dylib" ]]; then
+    echo "apksim: --no-network needs work/runtime/libloopback.dylib, which is missing: without it an app reaches this Mac's own network addresses (in a checkout: scripts/build-native.sh)" >&2
+    exit 2
+  fi
   PRELOAD="${PRELOAD:+$PRELOAD:}$ROOT/work/runtime/libloopback.dylib"
 fi
 if [[ -n "$PRELOAD" && "$OS" == Darwin ]]; then ENVP=(/usr/bin/env "DYLD_INSERT_LIBRARIES=$PRELOAD")
