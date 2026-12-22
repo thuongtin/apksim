@@ -40,7 +40,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -393,11 +393,14 @@ final class WebServices {
   static final class Storage extends WebStorage {
     static final Storage INSTANCE = new Storage();
     private static final String TYPES = "local_storage,indexeddb,cache_storage,service_workers,file_systems,websql";
-    // Guarded by this, as is the rest. A line of the file is a key, or a key to clear after a "-".
+    /** In {@link #doomed}, for what the engine kept of the pages' files. No key is spelled so. */
+    private static final String CACHE = "cache";
+    // Guarded by this, as is the rest. A line of the file is a key, or a key (or CACHE) to clear after a "-".
     private Set<String> keys;
     private final Set<String> doomed = new TreeSet<>();
     private final Map<String, WebPage> clearing = new HashMap<>();
-    private final Set<WebPage> live = new LinkedHashSet<>();
+    /** The pages, each with the keys of what it shows: that may store more at any time. */
+    private final Map<WebPage, Set<String>> live = new LinkedHashMap<>();
 
     private static Path file() {
       Path d = WebViews.deviceDir();
@@ -420,6 +423,7 @@ final class WebServices {
         Path mark = data == null ? null : data.resolve("app_webview").resolve("apksim");
         if (mark != null && !Files.exists(mark)) {
           doom(List.copyOf(keys));
+          doom(List.of(CACHE));
           Files.createDirectories(mark.getParent());
           Files.createFile(mark);
         }
@@ -444,21 +448,25 @@ final class WebServices {
     /** PAGE is ready for commands, and has loaded nothing. Any thread. */
     synchronized void opened(WebPage page) {
       if (page.destroyed()) return;
-      live.add(page);
+      live.put(page, new HashSet<>());
       keys();
       clear();
     }
 
-    /** PAGE takes no more commands, and may have left some without an answer. */
+    /** PAGE takes no more commands, and may have left some without an answer, or with an error for one. Any thread. */
     synchronized void closed(WebPage page) {
-      if (!live.remove(page)) return;
+      if (live.remove(page) == null) return;
       clearing.values().removeIf(p -> p == page);
       clear();
     }
 
-    /** A page or a frame was shown whose storage has KEY. Any thread. */
-    synchronized void visited(String key) {
-      if (key.startsWith("http") && keys().add(key)) write();
+    /** PAGE shows a document whose storage has KEY: another one (TOP), or a frame's in the one it has. Any thread. */
+    synchronized void visited(WebPage page, String key, boolean top) {
+      Set<String> shown = live.get(page);
+      if (shown != null && top) shown.clear();
+      if (!key.startsWith("http")) return;
+      if (shown != null) shown.add(key);
+      if (keys().add(key)) write();
     }
 
     /** The key of the site of URL, or "". A name and a password in the address are not for the file. */
@@ -470,17 +478,21 @@ final class WebServices {
 
     private void doom(Collection<String> some) {
       doomed.addAll(some);
-      some.forEach(keys::remove);  // one that is visited meanwhile is on the list again
+      for (String k : some) {  // one that is visited later is on the list again
+        if (live.values().stream().noneMatch(shown -> shown.contains(k))) keys.remove(k);
+      }
       some.forEach(clearing::remove);  // and may have stored more since the last command
       write();
     }
 
     private void clear() {
       if (live.isEmpty()) return;
-      WebPage page = live.iterator().next();
+      WebPage page = live.keySet().iterator().next();
       for (String k : List.copyOf(doomed)) {
         if (clearing.putIfAbsent(k, page) != null) continue;
-        page.send("Storage.clearDataForStorageKey", json("storageKey", k, "storageTypes", TYPES), (r, error) -> cleared(k, page, error));
+        WebEngine.Reply done = (r, error) -> cleared(k, page, error);
+        if (k.equals(CACHE)) page.send("Network.clearBrowserCache", null, done);
+        else page.send("Storage.clearDataForStorageKey", json("storageKey", k, "storageTypes", TYPES), done);
       }
     }
 
@@ -491,6 +503,13 @@ final class WebServices {
       } else if (doomed.remove(key)) {
         write();
       }
+    }
+
+    /** WebView.clearCache. The engine has no way to clear only what is in memory. */
+    synchronized void clearCache() {
+      keys();
+      doom(List.of(CACHE));
+      clear();
     }
 
     @Override

@@ -154,7 +154,12 @@ A marker in the app's own data (`app_webview/apksim`) says whether they still be
 `SLOT.device/webview-storage` lists is cleared before the first page. That file has storage keys and not origins, because Chromium
 keeps a frame's storage apart in every site it is embedded in and clears it only by that key (`Storage.getStorageKeyForFrame`,
 `clearDataForStorageKey`); `clearDataForOrigin` leaves it and still answers with success. The engine clears only through a page: what `WebStorage`
-deletes with no WebView there stays in the file with a `-` in front until the engine has said that it is gone. Session cookies end with the app, as on Android.
+deletes with no WebView there stays in the file with a `-` in front until the engine has said that it is gone. A document that is
+shown when its site is cleared may store more afterwards: its key stays on the list, so `getOrigins` still has the site then.
+`clearCache` goes the same way (`-cache`; `Network.clearBrowserCache`, which drops what is in memory too), because the cache is
+all views' and the view it is called on may have no page. A page that a script closed takes no commands though its view lives on:
+one that is told to clear something then answers `Session with given id not found`, so `WebPage.closed` takes it off the list.
+Session cookies end with the app, as on Android.
 
 **What it costs**, with a small local page, the medians of one run (M-series, 30 cores, 96 GB, busy with other work; memory
 is `footprint` per process, added up, 6 s after the page):

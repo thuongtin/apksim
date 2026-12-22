@@ -720,11 +720,13 @@ final class WebPage implements WebEngine.Target {
   private void frameNavigated(JSONObject frame) {
     if (frame.has("parentId")) {
       send("Storage.getStorageKeyForFrame", json("frameId", frame.optString("id")), (r, error) -> {
-        if (r != null) WebServices.Storage.INSTANCE.visited(r.optString("storageKey"));  // none: a sandboxed one's
+        if (r != null) WebServices.Storage.INSTANCE.visited(this, r.optString("storageKey"), false);  // none: a sandboxed one's
       });
       return;
     }
     committedLoader = frame.optString("loaderId");
+    String failed = frame.optString("unreachableUrl");
+    WebServices.Storage.INSTANCE.visited(this, WebServices.Storage.key(failed.isEmpty() ? frame.optString("url") : failed), true);
     Turn t = reserve();
     boolean first = firstCommit;
     firstCommit = false;
@@ -764,7 +766,6 @@ final class WebPage implements WebEngine.Target {
     visibleSaid = false;
     certificate = certificate(responses.remove(loader));
     LOADING.add(this);
-    WebServices.Storage.INSTANCE.visited(WebServices.Storage.key(address));
     surface.committed();
     client.onPageStarted(view, said, null);
     client.doUpdateVisitedHistory(view, url, type != null && type.startsWith("reload"));
@@ -1320,6 +1321,7 @@ final class WebPage implements WebEngine.Target {
   /** The engine closed the page: a script's window.close. */
   @Override
   public void closed() {
+    WebServices.Storage.INSTANCE.closed(this);  // the view may live on for long
     post(() -> {
       if (chrome != null) chrome.onCloseWindow(view);
     });

@@ -111,6 +111,12 @@ public class Main extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         say("nostorage-between");
         break;
+      case "uncache":  // through a view that never had a page
+        WebView w = make();
+        w.clearCache(true);
+        w.destroy();
+        say("uncache");
+        break;
       case "origins": WebStorage.getInstance().getOrigins(all -> say("origins " + new java.util.TreeSet<Object>(all.keySet()))); break;
       case "wide": web.getSettings().setUseWideViewPort(a.equals("true")); say("wide"); break;
       case "domstorage": web.getSettings().setDomStorageEnabled(a.equals("true")); say("domstorage"); break;

@@ -47,6 +47,7 @@ PAGES = {
     "/holder": "<title>Holder</title><script>onmessage = e => App.note('frame ' + e.data)</script>"
                "<body><script>document.body.append(Object.assign(document.createElement('iframe'), {src: decodeURIComponent(location.search.slice(1)) + '/inner'}))</script>",
     "/inner": "<script>const old = localStorage.getItem('k') || 'none'; localStorage.setItem('k', 'kept'); parent.postMessage(old, '*')</script>",
+    "/shelf": "<title>Shelf</title><script>document.write(`<script src='/book${location.search}'><\\/script>`)</script>",
     "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
     "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
@@ -91,6 +92,8 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.answer(200, HEAD + f"<title>Embeds</title><img src='{urllib.parse.unquote(u.query)}/third'>")
         elif u.path == "/third":
             self.answer(200, "", Content_Type="image/png", Set_Cookie="third=1; SameSite=None; Secure; Path=/")
+        elif u.path == "/book":
+            self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
         elif u.path == "/post":
             self.answer(200, HEAD + f"<title>{self.command} {posted}</title>")
         elif u.path == "/file":
@@ -337,6 +340,26 @@ def framed(a, base):
     print("PASS storage: a frame's too, and cleared with no WebView left")
 
 
+def books(i, base, who, uncache=False):
+    """How often the site has been asked for the script of WHO's /shelf, once the page has been shown again."""
+    if uncache:
+        i.web("uncache")
+        i.wait(r"FIX uncache\n")
+    assert "note book" in i.load(f"{base}/shelf?{who}"), i.text()[-800:]
+    return sum(h[:2] == ("/book", who) for h in Site.hits)
+
+
+def again(i, base):
+    """What a page stores after its site was cleared goes with the next clearing, though it is the same page."""
+    i.load(base + "/one")
+    for _ in range(2):
+        i.script("localStorage.setItem('k', 'late') || indexedDB.open('late') && 1")
+        i.web("nostorage")
+        i.wait(r"FIX nostorage\n")
+        time.sleep(0.3)
+    assert any(l.startswith("note store none") for l in i.load(base + "/store?again")), i.text()[-800:]
+
+
 def stores(a, b, base):
     ids = []
     for i in (a, b):
@@ -352,6 +375,8 @@ def stores(a, b, base):
         sent = [h for h in Site.hits if h[1] == i.name][-1][2]["Cookie"]
         assert "app=1" in sent and "secret=1" in sent, sent
     assert ids[0] != ids[1]
+    same([books(i, base, i.name[0]) for i in (a, b, a, b)], [1] * 4)
+    same([books(a, base, "a", uncache=True), books(a, base, "a")], [2, 2])
     return ids
 
 
@@ -415,6 +440,8 @@ def two_instances(base, tls):
     print("PASS the page's process killed: the app hears it")
     bc.together(a.quit, b.quit)
     a, b = App("a2"), App("b2")
+    same([books(a, base, "a", uncache=True), books(b, base, "b")], [3, 1])  # before a's engine runs; b's is kept
+    print("PASS the engine's cache: cleared through a view without a page, before the engine runs too")
     for i, who, old in ((a, ids[0], "a1"), (b, ids[1], "b1")):
         i.load(f"{base}/store?{i.name}")
         assert f"FIX note store ?{old} app=1 who={who}" in i.text(), i.text()[-1500:]
@@ -430,6 +457,7 @@ def two_instances(base, tls):
     b = App("b3", "--fresh")  # the slot that is free first: a's, which now has the page's data of ?cleared
     b.load(base + "/store?fresh")
     assert "FIX note store none " in b.text(), b.text()[-800:]
+    again(b, base)
     framed(b, base)
     b.quit()
     print("PASS cleared: by the app, and with the slot (--fresh)")

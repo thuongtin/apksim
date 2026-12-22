@@ -538,7 +538,7 @@ final class WebViewImpl implements WebViewProvider, WebViewProvider.ViewDelegate
 
   @Override
   public void clearCache(boolean disk) {
-    if (page.open()) page.send("Network.clearBrowserCache");
+    WebServices.Storage.INSTANCE.clearCache();  // one cache for all views, whether this one has a page or not
   }
 
   @Override

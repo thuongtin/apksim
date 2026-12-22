@@ -14,6 +14,7 @@
   - `CookieManager` and the pages share one store. It is apart from the store of the instance's browser window, and both
     are apart from other instances'. Cookies and web storage outlive a restart; `--fresh` clears them.
   - `WebStorage` clears the storage of frames too, also when no WebView is left to do it: the next page does it first.
+    What an open page stores after that goes with the next clearing. `clearCache` works through a view without a page.
   - With `APKSIM_BROWSER_PROXY` everything a page does goes through that proxy, and a dead proxy is an error page.
   - The engine's own sandbox is on, and the app cannot read its profile.
 - Touches:
