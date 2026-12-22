@@ -18,7 +18,7 @@ object LoaderFixture {
 
   /**
    * Bionic calls whose structs, constants or calling convention differ from the host's, in [dir] (a writable folder):
-   * uname, statfs, times, termios, sigaltstack, rlimits, multibyte, files, signals, variadics, wideText, dlopen, numbers, locale, glob, text,
+   * uname, statfs, times, termios, sigaltstack, rlimits, multibyte, files, signals, variadics, wideText, dlopen, numbers, locale, glob, text, longCall,
    * transfers, processors, kernelFiles, ownMemory, walk; `unimplemented`
    * says "none" when dlopen finds none of the system libraries apksim has nothing of.
    */
@@ -37,6 +37,26 @@ object LoaderFixture {
   external fun overflowStack(ownThread: Boolean): Int
 
   external fun stackArgs(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int
+
+  /** More arguments than native code's calls carried once (`checkLibc("longCall")`): whether each is its own number. */
+  @JvmStatic fun many(
+    p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int,
+    p10: Int, p11: Int, p12: Int, p13: Int, p14: Int, p15: Int, p16: Int, p17: Int, p18: Int, p19: Int,
+    p20: Int, p21: Int, p22: Int, p23: Int, p24: Int, p25: Int, p26: Int, p27: Int, p28: Int, p29: Int,
+    p30: Int, p31: Int, p32: Int, p33: Int, p34: Int, p35: Int, p36: Int, p37: Int, p38: Int, p39: Int,
+    p40: Int, p41: Int, p42: Int, p43: Int, p44: Int, p45: Int, p46: Int, p47: Int, p48: Int, p49: Int,
+    p50: Int, p51: Int, p52: Int, p53: Int, p54: Int, p55: Int, p56: Int, p57: Int, p58: Int, p59: Int,
+    p60: Int, p61: Int, p62: Int, p63: Int, p64: Int, p65: Int, p66: Int, p67: Int, p68: Int, p69: Int,
+    p70: Int, p71: Int, p72: Int, p73: Int, p74: Int, p75: Int, p76: Int, p77: Int, p78: Int, p79: Int,
+    p80: Int, p81: Int, p82: Int, p83: Int, p84: Int, p85: Int, p86: Int, p87: Int, p88: Int, p89: Int,
+    p90: Int, p91: Int, p92: Int, p93: Int, p94: Int, p95: Int, p96: Int, p97: Int, p98: Int, p99: Int,
+  ): Boolean = intArrayOf(
+    p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, p19,
+    p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p36, p37, p38, p39,
+    p40, p41, p42, p43, p44, p45, p46, p47, p48, p49, p50, p51, p52, p53, p54, p55, p56, p57, p58, p59,
+    p60, p61, p62, p63, p64, p65, p66, p67, p68, p69, p70, p71, p72, p73, p74, p75, p76, p77, p78, p79,
+    p80, p81, p82, p83, p84, p85, p86, p87, p88, p89, p90, p91, p92, p93, p94, p95, p96, p97, p98, p99,
+  ).withIndex().all { (i, v) -> i == v }
 
   external fun loadA(loader: ClassLoader, name: String): Class<*>
   external fun load(loader: ClassLoader, name: String): Class<*>

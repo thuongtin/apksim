@@ -413,6 +413,19 @@ static const char *check_variadics(const char *dir) {
   return "ok";
 }
 
+// A Java method of 100 ints, called by JNI's variadic function: some Kotlin constructors take more.
+static const char *check_long_call(JNIEnv *env, jobject fixture) {
+  char signature[] = "(IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII)Z";
+  jclass c = (*env)->GetObjectClass(env, fixture);
+  jmethodID many = (*env)->GetStaticMethodID(env, c, "many", signature);
+  if (!many) FAIL("no many()");
+#define TEN(n) n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9
+  if (!(*env)->CallStaticBooleanMethod(env, c, many, TEN(0), TEN(10), TEN(20), TEN(30), TEN(40), TEN(50), TEN(60), TEN(70), TEN(80), TEN(90))) {
+    FAIL("a method of 100 arguments got others");
+  }
+  return "ok";
+}
+
 // Characters past ASCII through %ls and %lc: Android's locale is always UTF-8.
 static const char *check_wide_text(void) {
   wchar_t w[16], word[16];
@@ -636,7 +649,6 @@ const char *check_own_memory(void);
 const char *check_walk(const char *dir);
 
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNIEnv *env, jobject self, jstring jname, jstring jdir) {
-  (void)self;
   const char *name = (*env)->GetStringUTFChars(env, jname, NULL), *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
   const char *r = !strcmp(name, "uname")          ? check_uname()
                   : !strcmp(name, "statfs")       ? check_statfs(dir)
@@ -649,6 +661,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "files")        ? check_files(dir)
                   : !strcmp(name, "signals")      ? check_signals()
                   : !strcmp(name, "variadics")    ? check_variadics(dir)
+                  : !strcmp(name, "longCall")     ? check_long_call(env, self)
                   : !strcmp(name, "wideText")     ? check_wide_text()
                   : !strcmp(name, "numbers")      ? check_numbers()
                   : !strcmp(name, "locale")       ? check_locale()

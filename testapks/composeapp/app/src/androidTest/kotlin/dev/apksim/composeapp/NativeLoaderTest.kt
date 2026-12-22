@@ -401,6 +401,8 @@ class NativeLoaderTest {
 
   @Test fun variadicFunctionsReadTheirArguments() = assertEquals("ok", libc("variadics"))
 
+  @Test fun nativeCodeCallsAMethodOfAHundredArguments() = assertEquals("ok", libc("longCall"))
+
   // On Linux printf's wide conversions are glibc's, by the process's locale ("C" in the image).
   @Test fun wideTextIsUtf8InFormats() {
     assumeTrue(mac)
