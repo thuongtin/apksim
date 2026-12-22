@@ -68,7 +68,7 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `state` | `opening` (until the first frame), `running`, `stopping`, `stopped`, `failed` (the last launch ended by itself with a status other than 0), `broken` (then only `id` and `error`) |
 | `pid`, `port` | the app's process and its [control port](internals/control-commands.md), while it is open |
 | `firstFrameMs` | how long the launch took to its first frame |
-| `exit` | `code` and `reason` of the last launch, once it ended |
+| `exit` | `code` and `reason` of the last launch, once it ended. The reason is empty when something outside ended the process (`kill -9`): apksim had no time to say one |
 | `opened`, `created` | seconds since 1970 |
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |

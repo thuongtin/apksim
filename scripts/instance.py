@@ -327,7 +327,9 @@ def tail(log, size=16384):
 
 
 def last_exit(d):
-    """How the last launch ended: its status, and apksim's own line about it (else the last line it printed)."""
+    """How the last launch ended: its status, and why. That is apksim's own line about it, or the last line of a launch
+    that never drew (the launcher's refusal). An app that drew and left no such line was ended from outside (`kill -9`;
+    a warm launch's client then says 134): the last line of its log is about something else, so the reason is empty."""
     try:
         code = int((d / "exit").read_text())
     except (OSError, ValueError):
@@ -335,7 +337,7 @@ def last_exit(d):
     end = tail(d / "log")
     said = EXIT.findall(end)
     lines = [l for l in end.splitlines() if l.strip()]
-    why = said[-1][1] if said else lines[-1] if lines and code else b""
+    why = said[-1][1] if said else lines[-1] if lines and code and first_frame(d) is None else b""
     return {"code": code, "reason": printable(why.decode("utf-8", "replace"))[:400]}
 
 
@@ -759,7 +761,7 @@ def main(argv):
                 if r["state"] == "broken":
                     print(f"{r['id']}  broken    {r['error']}")
                     continue
-                more = f"pid {r['pid']}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason']}" if r["state"] == "failed" else ""
+                more = f"pid {r['pid']}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason'] or 'ended from outside'}" if r["state"] == "failed" else ""
                 print(f"{r['id']}  {r['state']:<8}  {r['device']:<17}  {r['app']['package']}  {r['name']}"
                       + (f"  [{more}]" if more else "") + ("  [proxy: cannot be opened yet]" if r["blocked"] else ""))
             return 0

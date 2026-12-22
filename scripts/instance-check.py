@@ -70,6 +70,8 @@ if "slow" in does:
 print("[apksim] first-frame             431 ms", flush=True)
 if "crashes" in does:
     print("[apksim] exit 10: java.lang.IllegalStateException: thrown\nafter it", flush=True); os._exit(10)
+if "is killed" in does:
+    print("[apksim] control 10:00:00 stats", flush=True); os.kill(os.getpid(), 9)
 says = os.getpid() + 1 if "another" in does else os.getpid()
 while True:
     c, _ = s.accept()
@@ -230,11 +232,13 @@ def stand_in(tmp):
     held.wait()
 
     # Failures.
-    g, h = new(name="crashes"), new(name="refuses")
-    t.run("start", g, h)
-    until(lambda: [t.state(i) for i in (g, h)] == ["failed"] * 2)
+    g, h, k = new(name="crashes"), new(name="refuses"), new(name="is killed")
+    t.run("start", g, h, k)
+    until(lambda: [t.state(i) for i in (g, h, k)] == ["failed"] * 3)
     check("a crash is failed, with apksim's reason", (t.row(g)["exit"] or {}) == {"code": 10, "reason": "java.lang.IllegalStateException: thrown"}, t.row(g))
     check("a refused launch is failed, with its last line", (t.row(h)["exit"] or {}) == {"code": 2, "reason": "apksim: a bad option"}, t.row(h))
+    ended = t.row(k)["exit"] or {}
+    check("one killed from outside is failed, and no other line of its log is its reason", ended.get("code") and ended["reason"] == "", ended)
     check("the log is there", "thrown" in Path(t.row(g)["log"]).read_text())
     t.run("start", g)
     until(lambda: t.state(g) == "failed" and (home / g / "log.1").exists())
