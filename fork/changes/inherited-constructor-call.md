@@ -1,6 +1,6 @@
 # A constructor call on a class that only inherits the constructor
 
-- PR: #NN, on thuongtin/apksim
+- PR: #57, on thuongtin/apksim
 - Why: optimizers leave out a constructor that only passes its arguments on, and calls still name the class. ART finds the
   superclass's; HotSpot throws NoSuchMethodError. A large messaging app stopped at its start with it (exit 10), and has
   19,315 such references.
