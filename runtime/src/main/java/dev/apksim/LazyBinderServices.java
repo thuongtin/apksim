@@ -3,6 +3,7 @@ package dev.apksim;
 import android.app.Application;
 import android.os.IBinder;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.function.Supplier;
 import org.robolectric.shadows.ShadowServiceManager;
 
@@ -14,6 +15,7 @@ import org.robolectric.shadows.ShadowServiceManager;
  *   <li>Defers Health Connect ({@code dev.apksim.health.Health}, 46 {@code android.health.connect.*} classes) until
  *       {@code --health} is passed, the {@code health} command runs, or an app asks for {@code "healthconnect"}.</li>
  *   <li>Makes the services Robolectric has no binder for ({@link SimServices}) on their first lookup.</li>
+ *   <li>Leaves out the proxy of a service {@link SimServices} answers better ({@link #register}).</li>
  * </ul>
  */
 public final class LazyBinderServices {
@@ -66,10 +68,19 @@ public final class LazyBinderServices {
   private static IBinder simService(String name) {
     return switch (name) {
       case "game", "domain_verification", "midi", "people", "lights", "hardware_properties", "security_state", "serial",
-          "blob_store", "sdk_sandbox", "device_lock", "pcc_sandbox", "file", "uri_grants" ->
+          "blob_store", "sdk_sandbox", "device_lock", "pcc_sandbox", "file", "uri_grants", "credential" ->
           SimServices.binder(name);
       default -> null;
     };
+  }
+
+  /**
+   * Called by patched {@code ShadowServiceManager.addBinderService} for each service Robolectric answers with a proxy
+   * that does nothing. "credential" is left out, so that its first lookup is a miss and {@link SimServices} answers: a
+   * proxy never calls back, and an app waiting for Credential Manager's answer waited forever.
+   */
+  public static void register(Map<Object, Object> services, Object name, Object service) {
+    if (!"credential".equals(name)) services.put(name, service);
   }
 
   /** Called by patched {@code ShadowServiceManager.getBinderForService} when a service name is not yet registered. */

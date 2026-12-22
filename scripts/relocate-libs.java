@@ -371,9 +371,9 @@ public class RelocateLibs {
               out.visitInsn(Opcodes.ACONST_NULL);
               out.visitMethodInsn(Opcodes.INVOKESPECIAL, bs, "<init>",
                   "(Ljava/lang/Class;Ljava/lang/String;" + btDesc + "Ljava/lang/Object;)V", false);
-              out.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/Map", "put",
-                  "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true);
-              out.visitInsn(Opcodes.POP);
+              // Map.put, except for a service apksim has its own binder for (LazyBinderServices.onMiss makes it).
+              out.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/LazyBinderServices", "register",
+                  "(Ljava/util/Map;Ljava/lang/Object;Ljava/lang/Object;)V", false);
               out.visitInsn(Opcodes.RETURN);
               out.visitMaxs(8, 3);
               out.visitEnd();

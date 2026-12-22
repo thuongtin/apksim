@@ -344,13 +344,23 @@ first call on the manager then crashed. The answers below were compared with an 
   (mode, configuration), domain_verification (the web links the manifest declares), midi (no devices), people (conversation
   statuses), lights (none), hardware_properties, security_state (patch levels, kernel), serial (no ports), blob_store,
   sdk_sandbox (no sandbox to load into: the documented load error), device_lock, pcc_sandbox, file, uri_grants,
-  media_communication. `reset()` drops them between tests.
+  media_communication, credential. `reset()` drops them between tests.
 - `SimBlobStore` is a working blob store: sessions, the digest check on commit, leases and their quota. Blobs are temporary
   files that live as long as the process and are not shared between instances.
 - `ServiceAnswers` holds the shadows for managers whose answer is not a binder's: performance hints (sessions are accepted
   and their reports dropped), PackageInstaller's staged sessions, GnssCapabilities, the managed subscriptions policy, contact
   keys (the permission check, then nothing stored) and AutofillManager's user data and field classification (no service:
   empty). Values a test sets win. `VolumeKeys` answers `getSession2Tokens`.
+- `CredentialService` ("credential") answers `android.credentials.CredentialManager`, which androidx's Credential Manager
+  goes through from API 34, as AOSP's CredentialManagerService does on a phone with no credential provider: get,
+  prepare and candidate queries NO_CREDENTIAL, create NO_CREATE_OPTIONS, clear an error "UNKNOWN". Robolectric registers
+  a proxy for this service that never calls back, so `getCredential` waited forever and the app's other ways to sign in
+  stayed behind its spinner. `LazyBinderServices.register`, called by the `ShadowServiceManager` patch in
+  `relocate-libs.java`, leaves that proxy out, and the first lookup is then a miss that `SimServices` answers. The
+  answers are sent from `apksim-credential-binder`: a caller may run callbacks in place (the suspend
+  `CredentialManager.getCredential` does), which must not happen inside the call. The text and types are read from AOSP
+  (android16-release), not compared with a device; `CredentialServiceTest` states them. Not done: a credential provider
+  the app itself brings (`CredentialProviderService`) is not asked, and passkeys and passwords cannot be saved.
 - `SystemFeatures` lists `android.software.midi` and `android.software.device_lock` for handhelds, as the emulator does.
 - Left null: `app_search` (the platform's document index is not simulated; a service that failed every session would be no
   better) and `app_function`, which is indexed by it.

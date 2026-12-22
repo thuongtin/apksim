@@ -130,6 +130,7 @@ final class SimServices {
       case "file" -> { service = new FileOperations(); descriptor = IFileService.Stub.DESCRIPTOR; }
       case "uri_grants" -> { service = new UriGrants(); descriptor = IUriGrantsManager.Stub.DESCRIPTOR; }
       case "media_communication" -> { service = new MediaCommunication(); descriptor = IMediaCommunicationService.Stub.DESCRIPTOR; }
+      case "credential" -> { service = new CredentialService(); descriptor = android.credentials.ICredentialManager.Stub.DESCRIPTOR; }
       default -> { return null; }
     }
     Binder made = new Binder();
@@ -148,11 +149,11 @@ final class SimServices {
     return RuntimeEnvironment.getApplication();
   }
 
-  private static boolean holds(String permission) {
+  static boolean holds(String permission) {
     return app().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
   }
 
-  private static void require(String permission, String message) {
+  static void require(String permission, String message) {
     if (!holds(permission)) throw new SecurityException(message);
   }
 
