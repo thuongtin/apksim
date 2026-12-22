@@ -17,6 +17,7 @@
 #include <sys/epoll.h>
 #include <sys/fsuid.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/timerfd.h>
@@ -373,6 +374,31 @@ static const char *policies(void) {
   return "ok";
 }
 
+// Naming anonymous memory (PR_SET_VMA_ANON_NAME), as allocators and crash reporters do with a page they just mapped: one
+// gave the page back when the kernel refused, and had no memory. Both ways to make the call.
+static const char *memoryNames(void) {
+  enum { SET_VMA = 0x53564d41, ANON_NAME = 0 };
+  size_t page = (size_t)sysconf(_SC_PAGESIZE);
+  char *p = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), longest[81];
+  CHECK(p != MAP_FAILED);
+  memset(longest, 'n', 80), longest[80] = 0;
+  errno = 0;
+  if (prctl(SET_VMA, ANON_NAME, p, page, "a page: (named)")) FAIL("naming a page: errno %d", errno);
+  CHECK(!prctl(SET_VMA, ANON_NAME, p, 2 * page, longest + 1));  // 79 characters
+  CHECK(!prctl(SET_VMA, ANON_NAME, p, page - 1, NULL));         // the length is rounded up; no name takes it away
+  CHECK(!prctl(SET_VMA, ANON_NAME, p, 0, "nothing"));
+  CHECK(prctl(SET_VMA, ANON_NAME, p + 1, page, "inside a page") == -1 && errno == EINVAL);
+  CHECK(prctl(SET_VMA, ANON_NAME, p, page, longest) == -1 && errno == EINVAL);
+  CHECK(prctl(SET_VMA, ANON_NAME, p, page, "[no brackets]") == -1 && errno == EINVAL);
+  CHECK(prctl(SET_VMA, ANON_NAME, p, page, "one\nline") == -1 && errno == EINVAL);
+  CHECK(prctl(SET_VMA, ANON_NAME, p, (size_t)-1, "past the end") == -1 && errno == EINVAL);
+  CHECK(prctl(SET_VMA, 1, p, page, "another request") == -1 && errno == EINVAL);
+  CHECK(RAW(__NR_prctl, SET_VMA, ANON_NAME, p, page, "raw") == 0 && RAW(__NR_prctl, SET_VMA, ANON_NAME, p + 1, page, "raw") == -EINVAL);
+  p[0] = p[page] = 1;  // still ours to use
+  CHECK(!munmap(p, 2 * page));
+  return "ok";
+}
+
 // A library that sends its stderr to the log (gomobile's start-up does, as many an app's JNI_OnLoad): a pipe over 2, read
 // by a thread that logs. Where the log is stderr itself, the line it logs goes into the pipe it came from, until the
 // pipe is full and every thread that prints waits for ever.
@@ -405,6 +431,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *en
   if (!strcmp(name, "events")) r = events();
   if (!strcmp(name, "timer")) r = timer();
   if (!strcmp(name, "policies")) r = policies();
+  if (!strcmp(name, "memoryNames")) r = memoryNames();
   if (!strcmp(name, "output")) r = output();
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);

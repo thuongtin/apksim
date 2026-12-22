@@ -739,6 +739,9 @@ class NativeLoaderTest {
 
   @Test fun rawSchedulingPolicies() = raw("policies")
 
+  /** A crash reporter that could not name the page it had mapped gave it back, and had no memory to work with. */
+  @Test fun prctlNamesMemory() = raw("memoryNames")
+
   // gomobile points 1 and 2 at a pipe whose reader logs: the app hung once the pipe was full.
   @Test fun loggingGoesOnWithStderrSentToAPipe() = raw("output")
 }

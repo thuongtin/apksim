@@ -1434,14 +1434,30 @@ static long s_syscall(long n, long a, long b, long c, long d, long e, long f) {
   set_errno(a2d_errno((int)-r));
   return -1;
 }
+// prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, start, length, name): the name a mapping has in /proc/self/maps. macOS keeps
+// none, so what the kernel would take is taken and nothing is done; what it refuses is refused as there (mm/madvise.c),
+// but for a range that is not mapped (ENOMEM) or is a file's (EBADF), which is not looked at.
+static int name_memory(uintptr_t start, size_t length, const char *name) {
+  if (name) {
+    size_t n = strnlen(name, 80);
+    if (n == 80) return set_errno(EINVAL), -1;
+    for (size_t i = 0; i < n; i++) {
+      if (name[i] < 0x20 || name[i] > 0x7e || strchr("\\`$[]", name[i])) return set_errno(EINVAL), -1;
+    }
+  }
+  uintptr_t rounded = (length + 16383) & ~(uintptr_t)16383;
+  if (start & 16383 || (length && !rounded) || start + rounded < start) return set_errno(EINVAL), -1;
+  return 0;
+}
 static int s_prctl(int o, long a, long b, long c, long d) {
+  if (o == 0x53564d41 /* PR_SET_VMA */ && a == 0 /* PR_SET_VMA_ANON_NAME */) return name_memory((uintptr_t)b, (size_t)c, (const char *)d);
   char name[16] = "";
   if (o == 16 /* PR_GET_NAME */ && a) {
     s_pthread_getname(pthread_self(), name, sizeof name);
     memcpy((void *)a, name, sizeof name);
     return 0;
   }
-  if (o != 15 /* PR_SET_NAME */) return errno = EINVAL, -1;
+  if (o != 15 /* PR_SET_NAME */) return set_errno(EINVAL), -1;
   strlcpy(name, a ? (const char *)a : "", sizeof name);  // the kernel's 15 characters
   s_pthread_setname(pthread_self(), name);
   return 0;

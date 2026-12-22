@@ -480,6 +480,13 @@ How it works:
   is said once and gets ENOSYS. bionic's `syscall()` goes the same way now, which had five numbers before.
   `timerfd_create` and `timerfd_settime` were missing there although the shim has both: Chromium's network stack makes its
   timers so, got ENOSYS and ended the process with a `brk`. So were `sched_getscheduler` and `sched_get_priority_max`/`min`.
+- `prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, ...)`, imported or raw, names a mapping (Mac: `name_memory` in `bionic.c`). It was
+  EINVAL like every option but the thread's name. An app's launcher library took that for a kernel without it, gave its
+  page back, tried `/dev/ashmem` and ended the start with an OutOfMemoryError. macOS keeps no such name, so what the kernel would take
+  is answered 0 and does nothing: `/proc/self/maps` does not show it. A name of 80 characters or more, or with an unprintable
+  character or one of ``\ ` $ [ ]``, an address inside a page and a length past the end are EINVAL as in the kernel's
+  `mm/madvise.c`; a range that is not mapped (ENOMEM there) or is a file's (EBADF) is not noticed.
+  `rawfixture.c` "memoryNames" / `NativeLoaderTest.prctlNamesMemory`. On Linux the kernel answers.
 - On Linux the kernel answers, but for `dup3` over 1 or 2 in this process (`raw_dup3`; a child Go clones does get it).
 - `dup2`/`dup3` over 1 or 2 are answered and not done, whoever asks (`bionic_keeps_output`, both hosts).
 - `setresuid`/`setresgid` (and raw) take -1 or the app's own id for each, and give EPERM for another, as the kernel does
