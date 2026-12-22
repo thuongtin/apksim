@@ -476,6 +476,24 @@ def app_files(t, tmp, refused):
     finally:
         apk_info.MAX_COPY = limit
     check("compressed APKs over the limit are not unpacked", said.startswith("its compressed APKs take 3 MB"), said)
+    # A set of many small APKs may take no more memory than one APK: their tables count together, and so do their names.
+    many = archive("many.xapk", {"base.apk": apk({"AndroidManifest.xml": manifest("p.app"), "resources.arsc": b"\0" * 600}),
+                                 **{f"{i}.apk": apk({"AndroidManifest.xml": manifest("p.app", f"config.x{i}"), "resources.arsc": b"\0" * 600}) for i in range(4)}})
+    was = apk_info.MAX_TABLE, apk_info.MAX_NAMES, apk_info.Table
+    try:
+        apk_info.MAX_TABLE, apk_info.Table = 1500, lambda raw, z: raw
+        with apk_info.App(many) as app:
+            kept = [len(t) for t in apk_info.Resources(app).tables]
+        check("a set's resource tables are read up to one limit together", kept == [600, 600], kept)
+        apk_info.MAX_NAMES = 400
+        try:
+            apk_info.App(many).close()
+            said = "it was read"
+        except apk_info.Unreadable as e:
+            said = str(e)
+        check("so are the lists of its files", said == "too many files in it", said)
+    finally:
+        apk_info.MAX_TABLE, apk_info.MAX_NAMES, apk_info.Table = was
     for files, why in (({"a.apk": split("config.en")}, "a set without its base"),
                        ({"a.apk": base, "b.apk": apk({"AndroidManifest.xml": manifest("p.other")})}, "a set of two apps"),
                        ({"a.apk": base, "b.apk": base}, "a set with two bases"),

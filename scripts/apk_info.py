@@ -16,7 +16,8 @@ import zipfile
 SETS = (".apks", ".xapk", ".apkm")
 MAX_APKS = 256
 MAX_MANIFEST = 1 << 20
-MAX_TABLE = 64 << 20
+MAX_TABLE = 64 << 20  # of resources, of all the APKs of a set together; the base's is read first
+MAX_NAMES = 64 << 20  # of the lists of files of all its APKs together
 MAX_ICON = 2 << 20
 MAX_COPY = 4 << 30  # of APKs compressed in an archive, all together; and at most half of the free space
 SDK = 37  # Splits.java's
@@ -182,7 +183,7 @@ class App:
     """An APK or a set, open: `package`, and `apks`, its open ZIPs, the base first. Raises Unreadable."""
 
     def __init__(self, path):
-        self.apks, self.files = [], []
+        self.apks, self.files, self.names = [], [], MAX_NAMES
         try:
             self.package = self.open(path)
         except BaseException as e:
@@ -204,6 +205,10 @@ class App:
 
     def zip(self, f):
         self.files.append(f)
+        end = zipfile._EndRecData(f)  # ZipFile's own look at the end of the file: it would read the whole list next
+        self.names -= end[zipfile._ECD_SIZE] if end else 0
+        if self.names < 0:
+            raise Unreadable("too many files in it")
         z = zipfile.ZipFile(f)
         self.files.append(z)
         return z
@@ -400,10 +405,11 @@ class Resources:
     """The resource tables of an app's APKs together, as a device has them."""
 
     def __init__(self, app):
-        self.tables, self.left = [], MAX_VALUES
+        self.tables, self.left, room = [], MAX_VALUES, MAX_TABLE
         for z in app.apks:
-            raw = read(z, "resources.arsc", MAX_TABLE)
+            raw = read(z, "resources.arsc", room)
             if raw:
+                room -= len(raw)
                 self.tables.append(Table(raw, z))
 
     def values(self, rid, depth=0):
