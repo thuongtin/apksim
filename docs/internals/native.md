@@ -437,7 +437,8 @@ calls is not interrupted) and its profiler's timers; child processes (`clone` is
 operations other than WAIT and WAKE; inotify, recvmmsg, netlink (Go lists no network interfaces, as on Android 11 and
 later); a bad pointer is a crash where the kernel says EFAULT. `svc` with another number than 0, or in code made at run time, still ends with
 SIGSYS (host.md "Fatal signals"; `gaps-fixture`). A 4 KB-aligned library of this kind under `--move-shared-data` was not tried.
-A library that hashes its own code sees the rewritten sites; that is left so on purpose (website/pages/limitations.md, "Native self-checks"). On x86_64 Linux nothing is rewritten: Go's slot there (`fs:0x10`) is glibc's.
+Any arm64 library that hashes its own code sees the replaced `mrs` and `svc` sites; hiding them would be working around an app's own check, so they are
+left visible (website/pages/limitations.md, "Native self-checks"). On x86_64 Linux nothing is rewritten: Go's slot there (`fs:0x10`) is glibc's.
 
 ## Checking an APK before launch
 
