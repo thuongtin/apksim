@@ -1,6 +1,6 @@
 # scanf takes as many arguments as its format says
 
-- PR: #0, on thuongtin/apksim
+- PR: #43, on thuongtin/apksim
 - Why: the Mac's shim handed at most 12 pointers on to the host's scanf. A format with more conversions wrote through
   whatever followed them: a library that reads a UUID byte by byte, 16 of them and a `%n`, ended the process as it started.
 - Behavior to keep:
