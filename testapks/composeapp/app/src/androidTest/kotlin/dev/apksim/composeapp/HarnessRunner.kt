@@ -31,22 +31,9 @@ class HarnessRunner : AndroidJUnitRunner() {
 
 /** The test Application HarnessRunner asks for: the app's own, with a test's additions. */
 class HarnessTestApplication : ComposeApp() {
-  // The process's first Application asks these before the system knows one: neither may start a second one.
   init {
-    if (atConstruction == null) atConstruction = AtConstruction()
-  }
-
-  /** What the first Application's constructor was told (DeviceStateTest, RadiosTest). */
-  class AtConstruction {
-    val dataBytes = android.os.StatFs("/data").totalBytes
-    /** Wi-Fi after the constructor switched it off, then after it switched it back; null where it is not apksim's. */
-    val wifi: List<Boolean>? = if (android.os.Build.FINGERPRINT != "robolectric") null else {
-      val thread = Class.forName("android.app.ActivityThread")
-      val system = thread.getMethod("getSystemContext").invoke(thread.getMethod("currentActivityThread").invoke(null)) as Context
-      val wm = system.getSystemService(android.net.wifi.WifiManager::class.java)
-      val before = wm.isWifiEnabled
-      listOf(!before, before).map { @Suppress("DEPRECATION") wm.setWifiEnabled(it); wm.isWifiEnabled }
-    }
+    if (dataBytesAtConstruction == null) dataBytesAtConstruction = android.os.StatFs("/data").totalBytes
+    onNextConstructor?.also { onNextConstructor = null }?.invoke()
   }
 
   // Shapes AppCallbacksConformanceTest checks: a register method that forwards to super, a listener registered in
@@ -93,7 +80,11 @@ class HarnessTestApplication : ComposeApp() {
   companion object {
     @Volatile var created = false
 
-    @Volatile var atConstruction: AtConstruction? = null
+    /** The size of /data as the first Application's constructor read it, before the system knew one (DeviceStateTest). */
+    @Volatile var dataBytesAtConstruction: Long? = null
+
+    /** Run once in the next test's Application's constructor (RadiosTest). */
+    @Volatile var onNextConstructor: (() -> Unit)? = null
 
     /** Run once at the next test's Application.onCreate (a test run's new Application per test; AppCallbacksConformanceTest). */
     @Volatile var onNextCreate: ((HarnessTestApplication) -> Unit)? = null

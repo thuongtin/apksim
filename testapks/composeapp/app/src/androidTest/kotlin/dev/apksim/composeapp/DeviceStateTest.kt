@@ -88,7 +88,7 @@ class DeviceStateTest {
 
   @Test
   fun statFsOfDataInTheApplicationsConstructor() {
-    assertEquals(StatFs("/data").totalBytes, HarnessTestApplication.atConstruction!!.dataBytes)
+    assertEquals(StatFs("/data").totalBytes, HarnessTestApplication.dataBytesAtConstruction!!)
   }
 
   @Test

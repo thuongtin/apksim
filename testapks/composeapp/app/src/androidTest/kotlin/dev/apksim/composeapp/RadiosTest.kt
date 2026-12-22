@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -76,12 +77,6 @@ class RadiosTest {
     override fun onAvailable(network: Network) { events += "available" }
     override fun onLost(network: Network) { events += "lost" }
     override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) { caps = c }
-  }
-
-  @Test
-  fun wifiSwitchedInTheApplicationsConstructor() {
-    defaultLaunch()
-    assertEquals(listOf(false, true), HarnessTestApplication.atConstruction!!.wifi)
   }
 
   @Suppress("DEPRECATION")
@@ -252,6 +247,39 @@ class RadiosTest {
     waitFor("Wi-Fi off") { !wm.isWifiEnabled && cm.activeNetwork == null }
     assertTrue(wm.setWifiEnabled(true))
     waitFor("Wi-Fi on") { wm.isWifiEnabled && cm.activeNetwork != null }
+  }
+
+  /** What the Application g_ prepared was told: in its constructor (before there is one to ask) and in onCreate. */
+  private object NextApplication {
+    @Volatile var inConstructor: List<Boolean>? = null
+    @Volatile var inOnCreate: List<Any?>? = null
+  }
+
+  @Suppress("DEPRECATION")
+  @Test
+  fun g_theNextApplicationSwitchesWifiOffInItsConstructor() {
+    defaultLaunch()
+    HarnessTestApplication.onNextConstructor = {
+      val thread = Class.forName("android.app.ActivityThread")
+      val system = thread.getMethod("getSystemContext").invoke(thread.getMethod("currentActivityThread").invoke(null)) as Context
+      val wifi = system.getSystemService(WifiManager::class.java)
+      NextApplication.inConstructor = listOf(wifi.isWifiEnabled, wifi.setWifiEnabled(false), wifi.isWifiEnabled)
+    }
+    HarnessTestApplication.onNextCreate = { app ->
+      val sticky = app.registerReceiver(null, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
+      NextApplication.inOnCreate = listOf(
+        app.getSystemService(WifiManager::class.java).isWifiEnabled,
+        sticky?.getIntExtra(WifiManager.EXTRA_WIFI_STATE, -1),
+        Settings.Global.getInt(app.contentResolver, Settings.Global.WIFI_ON, -1),
+        app.getSystemService(ConnectivityManager::class.java).activeNetwork)
+    }
+  }
+
+  @Test
+  fun h_wifiSwitchedOffInTheConstructorIsOffInOnCreate() {
+    assumeTrue("a new Application started since the last test", NextApplication.inConstructor != null)
+    assertEquals(listOf(true, true, false), NextApplication.inConstructor)
+    assertEquals(listOf(false, WifiManager.WIFI_STATE_DISABLED, 0, null), NextApplication.inOnCreate)
   }
 
   /** `--cellular on --wifi-signal level:1` at launch (CI: `-e radios launch`): what onCreate and each test start with. */
