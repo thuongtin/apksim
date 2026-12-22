@@ -8,6 +8,8 @@ import kotlin.concurrent.thread
 
 /** What the manifest's receivers below did, kept outside them so that reading it does not load their classes. */
 object ManifestReceiverLog {
+  /** The classes the app's AppComponentFactory was asked for. */
+  val asked = CopyOnWriteArrayList<String>()
   val made = CopyOnWriteArrayList<BroadcastReceiver>()
   val got = CopyOnWriteArrayList<String>()
 }

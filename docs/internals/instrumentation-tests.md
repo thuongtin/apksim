@@ -562,7 +562,9 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   sets, and takes the result back when the receiver called `goAsync()`. Robolectric and `RemoteBroadcasts` match a
   broadcast's component against `ManifestReceivers.className` (`relocate-libs.java` `patchAndroidTestEnvironment` and
   `patchShadowInstrumentation`). A receiver that cannot be made ends the app when its broadcast comes, as on a
-  device. `ManifestReceiverTest`, in the test app: with Robolectric's own receivers the app does not start for it.
+  device. What a device keeps from manifests does not reach one: broadcasts with `FLAG_RECEIVER_REGISTERED_ONLY` (those
+  `SystemBroadcasts` sends at launch) and, for a target of Android 7 or later, CONNECTIVITY_ACTION. Not done: Android 8's
+  limit on the other implicit broadcasts. `ManifestReceiverTest`, in the test app: with Robolectric's own receivers the app does not start for it.
 - Before Application.onCreate, too: `--network-profile offline` still holds through `InstallState` (`NetConnectivity.networksReplaced`). The host's network is connected and VALIDATED (`HostNetworks`), as an app checks. A WebView provider is installed, as on a
   Google APIs emulator image (`InstallState.standInWebView`, issue 874): `com.google.android.webview` (130.0.6723.102,
   a system app) in the package manager and as `WebView.getCurrentWebViewPackage()` (Robolectric's `ShadowWebView`

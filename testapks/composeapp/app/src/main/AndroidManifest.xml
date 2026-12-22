@@ -605,7 +605,9 @@
         </receiver>
         <receiver android:name=".UnmakeableReceiver" android:exported="false">
             <intent-filter>
-                <action android:name="dev.apksim.testapp.NEVER_SENT" />
+                <!-- Sent at every launch, and not to an app's manifest since Android 7. -->
+                <action android:name="android.net.conn.CONNECTIVITY_CHANGE" />
+                <action android:name="android.net.wifi.WIFI_STATE_CHANGED" />
             </intent-filter>
         </receiver>
         <!-- apksim://slot: a Settings value and a /sdcard file that the next launch of the data slot must see (issues 82, 84). -->

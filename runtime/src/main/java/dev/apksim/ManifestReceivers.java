@@ -5,6 +5,8 @@ import android.app.LoadedApk;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.os.Build;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowBroadcastReceiver;
@@ -45,6 +47,7 @@ public final class ManifestReceivers {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+      if (!forManifests(context, intent)) return;
       BroadcastReceiver receiver = make(intent);
       receiver.setPendingResult(getPendingResult());
       // abortBroadcast() is the shadow's, which stops the receivers after this one through a flag they share.
@@ -54,6 +57,17 @@ public final class ManifestReceivers {
       receiver.onReceive(context, intent);
       // The receiver took the result with goAsync() and finishes it: whoever delivers to this one must not.
       if (receiver.getPendingResult() == null) goAsync();
+    }
+
+    /**
+     * Whether a device would give a manifest's receiver this broadcast. Robolectric gives it every one its filter
+     * matches: the battery's, the radios' and each minute's are for registered receivers only, and CONNECTIVITY_ACTION
+     * is too for an app that targets Android 7 or later (PackageManager drops it from the filter).
+     */
+    private static boolean forManifests(Context context, Intent intent) {
+      if ((intent.getFlags() & Intent.FLAG_RECEIVER_REGISTERED_ONLY) != 0) return false;
+      return !ConnectivityManager.CONNECTIVITY_ACTION.equals(intent.getAction()) || intent.getComponent() != null
+          || context.getApplicationInfo().targetSdkVersion < Build.VERSION_CODES.N;
     }
 
     private BroadcastReceiver make(Intent intent) {

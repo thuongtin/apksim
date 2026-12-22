@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 /**
  * A receiver of the manifest is made when a broadcast reaches it, and again for the next one. Robolectric makes them all
  * before Application.onCreate, so the app did not launch with [UnmakeableReceiver] in its manifest and every test here
- * failed. Passes on an emulator too.
+ * failed; they do too if the broadcasts of a launch that a device keeps from the manifest reach it. Passes on an emulator too.
  */
 @RunWith(AndroidJUnit4::class)
 class ManifestReceiverTest {
@@ -53,6 +53,7 @@ class ManifestReceiverTest {
   }
 
   @Before fun forget() {
+    log.asked.clear()
     log.made.clear()
     log.got.clear()
   }
@@ -64,6 +65,7 @@ class ManifestReceiverTest {
     waitFor("1", "2")
     assertEquals(2, log.made.size)
     assertNotSame(log.made[0], log.made[1])
+    assertEquals(List(2) { CountedReceiver::class.java.name }, log.asked.toList())
   }
 
   @Test fun twoSentTogetherAreBothDelivered() {

@@ -177,6 +177,8 @@ public class RelocateLibs {
     final String bc = "org/bouncycastle/jce/provider/BouncyCastleProvider";
     final String bcDesc = "L" + bc + ";";
     return new ClassVisitor(Opcodes.ASM9, next) {
+      private boolean receivers;
+
       @Override
       public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
         MethodVisitor mv = super.visitMethod(access, name, desc, sig, ex);
@@ -229,11 +231,18 @@ public class RelocateLibs {
             // registerBroadcastReceivers: a manifest receiver is made when a broadcast reaches it (ManifestReceivers).
             if (op == Opcodes.INVOKESTATIC && env.equals(o) && "newBroadcastReceiverFromP".equals(n)) {
               super.visitMethodInsn(op, "dev/apksim/ManifestReceivers", "lazy", d, false);
+              receivers = true;
               return;
             }
             super.visitMethodInsn(op, o, n, d, itf);
           }
         };
+      }
+
+      @Override
+      public void visitEnd() {
+        if (!receivers) throw new IllegalStateException("AndroidTestEnvironment: no manifest receiver is made");
+        super.visitEnd();
       }
     };
   }

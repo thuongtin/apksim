@@ -8,11 +8,13 @@
   - No manifest receiver's class is loaded before a broadcast for it arrives, and each broadcast gets an object of its own.
   - Explicit broadcasts, ordered results, `abortBroadcast()`, `goAsync()` and broadcasts from another app still reach it.
   - A receiver that cannot be made ends the app when its broadcast arrives, not at launch.
+  - Broadcasts for registered receivers only, and CONNECTIVITY_ACTION since Android 7, do not reach the manifest's.
 - Touches:
   - Upstream files changed:
     - `scripts/relocate-libs.java`: `patchAndroidTestEnvironment` and the new `patchShadowInstrumentation`
     - `runtime/src/main/java/dev/apksim/RemoteBroadcasts.java`: asks for the class a receiver stands for
     - `testapks/composeapp/app/src/main/AndroidManifest.xml`: the test's two receivers
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeAppComponentFactory.kt`: notes the receivers it is asked for
     - `docs/internals/instrumentation-tests.md`: the entry about it
     - `docs/internals/launch.md`: no longer listed as not done
     - `docs/internals/open-work.md`: no longer listed as left
@@ -27,4 +29,4 @@
     -e class dev.apksim.composeapp.ManifestReceiverTest testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
   ```
 - On upstream sync: drop this change when upstream passes the proof without it (the test and its receivers stay).
-- Depends on: none (stacked on #16 for the order of the branches only).
+- Depends on: none (stacked on #13 only because #23 needs both).

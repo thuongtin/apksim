@@ -2,6 +2,7 @@ package dev.apksim.composeapp
 
 import android.app.Activity
 import android.app.AppComponentFactory
+import android.content.BroadcastReceiver
 import android.content.Intent
 import androidx.annotation.RequiresApi
 
@@ -17,6 +18,11 @@ class ComposeAppComponentFactory : AppComponentFactory() {
       return InjectedActivity(INJECTED_TAG)
     }
     return super.instantiateActivity(cl, className, intent)
+  }
+
+  override fun instantiateReceiver(cl: ClassLoader, className: String, intent: Intent?): BroadcastReceiver {
+    ManifestReceiverLog.asked += className
+    return super.instantiateReceiver(cl, className, intent)
   }
 
   companion object {
