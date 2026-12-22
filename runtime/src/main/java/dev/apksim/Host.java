@@ -2660,6 +2660,7 @@ public class Host {
     if (h == null || h.controls == null || root == null || !Looper.getMainLooper().isCurrentThread()) return;
     if (h.controls.hidden() || !root.isDirty() || !HwRenderer.drawn(root)) return;
     long start = System.nanoTime();
+    h.hw.captureCommits(root);
     root.getViewTreeObserver().dispatchOnDraw();
     h.hw.record(root);
     h.hw.recordNanos += System.nanoTime() - start;
@@ -2804,7 +2805,7 @@ public class Host {
 
   private void flushRaster() {
     if (!rasterDirty && !hw.isSurfaceTrimmed()) return;
-    hw.draw(rootViews(), this::position);
+    hw.draw(rootViews(), this::position, null);  // Flush an existing frame without collecting new callbacks.
     rasterDirty = false;
   }
 
@@ -2815,12 +2816,13 @@ public class Host {
       settledTreeFrame = -1;
       lastRenderMs = SystemClock.uptimeMillis();
       dispatchOnDraw(roots);
+      var commits = hw.takeCommits(roots);
       lastDrawn = roots.stream().filter(HwRenderer::drawn).toList();
-      if (deferRaster()) {
+      if (commits == null && deferRaster() && !hw.hasPendingCommits()) {
         hw.recordOnly(roots);
         rasterDirty = true;
       } else {
-        hw.draw(roots, this::position);
+        hw.draw(roots, this::position, commits);
         rasterDirty = false;
       }
       frames++;
@@ -2841,6 +2843,7 @@ public class Host {
   private void dispatchOnDraw(List<View> roots) {
     for (View r : roots) {
       if (HwRenderer.drawn(r) && !hw.recorded(r) && (r.isDirty() || !lastDrawn.contains(r))) {
+        hw.captureCommits(r);
         r.getViewTreeObserver().dispatchOnDraw();
       }
     }

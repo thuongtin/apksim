@@ -23,7 +23,7 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 
 | Area | How apksim handles it |
 |---|---|
-| **Android framework & UI** | Real AOSP Android 17 (API 37), Skia, HWUI, and SQLite. |
+| **Android framework & UI** | Real AOSP Android 17 (API 37), Skia, HWUI, and SQLite. In running apps, hardware-accelerated windows receive one-shot `registerFrameCommitCallback` callbacks when a frame reaches the image reader. Instrumentation-only draws do not deliver them. |
 | **Thread stack traces** | Direct calls to `Thread.getStackTrace()` on the current thread include Android's native `VMStack` frame, so logging libraries can locate their callers at the expected stack depth. |
 | **Text selection** | You can select and edit text. The floating magnifying lens stays hidden. |
 | **Device identity** | A named `--device` (Galaxy, Pixel) gives the device's own `Build`, system properties, processors, memory, battery and refresh rate, as far as they are published ([what a named device says it is](devices-and-launch-options.md#devices)). An app can still tell: OpenGL's vendor and renderer, the sensors' names (Goldfish, the emulator's), the camera, the kernel's name on a Galaxy, a `Build.FINGERPRINT` of `unknown` there, `System.getProperties()`, and `ro.debuggable` in `adb shell getprop` are not the device's. For most [real devices](devices-and-launch-options.md#real-devices) the battery, refresh rate and panel size are a default, which `apksim devices show` marks as assumed. Play Integrity and hardware attestation do not pass. |
