@@ -40,6 +40,7 @@
 #include <sys/timerfd.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <uchar.h>
 #include <unistd.h>
@@ -1029,9 +1030,14 @@ const char *check_pushed(const char *dir);
 // an indirect call between libraries built with CFI, which lets one to a library without it through.
 extern void __cfi_slowpath(uint64_t type, void *function);
 extern void __cfi_slowpath_diag(uint64_t type, void *function, void *details);
+// Asks for errno's place again, where one function keeps the pointer it got.
+static __attribute__((noinline)) int errno_now(void) { return errno; }
 static const char *check_memory_calls(void) {
+  // The errno of a call before them stays, from the first on.
+  if (!close(-1) || errno_now() != EBADF) FAIL("close(-1): errno %d", errno_now());
+  if (sysconf(_SC_PHYS_PAGES) <= 0 || errno_now() != EBADF) FAIL("sysconf(_SC_PHYS_PAGES) left errno %d", errno_now());
   GUARDED(struct sysinfo, s);
-  if (sysinfo(&s.v)) FAIL("sysinfo: errno %d", errno);
+  if (sysinfo(&s.v) || errno_now() != EBADF) FAIL("sysinfo: errno %d", errno_now());
   if (!INTACT(s)) FAIL("sysinfo wrote past struct sysinfo");
   unsigned long total = s.v.totalram * s.v.mem_unit, pages = (unsigned long)sysconf(_SC_PHYS_PAGES) * (unsigned long)sysconf(_SC_PAGESIZE);
   unsigned long apart = total > pages ? total - pages : pages - total;
@@ -1046,6 +1052,17 @@ static const char *check_memory_calls(void) {
   if (kb != total >> 10) FAIL("sysinfo's memory is %lu kB, /proc/meminfo's %lu", total >> 10, kb);
   struct sysinfo raw = {0};
   if (syscall(__NR_sysinfo, &raw) || raw.totalram != s.v.totalram || raw.mem_unit != s.v.mem_unit) FAIL("the system call gave %lu bytes", (unsigned long)raw.totalram);
+  // A process that may open no more files is told the same.
+  struct sysinfo again;
+  pid_t child = fork();
+  if (!child) {
+    struct rlimit none = {0, 0};
+    if (setrlimit(RLIMIT_NOFILE, &none) || open("/dev/null", O_RDONLY) >= 0) _exit(2);
+    _exit(sysinfo(&again) || again.totalram != s.v.totalram || (unsigned long)sysconf(_SC_PHYS_PAGES) * (unsigned long)sysconf(_SC_PAGESIZE) != pages);
+  }
+  int status = -1;
+  if (child < 0 || waitpid(child, &status, 0) != child) FAIL("a process to ask in: errno %d", errno);
+  if (status) FAIL("without a free file descriptor the memory is another: status %#x", status);
 
   if (get_nprocs() != sysconf(_SC_NPROCESSORS_ONLN) || get_nprocs_conf() != sysconf(_SC_NPROCESSORS_CONF))
     FAIL("get_nprocs %d, get_nprocs_conf %d", get_nprocs(), get_nprocs_conf());

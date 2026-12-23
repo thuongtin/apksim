@@ -339,7 +339,8 @@ static long long proc_start;         // ticks (100 a second) on SystemClock.elap
 static int app_uid;
 #ifdef __APPLE__
 static long long proc_start_native;  // the same moment on the clock the app's native code reads (bionic.c clock_a2d)
-static long long mem_total_kb, mem_available_kb, mem_free_kb;
+static long long mem_available_kb;
+static _Atomic long long mem_total_kb, mem_free_kb;  // written under proc_lock, read without it by apksim_memory
 static int proc_cpus;                // DeviceProfile.processors()
 enum { CPU_IMPLEMENTER, CPU_PART, CPU_VARIANT, CPU_REVISION, CPU_MIN_KHZ, CPU_MAX_KHZ, CPU_FIELDS };
 static long long (*proc_cpu)[CPU_FIELDS];  // DeviceProfile.processorTable(), or NULL: the host's
@@ -393,6 +394,17 @@ __attribute__((visibility("default"))) int apksim_name_thread(pthread_t t, const
   else keep_name(id, self ? NULL : name);
   pthread_mutex_unlock(&proc_lock);
   return 0;
+}
+#endif
+
+#ifdef __APPLE__
+/** /proc/meminfo's MemTotal and MemFree in bytes, for native code's sysinfo and sysconf (bionic_sys.c). They ask here and not the file: these calls
+ *  need no file descriptor, leave errno alone, and may come from a signal handler or a forked child, so no lock either. 0 before the app's process is named. */
+__attribute__((visibility("default"))) int apksim_memory(unsigned long *total, unsigned long *unused) {
+  long long kb = mem_total_kb;
+  if (kb <= 0) return 0;
+  *total = (unsigned long)kb << 10, *unused = (unsigned long)mem_free_kb << 10;
+  return 1;
 }
 #endif
 
@@ -2065,7 +2077,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
       pthread_threadid_np(NULL, &me);
       main_thread = me;
     }
-    mem_total_kb = total >> 10, mem_available_kb = available >> 10, mem_free_kb = mfree >> 10;
+    mem_available_kb = available >> 10, mem_free_kb = mfree >> 10, mem_total_kb = total >> 10;
     proc_cpus = cpus;
     free(proc_cpu);
     proc_cpu = NULL;

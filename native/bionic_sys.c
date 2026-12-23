@@ -1,6 +1,7 @@
 // Bionic's system calls whose structs or numbers are Linux's (macOS only: on Linux the host's are the same). By name
 // they reached macOS's, which wrote its own larger structs over the caller's (a statfs is 2168 bytes there, 120 here; a
 // utsname 1280 against 390) or took Linux's flags, signal and resource numbers for others.
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
@@ -381,19 +382,15 @@ static long s_process_vm_writev(int pid, const struct iovec *l, unsigned long ln
 // ---------------------------------------------------------------- the machine
 
 // The device's memory in bytes, as /proc/meminfo has it (devicepaths.c), for sysinfo and sysconf: the three agree.
+static int (*device_memory)(unsigned long *, unsigned long *);
+__attribute__((constructor)) static void find_device_memory(void) {
+  device_memory = (int (*)(unsigned long *, unsigned long *))dlsym(RTLD_DEFAULT, "apksim_memory");  // that library is in the process from its start
+}
 void bionic_memory(unsigned long *total, unsigned long *unused) {
-  char text[1024];
-  int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-  ssize_t n = fd < 0 ? 0 : read(fd, text, sizeof text - 1);
-  if (fd >= 0) close(fd);
-  text[n > 0 ? n : 0] = 0;
-  const char *t = strstr(text, "MemTotal:"), *u = strstr(text, "MemFree:");
-  if (t && u) {
-    *total = strtoul(t + 9, NULL, 10) << 10, *unused = strtoul(u + 8, NULL, 10) << 10;
-  } else {  // before the app's process is named
-    *total = bionic_device.memory ? (unsigned long)bionic_device.memory : (unsigned long)sysconf(_SC_PHYS_PAGES) * (unsigned long)getpagesize();
-    *unused = *total / 2;
-  }
+  if (device_memory && device_memory(total, unused)) return;
+  // before the app's process is named, or without that library
+  *total = bionic_device.memory ? (unsigned long)bionic_device.memory : (unsigned long)sysconf(_SC_PHYS_PAGES) * (unsigned long)getpagesize();
+  *unused = *total / 2;
 }
 
 typedef struct {
@@ -406,6 +403,7 @@ typedef struct {
 _Static_assert(sizeof(ASysinfo) == 112, "the kernel's struct sysinfo");
 static int s_sysinfo(ASysinfo *out) {
   if (!out) { bionic_set_errno(EFAULT); return -1; }
+  int before = errno;
   ASysinfo s = {.mem_unit = 1, .procs = 1};
   struct timespec up = {0};
   clock_gettime(CLOCK_MONOTONIC, &up);  // counts the time asleep, as Linux's CLOCK_BOOTTIME does
@@ -417,6 +415,7 @@ static int s_sysinfo(ASysinfo *out) {
   if (processes > 0) s.procs = (unsigned short)(processes < 65535 ? processes : 65535);
   bionic_memory(&s.totalram, &s.freeram);
   *out = s;
+  errno = before;  // the loads and the processes may be refused here: an app is not told
   return 0;
 }
 

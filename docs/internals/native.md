@@ -310,11 +310,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
 - `sysinfo`, also as a system call, `get_nprocs`, `get_nprocs_conf`, `get_phys_pages` and `get_avphys_pages` (Mac; the host's on
   Linux): the stub's 0 or -1 told a library of a device without memory or processors (two large chat apps call `sysinfo`). The memory is
-  `/proc/meminfo`'s (`bionic_memory`), and `sysconf`'s pages are now too: without a named device they were the Mac's, where
+  `/proc/meminfo`'s, asked of `devicepaths.c` without a file (`bionic_memory`, `apksim_memory`: no file descriptor, no lock, and `errno` stays), and `sysconf`'s pages are now too: without a named device they were the Mac's, where
   `/proc/meminfo` and `getMemoryInfo` say 8 GB. Uptime, loads and the number of processes are the Mac's. On Linux `sysinfo`
   tells of the host on a named device too, where `sysconf` tells of the device.
 - `mallinfo` (Mac and Linux) gives the host allocator's bytes in the fields Android's allocator fills: `hblkhd` and `usmblks` mapped, `uordblks` in use,
-  `fsmblks` and `fordblks` the rest. glibc's own has 32-bit fields. `__cfi_slowpath` and `__cfi_slowpath_diag`, which
+  `fsmblks` and `fordblks` the rest. glibc's own has 32-bit fields. On a Mac it walks the heap, so it takes longer the more is allocated: about
+  0.1 ms with little, 1.3 to 1.6 ms with one to two million blocks, which an app that asks at each frame would feel. `__cfi_slowpath` and `__cfi_slowpath_diag`, which
   libraries built with `-fsanitize=cfi-cross-dso` ask about each indirect call out of them, let every call through, as a device does for a
   function of a library built without CFI. A bad call into one built with CFI goes through too, where a device ends the process.
   `libcfixture.c` `memoryCalls` covers these and `sysinfo`.
