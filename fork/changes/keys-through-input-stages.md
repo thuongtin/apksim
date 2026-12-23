@@ -1,6 +1,6 @@
 # Keys go through the window's input stages
 
-- PR: #00, on thuongtin/apksim
+- PR: #92, on thuongtin/apksim
 - Why: a key went straight to the views, past ViewRootImpl's input stages, where a device moves the focus and finds
   shortcuts. In every app built with views Tab and the arrows did nothing and Ctrl+A and Ctrl+Z were lost: a password typed
   after Tab went on in the user name field in plain text, and a TV's remote did not get past the first text field. Keys also
