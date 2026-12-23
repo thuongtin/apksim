@@ -163,9 +163,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     hooking libraries take a library's load address and file offsets from `maps` and patch its code by them, and no true listing says here what they rely on: a loaded library is a copy in the
     loader's own memory, whose code was rewritten as it loaded and whose data may have moved (native.md; `dl_iterate_phdr` tells of that), and macOS refuses to make its code writable. `dl_iterate_phdr` answers for the loaded libraries. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
   - `/proc/self/smaps` has one entry on a Mac, for the whole process, named `[rollup]` as the kernel names such a sum in `smaps_rollup`: the page size
-    (a large app takes it from the first `KernelPageSize` line and ended without one), and the resident, dirty and compressed memory as macOS counts
-    them, for what adds up the lines. It names no library and no library's address, for the reason `maps` is not there. macOS does not tell which pages
-    other processes have too, so all count as the process's own and `Pss` is `Rss`. `smaps_rollup` itself is not there
+    (a large app takes it from the first `KernelPageSize` line and ended without one), and the resident and dirty memory as macOS counts
+    them, for what adds up the lines (no swap, as `status` and `meminfo` say; macOS's compressed memory is not in it). It names no library and no library's address, for the reason `maps` is not there. Which pages
+    other processes have too is not looked up, so all count as the process's own and `Pss` is `Rss`. `smaps_rollup` itself is not there
     (`ProcFilesTest.smapsTellsThePageSizeAndTheMemory`).
   - The processors' files (Mac only; Linux has its own): `/sys/devices/system/cpu` goes the same way as `/proc` (`kernels` in `devicepaths.c`; issue 1045; why,
     native.md), from the same moment and with the same refusals. `possible`, `present`, `online`, `offline`, `kernel_max` and `cpuN/topology/` (one package,

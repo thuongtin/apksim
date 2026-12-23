@@ -531,22 +531,25 @@ static int limits_text(char *o) {
 
 /**
  * smaps with one entry, for the whole process: the page size, which apps take from its first KernelPageSize line, and the
- * sums that memory meters add up are true, and no library is said to be anywhere. The kernel writes such an entry in
- * smaps_rollup, with the same name. macOS does not tell which pages others have too: all count as the process's own.
+ * sums that memory meters add up are true, and no library is said to be anywhere. The lines are those of one of the
+ * kernel's smaps entries, to the VmFlags line that ends it; the name is that of the kernel's sum of them, smaps_rollup
+ * (which has no page sizes and no flags). There is no swap, as status and meminfo say too: macOS's compressed memory is
+ * not in it. Which pages others have too is not looked up: all count as the process's own.
  */
 static int smaps_text(char *o, long page) {
   task_vm_info_data_t t = {0};
   mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
   if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &count) != KERN_SUCCESS) return 0;
-  unsigned long long rss = t.resident_size >> 10, dirty = t.internal >> 10, swap = t.compressed >> 10;
+  unsigned long long rss = t.resident_size >> 10, dirty = t.internal >> 10;
   if (dirty > rss) dirty = rss;
   const struct { const char *name; unsigned long long kb; } rows[] = {
       {"Size:", t.virtual_size >> 10}, {"KernelPageSize:", (unsigned long long)page >> 10}, {"MMUPageSize:", (unsigned long long)page >> 10},
       {"Rss:", rss}, {"Pss:", rss}, {"Shared_Clean:", 0}, {"Shared_Dirty:", 0}, {"Private_Clean:", rss - dirty}, {"Private_Dirty:", dirty},
-      {"Referenced:", rss}, {"Anonymous:", dirty}, {"Swap:", swap}, {"SwapPss:", swap}, {"Locked:", 0}};
+      {"Referenced:", rss}, {"Anonymous:", dirty}, {"Swap:", 0}, {"SwapPss:", 0}, {"Locked:", 0}};
   int n = snprintf(o, PROC_MAX, "%llx-%llx ---p 00000000 00:00 0                          [rollup]\n",
       (unsigned long long)t.min_address, (unsigned long long)t.max_address);
   for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) n += snprintf(o + n, (size_t)(PROC_MAX - n), "%-15s %8llu kB\n", rows[i].name, rows[i].kb);
+  n += snprintf(o + n, (size_t)(PROC_MAX - n), "THPeligible:    %8d\nVmFlags: \n", 0);
   return n;
 }
 

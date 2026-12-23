@@ -1,5 +1,6 @@
 package dev.apksim.composeapp
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
@@ -25,6 +26,17 @@ class InstallStateActivity : Activity() {
     override fun onServiceConnected(name: ComponentName, service: IBinder) { callbacks++ }
     override fun onServiceDisconnected(name: ComponentName) { callbacks++ }
   }
+
+  /** VMRuntime's names for itself, which native library loaders ask (hidden API): a running instance counts native
+   * allocations in a shadow of that class that a test run (DeviceAbiTest) does not have. */
+  @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+  private fun runtimeNames(): String = runCatching {
+    val type = Class.forName("dalvik.system.VMRuntime")
+    val runtime = type.getMethod("getRuntime").invoke(null)
+    fun name(of: String) = type.getMethod(of).invoke(runtime)
+    val set = if (name("vmInstructionSet") == type.getMethod("getCurrentInstructionSet").invoke(null)) "same" else "other"
+    "$set set, ${name("vmVersion")}, ${name("vmLibrary")}, ${name("classPath")}"
+  }.getOrElse { "$it" }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -52,6 +64,7 @@ class InstallStateActivity : Activity() {
         // As after `adb install`: both are the install time, not 0 (12/31/69; issue 505).
         text = "installed: " + (if (pi.firstInstallTime > 0 && pi.lastUpdateTime > 0) "set" else "zero")
       })
+      addView(TextView(this@InstallStateActivity).apply { textSize = 18f; text = "runtime: ${runtimeNames()}" })
       addView(status)
     }
     setContentView(layout)

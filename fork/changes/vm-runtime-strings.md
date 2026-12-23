@@ -13,8 +13,12 @@
     - `runtime/src/main/java/dev/apksim/NativeMemory.java`: its shadow of the same class extends the new one
     - `docs/stub-census.tsv`: the four methods, and who shadows the others
     - `docs/internals/robolectric-overrides.md`
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/InstallStateActivity.kt`, `scripts/ci-smoke.sh`:
+      the "runtime" line of `apksim://install`
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/ShadowSimVMRuntime.java`
-- Proof: `DeviceAbiTest.theRuntimeNamesItself`
+- Proof: `DeviceAbiTest.theRuntimeNamesItself` for a test run. A running instance has another shadow of the class
+  (`NativeMemory.ShadowNativeCountingVMRuntime`, which must keep `extends ShadowSimVMRuntime`): `ci-smoke.sh`'s "Install
+  state" step has that one.
 - On upstream sync: drop it when upstream answers these itself and the test passes without this change's code.
 - Depends on: none.

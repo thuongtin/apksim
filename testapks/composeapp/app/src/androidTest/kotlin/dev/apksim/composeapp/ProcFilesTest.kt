@@ -434,6 +434,12 @@ class ProcFilesTest {
   fun smapsTellsThePageSizeAndTheMemory() {
     val lines = FileReader("/proc/self/smaps").use { it.readLines() }
     val first = lines.first { it.startsWith("KernelPageSize:") }.split(Regex("\\s+"))
+    if (mac) {  // one entry, that names no library: hooking libraries would patch code by what it says
+      assertEquals(lines.toString(), 1, lines.count { Regex("^[0-9a-f]+-[0-9a-f]+ .*").matches(it) })
+      assertTrue(lines.first(), lines.first().endsWith("[rollup]"))
+      assertEquals(emptyList<String>(), lines.filter { "/" in it })
+      assertEquals("no swap, as status says", 0L, lines.filter { it.startsWith("Swap") }.sumOf { it.split(Regex("\\s+"))[1].toLong() })
+    }
     assertEquals(listOf("KernelPageSize:", "${Os.sysconf(OsConstants._SC_PAGESIZE) / 1024}", "kB"), first)
     fun sum(name: String) = lines.filter { it.startsWith("$name:") }.sumOf { it.split(Regex("\\s+"))[1].toLong() }
     val resident = File("/proc/self/statm").readText().split(" ")[1].toLong() * Os.sysconf(OsConstants._SC_PAGESIZE) / 1024
