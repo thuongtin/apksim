@@ -125,6 +125,16 @@
     const-string v3, "SECOND"
     invoke-static {v0, v2, v1, v3}, Lfixture/Checks;->check(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
+    :start_10
+    invoke-static {}, Lfixture/Checks;->platformStub()Ljava/lang/String;
+    move-result-object v1
+    :end_10
+    .catch Ljava/lang/Throwable; {:start_10 .. :end_10} :failed_10
+    :check_10
+    const-string v2, "platformStub"
+    const-string v3, "1"
+    invoke-static {v0, v2, v1, v3}, Lfixture/Checks;->check(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
     return-object v0
 
     :failed_0
@@ -186,6 +196,12 @@
     invoke-virtual {v1}, Ljava/lang/Throwable;->toString()Ljava/lang/String;
     move-result-object v1
     goto/16 :check_9
+
+    :failed_10
+    move-exception v1
+    invoke-virtual {v1}, Ljava/lang/Throwable;->toString()Ljava/lang/String;
+    move-result-object v1
+    goto/16 :check_10
 .end method
 
 .method private static check(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
@@ -273,6 +289,19 @@
     invoke-virtual {v0}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
     move-result-object v0
     invoke-virtual {v0}, Ljava/lang/Class;->getName()Ljava/lang/String;
+    move-result-object v0
+    return-object v0
+.end method
+
+.method private static platformStub()Ljava/lang/String;
+    .registers 4
+    new-instance v0, Lfixture/OfStub;
+    invoke-direct {v0}, Lfixture/OfStub;-><init>()V
+    const-string v1, "a"
+    invoke-virtual {v0, v1}, Ljava/util/ArrayDeque;->add(Ljava/lang/Object;)Z
+    invoke-virtual {v0}, Ljava/util/ArrayDeque;->size()I
+    move-result v0
+    invoke-static {v0}, Ljava/lang/String;->valueOf(I)Ljava/lang/String;
     move-result-object v0
     return-object v0
 .end method

@@ -3,8 +3,10 @@ package dev.apksim.dex;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 import org.objectweb.asm.Opcodes;
 
 /**
@@ -74,22 +76,25 @@ public final class TranslatorCheck {
       dexes.add(d);
     }
     ClassLoader parent = TranslatorCheck.class.getClassLoader();
-    Hierarchy all = Hierarchy.of(dexes);
+    // As AppClasses asks it: a class the parent has is the one loaded, whatever stub of it the app carries.
+    Predicate<String> runtimes = cls -> parent.getResource(cls + ".class") != null;
+    Hierarchy all = Hierarchy.of(dexes, runtimes);
+    Predicate<String> interfaces = owner -> {
+      int[] o = index.get(owner);
+      if (o != null) return (dexes.get(o[0]).classAccess(o[1]) & Opcodes.ACC_INTERFACE) != 0;
+      try {
+        return Class.forName(owner.replace('/', '.'), false, parent).isInterface();
+      } catch (ClassNotFoundException | LinkageError e) {
+        return false;
+      }
+    };
     ClassLoader loader = new ClassLoader(parent) {
       @Override
       protected Class<?> findClass(String name) throws ClassNotFoundException {
         int[] at = index.get(name.replace('.', '/'));
         if (at == null) throw new ClassNotFoundException(name);
         DexFile d = dexes.get(at[0]);
-        byte[] b = new ClassTranslator(d, at[1], owner -> {
-          int[] o = index.get(owner);
-          if (o != null) return (dexes.get(o[0]).classAccess(o[1]) & Opcodes.ACC_INTERFACE) != 0;
-          try {
-            return Class.forName(owner.replace('/', '.'), false, parent).isInterface();
-          } catch (ClassNotFoundException | LinkageError e) {
-            return false;
-          }
-        }, all).translate();
+        byte[] b = new ClassTranslator(d, at[1], interfaces, all).translate();
         return defineClass(name, b, 0, b.length);
       }
     };
@@ -99,12 +104,40 @@ public final class TranslatorCheck {
     });
     String checks = index.containsKey("fixture/MultiImpl") ? "fixture.MultiImpl" : "fixture.Checks";
     String failures = (String) loader.loadClass(checks).getMethod("run").invoke(null);
+    if (index.containsKey(MOVED)) failures += hashesFollowConstructors(dexes, interfaces, runtimes, all);
     if (!failures.isEmpty()) {
       System.err.print("translator check failed: " + dir.getFileName() + "\n" + failures);
       return false;
     }
     System.out.println("translator check passed: " + dir.getFileName() + " (" + index.size() + " classes in " + dexes.size() + " DEX files)");
     return true;
+  }
+
+  /** The class of inherited-constructor/ that has no constructor, with its superclass in the same DEX file and its callers in another. */
+  private static final String MOVED = "fixture/Far";
+
+  /**
+   * The class cache's key covers which class a constructor is found on, which other DEX files decide: were {@link #MOVED}
+   * to have its own, the classes that call it would translate differently, so none of them may keep its hash.
+   */
+  private static String hashesFollowConstructors(
+      java.util.List<DexFile> dexes, Predicate<String> interfaces, Predicate<String> runtimes, Hierarchy all) throws Exception {
+    Hierarchy moved = Hierarchy.of(dexes, runtimes.or(MOVED::equals));  // the way up then stops there
+    StringBuilder failures = new StringBuilder();
+    int changed = 0;
+    for (DexFile d : dexes) {
+      for (int i = 0; i < d.classDefsSize; i++) {
+        byte[] before = new ClassTranslator(d, i, interfaces, all).translate();
+        if (Arrays.equals(before, new ClassTranslator(d, i, interfaces, moved).translate())) continue;
+        changed++;
+        byte[] hash = ClassHash.of(d, i, all);
+        if (hash == null || Arrays.equals(hash, ClassHash.of(d, i, moved))) {
+          failures.append(d.className(i)).append(hash == null ? ": has no hash\n" : ": its hash misses the class a constructor is on\n");
+        }
+      }
+    }
+    if (changed == 0) failures.append("no class calls a constructor of ").append(MOVED).append('\n');
+    return failures.toString();
   }
 
   private static boolean isInterface(DexFile dex, Map<String, Integer> index, ClassLoader parent, String owner) {

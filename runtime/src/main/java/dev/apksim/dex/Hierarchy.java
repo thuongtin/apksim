@@ -105,6 +105,11 @@ public interface Hierarchy {
 
   /** One app over several DEX files, the first with a class winning, as on Android. */
   static Hierarchy of(List<DexFile> dexes) {
+    return of(dexes, cls -> false);
+  }
+
+  /** The same, given which classes the runtime has too ({@link #isRuntimes}). */
+  static Hierarchy of(List<DexFile> dexes, Predicate<String> runtimes) {
     Map<String, Definition> where = new HashMap<>();
     for (DexFile dex : dexes) {
       for (int i = 0; i < dex.classDefsSize; i++) {
@@ -112,7 +117,7 @@ public interface Hierarchy {
         where.putIfAbsent(type.substring(1, type.length() - 1), new Definition(dex, i));
       }
     }
-    return of(where::get);
+    return of(where::get, runtimes);
   }
 
   /** One DEX file's view: what the translator knew before the app's other files were consulted. */

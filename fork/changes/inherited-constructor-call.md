@@ -10,12 +10,17 @@
   - The way up stops at the first class the runtime or the framework has: APKs carry stubs of those without constructors.
   - Looking whether the runtime has a class never translates the app's (`AppClasses.PAST_APKS`).
   - `ClassHash` covers the class found, so a pack of another build is not reused when it moved.
+- Held by a test: the way up, the platform's stubs and `ClassHash`, all in the proof (#65). Not held by one:
+  `AppClasses.PAST_APKS`; without it a launch only translates classes it does not need.
+- Not done: JNI's `GetMethodID` of an inherited constructor, and a method handle of one (`invoke-constructor`). The
+  handle's owner is also the class it makes: do not replace it as the call's is.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/dex/Hierarchy.java`: `isApps`, `isRuntimes`, `constructorOwner`
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java` (`emitInvoke`), `DexFile.java` (`declaresMethod`),
       `ClassHash.java`, `EnumNames.java`
     - `runtime/src/main/java/dev/apksim/AppClasses.java`: `isRuntimes` and the hierarchy's two new questions
+    - `runtime/src/main/java/dev/apksim/dex/TranslatorCheck.java`: knows the runtime's classes, compares hashes
     - `scripts/check-translator.sh`, `scripts/link-check.java`, `scripts/class-hash-check.java`,
       `scripts/bouncy-castle-check.java`, `testapks/translator-fixture/build.sh`
     - `docs/internals/translator-and-caches.md`, `docs/internals/instrumentation-tests.md`

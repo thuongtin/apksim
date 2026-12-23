@@ -41,8 +41,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   that its class declares in the same DEX file, as nearly all are, asks nothing (`DexFile.declaresMethod`). The names of
   enum constants follow the same rule. Checked (2026-12-23): `inherited-constructor/` in the translator fixture; of that
   app's 255,448 classes 27,551 changed, and `link-check.java` finds 5 missing methods where it found 35,999; the test
-  app's 34,930 classes are identical, translated in the same time within noise. Not done: JNI's `GetMethodID` for a
-  constructor the class only inherits, which HotSpot refuses too.
+  app's 34,930 classes are identical, translated in the same time within noise. The rewrite needs the verifier off, as
+  apksim has it (`-XX:-BytecodeVerificationRemote`): it takes `<init>` only on the class `new` named or, in a
+  constructor, on the direct superclass. With it on, the class would need a constructor of its own that passes the
+  arguments on. Not done: JNI's `GetMethodID` for a constructor the class only inherits, which HotSpot refuses too, and
+  a method handle of one (`invoke-constructor`): its owner is also the class it makes, so it cannot be replaced.
 - How a class is nested, ART takes from the class's own `EnclosingClass` and `InnerClass`. HotSpot also wants the outer
   class to list it (`InnerClasses`), and throws `IncompatibleClassChangeError` from `getDeclaringClass`, `getSimpleName`
   and `isMemberClass`, and from its own reflection (`Field.getGenericType` of a parameterized type); minifiers strip
