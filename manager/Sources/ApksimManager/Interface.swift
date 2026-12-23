@@ -109,7 +109,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: "Đổi category"
         case .tag: "Thêm tag"
         case .clone: "Nhân bản (chưa hỗ trợ)"
-        case .snapshot: "Sao lưu máy ảo Android"
+        case .snapshot: "Sao lưu máy ảo Android (thay bản sao lưu cũ)"
         case .proxy: "Đổi proxy (chưa hỗ trợ)"
         case .delete: "Xóa instance"
         }

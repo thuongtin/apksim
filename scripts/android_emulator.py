@@ -122,7 +122,9 @@ def describe(d, name):
     config = avd / "config.ini"
     lines = [l for l in config.read_text().splitlines() if not l.startswith("avd.ini.displayname=")]
     title = " ".join(name.split())
-    config.write_text("\n".join(lines + [f"avd.ini.displayname={title}"]) + "\n")
+    new = avd / "config.ini.new"  # never half a description: without the backup it could not be made again
+    new.write_text("\n".join(lines + [f"avd.ini.displayname={title}"]) + "\n")
+    os.replace(new, config)
 
 
 # Processes ------------------------------------------------------------------------------------------------------------
@@ -176,6 +178,21 @@ def adb(sdk, port, *words, timeout=20):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else None
+
+
+def tell_adb(port):
+    """Has adb's server look at this port again if it does not know the emulator, as the emulator itself did when it
+    opened: a server that was started since looks by itself only up to 5585. No server is started or restarted here."""
+    def ask(words):
+        with socket.create_connection(("127.0.0.1", int(os.environ.get("ANDROID_ADB_SERVER_PORT") or 5037)), timeout=5) as s:
+            s.sendall(f"{len(words):04x}{words}".encode())
+            return s.recv(4)
+
+    try:
+        if ask(f"host-serial:{serial(port)}:get-state") != b"OKAY":
+            ask(f"host:emulator:{port + 1}")
+    except (OSError, ValueError):
+        pass
 
 
 def answers(d, sdk, port):
@@ -278,29 +295,44 @@ def supervise(told):
     """One launch from its start to its end. It holds run.lock as its stdin and the emulator is its own child, so the
     PID it ends in an error is the one it started, whatever else has happened."""
     d, sdk, port = Path(told["folder"]), Path(told["sdk"]), told["port"]
-    began = time.monotonic()
+    began, child, code, why, early = time.monotonic(), None, 0, "", []
 
     def asked(*_):
-        raise Asked
+        if child is None:  # it may be starting at this moment: only once it is known can it be ended
+            early.append(True)
+        else:
+            raise Asked
 
     signal.signal(signal.SIGTERM, asked)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("ANDROID_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANDROID_") or k == "ANDROID_ADB_SERVER_PORT"}
     env.update(ANDROID_AVD_HOME=str(d / "avd"), ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk))
     cmd = [str(sdk / "emulator/emulator"), "-avd", avd_name(d), "-port", str(port), *OPTIONS]
     if not told["window"]:
         cmd += ["-no-window", "-no-audio"]
-    child, code, why = None, 0, ""
     try:
         child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, env=env, cwd="/")
         (d / "emulator.pid").write_text(str(child.pid))
+        if early:
+            raise Asked
         boot(d, sdk, port, child)
-        install(d, sdk, port, told["package"], told["apk"])
-        (d / "stage").write_text("starting")
-        if not open_app(sdk, port, told["package"]):
-            print("[apksim] the app does not stay open: Android shows its home screen", flush=True)
-        print(f"[apksim] first-frame {int((time.monotonic() - began) * 1000)} ms", flush=True)
-        (d / "stage").unlink(missing_ok=True)
-        code = child.wait()
+        try:
+            install(d, sdk, port, told["package"], told["apk"])
+            (d / "stage").write_text("starting")
+            if open_app(sdk, port, told["package"], child):
+                print(f"[apksim] first-frame {int((time.monotonic() - began) * 1000)} ms", flush=True)
+                (d / "stage").unlink(missing_ok=True)
+            else:  # Android stays on, for its person to see why
+                print("[apksim] the app does not stay open: `adb logcat -b crash` may say why", flush=True)
+                (d / "stage").write_text("unopened")
+        except Unusable:
+            if child.poll() is None:
+                raise  # else its window was closed, or it ended by itself: its status says which
+        while child.poll() is None:
+            try:
+                child.wait(20)
+            except subprocess.TimeoutExpired:
+                tell_adb(port)
+        code = child.returncode
         if code:
             why = "the Android emulator ended by itself" + (f" with signal {-code}" if code < 0 else f" with status {code}")
             code = 128 - code if code < 0 else code
@@ -310,6 +342,8 @@ def supervise(told):
         code, why = 1, str(e)
     except OSError as e:
         code, why = 1, f"cannot open the Android emulator: {e}"
+    except Exception as e:  # a damaged APK set has several of its own
+        code, why = 1, f"{type(e).__name__}: {e}"
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         end(child)
@@ -375,7 +409,7 @@ def install(d, sdk, port, package, apk):
     with tempfile.TemporaryDirectory(prefix="apksim-apks-") as tmp:
         files = []
         try:
-            with apk_info.App(apk) as app:
+            with apk_info.App(apk, int(re.search(r"\d+", PLATFORM)[0])) as app:  # not apksim's Android version
                 for i, z in enumerate(app.apks):
                     if os.path.isdir(apk) or not apk_info.is_set(apk):
                         files.append(z.filename)
@@ -398,35 +432,49 @@ def install(d, sdk, port, package, apk):
     note.write_text(now)
 
 
-def launcher_activity(sdk, port, package):
+def launcher_activity(sdk, port, package, child):
     """What the app's icon opens. Just after the boot, on a busy Mac, there may be no answer yet."""
     until = time.monotonic() + 60
     while True:
-        said = adb(sdk, port, "shell", "cmd", "package", "resolve-activity", "--brief", "-a",
+        # Not resolve-activity: for an app with two icons it names Android's own "open with" screen.
+        said = adb(sdk, port, "shell", "cmd", "package", "query-activities", "--brief", "-a",
                    "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", package) or ""
-        activity = said.splitlines()[-1].strip() if said else ""
-        if re.fullmatch(r"[\w.]+/[\w.$]+", activity) and activity.startswith(package + "/"):
-            return activity
+        for activity in said.split():
+            if re.fullmatch(r"[\w.]+/[\w.$]+", activity) and activity.startswith(package + "/"):
+                return activity
+        still(child)
         if time.monotonic() > until:
             raise Unusable("the app has no screen to open")
         time.sleep(2)
 
 
-def open_app(sdk, port, package):
-    """Opens the app as its icon does; True once something other than the home screen shows at two looks in a row. A
+def still(child):
+    if child.poll() is not None:
+        raise Unusable("the Android emulator was closed")
+
+
+def open_app(sdk, port, package, child):
+    """Opens the app as its icon does; True once something other than the home screen shows at two looks in a row, with
+    the app in one process: one that stops at its start shows for a moment too, and then Android's box about it does. A
     first start's own set-up can bring the home screen up over the app, so it is then asked for again. Not `am start -W`,
     which waits for ever when that happens. Nothing in the app is answered for the person using it."""
-    activity = launcher_activity(sdk, port, package)
-    until, stayed, away = time.monotonic() + 90, 0, 0
+    activity = launcher_activity(sdk, port, package, child)
+    until, stayed, away, process = time.monotonic() + 90, 0, 0, None
     while time.monotonic() < until:
+        still(child)
         if away % 3 == 0 and not stayed:
             said = adb(sdk, port, "shell", "am", "start", "-a", "android.intent.action.MAIN", "-c",
                        "android.intent.category.LAUNCHER", "-n", f"'{activity}'")
             if said and "Error" in said:
                 raise Unusable(f"Android did not open the app: {said.splitlines()[-1][:300]}")
         time.sleep(1.5)
-        home = at_home(sdk, port)
-        stayed = stayed + 1 if home is False else 0
+        home, was = at_home(sdk, port), process
+        process = adb(sdk, port, "shell", "pidof", package)
+        box = re.search(r"mCurrentFocus=.*? Application (Error|Not Responding): ([\w.]+)",
+                        adb(sdk, port, "shell", "dumpsys", "window", "displays") or "")
+        if box and box.groups() == ("Error", package):
+            return False
+        stayed = 0 if home is not False or box else stayed + 1 if process == was else 1
         away += home is True
         if stayed == 2:
             return True
@@ -497,11 +545,13 @@ def signal_emulator(d, sig):
 def signal_supervisor(d, sig, locked):
     pid = number(d / "wrapper")
     said = command_line(pid) if pid and pid > 1 else ""
-    if "android_emulator.py run " in said and str(d) in said and locked(d):
+    if "android_emulator.py run " in said and json.dumps(str(d)) in said and locked(d):  # as start() wrote it
         try:
             os.kill(pid, sig)
+            return True
         except ProcessLookupError:
             pass
+    return False
 
 
 def stop(d, locked, wait, force):
@@ -518,23 +568,22 @@ def stop(d, locked, wait, force):
             return True
         pid, port = emulator(d)
         late = time.monotonic() > began + wait * 0.6
-        up = stage(d) is None or not locked(d)  # without its supervisor, only the emulator itself can be asked
+        up = stage(d) in (None, "unopened") or not locked(d)  # without its supervisor, only the emulator itself can be asked
         if pid and up and (not asked or late and not killed):
             here = answers(d, sdk, port)
             if here is False:
                 raise Unusable(f"not stopped: what answers as {serial(port)} is another emulator")
-            if here and not asked:
-                adb(sdk, port, "shell", "reboot", "-p")
-                asked = True
-            elif here:
+            if here and late:
                 killed = adb(sdk, port, "emu", "kill") is not None
+            elif here:
+                tell_adb(port)  # `emu` goes to the emulator itself and `shell` through the server
+                asked = adb(sdk, port, "shell", "reboot", "-p") is not None
         elif not pid and up and (kept := number(d / "emulator.pid")) and (said := command_line(kept)):
             time.sleep(1)  # one that has just ended is still listed for a moment
             if command_line(kept) and not emulator(d)[0] and number(d / "emulator.pid") == kept:
                 raise Unusable(f"not stopped: process {kept} is not the Android emulator it opened ({said[:80]})")
         elif not asked:
-            signal_supervisor(d, signal.SIGTERM, locked)  # Android is not up: it ends its own child
-            asked = True
+            asked = signal_supervisor(d, signal.SIGTERM, locked)  # Android is not up: it ends its own child
         time.sleep(0.2)
     for sig in (signal.SIGTERM, signal.SIGKILL) if force else ():
         signal_emulator(d, sig)

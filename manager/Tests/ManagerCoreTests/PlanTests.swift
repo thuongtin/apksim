@@ -183,7 +183,7 @@ import Testing
         #expect(codes == ["no-sdk", "no-image", "limit", "no-port", "no-backup"])
         #expect(codes.subtracting(["no-backup"]).allSatisfy { Fault(code: $0, why: "") != nil })  // there Restore is off
         let stages = Set(script.matches(of: /"stage"\)\.write_text\("(\w+)"\)/).map { String($0.1) })
-        #expect(stages.count == 5 && stages.allSatisfy { Stage(rawValue: $0) != nil })
+        #expect(stages.count == 6 && stages.allSatisfy { Stage(rawValue: $0) != nil })
     }
 }
 

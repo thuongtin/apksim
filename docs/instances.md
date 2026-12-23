@@ -208,7 +208,7 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
 | `kind` | `emulator`, only for an Android emulator, whose row also has the next three. Its `port` is null |
-| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), else null |
+| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `unopened` when Android runs and the app stopped by itself, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
 | `backup` | when it was backed up, or null |
 

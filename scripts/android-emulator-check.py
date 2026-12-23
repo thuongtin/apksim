@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -56,6 +57,8 @@ with open(at / "adb.log", "a") as f:
 if words[0] != "-s":
     sys.exit("which device?")
 port, do = words[1].removeprefix("emulator-"), words[2:]
+if do[0] != "emu" and (at / "server-forgot").exists():
+    sys.exit("device not found")
 try:
     d = json.loads((at / f"{port}.json").read_text())
     os.kill(d["pid"], 0)
@@ -80,10 +83,16 @@ elif do[0].startswith("install"):
         sys.exit("adb: failed to install: Failure [INSTALL_FAILED_NO_MATCHING_ABIS]")
     held["p.app"] = held.get("p.app", 0) + 1
     disk.write_text(json.dumps(held))
+elif "query-activities" in do:
+    print("2 activities found:", "  Activity #0:", "    p.app/.Main", "  Activity #1:", "    p.app/leaks.Main", sep="\\n")
 elif "resolve-activity" in do:
-    print("priority=0", "p.home/.Home" if "android.intent.category.HOME" in do else "p.app/.Main", sep="\\n")
+    print("priority=0", "p.home/.Home" if "android.intent.category.HOME" in do else "android/.ResolverActivity", sep="\\n")
+elif do[1] == "pidof":
+    print(d["pid"])
+elif do[2:] == ["window", "displays"]:
+    print("  mCurrentFocus=Window{1 u0 " + ("Application Error: p.app}" if (at / "app-stops").exists() else "p.app/p.app.Main}"))
 elif "dumpsys" in do:
-    print("  topResumedActivity=ActivityRecord{1 u0 p.app/.Main t8}")
+    print("  topResumedActivity=ActivityRecord{1 u0 " + ("p.home/.Home" if (at / "stays-home").exists() else "p.app/.Main") + " t8}")
 '''
 
 
@@ -100,6 +109,19 @@ class Sdk:
         self.image.mkdir(parents=True)
         for f in ("system.img", "kernel-ranchu"):
             (self.image / f).write_text("")
+        # What stands for adb's server: it knows every emulator until `server-forgot` is there, and again once told.
+        self.server, self.told = socket.create_server(("127.0.0.1", 0)), []
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            with self.server.accept()[0] as s:
+                words = s.recv(int(s.recv(4), 16)).decode()
+                if words.startswith("host:emulator:"):
+                    self.told.append(words)
+                    (self.devices / "server-forgot").unlink(missing_ok=True)
+                else:
+                    s.sendall(b"FAIL" if (self.devices / "server-forgot").exists() else b"OKAY")
 
     def said(self):
         try:
@@ -143,13 +165,14 @@ def main():
 
 
 def stand_in(tmp, sdk, strangers):
-    state = tmp / "a state folder"
+    state = tmp / "một \"state\" folder"
     state.mkdir()
     apk, home = str(tmp / "app.apk"), state / "instances"
     with zipfile.ZipFile(apk, "w") as z:
         z.writestr("AndroidManifest.xml", base.manifest("p.app"))
     env = {k: v for k, v in os.environ.items() if not k.startswith(("APKSIM_", "ANDROID_"))}
-    env.update(APKSIM_HOME=str(state), ANDROID_HOME=str(sdk.at), HOME=str(tmp))
+    env.update(APKSIM_HOME=str(state), ANDROID_HOME=str(sdk.at), HOME=str(tmp),
+               ANDROID_ADB_SERVER_PORT=str(sdk.server.getsockname()[1]))
     t = base.Tool([sys.executable, "-B", str(ROOT / "scripts/instance.py"), "--apksim", "/usr/bin/false"], env)
     new = lambda **k: t.create({"apk": apk, "kind": "emulator", **k})[0]["id"]
 
@@ -221,8 +244,11 @@ def stand_in(tmp, sdk, strangers):
     refused("no third", ("start", c), a, b, "stop one first", code="limit")
     for what in ("backup", "restore", "delete"):
         refused(f"{what} while it is open", (what, a, *(["--yes"] if what != "backup" else [])), "stop it first", code=None if what == "delete" else "open")
-    was = len(sdk.said())
-    check("one stops", told("stop", a)["ok"] is True and t.state(a) == "stopped" and not alive(ra["pid"]), t.row(a))
+    check("adb's server knew them", sdk.told == [], sdk.told)
+    (sdk.devices / "server-forgot").write_text("")
+    was, began = len(sdk.said()), time.monotonic()
+    check("one stops", told("stop", a)["ok"] is True and time.monotonic() < began + 15 and t.state(a) == "stopped" and not alive(ra["pid"]), t.row(a))
+    check("adb's server, restarted meanwhile, was told of it", sdk.told == [f"host:emulator:{port + 1}"], sdk.told)
     check("and the other goes on", t.state(b) == "running" and t.row(b)["pid"] == rb["pid"] and alive(rb["pid"]))
     check("Android was turned off, and only that one", ["-s", ra["adbSerial"], "shell", "reboot", "-p"] in sdk.said()[was:]
           and all(w[1] == ra["adbSerial"] for w in sdk.said()[was:]), sdk.said()[was:])
@@ -285,6 +311,18 @@ def stand_in(tmp, sdk, strangers):
     told("start", c)
     check("so is Android's, and the emulator is closed", until(lambda: t.state(c) == "failed", 10) and "NO_MATCHING_ABIS" in t.row(c)["exit"]["reason"] and t.row(c)["pid"] is None, t.row(c))
     (sdk.devices / "no-install").unlink()
+    (sdk.devices / "app-stops").write_text("")
+    told("start", b)
+    check("an app that stops at its start: Android is on, and it is not said to be open", until(lambda: t.state(b) == "running", 30)
+          and t.row(b)["stage"] == "unopened" and t.row(b)["firstFrameMs"] is None, t.row(b))
+    check("and it can be stopped", told("stop", b)["ok"] is True and t.state(b) == "stopped" and t.row(b)["stage"] is None, t.row(b))
+    (sdk.devices / "app-stops").unlink()
+    (sdk.devices / "stays-home").write_text("")
+    told("start", b)
+    check("while the app is being opened", until(lambda: t.row(b)["stage"] == "starting", 10), t.row(b))
+    (sdk.devices / f"{t.row(b)['adbSerial'].removeprefix('emulator-')}.off").write_text("")
+    check("its window is closed: stopped soon, and no failure", until(lambda: t.state(b) == "stopped", 10), t.row(b))
+    (sdk.devices / "stays-home").unlink()
     (sdk.devices / "booting").write_text("")
     told("start", b)
     check("before Android is up: opening, and what it does", until(lambda: t.row(b)["pid"], 5) and t.state(b) == "opening" and t.row(b)["stage"] == "booting", t.row(b))

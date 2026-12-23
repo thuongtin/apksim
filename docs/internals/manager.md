@@ -70,13 +70,18 @@ only the row (`kind`, `stage`, `windowed`, `backup`) and the refusals' codes, fo
   Android, installs, opens the app, and writes `exit`. The launcher `emulator` replaces itself with
   `qemu-system-aarch64`, so the process id is the emulator's from start to end.
 - **Whose process it is** is read from its command line (`-avd apksim_ID -port N`, in that order) and from the port
-  (`adb emu avd name`), again before every signal and changing command. A number in a file alone is never enough.
+  (`adb emu avd name`), again before every signal and before Android is turned off. A number in a file alone is never
+  enough. Before it installs and opens the app the supervisor asks once: the port is its own child's while that lives.
 - **Ports** go from 5680 down to 5586. adb's server looks for emulators at 5554 to 5584 by itself; for those above, the
-  emulator announces itself. A port is taken only when nothing listens on it, on both loopbacks, and no emulator's
+  emulator announces itself. A server started later does not know it, so the supervisor and `stop` say it again
+  (`host:emulator:PORT`, what the emulator says; tried with a second server and the real emulator). A port is taken only when nothing listens on it, on both loopbacks, and no emulator's
   command line has it.
 - **`-feature -WiFiPacketStream -BluetoothEmulation -Uwb`**: with them on, the emulator uses the Mac's one `netsimd`,
   and ends with SIGABRT when that goes (`netsimd` belongs to whichever emulator started it). Off, Android's Bluetooth
   service crashes and starts again for ever, so `cmd bluetooth_manager disable` is sent once Android is up.
+- **An app that stops at its start is not open**: Android shows it for a moment, then its own "keeps stopping" box. The
+  app must be in one process at two looks, without that box; if not, Android stays on, `stage` is `unopened` and there is
+  no `first-frame`. An app that stops later is not noticed: Android's box in the window says it.
 - **Not `am start -W`**: it waits for ever when the first start's set-up brings the home screen over the app.
   `open_app` asks again until something else than home shows twice in a row.
 - **Memory.** `ri_phys_footprint` (Activity Monitor's figure) was 6.6, 6.9 and 7.6 GB where `footprint PID` said 2.7, 3.0

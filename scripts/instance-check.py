@@ -637,8 +637,13 @@ def app_files(t, tmp, refused):
                                **{f"splits/old-{i}.apk": b"" for i in range(260)}})
     check("bundletool's: the base for this Android version, of several, and whole apps beside them", t.run("inspect", toc).stdout == "p.app  ours\n",
           t.run("inspect", toc))
-    refused({"apk": archive("toc.apks", {"toc.pb": b"\xff", "a.apk": base, "b.apk": base})}, "two bases, and a table that cannot be read")
     import apk_info
+    with zipfile.ZipFile(toc) as z:
+        listed = z.read("toc.pb")
+    with apk_info.App(toc, 30) as app:
+        check("and those for an older Android version, when that is asked for", apk_info.variant(listed, 30) == {"splits/base-master.apk"}
+              and len(app.apks) == 1, app.apks)
+    refused({"apk": archive("toc.apks", {"toc.pb": b"\xff", "a.apk": base, "b.apk": base})}, "two bases, and a table that cannot be read")
     check("its Android version is Splits.java's", f"int SDK = {apk_info.SDK};" in (ROOT / "runtime/src/main/java/dev/apksim/Splits.java").read_text())
     huge = apk({"AndroidManifest.xml": manifest("p.app"), "zeros": b"\0" * (3 << 20)})
     big = archive("big.xapk", {"base.apk": huge, "en.apk": split("config.en")}, zipfile.ZIP_DEFLATED)

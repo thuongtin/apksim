@@ -135,20 +135,20 @@ def messages(b, want):
             yield value
 
 
-def variant(toc):
-    """The names of the split APKs that bundletool's table of contents gives this SDK, or None: Splits.java's Toc, which
+def variant(toc, sdk):
+    """The names of the split APKs that bundletool's table of contents gives this Android version, or None: Splits.java's Toc, which
     says what the fields are."""
     best, best_min = None, -1
     try:
         for v in messages(toc, 1):
             low = 0
             for targeting in messages(v, 1):
-                said = [next(iter(reversed(list(messages(value, 1)))), 0) for sdk in messages(targeting, 1)
-                        for version in messages(sdk, 1) for value in messages(version, 1)]
+                said = [next(iter(reversed(list(messages(value, 1)))), 0) for given in messages(targeting, 1)
+                        for version in messages(given, 1) for value in messages(version, 1)]
                 low = max(low, min(said, default=0))
             names = {bytes(path).decode("utf-8", "replace") for apks in messages(v, 2) for apk in messages(apks, 2)
                      if any(True for _ in messages(apk, 3)) for path in list(messages(apk, 2))[-1:]}
-            if names and best_min < low <= SDK:
+            if names and best_min < low <= sdk:
                 best, best_min = names, low
     except (ValueError, TypeError):
         return None
@@ -180,10 +180,11 @@ def identity(z, name):
 
 
 class App:
-    """An APK or a set, open: `package`, and `apks`, its open ZIPs, the base first. Raises Unreadable."""
+    """An APK or a set, open: `package`, and `apks`, its open ZIPs, the base first. Of a set with several of them for
+    ranges of Android versions, those for `sdk`. Raises Unreadable."""
 
-    def __init__(self, path):
-        self.apks, self.files, self.names = [], [], MAX_NAMES
+    def __init__(self, path, sdk=SDK):
+        self.apks, self.files, self.names, self.sdk = [], [], MAX_NAMES, sdk
         try:
             self.package = self.open(path)
         except BaseException as e:
@@ -224,7 +225,7 @@ class App:
             f = open(path, "rb")
             outer = self.zip(f)
             # bundletool's table of contents: the set can hold a base, and splits, for each range of Android versions.
-            chosen = variant(read(outer, "toc.pb", MAX_MANIFEST) or b"")
+            chosen = variant(read(outer, "toc.pb", MAX_MANIFEST) or b"", self.sdk)
             wanted = lambda n: n in chosen if chosen else not n.startswith(("standalones/", "instant/", "system/"))
             names = [e for e in outer.infolist() if not e.is_dir() and e.filename.lower().endswith(".apk")
                      and wanted(e.filename.replace("\\", "/"))]

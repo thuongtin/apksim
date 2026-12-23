@@ -276,13 +276,14 @@ public struct Identity: Hashable, Codable, Sendable {
 
 /// What an Android emulator is doing when its app is not open yet, or while its device is copied.
 public enum Stage: String, Sendable {
-    case booting, installing, starting, backup, restore
+    case booting, installing, starting, unopened, backup, restore
 
     public var title: String {
         switch self {
         case .booting: "Đang khởi động Android"
         case .installing: "Đang cài app"
         case .starting: "Đang mở app"
+        case .unopened: "App tự dừng khi mở"
         case .backup: "Đang sao lưu"
         case .restore: "Đang khôi phục"
         }

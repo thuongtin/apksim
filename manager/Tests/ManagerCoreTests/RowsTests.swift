@@ -63,6 +63,9 @@ import Testing
         i = Instance(try row(Self.emulator("stopped", backup: "1797919600")))
         #expect(i.canBackUp && i.canRestore && i.canOpen)
         #expect(!Instance(try row(Self.emulator("stopped"))).canRestore)
+        // Android is on and the app is not: it can be stopped, not opened again.
+        i = Instance(try row(Self.emulator("running", stage: #""unopened""#)))
+        #expect((i.state, i.stage, i.canStop, i.canOpen) == (.running, .unopened, true, false))
         // While its device is copied nothing else may touch it.
         i = Instance(try row(Self.emulator("stopped", stage: #""backup""#, backup: "1797919600")))
         #expect(!i.canOpen && !i.canDelete && !i.canBackUp && !i.canRestore)
