@@ -16,6 +16,7 @@
   - An APK that Android refuses leaves Android on, with the reason in the row (`stage` `refused`, `refusal`). Nothing
     uninstalls the app or deletes its data.
   - The manager asks before a backup takes the place of another, and says that deleting takes the backup too.
+  - Both questions act only on the instances they named or counted when asked, not on one that stopped since.
   - A proxy still means that the instance does not open.
   - A backup goes back into its own instance only. There is no clone.
 - Touches:

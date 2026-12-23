@@ -63,9 +63,8 @@ import Testing
         #expect(!i.canBackUp && i.canStop)
         i = Instance(try row(Self.emulator("stopped", backup: "1797919600")))
         #expect(i.canBackUp && i.canRestore && i.canOpen)
-        #expect(i.replacesBackup)
         i = Instance(try row(Self.emulator("stopped")))
-        #expect(i.canBackUp && !i.canRestore && !i.replacesBackup)
+        #expect(i.canBackUp && !i.canRestore)
         // Android is on and the app is not: it can be stopped, not opened again.
         i = Instance(try row(Self.emulator("running", stage: #""unopened""#)))
         #expect((i.state, i.stage, i.canStop, i.canOpen) == (.running, .unopened, true, false))

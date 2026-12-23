@@ -100,7 +100,9 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   state folder both would (tried).
 - **A backup** is `cp -c` of `avd`, made beside the old one and exchanged by renames, so that a cut-short one leaves a
   whole one (`recover`). The manager asks before one takes the place of another (`Interface.backUp`), for one instance and
-  for many, and its question about deleting says that the backup goes too.
+  for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
+  when asked (`Question`): one that stops while the box is open is not in its words, so it is neither deleted nor backed
+  up over, and one that got a backup meanwhile is left out. Before, the button looked at the selection again.
 
 Measured on 23 December 2026, emulator 36.6.11, an M5 Ultra under load (40 to 75): Android up in 30 s, the test app open in
 27 to 34 s, a large app in 41 s; stop 4 to 6 s; a backup of 2.9 GB 0.2 s; two open at once, and one went on when the other stopped.

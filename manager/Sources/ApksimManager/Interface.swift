@@ -41,9 +41,9 @@ final class Interface {
     var assigning: Assign?
     var renamingCategory: String?
     /// Asked about before they are deleted.
-    var deleting: Set<String> = []
+    var deleting: Question?
     /// Asked about before a new backup takes the place of one they have.
-    var backingUp: Set<String> = []
+    var backingUp: Question?
     /// Asked about before its backup takes its place.
     var restoring: String?
 
@@ -64,7 +64,8 @@ final class Interface {
 
     /// Asks first when that loses a backup.
     func backUp(_ ids: Set<String>, _ store: Store) {
-        if store.library.instances.contains(where: { ids.contains($0.id) && $0.replacesBackup }) { backingUp = ids } else { store.backUp(ids) }
+        let question = Question.backUp(ids, in: store.library.instances)
+        if question.backups.isEmpty { store.backUp(Set(question.going.map(\.id))) } else { backingUp = question }
     }
 
     func newCategory(_ store: Store) {
@@ -186,7 +187,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .serial: store.copySerials(ids)
         case .category: interface.assigning = .category
         case .tag: interface.assigning = .tag
-        case .delete: interface.deleting = ids
+        case .delete: interface.deleting = .delete(ids, in: store.library.instances)
         case .snapshot: interface.backUp(ids, store)
         case .clone, .proxy: break
         }

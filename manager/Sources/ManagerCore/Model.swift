@@ -386,8 +386,6 @@ public struct Instance: Identifiable, Hashable, Sendable {
     /// Its whole device is copied, so it has to be closed.
     public var canBackUp: Bool { isEmulator && canDelete }
     public var canRestore: Bool { canBackUp && backup != nil }
-    /// Backing it up loses something: the backup it has.
-    public var replacesBackup: Bool { canRestore }
     /// It is an ordinary network device, which another adb server finds only after `adb connect`.
     public var needsConnect: Bool { adbSerial.map { !$0.hasPrefix("emulator-") } ?? false }
 }

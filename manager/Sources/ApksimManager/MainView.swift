@@ -144,28 +144,27 @@ struct Questions: ViewModifier {
     let interface: Interface
 
     func body(content: Content) -> some View {
-        let asked = store.library.instances.filter { interface.deleting.contains($0.id) }
-        let going = asked.filter(\.canDelete), left = asked.count - going.count
-        let saved = going.filter { $0.backup != nil }.count
-        let copied = store.library.instances.filter { interface.backingUp.contains($0.id) && $0.canBackUp }
-        let replaced = copied.filter(\.replacesBackup)
+        let going = interface.deleting?.going ?? [], replaced = interface.backingUp?.backups ?? []
         let stuck = store.stuck.keys.sorted()
         content
             .alert(going.count == 1 ? "Xóa \(going[0].name)?" : "Xóa \(going.count) instance?",
-                   isPresented: Binding { !interface.deleting.isEmpty } set: { if !$0 { interface.deleting = [] } }) {
-                Button("Xóa", role: .destructive) { store.delete(Set(going.map(\.id))) }
+                   isPresented: Binding { interface.deleting != nil } set: { if !$0 { interface.deleting = nil } },
+                   presenting: interface.deleting) { question in
+                Button("Xóa", role: .destructive) { confirm(question.toDelete(in: store.library.instances), of: question, store.delete) }
                 Button("Hủy", role: .cancel) {}
-            } message: {
+            } message: { question in
+                let saved = question.backups.count
                 Text("Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
-                    + (saved == 0 ? "" : going.count == 1 ? " Bản sao lưu của nó cũng bị xóa." : " Bản sao lưu của \(saved) máy ảo Android trong số đó cũng bị xóa.")
-                    + (left > 0 ? " \(left) instance đang mở hoặc không đọc được sẽ giữ nguyên." : ""))
+                    + (saved == 0 ? "" : question.going.count == 1 ? " Bản sao lưu của nó cũng bị xóa." : " Bản sao lưu của \(saved) máy ảo Android trong số đó cũng bị xóa.")
+                    + (question.left > 0 ? " \(question.left) instance đang mở hoặc không đọc được sẽ giữ nguyên." : ""))
             }
             .alert(replaced.count == 1 ? "Thay bản sao lưu của \(replaced[0].name)?" : "Thay \(replaced.count) bản sao lưu?",
-                   isPresented: Binding { !interface.backingUp.isEmpty } set: { if !$0 { interface.backingUp = [] } }) {
-                Button("Sao lưu", role: .destructive) { store.backUp(Set(copied.map(\.id))) }
+                   isPresented: Binding { interface.backingUp != nil } set: { if !$0 { interface.backingUp = nil } },
+                   presenting: interface.backingUp) { question in
+                Button("Sao lưu", role: .destructive) { confirm(question.toBackUp(in: store.library.instances), of: question, store.backUp) }
                 Button("Hủy", role: .cancel) {}
-            } message: {
-                Text(Format.replaced(replaced, of: copied.count))
+            } message: { question in
+                Text(Format.replaced(question.backups, of: question.going.count))
             }
             .alert("Khôi phục \(interface.restoring.flatMap { store.byID[$0]?.name } ?? "") từ bản sao lưu?",
                    isPresented: Binding { interface.restoring != nil } set: { if !$0 { interface.restoring = nil } },
@@ -182,6 +181,11 @@ struct Questions: ViewModifier {
             } message: {
                 Text((stuck.first.flatMap { store.stuck[$0] } ?? "") + "\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
             }
+    }
+
+    /// What was asked about can have changed while the box was open; when that leaves nothing to do, it says so.
+    private func confirm(_ ids: Set<String>, of question: Question, _ run: (Set<String>) -> Void) {
+        if ids.isEmpty { store.say("Không làm gì: \(question.going.count) instance đã thay đổi trong lúc hỏi") } else { run(ids) }
     }
 }
 
