@@ -149,8 +149,10 @@ final class Crashes {
     }
     try {
       String refusal = lastCrash == null ? null : ElfLoader.refusal(lastCrash);
-      Exits.log(10, "the app crashed (FATAL EXCEPTION above)" + (refusal == null ? "" : "; earlier, " + refusal));
-      String hint = EngineHint.of(lastCrash);
+      String abis = ElfLoader.otherAbis;  // another engine for this machine has no use for its libraries either
+      Exits.log(10, "the app crashed (FATAL EXCEPTION above)" + (refusal == null ? "" : "; earlier, " + refusal)
+          + (abis.isEmpty() ? "" : "; its native libraries are for " + abis + " only, and " + HostOs.apkAbi() + " runs here"));
+      String hint = abis.isEmpty() ? EngineHint.of(lastCrash) : null;
       if (hint != null) say(hint);
     } catch (Throwable ignored) {
       // Exits may not initialize (out of memory): the halt below must still run.

@@ -3591,10 +3591,10 @@ android.os.Debug	getUnreachableMemory	(IZ)Ljava/lang/String;	unshadowed	public
 android.os.Debug	getZramFreeKb	()J	unshadowed	public
 android.os.Debug	isVmapStack	()Z	unshadowed	public
 android.os.Debug	logAllocatorStats	()Z	unshadowed	public
-android.os.FileObserver$ObserverThread	init	()I	unshadowed	internal
-android.os.FileObserver$ObserverThread	observe	(I)V	unshadowed	internal
-android.os.FileObserver$ObserverThread	startWatching	(I[Ljava/lang/String;I[I)V	unshadowed	internal
-android.os.FileObserver$ObserverThread	stopWatching	(I[I)V	unshadowed	internal
+android.os.FileObserver$ObserverThread	init	()I	shadowed-by dev.apksim.ShadowSimFileObserver$ShadowSimObserverThread	internal
+android.os.FileObserver$ObserverThread	observe	(I)V	shadowed-by dev.apksim.ShadowSimFileObserver$ShadowSimObserverThread	internal
+android.os.FileObserver$ObserverThread	startWatching	(I[Ljava/lang/String;I[I)V	shadowed-by dev.apksim.ShadowSimFileObserver$ShadowSimObserverThread	internal
+android.os.FileObserver$ObserverThread	stopWatching	(I[I)V	shadowed-by dev.apksim.ShadowSimFileObserver$ShadowSimObserverThread	internal
 android.os.GraphicsEnvironment	hintActivityLaunch	()V	unshadowed	public
 android.os.GraphicsEnvironment	isDebuggable	()Z	unshadowed	internal
 android.os.GraphicsEnvironment	nativeGetPersistGraphicsEgl	()Ljava/lang/String;	unshadowed	internal

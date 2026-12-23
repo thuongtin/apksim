@@ -795,6 +795,70 @@ static const char *check_device_files(const char *dir) {
   return "ok";
 }
 
+static int kept(const struct dirent *e) {
+  DIR *d = opendir("/");  // a filter that reads a folder of its own
+  if (d) readdir(d), closedir(d);
+  return e->d_name[0] != '.';
+}
+static int backwards(const struct dirent **a, const struct dirent **b) { return -alphasort(a, b); }
+
+// scandir, scandirat and readdir_r, which give the caller entries of its own to keep: a text engine lists its fonts so.
+static const char *check_folder_lists(const char *dir) {
+  static const char *names[] = {"b.ttf", "Z.ttf", "\xc4\x91.ttf", "a.ttf", ".hidden"}, *sorted[] = {"Z.ttf", "a.ttf", "b.ttf", "folder", "\xc4\x91.ttf"};
+  char in[PATH_MAX], path[PATH_MAX + 64];
+  snprintf(in, sizeof in, "%s/libcfixture.lists", dir);
+  if (mkdir(in, 0700) && errno != EEXIST) FAIL("mkdir: errno %d", errno);
+  for (int i = 0; i < 5; i++) {
+    snprintf(path, sizeof path, "%s/%s", in, names[i]);
+    close(open(path, O_CREAT | O_WRONLY, 0600));
+  }
+  snprintf(path, sizeof path, "%s/folder", in);
+  mkdir(path, 0700);
+  int from = open(dir, O_RDONLY | O_DIRECTORY);
+  for (int how = 0; how < 3; how++) {
+    struct dirent **list = NULL;
+    int n = how == 0 ? scandir(in, &list, kept, alphasort) : how == 1 ? scandir(in, &list, kept, backwards) : scandirat(from, "libcfixture.lists", &list, kept, alphasort);
+    if (n != 5) FAIL("way %d lists %d entries, errno %d", how, n, errno);
+    for (int i = 0; i < n; i++) {
+      const char *want = sorted[how == 1 ? n - 1 - i : i];
+      if (strcmp(list[i]->d_name, want)) FAIL("way %d: entry %d is %s, not %s", how, i, list[i]->d_name, want);
+      if (list[i]->d_type != (strcmp(want, "folder") ? DT_REG : DT_DIR) || !list[i]->d_ino) FAIL("%s: type %d, ino %llu", want, list[i]->d_type, (unsigned long long)list[i]->d_ino);
+    }
+    while (n) free(list[--n]);
+    free(list);
+  }
+  close(from);
+  struct dirent **all = NULL;
+  int n = scandir(in, &all, NULL, NULL);
+  if (n != 8) FAIL("without a filter: %d entries, errno %d", n, errno);  // ".", ".." and .hidden too
+  while (n) free(all[--n]);
+  free(all);
+  snprintf(path, sizeof path, "%s/none", in);
+  errno = 0;
+  if ((n = scandir(path, &all, NULL, alphasort)) != -1 || errno != ENOENT) FAIL("a folder that is not there: %d, errno %d", n, errno);
+  DIR *d = opendir(in);
+  if (!d) FAIL("opendir: errno %d", errno);
+  struct dirent one, *e = NULL;
+  int entries = 0, r;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  while (!(r = readdir_r(d, &one, &e)) && e) entries += e == &one && one.d_name[0];
+#pragma clang diagnostic pop
+  if (r || e || entries != 8) FAIL("readdir_r: %d, %d entries", r, entries);
+  rewinddir(d);
+  entries = 0;
+  for (struct dirent64 *e64; (e64 = readdir64(d));) entries += e64->d_name[0] != 0;
+  closedir(d);
+  if (entries != 8) FAIL("readdir64: %d entries", entries);
+  for (int i = 0; i < 5; i++) {
+    snprintf(path, sizeof path, "%s/%s", in, names[i]);
+    unlink(path);
+  }
+  snprintf(path, sizeof path, "%s/folder", in);
+  rmdir(path), rmdir(in);
+  return "ok";
+}
+
 // The calls a Rust async runtime (tokio, through mio) makes as it is built, in its order: the poller, its waker, the
 // signal pipe's two ends and a duplicate of the reading one, each registered edge-triggered. One of them failing is the
 // runtime's creation failing, which an app's Rust library unwraps.
@@ -1144,6 +1208,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "dlopenExt")    ? check_dlopen_ext(dir)
                   : !strcmp(name, "unimplemented") ? probe_unimplemented()
                   : !strcmp(name, "deviceFiles")  ? check_device_files(dir)
+                  : !strcmp(name, "folderLists")  ? check_folder_lists(dir)
                   : !strcmp(name, "asyncRuntime") ? check_async_runtime()
                   : !strcmp(name, "futex")        ? check_futex()
                   : !strcmp(name, "sleepAndRename") ? check_sleep_and_rename(dir)

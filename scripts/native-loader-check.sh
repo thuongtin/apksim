@@ -1,10 +1,11 @@
 #!/bin/bash
 # The Mac's ELF loader and bionic shim (native/, ElfLoader) on the test app's fixture libraries: NativeLoaderTest and
 # NativeBitmapTest as they are, with DexLoadingTest (libraries of a class loader the app made), ProcFilesTest (/proc,
-# which on a Mac is all native/devicepaths.c's), CaFolderTest (the system's certificates as files) and InotifyTest, the
-# loader tests again with --move-shared-data, --skip-library and -Dapksim.nativeFallthrough=true, which they need for
-# the rest, two of them in French, one with another locale and time zone, three in beam's sandbox, NativeEglTest (which needs a GLES library on this Mac), and native code that
-# overflows its stack (native-overflow-check.sh); first the stubs (native-stubs-check.py). Between the runs every test
+# which on a Mac is all native/devicepaths.c's), CaFolderTest (the system's certificates as files), InotifyTest and
+# FileObserverTest (android.os.FileObserver, on the same inotify), the loader tests again with --move-shared-data,
+# --skip-library and -Dapksim.nativeFallthrough=true, which they need for the rest, two of them in French, one with
+# another locale and time zone, three in beam's sandbox, NativeEglTest (which needs a GLES library on this Mac), and
+# native code that overflows its stack (native-overflow-check.sh); first the stubs (native-stubs-check.py). Between the runs every test
 # must have run: one that is skipped in all of them fails the check, but for NativeEglTest's with no GLES library. The
 # Linux image runs the same classes in ci.yml's `suites` leg, on Linux's shim; this is ci.yml's `mac-native` job.
 #   scripts/native-loader-check.sh [APP.apk TEST.apk]   (default: the test app's debug build and its androidTest APK)
@@ -25,7 +26,7 @@ run() {  # NAME CLASSES [instrument.py options] -- [apksim options]
 }
 echo "== stubs and the census"
 python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^ok: ' "$OUT/stubs.txt" || true; fail=1; }
-run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.InotifyTest"
+run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.FileObserverTest"
 run moved "$LOADER" -- --move-shared-data
 # In the sandbox of `apksim beam`, where a region's file can be made in the scratch folder alone. What the test app's
 # listener writes goes to a folder named as a beamed app's data slot, which may be written too.

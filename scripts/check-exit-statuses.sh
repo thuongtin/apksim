@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks the launcher's own exit statuses (docs/exit-statuses.md): --timeout (124), the ANR watchdog (11, every thread's
 # stack in the exit line), what must not trip it (a stall below the limit, an idle app, --anr-timeout 0), and the reason a
-# library did not load in the exit line of a crash over it. Uses the
+# library did not load in the exit line of a crash over it, an app with libraries for another ABI alone too. Uses the
 # test app's apksim://anr screen and runs headless. Exits 1 if any check fails.
 #   scripts/check-exit-statuses.sh [APP.apk]     (default: the test app's debug build)
 set -uo pipefail
@@ -13,10 +13,11 @@ trap 'python3 "$ROOT/scripts/drive.py" "$PORT" quit >/dev/null 2>&1 || true; rm 
 fail=0
 bad() { echo "FAIL: $1" >&2; [[ -n "${2:-}" ]] && tail -30 "$OUT/$2" >&2; fail=1; }
 
-run() {  # run LOG APKSIM_ARGS...: the status in $code
-  local log="$1"; shift
+run() {  # run LOG APKSIM_ARGS... [OTHER.apk]: the status in $code
+  local log="$1" apk="$APK"; shift
+  [[ "${@: -1}" == *.apk ]] && apk="${@: -1}" && set -- "${@:1:$#-1}"
   code=0
-  "$ROOT/apksim" --headless "$@" "$APK" > "$OUT/$log" 2>&1 || code=$?
+  "$ROOT/apksim" --headless "$@" "$apk" > "$OUT/$log" 2>&1 || code=$?
 }
 
 # 1. --timeout: the whole run, however quiet the app. 124, as timeout(1).
@@ -90,6 +91,32 @@ echo "a crash over a library that did not load: $line"
 lib library-unrelated
 line="$(grep '^\[apksim\] exit ' "$OUT/library-unrelated.log")"
 [[ "$code" == 10 && "$line" == *"(FATAL EXCEPTION above)" ]] || bad "a crash about something else blames the library: $line" library-unrelated.log
+
+# 9. An app whose libraries are all for another ABI (the test app's, moved to armeabi-v7a's folder): it starts, a line says
+#    that none loads, and so does the exit line of its crash over one, without another engine's name. The second
+#    launch has it from the cache.
+python3 - "$APK" "$OUT/armv7.apk" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2], "w") as b:
+    for i in a.infolist():
+        parts = i.filename.split("/")
+        if parts[0] == "lib":
+            if parts[1] != "arm64-v8a": continue
+            i.filename = "/".join([parts[0], "armeabi-v7a", *parts[2:]])
+        i.extra = b""  # zipalign's padding
+        b.writestr(i, a.read("lib/arm64-v8a/" + parts[2] if parts[0] == "lib" else i.filename))
+PY
+armv7() {
+  run "$1.log" --activity .CrashActivity --jvm "-Ddev.apksim.testapp.crash_kind=library" "$OUT/armv7.apk"
+  said="$(grep -c "^\[apksim\] this app's native libraries are for armeabi-v7a only and " "$OUT/$1.log" || true)"
+  line="$(grep '^\[apksim\] exit ' "$OUT/$1.log")"
+  echo "an app for armeabi-v7a: $line"
+  [[ "$code" == 10 && "$said" == 1 && "$line" == *"(FATAL EXCEPTION above)"*"; its native libraries are for armeabi-v7a only, and "*" runs here" ]] \
+    || bad "an app without libraries for this ABI is not told so (its line $said times)" "$1.log"
+  if grep -q 'another engine may run this app' "$OUT/$1.log"; then bad "another engine is named, which has no use for its ABI either" "$1.log"; fi
+}
+armv7 abi
+armv7 abi-again
 
 [[ "$fail" == 0 ]] && echo "exit statuses OK"
 exit "$fail"

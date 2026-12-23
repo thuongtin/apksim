@@ -106,7 +106,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   mcp.py's list; `no: undecided` only for the cells in `launch-options-undecided.txt`: decide a new option, do not add it
   there), `check-avd.sh` (CI quick check: `scripts/avd.sh` in a scratch home with a stand-in launcher, no Studio,
   SDK or JVM: install's files, refusals and write order, the device names against `Device.java`/`Fold.java`, Studio's
-  Start flags to launcher arguments, FATAL lines, Wipe Data, uninstall's pid check; see "adb device"), `check-exit-statuses.sh` (`--timeout` 124, the ANR watchdog 11 and what must not trip it, docs/exit-statuses.md, and why a library did not load in the exit line of a later crash, which ci-smoke's app leg checks too; the
+  Start flags to launcher arguments, FATAL lines, Wipe Data, uninstall's pid check; see "adb device"), `check-exit-statuses.sh` (`--timeout` 124, the ANR watchdog 11 and what must not trip it, docs/exit-statuses.md, and why a library did not load in the exit line of a later crash, which ci-smoke's app leg checks too, with what an app is told whose libraries are all for another ABI; the
   docker part is in `ci-smoke.sh`'s exit section),
   `browser-check.sh` (manual, needs `apksim browser install`: an instance's own browser, its sign-ins, cookies and proxy; browser.md "Checks"), `webview-check.sh` (manual, the same: WebViews, on `testapks/webview-fixture`),
   `second-touch-check.sh` (manual: SDK 35 and build-tools 36, headless pointer order and ignored contacts),
@@ -332,8 +332,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `--offline` it drives the test app in the real droidsim, in an instance of its own; status 0 and a `skipped` line where the CLI or
   droidsim is not there already: it installs, downloads and accepts nothing. Not in CI),
   `split-fixture-check.sh` (ci-smoke's app leg, and the Mac: `testapks/split-fixture`'s archive repacked as `.xapk`,
-  `.apkm` and a folder, each launched `--locale de-DE` to its first frame, the base alone refused, and with adb on the
-  PATH `adb install-multiple` of the running set and of another build; a launch that fails prints the fixture's lines
+  `.apkm` and a folder, each launched `--locale de-DE` to its first frame, the base alone refused, the set without this
+  machine's ABI split saying so, and with adb on the PATH `adb install-multiple` of the running set and of another build; a launch that fails prints the fixture's lines
   and the crash with its first stack lines; translator-and-caches.md "Split APKs"),
   `manifest-fixture-check.sh` (ci-smoke's app leg, and the Mac: 51 install, process, component and `<property>` facts of
   `testapks/manifest-fixture` against its `expected.txt`, for two processes' names, four in a test run, and a

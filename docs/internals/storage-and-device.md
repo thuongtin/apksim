@@ -275,6 +275,13 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   device (Robolectric: zeros). `getBlockCount()` and the other int getters stop at `Integer.MAX_VALUE` (8 TB). A beamed app sees a 128 GB device, half of
   it free, always: a web site's APK must not learn the size of the visitor's disk nor follow its free space (`Os.statvfs` and `Os.fstatvfs` say the same; only in part: `java.io.File`'s getTotalSpace and getFreeSpace, and native `statvfs`, still show the host's).
   Not done: `StorageStatsManager`.
+- `ShadowSimFileObserver`: `android.os.FileObserver`'s own Java code runs, on inotify (native.md, `bionic_inotify.c`; Linux: the kernel's), where Robolectric's shadow watched with
+  the JDK's `WatchService`. That one knows create, delete and modify: an observer that asks for CLOSE_WRITE, MOVED_TO or MOVED_FROM alone threw
+  `IllegalArgumentException: No events to register` from `startWatching`, one on a folder not made yet threw `NoSuchFileException` (a device watches nothing and says nothing), and on a Mac,
+  where the JDK polls, events came about 2 s late. The shadow stands in for the thread's four natives only. Its queue is made by the first watch, not as the class loads, so an app with an
+  observer it never starts pays nothing. As on a device: one thread named `FileObserver` tells all observers, a watched file's events have no name, an exception
+  from `onEvent` is logged, one watch a folder and process, the last observer to ask having it. *Not done*: what kqueue cannot tell on a Mac (OPEN, ACCESS and
+  CLOSE_NOWRITE never come). `FileObserverTest`.
 - `ShadowSimActivityManager`: `getMemoryInfo` is a phone sold with 8 GB (7,600 MB in total, about 4,600 less this process' Java heap available, threshold
   216 MB, never `lowMemory`), not the host's memory: an app on a 64 GB Mac would size its caches for it. A named device has its own
   (`galaxy-s25`: 12 GB, and `advertisedMem` with it; device-profiles.md). The

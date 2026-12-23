@@ -644,7 +644,8 @@ with several APKs.
   from file names (bundletool's `splits/base-master.apk` and `base-de.apk`, APKPure's `<package>.apk` and
   `config.de.apk`, APKMirror's `base.apk` and `split_config.de.apk`, SAI's): the one APK with no split name is the
   base, every other must name the same package and a split of its own, or the launch stops with exit 2 and the reason.
-  `config.<abi>` splits for another ABI (`config.x86_64` on a Mac) are left out, as Play leaves them out; every
+  `config.<abi>` splits for another ABI (`config.x86_64` on a Mac) are left out, as Play leaves them out (a set that has
+  no other native libraries is told of at launch: `ElfLoader.noteOtherAbis`, native.md); every
   language and density split is kept, so `locale` and `device` changes at run time find their resources (Play
   installs the device's own and fetches the rest on a change). bundletool's `.apks` may hold several variants (the test
   app's: `base-master.apk` for SDK 26-28, `base-master_2.apk` for 29+): its `toc.pb` is read with a bare protobuf
@@ -673,8 +674,8 @@ with several APKs.
 - Checked: `testapks/split-fixture` (`scripts/split-fixture-check.sh`): `.apks`, the same with a `toc.pb` of four
   variants (standalone at 21, the base alone at 26, the set at 29, another at 40), `.xapk`, `.apkm` and a folder each
   reach their first frame with `greeting=Hallo density=xhdpi native=42 feature=feature-ok` and four split names, warm
-  and cold; the base alone ends with exit 10; `adb install-multiple` of the running set gives Success, of a changed
-  split a Failure. The test app's debug bundle split by bundletool 1.18.1 (`build-apks`, 93 APKs, two variants): 82
+  and cold; the base alone ends with exit 10, and so does the set without this machine's ABI split, which names the ABI
+  it has; `adb install-multiple` of the running set gives Success, of a changed split a Failure. The test app's debug bundle split by bundletool 1.18.1 (`build-apks`, 93 APKs, two variants): 82
   splits chosen, three ABIs left out, first frame and a `locale de-DE` change. Before this an archive was read as an
   APK and failed (no `AndroidManifest.xml`).
 - Not done: components a feature split's own manifest declares (AGP merges a dynamic feature's into the base's, so

@@ -533,6 +533,7 @@ static AMallinfo s_mallinfo(void) {
   malloc_statistics_t m = {0};
   malloc_zone_statistics(NULL, &m);  // of all zones
   size_t mapped = m.size_allocated, used = m.size_in_use;
+  if (mapped < used) mapped = used;  // macOS 15's zones do not count all they mapped
 #endif
   size_t unused = mapped > used ? mapped - used : 0;
   return (AMallinfo){.hblkhd = mapped, .usmblks = mapped, .fsmblks = unused, .uordblks = used, .fordblks = unused};

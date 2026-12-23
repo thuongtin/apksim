@@ -75,6 +75,7 @@ public class ShadowSimPackageParser {
       pkg.applicationInfo.nativeLibraryDir = dir;
       pkg.applicationInfo.nativeLibraryRootDir = dir;
       if (ElfLoader.hasLibraries()) pkg.applicationInfo.primaryCpuAbi = HostOs.apkAbi();
+      else ElfLoader.noteOtherAbis();
     } catch (java.io.IOException e) {
       System.err.println("[apksim] native libraries not extracted: " + e);
     }

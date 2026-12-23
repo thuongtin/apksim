@@ -676,8 +676,8 @@ adler32_combine64	z	missing	host-same	arm64: not in the NDK's headers; x86_64: n
 adler32_z	z	host-same	host-same
 alarm	c	host-differs	host-differs		the timer's signal would end the process: the app's handler is never installed
 aligned_alloc	c	host-same	host-same
-alphasort	c	host-differs	host-same	mac: dirent is 280 bytes against 1048	Mac: dirent is another struct (readdir is a shim)
-alphasort64	c	missing	host-same
+alphasort	c	shim	host-same	mac: dirent is 280 bytes against 1048
+alphasort64	c	shim	host-same
 android_crash_detail_register	c	missing	missing
 android_crash_detail_replace_data	c	missing	missing
 android_crash_detail_replace_name	c	missing	missing
@@ -2503,9 +2503,9 @@ random	c	host-same	host-same
 read	c	shim	host-same
 readahead	c	missing	host-same
 readdir	c	shim	host-same
-readdir64	c	missing	host-same
-readdir64_r	c	missing	host-same
-readdir_r	c	host-differs	host-same	mac: dirent is 280 bytes against 1048	Mac: dirent is another struct (readdir is a shim)
+readdir64	c	shim	host-same
+readdir64_r	c	shim	host-same
+readdir_r	c	shim	host-same	mac: dirent is 280 bytes against 1048
 readlink	c	host-same	host-same	mac: AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: takes none of the AT_* constants
 readlinkat	c	shim	host-same
 readv	c	host-same	host-same
@@ -2555,10 +2555,10 @@ scalblnl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEE
 scalbn	m	host-same	host-same
 scalbnf	m	host-same	host-same
 scalbnl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int) against long double (long double, int) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-scandir	c	host-differs	host-same	mac: dirent is 280 bytes against 1048	Mac: dirent is another struct (readdir is a shim)
-scandir64	c	missing	host-same
-scandirat	c	missing	host-same
-scandirat64	c	missing	host-same
+scandir	c	shim	host-same	mac: dirent is 280 bytes against 1048
+scandir64	c	shim	host-same
+scandirat	c	shim	host-same
+scandirat64	c	shim	host-same
 scanf	c	shim	shim
 sched_get_priority_max	c	shim	host-same
 sched_get_priority_min	c	shim	host-same

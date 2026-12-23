@@ -1335,6 +1335,60 @@ static ADirent *s_readdir(DIR *d) {
   strlcpy(t_dirent.d_name, e->d_name, sizeof t_dirent.d_name);
   return &t_dirent;
 }
+static int s_readdir_r(DIR *d, ADirent *into, ADirent **result) {
+  int before = errno;
+  errno = 0;
+  ADirent *e = s_readdir(d);
+  int why = errno;
+  errno = before;
+  if (e) *into = *e;
+  *result = e ? into : NULL;
+  return e ? 0 : d2a_errno(why);
+}
+// The caller frees each entry and the list, so each is an allocation of its own.
+static int scan(DIR *d, ADirent ***out, int (*keep)(const ADirent *), int (*order)(const ADirent **, const ADirent **)) {
+  if (!d) {
+    set_errno(errno);
+    return -1;
+  }
+  ADirent **list = NULL;
+  size_t n = 0, room = 0;
+  for (ADirent *e; (e = s_readdir(d));) {
+    ADirent one = *e;  // keep may read a folder itself
+    if (keep && !keep(&one)) continue;
+    if (n == room) {
+      ADirent **more = realloc(list, (room = room ? 2 * room : 32) * sizeof *list);
+      if (!more) goto none;
+      list = more;
+    }
+    if (!(list[n] = malloc(sizeof one))) goto none;
+    *list[n++] = one;
+  }
+  closedir(d);
+  if (n && order) qsort(list, n, sizeof *list, (int (*)(const void *, const void *))order);
+  *out = list;
+  return (int)n;
+none:
+  while (n) free(list[--n]);
+  free(list);
+  closedir(d);
+  set_errno(ENOMEM);
+  return -1;
+}
+static int s_scandir(const char *path, ADirent ***out, int (*keep)(const ADirent *), int (*order)(const ADirent **, const ADirent **)) {
+  return scan(opendir(path), out, keep, order);
+}
+static int s_scandirat(int in, const char *path, ADirent ***out, int (*keep)(const ADirent *), int (*order)(const ADirent **, const ADirent **)) {
+  int fd = openat(in == -100 ? AT_FDCWD : in, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  DIR *d = fd < 0 ? NULL : fdopendir(fd);
+  if (fd >= 0 && !d) {
+    int why = errno;
+    close(fd);
+    errno = why;
+  }
+  return scan(d, out, keep, order);
+}
+static int s_alphasort(const ADirent **a, const ADirent **b) { return strcmp((*a)->d_name, (*b)->d_name); }  // bionic's strcoll
 
 static FILE *a_stdin, *a_stdout, *a_stderr;
 static size_t s_fwrite(const void *p, size_t a, size_t b, FILE *f) { return fwrite(p, a, b, bionic_file(f)); }
@@ -1965,7 +2019,9 @@ static const Entry table[] = {
     E("funopen64", funopen),  // its offsets are 64-bit in both names, as funopen's are here
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("fstatat64", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
     E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
-    E("readdir", s_readdir), E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
+    E("readdir", s_readdir), E("readdir64", s_readdir), E("readdir_r", s_readdir_r), E("readdir64_r", s_readdir_r),
+    E("scandir", s_scandir), E("scandir64", s_scandir), E("scandirat", s_scandirat), E("scandirat64", s_scandirat), E("alphasort", s_alphasort), E("alphasort64", s_alphasort),
+    E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
     E("mmap", s_mmap), E("mmap64", s_mmap), E("mprotect", s_mprotect), E("mremap", s_mremap), E("madvise", s_madvise), E("mincore", s_mincore), E("sysconf", s_sysconf), E("get_nprocs", s_get_nprocs), E("get_nprocs_conf", s_get_nprocs_conf), E("get_phys_pages", s_get_phys_pages), E("get_avphys_pages", s_get_avphys_pages), E("getauxval", s_getauxval),
     E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("clock_nanosleep", s_clock_nanosleep), E("renameat2", s_renameat2),
     E("syscall", s_syscall), E("prctl", s_prctl),

@@ -724,6 +724,9 @@ class NativeLoaderTest {
     assertEquals("ok", libc("deviceFiles"))
   }
 
+  // scandir, alphasort and readdir_r were missing on the Mac, whose struct dirent is another: a font folder was empty.
+  @Test fun foldersAreListedWithAndroidsEntries() = assertEquals("ok", libc("folderLists"))
+
   // __pread64_chk (a debug Flutter engine's), __sendto_chk and the like, and ppoll.
   @Test fun fortifiedCallsAreThere() =
     assertEquals("ok", FortifyFixture.check(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.path))

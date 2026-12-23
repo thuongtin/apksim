@@ -4,8 +4,9 @@
 # layout) is repacked with a bundletool table of contents of several variants, as an .xapk (APKPure's: the APKs at the top with a manifest.json), an .apkm (APKMirror's:
 # base.apk and split_*.apk with an info.json) and a folder of APKs, and each is launched headless, --locale de-DE on
 # the phone (xhdpi), to its first frame: a split not seen fails the fixture (exit 10). The base APK alone must fail,
-# so the check cannot pass without the splits. With adb on the PATH (not in the image), `adb install-multiple` of the
-# running set succeeds and of another build is refused. docs/internals/translator-and-caches.md "Split APKs".
+# so the check cannot pass without the splits, and the set without this machine's ABI split must say whose libraries it
+# has. With adb on the PATH (not in the image), `adb install-multiple` of the running set succeeds and of another build is
+# refused. docs/internals/translator-and-caches.md "Split APKs".
 #   scripts/split-fixture-check.sh                     the Mac (a built checkout)
 #   APKSIM="docker run ... -v DIR:/work IMAGE" OUTDIR=DIR scripts/split-fixture-check.sh   the Linux image
 set -euo pipefail
@@ -100,6 +101,17 @@ elif ! grep -q -E "UnsatisfiedLinkError|splitfixture:" "$OUT/base-only.log"; the
   echo "FAIL the base APK alone failed (exit $code) for another reason than its missing splits:"; tail -5 "$OUT/base-only.log"; fail=1
 else
   echo "ok   the base APK alone fails (exit $code), as it must without its splits"
+fi
+# The set without this machine's ABI split: the launch must say whose libraries the app has (ElfLoader.noteOtherAbis).
+other="$(sed -n 's/.*left out for another ABI: config\.\([a-z0-9_]*\).*/\1/p' "$OUT/split-fixture.apks.log" | head -1)"
+case "$other" in x86_64) own=arm64_v8a other_abi=x86_64 ;; *) own=x86_64 other_abi=arm64-v8a ;; esac
+cp -R "$OUT/split-dir" "$OUT/split-other-abi" && rm "$OUT/split-other-abi/split_config.$own.apk"
+code=0; launch other-abi split-other-abi || code=$?
+if [[ "$code" == 10 ]] && grep -q "\[apksim\] this app's native libraries are for $other_abi only and " "$OUT/other-abi.log" \
+    && grep -q "\[apksim\] exit 10: .*its native libraries are for $other_abi only" "$OUT/other-abi.log"; then
+  echo "ok   a set with only the $other_abi libraries says so (exit $code)"
+else
+  echo "FAIL a set with only the $other_abi libraries (exit $code) did not say so:"; show_failure "$OUT/other-abi.log"; fail=1
 fi
 if [[ -z "${APKSIM:-}" ]] && command -v adb > /dev/null; then
   port=$((7700 + RANDOM % 200)); ctl=$((port + 200))

@@ -69,6 +69,57 @@ final class ElfLoader {
     }
   }
 
+  /**
+   * The ABIs the app has libraries for when this machine's is none of them ("armeabi-v7a"), else "". Android refuses to
+   * install such an app; here it starts, as much of one can run without its libraries, and fails where it loads one.
+   */
+  static volatile String otherAbis = "";
+
+  /** In the library folder of an app without libraries for this machine's ABI: the ABIs it has some for, or nothing. */
+  private static final String OTHER_ABIS = ".other-abis";
+
+  /** For an app without libraries for this machine's ABI: whether it has others, said once, before it fails over one. */
+  static void noteOtherAbis() throws IOException {
+    Path note = libraryDir().resolve(OTHER_ABIS);
+    String abis;
+    if (Files.exists(note)) {
+      abis = Files.readString(note);
+    } else {  // the app's first launch: its APKs are read once
+      abis = String.join(", ", abis());
+      Path tmp = note.resolveSibling(OTHER_ABIS + Storage.tmpTag());
+      try {
+        Files.writeString(tmp, abis);
+        Files.move(tmp, note, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (IOException e) {
+        // A cache this process may not write (beam's sandbox): the next launch reads the APKs again.
+      }
+    }
+    if (abis.isEmpty() || abis.equals(otherAbis)) return;
+    otherAbis = abis;
+    if (Boolean.getBoolean("apksim.quiet")) return;
+    String own = HostOs.apkAbi();
+    System.err.println("[apksim] this app's native libraries are for " + abis + " only and " + own + " is what runs here, so none"
+        + " of them loads (Android refuses to install such an app on an " + own + " device: INSTALL_FAILED_NO_MATCHING_ABIS)."
+        + " Use its " + own + " or universal build.");
+  }
+
+  /** The ABIs the app has libraries for: its APKs' lib/ folders, and the ABI splits this machine's launch leaves out. */
+  private static java.util.Set<String> abis() throws IOException {
+    java.util.Set<String> abis = new java.util.TreeSet<>();
+    java.util.List<Path> apks = new java.util.ArrayList<>(Splits.splitPaths());
+    apks.add(Path.of(System.getProperty("apksim.apk")));
+    for (Path apk : apks) {
+      try (ZipFile zip = new ZipFile(apk.toFile())) {
+        zip.stream().map(ZipEntry::getName).filter(n -> n.startsWith("lib/") && n.endsWith(".so") && n.indexOf('/', 4) > 0)
+            .forEach(n -> abis.add(n.substring(4, n.indexOf('/', 4))));
+      }
+    }
+    Splits.Apks set = Splits.current();
+    if (set != null) for (String split : set.leftOut()) abis.add(split.substring("config.".length()).replace("_v", "-v"));
+    abis.remove(HostOs.apkAbi());  // in a folder below its own, where no loader looks
+    return abis;
+  }
+
   private static final String EXTRACTED = ".extracted";
   private static boolean reextracted;
 
@@ -82,6 +133,11 @@ final class ElfLoader {
     Path tmp = dir.resolve(EXTRACTED + Storage.tmpTag());
     Files.writeString(tmp, "");
     Files.move(tmp, dir.resolve(EXTRACTED), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+  }
+
+  /** libelfloader without a library of the app's: what else it has (native/fileobserver.c). */
+  static void loadShim() throws IOException {
+    extracted();
   }
 
   private static synchronized Path extracted() throws IOException {
