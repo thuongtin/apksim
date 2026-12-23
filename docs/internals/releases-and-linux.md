@@ -17,8 +17,22 @@ names: six of the seven Noto Sans CJK weights and some Latin families are never 
 `work/jre` (`work/jdk.path`), `work/testapp.sha256`, and `work/release` (the version). The test app is not in it
 (`dist/apksim-testapp-VERSION.apk` beside it, a release file of its own): the first `train.sh` of an install downloads
 it into `STATE/testapp-VERSION.apk` (`APKSIM_DOWNLOAD_URL` for a mirror or `file://` folder) and checks it against
-that hash; offline, training fails with a line saying so and writes the reason to `STATE/train.failed` (so does a failed stage of a background training): a launch tries again at most once an hour (the launcher passes `--background`), `apksim --train` at once. Until one succeeds each launch says that it is slower, and that reason. A training that succeeds removes the test apps other releases downloaded.
-`APKSIM_PACKAGE_DIR_ONLY=1` writes the folder instead of the tarball, to put inside another app or for the startup gate. Nothing is published for such a build and the download would get 404, so the folder has the test app, as `work/testapp.apk`; training checks it against the same hash and, when it is another file, goes on to the download.
+that hash; offline, training fails with a line saying so.
+What a failed training leaves is `STATE/train.failed`: the reason, the install's folder, its release, and `given` when
+the APK was passed by hand. A training writes "the last training did not finish" there as soon as it has `train.pid`,
+replaces it when it knows better, and removes the file once `app.aot` and its stamps are in place, so one that is
+killed or meets a full disk leaves a reason too. A disk so full that not even this line fits ends it at once, with
+whatever reason was there before. Until one succeeds each launch says that it is slower, and the reason; not while a
+training runs (`train.pid`). A launch tries again at most once an hour (the launcher passes `--background`), `apksim
+--train` at once, and a failure on an APK passed by hand holds nothing back. A reason of another folder or release, or
+older than `work/apksim.jar`, is of no concern to this install and is ignored, as is the empty file older releases
+left. A failed stage's output is moved to `STATE/train-failed.log`, which the next training does not write over.
+Beside a test app it downloaded, training keeps `testapp-VERSION.apk.installs`: the file's hash and the folders of the
+installs that use it. A training that succeeds removes a downloaded one whose installs are all gone or at another
+release; any other `testapp-*.apk` in `STATE` stays (one put there by hand, one changed since, those releases before
+this record fetched, one of an install on a disk that is not connected). A file with the wrong hash where the test app
+goes is renamed, not removed, unless training downloaded it.
+`APKSIM_PACKAGE_DIR_ONLY=1` writes the folder instead of the tarball, to put inside another app or for the startup gate. Nothing is published for such a build and the download would get 404, so the folder has the test app, as `work/testapp.apk`; training checks it against the same hash and, when it is another file, goes on to the download. An install whose `work/testapp.sha256` is missing or empty trains on nothing but an APK passed by hand.
 The trimming above took an installed release from 471 MB to ~312 MB (0.32.0 against this
 change, measured locally). `work/release` makes the launcher keep its state (`STATE`: AOT cache,
 `cache/`, `tmp/`, screenshots, autofill) in `~/Library/Application Support/apksim` (Linux: `$XDG_STATE_HOME/apksim`, else `~/.local/state/apksim`; `~/.apksim` before 0.99.0, moved once by `scripts/migrate-state.sh`: launch.md "State folders") rather than `work/` (`APKSIM_HOME` overrides either way;

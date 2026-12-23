@@ -251,26 +251,29 @@ build_base_cp() {
 # ahead without it. A source checkout builds it with scripts/train.sh. APKSIM_NO_TRAIN: never, for a state folder that is
 # deleted after the run (maestro.py); APKSIM_NOCACHE would also leave the sandbox off.
 start_training() {
-  local train_pid="" why="" how=""
+  local pid="" why="" root="" release="" now="" how=""
   [[ -f "$ROOT/work/release" && "$OS" == Darwin && -z "${APKSIM_NOCACHE:-}${APKSIM_NO_TRAIN:-}" ]] || return 0
+  # In this order: a training writes its pid before a reason and the cache before it removes both, so a reason read here
+  # is of a training that ended when no pid and no cache are found after it.
+  { { read -r why; read -r root; read -r release; } < "$STATE/train.failed"; } 2>/dev/null || true
+  { read -r pid < "$STATE/train.pid"; } 2>/dev/null || true
+  [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null || return 0
   read_aot_root
   [[ "$AOT_ROOT" != "$ROOT" ]] || return 0
-  { read -r train_pid < "$STATE/train.pid"; } 2>/dev/null || true
-  if [[ -z "$train_pid" ]] || ! kill -0 "$train_pid" 2>/dev/null; then
-    mkdir -p "$STATE"
-    # After a failed training (offline, or a stage that failed) train.sh tries again at most once an hour. Until one
-    # succeeds every launch is slower and takes more memory, so each says so, with the reason train.failed holds.
-    if [[ -f "$STATE/train.failed" ]]; then
-      { read -r why < "$STATE/train.failed"; } 2>/dev/null || true
-      echo "[apksim] launches are slower than they could be: building the startup cache failed (${why:-see $STATE/train.log});" \
-        "apksim --train APP.apk builds it on any APK you trust" >&2
-    else
-      [[ -f "$ROOT/work/testapp.apk" ]] || how=", downloading the 22 MB test app it trains on"
-      echo "[apksim] building the startup cache in the background (once, 1-2 minutes$how); launches are faster after that" >&2
-    fi
-    [[ -L "$STATE/train.log" ]] && rm -f "$STATE/train.log"  # a link an app planted would be written through
-    "$CLIENT" detach "$STATE/train.log" "$ROOT/scripts/train.sh" --headless --background
+  mkdir -p "$STATE"
+  # After a failed training (offline, a full disk, killed) train.sh tries again at most once an hour. Until one succeeds
+  # every launch is slower and takes more memory, so each says so, with the reason train.failed holds (its lines:
+  # train.sh). One of another install, or of an older build of this one, says nothing about the training started here.
+  read -r now < "$ROOT/work/release" || true
+  if [[ -n "$why" && "$root" == "$ROOT" && "$release" == "$now" && ! "$ROOT/work/apksim.jar" -nt "$STATE/train.failed" ]]; then
+    echo "[apksim] launches are slower than they could be: building the startup cache failed ($why);" \
+      "apksim --train APP.apk builds it on any APK you trust" >&2
+  else
+    [[ -f "$ROOT/work/testapp.apk" ]] || how=", downloading the 22 MB test app it trains on"
+    echo "[apksim] building the startup cache in the background (once, 1-2 minutes$how); launches are faster after that" >&2
   fi
+  [[ -L "$STATE/train.log" ]] && rm -f "$STATE/train.log"  # a link an app planted would be written through
+  "$CLIENT" detach "$STATE/train.log" "$ROOT/scripts/train.sh" --headless --background
 }
 # The droidsim engine (--engine, docs/droidsim-engine.md) runs one app in a plain launch, nothing else.
 refuse_engine() {

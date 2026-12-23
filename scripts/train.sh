@@ -21,53 +21,79 @@ elif [[ -f "$ROOT/work/release" ]]; then
   else STATE="${XDG_STATE_HOME:-$HOME/.local/state}/apksim"; fi
 else STATE="$ROOT/work"; fi
 mkdir -p "$STATE"
-# A failed training (the test app download, or a stage) is tried again from a launch at most once an hour; apksim --train always.
-# train.failed holds why, for the launches until then to say (start_training in the launcher): each of them starts
-# train.log over, so the first one's messages are gone from it.
-if [[ -n "$BACKGROUND" && -n "$(find "$STATE/train.failed" -mmin -60 2>/dev/null)" ]]; then
-  echo "train.sh: the training failed less than an hour ago ($(cat "$STATE/train.failed" 2>/dev/null || true)); not trying again yet (apksim --train does)" >&2
+# The version of an installed release (work/release), "" in a checkout.
+INSTALLED=""; RELEASE=""
+if [[ -f "$ROOT/work/release" ]]; then INSTALLED=1; read -r RELEASE < "$ROOT/work/release" || true; fi
+GIVEN=""; [[ $# -eq 0 ]] || GIVEN=given
+# A file's hash, "" when it cannot be read.
+sha256() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1; }
+# put FILE LINE...: FILE with these lines, by rename: never through a link, and what was there stays when the disk is full.
+put() {
+  local to="$1"; shift
+  { printf '%s\n' "$@" > "$to.$$" && mv -f "$to.$$" "$to"; } 2>/dev/null || { rm -f "$to.$$"; return 1; }
+}
+# train.failed holds why the last training failed, for the launches until one succeeds to say (start_training in the
+# launcher; train.log is started over by each of them): the reason, then the install it is about (its folder and
+# release: a state folder outlives an upgrade, and installs share it), then `given` for a training on an APK that was
+# passed.
+failed() { put "$STATE/train.failed" "$1" "$ROOT" "$RELEASE" "$GIVEN"; }
+die() { echo "train.sh: $1" >&2; failed "$1" || true; exit 1; }
+training() { local pid=""; { read -r pid < "$STATE/train.pid"; } 2>/dev/null || true; [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; }
+# A failed training is tried again from a launch at most once an hour; apksim --train always. Not held back by a failure
+# of another install or an older build, nor by one on an APK that was passed, which this training is not on. The
+# training that is running has a reason in there too (below), so whether one is comes after reading it.
+held_back() {
+  local root="" release="" given=""
+  WHY=""
+  { { read -r WHY; read -r root; read -r release; read -r given; } < "$STATE/train.failed"; } 2>/dev/null || true
+  [[ -n "$WHY" && "$root" == "$ROOT" && "$release" == "$RELEASE" && -z "$given" ]] || return 1
+  [[ ! "$ROOT/work/apksim.jar" -nt "$STATE/train.failed" && -n "$(find "$STATE/train.failed" -mmin -60 2>/dev/null)" ]] || return 1
+  ! training
+}
+if [[ -n "$BACKGROUND" ]] && held_back; then
+  echo "train.sh: the training failed less than an hour ago ($WHY); not trying again yet (apksim --train does)" >&2
   exit 0
 fi
-failed() { printf '%s\n' "$1" > "$STATE/train.failed"; }
-sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
-# Default: the test app as built here, else the released one (scripts/setup.sh fetches it into a checkout; an
-# installed release downloads it below, once).
-APK="${1:-$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk}"
-# The hash of the release's test app (work/testapp.sha256), when this is an install that trains on that: no other file is
-# trained on, wherever it was found, because training runs it outside the sandbox.
-WANT=""
-[[ $# -eq 0 && ! -f "$APK" && -f "$ROOT/work/release" && -f "$ROOT/work/testapp.sha256" ]] && WANT="$(tr -d ' \n' < "$ROOT/work/testapp.sha256")"
-if [[ $# -eq 0 && ! -f "$APK" && -f "$ROOT/work/testapp.apk" ]]; then
-  if [[ -z "$WANT" || "$(sha256 "$ROOT/work/testapp.apk")" == "$WANT" ]]; then APK="$ROOT/work/testapp.apk"
-  else echo "train.sh: $ROOT/work/testapp.apk does not match the release's test app; not used" >&2; fi
-fi
-# A git worktree has no build outputs of its own: the test app the main checkout built or fetched does as well (the
-# cache holds the framework only).
-if [[ $# -eq 0 && ! -f "$APK" && ! -f "$ROOT/work/release" ]]; then
-  COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-  MAIN="${COMMON%/.git}"
-  if [[ -n "$COMMON" && "$MAIN" != "$COMMON" && "$MAIN" != "$ROOT" ]]; then
-    for f in "$MAIN/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk" "$MAIN/work/testapp.apk"; do
-      [[ -f "$f" ]] && { APK="$f"; break; }
-    done
+HOW="build the test app (./gradlew :app:assembleDebug in testapks/composeapp), run scripts/fetch-testapp.sh, or pass an APK: train.sh [--headless] APP.apk"
+# WANT: the hash of the release's test app (work/testapp.sha256), when this is an install that trains on that: no other
+# file is trained on, wherever it was found, because training runs it outside the sandbox.
+WANT=""; RELEASE_APK=""
+if [[ -n "$GIVEN" ]]; then
+  APK="$1"
+  # A wrong name is no failed training: the reason of an earlier one stays.
+  [[ -f "$APK" ]] || { echo "train.sh: no APK to train on: $APK does not exist" >&2; echo "train.sh: $HOW" >&2; exit 1; }
+elif [[ -n "$INSTALLED" ]]; then
+  WANT="$({ tr -d ' \n' < "$ROOT/work/testapp.sha256"; } 2>/dev/null || true)"
+  # Its own test app, when it has one (package-release.sh), else the one the first training downloads into STATE, once.
+  APK="$ROOT/work/testapp.apk"
+  if [[ -z "$WANT" || "$(sha256 "$APK")" != "$WANT" ]]; then
+    [[ ! -e "$APK" ]] || echo "train.sh: $APK does not match the release's test app; not used" >&2
+    RELEASE_APK="$STATE/testapp-$RELEASE.apk"; APK="$RELEASE_APK"
   fi
-fi
-RELEASE_APK=""
-if [[ -n "$WANT" && ! -f "$APK" ]]; then
-  VERSION="$(cat "$ROOT/work/release")"
-  RELEASE_APK="$STATE/testapp-$VERSION.apk"
-  APK="$RELEASE_APK"
+else
+  # A checkout: the test app as built here, else the released one (scripts/setup.sh fetches it).
+  APK="$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk"
+  [[ -f "$APK" || ! -f "$ROOT/work/testapp.apk" ]] || APK="$ROOT/work/testapp.apk"
+  # A git worktree has no build outputs of its own: the test app the main checkout built or fetched does as well (the
+  # cache holds the framework only).
+  if [[ ! -f "$APK" ]]; then
+    COMMON="$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    MAIN="${COMMON%/.git}"
+    if [[ -n "$COMMON" && "$MAIN" != "$COMMON" && "$MAIN" != "$ROOT" ]]; then
+      for f in "$MAIN/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk" "$MAIN/work/testapp.apk"; do
+        [[ -f "$f" ]] && { APK="$f"; break; }
+      done
+    fi
+  fi
 fi
 # Training runs its launches outside the sandbox (the record stage writes where an app may not), so nothing it reads
 # or writes may be a file an app could have put there: a link planted in STATE is removed before it is written through.
-for f in "$STATE/train.pid" "$STATE/train-record.log" "$STATE/train-create.log"; do [[ -L "$f" ]] && rm -f "$f"; done
+for f in "$STATE/train.pid" "$STATE"/train-{prewarm,record,create}.log; do [[ -L "$f" ]] && rm -f "$f"; done
+unwritable() { echo "train.sh: cannot write in $STATE; the startup cache is not built" >&2; exit 1; }
 # One training at a time per state folder: the launcher reads train.pid before starting one.
 if ! (set -C; echo $$ > "$STATE/train.pid") 2>/dev/null; then
-  OTHER="$(cat "$STATE/train.pid" 2>/dev/null || true)"
-  if [[ -n "$OTHER" ]] && kill -0 "$OTHER" 2>/dev/null; then
-    echo "train.sh: already training (pid $OTHER)" >&2; exit 1
-  fi
-  echo $$ > "$STATE/train.pid"
+  if training; then echo "train.sh: already training (pid $(cat "$STATE/train.pid" 2>/dev/null || true))" >&2; exit 1; fi
+  { echo $$ > "$STATE/train.pid"; } 2>/dev/null || unwritable
 fi
 # This trainer's own files, so that two trainers (a stale train.pid taken over by two launches at once) cannot
 # clobber or delete each other's output: each builds a whole cache and renames it into place. The pid file is
@@ -76,38 +102,47 @@ CONF="$STATE/app.aotconf.$$"
 NEW="$STATE/app.aot.new.$$"
 REL="$STATE/app.aot.release.$$"
 DL="$STATE/testapp.download.$$"
-trap 'rm -f "$CONF" "$NEW" "$REL" "$DL"; [[ "$(cat "$STATE/train.pid" 2>/dev/null)" == "$$" ]] && rm -f "$STATE/train.pid"; true' EXIT
+trap 'rm -f "$CONF" "$NEW" "$REL" "$DL" "$STATE"/{app.aot.root,train.failed}.$$; [[ "$(cat "$STATE/train.pid" 2>/dev/null)" == "$$" ]] && rm -f "$STATE/train.pid"; true' EXIT
+# From here until the cache is in place this is the reason, whatever ends the training on the way (killed, a full disk,
+# the Mac going down); one that knows better replaces it. After train.pid, which says that the training is still running.
+# Where not even this can be written, a cache cannot be either.
+failed "the last training did not finish" || unwritable
+[[ -z "$INSTALLED" || -n "$GIVEN" || -n "$WANT" ]] || die "this install does not say which test app it trains on: $ROOT/work/testapp.sha256 is missing or empty"
 # A published release does not ship the test app (22 MB of its download): the first training fetches it from the
 # release, checked against the hash the release carries (work/testapp.sha256), and keeps it in STATE. A package folder
 # made to go into another app has it (package-release.sh), because nothing is published for that build to fetch.
 # APKSIM_DOWNLOAD_URL points at a mirror or a local folder (file://), as for install.sh.
 # A kept one is checked too, each time: training runs it outside the sandbox, so one an app replaced is fetched again.
-if [[ -n "$RELEASE_APK" && -f "$RELEASE_APK" && "$(sha256 "$RELEASE_APK")" != "$WANT" ]]; then
-  echo "train.sh: $RELEASE_APK does not match the release's test app; fetching it again" >&2
-  rm -f "$RELEASE_APK"
-fi
-if [[ -n "$RELEASE_APK" && ! -f "$RELEASE_APK" ]]; then
-  URL="${APKSIM_DOWNLOAD_URL:-https://github.com/aglose/apksim/releases/download/v$VERSION}/apksim-testapp-$VERSION.apk"
+# FILE.installs, beside a downloaded one, has its hash and the folders of the installs that train on it: what is not
+# recorded there (a file of the user's, one an older apksim fetched) is never removed, here or at the end.
+downloaded() { local sum=""; { read -r sum < "$1.installs"; } 2>/dev/null || true; [[ -n "$sum" && "$(sha256 "$1")" == "$sum" ]]; }
+if [[ -n "$RELEASE_APK" && "$(sha256 "$RELEASE_APK")" == "$WANT" ]]; then
+  if downloaded "$RELEASE_APK" && ! grep -qxF -- "$ROOT" "$RELEASE_APK.installs"; then
+    put "$RELEASE_APK.installs" "$(cat "$RELEASE_APK.installs")" "$ROOT" || true
+  fi
+elif [[ -n "$RELEASE_APK" ]]; then
+  [[ ! -e "$RELEASE_APK" ]] || echo "train.sh: $RELEASE_APK does not match the release's test app; fetching it again" >&2
+  URL="${APKSIM_DOWNLOAD_URL:-https://github.com/aglose/apksim/releases/download/v$RELEASE}/apksim-testapp-$RELEASE.apk"
   echo "train.sh: downloading the test app the startup cache is trained on (once): $URL" >&2
   if ! curl -fsSL --connect-timeout 10 --max-time 600 -o "$DL" "$URL"; then
     echo "train.sh: could not download the test app; the startup cache is not built. apksim works without it." >&2
     echo "train.sh: a launch tries again in an hour, or run apksim --train (apksim --train APP.apk trains offline on any APK)" >&2
-    failed "could not download $URL"; exit 1
+    failed "could not download $URL" || true; exit 1
   fi
   GOT="$(sha256 "$DL")"
   if [[ "$GOT" != "$WANT" ]]; then
     echo "train.sh: checksum mismatch for the downloaded test app (got $GOT, expected $WANT); not used" >&2
-    failed "checksum mismatch for $URL"; exit 1
+    failed "checksum mismatch for $URL" || true; exit 1
   fi
-  mv -f "$DL" "$RELEASE_APK"
+  if [[ -e "$RELEASE_APK" ]] && ! downloaded "$RELEASE_APK"; then
+    ASIDE="$RELEASE_APK.$(date +%Y%m%d%H%M%S).$$"
+    mv "$RELEASE_APK" "$ASIDE" || die "could not move $RELEASE_APK, which is not the release's test app"
+    echo "train.sh: what was in its place is now $ASIDE" >&2
+  fi
+  mv -f "$DL" "$RELEASE_APK" || die "could not put the test app in $STATE"
+  put "$RELEASE_APK.installs" "$WANT" "$ROOT" || true
 fi
-if [[ ! -f "$APK" ]]; then
-  echo "train.sh: no APK to train on: $APK does not exist" >&2
-  [[ -n "$BACKGROUND" ]] && failed "no APK to train on: $APK does not exist"
-  echo "train.sh: build the test app (./gradlew :app:assembleDebug in testapks/composeapp), run scripts/fetch-testapp.sh, or pass an APK: train.sh [--headless] APP.apk" >&2
-  exit 1
-fi
-rm -f "$STATE/train.failed"
+if [[ ! -f "$APK" ]]; then echo "train.sh: $HOW" >&2; die "no APK to train on: $APK does not exist"; fi
 # On macOS the stages run in a folder of their own in the home folder, which apps' sandboxes may not write (they may
 # write STATE): its own copy of the APK (checked again, for a release), and a class cache, extracted libraries and
 # resource table made fresh, not ones an app could have planted in STATE/cache. Its class cache and resource table go
@@ -117,25 +152,21 @@ TS="$STATE"
 if [[ "$(uname -s)" == Darwin ]]; then
   # A training killed outright (SIGKILL, power loss) leaves its folder: those over a day old go.
   find "$HOME" -maxdepth 1 -type d -name '.apksim-train.??????' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
-  TS="$(mktemp -d "$HOME/.apksim-train.XXXXXX")"
-  trap 'rm -f "$CONF" "$NEW" "$REL" "$DL" "$STATE/app.aot.new.$$" "$STATE/app.aot.root.$$"; rm -rf "$TS"; [[ "$(cat "$STATE/train.pid" 2>/dev/null)" == "$$" ]] && rm -f "$STATE/train.pid"; true' EXIT
-  cp "$APK" "$TS/train.apk"; APK="$TS/train.apk"
-  if [[ -n "$WANT" && "$(sha256 "$APK")" != "$WANT" ]]; then
-    echo "train.sh: the test app changed while training started; not used" >&2
-    [[ -n "$BACKGROUND" ]] && failed "the test app changed while training started"
-    exit 1
-  fi
+  TS="$(mktemp -d "$HOME/.apksim-train.XXXXXX")" || die "could not make a folder to train in, in $HOME"
+  trap 'rm -f "$CONF" "$NEW" "$REL" "$DL" "$STATE"/{app.aot.new,app.aot.root,train.failed}.$$; rm -rf "$TS"; [[ "$(cat "$STATE/train.pid" 2>/dev/null)" == "$$" ]] && rm -f "$STATE/train.pid"; true' EXIT
+  cp "$APK" "$TS/train.apk" || die "could not copy $APK into $HOME"
+  APK="$TS/train.apk"
+  [[ -z "$WANT" || "$(sha256 "$APK")" == "$WANT" ]] || die "the test app changed while training started; not used"
   CONF="$TS/app.aotconf"; NEW="$TS/app.aot.new"
 fi
-# Each stage keeps its output, and a failure says which stage and where to look, rather than ending silently.
+# Each stage keeps its output, and a failure says which stage and where to look, rather than ending silently. That
+# output goes to a name of its own: the next training starts the stages' logs over, right after a launch named one.
 stage() {
-  local name="$1"; shift
-  if ! APKSIM_NOCACHE=1 APKSIM_HOME="$TS" "$ROOT/apksim" "$@" > "$STATE/train-$name.log" 2>&1 || [[ "$name" == create && ! -s "$NEW" ]]; then
-    echo "train.sh: the $name stage failed; see $STATE/train-$name.log" >&2
-    # Not started again beside every launch: a launch tries again in an hour (apksim --train at once).
-    [[ -n "$BACKGROUND" ]] && failed "the $name stage failed, see $STATE/train-$name.log"
-    tail -5 "$STATE/train-$name.log" >&2
-    exit 1
+  local name="$1" log="$STATE/train-$1.log" kept="$STATE/train-failed.log"; shift
+  if ! APKSIM_NOCACHE=1 APKSIM_HOME="$TS" "$ROOT/apksim" "$@" > "$log" 2>&1 || [[ "$name" == create && ! -s "$NEW" ]]; then
+    if mv -f "$log" "$kept" 2>/dev/null; then log="$kept"; fi
+    tail -5 "$log" >&2 || true
+    die "the $name stage failed, see $log"
   fi
 }
 # Where launches map the cache (the launcher's -XX:ArchiveRelocationMode=0: mapped there, its pages need no rewriting
@@ -162,7 +193,8 @@ stage create --jvm -XX:AOTMode=create --jvm "-XX:AOTConfiguration=$CONF" --jvm "
 # Into place by rename, so running instances keep the cache they mapped; the root last, as launches check it. From the
 # private folder, a copy beside it first (another volume than the home folder is possible with APKSIM_HOME).
 if [[ "$TS" != "$STATE" ]]; then
-  cp "$NEW" "$STATE/app.aot.new.$$" || { echo "train.sh: could not copy the startup cache into $STATE" >&2; exit 1; }
+  # (A partial copy goes first: on a full disk it is what leaves no room for the reason.)
+  cp "$NEW" "$STATE/app.aot.new.$$" || { rm -f "$STATE/app.aot.new.$$"; die "could not copy the startup cache into $STATE"; }
   NEW="$STATE/app.aot.new.$$"
   # The test app's translated classes and the framework's resource table, so its next launch is warm, as before. Only
   # files STATE lacks (both are named by what they hold), each by rename: a running instance maps the table, and a
@@ -176,18 +208,35 @@ if [[ "$TS" != "$STATE" ]]; then
     done || true
   fi
 fi
-mv -f "$NEW" "$STATE/app.aot"
+PLACE="could not put the startup cache in $STATE"
+mv -f "$NEW" "$STATE/app.aot" || die "$PLACE"
 # An installed release's cache is for that release too (the launcher compares app.aot.release with work/release).
 # Written through a temp file rather than `cp`: work/release in a read-only install (Homebrew) is 0444, so a copied
 # stamp would be read-only and the next training would fail to overwrite it.
-if [[ -f "$ROOT/work/release" ]]; then cat "$ROOT/work/release" > "$REL"; else : > "$REL"; fi
-mv -f "$REL" "$STATE/app.aot.release"
-printf '%s' "$ROOT" > "$STATE/app.aot.root.$$" && mv -f "$STATE/app.aot.root.$$" "$STATE/app.aot.root"
+if [[ -n "$INSTALLED" ]]; then cat "$ROOT/work/release" > "$REL" || die "$PLACE"; else : > "$REL" || die "$PLACE"; fi
+mv -f "$REL" "$STATE/app.aot.release" || die "$PLACE"
+{ printf '%s' "$ROOT" > "$STATE/app.aot.root.$$" && mv -f "$STATE/app.aot.root.$$" "$STATE/app.aot.root"; } || die "$PLACE"
+rm -f "$STATE/train.failed"
 ls -la "$STATE/app.aot"
-# The test apps older releases downloaded are of no more use: each upgrade left one here (22 MB).
-if [[ -f "$ROOT/work/release" ]]; then
-  for old in "$STATE"/testapp-*.apk; do
-    [[ ! -e "$old" || "$old" == "$STATE/testapp-$(cat "$ROOT/work/release").apk" || "$old" -ef "$ORIG_APK" ]] || rm -f "$old"
+# The test apps older releases downloaded are of no more use (22 MB each, one left by each upgrade): one goes when it is
+# still the file that was downloaded and none of its installs is there at that version. An install on a disk that is not
+# connected may still be.
+in_use() {  # FILE
+  local version="${1##*/testapp-}" root="" sum="" now="" disk=""
+  version="${version%.apk}"
+  while IFS= read -r root; do
+    if [[ -z "$sum" ]]; then sum="$root"; continue; fi
+    disk="${root#/Volumes/}"
+    [[ "$root" != /Volumes/* || -d "/Volumes/${disk%%/*}" ]] || return 0
+    now=""; { read -r now < "$root/work/release"; } 2>/dev/null || true
+    [[ "$now" != "$version" ]] || return 0
+  done < "$1.installs"
+  return 1
+}
+if [[ -n "$INSTALLED" ]]; then
+  for f in "$STATE"/testapp-*.apk.installs; do
+    old="${f%.installs}"
+    if [[ -f "$f" && ! "$old" -ef "$ORIG_APK" ]] && ! in_use "$old" && { [[ ! -e "$old" ]] || downloaded "$old"; }; then rm -f "$old" "$f"; fi
   done
 fi
 # Build the per-APK Leyden AOT cache for the trained APK so its cold launches immediately map startup APK classes

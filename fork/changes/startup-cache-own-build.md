@@ -7,11 +7,21 @@
 - Behavior to keep:
   - A package folder (`APKSIM_PACKAGE_DIR_ONLY=1`) has the test app in `work/testapp.apk`, and its first launch builds the
     cache with no download. The tarball of a release has no test app, as before.
-  - An installed release trains without being given an APK only on a file with the hash in `work/testapp.sha256`.
-  - After a failed training, each launch says that the cache is missing and why, until one succeeds.
-  - A training that succeeds removes the test apps of other releases from the state folder.
+  - An installed release trains without being given an APK only on a file with the hash in `work/testapp.sha256`; on
+    nothing when that file is missing or empty.
+  - However a training ends without a cache (a failed download or stage, a full disk, killed, by hand or in the
+    background), `train.failed` has a reason, and each launch says it until a training succeeds, except while one runs.
+    Only when the disk has no room for that line is there none, or the one from before.
+  - A reason of another install, another release or an older build is ignored, and so is the empty file of older
+    releases: neither shown nor a reason to wait. One a training on an APK passed by hand left is shown but holds
+    nothing back.
+  - The reason never names a log that the next training writes over.
+  - A training that succeeds removes a test app from the state folder only when training downloaded it, it is unchanged,
+    and no install that used it is still at that release. Everything else there stays.
 - Not done: the manager does not show a failed training. A cache is never trained on the app being launched, because
-  training runs it outside the sandbox.
+  training runs it outside the sandbox. The test apps that releases before this one downloaded stay, because nothing
+  tells them from a file of the user's. A process that got the number in a killed training's `train.pid` keeps launches
+  from training until it ends, as before.
 - Touches:
   - Upstream files changed:
     - `apksim`: `start_training`
@@ -26,6 +36,7 @@
   ```
 
   By hand: package with `APKSIM_PACKAGE_DIR_ONLY=1`, launch from it with an empty `APKSIM_HOME` and no network, and
-  `app.aot` is there about a minute later.
+  `app.aot` is there about a minute later. Kill the training (`train.pid`) and launch again: the launch says that the
+  last training did not finish, and `apksim --train` builds the cache.
 - On upstream sync: keep.
 - Depends on: none.
