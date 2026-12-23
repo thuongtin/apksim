@@ -37,8 +37,9 @@ final class Store {
     private(set) var problem: String?
     /// The first list has come.
     private(set) var isReady = false
-    /// Instances that would not stop, with why. The window offers to end them by force.
-    var stuck: [String: String] = [:]
+    /// Instances that would not stop, with why. The window offers to end them by force, and each stays here until it has
+    /// been asked about or stops.
+    private(set) var stuck: [String: String] = [:]
     /// Bumped to put the insertion point in the search field.
     var focusSearch = 0
     @ObservationIgnored weak var undo: UndoManager?
@@ -654,6 +655,11 @@ final class Store {
             await reload(now)
             for (id, why) in failed where truth[id]?.state.isOpen == true { stuck[id] = why }
         }
+    }
+
+    /// The box about forcing these was answered, whatever the answer. Ones that got stuck since are still to be asked about.
+    func answered(_ question: Question) {
+        for i in question.going { stuck[i.id] = nil }
     }
 
     /// Asks for the rows a command has just changed, so its answer shows without waiting for the next event.

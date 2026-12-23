@@ -31,4 +31,23 @@ struct QuestionTests {
         #expect(asked.toBackUp(in: [try emulator("a", backup: 8), try emulator("n")]) == ["n"])
         #expect(asked.toBackUp(in: [try emulator("a"), try emulator("n")]) == ["a", "n"])
     }
+
+    @Test func oneThatGetsStuckWhileTheBoxIsOpenIsNotForced() throws {
+        let all = [try emulator("a", "running"), try emulator("b", "running"), try emulator("c", "running")]
+        let asked = Question.force(["a": "no answer", "b": "busy"], in: all)
+        #expect((asked.going.map(\.id), asked.reason) == (["a", "b"], "no answer"))
+        #expect(asked.toForce(["a": "no answer", "b": "busy", "c": "late"]) == ["a", "b"])
+        // Nor is one that has stopped by itself since.
+        #expect(asked.toForce(["b": "busy", "c": "late"]) == ["b"])
+        #expect(asked.toForce(["c": "late"]) == [])
+    }
+
+    @Test func itSaysWhenNothingIsLeftToDo() throws {
+        let asked = Question.delete(["a", "b"], in: [try emulator("a"), try emulator("b")])
+        var ran: [Set<String>] = [], said: [String] = []
+        asked.confirm(asked.toDelete(in: [try emulator("a", "running")]), { ran.append($0) }, say: { said.append($0) })
+        #expect((ran, said) == ([], ["Không làm gì: 2 instance đã thay đổi trong lúc hỏi"]))
+        asked.confirm(asked.toDelete(in: [try emulator("a")]), { ran.append($0) }, say: { said.append($0) })
+        #expect((ran, said.count) == ([["a"]], 1))
+    }
 }

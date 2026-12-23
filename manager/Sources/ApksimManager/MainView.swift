@@ -145,7 +145,7 @@ struct Questions: ViewModifier {
 
     func body(content: Content) -> some View {
         let going = interface.deleting?.going ?? [], replaced = interface.backingUp?.backups ?? []
-        let stuck = store.stuck.keys.sorted()
+        let stuck = interface.forcing?.going ?? []
         content
             .alert(going.count == 1 ? "Xóa \(going[0].name)?" : "Xóa \(going.count) instance?",
                    isPresented: Binding { interface.deleting != nil } set: { if !$0 { interface.deleting = nil } },
@@ -174,18 +174,30 @@ struct Questions: ViewModifier {
             } message: { id in
                 Text("Mọi thứ trong máy ảo này sau lần sao lưu \(Format.ago(store.byID[id]?.backup)) sẽ mất, không hoàn tác được.")
             }
-            .alert(stuck.count == 1 ? "\(store.byID[stuck[0]]?.name ?? stuck[0]) chưa dừng" : "\(stuck.count) instance chưa dừng",
-                   isPresented: Binding { !store.stuck.isEmpty } set: { if !$0 { store.stuck = [:] } }) {
-                Button("Buộc dừng", role: .destructive) { store.stop(Set(stuck), force: true) }
-                Button("Để chạy tiếp", role: .cancel) {}
-            } message: {
-                Text((stuck.first.flatMap { store.stuck[$0] } ?? "") + "\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
+            .alert(stuck.count == 1 ? "\(stuck[0].name) chưa dừng" : "\(stuck.count) instance chưa dừng",
+                   isPresented: Binding { interface.forcing != nil } set: { if !$0 { interface.forcing = nil } },
+                   presenting: interface.forcing) { question in
+                Button("Buộc dừng", role: .destructive) {
+                    let ids = question.toForce(store.stuck)
+                    store.answered(question)
+                    confirm(ids, of: question) { store.stop($0, force: true) }
+                }
+                Button("Để chạy tiếp", role: .cancel) { store.answered(question) }
+            } message: { question in
+                Text(question.reason + "\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
+            }
+            // One that gets stuck while a box is open is asked about after it. The pause lets that box go away and its
+            // button do its work first, and keeps a second click from answering the next one.
+            .task(id: interface.isAsking ? [] : store.stuck.keys.sorted()) {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled, !interface.isAsking else { return }
+                let question = Question.force(store.stuck, in: store.library.instances)
+                if !question.going.isEmpty { interface.forcing = question }
             }
     }
 
-    /// What was asked about can have changed while the box was open; when that leaves nothing to do, it says so.
     private func confirm(_ ids: Set<String>, of question: Question, _ run: (Set<String>) -> Void) {
-        if ids.isEmpty { store.say("Không làm gì: \(question.going.count) instance đã thay đổi trong lúc hỏi") } else { run(ids) }
+        question.confirm(ids, run) { store.say($0) }
     }
 }
 

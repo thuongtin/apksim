@@ -103,6 +103,10 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
   when asked (`Question`): one that stops while the box is open is not in its words, so it is neither deleted nor backed
   up over, and one that got a backup meanwhile is left out. Before, the button looked at the selection again.
+- **The box about forcing a stop** holds its list the same way (`Question.force`). `Store.stuck` keeps each instance that
+  would not stop until it was asked about or stops, so one that gets stuck while a box is open is not ended by that box's
+  button and is asked about in the next one (`Questions`), half a second after. Before, the button took all of `stuck`,
+  and "Để chạy tiếp" forgot all of it. When everything asked about has changed meanwhile, `Question.confirm` says so.
 
 Measured on 23 December 2026, emulator 36.6.11, an M5 Ultra under load (40 to 75): Android up in 30 s, the test app open in
 27 to 34 s, a large app in 41 s; stop 4 to 6 s; a backup of 2.9 GB 0.2 s; two open at once, and one went on when the other stopped.

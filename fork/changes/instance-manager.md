@@ -5,6 +5,8 @@
 - Behavior to keep:
   - The manager works only through `apksim instance`: quitting it leaves instances running, and opening it finds them.
   - Opening goes through a queue, with limits on how many start at once, run, and leave how much memory to the Mac.
+  - "Buộc dừng" ends only the instances its box named that still have not stopped. One that gets stuck while a box is
+    open is asked about after it.
   - A change under `manager/` alone starts no `startup-gate`, and `manager.yml` tests it.
 - Touches:
   - Upstream files changed:

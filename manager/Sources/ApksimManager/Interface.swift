@@ -46,6 +46,10 @@ final class Interface {
     var backingUp: Question?
     /// Asked about before its backup takes its place.
     var restoring: String?
+    /// Asked about before they are ended by force.
+    var forcing: Question?
+    /// A box of these is open, so another one waits.
+    var isAsking: Bool { deleting != nil || backingUp != nil || restoring != nil || forcing != nil }
 
     @ObservationIgnored private let defaults = Options.defaults
 
