@@ -107,7 +107,7 @@ def main():
 
     if "pong" in ask("ping", 1):
         sys.exit(f"port {a.port} already has an apksim instance on it: give another --port")
-    log = Path(tempfile.mkdtemp(prefix="window-lock-")) / "run.log"
+    log = Path(tempfile.mkdtemp(prefix="window-lock-")) / "run.log"  # temp: stays, the last line names it
     proc = subprocess.Popen([str(ROOT / "apksim"), "--device", "phone", "--data-slots", "lockcheck", "--fresh", "--window",
                              "background", "--lock-display", "--window-cascade", "1", "--control", str(a.port), a.apk],
                             stdout=open(log, "w"), stderr=subprocess.STDOUT)

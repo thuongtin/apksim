@@ -43,7 +43,7 @@ def drive(*cmds):
 
 def launch(env_extra, *opts):
     env = dict(os.environ, APKSIM_STANDBY="0", **env_extra)
-    log = tempfile.NamedTemporaryFile(suffix=".log", delete=False)
+    log = tempfile.TemporaryFile()
     p = subprocess.Popen([LAUNCHER, "--headless", "--control", str(PORT), *opts, APK], env=env, stdout=log, stderr=subprocess.STDOUT)
     return p
 

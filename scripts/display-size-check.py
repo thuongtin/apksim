@@ -14,6 +14,7 @@ Usage: scripts/display-size-check.py APK [--window] [--port 7464]
        scripts/display-size-check.py APK --docker IMAGE --out DIR   (headless, in the Linux image; DIR is mounted at /work)
 """
 import argparse
+import atexit
 import os
 import re
 import shutil
@@ -66,6 +67,8 @@ def main():
         sys.exit("--window is the Mac window: not with --docker")
     work = Path(a.out).resolve() if a.out else Path(tempfile.mkdtemp(prefix="display-size-"))
     work.mkdir(parents=True, exist_ok=True)
+    if not a.out:
+        atexit.register(shutil.rmtree, work, ignore_errors=True)
     shutil.copy(a.apk, work / "app.apk")
     inside = Path("/work") if a.docker else work
     name = f"apksim-display-check-{os.getpid()}"

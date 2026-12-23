@@ -21,6 +21,8 @@ if [[ "${1:-}" == --e2e ]]; then E2E="${2:?--e2e takes an APK}"; E2E="$(cd "$(di
 T="$(cd "$(mktemp -d)" && pwd -P)"
 cleanup() {
   [[ -n "$E2E" && -x "${INST_E2E:-/nonexistent}/apksim" ]] && HOME="$T/home-e2e" "$INST_E2E/apksim" --stop-standbys >/dev/null 2>&1 || true
+  # The launcher's links to the stand-in installs' libraries, which are not in $T.
+  find "${TMPDIR:-/tmp}/" -maxdepth 1 -name "apksim-rt-*" -lname "$T/*" -delete 2>/dev/null || true
   rm -rf "$T"
 }
 trap cleanup EXIT

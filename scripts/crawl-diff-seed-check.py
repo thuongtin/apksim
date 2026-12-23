@@ -89,8 +89,9 @@ assert ex.find_variant_match("P", {"id": "V_OLD", "activity": "MainActivity", "r
 
 # Unstable screens (docs/crawl.md "Unstable screens"): a pair whose screen is unstable in the seed or in this walk is
 # left out of changed/new/gone, listed in crawl.json's `unstable`, and does not fail the exit status.
-import tempfile
+import atexit, shutil, tempfile
 out_dir = tempfile.mkdtemp(prefix="crawl-diff-seed-check-")
+atexit.register(shutil.rmtree, out_dir, ignore_errors=True)
 seed2 = {"screens": [
     {"id": "H", "title": "Home", "texts": ["Home"], "actions": [], "parent": None},
     {"id": "L", "title": "List", "texts": ["Item 1"], "actions": [], "parent": "H"},  # walked again, unstable in the seed

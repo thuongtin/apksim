@@ -25,7 +25,7 @@ With `--config scripts/footprint-gate.json` (metrics of mode `memory`, budgets `
 rounds measure memory instead: warm launches held still past the instance's idle trim, then `footprint` of the
 instance and of the standby that took the launch, both installs launched together (docs/startup-gate.md, "Memory").
 Exit status: 0 within budget, 1 over budget, 2 the launches themselves failed or a gated metric had no samples."""
-import argparse, concurrent.futures, ctypes, json, math, os, random, re, socket, statistics, subprocess, sys, tempfile, threading, time
+import argparse, atexit, concurrent.futures, ctypes, json, math, os, random, re, shutil, socket, statistics, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (-Dapksim.timing=verbose marks end with the process's CPU so far, "  cpu N ms", since issue 205; older releases'
@@ -460,6 +460,7 @@ def main():
     sides = {"base": Install("base", a.base, a.base_home), "head": Install("head", a.head, a.head_home)}
     base_name = a.base_name or cfg.get("anchor", "anchor")
     cwd = tempfile.mkdtemp(prefix="startup-gate-")
+    atexit.register(shutil.rmtree, cwd, ignore_errors=True)
     batches = []  # per batch: side -> mode -> mark -> launches (ms)
     failures, deaths = [], []
 

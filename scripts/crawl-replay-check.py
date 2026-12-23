@@ -143,6 +143,8 @@ class StandIn(crawl.Instance):
 
 
 def main():
+    scratch = tempfile.TemporaryDirectory(prefix="crawl-replay-check-")
+    tempfile.tempdir = scratch.name  # the folders made below go with it
     out = tempfile.mkdtemp(prefix="crawl-replay-check-")
     args = crawl.parse(["stand-in.apk", "--out", out, "-j", "1", "--max-depth", "6", "--stable-ms", "0"])
     ex = crawl.Explorer("new", "stand-in.apk", args, out, [])

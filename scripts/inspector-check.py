@@ -33,11 +33,13 @@ recording and the network list, and opens the issue template filled in; the pane
 changes the app's answer. Exits 1 on any failure.
 """
 import argparse
+import atexit
 import base64
 import importlib.util
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -638,6 +640,8 @@ def page_layer(url, token, app, chrome):
     import urllib.request
     cp = bp_mod.free_port()
     prof, dl = tempfile.mkdtemp(prefix="inspector-chrome-"), tempfile.mkdtemp(prefix="inspector-dl-")
+    atexit.register(shutil.rmtree, prof, ignore_errors=True)
+    atexit.register(shutil.rmtree, dl, ignore_errors=True)
     proc = subprocess.Popen([chrome or bp_mod.CHROME, f"--remote-debugging-port={cp}", f"--user-data-dir={prof}", "--no-first-run",
                              "--no-default-browser-check", "--window-size=1300,900", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

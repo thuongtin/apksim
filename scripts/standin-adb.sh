@@ -14,7 +14,8 @@
 # nothing done, and `adb forward tcp:0 tcp:P` answers P.
 STATE="${STANDIN_ADB_STATE:?STANDIN_ADB_STATE is not set}"
 SERIAL="STANDIN0707"
-mkdir -p "$STATE"
+# Without -p: a device watchdog can outlive the check that started it, and must not make the check's deleted folder again.
+[ -d "$STATE" ] || mkdir "$STATE" 2>/dev/null || [ -d "$STATE" ] || { echo "standin adb: no folder for $STATE" >&2; exit 1; }
 # The device's own commands, run from `adb shell` lines through the links in STATE/bin.
 case "$(basename "$0")" in
   settings)
@@ -70,7 +71,7 @@ case "$1" in
     ;;
   push)
     gone
-    mkdir -p "$STATE/files"
+    [ -d "$STATE/files" ] || mkdir "$STATE/files"
     cp "$2" "$STATE/files/$(basename "$3")"
     ;;
   shell)
@@ -79,7 +80,7 @@ case "$1" in
     SELF="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
     [ -L "$0" ] && SELF="$(readlink "$0")"
     if [ ! -e "$STATE/bin/settings" ]; then
-      mkdir -p "$STATE/bin"
+      mkdir "$STATE/bin" 2>/dev/null
       for t in settings cmd run-as cat rm; do ln -sf "$SELF" "$STATE/bin/$t"; done
     fi
     export STANDIN_ADB_STATE="$STATE" PATH="$STATE/bin:$PATH"

@@ -85,6 +85,8 @@ CHECKS = [
     ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("A data slot stays its instance's", ["scripts/check-slot-lock.sh"]),
     ("Names the Python scripts use", [sys.executable, "scripts/python-names-check.py"]),
+    ("Temporary files the checks leave", [sys.executable, "scripts/check-temp-files.py"]),
+    ("Temporary files the checks leave: self-test", [sys.executable, "scripts/check-temp-files.py", "--self-test"]),
     ("apksim instance", [sys.executable, "-B", "scripts/instance-check.py"]),
     ("Android emulator instances", [sys.executable, "-B", "scripts/android-emulator-check.py"]),
     ("visual-diff.py check", [sys.executable, "scripts/visual-diff-check.py"]),

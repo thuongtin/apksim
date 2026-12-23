@@ -3,7 +3,7 @@
 
 Usage: scripts/skin-check.py   (needs work/apksim.jar from scripts/build.sh; no Mac window or app)
 """
-import json, os, struct, subprocess, sys, tempfile, zlib, zipfile
+import atexit, json, os, shutil, struct, subprocess, sys, tempfile, zlib, zipfile
 from pathlib import Path
 
 from png_pixels import read_png
@@ -50,6 +50,7 @@ def check(ok, what):
 
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="skin-check-"))
+    atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     env = dict(os.environ, APKSIM_SKINS_DIR=str(tmp / "store"), APKSIM_SKINS="")
 
     def skin(*a, cwd=tmp, **kw):

@@ -5,5 +5,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT  # the JVM's temporary files: the check leaves them
 CP="$ROOT/work/apksim.jar:$(ls "$ROOT"/work/runtime/lib/*.jar | tr "\n" ":")"
-exec "$JDK/bin/java" -cp "$CP" dev.apksim.DownloadAuthCheck
+"$JDK/bin/java" -Djava.io.tmpdir="$T" -cp "$CP" dev.apksim.DownloadAuthCheck

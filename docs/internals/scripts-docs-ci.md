@@ -196,6 +196,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   does to the `.lock` in its data; storage-and-device.md),
   `python-names-check.py` (CI quick check: no Python script reads a name its file never gives, such as an import taken out
   too early; and `maestro.py` starts, as far as its list of what is missing),
+  `check-temp-files.py` (CI quick check, by reading, with `--self-test`: a check removes the temporary files it makes. A
+  Java `*Check` ends with `System.exit`, so its script gives it a folder of its own, `-Djava.io.tmpdir="$T"`, and removes
+  that at `EXIT`: a Mac's JVM does not read `$TMPDIR`. A Python script removes what it gets from `mkdtemp`, `mkstemp` or
+  `delete=False`, or says on that line what becomes of it, `# temp: REASON`. Before it, each run of the quick checks left
+  about 40 entries in `$TMPDIR`; one Mac had 3,400),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
   launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in
   the runtime and `native/`),

@@ -7,7 +7,7 @@ test app, and measures an action's answer against a full nodes dump.
 Journey: tap the FAB and read the new count from the answer, rename a trip on Trips, dark appearance, save a recording,
 and the refusals (an APK outside the allowed folders, a launch option off the allow-list, a path in a record name).
 """
-import argparse, json, os, re, subprocess, sys, tempfile, time, zipfile
+import argparse, atexit, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ap = argparse.ArgumentParser()
@@ -17,6 +17,8 @@ args = ap.parse_args()
 apk = os.path.realpath(args.apk)
 out = os.path.realpath(args.keep or tempfile.mkdtemp(prefix="mcp-check-"))
 os.makedirs(out, exist_ok=True)
+if not args.keep:
+    atexit.register(shutil.rmtree, out, ignore_errors=True)
 fails = []
 
 

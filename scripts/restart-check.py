@@ -326,7 +326,7 @@ def main():
         if not a.apk:
             ap.error("an APK, or --serve-url")
         apk = os.path.abspath(a.apk)
-        out = a.out or tempfile.mkdtemp(prefix="restart-check-")
+        out = a.out or tempfile.mkdtemp(prefix="restart-check-")  # temp: stays, the last line names it
         os.makedirs(out, exist_ok=True)
         mac = sys.platform == "darwin"
         if a.only in (None, "plain"):

@@ -11,7 +11,9 @@ background`) and WindowDrawTest's.
 
   scripts/test-window-check.py APP.apk TEST.apk      (Mac, by hand)
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,7 +51,7 @@ def fail(why):
 
 def run(args, env=None):
     """An --instrument run of the test app with ARGS before its APKs and the window's pictures saved: (output, pictures)."""
-    shots = tempfile.mkdtemp(prefix="test-window-check-")
+    shots = tempfile.mkdtemp(prefix="test-window-check-")  # temp: stays, its pictures are to look at
     r = subprocess.run([os.path.join(ROOT, "apksim")] + args[0] + ["--jvm", "-Dapksim.testWindow.shots=" + shots,
                         "--instrument", args[1]] + args[2] + [args[3]], capture_output=True, text=True, timeout=600,
                        env=env)
@@ -85,6 +87,7 @@ def main():
 
     # Only a typed --window opens it: not a saved option, nor a saved one with `--window` typed as an argument's value.
     conf = tempfile.mkdtemp(prefix="test-window-conf-")
+    atexit.register(shutil.rmtree, conf, ignore_errors=True)
     with open(os.path.join(conf, "defaults.conf"), "w") as f:
         f.write("--window background\n")
     env = dict(os.environ, APKSIM_CONFIG_DIR=conf)

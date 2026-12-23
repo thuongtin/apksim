@@ -60,6 +60,8 @@ def sample_doc():
 
 
 def main():
+    scratch = tempfile.TemporaryDirectory(prefix="crawl-select-check-")
+    tempfile.tempdir = scratch.name  # the folders made below go with it
     doc = sample_doc()
     repo = tempfile.mkdtemp(prefix="crawl-select-check-")
     # Create a tiny git repo to test real git-diff values XML narrowing

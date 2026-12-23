@@ -10,10 +10,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
-"$JDK/bin/java" -cp "$ROOT/work/apksim.jar" dev.apksim.net.FetchCheck
-"$JDK/bin/java" -cp "$ROOT/work/apksim.jar" dev.apksim.net.FetchCheck no-replay
 DIR="$(mktemp -d)"
 trap 'rm -rf "$DIR"' EXIT
+"$JDK/bin/java" -Djava.io.tmpdir="$DIR" -cp "$ROOT/work/apksim.jar" dev.apksim.net.FetchCheck
+"$JDK/bin/java" -Djava.io.tmpdir="$DIR" -cp "$ROOT/work/apksim.jar" dev.apksim.net.FetchCheck no-replay
 for launch in 1 2 3; do
-  "$JDK/bin/java" -cp "$ROOT/work/apksim.jar" dev.apksim.net.FetchCheck session "$launch" "$DIR"
+  "$JDK/bin/java" -Djava.io.tmpdir="$DIR" -cp "$ROOT/work/apksim.jar" dev.apksim.net.FetchCheck session "$launch" "$DIR"
 done

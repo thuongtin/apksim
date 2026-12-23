@@ -47,6 +47,8 @@ def write(path, doc):
 
 
 def main():
+    scratch = tempfile.TemporaryDirectory(prefix="crawl-freeze-check-")
+    tempfile.tempdir = scratch.name  # the folders made below go with it
     out = tempfile.mkdtemp(prefix="crawl-freeze-check-")
     net = crawl.NetFreeze(out)
     check(entries(net.master) == [], "a walk starts from an empty recording")

@@ -24,10 +24,12 @@ Standard library only. Two layers:
 Exits 1 on any failure.
 """
 import argparse
+import atexit
 import http.server
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -258,6 +260,7 @@ def page_layer(url, token, app, app2, chrome):
     bp = load("bp", "beam-parity.py")
     cp = bp.free_port()
     prof = tempfile.mkdtemp(prefix="compare-chrome-")
+    atexit.register(shutil.rmtree, prof, ignore_errors=True)
     proc = subprocess.Popen([chrome or bp.CHROME, f"--remote-debugging-port={cp}", f"--user-data-dir={prof}", "--no-first-run",
                              "--no-default-browser-check", "--disable-backgrounding-occluded-windows",
                              "--disable-renderer-backgrounding", "--window-size=1500,1000", "about:blank"],
@@ -279,6 +282,11 @@ def page_layer(url, token, app, app2, chrome):
             page_run(cdp, url, token, app, None, "jpeg", embed=True)
     finally:
         proc.terminate()
+        try:
+            proc.wait(10)  # its profile folder goes when this ends
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
 
 
 def page_run(cdp, url, token, app, app2, codec, embed=False):

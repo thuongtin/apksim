@@ -23,6 +23,7 @@ installed with `"uninstall": true`. Last, `adb reconnect` drops the device: the 
 stays up and the next start works.
 """
 import argparse
+import atexit
 import hashlib
 import importlib.util
 import json
@@ -241,6 +242,7 @@ def resigned(apk):
     if not signer or not shutil.which("keytool"):
         return None
     d = tempfile.mkdtemp(prefix="device-check-key-")
+    atexit.register(shutil.rmtree, d, ignore_errors=True)
     ks = os.path.join(d, "k.jks")
     subprocess.run(["keytool", "-genkeypair", "-keystore", ks, "-storepass", "devcheck", "-keypass", "devcheck", "-alias", "k",
                     "-keyalg", "RSA", "-keysize", "2048", "-validity", "2", "-dname", "CN=device-check"], capture_output=True, check=True)

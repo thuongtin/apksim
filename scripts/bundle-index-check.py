@@ -3,7 +3,7 @@
 assertion failure (a full bundle) and one with a process that died (only process.txt and failure.txt), then
 bundle-index.py's merge, its links, its summary (and the public one), and a shard that sent no index.
 Usage: bundle-index-check.py"""
-import importlib.util, json, os, subprocess, sys, tempfile
+import atexit, importlib.util, json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -29,6 +29,7 @@ def bundle(local, c, m, files):
 
 def main():
     root = tempfile.mkdtemp(prefix="bundle-index-")
+    atexit.register(shutil.rmtree, root, ignore_errors=True)
     # shard 0: an assertion failure with the full bundle, a retried one, and a test that passed
     s0 = os.path.join(root, "bundles-0")
     os.makedirs(s0)

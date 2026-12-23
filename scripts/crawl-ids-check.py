@@ -45,6 +45,8 @@ def sid(recs):
 
 
 def main():
+    scratch = tempfile.TemporaryDirectory(prefix="crawl-ids-check-")
+    tempfile.tempdir = scratch.name  # the folders made below go with it
     crawl.SCREEN_IDS = 2
     miami = place("Miami", "Florida, United States", 389)
     boston = place("Boston", "Massachusetts, United States", 483)

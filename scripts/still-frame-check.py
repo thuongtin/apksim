@@ -10,13 +10,15 @@ Prints the stills' encode time and size per screen.
 --shots: where the instance writes `shot` files and where this script reads them (a container's /work and the host
 folder mounted there); by default this machine's temporary folder for both. Standard library only (PNG decoded with
 zlib), so it runs where serve-check.py does."""
-import argparse, math, os, socket, struct, sys, tempfile, threading, time, zlib
+import argparse, atexit, math, os, shutil, socket, struct, sys, tempfile, threading, time, zlib
 
 ap = argparse.ArgumentParser()
 ap.add_argument("port", type=int)
 ap.add_argument("--shots", nargs=2, metavar=("INSTANCE_DIR", "LOCAL_DIR"))
 a = ap.parse_args()
 remote_dir, local_dir = a.shots if a.shots else (tempfile.mkdtemp(prefix="still-check-"),) * 2
+if not a.shots:
+    atexit.register(shutil.rmtree, local_dir, ignore_errors=True)
 fails = 0
 
 

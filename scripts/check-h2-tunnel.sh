@@ -19,13 +19,13 @@ run_pass() {
 }
 for mem in false true; do
   run_pass "== in memory: $mem, JDK TLS" "$TMPDIR_H2/jdk-$mem.log" \
-    "$JDK/bin/java" -Dapksim.netInMemory=$mem -cp "$ROOT/work/apksim.jar" dev.apksim.net.H2TunnelCheck
+    "$JDK/bin/java" -Djava.io.tmpdir="$TMPDIR_H2" -Dapksim.netInMemory=$mem -cp "$ROOT/work/apksim.jar" dev.apksim.net.H2TunnelCheck
   if [ -z "$CONSCRYPT" ]; then
     echo "no Conscrypt jar in work/lib: its passes cannot run" >&2
     [ -z "${CI:-}" ] || exit 1
   else
     run_pass "== in memory: $mem, Conscrypt" "$TMPDIR_H2/conscrypt-$mem.log" \
-      "$JDK/bin/java" --enable-native-access=ALL-UNNAMED -Dapksim.check.conscrypt=true -Dapksim.netInMemory=$mem \
+      "$JDK/bin/java" -Djava.io.tmpdir="$TMPDIR_H2" --enable-native-access=ALL-UNNAMED -Dapksim.check.conscrypt=true -Dapksim.netInMemory=$mem \
       -cp "$ROOT/work/apksim.jar:$CONSCRYPT" dev.apksim.net.H2TunnelCheck
   fi
 done

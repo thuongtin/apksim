@@ -2,7 +2,7 @@
 """Checks scripts/coverage-diff.py (docs/coverage.md "Changed lines") on a synthetic example: two shards, a retry, a
 diff with covered and uncovered lines, a file with no executable change, an unmapped file, and the data-less cases.
 No emulator or APK needed; CI runs it with the other Python checks."""
-import json, os, subprocess, sys, tempfile
+import atexit, json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "coverage-diff.py")
@@ -32,6 +32,7 @@ def run(args):
 
 
 tmp = tempfile.mkdtemp(prefix="covdiff-check-")
+atexit.register(shutil.rmtree, tmp, ignore_errors=True)
 A, B, C = (os.path.join(tmp, n) for n in "ABC")
 for d in (A, B, C):
     os.makedirs(d)

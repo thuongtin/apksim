@@ -12,7 +12,7 @@ instance quits with no crash.
 An Apple Silicon Mac with a GLES library (ANGLE: the Android SDK's emulator, work/runtime/gles or APKSIM_GLES_DIR) only:
 anywhere else native code has no EGL, the screen says so, and this prints "skipped" and exits 0 (1 with --require).
 NativeEglTest checks the same functions in a test run. Standard library only."""
-import argparse, os, re, socket, struct, subprocess, sys, tempfile, time, zlib
+import argparse, atexit, os, re, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -133,6 +133,7 @@ def pictures(scratch, name):
 
 def main():
     scratch = Path(tempfile.mkdtemp(prefix="native-gl-check-", dir=ROOT / "work" if (ROOT / "work").is_dir() else None))
+    atexit.register(shutil.rmtree, scratch, ignore_errors=True)
     log = scratch / "instance.log"
     env = dict(os.environ, APKSIM_STANDBY="0")
     with log.open("w") as stream:

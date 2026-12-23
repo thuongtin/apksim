@@ -32,7 +32,7 @@ def run(d, lines, *args, local=False):
     path = os.path.join(d, "suites.txt")
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
-    state = tempfile.mkdtemp(dir=d)
+    state = tempfile.mkdtemp(dir=d)  # temp: goes with d
     env = dict(os.environ, CHECK_SCENARIO="remember-fails", CHECK_DIR=state, APKSIM_TIMINGS="off")
     env.pop("APKSIM_JOBS", None)
     r = subprocess.run([sys.executable, os.path.join(HERE, "instrument.py"), "--suites", path, *([] if local else ["--apksim", FAKE]), *args],
