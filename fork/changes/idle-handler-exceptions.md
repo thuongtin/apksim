@@ -1,6 +1,6 @@
 # An idle handler that throws is logged and dropped
 
-- PR: #0, on thuongtin/apksim
+- PR: #80, on thuongtin/apksim
 - Why: `MessageQueue.next` calls each idle handler inside a `try` that logs "IdleHandler threw exception" and removes that
   handler. apksim's loop and Robolectric's called them bare on the main looper, so an app whose handler throws ended.
   Found by reading the code beside `surface-callback-exception.md`; no app is known to need it.
