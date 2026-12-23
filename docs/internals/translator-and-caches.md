@@ -769,7 +769,8 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   34,585 byte for byte as from the same D8's ordinary DEX files and 265 with the same instructions but their exception
   handlers laid out in another order.
 - Not done: `getClassLoader()` and `getContextClassLoader()` by reflection or from native code answer the JVM's
-  application loader (so does the second on a subclass of `Thread` that the code names); the system loader set as a
+  application loader (so does the second on a subclass of `Thread` that the code names, or Robolectric's
+  `SimRunner.FlatLoader` on the main thread and those made from it); the system loader set as a
   thread's context loader by such code is read as the app's; a loader put in the app's loader's place is asked after the
   APKs, not before them, and a class it defines itself is found through it only, not by the app's code that names it;
   such a loader is asked for what the framework and the runtime look for and lack too (on a device only for what the app
