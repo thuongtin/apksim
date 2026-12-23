@@ -1,6 +1,6 @@
 # Native methods with any number of arguments
 
-- PR: #0, on thuongtin/apksim
+- PR: #68, on thuongtin/apksim
 - Why: on a Mac the JVM packs a native method's stack arguments, and an app's code expects each in 8 bytes. apksim put
   right up to 48 of them and handed a method with more on as it was. A large social app's HTTP client has a native
   `init` of 75 arguments, took a packed pair of ints for an object and died of SIGSEGV in `NewGlobalRef` (exit 134).
