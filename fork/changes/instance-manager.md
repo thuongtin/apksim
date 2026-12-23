@@ -12,6 +12,8 @@
     each instance's id is one reason, shown as the first one's.
   - At every width the window allows (from 1100), the sidebar, the list and the details are whole: the bars of the list
     give way, and the window does not get a larger minimum.
+  - At those widths a filter of usual length ("device: Galaxy S25") is whole in the search. More filters, or a longer
+    one, scroll, and the newest keeps the button that removes it in sight, after the window gets narrower too.
   - A change under `manager/` alone starts no `startup-gate`, and `manager.yml` tests it.
 - Touches:
   - Upstream files changed:

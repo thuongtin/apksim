@@ -57,9 +57,14 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   no room, the filter menus become one ("Bộ lọc"), the action buttons stand closer, the counts below the list are
   shorter, and a notice is said below the list, not beside the actions. The six menus are apart from a column of about
   870, where the search keeps 300 beside them as it does at 1100 (`WithRoom`): at its own minimum of 220, from 798, it
-  had 38 points for a chip of 106. The bars keep their heights, and all of it
-  comes back with the width. Before, the column needed 833: `NavigationSplitView` does not squeeze a column below its
-  minimum but overflows, centred, so below about 1430 the sidebar and the details were cut off at the window's edges.
+  had 38 points for a chip of 106. Beside chips the search keeps 80 points for typing, not 140 (`TokenField.typing`), so
+  at 1100 there are 170 for chips: "device: Galaxy S25" (146) is whole from 1100 up (measured to 1700 by 5 points
+  and back by 20). More chips, or a longer one, scroll, and the newest keeps its button in sight: that takes a `scrollTo` when the
+  width changes, because `defaultScrollAnchor`, with `.sizeChanges` too, stays where it was when the view gets narrower.
+  Look at a picture for this: `onGeometryChange` said the chip was in sight while it was drawn cut off. The bars keep
+  their heights, and all of it comes back with the width. Before, the column needed 833: `NavigationSplitView` does not
+  squeeze a column below its minimum but overflows, centred, so below about 1430 the sidebar and the details were cut
+  off at the window's edges.
 
 **Checking it.** `--demo` fills it with made-up instances and starts nothing (its preferences are separate); with
 `--stuck` they stop only by force. `--behind` opens it under every other window, `--keys PIPE` takes keys, dropped files

@@ -50,11 +50,17 @@ struct TokenField: View {
             if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).font(.system(size: 15)) }
             if singleLine {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) { chipViews; field.frame(minWidth: 140) }
+                    HStack(spacing: 5) { chipViews; field.frame(minWidth: typing) }
                     HStack(spacing: 5) {
-                        ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 5) { chipViews } }
-                            .defaultScrollAnchor(.trailing)
-                        field.frame(width: 140)
+                        ScrollViewReader { scroll in
+                            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 5) { chipViews } }
+                                .defaultScrollAnchor(.trailing)
+                                // The anchor does not hold when the window gets narrower: the newest chip lost its button.
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                                    if let last = chips.last { scroll.scrollTo(last.id, anchor: .trailing) }
+                                }
+                        }
+                        field.frame(width: typing)
                     }
                 }
             } else {
@@ -75,6 +81,10 @@ struct TokenField: View {
         .onChange(of: isOpen) { if isOpen { opened() } }
         .onChange(of: isOpen ? current : nil) { _, now in elsewhere?(now) }
     }
+
+    /// What one line keeps for typing. Beside chips it is less: the field scrolls as one types, and a chip cut off has no
+    /// button to remove it.
+    private var typing: CGFloat { chips.isEmpty ? 140 : 80 }
 
     /// A form keeps its shape with a hundred proxies chosen: the newest few are shown and the rest are one chip.
     private var folded: [Chip] { singleLine || chips.count <= 7 ? [] : chips.dropLast(6) }
