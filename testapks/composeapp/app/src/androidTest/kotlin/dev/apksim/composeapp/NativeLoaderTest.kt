@@ -621,6 +621,9 @@ class NativeLoaderTest {
   // Rust's thread parking: the futex system call's FUTEX_WAIT_BITSET (a deadline on CLOCK_MONOTONIC) and its wake.
   @Test fun futexWaitsUntilADeadlineOrAWake() = assertEquals("ok", libc("futex"))
 
+  // clock_nanosleep was a stub on the Mac that said ENOSYS at once: Rust's thread::sleep panics on that. renameat2 too.
+  @Test fun clockNanosleepSleepsAndRenameat2Renames() = assertEquals("ok", libc("sleepAndRename"))
+
   // The same numbers, structs and types as bionic's where the host's differ: error numbers, long double, rounding
   // modes, regex_t, passwd, pathconf, sendfile, getnameinfo, the __sF streams (hostfixture.c).
   @Test fun numbersAndLongDoublesAreAndroids() = assertEquals("ok", libc("numbers"))

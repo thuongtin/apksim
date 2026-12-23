@@ -811,7 +811,7 @@ clock_adjtime	c	missing	host-same
 clock_getcpuclockid	c	missing	host-same
 clock_getres	c	shim	host-same
 clock_gettime	c	shim	host-same
-clock_nanosleep	c	missing	host-same
+clock_nanosleep	c	shim	host-same
 clock_settime	c	host-differs	host-same	mac: int (int, timespec const*) against int (clockid_t, timespec const*), CLOCK_MONOTONIC 1/6, CLOCK_PROCESS_CPUTIME_ID 2/12, CLOCK_THREAD_CPUTIME_ID 3/16	Mac: CLOCK_* are other numbers
 clog	m	host-same	host-same
 clogf	m	host-same	host-same
@@ -2530,7 +2530,7 @@ remquof	m	host-same	host-same
 remquol	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128, int*) against long double (long double, long double, int*) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 rename	c	host-same	host-same	mac: AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: takes none of the AT_* constants
 renameat	c	shim	host-same
-renameat2	c	missing	host-same
+renameat2	c	shim	host-same
 res_init	c	host-same	missing
 res_mkquery	c	missing	host-same
 res_query	c	host-same	host-same

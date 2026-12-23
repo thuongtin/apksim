@@ -726,6 +726,49 @@ static const char *check_futex(void) {
   return "ok";
 }
 
+// Functions whose system call was there and whose own name was not. renameat2 is looked up: bionic has it since API 30.
+static const char *check_sleep_and_rename(const char *dir) {
+  struct timespec start, until, t = {0, 60 * 1000000};
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  errno = 7;
+  int r = clock_nanosleep(CLOCK_MONOTONIC, 0, &t, &t);  // the same struct for what is left, as Rust gives it
+  long waited = ms_since(&start);
+  if (r || errno != 7 || waited < 55 || waited > 5000) FAIL("clock_nanosleep for 60 ms: %d, errno %d, after %ld ms", r, errno, waited);
+  for (int clock = CLOCK_REALTIME; clock <= CLOCK_MONOTONIC; clock++) {
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    clock_gettime(clock, &until);
+    until.tv_nsec += 60 * 1000000;
+    if (until.tv_nsec >= 1000000000) until.tv_nsec -= 1000000000, until.tv_sec++;
+    r = clock_nanosleep(clock, TIMER_ABSTIME, &until, NULL);
+    waited = ms_since(&start);
+    if (r || waited < 55 || waited > 5000) FAIL("clock_nanosleep until a time on clock %d: %d after %ld ms", clock, r, waited);
+    r = clock_nanosleep(clock, TIMER_ABSTIME, &until, NULL);
+    if (r) FAIL("clock_nanosleep until a time that has passed, clock %d: %d", clock, r);
+  }
+  t = (struct timespec){0, 1000000000};
+  r = clock_nanosleep(CLOCK_MONOTONIC, 0, &t, NULL);
+  if (r != EINVAL || errno != 7) FAIL("clock_nanosleep with too many nanoseconds: %d, errno %d", r, errno);
+  t = (struct timespec){0, 1};
+  if ((r = clock_nanosleep(CLOCK_THREAD_CPUTIME_ID, 0, &t, NULL)) != EINVAL) FAIL("clock_nanosleep on the thread's CPU clock: %d", r);
+
+  int (*rename2)(int, const char *, int, const char *, unsigned) = dlsym(RTLD_DEFAULT, "renameat2");
+  if (!rename2) FAIL("no renameat2");
+  char from[600], to[600];
+  snprintf(from, sizeof from, "%s/rename2-from", dir);
+  snprintf(to, sizeof to, "%s/rename2-to", dir);
+  unlink(to);
+  int fd = open(from, O_CREAT | O_WRONLY, 0600);
+  if (fd < 0) FAIL("open %s: errno %d", from, errno);
+  close(fd);
+  r = rename2(AT_FDCWD, from, AT_FDCWD, to, 0);
+  if (r || access(to, F_OK) || !access(from, F_OK)) FAIL("renameat2: %d, errno %d", r, errno);
+  errno = 0;
+  r = rename2(AT_FDCWD, from, AT_FDCWD, to, 0);
+  if (r != -1 || errno != ENOENT) FAIL("renameat2 of a file that is gone: %d, errno %d", r, errno);
+  unlink(to);
+  return "ok";
+}
+
 // A stream of an app's own functions. funopen64 is looked up, not imported: apksim on Linux has neither name.
 typedef struct { char text[32]; int64_t at; int closed; } Cookie;
 static int cookie_read(void *c, char *to, int n) {
@@ -820,6 +863,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "deviceFiles")  ? check_device_files()
                   : !strcmp(name, "asyncRuntime") ? check_async_runtime()
                   : !strcmp(name, "futex")        ? check_futex()
+                  : !strcmp(name, "sleepAndRename") ? check_sleep_and_rename(dir)
                   : !strcmp(name, "cookieStream") ? check_cookie_stream()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);

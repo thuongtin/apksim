@@ -275,6 +275,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   "Device SDK version should have been at least 28 but was 0"). Every other name is absent (`find` NULL, `get` ""), and
   the readers take the NULL, as Flutter's engine does (before, the stub's -1 came back as a pointer).
   `loaderfixture.c` `properties`.
+- `clock_nanosleep` and `renameat2` (Mac; the host's on Linux) are the system calls of `rawsyscalls.c` under the C library's
+  names. The calls were there and the names were not: the stub answered ENOSYS at once, where Rust's `thread::sleep` panics on
+  anything but 0 and EINTR (native libraries of two large chat apps), and a wait did not wait. `renameat2` refuses
+  any flag (EINVAL), as a file system without them. `libcfixture.c` `sleepAndRename`.
 - `sysconf` (processors, memory pages), `sched_getaffinity`, `uname`'s release and `/proc/cpuinfo` tell of the
   named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md).
 - Also for Flutter (Mac only): `sched_setaffinity` succeeds and changes nothing,
