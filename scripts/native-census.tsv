@@ -1006,7 +1006,7 @@ epoll_ctl	c	shim	host-same
 epoll_pwait	c	shim	host-same	arm64: sigset_t is 8 bytes against 128; x86_64: int (int, epoll_event*, int, int, unsigned long const*) against int (int, epoll_event*, int, int, __sigset_t const*)	glibc hands the kernel 8 bytes of its sigset_t, the size of bionic's
 epoll_pwait2	c	missing	host-same	arm64: sigset_t is 8 bytes against 128; x86_64: int (int, epoll_event*, int, timespec const*, unsigned long const*) against int (int, epoll_event*, int, timespec const*, __sigset_t const*)	glibc hands the kernel 8 bytes of its sigset_t, the size of bionic's
 epoll_pwait2_64	c	missing	missing
-epoll_pwait64	c	missing	missing
+epoll_pwait64	c	shim	missing
 epoll_wait	c	shim	host-same
 erand48	c	host-same	host-same
 erf	m	host-same	host-same
@@ -2357,7 +2357,7 @@ pread	c	shim	host-same
 pread64	c	shim	host-same
 preadv	c	host-same	host-same
 preadv2	c	missing	host-same
-preadv64	c	missing	host-same
+preadv64	c	shim	host-same
 preadv64v2	c	missing	host-same
 printf	c	shim	host-same
 prlimit	c	shim	host-same	arm64: int (int, int, rlimit const*, rlimit*) against int (int, __rlimit_resource, rlimit const*, rlimit*) noexcept; x86_64: int (int, int, rlimit const*, rlimit*) against int (int, __rlimit_resource, rlimit const*, rlimit*) noexcept	an int for an enum or a long, the same numbers
@@ -2489,7 +2489,7 @@ pwrite	c	shim	host-same
 pwrite64	c	shim	host-same
 pwritev	c	host-same	host-same
 pwritev2	c	missing	host-same
-pwritev64	c	missing	host-same
+pwritev64	c	shim	host-same
 pwritev64v2	c	missing	host-same
 qsort	c	host-same	host-same
 quick_exit	c	host-same	host-same

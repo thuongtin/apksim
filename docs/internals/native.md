@@ -286,6 +286,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   names. The calls were there and the names were not: the stub answered ENOSYS at once, where Rust's `thread::sleep` panics on
   anything but 0 and EINTR (native libraries of two large chat apps), and a wait did not wait. `renameat2` refuses
   any flag (EINVAL), as a file system without them. `libcfixture.c` `sleepAndRename`.
+- `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
+  offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
+  `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
 - `sysconf` (processors, memory pages), `sched_getaffinity`, `uname`'s release and `/proc/cpuinfo` tell of the
   named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md).
 - Also for Flutter (Mac only): `sched_setaffinity` succeeds and changes nothing,

@@ -769,6 +769,45 @@ static const char *check_sleep_and_rename(const char *dir) {
   return "ok";
 }
 
+// preadv and pwritev under the names bionic has for a 64-bit offset (API 24): several buffers, past a 32-bit offset, with
+// the file's own position left alone.
+static const char *check_vectors64(const char *dir) {
+  ssize_t (*write_at)(int, const struct iovec *, int, off64_t) = dlsym(RTLD_DEFAULT, "pwritev64");
+  ssize_t (*read_at)(int, const struct iovec *, int, off64_t) = dlsym(RTLD_DEFAULT, "preadv64");
+  if (!write_at || !read_at) FAIL("no pwritev64 or preadv64");
+  char path[600], first[3] = "", second[5] = "";
+  snprintf(path, sizeof path, "%s/vectors64", dir);
+  int fd = open(path, O_CREAT | O_TRUNC | O_RDWR, 0600);
+  if (fd < 0) FAIL("open %s: errno %d", path, errno);
+  const off64_t at = (1ll << 32) + 5;  // the file is a hole up to there
+  struct iovec out[] = {{(void *)"ab", 2}, {(void *)"cdef", 4}}, in[] = {{first, 2}, {second, 4}};
+  ssize_t wrote = write_at(fd, out, 2, at), got = read_at(fd, in, 2, at);
+  off64_t position = lseek64(fd, 0, SEEK_CUR), size = lseek64(fd, 0, SEEK_END);
+  close(fd);
+  unlink(path);
+  if (wrote != 6 || got != 6 || strcmp(first, "ab") || strcmp(second, "cdef")) FAIL("pwritev64 %zd, preadv64 %zd: %s %s", wrote, got, first, second);
+  if (position || size != at + 6) FAIL("after them: position %lld, size %lld", (long long)position, (long long)size);
+  errno = 0;
+  got = read_at(-1, in, 2, 0);
+  if (got != -1 || errno != EBADF) FAIL("preadv64 of no file: %zd, errno %d", got, errno);
+  return "ok";
+}
+
+// epoll_pwait with a sigset64_t (API 28).
+static const char *check_epoll_pwait64(void) {
+  int (*wait64)(int, struct epoll_event *, int, int, const sigset64_t *) = dlsym(RTLD_DEFAULT, "epoll_pwait64");
+  if (!wait64) FAIL("no epoll_pwait64");
+  int ep = epoll_create1(0), ev = eventfd(0, EFD_NONBLOCK);
+  struct epoll_event in = {.events = EPOLLIN, .data.u64 = 7}, out = {0};
+  sigset64_t none = {0};
+  int added = epoll_ctl(ep, EPOLL_CTL_ADD, ev, &in), early = wait64(ep, &out, 1, 0, &none);
+  int woke = eventfd_write(ev, 1), ready = wait64(ep, &out, 1, 5000, &none);
+  close(ev);
+  close(ep);
+  if (added || woke || early || ready != 1 || out.data.u64 != 7) FAIL("epoll_pwait64: %d %d, %d events before, %d after", added, woke, early, ready);
+  return "ok";
+}
+
 // A stream of an app's own functions. funopen64 is looked up, not imported: apksim on Linux has neither name.
 typedef struct { char text[32]; int64_t at; int closed; } Cookie;
 static int cookie_read(void *c, char *to, int n) {
@@ -864,6 +903,8 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "asyncRuntime") ? check_async_runtime()
                   : !strcmp(name, "futex")        ? check_futex()
                   : !strcmp(name, "sleepAndRename") ? check_sleep_and_rename(dir)
+                  : !strcmp(name, "vectors64") ? check_vectors64(dir)
+                  : !strcmp(name, "epollPwait64") ? check_epoll_pwait64()
                   : !strcmp(name, "cookieStream") ? check_cookie_stream()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);

@@ -638,6 +638,14 @@ class NativeLoaderTest {
   // clock_nanosleep was a stub on the Mac that said ENOSYS at once: Rust's thread::sleep panics on that. renameat2 too.
   @Test fun clockNanosleepSleepsAndRenameat2Renames() = assertEquals("ok", libc("sleepAndRename"))
 
+  // Three more names bionic has for a function that was there: missing on the Mac.
+  @Test fun preadv64AndPwritev64TakeA64BitOffset() = assertEquals("ok", libc("vectors64"))
+
+  @Test fun epollPwait64Waits() {
+    assumeTrue(mac || System.getProperties().stringPropertyNames().none { it.startsWith("apksim.") })  // not on Linux
+    assertEquals("ok", libc("epollPwait64"))
+  }
+
   // The same numbers, structs and types as bionic's where the host's differ: error numbers, long double, rounding
   // modes, regex_t, passwd, pathconf, sendfile, getnameinfo, the __sF streams (hostfixture.c).
   @Test fun numbersAndLongDoublesAreAndroids() = assertEquals("ok", libc("numbers"))

@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <wchar.h>
 
@@ -569,6 +570,16 @@ static ssize_t l_pwrite(int fd, const void *b, size_t n, off_t at) {
   if (r < 0) bionic_set_errno(errno);
   return r;
 }
+static ssize_t l_preadv(int fd, const struct iovec *v, int n, off_t at) {
+  ssize_t r = preadv(fd, v, n, at);
+  if (r < 0) bionic_set_errno(errno);
+  return r;
+}
+static ssize_t l_pwritev(int fd, const struct iovec *v, int n, off_t at) {
+  ssize_t r = pwritev(fd, v, n, at);
+  if (r < 0) bionic_set_errno(errno);
+  return r;
+}
 static char *l_getcwd(char *b, size_t n) {
   char *r = getcwd(b, n);
   if (!r) bionic_set_errno(errno);
@@ -609,7 +620,7 @@ void *libc_lookup(const char *name) {
       E("sched_get_priority_max", l_sched_get_priority_max), E("sched_get_priority_min", l_sched_get_priority_min),
       E("sched_getscheduler", l_sched_getscheduler), E("memalign", l_memalign), E("memrchr", l_memrchr), E("reallocarray", l_reallocarray),
       E("posix_fadvise", l_posix_fadvise), E("posix_fadvise64", l_posix_fadvise), E("getrandom", l_getrandom),
-      E("ftruncate64", ftruncate), E("truncate64", truncate), E("pread", l_pread), E("pread64", l_pread), E("pwrite", l_pwrite), E("pwrite64", l_pwrite), E("getcwd", l_getcwd),
+      E("ftruncate64", ftruncate), E("truncate64", truncate), E("pread", l_pread), E("pread64", l_pread), E("pwrite", l_pwrite), E("pwrite64", l_pwrite), E("preadv64", l_preadv), E("pwritev64", l_pwritev), E("getcwd", l_getcwd),
 #else
       E("strerror_l", l_strerror_l), E("dirname", l_dirname), E("basename", l_basename), E("fnmatch", l_fnmatch),
       E("globfree", l_globfree), E("regcomp", l_regcomp), E("regexec", l_regexec), E("regfree", l_regfree), E("regerror", l_regerror),
