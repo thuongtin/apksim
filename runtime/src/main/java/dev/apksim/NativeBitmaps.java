@@ -14,7 +14,7 @@ import java.nio.ByteBuffer;
 public final class NativeBitmaps {
   static final int BAD_PARAMETER = -1, JNI_EXCEPTION = -2;
   // AndroidBitmapFormat.
-  static final int NONE = 0, RGBA_8888 = 1, RGB_565 = 4, RGBA_4444 = 7, A_8 = 8, RGBA_F16 = 9, RGBA_1010102 = 10;
+  public static final int NONE = 0, RGBA_8888 = 1, RGB_565 = 4, RGBA_4444 = 7, A_8 = 8, RGBA_F16 = 9, RGBA_1010102 = 10;
   // AndroidBitmapInfo.flags.
   static final int PREMUL = 0, OPAQUE = 1, UNPREMUL = 2, IS_HARDWARE = 1 << 31;
 
@@ -38,7 +38,8 @@ public final class NativeBitmaps {
     return bgra == 1;
   }
 
-  static int format(Bitmap.Config c) {
+  /** The AndroidBitmapFormat of a Bitmap's pixels. */
+  public static int format(Bitmap.Config c) {
     if (c == null) return NONE;
     return switch (c) {
       case ARGB_8888, HARDWARE -> RGBA_8888;

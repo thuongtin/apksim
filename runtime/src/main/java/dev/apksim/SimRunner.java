@@ -641,6 +641,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.opengl.GLES20", "dev.apksim.gl.ShadowSimGLES20", "0"},
       {"android.opengl.GLES30", "dev.apksim.gl.ShadowSimGLES30", "0"},
       {"android.opengl.EGL14", "dev.apksim.gl.ShadowSimEGL14", "0"},
+      {"android.opengl.GLUtils", "dev.apksim.gl.ShadowSimGLUtils", "0"},
       {"com.android.internal.policy.DecorView", "dev.apksim.TestActivities$ShadowSimDecorView", "0"},
       {"android.app.Instrumentation", "dev.apksim.TestActivities$ShadowSimInstrumentation", "0"},
       {"android.app.Application", "dev.apksim.AppCallbacks$ShadowSimApplication", "0"},

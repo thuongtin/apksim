@@ -156,6 +156,11 @@ with or without the lock, but with it an unrelated context's `glClear` waits tho
 macOS stops writing a program's crash reports when there are many of them (that run's abort left none): what it found is then only in the unified log
 (`/usr/bin/log show --predicate 'process == "ReportCrash"'`: "ASI found", "Log limit exceeded").
 Without a library the shadows fall back to Robolectric's stand-ins.
+`GLUtils` (`ShadowSimGLUtils`): `texImage2D` and `texSubImage2D` upload a Bitmap's pixels, premultiplied and R first as Android has
+them in memory (Skia's are B first on a Mac), with the formats and refusals of AOSP's `util.cpp`. They were unimplemented natives that
+answered success, so the texture stayed empty and what it was drawn on was black: a large chat app's pictures on its first pages, with
+`--gles on`. With the stand-in GL a Bitmap is checked and nothing is uploaded. Checked by `GlesTest#aBitmapIsATexture` (ARGB_8888, a part of
+a texture, RGB_565, refusals). Not checked: the other formats, and the refusal of a hardware bitmap (`Bitmap.copy(HARDWARE)` gives an ordinary one here).
 **GL from the app's native code** (issues 811 and 897; a context native code makes itself, on a Mac: native.md "Native EGL", the same path):
 a context that Java's EGL makes current is current in ANGLE or Mesa for the thread, so native code there can call the same library. `ShadowSimEGL14` tells `jnigraphics.c` at each successful
 make-current (`Gl.current`: `glGetString`'s and `eglGetProcAddress`'s addresses) and clears it on unbind or release. A stand-in context of Java's, or its unbinding, leaves

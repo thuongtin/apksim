@@ -11,6 +11,7 @@ import android.opengl.EGLContext
 import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.opengl.GLES30
+import android.opengl.GLUtils
 import android.os.Build
 import android.view.TextureView
 import android.view.ViewGroup
@@ -310,6 +311,58 @@ class GlesTest {
     assertTrue("its window is gone, and the view still has it", !read[1].isRecycled)
     (view.parent as ViewGroup).removeView(view)
     assertTrue("until the view goes too", read[1].isRecycled)
+  }
+
+  /**
+   * GLUtils' pictures: a Bitmap is a texture with its own colours, premultiplied, its first row at 0. Read back through
+   * a framebuffer, so nothing is drawn.
+   */
+  @Test
+  fun aBitmapIsATexture() = inEs3Context {
+    val argb = Bitmap.createBitmap(intArrayOf(Color.RED, Color.GREEN, Color.BLUE, 0x80ffffff.toInt()), 2, 2, Bitmap.Config.ARGB_8888)
+    assertEquals(GLES20.GL_RGBA, GLUtils.getInternalFormat(argb))
+    assertEquals(GLES20.GL_UNSIGNED_BYTE, GLUtils.getType(argb))
+    assertEquals("texImage2D", listOf(0xffff0000, 0xff00ff00, 0xff0000ff, 0x80808080).map { it.toInt() },
+      texture(2, 2) { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, argb, 0) })
+    val one = Bitmap.createBitmap(intArrayOf(Color.YELLOW), 1, 1, Bitmap.Config.ARGB_8888)
+    assertEquals("texSubImage2D", listOf(Color.RED, Color.GREEN, Color.YELLOW, 0x80808080.toInt()), texture(2, 2) {
+      GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, argb, 0)
+      GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 1, one)
+    })
+
+    // Six bytes a row, where GL reads eight (its unpack alignment is 4).
+    val rgb = Bitmap.createBitmap(intArrayOf(Color.RED, Color.GREEN, Color.BLUE), 3, 1, Bitmap.Config.RGB_565)
+    assertEquals(GLES20.GL_RGB, GLUtils.getInternalFormat(rgb))
+    assertEquals(GLES20.GL_UNSIGNED_SHORT_5_6_5, GLUtils.getType(rgb))
+    assertEquals("RGB_565", listOf(Color.RED, Color.GREEN, Color.BLUE),
+      texture(3, 1) { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, rgb, 0) })
+
+    // What a device refuses.
+    for ((what, upload) in listOf(
+      "another type" to { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, argb, GLES20.GL_UNSIGNED_SHORT_4_4_4_4, 0) },
+      "another format" to { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGB, argb, 0) },
+    )) {
+      val e = runCatching(upload).exceptionOrNull()
+      assertTrue("$what: $e", e is IllegalArgumentException && e.message == "invalid Bitmap format")
+    }
+  }
+
+  /** The pixels of a [w] by [h] texture that [upload] fills, as 0xAARRGGBB. */
+  private fun texture(w: Int, h: Int, upload: () -> Unit): List<Int> {
+    val names = IntArray(2)
+    GLES20.glGenTextures(1, names, 0)
+    GLES20.glGenFramebuffers(1, names, 1)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, names[0])
+    upload()
+    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, names[1])
+    GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, names[0], 0)
+    assertEquals("the texture is complete", GLES20.GL_FRAMEBUFFER_COMPLETE, GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER))
+    val pixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.LITTLE_ENDIAN)
+    GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+    assertEquals("glGetError", GLES20.GL_NO_ERROR, GLES20.glGetError())
+    GLES20.glDeleteFramebuffers(1, names, 1)
+    GLES20.glDeleteTextures(1, names, 0)
+    return List(w * h) { i -> pixels.getInt(i * 4).let { (it and 0xff00ff00.toInt()) or ((it and 0xff) shl 16) or ((it ushr 16) and 0xff) } }
   }
 
   /** A TextureView of [SIZE] pixels. A software draw makes its texture on apksim; a device needs a hardware one. */

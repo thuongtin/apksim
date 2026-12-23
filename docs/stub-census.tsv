@@ -3521,10 +3521,10 @@ android.opengl.GLES32	glTexParameterIiv	(II[II)V	unshadowed	public
 android.opengl.GLES32	glTexParameterIuiv	(IILjava/nio/IntBuffer;)V	unshadowed	public
 android.opengl.GLES32	glTexParameterIuiv	(II[II)V	unshadowed	public
 android.opengl.GLES32	glTexStorage3DMultisample	(IIIIIIZ)V	unshadowed	public
-android.opengl.GLUtils	native_getInternalFormat	(Landroid/graphics/Bitmap;)I	unshadowed	internal
-android.opengl.GLUtils	native_getType	(Landroid/graphics/Bitmap;)I	unshadowed	internal
-android.opengl.GLUtils	native_texImage2D	(IIILandroid/graphics/Bitmap;II)I	unshadowed	internal
-android.opengl.GLUtils	native_texSubImage2D	(IIIILandroid/graphics/Bitmap;II)I	unshadowed	internal
+android.opengl.GLUtils	native_getInternalFormat	(Landroid/graphics/Bitmap;)I	shadowed-by dev.apksim.gl.ShadowSimGLUtils	internal
+android.opengl.GLUtils	native_getType	(Landroid/graphics/Bitmap;)I	shadowed-by dev.apksim.gl.ShadowSimGLUtils	internal
+android.opengl.GLUtils	native_texImage2D	(IIILandroid/graphics/Bitmap;II)I	shadowed-by dev.apksim.gl.ShadowSimGLUtils	internal
+android.opengl.GLUtils	native_texSubImage2D	(IIIILandroid/graphics/Bitmap;II)I	shadowed-by dev.apksim.gl.ShadowSimGLUtils	internal
 android.opengl.Visibility	computeBoundingSphere	([FII[FI)V	unshadowed	public
 android.opengl.Visibility	frustumCullSpheres	([FI[FII[III)I	unshadowed	public
 android.opengl.Visibility	visibilityTest	([FI[FI[CII)I	unshadowed	public
