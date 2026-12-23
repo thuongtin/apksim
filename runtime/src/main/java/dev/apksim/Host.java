@@ -2183,16 +2183,17 @@ public class Host {
       case SimWindow.WHEEL -> dispatchWheel(e, now, Device.current().watch());
       case SimWindow.ROTARY -> dispatchWheel(e, now, true);
       case SimWindow.BACK -> {
-        if (!dispatchPredictiveBack()) sendKey(KeyEvent.KEYCODE_BACK, 0, now);
+        if (!dispatchPredictiveBack()) sendKey(KeyEvent.KEYCODE_BACK, 0, now, NAVIGATION_BAR);
         if (gridHz() < 120) postInputFrames = 4;
         if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
       }
       case SimWindow.KEY -> {
-        sendKey((int) e.value(), (int) e.x(), now);
+        sendKey((int) e.value(), (int) e.x(), now, e.y() == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : 0);
         if (gridHz() < 120) postInputFrames = 4;
         if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
       }
-      case SimWindow.CHAR -> sendChar((char) e.value(), now, e.y() == SimWindow.PASTED);
+      case SimWindow.CHAR -> sendChar((char) e.value(), now,
+          e.y() == SimWindow.PASTED ? KeyEvent.FLAG_KEEP_TOUCH_MODE : e.y() == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : 0);
       case SimWindow.CLOSE -> {
         return true;
       }
@@ -2639,8 +2640,15 @@ public class Host {
     m.recycle();
   }
 
-  /** A raw key press; the window sends meta 0, and the `key` command can add modifiers. */
-  private void sendKey(int code, int meta, long now) {
+  /** The flags of the system's own Back (ViewRootImpl.injectBackKeyEvents). */
+  private static final int NAVIGATION_BAR = KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY;
+
+  /**
+   * A raw key press with its modifiers. FLAGS says where it is from, for the apps that read it: a key pressed on the
+   * Mac's keyboard has a keyboard's FLAG_FROM_SYSTEM (KeyboardInputMapper), the `key` command and `adb shell input` none,
+   * as `input keyevent` on a device.
+   */
+  private void sendKey(int code, int meta, long now, int flags) {
     List<View> roots = rootViews();
     View root = keyTarget(roots);
     if (root == null) return;
@@ -2652,20 +2660,15 @@ public class Host {
     for (int i = 0; i < modifiers.length; i++) {
       if ((meta & masks[i]) == 0) continue;
       held |= masks[i] | metaSide(masks[i]);
-      sendKeyEvent(root, keyboardEvent(now, KeyEvent.ACTION_DOWN, modifiers[i], held));
+      KeyDelivery.deliver(root, keyboardEvent(now, KeyEvent.ACTION_DOWN, modifiers[i], held, flags));
     }
-    sendKeyEvent(root, keyboardEvent(now, KeyEvent.ACTION_DOWN, code, meta));
-    sendKeyEvent(root, keyboardEvent(now, KeyEvent.ACTION_UP, code, meta));
+    KeyDelivery.deliver(root, keyboardEvent(now, KeyEvent.ACTION_DOWN, code, meta, flags));
+    KeyDelivery.deliver(root, keyboardEvent(now, KeyEvent.ACTION_UP, code, meta, flags));
     for (int i = modifiers.length - 1; i >= 0; i--) {
       if ((meta & masks[i]) == 0) continue;
       held &= ~(masks[i] | metaSide(masks[i]));
-      sendKeyEvent(root, keyboardEvent(now, KeyEvent.ACTION_UP, modifiers[i], held));
+      KeyDelivery.deliver(root, keyboardEvent(now, KeyEvent.ACTION_UP, modifiers[i], held, flags));
     }
-  }
-
-  /** A key event to its window, unless leaving touch mode used it up (TouchMode.key: a device's early input stage). */
-  private static void sendKeyEvent(View root, KeyEvent k) {
-    if (!TouchMode.key(root, k)) root.dispatchKeyEvent(k);
   }
 
   private static int metaSide(int mask) {
@@ -2673,8 +2676,11 @@ public class Host {
         : mask == KeyEvent.META_ALT_ON ? KeyEvent.META_ALT_LEFT_ON : KeyEvent.META_META_LEFT_ON;
   }
 
-  private static KeyEvent keyboardEvent(long now, int action, int code, int meta) {
-    return new KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
+  private static KeyEvent keyboardEvent(long now, int action, int code, int meta, int flags) {
+    // A TV's keys are its remote's, a D-pad too: a text field lets a D-pad's arrows go on to the next view, and keeps a
+    // keyboard's (TextView.doKeyDown).
+    int source = InputDevice.SOURCE_KEYBOARD | (Device.current().tv() ? InputDevice.SOURCE_DPAD : 0);
+    return new KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, source);
   }
 
   /**
@@ -2701,8 +2707,8 @@ public class Host {
 
   private char pendingHighSurrogate;
 
-  /** PASTED: text put in whole, as an IME commits it; its key events keep touch mode (FLAG_KEEP_TOUCH_MODE), as an IME's do. */
-  private void sendChar(char ch, long now, boolean pasted) {
+  /** FLAGS as {@link #sendKey}'s; pasted text is put in whole, as an IME commits it, and keeps touch mode as an IME's keys do. */
+  private void sendChar(char ch, long now, int flags) {
     List<View> roots = rootViews();
     View root = keyTarget(roots);
     if (root == null) {
@@ -2717,18 +2723,18 @@ public class Host {
       char hi = pendingHighSurrogate;
       pendingHighSurrogate = 0;
       if (Character.isLowSurrogate(ch)) {
-        commitText(root, new String(new char[] {hi, ch}), now, pasted);
+        commitText(root, new String(new char[] {hi, ch}), now, flags);
         return;
       }
-      commitText(root, String.valueOf(hi), now, pasted);
+      commitText(root, String.valueOf(hi), now, flags);
     }
     KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(new char[] {ch});
     if (hasMappedKey(events)) {
       for (KeyEvent k : events) {
-        sendKeyEvent(root, pasted ? KeyEvent.changeFlags(k, k.getFlags() | KeyEvent.FLAG_KEEP_TOUCH_MODE) : k);
+        KeyDelivery.deliver(root, flags != 0 ? KeyEvent.changeFlags(k, k.getFlags() | flags) : k);
       }
     } else {
-      commitText(root, String.valueOf(ch), now, pasted);
+      commitText(root, String.valueOf(ch), now, flags);
     }
   }
 
@@ -2740,7 +2746,7 @@ public class Host {
     return false;
   }
 
-  private void commitText(View root, String text, long now, boolean pasted) {
+  private void commitText(View root, String text, long now, int flags) {
     View focused = root.findFocus();
     View target = focused != null ? focused : root;
     android.view.inputmethod.InputConnection ic = target.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
@@ -2748,10 +2754,9 @@ public class Host {
       ic.commitText(text, 1);
       return;
     }
-    int flags = pasted ? KeyEvent.FLAG_KEEP_TOUCH_MODE : 0;
     @SuppressWarnings("deprecation")
     KeyEvent multi = new KeyEvent(now, text, KeyCharacterMap.VIRTUAL_KEYBOARD, flags);
-    sendKeyEvent(root, multi);
+    KeyDelivery.deliver(root, multi);
   }
 
   // ---------------------------------------------------------------- rendering

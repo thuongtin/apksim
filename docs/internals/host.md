@@ -97,6 +97,20 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   and finishing the top of a recreated stack left nothing on screen. In test runs a finish only brings activities
   up (a test may have launched several side by side), and UiDevice rotation restores each activity's own state
   (Robolectric's instrumentation recreates ActivityScenario's activities itself on `setQualifiers`).
+- **Keys** (`KeyDelivery`): a key goes through ViewRootImpl's input stages (`enqueueInputEvent`, processed at once), not
+  straight to the views, because what the views leave is the stages' work: Tab, Shift+Tab and the arrows move the focus,
+  Ctrl+A, Ctrl+Z and the like reach the focused view as shortcuts, Ctrl+Tab goes to the next keyboard cluster,
+  OnUnhandledKeyEventListener hears of the rest, and `onKeyPreIme` comes first. Straight to the views, a password typed after
+  Tab went on in the user name field in plain text, and a TV's remote did not get past the first text field (Compose moves
+  its own focus, so only views showed it). Three cases still go to the views: a window without the window focus (the
+  stages drop its keys), Back in an app opted in to platform back (its callback had it already), and
+  `-Dapksim.touchMode=false`. An arrow stays in a phone's text field and leaves it on a TV: `TextView.doKeyDown` keeps the
+  arrows of a plain keyboard (`SOURCE_KEYBOARD`), so on a TV the keys have a remote's source (`SOURCE_DPAD` too). Flags are
+  a device's for the same origin, for the apps that read them: `FLAG_FROM_SYSTEM` on a key pressed on the Mac's keyboard
+  (`SimWindow.TYPED`), with `FLAG_VIRTUAL_HARD_KEY` on Back, none on the `key` command's and `adb shell input`'s (as
+  `input keyevent` there). `scripts/key-focus-check.py`. Not a device's: device id, scan code and repeats (a held key is
+  one press after another), Back that closes the soft keyboard is not shown to the app, and test runs' injected keys
+  (Robolectric's `UiAutomation.injectInputEvent`) go straight to the views.
 - Both plain Back and gesture preview use `keyTarget` before querying a window's back dispatcher. The last root
   can be a hidden, empty or non-focusable overlay with a callback of its own. Sending Back there could leave
   the activity below resumed. A visible, sized, focusable dialog still takes priority over the activity.

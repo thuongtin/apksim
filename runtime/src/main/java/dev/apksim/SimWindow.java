@@ -34,9 +34,11 @@ final class SimWindow {
 
   /**
    * A CHAR event's y when the character comes from the clipboard (Cmd+V, `paste`), not the keyboard: the flight
-   * recorder leaves pasted text out. Dispatch reads only a CHAR's value.
+   * recorder leaves pasted text out.
    */
   static final float PASTED = 1;
+  /** A KEY or CHAR event's y when a person pressed it on the Mac's keyboard: 0 is a script's (`key`, `type`, adb). */
+  static final float TYPED = 2;
 
   /** Raw input in device pixels. */
   record Event(int type, float x, float y, float value) {}

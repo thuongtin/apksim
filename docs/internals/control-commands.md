@@ -191,8 +191,8 @@ An out-of-sequence second contact answers `ok` without changing the gesture. Ser
 `touchmode [on|off]` (`TouchMode`, issue 424): the display's touch mode as a device's window manager keeps it. A handheld's
 windows start in touch mode (Robolectric's window session already did), a touch (`tap`, `drag`, `swipe`, `pinch`, the
 window's clicks) enters it, and a navigation key (Tab, D-pad) or a typing key (`key`, `type`, the Mac keyboard: a hardware
-keyboard's keys, as `adb shell input text`) leaves it, through ViewRootImpl's own `checkForLeavingTouchModeAndConsume`,
-which Host's direct dispatch to the views bypassed; every window is told (`ensureTouchModeLocally`), and the window
+keyboard's keys, as `adb shell input text`) leaves it, in ViewRootImpl's own input stages (`KeyDelivery`, host.md "Keys");
+every window is told (`ensureTouchModeLocally`), and the window
 session's answer for later windows set (not through IWindowManager.setInTouchMode, which Robolectric's stand-in drops). A
 TV starts out of touch mode (`--device tv`, and a `device` switch to or from one); pasted text (`paste`, Cmd+V) keeps
 touch mode, as text an IME commits does (FLAG_KEEP_TOUCH_MODE). `TouchMode.start` (each launch and test setup, once the Application is up) also clears

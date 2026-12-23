@@ -1055,6 +1055,8 @@ drive 'tap 130 1690' 'wait 500' >/dev/null
 python3 "$ROOT/scripts/input-merge-check.py" "$PORT"
 # Back, keys and text sent before and after an `open` reach the screen they were sent to (issue 1178).
 python3 "$ROOT/scripts/input-order-check.py" "$PORT"
+# Tab, Ctrl+A, the arrows and a TV's remote move about a form built with views: ViewRootImpl's input stages get the keys.
+python3 "$ROOT/scripts/key-focus-check.py" "$PORT"
 # The stream is encoded at the size a tab says it shows it at, and back at full size (issue 499).
 python3 "$ROOT/scripts/viewport-check.py" "$PORT"
 # A timed swipe flings in proportion to its speed and a press held in place does not scroll (issue 346).

@@ -10,8 +10,8 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 /**
  * Touch mode as a device's window manager keeps it (issue 424). A handheld's windows start in touch mode
  * (config_defaultInTouchMode) and stay there while the user touches the screen; a navigation or typing key leaves it,
- * the next touch enters it again. Nothing changed it here:
- * Host hands input straight to the views, past ViewRootImpl's input stages, which is where a device switches. Out of
+ * the next touch enters it again. Nothing changed it here: Host hands touches straight to the views (and once did keys),
+ * past ViewRootImpl's input stages, which is where a device switches. Out of
  * touch mode the framework gives a window an initially focused view. Robolectric's window session already starts in
  * touch mode here (real graphics); what was missing is the leaving and re-entering, a TV's start, and the framework's
  * "always assign focus" compatibility flag following the app rather than the process's first window ({@link #start}).
@@ -111,8 +111,8 @@ final class TouchMode {
   }
 
   /**
-   * A key on its way to ROOT's window, as ViewRootImpl's EarlyPostImeInputStage sees it first: a navigation key
-   * (D-pad, Tab...) or a typing key leaves touch mode. True when the event is used up by that: leaving touch mode
+   * A key on its way to ROOT's window, past ViewRootImpl's stages ({@link KeyDelivery}), as EarlyPostImeInputStage sees
+   * it first: a navigation key (D-pad, Tab...) or a typing key leaves touch mode. True when the event is used up by that: leaving touch mode
    * with a navigation key gave a view focus, and the key does not also move it.
    */
   static boolean key(View root, KeyEvent event) {
@@ -121,11 +121,20 @@ final class TouchMode {
     try {
       boolean consumed = ReflectionHelpers.callInstanceMethod(vri, "checkForLeavingTouchModeAndConsume",
           ClassParameter.from(KeyEvent.class, event));
-      if (!root.isInTouchMode()) force(false);  // the display's mode: the other windows, and those added from now on
+      if (!root.isInTouchMode()) force(false);  // as left()
       return consumed;
     } catch (RuntimeException e) {
       gaveUp(e);
       return false;
+    }
+  }
+
+  /** A window left touch mode by itself, on a key: so does the display, its other windows and those added from now on. */
+  static void left() {
+    try {
+      force(false);
+    } catch (RuntimeException e) {
+      gaveUp(e);
     }
   }
 
