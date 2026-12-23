@@ -6,8 +6,13 @@
   `copyPixelsToBuffer` or from an `ImageReader` plane read them swapped.
 - Behavior to keep: an app's own calls see R, G, B, A; the buffer it passes in stays as it was, its position moves as the
   platform moves it, and the platform's exceptions stay. apksim's own code and Robolectric's keep the Mac's order.
-- Not done: the same calls made by reflection or from native code (JNI). A write into an image plane's buffer does not reach
-  the frame.
+- Not done:
+  - The same calls made by reflection or from native code (JNI).
+  - A write into an image plane's buffer does not reach the frame.
+  - `copyPixelsToBuffer` into a read-only direct buffer goes to the platform's call, so its pixels should come out in the
+    Mac's order (read in the code, not run).
+  - Each `ImageReader` frame HWUI drew gets a direct buffer of its own when the app asks for its plane. What that costs an
+    app that reads every frame was not measured.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `PIXEL_CALLS`
