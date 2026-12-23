@@ -2154,6 +2154,21 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeClick(JNIEnv *env, jclass
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
 }
 
+// A press of the Mac's key CODE, sent through the window as a real one; it need not be the key window (`window key CODE`).
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeKey(JNIEnv *env, jclass c, jint code) {
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  onMain(^{
+    NSWindow *win = simWindow;
+    for (int i = 0; i < 2; i++) {
+      [win sendEvent:[NSEvent keyEventWithType:i == 0 ? NSEventTypeKeyDown : NSEventTypeKeyUp location:NSZeroPoint
+                                 modifierFlags:0 timestamp:[NSProcessInfo processInfo].systemUptime windowNumber:win.windowNumber
+                                       context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:(unsigned short)code]];
+    }
+    dispatch_semaphore_signal(done);
+  });
+  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+}
+
 // ---------------------------------------------------------------- software keyboard
 
 // Drawn over the app like an IME window; the app already has the IME insets (SoftKeyboard.java). A click on a key

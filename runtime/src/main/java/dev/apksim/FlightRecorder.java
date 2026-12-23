@@ -473,6 +473,7 @@ final class FlightRecorder {
       m.put("x", e.x());
       m.put("y", e.y());
       m.put("v", e.value());
+      if (e.flags() != 0) m.put("flags", e.flags());
     }
     INPUT.add(wall, 96, m);
   }
@@ -501,8 +502,8 @@ final class FlightRecorder {
     if (a[0].equals("skin") && a.length == 1) return;  // the status query
     if (a[0].equals("screenreader") && (a.length == 1 || a[1].equals("status") || a[1].equals("focus")
         || a[1].equals("traversal") || a[1].equals("log") || a[1].equals("outline"))) return;  // read-only / visual queries
-    // A click through the window: its DOWN and UP are recorded as input; repeating the command would tap twice.
-    if (a[0].equals("window") && a.length > 1 && a[1].equals("click")) return;
+    // A click or a key through the window: what it did is recorded as input; repeating the command would do it twice.
+    if (a[0].equals("window") && a.length > 1 && (a[1].equals("click") || a[1].equals("key"))) return;
     List<String> args = new ArrayList<>(List.of(a));
     if (a[0].equals("skin") && a.length == 2 && !a[1].equals("off")) {
       // The skin's shape and kind with its name: a replay where it is not stored applies them (DeviceControls).

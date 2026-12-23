@@ -105,12 +105,26 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   its own focus, so only views showed it). Three cases still go to the views: a window without the window focus (the
   stages drop its keys), Back in an app opted in to platform back (its callback had it already), and
   `-Dapksim.touchMode=false`. An arrow stays in a phone's text field and leaves it on a TV: `TextView.doKeyDown` keeps the
-  arrows of a plain keyboard (`SOURCE_KEYBOARD`), so on a TV the keys have a remote's source (`SOURCE_DPAD` too). Flags are
-  a device's for the same origin, for the apps that read them: `FLAG_FROM_SYSTEM` on a key pressed on the Mac's keyboard
-  (`SimWindow.TYPED`), with `FLAG_VIRTUAL_HARD_KEY` on Back, none on the `key` command's and `adb shell input`'s (as
-  `input keyevent` there). `scripts/key-focus-check.py`. Not a device's: device id, scan code and repeats (a held key is
+  arrows of a plain keyboard (`SOURCE_KEYBOARD`), so on a TV the keys have a remote's source (`SOURCE_DPAD` too).
+  `scripts/key-focus-check.py`. Not a device's: device id, scan code and repeats (a held key is
   one press after another), Back that closes the soft keyboard is not shown to the app, and test runs' injected keys
   (Robolectric's `UiAutomation.injectInputEvent`) go straight to the views.
+- **A key's flags** are a device's for the same origin, for the apps that read them. 0x8 (`FLAG_FROM_SYSTEM`) on a key
+  pressed on the Mac's keyboard (`SimWindow.TYPED`; `KeyboardInputMapper`) and on `performGlobalAction`'s Back
+  (`SystemActionPerformer`). 0x48 (`FLAG_VIRTUAL_HARD_KEY` too) on the system's own Back: the `back` command, the
+  navigation button, the back swipe, Escape in the window; 0x8 on a TV, whose remote has a real key (`BACK` without
+  `VIRTUAL` in its key layout, `Vendor_0957_Product_0001.kl`). None on the `key` command's and `adb shell input`'s, Back
+  too (`InputShellCommand`), and an injected key keeps its own (`InputDispatcher::injectInputEvent`): `key NAME flags=N`,
+  `SimWindow.INJECTED` on a Back. Each Back still goes to the app's back callback first, whatever its flags
+  (`dispatchPredictiveBack`). Only ViewRootImpl's own callback is passed over: an app without platform back has it on top,
+  and it sends the window a Back of 0x48 whoever pressed it, so `input keyevent BACK` never came as 0. A watch's
+  Back has a phone's 0x48: nothing in AOSP says what a watch's swipe or button sends.
+- **Pasted text** (Cmd+V, `paste`; `SimWindow.PASTED`) goes in a character at a time like typed text, but a Tab in it is
+  committed as text (`sendChar`), not pressed: the key moves the focus, and the rest of a pasted password went on in the next
+  field, readable if that field shows its text. An `InputConnection` that turns a committed character back into its key
+  (`BaseInputConnection` in fallback mode, a hand-made PIN view's) gets ACTION_MULTIPLE instead, which no stage takes for
+  a Tab. Line breaks are left out. `type`, `type64` and `adb shell input text` press the Tab key, as a script that fills a
+  form wants.
 - Both plain Back and gesture preview use `keyTarget` before querying a window's back dispatcher. The last root
   can be a hidden, empty or non-focusable overlay with a callback of its own. Sending Back there could leave
   the activity below resumed. A visible, sized, focusable dialog still takes priority over the activity.

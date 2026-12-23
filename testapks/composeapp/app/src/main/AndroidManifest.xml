@@ -237,6 +237,15 @@
                 <data android:scheme="apksim" android:host="edittext" />
             </intent-filter>
         </activity>
+        <!-- apksim://keys: the flags of the last key, and which field took what was typed or pasted. -->
+        <activity android:name=".KeysActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="apksim" android:host="keys" />
+            </intent-filter>
+        </activity>
         <!-- apksim://self-post: a task that posts itself again with no delay until a Scroller has ended. -->
         <activity android:name=".SelfPostActivity" android:exported="true">
             <intent-filter>

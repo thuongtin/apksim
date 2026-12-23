@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What scripts/drive.py and scripts/ctl.py print of the commands they send (#913).
 
-An instance logs the text of `type`, `type64`, `autofill fill`, `devpush`, `system deliver|result|bind|broadcast` and of a
+An instance logs the text of `type`, `type64`, `paste64`, `autofill fill`, `devpush`, `system deliver|result|bind|broadcast` and of a
 `key` that types (#1129) by its length only (CommandLog.java), so that a password or a pasted token stays out of a terminal, a CI log and an agent's transcript. The
 `command -> reply` line of the two clients must not undo that. A fake instance (a socket on an ephemeral port that
 answers `ok` and keeps every line it gets) stands in for `--control auto`. For each command the check wants:
@@ -24,6 +24,7 @@ CASES = [
     (f"type {SECRET}", f"type ({N} characters)"),
     (f"type {SECRET} {SECRET}", f"type ({2 * N + 1} characters)"),
     (f"type64 {B64}", f"type64 ({len(B64)} Base64 characters)"),
+    (f"paste64 {B64}", f"paste64 ({len(B64)} Base64 characters)"),
     (f"autofill fill {SECRET}", f"autofill fill ({N} characters)"),
     (f"devpush example.app {SECRET}", f"devpush example.app ({N} characters)"),
     *((f"system {verb} example.app {EXTRAS}", f"system {verb} example.app ({len(EXTRAS)} characters)")
@@ -34,7 +35,8 @@ CASES = [
     *((f"key {k}", "key (1 characters)") for k in ("H shift", "h", "A 1 shift", "7", "1 shift", "SPACE", "MINUS shift", "AT",
                                                  "NUMPAD_ADD", "NUMPAD_7", "SHIFT_LEFT", "E alt", "NUMPAD_7 numlock", "H capslock", "!", "\u00df")),
     ("key SPACE 3", "key (3 characters)"),
-    *((f"key {k}", f"key {k}") for k in ("ENTER", "DEL 2", "TAB", "BACK", "DPAD_LEFT shift", "NUMPAD_ENTER", "A 1 ctrl", "Z ctrl shift",
+    ("key H shift flags=0x8", "key (1 characters)"),
+    *((f"key {k}", f"key {k}") for k in ("ENTER", "DEL 2", "TAB", "BACK", "BACK flags=0x8", "DPAD_LEFT shift", "NUMPAD_ENTER", "A 1 ctrl", "Z ctrl shift",
                                          "V meta", "NO_SUCH_KEY")),
     ("tap 733 1533", "tap 733 1533"),
     ("clipboard get", "clipboard get"),

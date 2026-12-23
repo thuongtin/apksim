@@ -191,7 +191,7 @@ Paste menu or an accessibility `setText` put in a Compose field is not. And a ch
 - Replay is [replay.md](replay.md)'s.
 - Text that reaches the app without passing through input dispatch (an accessibility `setText`, autofill) is not in
   the input journal; its effects are in the checkpoints that follow.
-- Pasted characters are kept only as placeholders, so a replay pastes something else.
+- Pasted characters are kept only as placeholders, so a replay pastes something else, into the same field.
 - `net` cannot start while replaying (`--network replay`): there is no network to read. Network conditions are no
   obstacle: a shaped connection keeps the app's own TLS and is read as any other.
 - `net` reads what goes through the hooks ([network.md](network.md) "Clients"): not Cronet's native stack, NIO

@@ -49,6 +49,7 @@ final class ControlCheck {
       expect("log: `key " + k + "` types nothing and is shown", logged("key " + k).equals("key " + k));
     }
     expect("log: typed text is a length", logged("type a b").equals("type (3 characters)") && logged("type64 YWI=").equals("type64 (4 Base64 characters)")
+        && logged("paste64 YWI=").equals("paste64 (4 Base64 characters)") && logged("key H flags=0x8").equals("key (1 characters)")
         && logged("autofill fill a=b").equals("autofill fill (3 characters)") && logged("devpush p.k abc").equals("devpush p.k (3 characters)")
         && logged("system deliver p.k a=b").equals("system deliver p.k (3 characters)"));
     expect("log: the reply to an unknown key repeats a name, not a character", CommandLog.unknownKey("NO_SUCH_KEY").equals("unknown key: NO_SUCH_KEY")

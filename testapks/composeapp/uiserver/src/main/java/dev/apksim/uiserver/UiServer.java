@@ -37,8 +37,10 @@ import java.util.List;
  * <ul>
  *   <li>{@code texts}: every text and content description in the windows, one per line, then an empty line;</li>
  *   <li>{@code tap X Y}: a tap at screen pixels X,Y through UiAutomation, then {@code ok};</li>
- *   <li>{@code key CODE META [3]}: a key press through UiAutomation, with 3 through its hidden overload of three
- *       arguments (Maestro 2.13), then {@code true} or {@code false}, what the injection answered;</li>
+ *   <li>{@code key CODE META [3] [flags=N]}: a key press through UiAutomation, with 3 through its hidden overload of three
+ *       arguments (Maestro 2.13), with the KeyEvent flags N, then {@code true} or {@code false}, what the injection
+ *       answered;</li>
+ *   <li>{@code global ACTION}: performGlobalAction (1: Back), then what it answered;</li>
  *   <li>{@code motion ACTION FINGERS}: one motion event of that masked action through UiAutomation, for the finger with the
  *       last index, then {@code true} or {@code false};</li>
  *   <li>{@code finish}: {@code ok}, and the instrumentation finishes.</li>
@@ -112,7 +114,12 @@ public class UiServer extends MonitoringInstrumentation {
             tap(Float.parseFloat(a[1]), Float.parseFloat(a[2]));
             out.println("ok");
           }
-          case "key" -> out.println(key(Integer.parseInt(a[1]), Integer.parseInt(a[2]), a.length > 3));
+          case "key" -> {
+            String last = a[a.length - 1];
+            int flags = last.startsWith("flags=") ? Integer.decode(last.substring(6)) : 0;
+            out.println(key(Integer.parseInt(a[1]), Integer.parseInt(a[2]), flags, a.length > 3 && a[3].equals("3")));
+          }
+          case "global" -> out.println(getUiAutomation().performGlobalAction(Integer.parseInt(a[1])));
           case "motion" -> out.println(motion(Integer.parseInt(a[1]), Integer.parseInt(a[2])));
           case "finish" -> {
             out.println("ok");
@@ -177,12 +184,12 @@ public class UiServer extends MonitoringInstrumentation {
   }
 
   /** A press and release as UiDevice.pressKeyCode and Maestro's InputInjector make them. */
-  private boolean key(int code, int meta, boolean threeArguments) throws ReflectiveOperationException {
+  private boolean key(int code, int meta, int flags, boolean threeArguments) throws ReflectiveOperationException {
     UiAutomation ua = getUiAutomation();
     long now = SystemClock.uptimeMillis();
     boolean ok = true;
     for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-      KeyEvent e = new KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD);
+      KeyEvent e = new KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags, InputDevice.SOURCE_KEYBOARD);
       ok &= threeArguments
           ? (Boolean) UiAutomation.class.getMethod("injectInputEvent", InputEvent.class, boolean.class, boolean.class)
               .invoke(ua, e, true, false)

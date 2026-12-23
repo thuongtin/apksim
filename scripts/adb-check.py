@@ -9,7 +9,7 @@ then finish and uninstall. The server is the test app project's `uiserver` modul
 
 Runs against the test app (phone device): it opens the Home tab, reads it with `uiautomator dump` (to /sdcard and to
 /dev/tty, full and --compressed), taps the FAB, then presses and holds it with `input swipe`; then types into
-`apksim://edittext` with injected keys; then `pm list features`
+`apksim://edittext` with injected keys, and reads the flags an app gets with a key on `apksim://keys`; then `pm list features`
 and `svc bluetooth disable|enable` on the app's apksim://bluetooth screen; then opens dialogs from `apksim://dialogs` and
 checks which windows UiAutomation, `uiautomator dump --windows` and `nodes` report; and opens its `apksim-qa://` links with
 `open`, `restart` and `am start` (deep_links). With APP_APK (the APK the instance
@@ -561,6 +561,28 @@ def typed_keys(serial, port):
         time.sleep(1)
 
 
+def key_flags(serial, port):
+    """A key the app gets has the flags of where it is from, Back too: none from `input keyevent`, an injected event's own,
+    the system's for UiAutomation's Back (apksim://keys shows the last key's)."""
+    adb(serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "apksim://keys")
+    wait_texts(port, ["last key: none"])
+
+    def injected(what, want):
+        if request(port, what) != "true":
+            fail(f"{what} was not answered true")
+        wait_texts(port, ["last key: " + want])
+
+    injected("key 135 0 flags=0x8", "F5 0x8 0x8")
+    adb(serial, "shell", "input", "keyevent", "BACK")
+    wait_texts(port, ["last key: BACK 0x0 0x0"])
+    injected("key 4 0 flags=0x48", "BACK 0x48 0x48")
+    injected("key 4 0 3", "BACK 0x0 0x0")
+    injected("global 1", "BACK 0x8 0x8")
+    # The screen keeps Back to itself.
+    adb(serial, "shell", "am", "start", "-n", f"{APP}/.MainActivity", "--activity-new-task", "--activity-clear-task")
+    time.sleep(1)
+
+
 def undelivered(port):
     """Motion events that are not one finger's touch are answered false (log_check: each for its own reason)."""
     for action, fingers in ((7, 1), (8, 1), (11, 1), (5, 2)):  # hover, scroll, a mouse button, and last a second finger
@@ -750,6 +772,7 @@ def main():
         else:
             fail(f"the hold had not lifted 5 s after input swipe returned (wanted {want!r}): {texts}")
         typed_keys(serial, port)
+        key_flags(serial, port)
         undelivered(port)
         bluetooth(serial, port)
         dumpsys(serial)
@@ -765,7 +788,7 @@ def main():
     if len(sys.argv) == 4:
         granting_install(serial, sys.argv[3])
     print("adb check passed: uiautomator dump, install, am instrument, am broadcast, forward to a local socket,"
-          " UiAutomation read, tap and typed keys, input swipe hold, clear-task, no-history and clear-top starts, deep links, pm list features, svc bluetooth, dumpsys, windows covered by dialogs")
+          " UiAutomation read, tap and typed keys, the keys' flags, input swipe hold, clear-task, no-history and clear-top starts, deep links, pm list features, svc bluetooth, dumpsys, windows covered by dialogs")
 
 
 if __name__ == "__main__":

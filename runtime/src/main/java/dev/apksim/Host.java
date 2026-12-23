@@ -2183,17 +2183,16 @@ public class Host {
       case SimWindow.WHEEL -> dispatchWheel(e, now, Device.current().watch());
       case SimWindow.ROTARY -> dispatchWheel(e, now, true);
       case SimWindow.BACK -> {
-        if (!dispatchPredictiveBack()) sendKey(KeyEvent.KEYCODE_BACK, 0, now, NAVIGATION_BAR);
+        if (!dispatchPredictiveBack()) sendKey(KeyEvent.KEYCODE_BACK, 0, now, e.y() == SimWindow.INJECTED ? e.flags() : systemBackFlags());
         if (gridHz() < 120) postInputFrames = 4;
         if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
       }
       case SimWindow.KEY -> {
-        sendKey((int) e.value(), (int) e.x(), now, e.y() == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : 0);
+        sendKey((int) e.value(), (int) e.x(), now, e.y() == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : e.flags());
         if (gridHz() < 120) postInputFrames = 4;
         if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
       }
-      case SimWindow.CHAR -> sendChar((char) e.value(), now,
-          e.y() == SimWindow.PASTED ? KeyEvent.FLAG_KEEP_TOUCH_MODE : e.y() == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : 0);
+      case SimWindow.CHAR -> sendChar((char) e.value(), now, e.y());
       case SimWindow.CLOSE -> {
         return true;
       }
@@ -2203,12 +2202,30 @@ public class Host {
     return false;
   }
 
-  /** Apps with predictive back never see the key: ViewRootImpl hands it to their top callback. */
+  /**
+   * Apps with predictive back never see the key: ViewRootImpl hands it to their top callback. In an app without it the
+   * top one is ViewRootImpl's own, which sends the window the key with the navigation bar's flags, whoever pressed it:
+   * false then, for the key with its own.
+   */
   private boolean dispatchPredictiveBack() {
     OnBackInvokedCallback top = topBackCallback();
-    if (top == null) return false;
+    if (top == null || top.getClass().getName().startsWith("android.view.ViewRootImpl")) return false;
     top.onBackInvoked();
     return true;
+  }
+
+  /**
+   * `paste`: TEXT as one paste into the focused view. Queued with the other scripted input rather than through the
+   * window, so a tap sent after a paste lands after the last pasted character (a sign-in's Connect after its password).
+   */
+  private String paste(String text) {
+    int n = 0;
+    for (char ch : text == null ? new char[0] : text.toCharArray()) {
+      if (ch == '\n' || ch == '\r') continue;  // A copied password often carries a trailing newline.
+      pendingScript.add(new SimWindow.Event(SimWindow.CHAR, 0, SimWindow.PASTED, ch));
+      n++;
+    }
+    return "pasted " + n + " characters";
   }
 
   /** Where a back gesture in progress goes (`backgesture start`): a platform callback, androidx's dispatcher, or null. */
@@ -2640,13 +2657,19 @@ public class Host {
     m.recycle();
   }
 
-  /** The flags of the system's own Back (ViewRootImpl.injectBackKeyEvents). */
-  private static final int NAVIGATION_BAR = KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY;
+  /**
+   * The flags of the system's own Back: the navigation bar's (ViewRootImpl.injectBackKeyEvents), or on a TV, which has
+   * no such bar, those of the remote's Back, a real key (the `VIRTUAL` that adds FLAG_VIRTUAL_HARD_KEY is not in a
+   * remote's key layout).
+   */
+  private static int systemBackFlags() {
+    return Device.current().tv() ? KeyEvent.FLAG_FROM_SYSTEM : KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY;
+  }
 
   /**
    * A raw key press with its modifiers. FLAGS says where it is from, for the apps that read it: a key pressed on the
    * Mac's keyboard has a keyboard's FLAG_FROM_SYSTEM (KeyboardInputMapper), the `key` command and `adb shell input` none,
-   * as `input keyevent` on a device.
+   * as `input keyevent` on a device, and one injected with flags of its own keeps them.
    */
   private void sendKey(int code, int meta, long now, int flags) {
     List<View> roots = rootViews();
@@ -2707,8 +2730,13 @@ public class Host {
 
   private char pendingHighSurrogate;
 
-  /** FLAGS as {@link #sendKey}'s; pasted text is put in whole, as an IME commits it, and keeps touch mode as an IME's keys do. */
-  private void sendChar(char ch, long now, int flags) {
+  /**
+   * SOURCE is the event's y: 0, TYPED (the flags as {@link #sendKey}'s) or PASTED. Pasted text goes into the focused view
+   * and nowhere else: it keeps touch mode, as an IME's keys do, and a Tab in it, whose key moves the focus, is committed
+   * as text. The rest of a pasted password went on in the next field, in plain text if that showed it.
+   */
+  private void sendChar(char ch, long now, float source) {
+    int flags = source == SimWindow.PASTED ? KeyEvent.FLAG_KEEP_TOUCH_MODE : source == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : 0;
     List<View> roots = rootViews();
     View root = keyTarget(roots);
     if (root == null) {
@@ -2728,7 +2756,8 @@ public class Host {
       }
       commitText(root, String.valueOf(hi), now, flags);
     }
-    KeyEvent[] events = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(new char[] {ch});
+    KeyEvent[] events = ch == '\t' && source == SimWindow.PASTED ? null
+        : KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(new char[] {ch});
     if (hasMappedKey(events)) {
       for (KeyEvent k : events) {
         KeyDelivery.deliver(root, flags != 0 ? KeyEvent.changeFlags(k, k.getFlags() | flags) : k);
@@ -2750,13 +2779,22 @@ public class Host {
     View focused = root.findFocus();
     View target = focused != null ? focused : root;
     android.view.inputmethod.InputConnection ic = target.onCreateInputConnection(new android.view.inputmethod.EditorInfo());
-    if (ic != null) {
+    if (ic != null && !(text.equals("\t") && sendsKeys(ic))) {
       ic.commitText(text, 1);
       return;
     }
     @SuppressWarnings("deprecation")
     KeyEvent multi = new KeyEvent(now, text, KeyCharacterMap.VIRTUAL_KEYBOARD, flags);
     KeyDelivery.deliver(root, multi);
+  }
+
+  /**
+   * Whether IC turns one committed character back into its key (BaseInputConnection in its fallback mode, as a custom
+   * PIN view gives): a Tab would be the key again. Such a view takes text it has no key for as ACTION_MULTIPLE.
+   */
+  private static boolean sendsKeys(android.view.inputmethod.InputConnection ic) {
+    return ic instanceof android.view.inputmethod.BaseInputConnection
+        && Boolean.TRUE.equals(org.robolectric.util.ReflectionHelpers.getField(ic, "mFallbackMode"));
   }
 
   // ---------------------------------------------------------------- rendering
@@ -3426,12 +3464,18 @@ public class Host {
         if (count > 1) pendingScript.add(new SimWindow.Event(REPEAT_ROTARY, count - 1, interval, delta));
       }
       case "key" -> {
-        // key NAME [COUNT] [ctrl|shift|alt|meta|numlock|capslock ...]: a raw key, such as DEL, MOVE_END or A with ctrl.
+        // key NAME [COUNT] [ctrl|shift|alt|meta|numlock|capslock ...] [flags=N]: a raw key, such as DEL, MOVE_END or A with
+        // ctrl. N: the KeyEvent flags of an injected one (0x8), none without it.
         int code = KeyEvent.keyCodeFromString("KEYCODE_" + a[1].toUpperCase(java.util.Locale.ROOT));
         if (code == KeyEvent.KEYCODE_UNKNOWN) return CommandLog.unknownKey(a[1]);
         int count = 1;
         int meta = 0;
+        int flags = 0;
         for (int i = 2; i < a.length; i++) {
+          if (a[i].startsWith("flags=")) {
+            flags = Long.decode(a[i].substring(6)).intValue();  // 0x80000000 is a flag too
+            continue;
+          }
           switch (a[i]) {
             case "ctrl" -> meta |= KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
             case "shift" -> meta |= KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON;
@@ -3442,19 +3486,18 @@ public class Host {
             default -> count = Integer.parseInt(a[i]);
           }
         }
-        for (int i = 0; i < count; i++) pendingScript.add(new SimWindow.Event(SimWindow.KEY, meta, 0, code));
+        // Back goes the way of every Back (the app's callback, the software keyboard, the browser), as `input keyevent
+        // BACK` does on a device; it only keeps the flags it was given.
+        SimWindow.Event key = code == KeyEvent.KEYCODE_BACK && meta == 0
+            ? new SimWindow.Event(SimWindow.BACK, 0, SimWindow.INJECTED, 0, flags) : new SimWindow.Event(SimWindow.KEY, meta, 0, code, flags);
+        for (int i = 0; i < count; i++) pendingScript.add(key);
       }
       case "paste" -> {
-        // Queued with the other scripted input rather than through the window, so a tap sent after a paste
-        // lands after the last pasted character (a sign-in's Connect after its password).
-        String text = SimWindow.clipboardText();
-        int n = 0;
-        for (char ch : text == null ? new char[0] : text.toCharArray()) {
-          if (ch == '\n' || ch == '\r') continue;  // A copied password often carries a trailing newline.
-          pendingScript.add(new SimWindow.Event(SimWindow.CHAR, 0, SimWindow.PASTED, ch));
-          n++;
-        }
-        return "pasted " + n + " characters";
+        return paste(SimWindow.clipboardText());
+      }
+      case "paste64" -> {
+        // paste64 BASE64: `paste` of this UTF-8 text, the Mac's clipboard left alone (checks; a Mac without a window has none).
+        return paste(new String(java.util.Base64.getDecoder().decode(a.length > 1 ? a[1] : ""), java.nio.charset.StandardCharsets.UTF_8));
       }
       case "shot" -> {
         // Plain shots follow the watch display. --raw keeps the entire app framebuffer.

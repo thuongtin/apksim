@@ -200,7 +200,7 @@ final class Replay {
             kept++;
             type = SimWindow.CHAR;
             x = 0;
-            y = 0;
+            y = Boolean.TRUE.equals(m.get("pasted")) ? SimWindow.PASTED : 0;  // a Tab in it stays text
             v = 'x';
           } else if (Boolean.TRUE.equals(m.get("redacted"))) {
             leftOut++;
@@ -211,7 +211,7 @@ final class Replay {
             } else {
               type = SimWindow.CHAR;
               x = 0;
-              y = 0;
+              y = Boolean.TRUE.equals(m.get("pasted")) ? SimWindow.PASTED : 0;
               v = 'x';
             }
           }
@@ -225,7 +225,7 @@ final class Replay {
           if (type == SimWindow.DOWN || type == SimWindow.TOUCH2_DOWN) down++;
           else if (type == SimWindow.UP || type == SimWindow.CANCEL || type == SimWindow.TOUCH2_UP) down = Math.max(0, down - 1);
           String what = String.valueOf(m.get("ev")) + (type == SimWindow.CHAR || type == SimWindow.KEY ? "" : " " + Math.round(x) + "," + Math.round(y));
-          if (chars.length == 0) items.add(new Item(at, wall, new SimWindow.Event(type, x, y, v), null, point, what, null));
+          if (chars.length == 0) items.add(new Item(at, wall, new SimWindow.Event(type, x, y, v, (int) num(m.get("flags"))), null, point, what, null));
           for (int i = 0; i < chars.length; i++) {
             items.add(new Item(at, wall, new SimWindow.Event(type, x, y, v), null, point && i == 0, what, new Secret((String) m.get("secret"), chars[i])));
           }

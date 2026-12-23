@@ -13,6 +13,8 @@ import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.SparseArray;
 import android.view.Display;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewRootImpl;
@@ -475,10 +477,13 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
       System.err.println("[apksim] UiAutomation.performGlobalAction(" + action + ") is not supported");
       return false;
     }
-    if (!TestActivities.testRun()) return live(true, "back");
+    // FLAG_FROM_SYSTEM, as SystemActionPerformer's Back has it.
+    if (!TestActivities.testRun()) return live(true, "key", "BACK", "flags=" + KeyEvent.FLAG_FROM_SYSTEM);
     long now = SystemClock.uptimeMillis();
-    injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK, 0));
-    injectInputEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0));
+    for (int pressed : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+      injectInputEvent(new KeyEvent(now, now, pressed, KeyEvent.KEYCODE_BACK, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+          KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD));
+    }
     return true;
   }
 
@@ -548,7 +553,8 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
   /**
    * In a running instance, injected events go through the Host's input queue, as the window's and `adb shell input`'s
    * do, so they reach the window the Host would pick and pass its gesture tracking. One finger: the Host's second contact
-   * (`touch second-down`) stays where it went down, and two injected fingers move. Keys on their down.
+   * (`touch second-down`) stays where it went down, and two injected fingers move. Keys on their down, with their flags,
+   * which InputDispatcher::injectInputEvent leaves as they are.
    */
   @Implementation
   @Override
@@ -572,7 +578,6 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
       // The Host's key command makes a whole press and release, so the down carries it and the up is done.
       if (k.getAction() == KeyEvent.ACTION_UP) return true;
       if (k.getAction() != KeyEvent.ACTION_DOWN) return dropped(event, "neither a press nor a release");
-      if (k.getKeyCode() == KeyEvent.KEYCODE_BACK && k.getMetaState() == 0) return live(sync, "back");
       // HOME leaves the app (as `adb shell input keyevent HOME` does); the app never sees the key on a device.
       if (k.getKeyCode() == KeyEvent.KEYCODE_HOME) return live(sync, "home");
       String name = KeyEvent.keyCodeToString(k.getKeyCode());
@@ -587,6 +592,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
       if ((meta & KeyEvent.META_META_ON) != 0) c.add("meta");
       if ((meta & KeyEvent.META_NUM_LOCK_ON) != 0) c.add("numlock");
       if ((meta & KeyEvent.META_CAPS_LOCK_ON) != 0) c.add("capslock");
+      if (k.getFlags() != 0) c.add("flags=0x" + Integer.toHexString(k.getFlags()));
       return live(sync, c.toArray(new String[0])) || dropped(event, "the Host refused the key");
     }
     return dropped(event, "neither touch nor key");

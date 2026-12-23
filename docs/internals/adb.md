@@ -89,7 +89,7 @@ instrument` does; it outlives the adb stream that started it, and its receivers 
 is ordered and prints the result code and data, `adb forward tcp:N localabstract:NAME` (or `tcp:PORT`) reaches an
 `android.net.LocalServerSocket` (`LocalSockets`: names on loopback ports, `Os.poll` on the server's descriptor, adb's
 connections from the shell uid 2000), and UiAutomation in a running instance reads the windows as in test runs and
-injects through the Host's input queue (`touch down|move|up X Y`, `key NAME`) without moving the clock: by
+injects through the Host's input queue (`touch down|move|up X Y`, `key NAME`, with the event's flags) without moving the clock: by
 `injectInputEvent`'s public overload and by the hidden one of three arguments (API 31), with a modifier told by either of
 its bits, and Num Lock and Caps Lock. An event that cannot be delivered (a second finger, hover, scroll, a mouse button, a code without a name) answers
 false and is logged once a reason. A second finger is not sent as `touch second-down` (#1108): that contact stays where it

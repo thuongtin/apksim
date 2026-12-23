@@ -1094,6 +1094,10 @@ final class DeviceControls {
           // window click X Y: a click at a point of the window's content (points, top left), through the window.
           return SimWindow.click(Float.parseFloat(a[2]), Float.parseFloat(a[3])) ? "ok" : "no window";
         }
+        if (a[1].equals("key") && a.length == 3) {
+          // window key CODE: a press of a key of the Mac's keyboard (its virtual key code), through the window.
+          return SimWindow.key(Integer.decode(a[2])) ? "ok" : "no window";
+        }
         if (a[1].equals("float")) {
           int on = a.length != 3 ? -2 : switch (a[2]) {
             case "on" -> 1;

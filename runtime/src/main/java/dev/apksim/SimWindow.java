@@ -34,14 +34,23 @@ final class SimWindow {
 
   /**
    * A CHAR event's y when the character comes from the clipboard (Cmd+V, `paste`), not the keyboard: the flight
-   * recorder leaves pasted text out.
+   * recorder leaves pasted text out, and a Tab in it is text, not the key that moves the focus.
    */
   static final float PASTED = 1;
   /** A KEY or CHAR event's y when a person pressed it on the Mac's keyboard: 0 is a script's (`key`, `type`, adb). */
   static final float TYPED = 2;
+  /**
+   * A BACK event's y when it is a key somebody injected (`key BACK`, `input keyevent BACK`, UiAutomation), which keeps
+   * its FLAGS: 0 is the system's own Back (the navigation button, the back swipe, Escape in the window, `back`).
+   */
+  static final float INJECTED = 3;
 
-  /** Raw input in device pixels. */
-  record Event(int type, float x, float y, float value) {}
+  /** Raw input in device pixels. FLAGS: an injected KEY's or BACK's KeyEvent flags. */
+  record Event(int type, float x, float y, float value, int flags) {
+    Event(int type, float x, float y, float value) {
+      this(type, x, y, value, 0);
+    }
+  }
 
   private static final float[] SLOT = new float[4];
   /** Until {@link #open}, as headless: a standby renders its warm-up with no window (Standby). */
@@ -601,6 +610,18 @@ final class SimWindow {
     nativeClick(x, y);
     return true;
   }
+
+  /**
+   * A key pressed in the window, sent through it as the user's would be, whether the window has the Mac's keyboard or not
+   * (`window key CODE`): checks what the app gets of a real key. CODE is the Mac's (48 Tab, 53 Escape); it types no text.
+   */
+  static boolean key(int code) {
+    if (headless) return false;
+    nativeKey(code);
+    return true;
+  }
+
+  private static native void nativeKey(int code);
 
   /** Only the window sees this layer. Screenshots, recorded pixels and the app's view tree stay untouched. */
   static void cursor(Event e) {

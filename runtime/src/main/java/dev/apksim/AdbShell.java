@@ -706,12 +706,9 @@ final class AdbShell {
     // A key code (`input keyevent 66`), as adb tools send them, by its name: the control command takes names.
     if (name.matches("\\d+")) name = KeyEvent.keyCodeToString(Integer.parseInt(name));
     if (name.startsWith("KEYCODE_")) name = name.substring(8);
-    // KEYCODE_0..9 (codes 7..16) are the digit keys, not key codes 0..9 nor Back and Home below.
+    // KEYCODE_0..9 (codes 7..16) are the digit keys, not key codes 0..9 nor Home below.
     if (name.matches("\\d")) return reply(control("key", name), false);
     switch (name) {
-      case "BACK" -> {
-        return reply(control("back"), false);
-      }
       case "HOME" -> {
         return reply(control("home"), false);
       }
