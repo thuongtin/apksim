@@ -1,6 +1,6 @@
 #!/bin/bash
-# Rebuilds libloaderfixture.so (loaderfixture.c, libcfixture.c, hostfixture.c, processorfixture.c), libmissingfixture.so (missingfixture.c, glesfixture.c), librawfixture.so (rawfixture.c), libeglfixture.so (eglfixture.c), libpendingfixture.so (pendingfixture.c), libjavapackagefixture.so (javapackagefixture.c), libcriticalfixture.so (criticalfixture.c), libhookedjnifixture.so (hookedjnifixture.c), libonload{grand,child,later1,later2,ext,extuser,parent}.so (onloadfixture.c), libdepjava{grand,child,parent,other,reg,reguser}.so (depjavafixture.c) for arm64-v8a and x86_64 with the Android NDK, into the test app's
-# jniLibs, where NativeLoaderTest loads it, and lib{pluginfixture,onloadgrand}.so (pluginfixture.c) into the :plugin module's (DexLoadingTest), and librunpath{part,late,none,user}.so (runpathfixture.c) into the test app's assets. The libraries are committed so the test app builds without an NDK.
+# Rebuilds libloaderfixture.so (loaderfixture.c, libcfixture.c, hostfixture.c, processorfixture.c), libmissingfixture.so (missingfixture.c, glesfixture.c), librawfixture.so (rawfixture.c), libeglfixture.so (eglfixture.c), libpendingfixture.so (pendingfixture.c), libjavapackagefixture.so (javapackagefixture.c), libcodedata{,overlap}fixture.so (codedatafixture.c), libcriticalfixture.so (criticalfixture.c), libhookedjnifixture.so (hookedjnifixture.c), libonload{grand,child,later1,later2,ext,extuser,parent}.so (onloadfixture.c), libdepjava{grand,child,parent,other,reg,reguser}.so (depjavafixture.c) for arm64-v8a and x86_64 with the Android NDK, into the test app's
+# jniLibs, where NativeLoaderTest loads it, and lib{pluginfixture,onloadgrand}.so (pluginfixture.c) into the :plugin module's (DexLoadingTest), and librunpath{part,late,first,last,deep,needs,renamed,asks,none,user}.so (runpathfixture.c) into the test app's assets. The libraries are committed so the test app builds without an NDK.
 # NDK: $ANDROID_NDK_HOME, else the newest under the SDK's ndk/ (sdkmanager --install "ndk;29.0.14206865").
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -86,14 +86,35 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   # Libraries the app loads from a folder of its own, which find each other by DT_RUNPATH (runpathfixture.c): assets, so
   # that the APK's own folder does not have them.
   mkdir -p "$ASSETS/runpath/$abi"
-  for v in part:-DPART: late:-DLATE: none::-lrunpathpart user::-lrunpathpart,-rpath,'$ORIGIN:${ORIGIN}/more'; do
+  # FILE:DEFINE:LINK options[:SONAME]
+  for v in part:-DPART: late:-DLATE=2: first:-DLATE=3::late last:-DLAST: deep:-DDEEP:-lrunpathlast needs:-DNEEDS:-lrunpathdeep,-rpath,'$ORIGIN/more' \
+      renamed:-DRENAMED: asks:-DASKS:-lrunpathrenamed renamed:-DRENAMED::other none::-lrunpathpart user::-lrunpathpart,-rpath,'$ORIGIN:${ORIGIN}/more'; do
     name="${v%%:*}" rest="${v#*:}"
-    define="${rest%%:*}" link="${rest#*:}"
+    define="${rest%%:*}" link="${rest#*:}" soname="$name"
+    if [[ "$link" == :* ]]; then soname="${link#:}" link=""; fi
     "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror ${define:+"$define"} -Wl,-z,max-page-size=16384 \
-      -Wl,--build-id=none -Wl,-soname,librunpath$name.so -o "$ASSETS/runpath/$abi/librunpath$name.so" "$HERE/runpathfixture.c" \
+      -Wl,--build-id=none -Wl,-soname,librunpath$soname.so -o "$ASSETS/runpath/$abi/librunpath$name.so" "$HERE/runpathfixture.c" \
       ${link:+-L"$ASSETS/runpath/$abi" "-Wl,$link"}
     "$BIN/llvm-strip" --strip-unneeded "$ASSETS/runpath/$abi/librunpath$name.so"
   done
+  # Data between the code that has the bytes of instructions (codedatafixture.c): .rodata in the executable segment.
+  "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -fstack-protector-all -Wall -Werror -Wl,-z,max-page-size=16384 \
+    -Wl,--build-id=none -Wl,--no-rosegment -o "$OUT/$abi/libcodedatafixture.so" "$HERE/codedatafixture.c"
+  "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libcodedatafixture.so"
+  # The same with a section header of data that covers the code, as a tool that hides a library's code leaves behind.
+  "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -DOVERLAP -Wall -Werror -Wl,-z,max-page-size=16384 \
+    -Wl,--build-id=none -Wl,--no-rosegment -o "$OUT/$abi/libcodedataoverlapfixture.so" "$HERE/codedatafixture.c"
+  "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libcodedataoverlapfixture.so"
+  python3 - "$OUT/$abi/libcodedataoverlapfixture.so" <<'PY'
+import struct, sys
+elf = bytearray(open(sys.argv[1], "rb").read())
+at, count = struct.unpack_from("<Q", elf, 40)[0], struct.unpack_from("<H", elf, 60)[0]
+sections = [(at + i * 64, *struct.unpack_from("<QQQQ", elf, at + i * 64 + 8)) for i in range(count)]
+code_end = max(address + size for _, flags, address, _, size in sections if flags & 4)
+header, _, address, _, _ = next(s for s in sections if s[1] & 2)
+struct.pack_into("<Q", elf, header + 32, code_end - address)
+open(sys.argv[1], "wb").write(elf)
+PY
   # 4 KB pages on purpose (pagefixture.c): code sharing a 16 KB page with RELRO, and with writable data (-z norelro),
   # which the loader moves on macOS.
   for v in 4k:check4k: norelro:checkNoRelro:-Wl,-z,norelro; do
@@ -126,4 +147,4 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     shares_page "$OUT/$abi/libpagefixture$name.so" || { echo "libpagefixture$name.so ($abi): no 16 KB page with code and data" >&2; exit 1; }
   done
 done
-echo "wrote libloaderfixture.so, libmissingfixture.so, librawfixture.so, libeglfixture.so, libcriticalfixture.so, libhookedjnifixture.so, libpendingfixture.so, libjavapackagefixture.so, libonload{grand,child,later1,later2,ext,extuser,parent}.so, libdepjava{grand,child,parent,other,reg,reguser}.so and libpagefixture{4k,norelro,far,cxx}.so (and the :plugin module's libpluginfixture.so, libonloadgrand.so, and librunpath{part,late,none,user}.so in the assets) for arm64-v8a and x86_64 with NDK $(basename "$NDK")"
+echo "wrote libloaderfixture.so, libmissingfixture.so, librawfixture.so, libeglfixture.so, libcriticalfixture.so, libhookedjnifixture.so, libpendingfixture.so, libjavapackagefixture.so, libcodedata{,overlap}fixture.so, libonload{grand,child,later1,later2,ext,extuser,parent}.so, libdepjava{grand,child,parent,other,reg,reguser}.so and libpagefixture{4k,norelro,far,cxx}.so (and the :plugin module's libpluginfixture.so, libonloadgrand.so, and librunpath{part,late,first,last,deep,needs,renamed,asks,none,user}.so in the assets) for arm64-v8a and x86_64 with NDK $(basename "$NDK")"

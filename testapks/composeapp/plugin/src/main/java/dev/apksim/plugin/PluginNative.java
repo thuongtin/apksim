@@ -29,6 +29,9 @@ public final class PluginNative {
    */
   public static native String depOpensThrough(int fd, String name);
 
+  /** What a function of a library librunpathuser.so (runpathfixture.c) opens by its name says, or -1. */
+  public static native int runpathSays(String library, String function);
+
   /** How many times JNI_OnLoad ran in this copy of the library. */
   public static native int loads();
 

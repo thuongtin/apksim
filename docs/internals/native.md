@@ -85,6 +85,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   TLSDESC offsets relative to the module page and saves all SIMD registers in the resolver. TLS variables themselves
   still use a pthread key per module. Other bionic slots and using the raw thread pointer as an identity are unsupported,
   but in a library that makes its own system calls (the section below).
+  Only code is changed: a word in a section of data keeps its bytes, though linkers can put `.rodata` in the code's
+  segment (`in_data_section`; what is in no section counts as code). Superpack (Meta's packed libraries) has such a word in
+  a table there and copies it into the libraries it unpacks, so 92 of a large messenger's read a page that was not
+  theirs: SIGBUS in `JNI_OnLoad`. `codedatafixture.c` / `NativeLoaderTest.dataBetweenCodeIsLeftAlone`. Not done: a
+  library without section headers, where data cannot be told from code.
   `NativeLoaderTest.stackGuardIsStableOnEveryThread` also checks for a zero guard. A failed check in an APK still
   aborts, with the calling library and offset on the Mac. `__memchr_chk` (both hosts, checked by `bionicExtras`)
   checks the buffer size before calling memchr. Issue 866: a local arm64 harness loading React Native 0.87.1, Hermes
@@ -426,7 +431,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   the machine that built it. Apps that unpack libraries into their data folder rely on it; a large messenger ended in
   "libmozjpegturbo.so is not in the APK", needed by a library beside it. `runpathfixture.c` /
   `NativeLoaderTest.aLibraryFindsOthersByItsRunpath`, which also has the same library without the entry refused. Not
-  done: `$LIB` and `$PLATFORM`; `DT_RPATH`, which bionic does not read either.
+  done: `$LIB`; `$PLATFORM` and `DT_RPATH`, which bionic does not read either. For a class loader of the app's own, "loaded"
+  is what that loader has loaded, and a library found by a `DT_RUNPATH` finds the loader's other ones in the loader's
+  folder, not in its own: `DexLoadingTest.aLoadersLibraryOpensTheOneLoadedBeforeItsRunpaths`,
+  `aLibraryFoundByRunpathFindsTheLoadersOthers`.
 - On macOS, `APKSIM_AAUDIO=1` exposes `libaaudio.so`, so Oboe (which also reads the SDK level, always there) can
   open a shared output callback stream. `native/aaudio.c` adapts mono/stereo PCM16 or float blocks to the default
   AudioUnit output, with the unit muted. The first non-silent block is logged before volume control. This path

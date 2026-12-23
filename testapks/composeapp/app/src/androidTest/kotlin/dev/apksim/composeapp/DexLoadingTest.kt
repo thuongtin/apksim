@@ -853,6 +853,40 @@ class DexLoadingTest {
     }
   }
 
+  // ---- A loader's libraries that name folders of their own (DT_RUNPATH: testapks/loader-fixture/runpathfixture.c)
+
+  /** Natives of a loader with librunpathuser.so, which opens libraries beside it and in "more"; [loadFirst] before it. */
+  private fun runpathNatives(folder: String, loadFirst: String? = null): Class<*> {
+    val out = File(dir, folder).apply { assertTrue(resolve("more").mkdirs()) }
+    val files = mapOf("part" to "librunpathpart.so", "user" to "librunpathuser.so", "last" to "librunpathlast.so",
+      "needs" to "librunpathneeds.so", "deep" to "more/librunpathdeep.so", "late" to "more/librunpathlate.so",
+      "first" to "elsewhere/librunpathlate.so")
+    out.resolve("elsewhere").mkdirs()
+    val assets = instrumentation.targetContext.assets
+    for ((name, file) in files) {
+      assets.open("runpath/$ABI/librunpath$name.so").use { from -> File(out, file).outputStream().use { from.copyTo(it) } }
+    }
+    val natives = native(DexClassLoader(pluginApk("$folder.apk").path, null, out.path, host))
+    if (loadFirst != null) load(natives, File(out, loadFirst).path, "loadFile")
+    load(natives, "runpathuser")
+    return natives
+  }
+
+  private fun runpathSays(natives: Class<*>, name: String) =
+    natives.getMethod("runpathSays", String::class.java, String::class.java).invoke(null, "librunpath$name.so", "runpath_$name")
+
+  @Test
+  fun aLoadersLibraryOpensTheOneLoadedBeforeItsRunpaths() {
+    assertEquals(2, runpathSays(runpathNatives("runpath1"), "late"))
+    assertEquals("loaded from another folder", 3, runpathSays(runpathNatives("runpath2", "elsewhere/librunpathlate.so"), "late"))
+  }
+
+  @Test
+  fun aLibraryFoundByRunpathFindsTheLoadersOthers() {
+    assertEquals("opened", 15, runpathSays(runpathNatives("runpath3"), "deep"))
+    assertEquals("needed", 115, runpathSays(runpathNatives("runpath4"), "needs"))
+  }
+
   @Test
   fun aLibraryNotOnTheLoadersPathIsNotFound() {
     val loader = DexClassLoader(pluginApk().path, null, null, host)
