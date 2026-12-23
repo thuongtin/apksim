@@ -1,6 +1,6 @@
 # An app sees a bitmap's memory as R, G, B, A
 
-- PR: #0, on thuongtin/apksim
+- PR: #81, on thuongtin/apksim
 - Why: Skia on macOS keeps an ARGB_8888 bitmap as B, G, R, A, Android as R, G, B, A. An app that writes decoded pixels with
   `Bitmap.copyPixelsFromBuffer` got red and blue swapped (a chat app's country flags), and one that reads them with
   `copyPixelsToBuffer` or from an `ImageReader` plane read them swapped.
