@@ -105,9 +105,17 @@ class SslCertificateSocketFactoryTest {
     it.outputStream.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
   }
 
-  private fun InputStream.readHead() {
+  private fun InputStream.readHead(): String {
     val head = StringBuilder()
     while (!head.endsWith("\r\n\r\n")) head.append(read().also { if (it < 0) throw IOException("ended") }.toChar())
+    return head.toString()
+  }
+
+  /** Sends whoever asks for "/" on to [url], and answers any other path. */
+  private fun sendingTo(url: String) = serve(emptyArray(), "TLSv1.2") {
+    val first = it.inputStream.readHead().startsWith("GET / ")
+    val answer = if (first) "302 Found\r\nLocation: $url" else "204 No Content"
+    it.outputStream.write("HTTP/1.1 $answer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
   }
 
   /** An HTTP proxy that takes every tunnel to [port] of this process. */
@@ -323,6 +331,18 @@ class SslCertificateSocketFactoryTest {
       for (host in listOf("server.example.", "[2001:db8::1]")) {
         assertEquals(204, get("https://$host/", factory, right))
         assertThrows(SSLPeerUnverifiedException::class.java) { get("https://$host/", factory, wrong) }
+      }
+    }
+  }
+
+  @Test
+  fun aRedirectFromAHostWithADotIsCheckedForItsOwnName() {
+    val jdks = SSLContext.getInstance("TLS").apply { init(null, trusted, null) }.socketFactory
+    for (factory in early.values + jdks) {
+      for (host in listOf("server.example.", "[2001:db8::1]")) {
+        assertEquals(204, get("https://$host/", factory, proxyTo(sendingTo("https://localhost/next").localPort)))
+        val elsewhere = proxyTo(sendingTo("https://elsewhere.example/next").localPort)  // the same certificate, which lacks that name
+        assertThrows(SSLPeerUnverifiedException::class.java) { get("https://$host/", factory, elsewhere) }
       }
     }
   }

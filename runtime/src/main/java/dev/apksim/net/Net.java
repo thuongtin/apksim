@@ -1318,10 +1318,10 @@ public final class Net {
     if ((host.endsWith(".") || host.startsWith("["))
         && https.getHostnameVerifier().getClass().getName().equals("javax.net.ssl.HttpsURLConnection$DefaultHostnameVerifier")) {
       https.setHostnameVerifier((name, session) -> {
-        if (verified(host, session)) return true;
+        if (verified(name, session)) return true;  // the name asked about: after a redirect it is another host's
         session.invalidate();
         https.disconnect();
-        throw Net.<RuntimeException>unchecked(notVerified(host));  // told no, the JDK throws a plain IOException
+        throw Net.<RuntimeException>unchecked(notVerified(name));  // told no, the JDK throws a plain IOException
       });
     }
   }
