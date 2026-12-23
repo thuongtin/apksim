@@ -41,6 +41,16 @@ object LoaderFixture {
 
   external fun stackArgs(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int
 
+  /** Of each group n: whether it is odd, -n, n << 33, -n and n + 0.5. The first group that did not arrive so, from 1; 0. */
+  external fun manyStackArgs(
+    b0: Boolean, i0: Int, l0: Long, y0: Byte, d0: Double, b1: Boolean, i1: Int, l1: Long, y1: Byte, d1: Double,
+    b2: Boolean, i2: Int, l2: Long, y2: Byte, d2: Double, b3: Boolean, i3: Int, l3: Long, y3: Byte, d3: Double,
+    b4: Boolean, i4: Int, l4: Long, y4: Byte, d4: Double, b5: Boolean, i5: Int, l5: Long, y5: Byte, d5: Double,
+    b6: Boolean, i6: Int, l6: Long, y6: Byte, d6: Double, b7: Boolean, i7: Int, l7: Long, y7: Byte, d7: Double,
+    b8: Boolean, i8: Int, l8: Long, y8: Byte, d8: Double, b9: Boolean, i9: Int, l9: Long, y9: Byte, d9: Double,
+    b10: Boolean, i10: Int, l10: Long, y10: Byte, d10: Double, b11: Boolean, i11: Int, l11: Long, y11: Byte, d11: Double,
+    b12: Boolean, i12: Int, l12: Long, y12: Byte, d12: Double, b13: Boolean, i13: Int, l13: Long, y13: Byte, d13: Double, last: Any): Int
+
   /** More arguments than native code's calls carried once (`checkLibc("longCall")`): whether each is its own number. */
   @JvmStatic fun many(
     p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int,

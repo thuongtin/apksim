@@ -112,7 +112,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   return address, `jt_return`. Checking only for an address in the ELF arena missed these calls: clang had already
   restored HotSpot's return address, and HotSpot read the stack as a jobject instead of the argument register
   (issue 814, SIGBUS in VtableBlob). The 16,384 entry stubs are shared by target and stack layout across repeated
-  registrations. As before, signatures with more than 48 stack arguments bypass adaptation. All three JNI forms of `CallObjectMethod` and of
+  registrations. Every argument on the stack is adapted, as many as a method can have (255); up to 48 were until a large
+  social app's HTTP client, whose `init` takes 75 arguments, read them wrongly (SIGSEGV in `NewGlobalRef`;
+  `NativeLoaderTest.nativeEntryTakesAsManyArgumentsAsTheMethodHas`). All three JNI forms of `CallObjectMethod` and of
   `CallNonvirtualObjectMethod` (issue 1097) for `ClassLoader.loadClass(String)` and `loadClass(String, boolean)` go
   through `jninames.h` to `JniNames`: slash-separated names and array descriptors for any loader, without initializing
   the class (translator-and-caches.md "Class names with slashes"). A call that is not virtual runs ClassLoader's own

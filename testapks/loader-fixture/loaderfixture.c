@@ -1883,6 +1883,17 @@ JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_LoaderFixture_stackArgs(
   return a + b + c + d + e + f + 10 * g + h;
 }
 
+// 71 arguments of every size, most of them on the stack: the first one that did not arrive, or 0.
+#define GROUP(n) jboolean b##n, jint i##n, jlong l##n, jbyte y##n, jdouble d##n
+#define CHECK(n) if (b##n != (n) % 2 || i##n != -(n) || l##n != (jlong)(n) << 33 || y##n != -(n) || d##n != (n) + 0.5) return (n) + 1;
+JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_LoaderFixture_manyStackArgs(JNIEnv *env, jobject self,
+    GROUP(0), GROUP(1), GROUP(2), GROUP(3), GROUP(4), GROUP(5), GROUP(6),
+    GROUP(7), GROUP(8), GROUP(9), GROUP(10), GROUP(11), GROUP(12), GROUP(13), jobject last) {
+  CHECK(0) CHECK(1) CHECK(2) CHECK(3) CHECK(4) CHECK(5) CHECK(6)
+  CHECK(7) CHECK(8) CHECK(9) CHECK(10) CHECK(11) CHECK(12) CHECK(13)
+  return (*env)->IsSameObject(env, self, last) ? 0 : -1;
+}
+
 // Keep the last call in tail position: on arm64 clang branches to the JNI entry with the JVM's return address.
 JNIEXPORT jclass JNICALL Java_dev_apksim_composeapp_LoaderFixture_load(JNIEnv *env, jobject self, jobject loader, jstring name) {
   jclass cls = (*env)->GetObjectClass(env, loader);

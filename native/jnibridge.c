@@ -212,7 +212,9 @@ extern char jni_stubs[];
 #define MAX_TRAMPOLINES 16384
 #define STR_IMPL(x) #x
 #define STR(x) STR_IMPL(x)
-typedef struct { void *target; int count, critical; uint8_t size[48], sign[48], fp[48]; } Layout;
+#define MAX_ARGS 255  // of a method (JVMS 4.11): a large social app's HTTP client takes 75
+typedef struct { uint8_t size, sign, fp; } StackArg;
+typedef struct { void *target; int count, critical; StackArg *args; } Layout;
 static Layout layouts[MAX_TRAMPOLINES];
 static pthread_mutex_t layout_lock = PTHREAD_MUTEX_INITIALIZER;
 // Most methods have no stack arguments. Jump straight to their target without spilling registers.
@@ -231,15 +233,15 @@ void *jt_fill(long slot, const char *apple, uint64_t *dst, Saved *r) {
     gp = 6;
   }
   for (int i = 0; i < l->count; i++) {
-    size_t sz = l->size[i];
+    size_t sz = l->args[i].size;
     off = (off + sz - 1) & ~(sz - 1);
     uint64_t v = 0;
     memcpy(&v, apple + off, sz);
-    if (l->sign[i] && sz < 8) {
+    if (l->args[i].sign && sz < 8) {
       int shift = 64 - 8 * (int)sz;
       v = (uint64_t)((int64_t)(v << shift) >> shift);
     }
-    if (!l->fp[i] && gp < 8) r->x[gp++] = v;
+    if (!l->args[i].fp && gp < 8) r->x[gp++] = v;
     else *dst++ = v;
     off += sz;
   }
@@ -334,7 +336,7 @@ extern char jt_stubs[];
 static void *native_entry(const char *sig, void *target, int critical) {
   if (!sig || !target) return target;
   int gp = 2, fp = 0, n = 0;  // JNIEnv* and the class or receiver come first.
-  uint8_t size[48], sign[48], isfloat[48];
+  StackArg args[MAX_ARGS];
   for (const char *p = sig + 1; *p && *p != ')'; p++) {
     int isfp = 0, sz = 8, sg = 0;
     switch (*p) {
@@ -354,11 +356,8 @@ static void *native_entry(const char *sig, void *target, int critical) {
       default: return target;
     }
     if (isfp ? fp++ < 8 : gp++ < 8) continue;
-    if (n == 48) return critical ? NULL : target;
-    size[n] = (uint8_t)sz;
-    sign[n] = (uint8_t)sg;
-    isfloat[n] = (uint8_t)isfp;
-    n++;
+    if (n == MAX_ARGS) return NULL;  // no class file has such a method
+    args[n++] = (StackArg){(uint8_t)sz, (uint8_t)sg, (uint8_t)isfp};
   }
   // Repeated System.loadLibrary calls rebind exports. Reuse the stub for the same target and stack
   // layout. Slots are never rewritten once published: another thread can be inside one at registration.
@@ -371,15 +370,15 @@ static void *native_entry(const char *sig, void *target, int critical) {
       if (!n) {
         *registers = target;
       } else {
-        l->target = target;
+        l->args = malloc((size_t)n * sizeof *args);  // as long as its slot: for good
+        if (!l->args) break;
+        memcpy(l->args, args, (size_t)n * sizeof *args);
         l->critical = critical;
         l->count = n;
-        memcpy(l->size, size, (size_t)n);
-        memcpy(l->sign, sign, (size_t)n);
-        memcpy(l->fp, isfloat, (size_t)n);
+        l->target = target;
       }
-    } else if (n ? l->target != target || l->critical != critical || l->count != n || memcmp(l->size, size, n) ||
-                       memcmp(l->sign, sign, n) || memcmp(l->fp, isfloat, n)
+    } else if (n ? l->target != target || l->critical != critical || l->count != n ||
+                       memcmp(l->args, args, (size_t)n * sizeof *args)
                  : *registers != target) {
       continue;
     }
