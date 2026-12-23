@@ -419,6 +419,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `__loader_dlvsym`, `__loader_dladdr`, `__loader_dlclose`, `__loader_dlerror` and `__loader_dl_iterate_phdr`, are found
   by `dlsym` in `libdl.so`, where crash reporters look for them. `libcfixture.c` `dlopenExt`. Not done: a library opened
   `RTLD_LOCAL` still answers other libraries' lookups, as with `dlopen`.
+- A library's `DT_RUNPATH` is searched for what it needs (`DT_NEEDED`) and for what it opens by a plain name, as bionic
+  does: after the libraries that are loaded, ahead of its loader's folder and the APK's (`elf_in_runpath`). Only entries
+  that start with `$ORIGIN`, the folder the library itself is in, links resolved: others name a folder of a device or of
+  the machine that built it. Apps that unpack libraries into their data folder rely on it; a large messenger ended in
+  "libmozjpegturbo.so is not in the APK", needed by a library beside it. `runpathfixture.c` /
+  `NativeLoaderTest.aLibraryFindsOthersByItsRunpath`, which also has the same library without the entry refused. Not
+  done: `$LIB` and `$PLATFORM`; `DT_RPATH`, which bionic does not read either.
 - On macOS, `APKSIM_AAUDIO=1` exposes `libaaudio.so`, so Oboe (which also reads the SDK level, always there) can
   open a shared output callback stream. `native/aaudio.c` adapts mono/stereo PCM16 or float blocks to the default
   AudioUnit output, with the unit muted. The first non-silent block is logged before volume control. This path

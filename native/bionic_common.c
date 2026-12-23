@@ -368,7 +368,7 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
   if (caller && caller->space && elf_system_lib(base) != ELF_SYSTEM) {
     char own[1200], why[400] = "";
     if (base != name) strlcpy(own, name, sizeof own);
-    else snprintf(own, sizeof own, "%s/%s", caller->dir, base);
+    else if (!elf_in_runpath(caller, base, own, sizeof own)) snprintf(own, sizeof own, "%s/%s", caller->dir, base);
     if (!access(own, F_OK)) {
       if ((m = elf_load_for(caller->space, own, why, sizeof why))) return m;
       return DL_FAIL("dlopen failed: %s", why);
@@ -380,8 +380,12 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
   // handle without one working function left it calling NULL.
   int system = elf_system_lib(base);
   char path[1200], err[400] = "";
-  snprintf(path, sizeof path, "%s/%s", elf_search_dir(), base);
-  int packaged = !access(path, F_OK);  // in the APK, whose own copy goes ahead of a system library, as on a device
+  // Beside the caller, where its DT_RUNPATH says so, or in the APK, whose own copy goes ahead of a system library, as on a device.
+  int packaged = base == name && system != ELF_SYSTEM && elf_in_runpath(caller, base, path, sizeof path);
+  if (!packaged) {
+    snprintf(path, sizeof path, "%s/%s", elf_search_dir(), base);
+    packaged = !access(path, F_OK);
+  }
   if (system && !packaged && (base == name || !strncmp(name, "/system/", 8) || !strncmp(name, "/apex/", 6))) {
     if (system == ELF_SYSTEM) return &system_library;
     static _Atomic int said;

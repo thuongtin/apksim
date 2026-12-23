@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #ifdef __APPLE__
 #include <libkern/OSCacheControl.h>
 #elif defined(__aarch64__)
@@ -40,6 +41,7 @@
 #define DT_JMPREL 23
 #define DT_INIT_ARRAY 25
 #define DT_INIT_ARRAYSZ 27
+#define DT_RUNPATH 29
 #define DT_RELRSZ 35
 #define DT_RELR 36
 #define DT_GNU_HASH 0x6ffffef5
@@ -1098,8 +1100,47 @@ static int copy_out(int fd, int64_t offset) {
   return out;
 }
 
+// The folder of the library at PATH, or of the open file FD (what PATH is then need not say where that lies), links
+// resolved: DT_RUNPATH's $ORIGIN.
+static char *origin_of(const char *path, int fd) {
+  char real[PATH_MAX];
+  if (fd < 0) {
+    if (!realpath(path, real)) return NULL;
+  } else {
+#ifdef __APPLE__
+    if (fcntl(fd, F_GETPATH, real)) return NULL;
+#else
+    char link[40];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, real, sizeof real - 1);
+    if (n < 0) return NULL;
+    real[n] = 0;
+#endif
+  }
+  char *end = strrchr(real, '/');
+  return end ? strndup(real, (size_t)(end - real)) : NULL;
+}
+
+// Bionic looks for what a library needs or opens by a plain name in the folders of its DT_RUNPATH, and only then in its
+// class loader's. Those that do not start with $ORIGIN are a device's, or the building machine's: not looked in.
+int elf_in_runpath(const Module *m, const char *name, char *path, size_t len) {
+  if (!m || !m->runpath || !m->origin || strchr(name, '/')) return 0;
+  for (const char *p = m->runpath; *p;) {
+    size_t n = strcspn(p, ":"), var = !strncmp(p, "$ORIGIN", 7) ? 7 : !strncmp(p, "${ORIGIN}", 9) ? 9 : 0;
+    if (var && (n == var || p[var] == '/')) {
+      int size = snprintf(path, len, "%s%.*s/%s", m->origin, (int)(n - var), p + var, name);
+      if (size > 0 && (size_t)size < len && !access(path, R_OK)) return 1;
+    }
+    p += n;
+    if (*p) p++;
+  }
+  return 0;
+}
+
 static void free_module(Module *m) {
   free(m->dir);
+  free(m->runpath);
+  free(m->origin);
   free(m->phdr_copy);
   free(m);
 }
@@ -1352,6 +1393,11 @@ static Module *load_in(uint64_t space, const char *path, const ElfFile *from, ch
     base_name = m->name;  // for the messages below too
     m->copy = loaded_file(space, &named, offset) || loaded_in(space, m->name);
   }
+  for (const uint64_t *e = d; e[0] != DT_NULL; e += 2) {
+    if (e[0] != DT_RUNPATH) continue;
+    m->runpath = strdup(m->strtab + e[1]);
+    m->origin = origin_of(path, given ? from->fd : -1);
+  }
   // Dependencies first: their symbols must be visible to our relocations.
   for (const uint64_t *e = d; e[0] != DT_NULL; e += 2) {
     if (e[0] != DT_NEEDED) continue;
@@ -1374,11 +1420,15 @@ static Module *load_in(uint64_t space, const char *path, const ElfFile *from, ch
       if (space && system != ELF_SYSTEM) {
         // A loader's library needs its neighbours first, whatever the app has of that name.
         if (loaded_in(space, dep)) continue;
-        snprintf(dep_path, sizeof dep_path, "%s/%s", m->dir, dep);
-        if (!access(dep_path, F_OK)) {
+        int in_runpath = elf_in_runpath(m, dep, dep_path, sizeof dep_path);
+        if (!in_runpath) snprintf(dep_path, sizeof dep_path, "%s/%s", m->dir, dep);
+        if (in_runpath || !access(dep_path, F_OK)) {
           if (load_in(space, dep_path, NULL, err, errlen)) continue;
           goto dep_failed;
         }
+      } else if (system != ELF_SYSTEM && !elf_loaded(dep) && elf_in_runpath(m, dep, dep_path, sizeof dep_path)) {
+        if (elf_load(dep_path, err, errlen)) continue;
+        goto dep_failed;
       }
       snprintf(dep_path, sizeof dep_path, "%s/%s", search_dir, dep);
       // The APK's own copy of one nothing here implements goes ahead of stubs, as it does on a device.

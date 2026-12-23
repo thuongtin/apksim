@@ -546,6 +546,22 @@ class NativeLoaderTest {
   // dlopen of a library that does not exist is NULL with a dlerror, so an app's probe falls back as on a device.
   @Test fun dlopenFailsForALibraryThatIsNotThere() = assertEquals("ok", libc("dlopen"))
 
+  // Libraries in a folder of the app's own find what they need and open beside them by DT_RUNPATH, and only by that.
+  @Test fun aLibraryFindsOthersByItsRunpath() {
+    val app = InstrumentationRegistry.getInstrumentation().targetContext
+    val dir = File(app.filesDir, "runpath").apply { deleteRecursively(); resolve("more").mkdirs() }
+    for (name in listOf("part", "none", "user", "late")) {
+      val file = "librunpath$name.so"
+      app.assets.open("runpath/${Build.SUPPORTED_ABIS[0]}/$file").use { from ->
+        File(if (name == "late") dir.resolve("more") else dir, file).outputStream().use { from.copyTo(it) }
+      }
+    }
+    val refused = assertThrows(UnsatisfiedLinkError::class.java) { RunpathFixture.load("$dir/librunpathnone.so") }
+    assertTrue("$refused", "librunpathpart.so" in refused.message!!)
+    RunpathFixture.load("$dir/librunpathuser.so")
+    assertEquals(42, RunpathFixture.answer())
+  }
+
   // android_dlopen_ext with a descriptor, a library inside another file and a second copy, and libdl's __loader_* names.
   @Test fun dlopenExtLoadsAsAsked() {
     val app = InstrumentationRegistry.getInstrumentation().targetContext

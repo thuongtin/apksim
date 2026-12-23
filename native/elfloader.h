@@ -32,6 +32,7 @@ typedef struct Module {
   // namespace for each: libraries of one name may be in several, and a loader's see their own and then the app's.
   uint64_t space;
   char *dir;  // the folder it came from, where what it needs is looked for first; NULL for the app's
+  char *runpath, *origin;  // its DT_RUNPATH, and the folder $ORIGIN means there; NULL without one
   uint64_t file_dev, file_ino;
   int64_t file_offset;  // where it begins there, when another file holds it (android_dlopen_ext)
   int copy;  // android_dlopen_ext loaded it although its file or its name was loaded: its opener's only, by the handle
@@ -91,6 +92,7 @@ void elf_set_move_shared_data(int on);  // --move-shared-data
 Module *elf_modules(void);
 Module *elf_loaded(const char *basename);  // of the app's own libraries
 Module *elf_module_for(const void *addr);
+int elf_in_runpath(const Module *m, const char *name, char *path, size_t len);  // whether m's DT_RUNPATH has it: PATH
 void *elf_find(Module *m, const char *name);
 int elf_local_group(Module *root, Module **group, int max);  // root and its transitive DT_NEEDEDs, breadth first
 void *elf_find_in_group(Module *root, const char *name);  // dlsym(handle, name): root and its DT_NEEDEDs
