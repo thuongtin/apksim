@@ -152,10 +152,20 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   want a `config.ini` that names the system image (`is_device`), no empty data disk and no layer over a missing one
   (`is_whole`), and every data disk that the side being replaced has (`lacks_data`). The data disks (`DATA`) are
   `userdata-qemu.img`, `encryptionkey.img` (Android's `/metadata`: without that key `/data` cannot be read) and the
-  `.qcow2` over each, which takes the writes. The emulator makes them at the first start and makes a missing one again,
-  empty, so a device that was never opened has none and is copied, and one started after it lost a disk looks whole again.
-  What is inside a disk is not looked at. The manager asks before one takes the place of another (`Interface.backUp`), for
-  one instance and for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
+  `.qcow2` over each, which takes the writes. A layer that does not begin with the four bytes of every qcow2 file counts as
+  empty (`size_of`); nothing further inside a disk is looked at. The emulator makes the disks at the first start and makes a
+  missing one again, empty. So a device that was never opened has none and is copied, and one started after it lost a disk
+  would look whole again. `start` (`need_device`) therefore refuses it by the same tests while the backup has data
+  (`was_opened`), and says to restore, or to create a new instance when `restore` would refuse as well (`can_go_back`).
+  Before, that start and one `backup` replaced the last good copy by an empty phone.
+- **What a first start leaves when it is cut** (emulator 36.6.11, looked at every 2 ms): in the first second
+  `userdata-qemu.img` at 0 bytes, then at 12 GB, gone, and at its last size, then `encryptionkey.img` growing; both layers
+  only 1.2 s after that, whole from the first look. So a backup without a layer has nothing of anybody's in it and keeps no
+  device from opening. A device that was opened kept all four disks through starts that were killed 0.2, 0.7, 1.2, 2 and 4 s
+  after the emulator began. A first start that is cut in the few milliseconds at 0 bytes leaves a device that is opened
+  and never comes up (adb still offline after 5 minutes, nothing written to the layer), with or without a backup.
+- **The manager and backups.** It asks before one takes the place of another (`Interface.backUp`), for one instance and for
+  many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
   when asked (`Question`): one that stops while the box is open is not in its words, so it is neither deleted nor backed
   up over. Before, the button looked at the selection again.
 - **The box about forcing a stop** holds its list the same way (`Question.force`). `Store.stuck` keeps each instance that

@@ -138,11 +138,17 @@ date, the command does not ask). It goes back into the same instance only: a sec
 phone twice, so there is no clone. `delete` removes it with the rest.
 
 A device that is damaged is not copied, and a damaged backup is not put back, as far as the files show it: `config.ini`
-missing or without its contents, a data disk that is empty, or one missing that the other side has. The refusal says
-that the other side stays as it is. Damage inside a disk is not seen, and such a device does take the backup's place: when
-an app or Android stops working, restore before you back up again. Restore, not `start`, is also what brings back a disk
-that is gone: the emulator makes an empty one in its place. A device that was never opened has no data disks yet and can
-be backed up, but that backup is not put over the device once it was opened.
+missing or without its contents, a data disk that is empty or does not begin as one, or one missing that the other side
+has. The refusal says that the other side stays as it is. Damage further inside a disk is not seen, and such a device does
+take the backup's place: when an app or Android stops working, restore before you back up again.
+
+`start` refuses such a device too when there is a backup with data, and says to restore it: the emulator would make an
+empty disk in the place of one that is gone, and the next backup would be of an empty phone. When that backup cannot be put
+back either, it says to create a new instance. Without a backup there is nothing to lose, and the emulator does open with an
+empty disk.
+
+A device that was never opened has no data disks yet and can be backed up, but that backup is not put over the device once
+it was opened: for an empty phone, create a new instance. Such a backup keeps no `start` from opening the device.
 
 **A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)).
 

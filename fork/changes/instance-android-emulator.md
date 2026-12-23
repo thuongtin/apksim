@@ -20,12 +20,19 @@
   - A proxy still means that the instance does not open.
   - A backup goes back into its own instance only. There is no clone.
   - A virtual device whose files show that it is damaged is not backed up, so the backup there stays, and such a backup is
-    not put back: `config.ini` missing or without the system image's name, an empty data disk, or a data disk missing that
-    the other side has. The refusal says that the other side stays, in the manager too (`CoreWords`). A device that was
-    never opened has no data disks and is backed up. A copy that fails leaves both as they were and nothing beside them.
+    not put back: `config.ini` missing or without the system image's name, a data disk that is empty or (a `.qcow2`) does
+    not begin as one, or a data disk missing that the other side has. The refusal says that the other side stays, in the
+    manager too (`CoreWords`). A device that was never opened has no data disks and is backed up. A copy that fails leaves
+    both as they were and nothing beside them.
+  - Such a device is not opened either while there is a backup with data: the emulator would make a lost disk again, empty,
+    and the next backup would replace the good one. The refusal says to restore the backup, or to create a new instance when
+    the backup cannot be put back. A device without a backup, or with one from before its first start, opens as before.
 - Not done:
-  - Damage inside a data disk is not seen, nor a disk that was lost and that the emulator made again, empty, at a start
-    since. There is one backup, so such a device takes its place.
+  - Damage inside a data disk is not seen, beyond the first four bytes of a `.qcow2`. There is one backup, so such a device
+    takes its place. The same goes for a disk that was lost, and made again empty, in a start before this was refused.
+  - A backup whose `about.json` cannot be read counts as none: `start` does not protect it.
+  - A device whose first start was cut in the few milliseconds while `userdata-qemu.img` had 0 bytes is opened and never
+    comes up. It has nothing in it: create a new instance.
 - Touches:
   - Upstream files changed:
     - `docker/scripts.list`, `scripts/package-release.sh`: `android_emulator.py` beside `instance.py`

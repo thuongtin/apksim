@@ -141,8 +141,18 @@ def is_device(d, top):
 
 
 def need_device(d):
-    if not is_device(d, d / "avd"):
-        raise Unusable("its virtual device is missing or damaged" + (": restore its backup" if backed_up(d) else ""))
+    """Refuses what the emulator cannot open, and a device without the data that its backup has: of a disk that is gone the
+    emulator makes an empty one, and the next backup would be of that. A backup without data has none to lose."""
+    now, kept = d / "avd", d / "backup" / "avd"
+    saved = backed_up(d) is not None
+    lost = saved and was_opened(d, kept) and (not is_whole(d, now) or lacks_data(d, now, kept))
+    if is_device(d, now) and not lost:
+        return
+    if not saved:
+        raise Unusable("its virtual device is missing or damaged")
+    if can_go_back(d):
+        raise Unusable("its virtual device is missing or damaged: restore its backup")
+    raise Unusable("its virtual device is missing or damaged, and its backup cannot be put back: create a new instance")
 
 
 def describe(d, name):
@@ -652,12 +662,31 @@ def stop(d, locked, wait, force):
 # over it that takes the writes. The emulator makes them at the first start, so a device that was never opened has none,
 # and one that is gone later it makes again, empty. Its other disks hold nothing that it cannot make again.
 DATA = ("userdata-qemu.img", "userdata-qemu.img.qcow2", "encryptionkey.img", "encryptionkey.img.qcow2")
+QCOW2 = b"QFI\xfb"  # what a layer begins with, in every version of the format (QEMU's docs/interop/qcow2.rst, "Header")
+
+
+def size_of(disk):
+    """0 also for a layer that is none: zeros, as a crash of the Mac can leave a file, or less than its first bytes."""
+    if disk.suffix == ".qcow2":
+        try:
+            with open(disk, "rb") as f:
+                if f.read(len(QCOW2)) != QCOW2:
+                    return 0
+        except OSError:
+            pass  # it cannot be read, which says nothing about what is in it
+    return disk.stat().st_size
 
 
 def disks(d, top):
     """The size of each disk of the data that the device in `top` has."""
     avd = top / f"{avd_name(d)}.avd"
-    return {name: (avd / name).stat().st_size for name in DATA if (avd / name).is_file()}
+    return {name: size_of(avd / name) for name in DATA if (avd / name).is_file()}
+
+
+def was_opened(d, top):
+    """Whether the device in `top` can hold anything of its person's. The layers are the last that the first start makes,
+    before Android runs, so a device whose first start was cut earlier has no more than one that was never opened."""
+    return any(name.endswith(".qcow2") for name in disks(d, top))
 
 
 def is_whole(d, top):
@@ -669,6 +698,12 @@ def is_whole(d, top):
 def lacks_data(d, top, other):
     """Whether a disk of the data that the device in `other` has is missing in `top`."""
     return any(size and name not in disks(d, top) for name, size in disks(d, other).items())
+
+
+def can_go_back(d):
+    """Whether `restore` would put the backup in the device's place."""
+    kept = d / "backup" / "avd"
+    return is_whole(d, kept) and not lacks_data(d, kept, d / "avd")
 
 
 def backed_up(d):
@@ -748,6 +783,9 @@ def restore(d):
     if not is_whole(d, d / "backup" / "avd"):
         raise Unusable("its backup is damaged: the virtual device stays as it is")
     if lacks_data(d, d / "backup" / "avd", d / "avd"):
+        if not was_opened(d, d / "backup" / "avd"):
+            raise Unusable("its backup is from before the first start and has no data: the virtual device stays as it is, "
+                           "create a new instance for an empty one")
         raise Unusable("its backup lacks a data disk that the virtual device has: the virtual device stays as it is")
     (d / "stage").write_text("restore")
     try:

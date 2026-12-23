@@ -46,7 +46,7 @@ assert (home / f"{avd}.ini").is_file() and "ANDROID_SDK_ROOT" in os.environ
 disks = [home / f"{avd}.avd" / f"{name}{end}" for name in ("encryptionkey.img", "userdata-qemu.img") for end in ("", ".qcow2")]
 for made in disks:
     if not made.exists():
-        made.write_text("{}")
+        made.write_bytes((b"QFI\\xfb" if made.suffix == ".qcow2" else b"") + b"{}")
 signal.signal(signal.SIGTERM, lambda *_: None if (at / "hangs").exists() else sys.exit(0))
 held = [socket.create_server(("127.0.0.1", n)) for n in (port, port + 1, port + 3000)]
 (at / f"{port}.json").write_text(json.dumps({"avd": avd, "pid": os.getpid(), "disk": str(disks[-1]), "args": sys.argv[1:]}))
@@ -71,7 +71,7 @@ try:
 except (OSError, ValueError):
     sys.exit("device not found")
 disk = Path(d["disk"])
-held = json.loads(disk.read_text()) if disk.exists() else {}
+held = json.loads(disk.read_bytes()[4:]) if disk.exists() else {}
 if do == ["emu", "avd", "name"]:
     other = at / f"{port}.name"
     print(other.read_text() if other.exists() else d["avd"], "OK", sep="\\n")
@@ -91,7 +91,7 @@ elif do[0].startswith("install"):
     if (at / "no-install").exists():
         sys.exit("adb: failed to install /a path/app.apk: Failure [" + (at / "no-install").read_text() + "]")
     held["p.app"] = held.get("p.app", 0) + 1
-    disk.write_text(json.dumps(held))
+    disk.write_bytes(b"QFI\\xfb" + json.dumps(held).encode())
 elif "query-activities" in do:
     print("2 activities found:", "  Activity #0:", "    p.app/.Main", "  Activity #1:", "    p.app/leaks.Main", sep="\\n")
 elif "resolve-activity" in do:
@@ -148,6 +148,15 @@ def alive(pid):
         return True
     except ProcessLookupError:
         return False
+
+
+def fill(layer, text):
+    """What the stand-in keeps in the layer over /data, after the four bytes that every qcow2 file begins with."""
+    layer.write_bytes(b"QFI\xfb" + text.encode())
+
+
+def held_in(layer):
+    return layer.read_bytes()[4:].decode()
 
 
 def tree(folder):
@@ -269,11 +278,11 @@ def stand_in(tmp, sdk, strangers):
     # Backup and restore.
     disk = home / a / "avd" / f"apksim_{a}.avd/userdata-qemu.img.qcow2"
     refused("no backup yet", ("restore", a, "--yes"), "no backup", code="no-backup")
-    disk.write_text('{"p.app": 1, "data": "old"}')
+    fill(disk, '{"p.app": 1, "data": "old"}')
     check("backup", told("backup", a)["ok"] is True and t.row(a)["backup"] and t.state(a) == "stopped", t.row(a))
-    disk.write_text('{"p.app": 1, "data": "new"}')
-    check("restore wants --yes", t.run("restore", a).returncode == 2 and "new" in disk.read_text())
-    check("restore", told("restore", a, "--yes")["ok"] is True and "old" in disk.read_text() and t.row(a)["backup"], disk.read_text())
+    fill(disk, '{"p.app": 1, "data": "new"}')
+    check("restore wants --yes", t.run("restore", a).returncode == 2 and "new" in held_in(disk))
+    check("restore", told("restore", a, "--yes")["ok"] is True and "old" in held_in(disk) and t.row(a)["backup"], held_in(disk))
     # What cannot be a backup, or a device, does not take the place of one.
     device, kept, whole = disk.parent, home / a / "backup/avd" / f"apksim_{a}.avd", tmp / "whole"
     under, key = "userdata-qemu.img", "encryptionkey.img"
@@ -284,7 +293,7 @@ def stand_in(tmp, sdk, strangers):
         for part in ("avd", "backup"):
             shutil.rmtree(home / a / part)
             shutil.copytree(whole / part, home / a / part)
-        disk.write_text('{"p.app": 1, "data": "new"}')
+        fill(disk, '{"p.app": 1, "data": "new"}')
 
     def gone(f): f.unlink()
     def empty(f): f.write_text("")
@@ -299,6 +308,8 @@ def stand_in(tmp, sdk, strangers):
             ("config.ini", shut, damaged, ("its backup is damaged",)),
             (disk.name, shut, ("not copied",), ("not copied",)),
             (disk.name, empty, damaged, ("its backup is damaged",)),
+            (disk.name, zeros, damaged, ("its backup is damaged",)),
+            (f"{key}.qcow2", zeros, damaged, ("its backup is damaged",)),
             (under, empty, damaged, ("its backup is damaged",)),
             (key, empty, damaged, ("its backup is damaged",)),
             (under, gone, damaged, ("its backup is damaged",)),  # the layer is of no use without it
@@ -316,13 +327,55 @@ def stand_in(tmp, sdk, strangers):
             now = tree(home / a)
             other = kept if at == device else device
             check(f"{what}: both are as they were, with nothing beside them", now == was
-                  and ("old" if other == kept else "new") in (other / disk.name).read_text(), (was, now))
+                  and ("old" if other == kept else "new") in held_in(other / disk.name), (was, now))
             if (at / name).exists():
                 (at / name).chmod(0o600)
     for hurt in (gone, empty):  # a device that lost its data is what a backup is for
         put_back()
         hurt(disk)
-        check(f"a device with its data disk {hurt.__name__} takes its backup", told("restore", a, "--yes")["ok"] is True and "old" in disk.read_text(), tree(home / a))
+        check(f"a device with its data disk {hurt.__name__} takes its backup", told("restore", a, "--yes")["ok"] is True and "old" in held_in(disk), tree(home / a))
+    # `start` would have the emulator make a lost disk again, empty, and the next backup would be of that.
+    for name, hurt in (("config.ini", gone), (disk.name, gone), (disk.name, empty), (disk.name, zeros), (under, gone),
+                       (key, gone), (f"{key}.qcow2", gone)):
+        put_back()
+        hurt(device / name)
+        was = tree(home / a)
+        refused(f"start: {name} {hurt.__name__}: the backup is what to open", ("start", a), "is missing or damaged: restore its backup")
+        check(f"start: {name} {hurt.__name__}: nothing is made in its place", tree(home / a) == was and "old" in held_in(kept / disk.name), (was, tree(home / a)))
+        told("stop", a, "--force")
+    check("and then it can be restored", told("restore", a, "--yes")["ok"] is True and "old" in held_in(disk), tree(home / a))
+
+    def cut_to(at, *left):
+        """What a first start that was cut has made by then: the layers come last."""
+        for name in ae.DATA:
+            (at / name).unlink(missing_ok=True)
+        for name in left:
+            (at / name).write_text("{}")
+
+    for what, in_backup, in_device in (("not opened yet", (), ()), ("opened since its backup", (), None),
+                                       ("whose first start was cut", (), (under,)), ("whose first start was cut as it was backed up too", (under,), (under, key))):
+        put_back()
+        cut_to(kept, *in_backup)
+        if in_device is not None:
+            cut_to(device, *in_device)
+            if in_device:
+                empty(device / in_device[-1])
+        check(f"start: one {what} opens", told("start", a)["ok"] is True, tree(home / a))
+        told("stop", a, "--force")
+    # Where the backup cannot be put back, no refusal says to do that and nothing else.
+    for hurt_backup in (lambda: empty(kept / key), lambda: gone(kept / f"{key}.qcow2")):
+        put_back()
+        empty(disk)
+        hurt_backup()
+        refused("start: the device and its backup are damaged", ("start", a), "is missing or damaged", "its backup cannot be put back", "create a new instance")
+        told("stop", a, "--force")
+    for left in ((), (under, key)):
+        put_back()
+        cut_to(kept, *left)
+        refused(f"restore: a backup from before the first start, with {len(left)} disks", ("restore", a, "--yes"), "has no data", "the virtual device stays as it is", "create a new instance")
+        check("the device keeps its data", "new" in held_in(disk), tree(home / a))
+    gone(device / "config.ini")
+    refused("start: only such a backup is there", ("start", a), "its backup cannot be put back", "create a new instance")
     put_back()
     told("restore", a, "--yes")
     check("one that was never opened has no disks yet", not list((home / c / "avd").rglob("*.img*")), tree(home / c))
@@ -331,9 +384,9 @@ def stand_in(tmp, sdk, strangers):
     os.rename(home / a / "avd", home / a / "avd.old")  # as an exchange cut short leaves them
     (home / a / "avd.new").mkdir()
     again = opened(a)
-    check("a restore that was cut short is taken back", "old" in disk.read_text() and not (home / a / "avd.new").exists(), tree(home / a))
+    check("a restore that was cut short is taken back", "old" in held_in(disk) and not (home / a / "avd.new").exists(), tree(home / a))
     check("the port of last time, so the serial stays", again["adbSerial"] == ra["adbSerial"], (again, ra))
-    check("the app is not installed over itself", json.loads(disk.read_text())["p.app"] == 1, disk.read_text())
+    check("the app is not installed over itself", json.loads(held_in(disk))["p.app"] == 1, held_in(disk))
     shutil.copytree(home / a / "backup", home / c / "backup")
     refused("another instance's backup is not taken", ("restore", c, "--yes"), "no backup", code="no-backup")
 
@@ -379,7 +432,7 @@ def stand_in(tmp, sdk, strangers):
     check("the emulator's own reason is passed on", until(lambda: t.state(b) == "failed", 10) and "Not enough space" in t.row(b)["exit"]["reason"], t.row(b))
     (sdk.devices / "no-room").unlink()
     held = home / b / "avd" / f"apksim_{b}.avd/userdata-qemu.img.qcow2"
-    before, was = held.read_text(), len(sdk.said())
+    before, was = held_in(held), len(sdk.said())
     os.utime(apk, (1, 1))  # another build of it, over the app that is in there
     signed = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package p.app signatures do not match"
     (sdk.devices / "no-install").write_text(signed)
@@ -399,17 +452,17 @@ def stand_in(tmp, sdk, strangers):
     check("it is stopped as others are, by turning Android off", told("stop", b)["ok"] is True and t.state(b) == "stopped"
           and t.row(b)["refusal"] is None and ["shell", "reboot", "-p"] in [w[2:] for w in sdk.said()[was:]], t.row(b))
     said = sdk.said()[was:]
-    check("the app and its data were left alone, and the app was not opened", held.read_text() == before
+    check("the app and its data were left alone, and the app was not opened", held_in(held) == before
           and not [w for w in said if {"uninstall", "clear", "start"} & set(w)], said)
     (sdk.devices / "no-install").unlink()
-    held.write_text("{}")  # its person uninstalled the app
+    fill(held, "{}")  # its person uninstalled the app
     (sdk.devices / "closed-now").write_text("")
     told("start", b)
     check("its window is closed as the app is installed: stopped, not refused", until(lambda: t.state(b) == "stopped", 20)
           and "did not install" not in (home / b / "log").read_text(), t.row(b))
     (sdk.devices / "closed-now").unlink()
     opened(b)
-    check("the next start installs it", json.loads(held.read_text()) == {"p.app": 1}, held.read_text())
+    check("the next start installs it", json.loads(held_in(held)) == {"p.app": 1}, held_in(held))
 
     # Two at the same moment, when there is room for one. Each waits before and after it counts the open ones: without
     # the lock over both, each would count the other, and neither would open.
