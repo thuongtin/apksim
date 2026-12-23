@@ -1,8 +1,9 @@
 #!/bin/bash
 # The exit statuses of `apksim --build-apk-aot APK` and `apksim --train` (scripts/train.sh) when the startup cache of the
 # app itself is not there at the end (issue 1176): not 0, with a line saying why, while --background, which launches
-# use, stays quiet. A stand-in install whose `java` writes a cache, or fails as dev.apksim.ApkAot does; no JVM. About ten
-# seconds. Usage: scripts/check-train-status.sh
+# use, stays quiet. A stand-in install whose `java` writes a cache, or fails as dev.apksim.ApkAot does; no JVM. Then the
+# training of an installed release: which test app it takes, what it keeps of a failure for the next launches to say, and
+# the test apps of older releases it removes. About ten seconds. Usage: scripts/check-train-status.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T="$(cd "$(mktemp -d)" && pwd -P)"
@@ -108,6 +109,7 @@ cat > "$R/apksim" <<'STUB'
 [[ "$1" != --build-apk-aot ]] || { echo x > "${0%/*}/asked"; exit "$(cat "${0%/*}/status")"; }
 [[ ! -e "${0%/*}/failing" ]] || exit 1
 for a; do case "$a" in -XX:AOTCache=*) echo aot > "${a#-XX:AOTCache=}" ;; esac; done
+cp "$a" "${0%/*}/trained"
 STUB
 chmod +x "$R/apksim"
 # train WHAT STATUS TEXT ASKED CACHE [ENV...] -- ARG...: also whether the app's cache was asked for, and the framework's is there.
@@ -129,4 +131,63 @@ train "training with APKSIM_FLAT_FRAMEWORK=0, which uses no cache per app" 0 "ap
 train "training in the background" 0 "app.aot" "" cache -- --headless --background
 touch "$R/failing"
 train "training, a stage failing" 1 "stage failed" "" "" -- --headless
+
+# 3. An installed release: scripts/train.sh with the same stand-in launcher, its downloads from the folder `mirror` ----------
+P="$T/installed"; H="$T/state"; M="$T/mirror"; KEPT="$H/testapp-9.9.9.apk"
+mkdir -p "$P/scripts" "$P/work" "$H" "$M"
+cp scripts/train.sh "$P/scripts/"; cp "$R/apksim" "$P/"
+echo 9.9.9 > "$P/work/release"
+echo "the test app" > "$T/right.apk"; echo "another file" > "$T/wrong.apk"
+shasum -a 256 "$T/right.apk" | cut -d' ' -f1 > "$P/work/testapp.sha256"
+# installed WHAT STATUS TEXT TRAINED ARG...: also what the cache was trained on (right, wrong or app; "" for no cache).
+installed() {
+  local what="$1" want="$2" text="$3" on="$4" got="" f; shift 4
+  rm -f "$P/trained" "$H"/app.aot*
+  run "$what" "$want" "$text" env APKSIM_HOME="$H" APKSIM_APK_AOT=0 APKSIM_DOWNLOAD_URL="file://$M" "$P/scripts/train.sh" --headless "$@"
+  if [[ -s "$H/app.aot" ]]; then for f in right wrong app; do if cmp -s "$P/trained" "$T/$f.apk"; then got=$f; fi; done; fi
+  if [[ "$got" == "$on" ]]; then ok "  trained on: ${on:-nothing}"; else bad "  trained on '$got', not '$on'"; fi
+}
+# reason TEXT: train.failed says why, for the next launches.
+reason() { if grep -qF -- "$1" "$H/train.failed" 2>/dev/null; then ok "  the reason is kept"; else bad "  '$1' is not in train.failed: $(cat "$H/train.failed" 2>&1)"; fi; }
+testapps() { (cd "$H" && ls testapp-* 2>/dev/null | tr '\n' ' ') || true; }
+
+installed "no test app to download" 1 "could not download" "" --background
+reason "could not download file://$M/apksim-testapp-9.9.9.apk"
+installed "  again within the hour" 0 "could not download file://$M/apksim-testapp-9.9.9.apk" "" --background
+cp "$T/wrong.apk" "$M/apksim-testapp-9.9.9.apk"
+installed "another file downloaded" 1 "checksum mismatch" ""
+reason "checksum mismatch"
+if [[ "$(uname -s)" == Darwin ]]; then  # (elsewhere no launch starts a training)
+  L="$T/launched"
+  mkdir -p "$L/work/runtime/lib"
+  cp apksim "$L/"; echo 9.9.9 > "$L/work/release"; : > "$L/work/apksim.jar"; : > "$L/work/runtime/lib/stand-in.jar"
+  printf '#!/bin/sh\n' > "$L/work/runtime/apksim-client"; chmod +x "$L/work/runtime/apksim-client"
+  launch() { env -u APKSIM_JAVA APKSIM_HOME="$H" APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST=: "$L/apksim" "$T/app.apk"; }
+  run "a launch after a failed training" 0 "checksum mismatch" launch
+  if grep -qF -- "--train" "$T/out"; then ok "  and it says how to build the cache"; else bad "  and it does not say how to build the cache"; fi
+  : > "$H/train.failed"
+  run "a launch after a failed training that kept no reason" 0 "$H/train.log" launch
+  rm "$H/train.failed"
+  run "a launch before the first training" 0 "downloading" launch
+  : > "$L/work/testapp.apk"
+  run "a launch before the first training, the test app in the install" 0 "in the background" launch
+  if ! grep -qF downloading "$T/out"; then ok "  and it names no download"; else bad "  and it names a download: $(cat "$T/out")"; fi
+fi
+cp "$T/right.apk" "$M/apksim-testapp-9.9.9.apk"
+rm -f "$H/train.failed"; touch "$P/failing"
+installed "a stage failing in the background" 1 "stage failed" "" --background
+reason "stage failed"
+rm "$P/failing" "$H/train.failed"
+echo old > "$H/testapp-1.0.0.apk"
+installed "the test app already downloaded" 0 "app.aot" right
+if [[ "$(testapps)" == "testapp-9.9.9.apk " ]]; then ok "  and older releases' test apps are removed"; else bad "  and STATE has: $(testapps)"; fi
+echo old > "$H/testapp-1.0.0.apk"
+installed "training on an APK" 0 "app.aot" app "$T/app.apk"
+if [[ "$(testapps)" == "testapp-9.9.9.apk " ]]; then ok "  and older releases' test apps are removed"; else bad "  and STATE has: $(testapps)"; fi
+cp "$T/wrong.apk" "$P/work/testapp.apk"; rm "$KEPT"
+installed "a test app in the install that is not the release's" 0 "does not match" right
+cp "$T/right.apk" "$P/work/testapp.apk"; rm -f "$KEPT" "$M"/*
+echo old > "$H/testapp-1.0.0.apk"
+installed "the test app in the install, nothing to download" 0 "app.aot" right --background
+if [[ -z "$(testapps)" ]]; then ok "  and older releases' test apps are removed"; else bad "  and STATE has: $(testapps)"; fi
 exit $fails

@@ -251,18 +251,23 @@ build_base_cp() {
 # ahead without it. A source checkout builds it with scripts/train.sh. APKSIM_NO_TRAIN: never, for a state folder that is
 # deleted after the run (maestro.py); APKSIM_NOCACHE would also leave the sandbox off.
 start_training() {
-  local train_pid=""
+  local train_pid="" why="" how=""
   [[ -f "$ROOT/work/release" && "$OS" == Darwin && -z "${APKSIM_NOCACHE:-}${APKSIM_NO_TRAIN:-}" ]] || return 0
   read_aot_root
   [[ "$AOT_ROOT" != "$ROOT" ]] || return 0
   { read -r train_pid < "$STATE/train.pid"; } 2>/dev/null || true
   if [[ -z "$train_pid" ]] || ! kill -0 "$train_pid" 2>/dev/null; then
     mkdir -p "$STATE"
-    # After a failed training (offline, or a stage that failed) train.sh tries again at most once an hour (train.failed),
-    # and says so in train.log rather than here at every launch.
-    [[ -f "$STATE/train.failed" ]] || \
-      echo "[apksim] building the startup cache in the background (once, 1-2 minutes, downloading the 22 MB test app" \
-        "it trains on); launches are faster after that" >&2
+    # After a failed training (offline, or a stage that failed) train.sh tries again at most once an hour. Until one
+    # succeeds every launch is slower and takes more memory, so each says so, with the reason train.failed holds.
+    if [[ -f "$STATE/train.failed" ]]; then
+      { read -r why < "$STATE/train.failed"; } 2>/dev/null || true
+      echo "[apksim] launches are slower than they could be: building the startup cache failed (${why:-see $STATE/train.log});" \
+        "apksim --train APP.apk builds it on any APK you trust" >&2
+    else
+      [[ -f "$ROOT/work/testapp.apk" ]] || how=", downloading the 22 MB test app it trains on"
+      echo "[apksim] building the startup cache in the background (once, 1-2 minutes$how); launches are faster after that" >&2
+    fi
     [[ -L "$STATE/train.log" ]] && rm -f "$STATE/train.log"  # a link an app planted would be written through
     "$CLIENT" detach "$STATE/train.log" "$ROOT/scripts/train.sh" --headless --background
   fi

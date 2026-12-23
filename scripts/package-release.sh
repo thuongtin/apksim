@@ -2,6 +2,8 @@
 # Packages a built checkout as a self-contained release for Apple Silicon Macs: the launcher, the runtime jar and
 # libraries, the native runtime and a JDK 24 runtime (jlink). Users need nothing else installed, not even the Xcode
 # command-line tools. The test app, which trains the startup cache, is a separate file the first launch downloads.
+# APKSIM_PACKAGE_DIR_ONLY=1: OUTDIR/apksim-VERSION-macos-arm64 as a folder instead of the tarball, to put inside another
+# app (the manager) or to measure. That folder has the test app in it.
 # Usage: scripts/package-release.sh VERSION [OUTDIR]   (after scripts/setup.sh, or its steps without training)
 # Writes OUTDIR/apksim-VERSION-macos-arm64.tar.gz and OUTDIR/apksim-testapp-VERSION.apk (default OUTDIR: dist) and
 # prints their SHA-256.
@@ -98,6 +100,9 @@ echo "fonts: $LEFT kept, $DROPPED not named in fonts.xml left out ($((DROPPED_BY
 # it against this hash: the tarball, which brew and install.sh verify, carries it, so the download needs no other
 # trust. It goes beside the tarball as the release's apksim-testapp-VERSION.apk.
 shasum -a 256 "$TESTAPK" | cut -d' ' -f1 > "$D/work/testapp.sha256"
+# Nothing is published for a folder: a download would get 404, and every launch would go without the startup cache. (Here,
+# before the signing, which covers it.)
+if [[ "${APKSIM_PACKAGE_DIR_ONLY:-0}" == 1 ]]; then cp "$TESTAPK" "$D/work/testapp.apk"; fi
 
 # The JDK: every module, so --debug (JDWP), the foreign function API and anything an app's libraries reach for work,
 # except jlink and jpackage (which needs it). Temurin 24 has no jmods: jlink then links from the JDK's own run-time
