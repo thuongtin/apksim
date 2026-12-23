@@ -1,6 +1,6 @@
 # An instance can be Google's Android emulator, for an app that does not run in apksim
 
-- PR: #63, #PRNUM
+- PR: #63, #77
 - Why: some apps check their own code as it runs, and close in apksim, where native code is changed to run on macOS. They
   have to run unmodified somewhere, and nothing here may hide a change from them.
 - Behavior to keep:
