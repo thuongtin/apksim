@@ -192,7 +192,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-launch-config.sh` (the launcher's saved-options loader and `launch-config.sh`; `finder.sh` is Mac-only),
   `check-clear-data.sh` (CI quick check, `ClearDataCheck`: an app's data goes with the folders it made read-only; storage-and-device.md),
   `python-names-check.py` (CI quick check: no Python script reads a name its file never gives, such as an import taken out
-  too early; and `maestro.py` starts, with a stand-in for grpcio),
+  too early; and `maestro.py` starts, as far as its list of what is missing),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
   launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in
   the runtime and `native/`),

@@ -391,6 +391,8 @@ public final class SlotPack {
             }
           } catch (java.nio.file.NoSuchFileException e) {
             // gone meanwhile
+          } catch (java.nio.file.AccessDeniedException e) {
+            throw e;  // names the folder that cannot be opened (mode 000)
           } catch (java.nio.file.FileSystemException e) {
             if (!at.isDirectory()) throw e;
             d.deleteFile(n);  // swapped for a link since it was looked at: the link goes

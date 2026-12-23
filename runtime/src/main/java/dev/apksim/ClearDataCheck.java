@@ -45,6 +45,19 @@ final class ClearDataCheck {
     m.invoke(null, served);
     check("a served session's slot goes", gone(served));
 
+    // One nobody may read stops it, and the error names that folder, not one above it.
+    Path stopped = tmp.resolve("stopped"), closed = Files.createDirectories(stopped.resolve("a/b/closed"));
+    rights(closed, "---------");
+    Method empty = m.getDeclaringClass().getDeclaredMethod("emptyTree", Path.class, java.util.Set.class);
+    empty.setAccessible(true);
+    try {
+      empty.invoke(null, stopped, java.util.Set.of());
+      check("a folder nobody may read stops a served session's clearing", false);
+    } catch (java.lang.reflect.InvocationTargetException e) {
+      check("a folder nobody may read is named: " + e.getCause(),
+          e.getCause() instanceof java.nio.file.AccessDeniedException a && "closed".equals(a.getFile()));
+    }
+
     check("what a link names stays", Files.exists(outside.resolve("keep"))
         && PosixFilePermissions.toString(Files.getPosixFilePermissions(outside)).equals("r-xr-xr-x"));
     rights(outside, "rwxr-xr-x");

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the Python scripts for a name nothing in the file gives them: an import taken out while a line still needs it
-shows only when that line runs, and `apksim maestro` needs grpcio, adb and Maestro to get that far. Also runs
-maestro.py, with a stand-in for grpcio, to where it says adb is missing."""
+shows only when that line runs, and `apksim maestro` needs grpcio, adb and Maestro to get far. Also runs maestro.py to
+where it lists what is missing."""
 import ast, builtins, os, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,7 +20,7 @@ def unbound(source, name):
             read.append((n.lineno, n.id)) if isinstance(n.ctx, ast.Load) else bound.add(n.id)
         elif isinstance(n, ast.arg):
             bound.add(n.arg)
-        elif isinstance(getattr(n, "name", None), str):  # def, class, except ... as, case ... as
+        elif not isinstance(n, ast.alias) and isinstance(getattr(n, "name", None), str):  # def, class, except ... as, case ... as
             bound.add(n.name)
         elif getattr(n, "rest", None):  # case {**rest}
             bound.add(n.rest)
@@ -28,6 +28,7 @@ def unbound(source, name):
 
 
 assert unbound("import os\nshutil.which(os.sep)\n", "x") == [(2, "shutil")], "the check itself misses a name"
+assert unbound("import shutil as sh\nshutil.which(sh)\n", "x") == [(2, "shutil")], "the check misses an import's old name"
 failed = 0
 for folder, _, files in os.walk(os.path.join(ROOT, "scripts")):
     for f in sorted(files):
@@ -39,11 +40,9 @@ for folder, _, files in os.walk(os.path.join(ROOT, "scripts")):
                     failed = 1
 
 with tempfile.TemporaryDirectory(prefix="python-names-check-") as d:
-    with open(os.path.join(d, "grpc.py"), "w") as s:
-        s.write("class GenericRpcHandler: pass\n")
     r = subprocess.run([sys.executable, "-B", os.path.join(ROOT, "scripts", "maestro.py"), "x", "y"], text=True,
-                       capture_output=True, env={**os.environ, "PYTHONPATH": d, "PATH": d})
-    if "cannot find adb on PATH" not in r.stderr:
+                       capture_output=True, env={**os.environ, "PATH": d})
+    if "  - adb on PATH" not in r.stderr:
         print("FAIL maestro.py did not get to its look for adb:\n" + r.stderr)
         failed = 1
 if not failed:
