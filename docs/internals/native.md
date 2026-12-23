@@ -308,6 +308,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
   offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
+- `sysinfo`, also as a system call, `get_nprocs`, `get_nprocs_conf`, `get_phys_pages` and `get_avphys_pages` (Mac; the host's on
+  Linux): the stub's 0 or -1 told a library of a device without memory or processors (two large chat apps call `sysinfo`). The memory is
+  `/proc/meminfo`'s (`bionic_memory`), and `sysconf`'s pages are now too: without a named device they were the Mac's, where
+  `/proc/meminfo` and `getMemoryInfo` say 8 GB. Uptime, loads and the number of processes are the Mac's. On Linux `sysinfo`
+  tells of the host on a named device too, where `sysconf` tells of the device.
+- `mallinfo` (Mac and Linux) gives the host allocator's bytes in the fields Android's allocator fills: `hblkhd` and `usmblks` mapped, `uordblks` in use,
+  `fsmblks` and `fordblks` the rest. glibc's own has 32-bit fields. `__cfi_slowpath` and `__cfi_slowpath_diag`, which
+  libraries built with `-fsanitize=cfi-cross-dso` ask about each indirect call out of them, let every call through, as a device does for a
+  function of a library built without CFI. A bad call into one built with CFI goes through too, where a device ends the process.
+  `libcfixture.c` `memoryCalls` covers these and `sysinfo`.
 - `sysconf` (processors, memory pages), `sched_getaffinity`, `uname`'s release and `/proc/cpuinfo` tell of the
   named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md).
 - `bionic_inotify.c` (Mac only; Linux has glibc's): `inotify_init`/`init1`/`add_watch`/`rm_watch`, which Dart's `Directory.watch` and other file watchers use. The

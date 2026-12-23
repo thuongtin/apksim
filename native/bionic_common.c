@@ -13,6 +13,11 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <malloc.h>
+#else
+#include <malloc/malloc.h>
+#endif
 
 #include "elfloader.h"
 #include "ndk_returns.h"
@@ -510,6 +515,29 @@ static char *s_stpncpy_chk2(char *d, const char *s, size_t n, size_t dst_size, s
   return stpncpy(d, s, n);
 }
 
+// ---------------------------------------------------------------- libdl's CFI check, and the heap's figures
+
+// A library built with -fsanitize=cfi-cross-dso asks libdl here about each indirect call to a function that is not its
+// own. A device looks up the library that has it: one built without CFI, as most are, says nothing against any call.
+// Here that is so of every library: the check guards against an attacker, and no call an app makes depends on it.
+static void s_cfi_slowpath(uint64_t type, void *function) {}
+static void s_cfi_slowpath_diag(uint64_t type, void *function, void *details) {}
+
+// Bionic's mallinfo has size_t fields (glibc's of that name int ones), and Android's allocator fills these.
+typedef struct { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; } AMallinfo;
+static AMallinfo s_mallinfo(void) {
+#ifdef __linux__
+  struct mallinfo2 m = mallinfo2();
+  size_t mapped = m.arena + m.hblkhd, used = m.uordblks + m.hblkhd;
+#else
+  malloc_statistics_t m = {0};
+  malloc_zone_statistics(NULL, &m);  // of all zones
+  size_t mapped = m.size_allocated, used = m.size_in_use;
+#endif
+  size_t unused = mapped > used ? mapped - used : 0;
+  return (AMallinfo){.hblkhd = mapped, .usmblks = mapped, .fsmblks = unused, .uordblks = used, .fordblks = unused};
+}
+
 typedef struct { const char *name; void *fn; } Entry;
 #define E(a, b) {a, (void *)b}
 void *common_lookup(const char *name) {
@@ -525,6 +553,7 @@ void *common_lookup(const char *name) {
       E("getenv", s_getenv),
       E("__pthread_cleanup_push", s_cleanup_push), E("__pthread_cleanup_pop", s_cleanup_pop), E("pthread_exit", s_pthread_exit),
       E("mempcpy", s_mempcpy), E("__stpncpy_chk2", s_stpncpy_chk2),
+      E("__cfi_slowpath", s_cfi_slowpath), E("__cfi_slowpath_diag", s_cfi_slowpath_diag), E("mallinfo", s_mallinfo),
   };
   for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
     if (!strcmp(table[i].name, name)) return table[i].fn;

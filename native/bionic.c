@@ -1444,13 +1444,13 @@ static int s_mincore(void *a, size_t n, unsigned char *vec) {
 }
 static long s_sysconf(int name) {
   int cpus = bionic_device.cpus;  // the device's (DeviceProfile), else the host's
-  int64_t memory = bionic_device.memory;
+  unsigned long memory, unused;
   switch (name) {
     case 0x27: case 0x28: return 16384;             // _SC_PAGESIZE, _SC_PAGE_SIZE
     case 0x60: return cpus ? cpus : sysconf(_SC_NPROCESSORS_CONF);
     case 0x61: return cpus ? cpus : sysconf(_SC_NPROCESSORS_ONLN);
-    case 0x62: return memory ? memory / 16384 : sysconf(_SC_PHYS_PAGES);
-    case 0x63: return s_sysconf(0x62) / 2;
+    case 0x62: return bionic_memory(&memory, &unused), (long)(memory / 16384);
+    case 0x63: return bionic_memory(&memory, &unused), (long)(unused / 16384);
     case 0x06: return 100;                          // _SC_CLK_TCK
     case 0x00: return sysconf(_SC_ARG_MAX);
     case 0x05: return sysconf(_SC_CHILD_MAX);
@@ -1460,6 +1460,11 @@ static long s_sysconf(int name) {
       return -1;
   }
 }
+// The same figures under the names of <sys/sysinfo.h>.
+static int s_get_nprocs(void) { return (int)s_sysconf(0x61); }
+static int s_get_nprocs_conf(void) { return (int)s_sysconf(0x60); }
+static long s_get_phys_pages(void) { return s_sysconf(0x62); }
+static long s_get_avphys_pages(void) { return s_sysconf(0x63); }
 static unsigned long s_getauxval(unsigned long t) { return t == 6 ? 16384 : 0; }
 static clockid_t clock_a2d(int id) {
   switch (id) {
@@ -1961,7 +1966,7 @@ static const Entry table[] = {
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("fstatat64", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
     E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
     E("readdir", s_readdir), E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
-    E("mmap", s_mmap), E("mmap64", s_mmap), E("mprotect", s_mprotect), E("mremap", s_mremap), E("madvise", s_madvise), E("mincore", s_mincore), E("sysconf", s_sysconf), E("getauxval", s_getauxval),
+    E("mmap", s_mmap), E("mmap64", s_mmap), E("mprotect", s_mprotect), E("mremap", s_mremap), E("madvise", s_madvise), E("mincore", s_mincore), E("sysconf", s_sysconf), E("get_nprocs", s_get_nprocs), E("get_nprocs_conf", s_get_nprocs_conf), E("get_phys_pages", s_get_phys_pages), E("get_avphys_pages", s_get_avphys_pages), E("getauxval", s_getauxval),
     E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("clock_nanosleep", s_clock_nanosleep), E("renameat2", s_renameat2),
     E("syscall", s_syscall), E("prctl", s_prctl),
     E("__memcpy_chk", s_memcpy_chk), E("__memmove_chk", s_memmove_chk), E("__memset_chk", s_memset_chk), E("__strlen_chk", s_strlen_chk),

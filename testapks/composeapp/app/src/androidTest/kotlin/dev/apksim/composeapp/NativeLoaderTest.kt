@@ -737,6 +737,9 @@ class NativeLoaderTest {
   // clock_nanosleep was a stub on the Mac that said ENOSYS at once: Rust's thread::sleep panics on that. renameat2 too.
   @Test fun clockNanosleepSleepsAndRenameat2Renames() = assertEquals("ok", libc("sleepAndRename"))
 
+  // sysinfo, get_nprocs, mallinfo and __cfi_slowpath, which stubs answered: a device without memory or processors.
+  @Test fun nativeCodeReadsTheDevicesMemoryAndTheHeaps() = assertEquals("ok", libc("memoryCalls"))
+
   // Three more names bionic has for a function that was there: missing on the Mac.
   @Test fun preadv64AndPwritev64TakeA64BitOffset() = assertEquals("ok", libc("vectors64"))
 

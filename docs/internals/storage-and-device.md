@@ -177,7 +177,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `callAttach`, which now only corrects it (`processIs`). In a test run the runner's probe has named it before, so only `slot-check.sh` sees a fault there.
   - Nothing can be changed there on a Mac (`proc_refuses`: EACCES to a write, create, delete, rename or chmod; `canWrite` is false). The folder behind it is
     an ordinary one, where all of these worked. `Files.copy` of a served file copies its text (`clonefile` answers ENOTSUP; it would clone the empty file).
-  - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` does on a named device (device-profiles.md) and tells of the host's memory without one (bionic.c).
+  - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` and `sysinfo` read them from the `/proc/meminfo` served here on a Mac (`bionic_memory`); in the Linux image `sysconf` tells of a named device's (device-profiles.md) and otherwise of the host's, and `sysinfo` always of the host's.
   - The name in brackets is the last 15 characters of the process name, as the runtime sets it.
   - Not there on a Mac (ENOENT, as before): `/proc/stat`, `uptime`, `loadavg` and `version`, which SELinux refuses an app on a device (there: EACCES;
     in the Linux image the host's can be read), the folders of other processes, which a device hides from an app too (its /proc is mounted with `hidepid=2`; it would show the app's own second process), and, though a device has it, `maps`. Native

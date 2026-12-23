@@ -458,8 +458,8 @@ __assert2	c	shim	shim
 __b64_ntop	c	missing	missing
 __b64_pton	c	missing	missing
 __cfi_shadow_size	dl	missing	missing
-__cfi_slowpath	dl	missing	missing
-__cfi_slowpath_diag	dl	missing	missing
+__cfi_slowpath	dl	shim	shim
+__cfi_slowpath_diag	dl	shim	shim
 __cmsg_nxthdr	c	shim	host-same
 __ctype_get_mb_cur_max	c	shim	shim
 __cxa_atexit	c	shim	shim
@@ -1196,11 +1196,11 @@ gamma	m	missing	host-same
 gamma_r	m	missing	missing
 gammaf	m	missing	host-same
 gammaf_r	m	missing	missing
-get_avphys_pages	c	missing	host-same
+get_avphys_pages	c	shim	host-same
 get_crc_table	z	shim	host-same		Mac: a table of 64-bit numbers here, 32-bit there
-get_nprocs	c	missing	host-same
-get_nprocs_conf	c	missing	host-same
-get_phys_pages	c	missing	host-same
+get_nprocs	c	shim	host-same
+get_nprocs_conf	c	shim	host-same
+get_phys_pages	c	shim	host-same
 getaddrinfo	c	shim	shim
 getauxval	c	shim	host-same
 getc	c	shim	shim
@@ -2171,7 +2171,7 @@ lstat	c	shim	host-same	arm64: stat.__unused4 (4 bytes at 120 against __glibc_res
 lstat64	c	shim	host-same	arm64: stat64.__unused4 (4 bytes at 120 against __glibc_reserved, 8 at 120)	arm64 Linux: the kernel's struct (statvfs: the fields both have); only reserved fields differ
 lutimes	c	host-same	host-same	mac: timeval.tv_usec (8 bytes at 8 against tv_usec, 4 at 8)	Mac: tv_usec is 4 bytes here: the low half of the 8 there, which are only read
 madvise	c	shim	host-same
-mallinfo	c	missing	host-differs	arm64: mallinfo is 80 bytes against 40; x86_64: mallinfo is 80 bytes against 40	mallinfo has 32-bit fields in glibc, 64-bit there
+mallinfo	c	shim	shim	arm64: mallinfo is 80 bytes against 40; x86_64: mallinfo is 80 bytes against 40	mallinfo has 32-bit fields in glibc, 64-bit there
 malloc	c	host-same	host-same
 malloc_info	c	missing	host-same
 malloc_usable_size	c	shim	host-same
@@ -2790,7 +2790,7 @@ sys_siglist	c	shim	shim
 sys_signame	c	shim	shim
 syscall	c	shim	shim
 sysconf	c	shim	shim
-sysinfo	c	missing	host-same
+sysinfo	c	shim	host-same
 syslog	c	shim	shim
 system	c	host-same	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: the status and WNOHANG, WUNTRACED are the same; a signal's number in the status is macOS's
 tan	m	host-same	host-same

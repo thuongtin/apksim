@@ -3,6 +3,7 @@
 // utsname 1280 against 390) or took Linux's flags, signal and resource numbers for others.
 #include <errno.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <limits.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -20,6 +21,7 @@
 #include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/xattr.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "elfloader.h"
@@ -376,6 +378,48 @@ static long s_process_vm_writev(int pid, const struct iovec *l, unsigned long ln
   return own_memory(pid, r, rn, l, ln, r, flags);
 }
 
+// ---------------------------------------------------------------- the machine
+
+// The device's memory in bytes, as /proc/meminfo has it (devicepaths.c), for sysinfo and sysconf: the three agree.
+void bionic_memory(unsigned long *total, unsigned long *unused) {
+  char text[1024];
+  int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+  ssize_t n = fd < 0 ? 0 : read(fd, text, sizeof text - 1);
+  if (fd >= 0) close(fd);
+  text[n > 0 ? n : 0] = 0;
+  const char *t = strstr(text, "MemTotal:"), *u = strstr(text, "MemFree:");
+  if (t && u) {
+    *total = strtoul(t + 9, NULL, 10) << 10, *unused = strtoul(u + 8, NULL, 10) << 10;
+  } else {  // before the app's process is named
+    *total = bionic_device.memory ? (unsigned long)bionic_device.memory : (unsigned long)sysconf(_SC_PHYS_PAGES) * (unsigned long)getpagesize();
+    *unused = *total / 2;
+  }
+}
+
+typedef struct {
+  long uptime;
+  unsigned long loads[3], totalram, freeram, sharedram, bufferram, totalswap, freeswap;
+  unsigned short procs;
+  unsigned long totalhigh, freehigh;
+  unsigned int mem_unit;
+} ASysinfo;
+_Static_assert(sizeof(ASysinfo) == 112, "the kernel's struct sysinfo");
+static int s_sysinfo(ASysinfo *out) {
+  if (!out) { bionic_set_errno(EFAULT); return -1; }
+  ASysinfo s = {.mem_unit = 1, .procs = 1};
+  struct timespec up = {0};
+  clock_gettime(CLOCK_MONOTONIC, &up);  // counts the time asleep, as Linux's CLOCK_BOOTTIME does
+  s.uptime = up.tv_sec + (up.tv_nsec > 0);
+  double loads[3] = {0};
+  getloadavg(loads, 3);
+  for (int i = 0; i < 3; i++) s.loads[i] = (unsigned long)(loads[i] * 65536);
+  int processes = proc_listallpids(NULL, 0);
+  if (processes > 0) s.procs = (unsigned short)(processes < 65535 ? processes : 65535);
+  bionic_memory(&s.totalram, &s.freeram);
+  *out = s;
+  return 0;
+}
+
 typedef struct { const char *name; void *fn; } Entry;
 #define E(a, b) {a, (void *)b}
 // Room for `n` bytes of the file from `at`, set aside so that writing there cannot find the disk full (a mapped file's
@@ -438,7 +482,7 @@ void *sys_lookup(const char *name) {
       E("sigaltstack", s_sigaltstack),
       E("process_vm_readv", s_process_vm_readv), E("process_vm_writev", s_process_vm_writev),
       E("setresuid", s_setresuid), E("setresgid", s_setresgid), E("getresuid", s_getresuid), E("getresgid", s_getresgid),
-      E("setfsuid", s_setfsuid), E("setfsgid", s_setfsgid),
+      E("setfsuid", s_setfsuid), E("setfsgid", s_setfsgid), E("sysinfo", s_sysinfo),
   };
   for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
     if (!strcmp(table[i].name, name)) return table[i].fn;

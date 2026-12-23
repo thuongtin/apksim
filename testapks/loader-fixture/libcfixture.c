@@ -13,6 +13,7 @@
 #include <link.h>
 #include <limits.h>
 #include <linux/futex.h>
+#include <malloc.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -34,6 +35,7 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
+#include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/timerfd.h>
 #include <sys/uio.h>
@@ -1023,6 +1025,48 @@ const char *check_transfers(const char *dir);
 const char *check_messages(void);
 const char *check_attributes(const char *dir);
 const char *check_pushed(const char *dir);
+// What the C library and the kernel say of memory and processors, against sysconf and /proc/meminfo; and libdl's check of
+// an indirect call between libraries built with CFI, which lets one to a library without it through.
+extern void __cfi_slowpath(uint64_t type, void *function);
+extern void __cfi_slowpath_diag(uint64_t type, void *function, void *details);
+static const char *check_memory_calls(void) {
+  GUARDED(struct sysinfo, s);
+  if (sysinfo(&s.v)) FAIL("sysinfo: errno %d", errno);
+  if (!INTACT(s)) FAIL("sysinfo wrote past struct sysinfo");
+  unsigned long total = s.v.totalram * s.v.mem_unit, pages = (unsigned long)sysconf(_SC_PHYS_PAGES) * (unsigned long)sysconf(_SC_PAGESIZE);
+  unsigned long apart = total > pages ? total - pages : pages - total;
+  if (total < 256ul << 20 || apart > total / 8) FAIL("sysinfo's memory is %lu bytes, sysconf's %lu", total, pages);
+  if (s.v.freeram == 0 || s.v.freeram > s.v.totalram || s.v.uptime <= 0 || s.v.procs == 0)
+    FAIL("sysinfo: %lu of %lu free, up %ld s, %d processes", (unsigned long)s.v.freeram, (unsigned long)s.v.totalram, (long)s.v.uptime, s.v.procs);
+  char line[200] = "";
+  FILE *f = fopen("/proc/meminfo", "r");
+  unsigned long kb = 0;
+  if (!f || !fgets(line, sizeof line, f) || sscanf(line, "MemTotal: %lu", &kb) != 1) FAIL("/proc/meminfo begins \"%.60s\"", line);
+  fclose(f);
+  if (kb != total >> 10) FAIL("sysinfo's memory is %lu kB, /proc/meminfo's %lu", total >> 10, kb);
+  struct sysinfo raw = {0};
+  if (syscall(__NR_sysinfo, &raw) || raw.totalram != s.v.totalram || raw.mem_unit != s.v.mem_unit) FAIL("the system call gave %lu bytes", (unsigned long)raw.totalram);
+
+  if (get_nprocs() != sysconf(_SC_NPROCESSORS_ONLN) || get_nprocs_conf() != sysconf(_SC_NPROCESSORS_CONF))
+    FAIL("get_nprocs %d, get_nprocs_conf %d", get_nprocs(), get_nprocs_conf());
+  if (get_phys_pages() != sysconf(_SC_PHYS_PAGES) || get_avphys_pages() <= 0 || get_avphys_pages() > get_phys_pages())
+    FAIL("get_phys_pages %ld, get_avphys_pages %ld", get_phys_pages(), get_avphys_pages());
+
+  enum { MB = 1 << 20, BLOCKS = 32 };
+  void *blocks[BLOCKS];
+  struct mallinfo before = mallinfo();
+  for (int i = 0; i < BLOCKS; i++) memset(blocks[i] = malloc(MB), 1, MB);
+  struct mallinfo after = mallinfo();
+  for (int i = 0; i < BLOCKS; i++) free(blocks[i]);
+  // Other threads allocate and free meanwhile: half is enough to tell that they are counted.
+  if (after.uordblks < before.uordblks + BLOCKS / 2 * MB) FAIL("32 MB took mallinfo's uordblks from %zu to %zu", before.uordblks, after.uordblks);
+  if (after.hblkhd < after.uordblks) FAIL("mallinfo: %zu bytes used of %zu", after.uordblks, after.hblkhd);
+
+  __cfi_slowpath(0x1234, (void *)strlen);
+  __cfi_slowpath_diag(0x1234, (void *)strlen, NULL);
+  return "ok";
+}
+
 // processorfixture.c
 const char *check_processors(void);
 const char *check_kernel_files(void);
@@ -1093,6 +1137,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "piFutexOwner") ? check_pi_futex_owner()
                   : !strcmp(name, "piFutexContended") ? check_pi_futex_contended()
                   : !strcmp(name, "room")         ? check_room(dir)
+                  : !strcmp(name, "memoryCalls") ? check_memory_calls()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
