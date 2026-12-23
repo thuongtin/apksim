@@ -21,8 +21,8 @@
   - A backup goes back into its own instance only. There is no clone.
   - A virtual device whose files show that it is damaged is not backed up, so the backup there stays, and such a backup is
     not put back: `config.ini` missing or without the system image's name, an empty data disk, or a data disk missing that
-    the other side has. The refusal says that the other side stays. A device that was never opened has no data disks and
-    is backed up. A copy that fails leaves both as they were and nothing beside them.
+    the other side has. The refusal says that the other side stays, in the manager too (`CoreWords`). A device that was
+    never opened has no data disks and is backed up. A copy that fails leaves both as they were and nothing beside them.
 - Not done:
   - Damage inside a data disk is not seen, nor a disk that was lost and that the emulator made again, empty, at a start
     since. There is one backup, so such a device takes its place.
