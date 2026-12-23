@@ -4,6 +4,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.MessageQueue;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.Choreographer;
 import java.lang.reflect.Field;
 import java.time.Duration;
@@ -117,7 +118,20 @@ public final class ApksimLooper {
       handlers = shadow.getIdleHandlersCopy();
     }
     for (MessageQueue.IdleHandler handler : handlers) {
-      if (!handler.queueIdle()) queue.removeIdleHandler(handler);
+      if (!queueIdle(handler)) queue.removeIdleHandler(handler);
+    }
+  }
+
+  /**
+   * Calls an idle handler and answers whether it stays, as MessageQueue.next does: what it throws is logged and it goes.
+   * Robolectric's own loop, which test runs keep, calls this too (scripts/relocate-libs.java patchShadowPausedLooper).
+   */
+  public static boolean queueIdle(MessageQueue.IdleHandler handler) {
+    try {
+      return handler.queueIdle();
+    } catch (Throwable t) {
+      Log.wtf("MessageQueue", "IdleHandler threw exception", t);
+      return false;
     }
   }
 }

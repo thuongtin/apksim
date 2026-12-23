@@ -222,7 +222,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:
   `TestLooperManagerCompat`, `ShadowPausedLooper.shadowMsg`, `ShadowPausedMessageQueue.getIdleHandlersCopy`):
   `ShadowPausedLooper.idle` and `idleFor` with a limit on the real time they take (host.md `ApksimLooper`). Compare it
-  with `ShadowPausedLooper.IdlingRunnable` at every Robolectric upgrade.
+  with `ShadowPausedLooper.IdlingRunnable` at every Robolectric upgrade. Its `queueIdle` is how an idle handler of the main
+  looper is called, here and in Robolectric's own loop (`scripts/relocate-libs.java` `patchShadowPausedLooper`: test
+  runs, and any idle of `ShadowPausedLooper`). Both called it bare, so one that threw ended the app. `MessageQueue.next`
+  logs what it throws, an `Error` too ("IdleHandler threw exception"), drops that handler and calls the next one
+  (Android 17's `nextDeliQueue` and `nextLegacy`, read in the platform jar; other loopers run that code itself). The tag
+  here is "MessageQueue"; 17 logs with "DeliQueue" or "LegacyMessageQueue". Checked by `IdleHandlerTest` and
+  `replaced-class-check.sh` (IdleActivity); not compared with a device.
 - `org.robolectric.res.android.CppAssetManager2` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class
   path) and `ResourceHits`: two hook lines (`GetResource`, and `GetBag(int, List)` before its cache) record every
   resource id the framework resolves, for the `deps resources` command and `crawl.py --record-deps`. Off unless

@@ -614,6 +614,34 @@ public class RelocateLibs {
   }
 
   /**
+   * Patches {@code ShadowPausedLooper}, which calls the main looper's idle handlers bare, so that one that throws is
+   * logged and dropped as MessageQueue.next does: they are called through {@code ApksimLooper.queueIdle}.
+   */
+  static ClassVisitor patchShadowPausedLooper(ClassVisitor next) {
+    return new ClassVisitor(Opcodes.ASM9, next) {
+      private boolean patched;
+
+      @Override public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+        return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, sig, ex)) {
+          @Override public void visitMethodInsn(int op, String owner, String called, String type, boolean itf) {
+            if (!"queueIdle".equals(called) || !"android/os/MessageQueue$IdleHandler".equals(owner)) {
+              super.visitMethodInsn(op, owner, called, type, itf);
+              return;
+            }
+            patched = true;
+            super.visitMethodInsn(Opcodes.INVOKESTATIC, "org/robolectric/shadows/ApksimLooper", called, "(L" + owner + ";)Z", false);
+          }
+        };
+      }
+
+      @Override public void visitEnd() {
+        if (!patched) throw new IllegalStateException("ShadowPausedLooper does not call queueIdle");
+        super.visitEnd();
+      }
+    };
+  }
+
+  /**
    * Patches {@code LoadedArsc$LoadedPackage.Load} so system {@code resources.arsc} skips allocating Java objects for
    * the ~3,655 non-active-locale {@code ResTable_type} chunks (~2 MB Tenured), delegating to
    * {@code CppApkAssets.addResType(TypeSpecPtrBuilder, ResTable_type, boolean)}.
@@ -905,6 +933,8 @@ public class RelocateLibs {
             cv = patchShadowServiceManagerBinderService(cv);
           } else if (n.equals("org/robolectric/shadows/ShadowVelocityTracker$Movement.class")) {
             cv = patchVelocityMovement(cv);
+          } else if (n.equals("org/robolectric/shadows/ShadowPausedLooper.class")) {
+            cv = patchShadowPausedLooper(cv);
           } else if (n.equals("org/robolectric/shadows/ShadowChoreographer.class")) {
             cv = patchShadowChoreographer(cv, false);
           } else if (n.equals("org/robolectric/shadows/ShadowChoreographer$Picker.class")) {

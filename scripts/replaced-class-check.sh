@@ -6,7 +6,7 @@
 # is an activity; an app's own EGL code on a SurfaceView (EglActivity: what its config says, which swaps wait for the
 # display); what a SurfaceView's callbacks hear (SurfaceActivity: surfaceCreated once for a surface, surfaceChanged once
 # for a size, in the frame and before its draw); and whether views show what EGL drew into their surfaces, on a real GLES
-# (EglPictureActivity, issue 900). Each runs as the start activity and finishes by itself (exit 0). Then GLSurfaceView,
+# (EglPictureActivity, issue 900); and that an idle handler which throws is dropped and the app goes on (IdleActivity). Each runs as the start activity and finishes by itself (exit 0). Then GLSurfaceView,
 # VideoView, TabActivity and a TextureView drawn into all the time in a test run (--instrument
 # replaced-class-fixture-test.apk). What VideoView would show is not checked: it has no picture here. scripts/stub-census.sh
 # finds the next such class without running it.
@@ -103,6 +103,8 @@ one throws in surfaceCreated | before: created | throws: created | after: nothin
 in surfaceChanged | before: 70x60 | throws: 70x60 | after: nothing |
 in surfaceDestroyed | before: destroyed | throws: destroyed | after: nothing |
 its surface is released true
+removed, then thrown, in surfaceCreated | callback: created destroyed | after: destroyed |
+in the window again | callback: created 80x60 | after: created 80x60 |
 told inside a draw false"
 if grep "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-gles-on.log" | grep -qv "apksim stub"; then
   check EGL-pictures EglPictureActivity "before it is drawn into the window has the view's size true, and the context's viewport true
@@ -126,6 +128,8 @@ prepared, 3000 ms
 playing true, position moved true
 completed after its length true
 playing false"
+# MessageQueue.next logs what an idle handler throws and drops that handler. Here the app ended with it.
+check IdleHandler IdleActivity "one that throws an exception ran 1, an error 1, the next one again true"
 check ActivityGroup GroupActivity "ActivityGroup made, its activity manager true, inside it null"
 check TabActivity TabsActivity "TabActivity's tabs 3, in the window true, laid out true
 tab two shows true

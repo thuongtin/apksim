@@ -346,7 +346,8 @@ heard: surfaceCreated once for a surface, surfaceChanged once for a size, whethe
 attached, later (then from a posted message, never inside `addCallback`; a device never tells it), inside another's
 surfaceCreated, or twice. An exception from a callback is logged ("Exception configuring surface") and ends that round, as
 in SurfaceView's updateSurface: the callbacks after it do not hear of it, and a destroyed surface is released all the same
-(a messaging app throws from surfaceDestroyed as it starts). A view first laid out in the window's draw gets its surface in the next traversal. Hidden views get
+(a messaging app throws from surfaceDestroyed as it starts). When the one that throws took the view out of its window first,
+nobody is noted as told: all of them hear of the next surface. A view first laid out in the window's draw gets its surface in the next traversal. Hidden views get
 none until they are shown. Not done: a device destroys the surface of a hidden view or a stopped activity's window, and here it stays until the
 view leaves its window; a callback removed before that or while hidden, and added again, hears of it again, as it would there.
 `replaced-class-check.sh` (SurfaceActivity). A TextureView's listener is told in `draw()`, as on a device.

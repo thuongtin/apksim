@@ -184,6 +184,12 @@ public class SurfaceActivity extends Activity {
     Heard before = new Heard("before", null);
     Heard throwsAll = new Throws("throws");
     Heard after = new Heard("after", null);
+    SurfaceView going = new SurfaceView(this);
+    Heard goes = new Heard("callback", () -> {
+      root.removeView(going);
+      throw new IllegalStateException("gone");
+    });
+    Heard waits = new Heard("after", null);
     step(() -> {
       say("shown again", early);
       holder.removeCallback(early);
@@ -233,6 +239,16 @@ public class SurfaceActivity extends Activity {
       root.removeView(throwing);
       say("in surfaceDestroyed", before, throwsAll, after);
       Say.line("its surface is released " + !surface.isValid());
+      going.getHolder().addCallback(goes);
+      going.getHolder().addCallback(waits);
+      root.addView(going, new FrameLayout.LayoutParams(80, 60));
+    });
+    step(() -> {
+      say("removed, then thrown, in surfaceCreated", goes, waits);
+      root.addView(going);
+    });
+    step(() -> {
+      say("in the window again", goes, waits);
       Say.line("told inside a draw " + toldInDraw);
       finishAndRemoveTask();
     });
