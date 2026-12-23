@@ -1,6 +1,6 @@
 # /proc/self/smaps has one entry on a Mac
 
-- PR: #0, on thuongtin/apksim
+- PR: #64, on thuongtin/apksim
 - Why: a large photo app takes the page size from the first `KernelPageSize` line of `/proc/self/smaps`. A Mac has no such file and
   apksim served none, so the app ended before its first screen (`IllegalStateException: Could not get page size`).
 - Behavior to keep:
