@@ -66,6 +66,12 @@ class JavaPackageTest {
   }
 
   @Test
+  fun itFindsTheAppsFiles() {
+    assertEquals("the app's own", Widget.text())
+    assertEquals(host.getResource("java-package.properties"), Widget::class.java.getResource("/java-package.properties"))
+  }
+
+  @Test
   fun reflectionNamesIt() {
     val type = JavaPackageTest::class.java.getField("widgets").genericType as ParameterizedType
     assertSame(Widget::class.java, type.actualTypeArguments[0])

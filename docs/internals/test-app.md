@@ -110,9 +110,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   libevent_core/extra need `--move-shared-data`; without it Flipper's uncaught UnsatisfiedLinkError ends the app (exit 10).
 - `testapks/library-fixture`: an app that brings its own `com.google.common.base.Joiner`, with a `(String, int)`
   constructor the runtime's Guava lacks (the shape R8 left in a Media3 player), and its own small
-  `org.bouncycastle.jce.provider.BouncyCastleProvider`, which it puts in the place of the platform's; built by its `build.sh` (D8, aapt2,
-  unsigned), the APK committed. `scripts/library-fixture-check.sh` (translator-and-caches.md "The runtime's
-  libraries").
+  `org.bouncycastle.jce.provider.BouncyCastleProvider`, which it puts in the place of the platform's; also a class in
+  `java.com.example`, a package under `java` that the JDK does not have; built by its `build.sh` (D8, aapt2, unsigned),
+  the APK committed. `scripts/library-fixture-check.sh` (translator-and-caches.md "The runtime's libraries").
 - `testapks/legacy-http-fixture`: one app that uses `org.apache.http.legacy` and brings its own copies of two of its classes, as
   three APKs: `declared` (its manifest names the library), `old` (targets SDK 27) and `undeclared` (neither: it must not see
   the library); built by its `build.sh`, the APKs committed. `scripts/legacy-http-check.sh` (translator-and-caches.md

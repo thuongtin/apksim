@@ -1,6 +1,7 @@
 package java.com.example;
 
 import dev.apksim.composeapp.JavaPackageTest;
+import java.util.ResourceBundle;
 import java.util.function.Supplier;
 
 /**
@@ -51,6 +52,11 @@ public class Widget extends Base implements Comparable<Widget> {
 
   public static Class<?> byName(String name) throws ClassNotFoundException {
     return Class.forName(name);
+  }
+
+  /** From a file of the APK, which ResourceBundle looks for with the loader of its caller's module. */
+  public static String text() {
+    return ResourceBundle.getBundle("java-package").getString("text");
   }
 
   public static void load() {

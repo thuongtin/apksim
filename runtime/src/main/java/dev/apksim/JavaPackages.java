@@ -127,7 +127,7 @@ final class JavaPackages {
     static final Object PATH, DEFINERS, UNSAFE;
     static final Field PARENT;
     static final Method GET_RESOURCE, GET_BYTES, CODE_SOURCE, DEFINE, VALUE_GET, VALUE_PUT, PUT;
-    static final long CLASS_LOADER;
+    static final long CLASS_LOADER, LOADER_PARENT;
 
     static {
       try {
@@ -158,6 +158,8 @@ final class JavaPackages {
         PUT = unsafe.getMethod("putReference", Object.class, long.class, Object.class);
         CLASS_LOADER = (long) unsafe.getMethod("objectFieldOffset", Class.class, String.class)
             .invoke(UNSAFE, Class.class, "classLoader");
+        LOADER_PARENT = (long) unsafe.getMethod("objectFieldOffset", Class.class, String.class)
+            .invoke(UNSAFE, ClassLoader.class, "parent");
       } catch (ReflectiveOperationException e) {
         throw new ExceptionInInitializerError(e);
       }
@@ -178,6 +180,8 @@ final class JavaPackages {
           return null;
         }
       }));
+      // What the JDK looks for with the loader of a class's module (ResourceBundle) is the app's too.
+      PUT.invoke(UNSAFE, made, LOADER_PARENT, loader);
       return made;
     }
 

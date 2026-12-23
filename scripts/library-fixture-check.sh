@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks that an app's own copy of a library the runtime also uses is the one its code gets (testapks/library-fixture:
 # the app brings a com.google.common.base.Joiner that differs from the runtime's Guava, as R8 left a Media3 player's, and
-# a Bouncy Castle provider that differs from the runtime's).
+# a Bouncy Castle provider that differs from the runtime's), and that a class of its own in a package under java runs.
 # Static: the fixture's classes resolved against the runtime's class path, as the launcher puts it, ahead of the APK
 # (scripts/link-check.java): none may be hidden by a runtime jar and none may fail to link; and the runtime's relocated
 # Bouncy Castle still loads all it registers by name (scripts/bouncy-castle-check.java). With --launch (the Mac, or
@@ -47,5 +47,5 @@ if [[ "${1:-}" == --launch || "${1:-}" == --launch-only ]]; then
     echo "FAIL the fixture did not reach its first frame (exit $code):"; grep -m 3 -E "Error|Exception" "$OUT/launch.log" || tail -5 "$OUT/launch.log"
     exit 1
   fi
-  echo "ok   the fixture launched to its first frame with its own Joiner and Bouncy Castle"
+  echo "ok   the fixture launched to its first frame with its own Joiner, Bouncy Castle and java.com.example"
 fi

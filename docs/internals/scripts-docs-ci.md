@@ -299,7 +299,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   runtime's own libraries relocated under `apksim.relocated.`; translator-and-caches.md "The runtime's libraries"),
   `library-fixture-check.sh` (CI quick check, and `--launch-only` in ci-smoke's app leg, which has no built checkout: `testapks/library-fixture`'s own
   Guava `Joiner` and Bouncy Castle provider are the ones its code gets, statically through `link-check.java` and by
-  launching it; `bouncy-castle-check.java`, its static half's second step: the runtime's relocated Bouncy Castle loads all
+  launching it, which also runs a class of its own in a package under `java`; `bouncy-castle-check.java`,
+  its static half's second step: the runtime's relocated Bouncy Castle loads all
   it registers by name, and no app's security provider is asked to hash classes),
   `job-check.sh` (run by hand on the Mac, in no CI job: the test app's Background row, a job, an alarm, a service and the work
   enqueued for a `JobServiceEngine`, twice, then its Ending jobs row: a job cancelled while it holds work, and work enqueued
