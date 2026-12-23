@@ -9,7 +9,14 @@ set -euo pipefail
 [[ "$(uname -s)" == Darwin ]] || { echo "check-sandbox-writes: macOS only, skipped"; exit 0; }
 cd "$(dirname "$0")/.."
 T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
-trap 'rm -rf "$T"' EXIT
+TMPROBE=""
+cleanup() {
+  # The launcher's links to the stand-in installs' libraries, which are not in $T.
+  find "${TMPDIR:-/tmp}/" -maxdepth 1 -name "apksim-rt-*" -lname "$T/*" -delete 2>/dev/null || true
+  rm -rf "$T"
+  [[ -z "$TMPROBE" ]] || rm -rf "$TMPROBE" "$TMPROBE.d"
+}
+trap cleanup EXIT
 export HOME="$T/home"
 unset APKSIM_HOME APKSIM_NO_PIN APKSIM_SANDBOXED APKSIM_NOCACHE
 fails=0
@@ -37,7 +44,6 @@ standin "$INST"; echo 9.9.9 > "$INST/work/release"
 STATE="$HOME/Library/Application Support/apksim"; mkdir -p "$STATE"; : > "$STATE/app.aot"; : > "$STATE/testapp-9.9.9.apk"
 # The temp folder outside the stand-in prefix (the prefix is $T, refused as a whole).
 TMPROBE="$(cd "${TMPDIR:-/tmp}" && pwd -P)/apksim-sandbox-probe.$$"
-trap 'rm -rf "$T" "$TMPROBE" "$TMPROBE.d"' EXIT
 LINK="$(cd "${TMPDIR:-/tmp}" && pwd -P)/apksim-rt-$(printf '%s' "$INST" | shasum | cut -c1-12)"
 out="$(inside "$INST" \
   state ": > \"$STATE/tmp/probe\"" \

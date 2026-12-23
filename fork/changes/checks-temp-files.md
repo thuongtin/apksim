@@ -15,7 +15,8 @@
   - A check that fails keeps its log and pictures and names their folder: `scripts/check_folder.py` for six Python checks,
     the trap of `target-gate-check.sh`, the last line of `multiapp-check.sh`.
   - `standin-adb.sh` makes its folder only where the folder above it exists: a device watchdog can outlive its check.
-  - `check-state-folders.sh` removes the launcher's `apksim-rt-*` links to its stand-in installs, and no other.
+  - `check-state-folders.sh` and `check-sandbox-writes.sh` remove the launcher's `apksim-rt-*` links to their stand-in
+    installs, and no others.
 - Not done: what is already in a Mac's `$TMPDIR` stays there. Scripts in folders below `scripts/` are not read, and
   `check-temp-files.py` follows no control flow (its docstring lists what it does not see). The scripts that do not use
   `java-check.sh` still leave a running JVM to finish by itself when only the script's PID is killed.
