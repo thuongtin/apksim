@@ -2,8 +2,8 @@
 # The Mac's ELF loader and bionic shim (native/, ElfLoader) on the test app's fixture libraries: NativeLoaderTest and
 # NativeBitmapTest as they are, with DexLoadingTest (libraries of a class loader the app made) and ProcFilesTest (/proc,
 # which on a Mac is all native/devicepaths.c's), the loader tests again with --move-shared-data, --skip-library and
-# -Dapksim.nativeFallthrough=true, which they need for the rest, two of them in French, NativeEglTest (which needs a
-# GLES library on this Mac), and native code that overflows its stack (native-overflow-check.sh); first the stubs
+# -Dapksim.nativeFallthrough=true, which they need for the rest, two of them in French, one with another locale and time zone,
+# NativeEglTest (which needs a GLES library on this Mac), and native code that overflows its stack (native-overflow-check.sh); first the stubs
 # (native-stubs-check.py). Between the runs every test must have run: one that is skipped in all of them fails the
 # check, but for NativeEglTest's with no GLES library. The Linux image runs the same classes in ci.yml's `tests` leg, on
 # Linux's shim; this is ci.yml's `mac-native` job.
@@ -29,6 +29,8 @@ run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeap
 run moved "$LOADER" -- --move-shared-data
 # In a user's language, whose names of days and order of letters are not Android's.
 LC_ALL=fr_FR.UTF-8 run french "$LOADER#localeFunctionsAreAndroids,$LOADER#globAndOtherHostFunctionsAreAndroids"
+# What ICU takes for a call without a locale or a time zone: the device's, not the Mac's.
+run icu "$LOADER#theDevicesIcuIsThere" -- --locale fr-FR --timezone Asia/Tokyo
 run skipped "$LOADER#aSkippedLibraryIsALinkErrorNamingItsEntry" -e skipLibrary true -- --skip-library pagefixtureskipped
 run fallthrough "$LOADER#theFallthroughSwitchBindsTheHostsFunctions" -- --jvm -Dapksim.nativeFallthrough=true
 # Descriptors that go between Java and native code: who closes them.

@@ -1,6 +1,8 @@
 package dev.apksim.composeapp
 
 import android.graphics.SurfaceTexture
+import android.icu.util.ULocale
+import android.icu.util.VersionInfo
 import android.os.Build
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -11,6 +13,8 @@ import java.io.File
 import java.io.IOException
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -125,6 +129,17 @@ class NativeLoaderTest {
       shell("atrace --async_stop")
     }
     assertEquals(emptyList<String>(), wrong)
+  }
+
+  // Apps that carry no ICU of their own (SQLite builds, a messenger's text code) take the device's: any app may open
+  // libicuuc.so and libicui18n.so, whose names have the version android.icu has. apksim had neither, and one of them
+  // called through the empty table that left it.
+  @Test fun theDevicesIcuIsThere() {
+    assumeTrue(mac || System.getProperties().stringPropertyNames().none { it.startsWith("apksim.") })
+    val defaults = arrayOfNulls<String>(2)
+    assertEquals("", IcuFixture.check(VersionInfo.ICU_VERSION.major, defaults))
+    assertEquals(ULocale.forLocale(Locale.getDefault()).name, defaults[0])
+    assertEquals(TimeZone.getDefault().id, defaults[1])
   }
 
   // dlsym(RTLD_NEXT) from an interposer (a library defining __cxa_throw or getpagesize that forwards to the real one):

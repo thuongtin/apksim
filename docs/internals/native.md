@@ -312,6 +312,27 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   asset in the Java heap (read whole) and then in native memory, so a very large one (a game's pack file) can fail to
   open where a device streams it; `AAssetManager_fromJava`'s small structs are never freed. `loaderfixture.c` `assets` (the test app's `loader-fixture/`
   assets, on the test's thread and a native one) / `NativeLoaderTest.assetsReadThroughLibandroid`.
+- **The device's ICU** (`native/icu.c`, Mac only). Android lets every app open `libicuuc.so` and `libicui18n.so`
+  (`public.libraries.android.txt` of `android-17.0.0_r1`), though the NDK has neither. Their C functions end in ICU's major
+  version (`u_foldCase_78`), and an app takes the number from `android.icu.util.VersionInfo` or tries several. Both were
+  NULL to dlopen, and a messenger's text library called through the table that left empty (exit 134); SQLite builds and
+  text layout of other large apps look for the same two. `bionic_lookup` now gives a `u..._78` name the function of macOS's
+  `/usr/lib/libicucore.dylib` (78.1 on macOS 27.2; the framework has 78.3), opened at the first such name. A name without
+  the number, or with another, is undefined, as on a device. An app's own ICU comes first, as for any import.
+  - *Arguments*: Apple's callee expects one narrower than an int extended, and packs those on the stack; Android does
+    neither. `NARROW` lists every C function with such an argument, from ICU 78's headers; `ucnv_convertEx` and
+    `ubiditransform_transform`, which have them on the stack, are written out.
+  - *Defaults*: macOS's library starts at `en_US_POSIX` (capitals sort before all small letters) and the Mac's zone.
+    `ElfLoader` gives it Java's locale and time zone at each library load, so a change while the app runs is seen at the
+    next load. `u_cleanup` does nothing: macOS's frameworks use the same library.
+  - *A new framework ICU*: change `ICU_SUFFIX` (the test compares it with `VersionInfo`) and go through the headers again.
+  - *Checked*: `icufixture.c` / `NativeLoaderTest.theDevicesIcuIsThere` (`native-loader-check.sh` runs it with `--locale
+    fr-FR --timezone Asia/Tokyo`); the messenger opens and is usable.
+  - *Not done*: functions with variable arguments, a `va_list` or a callback that takes one (`variadic`: undefined);
+    ICU's C++ classes and the few C functions Apple does not export (`uplug_*`, `ucurr_register`,
+    `ucol_openAvailableLocales`): undefined too; a narrow result of an app's own callback; the NDK's `libicu.so`; Linux.
+    Apple's locale data can differ from Android's. A path under /system opens them whatever the app's target SDK, where
+    a device stops that at 29.
 - **The native census** (`scripts/native-census.tsv`, `scripts/native-census.py`): what an import or a `dlsym` gets when
   no library of the APK has the name. One row per symbol of the NDK's libc, libm, libdl, liblog, libz, libandroid, EGL,
   GLES and libjnigraphics, with a status for the Mac and for Linux (`ARM64/X86_64` where the two differ): `shim` (a table
@@ -411,8 +432,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   order: a loaded library of that base name; the APK's own; a handle for the NDK's public libraries (`is_system_lib`; by
   name, or under /system or /apex), whose `dlsym` finds the shim's and host's functions ahead of an app library's of the
   same name. `RTLD_NOLOAD` (4) loads nothing. Libraries nothing here implements a function of
-  (`elf_system_lib`: Vulkan, AAudio by default, OpenSL ES, OpenMAX AL, NNAPI, media, camera2, AMidi, binder, ICU, sync,
-  nativewindow) are NULL to dlopen, with a line on stderr, since an app that probes for one has another path, and still
+  (`elf_system_lib`: Vulkan, AAudio by default, OpenSL ES, OpenMAX AL, NNAPI, media, camera2, AMidi, binder, the NDK's `libicu.so`, sync,
+  nativewindow; on Linux also `libicuuc.so` and `libicui18n.so`, "The device's ICU") are NULL to dlopen, with a line on stderr, since an app that probes for one has another path, and still
   load as a DT_NEEDED, with stubs (the APK's own copy first). Before, every name gave a handle. EGL and GLES keep
   theirs (`dlsym` finds `glGetString` and `eglGetCurrentContext`, and the other `gl*` functions once Java has a real context: rendering.md "GLES"; with native EGL every function the library has). `libcfixture.c` `dlopen`,
   `unimplemented`.

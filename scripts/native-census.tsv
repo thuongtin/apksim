@@ -9,7 +9,9 @@ symbol	library	mac	linux	differs	note
 *	amidi	missing	missing		no MIDI here
 *	binder_ndk	missing	missing		no native binder here
 *	camera2ndk	missing	missing		the native camera is not implemented (camera2 is)
-*	icu	missing	missing		macOS and Robolectric have ICUs of other versions, with the version in their names
+*	icu	missing	missing		no app seen to use the NDK's own; libicuuc.so and libicui18n.so are another matter
+*	icui18n	shim	missing		not the NDK's; macOS's ICU under the device's names (native/icu.c)
+*	icuuc	shim	missing		not the NDK's; macOS's ICU under the device's names (native/icu.c)
 *	mediandk	missing	missing		native codecs are not implemented (the Java MediaCodec is)
 *	nativehelper	missing	missing		JNI_GetCreatedJavaVMs would give HotSpot's own, without the JNI bridge
 *	nativewindow	missing	missing		AHardwareBuffer needs a graphics allocator; its ANativeWindow_* are libandroid's too, which a Mac has (nativegl.c)

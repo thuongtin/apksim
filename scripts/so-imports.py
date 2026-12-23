@@ -58,9 +58,10 @@ def shim_symbols(mac, arch="arm64"):
         text, code = next(((t, b) for t in sources.values() for b in [body(t, fn)] if b is not None), (None, None))
         if code is None:
             raise ValueError("cannot find %s in native/" % fn)
-        # The census describes default launches. The opt-in macOS AAudio shim returns NULL otherwise.
+        # The census describes default launches: the opt-in macOS AAudio shim returns NULL otherwise. ICU's names are not
+        # the NDK's, and end in a version (native/icu.c).
         todo += [n for n in re.findall(r"\b(\w+_lookup)\(name\)", code)
-                 if n != "aaudio_lookup" and n not in seen and n not in todo]
+                 if n not in ("aaudio_lookup", "icu_lookup") and n not in seen and n not in todo]
         found = set(re.findall(r'!strcmp\(name, "([^"]+)"\)', code))
         # A lookup may take a family by its prefix and walk a table of the rest of the names (`name + N`).
         prefix = re.search(r'strncmp\(name, "([^"]+)", (\d+)\)', code)

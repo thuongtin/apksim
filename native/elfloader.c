@@ -1045,14 +1045,14 @@ static int move_eh_frame(const Module *m, const uint8_t *file, size_t file_size,
 }
 #endif
 
-// The libraries a device has for every app (the NDK's): a DT_NEEDED on one loads, its symbols coming from the shim, the
-// host or a stub. scripts/so-imports.py reads this list.
+// The libraries a device has for every app (the NDK's, and ICU's two, which the NDK lacks): a DT_NEEDED on one loads, its
+// symbols coming from the shim, the host or a stub. scripts/so-imports.py reads this list.
 static int is_system_lib(const char *n) {
   static const char *sys[] = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libEGL.so", "libGLESv1_CM.so",
                               "libGLESv2.so", "libGLESv3.so", "libOpenSLES.so", "libjnigraphics.so", "libz.so", "libstdc++.so",
                               "libmediandk.so", "libaaudio.so", "libnativewindow.so", "libnativehelper.so", "libvulkan.so",
                               "libOpenMAXAL.so", "libamidi.so", "libbinder_ndk.so", "libcamera2ndk.so", "libicu.so",
-                              "libneuralnetworks.so", "libsync.so", NULL};
+                              "libneuralnetworks.so", "libsync.so", "libicuuc.so", "libicui18n.so", NULL};
   for (int i = 0; sys[i]; i++) {
     if (!strcmp(n, sys[i])) return 1;
   }
@@ -1064,9 +1064,11 @@ int elf_system_lib(const char *n) {
 #ifdef __APPLE__
   extern int aaudio_enabled(void);
   if (!strcmp(n, "libaaudio.so") && aaudio_enabled()) return ELF_SYSTEM;
+  if (!strcmp(n, "libicuuc.so") || !strcmp(n, "libicui18n.so")) return ELF_SYSTEM;  // icu.c
 #endif
   static const char *none[] = {"libvulkan.so", "libaaudio.so", "libOpenSLES.so", "libOpenMAXAL.so", "libmediandk.so", "libcamera2ndk.so",
-                               "libneuralnetworks.so", "libnativewindow.so", "libbinder_ndk.so", "libamidi.so", "libicu.so", "libsync.so"};
+                               "libneuralnetworks.so", "libnativewindow.so", "libbinder_ndk.so", "libamidi.so", "libicu.so", "libsync.so",
+                               "libicuuc.so", "libicui18n.so"};
   if (!is_system_lib(n)) return 0;
   for (size_t i = 0; i < sizeof none / sizeof none[0]; i++) {
     if (!strcmp(n, none[i])) return ELF_SYSTEM_UNIMPLEMENTED;

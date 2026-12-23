@@ -180,6 +180,7 @@ final class ElfLoader {
     if (HostOs.MAC) {
       nativeSetMoveSharedData(Boolean.getBoolean("apksim.moveSharedData"));
       nativeSetAAudio(Boolean.getBoolean("apksim.aaudio"));
+      nativeSetIcuDefaults(java.util.Locale.getDefault().toLanguageTag(), java.util.TimeZone.getDefault().getID());
     }
     // An import the native census does not know is a missing one (native.md "The native census"); for one release this
     // takes it from the host's libraries again.
@@ -422,6 +423,9 @@ final class ElfLoader {
   private static native void nativeSetMoveSharedData(boolean on);
 
   private static native void nativeSetAAudio(boolean on);
+
+  /** macOS only (native/icu.c): what the device's ICU takes where a call names no locale or time zone. */
+  private static native void nativeSetIcuDefaults(String locale, String zone);
 
   private static native void nativeSetFallthrough(boolean on);
 
