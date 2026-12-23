@@ -35,6 +35,7 @@ public final class H2TunnelCheck {
   }
 
   public static void main(String[] args) throws Exception {
+    Net.names = TapCheck::hasName;  // Conscrypt's sockets: Net checks the server's name after their own check
     InetAddress lan = null;
     for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
       for (InetAddress a : Collections.list(ni.getInetAddresses())) {
@@ -48,7 +49,7 @@ public final class H2TunnelCheck {
     Path dir = Files.createTempDirectory("h2tunnel");
     Path ks = dir.resolve("ks.p12");
     new ProcessBuilder(System.getProperty("java.home") + "/bin/keytool", "-genkeypair", "-alias", "s", "-keyalg", "RSA", "-dname",
-        "CN=fixture.test", "-keystore", ks.toString(), "-storepass", "changeit", "-storetype", "PKCS12", "-validity", "2")
+        "CN=fixture.test", "-ext", "san=dns:fixture.test", "-keystore", ks.toString(), "-storepass", "changeit", "-storetype", "PKCS12", "-validity", "2")
         .redirectErrorStream(true).start().waitFor();
     KeyStore store = KeyStore.getInstance("PKCS12");
     try (InputStream in = Files.newInputStream(ks)) {

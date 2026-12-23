@@ -498,6 +498,7 @@ none is Conscrypt's; it accepts them and keeps nothing on disk. A socket made fo
 so the app's own `startHandshake()` must do nothing: `Net.startHandshake`, for every socket of the JDK's
 (docs/network.md "Where it hooks"). A handshake that fails closes the socket; a wrong name does not, as in the framework.
 `getInsecure`'s trust takes any chain, but checks the name for a user who asked TLS for that (`HttpsURLConnection`).
+An IPv6 address is compared in the JDK's spelling (`Net.nameInCertificate`), as `OkHostnameVerifier` compares text.
 `SslCertificateSocketFactoryTest` (not run on a device).
 
 Not done: while the network engine carries a connection (a mapping, conditions, a rule, recording), a secure factory's

@@ -799,7 +799,8 @@ final class NetEngine {
       SSLParameters params = s.getSSLParameters();
       // An HTTP/2-only client with its own TLS checks the name itself, against the chain it is given (gRPC may expect
       // another than the one it connects to): as end to end, its socket is asked to only if the app asked it.
-      if (appAlpn == null || factory != appTls || appChecksName) params.setEndpointIdentificationAlgorithm("HTTPS");
+      boolean named = appAlpn == null || factory != appTls || appChecksName;
+      if (named) params.setEndpointIdentificationAlgorithm("HTTPS");
       // The app's restrictions on its own socket hold for the real handshake: no protocol or suite it turned off.
       if (appAlpn != null) {
         // Read back from FakeTlsSocket's, the JDK's, and set: a provider's socket may have none of them (issue 387).
@@ -810,7 +811,7 @@ final class NetEngine {
       if (appProtocols != null) params.setProtocols(common(appProtocols, s.getSupportedProtocols(), "protocol"));
       if (appSuites != null) params.setCipherSuites(common(appSuites, s.getSupportedCipherSuites(), "cipher suite"));
       s.setSSLParameters(params);
-      Net.startHandshake(s);
+      Net.startHandshake(s, tlsHost, named);
       if (appAlpn != null) {
         String agreed = s.getApplicationProtocol();
         alpn = agreed == null || agreed.equals("http/1.1") ? "" : agreed;
@@ -1728,7 +1729,7 @@ final class NetEngine {
       SSLParameters params = s.getSSLParameters();
       params.setEndpointIdentificationAlgorithm("HTTPS");
       s.setSSLParameters(params);
-      s.startHandshake();
+      Net.startHandshake(s, h, true);
       return s;
     }
 

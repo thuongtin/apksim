@@ -144,14 +144,14 @@ public class ShadowSimSSLCertificateSocketFactory {
     Net.startHandshake(ssl);
     SSLSession session = ssl.getSession();
     if (session == null) throw new SSLException("Cannot verify SSL socket without session");
-    if (!verifier().verify(hostname, session)) throw new SSLPeerUnverifiedException("Cannot verify hostname: " + hostname);
+    if (!verified(hostname, session)) throw new SSLPeerUnverifiedException("Cannot verify hostname: " + hostname);
   }
 
   /** The app's default verifier, else Android's: the JDK's own default refuses every name, as it is asked only after a mismatch. */
-  private static HostnameVerifier verifier() {
+  private static boolean verified(String host, SSLSession session) {
     HostnameVerifier v = HttpsURLConnection.getDefaultHostnameVerifier();
     return v.getClass().getName().equals("javax.net.ssl.HttpsURLConnection$DefaultHostnameVerifier")
-        ? com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE : v;
+        ? com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(Net.nameInCertificate(host), session) : v.verify(host, session);
   }
 
   private static SSLSocket own(Socket socket) {
@@ -218,7 +218,7 @@ public class ShadowSimSSLCertificateSocketFactory {
     private static void checkName(X509Certificate[] chain, SSLParameters asked, SSLSession session) throws CertificateException {
       if (!"HTTPS".equalsIgnoreCase(asked.getEndpointIdentificationAlgorithm())) return;
       String host = session.getPeerHost();
-      if (host == null || !com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(host, chain[0])) {
+      if (host == null || !com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(Net.nameInCertificate(host), chain[0])) {
         throw new CertificateException("Hostname " + host + " not verified");
       }
     }

@@ -317,12 +317,19 @@ unless it ran `apksim network unmatched clear` (a test that checks the unmatched
     (its sockets are made and read inside the JDK), so this is its hook. Its socket factory is wrapped
     (`Net.TrackingFactory`): the TLS socket the JDK gets passes every call on to the real one and copies what its
     streams carry (`TapSslSocket`; only the JDK ever holds one, while the tap is on or when the app's factory
-    has already done the handshake). Plain `http://` has no such seam, so while exchanges
+    has already done the handshake or returned a socket class of its own). Plain `http://` has no such seam, so while exchanges
     are kept it goes through the engine as an HTTP proxy, which reads HTTP/1.1 as it stands (what the JDK's client
     speaks anyway). Where the engine answers (replay, a rule, a mapped host being recorded) the connection gets the
     engine as its proxy and `FakeTlsSocket` as its factory.
   - `SSLSocket.startHandshake()`: a socket that has shaken hands does nothing, as on Android. The JDK's would negotiate
     again, and a TLS 1.2 server that refuses that ends the connection. The engine and `TapSslSocket` ask the same way.
+    The JDK checks the server's name during the handshake it does, so when an app's factory has done it already (to
+    check a pin, say) `Net.startHandshake(socket, host, named)` compares the certificate with the host itself: another
+    name closes the socket with an `SSLPeerUnverifiedException`. An `HttpsURLConnection` whose app set a
+    `HostnameVerifier` still asks that one. A host with a dot at its end and an IPv6 address are checked by Android's
+    rules after the handshake, as the JDK throws on them for a wrapped socket.
+  - The JDK's client opens a second connection when the TLS of the first fails, straight to the server even when the
+    first went through the app's proxy. Android has no such step, so `Net.TrackingFactory` refuses it.
   - `HttpsURLConnection.setSSLSocketFactory(f)`: keeps the wrapper (or the fake transport) and hands `f` on, so the
     app's own factory does the real handshake instead of replacing it.
 - The tap's decoders (`TapHttp1`, `TapHttp2` with `Hpack`, `TapWebSocket`) read each direction of a connection on

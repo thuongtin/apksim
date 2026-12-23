@@ -28,6 +28,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
@@ -57,9 +58,10 @@ public final class TapCheck {
   }
 
   /** A server on loopback: TLS offering `alpn` (null: plain TCP), each connection handed to `h`. */
-  private static int serve(String[] alpn, Handler h) throws Exception {
+  private static int serve(String[] alpn, Handler h, String... versions) throws Exception {
     ServerSocket ss = alpn == null ? new ServerSocket(0, 20, InetAddress.getLoopbackAddress())
         : serverTls.getServerSocketFactory().createServerSocket(0, 20, InetAddress.getLoopbackAddress());
+    if (ss instanceof SSLServerSocket tls && versions.length > 0) tls.setEnabledProtocols(versions);
     if (ss instanceof SSLServerSocket tls && alpn.length > 0) {
       SSLParameters p = tls.getSSLParameters();
       p.setApplicationProtocols(alpn);
@@ -220,7 +222,7 @@ public final class TapCheck {
     Path dir = Files.createTempDirectory("tapcheck");
     Path ks = dir.resolve("ks.p12");
     new ProcessBuilder(System.getProperty("java.home") + "/bin/keytool", "-genkeypair", "-alias", "s", "-keyalg", "RSA", "-dname",
-        "CN=localhost", "-keystore", ks.toString(), "-storepass", "changeit", "-storetype", "PKCS12", "-validity", "2")
+        "CN=localhost", "-ext", "san=dns:localhost,dns:right12.example,dns:right13.example", "-keystore", ks.toString(), "-storepass", "changeit", "-storetype", "PKCS12", "-validity", "2")
         .redirectErrorStream(true).start().waitFor();
     KeyStore store = KeyStore.getInstance("PKCS12");
     try (InputStream in = Files.newInputStream(ks)) {
@@ -237,6 +239,12 @@ public final class TapCheck {
       public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
     }}, null);
 
+    Net.names = TapCheck::hasName;
+    if (args.length == 2 && args[0].equals("early-handshake")) {
+      earlyHandshake(args[1].equals("fetch"), dir);
+      System.out.println(failures == 0 ? "all ok" : failures + " FAILED");
+      System.exit(failures == 0 ? 0 : 1);
+    }
     noRouteTable();
     System.setProperty("apksim.networkInspect", "true");
     Net.configure();
@@ -304,6 +312,85 @@ public final class TapCheck {
     } catch (IOException expected) {
       check(Inspector.eventsForCheck().stream().anyMatch(e -> e.contains("\"CONNECT\"") && e.contains("127.0.0.1:" + dead) && e.contains("\"status\":0")),
           "a loopback connect that failed is a row in the inspector");
+    }
+  }
+
+  /** What Android's OkHostnameVerifier (not on this check's class path) does with a certificate of plain DNS names. */
+  static boolean hasName(String host, SSLSession session) {
+    try {
+      for (List<?> name : ((X509Certificate) session.getPeerCertificates()[0]).getSubjectAlternativeNames()) {
+        if (host.equalsIgnoreCase(String.valueOf(name.get(1)))) return true;
+      }
+    } catch (Exception e) {
+      System.out.println("no certificate: " + e);
+    }
+    return false;
+  }
+
+  /** An app's factory that shakes hands before it returns its socket, to check a pin, say. */
+  private static final class Early extends SSLSocketFactory {
+    private final SSLSocketFactory inner = clientTls.getSocketFactory();
+    @Override public String[] getDefaultCipherSuites() { return inner.getDefaultCipherSuites(); }
+    @Override public String[] getSupportedCipherSuites() { return inner.getSupportedCipherSuites(); }
+
+    @Override
+    public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+      SSLSocket tls = (SSLSocket) inner.createSocket(s, host, port, autoClose);
+      tls.startHandshake();
+      return tls;
+    }
+
+    @Override public Socket createSocket(String h, int p) { throw new UnsupportedOperationException(); }
+    @Override public Socket createSocket(String h, int p, InetAddress l, int lp) { throw new UnsupportedOperationException(); }
+    @Override public Socket createSocket(InetAddress h, int p) { throw new UnsupportedOperationException(); }
+    @Override public Socket createSocket(InetAddress h, int p, InetAddress l, int lp) { throw new UnsupportedOperationException(); }
+  }
+
+  /**
+   * The engine does the handshake with the app's factory while a mapped host is recorded, and while a replay fetches what its
+   * recording lacks: a server whose certificate is another's is refused then too, when that factory has shaken hands itself.
+   */
+  private static void earlyHandshake(boolean fetch, Path dir) throws Exception {
+    System.out.println("== an app's factory that shakes hands itself, " + (fetch ? "fetching" : "recording"));
+    java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+    List<String> hosts = new ArrayList<>();
+    for (String v : new String[] {"2", "3"}) {
+      int port = serve(new String[0], (s, in, out) -> {
+        if (!head(in).isEmpty()) asked.incrementAndGet();
+        out.write(ascii("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"));
+        out.flush();
+      }, "TLSv1." + v);
+      for (String name : new String[] {"right1", "wrong1"}) hosts.add(name + v + ".example=127.0.0.1:" + port);
+    }
+    Path har = dir.resolve("in.har");
+    Files.writeString(har, "{\"log\":{\"version\":\"1.2\",\"creator\":{\"name\":\"check\",\"version\":\"1\"},\"entries\":[]}}");
+    System.setProperty("apksim.network", (fetch ? "replay:" : "record:") + (fetch ? har : dir.resolve("out.har")));
+    if (fetch) System.setProperty("apksim.networkUnmatched", "fetch:" + dir.resolve("out.har"));
+    System.setProperty("apksim.networkHost", String.join(",", hosts));
+    Net.configure();
+    for (SSLSocketFactory f : new SSLSocketFactory[] {clientTls.getSocketFactory(), new Early()}) {
+      String how = f instanceof Early ? ", shaken hands by the factory" : "";
+      String path = f instanceof Early ? "early" : "usual";
+      for (String v : new String[] {"2", "3"}) {
+        asked.set(0);
+        String right = answer("https://right1" + v + ".example/" + path, f);
+        check("200 ok".equals(right) && asked.get() == 1, "TLS 1." + v + how + ": the server's own name is answered: " + right);
+        String wrong = answer("https://wrong1" + v + ".example/" + path, f);
+        // The engine answers a fetch that failed itself, with 599.
+        check((fetch ? wrong.startsWith("599") : wrong.startsWith("javax.net.ssl.")) && asked.get() == 1, "TLS 1." + v + how + ": another name is refused: " + wrong);
+      }
+    }
+  }
+
+  private static String answer(String url, SSLSocketFactory f) {
+    try {
+      HttpsURLConnection c = (HttpsURLConnection) Net.openConnection(new URL(url));
+      Net.setSSLSocketFactory(c, f);
+      int code = c.getResponseCode();
+      InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+      return code + " " + (in == null ? "" : new String(in.readAllBytes(), StandardCharsets.ISO_8859_1));
+    } catch (Exception e) {
+      return e.toString();
     }
   }
 

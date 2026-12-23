@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.ServerSocket
@@ -15,6 +16,9 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.HandshakeCompletedListener
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIMatcher
 import javax.net.ssl.SNIServerName
@@ -22,6 +26,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.StandardConstants
@@ -45,9 +50,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SslCertificateSocketFactoryTest {
   private val held = HeldCertificate.Builder().commonName("test").addSubjectAlternativeName("localhost")
-    .addSubjectAlternativeName("server.example").build()
+    .addSubjectAlternativeName("server.example").addSubjectAlternativeName("2001:db8::1").build()
+  private val elsewhere = HeldCertificate.Builder().commonName("test").addSubjectAlternativeName("elsewhere.example").build()
   private val trusted: Array<TrustManager> =
-    arrayOf(HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).build().trustManager)
+    arrayOf(HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).addTrustedCertificate(elsewhere.certificate)
+      .build().trustManager)
   private val names = CopyOnWriteArrayList<String>()
   // Asked at every hello. A session's own list is that of the connection it was first made for.
   private val heard = object : SNIMatcher(StandardConstants.SNI_HOST_NAME) {
@@ -56,8 +63,11 @@ class SslCertificateSocketFactoryTest {
   private val loopback = InetAddress.getByName("127.0.0.1")
 
   private val servers = CopyOnWriteArrayList<ServerSocket>()
+  private val requests = AtomicInteger()
 
-  private fun serve(alpn: Array<String>, vararg versions: String, answer: (SSLSocket) -> Unit): SSLServerSocket =
+  private fun serve(
+    alpn: Array<String>, vararg versions: String, held: HeldCertificate = this.held, answer: (SSLSocket) -> Unit,
+  ): SSLServerSocket =
     (HandshakeCertificates.Builder().heldCertificate(held).build().sslContext().serverSocketFactory
       .createServerSocket(0, 5, loopback) as SSLServerSocket).also { server ->
       servers += server
@@ -89,8 +99,9 @@ class SslCertificateSocketFactoryTest {
   /** TLS 1.2, where a client can ask for another handshake. It reads before it answers, so it would see that. */
   private fun askedFirst() = serve(emptyArray(), "TLSv1.2") { it.outputStream.write(it.inputStream.read()) }
 
-  private fun web() = serve(emptyArray(), "TLSv1.2") {
+  private fun web(version: String = "TLSv1.2", held: HeldCertificate = this.held) = serve(emptyArray(), version, held = held) {
     it.inputStream.readHead()
+    requests.incrementAndGet()
     it.outputStream.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
   }
 
@@ -189,16 +200,165 @@ class SslCertificateSocketFactoryTest {
   @Test
   fun anHttpsConnectionChecksTheNameWhateverTheFactory() {
     val port = web().localPort
-    fun get(host: String, factory: SSLSocketFactory): Int {
-      val connection = URL("https://$host:$port/").openConnection() as HttpsURLConnection
-      connection.sslSocketFactory = factory
-      return connection.responseCode
-    }
     val insecure = SSLCertificateSocketFactory.getInsecure(5000, null)
     val secure = factory().apply { setTrustManagers(trusted) }
     for (factory in listOf(insecure, secure)) {
-      assertEquals(204, get("localhost", factory))
-      assertThrows(SSLException::class.java) { get("127.0.0.1", factory) }  // the certificate has no address
+      assertEquals(204, get("https://localhost:$port/", factory))
+      assertThrows(SSLException::class.java) { get("https://127.0.0.1:$port/", factory) }  // the certificate has no address
+    }
+  }
+
+  /** An app's own factory: it shakes hands before it returns its socket (to check a pin, say), and has no unconnected ones. */
+  private inner class Early(private val made: (SSLSocket) -> SSLSocket) : SSLSocketFactory() {
+    private val inner = SSLContext.getInstance("TLS").apply { init(null, trusted, null) }.socketFactory
+    override fun getDefaultCipherSuites(): Array<String> = inner.defaultCipherSuites
+    override fun getSupportedCipherSuites(): Array<String> = inner.supportedCipherSuites
+    override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket =
+      made(inner.createSocket(s, host, port, autoClose) as SSLSocket)
+    override fun createSocket(host: String, port: Int): Socket = throw UnsupportedOperationException()
+    override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int): Socket = throw UnsupportedOperationException()
+    override fun createSocket(host: InetAddress, port: Int): Socket = throw UnsupportedOperationException()
+    override fun createSocket(host: InetAddress, port: Int, local: InetAddress, localPort: Int): Socket = throw UnsupportedOperationException()
+  }
+
+  /** An app's own socket around another, which passes on what such classes usually do and forgets the SSLParameters. */
+  private class Around(private val real: SSLSocket) : SSLSocket() {
+    override fun getInputStream(): InputStream = real.inputStream
+    override fun getOutputStream(): OutputStream = real.outputStream
+    override fun close() = real.close()
+    override fun isClosed() = real.isClosed
+    override fun isConnected() = real.isConnected
+    override fun setSoTimeout(timeout: Int) { real.soTimeout = timeout }
+    override fun getSoTimeout() = real.soTimeout
+    override fun getSupportedCipherSuites(): Array<String> = real.supportedCipherSuites
+    override fun getEnabledCipherSuites(): Array<String> = real.enabledCipherSuites
+    override fun setEnabledCipherSuites(suites: Array<String>) { real.enabledCipherSuites = suites }
+    override fun getSupportedProtocols(): Array<String> = real.supportedProtocols
+    override fun getEnabledProtocols(): Array<String> = real.enabledProtocols
+    override fun setEnabledProtocols(protocols: Array<String>) { real.enabledProtocols = protocols }
+    override fun getSession(): SSLSession = real.session
+    override fun addHandshakeCompletedListener(l: HandshakeCompletedListener) = real.addHandshakeCompletedListener(l)
+    override fun removeHandshakeCompletedListener(l: HandshakeCompletedListener) = real.removeHandshakeCompletedListener(l)
+    override fun startHandshake() = real.startHandshake()
+    override fun setUseClientMode(mode: Boolean) { real.useClientMode = mode }
+    override fun getUseClientMode() = real.useClientMode
+    override fun setNeedClientAuth(need: Boolean) { real.needClientAuth = need }
+    override fun getNeedClientAuth() = real.needClientAuth
+    override fun setWantClientAuth(want: Boolean) { real.wantClientAuth = want }
+    override fun getWantClientAuth() = real.wantClientAuth
+    override fun setEnableSessionCreation(flag: Boolean) { real.enableSessionCreation = flag }
+    override fun getEnableSessionCreation() = real.enableSessionCreation
+  }
+
+  private val early = mapOf(
+    "startHandshake" to Early { it.apply { startHandshake() } },
+    "getSession" to Early { it.apply { session } },
+    "a socket of its own" to Early { Around(it.apply { startHandshake() }) },
+  )
+
+  private fun get(url: String, factory: SSLSocketFactory, proxy: Proxy = Proxy.NO_PROXY, verifier: HostnameVerifier? = null): Int {
+    val connection = URL(url).openConnection(proxy) as HttpsURLConnection
+    connection.sslSocketFactory = factory
+    if (verifier != null) connection.hostnameVerifier = verifier
+    return connection.responseCode
+  }
+
+  /** Each way an early handshake is done, against TLS 1.2 and 1.3, all tried before the ones that went wrong are named. */
+  private fun eachEarly(held: HeldCertificate, check: (SSLSocketFactory, SSLServerSocket) -> String?) {
+    val wrong = ArrayList<String>()
+    for (version in listOf("TLSv1.2", "TLSv1.3")) {
+      val server = web(version, held)
+      for ((how, factory) in early) check(factory, server)?.let { wrong += "$version, $how: $it" }
+    }
+    assertEquals(emptyList<String>(), wrong)
+  }
+
+  private fun refused(get: () -> Int): String? = try {
+    "answered ${get()}"
+  } catch (e: SSLPeerUnverifiedException) {
+    null
+  } catch (e: Exception) {
+    e.toString()
+  }
+
+  @Test
+  fun anotherNameIsRefusedWhenTheFactoryShookHandsItself() {
+    eachEarly(elsewhere) { factory, server -> refused { get("https://localhost:${server.localPort}/", factory) } }
+    assertEquals(0, requests.get())
+  }
+
+  @Test
+  fun anotherNameIsRefusedThroughAProxyWhenTheFactoryShookHandsItself() {
+    eachEarly(elsewhere) { factory, server ->
+      refused { get("https://server.example/", factory, proxyTo(server.localPort)) } ?:
+        refused { get("https://[2001:db8::1]/", factory, proxyTo(server.localPort)) }
+    }
+    assertEquals(0, requests.get())
+  }
+
+  @Test
+  fun theRightNamePassesWhenTheFactoryShookHandsItself() = eachEarly(held) { factory, server ->
+    try {
+      val proxy = proxyTo(server.localPort)
+      val answers = listOf(
+        get("https://localhost:${server.localPort}/", factory),
+        get("https://localhost.:${server.localPort}/", factory),
+        get("https://server.example/", factory, proxy),
+        get("https://server.example./", factory, proxy),
+        get("https://[2001:db8::1]/", factory, proxy),
+      )
+      if (answers.all { it == 204 }) null else answers.toString()
+    } catch (e: Exception) {
+      e.toString()
+    }
+  }
+
+  @Test
+  fun aHostWithADotAtItsEndOrAnAddressIsCheckedToo() {
+    val jdks = SSLContext.getInstance("TLS").apply { init(null, trusted, null) }.socketFactory
+    val platforms = listOf(factory().apply { setTrustManagers(trusted) }, SSLCertificateSocketFactory.getInsecure(5000, null))
+    for (factory in early.values + platforms + jdks) {
+      val right = proxyTo(web().localPort)
+      val wrong = proxyTo(web(held = elsewhere).localPort)
+      for (host in listOf("server.example.", "[2001:db8::1]")) {
+        assertEquals(204, get("https://$host/", factory, right))
+        assertThrows(SSLPeerUnverifiedException::class.java) { get("https://$host/", factory, wrong) }
+      }
+    }
+  }
+
+  @Test
+  fun whatIsRefusedThroughAProxyIsNotTriedWithoutIt() {
+    val direct = web().localPort
+    val factory = factory().apply { setTrustManagers(trusted) }
+    val proxy = proxyTo(web(held = elsewhere).localPort)
+    assertThrows(SSLPeerUnverifiedException::class.java) { get("https://localhost:$direct/", factory, proxy) }
+    assertEquals(0, requests.get())
+    assertEquals(204, get("https://localhost:$direct/", factory))
+  }
+
+  @Test
+  fun theAppsOwnVerifierIsAsked() = eachEarly(elsewhere) { factory, server ->
+    val asked = ArrayList<String>()
+    val proxy = proxyTo(server.localPort)
+    val yes = HostnameVerifier { host, _ -> asked.add(host) }
+    val answers = listOf("server.example", "server.example.").map { get("https://$it/", factory, proxy, yes) }
+    val no = runCatching { get("https://server.example/", factory, proxy) { _, _ -> false } }.exceptionOrNull()
+    if (answers == listOf(204, 204) && asked == listOf("server.example", "server.example.") && no is IOException) null
+    else "$answers, asked $asked, then $no"
+  }
+
+  @Test
+  fun aHandshakeAfterOneThatFailedFailsToo() {
+    for (version in listOf("TLSv1.2", "TLSv1.3")) {
+      val server = serve(arrayOf("h2"), version) { it.startHandshake() }
+      val nothingTrusted = SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
+      val raw = Socket(loopback, server.localPort)
+      (nothingTrusted.createSocket(raw, "server.example", server.localPort, true) as SSLSocket).use {
+        it.sslParameters = it.sslParameters.apply { applicationProtocols = arrayOf("h2") }
+        assertThrows(SSLException::class.java) { it.startHandshake() }
+        assertThrows(IOException::class.java) { it.startHandshake() }
+      }
     }
   }
 

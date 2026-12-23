@@ -30,9 +30,11 @@ import java.util.WeakHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import javax.net.SocketFactory;
+import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
@@ -1039,12 +1041,65 @@ public final class Net {
    * 1.2 server may refuse (no_renegotiation), and the connection dies.
    */
   public static void startHandshake(SSLSocket s) throws IOException {
-    if (!shaken(s)) s.startHandshake();
+    if (!jdk(s)) {
+      s.startHandshake();
+      return;
+    }
+    synchronized (s) {  // the second of two threads waits, and finds it done
+      if (!shaken(s)) s.startHandshake();
+    }
   }
 
-  /** Whether one of the JDK's sockets has shaken hands: only then has it a protocol, "" when none was agreed on. */
+  /**
+   * The same for a caller whose connection is to `host`, `named` when it asked the socket to check that name ("HTTPS" in its
+   * SSLParameters). The JDK's sockets check it as they negotiate, so one that an app's factory had shaken hands already never
+   * does, nor may an app's own kind of socket: the certificate is then checked here, and the socket closed when it is another's.
+   */
+  static void startHandshake(SSLSocket s, String host, boolean named) throws IOException {
+    boolean checksItself = jdk(s) && !shaken(s);
+    startHandshake(s);
+    if (checksItself || !named) return;
+    if (host != null && verified(host, s.getSession())) return;
+    s.close();
+    throw notVerified(host);
+  }
+
+  private static SSLPeerUnverifiedException notVerified(String host) {
+    return new SSLPeerUnverifiedException("Hostname " + host + " not verified");
+  }
+
+  private static boolean jdk(Socket s) {
+    return s.getClass().getName().startsWith("sun.security.ssl.");
+  }
+
+  /**
+   * Whether one of the JDK's sockets has shaken hands. It has a protocol then ("" when none was agreed on), but gets it in the
+   * middle of the handshake: one that failed there is closed, and one that is not over has a handshake session.
+   */
   static boolean shaken(Socket s) {
-    return s instanceof SSLSocket ssl && s.getClass().getName().startsWith("sun.security.ssl.") && ssl.getApplicationProtocol() != null;
+    return s instanceof SSLSocket ssl && jdk(s) && ssl.getApplicationProtocol() != null && !ssl.isClosed() && ssl.getHandshakeSession() == null;
+  }
+
+  /** Whose names a certificate has, by Android's rules. Replaced by the checks that run without android's classes. */
+  static HostnameVerifier names = (host, session) -> com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(host, session);
+
+  private static boolean verified(String host, SSLSession session) {
+    return names.verify(nameInCertificate(host), session);
+  }
+
+  /** The host as a certificate has it here: an IPv6 address without brackets, spelled as the JDK does (Android's compares text). */
+  public static String nameInCertificate(String host) {
+    host = unbracketed(host);
+    if (host.indexOf(':') < 0) return host;
+    try {
+      return InetAddress.ofLiteral(host).getHostAddress();
+    } catch (IllegalArgumentException e) {
+      return host;  // no certificate has it
+    }
+  }
+
+  private static String unbracketed(String host) {
+    return host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
   }
 
   /** A socket already connected to the relay's host (the factory's two-argument forms). */
@@ -1198,7 +1253,7 @@ public final class Net {
     // An opened loopback port's plain-http URLConnection is not listed (the JDK's client has no socket the tap reads).
     if (!(proto.equals("http") || proto.equals("https")) || bypass(InetSocketAddress.createUnresolved(host, urlPort))
         || isLiteralLoopback(host)) {
-      return p == null ? u.openConnection() : u.openConnection(p);
+      return checked(p == null ? u.openConnection() : u.openConnection(p));
     }
     // Offline, a connection that fails when used, without the JDK: its cached keep-alive sockets and a numeric address
     // (no lookup to fail) would otherwise still reach the server.
@@ -1245,14 +1300,44 @@ public final class Net {
    * out of reach; Android apps rarely use cleartext.)
    */
   private static URLConnection trackedTls(URLConnection c) {
-    if (c instanceof HttpsURLConnection https && !(https.getSSLSocketFactory() instanceof TrackingFactory)) {
-      // One wrapper per factory, kept: the JDK reuses a kept-alive HTTPS connection only for the same factory.
-      https.setSSLSocketFactory(trackingFactories.computeIfAbsent(https.getSSLSocketFactory(), TrackingFactory::new));
-    }
+    if (c instanceof HttpsURLConnection https) withFactory(https, trackingFactories);
     return c;
   }
 
+  /** The JDK's HttpsURLConnection to this machine's own servers: neither remembered nor read, but its server's name is checked too. */
+  private static URLConnection checked(URLConnection c) {
+    if (c instanceof HttpsURLConnection https && c.getClass().getName().startsWith("sun.net.www.protocol.https.")) withFactory(https, checkingFactories);
+    return c;
+  }
+
+  private static void withFactory(HttpsURLConnection https, Map<SSLSocketFactory, TrackingFactory> kept) {
+    if (!(https.getSSLSocketFactory() instanceof TrackingFactory)) https.setSSLSocketFactory(tracking(https.getSSLSocketFactory(), kept));
+    // For a socket that is not its own the JDK makes a server name of the host, which throws for one with a dot at its end and
+    // for an IPv6 address. With a verifier set it does not, and asks that after the handshake.
+    String host = https.getURL().getHost();
+    if ((host.endsWith(".") || host.startsWith("["))
+        && https.getHostnameVerifier().getClass().getName().equals("javax.net.ssl.HttpsURLConnection$DefaultHostnameVerifier")) {
+      https.setHostnameVerifier((name, session) -> {
+        if (verified(host, session)) return true;
+        session.invalidate();
+        https.disconnect();
+        throw Net.<RuntimeException>unchecked(notVerified(host));  // told no, the JDK throws a plain IOException
+      });
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static <T extends Throwable> T unchecked(Throwable t) throws T {
+    throw (T) t;
+  }
+
+  /** One wrapper per factory, kept: the JDK reuses a kept-alive HTTPS connection only for the same factory. */
+  private static TrackingFactory tracking(SSLSocketFactory f, Map<SSLSocketFactory, TrackingFactory> kept) {
+    return kept.computeIfAbsent(f, inner -> new TrackingFactory(inner, kept == trackingFactories));
+  }
+
   private static final Map<SSLSocketFactory, TrackingFactory> trackingFactories = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final Map<SSLSocketFactory, TrackingFactory> checkingFactories = new java.util.concurrent.ConcurrentHashMap<>();
   private static final Map<SSLSocketFactory, FakeTlsSocket.Factory> fakeFactories = new java.util.concurrent.ConcurrentHashMap<>();
 
   /** The fake transport for an app factory: one per factory, so the JDK still reuses its kept-alive connections. */
@@ -1272,16 +1357,19 @@ public final class Net {
     }
     SSLSocketFactory now = c.getSSLSocketFactory();
     if (now instanceof FakeTlsSocket.Factory) c.setSSLSocketFactory(fakeFor(f));
-    else if (now instanceof TrackingFactory) c.setSSLSocketFactory(trackingFactories.computeIfAbsent(f, TrackingFactory::new));
+    else if (now instanceof TrackingFactory t) c.setSSLSocketFactory(tracking(f, t.remote ? trackingFactories : checkingFactories));
     else c.setSSLSocketFactory(f);
   }
 
   /** Remembers each socket its TLS is layered on (or opened by it), as Net.connect does for app sockets. */
   static final class TrackingFactory extends SSLSocketFactory {
     private final SSLSocketFactory inner;
+    /** False for this machine's own servers: nothing is remembered or read. */
+    final boolean remote;
 
-    TrackingFactory(SSLSocketFactory inner) {
+    TrackingFactory(SSLSocketFactory inner, boolean remote) {
       this.inner = inner;
+      this.remote = remote;
     }
 
     @Override public String[] getDefaultCipherSuites() { return inner.getDefaultCipherSuites(); }
@@ -1289,14 +1377,26 @@ public final class Net {
 
     @Override
     public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
-      tracked(s);
-      return tapped(inner.createSocket(s, host, port, autoClose), host, port);
+      if (remote) tracked(s);
+      boolean connection = forConnection();
+      try {
+        return tapped(inner.createSocket(s, unbracketed(host), port, autoClose), host, port);  // as Android names an IPv6 address
+      } catch (IOException e) {
+        if (connection) s.close();  // as Android's does; the JDK's leaves it open
+        throw e;
+      }
+    }
+
+    /** Whether the JDK's own client called the method that asks, not an app that took the connection's factory. */
+    private static boolean forConnection() {
+      return StackWalker.getInstance().walk(f -> f.skip(2).findFirst()).get().getClassName().equals("sun.net.www.protocol.https.HttpsClient");
     }
 
     /** Not connected yet (the JDK connects it itself): remembered now, and going offline closes it either way. */
     @Override
     public Socket createSocket() throws IOException {
       Socket s = inner.createSocket();
+      if (!remote) return tapped(s, null, 0);
       direct.put(s, "");
       // Registered after `network offline` took its snapshot: closed here, before the JDK can connect it.
       if (conditions.offline()) {
@@ -1306,17 +1406,32 @@ public final class Net {
       }
       return tapped(s, null, 0);
     }
-    @Override public Socket createSocket(String h, int p) throws IOException { return tapped(tracked(inner.createSocket(h, p)), h, p); }
-    @Override public Socket createSocket(String h, int p, InetAddress l, int lp) throws IOException { return tapped(tracked(inner.createSocket(h, p, l, lp)), h, p); }
-    @Override public Socket createSocket(InetAddress h, int p) throws IOException { return tapped(tracked(inner.createSocket(h, p)), h.getHostName(), p); }
-    @Override public Socket createSocket(InetAddress h, int p, InetAddress l, int lp) throws IOException { return tapped(tracked(inner.createSocket(h, p, l, lp)), h.getHostName(), p); }
+    /**
+     * The JDK's client asks for this one when the TLS over its connection failed, as a last resort: another connection, straight
+     * to the server even when the first went through a proxy. Android's has none, and the first failure is what the app gets.
+     */
+    @Override
+    public Socket createSocket(String h, int p) throws IOException {
+      if (forConnection()) throw new ConnectException("no second connection to " + h);
+      return tapped(opened(inner.createSocket(h, p)), h, p);
+    }
+    @Override public Socket createSocket(String h, int p, InetAddress l, int lp) throws IOException { return tapped(opened(inner.createSocket(h, p, l, lp)), h, p); }
+    @Override public Socket createSocket(InetAddress h, int p) throws IOException { return tapped(opened(inner.createSocket(h, p)), h.getHostName(), p); }
+    @Override public Socket createSocket(InetAddress h, int p, InetAddress l, int lp) throws IOException { return tapped(opened(inner.createSocket(h, p, l, lp)), h.getHostName(), p); }
 
     /**
      * The JDK reads its socket's streams itself, where no hook reaches: while the tap is on it gets a socket that copies them.
-     * It also asks for the handshake itself, so a socket whose factory has done it (SSLCertificateSocketFactory) is wrapped too.
+     * It also asks for the handshake, and has the server's name checked in it: a socket whose factory has done that
+     * (SSLCertificateSocketFactory), or one of an app's own kind, is wrapped too (startHandshake above).
      */
-    private static Socket tapped(Socket s, String host, int port) {
-      return s instanceof SSLSocket ssl && (Tap.on || shaken(s)) ? new TapSslSocket(ssl, host, port) : s;
+    private Socket tapped(Socket s, String host, int port) {
+      if (!(s instanceof SSLSocket ssl)) return s;
+      boolean read = remote && Tap.on;
+      return read || !jdk(s) || shaken(s) ? new TapSslSocket(ssl, host, port, read) : s;
+    }
+
+    private Socket opened(Socket s) throws IOException {
+      return remote ? tracked(s) : s;
     }
   }
 

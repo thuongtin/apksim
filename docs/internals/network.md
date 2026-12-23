@@ -82,7 +82,10 @@ its certificate). Any option turns it on; without one, the hooks cost one static
   none|h2|...` with the TLS setters the app called, once per host, port, offer and set of setter calls (issue 395); it also takes Conscrypt's
   `setApplicationProtocols(String[])`, which OkHttp's Android adapters find by reflection. The JDK's
   HttpURLConnection is not app code: its socket factory is wrapped (`Net.TrackingFactory`) and hands the JDK a
-  `TapSslSocket` (the real socket, every call passed on, streams copied); plain http, and anything the engine
+  `TapSslSocket` (the real socket, every call passed on, streams copied). The JDK checks the server's name in the
+  handshake it starts itself, so whoever may get a socket with that done (`TapSslSocket`, the engine's connection to the
+  server, `--network-unmatched fetch:`) calls `Net.startHandshake(socket, host, named)`, which checks it afterwards.
+  Loopback's HTTPS connections are wrapped for that check only (`Net.checked`): not remembered, not read. Plain http, and anything the engine
   answers, gets the engine as an HTTP proxy.
   `NetResolver` (META-INF/services) answers every JVM lookup: offline fails it, replaying returns a 198.18/15
   placeholder. Natives: offline only (`bionic_net.c`, Mac). Loopback is never touched, except the ports `apksim beam config allow-loopback` opened (`Net.bypass`, issue 440: read like any host)
@@ -179,7 +182,8 @@ its certificate). Any option turns it on; without one, the hooks cost one static
   (docs/network.md says what it would need), replay of WebSockets and of HTTP/2-only clients such as gRPC (recorded,
   messages included; the replay engine speaks HTTP/1.1). Checks: `scripts/check-net-tap.sh` (`TapCheck`, CI's quick
   checks: the hooks driven as translated code drives them, HTTP/2 against the JDK's HPACK encoder, WebSocket,
-  failures, routing, a stalled decoder never blocking a write), `scripts/network-check.sh APK OUT [IMAGE]` (CI runs
+  failures, routing, a stalled decoder never blocking a write; an app's factory that shakes hands early with a server
+  of another name, recording and fetching, on TLS 1.2 and 1.3), `scripts/network-check.sh APK OUT [IMAGE]` (CI runs
   it in the image from `ci-smoke.sh`) and `NetworkReplayTest`
   (`-e networkReplay true` with `--network replay testapks/composeapp/app/src/androidTest/network/greeting.har`).
   By hand, with a network: `--rec net`, `open apksim://network?url=https://SERVER/`, "Get" must show `200 h2`.

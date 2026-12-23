@@ -20,24 +20,30 @@ import javax.net.ssl.SSLSocket;
  * ({@link Net#inputStream}), but `HttpsURLConnection` is JDK code: it reads its socket's streams itself, where no hook
  * reaches. So the factory Net gives such a connection ({@link Net.TrackingFactory}) hands the JDK this instead: the real
  * TLS socket with every call passed on, and streams that copy what passes. Only the JDK ever holds one; app code that
- * makes its own TLS sockets keeps the socket its factory made.
+ * makes its own TLS sockets keeps the socket its factory made. The JDK also has the server's name checked in its handshake,
+ * which a socket that shook hands before cannot do: {@link Net#startHandshake(SSLSocket, String, boolean)} does it then.
  */
 final class TapSslSocket extends SSLSocket {
   private final SSLSocket s;
   private volatile Tap.Conn conn;
-  private final String host;
-  private final int port;
+  private volatile String host;
+  /** Whether what passes is copied; else only the handshake is this class's. */
+  private final boolean read;
+  /** The JDK asked for the server's name to be checked: kept here, as an app's own kind of socket may forget its SSLParameters. */
+  private volatile boolean named;
 
   /** `host` null: not connected yet (the JDK connects it itself, and the address says where). */
-  TapSslSocket(SSLSocket s, String host, int port) {
+  TapSslSocket(SSLSocket s, String host, int port, boolean read) {
     this.s = s;
     this.host = host;
-    this.port = port;
-    if (host != null) conn = Tap.open(s, host, port, -1);
+    this.read = read;
+    if (host != null && read) conn = Tap.open(s, host, port, -1);
   }
 
   private void connected(SocketAddress a, long ms) {
-    if (conn == null && a instanceof InetSocketAddress isa) conn = Tap.open(s, isa.getHostString(), isa.getPort(), ms);
+    if (!(a instanceof InetSocketAddress isa)) return;
+    if (host == null) host = isa.getHostString();
+    if (read && conn == null) conn = Tap.open(s, isa.getHostString(), isa.getPort(), ms);
   }
 
   @Override
@@ -51,7 +57,7 @@ final class TapSslSocket extends SSLSocket {
     try {
       s.connect(a, timeout);
     } catch (IOException e) {
-      if (a instanceof InetSocketAddress isa) Tap.connectFailed(isa.getHostString(), isa.getPort(), e);
+      if (read && a instanceof InetSocketAddress isa) Tap.connectFailed(isa.getHostString(), isa.getPort(), e);
       throw e;
     }
     connected(a, (System.nanoTime() - t0) / 1_000_000);
@@ -78,6 +84,10 @@ final class TapSslSocket extends SSLSocket {
     s.close();
   }
 
+  private static boolean https(SSLParameters p) {
+    return "HTTPS".equalsIgnoreCase(p.getEndpointIdentificationAlgorithm());
+  }
+
   // Everything else is the real socket's.
   @Override public String[] getSupportedCipherSuites() { return s.getSupportedCipherSuites(); }
   @Override public String[] getEnabledCipherSuites() { return s.getEnabledCipherSuites(); }
@@ -89,7 +99,7 @@ final class TapSslSocket extends SSLSocket {
   @Override public SSLSession getHandshakeSession() { return s.getHandshakeSession(); }
   @Override public void addHandshakeCompletedListener(HandshakeCompletedListener l) { s.addHandshakeCompletedListener(l); }
   @Override public void removeHandshakeCompletedListener(HandshakeCompletedListener l) { s.removeHandshakeCompletedListener(l); }
-  @Override public void startHandshake() throws IOException { Net.startHandshake(s); }
+  @Override public void startHandshake() throws IOException { Net.startHandshake(s, host, named || https(s.getSSLParameters())); }
   @Override public void setUseClientMode(boolean mode) { s.setUseClientMode(mode); }
   @Override public boolean getUseClientMode() { return s.getUseClientMode(); }
   @Override public void setNeedClientAuth(boolean need) { s.setNeedClientAuth(need); }
@@ -99,7 +109,7 @@ final class TapSslSocket extends SSLSocket {
   @Override public void setEnableSessionCreation(boolean flag) { s.setEnableSessionCreation(flag); }
   @Override public boolean getEnableSessionCreation() { return s.getEnableSessionCreation(); }
   @Override public SSLParameters getSSLParameters() { return s.getSSLParameters(); }
-  @Override public void setSSLParameters(SSLParameters p) { s.setSSLParameters(p); }
+  @Override public void setSSLParameters(SSLParameters p) { named = https(p); s.setSSLParameters(p); }
   @Override public String getApplicationProtocol() { return s.getApplicationProtocol(); }
   @Override public String getHandshakeApplicationProtocol() { return s.getHandshakeApplicationProtocol(); }
   @Override public void setHandshakeApplicationProtocolSelector(BiFunction<SSLSocket, List<String>, String> f) { s.setHandshakeApplicationProtocolSelector(f); }
