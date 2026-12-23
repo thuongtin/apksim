@@ -1,6 +1,6 @@
 # An app's data is cleared with the folders it made read-only
 
-- PR: #0, on thuongtin/apksim
+- PR: #84, on thuongtin/apksim
 - Why: nothing can be deleted from a folder its owner may not write. An app that makes one in its data (Facebook Lite does)
   could not be opened with `--fresh` again (exit code 10), and `ctl.py erase` and `apksim instance delete` failed. On a
   device `installd` clears an app's data as root.
