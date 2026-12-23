@@ -1,6 +1,7 @@
 package dev.apksim.serve;
 
 import dev.apksim.ApkCache;
+import dev.apksim.SlotLock;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -445,14 +446,8 @@ final class BeamStore {
     Path target = dir.resolveSibling("k" + id + "-0");
     Path device = dir.resolveSibling(dir.getFileName() + ".device");
     Path deviceTarget = target.resolveSibling(target.getFileName() + ".device");
-    try (FileChannel ch = FileChannel.open(dir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
-      FileLock l;
-      try {
-        l = ch.tryLock();
-      } catch (OverlappingFileLockException e) {
-        l = null;
-      }
-      if (l == null) return null;  // another instance holds it (it took the slot with --fresh): nothing of ours is left
+    try (SlotLock own = SlotLock.tryHold(dir)) {
+      if (own == null) return null;  // another instance holds it (it took the slot with --fresh): nothing of ours is left
       boolean deviceMoved = false;
       boolean slotMoved = false;
       try {
@@ -492,8 +487,6 @@ final class BeamStore {
         if (slotMoved) putBack(target, dir);
         if (deviceMoved) putBack(deviceTarget, device);
         return null;
-      } finally {
-        l.release();
       }
     } catch (IOException | RuntimeException e) {
       System.err.println("[beam] could not keep " + dir + ": " + e);
@@ -548,7 +541,7 @@ final class BeamStore {
     // The copy must be there (a plain folder): its app may have removed it, and the saved slot is moved aside only for it.
     if (!Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
     Path trash = beamDir.resolve("writeback").resolve("old-" + id + "-" + Long.toHexString(System.nanoTime()));
-    List<FileChannel> open = new ArrayList<>();
+    List<SlotLock> open = new ArrayList<>();
     boolean dropTrash = true;
     SavedHold own = null;
     try {
@@ -563,15 +556,9 @@ final class BeamStore {
       // The copy's lock (its instance has gone) and the saved slot's (no `run` has it open), both held while they swap.
       for (Path p : List.of(dir, target)) {
         if (!Files.isDirectory(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
-        FileChannel ch = FileChannel.open(p.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-        open.add(ch);
-        FileLock l;
-        try {
-          l = ch.tryLock();
-        } catch (OverlappingFileLockException e) {
-          l = null;
-        }
+        SlotLock l = SlotLock.tryHold(p);
         if (l == null) return false;
+        open.add(l);
       }
       Files.createDirectories(trash);
       List<Path[]> done = new ArrayList<>();  // renames made, undone in reverse if a later one fails
@@ -602,13 +589,7 @@ final class BeamStore {
       System.err.println("[beam] could not put " + dir + " back as saved session " + id + ": " + e);
       return false;
     } finally {
-      for (FileChannel ch : open) {
-        try {
-          ch.close();
-        } catch (IOException e) {
-          // released with the process
-        }
-      }
+      for (SlotLock l : open) l.close();
       if (dropTrash) deleteTree(trash);  // the saved slot as it was before this session (never through a link)
       if (own != null) own.close();
     }
@@ -834,23 +815,17 @@ final class BeamStore {
   private String forgetLocked(Map<String, Object> rec) {
     try {
       List<Path> all = slots(rec);
-      List<FileChannel> open = new ArrayList<>();
+      List<SlotLock> open = new ArrayList<>();
       try {
         for (Path p : all) {
           if (p.getFileName().toString().endsWith(".device")) continue;
-          FileChannel ch = FileChannel.open(p.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-          open.add(ch);
-          FileLock l;
-          try {
-            l = ch.tryLock();
-          } catch (OverlappingFileLockException e) {
-            l = null;
-          }
+          SlotLock l = SlotLock.tryHold(p);
           if (l == null) return "it is open (apksim beam run): quit it first";
+          open.add(l);
         }
         for (Path p : all) SlotPack.deleteTree(p);  // never through a link
       } finally {
-        for (FileChannel ch : open) ch.close();
+        for (SlotLock l : open) l.close();
       }
       Files.deleteIfExists(savedDir.resolve(rec.get("id") + ".json"));
       return null;

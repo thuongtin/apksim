@@ -75,8 +75,11 @@ if "never starts" in does:
     time.sleep(60)
 slot = os.path.join(state, "cache", "data", "p.app", opt["--data-slot"])
 os.makedirs(slot, exist_ok=True); os.makedirs(slot + ".device", exist_ok=True)
-lock = open(os.path.join(slot, ".lock"), "w")
-fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+locks = [open(f, "w") for f in (os.path.join(slot, ".lock"), os.path.join(slot + ".device", ".lock"))]
+for lock in locks:
+    fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+if "clears its data" in does:
+    os.unlink(locks[0].name)
 open(os.path.join(slot, "saved"), "w").write(does)
 s = socket.create_server(("127.0.0.1", 0))
 here = os.path.join(state, "tmp", str(os.getpid())); os.makedirs(here)
@@ -346,6 +349,16 @@ def stand_in(tmp):
     r = t.run("stop", e, "--wait", "8")
     check("a quit that could not be sent is not taken for one that was", r.returncode == 0 and t.state(e) == "stopped", r.stderr)
     check("and was sent once", (data / e / "asked").read_text().split().count("quit") == 1)
+    # An app that deletes everything in its data folder, as "clear application data" code does, the slot's .lock with it.
+    e = new(name="clears its data")
+    t.run("start", e)
+    until(lambda: t.state(e) == "running")
+    row = t.row(e)
+    check("an app that deleted its slot's .lock still has a process and a port", row["pid"] and row["port"], row)
+    r = subprocess.run([sys.executable, str(ROOT / "scripts/ctl.py"), "erase", data.name], env=env, capture_output=True, text=True)
+    check("and its data is not erased", r.returncode == 1 and str(data / e) in r.stderr and (data / e / "saved").exists(), r.stdout + r.stderr)
+    r = t.run("stop", e)
+    check("and it is asked to quit", r.returncode == 0 and (t.row(e)["exit"] or {}).get("reason") == "quit command", (r.stderr, t.row(e)["exit"]))
     f = new(name="never starts")
     t.run("start", f)
     check("a launch without an app is opening", t.state(f) == "opening")
@@ -365,9 +378,19 @@ def stand_in(tmp):
     (home / b / "stopping").unlink()
     # Another program in the slot.
     (data / f).mkdir(parents=True, exist_ok=True)
-    held = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f,fcntl.LOCK_EX);"
-                             "print(1,flush=True); time.sleep(60)", str(data / f / ".lock")], stdout=subprocess.PIPE)
-    held.stdout.readline()
+    (data / f"{f}.device").mkdir(exist_ok=True)
+
+    def holding(lock):
+        p = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f,fcntl.LOCK_EX);"
+                              "print(1,flush=True); time.sleep(60)", str(lock)], stdout=subprocess.PIPE)
+        p.stdout.readline()
+        return p
+
+    held = holding(data / f"{f}.device" / ".lock")
+    check("a slot held by the lock beside it alone is not deleted", t.run("delete", f, "--yes").returncode == 1 and (data / f).exists())
+    held.kill()
+    held.wait()
+    held = holding(data / f / ".lock")
     check("a slot in use is not deleted", t.run("delete", f, "--yes").returncode == 1 and (data / f).exists())
     check("nor opened", t.run("start", f).returncode == 1)
     check("a process that is not apksim's is not ended", t.run("stop", f, "--force", "--wait", "0.2").returncode == 1 and held.poll() is None)

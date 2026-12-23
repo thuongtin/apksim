@@ -410,18 +410,11 @@ final class DeviceHandoff {
         System.err.println("apksim beam to-device: the session is gone; nothing changed");
         return 1;
       }
-      java.nio.channels.FileLock own = null;
-      java.nio.channels.FileChannel lockCh = null;
+      dev.apksim.SlotLock own = null;
       try {
         if (Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
           // The slot's own lock, as a tab's copy takes it: no `beam run` writes the data while it is read.
-          lockCh = java.nio.channels.FileChannel.open(slot.resolve(".lock"), java.nio.file.StandardOpenOption.CREATE,
-              java.nio.file.StandardOpenOption.WRITE);
-          try {
-            own = lockCh.tryLock();
-          } catch (java.nio.channels.OverlappingFileLockException e) {
-            own = null;
-          }
+          own = dev.apksim.SlotLock.tryHold(slot);
           if (own == null) {
             System.err.println("apksim beam to-device: the session is open on this Mac (apksim beam run): quit it first; nothing changed");
             return 1;
@@ -439,8 +432,7 @@ final class DeviceHandoff {
           }
         }
       } finally {
-        if (own != null) own.release();
-        if (lockCh != null) lockCh.close();
+        if (own != null) own.close();
       }
       // What the device has now, before anything is written, kept in a script that puts it back.
       Path undo = backups.resolve(backupName + "-undo.sh");

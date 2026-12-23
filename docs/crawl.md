@@ -42,7 +42,7 @@ scripts/crawl.py APK --out DIR [--base APK2] [--start URL]... [--max-screens N] 
 - `--keep-data` starts from a prepared data slot (the one a launch with the same `--data-slots NAME` after `--` takes,
   `NAME-0`, else `default`) for an app whose session lives in its data: each instance (`-j N` as without it) runs on a copy of its own (an APFS clone, or a reflink), made
   again from the prepared slot at each of its launches, so replays start from the prepared data as they would from an
-  emptied slot, and the prepared slot's data is never written (only its `.lock` file, to see it is not in use). The
+  emptied slot, and the prepared slot's data is never written. The
   copies keep its serial and ANDROID_ID (a slot's name gives them otherwise) and are removed at the end, a stop
   included; copies a crawl killed outright left (`kTOKENI-0` and their `.device`, unused for 6 hours) are removed by the
   next `--keep-data` walk of that app. `--keep-data` also passes `--biometrics auto` unless `--biometrics` is set after

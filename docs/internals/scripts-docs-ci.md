@@ -191,6 +191,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   resource table without aapt2; the icon is the largest bitmap, or an adaptive or vector icon written as SVG),
   `check-launch-config.sh` (the launcher's saved-options loader and `launch-config.sh`; `finder.sh` is Mac-only),
   `check-clear-data.sh` (CI quick check, `ClearDataCheck`: an app's data goes with the folders it made read-only; storage-and-device.md),
+  `check-slot-lock.sh` (CI quick check, `SlotLockCheck`: a data slot stays its instance's until that ends, whatever the app
+  does to the `.lock` in its data; storage-and-device.md),
   `python-names-check.py` (CI quick check: no Python script reads a name its file never gives, such as an import taken out
   too early; and `maestro.py` starts, as far as its list of what is missing),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the

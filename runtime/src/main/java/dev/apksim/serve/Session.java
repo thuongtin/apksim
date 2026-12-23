@@ -1,5 +1,6 @@
 package dev.apksim.serve;
 
+import dev.apksim.SlotLock;
 import dev.apksim.skin.Skin;
 
 import java.io.BufferedReader;
@@ -10,13 +11,10 @@ import java.io.PrintWriter;
 import java.io.Writer;
 import java.net.InetAddress;
 import java.net.Socket;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -4395,21 +4393,14 @@ final class Session {
     String slotName = dir.getFileName().toString();
     if (!dir.startsWith(serve.state.resolve("cache/data").toAbsolutePath().normalize())
         || !(slotName.startsWith(serve.home + "-") || slotName.matches("(bm|ks)[0-9a-f]{12}-[0-9]+"))) return;  // bm: moved or restored data; ks: kept (serve)
-    Path lockFile = dir.resolve(".lock");
-    try (FileChannel ch = FileChannel.open(lockFile, StandardOpenOption.WRITE)) {
-      FileLock l;
-      try {
-        l = ch.tryLock();
-      } catch (java.nio.channels.OverlappingFileLockException e) {
-        l = null;  // another session's cleanup in this process holds it
-      }
-      if (l == null) return;  // another instance took the slot already (with --fresh), or is erasing it
+    if (!Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+    try (SlotLock own = SlotLock.tryHold(dir)) {
+      if (own == null) return;  // another instance took the slot already (with --fresh), or is erasing it
       // Through folder handles, never a link at any level (SlotPack.emptyTree): the instance may have left a process
       // writing there, which could swap a folder for a link between a walk and a delete by path.
       SlotPack.emptyTree(dir, java.util.Set.of(".lock"));
       // And what the slot kept of the device beside it (SlotDevice: its /sdcard and Settings values).
       SlotPack.deleteTree(dir.resolveSibling(dir.getFileName() + ".device"));
-      l.release();
       // A seed slot's name is used once (kept, moved or restored data): its empty folder would only pile up.
       if (slotName.matches("(bm|ks)[0-9a-f]{12}-[0-9]+")) SlotPack.deleteTree(dir);
     } catch (IOException | RuntimeException e) {

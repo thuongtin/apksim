@@ -1404,24 +1404,12 @@ class KeptSlot:
 
     def check_unheld(self):
         """The prepared slot must not be in use (an instance holding it may be writing while it is copied)."""
-        import fcntl
-        lock = os.path.join(self.source, ".lock")
-        try:
-            fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
-        except OSError:
-            return
-        try:
-            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.lockf(fd, fcntl.LOCK_UN)
-        except OSError:
+        if ctl.in_use(self.source):
             fail(f"--keep-data: the data slot {self.source} is in use by a running apksim: quit it first")
-        finally:
-            os.close(fd)
 
     def sweep_stale(self):
         """Copies a crawl that was killed outright (SIGKILL, a crash) left: clones of the prepared data, which nothing
         else removes. Only copies unused for 6 hours and not held by a running instance."""
-        import fcntl
         try:
             names = os.listdir(self.data)
         except OSError:
@@ -1434,15 +1422,10 @@ class KeptSlot:
                 if time.time() - max(os.path.getmtime(d), os.path.getmtime(os.path.join(d, ".lock"))
                                      if os.path.exists(os.path.join(d, ".lock")) else 0) < 6 * 3600:
                     continue
-                fd = os.open(os.path.join(d, ".lock"), os.O_RDWR | os.O_CREAT, 0o644)
             except OSError:
                 continue
-            try:
-                fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                continue  # in use
-            finally:
-                os.close(fd)
+            if ctl.in_use(d):
+                continue
             drop_copy(d)
             drop_copy(d + ".device")
             log(f"--keep-data: removed {n}, a copy an earlier crawl left")

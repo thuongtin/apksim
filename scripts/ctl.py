@@ -19,7 +19,7 @@ A command that gets no answer ends it with 1 and a line on stderr; only `quit` m
 Instances need --control PORT or --control auto. Commands are those of the control channel
 (see docs/internals/control-commands.md).
 """
-import fcntl, glob, os, shutil, socket, subprocess, sys, time
+import errno, fcntl, glob, os, shutil, socket, stat, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -64,12 +64,44 @@ def instances():
 DATA = os.path.join(STATE, "cache", "data")
 
 
-def in_use(slot):
-    """Each running instance holds a lock on its data folder (Storage.dataDir)."""
+def open_locks(slot):
+    """The lock files of a data slot that are there (SlotLock): one in the app's data, which the app can read and delete,
+    and one beside it, which it cannot. A link or a folder of that name is the app's making: no lock is on it."""
+    found = []
     try:
-        with open(os.path.join(slot, ".lock"), "a") as f:
-            fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.lockf(f, fcntl.LOCK_UN)
+        for name in (os.path.join(slot, ".lock"), os.path.join(slot + ".device", ".lock")):
+            try:
+                if stat.S_ISREG(os.lstat(name).st_mode):
+                    found.append(os.open(name, os.O_RDWR | os.O_NOFOLLOW))
+            except OSError as e:
+                if e.errno not in (errno.ENOENT, errno.ELOOP):
+                    raise
+        return found
+    except OSError:
+        close_locks(found)
+        raise
+
+
+def close_locks(files):
+    for fd in files:
+        os.close(fd)
+
+
+def hold(slot):
+    """Takes a data slot, which a running instance holds: what to give close_locks. OSError when it is in use."""
+    files = open_locks(slot)
+    try:
+        for fd in files:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return files
+    except OSError:
+        close_locks(files)
+        raise
+
+
+def in_use(slot):
+    try:
+        close_locks(hold(slot))
         return False
     except OSError:
         return True

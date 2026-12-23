@@ -7,8 +7,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -592,14 +590,7 @@ public final class ReplayPlan {
               Path slot = pkg.resolve(id + "-0");
               if (!Files.isDirectory(slot)) continue;
               slots.add(slot);
-              Path lock = slot.resolve(".lock");
-              if (Files.exists(lock)) {
-                try (FileChannel ch = FileChannel.open(lock, StandardOpenOption.WRITE); FileLock l = ch.tryLock()) {
-                  if (l == null) inUse = true;
-                } catch (IOException | java.nio.channels.OverlappingFileLockException e) {
-                  inUse = true;
-                }
-              }
+              if (SlotLock.held(slot)) inUse = true;
             }
           }
         }

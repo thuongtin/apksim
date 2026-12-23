@@ -370,24 +370,27 @@ def run_locked(d):
 
 
 def slot_holder(slot):
-    """The PID that holds the data slot's lock now, as the kernel says it: the instance's app, or None. A number read
-    from a file could be another process's by now; this one cannot."""
+    """The PID that holds one of the data slot's locks now, as the kernel says it: the instance's app, or None. A number
+    read from a file could be another process's by now; this one cannot."""
     try:
-        fd = os.open(slot / ".lock", os.O_RDWR | os.O_NOFOLLOW)
+        files = ctl.open_locks(str(slot))
     except OSError:
         return None
     try:
-        if sys.platform == "darwin":  # struct flock: start, len, pid, type, whence
-            form, at = "qqihh", 2
-            ask = struct.pack(form, 0, 0, 0, fcntl.F_WRLCK, 0)
-        else:  # type, whence, start, len, pid
-            form, at = "hhqqi4x", 4
-            ask = struct.pack(form, fcntl.F_WRLCK, 0, 0, 0, 0)
-        got = struct.unpack(form, fcntl.fcntl(fd, fcntl.F_GETLK, ask))
-        kind = got[3] if sys.platform == "darwin" else got[0]
-        return got[at] if kind != fcntl.F_UNLCK and got[at] > 0 else None
+        for fd in files:
+            if sys.platform == "darwin":  # struct flock: start, len, pid, type, whence
+                form, at = "qqihh", 2
+                ask = struct.pack(form, 0, 0, 0, fcntl.F_WRLCK, 0)
+            else:  # type, whence, start, len, pid
+                form, at = "hhqqi4x", 4
+                ask = struct.pack(form, fcntl.F_WRLCK, 0, 0, 0, 0)
+            got = struct.unpack(form, fcntl.fcntl(fd, fcntl.F_GETLK, ask))
+            kind = got[3] if sys.platform == "darwin" else got[0]
+            if kind != fcntl.F_UNLCK and got[at] > 0:
+                return got[at]
+        return None
     finally:
-        os.close(fd)
+        ctl.close_locks(files)
 
 
 class NotSent(OSError):
@@ -983,16 +986,12 @@ def delete(iid):
     lock = run_lock(d)
     if lock is None:
         raise Refused(f"{iid} is open: stop it first")
-    data, browser = None, []
+    data, browser = [], []
     try:
-        if slot.is_dir():
-            try:  # the app could write here: no link of its making is followed
-                data = os.open(slot / ".lock", os.O_RDWR | os.O_NOFOLLOW)
-                fcntl.lockf(data, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except (BlockingIOError, PermissionError):
-                raise Refused(f"{iid}: its data is in use: stop it first") from None
-            except OSError:
-                pass  # no lock file, so nobody holds it
+        try:
+            data = ctl.hold(str(slot))
+        except (BlockingIOError, PermissionError):
+            raise Refused(f"{iid}: its data is in use: stop it first") from None
         browser = browser_locks(kept)
         ask_to_stop(d, "inf")  # this holds the locks of a launch: `list` would call the instance running
         # The data first: cut short, the instance is still listed and can be deleted again.
@@ -1008,9 +1007,8 @@ def delete(iid):
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:
-        for fd in (data, *browser, lock):
-            if fd is not None:
-                os.close(fd)
+        for fd in (*data, *browser, lock):
+            os.close(fd)
 
 
 def events(every):

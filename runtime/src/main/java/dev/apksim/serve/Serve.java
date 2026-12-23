@@ -1,5 +1,6 @@
 package dev.apksim.serve;
 
+import dev.apksim.SlotLock;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
@@ -1166,7 +1167,7 @@ public final class Serve {
           for (Path slot : slots) {
             String name = slot.getFileName().toString().replaceFirst("-0$", "");
             if (!name.matches("bm[0-9a-f]{12}") || agent.ownsSeed(name) || sessions.values().stream().anyMatch(x -> name.equals(x.seedSlot))
-                || locked(slot)) continue;
+                || SlotLock.held(slot)) continue;
             SlotPack.dropSeed(state, name, null, System.err::println);
           }
         }
@@ -1179,22 +1180,6 @@ public final class Serve {
           || sessions.values().stream().anyMatch(x -> sha.equals(catalog.buildHash(x.app.path()))));
     } catch (RuntimeException e) {
       System.err.println("[beam] sweep failed: " + e);
-    }
-  }
-
-  /** Whether an instance holds this slot's lock now. */
-  private static boolean locked(Path slot) {
-    Path lock = slot.resolve(".lock");
-    if (!Files.isRegularFile(lock, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return false;
-    try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(lock, java.nio.file.StandardOpenOption.WRITE)) {
-      java.nio.channels.FileLock l = ch.tryLock();
-      if (l == null) return true;
-      l.release();
-      return false;
-    } catch (java.nio.channels.OverlappingFileLockException e) {
-      return true;
-    } catch (IOException e) {
-      return true;  // unknown: left for the next round
     }
   }
 
@@ -1883,13 +1868,13 @@ public final class Serve {
         try (var slots = Files.newDirectoryStream(pkg, "ks*-0")) {
           for (Path slot : slots) {
             String name = slot.getFileName().toString().replaceFirst("-0$", "");
-            if (!name.matches("ks[0-9a-f]{12}") || sessions.values().stream().anyMatch(x -> name.equals(x.seedSlot)) || locked(slot)) continue;
+            if (!name.matches("ks[0-9a-f]{12}") || sessions.values().stream().anyMatch(x -> name.equals(x.seedSlot)) || SlotLock.held(slot)) continue;
             if (System.currentTimeMillis() - Files.getLastModifiedTime(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS).toMillis() < 3_600_000L) continue;
             // Only with its hold (a session of any server keeps it from naming the slot until it is packed and erased),
             // and checked again under it.
             synchronized (seedHolds) {
               try (java.nio.channels.FileChannel hold = seedHold(name)) {
-                if (hold == null || locked(slot) || !Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
+                if (hold == null || SlotLock.held(slot) || !Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
                 SlotPack.dropSeed(state, name, null, System.err::println);
               }
             }
@@ -2650,14 +2635,7 @@ public final class Serve {
       throws IOException {
     // Checked again now that it is held: `forget` may have erased it since it was read.
     if (store.saved(id) == null || !Files.isDirectory(slot, java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw new IOException("it is gone");
-    try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(slot.resolve(".lock"), java.nio.file.StandardOpenOption.CREATE,
-        java.nio.file.StandardOpenOption.WRITE)) {
-      java.nio.channels.FileLock own;
-      try {
-        own = ch.tryLock();
-      } catch (java.nio.channels.OverlappingFileLockException e) {
-        own = null;
-      }
+    try (SlotLock own = SlotLock.tryHold(slot)) {
       if (own == null) throw new IOException("it is open on this Mac (apksim beam run): quit it first");
       try (OutputStream f = new java.io.BufferedOutputStream(Files.newOutputStream(zip, java.nio.file.StandardOpenOption.CREATE_NEW))) {
         SlotPack.pack(state, slot, pkg, f);

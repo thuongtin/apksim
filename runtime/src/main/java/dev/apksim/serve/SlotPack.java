@@ -147,7 +147,7 @@ public final class SlotPack {
           z.closeEntry();
           add(z, d, n.toString(), entry + "/", depth + 1, used, progress);
         } else if (at.isRegularFile()) {
-          if (depth == 0 && prefix.equals("slot/") && n.toString().equals(".lock")) continue;  // the slot's own lock
+          if (depth == 0 && n.toString().equals(".lock")) continue;  // the slot's locks (SlotLock)
           if (depth == 0 && prefix.equals("device/") && n.toString().startsWith("apksim-google-accounts.")) continue;  // sign-ins stay on their Mac
           if (++used[0] > MAX_FILES) throw new IOException("the app's data has more than " + (MAX_FILES - 1) + " files and folders to move");
           progress.files = used[0];

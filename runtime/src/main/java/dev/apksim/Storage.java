@@ -2,8 +2,6 @@ package dev.apksim;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -14,7 +12,6 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -26,7 +23,7 @@ import java.util.stream.Stream;
  * else is scratch, removed on exit and swept on the next launch if a process was killed.
  */
 final class Storage {
-  private static FileLock held; // Kept for the life of the process.
+  private static SlotLock held; // Kept for the life of the process.
   private static volatile String heldSlot;
 
   /** The name of the data slot this process holds (default, instance-1, serve-0...), or null before one is taken. */
@@ -261,13 +258,8 @@ final class Storage {
   /** Takes a data slot, made if need be, or null while another instance holds it. */
   private static Path takeSlot(Path root, String pkg, String name) throws IOException {
     Path dir = root.resolve("data").resolve(pkg).resolve(name);
-    Files.createDirectories(dir);
-    FileChannel lock = FileChannel.open(dir.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-    FileLock l = lock.tryLock();
-    if (l == null) {
-      lock.close();
-      return null;
-    }
+    SlotLock l = SlotLock.take(dir);
+    if (l == null) return null;
     held = l;
     heldSlot = name;
     return dir;

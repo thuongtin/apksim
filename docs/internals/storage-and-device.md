@@ -12,15 +12,23 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   runs outside the sandbox, so it works by name within an open folder: a process the app left could put a link in the middle
   of a path. Checked by `scripts/check-clear-data.sh`. Not done: a folder nobody may read (mode 000) gives serve no
   handle to work through, so its clearing stops there: that folder, what it had not come to yet and the slot's `.device` stay.
+  A slot is its instance's by two POSIX locks (`SlotLock`), on `.lock` in the slot and on `.lock` in the `.device` folder beside
+  it. The app sees the first: such a lock ends when its process closes any descriptor of the file, and the app's file calls are
+  this process's, so `adb pull` of the data folder (or `run-as PKG cat .lock`) ended it, and an app that deletes all it has
+  deletes the file. The next launch then took the same slot, a `--fresh` one emptied it under the running app, and
+  `apksim instance` showed that app without its PID, port and adb serial. The second is at no path of the app's. The first is
+  still taken, for an apksim that knows no other (a checkout or a release from before) on the same state folder; between
+  that one and this, a first lock lost is still lost. Whatever copies, moves or deletes a slot asks both (`SlotLock.tryHold` and
+  `held`; `ctl.py` `hold` and `in_use`), and in this process opens neither while it has them. Checked by `scripts/check-slot-lock.sh`.
   `--data-slots NAME` takes the first free of NAME-0, NAME-1... instead; `--data-slot NAME` (`Storage.namedSlot`) that slot and
-  no other, for a caller that keeps an instance of its own: when a running instance holds it (its `.lock`), the launch ends with
+  no other, for a caller that keeps an instance of its own: when a running instance holds it, the launch ends with
   12 before the app starts and before `--fresh`, rather than run on another slot's data. The launcher checks the name (lower-case
   letters, digits and single dashes, 40 at most: it becomes a folder), warm launches honour it, and either option makes the
   instance print `[apksim] data slot DIR pid PID`. Checked by `scripts/data-slot-check.sh`.
 - `apksim instance` (`scripts/instance.py`, docs/instances.md) keeps an instance's description in `instances/ID/` of the state
   folder and its data in the slot ID. Who runs is not written down anywhere: `run.lock` is an `flock` the launch's wrapper
   shell inherits as its stdin (so it ends with the wrapper, whoever started it), and the app's PID is what `F_GETLK` says of the
-  slot's `.lock`. A warm launch's app is a standby's JVM, outside the wrapper's process group, so it is stopped by its slot; the
+  slot's two locks. A warm launch's app is a standby's JVM, outside the wrapper's process group, so it is stopped by its slot; the
   wrapper's group is signalled only while no app holds the slot. The launcher's sandbox denies writes to `instances/`
   (`check-sandbox-writes.sh`): an app that could edit its `instance.json` could take its proxy out.
   `work/` is a checkout's state folder; an installed release's is `~/Library/Application Support/apksim` (a space in
