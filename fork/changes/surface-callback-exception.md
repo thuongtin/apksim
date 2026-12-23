@@ -1,6 +1,6 @@
 # An exception from a SurfaceHolder.Callback is logged
 
-- PR: #0, on thuongtin/apksim
+- PR: #73, on thuongtin/apksim
 - Why: SurfaceView calls its callbacks inside a `try` that logs "Exception configuring surface" and goes on. apksim's
   called them bare, so a messaging app whose surfaceDestroyed throws as its first screen goes ended a few seconds after
   it started.
