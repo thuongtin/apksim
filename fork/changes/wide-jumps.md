@@ -1,6 +1,6 @@
 # A class with a loop of nearly 32 KB
 
-- PR: #0, on thuongtin/apksim
+- PR: #82, on thuongtin/apksim
 - Why: ASM 9.11 cannot write a method where widening one jump pushes a jump back over 32 KB. The class did not translate
   (`ArrayIndexOutOfBoundsException` in `ClassReader.readLabel`). A large business chat app has its activity for links in
   such a class, and two large social apps have one such class each.
