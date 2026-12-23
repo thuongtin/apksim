@@ -818,6 +818,18 @@ class DexLoadingTest {
     System.loadLibrary("onloadgrand")
   }
 
+  /** An ICU of the plugin's own under the device's names: for what its library needs, and for what that opens. */
+  @Test
+  fun itsOwnIcuComesBeforeTheDevices() {
+    val libraries = File(dir, "ownicu").apply { mkdirs() }
+    for (name in listOf("libicuuc.so", "libicui18n.so", "libownicu.so")) {
+      instrumentation.targetContext.assets.open("ownicu/${ABI}/$name").use { from -> File(libraries, name).outputStream().use { from.copyTo(it) } }
+    }
+    System.clearProperty("ownicu.answers")
+    load(native(DexClassLoader(pluginApk().path, null, libraries.path, host)), "ownicu")
+    assertEquals("40 2", System.clearProperty("ownicu.answers"))
+  }
+
   @Test
   fun aLibraryInsideTheApkIsLoaded() {
     val apk = pluginApk("inside.apk")

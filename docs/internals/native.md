@@ -318,7 +318,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   NULL to dlopen, and a messenger's text library called through the table that left empty (exit 134); SQLite builds and
   text layout of other large apps look for the same two. `bionic_lookup` now gives a `u..._78` name the function of macOS's
   `/usr/lib/libicucore.dylib` (78.1 on macOS 27.2; the framework has 78.3), opened at the first such name. A name without
-  the number, or with another, is undefined, as on a device. An app's own ICU comes first, as for any import.
+  the number, or with another, is undefined, as on a device. An app's own ICU comes first, as for any import, and its
+  libraries of the same two names go ahead of the device's, needed or opened (`ELF_SYSTEM_AFTER_APP`), as bionic looks in
+  the app's namespace before the linked one.
   - *Arguments*: Apple's callee expects one narrower than an int extended, and packs those on the stack; Android does
     neither. `NARROW` lists every C function with such an argument, from ICU 78's headers; `ucnv_convertEx` and
     `ubiditransform_transform`, which have them on the stack, are written out.
@@ -327,7 +329,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     next load. `u_cleanup` does nothing: macOS's frameworks use the same library.
   - *A new framework ICU*: change `ICU_SUFFIX` (the test compares it with `VersionInfo`) and go through the headers again.
   - *Checked*: `icufixture.c` / `NativeLoaderTest.theDevicesIcuIsThere` (`native-loader-check.sh` runs it with `--locale
-    fr-FR --timezone Asia/Tokyo`); the messenger opens and is usable.
+    fr-FR --timezone Asia/Tokyo`); `ownicufixture.c` / `DexLoadingTest.itsOwnIcuComesBeforeTheDevices`, a plugin with
+    libraries of those names; the messenger opens and is usable.
   - *Not done*: functions with variable arguments, a `va_list` or a callback that takes one (`variadic`: undefined);
     ICU's C++ classes and the few C functions Apple does not export (`uplug_*`, `ucurr_register`,
     `ucol_openAvailableLocales`): undefined too; a narrow result of an app's own callback; the NDK's `libicu.so`; Linux.

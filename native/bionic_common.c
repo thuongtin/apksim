@@ -387,7 +387,7 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
     packaged = !access(path, F_OK);
   }
   if (system && !packaged && (base == name || !strncmp(name, "/system/", 8) || !strncmp(name, "/apex/", 6))) {
-    if (system == ELF_SYSTEM) return &system_library;
+    if (system != ELF_SYSTEM_UNIMPLEMENTED) return &system_library;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 20) fprintf(stderr, "[apksim] dlopen(\"%s\") fails: apksim has no implementation of it\n", name);
     return DL_FAIL("dlopen failed: library \"%s\" not found", name);

@@ -114,8 +114,9 @@ size_t raw_thunks_size(int calls, int reads);
 int raw_patch(uint8_t *code, size_t size, uint32_t **thunks);
 #endif
 
-// Whether a device has this library for every app: 0 no, else whether the shim has any of its functions.
-enum { ELF_SYSTEM = 1, ELF_SYSTEM_UNIMPLEMENTED = 2 };
+// Whether a device has this library for every app: 0 no, else whether the shim has any of its functions. The app's own
+// library of that name goes ahead of all but an ELF_SYSTEM one, which no app carries.
+enum { ELF_SYSTEM = 1, ELF_SYSTEM_UNIMPLEMENTED = 2, ELF_SYSTEM_AFTER_APP = 3 };
 int elf_system_lib(const char *basename);
 
 // bionic.c: the Android C library as seen by loaded code.

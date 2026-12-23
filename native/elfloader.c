@@ -1064,7 +1064,7 @@ int elf_system_lib(const char *n) {
 #ifdef __APPLE__
   extern int aaudio_enabled(void);
   if (!strcmp(n, "libaaudio.so") && aaudio_enabled()) return ELF_SYSTEM;
-  if (!strcmp(n, "libicuuc.so") || !strcmp(n, "libicui18n.so")) return ELF_SYSTEM;  // icu.c
+  if (!strcmp(n, "libicuuc.so") || !strcmp(n, "libicui18n.so")) return ELF_SYSTEM_AFTER_APP;  // icu.c
 #endif
   static const char *none[] = {"libvulkan.so", "libaaudio.so", "libOpenSLES.so", "libOpenMAXAL.so", "libmediandk.so", "libcamera2ndk.so",
                                "libneuralnetworks.so", "libnativewindow.so", "libbinder_ndk.so", "libamidi.so", "libicu.so", "libsync.so",
@@ -1475,7 +1475,7 @@ static Module *load_in(uint64_t space, const char *path, const char *dir, const 
         goto dep_failed;
       }
       snprintf(dep_path, sizeof dep_path, "%s/%s", search_dir, dep);
-      // The APK's own copy of one nothing here implements goes ahead of stubs, as it does on a device.
+      // The APK's own copy of one that is not ELF_SYSTEM goes ahead of the shim, as it does on a device.
       if (system == ELF_SYSTEM || elf_loaded(dep) || (system && access(dep_path, F_OK))) continue;
       if (elf_load(dep_path, err, errlen)) continue;
     }

@@ -6,6 +6,7 @@
 - Behavior to keep:
   - On a Mac both libraries open, and `u..._78` names get the functions of `/usr/lib/libicucore.dylib`. A name without the
     number, or with another, is undefined.
+  - An app's or plugin's own libraries of those two names go first, for `DT_NEEDED` and `dlopen`.
   - Functions with an argument narrower than an int go through a wrapper that extends it (`NARROW` in `native/icu.c`).
   - Those with variable arguments or a `va_list` are undefined, not passed through.
   - ICU's default locale and time zone are Java's, given at each library load. `u_cleanup` does nothing.
@@ -13,13 +14,15 @@
   native.md "The device's ICU".
 - Touches:
   - Upstream files changed:
-    - `native/elfloader.c`: `is_system_lib`, `elf_system_lib`
+    - `native/elfloader.c`: `is_system_lib`, `elf_system_lib`; `native/elfloader.h`: `ELF_SYSTEM_AFTER_APP`
+    - `native/bionic_common.c`: `open_library` gives its handle for those too
     - `native/bionic.c`: `bionic_lookup` asks `icu_lookup` before the census
     - `runtime/src/main/java/dev/apksim/ElfLoader.java`: `nativeSetIcuDefaults`
     - `scripts/build-native.sh`, `scripts/so-imports.py`, `scripts/native-census.py`, `scripts/native-census.tsv`,
       `scripts/native-loader-check.sh`
     - `testapks/loader-fixture/build.sh`,
-      `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`
+      `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`,
+      `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DexLoadingTest.kt`
     - `docs/internals/native.md`, `docs/internals/instrumentation-tests.md`
   - New files of the fork:
     - `native/icu.c`
@@ -27,6 +30,7 @@
       `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/IcuFixture.kt`,
       `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libicufixture.so`,
       `testapks/composeapp/app/src/main/jniLibs/x86_64/libicufixture.so`
+    - `testapks/loader-fixture/ownicufixture.c`, built into `testapks/composeapp/app/src/main/assets/ownicu`
 - Proof:
 
   ```bash
