@@ -104,7 +104,8 @@ final class Storage {
   /**
    * Gives a folder and those in it back to their owner. An app may take its own right to write in a folder, or to read
    * it, and then nothing in it can be deleted. On a device that stops nobody: installd clears an app's data as root.
-   * By path: this is the app's own process, in its sandbox, so a link swapped in reaches nothing the app could not.
+   * By path, so a link put in a folder's place meanwhile would be followed. The scratch folder's app still runs, and
+   * there the sandbox bounds what a link reaches; not with --no-sandbox, on Linux, or in `apksim replay`, which has none.
    */
   private static void openFolders(Path dir) throws IOException {
     Set<PosixFilePermission> rights = Files.getPosixFilePermissions(dir, LinkOption.NOFOLLOW_LINKS);

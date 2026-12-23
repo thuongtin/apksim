@@ -142,4 +142,8 @@ with tempfile.TemporaryDirectory(prefix="crawl-data-check-") as d:
     assert os.listdir(kept.slot(0) + "/files") == ["a"], os.listdir(kept.slot(0))
     assert os.listdir(kept.slot(0) + ".device") == ["settings.properties"], os.listdir(kept.slot(0) + ".device")
     assert len(os.listdir(kept.source + ".device")) == 4, "the prepared slot was changed"
+    # A folder the app made read-only in its copy goes with the copy.
+    os.chmod(kept.slot(0) + "/files", 0o500)
+    kept.remove_one(0)
+    assert not os.path.exists(kept.slot(0)), "a copy with a read-only folder stayed"
 print("crawl-data-check: all passed")

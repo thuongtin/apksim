@@ -365,10 +365,10 @@ public final class SlotPack {
   /** Empties `parent`'s folder `name` through handles; passes until it is empty (a listing may miss what a delete moved). */
   private static void clear(SecureDirectoryStream<Path> parent, Path name, java.util.Set<String> keep, int depth) throws IOException {
     if (depth > 256) throw new IOException("folders nested too deep to remove");
-    boolean opened = false;
     for (int pass = 0; pass < 1000; pass++) {
       List<Path> names = new ArrayList<>();
       try (SecureDirectoryStream<Path> d = parent.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS)) {
+        own(d);
         for (Path n : d) {
           if (depth == 0 && keep.contains(n.getFileName().toString())) continue;
           names.add(n.getFileName());
@@ -391,14 +391,6 @@ public final class SlotPack {
             }
           } catch (java.nio.file.NoSuchFileException e) {
             // gone meanwhile
-          } catch (java.nio.file.AccessDeniedException e) {
-            if (opened) throw e;
-            opened = true;
-            PosixFileAttributeView own = d.getFileAttributeView(PosixFileAttributeView.class);
-            java.util.Set<PosixFilePermission> rights = own.readAttributes().permissions();
-            rights.addAll(PosixFilePermissions.fromString("rwx------"));
-            own.setPermissions(rights);
-            break;  // and again from the start
           } catch (java.nio.file.FileSystemException e) {
             if (!at.isDirectory()) throw e;
             d.deleteFile(n);  // swapped for a link since it was looked at: the link goes
@@ -409,6 +401,13 @@ public final class SlotPack {
       }
     }
     throw new IOException("could not empty " + name);
+  }
+
+  /** Gives an open folder's rights back to its owner: without `w` nothing in it can be deleted, without `x` not even looked at. */
+  private static void own(SecureDirectoryStream<Path> dir) throws IOException {
+    PosixFileAttributeView view = dir.getFileAttributeView(PosixFileAttributeView.class);
+    java.util.Set<PosixFilePermission> rights = view.readAttributes().permissions();
+    if (rights.addAll(PosixFilePermissions.fromString("rwx------"))) view.setPermissions(rights);
   }
 
 }

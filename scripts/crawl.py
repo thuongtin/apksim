@@ -30,6 +30,7 @@ import argparse, base64, concurrent.futures, difflib, hashlib, html, itertools, 
 import fnmatch, glob, sqlite3, struct, tempfile, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ctl  # noqa: E402  (scripts/ctl.py: remove_tree)
 import snapshot  # noqa: E402  (scripts/snapshot.py: instances, matrix axes, captures)
 
 ROOT = snapshot.ROOT
@@ -1442,8 +1443,8 @@ class KeptSlot:
                 continue  # in use
             finally:
                 os.close(fd)
-            shutil.rmtree(d, ignore_errors=True)
-            shutil.rmtree(d + ".device", ignore_errors=True)
+            drop_copy(d)
+            drop_copy(d + ".device")
             log(f"--keep-data: removed {n}, a copy an earlier crawl left")
 
     def has_android_id(self):
@@ -1466,7 +1467,7 @@ class KeptSlot:
         with self.lock:
             self.made.add((i, gen))
         for d in (dst, dst + ".device"):
-            shutil.rmtree(d, ignore_errors=True)
+            drop_copy(d)
         for s, d in ((self.source, dst), (self.source + ".device", dst + ".device")):
             if os.path.isdir(s):
                 copy_tree(s, d)
@@ -1477,7 +1478,7 @@ class KeptSlot:
     def remove_one(self, i, gen=0):
         dst = self.slot(i, gen)
         for d in (dst, dst + ".device"):
-            shutil.rmtree(d, ignore_errors=True)
+            drop_copy(d)
         with self.lock:
             self.made.discard((i, gen))
 
@@ -1487,7 +1488,7 @@ class KeptSlot:
         for entry in made:
             i, gen = entry if isinstance(entry, tuple) else (entry, 0)
             for d in (self.slot(i, gen), self.slot(i, gen) + ".device"):
-                shutil.rmtree(d, ignore_errors=True)
+                drop_copy(d)
 
 
 class NetFreeze:
@@ -1668,18 +1669,26 @@ class NetFreeze:
 NET = None  # --freeze-network: the walk's NetFreeze (main)
 
 
+def drop_copy(path):
+    """Deletes a copy of an app's data, with the folders in it the app made read-only; what cannot go stays."""
+    try:
+        ctl.remove_tree(path)
+    except OSError:
+        shutil.rmtree(path, ignore_errors=True)
+
+
 def copy_tree(src, dst):
     """A copy of a folder, cloned (APFS clonefile, a reflink) where the file system can, else copied."""
     if sys.platform == "darwin":
         r = subprocess.run(["/bin/cp", "-cR", src, dst], capture_output=True)
         if r.returncode == 0:
             return
-        shutil.rmtree(dst, ignore_errors=True)
+        drop_copy(dst)
     elif shutil.which("cp"):
         r = subprocess.run(["cp", "-a", "--reflink=auto", src, dst], capture_output=True)
         if r.returncode == 0:
             return
-        shutil.rmtree(dst, ignore_errors=True)
+        drop_copy(dst)
     shutil.copytree(src, dst, symlinks=True)
 
 

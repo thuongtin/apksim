@@ -32,8 +32,14 @@ final class ClearDataCheck {
     Storage.deleteTree(scratch);
     check("the scratch folder goes", gone(scratch));
 
-    // Through folder handles, which a folder nobody may read does not give.
+    // Through folder handles, which a folder nobody may read does not give. One whose names can be listed but not looked
+    // at does.
     Path served = slot(tmp.resolve("served"), outside, false);
+    for (String to : new String[] {"rw-------", "r--------"}) {
+      Path listed = Files.createDirectories(served.resolve(to));
+      Files.writeString(listed.resolve("b"), "x");
+      rights(listed, to);
+    }
     Method m = Class.forName("dev.apksim.serve.SlotPack").getDeclaredMethod("deleteTree", Path.class);
     m.setAccessible(true);
     m.invoke(null, served);

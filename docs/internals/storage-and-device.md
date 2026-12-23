@@ -10,7 +10,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   its owner first (`Storage.openFolders`, `SlotPack.clear`, `ctl.py` `remove_tree`). On a device `installd` does it as root.
   Facebook Lite keeps `lib-compressed` read-only, and its second `--fresh` launch ended with 10. `ctl.py`
   runs outside the sandbox, so it works by name within an open folder: a process the app left could put a link in the middle
-  of a path. Checked by `scripts/check-clear-data.sh`. Not done: serve leaves a folder nobody may read, which gives it no handle to work through.
+  of a path. Checked by `scripts/check-clear-data.sh`. Not done: a folder nobody may read (mode 000) gives serve no
+  handle to work through, so its clearing stops there: that folder, what it had not come to yet and the slot's `.device` stay.
   `--data-slots NAME` takes the first free of NAME-0, NAME-1... instead; `--data-slot NAME` (`Storage.namedSlot`) that slot and
   no other, for a caller that keeps an instance of its own: when a running instance holds it (its `.lock`), the launch ends with
   12 before the app starts and before `--fresh`, rather than run on another slot's data. The launcher checks the name (lower-case
