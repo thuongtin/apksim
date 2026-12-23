@@ -320,7 +320,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `/usr/lib/libicucore.dylib` (78.1 on macOS 27.2; the framework has 78.3), opened at the first such name. A name without
   the number, or with another, is undefined, as on a device. An app's own ICU comes first, as for any import, and its
   libraries of the same two names go ahead of the device's, needed or opened (`ELF_SYSTEM_AFTER_APP`), as bionic looks in
-  the app's namespace before the linked one.
+  the app's namespace before the linked one. `dlsym` on the handle of an app's own library finds the device's ICU only
+  when that library, or one it needs, needs it and gets the device's (`elf_group_needs`): an app that carries ICU 72 and
+  asks its library for `u_foldCase_80`, `_79`, `_78` and so on gets NULL until its own number, not a function of the
+  Mac's.
   - *Arguments*: Apple's callee expects one narrower than an int extended, and packs those on the stack; Android does
     neither. `NARROW` lists every C function with such an argument, from ICU 78's headers; `ucnv_convertEx` and
     `ubiditransform_transform`, which have them on the stack, are written out.
@@ -330,10 +333,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - *A new framework ICU*: change `ICU_SUFFIX` (the test compares it with `VersionInfo`) and go through the headers again.
   - *Checked*: `icufixture.c` / `NativeLoaderTest.theDevicesIcuIsThere` (`native-loader-check.sh` runs it with `--locale
     fr-FR --timezone Asia/Tokyo`); `ownicufixture.c` / `DexLoadingTest.itsOwnIcuComesBeforeTheDevices`, a plugin with
-    libraries of those names; the messenger opens and is usable.
-  - *Not done*: functions with variable arguments, a `va_list` or a callback that takes one (`variadic`: undefined);
-    ICU's C++ classes and the few C functions Apple does not export (`uplug_*`, `ucurr_register`,
-    `ucol_openAvailableLocales`): undefined too; a narrow result of an app's own callback; the NDK's `libicu.so`; Linux.
+    libraries of those names, and `withoutAnIcuOfItsOwnItGetsTheDevices`, the same one without them; the messenger opens
+    and is usable.
+  - *Not done*: functions with variable arguments, a `va_list` or a callback that takes one (`variadic`, ICU's `printf`
+    and `scanf` families among them: undefined); ICU's C++ classes and the few C functions Apple does not
+    export (`uplug_*`, `ucurr_register`, `ucol_openAvailableLocales`): undefined too; a narrow result of an app's own callback; the NDK's `libicu.so`; Linux.
     Apple's locale data can differ from Android's. A path under /system opens them whatever the app's target SDK, where
     a device stops that at 29.
 - **The native census** (`scripts/native-census.tsv`, `scripts/native-census.py`): what an import or a `dlsym` gets when

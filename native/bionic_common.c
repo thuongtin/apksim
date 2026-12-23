@@ -454,6 +454,12 @@ static void *symbol(void *handle, const char *name, const void *caller) {
   } else {
     if (handle && handle != &all_libraries) p = elf_find_in_group(handle, name);
     if (!p) p = elf_find_visible(elf_module_for(caller), name);
+#ifdef __APPLE__
+    // An app that carries an ICU asks that library for one version after another: the device's is not its answer.
+    if (!p && handle && handle != &all_libraries && icu_lookup(name) && !elf_group_needs(handle, ELF_SYSTEM_AFTER_APP)) {
+      return DL_FAIL("undefined symbol: %s", name);
+    }
+#endif
   }
   if (!p) p = bionic_lookup(name);
   if (!p) p = gles_symbol(name);

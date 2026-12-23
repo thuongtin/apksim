@@ -85,6 +85,9 @@ static const char *const variadic[] = {
     "u_formatMessage", "u_formatMessageWithError", "u_parseMessage", "u_parseMessageWithError", "u_vformatMessage",
     "u_vformatMessageWithError", "u_vparseMessage", "u_vparseMessageWithError", "umsg_format", "umsg_parse", "umsg_vformat",
     "umsg_vparse", "utrace_format", "utrace_vformat", "utrace_setFunctions",
+    "u_printf", "u_printf_u", "u_fprintf", "u_fprintf_u", "u_sprintf", "u_sprintf_u", "u_snprintf", "u_snprintf_u",
+    "u_sscanf", "u_sscanf_u", "u_fscanf", "u_fscanf_u", "u_vfprintf", "u_vfprintf_u", "u_vfscanf", "u_vfscanf_u",
+    "u_vsnprintf", "u_vsnprintf_u", "u_vsprintf", "u_vsprintf_u", "u_vsscanf", "u_vsscanf_u",
 };
 
 // ---------------------------------------------------------------- defaults

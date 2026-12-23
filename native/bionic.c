@@ -35,7 +35,6 @@
 
 void *net_lookup(const char *name);
 void *aaudio_lookup(const char *name);
-void *icu_lookup(const char *name);
 void *events_lookup(const char *name);
 int events_duplicated(int fd, int copy);  // bionic_events.c: [copy], a duplicate of [fd] (or -1), is its epoll instance too
 ssize_t events_read(int fd, void *buf, size_t n);

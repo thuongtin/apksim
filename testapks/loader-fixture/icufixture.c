@@ -43,6 +43,13 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_IcuFixture_check(JNIEnv *en
   snprintf(other, sizeof other, "u_foldCase_%d", version - 1);
   if (dlsym(uc, "u_foldCase")) fail("u_foldCase without a version; ");
   if (dlsym(uc, other)) fail("%s; ", other);
+  // Variable arguments or a va_list: macOS has them, laid out otherwise.
+  static const char *const variadic[] = {"u_formatMessage", "umsg_vformat", "u_printf", "u_sprintf_u", "u_vsnprintf", "u_sscanf"};
+  for (size_t i = 0; i < sizeof variadic / sizeof variadic[0]; i++) {
+    char full[96];
+    snprintf(full, sizeof full, "%s_%d", variadic[i], version);
+    if (dlsym(uc, full) || dlsym(i18n, full)) fail("%s; ", full);
+  }
 
   int32_t (*fold)(int32_t, uint32_t) = CALL(uc, "u_foldCase", int32_t, int32_t, uint32_t);
   int32_t (*digit)(int32_t, uint64_t) = CALL(uc, "u_digit", int32_t, int32_t, uint64_t);

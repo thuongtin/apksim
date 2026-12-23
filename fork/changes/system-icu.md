@@ -7,15 +7,18 @@
   - On a Mac both libraries open, and `u..._78` names get the functions of `/usr/lib/libicucore.dylib`. A name without the
     number, or with another, is undefined.
   - An app's or plugin's own libraries of those two names go first, for `DT_NEEDED` and `dlopen`.
+  - `dlsym` on the handle of an app's own library finds the device's ICU only when that library, or one it needs, needs
+    it.
   - Functions with an argument narrower than an int go through a wrapper that extends it (`NARROW` in `native/icu.c`).
-  - Those with variable arguments or a `va_list` are undefined, not passed through.
+  - Those with variable arguments or a `va_list` (`variadic` in `native/icu.c`) are undefined, not passed through.
   - ICU's default locale and time zone are Java's, given at each library load. `u_cleanup` does nothing.
 - Not done: ICU's C++ classes, the NDK's `libicu.so`, Linux, the narrow result of an app's callback. The rest is in
   native.md "The device's ICU".
 - Touches:
   - Upstream files changed:
-    - `native/elfloader.c`: `is_system_lib`, `elf_system_lib`; `native/elfloader.h`: `ELF_SYSTEM_AFTER_APP`
-    - `native/bionic_common.c`: `open_library` gives its handle for those too
+    - `native/elfloader.c`: `is_system_lib`, `elf_system_lib`, `elf_group_needs`; `native/elfloader.h`:
+      `ELF_SYSTEM_AFTER_APP`
+    - `native/bionic_common.c`: `open_library` gives its handle for those too, `symbol` leaves ICU out for an app's handle
     - `native/bionic.c`: `bionic_lookup` asks `icu_lookup` before the census
     - `runtime/src/main/java/dev/apksim/ElfLoader.java`: `nativeSetIcuDefaults`
     - `scripts/build-native.sh`, `scripts/so-imports.py`, `scripts/native-census.py`, `scripts/native-census.tsv`,

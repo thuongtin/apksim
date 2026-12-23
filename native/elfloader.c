@@ -232,6 +232,20 @@ static int local_group(Module *root, Module **group, int max) {
   return n;
 }
 
+int elf_group_needs(Module *root, int system) {
+  pthread_mutex_lock(&load_lock);
+  Module *group[GROUP_MAX];
+  int n = local_group(root, group, GROUP_MAX), found = 0;
+  for (int i = 0; i < n && !found; i++) {
+    for (const uint64_t *e = group[i]->dynamic; e && e[0] != DT_NULL && !found; e += 2) {
+      const char *name = group[i]->strtab + e[1];
+      found = e[0] == DT_NEEDED && elf_system_lib(name) == system && !needed_by(group[i], name);
+    }
+  }
+  pthread_mutex_unlock(&load_lock);
+  return found;
+}
+
 int elf_local_group(Module *root, Module **group, int max) {
   pthread_mutex_lock(&load_lock);
   int n = local_group(root, group, max > GROUP_MAX ? GROUP_MAX : max);
