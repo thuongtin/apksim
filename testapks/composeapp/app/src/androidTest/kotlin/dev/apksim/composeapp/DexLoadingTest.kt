@@ -860,7 +860,7 @@ class DexLoadingTest {
     val out = File(dir, folder).apply { assertTrue(resolve("more").mkdirs()) }
     val files = mapOf("part" to "librunpathpart.so", "user" to "librunpathuser.so", "last" to "librunpathlast.so",
       "needs" to "librunpathneeds.so", "deep" to "more/librunpathdeep.so", "late" to "more/librunpathlate.so",
-      "first" to "elsewhere/librunpathlate.so")
+      "first" to "elsewhere/librunpathlate.so", "renamed" to "librunpathrenamed.so", "asks" to "librunpathasks.so")
     out.resolve("elsewhere").mkdirs()
     val assets = instrumentation.targetContext.assets
     for ((name, file) in files) {
@@ -885,6 +885,12 @@ class DexLoadingTest {
   fun aLibraryFoundByRunpathFindsTheLoadersOthers() {
     assertEquals("opened", 15, runpathSays(runpathNatives("runpath3"), "deep"))
     assertEquals("needed", 115, runpathSays(runpathNatives("runpath4"), "needs"))
+  }
+
+  @Test
+  fun aLibraryIsNeededByItsFilesName() {
+    // librunpathrenamed.so calls itself librunpathother.so.
+    assertEquals(207, runpathSays(runpathNatives("runpath5"), "asks"))
   }
 
   @Test

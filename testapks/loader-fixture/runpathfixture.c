@@ -3,6 +3,7 @@
 // says where they are. librunpathnone.so (NONE) is the same without one, and does not load. The others are for a class
 // loader of the app's (DexLoadingTest): librunpathfirst.so is another librunpathlate.so by the name it gives itself, and
 // librunpathneeds.so finds librunpathdeep.so in "more" by its DT_RUNPATH, which needs librunpathlast.so and has none.
+// librunpathasks.so needs librunpathrenamed.so by its file's name, which is not the one that library gives itself.
 #include <dlfcn.h>
 #include <jni.h>
 
@@ -18,6 +19,11 @@ int runpath_deep(void) { return 10 + runpath_last(); }
 #elif defined(NEEDS)
 int runpath_deep(void);
 int runpath_needs(void) { return 100 + runpath_deep(); }
+#elif defined(RENAMED)
+int runpath_renamed(void) { return 7; }
+#elif defined(ASKS)
+int runpath_renamed(void);
+int runpath_asks(void) { return 200 + runpath_renamed(); }
 #else
 int runpath_part(void);
 

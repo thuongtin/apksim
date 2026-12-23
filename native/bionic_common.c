@@ -361,18 +361,16 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
     char why[400] = "";
     ElfFile asked = *file;
     asked.loaded_only = (flags & A_RTLD_NOLOAD) != 0;
-    asked.dir = caller && file->fd >= 0 ? caller->dir : NULL;
-    if ((m = elf_load_file(caller ? caller->space : 0, name, &asked, why, sizeof why))) return m;
+    if ((m = elf_load_file(caller ? caller->space : 0, name, caller && file->fd >= 0 ? caller->dir : NULL, &asked, why, sizeof why))) return m;
     return DL_FAIL("dlopen failed: %s", why);
   }
   if (caller && caller->space && elf_system_lib(base) != ELF_SYSTEM) {
     char own[1200], why[400] = "";
-    ElfFile near = {.fd = -1, .dir = base == name ? caller->dir : NULL};
     if (base != name) strlcpy(own, name, sizeof own);
     else if ((m = elf_loaded_for(caller->space, base))) return m;
     else if (!elf_in_runpath(caller, base, own, sizeof own)) snprintf(own, sizeof own, "%s/%s", caller->dir, base);
     if (!access(own, F_OK)) {
-      if ((m = elf_load_file(caller->space, own, &near, why, sizeof why))) return m;
+      if ((m = elf_load_for(caller->space, own, base == name ? caller->dir : NULL, why, sizeof why))) return m;
       return DL_FAIL("dlopen failed: %s", why);
     }
   }

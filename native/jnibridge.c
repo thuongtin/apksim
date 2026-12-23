@@ -514,7 +514,7 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_ElfLoader_nativeLoad(JNIEnv *env, jclass
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
   const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
   char err[512] = "";
-  Module *m = space ? elf_load_for((uint64_t)space, path, err, sizeof err) : elf_load(path, err, sizeof err);
+  Module *m = space ? elf_load_for((uint64_t)space, path, NULL, err, sizeof err) : elf_load(path, err, sizeof err);
   (*env)->ReleaseStringUTFChars(env, jpath, path);
   if (!m) {
     (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError"), err);
