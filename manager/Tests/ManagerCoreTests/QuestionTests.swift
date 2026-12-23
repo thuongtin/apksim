@@ -61,7 +61,7 @@ struct QuestionTests {
 
     @Test func aReasonItDoesNotKnowIsShown() throws {
         let all = [try named("i1", "Quay 001"), try named("i2", "Quay 002")]
-        #expect(why(["i1": "i1: [Errno 13] Permission denied: '/x/i1/pid'"], all) == "[Errno 13] Permission denied: '/x/Quay 001/pid'")
+        #expect(why(["i1": "i1: [Errno 13] Permission denied: '/x/i1/pid'"], all) == "[Errno 13] Permission denied: '/x/i1/pid'")
         #expect(why(["i1": " \n"], all) == "Không rõ lý do")
         #expect(why(["i1": "i1 \(didNotQuit)", "i2": "no answer"], all) == "Quay 001: App không tự thoát\nQuay 002: no answer")
     }
@@ -74,6 +74,28 @@ struct QuestionTests {
         #expect(why(same(8), all) == "Quay 1, Quay 2, Quay 3, Quay 4, Quay 5 và 3 instance khác: App không tự thoát")
         let lines = why(Dictionary(uniqueKeysWithValues: all.map { ($0.id, "error \($0.id.dropFirst())") }), all).split(separator: "\n")
         #expect((lines.count, lines.first, lines.last) == (6, "Quay 1: error 1", "và 3 instance khác, vì lý do khác"))
+    }
+
+    @Test func theSameErrorWithEachOnesPathIsOneReason() throws {
+        let all = try (1...8).map { try named("i000\($0)", "Quay \($0)") }
+        func full(_ n: Int) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: all.prefix(n).map { ($0.id, "\($0.id): [Errno 28] No space left on device: '/x/\($0.id)/stopping'") })
+        }
+        let first = "[Errno 28] No space left on device: '/x/i0001/stopping'"
+        #expect(why(full(1), all) == first)
+        #expect(why(full(8), all) == "Quay 1, Quay 2, Quay 3, Quay 4, Quay 5 và 3 instance khác: \(first) (lỗi của Quay 1, các instance kia tương tự)")
+        // Another error stays a reason of its own, and one without a path is everybody's as it is.
+        let mixed = full(2).merging(["i0003": "i0003: [Errno 5] Input/output error", "i0004": "i0004: [Errno 5] Input/output error"]) { $1 }
+        #expect(why(mixed, all) == "Quay 1, Quay 2: \(first) (lỗi của Quay 1, các instance kia tương tự)\nQuay 3, Quay 4: [Errno 5] Input/output error")
+    }
+
+    @Test func thoseWithOneNameAreToldApart() throws {
+        let all = [try named("i6e93b9331c", "Quay"), try named("i0000004444", "Quay"), try named("i0000014444", "Quay"), try named("i5", "Khác")]
+        #expect(Question.force(["i5": ""], in: all).title == "Khác chưa dừng")
+        // Also from one that did stop.
+        #expect(Question.force(["i6e93b9331c": ""], in: all).title == "Quay (id ...331c) chưa dừng")
+        let two = Question.force(["i6e93b9331c": "busy", "i0000004444": "busy"], in: all)
+        #expect((two.title, two.why) == ("2 instance chưa dừng", "Quay (id ...331c), Quay (id ...04444): busy"))
     }
 
     @Test func itSaysWhenNothingIsLeftToDo() throws {

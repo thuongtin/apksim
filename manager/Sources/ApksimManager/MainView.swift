@@ -148,7 +148,6 @@ struct Questions: ViewModifier {
 
     func body(content: Content) -> some View {
         let going = interface.deleting?.going ?? [], replaced = interface.backingUp?.backups ?? []
-        let stuck = interface.forcing?.going ?? []
         content
             .alert(going.count == 1 ? "Xóa \(going[0].name)?" : "Xóa \(going.count) instance?",
                    isPresented: Binding { interface.deleting != nil } set: { if !$0 { interface.deleting = nil } },
@@ -177,7 +176,7 @@ struct Questions: ViewModifier {
             } message: { id in
                 Text("Mọi thứ trong máy ảo này sau lần sao lưu \(Format.ago(store.byID[id]?.backup)) sẽ mất, không hoàn tác được.")
             }
-            .alert(stuck.count == 1 ? "\(stuck[0].name) chưa dừng" : "\(stuck.count) instance chưa dừng",
+            .alert(interface.forcing?.title ?? "",
                    isPresented: Binding { interface.forcing != nil } set: { if !$0 { interface.forcing = nil } },
                    presenting: interface.forcing) { question in
                 Button("Buộc dừng", role: .destructive) {
@@ -205,8 +204,8 @@ struct Questions: ViewModifier {
 }
 
 /// The token search and the filter menus: two ways to edit the same query.
-/// This bar and the two below it set how narrow the list's column gets. With the smallest sidebar and details beside it,
-/// the window's smallest width leaves it 508 points; a bar that needs more pushes both out of the window.
+/// This bar and the two below it set how narrow the list's column gets. The window's smallest width leaves it 500 points
+/// beside the sidebar and the details, and a bar that needs more pushes both out of the window. `ActionBar` needs all 500.
 struct SearchBar: View {
     @Bindable var store: Store
     @Bindable var interface: Interface
@@ -247,10 +246,13 @@ struct SearchBar: View {
                 submit: store.commitTyped)
                 .frame(minWidth: 220, maxWidth: 900)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 2) {
-                    ForEach(Key.allCases, id: \.self) { FilterMenu(store: store, key: $0) }
+                // Apart only where the search keeps the 300 it has in the narrowest window: at 220 it cuts off its only chip.
+                WithRoom(beside: 80) {
+                    HStack(spacing: 2) {
+                        ForEach(Key.allCases, id: \.self) { FilterMenu(store: store, key: $0) }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
                 AllFilters(store: store)
             }
             .layoutPriority(1)
@@ -273,6 +275,20 @@ struct SearchBar: View {
     private func save() {
         guard !name.isEmpty else { return }
         store.saveFilter(named: name)
+    }
+}
+
+/// One view at its own size, for which `ViewThatFits` has to find this much more.
+struct WithRoom: Layout {
+    let beside: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(.unspecified)
+        return CGSize(width: size.width + (proposal.width == nil ? beside : 0), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: .unspecified)
     }
 }
 

@@ -7,8 +7,9 @@
   - Opening goes through a queue, with limits on how many start at once, run, and leave how much memory to the Mac.
   - "Buộc dừng" ends only the instances its box named that still have not stopped. One that gets stuck while a box is
     open is asked about after it.
-  - That box is in Vietnamese and calls instances by name, up to five for each reason and then a number. A reason it does
-    not know is shown as it came.
+  - That box is in Vietnamese and calls instances by name, up to five for each reason and then a number. A name that
+    two instances have gets the end of the id. A reason it does not know is shown as it came, and one that differs only by
+    each instance's id is one reason, shown as the first one's.
   - At every width the window allows (from 1100), the sidebar, the list and the details are whole: the bars of the list
     give way, and the window does not get a larger minimum.
   - A change under `manager/` alone starts no `startup-gate`, and `manager.yml` tests it.
