@@ -8,9 +8,9 @@ set -euo pipefail
 [[ "$(uname -s)" == Darwin ]] || { echo "check-no-network: macOS only, skipped"; exit 0; }
 cd "$(dirname "$0")/.."
 T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
-SERVERS=""
-B="$(mktemp -d /private/tmp/com.google.chrome.for.testing.XXXXXX)"  # as a browser names its own (short: a socket's path)
+SERVERS="" B=""
 trap '{ kill $SERVERS; wait; } 2>/dev/null || true; rm -rf "$T" "$B"' EXIT
+B="$(mktemp -d /private/tmp/com.google.chrome.for.testing.XXXXXX)"  # as a browser names its own (short: a socket's path)
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=1; }

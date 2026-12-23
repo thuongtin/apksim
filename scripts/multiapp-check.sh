@@ -45,10 +45,10 @@ if [[ "${1:-}" == --parse-check ]]; then
 fi
 
 APK="${1:-$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk}"
-OUT="${2:-}"; [[ -n "$OUT" ]] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/multiapp-check.XXXXXX")"  # temp: stays, the last line names it
-OUT="$(mkdir -p "$OUT" && cd "$OUT" && pwd)"
 [[ "$(uname)" == Darwin ]] || { echo "multiapp-check: Mac only" >&2; exit 2; }
 [[ -x "$ROOT/work/runtime/apksim-shell" ]] || { echo "multiapp-check: run scripts/build-native.sh" >&2; exit 2; }
+OUT="${2:-}"; [[ -n "$OUT" ]] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/multiapp-check.XXXXXX")"  # temp: stays, the last line names it
+OUT="$(mkdir -p "$OUT" && cd "$OUT" && pwd)"
 PEER="${3:-$ROOT/testapks/composeapp/peer/build/outputs/apk/debug/peer-debug.apk}"
 [[ -f "$PEER" ]] || PEER=""
 APP=app-debug
@@ -56,13 +56,12 @@ LOG="$OUT/shell.log"
 # --weather off: the check needs no network (its weather line is set below).
 "$ROOT/apksim" os --control auto --weather off "$APK" "$APK" ${PEER:+"$PEER"} > "$LOG" 2>&1 &
 SHELL_PID=$!
-PORT="" P1="" P2=""
+PORT="" P1="" P2="" passed=""
 fail() {
   echo "multiapp-check: FAIL $1" >&2
   echo "== shell log" >&2; tail -20 "$LOG" >&2
   dir="$(sed -n 's/.*shell logs in //p' "$LOG" | head -1)"
   for f in "$dir"/*.log; do [[ -f "$f" ]] && { echo "== $f" >&2; tail -15 "$f" >&2; }; done
-  echo "multiapp-check: logs and screenshots in $OUT" >&2
   exit 1
 }
 cleanup() {
@@ -72,6 +71,7 @@ cleanup() {
   kill "$SHELL_PID" 2>/dev/null || true
   # An app the shell did not end (a failed run) is quit through its own port.
   for p in $P1 $P2; do python3 "$ROOT/scripts/drive.py" "$p" quit >/dev/null 2>&1 || true; done
+  [[ -n "$passed" ]] || echo "multiapp-check: did not pass, logs and screenshots in $OUT" >&2
 }
 trap cleanup EXIT
 ok() { echo "multiapp-check: ok $1"; }
@@ -482,3 +482,4 @@ until gone; do
 done
 ok "SIGTERM while an app starts ends that app too"
 echo "multiapp-check: passed (screenshots in $OUT)"
+passed=1

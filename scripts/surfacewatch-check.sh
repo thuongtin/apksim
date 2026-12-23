@@ -15,8 +15,10 @@ clang -O2 -fobjc-arc -Wall -framework Foundation -framework IOSurface -lbsm -o "
   "$ROOT/scripts/surfacewatch-check.m" "$ROOT/native/surfaceclient.m"
 LOG="$(mktemp "${TMPDIR:-/tmp}/surfacewatch-check.XXXXXX")"
 "$ROOT/apksim" --headless --control "$PORT" "$APK" > "$LOG" 2>&1 &
-# The instance's log is kept when the check fails, and named.
-trap 'rc=$?; python3 "$ROOT/scripts/drive.py" "$PORT" quit >/dev/null 2>&1 || true; if [[ $rc == 0 ]]; then rm -f "$LOG"; else echo "instance log: $LOG" >&2; fi' EXIT
+# The instance's log goes when the check passed. In any other end it is kept, and named: not by $?, which can be 0 here
+# after a signal.
+passed=""
+trap 'python3 "$ROOT/scripts/drive.py" "$PORT" quit >/dev/null 2>&1 || true; if [[ -n "$passed" ]]; then rm -f "$LOG"; else echo "instance log: $LOG" >&2; fi' EXIT
 for _ in $(seq 1 240); do
   grep -q "first-frame" "$LOG" && break
   grep -qE "Address already in use|fatal error" "$LOG" && { cat "$LOG" >&2; exit 1; }
@@ -24,3 +26,4 @@ for _ in $(seq 1 240); do
 done
 grep -q "first-frame" "$LOG" || { echo "surfacewatch-check: no first frame in 60 s" >&2; tail -20 "$LOG" >&2; exit 1; }
 "$BIN" "$PORT"
+passed=1
