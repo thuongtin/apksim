@@ -443,7 +443,10 @@ def stand_in(tmp):
     (data / g).mkdir()
     (data / g / ".lock").symlink_to(tmp / "planted")
     (data / g / "link").symlink_to(outside)
-    check("nor links inside it", t.run("delete", g, "--yes").returncode == 0 and (outside / "keep").exists() and not (tmp / "planted").exists()
+    (data / g / "read-only").mkdir()
+    (data / g / "read-only" / "link").symlink_to(outside)
+    (data / g / "read-only").chmod(0o500)
+    check("nor links inside it, also from a read-only folder,", t.run("delete", g, "--yes").returncode == 0 and (outside / "keep").exists() and not (tmp / "planted").exists()
           and not (data / g).exists())
     good = (home / h / "instance.json").read_text()
     for what, change in (("another's id", {"id": a}), ("another's slot", {"slot": b}), ("a path for a slot", {"slot": "../../.."}),

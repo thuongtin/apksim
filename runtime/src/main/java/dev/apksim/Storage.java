@@ -4,14 +4,20 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.FileVisitResult;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -85,6 +91,29 @@ final class Storage {
   }
 
   static void deleteTree(Path dir) {
+    removeTree(dir);
+    if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
+    try {
+      openFolders(dir);
+    } catch (IOException | RuntimeException e) {
+      return;  // best effort, as below
+    }
+    removeTree(dir);
+  }
+
+  /**
+   * Gives a folder and those in it back to their owner. An app may take its own right to write in a folder, or to read
+   * it, and then nothing in it can be deleted. On a device that stops nobody: installd clears an app's data as root.
+   */
+  private static void openFolders(Path dir) throws IOException {
+    Set<PosixFilePermission> rights = Files.getPosixFilePermissions(dir, LinkOption.NOFOLLOW_LINKS);
+    if (rights.addAll(PosixFilePermissions.fromString("rwx------"))) Files.setPosixFilePermissions(dir, rights);
+    try (DirectoryStream<Path> in = Files.newDirectoryStream(dir)) {
+      for (Path p : in) if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) openFolders(p);
+    }
+  }
+
+  private static void removeTree(Path dir) {
     // Walking does not follow symlinks, so the link to the persistent data dir is removed, not its target. Files that
     // vanish mid-walk (another sweeper, a reaped process finishing its own cleanup) are not errors.
     try {
@@ -137,6 +166,16 @@ final class Storage {
 
   /** Empties a data directory this instance holds (Storage.dataDir), keeping its lock. */
   static void clearDataDir(Path dir) throws IOException {
+    try {
+      empty(dir);
+    } catch (AccessDeniedException | UncheckedIOException e) {
+      if (e instanceof UncheckedIOException u && !(u.getCause() instanceof AccessDeniedException)) throw u.getCause();
+      openFolders(dir);
+      empty(dir);
+    }
+  }
+
+  private static void empty(Path dir) throws IOException {
     // Not deleteTree's best effort: a launch that asked for fresh data must not go on with some of the old.
     List<Path> paths;
     try (Stream<Path> all = Files.walk(dir)) {

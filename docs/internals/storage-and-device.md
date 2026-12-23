@@ -6,6 +6,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 ## Code notes
 - `Storage`: per-PID scratch under `work/tmp` (swept on next launch) and persistent app data under
   `work/cache/data/<pkg>/default` (or `instance-N` when several run); `--fresh` empties the slot it takes first.
+  Folders the app made read-only go too: nothing can be deleted from one, so whatever deletes an app's data gives it back to
+  its owner first (`Storage.openFolders`, `SlotPack.clear`, `ctl.py` `remove_tree`). On a device `installd` does it as root.
+  Facebook Lite keeps `lib-compressed` read-only, and its second `--fresh` launch ended with 10. Checked by
+  `scripts/check-clear-data.sh`. Not done: serve leaves a folder nobody may read, which gives it no handle to work through.
   `--data-slots NAME` takes the first free of NAME-0, NAME-1... instead; `--data-slot NAME` (`Storage.namedSlot`) that slot and
   no other, for a caller that keeps an instance of its own: when a running instance holds it (its `.lock`), the launch ends with
   12 before the app starts and before `--fresh`, rather than run on another slot's data. The launcher checks the name (lower-case

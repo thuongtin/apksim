@@ -81,6 +81,7 @@ CHECKS = [
     ("Exit statuses of training", ["scripts/check-train-status.sh"]),
     ("Saved launch options", ["scripts/check-launch-config.sh"]),
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
+    ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("apksim instance", [sys.executable, "-B", "scripts/instance-check.py"]),
     ("Android emulator instances", [sys.executable, "-B", "scripts/android-emulator-check.py"]),
     ("visual-diff.py check", [sys.executable, "scripts/visual-diff-check.py"]),

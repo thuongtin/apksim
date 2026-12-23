@@ -998,7 +998,7 @@ def delete(iid):
         # The data first: cut short, the instance is still listed and can be deleted again.
         for p in (slot, slot.with_name(slot.name + ".device"), kept):
             if p.is_dir():
-                shutil.rmtree(p)
+                ctl.remove_tree(p)
         for p in (slot, kept):
             try:
                 p.parent.rmdir()  # the package's folder, when this was its last slot

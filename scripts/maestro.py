@@ -17,6 +17,7 @@ try:
     import grpc
 except ImportError:
     grpc = None  # said with whatever else is missing, below
+import ctl
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = "127.0.0.1"
@@ -141,7 +142,7 @@ class Device(grpc.GenericRpcHandler if grpc else object):
             if path.resolve() != path:
                 raise RuntimeError("Refusing to clear linked app data")
             if path.exists():
-                shutil.rmtree(path)
+                ctl.remove_tree(path)
 
     async def open(self, service):
         # Keep lifecycle commands outside the app. Never delete files underneath a live SQLite connection.

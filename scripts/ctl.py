@@ -80,6 +80,23 @@ def slot_names(pkg_dir):
     return sorted(s for s in os.listdir(pkg_dir) if not s.endswith(".device"))
 
 
+def remove_tree(path):
+    """Deletes a folder of an app's data, with the folders in it the app made read-only: nothing can be deleted from one,
+    and on a device that stops nobody, because installd clears an app's data as root."""
+    try:
+        return shutil.rmtree(path)
+    except PermissionError:
+        pass
+    # No link is followed, also not one put there since: where the system cannot promise that, islink has to do.
+    how = {"follow_symlinks": False} if os.chmod in os.supports_follow_symlinks else {}
+    os.chmod(path, 0o700, **how)
+    for folder, names, _ in os.walk(path):  # a folder's own are listed only after its turn here
+        for p in (os.path.join(folder, n) for n in names):
+            if not os.path.islink(p):
+                os.chmod(p, 0o700, **how)
+    shutil.rmtree(path)
+
+
 def data_command(argv):
     if argv[0] == "apps":
         for pkg in sorted(os.listdir(DATA)) if os.path.isdir(DATA) else []:
@@ -101,7 +118,7 @@ def data_command(argv):
     if busy:
         print(f"in use by a running instance: {', '.join(busy)}; quit it first", file=sys.stderr)
         return 1
-    shutil.rmtree(pkg_dir)
+    remove_tree(pkg_dir)
     shutil.rmtree(os.path.join(STATE, "browser", argv[1]), ignore_errors=True)  # its browsers' cookies (docs/internals/browser.md)
     print(f"erased {pkg_dir}")
     return 0

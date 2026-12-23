@@ -13,6 +13,9 @@ import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.Comparator;
@@ -316,7 +319,8 @@ public final class SlotPack {
    * entry removed relative to its folder's handle (unlinkat, SecureDirectoryStream). The agent runs outside any
    * sandbox, and a process an APK left running may still write in what is deleted: by path, a folder swapped for a
    * link between the walk and a delete led that delete outside (a file of the visitor's). Now a swap can only make it
-   * delete the link. A link where the folder itself was is removed alone. Best effort, logged.
+   * delete the link. A link where the folder itself was is removed alone. A folder the app made read-only is made its
+   * owner's again, through its handle too. Best effort, logged.
    */
   static void deleteTree(Path dir) {
     try {
@@ -361,6 +365,7 @@ public final class SlotPack {
   /** Empties `parent`'s folder `name` through handles; passes until it is empty (a listing may miss what a delete moved). */
   private static void clear(SecureDirectoryStream<Path> parent, Path name, java.util.Set<String> keep, int depth) throws IOException {
     if (depth > 256) throw new IOException("folders nested too deep to remove");
+    boolean opened = false;
     for (int pass = 0; pass < 1000; pass++) {
       List<Path> names = new ArrayList<>();
       try (SecureDirectoryStream<Path> d = parent.newDirectoryStream(name, LinkOption.NOFOLLOW_LINKS)) {
@@ -386,6 +391,14 @@ public final class SlotPack {
             }
           } catch (java.nio.file.NoSuchFileException e) {
             // gone meanwhile
+          } catch (java.nio.file.AccessDeniedException e) {
+            if (opened) throw e;
+            opened = true;
+            PosixFileAttributeView own = d.getFileAttributeView(PosixFileAttributeView.class);
+            java.util.Set<PosixFilePermission> rights = own.readAttributes().permissions();
+            rights.addAll(PosixFilePermissions.fromString("rwx------"));
+            own.setPermissions(rights);
+            break;  // and again from the start
           } catch (java.nio.file.FileSystemException e) {
             if (!at.isDirectory()) throw e;
             d.deleteFile(n);  // swapped for a link since it was looked at: the link goes
