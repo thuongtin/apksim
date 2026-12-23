@@ -4,7 +4,8 @@
 # with sockets in a temporary folder, a space in its path; the processes are this script's own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-TOP="$(cd "$(mktemp -d)" && pwd -P)" T="$TOP/a folder"
+TOP="$(mktemp -d)"; TOP="$(cd "$TOP" && pwd -P)"
+T="$TOP/a folder"
 PIDS=""
 trap '{ kill $PIDS; wait; } 2>/dev/null || true; rm -rf "$TOP"' EXIT
 fails=0
