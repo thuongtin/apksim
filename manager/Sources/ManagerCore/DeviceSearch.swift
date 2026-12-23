@@ -70,7 +70,7 @@ public enum DeviceSearchError: Error, Hashable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unsupported: "Bản apksim này chưa có danh mục máy thật"
-        case .refused(let why): why
+        case .refused(let why): CoreWords.said(why)
         }
     }
 }

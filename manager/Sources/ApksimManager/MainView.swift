@@ -141,40 +141,42 @@ struct ProblemBar: View {
     }
 }
 
-/// What is asked before it is done: deleting, replacing a backup, and ending what does not stop by itself.
+/// What is asked before it is done: deleting, replacing a backup, and ending what does not stop by itself. And what did not
+/// work after it: a notice is gone after five seconds and has room for one line.
 struct Questions: ViewModifier {
     let store: Store
     let interface: Interface
 
     func body(content: Content) -> some View {
-        let going = interface.deleting?.going ?? [], replaced = interface.backingUp?.backups ?? []
         content
-            .alert(going.count == 1 ? "Xóa \(going[0].name)?" : "Xóa \(going.count) instance?",
+            .alert(interface.deleting?.title ?? "",
                    isPresented: Binding { interface.deleting != nil } set: { if !$0 { interface.deleting = nil } },
                    presenting: interface.deleting) { question in
                 Button("Xóa", role: .destructive) { confirm(question.toDelete(in: store.library.instances), of: question, store.delete) }
                 Button("Hủy", role: .cancel) {}
             } message: { question in
                 let saved = question.backups.count
-                Text("Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
+                Text((question.going.count > 1 ? question.names + "\n\n" : "") + "Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
                     + (saved == 0 ? "" : question.going.count == 1 ? " Bản sao lưu của nó cũng bị xóa." : " Bản sao lưu của \(saved) máy ảo Android trong số đó cũng bị xóa.")
                     + (question.left > 0 ? " \(question.left) instance đang mở hoặc không đọc được sẽ giữ nguyên." : ""))
             }
-            .alert(replaced.count == 1 ? "Thay bản sao lưu của \(replaced[0].name)?" : "Thay \(replaced.count) bản sao lưu?",
+            .alert(interface.backingUp?.title ?? "",
                    isPresented: Binding { interface.backingUp != nil } set: { if !$0 { interface.backingUp = nil } },
                    presenting: interface.backingUp) { question in
                 Button("Sao lưu", role: .destructive) { confirm(question.toBackUp(in: store.library.instances), of: question, store.backUp) }
                 Button("Hủy", role: .cancel) {}
             } message: { question in
-                Text(Format.replaced(question.backups, of: question.going.count))
+                Text(Format.replaced(question))
             }
-            .alert("Khôi phục \(interface.restoring.flatMap { store.byID[$0]?.name } ?? "") từ bản sao lưu?",
+            .alert(interface.restoring?.title ?? "",
                    isPresented: Binding { interface.restoring != nil } set: { if !$0 { interface.restoring = nil } },
-                   presenting: interface.restoring) { id in
-                Button("Khôi phục", role: .destructive) { store.restore(id) }
+                   presenting: interface.restoring) { question in
+                Button("Khôi phục", role: .destructive) {
+                    confirm(question.toRestore(in: store.library.instances), of: question) { $0.forEach(store.restore) }
+                }
                 Button("Hủy", role: .cancel) {}
-            } message: { id in
-                Text("Mọi thứ trong máy ảo này sau lần sao lưu \(Format.ago(store.byID[id]?.backup)) sẽ mất, không hoàn tác được.")
+            } message: { question in
+                Text("Mọi thứ trong máy ảo này sau lần sao lưu \(Format.ago(question.going.first?.backup)) sẽ mất, không hoàn tác được.")
             }
             .alert(interface.forcing?.title ?? "",
                    isPresented: Binding { interface.forcing != nil } set: { if !$0 { interface.forcing = nil } },
@@ -188,13 +190,20 @@ struct Questions: ViewModifier {
             } message: { question in
                 Text(question.why + "\n\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
             }
-            // One that gets stuck while a box is open is asked about after it. The pause lets that box go away and its
-            // button do its work first, and keeps a second click from answering the next one.
-            .task(id: interface.isAsking ? [] : store.stuck.keys.sorted()) {
+            .alert(interface.telling?.title ?? "",
+                   isPresented: Binding { interface.telling != nil } set: { if !$0 { interface.telling = nil } },
+                   presenting: interface.telling) { _ in
+                Button("Đóng") {}.keyboardShortcut(.defaultAction)
+            } message: { failure in
+                Text(failure.why)
+            }
+            // One that gets stuck, or fails, while a box is open is asked or told about after it. The pause lets that box go
+            // away and its button do its work first, and keeps a second click from answering the next one.
+            .task(id: interface.isAsking ? [] : store.stuck.keys.sorted() + store.failures.map(\.title)) {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled, !interface.isAsking else { return }
                 let question = Question.force(store.stuck, in: store.library.instances)
-                if !question.going.isEmpty { interface.forcing = question }
+                if question.going.isEmpty { interface.telling = store.nextFailure() } else { interface.forcing = question }
             }
     }
 

@@ -67,7 +67,7 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
             details = try Details(from: decoder)
         } catch {
             // One row this app cannot read is shown as such. It must not take the others of its snapshot with it.
-            (state, self.error) = ("broken", "\(error)")
+            (state, self.error) = ("broken", CoreWords.unread(error))
         }
     }
 

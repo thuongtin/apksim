@@ -75,7 +75,7 @@ struct StatusBlock: View {
     }
 
     private func why(_ i: Instance) -> String {
-        if let fault = i.fault { return [fault.explanation, fault.detail].compactMap { $0 }.joined(separator: " ") }
+        if let fault = i.fault { return [fault.explanation, fault.detail.map { CoreWords.said($0, of: i.id) }].compactMap { $0 }.joined(separator: " ") }
         if i.blocked && !i.state.isOpen {
             return "apksim chưa hỗ trợ proxy. Instance này không được mở bằng mạng trực tiếp của Mac."
         }
@@ -277,7 +277,7 @@ private struct BackupTab: View {
                 Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
                 HStack {
                     Button("Sao lưu") { interface.backUp([i.id], store) }.disabled(!i.canBackUp)
-                    Button("Khôi phục...") { interface.restoring = i.id }.disabled(!i.canRestore)
+                    Button("Khôi phục...") { interface.restore(i.id, store) }.disabled(!i.canRestore)
                 }
                 Text(i.state.isOpen ? "Dừng máy ảo trước khi sao lưu hoặc khôi phục."
                      : "Mỗi máy giữ một bản sao lưu, bản mới thay bản cũ. Chỉ khôi phục được vào chính máy ảo này.")

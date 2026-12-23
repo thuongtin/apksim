@@ -40,6 +40,8 @@ final class Store {
     /// Instances that would not stop, with why. The window offers to end them by force, and each stays here until it has
     /// been asked about or stops.
     private(set) var stuck: [String: String] = [:]
+    /// What did not work and is still to be told, oldest first. A notice goes away by itself and is too short for the reason.
+    private(set) var failures: [Failure] = []
     /// Bumped to put the insertion point in the search field.
     var focusSearch = 0
     @ObservationIgnored weak var undo: UndoManager?
@@ -56,6 +58,9 @@ final class Store {
     @ObservationIgnored private var refusals: [String: Refusal] = [:]
     @ObservationIgnored private var pending: [String: Labels] = [:]
     @ObservationIgnored private var saving: Set<String> = []
+    /// Of the edits being saved now: every instance in them, and why some were refused. They are told about together.
+    @ObservationIgnored private var edited: Set<String> = []
+    @ObservationIgnored private var unsaved: [String: String] = [:]
     @ObservationIgnored private var stopAfterStart: Set<String> = []
     /// Waiting in the queue to be opened without a window.
     @ObservationIgnored private var startHidden: Set<String> = []
@@ -82,15 +87,18 @@ final class Store {
     @ObservationIgnored private(set) lazy var browser = DeviceBrowser(self)
     /// Requests in a row for names and icons that failed as a whole.
     @ObservationIgnored private var unanswered = 0
+    @ObservationIgnored private let settings: UserDefaults
 
-    init(_ backend: Backend?) {
-        sort = Self.load("sort") ?? ListOrder()
-        savedFilters = Self.load("savedFilters") ?? (Options.demo ? [
+    init(_ backend: Backend?, _ settings: UserDefaults = Options.defaults) {
+        func load<T: Decodable>(_ key: String) -> T? { settings.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+        self.settings = settings
+        sort = load("sort") ?? ListOrder()
+        savedFilters = load("savedFilters") ?? (Options.demo ? [
             SavedFilter(name: "Galaxy đang lỗi", query: Query("device:Galaxy state:Lỗi")),
         ] : [])
-        categories = Self.load("categories") ?? (Options.demo ? SampleData.categories : [])
-        apks = Self.load("apks") ?? []
-        devices = Self.load("devices") ?? [:]
+        categories = load("categories") ?? (Options.demo ? SampleData.categories : [])
+        apks = load("apks") ?? []
+        devices = load("devices") ?? [:]
         queue.limits.reserveMB = min(queue.limits.reserveMB, Memory.totalMB / 6)
         rebuild(Set())
         connect(backend)
@@ -118,7 +126,7 @@ final class Store {
     private func hear(_ heard: Heard) {
         switch heard {
         case .lost(let why):
-            problem = "Mất kết nối với apksim, đang thử lại: \(why)"
+            problem = "Mất kết nối với apksim, đang thử lại: \(CoreWords.said(why))"
         case .unreadable(let why):
             problem = "Có tin từ apksim không đọc được, trạng thái có thể đã cũ: \(why)"
         case .event(.snapshot(let rows)):
@@ -399,6 +407,7 @@ final class Store {
 
     /// One `set` at a time for an instance, and another when it was edited again meanwhile.
     private func savePending(_ id: String) {
+        edited.insert(id)
         guard let backend, saving.insert(id).inserted else { return }
         Task {
             while let labels = pending[id] {
@@ -408,11 +417,14 @@ final class Store {
                     if truth[id] != nil { take([row]) }
                 } catch {
                     pending[id] = nil
+                    unsaved[id] = error.localizedDescription
                     rebuild([id])
-                    say("Không lưu được \(truth[id]?.name ?? id): \(error.localizedDescription)")
                 }
             }
             saving.remove(id)
+            guard saving.isEmpty else { return }
+            tell("Không lưu được thay đổi của", unsaved, of: edited.count, library.instances)
+            (unsaved, edited) = ([:], [])
         }
     }
 
@@ -535,38 +547,49 @@ final class Store {
     private func copy(_ ids: [String], _ now: String, _ done: String, _ failed: String,
                       _ run: @escaping @MainActor (Backend, [String]) async throws -> [Outcome]) {
         guard let backend, !ids.isEmpty else { return }
+        let all = library.instances
         say("\(now) \(ids.count) máy ảo Android")
         Task {
-            var why: String?
-            do {
-                why = try await run(backend, ids).first { !$0.ok }.map { $0.error ?? $0.id }
-            } catch {
-                why = error.localizedDescription
-            }
+            let refused = await whyRefused(ids) { try await run(backend, ids) }
             await reload(ids)
-            say(why.map { "\(failed): \($0)" } ?? "\(done) \(ids.count) máy ảo Android")
+            say(refused.count == ids.count ? "" : "\(done) \(ids.count - refused.count) máy ảo Android")
+            tell(failed, refused, of: ids.count, all)
         }
     }
+
+    /// Why a command for all of these did not do it for some, by id. One it says nothing of was not done.
+    private func whyRefused(_ ids: [String], _ run: () async throws -> [Outcome]) async -> [String: String] {
+        do {
+            var refused = Dictionary(uniqueKeysWithValues: ids.map { ($0, "") })
+            for outcome in try await run() where refused[outcome.id] != nil { refused[outcome.id] = outcome.ok ? nil : outcome.error ?? "" }
+            return refused
+        } catch {
+            return Dictionary(uniqueKeysWithValues: ids.map { ($0, error.localizedDescription) })
+        }
+    }
+
+    /// `all`: the instances as they were called when it was asked for.
+    private func tell(_ verb: String, _ refused: [String: String], of count: Int, _ all: [Instance]) {
+        if !refused.isEmpty { failures.append(Failure(verb, refused, of: count, in: all)) }
+    }
+
+    /// The oldest that is still to be told, for the box that tells it.
+    func nextFailure() -> Failure? { failures.isEmpty ? nil : failures.removeFirst() }
 
     /// The caller has asked first. Open ones are left alone, here and by apksim.
     func delete(_ ids: Set<String>) {
         let ids = library.instances.filter { ids.contains($0.id) && $0.canDelete }.map(\.id)
         guard let backend, !ids.isEmpty else { return }
+        let all = library.instances
         for id in ids { busy[id] = .stopping }
         say("Đang xóa \(ids.count) instance")
         rebuild(Set())
         Task {
-            var failed: [String] = []
-            do {
-                for outcome in try await backend.delete(ids) {
-                    if outcome.ok { forget(outcome.id) } else { failed.append(outcome.error ?? outcome.id) }
-                }
-            } catch {
-                failed = [error.localizedDescription]
-            }
-            for id in ids { busy[id] = nil }
-            await reload(ids.filter { truth[$0] != nil })
-            say(failed.isEmpty ? "Đã xóa \(ids.count) instance" : "Không xóa được: \(failed[0])")
+            let refused = await whyRefused(ids) { try await backend.delete(ids) }
+            for id in ids where refused[id] == nil { forget(id) }
+            await reload(ids.filter { refused[$0] != nil })
+            say(refused.count == ids.count ? "" : "Đã xóa \(ids.count - refused.count) instance")
+            tell("Không xóa được", refused, of: ids.count, all)
         }
     }
 
@@ -644,16 +667,9 @@ final class Store {
         rebuild(Set())
         guard !now.isEmpty else { return }
         Task { [now] in
-            var failed: [String: String] = [:]
-            do {
-                for outcome in try await backend.stop(now, force: force) where !outcome.ok {
-                    failed[outcome.id] = outcome.error ?? ""
-                }
-            } catch {
-                for id in now { failed[id] = error.localizedDescription }
-            }
+            let refused = await whyRefused(now) { try await backend.stop(now, force: force) }
             await reload(now)
-            for (id, why) in failed where truth[id]?.state.isOpen == true { stuck[id] = why }
+            for (id, why) in refused where truth[id]?.state.isOpen == true { stuck[id] = why }
         }
     }
 
@@ -709,11 +725,7 @@ final class Store {
 
     // MARK: Remembered between launches
 
-    private static func load<T: Decodable>(_ key: String) -> T? {
-        Options.defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }
-    }
-
     private func save(_ value: some Encodable, _ key: String) {
-        Options.defaults.set(try? JSONEncoder().encode(value), forKey: key)
+        settings.set(try? JSONEncoder().encode(value), forKey: key)
     }
 }

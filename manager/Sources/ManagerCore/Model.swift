@@ -35,7 +35,7 @@ public struct AppInfo: Identifiable, Hashable, Codable, Sendable {
     /// The same app, called and shown as its APK says.
     public func described(by file: AppFile, icon: String?) -> AppInfo {
         var app = self
-        app.problem = file.error
+        app.problem = file.error.map { CoreWords.said($0) }
         guard file.error == nil else { return app }
         let label = file.label?.label(Labels.longestName) ?? ""
         if !label.isEmpty { (app.name, app.alias) = (label, name) }

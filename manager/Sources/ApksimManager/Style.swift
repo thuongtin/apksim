@@ -89,8 +89,9 @@ extension RunState {
     }
 
     /// Which backups go: the five oldest with their dates, the others as a number.
-    static func replaced(_ list: [Instance], of all: Int) -> String {
-        let named = list.sorted { $0.backup! < $1.backup! }.prefix(5).map { "\($0.name): \(date($0.backup!))" }
+    static func replaced(_ question: Question) -> String {
+        let list = question.backups, all = question.going.count
+        let named = list.sorted { $0.backup! < $1.backup! }.prefix(5).map { "\(question.name($0)): \(date($0.backup!))" }
         return "Mỗi máy ảo chỉ giữ một bản sao lưu. Bản đang có sẽ bị thay, không lấy lại được:\n"
             + named.joined(separator: "\n") + (list.count > 5 ? "\nvà \(list.count - 5) bản khác" : "")
             + (all > list.count ? "\n\(all - list.count) máy còn lại chưa có bản sao lưu nào." : "")

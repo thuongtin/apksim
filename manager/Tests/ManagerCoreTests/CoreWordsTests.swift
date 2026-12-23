@@ -1,0 +1,83 @@
+import Foundation
+import Testing
+@testable import ManagerCore
+
+struct CoreWordsTests {
+    private func said(_ text: String, of id: String? = nil) -> String { CoreWords.said(text, of: id) }
+
+    @Test func whatApksimSaysIsShownInVietnamese() {
+        for (theirs, ours) in [
+            ("name is empty", "Tên trống"),
+            ("tag is longer than 40 characters", "Tag dài quá 40 ký tự"),
+            ("i6e93b9331c is open: stop it first", "i6e93b9331c: Đang mở, hãy dừng trước"),
+            ("i6e93b9331c: its APK is gone: /x/a b.apk", "i6e93b9331c: File APK không còn ở chỗ cũ: /x/a b.apk"),
+            ("i6e93b9331c: its APK is another app now: dev.a, not dev.b", "i6e93b9331c: File APK giờ là app khác: dev.a, không phải dev.b"),
+            ("its virtual device is missing or damaged: restore its backup", "Máy ảo bị thiếu hoặc hỏng, hãy khôi phục từ bản sao lưu"),
+            ("its virtual device is missing or damaged", "Máy ảo bị thiếu hoặc hỏng"),
+            ("its backup is damaged: the virtual device stays as it is", "Bản sao lưu bị hỏng, máy ảo được giữ nguyên"),
+            ("this Mac has no Android SDK with the emulator and platform-tools (looked in /a, /b): install them with Android Studio",
+             "Mac này chưa có Android SDK kèm emulator và platform-tools (đã tìm ở /a, /b)"),
+            ("not copied: cp: /x/avd: No space left on device", "Không chép được: cp: /x/avd: No space left on device"),
+            ("no device is called nokia: apksim devices search nokia", "Không có máy nào tên nokia"),
+        ] { #expect(said(theirs) == ours) }
+    }
+
+    @Test func aSentenceInsideAnotherIsToo() {
+        #expect(said("instance 3 of 9: cannot read the APK /x/a.zip: no APKs in it")
+            == "Instance thứ 3 trong 9: Không đọc được APK /x/a.zip: Bên trong không có APK nào")
+        #expect(said("i6e93b9331c: not all deleted: [Errno 13] Permission denied: '/x/i6e93b9331c'", of: "i6e93b9331c")
+            == "Chưa xóa hết: Không có quyền truy cập: '/x/i6e93b9331c'")
+        #expect(said("apksim instance create: cannot save: [Errno 28] No space left on device")
+            == "Không lưu được: Hết chỗ trên ổ đĩa")
+    }
+
+    @Test func whatIsNotKnownIsShownAsItCame() {
+        for text in ["boom", "[Errno 5] Input/output error", "Máy chủ bận", "java.lang.IllegalStateException: name is empty now"] {
+            #expect(said(text) == text)
+        }
+        #expect(said("i1: boom", of: "i1") == "boom")
+        #expect(said(" \n") == "Không rõ lý do")
+        #expect(said("null") == "Không rõ lý do")
+    }
+
+    /// The sentences are found in the scripts by their words, so one that is new or changed there fails here until it is
+    /// said in Vietnamese too.
+    @Test func everySentenceOfTheScriptsIsKnown() throws {
+        var root = URL(filePath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        // Two for a caller of the command, which this app cannot bring about, and two that end in something else than a
+        // string: the first is checked above, the second in QuestionTests.
+        let others = ["an instance is described by a JSON object", "stdin is not JSON: 7",
+                      "this Mac has no Android SDK with the emulator and platform-tools (looked in ", "is still open: "]
+        var count = 0
+        for (file, kinds) in [("instance.py", "Refused"), ("android_emulator.py", "Unusable|NotInstalled"), ("apk_info.py", "Unreadable")] {
+            let script = try String(contentsOf: root.appending(path: "scripts/\(file)"), encoding: .utf8)
+            // The strings from the start of the call, whole: one sentence can be several, one after another.
+            let call = try Regex("(?:\(kinds))\\(((?:\\s*f?\"(?:[^\"\\\\]|\\\\.)*\")+)")
+            for match in script.matches(of: call) {
+                let text = String(match.output[1].substring ?? "").matches(of: #/"((?:[^"\\]|\\.)*)"/#).map { String($0.1) }.joined()
+                    .replacing("\\\"", with: "\"").replacing(#/^\{(?:iid|m\['id'\])\}:? /#, with: "")
+                    .replacing(#/\{[^{}]*!r\}/#, with: "'7'").replacing(#/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/#, with: "7")
+                // Not one that only hands on what another function said.
+                guard text.contains(#/[a-z]{2}/#), !others.contains(text) else { continue }
+                count += 1
+                #expect(said(text) != text, "\(file): \(text)")
+            }
+        }
+        #expect(count > 70)
+    }
+
+    @Test func aMessageThatCannotBeReadIsSaidShortly() throws {
+        func error(_ json: String) -> String {
+            do {
+                _ = try JSONDecoder().decode(Event.self, from: Data(json.utf8))
+                return ""
+            } catch { return CoreWords.unread(error) }
+        }
+        #expect(error(#"{"event": "deleted"}"#) == "thiếu id")
+        #expect(error(#"{"event": "deleted", "id": 3}"#) == "id không đúng dạng")
+        #expect(error(#"{"event": "deleted", "id": null}"#) == "id không có giá trị")
+        #expect(error("Traceback") == "không phải JSON")
+        #expect(error(#"{"event": "stats", "instances": {"i1": {"memoryMB": "x"}}}"#) == "instances.i1.memoryMB không đúng dạng")
+    }
+}

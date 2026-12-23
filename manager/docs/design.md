@@ -90,6 +90,14 @@ Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. 
 
 **Xóa** hỏi lại, chỉ nhận instance đã dừng, và xóa cả dữ liệu của app trong slot đó. Không hoàn tác được.
 
+**Trùng tên.** Các hộp hỏi lại (xóa, thay bản sao lưu, khôi phục, buộc dừng) thêm phần cuối của id sau tên khi có instance
+khác cùng tên: "Xóa Quay (id ...78f1)?". Id đầy đủ là "Slot dữ liệu" trong tab Tổng quan. Xóa nhiều cái thì hộp ghi tên của
+chúng, tối đa năm tên rồi đến số còn lại.
+
+**Việc không làm được** (xóa, sao lưu, khôi phục, lưu tên, tag, ghi chú...) hiện trong một hộp, ở lại đến khi bấm "Đóng": những
+instance nào, và lý do bằng tiếng Việt. Lý do mà app chưa biết thì giữ nguyên chữ gốc của apksim. Việc làm được vẫn chỉ
+báo một dòng ngắn cạnh các nút.
+
 **Học từ đâu.**
 
 - Tag, gom nhóm và thao tác hàng loạt: [Proxmox VE](https://pve.proxmox.com/pve-docs/chapter-pve-gui.html).

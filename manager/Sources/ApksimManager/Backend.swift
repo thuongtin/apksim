@@ -34,7 +34,7 @@ enum Heard: Sendable {
 
 struct Refused: Error, LocalizedError {
     var why: String
-    var errorDescription: String? { why }
+    var errorDescription: String? { CoreWords.said(why) }
 }
 
 /// Runs `apksim instance ... --json`. Instances are apksim's own processes in their own session, so they go on when this
@@ -115,7 +115,7 @@ struct Refused: Error, LocalizedError {
                         do {
                             say(.event(try JSONDecoder().decode(Event.self, from: line)))
                         } catch {
-                            say(.unreadable("\(error)"))
+                            say(.unreadable(CoreWords.unread(error)))
                         }
                     }
                     say(.lost(why))

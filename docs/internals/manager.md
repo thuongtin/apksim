@@ -41,6 +41,23 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   send `adb` gets no `--adb` and the switch is not shown.
 - A command's answer is laid over the rows the events bring: a refusal stays on a closed row until it opens or fails by
   itself (`Refusal`), a row that cannot be decoded is shown as broken, and a line that cannot is said in the window.
+- **The boxes about deleting, replacing a backup, restoring and ending by force say which instance they mean.** Names
+  need not be unique, so one that another instance also has gets the end of its id, as much of it as tells them apart
+  ("Quay (id ...78f1)"); the details show the whole id as "Slot dữ liệu". The box about deleting several names them, five
+  and then a number. All four hold the instances as they were when asked (`Question`), and restoring is left out when the
+  backup is not the one the box spoke of any more. Before, three instances called "Quay" had the same box, "Xóa Quay?".
+- **What apksim refuses** to delete, back up, restore or save is told in a box that stays until it is closed (`Failure`,
+  `Store.failures`): which instances, how many of how many, and each reason once with the names it is about. An error with
+  each one's own path in it, a full disk say, is one reason: it is shown as the first one's, and says so. It was the notice
+  beside the actions, one line that is gone after 5 seconds, with the first reason only. What did work is still said there.
+  One box is open at a time; the next comes half a second after (`Questions`). Edits refused together are told together. An
+  instance that the answer says nothing of counts as refused, so it is not taken off the list as deleted.
+- **The sentences of `instance.py` come in English and are shown in Vietnamese** (`CoreWords`). They have no code, and the
+  apksim in use can be another version, so they are known by their words: a table of patterns, whose parts that are
+  themselves sentences (`cannot save: [Errno 28] ...`) are looked up again. One that it does not know is shown as it
+  came, without the id in front, so that no error is hidden. `CoreWordsTests` reads the sentences out of `instance.py`,
+  `android_emulator.py` and `apk_info.py` and fails for one that the table lacks: a new `Refused("...")` there needs its
+  line here. Left as they are: an app's own exit reason and what a control port answers, which are for the log's reader.
 - What is typed or pasted is cleaned as `instance.py` wants it before it is sent (`printable`), and what is too long
   blocks the batch form.
 - An app's name and icon come from `apksim instance inspect`, asked once for each new path (`Store.readAPKs`); until it
@@ -80,7 +97,8 @@ measures memory, CPU and first frames of N instances. `.github/workflows/manager
 `manager/`, `scripts/instance.py` or `scripts/apk_info.py` changes; ci.yml starts no Mac runner for it. Its Xcode (16.4)
 is older than the one used here, and refuses some things the newer one takes.
 `ApksimManagerTests` is for what needs a real view: it puts one in a window that is never shown, and asks AppKit where
-the insertion point is and how wide things are.
+the insertion point is and how wide things are. `StoreTests` gives `Store` a backend that refuses, and settings
+that keep nothing: the ones it uses by itself are the app's own on this Mac (`Options.defaults`).
 
 Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
 together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and
@@ -132,11 +150,7 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   would not stop until it was asked about or stops, so one that gets stuck while a box is open is not ended by that box's
   button and is asked about in the next one (`Questions`), half a second after. Before, the button took all of `stuck`,
   and "Để chạy tiếp" forgot all of it. When everything asked about has changed meanwhile, `Question.confirm` says so.
-  `Question.why` is its text: each reason once, in Vietnamese, with the names it is about (five, then a number; the title
-  has how many in all). An error with each one's own path in it, a full disk say, is one reason: it is shown as the first
-  one's, and says so. Names need not be unique, so one that another instance also has gets the end of its id. It knows
-  the sentences of `instance.py`'s `stop` by their words, as they have no code and the apksim in use can be another
-  version; any other reason is shown as it came, without the id in front. A sentence changed there needs its case here.
+  `Question.why` is its text, made as "What apksim refuses" below says.
 
 Measured on 23 December 2026, emulator 36.6.11, an M5 Ultra under load (40 to 75): Android up in 30 s, the test app open in
 27 to 34 s, a large app in 41 s; stop 4 to 6 s; a backup of 2.9 GB 0.2 s; two open at once, and one went on when the other stopped.

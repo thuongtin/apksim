@@ -45,11 +45,13 @@ final class Interface {
     /// Asked about before a new backup takes the place of one they have.
     var backingUp: Question?
     /// Asked about before its backup takes its place.
-    var restoring: String?
+    var restoring: Question?
     /// Asked about before they are ended by force.
     var forcing: Question?
+    /// What did not work, until it has been read.
+    var telling: Failure?
     /// A box of these is open, so another one waits.
-    var isAsking: Bool { deleting != nil || backingUp != nil || restoring != nil || forcing != nil }
+    var isAsking: Bool { deleting != nil || backingUp != nil || restoring != nil || forcing != nil || telling != nil }
 
     @ObservationIgnored private let defaults = Options.defaults
 
@@ -70,6 +72,11 @@ final class Interface {
     func backUp(_ ids: Set<String>, _ store: Store) {
         let question = Question.backUp(ids, in: store.library.instances)
         if question.backups.isEmpty { store.backUp(Set(question.going.map(\.id))) } else { backingUp = question }
+    }
+
+    func restore(_ id: String, _ store: Store) {
+        let question = Question.restore(id, in: store.library.instances)
+        if !question.going.isEmpty { restoring = question }
     }
 
     func newCategory(_ store: Store) {
