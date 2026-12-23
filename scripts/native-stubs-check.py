@@ -5,10 +5,10 @@ Loads the built loader library (default work/runtime/libelfloader.dylib, .so on 
 missing functions return, what they leave in the caller's variables, that each name has one slot, that names past the
 last slot still get a stub that says so, that the host's function of a name is bound only as the census allows, and that a gl*
 stub calls the real function, with its arguments as the host's C code takes them, where Java has a real GLES context
-current (a pretend library here). Usage: scripts/native-stubs-check.py [LIBRARY]
+current (a pretend library here). Also reads native/ for variadic JNI calls through a thread's own table (native.md). Usage: scripts/native-stubs-check.py [LIBRARY]
 """
 import ctypes as C
-import importlib.util, os, platform, signal, subprocess, sys, tempfile, threading
+import importlib.util, os, platform, re, signal, subprocess, sys, tempfile, threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +22,29 @@ def host_same():
     spec.loader.exec_module(so)
     arch = "x86_64" if platform.machine() == "x86_64" else "arm64"
     return sorted(so.answered(sys.platform == "darwin", arch) - so.shim_symbols(sys.platform == "darwin", arch))
+
+
+# The JVM's own table, kept before an app could replace a thread's: jnibridge*.c's and atrace.c's.
+JVMS_TABLE = {"jni_orig", "jni"}
+VARIADIC_JNI = re.compile(r"([\w.\]]+)\s*\)?\s*->\s*((?:Call\w*Method|NewObject)V?)\s*\(")
+
+
+def variadic_jni(text):
+    """The lines of a C source that call a variadic or va_list JNI function through a table an app may have replaced."""
+    text = re.sub(r"//[^\n]*|/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
+    return [text.count("\n", 0, m.start()) + 1 for m in VARIADIC_JNI.finditer(text) if m[1] not in JVMS_TABLE]
+
+
+def jni_table_checks(check):
+    wrong = ["(*env)->CallVoidMethod(env, o, m);", "( *e )->CallStaticObjectMethodV(e, c, m, a);", "env->NewObject(c, m);",
+             "(*t->env)->CallNonvirtualIntMethod (t->env, o, c, m);", "(*envs[0])\n  ->NewObjectV(e, c, m, a);"]
+    right = ["(*env)->CallVoidMethodA(env, o, m, a);", "jni_orig->CallVoidMethod(env, o, m);", "jni->NewObject(env, c, m);",
+             "(*env)->NewObjectA(env, c, m, a);", "(*env)->NewObjectArray(env, 1, c, 0);", "// (*env)->CallVoidMethod(env, o, m)"]
+    check("a variadic JNI call is seen", [s for s in wrong if not variadic_jni(s)], [])
+    check("and nothing else is", [s for s in right if variadic_jni(s)], [])
+    sources = sorted(p for p in (ROOT / "native").rglob("*") if p.suffix in (".c", ".h", ".m", ".mm", ".cc", ".cpp"))
+    found = [f"{p.relative_to(ROOT)}:{n}" for p in sources for n in variadic_jni(p.read_text())]
+    check(f"no variadic JNI call through *env in native/ ({len(sources)} files)", found, [])
 
 
 def gl_checks(lib, call, check):
@@ -129,6 +152,7 @@ def checks(path):
         else:
             print(f"ok: {what}")
 
+    jni_table_checks(check)
     # The failure each kind of function has.
     check("glGetStringi is NULL", call("glGetStringi", 0x1F03, 0), 0)
     check("glGetError is GL_NO_ERROR", call("glGetError"), 0)

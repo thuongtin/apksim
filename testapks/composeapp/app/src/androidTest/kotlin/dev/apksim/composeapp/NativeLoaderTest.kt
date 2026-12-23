@@ -88,6 +88,8 @@ class NativeLoaderTest {
     shell("atrace --async_start app")
     try {
       assertEquals(0, HookedJniFixture.check())
+      // A device's atrace traces no app it was not given the name of.
+      if (Build.FINGERPRINT == "robolectric") assertTrue("no trace was on", HookedJniFixture.traced())
     } finally {
       shell("atrace --async_stop")
     }

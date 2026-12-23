@@ -7,7 +7,7 @@
 #include <stdarg.h>
 
 static const struct JNINativeInterface *saved;
-static int hooked_calls, found, echoed, after_find, after_trace;
+static int hooked_calls, found, echoed, after_find, traced, after_trace;
 
 static jobject hooked_call_static_object(JNIEnv *env, jclass c, jmethodID m, ...) {
   hooked_calls++;
@@ -40,6 +40,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
   found = c != NULL;
   after_find = hooked_calls;
   // With a trace running (the test starts one) each of these reaches Java.
+  traced = ATrace_isEnabled();
   ATrace_beginSection("hooked");
   ATrace_beginAsyncSection("hooked", 7);
   ATrace_setCounter("hooked", 1LL << 40);
@@ -57,6 +58,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
   *env = saved;  // the thread is the test's
   return JNI_VERSION_1_6;
 }
+
+// Whether a trace was on for the calls above: without one they prove nothing.
+JNIEXPORT jboolean JNICALL Java_dev_apksim_composeapp_HookedJniFixture_traced(JNIEnv *env, jclass c) { return traced != 0; }
 
 // 0, or which step was wrong.
 JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_HookedJniFixture_check(JNIEnv *env, jclass c) {

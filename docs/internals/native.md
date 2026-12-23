@@ -45,7 +45,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   holds on Linux too, where the conventions agree. Before, `FindClass` in a later library's `JNI_OnLoad` crashed in
   libjvm with arguments read from the wrong place. Calls that are not variadic have the same layout on both sides and
   may go through `*env`. `hookedjnifixture.c` / `NativeLoaderTest.aLibraryMayReplaceTheThreadsJniTable` (with an
-  `atrace` running, without which the ATrace calls do nothing). Not done: the JDK's and Robolectric's own native
+  `atrace` running, without which the ATrace calls do nothing); `scripts/native-stubs-check.py` finds a variadic call
+  through `*env` in `native/`. Not done: the JDK's and Robolectric's own native
   libraries call through `*env`, with the Mac's `va_list` too, so one that runs on such a thread still reaches the
   app's variadic and V functions.
 - `dlsym(RTLD_NEXT, name)` (bionic's handle -1) finds the next definition after the calling library, never its own
