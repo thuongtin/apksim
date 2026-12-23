@@ -41,15 +41,22 @@ object LoaderFixture {
 
   external fun stackArgs(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int
 
-  /** Of each group n: whether it is odd, -n, n << 33, -n and n + 0.5. The first group that did not arrive so, from 1; 0. */
+  /**
+   * Of each group n: whether it is odd, -n, -300 - n, n << 33, -n, n + 0.25 and n + 0.5; then this object. The first group
+   * that did not arrive so, from 1, or 0.
+   */
   external fun manyStackArgs(
-    b0: Boolean, i0: Int, l0: Long, y0: Byte, d0: Double, b1: Boolean, i1: Int, l1: Long, y1: Byte, d1: Double,
-    b2: Boolean, i2: Int, l2: Long, y2: Byte, d2: Double, b3: Boolean, i3: Int, l3: Long, y3: Byte, d3: Double,
-    b4: Boolean, i4: Int, l4: Long, y4: Byte, d4: Double, b5: Boolean, i5: Int, l5: Long, y5: Byte, d5: Double,
-    b6: Boolean, i6: Int, l6: Long, y6: Byte, d6: Double, b7: Boolean, i7: Int, l7: Long, y7: Byte, d7: Double,
-    b8: Boolean, i8: Int, l8: Long, y8: Byte, d8: Double, b9: Boolean, i9: Int, l9: Long, y9: Byte, d9: Double,
-    b10: Boolean, i10: Int, l10: Long, y10: Byte, d10: Double, b11: Boolean, i11: Int, l11: Long, y11: Byte, d11: Double,
-    b12: Boolean, i12: Int, l12: Long, y12: Byte, d12: Double, b13: Boolean, i13: Int, l13: Long, y13: Byte, d13: Double, last: Any): Int
+    b0: Boolean, i0: Int, h0: Short, l0: Long, y0: Byte, f0: Float, d0: Double, b1: Boolean, i1: Int, h1: Short, l1: Long,
+    y1: Byte, f1: Float, d1: Double, b2: Boolean, i2: Int, h2: Short, l2: Long, y2: Byte, f2: Float, d2: Double, b3: Boolean,
+    i3: Int, h3: Short, l3: Long, y3: Byte, f3: Float, d3: Double, b4: Boolean, i4: Int, h4: Short, l4: Long, y4: Byte,
+    f4: Float, d4: Double, b5: Boolean, i5: Int, h5: Short, l5: Long, y5: Byte, f5: Float, d5: Double, b6: Boolean, i6: Int,
+    h6: Short, l6: Long, y6: Byte, f6: Float, d6: Double, b7: Boolean, i7: Int, h7: Short, l7: Long, y7: Byte, f7: Float,
+    d7: Double, b8: Boolean, i8: Int, h8: Short, l8: Long, y8: Byte, f8: Float, d8: Double, b9: Boolean, i9: Int, h9: Short,
+    l9: Long, y9: Byte, f9: Float, d9: Double, b10: Boolean, i10: Int, h10: Short, l10: Long, y10: Byte, f10: Float,
+    d10: Double, b11: Boolean, i11: Int, h11: Short, l11: Long, y11: Byte, f11: Float, d11: Double, b12: Boolean, i12: Int,
+    h12: Short, l12: Long, y12: Byte, f12: Float, d12: Double, b13: Boolean, i13: Int, h13: Short, l13: Long, y13: Byte,
+    f13: Float, d13: Double, last: Any,
+  ): Int
 
   /** More arguments than native code's calls carried once (`checkLibc("longCall")`): whether each is its own number. */
   @JvmStatic fun many(

@@ -102,7 +102,7 @@ static void fill_args(jmethodID mid, AVaList *v, jvalue *out, int max) {
   (*jvmti)->Deallocate(jvmti, (unsigned char *)sig);
 }
 
-#define MAX_ARGS 255  // the most a class file's method takes: a constructor of a big data class passed 64
+#define MAX_ARGS 255  // of a method (JVMS 4.11): a constructor of a big data class passed 64, a native method took 75
 
 // Entered from the assembly stub for calls made by ELF code. Returns the integer result; a floating
 // result is written back into the saved q0, which the stub restores.
@@ -212,7 +212,6 @@ extern char jni_stubs[];
 #define MAX_TRAMPOLINES 16384
 #define STR_IMPL(x) #x
 #define STR(x) STR_IMPL(x)
-#define MAX_ARGS 255  // of a method (JVMS 4.11): a large social app's HTTP client takes 75
 typedef struct { uint8_t size, sign, fp; } StackArg;
 typedef struct { void *target; int count, critical; StackArg *args; } Layout;
 static Layout layouts[MAX_TRAMPOLINES];

@@ -177,12 +177,13 @@ class NativeLoaderTest {
   // A large social app's HTTP client has a native method of 75 arguments.
   @Test fun nativeEntryTakesAsManyArgumentsAsTheMethodHas() {
     assertEquals(0, LoaderFixture.manyStackArgs(
-      false, 0, 0L shl 33, 0, 0.5, true, -1, 1L shl 33, -1, 1.5, false, -2, 2L shl 33, -2, 2.5,
-      true, -3, 3L shl 33, -3, 3.5, false, -4, 4L shl 33, -4, 4.5, true, -5, 5L shl 33, -5, 5.5,
-      false, -6, 6L shl 33, -6, 6.5, true, -7, 7L shl 33, -7, 7.5, false, -8, 8L shl 33, -8, 8.5,
-      true, -9, 9L shl 33, -9, 9.5, false, -10, 10L shl 33, -10, 10.5, true, -11, 11L shl 33, -11, 11.5,
-      false, -12, 12L shl 33, -12, 12.5, true, -13, 13L shl 33, -13, 13.5,
-      LoaderFixture))
+      false, 0, -300, 0L shl 33, 0, 0.25f, 0.5, true, -1, -301, 1L shl 33, -1, 1.25f, 1.5, false, -2, -302, 2L shl 33, -2,
+      2.25f, 2.5, true, -3, -303, 3L shl 33, -3, 3.25f, 3.5, false, -4, -304, 4L shl 33, -4, 4.25f, 4.5, true, -5, -305,
+      5L shl 33, -5, 5.25f, 5.5, false, -6, -306, 6L shl 33, -6, 6.25f, 6.5, true, -7, -307, 7L shl 33, -7, 7.25f, 7.5, false,
+      -8, -308, 8L shl 33, -8, 8.25f, 8.5, true, -9, -309, 9L shl 33, -9, 9.25f, 9.5, false, -10, -310, 10L shl 33, -10,
+      10.25f, 10.5, true, -11, -311, 11L shl 33, -11, 11.25f, 11.5, false, -12, -312, 12L shl 33, -12, 12.25f, 12.5, true, -13,
+      -313, 13L shl 33, -13, 13.25f, 13.5, LoaderFixture,
+    ))
   }
 
   // ART passes a @CriticalNative method its arguments alone. With JNIEnv* and the class before them, native code took the
