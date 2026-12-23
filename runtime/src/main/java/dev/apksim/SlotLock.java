@@ -23,7 +23,10 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class SlotLock implements AutoCloseable {
   private static final String NAME = ".lock";
-  /** The slots locked here: a second channel on a lock file, closed, would end the first's lock. */
+  /**
+   * The slots locked here: a second channel on a lock file, closed, would end the first's lock. {@link #held} and
+   * {@link #lock} exclude each other for the same reason: a look that began before the lock was taken would end it.
+   */
   private static final Set<Path> OURS = ConcurrentHashMap.newKeySet();
 
   private final Path slot;
@@ -45,7 +48,7 @@ public final class SlotLock implements AutoCloseable {
   }
 
   /** Whether an instance or a tool has the slot now, or it cannot be told. */
-  public static boolean held(Path slot) {
+  public static synchronized boolean held(Path slot) {
     if (OURS.contains(key(slot))) return true;
     for (Path f : List.of(slot.resolve(NAME), beside(slot).resolve(NAME))) {
       if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) continue;
@@ -58,7 +61,7 @@ public final class SlotLock implements AutoCloseable {
     return false;
   }
 
-  private static SlotLock lock(Path slot, boolean instance) throws IOException {
+  private static synchronized SlotLock lock(Path slot, boolean instance) throws IOException {
     SlotLock l = new SlotLock(key(slot));
     if (!OURS.add(l.slot)) return null;
     boolean got = false;
