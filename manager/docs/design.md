@@ -14,7 +14,7 @@ cd manager && swift test --scratch-path .build/tests
 |---|---|
 | `--apksim PATH` | Dùng lệnh `apksim` này thay cho lệnh tự tìm được |
 | `--headless-instances` | Mở instance không cửa sổ |
-| `--demo`, `--count N` | Dữ liệu mẫu, không chạy gì; cài đặt lưu riêng |
+| `--demo`, `--count N`, `--stuck` | Dữ liệu mẫu, không chạy gì; cài đặt lưu riêng. Có `--stuck` thì instance mẫu chỉ dừng khi bị buộc |
 | `--behind`, `--bench`, `--keys PIPE` | Để kiểm: mở dưới mọi cửa sổ khác, đo độ mượt, nhận phím qua named pipe |
 
 App nằm trên ổ ngoài thì macOS hỏi quyền dùng ổ đĩa ở lần mở đầu. Bản build ký ad hoc có chữ ký mới mỗi lần build, nên
@@ -225,5 +225,7 @@ Theo phép tính, màn hình 6K (3008x1692 pt) chứa khoảng 7 điện thoại
 - `Backend.swift` là chỗ duy nhất gọi `apksim instance` và `apksim devices`; `DemoBackend.swift` thay nó khi có `--demo`.
 - Từ macOS 14, `NSView` không tự cắt phần vẽ tràn. Ô bảng tự vẽ phải đặt `clipsToBounds = true`.
 - Sau `noteNumberOfRowsChanged`, gọi `tile()`, nếu không thanh cuộn dọc còn lại của các dòng đã mất.
-- `--keys PIPE` nhận phím qua named pipe và gửi thẳng vào cửa sổ của app, nên kiểm được bàn phím mà không chiếm focus
+- Cửa sổ hẹp nhất là 1100, và ở đó cột danh sách chỉ còn 508. Thanh nào trong cột cần rộng hơn thì sidebar và khung chi
+  tiết bị đẩy ra ngoài cửa sổ, nên thứ thêm vào các thanh này phải co lại được (`ViewThatFits`).
+- `--keys PIPE` nhận phím và cỡ cửa sổ (`size 1100x900`) qua named pipe và gửi thẳng vào cửa sổ của app, nên kiểm được bàn phím mà không chiếm focus
   (`KeyDriver.swift`). Popover ở nền không nhận phím theo cách này; hộp thoại và sheet thì nhận.

@@ -1,9 +1,9 @@
 import AppKit
 
 /// `--keys PATH`: works the app from the keyboard without giving it the user's focus, for checks and screenshots.
-/// PATH is a named pipe; each line is `type TEXT`, `key NAME` (`down`, `return`, `cmd+shift+n`, ...) or `drop PATH`, a file
-/// let go in the middle of the window. The events go straight to this app's own window, so they take the same path as
-/// real ones and no other app sees them.
+/// PATH is a named pipe; each line is `type TEXT`, `key NAME` (`down`, `return`, `cmd+shift+n`, ...), `drop PATH`, a file
+/// let go in the middle of the window, or `size WIDTHxHEIGHT`, the window's in points. The events go straight to this
+/// app's own window, so they take the same path as real ones and no other app sees them.
 @MainActor enum KeyDriver {
     private static let named: [String: (UInt16, String)] = [
         "return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "escape": (53, "\u{1b}"),
@@ -30,6 +30,8 @@ import AppKit
             for character in parts[1] { await send(0, String(character), []) }
         } else if parts[0] == "drop" {
             drop(URL(filePath: parts[1]))
+        } else if parts[0] == "size" {
+            resize(parts[1].split(separator: "x").compactMap { Double($0) })
         } else {
             var keys = parts[1].split(separator: "+").map(String.init)
             let name = keys.removeLast()
@@ -46,6 +48,14 @@ import AppKit
     private static var front: NSWindow? {
         let main = NSApp.windows.first { $0.isVisible && $0.sheetParent == nil && $0.contentView != nil }
         return main?.attachedSheet ?? main
+    }
+
+    /// As dragging its corner would, so it gets no smaller than the window allows.
+    private static func resize(_ size: [Double]) {
+        guard size.count == 2, let window = front?.sheetParent ?? front else { return }
+        var frame = window.frame
+        frame.size = NSSize(width: max(size[0], window.minSize.width), height: max(size[1], window.minSize.height))
+        window.setFrame(frame, display: true)
     }
 
     /// Drops a file at the window's middle. SwiftUI registers a view of its own for drops, laid over what it covers and

@@ -5,6 +5,8 @@ struct MainView: View {
     @Bindable var store: Store
     @Bindable var interface: Interface
     @Environment(\.undoManager) private var undo
+    /// The list's column has no room for a notice beside the actions, so the bar below the list says it.
+    @State private var isNarrow = false
 
     private var sidebar: Binding<NavigationSplitViewVisibility> {
         Binding { interface.showsSidebar ? .all : .detailOnly } set: { interface.showsSidebar = $0 != .detailOnly }
@@ -23,12 +25,13 @@ struct MainView: View {
             VStack(spacing: 0) {
                 if let problem = store.problem { ProblemBar(problem: problem, store: store, interface: interface) }
                 SearchBar(store: store, interface: interface).zIndex(1)
-                ActionBar(store: store, interface: interface)
+                ActionBar(store: store, interface: interface, notice: isNarrow ? "" : store.notice)
                 Divider()
                 list
                 Divider()
-                StatusBar(store: store)
+                StatusBar(store: store, notice: isNarrow ? store.notice : "")
             }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { isNarrow = $0 }
             .modifier(AppDrop(store: store) { interface.create($0) })
             .navigationTitle(title)
             .navigationSubtitle("\(store.visible.count) instance")
@@ -127,7 +130,7 @@ struct ProblemBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemYellow))
-            Text(problem).lineLimit(2).textSelection(.enabled)
+            Text(problem).lineLimit(2).textSelection(.enabled).help(problem)
             Spacer()
             if store.backend == nil { Button("Chọn lệnh apksim") { interface.chooseLauncher(store) } }
         }
@@ -184,7 +187,7 @@ struct Questions: ViewModifier {
                 }
                 Button("Để chạy tiếp", role: .cancel) { store.answered(question) }
             } message: { question in
-                Text(question.reason + "\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
+                Text(question.why + "\n\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
             }
             // One that gets stuck while a box is open is asked about after it. The pause lets that box go away and its
             // button do its work first, and keeps a second click from answering the next one.
@@ -202,6 +205,8 @@ struct Questions: ViewModifier {
 }
 
 /// The token search and the filter menus: two ways to edit the same query.
+/// This bar and the two below it set how narrow the list's column gets. With the smallest sidebar and details beside it,
+/// the window's smallest width leaves it 508 points; a bar that needs more pushes both out of the window.
 struct SearchBar: View {
     @Bindable var store: Store
     @Bindable var interface: Interface
@@ -240,11 +245,15 @@ struct SearchBar: View {
                     if let n = chips.firstIndex(where: { $0.id == id }) { store.query.tokens.remove(at: n) }
                 },
                 submit: store.commitTyped)
-                .frame(minWidth: 260, maxWidth: 900)
-            HStack(spacing: 2) {
-                ForEach(Key.allCases, id: \.self) { FilterMenu(store: store, key: $0) }
+                .frame(minWidth: 220, maxWidth: 900)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(Key.allCases, id: \.self) { FilterMenu(store: store, key: $0) }
+                }
+                .fixedSize()
+                AllFilters(store: store)
             }
-            .fixedSize()
+            .layoutPriority(1)
             IconButton(title: "Lưu bộ lọc", symbol: "bookmark") { interface.namingFilter = true }
                 .disabled(!store.canSaveFilter)
                 .alert("Lưu bộ lọc", isPresented: $interface.namingFilter) {
@@ -271,18 +280,10 @@ struct FilterMenu: View {
     let store: Store
     let key: Key
 
-    /// Hundreds of tags or proxies do not fit a menu: it has the first ones, and the search field finds the others.
-    private var choices: [Choice] { Array((store.catalog.choices[key] ?? []).prefix(60)) }
-
     var body: some View {
-        let counts = store.facets.counts[key] ?? [:]
         let active = store.query.tokens.contains { $0.key == key }
         Menu {
-            ForEach(choices) { choice in
-                Toggle(isOn: Binding { store.query.contains(key, choice.value) } set: { _ in store.query.toggle(key, choice.value) }) {
-                    Text("\(choice.title)  (\(counts[choice.id] ?? 0))")
-                }
-            }
+            FilterChoices(store: store, key: key)
         } label: {
             Text(key.title).foregroundStyle(active ? Color.accentColor : .primary)
         }
@@ -294,14 +295,63 @@ struct FilterMenu: View {
     }
 }
 
+/// The filter menus in one, where there is no room for them side by side.
+struct AllFilters: View {
+    let store: Store
+
+    var body: some View {
+        Menu {
+            ForEach(Key.allCases, id: \.self) { key in
+                Menu(key.title) { FilterChoices(store: store, key: key) }
+            }
+        } label: {
+            Text("Bộ lọc").foregroundStyle(store.query.tokens.isEmpty ? .primary : Color.accentColor)
+        }
+        .menuStyle(.borderlessButton)
+        .font(.system(size: 14))
+        .fixedSize()
+        .padding(.horizontal, 6)
+        .accessibilityLabel("Bộ lọc")
+    }
+}
+
+struct FilterChoices: View {
+    let store: Store
+    let key: Key
+
+    /// Hundreds of tags or proxies do not fit a menu: it has the first ones, and the search field finds the others.
+    private var choices: [Choice] { Array((store.catalog.choices[key] ?? []).prefix(60)) }
+
+    var body: some View {
+        let counts = store.facets.counts[key] ?? [:]
+        ForEach(choices) { choice in
+            Toggle(isOn: Binding { store.query.contains(key, choice.value) } set: { _ in store.query.toggle(key, choice.value) }) {
+                Text("\(choice.title)  (\(counts[choice.id] ?? 0))")
+            }
+        }
+    }
+}
+
 /// Always there, so nothing moves when a selection starts; only the buttons turn on and off.
 struct ActionBar: View {
     let store: Store
     let interface: Interface
+    let notice: String
 
     var body: some View {
         let list = store.selected()
-        HStack(spacing: 6) {
+        ViewThatFits(in: .horizontal) {
+            actions(list, spacing: 6)
+            actions(list, spacing: 1)
+        }
+        .font(.system(size: 14))
+        .frame(height: 34)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private func actions(_ list: [Instance], spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             Text(list.isEmpty ? "Chưa chọn" : "\(list.count) đã chọn")
                 .monospacedDigit()
                 .foregroundStyle(list.isEmpty ? .secondary : .primary)
@@ -311,37 +361,55 @@ struct ActionBar: View {
                 IconButton(title: action.title, symbol: action.symbol) { action.run(store.selection, store, interface) }
                     .disabled(!action.applies(to: list))
             }
-            Text(store.notice).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 14)
-            Spacer()
+            // It takes what is left and asks for nothing: a notice that comes and goes must not move the buttons.
+            Text(notice).foregroundStyle(.secondary).lineLimit(1).help(notice)
+                .padding(.leading, 14)
+                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 14))
-        .frame(height: 34)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 6)
     }
 }
 
 struct StatusBar: View {
     let store: Store
+    /// Said here for a moment in place of the counts.
+    let notice: String
 
     var body: some View {
-        let live = store.library.instances.filter { $0.controlPort != nil || $0.isEmulator && $0.pid != nil }
         let failed = store.scopeCounts[.failed] ?? 0
-        HStack(spacing: 22) {
-            Text("\(live.count)/\(store.queue.limits.running) tiến trình").help("Đủ giới hạn thì instance mới đứng chờ")
-            Text("\(store.queue.waiting.count) đang chờ")
-            if store.isShortOfMemory { Text("Chờ RAM trống").help("Hàng đợi giữ lại \(Format.megabytes(Double(store.queue.limits.reserveMB))) cho phần còn lại của máy") }
-            Text("RAM \(Format.megabytes(Double(live.reduce(0) { $0 + $1.memoryMB })))")
-            Spacer()
+        HStack(spacing: 12) {
+            if notice.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    counts(short: false)
+                    counts(short: true)
+                }
+            } else {
+                Text(notice).help(notice)
+            }
+            Spacer(minLength: 0)
             Button { store.scope = .failed } label: { Text("\(failed) cần xử lý") }
                 .buttonStyle(.plain)
                 .foregroundStyle(failed == 0 ? Color.secondary : Color(nsColor: .systemRed))
                 .opacity(failed == 0 ? 0 : 1)
+                .fixedSize()
         }
         .font(.system(size: 13))
         .monospacedDigit()
+        .lineLimit(1)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .frame(height: 30)
+    }
+
+    private func counts(short: Bool) -> some View {
+        let live = store.library.instances.filter { $0.controlPort != nil || $0.isEmulator && $0.pid != nil }
+        return HStack(spacing: short ? 12 : 22) {
+            Text("\(live.count)/\(store.queue.limits.running) tiến trình").help("Đủ giới hạn thì instance mới đứng chờ")
+            Text("\(store.queue.waiting.count) \(short ? "chờ" : "đang chờ")")
+            if store.isShortOfMemory {
+                Text(short ? "Chờ RAM" : "Chờ RAM trống")
+                    .help("Hàng đợi giữ lại \(Format.megabytes(Double(store.queue.limits.reserveMB))) cho phần còn lại của máy")
+            }
+            Text("RAM \(Format.megabytes(Double(live.reduce(0) { $0 + $1.memoryMB })))")
+        }
     }
 }

@@ -7,8 +7,8 @@ public struct Question: Hashable, Sendable {
     public let going: [Instance]
     /// How many of the chosen ones it cannot be done to.
     public let left: Int
-    /// Why the first of them did not stop, in the box about forcing it.
-    public private(set) var reason = ""
+    /// Why they did not stop, in the box about forcing them. One alone is named by the box's title, several by name here.
+    public private(set) var why = ""
 
     public static func delete(_ ids: Set<String>, in all: [Instance]) -> Question { Question(ids, all, \.canDelete) }
     public static func backUp(_ ids: Set<String>, in all: [Instance]) -> Question { Question(ids, all, \.canBackUp) }
@@ -16,8 +16,40 @@ public struct Question: Hashable, Sendable {
     /// About ending by force the ones that would not stop, given with why.
     public static func force(_ stuck: [String: String], in all: [Instance]) -> Question {
         var question = Question(Set(stuck.keys), all) { _ in true }
-        question.reason = question.going.first.flatMap { stuck[$0.id] } ?? ""
+        let byName = question.going.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        question.why = why(byName.map { ($0.name, reason(stuck[$0.id] ?? "", $0)) })
         return question
+    }
+
+    /// A line for each reason with the names it is about: the first five of each, and the others as a number.
+    private static func why(_ all: [(name: String, reason: String)]) -> String {
+        if all.count == 1 { return all[0].reason }
+        var reasons: [String] = [], names: [String: [String]] = [:]
+        for (name, reason) in all {
+            if names[reason] == nil { reasons.append(reason) }
+            names[reason, default: []].append(name)
+        }
+        var lines = reasons.prefix(5).map { reason in
+            let list = names[reason]!
+            return list.prefix(5).joined(separator: ", ") + (list.count > 5 ? " và \(list.count - 5) instance khác" : "") + ": " + reason
+        }
+        let rest = reasons.dropFirst(5).reduce(0) { $0 + names[$1]!.count }
+        if rest > 0 { lines.append("và \(rest) instance khác, vì lý do khác") }
+        return lines.joined(separator: "\n")
+    }
+
+    /// What `apksim instance stop` answered, in the box's words. A reason not known here is shown as it came, so that no
+    /// error is hidden, only with the instance's name where its id was.
+    private static func reason(_ text: String, _ i: Instance) -> String {
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for lead in ["\(i.id): ", "\(i.id) "] where text.hasPrefix(lead) { text.removeFirst(lead.count) }
+        switch text {
+        case "": return "Không rõ lý do"
+        case "is still open: its app did not quit (--force ends its process)": return "App không tự thoát"
+        case "is still open: its process did not end": return "Đã buộc dừng nhưng tiến trình chưa kết thúc"
+        case "is being backed up or restored: wait for that": return "Đang sao lưu hoặc khôi phục, hãy chờ xong"
+        default: return text.replacingOccurrences(of: i.id, with: i.name)
+        }
     }
 
     private init(_ ids: Set<String>, _ all: [Instance], _ can: (Instance) -> Bool) {

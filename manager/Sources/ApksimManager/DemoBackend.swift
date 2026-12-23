@@ -63,6 +63,9 @@ import ManagerCore
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome] {
         try await Task.sleep(for: .milliseconds(600))
         return ids.map { id in
+            if Options.stuck, !force {
+                return Outcome(id: id, ok: false, error: "\(id) is still open: its app did not quit (--force ends its process)")
+            }
             rows[id]?.state = "stopped"
             rows[id]?.details?.port = nil
             rows[id]?.details?.pid = nil

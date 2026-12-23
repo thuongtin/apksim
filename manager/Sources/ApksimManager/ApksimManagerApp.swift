@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Launch options:
 /// `--apksim PATH` the apksim command to drive, instead of the one found, `--headless-instances` starts instances
-/// without a window, `--demo` shows made-up instances and runs nothing (`--count N` of them, default 340).
+/// without a window, `--demo` shows made-up instances and runs nothing (`--count N` of them, default 340; `--stuck`:
+/// they stop only by force).
 /// For checks: `--behind` opens the window under every other one, `--bench` (with `--demo`) measures filtering and
 /// scrolling, prints the result and quits, `--keys PIPE` see `KeyDriver`.
 @MainActor enum Options {
@@ -14,6 +15,7 @@ import SwiftUI
     static let behind = arguments.contains("--behind")
     static let bench = arguments.contains("--bench")
     static let demo = arguments.contains("--demo") || bench
+    static let stuck = arguments.contains("--stuck")
     static let headless = arguments.contains("--headless-instances")
     /// The demo's settings are its own: what is tried there must not show up among real instances.
     /// Everything that reads a setting comes through here, so the earlier ones are there by then. For the demo too: AppKit
