@@ -1,6 +1,6 @@
 # Checks that remove their temporary files
 
-- PR: #90, on thuongtin/apksim
+- PR: #93, on thuongtin/apksim
 - Why: each run of the quick checks left about 40 folders and links in `$TMPDIR`: the Java checks end with `System.exit`,
   so nothing after it ran, and several Python checks never removed what `mkdtemp` gave them. A Mac that ran them for two
   days had 3,400 entries, 180 MB.
