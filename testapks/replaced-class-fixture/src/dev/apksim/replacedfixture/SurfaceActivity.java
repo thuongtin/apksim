@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.os.Bundle;
 import android.os.Handler;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -59,6 +60,28 @@ public class SurfaceActivity extends Activity {
       String s = name + ":" + (heard.isEmpty() ? " nothing" : heard);
       heard = "";
       return s;
+    }
+  }
+
+  /** Throws from everything it hears, after noting it. */
+  private class Throws extends Heard {
+    Throws(String name) {
+      super(name, null);
+    }
+
+    @Override public void surfaceCreated(SurfaceHolder holder) {
+      super.surfaceCreated(holder);
+      throw new IllegalStateException("created");
+    }
+
+    @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+      super.surfaceChanged(holder, format, width, height);
+      throw new IllegalStateException("changed");
+    }
+
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+      super.surfaceDestroyed(holder);
+      throw new IllegalStateException("destroyed");
     }
   }
 
@@ -157,6 +180,10 @@ public class SurfaceActivity extends Activity {
     Heard drawn = new Heard("callback", null);
     SurfaceView leaving = new SurfaceView(this);
     Heard leaves = new Heard("callback", () -> root.removeView(leaving));
+    SurfaceView throwing = new SurfaceView(this);
+    Heard before = new Heard("before", null);
+    Heard throwsAll = new Throws("throws");
+    Heard after = new Heard("after", null);
     step(() -> {
       say("shown again", early);
       holder.removeCallback(early);
@@ -191,6 +218,21 @@ public class SurfaceActivity extends Activity {
     });
     step(() -> {
       say("removed in surfaceCreated", leaves);
+      throwing.getHolder().addCallback(before);
+      throwing.getHolder().addCallback(throwsAll);
+      throwing.getHolder().addCallback(after);
+      root.addView(throwing, new FrameLayout.LayoutParams(60, 60));
+    });
+    step(() -> {
+      say("one throws in surfaceCreated", before, throwsAll, after);
+      throwing.setLayoutParams(new FrameLayout.LayoutParams(70, 60));
+    });
+    step(() -> {
+      say("in surfaceChanged", before, throwsAll, after);
+      Surface surface = throwing.getHolder().getSurface();
+      root.removeView(throwing);
+      say("in surfaceDestroyed", before, throwsAll, after);
+      Say.line("its surface is released " + !surface.isValid());
       Say.line("told inside a draw " + toldInDraw);
       finishAndRemoveTask();
     });

@@ -99,6 +99,10 @@ hidden, then removed | early: nothing | added twice: nothing |
 added, then shown | early: created 640x480 | added twice: nothing |
 laid out in the draw | callback: created 200x100 |
 removed in surfaceCreated | callback: created destroyed |
+one throws in surfaceCreated | before: created | throws: created | after: nothing |
+in surfaceChanged | before: 70x60 | throws: 70x60 | after: nothing |
+in surfaceDestroyed | before: destroyed | throws: destroyed | after: nothing |
+its surface is released true
 told inside a draw false"
 if grep "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-gles-on.log" | grep -qv "apksim stub"; then
   check EGL-pictures EglPictureActivity "before it is drawn into the window has the view's size true, and the context's viewport true

@@ -5,6 +5,7 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
+import android.util.Log;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -37,6 +38,10 @@ import org.robolectric.shadows.ShadowSurfaceView;
 @Implements(SurfaceView.class)
 public class ShadowSimSurfaceView extends ShadowSurfaceView {
   private static final Paint FILTER = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+  // What SurfaceView.updateSurface logs an exception from a callback as.
+  private static final String TAG = "SurfaceView";
+  private static final String THREW = "Exception configuring surface";
 
   @RealObject private SurfaceView real;
   private final Holder holder = new Holder();
@@ -132,10 +137,22 @@ public class ShadowSimSurfaceView extends ShadowSurfaceView {
 
   /**
    * Tells these callbacks what they have not heard yet: all of them surfaceCreated, then all surfaceChanged, as
-   * SurfaceView does. A callback is noted before it is called, and one that takes the view out of its window ends it.
+   * SurfaceView does. A callback is noted before it is called, and one that takes the view out of its window ends it. So
+   * does one that throws, as SurfaceView's own: it logs the exception, and the callbacks after that one do not hear this.
    */
   private void tell(SurfaceHolder.Callback... callbacks) {
     Surface told = surface;
+    int[] now = {width, height, format};  // a callback may ask for another before it throws
+    try {
+      call(told, callbacks);
+    } catch (Exception e) {
+      Log.e(TAG, THREW, e);
+      if (surface != told) return;
+      for (SurfaceHolder.Callback c : callbacks) heard.put(c, now.clone());
+    }
+  }
+
+  private void call(Surface told, SurfaceHolder.Callback... callbacks) {
     for (SurfaceHolder.Callback c : callbacks) {
       if (heard.putIfAbsent(c, new int[3]) != null) continue;
       c.surfaceCreated(holder);
@@ -178,7 +195,11 @@ public class ShadowSimSurfaceView extends ShadowSurfaceView {
   protected void onDetachedFromWindow() {
     real.getViewTreeObserver().removeOnPreDrawListener(preDraw);
     if (surface != null) {
-      for (SurfaceHolder.Callback c : holder.callbacks) c.surfaceDestroyed(holder);
+      try {
+        for (SurfaceHolder.Callback c : holder.callbacks) c.surfaceDestroyed(holder);
+      } catch (Exception e) {
+        Log.e(TAG, THREW, e);  // SurfaceView's updateSurface catches it too, and the surface goes all the same
+      }
       VideoSurfaces.detach(texture);
       surface.release();
       surface = null;
