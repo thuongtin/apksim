@@ -172,6 +172,7 @@ final class AppClasses {
       dexNames.add("classes" + (dexes.size() == 1 ? "" : dexes.size()) + ".dex");
       dexCrcs.add(dex.checksum());
     }
+    if (resolver == ClassLoader.getSystemClassLoader()) claimJavaPackages();
     // What the app's own classes keep (kotlin-reflect reads it), these keep too: the app may reflect on them.
     AppClasses app = activeApp;
     boolean appStrips = true;
@@ -528,6 +529,7 @@ final class AppClasses {
     } else {
       initDexViaZipFile();
     }
+    if (!"/isolated/".equals(root)) claimJavaPackages();
     ready.countDown();
     // Kick off background acceleration immediately (while the main thread is still booting the framework).
     // Skip when a per-APK AOT cache already provides startup classes on -cp, or when opened offline by ApkAot.
@@ -538,6 +540,14 @@ final class AppClasses {
       } else if (SPECULATE && "/app/".equals(root) && System.getProperty("apksim.instrument") == null) {
         startSpeculateAhead();
       }
+    }
+  }
+
+  /** Before the JVM first looks for one of these files' classes on its class path ({@link JavaPackages}). */
+  private void claimJavaPackages() {
+    for (int i = 0; i < dexes.size(); i++) {
+      Set<String> packages = dexes.get(i).javaPackages(defsByType(i));
+      if (!packages.isEmpty()) JavaPackages.claim(packages);
     }
   }
 
@@ -1127,7 +1137,7 @@ final class AppClasses {
 
         @Override
         public String enumConstant(String cls, String field, String fieldType) {
-          if (cls.startsWith("java/")) return null; // most annotations' own: never an app's class
+          if (cls.startsWith("java/lang/")) return null; // most annotations' own: never an app's class
           asked(cls, field + ":" + fieldType);
           return AppClasses.this.enumConstant(cls, field, fieldType);
         }

@@ -347,7 +347,7 @@ final class SystemLimits {
     Class<?> c = o.getClass();
     if (c.isArray()) {
       if (o instanceof Object[] a) for (Object v : a) visit(v, queue, seen);
-    } else if (c.getName().startsWith("java.")) {
+    } else if (c.getName().startsWith("java.") && !AppCallbacks.fromApk(c)) {
       try {
         if (o instanceof Map<?, ?> m) {
           for (Map.Entry<?, ?> e : m.entrySet()) {

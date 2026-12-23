@@ -55,7 +55,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   off the thread before the call and `let_go` throws it again after (`ATrace_*`, the first `ALooper_forThread` or
   `ALooper_prepare` of a thread, `AAssetManager_open`, `AAssetManager_openDir`, `AAsset_openFileDescriptor`,
   `AndroidBitmap_compress`, `ANativeWindow_*`). Before, all but the windows' lost it: the Java caller went on as if the
-  method had worked, and the call itself did nothing. A new function there that calls Java does the same.
+  method had worked, and the call itself did nothing. `let_go` comes after the last JNI call (`for_thread`: after
+  `looper_new`, which makes a global reference). A new function there that calls Java does the same.
   `pendingfixture.c` / `NativeLoaderTest.ndkCallsLeaveTheAppsPendingExceptionAlone` (with an `atrace` running). Not
   done: `AndroidBitmap_getInfo`, `lockPixels`, `unlockPixels` and `getDataSpace`, which use JNI on a device too, where
   CheckJNI ends a debuggable app for calling them so.

@@ -46,6 +46,25 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   constructor, on the direct superclass. With it on, the class would need a constructor of its own that passes the
   arguments on. Not done: JNI's `GetMethodID` for a constructor the class only inherits, which HotSpot refuses too, and
   a method handle of one (`invoke-constructor`): its owner is also the class it makes, so it cannot be replaced.
+- An app class in a package under `java` that the JDK does not have (`java.com.example.Widget`: a library whose sources
+  lie one folder too high; a large chat app's keyboard library does this). ART refuses only what its boot class path has.
+  HotSpot refuses the name from any loader but the boot loader and the platform loader (`SecurityException: Prohibited
+  package name`), and has no switch for it, but it knows the platform loader by its class
+  (`SystemDictionary::is_platform_class_loader`): a second `ClassLoaders$PlatformClassLoader` may define them too. So each
+  loader with such classes gets one (`JavaPackages.define`), whose parent is that loader, so that what they name is found
+  where the app's other classes find it; `Class.classLoader` is then set to the app's loader. The JVM's application
+  loader never asks apksim for a class by itself, so when an APK's DEX has such a package (`DexFile.javaPackages`: a
+  binary search of the sorted types, 61-76 us for 4 DEX files once warm), its parent becomes one that asks
+  `JavaPackages.installed` for `java.` names and the old parent for the rest. For an app without one, nothing changes.
+  Renaming the package in the translator was tried first and dropped: the name is also in JNI signatures, `Java_...`
+  exports, generic signatures, annotations, serialized objects, strings, the manifest and layouts, and each would need the
+  same change. Defined under its own name it is right in all of them, and the translated code and the class caches stay
+  as they were. The JVM never puts such a class in an AOT cache; it comes from the cache's jar. `JavaPackageTest`,
+  `test-aot-check.py`. It rests on JDK 24's internals (`BuiltinClassLoader.parent`, `ucp`, `ClassLoader.defineClass1`):
+  look at it again with a new JDK. Not done: a class the app adds to a package the JDK does have (`java.util.Mine`) is
+  not found, as the JDK's loaders ask that package's own loader alone; a dynamic proxy of a package-private interface in
+  such a package; a lambda class the JVM would make in one (D8 leaves none in an APK); `ProtectedCalls.platform` and
+  `Exits.system` still take a `java.` name for the platform's.
 - How a class is nested, ART takes from the class's own `EnclosingClass` and `InnerClass`. HotSpot also wants the outer
   class to list it (`InnerClasses`), and throws `IncompatibleClassChangeError` from `getDeclaringClass`, `getSimpleName`
   and `isMemberClass`, and from its own reflection (`Field.getGenericType` of a parameterized type); minifiers strip

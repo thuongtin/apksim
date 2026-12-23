@@ -43,6 +43,7 @@ ALLOWED = {
         "dev/apksim/AppLoader$Added": "the same",
         "dev/apksim/AppInfo": "the manifest's classes and the activity a launch starts: which classes to translate ahead",
         "dev/apksim/BaselineProfile": "the APK's baseline profile: which classes to translate ahead",
+        "dev/apksim/JavaPackages": "run time only: defines the translated bytes of classes in packages under java",
         "dev/apksim/LiveInstrumentation": "run time only: which file a loaded class came from, for ArtClasses' answers",
         "dev/apksim/LiveInstrumentation$Loader": "the same",
         "dev/apksim/MappedClassPath": "decodes the name a class path URL asks for (decodePercent): which class is looked"

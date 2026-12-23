@@ -241,8 +241,7 @@ final class AppCallbacks {
     CodeSource source = c.getProtectionDomain().getCodeSource();
     if (source == null || source.getLocation() == null) return false;
     if (AppClasses.PROTOCOL.equals(source.getLocation().getProtocol())) return true;
-    String path = source.getLocation().getPath();
-    return path != null && path.contains("/cache/cds/");
+    return MappedClassPath.isApkJar(source.getLocation().getPath());
   }
 
   /**

@@ -7,20 +7,22 @@ cache built: scripts/train.sh)
 
 Checks, with APKSIM_TEST_AOT=3: the first processes of a pair leave a list of classes for each test class and use no
 cache; one without the variable builds nothing; the next ones, two started together, start one build and do not wait
-for it; a process after it maps the app's and the test APK's classes from the cache, with --jvm -Xmx too; APKSIM_APK_AOT=0, --jvm -Dapksim.deps=true and a JVM option that is not a memory one do not;
+for it; a process after it maps the app's and the test APK's classes from the cache, with --jvm -Xmx too, and a class of
+the cache's jar that is not archived is still known as the app's; APKSIM_APK_AOT=0, --jvm -Dapksim.deps=true and a JVM option that is not a memory one do not;
 a rebuilt test APK does not, and starts from no lists; a new framework cache (app.aot) does not, and is built for from
 the lists already there; after a normal launch of the app, a test process does not define the launch's classes ahead
 (-Dapksim.loadAhead=true does), nor does a worker; instrument.py --workers, whose first process fills the APKs' caches
 and lists the suite, leaves no list and starts no build by itself, and its processes use the cache once there is one; a
 listing leaves no list, and a process that fills the caches (--prepare) starts no build either; every test passes throughout. Exits 1 on any problem.
 """
-import argparse, glob, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, glob, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = "dev.apksim.composeapp."
 UI = PKG + "MainActivityTest#fabCountsClicks"
+JAVA = PKG + "JavaPackageTest#itHasItsNameAndTheAppsLoader"  # (its java.com.example.Widget is never in an archive)
 TESTS = [PKG + "EspressoTest#targetContextIsTheApp", PKG + "EspressoTest#screenAndArguments", UI,
-         PKG + "ThermalTest#a_aListenerIsCalledAtOnceWithNone"]  # (tests of RUNS classes)
+         JAVA]  # (tests of RUNS classes)
 RUNS = 3
 problems = []
 
@@ -169,6 +171,10 @@ def main():
         for what, opts in (("with the cache", ()), ("with the cache and -Xmx", ("--jvm", "-Xmx900m"))):
             got, cls = r.run(what, opts=opts, env={"APKSIM_TEST_AOT": ""})  # (used without being asked to build)
             check(cls == "archive" and got["archive"] > 10 * got["apk"], f"{what}: the classes come from it ({got})")
+        jars = glob.glob(os.path.join(home, "cache", "cds", "*.jar"))
+        held = [j for j in jars if "java/com/example/Widget.class" in zipfile.ZipFile(j).namelist()]
+        check(len(held) == 1, "the cache's jar has the app's class that the JVM cannot archive")
+        r.run("a class of the jar's that is not archived", JAVA, env={"APKSIM_TEST_AOT": ""})
         for got, classes, _ in r.workers("two workers with the cache", 2, names, {"APKSIM_TEST_AOT": "1"}):
             own = {c: s for c, s in classes.items() if c in names}
             check(set(own.values()) <= {"archive"} and got["archive"] > 10 * got["apk"], f"a worker's classes come from the cache ({got}, {len(own)} test classes)")

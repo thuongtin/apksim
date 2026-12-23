@@ -457,7 +457,9 @@ before the hand-off and after the first frame (`jcmd` cannot attach inside the s
 - `MappedClassPath`: replaces `AppClassLoader`'s `URLClassPath$JarLoader` entries (other than `apksim.jar`) with
   read-only `MappedByteBuffer` ZIP readers and evicts `sun.net.www.protocol.jar.JarFileFactory`'s static `fileCache`
   (`--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED`). `android-all-flat.jar` stays its own group (exact
-  `file:` `CodeSource` for `InstallState` and `health.Store`) and the remaining library jars merge into one unified
+  `file:` `CodeSource` for `InstallState` and `health.Store`), as does the jar of an app's AOT cache (`isApkJar`: a class
+  of it that is not archived was given the library folder as its `CodeSource`, and so not known as the app's by
+  `AppCallbacks.fromApk`: `getClassLoader` answered the JVM's loader), and the remaining library jars merge into one unified
   group (splitting only on `META-INF/services/` collisions, shrinking `URLClassPath.loaders` from ~37 to ~3). Multi-
   release entries are resolved at index build time; the compact open-addressed CEN hash tables are pre-built during
   single-threaded `Standby.await()` (0 ms on launch) and kept across idle trims to avoid post-idle rehash hitches

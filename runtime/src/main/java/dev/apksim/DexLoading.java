@@ -490,7 +490,8 @@ final class DexLoading {
       byte[] bytes = classes == null ? null : classes.translate(binary.replace('.', '/'));
       if (bytes == null) return null;
       try {
-        Class<?> c = DexLoading.<Class<?>, LinkageError>call(DEFINE, loader, binary, bytes, 0, bytes.length);
+        Class<?> c = JavaPackages.reserved(binary) ? JavaPackages.define(loader, binary, bytes, null)
+            : DexLoading.<Class<?>, LinkageError>call(DEFINE, loader, binary, bytes, 0, bytes.length);
         classes.defined(binary.replace('.', '/'));
         return c;
       } catch (LinkageError e) {

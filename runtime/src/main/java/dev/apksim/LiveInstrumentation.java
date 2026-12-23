@@ -251,13 +251,20 @@ final class LiveInstrumentation {
         Class<?> c = findLoadedClass(name);
         if (c == null) {
           byte[] bytes = null;
-          if (!name.startsWith("java.")) {
-            String internal = name.replace('.', '/');
-            for (AppClasses source : classes) {
-              bytes = source.translate(internal);
-              if (bytes != null) break;
+          boolean reserved = JavaPackages.reserved(name);
+          if (reserved) {
+            try {
+              return getParent().loadClass(name);  // the platform's come first, as everywhere
+            } catch (ClassNotFoundException e) {
+              // The instrumentation's own, or nobody's.
             }
           }
+          String internal = name.replace('.', '/');
+          for (AppClasses source : classes) {
+            bytes = source.translate(internal);
+            if (bytes != null) break;
+          }
+          if (reserved && bytes != null) return JavaPackages.define(this, name, bytes, null);
           if (bytes != null && classes.length == 2 && name.equals("dev.mobile.maestro.MaestroDriverService")) {
             bytes = MaestroDriver.adapt(bytes);
           }

@@ -41,10 +41,11 @@ import java.util.zip.ZipEntry;
  * URL at the end of {@code URLClassPath}, every app class lookup walks the class-path jars first.
  *
  * <p>To keep warm launches fast, {@code android-all-flat.jar} stays its own {@link MappedGroup} (preserving its exact
- * {@code file:/.../android-all-flat.jar} {@code CodeSource}) and the remaining library jars are merged into one
- * {@link MappedGroup} (splitting only if two jars share a {@code META-INF/services/} file), shrinking
- * {@code URLClassPath.loaders} from ~37 entries to ~3. Each group's compact open-addressed CEN hash table (~0.8 MB
- * total) is pre-built during {@link Standby#await()} off the launch path, and dropped on idle trim ({@link #trimIdle}).
+ * {@code file:/.../android-all-flat.jar} {@code CodeSource}), as does an app's jar of its AOT cache, and the remaining
+ * library jars are merged into one {@link MappedGroup} (splitting only if two jars share a {@code META-INF/services/}
+ * file), shrinking {@code URLClassPath.loaders} from ~37 entries to ~3. Each group's compact open-addressed CEN hash
+ * table (~0.8 MB total) is pre-built during {@link Standby#await()} off the launch path, and dropped on idle trim
+ * ({@link #trimIdle}).
  *
  * <p>Installed only in single-threaded {@link Standby#await()} (never while app threads run, and never during
  * {@code -XX:AOTMode=record} training). Disable with {@code APKSIM_MAPPED_CLASS_PATH=0} (standbys/warm launches) or
@@ -269,9 +270,18 @@ final class MappedClassPath {
     installedGroups.add(mg);
   }
 
-  /** Preserves android-all-flat.jar's exact file:/.../android-all-flat.jar CodeSource (InstallState, health.Store). */
+  /**
+   * Preserves the exact {@code file:/.../x.jar} CodeSource of android-all-flat.jar (InstallState, health.Store) and of an
+   * app's own jar of its AOT cache, whose classes are known as the app's by it (AppCallbacks.fromApk): a merged group's is
+   * the folder of its first jar.
+   */
   private static boolean keepSeparate(File file) {
-    return file.getName().startsWith("android-all-");
+    return file.getName().startsWith("android-all-") || isApkJar(file.getPath());
+  }
+
+  /** The jar of an app's own AOT cache ({@link ApkAot}), which holds its translated classes. */
+  static boolean isApkJar(String path) {
+    return path != null && path.contains("/cache/cds/");
   }
 
   /** Evicts any cached URLJarFiles on idle trim; keeps the compact pre-built CEN hash tables to avoid post-idle hitches. */

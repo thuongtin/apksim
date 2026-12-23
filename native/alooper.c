@@ -453,10 +453,9 @@ static Looper *for_thread(int create_native, int opts) {
       jl = NULL;
     }
   }
-  let_go(env, app);
-  if (!jl && !create_native) return NULL;
-  l = looper_new(jl ? 0 : (opts & PREPARE_ALLOW_NON_CALLBACKS), jl, env);
+  if (jl || create_native) l = looper_new(jl ? 0 : (opts & PREPARE_ALLOW_NON_CALLBACKS), jl, env);
   if (jl) (*env)->DeleteLocalRef(env, jl);
+  let_go(env, app);  // after looper_new, which makes a reference of its own
   if (l) pthread_setspecific(tls, l);
   return l;
 }

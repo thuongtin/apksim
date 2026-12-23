@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuilds libloaderfixture.so (loaderfixture.c, libcfixture.c, hostfixture.c, processorfixture.c), libmissingfixture.so (missingfixture.c, glesfixture.c), librawfixture.so (rawfixture.c), libeglfixture.so (eglfixture.c), libcriticalfixture.so (criticalfixture.c), libhookedjnifixture.so (hookedjnifixture.c), libonload{grand,child,later1,later2,ext,extuser,parent}.so (onloadfixture.c), libdepjava{grand,child,parent,other,reg,reguser}.so (depjavafixture.c) for arm64-v8a and x86_64 with the Android NDK, into the test app's
+# Rebuilds libloaderfixture.so (loaderfixture.c, libcfixture.c, hostfixture.c, processorfixture.c), libmissingfixture.so (missingfixture.c, glesfixture.c), librawfixture.so (rawfixture.c), libeglfixture.so (eglfixture.c), libpendingfixture.so (pendingfixture.c), libjavapackagefixture.so (javapackagefixture.c), libcriticalfixture.so (criticalfixture.c), libhookedjnifixture.so (hookedjnifixture.c), libonload{grand,child,later1,later2,ext,extuser,parent}.so (onloadfixture.c), libdepjava{grand,child,parent,other,reg,reguser}.so (depjavafixture.c) for arm64-v8a and x86_64 with the Android NDK, into the test app's
 # jniLibs, where NativeLoaderTest loads it, and lib{pluginfixture,onloadgrand}.so (pluginfixture.c) into the :plugin module's (DexLoadingTest), and librunpath{part,late,none,user}.so (runpathfixture.c) into the test app's assets. The libraries are committed so the test app builds without an NDK.
 # NDK: $ANDROID_NDK_HOME, else the newest under the SDK's ndk/ (sdkmanager --install "ndk;29.0.14206865").
 set -euo pipefail
@@ -52,6 +52,10 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   "$BIN/clang" --target="$arch-linux-android30" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
     -o "$OUT/$abi/libpendingfixture.so" "$HERE/pendingfixture.c" -landroid -ljnigraphics
   "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libpendingfixture.so"
+  # The native methods of a class in a package under java (javapackagefixture.c).
+  "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
+    -o "$OUT/$abi/libjavapackagefixture.so" "$HERE/javapackagefixture.c"
+  "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libjavapackagefixture.so"
   # A library first loaded as another's dependency, then by the app (onloadfixture.c): its JNI_OnLoad must still run.
   # With dlsym(RTLD_NEXT) cases: a grandchild only the child needs, two libraries the parent opens later, and one for android_dlopen_ext.
   for v in grand:-DGRAND later1:-DLATER=1 later2:-DLATER=2 ext:-DEXT; do
@@ -122,4 +126,4 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
     shares_page "$OUT/$abi/libpagefixture$name.so" || { echo "libpagefixture$name.so ($abi): no 16 KB page with code and data" >&2; exit 1; }
   done
 done
-echo "wrote libloaderfixture.so, libmissingfixture.so, librawfixture.so, libeglfixture.so, libcriticalfixture.so, libhookedjnifixture.so, libpendingfixture.so, libonload{grand,child,later1,later2,ext,extuser,parent}.so, libdepjava{grand,child,parent,other,reg,reguser}.so and libpagefixture{4k,norelro,far,cxx}.so (and the :plugin module's libpluginfixture.so, libonloadgrand.so, and librunpath{part,late,none,user}.so in the assets) for arm64-v8a and x86_64 with NDK $(basename "$NDK")"
+echo "wrote libloaderfixture.so, libmissingfixture.so, librawfixture.so, libeglfixture.so, libcriticalfixture.so, libhookedjnifixture.so, libpendingfixture.so, libjavapackagefixture.so, libonload{grand,child,later1,later2,ext,extuser,parent}.so, libdepjava{grand,child,parent,other,reg,reguser}.so and libpagefixture{4k,norelro,far,cxx}.so (and the :plugin module's libpluginfixture.so, libonloadgrand.so, and librunpath{part,late,none,user}.so in the assets) for arm64-v8a and x86_64 with NDK $(basename "$NDK")"

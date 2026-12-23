@@ -359,6 +359,30 @@ public final class DexFile {
     return -1;
   }
 
+  /** The packages under "java" ("java.util") of the classes this file defines, given its {@link #classDefsByType}. */
+  public java.util.Set<String> javaPackages(int[] defs) {
+    java.util.Set<String> out = java.util.Set.of();
+    // From "Ljava." to "Ljava0": the characters on either side of the '/'.
+    for (int t = firstTypeFrom("java."), end = firstTypeFrom("java0"); t < end; t++) {
+      if (defs[t] < 0) continue;
+      if (out.isEmpty()) out = new java.util.HashSet<>();
+      String d = type(t);
+      out.add(d.substring(1, d.lastIndexOf('/')).replace('/', '.'));
+    }
+    return out;
+  }
+
+  /** The first type that is not before class {@code internalName} in the file's order. */
+  private int firstTypeFrom(String internalName) {
+    int lo = 0;
+    int hi = field32(0x40);
+    while (lo < hi) {
+      int mid = (lo + hi) >>> 1;
+      if (compareClassDescriptor(i32(typeIds + mid * 4), internalName) < 0) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
   /** Compares string {@code idx} with "L" + name + ";" by UTF-16 values, as DEX sorts strings. */
   private int compareClassDescriptor(int idx, String name) {
     int p = i32(stringIds + idx * 4);
