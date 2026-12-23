@@ -152,7 +152,7 @@ struct Questions: ViewModifier {
             .alert(interface.deleting?.title ?? "",
                    isPresented: Binding { interface.deleting != nil } set: { if !$0 { interface.deleting = nil } },
                    presenting: interface.deleting) { question in
-                Button("Xóa", role: .destructive) { confirm(question.toDelete(in: store.library.instances), of: question, store.delete) }
+                Button("Xóa", role: .destructive) { confirm(question, question.toDelete, "Không xóa được", store.delete) }
                 Button("Hủy", role: .cancel) {}
             } message: { question in
                 let saved = question.backups.count
@@ -163,7 +163,7 @@ struct Questions: ViewModifier {
             .alert(interface.backingUp?.title ?? "",
                    isPresented: Binding { interface.backingUp != nil } set: { if !$0 { interface.backingUp = nil } },
                    presenting: interface.backingUp) { question in
-                Button("Sao lưu", role: .destructive) { confirm(question.toBackUp(in: store.library.instances), of: question, store.backUp) }
+                Button("Sao lưu", role: .destructive) { confirm(question, question.toBackUp, "Không sao lưu được", store.backUp) }
                 Button("Hủy", role: .cancel) {}
             } message: { question in
                 Text(Format.replaced(question))
@@ -172,7 +172,7 @@ struct Questions: ViewModifier {
                    isPresented: Binding { interface.restoring != nil } set: { if !$0 { interface.restoring = nil } },
                    presenting: interface.restoring) { question in
                 Button("Khôi phục", role: .destructive) {
-                    confirm(question.toRestore(in: store.library.instances), of: question) { $0.forEach(store.restore) }
+                    confirm(question, question.toRestore, "Không khôi phục được") { $0.forEach(store.restore) }
                 }
                 Button("Hủy", role: .cancel) {}
             } message: { question in
@@ -183,8 +183,9 @@ struct Questions: ViewModifier {
                    presenting: interface.forcing) { question in
                 Button("Buộc dừng", role: .destructive) {
                     let ids = question.toForce(store.stuck)
+                    store.say(question.notForced(ids, in: store.library.instances))
                     store.answered(question)
-                    confirm(ids, of: question) { store.stop($0, force: true) }
+                    store.stop(ids, force: true)
                 }
                 Button("Để chạy tiếp", role: .cancel) { store.answered(question) }
             } message: { question in
@@ -207,8 +208,9 @@ struct Questions: ViewModifier {
             }
     }
 
-    private func confirm(_ ids: Set<String>, of question: Question, _ run: (Set<String>) -> Void) {
-        question.confirm(ids, run) { store.say($0) }
+    private func confirm(_ question: Question, _ left: ([Instance]) -> Set<String>, _ failed: String, _ run: (Set<String>) -> Void) {
+        let now = store.library.instances
+        question.confirm(left(now), in: now, failed, run, tell: store.tell)
     }
 }
 

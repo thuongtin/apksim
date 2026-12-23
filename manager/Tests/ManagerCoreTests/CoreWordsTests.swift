@@ -39,6 +39,13 @@ struct CoreWordsTests {
         }
     }
 
+    /// The first pattern that fits is taken, so one after a wider one would never be.
+    @Test func noSentenceIsHiddenByAnEarlierOne() {
+        for (theirs, ours) in CoreWords.sentences {
+            #expect(said(theirs.replacing("*", with: "7")) == ours.replacing(#/[$@]\d/#, with: "7"), "\(theirs)")
+        }
+    }
+
     @Test func whatIsNotKnownIsShownAsItCame() {
         for text in ["boom", "[Errno 5] Input/output error", "Máy chủ bận", "java.lang.IllegalStateException: name is empty now"] {
             #expect(said(text) == text)

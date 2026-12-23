@@ -570,8 +570,10 @@ final class Store {
 
     /// `all`: the instances as they were called when it was asked for.
     private func tell(_ verb: String, _ refused: [String: String], of count: Int, _ all: [Instance]) {
-        if !refused.isEmpty { failures.append(Failure(verb, refused, of: count, in: all)) }
+        if !refused.isEmpty { tell(Failure(verb, refused, of: count, in: all)) }
     }
+
+    func tell(_ failure: Failure) { failures.append(failure) }
 
     /// The oldest that is still to be told, for the box that tells it.
     func nextFailure() -> Failure? { failures.isEmpty ? nil : failures.removeFirst() }

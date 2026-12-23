@@ -44,8 +44,13 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **The boxes about deleting, replacing a backup, restoring and ending by force say which instance they mean.** Names
   need not be unique, so one that another instance also has gets the end of its id, as much of it as tells them apart
   ("Quay (id ...78f1)"); the details show the whole id as "Slot dữ liệu". The box about deleting several names them, five
-  and then a number. All four hold the instances as they were when asked (`Question`), and restoring is left out when the
-  backup is not the one the box spoke of any more. Before, three instances called "Quay" had the same box, "Xóa Quay?".
+  and then a number. Before, three instances called "Quay" had the same box, "Xóa Quay?".
+- **An instance that changes while its box is open is left alone, and the window says which and why** (`Question.confirm`).
+  All four boxes hold the instances as they were when asked. One that was opened, is being copied, or has another backup
+  than the box spoke of is not deleted, backed up over or restored: its backup would go without anybody having been asked.
+  The others are done, and the box of `Failure` names it with the reason. One that stopped by itself before "Buộc dừng"
+  was pressed is only a line beside the actions, as nothing went wrong. Before, deleting did not look at the backup, and
+  "Đã xóa 2 instance" was all that was said of three.
 - **What apksim refuses** to delete, back up, restore or save is told in a box that stays until it is closed (`Failure`,
   `Store.failures`): which instances, how many of how many, and each reason once with the names it is about. An error with
   each one's own path in it, a full disk say, is one reason: it is shown as the first one's, and says so. It was the notice
@@ -145,11 +150,11 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   whole one (`recover`). The manager asks before one takes the place of another (`Interface.backUp`), for one instance and
   for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
   when asked (`Question`): one that stops while the box is open is not in its words, so it is neither deleted nor backed
-  up over, and one that got a backup meanwhile is left out. Before, the button looked at the selection again.
+  up over. Before, the button looked at the selection again.
 - **The box about forcing a stop** holds its list the same way (`Question.force`). `Store.stuck` keeps each instance that
   would not stop until it was asked about or stops, so one that gets stuck while a box is open is not ended by that box's
   button and is asked about in the next one (`Questions`), half a second after. Before, the button took all of `stuck`,
-  and "Để chạy tiếp" forgot all of it. When everything asked about has changed meanwhile, `Question.confirm` says so.
+  and "Để chạy tiếp" forgot all of it.
   `Question.why` is its text, made as "What apksim refuses" below says.
 
 Measured on 23 December 2026, emulator 36.6.11, an M5 Ultra under load (40 to 75): Android up in 30 s, the test app open in

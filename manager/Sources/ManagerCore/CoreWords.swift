@@ -70,7 +70,6 @@ public enum CoreWords {
         ("is open: stop it first", "Đang mở, hãy dừng trước"),
         ("is already open", "Đã mở rồi"),
         ("no instance *", "Không còn instance $1"),
-        ("no instance ID", "Không có instance nào được chọn"),
         ("not an instance id: *", "Không phải mã instance: $1"),
         ("not deleted: *", "Không xóa được: @1"),
         ("not all deleted: *", "Chưa xóa hết: @1"),

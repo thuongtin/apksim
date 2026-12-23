@@ -44,7 +44,11 @@ public struct Question: Hashable, Sendable {
     public func name(_ i: Instance) -> String { called[i.id] ?? i.name }
 
     /// The names of those it would be done to: the first five, and the others as a number.
-    public var names: String { Reasons.some(going.map(name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }) }
+    public var names: String { names(of: going) }
+
+    private func names(of list: [Instance]) -> String {
+        Reasons.some(list.map(name).sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+    }
 
     private func counted(_ list: [Instance]) -> String { list.count == 1 ? name(list[0]) : "\(list.count) instance" }
 
@@ -58,33 +62,54 @@ public struct Question: Hashable, Sendable {
     /// Whose backup goes, whether with its instance or for a new one.
     public var backups: [Instance] { going.filter { $0.backup != nil } }
 
-    /// What to delete once the answer is yes: of those asked about, the ones that are still closed.
-    public func toDelete(in now: [Instance]) -> Set<String> {
-        let asked = Set(going.map(\.id))
-        return Set(now.filter { asked.contains($0.id) && $0.canDelete }.map(\.id))
-    }
+    /// What to delete once the answer is yes. Its backup goes with it.
+    public func toDelete(in now: [Instance]) -> Set<String> { unchanged(now, \.canDelete) }
 
-    /// What to back up once the answer is yes. One that has another backup by now than the box said is left out.
-    public func toBackUp(in now: [Instance]) -> Set<String> {
+    /// What to back up once the answer is yes.
+    public func toBackUp(in now: [Instance]) -> Set<String> { unchanged(now, \.canBackUp) }
+
+    /// What to put its backup in place of once the answer is yes.
+    public func toRestore(in now: [Instance]) -> Set<String> { unchanged(now, \.canRestore) }
+
+    /// Of those asked about, the ones it can still be done to. One that has another backup by now than the box said is
+    /// left out, as nobody was asked about that one. One whose backup is gone loses nothing that the box did not say.
+    private func unchanged(_ now: [Instance], _ can: (Instance) -> Bool) -> Set<String> {
         let asked = Dictionary(uniqueKeysWithValues: going.map { ($0.id, $0.backup) })
         return Set(now.filter { i in
-            guard i.canBackUp, let then = asked[i.id] else { return false }
+            guard can(i), let then = asked[i.id] else { return false }
             return i.backup == nil || i.backup == then
         }.map(\.id))
     }
 
-    /// What to put its backup in place of once the answer is yes, as long as it is the backup the box spoke of.
-    public func toRestore(in now: [Instance]) -> Set<String> {
-        let asked = Dictionary(uniqueKeysWithValues: going.map { ($0.id, $0.backup) })
-        return Set(now.filter { i in i.canRestore && asked[i.id] == .some(i.backup) }.map(\.id))
+    /// Why `unchanged` left one out.
+    private static func change(_ now: Instance?) -> String {
+        guard let now else { return "Không còn trong danh sách" }
+        if now.broken { return "Giờ không đọc được instance này" }
+        if now.state.isOpen { return "Vừa được mở, hãy dừng trước" }
+        if !now.canDelete { return "Đang sao lưu hoặc khôi phục, hãy chờ xong" }
+        return now.backup == nil ? "Không còn bản sao lưu" : "Vừa có bản sao lưu mới, hãy thử lại nếu vẫn muốn"
     }
 
     /// What to end by force once the answer is yes: of those asked about, the ones that still have not stopped.
     public func toForce(_ stuck: [String: String]) -> Set<String> { Set(going.map(\.id)).intersection(stuck.keys) }
 
-    /// Does it to what is left of those asked about. They can all have changed while the box was open, and then it says so.
-    public func confirm(_ ids: Set<String>, _ run: (Set<String>) -> Void, say: (String) -> Void) {
-        if ids.isEmpty { say("Không làm gì: \(going.count) instance đã thay đổi trong lúc hỏi") } else { run(ids) }
+    /// Does it to `ids`, what is left of those asked about. The others changed while the box was open: `tell` gets which, and
+    /// how. `failed`: "Không xóa được", say.
+    public func confirm(_ ids: Set<String>, in now: [Instance], _ failed: String, _ run: (Set<String>) -> Void,
+                        tell: (Failure) -> Void) {
+        let now = Dictionary(uniqueKeysWithValues: now.map { ($0.id, $0) })
+        let left = going.map(\.id).filter { !ids.contains($0) }
+        if !ids.isEmpty { run(ids) }
+        if !left.isEmpty {
+            tell(Failure(failed, Dictionary(uniqueKeysWithValues: left.map { ($0, Self.change(now[$0])) }), of: going.count, called: called))
+        }
+    }
+
+    /// Which of those asked about are not ended by force, as only `ids` still are stuck: a line, as nothing went wrong.
+    public func notForced(_ ids: Set<String>, in now: [Instance]) -> String {
+        let open = Set(now.filter(\.state.isOpen).map(\.id)), left = going.filter { !ids.contains($0.id) }
+        return [("Đã tự dừng", left.filter { !open.contains($0.id) }), ("Đang dừng", left.filter { open.contains($0.id) })]
+            .filter { !$0.1.isEmpty }.map { "\($0.0): \(names(of: $0.1))" }.joined(separator: ". ")
     }
 }
 
@@ -95,7 +120,10 @@ public struct Failure: Hashable, Sendable {
 
     /// `verb`: "Không xóa được", say. `reasons` are what apksim said of each that failed, of the `count` it was asked to do.
     public init(_ verb: String, _ reasons: [String: String], of count: Int, in all: [Instance]) {
-        let called = Reasons.names(all)
+        self.init(verb, reasons, of: count, called: Reasons.names(all))
+    }
+
+    fileprivate init(_ verb: String, _ reasons: [String: String], of count: Int, called: [String: String]) {
         let told = reasons.map { ($0.key, called[$0.key] ?? $0.key, $0.value) }
         title = "\(verb) " + (told.count == 1 ? told[0].1 : told.count == count ? "\(count) instance" : "\(told.count) trong \(count) instance")
         why = Reasons.text(told)

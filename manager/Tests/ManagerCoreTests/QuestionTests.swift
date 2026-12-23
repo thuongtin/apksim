@@ -32,6 +32,15 @@ struct QuestionTests {
         #expect(asked.toBackUp(in: [try emulator("a"), try emulator("n")]) == ["a", "n"])
     }
 
+    @Test func aBackupTheBoxDidNotNameIsNotDeleted() throws {
+        let asked = Question.delete(["a", "n"], in: [try emulator("a", backup: 1), try emulator("n")])
+        #expect(asked.toDelete(in: [try emulator("a", backup: 1), try emulator("n")]) == ["a", "n"])
+        #expect(asked.toDelete(in: [try emulator("a", backup: 1), try emulator("n", backup: 9)]) == ["a"])
+        #expect(asked.toDelete(in: [try emulator("a", backup: 8), try emulator("n")]) == ["n"])
+        // One that is gone by now is no loss.
+        #expect(asked.toDelete(in: [try emulator("a"), try emulator("n")]) == ["a", "n"])
+    }
+
     @Test func oneThatGetsStuckWhileTheBoxIsOpenIsNotForced() throws {
         let all = [try emulator("a", "running"), try emulator("b", "running"), try emulator("c", "running")]
         let asked = Question.force(["a": "no answer", "b": "busy"], in: all)
@@ -150,12 +159,61 @@ struct QuestionTests {
         #expect(Failure("Không lưu được", ["i9": "no instance i9"], of: 1, in: all).title == "Không lưu được i9")
     }
 
-    @Test func itSaysWhenNothingIsLeftToDo() throws {
-        let asked = Question.delete(["a", "b"], in: [try emulator("a"), try emulator("b")])
-        var ran: [Set<String>] = [], said: [String] = []
-        asked.confirm(asked.toDelete(in: [try emulator("a", "running")]), { ran.append($0) }, say: { said.append($0) })
-        #expect((ran, said) == ([], ["Không làm gì: 2 instance đã thay đổi trong lúc hỏi"]))
-        asked.confirm(asked.toDelete(in: [try emulator("a")]), { ran.append($0) }, say: { said.append($0) })
-        #expect((ran, said.count) == ([["a"]], 1))
+    /// What the box's button did, and what it said of the others.
+    private func confirmed(_ asked: Question, _ left: ([Instance]) -> Set<String>, _ failed: String, _ now: [Instance])
+        -> (ran: [Set<String>], told: [String]) {
+        var ran: [Set<String>] = [], told: [String] = []
+        asked.confirm(left(now), in: now, failed) { ran.append($0) } tell: { told.append("\($0.title)\n\($0.why)") }
+        return (ran, told)
+    }
+
+    private func called(_ name: String, _ i: Instance, _ change: (inout Instance) -> Void = { _ in }) -> Instance {
+        var i = i
+        i.name = name
+        change(&i)
+        return i
+    }
+
+    @Test func thoseLeftAloneAreNamedWithWhy() throws {
+        let asked = Question.delete(["a", "b", "c", "d", "e", "f"], in: try ["a", "b", "c", "d", "e", "f"].map { called("Quay \($0)", try emulator($0)) })
+        let now = [called("Quay a", try emulator("a")), called("Quay b", try emulator("b", "running")), called("Quay c", try emulator("c", backup: 9)),
+                   called("Quay d", try emulator("d")) { $0.stage = .backup }, called("Quay e", try emulator("e")) { $0.broken = true }]
+        let some = confirmed(asked, asked.toDelete, "Không xóa được", now)
+        #expect(some.ran == [["a"]])
+        #expect(some.told == ["""
+            Không xóa được 5 trong 6 instance
+            Quay b: Vừa được mở, hãy dừng trước
+            Quay c: Vừa có bản sao lưu mới, hãy thử lại nếu vẫn muốn
+            Quay d: Đang sao lưu hoặc khôi phục, hãy chờ xong
+            Quay e: Giờ không đọc được instance này
+            Quay f: Không còn trong danh sách
+            """])
+        // Nothing is said when all are as they were, and nothing is done when none is.
+        let same = confirmed(asked, asked.toDelete, "Không xóa được", asked.going)
+        #expect((same.ran, same.told) == ([["a", "b", "c", "d", "e", "f"]], []))
+        let none = confirmed(asked, asked.toDelete, "Không xóa được", [])
+        #expect((none.ran, none.told.count) == ([], 1))
+    }
+
+    @Test func eachBoxNamesTheOneItLeavesAlone() throws {
+        let all = [called("Quay", try emulator("i00000011aa", backup: 1)), called("Quay", try emulator("i00000022bb", backup: 1))]
+        // The name is the one the box used, also when the other one is gone by now.
+        let another = [called("Quay", try emulator("i00000022bb", backup: 9))]
+        let saving = Question.backUp(["i00000022bb"], in: all), restoring = Question.restore("i00000022bb", in: all)
+        #expect(confirmed(saving, saving.toBackUp, "Không sao lưu được", another).told
+            == ["Không sao lưu được Quay (id ...22bb)\nVừa có bản sao lưu mới, hãy thử lại nếu vẫn muốn"])
+        #expect(confirmed(restoring, restoring.toRestore, "Không khôi phục được", another).told
+            == ["Không khôi phục được Quay (id ...22bb)\nVừa có bản sao lưu mới, hãy thử lại nếu vẫn muốn"])
+        #expect(confirmed(restoring, restoring.toRestore, "Không khôi phục được", [called("Quay", try emulator("i00000022bb"))]).told
+            == ["Không khôi phục được Quay (id ...22bb)\nKhông còn bản sao lưu"])
+    }
+
+    @Test func thoseThatStoppedByThemselvesAreNamed() throws {
+        let all = try ["a", "b", "c"].map { called("Quay \($0)", try emulator($0, "running")) }
+        let asked = Question.force(["a": "busy", "b": "busy", "c": "busy"], in: all)
+        #expect(asked.notForced(["a", "b", "c"], in: all) == "")
+        #expect(asked.notForced(["a"], in: [all[0], called("Quay b", try emulator("b"))]) == "Đã tự dừng: Quay b, Quay c")
+        // Asked to stop once more meanwhile.
+        #expect(asked.notForced([], in: [called("Quay a", try emulator("a")), all[1]]) == "Đã tự dừng: Quay a, Quay c. Đang dừng: Quay b")
     }
 }

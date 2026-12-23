@@ -10,6 +10,8 @@
     open is asked about after it.
   - The boxes about deleting, replacing a backup, restoring and "Buộc dừng" name one instance, or say how many and name up
     to five. A name that two instances have gets the end of the id.
+  - An instance that was opened, or got another backup, while the box about it was open is not deleted, backed up over or
+    restored, and a box names it with the reason. The others are done.
   - What apksim would not delete, back up, restore or save is told in a box that stays until it is closed, with the
     instances and each reason once. A reason that differs only by each instance's id is one reason, shown as the first
     one's.
