@@ -1,6 +1,6 @@
 # The loader changes code, not the data beside it
 
-- PR: #0, on thuongtin/apksim
+- PR: #72, on thuongtin/apksim
 - Why: the loader replaces `mrs xN, tpidr_el0` in a library's code. It did so in the whole executable segment, where read-only
   data can lie too. Superpack, which unpacks Meta's libraries, has that word in a table there and wrote the replaced one into
   every library it unpacked, so a large messenger ended in a SIGBUS in the first one's `JNI_OnLoad`.

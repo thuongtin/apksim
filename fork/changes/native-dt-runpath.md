@@ -1,6 +1,6 @@
 # A library's DT_RUNPATH is searched
 
-- PR: #69, on thuongtin/apksim; the class loader's order in #0
+- PR: #69, on thuongtin/apksim; the class loader's order in #72
 - Why: a library an app keeps in a folder of its own finds the ones beside it by its `DT_RUNPATH` (`$ORIGIN`). The loader
   looked only in the APK's folder, so a large messenger, which unpacks its libraries, ended in an `UnsatisfiedLinkError`.
 - Behavior to keep:
