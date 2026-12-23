@@ -141,7 +141,8 @@ the first one stays `emulator-5554`. With all sixteen taken it does not fail as 
 ordinary loopback port, sends the adb server `host:connect:localhost:PORT` from a thread (the server connects before it
 answers) and `host:disconnect:` of the same serial when it ends, else adb keeps an `offline` line for it. Never another
 `host:` request: it is the adb server of every device on the Mac. A `kill -9` leaves the line. `adb_place` gives a
-seventeenth instance and later ones the place the fewest have, so each still asks for one place.
+seventeenth instance and later ones the place the fewest have, so each still asks for one place. An instance that is
+Google's emulator has a port of its own above that range (manager.md "Android emulator instances").
 
 **A taken port can look free.** Java sets `SO_REUSEADDR`, and with it macOS lets a process listen on 127.0.0.1:P while
 another listens on P at every address; that one's local clients would then reach apksim. `AdbServer.emulatorPort`

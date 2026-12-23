@@ -40,7 +40,7 @@ struct DetailView: View {
         case .overview: OverviewTab(store: store, instance: i)
         case .device: DeviceTab(store: store, instance: i)
         case .proxy: ProxyTab(store: store, instance: i)
-        case .snapshots: Text("Chưa hỗ trợ").foregroundStyle(.secondary)
+        case .snapshots: BackupTab(store: store, interface: interface, instance: i)
         case .log: LogTab(instance: i)
         }
     }
@@ -144,7 +144,10 @@ private struct OverviewTab: View {
             labelled("Ghi chú") {
                 TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(3...6).focused($focus, equals: "note").onSubmit(save)
             }
-            if let adb = i.adb {
+            if i.isEmulator {
+                Text("Android CLI và adb luôn điều khiển được máy ảo Android khi nó đang mở.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+            } else if let adb = i.adb {
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle("Cho Android CLI/adb điều khiển", isOn: Binding { adb } set: { store.setAdb([i.id], $0) })
                         .toggleStyle(.switch)
@@ -165,11 +168,13 @@ private struct OverviewTab: View {
                 }
                 Field("App", i.appID)
                 Field("File APK", (i.apk as NSString).lastPathComponent).help(i.apk)
-                Field("Slot dữ liệu", i.dataMB == 0 ? i.slot : "\(i.slot), \(Format.megabytes(i.dataMB))")
+                Field(i.isEmulator ? "Dữ liệu máy ảo" : "Slot dữ liệu", i.dataMB == 0 ? i.slot : "\(i.slot), \(Format.megabytes(i.dataMB))")
                 Field("RAM", i.memoryMB == 0 ? "Không chạy" : Format.megabytes(Double(i.memoryMB)))
-                Field("Cổng điều khiển", i.controlPort.map { "127.0.0.1:\($0)" } ?? "Không chạy")
+                if !i.isEmulator { Field("Cổng điều khiển", i.controlPort.map { "127.0.0.1:\($0)" } ?? "Không chạy") }
                 Field("PID", i.pid.map(String.init) ?? "Không chạy")
-                Field("Hình đầu tiên", i.firstFrameMs.map { "Sau \($0) ms" } ?? "Chưa có")
+                Field(i.isEmulator ? "App mở xong" : "Hình đầu tiên", i.firstFrameMs.map {
+                    i.isEmulator ? "Sau \($0 / 1000) giây" : "Sau \($0) ms"
+                } ?? "Chưa có")
                 Field("Mở lần cuối", Format.ago(i.lastOpened))
                 Field("Tạo lúc", i.created.map(Format.date) ?? "")
             }
@@ -215,8 +220,25 @@ private struct DeviceTab: View {
     let instance: Instance
 
     var body: some View {
+        if instance.isEmulator { emulator } else { apksim }
+    }
+
+    private var emulator: some View {
+        let d = DeviceProfile.emulator
+        return VStack(alignment: .leading, spacing: 0) {
+            Field("Loại", d.name)
+            Field("Màn hình", "\(d.width) x \(d.height), cỡ màn hình A56")
+            Field("Model", "sdk_gphone64_arm64, máy ảo của Google")
+            Text("Chỉ cỡ màn hình giống Galaxy A56. App vẫn thấy đây là máy ảo Android của Google. Ngôn ngữ và múi giờ đổi trong Cài đặt của máy ảo. Bluetooth và UWB đã tắt.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 10)
+        }
+    }
+
+    private var apksim: some View {
         let i = instance, fallback = "Theo mặc định của apksim"
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             Field("Thiết bị", store.deviceName(i.deviceID))
             let device = store.catalog.devices[i.deviceID]
             if let d = device {
@@ -234,10 +256,37 @@ private struct DeviceTab: View {
             }
             Divider().padding(.vertical, 8)
             Text("Danh tính riêng của instance").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-            Field("Serial", i.identity.serial)
-            Field("ANDROID_ID", i.identity.androidID)
+            Field("Serial", i.identity.serial ?? "")
+            Field("ANDROID_ID", i.identity.androidID ?? "")
             Field("Ngôn ngữ", i.identity.locale ?? fallback)
             Field("Múi giờ", i.identity.timezone ?? fallback)
+        }
+    }
+}
+
+/// One backup of the whole device, for an Android emulator. It goes back to the same instance only.
+private struct BackupTab: View {
+    let store: Store
+    let interface: Interface
+    let instance: Instance
+
+    var body: some View {
+        let i = instance
+        if i.isEmulator {
+            VStack(alignment: .leading, spacing: 12) {
+                Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
+                HStack {
+                    Button("Sao lưu") { store.backUp([i.id]) }.disabled(!i.canBackUp)
+                    Button("Khôi phục...") { interface.restoring = i.id }.disabled(!i.canRestore)
+                }
+                Text(i.state.isOpen ? "Dừng máy ảo trước khi sao lưu hoặc khôi phục."
+                     : "Mỗi máy giữ một bản sao lưu, bản mới thay bản cũ. Chỉ khôi phục được vào chính máy ảo này.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .controlSize(.large)
+        } else {
+            Text("Hiện chỉ máy ảo Android sao lưu được").foregroundStyle(.secondary)
         }
     }
 }

@@ -175,6 +175,24 @@ một cái. Cổng adb chỉ nghe loopback nhưng không có mật khẩu, nên 
 công tắc bật; dòng chú thích dưới công tắc nói điều này. Serial giữ nguyên qua các lần mở nếu chỗ đó còn trống; hết 16
 chỗ emulator thì dùng `localhost:PORT` (docs/instances.md, "adb and the Android CLI").
 
+### Máy ảo Android
+
+Có app tự kiểm mã của chính nó lúc chạy nên không mở được trong apksim. Với app đó, form tạo có mục "Loại" với lựa chọn
+"Máy ảo Android": instance là máy ảo chính thức của Google, chạy APK nguyên bản.
+
+| | Máy ảo Android |
+|---|---|
+| Cột Thiết bị | "Máy ảo Android". Tab Thiết bị ghi "1080 x 2340, cỡ màn hình A56" và model thật `sdk_gphone64_arm64`: chỉ cỡ màn hình giống A56, app vẫn biết đây là máy ảo |
+| Form | Ẩn thiết bị, vùng và công tắc adb, vì cả ba cố định |
+| Trạng thái lúc mở | "Đang khởi động Android", "Đang cài app", "Đang mở app" |
+| Hàng đợi | Tính 4,5 GB RAM mỗi máy. Thiếu RAM thì máy ảo chờ, instance nhỏ phía sau vẫn được mở |
+| Tối đa 2 máy | Máy thứ ba báo "Đã đủ 2 máy ảo Android" ngay trên dòng của nó |
+| Thiếu SDK hoặc bản Android | Nói thiếu phần nào và cài ở đâu. App không tự cài |
+| Hiện cửa sổ | Đưa cửa sổ máy ảo lên trước. Nếu nó đang chạy ẩn thì nói rõ cách mở lại có cửa sổ |
+| Tab Sao lưu | Một bản cho mỗi máy, bản mới thay bản cũ, chỉ khôi phục vào chính máy đó, có hỏi lại |
+
+Điều khoản, ngày sinh và đăng nhập do người dùng tự làm trong cửa sổ máy ảo.
+
 ## 5. Chưa hỗ trợ
 
 apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, có ghi "chưa hỗ trợ":
@@ -182,9 +200,11 @@ apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, 
 | Tính năng | Cần gì ở apksim |
 |---|---|
 | Proxy | `--proxy`: relay cho từng instance, chặn mạng khi proxy chết. Mật khẩu ở Keychain, chỉ relay đọc |
-| Nhân bản, snapshot, khôi phục | Chép slot bằng APFS clone; bản nhân có danh tính mới, khôi phục giữ danh tính cũ |
+| Nhân bản; sao lưu và khôi phục instance thường | Chép slot bằng APFS clone; bản nhân có danh tính mới, khôi phục giữ danh tính cũ |
 | Nhà mạng theo máy thật | Profile v2 |
 | Xếp ô nhiều cửa sổ | Chọn màn hình và chia ô; hiện các cửa sổ chỉ xếp lệch nhau (`--window-cascade`) |
+
+Riêng máy ảo Android đã có sao lưu và khôi phục (mục 4). Video trong một app lớn có lúc bị xanh ở máy ảo, chưa rõ nguyên nhân.
 
 **Instance có gán proxy thì không mở được**, từ giao diện lẫn từ `apksim instance start`: chạy nó bây giờ là chạy bằng
 mạng thật của máy.

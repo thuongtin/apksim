@@ -36,6 +36,18 @@ import Testing
         #expect(!String(decoding: bare, as: UTF8.self).contains("locale"))  // apksim's own default
     }
 
+    @Test func androidEmulatorsHaveNoDeviceRegionOrAdbToChoose() throws {
+        let s = spec { ($0.emulator, $0.adb, $0.region, $0.pattern) = (true, false, .of("JP"), "{app} {device} {n}") }
+        let plan = BatchPlan(s, Fixture.library), requests = plan.requests(s, Fixture.library)
+        #expect(plan.canCreate)
+        #expect(plan.rows.map(\.name).last == "Shop Sen Máy ảo Android 3")
+        #expect(requests.count == 3)
+        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(requests[0])) as? [String: Any])
+        #expect(Set(json.keys) == ["apk", "name", "device", "tags", "kind"])
+        #expect(json["kind"] as? String == "emulator")
+        #expect(json["device"] as? String == "galaxy-a56")
+    }
+
     @Test func whatIsPastedIsMadePrintable() {
         let s = spec { ($0.count, $0.pattern, $0.category, $0.tags) = (1, "a\u{A0}\u{FEFF}b", "\u{200B}", ["x\u{2028}y", "\u{200B}"]) }
         let made = BatchPlan(s, Fixture.library).requests(s, Fixture.library)[0]
@@ -97,6 +109,19 @@ import Testing
         #expect(low.next(freeMB: 1_000) == [])
     }
 
+    @Test func anEmulatorWaitsForItsOwnMemoryAndLetsSmallerOnesPass() {
+        var q = LaunchQueue()
+        q.emulators = ["E", "F"]
+        q.enqueue(["E", "a", "F", "b"])
+        #expect(q.next(freeMB: 20_000) == ["a", "b"])
+        #expect(q.waiting == ["E", "F"])
+        q.started("a")
+        q.started("b")
+        #expect(q.next(freeMB: 21_000) == ["E"])
+        #expect(q.next(freeMB: 21_000) == [])  // E is starting and has that memory
+        #expect(q.next(freeMB: 25_000) == ["F"])
+    }
+
     @Test func adoptsWhatIsAlreadyOpen() {
         var q = LaunchQueue()
         q.enqueue(["a", "b", "c"])
@@ -141,6 +166,24 @@ import Testing
         #expect(DeviceProfile.all.count == names.count)
         let most = try #require(script.firstMatch(of: /\nMAX_BATCH = (\d+)/)).1
         #expect(Int(most) == BatchPlan.most)
+    }
+
+    @Test func androidEmulatorsAreTheOnesApksimMakes() throws {
+        var root = URL(filePath: #filePath)
+        for _ in 0..<4 { root.deleteLastPathComponent() }
+        let script = try String(contentsOf: root.appending(path: "scripts/android_emulator.py"), encoding: .utf8)
+        let size = try #require(script.firstMatch(of: /\nWIDTH, HEIGHT, DENSITY = (\d+), (\d+), (\d+)/))
+        let d = DeviceProfile.emulator
+        #expect((Int(size.1), Int(size.2), Double(size.3)) == (d.width, d.height, d.density * 160))
+        #expect(try #require(script.firstMatch(of: /\nDEVICE = "([^"]+)"/)).1 == BatchPlan.emulatorDisplay)
+        #expect(Int(try #require(script.firstMatch(of: /\nLIMIT = (\d+)/)).1) == Fault.mostEmulators)
+        #expect(Int(try #require(script.firstMatch(of: /\nMEMORY_MB = (\d+)/)).1) == LaunchQueue.Limits().perEmulatorMB)
+        // Every reason with a name there has its words here.
+        let codes = Set(script.matches(of: /Unusable\([^\n]*(?:\n[^\n]*)??, "([a-z-]+)"\)\n/).map { String($0.1) })
+        #expect(codes == ["no-sdk", "no-image", "limit", "no-port", "no-backup"])
+        #expect(codes.subtracting(["no-backup"]).allSatisfy { Fault(code: $0, why: "") != nil })  // there Restore is off
+        let stages = Set(script.matches(of: /"stage"\)\.write_text\("(\w+)"\)/).map { String($0.1) })
+        #expect(stages.count == 5 && stages.allSatisfy { Stage(rawValue: $0) != nil })
     }
 }
 

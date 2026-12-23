@@ -246,7 +246,7 @@ final class Store {
             var profile = profile
             profile.real = devices[profile.id]?.real
             return profile
-        } + devices.values.filter { used.contains($0.id) && !listed.contains($0.id) }
+        } + (used.contains(DeviceProfile.emulator.id) ? [.emulator] : []) + devices.values.filter { used.contains($0.id) && !listed.contains($0.id) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -258,7 +258,7 @@ final class Store {
 
     /// Asks for the real devices instances have that this window has never seen, one after another and once each.
     private func readDevices() {
-        let own = Set(DeviceProfile.own.map(\.id))
+        let own = Set(DeviceProfile.own.map(\.id) + [DeviceProfile.emulator.id])
         let new = Set(library.instances.filter { !$0.broken }.map(\.deviceID)).subtracting(devices.keys).subtracting(askedDevices)
             .filter { !own.contains($0) && !$0.isEmpty && !$0.hasPrefix("-") }.sorted()
         guard let backend, !new.isEmpty else { return }
@@ -281,7 +281,9 @@ final class Store {
         }
     }
 
-    func deviceName(_ id: String) -> String { catalog.devices[id]?.name ?? id }
+    func deviceName(_ id: String) -> String {
+        catalog.devices[id]?.name ?? (id == DeviceProfile.emulator.id ? DeviceProfile.emulator.name : id)
+    }
 
     /// How much its data takes, read off the main thread. `data` is the row's own path.
     func measure(_ i: Instance) {
@@ -516,6 +518,35 @@ final class Store {
         }
     }
 
+    /// Copies the whole device of each closed Android emulator, in place of the backup it had.
+    func backUp(_ ids: Set<String>) {
+        copy(ids.filter { byID[$0]?.canBackUp == true }.sorted(), "Đang sao lưu", "Đã sao lưu", "Không sao lưu được") {
+            try await $0.backup($1)
+        }
+    }
+
+    /// Puts an Android emulator's backup in its place. The caller has asked first.
+    func restore(_ id: String) {
+        guard byID[id]?.canRestore == true else { return }
+        copy([id], "Đang khôi phục", "Đã khôi phục", "Không khôi phục được") { try await $0.restore($1) }
+    }
+
+    private func copy(_ ids: [String], _ now: String, _ done: String, _ failed: String,
+                      _ run: @escaping @MainActor (Backend, [String]) async throws -> [Outcome]) {
+        guard let backend, !ids.isEmpty else { return }
+        say("\(now) \(ids.count) máy ảo Android")
+        Task {
+            var why: String?
+            do {
+                why = try await run(backend, ids).first { !$0.ok }.map { $0.error ?? $0.id }
+            } catch {
+                why = error.localizedDescription
+            }
+            await reload(ids)
+            say(why.map { "\(failed): \($0)" } ?? "\(done) \(ids.count) máy ảo Android")
+        }
+    }
+
     /// The caller has asked first. Open ones are left alone, here and by apksim.
     func delete(_ ids: Set<String>) {
         let ids = library.instances.filter { ids.contains($0.id) && $0.canDelete }.map(\.id)
@@ -561,6 +592,7 @@ final class Store {
         queue.adopt(starting: Set(truth.values.filter { $0.state == .starting }.map(\.id)),
                     running: Set(truth.values.filter { $0.state == .running || $0.state == .stopping }.map(\.id)),
                     launching: Set(busy.filter { $0.value == .starting }.keys))
+        queue.emulators = Set(truth.values.filter(\.isEmulator).map(\.id))
         guard let backend, !queue.waiting.isEmpty else {
             isShortOfMemory = false
             return
@@ -572,13 +604,15 @@ final class Store {
         for id in ids { busy[id] = .starting }
         let opened = truth.compactMapValues(\.lastOpened)
         Task {
-            @MainActor func refuse(_ id: String, _ why: String) { refusals[id] = Refusal(why, opened: opened[id]) }
+            @MainActor func refuse(_ id: String, _ why: String, _ code: String? = nil) {
+                refusals[id] = Refusal(why, code: code, opened: opened[id])
+            }
             let quiet = ids.filter(startHidden.contains)
             startHidden.subtract(ids)
             for (group, hidden) in [(ids.filter { !quiet.contains($0) }, false), (quiet, true)] where !group.isEmpty {
                 do {
                     for outcome in try await backend.start(group, hidden: hidden) where !outcome.ok {
-                        refuse(outcome.id, outcome.error ?? "")
+                        refuse(outcome.id, outcome.error ?? "", outcome.code)
                     }
                 } catch {
                     for id in group { refuse(id, error.localizedDescription) }
@@ -631,10 +665,22 @@ final class Store {
     }
 
     func showWindow(_ id: String) {
+        if let i = byID[id], i.isEmulator { return showEmulator(i) }
         guard let backend, let port = byID[id]?.controlPort else { return }
         Task {
             do { try await backend.showWindow(port: port) } catch { say("Không hiện được cửa sổ: \(error.localizedDescription)") }
         }
+    }
+
+    /// An emulator has no control port: its window is brought forward as any other app's.
+    private func showEmulator(_ i: Instance) {
+        guard i.windowed else { return say("\(i.name) đang chạy ẩn. Dừng rồi bấm Mở để có cửa sổ.") }
+        guard let app = i.pid.flatMap({ NSRunningApplication(processIdentifier: pid_t($0)) }) else {
+            return say("Không thấy cửa sổ của \(i.name)")
+        }
+        app.unhide()
+        NSApp.yieldActivation(to: app)
+        app.activate()
     }
 
     /// What a double-click does: the window of an open one, and a closed one opens.

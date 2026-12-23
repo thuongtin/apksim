@@ -18,6 +18,8 @@ public struct Issue: Hashable, Identifiable, Sendable {
 /// The form for creating many instances of one app.
 public struct BatchSpec: Hashable, Sendable {
     public var appID: String?
+    /// Android emulators: they have one size of display and none of the choices of device, region and adb.
+    public var emulator = false
     public var deviceIDs: [String] = []
     public var count = 1
     public var region = Region.home
@@ -41,6 +43,8 @@ public struct PlannedInstance: Identifiable, Hashable, Sendable {
 public struct BatchPlan: Sendable {
     /// What `apksim instance create` takes at once.
     public static let most = 200
+    /// The device whose display an Android emulator has.
+    static let emulatorDisplay = "galaxy-a56"
 
     public var rows: [PlannedInstance] = []
     /// Problems with the form as a whole.
@@ -53,7 +57,7 @@ public struct BatchPlan: Sendable {
 
     public init(_ spec: BatchSpec, _ library: Library) {
         guard let app = library.apps.first(where: { $0.id == spec.appID }) else { return }
-        let devices = spec.deviceIDs.compactMap { id in library.devices.first { $0.id == id } }
+        let devices = spec.emulator ? [.emulator] : spec.deviceIDs.compactMap { id in library.devices.first { $0.id == id } }
         guard !devices.isEmpty else { return }
         let count = min(max(spec.count, 0), Self.most)
 
@@ -105,10 +109,17 @@ public struct BatchPlan: Sendable {
     /// The planned rows as `apksim instance create --json` takes them. Their identities are apksim's to make.
     public func requests(_ spec: BatchSpec, _ library: Library) -> [NewInstance] {
         guard let app = library.apps.first(where: { $0.id == spec.appID }) else { return [] }
-        let category = spec.category?.label(), tags = spec.tags.map { $0.label() }.filter { !$0.isEmpty }
+        let category = spec.category.map { $0.label() }.flatMap { $0.isEmpty ? nil : $0 }
+        let tags = spec.tags.map { $0.label() }.filter { !$0.isEmpty }
+        if spec.emulator {
+            return rows.map {
+                NewInstance(apk: app.apk, name: $0.name, device: Self.emulatorDisplay, category: category, tags: tags,
+                            kind: NewInstance.emulator)
+            }
+        }
         return rows.map {
             NewInstance(apk: app.apk, name: $0.name, device: $0.deviceID, locale: spec.region.locale,
-                        timezone: spec.region.timezone, category: category == "" ? nil : category, tags: tags,
+                        timezone: spec.region.timezone, category: category, tags: tags,
                         adb: spec.adb ? nil : false)
         }
     }

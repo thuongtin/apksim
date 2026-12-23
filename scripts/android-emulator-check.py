@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Checks the instances that run in the Android SDK's emulator (scripts/android_emulator.py, docs/instances.md) with
+stand-ins for the emulator and adb: no Android SDK, on any system (CI's quick checks). What it cannot say is whether
+Google's emulator does what the stand-in does; docs/internals/manager.md "Android emulator instances" has what was
+checked with the real one.
+
+  android-emulator-check.py
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import android_emulator as ae  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("instance_check", ROOT / "scripts/instance-check.py")
+base = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(base)
+check, until = base.check, base.until
+
+# Both know one folder, devices/, with a file for each port that says who is behind it, as adb's server knows it. The
+# "disk" is in the AVD's folder, so a backup takes it along.
+EMULATOR = '''#!/usr/bin/env python3
+import json, os, signal, socket, sys, time
+from pathlib import Path
+at, avd, port = Path(__file__).resolve().parents[2] / "devices", sys.argv[2], int(sys.argv[4])
+if (at / "no-room").exists():
+    print("INFO         | starting")
+    print("FATAL        | Not enough space to create userdata partition.")
+    sys.exit(1)
+home = Path(os.environ["ANDROID_AVD_HOME"])
+assert (home / f"{avd}.ini").is_file() and "ANDROID_SDK_ROOT" in os.environ
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+held = [socket.create_server(("127.0.0.1", n)) for n in (port, port + 1, port + 3000)]
+(at / f"{port}.json").write_text(json.dumps({"avd": avd, "pid": os.getpid(), "disk": str(home / f"{avd}.avd" / "disk"), "args": sys.argv[1:]}))
+while not (at / f"{port}.off").exists():
+    time.sleep(0.05)
+(at / f"{port}.off").unlink()
+'''
+ADB = '''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+at, words = Path(__file__).resolve().parents[2] / "devices", sys.argv[1:]
+with open(at / "adb.log", "a") as f:
+    f.write(json.dumps(words) + "\\n")
+if words[0] != "-s":
+    sys.exit("which device?")
+port, do = words[1].removeprefix("emulator-"), words[2:]
+try:
+    d = json.loads((at / f"{port}.json").read_text())
+    os.kill(d["pid"], 0)
+except (OSError, ValueError):
+    sys.exit("device not found")
+disk = Path(d["disk"])
+held = json.loads(disk.read_text()) if disk.exists() else {}
+if do == ["emu", "avd", "name"]:
+    other = at / f"{port}.name"
+    print(other.read_text() if other.exists() else d["avd"], "OK", sep="\\n")
+elif do == ["emu", "kill"] or do == ["shell", "reboot", "-p"]:
+    if do[0] == "emu" or not (at / "no-power-button").exists():
+        (at / f"{port}.off").write_text("")
+elif do[:2] == ["shell", "getprop"]:
+    print("" if (at / "booting").exists() else 1)
+elif do[:3] == ["shell", "pm", "path"]:
+    if do[3] not in held:
+        sys.exit(1)
+    print("package:/data/app/base.apk")
+elif do[0].startswith("install"):
+    if (at / "no-install").exists():
+        sys.exit("adb: failed to install: Failure [INSTALL_FAILED_NO_MATCHING_ABIS]")
+    held["p.app"] = held.get("p.app", 0) + 1
+    disk.write_text(json.dumps(held))
+elif "resolve-activity" in do:
+    print("priority=0", "p.home/.Home" if "android.intent.category.HOME" in do else "p.app/.Main", sep="\\n")
+elif "dumpsys" in do:
+    print("  topResumedActivity=ActivityRecord{1 u0 p.app/.Main t8}")
+'''
+
+
+class Sdk:
+    def __init__(self, tmp):
+        self.at, self.devices = tmp / "an sdk", tmp / "devices"
+        self.devices.mkdir()
+        for path, text in (("emulator/emulator", EMULATOR), ("platform-tools/adb", ADB)):
+            f = self.at / path
+            f.parent.mkdir(parents=True)
+            f.write_text(text)
+            f.chmod(0o755)
+        self.image = self.at / ae.IMAGE
+        self.image.mkdir(parents=True)
+        for f in ("system.img", "kernel-ranchu"):
+            (self.image / f).write_text("")
+
+    def said(self):
+        try:
+            return [json.loads(l) for l in (self.devices / "adb.log").read_text().splitlines()]
+        except FileNotFoundError:
+            return []
+
+    def device(self, port):
+        return json.loads((self.devices / f"{port}.json").read_text())
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def tree(folder):
+    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*"))
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(os.path.realpath(tmp))
+        sdk, strangers = Sdk(tmp), []
+        try:
+            stand_in(tmp, sdk, strangers)
+        finally:
+            for f in sdk.devices.glob("*.json"):  # the stand-ins of checks that failed
+                pid = json.loads(f.read_text())["pid"]
+                if str(sdk.at) in ae.command_line(pid):
+                    os.kill(pid, signal.SIGKILL)
+            for p in strangers:
+                p.kill()
+                p.wait()
+            time.sleep(0.5)
+    print(f"{len(base.FAILED)} failed" if base.FAILED else "Android emulator instances: ok")
+    return 1 if base.FAILED else 0
+
+
+def stand_in(tmp, sdk, strangers):
+    state = tmp / "a state folder"
+    state.mkdir()
+    apk, home = str(tmp / "app.apk"), state / "instances"
+    with zipfile.ZipFile(apk, "w") as z:
+        z.writestr("AndroidManifest.xml", base.manifest("p.app"))
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("APKSIM_", "ANDROID_"))}
+    env.update(APKSIM_HOME=str(state), ANDROID_HOME=str(sdk.at), HOME=str(tmp))
+    t = base.Tool([sys.executable, "-B", str(ROOT / "scripts/instance.py"), "--apksim", "/usr/bin/false"], env)
+    new = lambda **k: t.create({"apk": apk, "kind": "emulator", **k})[0]["id"]
+
+    def told(*args):
+        r = t.run(*args, "--json")
+        try:
+            return json.loads(r.stdout)[0]
+        except (ValueError, LookupError):
+            return {"ok": None, "error": r.stdout + r.stderr}
+
+    def refused(what, args, *words, code=None):
+        a = told(*args)
+        check(what, a["ok"] is False and all(w in a["error"] for w in words) and a.get("code") == code, a)
+
+    def opened(iid):
+        check(f"{iid} opens", told("start", iid)["ok"] is True and until(lambda: t.state(iid) == "running", 30), t.row(iid))
+        return t.row(iid)
+
+    # Create, and what a Mac without the SDK is told.
+    for given, words in (({"device": "tablet"}, "galaxy-a56"), ({"locale": "de-DE"}, "language"), ({"adb": False}, "adb"), ({"kind": "vm"}, "unknown kind")):
+        e = t.create({"apk": apk, "kind": "emulator", **given})
+        check(f"create refuses {given}", isinstance(e, str) and words in e and "Traceback" not in e, e)
+    (sdk.image / "system.img").rename(sdk.image / "x")
+    r = t.run("create", "--json", given=json.dumps({"apk": apk, "kind": "emulator"}))
+    check("an SDK without the image: which one is said, with a code", r.returncode == 1 and json.loads(r.stdout)["code"] == "no-image" and ae.PACKAGE in r.stderr, r)
+    (sdk.image / "x").rename(sdk.image / "system.img")
+    bare = base.Tool(t.cmd, {**env, "ANDROID_HOME": str(tmp / "none")})
+    r = bare.run("create", "--json", given=json.dumps({"apk": apk, "kind": "emulator"}))
+    check("no SDK at all: said, with a code", r.returncode == 1 and json.loads(r.stdout)["code"] == "no-sdk", r)
+    check("nothing was made by those", not home.exists() or not os.listdir(home), home)
+
+    a, b, c = new(name="one  phone"), new(), new()
+    row = t.row(a)
+    check("an Android emulator's row", row["kind"] == "emulator" and row["state"] == "stopped" and row["device"] == "galaxy-a56"
+          and row["identity"]["serial"] is None and row["adbSerial"] is None and row["backup"] is None, row)
+    config = (home / a / "avd" / f"apksim_{a}.avd/config.ini").read_text()
+    check("the display is a Galaxy A56's, and nothing says it is one", "hw.lcd.width=1080\n" in config
+          and "hw.lcd.height=2340\n" in config and "hw.lcd.density=450\n" in config and "hw.device" not in config, config)
+    plain = t.create({"apk": apk})[0]
+    saved = json.loads((home / plain["id"] / "instance.json").read_text())
+    check("the other kind is saved and shown as before", "kind" not in saved and not {"kind", "backup", "stage", "windowed"} & set(plain)
+          and saved["identity"]["serial"] and "kind" in json.loads((home / a / "instance.json").read_text()), saved)
+    refused("the other kind has no backup", ("backup", plain["id"]), "only an Android emulator")
+    p = new(proxy={"scheme": "socks5", "host": "h", "port": 1})
+    refused("one with a proxy is not opened", ("start", p), "proxy")
+    check("nothing was asked of adb so far", sdk.said() == [], sdk.said())
+
+    # Ports: not one that is listened on, nor one another emulator was given.
+    free = [n for n in ae.PORTS if ae.free(n)]
+    listening = socket.create_server(("127.0.0.1", free[0] + 1))
+    strangers.append(subprocess.Popen([str(sdk.at / "emulator/emulator"), "-avd", "mine", "-port", str(free[1])],
+                                      env={**env, "ANDROID_AVD_HOME": "/nonexistent"}, stderr=subprocess.DEVNULL))
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "-avd", "theirs", "-port", str(free[2])])
+    strangers.append(other)
+    ra = opened(a)
+    port = int(ra["adbSerial"].removeprefix("emulator-"))
+    check("the port is free, nobody's, and not an ordinary instance's", port in ae.PORTS and port not in (free[0], free[2]) and port > 5585, (port, free[:4]))
+    listening.close()
+    args = sdk.device(port)["args"]
+    check("without the shared netsimd, and cold", all(f"-feature {f}" in " ".join(args) for f in ("-WiFiPacketStream", "-BluetoothEmulation", "-Uwb")) and "-no-snapshot" in args, args)
+    check("a window, unless it is told not to", "-no-window" not in args and ra["windowed"] is True, args)
+    check("its PID is the emulator's own", ra["pid"] == sdk.device(port)["pid"], ra)
+    refused("open already", ("start", a), "already open")
+
+    # Two at a time.
+    check("a second one, without a window", told("start", b, "--headless")["ok"] and until(lambda: t.state(b) == "running", 30), t.row(b))
+    rb = t.row(b)
+    check("with a serial of its own", rb["adbSerial"] != ra["adbSerial"] and rb["windowed"] is False, rb)
+    refused("no third", ("start", c), a, b, "stop one first", code="limit")
+    for what in ("backup", "restore", "delete"):
+        refused(f"{what} while it is open", (what, a, *(["--yes"] if what != "backup" else [])), "stop it first", code=None if what == "delete" else "open")
+    was = len(sdk.said())
+    check("one stops", told("stop", a)["ok"] is True and t.state(a) == "stopped" and not alive(ra["pid"]), t.row(a))
+    check("and the other goes on", t.state(b) == "running" and t.row(b)["pid"] == rb["pid"] and alive(rb["pid"]))
+    check("Android was turned off, and only that one", ["-s", ra["adbSerial"], "shell", "reboot", "-p"] in sdk.said()[was:]
+          and all(w[1] == ra["adbSerial"] for w in sdk.said()[was:]), sdk.said()[was:])
+
+    # Backup and restore.
+    disk = home / a / "avd" / f"apksim_{a}.avd/disk"
+    refused("no backup yet", ("restore", a, "--yes"), "no backup", code="no-backup")
+    disk.write_text('{"p.app": 1, "data": "old"}')
+    check("backup", told("backup", a)["ok"] is True and t.row(a)["backup"] and t.state(a) == "stopped", t.row(a))
+    disk.write_text('{"p.app": 1, "data": "new"}')
+    check("restore wants --yes", t.run("restore", a).returncode == 2 and "new" in disk.read_text())
+    check("restore", told("restore", a, "--yes")["ok"] is True and "old" in disk.read_text() and t.row(a)["backup"], disk.read_text())
+    os.rename(home / a / "avd", home / a / "avd.old")  # as an exchange cut short leaves them
+    (home / a / "avd.new").mkdir()
+    again = opened(a)
+    check("a restore that was cut short is taken back", "old" in disk.read_text() and not (home / a / "avd.new").exists(), tree(home / a))
+    check("the port of last time, so the serial stays", again["adbSerial"] == ra["adbSerial"], (again, ra))
+    check("the app is not installed over itself", json.loads(disk.read_text())["p.app"] == 1, disk.read_text())
+    shutil.copytree(home / a / "backup", home / c / "backup")
+    refused("another instance's backup is not taken", ("restore", c, "--yes"), "no backup", code="no-backup")
+
+    # What answers on the port must be this instance's, and the process too.
+    told("stop", b)
+    named = sdk.devices / f"{port}.name"
+    named.write_text("somebody_else")
+    refused("another emulator behind the port: it is not stopped", ("stop", a), "another emulator")
+    check("and still runs", alive(again["pid"]) and t.state(a) == "running", t.row(a))
+    named.unlink()
+    pid = home / a / "emulator.pid"
+    for what, words in (("a PID that is another program's by now", [sys.executable, "-c", "import time; time.sleep(120)"]),
+                        ("another AVD's emulator", [str(sdk.at / "emulator/emulator"), "-avd", "apksim_i0000000000", "-port", str(port)]),
+                        ("an emulator on another port", ["/bin/sh", "-c", "sleep 120; :", "emulator", "-avd", f"apksim_{a}", "-port", "5600"])):
+        x = subprocess.Popen(words, env={**env, "ANDROID_AVD_HOME": "/nonexistent"}, stderr=subprocess.DEVNULL)
+        if "AVD" in what:
+            x = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", *words[1:]])
+        strangers.append(x)
+        pid.write_text(str(x.pid))
+        check(f"{what}: not taken for the instance's", t.row(a)["pid"] is None, t.row(a))
+        r = told("stop", a, "--wait", "0.5", "--force")
+        check(f"{what}: not signalled", r["ok"] is False and "not stopped" in r["error"] and x.poll() is None and alive(again["pid"]), r)
+        x.kill()
+        x.wait()
+    pid.write_text(str(again["pid"]))
+
+    # Its supervisor killed: the emulator is found again, and closed.
+    os.kill(int((home / a / "wrapper").read_text()), signal.SIGKILL)
+    check("without its supervisor it is still seen", until(lambda: t.row(a)["pid"] == again["pid"], 5) and t.state(a) == "running", t.row(a))
+    refused("and not opened twice", ("start", a), "in use")
+    refused("nor deleted", ("delete", a, "--yes"), "stop it first")
+    (sdk.devices / "no-power-button").write_text("")
+    check("and stopped, by the emulator's own command when Android does not turn off", told("stop", a, "--wait", "4")["ok"] is True and not alive(again["pid"]), t.row(a))
+    (sdk.devices / "no-power-button").unlink()
+
+    # Launches that fail.
+    (sdk.devices / "no-room").write_text("")
+    told("start", b)
+    check("the emulator's own reason is passed on", until(lambda: t.state(b) == "failed", 10) and "Not enough space" in t.row(b)["exit"]["reason"], t.row(b))
+    (sdk.devices / "no-room").unlink()
+    (sdk.devices / "no-install").write_text("")
+    told("start", c)
+    check("so is Android's, and the emulator is closed", until(lambda: t.state(c) == "failed", 10) and "NO_MATCHING_ABIS" in t.row(c)["exit"]["reason"] and t.row(c)["pid"] is None, t.row(c))
+    (sdk.devices / "no-install").unlink()
+    (sdk.devices / "booting").write_text("")
+    told("start", b)
+    check("before Android is up: opening, and what it does", until(lambda: t.row(b)["pid"], 5) and t.state(b) == "opening" and t.row(b)["stage"] == "booting", t.row(b))
+    check("stopped meanwhile: no failure", told("stop", b)["ok"] is True and t.state(b) == "stopped", t.row(b))
+    (sdk.devices / "booting").unlink()
+
+    # Delete.
+    was, kept = tree(sdk.at), tree(home / b)
+    x = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "-avd", f"apksim_{a}"])
+    strangers.append(x)
+    time.sleep(0.3)
+    refused("its virtual device in use by somebody else: not deleted", ("delete", a, "--yes"), str(x.pid))
+    x.kill()
+    x.wait()
+    check("delete", told("delete", a, "--yes")["ok"] is True and not (home / a).exists(), tree(home))
+    check("only that one went", tree(sdk.at) == was and tree(home / b) == kept and {r["id"] for r in t.rows()} == {b, c, p, plain["id"]}, t.rows())
+    said = sdk.said()
+    check("every word to adb named one serial, and none was for the server", all(w[0] == "-s" and w[2] in ("shell", "emu", "install", "install-multiple") for w in said), said)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

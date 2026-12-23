@@ -3,6 +3,7 @@
 
   apksim instance create APK [--device D] [--name N] [--locale xx-YY] [--timezone ZONE]
                              [--category C] [--tag T]... [--note TEXT] [--no-adb]
+  apksim instance create APK --emulator [--name N] ...   runs in the Android SDK's emulator, not in apksim
   apksim instance create --json        one description, or a list of them (all or none), on stdin
   apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
@@ -11,6 +12,8 @@
   apksim instance stop ID... [--force] [--wait SEC]
   apksim instance list [--json] [ID...]
   apksim instance delete ID... --yes
+  apksim instance backup ID...         an Android emulator instance's whole device, while it is closed
+  apksim instance restore ID... --yes  puts that backup back, in the same instance
   apksim instance events [--stats SEC]  every change, one JSON object a line, until the reader goes away
 
 Each instance is a folder, instances/ID in the state folder, with instance.json and the log of its last launch. Its
@@ -37,6 +40,7 @@ import subprocess
 import sys
 import time
 
+import android_emulator
 import apk_info
 import ctl
 
@@ -54,7 +58,8 @@ DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "wat
 # As `apksim --window` has them. nofocus: in front of the other windows, the keyboard left where it is.
 WINDOWS = ("front", "nofocus", "background", "minimized", "hidden", "canvas")
 FIELDS = {"schema", "id", "name", "app", "device", "identity", "slot", "proxy", "category", "tags", "note", "created"}
-SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb"}
+SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb", "kind"}
+EMULATOR = "emulator"  # the `kind` of an instance that android_emulator.py runs; one that apksim runs has none
 # The console ports of adb's emulator range, one per device it can list as emulator-N. From the top, because a real
 # emulator takes the lowest that is free: the first one stays emulator-5554.
 EMULATORS = range(5584, 5552, -2)
@@ -63,7 +68,12 @@ NO_PROXY = "it has a proxy and apksim has no --proxy yet: opening it would use t
 
 
 class Refused(Exception):
-    """The command cannot be done; the message says why. Nothing was changed."""
+    """The command cannot be done; the message says why. Nothing was changed. `code`: the reasons with a name of their
+    own, for a program that explains them in its own words."""
+
+    def __init__(self, why, code=None):
+        super().__init__(why)
+        self.code = code
 
 
 # Files --------------------------------------------------------------------------------------------------------------
@@ -163,6 +173,8 @@ def labels(m):
     tags = (text(t, "tag", 40).strip() for t in m["tags"])
     m["tags"] = list(dict.fromkeys(t for t in tags if t))
     m["note"] = text(m["note"], "note", 4000, lines=True)
+    if m.get("kind") == EMULATOR and m.get("adb", True) is not True:
+        raise Refused("adb always sees an Android emulator: it cannot be turned off")
     if m.get("adb", True) is True:
         m.pop("adb", None)  # saved only when off: a file from before the switch means on, and older versions read this one
     elif m["adb"] is not False:
@@ -271,7 +283,7 @@ def load(iid):
         fd = os.open(d / "instance.json", os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd) as f:
             m = json.load(f)
-        if not isinstance(m, dict) or set(m) - {"adb"} != FIELDS:
+        if not isinstance(m, dict) or set(m) - {"adb", "kind"} != FIELDS or m.get("kind", EMULATOR) != EMULATOR:
             raise Refused("its fields are not those of this version")
         if m["schema"] != SCHEMA:
             raise Refused(f"schema {printable(m['schema'])} is not {SCHEMA}")
@@ -287,6 +299,8 @@ def load(iid):
         if not isinstance(who, dict) or set(who) != {"serial", "androidID", "locale", "timezone"}:
             raise Refused("bad identity")
         for key, form in (("serial", r"[A-Z0-9]{8,20}"), ("androidID", r"[0-9a-f]{16}")):
+            if "kind" in m and who[key] is None:
+                continue
             if not isinstance(who[key], str) or not re.fullmatch(form, who[key]):
                 raise Refused("bad identity")
         check_region(who["locale"], who["timezone"])
@@ -486,6 +500,8 @@ def view(iid):
     d = folder(iid)
     try:
         m = load(iid)
+        if "kind" in m:
+            return view_emulator(d, m)
         slot = slot_folder(m)
     except Refused as e:
         return {"id": iid, "state": "broken", "error": str(e)}
@@ -503,6 +519,31 @@ def view(iid):
         state = "failed" if ended and ended["code"] and not asked else "stopped"
     row.update(state=state, pid=pid, port=port, adbSerial=adb_serial(pid) if pid else None, firstFrameMs=frame,
                exit=ended, log=str(d / "log"), data=str(slot), blocked="proxy" if m["proxy"] is not None else None)
+    try:
+        row["opened"] = int((d / "opened").stat().st_mtime)
+    except OSError:
+        row["opened"] = None
+    return row
+
+
+def view_emulator(d, m):
+    """The same row for an Android emulator, whose `pid` and `adbSerial` are the emulator's. More than in the others':
+    `kind`, `stage` (what it is doing before the app is open, or with its backup), `windowed`, and when it was backed up."""
+    (pid, port), launched, asked = android_emulator.emulator(d), run_locked(d), asked_to_stop(d)
+    doing = android_emulator.stage(d) if launched else None
+    frame = first_frame(d) if launched else None
+    ended = None if launched or pid else last_exit(d)
+    if doing in ("backup", "restore"):
+        state = "stopped"
+    elif launched or pid:
+        state = "stopping" if asked else "running" if frame is not None or not launched else "opening"
+    else:
+        state = "failed" if ended and ended["code"] and not asked else "stopped"
+    row = {k: m[k] for k in FIELDS - {"schema"}}
+    row.update(kind=m["kind"], adb=True, state=state, stage=doing, pid=pid, port=None,
+               adbSerial=android_emulator.serial(port) if pid else None, firstFrameMs=frame, exit=ended,
+               log=str(d / "log"), data=str(d / "avd"), blocked="proxy" if m["proxy"] is not None else None,
+               windowed=android_emulator.windowed(pid) if pid else None, backup=android_emulator.backed_up(d))
     try:
         row["opened"] = int((d / "opened").stat().st_mtime)
     except OSError:
@@ -558,12 +599,23 @@ def describe(spec, apps, devices):
     if apk not in apps:
         apps[apk] = inspect(apk)
     package = apps[apk]["package"]
-    device = devices.named(spec.get("device") or "phone")
+    if spec.get("kind") not in (None, EMULATOR):
+        raise Refused(f"unknown kind {printable(spec['kind'])!r} ({EMULATOR}, or none for apksim itself)")
+    emulated = spec.get("kind") == EMULATOR
+    if emulated:
+        if spec.get("device") not in (None, android_emulator.DEVICE):
+            raise Refused(f"an Android emulator instance has the display of {android_emulator.DEVICE} and no other device's")
+        if spec.get("locale") or spec.get("timezone"):
+            raise Refused("an Android emulator keeps its language and time zone in its own Settings: they cannot be given here")
+        device = android_emulator.DEVICE
+        unusable(None, android_emulator.find_sdk)  # said now, not at the first start
+    else:
+        device = devices.named(spec.get("device") or "phone")
     check_region(spec.get("locale"), spec.get("timezone"))
     check_proxy(spec.get("proxy"))
     letters = string.ascii_uppercase + string.digits
     iid = "i" + secrets.token_hex(5)
-    return labels({
+    made = labels({
         "schema": SCHEMA, "id": iid, "slot": iid,
         "name": spec.get("name") or f"{apps[apk]['label'][:80] or package.rsplit('.', 1)[-1]} {iid[-4:]}",
         "app": {"package": package, "apk": apk}, "device": device,
@@ -573,7 +625,11 @@ def describe(spec, apps, devices):
                      "androidID": secrets.token_hex(8),
                      "locale": spec.get("locale"), "timezone": spec.get("timezone")},
         "proxy": spec.get("proxy"), "category": spec.get("category"), "tags": spec.get("tags") or [],
-        "note": spec.get("note") or "", "adb": spec.get("adb", True), "created": int(time.time())})
+        "note": spec.get("note") or "", "adb": spec.get("adb", True), "created": int(time.time()),
+        **({"kind": EMULATOR} if emulated else {})})
+    if emulated:
+        made["identity"].update(serial=None, androidID=None)  # Android's own, inside the emulator: not known here
+    return made
 
 
 def create(specs, launcher):
@@ -586,7 +642,7 @@ def create(specs, launcher):
         try:
             new.append(describe(spec, apps, devices))
         except Refused as e:
-            raise Refused(f"instance {i + 1} of {len(specs)}: {e}" if len(specs) > 1 else str(e)) from None
+            raise Refused(f"instance {i + 1} of {len(specs)}: {e}" if len(specs) > 1 else str(e), e.code) from None
     root().mkdir(mode=0o700, parents=True, exist_ok=True)
     if root().is_symlink():
         raise Refused(f"{root()} is a link")
@@ -595,6 +651,8 @@ def create(specs, launcher):
             d = root() / m["id"]
             d.mkdir(mode=0o700)
             made.append(d)
+            if "kind" in m:
+                android_emulator.make(d, m["name"])
             save(d, m)
     except OSError as e:
         for d in made:
@@ -684,6 +742,8 @@ def start(iid, launcher, window="nofocus"):
     m = load(iid)
     if m["proxy"] is not None:
         raise Refused(f"{iid}: not opened: {NO_PROXY}")
+    if "kind" in m:
+        return start_emulator(d, m, window)
     slot = slot_folder(m)
     if not os.path.exists(m["app"]["apk"]):
         raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
@@ -734,6 +794,55 @@ def start(iid, launcher, window="nofocus"):
         os.close(lock)
 
 
+def unusable(iid, do, *given):
+    """Runs one of android_emulator's commands; what it refuses is refused here."""
+    try:
+        return do(*given)
+    except android_emulator.Unusable as e:
+        raise Refused(f"{iid}: {e}" if iid else str(e), e.code) from None
+
+
+def start_emulator(d, m, window):
+    """It has a window or none: the modes that keep one out of sight open it without."""
+    iid = m["id"]
+    if not os.path.exists(m["app"]["apk"]):
+        raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
+    package = inspect(m["app"]["apk"], package_only)["package"]
+    if package != m["app"]["package"]:
+        raise Refused(f"{iid}: its APK is another app now: {package}, not {m['app']['package']}")
+    every = os.open(root(), os.O_RDONLY)
+    try:
+        fcntl.flock(every, fcntl.LOCK_EX)
+        lock = run_lock(d)
+        if lock is None:
+            raise Refused(f"{iid} is already open")
+        try:
+            m = load(iid)
+            if m["proxy"] is not None:
+                raise Refused(f"{iid}: not opened: {NO_PROXY}")
+            others = [root() / o for o in ids() if o != iid and (root() / o / "avd").is_dir()]
+            unusable(iid, android_emulator.start, d, m, lock, others, run_locked,
+                     window in ("front", "nofocus", "background"))
+        finally:
+            os.close(lock)
+    finally:
+        os.close(every)
+
+
+def keep(iid, do):
+    """`backup` and `restore`, with the lock of a launch held: nothing can open it meanwhile."""
+    d = folder(iid)
+    if "kind" not in load(iid):
+        raise Refused(f"{iid}: only an Android emulator instance can be backed up and restored")
+    lock = run_lock(d)
+    if lock is None:
+        raise Refused(f"{iid} is open: stop it first", "open")
+    try:
+        unusable(iid, do, d)
+    finally:
+        os.close(lock)
+
+
 def command_line(pid):
     """What a process runs: the last look before a signal."""
     if sys.platform != "darwin":  # the Linux image has no ps
@@ -770,11 +879,30 @@ def signal_launch(d, sig):
             pass
 
 
-def stop(iid, wait=15.0, force=False):
-    """Asks this instance's own app to quit, and waits for it. True when it ended (or was not open)."""
+def stop_emulator(d, m, wait, force):
+    wait = 60.0 if wait is None else wait
+    if android_emulator.stage(d) in ("backup", "restore") and run_locked(d):
+        raise Refused(f"{m['id']} is being backed up or restored: wait for that")
+    ask_to_stop(d, time.time() + wait + 25)
+    done = False
+    try:
+        done = unusable(m["id"], android_emulator.stop, d, run_locked, wait, force)
+        return done
+    finally:
+        if not done:
+            (d / "stopping").unlink(missing_ok=True)
+
+
+def stop(iid, wait=None, force=False):
+    """Asks this instance's own app to quit, and waits for it: 15 s, or 60 for an Android emulator, which turns Android
+    off first. True when it ended (or was not open)."""
     d = folder(iid)
     m = load(iid)
+    if "kind" in m:
+        return stop_emulator(d, m, wait, force)
     slot = slot_folder(m)
+
+    wait = 15.0 if wait is None else wait
 
     def ended():
         return not run_locked(d) and not slot_holder(slot)
@@ -826,9 +954,29 @@ def stop(iid, wait=15.0, force=False):
             (d / "stopping").unlink(missing_ok=True)
 
 
+def delete_emulator(d, m):
+    """All of it is in the instance's own folder: the virtual device, the backup, the logs. Nothing of the SDK's."""
+    lock = run_lock(d)
+    if lock is None:
+        raise Refused(f"{m['id']} is open: stop it first")
+    try:
+        unusable(m["id"], android_emulator.closed, d)
+        ask_to_stop(d, "inf")
+        for name in ("avd", "avd.old", "avd.new", "backup", "backup.old", "backup.new"):
+            if (d / name).is_dir() and not (d / name).is_symlink():
+                shutil.rmtree(d / name)
+        shutil.rmtree(d)
+    except OSError as e:
+        raise Refused(f"{m['id']}: not all deleted: {printable(e)}") from None
+    finally:
+        os.close(lock)
+
+
 def delete(iid):
     d = folder(iid)
     m = load(iid)
+    if "kind" in m:
+        return delete_emulator(d, m)
     slot, kept = slot_folder(m), browser_folder(m)
     lock = run_lock(d)
     if lock is None:
@@ -899,8 +1047,9 @@ def events(every):
                 said, measuring = now, None
             if every and measuring is None and now - measured >= every:
                 measured = now
-                measuring = {i: pool.submit(stats, r["pid"], r["port"], Path(r["data"]))
-                             for i, r in rows.items() if r["state"] == "running" and r["pid"] and r["port"]} or None
+                measuring = {i: pool.submit(android_emulator.stats, root() / i) if "kind" in r
+                             else pool.submit(stats, r["pid"], r["port"], Path(r["data"]))
+                             for i, r in rows.items() if r["state"] == "running" and r["pid"] and (r["port"] or "kind" in r)} or None
             if now - said > 10:
                 say("tick")
                 said = now
@@ -937,6 +1086,8 @@ def main(argv):
     c.add_argument("--timezone")
     about(c)
     c.add_argument("--no-adb", action="store_true", help="adb and the Android CLI do not see it")
+    c.add_argument("--emulator", action="store_true",
+                   help="run the APK in the Android SDK's emulator, for an app that will not run in apksim (about 4.5 GB of memory each, two at a time)")
     c = command("inspect", help="what an APK or a set of splits says of its app")
     c.add_argument("apk", nargs="+")
     c = command("set", help="change an instance's name, category, tags or note, and whether adb sees it")
@@ -952,13 +1103,18 @@ def main(argv):
     how.add_argument("--headless", action="store_true", help="no window")
     c = command("stop", help="close instances")
     c.add_argument("id", nargs="+")
-    c.add_argument("--wait", type=float, default=15.0, metavar="SEC", help="how long the app has to end (15)")
+    c.add_argument("--wait", type=float, metavar="SEC", help="how long the app has to end (15; an Android emulator 60)")
     c.add_argument("--force", action="store_true", help="after that, end its process")
     c = command("list", help="the instances and their state")
     c.add_argument("id", nargs="*")
     c = command("delete", help="delete instances and their apps' data")
     c.add_argument("id", nargs="+")
     c.add_argument("--yes", action="store_true", help="needed: the data cannot be brought back")
+    c = command("backup", help="save an Android emulator instance's whole device, in place of its last backup")
+    c.add_argument("id", nargs="+")
+    c = command("restore", help="put an Android emulator instance's backup back")
+    c.add_argument("id", nargs="+")
+    c.add_argument("--yes", action="store_true", help="needed: what the device holds now is lost")
     c = command("events", help="a JSON line for every change")
     c.add_argument("--stats", type=float, metavar="SEC", help="also the running instances' memory and CPU time, this often")
     a = p.parse_args(argv)
@@ -981,7 +1137,8 @@ def main(argv):
             else:
                 made = create([{k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
                                 timezone=a.timezone, category=a.category, tags=a.tag, note=a.note,
-                                adb=False if a.no_adb else None).items() if v is not None}], launcher)
+                                adb=False if a.no_adb else None,
+                                kind=EMULATOR if a.emulator else None).items() if v is not None}], launcher)
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
             return 0
         if a.cmd == "inspect":
@@ -1009,16 +1166,23 @@ def main(argv):
                     continue
                 adb = f", {r['adbSerial']}" if r["adbSerial"] else ""
                 more = f"pid {r['pid']}{adb}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason'] or 'ended from outside'}" if r["state"] == "failed" else ""
-                print(f"{r['id']}  {r['state']:<8}  {r['device']:<17}  {r['app']['package']}  {r['name']}"
+                print(f"{r['id']}  {r['state']:<8}  {'Android emulator' if 'kind' in r else r['device']:<17}  {r['app']['package']}  {r['name']}"
                       + (f"  [{more}]" if more else "") + ("  [proxy: cannot be opened yet]" if r["blocked"] else ""))
             return 0
     except (Refused, OSError) as e:
+        if a.json and getattr(e, "code", None):
+            print(json.dumps({"error": str(e), "code": e.code}, ensure_ascii=False))
         print(f"apksim instance {a.cmd}: {e}", file=sys.stderr)
         return 1
 
     if a.cmd == "delete" and not a.yes:
         print("apksim instance delete: deletes the apps' data for good; add --yes", file=sys.stderr)
         return 2
+    if a.cmd == "restore" and not a.yes:
+        print("apksim instance restore: what the devices hold now is lost; add --yes", file=sys.stderr)
+        return 2
+
+    codes = {}
 
     def one(iid):
         try:
@@ -1026,10 +1190,14 @@ def main(argv):
                 start(iid, launcher, None if a.headless else a.window)
             elif a.cmd == "delete":
                 delete(iid)
-            elif not stop(iid, max(0.0, a.wait), a.force):
+            elif a.cmd in ("backup", "restore"):
+                keep(iid, getattr(android_emulator, a.cmd))
+            elif not stop(iid, None if a.wait is None else max(0.0, a.wait), a.force):
                 raise Refused(f"{iid} is still open: " + ("its process did not end" if a.force else "its app did not quit (--force ends its process)"))
             return None
         except Refused as e:
+            if e.code:
+                codes[iid] = e.code
             return str(e)
         except OSError as e:  # a full disk, or deleted meanwhile
             return f"{printable(iid)}: {printable(e)}"
@@ -1038,7 +1206,8 @@ def main(argv):
     with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:
         errors = dict(zip(wanted, pool.map(one, wanted)))
     if a.json:
-        print(json.dumps([{"id": i, "ok": e is None, "error": e} for i, e in errors.items()], ensure_ascii=False))
+        print(json.dumps([{"id": i, "ok": e is None, "error": e, **({"code": codes[i]} if i in codes else {})}
+                          for i, e in errors.items()], ensure_ascii=False))
     for e in errors.values():
         if e:
             print(f"apksim instance {a.cmd}: {e}", file=sys.stderr)

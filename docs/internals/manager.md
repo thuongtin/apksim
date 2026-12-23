@@ -17,7 +17,7 @@ is another drawing, screens only, on whole pixels. `swift manager/scripts/make-i
 PNGs of 1024, 128, 32 and 16 pixels to look at.
 
 - `ManagerCore` is the logic, without a window: the query and its completions, the plan of a batch, the launch queue
-  (4 starting at once, 40 running, 400 MB each with 16 GB left to the Mac), reading the events. `swift test` covers it.
+  (4 starting at once, 40 running, 400 MB each, 4.5 GB for an Android emulator, with 16 GB left to the Mac), reading the events. `swift test` covers it.
 - `ApksimManager` is the window. The table is an `NSTableView` and the grid an `NSCollectionView`, for 1,000 rows.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
   25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
@@ -49,7 +49,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   middle of the window (the table and what is above it, not the sidebar or the details) opens the batch form with it
   (`AppDrop`).
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
-- Cloning, snapshots, assigning a proxy: shown off, marked as not supported.
+- Cloning, assigning a proxy: shown off, marked as not supported. A backup is for Android emulators only.
 
 **Checking it.** `--demo` fills it with made-up instances and starts nothing (its preferences are separate).
 `--behind` opens it under every other window, `--keys PIPE` takes keys and dropped files (`drop PATH`) from a named pipe (`KeyDriver.swift`) and `--bench`
@@ -60,3 +60,34 @@ measures memory, CPU and first frames of N instances. `.github/workflows/manager
 Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
 together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and
 opened again. Not checked: bringing an instance's window to the front, the queue on a Mac short of memory.
+
+## Android emulator instances
+What it is for and what it does for somebody using it: [instances.md](../instances.md#android-emulator-instances). The code is
+`scripts/android_emulator.py`, which `instance.py` calls for an instance whose `kind` is `emulator`; the manager knows
+only the row (`kind`, `stage`, `windowed`, `backup`) and the refusals' codes, for which `Fault` has the words.
+
+- **One supervisor for each** (`android_emulator.py run JSON`) holds `run.lock`, is the emulator's parent, waits for
+  Android, installs, opens the app, and writes `exit`. The launcher `emulator` replaces itself with
+  `qemu-system-aarch64`, so the process id is the emulator's from start to end.
+- **Whose process it is** is read from its command line (`-avd apksim_ID -port N`, in that order) and from the port
+  (`adb emu avd name`), again before every signal and changing command. A number in a file alone is never enough.
+- **Ports** go from 5680 down to 5586. adb's server looks for emulators at 5554 to 5584 by itself; for those above, the
+  emulator announces itself. A port is taken only when nothing listens on it, on both loopbacks, and no emulator's
+  command line has it.
+- **`-feature -WiFiPacketStream -BluetoothEmulation -Uwb`**: with them on, the emulator uses the Mac's one `netsimd`,
+  and ends with SIGABRT when that goes (`netsimd` belongs to whichever emulator started it). Off, Android's Bluetooth
+  service crashes and starts again for ever, so `cmd bluetooth_manager disable` is sent once Android is up.
+- **Not `am start -W`**: it waits for ever when the first start's set-up brings the home screen over the app.
+  `open_app` asks again until something else than home shows twice in a row.
+- **Memory.** `ri_phys_footprint` (Activity Monitor's figure) was 6.6, 6.9 and 7.6 GB where `footprint PID` said 2.7, 3.0
+  and 3.7: the guest's 4 GB are in it whole as well as page by page. `stats` takes them off. The queue counts 4.5 GB.
+- **The limit of two** is apksim's (`LIMIT`), over the instances of one state folder. The manager has no limit of its
+  own: the third one's row says so. In its queue an emulator that waits for memory lets smaller ones pass.
+- **Checked** by `scripts/android-emulator-check.py`, with stand-ins for the emulator and adb: the ports, whose process it is,
+  the limit, stop, delete, backup.
+- **A backup** is `cp -c` of `avd`, made beside the old one and exchanged by renames, so that a cut-short one leaves a
+  whole one (`recover`).
+
+Measured on 23 December 2026, emulator 36.6.11, an M5 Ultra under load (40 to 75): Android up in 30 s, the test app open in
+27 to 34 s, a large app in 41 s; stop 4 to 6 s; a backup of 2.9 GB 0.2 s; two open at once, and one went on when the other stopped.
+Green video: looked for once in the emulator's release notes and closed issues up to 36.6.11, where nothing matches.

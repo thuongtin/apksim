@@ -17,6 +17,9 @@ import ManagerCore
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome]
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
     func delete(_ ids: [String]) async throws -> [Outcome]
+    /// Android emulators only: their whole device, in place of the backup before.
+    func backup(_ ids: [String]) async throws -> [Outcome]
+    func restore(_ ids: [String]) async throws -> [Outcome]
     func showWindow(port: Int) async throws
     /// `apksim devices` with these words after it; a cancelled task stops it.
     func devices(_ arguments: [String]) async throws -> CommandOutput
@@ -67,6 +70,10 @@ struct Refused: Error, LocalizedError {
 
     func delete(_ ids: [String]) async throws -> [Outcome] { try await answer(["delete"] + ids + ["--yes"]) }
 
+    func backup(_ ids: [String]) async throws -> [Outcome] { try await answer(["backup"] + ids) }
+
+    func restore(_ ids: [String]) async throws -> [Outcome] { try await answer(["restore"] + ids + ["--yes"]) }
+
     func showWindow(port: Int) async throws {
         let answer = try await Task.detached { try Loopback.ask(port, "window front") }.value
         if answer.hasPrefix("err") { throw Refused(why: answer) }
@@ -90,6 +97,9 @@ struct Refused: Error, LocalizedError {
         let output = try await Task.detached { try Child.run(launcher, ["instance"] + arguments + ["--json"], input) }.value
         // start, stop and delete answer for each instance even when some were refused, so the answer goes before the status.
         if let value = try? JSONDecoder().decode(T.self, from: output.out) { return value }
+        if let named = try? JSONDecoder().decode(NamedRefusal.self, from: output.out) {
+            throw Refused(why: Fault(code: named.code, why: named.error)?.explanation ?? named.error)
+        }
         let lines = output.error.split(separator: "\n").map(String.init)
         throw Refused(why: (lines.last ?? "apksim không trả lời").replacing(#/^apksim instance \w+: /#, with: ""))
     }

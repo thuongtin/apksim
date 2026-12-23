@@ -21,7 +21,7 @@ final class Interface {
             case .overview: "Tổng quan"
             case .device: "Thiết bị"
             case .proxy: "Proxy"
-            case .snapshots: "Snapshot"
+            case .snapshots: "Sao lưu"
             case .log: "Log"
             }
         }
@@ -42,6 +42,8 @@ final class Interface {
     var renamingCategory: String?
     /// Asked about before they are deleted.
     var deleting: Set<String> = []
+    /// Asked about before its backup takes its place.
+    var restoring: String?
 
     @ObservationIgnored private let defaults = Options.defaults
 
@@ -94,7 +96,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// Shown, so it is clear what is missing, and never on: apksim has nothing behind them yet.
-    var isSupported: Bool { ![.clone, .snapshot, .proxy].contains(self) }
+    var isSupported: Bool { ![.clone, .proxy].contains(self) }
     var startsGroup: Bool { [.category, .clone, .delete].contains(self) }
 
     var title: String {
@@ -107,7 +109,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: "Đổi category"
         case .tag: "Thêm tag"
         case .clone: "Nhân bản (chưa hỗ trợ)"
-        case .snapshot: "Lưu snapshot (chưa hỗ trợ)"
+        case .snapshot: "Sao lưu máy ảo Android"
         case .proxy: "Đổi proxy (chưa hỗ trợ)"
         case .delete: "Xóa instance"
         }
@@ -161,7 +163,8 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .serial: list.contains { $0.adbSerial != nil }
         case .category, .tag: list.contains { !$0.broken }
         case .delete: list.contains(where: \.canDelete)
-        case .clone, .snapshot, .proxy: false
+        case .snapshot: list.contains(where: \.canBackUp)
+        case .clone, .proxy: false
         }
     }
 
@@ -177,7 +180,8 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: interface.assigning = .category
         case .tag: interface.assigning = .tag
         case .delete: interface.deleting = ids
-        case .clone, .snapshot, .proxy: break
+        case .snapshot: store.backUp(ids)
+        case .clone, .proxy: break
         }
     }
 }

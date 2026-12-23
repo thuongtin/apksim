@@ -32,6 +32,14 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
         public var adb: Bool?
         /// What `adb -s` takes while it is open.
         public var adbSerial: String?
+        /// `emulator` for an Android emulator; the others have none. What follows is only in an emulator's row.
+        public var kind: String?
+        /// What it is doing: `booting`, `installing`, `starting`, `backup`, `restore`; nil once its app is open.
+        public var stage: String?
+        /// Whether it was opened with a window.
+        public var windowed: Bool?
+        /// When its backup was made.
+        public var backup: Double?
     }
 
     public var id: String
@@ -83,14 +91,21 @@ extension Instance {
         case "failed": .failed
         default: .stopped
         }
-        self.init(id: row.id, name: d.name, appID: d.app.package, apk: d.app.apk, deviceID: d.device, proxy: d.proxy,
+        let emulated = d.kind == NewInstance.emulator
+        self.init(id: row.id, name: d.name, appID: d.app.package, apk: d.app.apk,
+                  deviceID: emulated ? DeviceProfile.emulator.id : d.device, proxy: d.proxy,
                   categoryID: d.category, tags: d.tags, note: d.note, identity: d.identity, slot: d.slot, state: state,
-                  fault: state == .failed ? Fault(exitCode: d.exit?.code, reason: d.exit?.reason) : nil,
+                  fault: state != .failed ? nil : emulated ? .emulator(exitCode: d.exit?.code, reason: d.exit?.reason)
+                      : Fault(exitCode: d.exit?.code, reason: d.exit?.reason),
                   created: d.created.map(Date.init(timeIntervalSince1970:)),
                   lastOpened: d.opened.map(Date.init(timeIntervalSince1970:)), pid: d.pid, controlPort: d.port,
                   firstFrameMs: d.firstFrameMs, log: d.log, data: d.data)
         blocked = blocked || d.blocked != nil
         (adb, adbSerial) = (d.adb, d.adbSerial)
+        if emulated {
+            (isEmulator, stage, windowed) = (true, d.stage.map { Stage(rawValue: $0) ?? .starting }, d.windowed ?? true)
+            backup = d.backup.map(Date.init(timeIntervalSince1970:))
+        }
     }
 }
 
@@ -122,14 +137,21 @@ public enum Event: Decodable, Sendable {
     }
 }
 
-/// What `start`, `stop` and `delete` answer for each instance.
+/// What `start`, `stop`, `delete`, `backup` and `restore` answer for each instance.
 public struct Outcome: Codable, Hashable, Sendable {
     public var id: String
     public var ok: Bool
     public var error: String?
+    /// The reason, when it is one of those with a name (`Fault.init(code:why:)`).
+    public var code: String?
 
-    public init(id: String, ok: Bool, error: String? = nil) { (self.id, self.ok, self.error) = (id, ok, error) }
+    public init(id: String, ok: Bool, error: String? = nil, code: String? = nil) {
+        (self.id, self.ok, self.error, self.code) = (id, ok, error, code)
+    }
 }
+
+/// What `create --json` answers instead of rows when it made none for a reason with a name.
+public struct NamedRefusal: Codable, Hashable, Sendable { public var error, code: String }
 
 /// One object of `create --json`'s input.
 public struct NewInstance: Codable, Hashable, Sendable {
@@ -142,6 +164,11 @@ public struct NewInstance: Codable, Hashable, Sendable {
     public var tags: [String]
     /// Sent only as false: apksim's own default is on.
     public var adb: Bool?
+    /// nil: an instance apksim itself runs.
+    public var kind: String?
+
+    /// The `kind` of an Android emulator.
+    public static let emulator = "emulator"
 }
 
 /// What `set` changes: an instance's labels and its adb switch, whole.
@@ -174,7 +201,9 @@ public struct Refusal: Hashable, Sendable {
     /// When the instance had been opened last before that `start`.
     public var opened: Date?
 
-    public init(_ why: String, opened: Date?) { (fault, self.opened) = (.refused(why), opened) }
+    public init(_ why: String, code: String? = nil, opened: Date?) {
+        (fault, self.opened) = (code.flatMap { Fault(code: $0, why: why) } ?? .refused(why), opened)
+    }
 
     /// Whether it is what to say about a row: news to a stopped or failed one, until it opens, or did and failed by itself.
     public func covers(_ row: Instance) -> Bool {

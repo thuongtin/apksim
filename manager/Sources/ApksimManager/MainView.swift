@@ -156,6 +156,14 @@ struct Questions: ViewModifier {
                 Text("Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
                     + (left > 0 ? " \(left) instance đang mở hoặc không đọc được sẽ giữ nguyên." : ""))
             }
+            .alert("Khôi phục \(interface.restoring.flatMap { store.byID[$0]?.name } ?? "") từ bản sao lưu?",
+                   isPresented: Binding { interface.restoring != nil } set: { if !$0 { interface.restoring = nil } },
+                   presenting: interface.restoring) { id in
+                Button("Khôi phục", role: .destructive) { store.restore(id) }
+                Button("Hủy", role: .cancel) {}
+            } message: { id in
+                Text("Mọi thứ trong máy ảo này sau lần sao lưu \(Format.ago(store.byID[id]?.backup)) sẽ mất, không hoàn tác được.")
+            }
             .alert(stuck.count == 1 ? "\(store.byID[stuck[0]]?.name ?? stuck[0]) chưa dừng" : "\(stuck.count) instance chưa dừng",
                    isPresented: Binding { !store.stuck.isEmpty } set: { if !$0 { store.stuck = [:] } }) {
                 Button("Buộc dừng", role: .destructive) { store.stop(Set(stuck), force: true) }
@@ -290,7 +298,7 @@ struct StatusBar: View {
     let store: Store
 
     var body: some View {
-        let live = store.library.instances.filter { $0.controlPort != nil }
+        let live = store.library.instances.filter { $0.controlPort != nil || $0.isEmulator && $0.pid != nil }
         let failed = store.scopeCounts[.failed] ?? 0
         HStack(spacing: 22) {
             Text("\(live.count)/\(store.queue.limits.running) tiến trình").help("Đủ giới hạn thì instance mới đứng chờ")

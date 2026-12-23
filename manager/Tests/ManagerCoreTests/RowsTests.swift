@@ -44,6 +44,43 @@ import Testing
         #expect(!i.labels.arguments.contains { $0.hasPrefix("--adb") })
     }
 
+    /// As `apksim instance list --json` answered for an Android emulator.
+    static func emulator(_ state: String, stage: String = "null", exit: String = "null", backup: String = "null") -> String {
+        #"""
+        {"tags": [], "note": "", "name": "E", "identity": {"androidID": null, "locale": null, "serial": null, "timezone": null},
+        "created": 1797919583, "proxy": null, "app": {"apk": "/a/a.apk", "package": "dev.example.shop"}, "device": "galaxy-a56",
+        "category": null, "id": "i6e93b9331c", "slot": "i6e93b9331c", "kind": "emulator", "adb": true, "state": "\#(state)",
+        "stage": \#(stage), "pid": 71, "port": null, "adbSerial": "emulator-5680", "firstFrameMs": null, "exit": \#(exit),
+        "log": "/h/log", "data": "/h/avd", "blocked": null, "windowed": false, "backup": \#(backup), "opened": null}
+        """#
+    }
+
+    @Test func anAndroidEmulator() throws {
+        var i = Instance(try row(Self.emulator("opening", stage: #""booting""#)))
+        #expect((i.isEmulator, i.state, i.stage, i.windowed) == (true, .starting, .booting, false))
+        #expect((i.deviceID, i.adbSerial, i.controlPort) == (DeviceProfile.emulator.id, "emulator-5680", nil))
+        #expect(!i.canBackUp && i.canStop)
+        i = Instance(try row(Self.emulator("stopped", backup: "1797919600")))
+        #expect(i.canBackUp && i.canRestore && i.canOpen)
+        #expect(!Instance(try row(Self.emulator("stopped"))).canRestore)
+        // While its device is copied nothing else may touch it.
+        i = Instance(try row(Self.emulator("stopped", stage: #""backup""#, backup: "1797919600")))
+        #expect(!i.canOpen && !i.canDelete && !i.canBackUp && !i.canRestore)
+        i = Instance(try row(Self.emulator("failed", exit: #"{"code": 1, "reason": "no disk"}"#)))
+        #expect((i.fault?.title, i.fault?.detail) == ("Máy ảo Android dừng vì lỗi", "no disk"))
+        // The others are as they were.
+        i = Instance(try row(Self.row("stopped")))
+        #expect(!i.isEmulator && !i.canBackUp && i.deviceID == "galaxy-a56")
+    }
+
+    @Test func aRefusalWithANameHasItsOwnWords() throws {
+        let said = #"[{"id": "i1", "ok": false, "error": "2 are open", "code": "limit"}, {"id": "i2", "ok": false, "error": "x", "code": "new"}]"#
+        let outcomes = try JSONDecoder().decode([Outcome].self, from: Data(said.utf8))
+        let faults = outcomes.map { Refusal($0.error!, code: $0.code, opened: nil).fault }
+        #expect(faults.map(\.title) == ["Đã đủ 2 máy ảo Android", "Không mở được"])
+        #expect(faults.map(\.detail) == ["2 are open", "x"])
+    }
+
     @Test func everyStateIsKnown() throws {
         for (theirs, ours) in [("opening", RunState.starting), ("running", .running), ("stopping", .stopping),
                                ("stopped", .stopped), ("failed", .failed)] {

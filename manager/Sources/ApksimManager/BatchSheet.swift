@@ -81,6 +81,7 @@ struct BatchSheet: View {
             store.browser.search.text = deviceText
             if !deviceText.isEmpty { pane = .devices }
         }
+        .onChange(of: spec.emulator) { pane = spec.emulator ? .preview : .devices }
         .onChange(of: category) { spec.category = category.first }
         .onChange(of: countText) { spec.count = Int(countText) ?? 0 }
         .onChange(of: spec.deviceIDs) { if !countTouched { countText = "\(max(1, spec.deviceIDs.count))" } }
@@ -97,10 +98,24 @@ struct BatchSheet: View {
                 }
             }
             .zIndex(9)
-            field("Thiết bị") {
-                deviceField
+            field("Loại") {
+                Picker("Loại", selection: $spec.emulator) {
+                    Text("App trong apksim").tag(false)
+                    Text(DeviceProfile.emulator.name).tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
             }
-            .zIndex(8)
+            if spec.emulator {
+                Text("Cỡ màn hình A56 (1080 x 2340). App chạy trong máy ảo Android của Google, nên hợp với app không mở được trong apksim. Mỗi máy cần khoảng 4,5 GB RAM và 5 đến 12 GB ổ đĩa, mỗi lúc mở được \(Fault.mostEmulators) máy. Điều khoản của app và đăng nhập do bạn tự làm trong cửa sổ máy ảo.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                field("Thiết bị") {
+                    deviceField
+                }
+                .zIndex(8)
+            }
             field("Số lượng") {
                 HStack(spacing: 8) {
                     TextField("Số lượng", text: Binding { countText } set: { text in
@@ -112,11 +127,13 @@ struct BatchSheet: View {
                     Stepper("Số lượng", value: Binding { spec.count } set: { (countText, countTouched) = ("\($0)", true) },
                             in: 1...BatchPlan.most)
                         .labelsHidden()
-                    Text("chia lần lượt cho các thiết bị").foregroundStyle(.secondary)
+                    if !spec.emulator { Text("chia lần lượt cho các thiết bị").foregroundStyle(.secondary) }
                 }
             }
-            field("Vùng") {
-                Picker("Vùng", selection: $spec.region) { ForEach(Region.all) { Text($0.name).tag($0) } }.labelsHidden()
+            if !spec.emulator {
+                field("Vùng") {
+                    Picker("Vùng", selection: $spec.region) { ForEach(Region.all) { Text($0.name).tag($0) } }.labelsHidden()
+                }
             }
             field("Proxy") {
                 Text("Chưa hỗ trợ: instance dùng mạng của Mac").foregroundStyle(.secondary)
@@ -137,8 +154,10 @@ struct BatchSheet: View {
                 ChoiceField(store: store, key: .tag, selection: $spec.tags, allowsNew: true, visibleRows: 2)
             }
             .zIndex(5)
-            Toggle("Cho Android CLI/adb điều khiển", isOn: $spec.adb)
-                .help("Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở")
+            if !spec.emulator {
+                Toggle("Cho Android CLI/adb điều khiển", isOn: $spec.adb)
+                    .help("Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở")
+            }
             Spacer(minLength: 0)
         }
         .textFieldStyle(.roundedBorder)
@@ -176,6 +195,7 @@ struct BatchSheet: View {
                     .labelsHidden()
                     .pickerStyle(.segmented)
                     .frame(width: 260)
+                    .disabled(spec.emulator)
                 Spacer()
                 count(plan.blockingRows, "không tạo được", "xmark.octagon.fill", .systemRed)
                 Toggle("Chỉ dòng có vấn đề", isOn: $onlyProblems).opacity(pane == .preview ? 1 : 0).disabled(pane != .preview)
@@ -200,7 +220,7 @@ struct BatchSheet: View {
     private func preview(_ plan: BatchPlan) -> some View {
         Table(onlyProblems ? plan.rows.filter { !$0.issues.isEmpty } : plan.rows) {
             TableColumn("Tên") { Text($0.name) }.width(min: 150, ideal: 195)
-            TableColumn("Thiết bị") { Text(store.catalog.devices[$0.deviceID]?.name ?? "") }.width(min: 110, ideal: 150)
+            TableColumn("Thiết bị") { Text(store.deviceName($0.deviceID)) }.width(min: 110, ideal: 150)
             TableColumn("Vấn đề") { row in
                 if let worst = row.issues.max(by: { $0.severity.rawValue < $1.severity.rawValue }) {
                     HStack(spacing: 6) {
@@ -215,7 +235,7 @@ struct BatchSheet: View {
             .width(min: 180, ideal: 325)
         }
         .overlay {
-            if plan.rows.isEmpty { Text("Chọn app và thiết bị để xem trước").foregroundStyle(.secondary) }
+            if plan.rows.isEmpty { Text(spec.emulator ? "Chọn app để xem trước" : "Chọn app và thiết bị để xem trước").foregroundStyle(.secondary) }
         }
     }
 

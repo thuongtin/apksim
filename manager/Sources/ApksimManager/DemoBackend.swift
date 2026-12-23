@@ -76,6 +76,17 @@ import ManagerCore
         return ids.map { Outcome(id: $0, ok: true) }
     }
 
+    func backup(_ ids: [String]) async throws -> [Outcome] {
+        try await Task.sleep(for: .milliseconds(600))
+        for id in ids { rows[id]?.details?.backup = Date().timeIntervalSince1970 }
+        return ids.map { Outcome(id: $0, ok: true) }
+    }
+
+    func restore(_ ids: [String]) async throws -> [Outcome] {
+        try await Task.sleep(for: .milliseconds(600))
+        return ids.map { Outcome(id: $0, ok: true) }
+    }
+
     func showWindow(port: Int) async throws { throw Refused(why: "Dữ liệu mẫu không có cửa sổ nào") }
 
     func devices(_ arguments: [String]) async throws -> CommandOutput {

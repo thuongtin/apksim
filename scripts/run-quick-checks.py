@@ -71,6 +71,7 @@ CHECKS = [
     ("Saved launch options", ["scripts/check-launch-config.sh"]),
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
     ("apksim instance", [sys.executable, "-B", "scripts/instance-check.py"]),
+    ("Android emulator instances", [sys.executable, "-B", "scripts/android-emulator-check.py"]),
     ("visual-diff.py check", [sys.executable, "scripts/visual-diff-check.py"]),
     ("replay-adb.py check", [sys.executable, "scripts/replay-adb-check.py"]),
     ("crawl.py replay check", [sys.executable, "scripts/crawl-replay-check.py"]),

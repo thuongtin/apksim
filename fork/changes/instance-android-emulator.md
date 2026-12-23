@@ -1,0 +1,37 @@
+# An instance can be Google's Android emulator, for an app that does not run in apksim
+
+- PR: #0
+- Why: some apps check their own code as it runs, and close in apksim, where native code is changed to run on macOS. They
+  have to run unmodified somewhere, and nothing here may hide a change from them.
+- Behavior to keep:
+  - `create --emulator` (`kind` `emulator` in `instance.json`) makes an instance that the Android SDK's own emulator runs.
+    An instance without `kind` is as it was, in its file, its row and its launch.
+  - The app sees an emulator: the model and the build are the emulator's, only the display has the size of `galaxy-a56`.
+    Terms, ages and sign-ins are left for the person using it.
+  - Nothing is installed or upgraded in the SDK, the adb server is not stopped, and `netsimd` is not used.
+  - Two open at a time; the manager's queue counts 4.5 GB for each.
+  - `stop` and `delete` act only on the emulator the instance opened: process id, virtual device's name and port are
+    looked at right before, and a process id used again is refused. A port somebody has is never taken.
+  - A proxy still means that the instance does not open.
+  - A backup goes back into its own instance only. There is no clone.
+- Touches:
+  - Upstream files changed:
+    - `docker/Dockerfile`, `scripts/docker-build.sh`, `scripts/package-release.sh`: `android_emulator.py` beside `instance.py`
+    - `scripts/run-quick-checks.py`: the check
+    - `docs/internals/adb.md`: where the emulator instances' ports are
+    - `docs/internals/scripts-docs-ci.md`: the check
+  - New files of the fork:
+    - `scripts/android_emulator.py`
+    - `scripts/android-emulator-check.py`
+- Proof: the first two have stand-ins; by hand, `create --emulator`, `start`, `backup`, `restore --yes`, `stop`, `delete`
+  with the SDK's emulator:
+
+  ```bash
+  python3 -B scripts/android-emulator-check.py
+  python3 -B scripts/instance-check.py
+  swift test --package-path manager
+  ```
+- On upstream sync: a file that lists `instance.py` for a package needs `android_emulator.py` too. When the emulator's
+  command line or the options `-feature -WiFiPacketStream -BluetoothEmulation -Uwb` change, `RUNNING` and `OPTIONS`
+  follow.
+- Depends on: `instance-command.md`, `instance-manager.md`, `instance-adb.md`, `instance-split-apks.md`

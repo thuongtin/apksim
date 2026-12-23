@@ -16,6 +16,8 @@ apksim instance delete i3f09c1d2ab --yes # the instance and the app's data, for 
 The app is an APK, or one delivered as [splits](internals/translator-and-caches.md#split-apks): an `.xapk`, `.apks` or
 `.apkm` file or a folder of APKs. Without `--name` an instance gets the app's own label and the end of its id.
 
+An app that will not run in apksim can have [an Android emulator](#android-emulator-instances) instead (`--emulator`).
+
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
 name, category, tags (`--no-tags` clears them), note and [adb](#adb-and-the-android-cli) (`--adb on|off`). `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
@@ -87,15 +89,69 @@ does not reach it. If `adb devices` does not list it, type `adb connect localhos
 closes; one ended by `kill -9` leaves an `offline` line, which `adb disconnect localhost:PORT` removes. A real emulator
 started when instances have all the places finds none: close one first.
 
+## Android emulator instances
+Some apps do not run in apksim: they check their own code while it runs, and close when it is not what they
+shipped. For such an app an instance can be Google's own Android emulator instead, which runs the APK unmodified on
+Android's own system image:
+
+```bash
+apksim instance create app.apk --emulator --name "Large app"
+apksim instance start ID                 # the emulator's window; --headless for none
+apksim instance backup ID                # its whole device, while it is closed
+apksim instance restore ID --yes         # that backup back, in the same instance
+```
+
+`list`, `set`, `stop`, `delete`, `events` and the manager treat it as they do the others.
+
+**What it needs.** The emulator, `platform-tools` and the system image
+`system-images;android-36.1;google_apis_playstore;arm64-v8a` of the Android SDK in `ANDROID_HOME`, `ANDROID_SDK_ROOT` or
+the usual folder. Nothing is installed or upgraded there: when a part is missing, `create` and `start` say which. An
+instance takes 2.5 to 4.2 GB of memory and 5 GB of disk, which grows with what the app keeps (its data partition ends at
+12 GB). Two can be open at a time.
+
+**What the app sees.** An emulator, and nothing hides that: the model is `sdk_gphone64_arm64`, with the emulator's own
+build. Only the display has the size and density of `galaxy-a56` (1080x2340, 450 dpi); no other `--device` is taken. The
+language and time zone are set in the device's own Settings, so `--locale` and `--timezone` are refused. An app that
+refuses emulators refuses this one.
+
+**The first start** installs the app and opens it (34 seconds for the test app, 41 for a large one). Terms, an age question or a sign-in are left for
+you, in the window. A later start boots Android again (no snapshots are used), and installs again only after the APK
+changed.
+
+**Its serial** is `emulator-5680` or a lower even number, kept from one start to the next while nobody else has it. Those
+ports are above the sixteen that adb looks at by itself, so other emulators and ordinary instances keep theirs. adb
+cannot be switched off for it.
+
+**What it goes without.** Bluetooth, UWB and Wi-Fi between emulators: they need `netsimd`, one process shared by every
+emulator of the Mac, and an emulator that loses it crashes. The internet works as usual. There is no camera and no
+microphone.
+
+**Backup** copies the device, app and data, to the instance's folder in under a second on APFS, which shares the blocks
+until they change. There is one per instance; a new one takes its place. It goes back into the same instance only: a
+second device made of it would be the same phone twice, so there is no clone. `delete` removes it with the rest.
+
+**A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)).
+
+**Stop** turns Android off as its power button does, so that the app's data is written (4 to 6 seconds; `--wait` is 60
+here). `stop` and `delete` act on nothing but what the instance opened: right before each step the process must be the
+one it started, with its virtual device's name and its port on the command line, and what answers on the port must give
+the same name. When a process id was used again by something else, the command refuses. The adb server is never stopped.
+
+**Not solved.** On the emulator, some videos in one large app were green; why is not known. Not tried: a proxy, and an
+app that Google Play in the emulator updates (the instance goes on with the APK it was made from).
+
 ## What is kept
 `instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which
 only you can read:
 
 - `instance.json`: `id`, `name`, `app` (`package` and the `apk`'s path), `device`, `identity`, `slot`, `proxy`,
-  `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`.
+  `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind` lists
+  such an instance as `broken` and does nothing with it.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
   ([exit statuses](exit-statuses.md)).
+- `avd`, `backup` and `port`, for an [Android emulator](#android-emulator-instances) only: its virtual device, the copy of
+  it, and the port it asks for.
 
 **Identity.** The serial number and `ANDROID_ID` are drawn at random when the instance is created and are never
 changed; `create` does not accept them. `--locale` and `--timezone` are given as well when they were set.
@@ -151,12 +207,19 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `opened`, `created` | seconds since 1970 |
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
+| `kind` | `emulator`, only for an Android emulator, whose row also has the next three. Its `port` is null |
+| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), else null |
+| `windowed` | whether the emulator has a window; null while it is closed |
+| `backup` | when it was backed up, or null |
 
 `inspect APK... --json` says what is in APKs or sets without creating anything: `[{"apk", "package", "label", "icon",
 "error"}]`, in the order given. `icon` is `{"type", "data"}` (a media type such as `image/png` or `image/svg+xml`, and
 base64) or null; an APK that cannot be read has only `apk` and `error`, and the status is then 1.
 
-`start`, `stop` and `delete` answer `[{"id", "ok", "error"}]`.
+`start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A refusal of an Android emulator that a
+program may want to explain in its own words has a `code` too: `no-sdk`, `no-image`, `limit` (two are open), `no-port`,
+`no-backup`, `open`. `create --json` then prints `{"error", "code"}`. In a description, `"kind": "emulator"` is
+`--emulator`.
 
 `events` prints one JSON object a line until its reader goes away: first `snapshot` (`instances`, all of them), then
 `changed` (`instance`), `deleted` (`id`) and a `tick` when 10 s passed without another. With `--stats SEC` also `stats`:
@@ -165,4 +228,4 @@ for it: the state is read twice a second from the files and the kernel, so a pro
 sees the instances that kept running.
 
 Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher, its catalogue too; `--real APK` on a Mac opens five devices)
-and, in the Linux image, by one instance in `scripts/ci-smoke.sh`'s app leg.
+and, in the Linux image, by one instance in `scripts/ci-smoke.sh`'s app leg. Android emulator instances: `scripts/android-emulator-check.py` (CI, with a stand-in for the emulator and adb).

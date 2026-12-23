@@ -126,6 +126,10 @@ public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
         DeviceProfile("watch-large", "Đồng hồ lớn", 480, 480, 2, .watch),
     ]
 
+    /// What an instance that is an Android emulator has in place of a device. Only its display is a Galaxy A56's: apps
+    /// see the emulator's own model (scripts/android_emulator.py).
+    public static let emulator = DeviceProfile("android-emulator", "Máy ảo Android", 1080, 2340, 2.8125)
+
     /// The shapes in `all` that are nobody's real device.
     public static let own = all.filter { !$0.id.hasPrefix("galaxy-") && !$0.id.hasPrefix("pixel-") }
 }
@@ -207,6 +211,42 @@ public struct Fault: Hashable, Sendable {
         (self.title, self.explanation, self.detail) = (title, explanation, detail)
     }
 
+    /// An Android emulator that ended by itself, or did not get as far as its app.
+    public static func emulator(exitCode: Int?, reason: String?) -> Fault {
+        let same = Fault(exitCode: exitCode, reason: reason), saved = "Dữ liệu trong máy ảo còn nguyên."
+        guard exitCode != 143, exitCode != nil else { return same }
+        var fault = Fault(title: "Máy ảo Android dừng vì lỗi", explanation: "Xem tab Log. \(saved)", detail: same.detail)
+        fault.exitCode = exitCode
+        return fault
+    }
+
+    /// The refusals apksim gives a name (`Unusable` in scripts/android_emulator.py); nil for one unknown here.
+    public init?(code: String, why: String) {
+        let studio = "Mở Android Studio, vào Settings > Languages & Frameworks > Android SDK"
+        switch code {
+        case "no-sdk":
+            self.init(title: "Chưa có Android SDK",
+                      explanation: "Máy ảo Android cần Android SDK. \(studio) > SDK Tools, cài Android Emulator và Android SDK Platform-Tools rồi thử lại.",
+                      detail: why)
+        case "no-image":
+            self.init(title: "Thiếu bản Android cho máy ảo",
+                      explanation: "\(studio) > SDK Platforms, bật Show Package Details, cài Google Play ARM 64 v8a System Image của Android 16 (API 36.1) rồi thử lại.",
+                      detail: why)
+        case "limit":
+            self.init(title: "Đã đủ \(Self.mostEmulators) máy ảo Android",
+                      explanation: "Mỗi lúc chỉ mở được \(Self.mostEmulators) máy ảo Android. Dừng một máy đang mở rồi mở lại máy này.",
+                      detail: why)
+        case "no-port":
+            self.init(title: "Hết cổng cho máy ảo Android",
+                      explanation: "Các cổng dành cho máy ảo đang được chương trình khác dùng. Tắt bớt máy ảo khác rồi thử lại.",
+                      detail: why)
+        default: return nil
+        }
+    }
+
+    /// How many Android emulators apksim opens at a time.
+    public static let mostEmulators = 2
+
     public static func refused(_ why: String) -> Fault {
         Fault(title: "Không mở được", explanation: "apksim từ chối mở instance này. App chưa chạy.", detail: why)
     }
@@ -219,18 +259,36 @@ public struct Fault: Hashable, Sendable {
 
 /// What makes two instances on the same device different ones. apksim makes it when the instance is created.
 public struct Identity: Hashable, Codable, Sendable {
-    public var serial: String
-    public var androidID: String
+    /// nil for an Android emulator, which makes its own.
+    public var serial: String?
+    public var androidID: String?
     /// nil: apksim's own default.
     public var locale: String?
     public var timezone: String?
 
-    public init(serial: String, androidID: String, locale: String? = nil, timezone: String? = nil) {
+    public init(serial: String?, androidID: String?, locale: String? = nil, timezone: String? = nil) {
         self.serial = serial
         self.androidID = androidID
         self.locale = locale
         self.timezone = timezone
     }
+}
+
+/// What an Android emulator is doing when its app is not open yet, or while its device is copied.
+public enum Stage: String, Sendable {
+    case booting, installing, starting, backup, restore
+
+    public var title: String {
+        switch self {
+        case .booting: "Đang khởi động Android"
+        case .installing: "Đang cài app"
+        case .starting: "Đang mở app"
+        case .backup: "Đang sao lưu"
+        case .restore: "Đang khôi phục"
+        }
+    }
+
+    public var isCopying: Bool { self == .backup || self == .restore }
 }
 
 public struct Instance: Identifiable, Hashable, Sendable {
@@ -262,6 +320,13 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var adb: Bool?
     /// The adb device it is now, `emulator-5584`, or `localhost:PORT` when no emulator place was free.
     public var adbSerial: String?
+    /// It is a whole Android in Google's emulator, not an app in apksim's own process.
+    public var isEmulator = false
+    public var stage: Stage?
+    /// Whether it was opened with a window. Said of an emulator only: apksim's own can always show one.
+    public var windowed = true
+    /// When its backup was made.
+    public var backup: Date?
     /// Filled in here, not by the row: 0 until measured, and memory is 0 when it is not running.
     public var dataMB: Double = 0
     public var memoryMB: Int = 0
@@ -296,9 +361,13 @@ public struct Instance: Identifiable, Hashable, Sendable {
     }
 
     public var proxyID: String? { proxy?.id }
-    public var canOpen: Bool { !broken && !blocked && !state.isOpen }
+    private var isCopying: Bool { stage?.isCopying == true }
+    public var canOpen: Bool { !broken && !blocked && !state.isOpen && !isCopying }
     public var canStop: Bool { !broken && state.isOpen && state != .stopping }
-    public var canDelete: Bool { !broken && !state.isOpen }
+    public var canDelete: Bool { !broken && !state.isOpen && !isCopying }
+    /// Its whole device is copied, so it has to be closed.
+    public var canBackUp: Bool { isEmulator && canDelete }
+    public var canRestore: Bool { canBackUp && backup != nil }
     /// It is an ordinary network device, which another adb server finds only after `adb connect`.
     public var needsConnect: Bool { adbSerial.map { !$0.hasPrefix("emulator-") } ?? false }
 }
