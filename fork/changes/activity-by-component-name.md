@@ -1,6 +1,6 @@
 # Activities made from the component's name
 
-- PR: #0, on thuongtin/apksim
+- PR: #67, on thuongtin/apksim
 - Why: a large social app keeps its launcher activity in a dex file it unpacks itself at the first launch. Until then its
   `AppComponentFactory` answers with a splash of another class, which calls `recreate()` when the files are there. apksim
   looked the class up before it asked the factory, so the app ended with `ClassNotFoundException` (exit 10).
