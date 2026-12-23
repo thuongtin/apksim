@@ -118,10 +118,11 @@ refuses emulators refuses this one.
 you, in the window. A later start boots Android again (no snapshots are used), and installs again only after the APK
 changed.
 
-**When Android refuses the APK**, it stays on without the app, and `list` says why: the app in the emulator is signed with
+**When Android refuses the APK**, it stays on without opening the app, and `list` says why: the app in the emulator is signed with
 another key or is a newer version, or the APK is marked `testOnly`. Nothing is uninstalled and no data is deleted for you.
 To go on with the APK, uninstall the app in the emulator, which deletes its data, then `stop` and `start` the instance. For
-a `testOnly` APK, make one with Build APK or Gradle's `assemble` instead of Android Studio's Run.
+a `testOnly` APK, put one from Build APK or Gradle's `assemble` in its place instead of Android Studio's Run, then `stop`
+and `start` as well.
 
 **Its serial** is `emulator-5680` or a lower even number, kept from one start to the next while nobody else has it. Those
 ports are above the sixteen that adb looks at by itself, so other emulators and ordinary instances keep theirs. adb

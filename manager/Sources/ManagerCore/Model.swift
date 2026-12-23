@@ -229,7 +229,7 @@ public struct Fault: Hashable, Sendable {
         } else if said.contains("INSTALL_FAILED_VERSION_DOWNGRADE") {
             "App đang có trong máy ảo là bản mới hơn. \(again)"
         } else if said.contains("INSTALL_FAILED_TEST_ONLY") {
-            "APK này là bản chỉ để thử (testOnly). Hãy dùng APK tạo bằng Build APK."
+            "APK này là bản chỉ để thử (testOnly). Hãy thay bằng APK tạo bằng Build APK, rồi dừng và mở lại máy này."
         } else {
             "Máy ảo vẫn mở, app chưa được cài."
         }

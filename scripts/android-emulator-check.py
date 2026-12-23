@@ -80,6 +80,9 @@ elif do[:3] == ["shell", "pm", "path"]:
         sys.exit(1)
     print("package:/data/app/base.apk")
 elif do[0].startswith("install"):
+    if (at / "closed-now").exists():
+        (at / f"{port}.off").write_text("")
+        sys.exit(f"adb: device '{words[1]}' not found")
     if (at / "no-install").exists():
         sys.exit("adb: failed to install /a path/app.apk: Failure [" + (at / "no-install").read_text() + "]")
     held["p.app"] = held.get("p.app", 0) + 1
@@ -341,6 +344,11 @@ def stand_in(tmp, sdk, strangers):
           and not [w for w in said if {"uninstall", "clear", "start"} & set(w)], said)
     (sdk.devices / "no-install").unlink()
     held.write_text("{}")  # its person uninstalled the app
+    (sdk.devices / "closed-now").write_text("")
+    told("start", b)
+    check("its window is closed as the app is installed: stopped, not refused", until(lambda: t.state(b) == "stopped", 20)
+          and "did not install" not in (home / b / "log").read_text(), t.row(b))
+    (sdk.devices / "closed-now").unlink()
     opened(b)
     check("the next start installs it", json.loads(held.read_text()) == {"p.app": 1}, held.read_text())
 

@@ -53,7 +53,8 @@ REFUSALS = {
                                           "deletes its data, then stop and start the instance",
     "INSTALL_FAILED_VERSION_DOWNGRADE": "the app in the emulator is a newer version. Uninstall it there, which deletes its "
                                         "data, then stop and start the instance",
-    "INSTALL_FAILED_TEST_ONLY": "the APK is marked testOnly, as Android Studio's Run makes it. Use one from Build APK or Gradle's assemble",
+    "INSTALL_FAILED_TEST_ONLY": "the APK is marked testOnly, as Android Studio's Run makes it. Put one from Build APK or "
+                                "Gradle's assemble in its place, then stop and start the instance",
 }
 
 
@@ -338,9 +339,12 @@ def supervise(told):
                 print("[apksim] the app does not stay open: `adb logcat -b crash` may say why", flush=True)
                 (d / "stage").write_text("unopened")
         except NotInstalled as e:  # Android stays on, for its person to uninstall what is in the way: nothing here does
-            print(f"[apksim] {e}", flush=True)
-            (d / "refusal").write_text(str(e))
-            (d / "stage").write_text("refused")
+            try:
+                child.wait(2)  # its window was closed meanwhile, and adb lost it: that is no refusal
+            except subprocess.TimeoutExpired:
+                print(f"[apksim] {e}", flush=True)
+                (d / "refusal").write_text(str(e))
+                (d / "stage").write_text("refused")
         except Unusable:
             if child.poll() is None:
                 raise  # else its window was closed, or it ended by itself: its status says which
