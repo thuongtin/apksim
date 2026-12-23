@@ -202,16 +202,21 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   instance and for an activity that the test launches itself; `ci-smoke.sh`'s sign-in steps open `SignInRedirectActivity`, which throws
   when it is started, resumed or stopped. Fourth, an activity is made from its component's class name, not from a class:
   `launch(className, intent)` asks the app's `AppComponentFactory` for the name and takes what it answers, of whatever
-  class, as `ActivityThread.performLaunchActivity` does; only the factory's own `ClassNotFoundException` ends the start.
+  class, as `ActivityThread.performLaunchActivity` does. When the factory throws a `ReflectiveOperationException`, a class
+  of that name is made with its no-arg constructor, as Robolectric does (a device ends the start there); when that fails too,
+  the factory's exception ends the start, with the second failure suppressed: it names the class that is really missing, which
+  can be another one than the activity. Any other exception of the factory ends the start at once.
   The controller keeps the name (`componentClassName()`), and the component name, the ActivityInfo, the title, the theme
   and the soft input mode are that component's. Whatever makes the activity again (`recreate`, a configuration change,
   `process-death`, `apksim replay`) asks for the same name. `Robolectric.buildActivity(Class)` needs the class first,
   and drops a factory's answer of another class. A large social app has its launcher activity in a dex file it unpacks
   itself: until that is done its factory answers with a splash from `classes.dex`, which calls `recreate()` when the
   files are there, and gets the real activity for the same component. `Host.start`, `TestActivities.launch` and the
-  "already running" lookups of `singleTop` and `singleTask` go by the component's name too. The test app's `apksim://standin` is
+  "already running" lookups of `singleTop` and `singleTask` go by the component's name too, and so do the `activity`, `stack`,
+  `windows`, `ui` and `ui-tree` commands, `dumpsys` and `am start`'s "brought to the front". The test app's `apksim://standin` is
   such a component (`StandInActivity`, `StartActivityTest#theAppsFactoryMakesAnActivityWhoseClassIsNotInTheApk`,
-  `ci-smoke.sh`). Not done: an app's own `Instrumentation.newActivity` (plugin frameworks) is not asked.
+  `ci-smoke.sh`). Not done: an app's own `Instrumentation.newActivity` (plugin frameworks) is not asked, and
+  `ActivityScenario.launch` for such a component still needs its class (the intent's class is looked up first).
   Also, the four places where it ran the main looper until nothing was due call
   `ApksimLooper.idleStarting`, which stops after 100 ms in a running instance (a test run keeps Robolectric's idle).
 - `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:

@@ -330,11 +330,13 @@ drive 'tap-text standin: splash for .NotInThisApkActivity, tap to go on' 'wait 1
 s1="$(standin)"
 drive 'process-death' 'wait 1500' >/dev/null
 s2="$(standin)"
+s3="$(drive activity)"
 drive back 'wait 800' >/dev/null
-echo "Stand-in: $s0 -> $s1 -> $s2"
+echo "Stand-in: $s0 -> $s1 -> $s2; $s3"
 [[ "$s0" == 'text="standin: splash for .NotInThisApkActivity, tap to go on"' \
    && "$s1" == 'text="standin: real for .NotInThisApkActivity, state from splash"' \
-   && "$s2" == 'text="standin: real for .NotInThisApkActivity, state from null"' ]] \
+   && "$s2" == 'text="standin: real for .NotInThisApkActivity, state from null"' \
+   && "$s3" == *dev.apksim.composeapp.NotInThisApkActivity ]] \
   || { echo "an activity made by the app's factory for a class the APK lacks did not start, or was not made again" >&2; exit 1; }
 # Views hosted in Compose through AndroidView are in `nodes` and `tap-text` reaches them (issue 478).
 drive 'open apksim://interop' 'wait 2000' >/dev/null

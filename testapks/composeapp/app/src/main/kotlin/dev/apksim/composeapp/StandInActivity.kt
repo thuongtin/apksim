@@ -56,6 +56,9 @@ class StandInActivity : Activity() {
     /** Whether the factory answers the real activity. */
     @Volatile var unpacked = false
 
+    /** A class the factory loads first, as one that injects a dependency. */
+    @Volatile var needs: String? = null
+
     /** The class names the factory was asked for, one entry for each time. */
     val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
   }

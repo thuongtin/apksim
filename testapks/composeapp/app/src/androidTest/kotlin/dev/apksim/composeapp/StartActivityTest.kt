@@ -102,6 +102,28 @@ class StartActivityTest {
     }
   }
 
+  /** A class the factory itself misses is the one the failed start names, not the activity it was asked for. */
+  @Test
+  fun aClassTheAppsFactoryMissesIsTheOneNamed() {
+    assumeTrue(InstrumentationRegistry.getArguments().getString("startActivities") == "true")
+    // Here the start throws once the main thread gets to it; on a device the app's process ends.
+    assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
+    val component = ComponentName(InstrumentationRegistry.getInstrumentation().targetContext, StandInActivity.COMPONENT)
+    StandInActivity.needs = "dev.apksim.composeapp.NotThereEither"
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      try {
+        val thrown = runCatching {
+          scenario.onActivity { it.startActivity(Intent().setComponent(component)) }
+          InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }.exceptionOrNull()
+        val causes = generateSequence(thrown) { it.cause }.toList()
+        assertTrue("$causes", causes.any { it is ClassNotFoundException && "NotThereEither" in it.message.orEmpty() })
+      } finally {
+        StandInActivity.needs = null
+      }
+    }
+  }
+
   /** What the manifest says of [component] is what [activity] has. */
   private fun assertDescribedAs(component: ComponentName, activity: Activity) {
     assertEquals(component, activity.componentName)

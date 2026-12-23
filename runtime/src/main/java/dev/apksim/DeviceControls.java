@@ -1587,7 +1587,7 @@ final class DeviceControls {
     }
   }
 
-  private String rebuildFromSavedState() throws ClassNotFoundException {
+  private String rebuildFromSavedState() throws ReflectiveOperationException {
     results.cancelForOthers();  // the activities other apps are waiting on are replaced: their requests are cancelled
     java.util.List<ActivityController<? extends Activity>> old = new java.util.ArrayList<>(stack);
     java.util.Collections.reverse(old);  // bottom first

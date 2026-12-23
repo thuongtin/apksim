@@ -164,7 +164,7 @@ Top level:
 | `rev` | The revision this tree is of |
 | `frame` | Frames the instance had drawn when it was taken |
 | `display` | `width`, `height` in pixels and `density` (pixels per dp) |
-| `activity` | The top activity's class |
+| `activity` | The top activity's class, as the manifest names it |
 | `nodes` | How many nodes the tree has, windows included |
 | `compose.names` | `on`, `off` or `unavailable`; `namesNote` says how to turn them on or why they cannot be had |
 | `compose.namesPending` | `true` while names are still being read: ask again (the revision moves by itself until they are complete) |

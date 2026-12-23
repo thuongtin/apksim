@@ -108,7 +108,7 @@ public class ActivityController<T extends Activity>
    * calls recreate(), which asks the factory for the same name again.
    */
   public static ActivityController<? extends Activity> launch(String className, Intent intent)
-      throws ClassNotFoundException {
+      throws ReflectiveOperationException {
     return new ActivityController<>(instantiateActivity(className, null, intent), intent, className)
         .attach(/* activityOptions= */ null);
   }
@@ -401,11 +401,13 @@ public class ActivityController<T extends Activity>
    * apksim: makes the activity of the component whose class is {@code className} through LoadedApk's
    * AppComponentFactory on API 28+ (as Robolectric.buildActivity does) before falling back to the no-arg constructor, so
    * constructor-injected activities survive configuration changes and recreate() (issue 867). {@code was} is the class
-   * of the instance this one replaces, null at a launch.
+   * of the instance this one replaces, null at a launch. When the constructor does not make it either, the factory's
+   * exception is the one thrown, as on a device: it names the class that is missing, which need not be the activity.
    */
   private static Activity instantiateActivity(
       String className, @Nullable Class<? extends Activity> was, @Nullable Intent intent)
-      throws ClassNotFoundException {
+      throws ReflectiveOperationException {
+    ReflectiveOperationException refused = null;
     ClassLoader cl = null;
     if (RuntimeEnvironment.getApiLevel() >= P) {
       ActivityThread activityThread = (ActivityThread) RuntimeEnvironment.getActivityThread();
@@ -425,16 +427,21 @@ public class ActivityController<T extends Activity>
             Activity activity = factory.instantiateActivity(cl, className, intent);
             if (activity != null) return activity;
           } catch (ReflectiveOperationException e) {
-            org.robolectric.util.Logger.debug(
-                "Failed to instantiate Activity using AppComponentFactory", e);
+            refused = e;
           }
         }
       }
     }
-    if (was != null && was.getName().equals(className)) return ReflectionHelpers.callConstructor(was);
-    if (cl == null) cl = RuntimeEnvironment.getApplication().getClassLoader();
-    return ReflectionHelpers.callConstructor(
-        Class.forName(className, true, cl).asSubclass(Activity.class));
+    try {
+      if (was != null && was.getName().equals(className)) return ReflectionHelpers.callConstructor(was);
+      if (cl == null) cl = RuntimeEnvironment.getApplication().getClassLoader();
+      return ReflectionHelpers.callConstructor(
+          Class.forName(className, true, cl).asSubclass(Activity.class));
+    } catch (ClassNotFoundException | RuntimeException e) {
+      if (refused == null) throw e;
+      refused.addSuppressed(e);
+      throw refused;
+    }
   }
 
   /** apksim: the instance that takes this one's place: of the same component, which need not be of the same class. */
@@ -442,7 +449,7 @@ public class ActivityController<T extends Activity>
   private T instantiateAgain(@Nullable Intent intent) {
     try {
       return (T) instantiateActivity(componentClassName, component.getClass(), intent);
-    } catch (ClassNotFoundException e) {
+    } catch (ReflectiveOperationException e) {
       throw new RuntimeException("Unable to instantiate activity " + componentClassName + ": " + e, e);
     }
   }

@@ -409,6 +409,12 @@ public final class TestActivities {
     return ReflectionHelpers.getField(Shadow.extract(a), "controller");
   }
 
+  /** The class name of {@code a}'s component, which its own class may not be (ActivityController.launch). */
+  static String componentClassName(Activity a) {
+    ActivityController<?> c = controller(a);
+    return c != null ? c.componentClassName() : a.getClass().getName();
+  }
+
   /** Delivers a permission request's answer as Activity.dispatchRequestPermissionsResult does: the next one may be made. */
   static void permissionsResult(Activity a, int requestCode, String[] permissions, int[] results, int deviceId) {
     ReflectionHelpers.setField(Activity.class, a, "mHasCurrentPermissionsRequest", false);
@@ -1623,10 +1629,7 @@ public final class TestActivities {
       Activity existing = null;
       // Started through an activity-alias, the running instance's class is the alias's targetActivity.
       String className = info.targetActivity != null ? info.targetActivity : info.name;
-      for (Activity a : running) {
-        ActivityController<?> c = controller(a);
-        if ((c != null ? c.componentClassName() : a.getClass().getName()).equals(className)) existing = a;
-      }
+      for (Activity a : running) if (componentClassName(a).equals(className)) existing = a;
       boolean onTop = existing != null && running.get(running.size() - 1) == existing;
       boolean reuse = existing != null && (info.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK
           || info.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE

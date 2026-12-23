@@ -18,7 +18,7 @@
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/ShadowSimVMRuntime.java`
 - Proof: `DeviceAbiTest.theRuntimeNamesItself` for a test run. A running instance has another shadow of the class
-  (`NativeMemory.ShadowNativeCountingVMRuntime`, which must keep `extends ShadowSimVMRuntime`): `ci-smoke.sh`'s "Install
+  (`NativeMemory.ShadowNativeCountingVMRuntime`, which must keep `extends ShadowSimVMRuntime`): `scripts/ci-smoke.sh`'s "Install
   state" step has that one.
 - On upstream sync: drop it when upstream answers these itself and the test passes without this change's code.
 - Depends on: none.

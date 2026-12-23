@@ -21,6 +21,7 @@ class ComposeAppComponentFactory : AppComponentFactory() {
     }
     if (className == StandInActivity.COMPONENT) {
       StandInActivity.asked += className
+      StandInActivity.needs?.let { cl.loadClass(it) }
       return if (StandInActivity.unpacked) StandInActivity.Replaced() else StandInActivity()
     }
     return super.instantiateActivity(cl, className, intent)

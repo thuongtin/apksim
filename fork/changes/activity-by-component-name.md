@@ -9,18 +9,27 @@
   - `recreate`, a configuration change, `process-death` and `apksim replay` ask for the same name again, not for the class
     of the instance that goes.
   - The component name, ActivityInfo, title, theme and soft input mode of the activity are the component's.
-  - A running activity is found by its component's name for `singleTop` and `singleTask`.
+  - A running activity is found by its component's name for `singleTop` and `singleTask`, and by `am start`, which brings it
+    to the front. `activity`, `stack`, `windows`, `ui`, `ui-tree`, the agent events and `dumpsys` name the component.
+  - When neither the factory nor the no-arg constructor makes the activity, the factory's exception ends the start: it names
+    the class that is really missing. The second failure is suppressed in it.
+- Not done:
+  - `ActivityScenario.launch` (and Robolectric's own `buildActivity(Class)`) for a component without a class in the APK: it
+    looks the class up before it asks the factory.
+  - The exit line's "the last activity, X, finished", the failure bundles and the time-out diagnostics name the instance's
+    own class, which is the one to look for in the code.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/org/robolectric/android/controller/ActivityController.java`: `launch`,
       `componentClassName`, `instantiateActivity`, `describeAsComponent`
     - `runtime/src/main/java/dev/apksim/Host.java`, `TestActivities.java`, `DeviceControls.java`, `FlightRecorder.java`,
       `Replay.java`: the callers
+    - `runtime/src/main/java/dev/apksim/Dumpsys.java`, `ViewTree.java`, `AgentEvents.java`: the name they print
     - `scripts/ci-smoke.sh`: the "Stand-in" check
     - `testapks/composeapp/app/src/main/AndroidManifest.xml`,
       `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeAppComponentFactory.kt`,
       `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/StartActivityTest.kt`
-    - `docs/internals/robolectric-overrides.md`
+    - `docs/internals/robolectric-overrides.md`, `docs/ui-inspection.md`
   - New files of the fork:
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/StandInActivity.kt`
 - Proof:
