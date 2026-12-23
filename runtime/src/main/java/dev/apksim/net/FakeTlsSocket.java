@@ -223,7 +223,7 @@ public final class FakeTlsSocket extends SSLSocket {
     params.setApplicationProtocols(appProtocols);
     if (endpointId != null && !endpointId.isEmpty()) params.setEndpointIdentificationAlgorithm(endpointId);
     s.setSSLParameters(params);
-    s.startHandshake();
+    Net.startHandshake(s);
     real = s;
     session = s.getSession();
     // The real TLS is the app's, end to end: what it carries is read by the tap, as on a connection made directly.

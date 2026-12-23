@@ -3261,6 +3261,9 @@ final class MethodTranslator implements Opcodes {
           new String[] {"createSocket", "(Ljavax/net/SocketFactory;Ljava/net/InetAddress;I)Ljava/net/Socket;"}),
       Map.entry("javax/net/ssl/SSLSocketFactory.createSocket(Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;",
           new String[] {"createSocket", "(Ljavax/net/ssl/SSLSocketFactory;Ljava/net/Socket;Ljava/lang/String;IZ)Ljava/net/Socket;"}),
+      // Asked again after it is done, the JDK's socket negotiates again; Android's does nothing.
+      Map.entry("javax/net/ssl/SSLSocket.startHandshake()V",
+          new String[] {"startHandshake", "(Ljavax/net/ssl/SSLSocket;)V"}),
       Map.entry("java/net/URL.openConnection()Ljava/net/URLConnection;",
           new String[] {"openConnection", "(Ljava/net/URL;)Ljava/net/URLConnection;"}),
       Map.entry("java/net/URL.openConnection(Ljava/net/Proxy;)Ljava/net/URLConnection;",

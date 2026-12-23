@@ -3,12 +3,14 @@ package dev.apksim;
 import android.net.SSLCertificateSocketFactory;
 import android.net.SSLSessionCache;
 import android.util.Log;
+import dev.apksim.net.Net;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.List;
@@ -110,8 +112,18 @@ public class ShadowSimSSLCertificateSocketFactory {
     if (!fields().getSecure()) return s;
     int timeout = fields().getHandshakeTimeoutMillis();
     int before = s.getSoTimeout();
-    if (timeout > 0) s.setSoTimeout(timeout);
-    verifyHostname(s, host);
+    try {
+      if (timeout > 0) s.setSoTimeout(timeout);
+      Net.startHandshake(s);
+    } catch (IOException e) {
+      try {
+        s.close();  // as Conscrypt's does, and the caller has no socket to close; the JDK's stays open after a timeout
+      } catch (IOException closing) {
+        e.addSuppressed(closing);
+      }
+      throw e;
+    }
+    verifyHostname(s, host);  // a wrong name leaves it open, as the framework's does
     if (timeout > 0) s.setSoTimeout(before);
     return s;
   }
@@ -129,7 +141,7 @@ public class ShadowSimSSLCertificateSocketFactory {
   protected static void verifyHostname(Socket socket, String hostname) throws IOException {
     if (!(socket instanceof SSLSocket)) throw new IllegalArgumentException("Attempt to verify non-SSL socket");
     SSLSocket ssl = (SSLSocket) socket;
-    ssl.startHandshake();
+    Net.startHandshake(ssl);
     SSLSession session = ssl.getSession();
     if (session == null) throw new SSLException("Cannot verify SSL socket without session");
     if (!verifier().verify(hostname, session)) throw new SSLPeerUnverifiedException("Cannot verify hostname: " + hostname);
@@ -186,15 +198,30 @@ public class ShadowSimSSLCertificateSocketFactory {
     own(socket);  // the JDK's sockets have none
   }
 
-  /** getInsecure's: trusts every chain. An extended one, as the JDK adds checks of its own to a plain X509TrustManager. */
+  /**
+   * getInsecure's: trusts every chain. An extended one, as the JDK adds checks of its own to a plain X509TrustManager. Such a
+   * one is left the name to check when the socket's user asked for that: HttpsURLConnection does, and Android's checks it.
+   */
   private static final class TrustAll extends X509ExtendedTrustManager {
     @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
     @Override public void checkClientTrusted(X509Certificate[] chain, String type) {}
     @Override public void checkServerTrusted(X509Certificate[] chain, String type) {}
     @Override public void checkClientTrusted(X509Certificate[] chain, String type, Socket socket) {}
-    @Override public void checkServerTrusted(X509Certificate[] chain, String type, Socket socket) {}
+    @Override public void checkServerTrusted(X509Certificate[] chain, String type, Socket socket) throws CertificateException {
+      if (socket instanceof SSLSocket s) checkName(chain, s.getSSLParameters(), s.getHandshakeSession());
+    }
     @Override public void checkClientTrusted(X509Certificate[] chain, String type, SSLEngine engine) {}
-    @Override public void checkServerTrusted(X509Certificate[] chain, String type, SSLEngine engine) {}
+    @Override public void checkServerTrusted(X509Certificate[] chain, String type, SSLEngine engine) throws CertificateException {
+      checkName(chain, engine.getSSLParameters(), engine.getHandshakeSession());
+    }
+
+    private static void checkName(X509Certificate[] chain, SSLParameters asked, SSLSession session) throws CertificateException {
+      if (!"HTTPS".equalsIgnoreCase(asked.getEndpointIdentificationAlgorithm())) return;
+      String host = session.getPeerHost();
+      if (host == null || !com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(host, chain[0])) {
+        throw new CertificateException("Hostname " + host + " not verified");
+      }
+    }
   }
 
   @ForType(SSLCertificateSocketFactory.class)

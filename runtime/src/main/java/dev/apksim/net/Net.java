@@ -1034,6 +1034,19 @@ public final class Net {
     };
   }
 
+  /**
+   * `socket.startHandshake()` as Android's sockets do it: once, and nothing after that. The JDK's negotiates again, which a TLS
+   * 1.2 server may refuse (no_renegotiation), and the connection dies.
+   */
+  public static void startHandshake(SSLSocket s) throws IOException {
+    if (!shaken(s)) s.startHandshake();
+  }
+
+  /** Whether one of the JDK's sockets has shaken hands: only then has it a protocol, "" when none was agreed on. */
+  static boolean shaken(Socket s) {
+    return s instanceof SSLSocket ssl && s.getClass().getName().startsWith("sun.security.ssl.") && ssl.getApplicationProtocol() != null;
+  }
+
   /** A socket already connected to the relay's host (the factory's two-argument forms). */
   private static Socket relayed(SocketFactory f, InetSocketAddress dest) throws IOException {
     Socket s = createSocket(f);
@@ -1298,9 +1311,12 @@ public final class Net {
     @Override public Socket createSocket(InetAddress h, int p) throws IOException { return tapped(tracked(inner.createSocket(h, p)), h.getHostName(), p); }
     @Override public Socket createSocket(InetAddress h, int p, InetAddress l, int lp) throws IOException { return tapped(tracked(inner.createSocket(h, p, l, lp)), h.getHostName(), p); }
 
-    /** The JDK reads its socket's streams itself, where no hook reaches: while the tap is on it gets a socket that copies them. */
+    /**
+     * The JDK reads its socket's streams itself, where no hook reaches: while the tap is on it gets a socket that copies them.
+     * It also asks for the handshake itself, so a socket whose factory has done it (SSLCertificateSocketFactory) is wrapped too.
+     */
     private static Socket tapped(Socket s, String host, int port) {
-      return Tap.on && s instanceof SSLSocket ssl ? new TapSslSocket(ssl, host, port) : s;
+      return s instanceof SSLSocket ssl && (Tap.on || shaken(s)) ? new TapSslSocket(ssl, host, port) : s;
     }
   }
 

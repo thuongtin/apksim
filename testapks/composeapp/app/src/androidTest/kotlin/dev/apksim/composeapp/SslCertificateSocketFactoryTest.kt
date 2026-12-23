@@ -7,11 +7,15 @@ import android.net.SSLSessionCache
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SNIMatcher
 import javax.net.ssl.SNIServerName
 import javax.net.ssl.SSLContext
@@ -19,6 +23,7 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.StandardConstants
 import javax.net.ssl.TrustManager
 import kotlin.concurrent.thread
@@ -26,6 +31,7 @@ import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -38,7 +44,8 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class SslCertificateSocketFactoryTest {
-  private val held = HeldCertificate.Builder().commonName("test").addSubjectAlternativeName("localhost").build()
+  private val held = HeldCertificate.Builder().commonName("test").addSubjectAlternativeName("localhost")
+    .addSubjectAlternativeName("server.example").build()
   private val trusted: Array<TrustManager> =
     arrayOf(HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).build().trustManager)
   private val names = CopyOnWriteArrayList<String>()
@@ -48,21 +55,23 @@ class SslCertificateSocketFactoryTest {
   }
   private val loopback = InetAddress.getByName("127.0.0.1")
 
-  /** Answers every connection with one byte, having agreed on h2 if it is offered. */
-  private val server: SSLServerSocket =
+  private val servers = CopyOnWriteArrayList<ServerSocket>()
+
+  private fun serve(alpn: Array<String>, vararg versions: String, answer: (SSLSocket) -> Unit): SSLServerSocket =
     (HandshakeCertificates.Builder().heldCertificate(held).build().sslContext().serverSocketFactory
       .createServerSocket(0, 5, loopback) as SSLServerSocket).also { server ->
+      servers += server
+      if (versions.isNotEmpty()) server.enabledProtocols = arrayOf(*versions)
       thread(isDaemon = true) {
         while (true) {
           val socket = try { server.accept() as SSLSocket } catch (e: IOException) { break }
           try {
             socket.use {
               it.sslParameters = it.sslParameters.apply {
-                applicationProtocols = arrayOf("h2")
+                applicationProtocols = alpn
                 sniMatchers = listOf(heard)
               }
-              it.startHandshake()
-              it.outputStream.write(7)
+              answer(it)
             }
           } catch (e: IOException) {
             // the client refused the certificate
@@ -71,7 +80,51 @@ class SslCertificateSocketFactoryTest {
       }
     }
 
-  @After fun close() = server.close()
+  /** Answers every connection with one byte, having agreed on h2 if it is offered. */
+  private val server = serve(arrayOf("h2")) {
+    it.startHandshake()
+    it.outputStream.write(7)
+  }
+
+  /** TLS 1.2, where a client can ask for another handshake. It reads before it answers, so it would see that. */
+  private fun askedFirst() = serve(emptyArray(), "TLSv1.2") { it.outputStream.write(it.inputStream.read()) }
+
+  private fun web() = serve(emptyArray(), "TLSv1.2") {
+    it.inputStream.readHead()
+    it.outputStream.write("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".toByteArray())
+  }
+
+  private fun InputStream.readHead() {
+    val head = StringBuilder()
+    while (!head.endsWith("\r\n\r\n")) head.append(read().also { if (it < 0) throw IOException("ended") }.toChar())
+  }
+
+  /** An HTTP proxy that takes every tunnel to [port] of this process. */
+  private fun proxyTo(port: Int): Proxy {
+    val proxy = ServerSocket(0, 5, loopback).also { servers += it }
+    thread(isDaemon = true) {
+      try {
+        while (true) {
+          val client = proxy.accept()
+          client.getInputStream().readHead()
+          val far = Socket(loopback, port)
+          client.getOutputStream().write("HTTP/1.1 200 OK\r\n\r\n".toByteArray())
+          for ((from, to) in listOf(client to far, far to client)) {
+            thread(isDaemon = true) {
+              try { from.getInputStream().copyTo(to.getOutputStream()) } catch (e: IOException) { }
+              from.close()
+              to.close()
+            }
+          }
+        }
+      } catch (e: IOException) {
+        // closed
+      }
+    }
+    return Proxy(Proxy.Type.HTTP, proxy.localSocketAddress)
+  }
+
+  @After fun close() = servers.forEach { it.close() }
 
   private fun factory(timeout: Int = 5000, cache: SSLSessionCache? = null) =
     SSLCertificateSocketFactory.getDefault(timeout, cache) as SSLCertificateSocketFactory
@@ -99,10 +152,54 @@ class SslCertificateSocketFactoryTest {
     val factory = factory()
     assertThrows(SSLException::class.java) { factory.createSocket(plain(), "localhost", server.localPort, true) }
     factory.setTrustManagers(trusted)  // the factory made before that is not used again
+    val raw = plain()
     val refused = assertThrows(SSLPeerUnverifiedException::class.java) {
-      factory.createSocket(plain(), "other.example", server.localPort, true)
+      factory.createSocket(raw, "other.example", server.localPort, true)
     }
     assertEquals("Cannot verify hostname: other.example", refused.message)
+    raw.use { assertFalse(it.isClosed) }
+  }
+
+  @Test
+  fun aSecondHandshakeIsNone() {
+    val server = askedFirst()
+    fun check(from: SSLSocketFactory, times: Int) {
+      names.clear()
+      val raw = Socket(loopback, server.localPort)
+      (from.createSocket(raw, "server.example", server.localPort, true) as SSLSocket).use {
+        it.soTimeout = 5000
+        repeat(times) { _ -> it.startHandshake() }
+        it.outputStream.write(9)
+        assertEquals(9, it.inputStream.read())
+      }
+      assertEquals(listOf("server.example"), names)
+    }
+    check(factory().apply { setTrustManagers(trusted) }, 1)  // createSocket did the first
+    check(SSLContext.getInstance("TLS").apply { init(null, trusted, null) }.socketFactory, 2)
+  }
+
+  @Test
+  fun anHttpsConnectionThroughAProxyShakesHandsOnce() {
+    val connection = URL("https://server.example/").openConnection(proxyTo(web().localPort)) as HttpsURLConnection
+    connection.sslSocketFactory = factory().apply { setTrustManagers(trusted) }
+    assertEquals(204, connection.responseCode)
+    assertEquals(listOf("server.example"), names)
+  }
+
+  @Test
+  fun anHttpsConnectionChecksTheNameWhateverTheFactory() {
+    val port = web().localPort
+    fun get(host: String, factory: SSLSocketFactory): Int {
+      val connection = URL("https://$host:$port/").openConnection() as HttpsURLConnection
+      connection.sslSocketFactory = factory
+      return connection.responseCode
+    }
+    val insecure = SSLCertificateSocketFactory.getInsecure(5000, null)
+    val secure = factory().apply { setTrustManagers(trusted) }
+    for (factory in listOf(insecure, secure)) {
+      assertEquals(204, get("localhost", factory))
+      assertThrows(SSLException::class.java) { get("127.0.0.1", factory) }  // the certificate has no address
+    }
   }
 
   @Test
@@ -151,6 +248,9 @@ class SslCertificateSocketFactoryTest {
   fun aServerThatDoesNotAnswerTheHandshakeTimesOut() {
     ServerSocket(0, 5, loopback).use { silent ->
       assertThrows(SocketTimeoutException::class.java) { factory(300).createSocket("localhost", silent.localPort) }
+      val raw = Socket(loopback, silent.localPort)
+      assertThrows(SocketTimeoutException::class.java) { factory(300).createSocket(raw, "localhost", silent.localPort, true) }
+      assertTrue(raw.isClosed)  // the caller got no socket to close
     }
   }
 

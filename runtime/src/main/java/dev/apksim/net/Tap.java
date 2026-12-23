@@ -193,7 +193,7 @@ final class Tap {
     Conn c = new Conn(tls, host, port, true, under == null ? -1 : under.connectMs);
     c.relayed = under != null && under.relayed;
     known.put(tls, c);
-    if (under != null && tls instanceof SSLSocket ssl) {
+    if (under != null && tls instanceof SSLSocket ssl && !Net.shaken(ssl)) {
       c.handshakePending = true;
       handshaking.add(c);
       if (parked) LockSupport.unpark(thread);  // it may be parked for 30 s: a closed socket is noticed within a second

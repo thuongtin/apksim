@@ -89,7 +89,7 @@ final class TapSslSocket extends SSLSocket {
   @Override public SSLSession getHandshakeSession() { return s.getHandshakeSession(); }
   @Override public void addHandshakeCompletedListener(HandshakeCompletedListener l) { s.addHandshakeCompletedListener(l); }
   @Override public void removeHandshakeCompletedListener(HandshakeCompletedListener l) { s.removeHandshakeCompletedListener(l); }
-  @Override public void startHandshake() throws IOException { s.startHandshake(); }
+  @Override public void startHandshake() throws IOException { Net.startHandshake(s); }
   @Override public void setUseClientMode(boolean mode) { s.setUseClientMode(mode); }
   @Override public boolean getUseClientMode() { return s.getUseClientMode(); }
   @Override public void setNeedClientAuth(boolean need) { s.setNeedClientAuth(need); }

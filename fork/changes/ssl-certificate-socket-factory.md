@@ -5,14 +5,23 @@
   socket to Conscrypt's class, and the app's trust and key managers were dropped. `SSLSessionCache.install` refused every
   context. A large social app's own HTTP client uses the factory: it said "Connection lost" and showed no screen after its splash.
 - Behavior to keep: the factory's sockets use the app's managers and ALPN; one made for a host name has shaken hands, within
-  the factory's timeout, and had the name checked when it is returned; `getInsecure`'s accepts every chain and name; a session cache
-  is accepted by any context.
+  the factory's timeout, and had the name checked when it is returned; a handshake that fails closes the socket;
+  `getInsecure`'s accepts every chain and name, except that `HttpsURLConnection` still checks the name; a session cache is
+  accepted by any context. `startHandshake()` on any socket that has shaken hands does nothing, as Conscrypt's: the JDK's
+  negotiated again, which a TLS 1.2 server may refuse, and that ended the connection.
+- Not done: while the network engine carries a connection, a secure factory's socket for an address has the address checked as
+  its name, and the ALPN, protocols and cipher suites the engine sets come after the factory's handshake. A call through a
+  variable of the type SSLCertificateSocketFactory does not reach the engine. A second `startHandshake()` made by reflection
+  or from native code still negotiates again.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/SimRunner.java`: two rows of shadows
     - `testapks/composeapp/app/build.gradle.kts`: okhttp-tls in the instrumented tests, for a certificate made in the test
     - `docs/internals/robolectric-overrides.md`: how, and what is not done
-    - `docs/api-levels.md`: the class in the table of shadows whose signatures differ
+    - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `SSLSocket.startHandshake` in `NET_HOOKS`
+    - `runtime/src/main/java/dev/apksim/net/Net.java`: `startHandshake`, `shaken`, and a wrapped socket for the JDK's HTTPS client
+    - `runtime/src/main/java/dev/apksim/net/NetEngine.java`, `FakeTlsSocket.java`, `TapSslSocket.java`, `Tap.java`: they ask through it
+    - `docs/network.md`, `docs/internals/network.md`: the hook
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/ShadowSimSSLCertificateSocketFactory.java`: the factory and the session cache
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/SslCertificateSocketFactoryTest.kt`: the tests

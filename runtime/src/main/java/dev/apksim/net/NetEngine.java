@@ -810,7 +810,7 @@ final class NetEngine {
       if (appProtocols != null) params.setProtocols(common(appProtocols, s.getSupportedProtocols(), "protocol"));
       if (appSuites != null) params.setCipherSuites(common(appSuites, s.getSupportedCipherSuites(), "cipher suite"));
       s.setSSLParameters(params);
-      s.startHandshake();
+      Net.startHandshake(s);
       if (appAlpn != null) {
         String agreed = s.getApplicationProtocol();
         alpn = agreed == null || agreed.equals("http/1.1") ? "" : agreed;
