@@ -201,10 +201,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   removes them: one that fails ends with `System.exit`, past its `finally`. `java-check.sh`, sourced after `jdk.sh`, does
   that: `java_check ARGS...` runs the class with `-Djava.io.tmpdir="$T"` (a Mac's JVM does not read `$TMPDIR`), removes `$T`
   at `EXIT`, and ends the JVM when the script is told to stop. What `mktemp` gives a shell script goes in an `EXIT` trap that
-  names that variable; no later trap or `exec` takes it away, and `cd "$(mktemp -d)"` is refused: when `mktemp` fails, `cd ""`
+  names that variable; no later trap or `exec` takes it away (nor `java-check.sh`'s own), and `cd "$(mktemp -d)"` is refused: when `mktemp` fails, `cd ""`
   stays where it is, and the trap would remove that folder. What `mkdtemp`, `mkstemp`, `mktemp` or `delete=False` gives a
   Python script is removed by a line of it. `# temp: REASON` on the line says why one stays. Its docstring lists what it does
-  not see, such as a Python script that removes its file only when it passes. Before it, each run of the quick checks left
+  not see, such as a Python script that removes its file only when it passes. A shell check that keeps its log when it did
+  not pass sets `passed=1` as its last line: `$?` in the trap can be 0 after a signal. Before it, each run of the quick checks left
   about 40 entries in `$TMPDIR`; one Mac had 3,400),
   `check_folder.py` (the folder a Python check keeps its log and pictures in: gone when it passed, `check_folder.leave(0)`;
   when it did not, kept and named on the last line, without the copies of what it was given) and `check-folder-check.py` (CI

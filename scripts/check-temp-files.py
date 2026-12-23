@@ -11,7 +11,8 @@ becomes of it instead, for rules 2 and 3.
    for. $TMPDIR would not do: a Mac's JVM does not read it.
 2. Shell. What mktemp gives is put in a variable of its own, and an EXIT trap removes that variable, itself or through a
    function it calls. A later EXIT trap replaces the first, so it has to remove it too (`trap - EXIT` comes right after
-   an `rm` of it), and no `exec COMMAND` follows, because a script that became another program runs no trap.
+   an `rm` of it), and no `exec COMMAND` follows, because a script that became another program runs no trap. A subshell
+   has traps of its own. The trap that java-check.sh sets for $T is held to the same.
    `cd "$(mktemp -d)"` is refused: when mktemp fails, `cd ""` succeeds, and what the trap removes is the current folder.
 3. Python. What mkdtemp, mkstemp, mktemp or delete=False gives is removed by some line of the script, or the folder is
    check_folder.py's, which goes when the check passed and is named when it did not.
@@ -19,8 +20,10 @@ becomes of it instead, for rules 2 and 3.
 What it does not see. It matches lines, and follows no control flow:
 - a Python script that removes its file on one way out only (a plain rmtree at the end that a failure does not reach);
   one with `tempfile.tempdir =` is not read any further, and neither is one that runs a class by a name it puts together;
-- a shell trap in the wrong subshell, one set only on some way through, a variable given another value before the trap
-  runs, or one of the same name in two functions; what a here document or a quoted `bash -c` text does;
+- a subshell over several lines whose `(` or `)` is not the only thing on its line; a shell trap set only on some way
+  through, a variable given another value before the trap runs (java-check.sh's $T too), or one of the same name in two
+  functions; an `rm` without -r of a folder; what a here document or a quoted `bash -c` text does;
+- a `java_check` given a -Djava.io.tmpdir of its own, and a class run by a java that is in a variable;
 - files made at a name the script chose itself (> /tmp/x), by a program it runs, or by a class not named *Check;
 - a kill -9, which nothing cleans up after; and scripts in other folders (scripts/hooks, testapks, docker, .github).
 Exits 1 with a line for each that breaks a rule.
@@ -82,6 +85,20 @@ def removes(text, var, funcs, depth=3):
                              for name, body in funcs.items())
 
 
+def subshells(cmds):
+    """For each command, the index of the line that opens the block it is in, `(` or `name() (` to a `)` in the same
+    column; None outside one. A subshell has its own EXIT trap, and leaves the script's alone."""
+    within, open_ = [], []
+    for i, (_, line) in enumerate(cmds):
+        if open_ and re.match(open_[-1][1] + r"\)", line):
+            open_.pop()
+        within.append(open_[-1][0] if open_ else None)
+        m = re.match(r"(\s*)(?:[\w-]+\s*\(\)\s*)?\(\s*(?:#.*)?$", line)
+        if m:
+            open_.append((i, m.group(1)))
+    return within
+
+
 def exit_traps(cmds):
     """(index, position, text or None for `trap - EXIT`) of each EXIT trap."""
     return [(i, m.start(), None if m.group(1) == "-" else m.group(1)) for i, (_, line) in enumerate(cmds)
@@ -89,17 +106,22 @@ def exit_traps(cmds):
 
 
 def in_subshell(line, at):
-    """Whether a parenthesis of this line is open there: $(...) and (...) have traps of their own."""
+    """Whether a parenthesis of this line is open there: $(...) and (...) are subshells too."""
     depth = 0
     for c in line[:at]:
         depth = depth + 1 if c == "(" else max(0, depth - 1) if c == ")" else depth  # a case's `x)` closes nothing
     return depth > 0
 
 
-def variable_goes(cmds, i, var):
-    """What is wrong with how $var, made in command i, is removed; None when nothing is."""
-    funcs, traps = functions(cmds), exit_traps(cmds)
-    held = any(text and removes(text, var, funcs) for j, _, text in traps if j < i)
+def variable_goes(cmds, i, var, held=False):
+    """What is wrong with how $var, made in command i, is removed; None when nothing is. held: that command also set a
+    trap that removes it."""
+    funcs, within = functions(cmds), subshells(cmds)
+    shell = lambda j, at: ("line", j) if in_subshell(cmds[j][1], at) else within[j]
+    made = re.search(r"\b%s=" % re.escape(var), cmds[i][1])
+    own = shell(i, made.start() if made else 0)
+    traps = [t for t in exit_traps(cmds) if shell(t[0], t[1]) == own]
+    held = held or any(text and removes(text, var, funcs) for j, _, text in traps if j < i)
     for j, at, text in (t for t in traps if t[0] >= i):
         if text is None:
             just_before = "\n".join(line for _, line in cmds[max(i, j - 2):j]) + "\n" + cmds[j][1][:at]
@@ -111,8 +133,8 @@ def variable_goes(cmds, i, var):
             return f"the EXIT trap of line {cmds[j][0]} replaces the one that removes ${var}"
     if not held:
         return f"no EXIT trap removes ${var}"
-    for n, line in cmds[i:]:
-        if any(not in_subshell(line, m.end()) for m in EXEC.finditer(line)):
+    for j, (n, line) in enumerate(cmds[i:], i):
+        if any(shell(j, m.start()) == own for m in EXEC.finditer(line)):
             return f"line {n} execs another program, so the EXIT trap that removes ${var} never runs"
     return None
 
@@ -140,8 +162,10 @@ def shell_runs(text, cls):
         if not re.search(r"\s%s(?![\w.])" % re.escape(cls), line):
             continue
         if re.search(r"\bjava_check\s", line):
-            if not re.search(r"(?m)^\s*(?:\.|source)\s.*\bjava-check\.sh\b", text):
-                bad.append((n, "java_check without scripts/java-check.sh"))
+            at = next((i for i, (_, c) in enumerate(cmds) if re.search(r"^\s*(?:\.|source)\s.*\bjava-check\.sh\b", c)), None)
+            wrong = "java_check without scripts/java-check.sh" if at is None else variable_goes(cmds, at, "T", held=True)
+            if wrong:
+                bad.append((n, wrong))
         elif re.search(r"/java\b|\bjava\s", line):
             m = re.search(r"-Djava\.io\.tmpdir=\"?\$\{?(\w+)", line)
             made = m and next((i for i, (_, c) in enumerate(cmds) if re.search(r"\b%s=.*\bmktemp\b" % m.group(1), c)), None)
@@ -199,6 +223,15 @@ def self_test():
     assert shell_leaves('T=""; trap \'rm -rf "${T}"\' EXIT\nT="$(mktemp -d)"\n') == []
     assert shell_leaves('T="$(mktemp -d)"  # temp: stays, the last line names it\n# X="$(mktemp)"\n') == []
     assert shell_leaves("cat > a <<'EOF'\nX=\"$(mktemp)\"\nEOF\n") == [] and lines(shell_leaves('cat <<EOF\nEOF\nX="$(mktemp)"\n')) == [3]
+    block = "(\nOUT=a\ntrap 'kill $P' EXIT\nexec b\n) > c\n"                                         # traps of its own
+    assert shell_leaves(good + block) == [] and shell_leaves(good + "f() (  # why\n  trap 'kill $P' EXIT\n)\n") == []
+    assert shell_leaves(good + "( trap 'kill $P' EXIT; a )\n") == []
+    assert shell_leaves('( T="$(mktemp -d)"; ' + trap.strip() + "; a )\n") == []
+    assert "replaces" in shell_leaves(good + block + "trap 'kill $P' EXIT\n")[0][1]
+    assert lines(shell_leaves('T="$(mktemp -d)"\n( ' + trap.strip() + "; a )\n")) == [1]
+    assert lines(shell_leaves('T="$(mktemp -d)"\n(\n' + trap + ")\n")) == [1]                     # not the script's
+    assert lines(shell_leaves(good + '(\n  T="$(mktemp -d)"\n)\n')) == [3]
+    assert shell_leaves('f() (\n  T="$(mktemp -d)"; ' + trap + ")\n") == []
     # Java.
     run = '"$JDK/bin/java" -Djava.io.tmpdir="$T" \\\n  dev.apksim.XCheck\n'
     assert shell_runs(good + run, cls) == []
@@ -210,6 +243,11 @@ def self_test():
     assert "no EXIT trap" in shell_runs('U="$(mktemp -d)"\n' + good + run.replace("$T", "$U"), cls)[0][1]
     assert shell_runs("# java dev.apksim.XCheck\njava dev.apksim.XCheckTwo", cls) == []
     assert shell_runs('source "$ROOT/scripts/java-check.sh"\njava_check -cp a dev.apksim.XCheck\n', cls) == []
+    sourced = 'source "$ROOT/scripts/java-check.sh"\n%sjava_check -cp a dev.apksim.XCheck\n'
+    assert "replaces" in shell_runs(sourced % "trap 'kill $P' EXIT\n", cls)[0][1]
+    assert "takes the EXIT trap away" in shell_runs(sourced % "trap - EXIT\n", cls)[0][1]
+    assert "execs" in shell_runs(sourced % "" + "exec b\n", cls)[0][1]
+    assert shell_runs(sourced % trap, cls) == [] and shell_runs(sourced % "(\ntrap 'kill $P' EXIT\n)\n", cls) == []
     assert lines(shell_runs("java_check -cp a dev.apksim.XCheck\n", cls)) == [1]
     # Python.
     assert lines(python_leaves("a = 1\nd = tempfile.mkdtemp()\n")) == [2]

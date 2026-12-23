@@ -4,6 +4,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+source "$ROOT/scripts/java-check.sh"
 LIBS="$(ls "$ROOT"/work/runtime/lib/*.jar | tr "\n" ":")"
-"$JDK/bin/java" -cp "$ROOT/work/apksim.jar:$LIBS" dev.apksim.NativeLibsCheck "$T"
+java_check -cp "$ROOT/work/apksim.jar:$LIBS" dev.apksim.NativeLibsCheck "$T"

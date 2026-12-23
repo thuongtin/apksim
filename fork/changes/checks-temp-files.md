@@ -12,14 +12,17 @@
     that is the current folder, and the trap removes it.
   - A Python script removes the temporary files it makes. One that stays, in either language, says why on that line:
     `# temp: REASON`.
-  - A check that fails keeps its log and pictures and names their folder: `scripts/check_folder.py` for six Python checks,
-    the trap of `target-gate-check.sh`, the last line of `multiapp-check.sh`.
+  - A check that did not pass keeps its log and pictures and names their folder: `scripts/check_folder.py` for six Python
+    checks, the traps of `target-gate-check.sh`, `surfacewatch-check.sh` and `multiapp-check.sh`. Those three go by a
+    variable their last line sets, not by `$?`, which can be 0 in a trap after a signal.
   - `standin-adb.sh` makes its folder only where the folder above it exists: a device watchdog can outlive its check.
   - `check-state-folders.sh` and `check-sandbox-writes.sh` remove the launcher's `apksim-rt-*` links to their stand-in
     installs, and no others.
 - Not done: what is already in a Mac's `$TMPDIR` stays there. Scripts in folders below `scripts/` are not read, and
-  `check-temp-files.py` follows no control flow (its docstring lists what it does not see). The scripts that do not use
-  `java-check.sh` still leave a running JVM to finish by itself when only the script's PID is killed.
+  `check-temp-files.py` follows no control flow (its docstring lists what it does not see: `$T` given another value
+  after `java-check.sh`, `rm -f` of a folder, a `java_check` with a `-Djava.io.tmpdir` of its own, a java in a
+  variable). The scripts that do not use `java-check.sh` still leave a running JVM to finish by itself when only the
+  script's PID is killed.
 - Touches:
   - Upstream files changed:
     - `scripts/run-quick-checks.py`
@@ -31,7 +34,8 @@
       `scripts/check-secrets.sh`, `scripts/check-simkeystore.sh`,
       `scripts/check-state-folders.sh`, `scripts/check-train-status.sh`, `scripts/check-ttl.sh`,
       `scripts/check-use.sh`, `scripts/ci-load-image.sh`, `scripts/data-slot-check.sh`, `scripts/finder.sh`,
-      `scripts/job-check.sh`, `scripts/multiapp-check.sh`, `scripts/standin-adb.sh`, `scripts/target-gate-check.sh`
+      `scripts/job-check.sh`, `scripts/multiapp-check.sh`, `scripts/standin-adb.sh`, `scripts/surfacewatch-check.sh`,
+      `scripts/target-gate-check.sh`
     - `scripts/beam-device-session-check.py`, `scripts/bundle-index-check.py`, `scripts/class-cache-key-check.py`,
       `scripts/compare-check.py`, `scripts/coverage-diff-check.py`, `scripts/crawl-diff-seed-check.py`,
       `scripts/crawl-freeze-check.py`, `scripts/crawl-ids-check.py`, `scripts/crawl-replay-check.py`,
@@ -43,7 +47,8 @@
       `scripts/test-window-check.py`, `scripts/window-lock-check.py`
     - `docs/internals/scripts-docs-ci.md`
   - New files of the fork: `scripts/check-temp-files.py`, `scripts/java-check.sh`, `scripts/check_folder.py`,
-    `scripts/check-folder-check.py`
+    `scripts/check-folder-check.py`; and two that other entries added, held to the same rules here:
+    `scripts/check-stop-standbys.sh`, `scripts/check-native-libs.sh`
 - Proof:
 
   ```bash
@@ -53,4 +58,4 @@
   ```
 
 - On upstream sync: keep.
-- Depends on: none.
+- Depends on: `stop-standbys-by-name.md` and `native-library-entry-names.md`, for those two scripts only.
