@@ -1,6 +1,6 @@
 # The startup cache of a build that is not published
 
-- PR: #NN, on thuongtin/apksim
+- PR: #88, on thuongtin/apksim
 - Why: an installed release downloads the test app its startup cache is trained on from the release of its version. A
   build of one's own, such as the engine inside the manager, has no such release: the download got 404, the first launch
   had promised faster ones, and the later ones said nothing. Without the cache an instance takes about 116 MB instead of 72.
