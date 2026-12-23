@@ -160,7 +160,9 @@ A4, 2026-12-13, ~147 MB on `v0.88.0`, ~350 MB before 2026-11-14).
   standby (docs/beam.md "Standbys").
 - A standby quits after an hour unused (`-Dapksim.standbyIdle` seconds) and when `work/apksim.jar` or `work/app.aot`
   change, so after `build.sh` + `train.sh` the next launch is cold and starts a fresh one. `./apksim --stop-standbys`
-  stops them; `APKSIM_STANDBY=0` launches cold and starts none. `--jvm` options other than the `-D` switches listed in
+  stops them, and only them: a process gets the signal when its command line names the socket, because a standby that was
+  killed leaves its `.pid`, whose number another process gets in time (`scripts/check-stop-standbys.sh`).
+  `APKSIM_STANDBY=0` launches cold and starts none. `--jvm` options other than the `-D` switches listed in
   the launcher (read after the hand-off), `--debug`, `--instrument` and training launch cold: a property read while
   the standby booted would be ignored. A standby gives way when memory runs short (`Footprint.memoryShort`: macOS's
   pressure above normal; on Linux under a tenth of the cgroup's limit, or of MemTotal without one, and under 256 MB

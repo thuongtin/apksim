@@ -636,18 +636,27 @@ if [[ "${1:-}" == --spawn-standby ]]; then
 fi
 if [[ "${1:-}" == --stop-standbys ]]; then
   # This folder's standbys (they also quit after an hour unused, or when work/apksim.jar or work/app.aot change).
+  # Ends the standby on socket $1. One that was killed leaves its .pid, and the number may be another process's by now:
+  # only one whose command line names the socket, as a standby's does from its start, is sent a signal.
+  stop_standby() {
+    local pid="" cmd=""
+    { read -r pid < "$1.pid"; } 2>/dev/null || true
+    if [[ "$pid" =~ ^[1-9][0-9]*$ ]]; then
+      if [[ -r "/proc/$pid/cmdline" ]]; then cmd="$({ tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null)" || cmd=""
+      else cmd="$(ps -ww -o command= -p "$pid" 2>/dev/null)" || cmd=""; fi
+      if [[ "$cmd" == *"/${1##*/}"* ]] && kill "$pid" 2>/dev/null; then echo "stopped standby $pid"; fi
+    fi
+    rm -f "$1" "$1.pid"
+  }
   # Every pool slot (APKSIM_STANDBYS) of each name.
   for FLAGS in "" n s ns k nk sk nsk b nb kb nkb; do
     while read -r SOCK; do
-      [[ -f "$SOCK.pid" ]] && kill "$(cat "$SOCK.pid")" 2>/dev/null && echo "stopped standby $(cat "$SOCK.pid")"
-      rm -f "$SOCK" "$SOCK.pid"
+      stop_standby "$SOCK"
     done < <("$CLIENT" sock "$KEY" "$FLAGS" 8)
   done
   for S in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     for BASE in "" n s ns m nm sm nsm; do
-      SOCK="$("$CLIENT" sock "$KEY" "${BASE}w${S}")"
-      [[ -f "$SOCK.pid" ]] && kill "$(cat "$SOCK.pid")" 2>/dev/null && echo "stopped standby $(cat "$SOCK.pid")"
-      rm -f "$SOCK" "$SOCK.pid"
+      stop_standby "$("$CLIENT" sock "$KEY" "${BASE}w${S}")"
     done
   done
   exit 0

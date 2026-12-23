@@ -80,6 +80,7 @@ CHECKS = [
     ("GNU tools first in PATH", ["scripts/check-gnu-tools.sh"]),
     ("Exit statuses of training", ["scripts/check-train-status.sh"]),
     ("Saved launch options", ["scripts/check-launch-config.sh"]),
+    ("What --stop-standbys ends", ["scripts/check-stop-standbys.sh"]),
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
     ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("A data slot stays its instance's", ["scripts/check-slot-lock.sh"]),
