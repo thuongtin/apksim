@@ -1,6 +1,6 @@
 # Native code reads the device's memory and the heap's figures
 
-- PR: #0, on thuongtin/apksim
+- PR: #86, on thuongtin/apksim
 - Why: `sysinfo`, `mallinfo` and `__cfi_slowpath` had no implementation. Libraries of several large social apps call them, and the
   stub's answer tells of a device without memory. `sysconf` told of the Mac's memory where `/proc/meminfo` told of the device's.
 - Behavior to keep:
