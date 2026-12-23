@@ -50,7 +50,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SslCertificateSocketFactoryTest {
   private val held = HeldCertificate.Builder().commonName("test").addSubjectAlternativeName("localhost")
-    .addSubjectAlternativeName("server.example").addSubjectAlternativeName("2001:db8::1").build()
+    .addSubjectAlternativeName("server.example").addSubjectAlternativeName("2001:db8::1")
+    .addSubjectAlternativeName("under_score.example").addSubjectAlternativeName("xn--bcher-kva.example").build()
   private val elsewhere = HeldCertificate.Builder().commonName("test").addSubjectAlternativeName("elsewhere.example").build()
   private val trusted: Array<TrustManager> =
     arrayOf(HandshakeCertificates.Builder().addTrustedCertificate(held.certificate).addTrustedCertificate(elsewhere.certificate)
@@ -314,6 +315,7 @@ class SslCertificateSocketFactoryTest {
         get("https://server.example/", factory, proxy),
         get("https://server.example./", factory, proxy),
         get("https://[2001:db8::1]/", factory, proxy),
+        get("https://under_score.example/", factory, proxy),
       )
       if (answers.all { it == 204 }) null else answers.toString()
     } catch (e: Exception) {
@@ -322,15 +324,34 @@ class SslCertificateSocketFactoryTest {
   }
 
   @Test
-  fun aHostWithADotAtItsEndOrAnAddressIsCheckedToo() {
+  fun aHostThatIsNoServerNameIsCheckedToo() {
     val jdks = SSLContext.getInstance("TLS").apply { init(null, trusted, null) }.socketFactory
     val platforms = listOf(factory().apply { setTrustManagers(trusted) }, SSLCertificateSocketFactory.getInsecure(5000, null))
     for (factory in early.values + platforms + jdks) {
       val right = proxyTo(web().localPort)
       val wrong = proxyTo(web(held = elsewhere).localPort)
-      for (host in listOf("server.example.", "[2001:db8::1]")) {
+      for (host in listOf("server.example.", "[2001:db8::1]", "under_score.example")) {
         assertEquals(204, get("https://$host/", factory, right))
         assertThrows(SSLPeerUnverifiedException::class.java) { get("https://$host/", factory, wrong) }
+      }
+    }
+  }
+
+  @Test
+  fun anInternationalHostIsCheckedByItsAsciiFormWhenTheFactoryShookHandsItself() {
+    val url = "https://b\u00fccher.example/"
+    eachEarly(held) { factory, server ->
+      runCatching { assertEquals(204, get(url, factory, proxyTo(server.localPort))) }.exceptionOrNull()?.toString()
+    }
+    eachEarly(elsewhere) { factory, server -> refused { get(url, factory, proxyTo(server.localPort)) } }
+  }
+
+  @Test
+  fun anInternationalHostIsCheckedByItsAsciiFormByThePlatformsFactory() {
+    for (factory in listOf(factory().apply { setTrustManagers(trusted) }, SSLCertificateSocketFactory.getInsecure(5000, null))) {
+      assertEquals(204, get("https://b\u00fccher.example/", factory, proxyTo(web().localPort)))
+      assertThrows(SSLException::class.java) {
+        get("https://b\u00fccher.example/", factory, proxyTo(web(held = elsewhere).localPort))
       }
     }
   }

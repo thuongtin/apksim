@@ -218,7 +218,7 @@ public class ShadowSimSSLCertificateSocketFactory {
     private static void checkName(X509Certificate[] chain, SSLParameters asked, SSLSession session) throws CertificateException {
       if (!"HTTPS".equalsIgnoreCase(asked.getEndpointIdentificationAlgorithm())) return;
       String host = session.getPeerHost();
-      if (host == null || !com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(Net.nameInCertificate(host), chain[0])) {
+      if (host == null || !com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(Net.nameInCertificate(Net.ascii(host)), chain[0])) {
         throw new CertificateException("Hostname " + host + " not verified");
       }
     }

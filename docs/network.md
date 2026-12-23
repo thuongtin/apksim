@@ -326,8 +326,9 @@ unless it ran `apksim network unmatched clear` (a test that checks the unmatched
     The JDK checks the server's name during the handshake it does, so when an app's factory has done it already (to
     check a pin, say) `Net.startHandshake(socket, host, named)` compares the certificate with the host itself: another
     name closes the socket with an `SSLPeerUnverifiedException`. An `HttpsURLConnection` whose app set a
-    `HostnameVerifier` still asks that one. A host with a dot at its end and an IPv6 address are checked by Android's
-    rules after the handshake, as the JDK throws on them for a wrapped socket.
+    `HostnameVerifier` still asks that one. A host with a dot at its end, one with an underscore and an IPv6
+    address are checked by Android's rules after the handshake, as the JDK throws on them for a wrapped socket. An
+    international name is compared in its ASCII form (`xn--`), which is how a certificate spells it.
   - The JDK's client opens a second connection when the TLS of the first fails, straight to the server even when the
     first went through the app's proxy. Android has no such step, so `Net.TrackingFactory` refuses it.
   - `HttpsURLConnection.setSSLSocketFactory(f)`: keeps the wrapper (or the fake transport) and hands `f` on, so the

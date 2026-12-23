@@ -1084,7 +1084,16 @@ public final class Net {
   static HostnameVerifier names = (host, session) -> com.android.okhttp.internal.tls.OkHostnameVerifier.INSTANCE.verify(host, session);
 
   private static boolean verified(String host, SSLSession session) {
-    return names.verify(nameInCertificate(host), session);
+    return names.verify(nameInCertificate(ascii(host)), session);
+  }
+
+  /** The host as Android's HTTP client has it from its URL: a certificate spells an international name in ASCII ("xn--"). */
+  public static String ascii(String host) {
+    try {
+      return java.net.IDN.toASCII(host);
+    } catch (IllegalArgumentException e) {
+      return host;  // no such name: compared as it is
+    }
   }
 
   /** The host as a certificate has it here: an IPv6 address without brackets, spelled as the JDK does (Android's compares text). */
@@ -1312,10 +1321,9 @@ public final class Net {
 
   private static void withFactory(HttpsURLConnection https, Map<SSLSocketFactory, TrackingFactory> kept) {
     if (!(https.getSSLSocketFactory() instanceof TrackingFactory)) https.setSSLSocketFactory(tracking(https.getSSLSocketFactory(), kept));
-    // For a socket that is not its own the JDK makes a server name of the host, which throws for one with a dot at its end and
-    // for an IPv6 address. With a verifier set it does not, and asks that after the handshake.
-    String host = https.getURL().getHost();
-    if ((host.endsWith(".") || host.startsWith("["))
+    // For a socket that is not its own the JDK makes a server name of the host, which throws for one with a dot at its end, for
+    // an IPv6 address and for a name with an underscore. With a verifier set it does not, and asks that after the handshake.
+    if (!serverName(https.getURL().getHost())
         && https.getHostnameVerifier().getClass().getName().equals("javax.net.ssl.HttpsURLConnection$DefaultHostnameVerifier")) {
       https.setHostnameVerifier((name, session) -> {
         if (verified(name, session)) return true;  // the name asked about: after a redirect it is another host's
@@ -1323,6 +1331,16 @@ public final class Net {
         https.disconnect();
         throw Net.<RuntimeException>unchecked(notVerified(name));  // told no, the JDK throws a plain IOException
       });
+    }
+  }
+
+  /** Whether the JDK takes the host as a server name to send. */
+  private static boolean serverName(String host) {
+    try {
+      new javax.net.ssl.SNIHostName(host);
+      return !host.startsWith("[");
+    } catch (IllegalArgumentException e) {
+      return false;
     }
   }
 
@@ -1380,7 +1398,8 @@ public final class Net {
       if (remote) tracked(s);
       boolean connection = forConnection();
       try {
-        return tapped(inner.createSocket(s, unbracketed(host), port, autoClose), host, port);  // as Android names an IPv6 address
+        // As Android's client names an IPv6 address and an international host, which the JDK's takes from the URL as they are.
+        return tapped(inner.createSocket(s, unbracketed(connection ? ascii(host) : host), port, autoClose), host, port);
       } catch (IOException e) {
         if (connection) s.close();  // as Android's does; the JDK's leaves it open
         throw e;
