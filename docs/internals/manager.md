@@ -147,10 +147,15 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   room for one, one gets `limit`; each waits before and after it counts, so that without `start_emulator`'s lock over the
   state folder both would (tried).
 - **A backup** is `cp -c` of `avd`, made beside the old one and exchanged by renames, so that a cut-short one leaves a
-  whole one (`recover`), and one that fails, as on a full disk, leaves nothing of the copy. Only what has the device's
-  `config.ini` is copied, both ways (`is_device`): before, `backup` of a damaged device was accepted and took the place of
-  the last good copy, the one `start` had just said to restore. The manager asks before one takes the place of another (`Interface.backUp`), for one instance and
-  for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
+  whole one (`recover`), and one that fails, as on a full disk, leaves nothing of the copy. Before, `backup` of a damaged
+  device was accepted and took the place of the last good copy, the one `start` had just said to restore. Now both ways
+  want a `config.ini` that names the system image (`is_device`), no empty data disk and no layer over a missing one
+  (`is_whole`), and every data disk that the side being replaced has (`lacks_data`). The data disks (`DATA`) are
+  `userdata-qemu.img`, `encryptionkey.img` (Android's `/metadata`: without that key `/data` cannot be read) and the
+  `.qcow2` over each, which takes the writes. The emulator makes them at the first start and makes a missing one again,
+  empty, so a device that was never opened has none and is copied, and one started after it lost a disk looks whole again.
+  What is inside a disk is not looked at. The manager asks before one takes the place of another (`Interface.backUp`), for
+  one instance and for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
   when asked (`Question`): one that stops while the box is open is not in its words, so it is neither deleted nor backed
   up over. Before, the button looked at the selection again.
 - **The box about forcing a stop** holds its list the same way (`Question.force`). `Store.stuck` keeps each instance that

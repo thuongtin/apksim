@@ -128,9 +128,16 @@ def make(d, name):
 
 
 def is_device(d, top):
-    """Whether `top`, the instance's `avd` or its backup's, has a virtual device in it."""
+    """Whether `top`, the instance's `avd` or its backup's, has a virtual device in it: a description that names the system
+    image, without which the emulator opens nothing."""
     avd = top / f"{avd_name(d)}.avd"
-    return not top.is_symlink() and not avd.is_symlink() and (avd / "config.ini").is_file()
+    if top.is_symlink() or avd.is_symlink():
+        return False
+    try:
+        config = (avd / "config.ini").read_bytes()
+    except OSError:
+        return False
+    return any(line.partition(b"=")[0].strip() == b"image.sysdir.1" for line in config.splitlines())
 
 
 def need_device(d):
@@ -641,6 +648,29 @@ def stop(d, locked, wait, force):
 
 # Backup ---------------------------------------------------------------------------------------------------------------
 
+# What a device's data is in: Android's /data, and the key it is encrypted with (/metadata). Each is an image and the layer
+# over it that takes the writes. The emulator makes them at the first start, so a device that was never opened has none,
+# and one that is gone later it makes again, empty. Its other disks hold nothing that it cannot make again.
+DATA = ("userdata-qemu.img", "userdata-qemu.img.qcow2", "encryptionkey.img", "encryptionkey.img.qcow2")
+
+
+def disks(d, top):
+    """The size of each disk of the data that the device in `top` has."""
+    avd = top / f"{avd_name(d)}.avd"
+    return {name: (avd / name).stat().st_size for name in DATA if (avd / name).is_file()}
+
+
+def is_whole(d, top):
+    """Whether the device in `top` can be one that works, by its files: what is wrong inside a disk is not seen."""
+    has = disks(d, top)
+    return is_device(d, top) and 0 not in has.values() and not (DATA[1] in has and DATA[0] not in has)
+
+
+def lacks_data(d, top, other):
+    """Whether a disk of the data that the device in `other` has is missing in `top`."""
+    return any(size and name not in disks(d, top) for name, size in disks(d, other).items())
+
+
 def backed_up(d):
     """When the backup was made, in seconds since 1970, or None."""
     try:
@@ -690,7 +720,12 @@ def backup(d):
     """The whole virtual device, app and data, as the one backup the instance has."""
     closed(d)
     recover(d)
-    need_device(d)  # the backup there may be the last whole one
+    # The backup there may be the last whole one.
+    if not is_whole(d, d / "avd"):
+        raise Unusable("its virtual device is missing or damaged: its backup stays as it is, restore it" if backed_up(d)
+                       else "its virtual device is missing or damaged")
+    if lacks_data(d, d / "avd", d / "backup" / "avd"):
+        raise Unusable("its virtual device lacks a data disk that its backup has: the backup stays as it is, restore it")
     (d / "stage").write_text("backup")
     try:
         new = d / "backup.new"
@@ -710,8 +745,10 @@ def restore(d):
     recover(d)
     if backed_up(d) is None:
         raise Unusable("it has no backup of its own", "no-backup")
-    if not is_device(d, d / "backup" / "avd"):
+    if not is_whole(d, d / "backup" / "avd"):
         raise Unusable("its backup is damaged: the virtual device stays as it is")
+    if lacks_data(d, d / "backup" / "avd", d / "avd"):
+        raise Unusable("its backup lacks a data disk that the virtual device has: the virtual device stays as it is")
     (d / "stage").write_text("restore")
     try:
         copy(d / "backup" / "avd", d / "avd.new")

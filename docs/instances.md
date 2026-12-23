@@ -134,9 +134,15 @@ microphone.
 
 **Backup** copies the device, app and data, to the instance's folder in under a second on APFS, which shares the blocks
 until they change. There is one per instance; a new one takes its place (the manager asks first and shows the old one's
-date, the command does not ask). A device that is damaged is not copied, so the backup there stays. It goes back into
-the same instance only: a second device made of it would be the same phone twice, so there is no clone. `delete` removes
-it with the rest.
+date, the command does not ask). It goes back into the same instance only: a second device made of it would be the same
+phone twice, so there is no clone. `delete` removes it with the rest.
+
+A device that is damaged is not copied, and a damaged backup is not put back, as far as the files show it: `config.ini`
+missing or without its contents, a data disk that is empty, or one missing that the other side has. The refusal says
+that the other side stays as it is. Damage inside a disk is not seen, and such a device does take the backup's place: when
+an app or Android stops working, restore before you back up again. Restore, not `start`, is also what brings back a disk
+that is gone: the emulator makes an empty one in its place. A device that was never opened has no data disks yet and can
+be backed up, but that backup is not put over the device once it was opened.
 
 **A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)).
 

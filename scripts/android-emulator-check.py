@@ -31,7 +31,8 @@ spec.loader.exec_module(base)
 check, until = base.check, base.until
 
 # Both know one folder, devices/, with a file for each port that says who is behind it, as adb's server knows it. The
-# "disk" is in the AVD's folder, so a backup takes it along.
+# "disk" is the layer over Android's /data in the AVD's folder, made at the first start with the others of ae.DATA, so a
+# backup takes it along.
 EMULATOR = '''#!/usr/bin/env python3
 import json, os, signal, socket, sys, time
 from pathlib import Path
@@ -42,9 +43,13 @@ if (at / "no-room").exists():
     sys.exit(1)
 home = Path(os.environ["ANDROID_AVD_HOME"])
 assert (home / f"{avd}.ini").is_file() and "ANDROID_SDK_ROOT" in os.environ
+disks = [home / f"{avd}.avd" / f"{name}{end}" for name in ("encryptionkey.img", "userdata-qemu.img") for end in ("", ".qcow2")]
+for made in disks:
+    if not made.exists():
+        made.write_text("{}")
 signal.signal(signal.SIGTERM, lambda *_: None if (at / "hangs").exists() else sys.exit(0))
 held = [socket.create_server(("127.0.0.1", n)) for n in (port, port + 1, port + 3000)]
-(at / f"{port}.json").write_text(json.dumps({"avd": avd, "pid": os.getpid(), "disk": str(home / f"{avd}.avd" / "disk"), "args": sys.argv[1:]}))
+(at / f"{port}.json").write_text(json.dumps({"avd": avd, "pid": os.getpid(), "disk": str(disks[-1]), "args": sys.argv[1:]}))
 while not (at / f"{port}.off").exists():
     time.sleep(0.05)
 (at / f"{port}.off").unlink()
@@ -262,7 +267,7 @@ def stand_in(tmp, sdk, strangers):
           and all(w[1] == ra["adbSerial"] for w in sdk.said()[was:]), sdk.said()[was:])
 
     # Backup and restore.
-    disk = home / a / "avd" / f"apksim_{a}.avd/disk"
+    disk = home / a / "avd" / f"apksim_{a}.avd/userdata-qemu.img.qcow2"
     refused("no backup yet", ("restore", a, "--yes"), "no backup", code="no-backup")
     disk.write_text('{"p.app": 1, "data": "old"}')
     check("backup", told("backup", a)["ok"] is True and t.row(a)["backup"] and t.state(a) == "stopped", t.row(a))
@@ -270,28 +275,59 @@ def stand_in(tmp, sdk, strangers):
     check("restore wants --yes", t.run("restore", a).returncode == 2 and "new" in disk.read_text())
     check("restore", told("restore", a, "--yes")["ok"] is True and "old" in disk.read_text() and t.row(a)["backup"], disk.read_text())
     # What cannot be a backup, or a device, does not take the place of one.
-    kept, whole = home / a / "backup/avd" / f"apksim_{a}.avd", tmp / "whole"
+    device, kept, whole = disk.parent, home / a / "backup/avd" / f"apksim_{a}.avd", tmp / "whole"
+    under, key = "userdata-qemu.img", "encryptionkey.img"
     for part in ("avd", "backup"):
         shutil.copytree(home / a / part, whole / part)
-    hurt = lambda at, name: (at / name).unlink() if name == "config.ini" else (at / name).chmod(0)
-    for what, at, name, args, words in (
-            ("a damaged virtual device is not backed up", disk.parent, "config.ini", ("backup", a), ("missing or damaged", "restore its backup")),
-            ("a damaged backup is not put back", kept, "config.ini", ("restore", a, "--yes"), ("backup is damaged",)),
-            ("a device that cannot be read is not backed up", disk.parent, "disk", ("backup", a), ("not copied",)),
-            ("nor a backup that cannot be read put back", kept, "disk", ("restore", a, "--yes"), ("not copied",))):
-        if name == "disk" and not os.geteuid():
-            continue  # root reads it
-        disk.write_text('{"p.app": 1, "data": "new"}')
-        hurt(at, name)
-        was = tree(home / a)
-        refused(what, args, *words)
-        now = tree(home / a)
-        for d in (disk, kept / "disk"):
-            d.chmod(0o600)
-        check(f"{what}: both are as they were, with nothing beside them", now == was and "new" in disk.read_text() and "old" in (kept / "disk").read_text(), (was, now))
+
+    def put_back():
         for part in ("avd", "backup"):
             shutil.rmtree(home / a / part)
             shutil.copytree(whole / part, home / a / part)
+        disk.write_text('{"p.app": 1, "data": "new"}')
+
+    def gone(f): f.unlink()
+    def empty(f): f.write_text("")
+    def zeros(f): f.write_bytes(bytes(4096))  # as a crash of the Mac can leave a file
+    def shut(f): f.chmod(0)
+    damaged = ("is missing or damaged", "its backup stays as it is", "restore it")
+    lacks = ("lacks a data disk that its backup has", "the backup stays as it is", "restore it")
+    for name, hurt, backup_says, restore_says in (
+            ("config.ini", gone, damaged, ("its backup is damaged", "the virtual device stays as it is")),
+            ("config.ini", empty, damaged, ("its backup is damaged",)),
+            ("config.ini", zeros, damaged, ("its backup is damaged",)),
+            ("config.ini", shut, damaged, ("its backup is damaged",)),
+            (disk.name, shut, ("not copied",), ("not copied",)),
+            (disk.name, empty, damaged, ("its backup is damaged",)),
+            (under, empty, damaged, ("its backup is damaged",)),
+            (key, empty, damaged, ("its backup is damaged",)),
+            (under, gone, damaged, ("its backup is damaged",)),  # the layer is of no use without it
+            (disk.name, gone, lacks, ("lacks a data disk that the virtual device has", "the virtual device stays as it is")),
+            (key, gone, lacks, ("lacks a data disk",)),
+            (f"{key}.qcow2", gone, lacks, ("lacks a data disk",))):
+        if hurt is shut and not os.geteuid():
+            continue  # root reads it
+        for args, at, words in ((("backup", a), device, backup_says), (("restore", a, "--yes"), kept, restore_says)):
+            what = f"{args[0]}: {name} {hurt.__name__}"
+            put_back()
+            hurt(at / name)
+            was = tree(home / a)
+            refused(what, args, *words)
+            now = tree(home / a)
+            other = kept if at == device else device
+            check(f"{what}: both are as they were, with nothing beside them", now == was
+                  and ("old" if other == kept else "new") in (other / disk.name).read_text(), (was, now))
+            if (at / name).exists():
+                (at / name).chmod(0o600)
+    for hurt in (gone, empty):  # a device that lost its data is what a backup is for
+        put_back()
+        hurt(disk)
+        check(f"a device with its data disk {hurt.__name__} takes its backup", told("restore", a, "--yes")["ok"] is True and "old" in disk.read_text(), tree(home / a))
+    put_back()
+    told("restore", a, "--yes")
+    check("one that was never opened has no disks yet", not list((home / c / "avd").rglob("*.img*")), tree(home / c))
+    check("and is backed up, twice, and put back", all(told(*args)["ok"] is True for args in (("backup", c), ("backup", c), ("restore", c, "--yes"))), tree(home / c))
+    shutil.rmtree(home / c / "backup")
     os.rename(home / a / "avd", home / a / "avd.old")  # as an exchange cut short leaves them
     (home / a / "avd.new").mkdir()
     again = opened(a)
@@ -342,7 +378,7 @@ def stand_in(tmp, sdk, strangers):
     told("start", b)
     check("the emulator's own reason is passed on", until(lambda: t.state(b) == "failed", 10) and "Not enough space" in t.row(b)["exit"]["reason"], t.row(b))
     (sdk.devices / "no-room").unlink()
-    held = home / b / "avd" / f"apksim_{b}.avd/disk"
+    held = home / b / "avd" / f"apksim_{b}.avd/userdata-qemu.img.qcow2"
     before, was = held.read_text(), len(sdk.said())
     os.utime(apk, (1, 1))  # another build of it, over the app that is in there
     signed = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package p.app signatures do not match"
