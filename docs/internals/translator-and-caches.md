@@ -319,6 +319,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   are translated; `check-translator.sh` runs these two fixtures a second time with `-Dapksim.debugInfo=true` for that.
   It also rewrites app calls: `System.loadLibrary` → `Natives`, `new RuntimeShader` →
   `TrackedRuntimeShader`, `Canvas.draw*(…Paint)` of shapes and paths → `GpuCanvas`, `RenderEffect.create*` → `GpuEffects`,
+  a bitmap's or an image plane's pixels as a buffer → `BitmapPixels` (media.md),
   `new RenderNode` → `GpuRenderNode`, wall-clock reads (`System.currentTimeMillis`, java.time `X.now()`,
   `Clock.system*`, `new Date()`, `Calendar.getInstance`) → `SimClock`, and Compose's `CursorAnimationState(animate)`
   through `Snapshot.cursorBlink`. `Peephole` then shrinks each method (not with `--debug`): a parameter copy

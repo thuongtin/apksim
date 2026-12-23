@@ -3184,6 +3184,12 @@ final class MethodTranslator implements Opcodes {
       "drawArc(FFFFFFZ" + P, "drawArc(Landroid/graphics/RectF;FFZ" + P,
       "drawPath(Landroid/graphics/Path;" + P, "drawPaint(" + P);
 
+  /** An app's calls that see a bitmap's pixels as memory, which Android has as R, G, B, A and the Mac not: dev.apksim.BitmapPixels. */
+  private static final Set<String> PIXEL_CALLS = Set.of(
+      "android/graphics/Bitmap.copyPixelsFromBuffer(Ljava/nio/Buffer;)V",
+      "android/graphics/Bitmap.copyPixelsToBuffer(Ljava/nio/Buffer;)V",
+      "android/media/Image$Plane.getBuffer()Ljava/nio/ByteBuffer;");
+
   /**
    * Framework and library classes that app code gets an apksim subclass of, wherever it creates one or extends
    * one: shaders and layer effects that can run on the GPU, and libwebrtc's video decoding and drawing without GLES.
@@ -3342,6 +3348,10 @@ final class MethodTranslator implements Opcodes {
     }
     if (opcode == INVOKEVIRTUAL && "android/graphics/Canvas".equals(ownerName) && GPU_DRAWS.contains(m.name() + m.descriptor())) {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/gpu/GpuCanvas", m.name(), "(Landroid/graphics/Canvas;" + m.descriptor().substring(1), false);
+      return;
+    }
+    if (opcode == INVOKEVIRTUAL && PIXEL_CALLS.contains(ownerName + "." + m.name() + m.descriptor())) {
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/BitmapPixels", m.name(), "(L" + ownerName + ";" + m.descriptor().substring(1), false);
       return;
     }
     if (opcode == INVOKESTATIC && "android/graphics/RenderEffect".equals(ownerName)

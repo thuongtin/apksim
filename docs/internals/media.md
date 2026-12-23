@@ -138,6 +138,14 @@ at 15, 5 and 0 of 15, muted and unmuted. `--jvm -Dapksim.mute=true` keeps the ti
 and plays silence; `--audio off` turns sound and the audio decoders off (`--audio mute`, `--jvm -Dapksim.mute=true` and
 `-Dapksim.audio=false` still work). `--video blank|off` and `video on|blank`: see "Per-instance costs". Bitmaps here are BGRA in memory (Skia's macOS order),
 not Android's RGBA: write pixels in `VtH264Decoder.BITMAP_BGRA` order.
+That is for apksim's own code. An app sees R, G, B, A as Android documents it: the translator sends its calls of
+`Bitmap.copyPixelsFromBuffer`, `copyPixelsToBuffer` and `Image.Plane.getBuffer` to `BitmapPixels`, which turns ARGB_8888
+pixels on the way (through a copy going in, because the app's buffer must not change) and keeps the buffer's position and
+the platform's exceptions. An `ImageReader` plane is turned only when HWUI drew the frame; the camera's and `lockCanvas`'s
+are R, G, B, A already. The plane's copy is made once per plane, so an app that writes into it changes the copy, not the
+frame. Before this a chat app's country flags, whose pixels its own decoder writes, had red and blue swapped. Other
+formats (RGB_565, ALPHA_8, RGBA_F16) are the same on both. Not covered: these calls made by reflection or from native code
+(JNI). Checked by `BitmapPixelsTest`.
 The framework `MediaPlayer` (`ShadowSimMediaPlayer`, issue 488): a data source nobody registered
 with Robolectric's addMediaInfo() (path, Uri, fd + offset + length, AssetFileDescriptor, MediaDataSource) gets the
 duration its container gives (`MediaProbe`: WAV, MP3 by Xing/Info less the LAME delay and padding or by CBR, ADTS
