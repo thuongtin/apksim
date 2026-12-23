@@ -39,13 +39,22 @@ PACKAGE = IMAGE.replace("/", ";")  # as sdkmanager calls it
 # emulators take the lowest that is free.
 PORTS = range(5680, 5584, -2)
 BOOT_SECONDS = 600
+CUT_SECONDS = 20  # what Android has to turn itself off, at least, before `stop` closes the emulator over it
 # Without the shared netsimd: an emulator that loses its connection to it ends with SIGABRT, and any other emulator of
 # the Mac can end it. What that costs is Bluetooth, UWB and Wi-Fi between emulators; the network itself is not affected.
 OPTIONS = ("-no-snapshot", "-no-boot-anim", "-no-metrics",
            "-feature", "-WiFiPacketStream", "-feature", "-BluetoothEmulation", "-feature", "-Uwb")
 RUNNING = re.compile(r"^(?:.*/)?(?:emulator|qemu-system-[a-z0-9_-]+) -avd (\S+) -port (\d+)(?= |$)")
 OURS = re.compile(r"(?: -avd |@)(apksim_i[0-9a-f]{10})(?= |$)")
-LAUNCH_FILES = ("exit", "stopping", "wrapper", "opened", "emulator.pid", "stage")
+LAUNCH_FILES = ("exit", "stopping", "wrapper", "opened", "emulator.pid", "stage", "refusal")
+# What Android calls the refusals of an APK that its person can do something about, and what that is.
+REFUSALS = {
+    "INSTALL_FAILED_UPDATE_INCOMPATIBLE": "the app in the emulator is signed with another key. Uninstall it there, which "
+                                          "deletes its data, then stop and start the instance",
+    "INSTALL_FAILED_VERSION_DOWNGRADE": "the app in the emulator is a newer version. Uninstall it there, which deletes its "
+                                        "data, then stop and start the instance",
+    "INSTALL_FAILED_TEST_ONLY": "the APK is marked testOnly, as Android Studio's Run makes it. Use one from Build APK or Gradle's assemble",
+}
 
 
 class Unusable(Exception):
@@ -54,6 +63,10 @@ class Unusable(Exception):
     def __init__(self, why, code=None):
         super().__init__(why)
         self.code = code
+
+
+class NotInstalled(Unusable):
+    """Android is up and did not take the APK."""
 
 
 def avd_name(d):
@@ -324,6 +337,10 @@ def supervise(told):
             else:  # Android stays on, for its person to see why
                 print("[apksim] the app does not stay open: `adb logcat -b crash` may say why", flush=True)
                 (d / "stage").write_text("unopened")
+        except NotInstalled as e:  # Android stays on, for its person to uninstall what is in the way: nothing here does
+            print(f"[apksim] {e}", flush=True)
+            (d / "refusal").write_text(str(e))
+            (d / "stage").write_text("refused")
         except Unusable:
             if child.poll() is None:
                 raise  # else its window was closed, or it ended by itself: its status says which
@@ -349,7 +366,7 @@ def supervise(told):
         end(child)
         if why:
             print(f"[apksim] exit {code}: {' '.join(why.split())}", flush=True)
-        for f in ("emulator.pid", "stage"):
+        for f in ("emulator.pid", "stage", "refusal"):
             (d / f).unlink(missing_ok=True)
         (d / "exit").write_text(str(code))
     return code
@@ -425,10 +442,14 @@ def install(d, sdk, port, package, apk):
                                 *(["install", "-r"] if len(files) == 1 else ["install-multiple", "-r"]), *files],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
         except subprocess.TimeoutExpired:
-            raise Unusable("installing the app took more than 10 minutes") from None
+            raise NotInstalled("Android did not install the app: it took more than 10 minutes") from None
     said = r.stdout.decode("utf-8", "replace").strip()
     if r.returncode or "Failure" in said:
-        raise Unusable(f"Android did not install the app: {(said.splitlines() or ['no answer'])[-1][:300]}")
+        # Android's own words, without the files' paths that adb puts before them.
+        why = re.search(r"Failure \[(.+)\]", said)
+        why = why[1] if why else (said.splitlines() or ["no answer"])[-1]
+        do = REFUSALS.get(re.match(r"\w*", why)[0])
+        raise NotInstalled(f"Android did not install the app: {f'{do} ({why[:300]})' if do else why[:300]}")
     note.write_text(now)
 
 
@@ -498,6 +519,14 @@ def stage(d):
         return None
 
 
+def refusal(d):
+    """Why Android did not take the APK, while its `stage` is `refused`."""
+    try:
+        return (d / "refusal").read_text() if stage(d) == "refused" else None
+    except OSError:
+        return None
+
+
 def windowed(pid):
     return " -no-window" not in command_line(pid)
 
@@ -556,19 +585,20 @@ def signal_supervisor(d, sig, locked):
 
 def stop(d, locked, wait, force):
     """Turns Android off as its power button does, so the app's data is written out, and waits for the emulator to go.
-    True when it ended (or was not open)."""
+    True when it ended (or was not open). An Android that does not turn off is cut after CUT_SECONDS at the earliest, so a
+    `wait` shorter than that leaves it to `force`."""
     def ended():
         return not locked(d) and not emulator(d)[0]
 
     if ended():
         return True
-    began, asked, killed, sdk = time.monotonic(), False, False, sdk_of(d)
+    began, asked, killed, sdk = time.monotonic(), None, False, sdk_of(d)
     while time.monotonic() < began + wait:
         if ended():
             return True
         pid, port = emulator(d)
-        late = time.monotonic() > began + wait * 0.6
-        up = stage(d) in (None, "unopened") or not locked(d)  # without its supervisor, only the emulator itself can be asked
+        late = time.monotonic() > max((asked or began) + CUT_SECONDS, began + wait * 0.6)
+        up = stage(d) in (None, "unopened", "refused") or not locked(d)  # without its supervisor, only the emulator itself can be asked
         if pid and up and (not asked or late and not killed):
             here = answers(d, sdk, port)
             if here is False:
@@ -577,13 +607,13 @@ def stop(d, locked, wait, force):
                 killed = adb(sdk, port, "emu", "kill") is not None
             elif here:
                 tell_adb(port)  # `emu` goes to the emulator itself and `shell` through the server
-                asked = adb(sdk, port, "shell", "reboot", "-p") is not None
+                asked = time.monotonic() if adb(sdk, port, "shell", "reboot", "-p") is not None else None
         elif not pid and up and (kept := number(d / "emulator.pid")) and (said := command_line(kept)):
             time.sleep(1)  # one that has just ended is still listed for a moment
             if command_line(kept) and not emulator(d)[0] and number(d / "emulator.pid") == kept:
                 raise Unusable(f"not stopped: process {kept} is not the Android emulator it opened ({said[:80]})")
         elif not asked:
-            asked = signal_supervisor(d, signal.SIGTERM, locked)  # Android is not up: it ends its own child
+            asked = time.monotonic() if signal_supervisor(d, signal.SIGTERM, locked) else None  # Android is not up: it ends its own child
         time.sleep(0.2)
     for sig in (signal.SIGTERM, signal.SIGKILL) if force else ():
         signal_emulator(d, sig)

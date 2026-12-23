@@ -35,7 +35,10 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
         /// `emulator` for an Android emulator; the others have none. What follows is only in an emulator's row.
         public var kind: String?
         /// What it is doing: `booting`, `installing`, `starting`, `backup`, `restore`; nil once its app is open.
+        /// `refused` and `unopened`: Android is on without it.
         public var stage: String?
+        /// Why Android did not install the app, while `stage` is `refused`.
+        public var refusal: String?
         /// Whether it was opened with a window.
         public var windowed: Bool?
         /// When its backup was made.
@@ -105,6 +108,7 @@ extension Instance {
         if emulated {
             (isEmulator, stage, windowed) = (true, d.stage.map { Stage(rawValue: $0) ?? .starting }, d.windowed ?? true)
             backup = d.backup.map(Date.init(timeIntervalSince1970:))
+            if stage == .refused { fault = .notInstalled(d.refusal) }
         }
     }
 }

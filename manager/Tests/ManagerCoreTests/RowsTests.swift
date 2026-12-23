@@ -45,12 +45,13 @@ import Testing
     }
 
     /// As `apksim instance list --json` answered for an Android emulator.
-    static func emulator(_ state: String, stage: String = "null", exit: String = "null", backup: String = "null") -> String {
+    static func emulator(_ state: String, stage: String = "null", exit: String = "null", backup: String = "null",
+                         refusal: String = "null") -> String {
         #"""
         {"tags": [], "note": "", "name": "E", "identity": {"androidID": null, "locale": null, "serial": null, "timezone": null},
         "created": 1797919583, "proxy": null, "app": {"apk": "/a/a.apk", "package": "dev.example.shop"}, "device": "galaxy-a56",
         "category": null, "id": "i6e93b9331c", "slot": "i6e93b9331c", "kind": "emulator", "adb": true, "state": "\#(state)",
-        "stage": \#(stage), "pid": 71, "port": null, "adbSerial": "emulator-5680", "firstFrameMs": null, "exit": \#(exit),
+        "stage": \#(stage), "refusal": \#(refusal), "pid": 71, "port": null, "adbSerial": "emulator-5680", "firstFrameMs": null, "exit": \#(exit),
         "log": "/h/log", "data": "/h/avd", "blocked": null, "windowed": false, "backup": \#(backup), "opened": null}
         """#
     }
@@ -62,10 +63,20 @@ import Testing
         #expect(!i.canBackUp && i.canStop)
         i = Instance(try row(Self.emulator("stopped", backup: "1797919600")))
         #expect(i.canBackUp && i.canRestore && i.canOpen)
-        #expect(!Instance(try row(Self.emulator("stopped"))).canRestore)
+        #expect(i.replacesBackup)
+        i = Instance(try row(Self.emulator("stopped")))
+        #expect(i.canBackUp && !i.canRestore && !i.replacesBackup)
         // Android is on and the app is not: it can be stopped, not opened again.
         i = Instance(try row(Self.emulator("running", stage: #""unopened""#)))
         #expect((i.state, i.stage, i.canStop, i.canOpen) == (.running, .unopened, true, false))
+        #expect(i.fault == nil)
+        // So it is when Android did not take the APK, and the row says why.
+        for (why, words) in [("INSTALL_FAILED_UPDATE_INCOMPATIBLE: x", "khóa khác"), ("INSTALL_FAILED_VERSION_DOWNGRADE", "mới hơn"),
+                             ("INSTALL_FAILED_TEST_ONLY", "testOnly"), ("no answer", "chưa được cài")] {
+            i = Instance(try row(Self.emulator("running", stage: #""refused""#, refusal: "\"\(why)\"")))
+            #expect((i.state, i.stage, i.canStop, i.canOpen) == (.running, .refused, true, false))
+            #expect(i.fault?.detail == why && i.fault?.explanation.contains(words) == true)
+        }
         // While its device is copied nothing else may touch it.
         i = Instance(try row(Self.emulator("stopped", stage: #""backup""#, backup: "1797919600")))
         #expect(!i.canOpen && !i.canDelete && !i.canBackUp && !i.canRestore)

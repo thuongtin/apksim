@@ -528,7 +528,8 @@ def view(iid):
 
 def view_emulator(d, m):
     """The same row for an Android emulator, whose `pid` and `adbSerial` are the emulator's. More than in the others':
-    `kind`, `stage` (what it is doing before the app is open, that the app did not open, or with its backup), `windowed`, and when it was backed up."""
+    `kind`, `stage` (what it is doing before the app is open, that the app was not installed or did not
+    open, or with its backup), `refusal` (why it was not installed), `windowed`, and when it was backed up."""
     (pid, port), launched, asked = android_emulator.emulator(d), run_locked(d), asked_to_stop(d)
     doing = android_emulator.stage(d) if launched else None
     frame = first_frame(d) if launched else None
@@ -536,11 +537,12 @@ def view_emulator(d, m):
     if doing in ("backup", "restore"):
         state = "stopped"
     elif launched or pid:
-        state = "stopping" if asked else "running" if frame is not None or not launched or doing == "unopened" else "opening"
+        state = "stopping" if asked else "running" if frame is not None or not launched or doing in ("unopened", "refused") else "opening"
     else:
         state = "failed" if ended and ended["code"] and not asked else "stopped"
     row = {k: m[k] for k in FIELDS - {"schema"}}
     row.update(kind=m["kind"], adb=True, state=state, stage=doing, pid=pid, port=None,
+               refusal=android_emulator.refusal(d) if launched else None,
                adbSerial=android_emulator.serial(port) if pid else None, firstFrameMs=frame, exit=ended,
                log=str(d / "log"), data=str(d / "avd"), blocked="proxy" if m["proxy"] is not None else None,
                windowed=android_emulator.windowed(pid) if pid else None, backup=android_emulator.backed_up(d))
@@ -1166,6 +1168,8 @@ def main(argv):
                     continue
                 adb = f", {r['adbSerial']}" if r["adbSerial"] else ""
                 more = f"pid {r['pid']}{adb}" if r["pid"] else f"exit {r['exit']['code']}: {r['exit']['reason'] or 'ended from outside'}" if r["state"] == "failed" else ""
+                if r.get("refusal"):
+                    more += f", {r['refusal']}"
                 print(f"{r['id']}  {r['state']:<8}  {'Android emulator' if 'kind' in r else r['device']:<17}  {r['app']['package']}  {r['name']}"
                       + (f"  [{more}]" if more else "") + ("  [proxy: cannot be opened yet]" if r["blocked"] else ""))
             return 0

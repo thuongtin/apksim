@@ -1,6 +1,6 @@
 # An instance can be Google's Android emulator, for an app that does not run in apksim
 
-- PR: #63
+- PR: #63, #PRNUM
 - Why: some apps check their own code as it runs, and close in apksim, where native code is changed to run on macOS. They
   have to run unmodified somewhere, and nothing here may hide a change from them.
 - Behavior to keep:
@@ -12,6 +12,10 @@
   - Two open at a time; the manager's queue counts 4.5 GB for each.
   - `stop` and `delete` act only on the emulator the instance opened: process id, virtual device's name and port are
     looked at right before, and a process id used again is refused. A port somebody has is never taken.
+  - A plain `stop` leaves Android at least 20 seconds to turn off before it closes the emulator over it.
+  - An APK that Android refuses leaves Android on, with the reason in the row (`stage` `refused`, `refusal`). Nothing
+    uninstalls the app or deletes its data.
+  - The manager asks before a backup takes the place of another, and says that deleting takes the backup too.
   - A proxy still means that the instance does not open.
   - A backup goes back into its own instance only. There is no clone.
 - Touches:

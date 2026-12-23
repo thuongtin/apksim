@@ -6,6 +6,7 @@ checked with the real one.
 
   android-emulator-check.py
 """
+import concurrent.futures
 import importlib.util
 import json
 import os
@@ -41,7 +42,7 @@ if (at / "no-room").exists():
     sys.exit(1)
 home = Path(os.environ["ANDROID_AVD_HOME"])
 assert (home / f"{avd}.ini").is_file() and "ANDROID_SDK_ROOT" in os.environ
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+signal.signal(signal.SIGTERM, lambda *_: None if (at / "hangs").exists() else sys.exit(0))
 held = [socket.create_server(("127.0.0.1", n)) for n in (port, port + 1, port + 3000)]
 (at / f"{port}.json").write_text(json.dumps({"avd": avd, "pid": os.getpid(), "disk": str(home / f"{avd}.avd" / "disk"), "args": sys.argv[1:]}))
 while not (at / f"{port}.off").exists():
@@ -80,7 +81,7 @@ elif do[:3] == ["shell", "pm", "path"]:
     print("package:/data/app/base.apk")
 elif do[0].startswith("install"):
     if (at / "no-install").exists():
-        sys.exit("adb: failed to install: Failure [INSTALL_FAILED_NO_MATCHING_ABIS]")
+        sys.exit("adb: failed to install /a path/app.apk: Failure [" + (at / "no-install").read_text() + "]")
     held["p.app"] = held.get("p.app", 0) + 1
     disk.write_text(json.dumps(held))
 elif "query-activities" in do:
@@ -174,10 +175,14 @@ def stand_in(tmp, sdk, strangers):
     env.update(APKSIM_HOME=str(state), ANDROID_HOME=str(sdk.at), HOME=str(tmp),
                ANDROID_ADB_SERVER_PORT=str(sdk.server.getsockname()[1]))
     t = base.Tool([sys.executable, "-B", str(ROOT / "scripts/instance.py"), "--apksim", "/usr/bin/false"], env)
+    # The same with a line of Python first: a shorter time, or a wider gap for two commands to meet in.
+    changed = lambda line: base.Tool([sys.executable, "-B", "-c", "import sys, time; sys.path.insert(0, sys.argv.pop(1)); "
+                                      f"import android_emulator as ae, instance; {line}; sys.exit(instance.main(sys.argv[1:]))",
+                                      str(ROOT / "scripts"), "--apksim", "/usr/bin/false"], env)
     new = lambda **k: t.create({"apk": apk, "kind": "emulator", **k})[0]["id"]
 
-    def told(*args):
-        r = t.run(*args, "--json")
+    def told(*args, by=t):
+        r = by.run(*args, "--json")
         try:
             return json.loads(r.stdout)[0]
         except (ValueError, LookupError):
@@ -299,7 +304,11 @@ def stand_in(tmp, sdk, strangers):
     refused("and not opened twice", ("start", a), "in use")
     refused("nor deleted", ("delete", a, "--yes"), "stop it first")
     (sdk.devices / "no-power-button").write_text("")
-    check("and stopped, by the emulator's own command when Android does not turn off", told("stop", a, "--wait", "4")["ok"] is True and not alive(again["pid"]), t.row(a))
+    was = len(sdk.said())
+    check("Android does not turn off: a short wait does not cut it", told("stop", a, "--wait", "4")["ok"] is False and alive(again["pid"])
+          and ["-s", again["adbSerial"], "emu", "kill"] not in sdk.said()[was:], sdk.said()[was:])
+    check("after the time it is given, the emulator's own command closes it",
+          told("stop", a, "--wait", "15", by=changed("ae.CUT_SECONDS = 2"))["ok"] is True and not alive(again["pid"]), t.row(a))
     (sdk.devices / "no-power-button").unlink()
 
     # Launches that fail.
@@ -307,10 +316,54 @@ def stand_in(tmp, sdk, strangers):
     told("start", b)
     check("the emulator's own reason is passed on", until(lambda: t.state(b) == "failed", 10) and "Not enough space" in t.row(b)["exit"]["reason"], t.row(b))
     (sdk.devices / "no-room").unlink()
-    (sdk.devices / "no-install").write_text("")
-    told("start", c)
-    check("so is Android's, and the emulator is closed", until(lambda: t.state(c) == "failed", 10) and "NO_MATCHING_ABIS" in t.row(c)["exit"]["reason"] and t.row(c)["pid"] is None, t.row(c))
+    held = home / b / "avd" / f"apksim_{b}.avd/disk"
+    before, was = held.read_text(), len(sdk.said())
+    os.utime(apk, (1, 1))  # another build of it, over the app that is in there
+    signed = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package p.app signatures do not match"
+    (sdk.devices / "no-install").write_text(signed)
+    told("start", b)
+    check("Android does not take the APK: it stays on, and why is said", until(lambda: t.row(b)["stage"] == "refused", 20)
+          and t.state(b) == "running" and signed in t.row(b)["refusal"] and "another key" in t.row(b)["refusal"]
+          and "/a path" not in t.row(b)["refusal"] and signed in t.run("list", b).stdout, t.row(b))
+    (tmp / "x/avd").mkdir(parents=True)  # the other reasons, without a start for each
+    for reason, words in (("INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected", "newer version"),
+                          ("INSTALL_FAILED_TEST_ONLY: installPackageLI", "testOnly"), ("INSTALL_FAILED_NO_MATCHING_ABIS", "app: INST")):
+        (sdk.devices / "no-install").write_text(reason)
+        try:
+            why = ae.install(tmp / "x", sdk.at, int(t.row(b)["adbSerial"].removeprefix("emulator-")), "p.app", apk)
+        except ae.NotInstalled as e:
+            why = str(e)
+        check(f"{reason.partition(':')[0]} is explained", why and reason in why and words in why and not (tmp / "x/avd/installed").exists(), why)
+    check("it is stopped as others are, by turning Android off", told("stop", b)["ok"] is True and t.state(b) == "stopped"
+          and t.row(b)["refusal"] is None and ["shell", "reboot", "-p"] in [w[2:] for w in sdk.said()[was:]], t.row(b))
+    said = sdk.said()[was:]
+    check("the app and its data were left alone, and the app was not opened", held.read_text() == before
+          and not [w for w in said if {"uninstall", "clear", "start"} & set(w)], said)
     (sdk.devices / "no-install").unlink()
+    held.write_text("{}")  # its person uninstalled the app
+    opened(b)
+    check("the next start installs it", json.loads(held.read_text()) == {"p.app": 1}, held.read_text())
+
+    # Two at the same moment, when there is room for one. Each waits before and after it counts the open ones: without
+    # the lock over both, each would count the other, and neither would open.
+    slow = changed("look = ae.open_ones; ae.open_ones = lambda *x: (time.sleep(1), look(*x), time.sleep(1))[1]")
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        both = list(pool.map(lambda i: told("start", i, by=slow), (a, c)))
+    check("of two started at once beside an open one, one opens", sorted((x["ok"], x.get("code")) for x in both)
+          == [(False, "limit"), (True, None)], both)
+    one = both[0]["id"] if both[0]["ok"] else both[1]["id"]
+    check("the one that was let in", until(lambda: t.state(one) == "running", 30), t.row(one))
+
+    # One that does not end by any request.
+    for f in ("no-power-button", "hangs"):
+        (sdk.devices / f).write_text("")
+    pid, others = t.row(one)["pid"], t.row(b)["pid"]
+    check("an emulator that hangs: still open after a plain stop", told("stop", one, "--wait", "1")["ok"] is False and alive(pid), t.row(one))
+    check("--force ends it, and no other", told("stop", one, "--wait", "1", "--force")["ok"] is True and not alive(pid)
+          and t.state(one) == "stopped" and alive(others) and t.state(b) == "running", t.row(one))
+    for f in ("no-power-button", "hangs"):
+        (sdk.devices / f).unlink()
+    told("stop", b)
     (sdk.devices / "app-stops").write_text("")
     told("start", b)
     check("an app that stops at its start: Android is on, and it is not said to be open", until(lambda: t.state(b) == "running", 30)

@@ -88,6 +88,14 @@ extension RunState {
         0 < mb && mb < 1 ? "< 1 MB" : mb >= 1000 ? String(format: "%.1f GB", locale: Locale(identifier: "vi_VN"), mb / 1000) : "\(Int(mb.rounded())) MB"
     }
 
+    /// Which backups go: the five oldest with their dates, the others as a number.
+    static func replaced(_ list: [Instance], of all: Int) -> String {
+        let named = list.sorted { $0.backup! < $1.backup! }.prefix(5).map { "\($0.name): \(date($0.backup!))" }
+        return "Mỗi máy ảo chỉ giữ một bản sao lưu. Bản đang có sẽ bị thay, không lấy lại được:\n"
+            + named.joined(separator: "\n") + (list.count > 5 ? "\nvà \(list.count - 5) bản khác" : "")
+            + (all > list.count ? "\n\(all - list.count) máy còn lại chưa có bản sao lưu nào." : "")
+    }
+
     static func date(_ date: Date) -> String {
         date.formatted(Date.FormatStyle(locale: Locale(identifier: "vi_VN")).day().month(.twoDigits).year().hour().minute())
     }

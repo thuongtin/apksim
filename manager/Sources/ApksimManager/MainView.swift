@@ -138,7 +138,7 @@ struct ProblemBar: View {
     }
 }
 
-/// What is asked before it is done: deleting, and ending what does not stop by itself.
+/// What is asked before it is done: deleting, replacing a backup, and ending what does not stop by itself.
 struct Questions: ViewModifier {
     let store: Store
     let interface: Interface
@@ -146,6 +146,9 @@ struct Questions: ViewModifier {
     func body(content: Content) -> some View {
         let asked = store.library.instances.filter { interface.deleting.contains($0.id) }
         let going = asked.filter(\.canDelete), left = asked.count - going.count
+        let saved = going.filter { $0.backup != nil }.count
+        let copied = store.library.instances.filter { interface.backingUp.contains($0.id) && $0.canBackUp }
+        let replaced = copied.filter(\.replacesBackup)
         let stuck = store.stuck.keys.sorted()
         content
             .alert(going.count == 1 ? "Xóa \(going[0].name)?" : "Xóa \(going.count) instance?",
@@ -154,7 +157,15 @@ struct Questions: ViewModifier {
                 Button("Hủy", role: .cancel) {}
             } message: {
                 Text("Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
+                    + (saved == 0 ? "" : going.count == 1 ? " Bản sao lưu của nó cũng bị xóa." : " Bản sao lưu của \(saved) máy ảo Android trong số đó cũng bị xóa.")
                     + (left > 0 ? " \(left) instance đang mở hoặc không đọc được sẽ giữ nguyên." : ""))
+            }
+            .alert(replaced.count == 1 ? "Thay bản sao lưu của \(replaced[0].name)?" : "Thay \(replaced.count) bản sao lưu?",
+                   isPresented: Binding { !interface.backingUp.isEmpty } set: { if !$0 { interface.backingUp = [] } }) {
+                Button("Sao lưu", role: .destructive) { store.backUp(Set(copied.map(\.id))) }
+                Button("Hủy", role: .cancel) {}
+            } message: {
+                Text(Format.replaced(replaced, of: copied.count))
             }
             .alert("Khôi phục \(interface.restoring.flatMap { store.byID[$0]?.name } ?? "") từ bản sao lưu?",
                    isPresented: Binding { interface.restoring != nil } set: { if !$0 { interface.restoring = nil } },

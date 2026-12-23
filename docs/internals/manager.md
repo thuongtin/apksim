@@ -64,7 +64,7 @@ opened again. Not checked: bringing an instance's window to the front, the queue
 ## Android emulator instances
 What it is for and what it does for somebody using it: [instances.md](../instances.md#android-emulator-instances). The code is
 `scripts/android_emulator.py`, which `instance.py` calls for an instance whose `kind` is `emulator`; the manager knows
-only the row (`kind`, `stage`, `windowed`, `backup`) and the refusals' codes, for which `Fault` has the words.
+only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals' codes, for which `Fault` has the words.
 
 - **One supervisor for each** (`android_emulator.py run JSON`) holds `run.lock`, is the emulator's parent, waits for
   Android, installs, opens the app, and writes `exit`. The launcher `emulator` replaces itself with
@@ -82,6 +82,12 @@ only the row (`kind`, `stage`, `windowed`, `backup`) and the refusals' codes, fo
 - **An app that stops at its start is not open**: Android shows it for a moment, then its own "keeps stopping" box. The
   app must be in one process at two looks, without that box; if not, Android stays on, `stage` is `unopened` and there is
   no `first-frame`. An app that stops later is not noticed: Android's box in the window says it.
+- **An APK that Android refuses** (`NotInstalled`) leaves Android on too: `stage` is `refused` and the file `refusal` has
+  the reason, from Android's `Failure [...]` alone, as adb puts the files' paths before it. `REFUSALS` says what to do
+  about another key, a newer version and `testOnly`; `Fault.notInstalled` has the manager's words for the same names.
+  Nothing uninstalls the app: its data is its person's. The next start tries again.
+- **`stop` waits before it cuts**: `emu kill` comes `CUT_SECONDS` (20) after `reboot -p` was sent and not before 60% of
+  the wait. With the share alone, a `--wait 5` cut a healthy Android after 3 s, and turning off takes 4 to 6.
 - **Not `am start -W`**: it waits for ever when the first start's set-up brings the home screen over the app.
   `open_app` asks again until something else than home shows twice in a row.
 - **Memory.** `ri_phys_footprint` (Activity Monitor's figure) was 6.6, 6.9 and 7.6 GB where `footprint PID` said 2.7, 3.0
@@ -89,9 +95,12 @@ only the row (`kind`, `stage`, `windowed`, `backup`) and the refusals' codes, fo
 - **The limit of two** is apksim's (`LIMIT`), over the instances of one state folder. The manager has no limit of its
   own: the third one's row says so. In its queue an emulator that waits for memory lets smaller ones pass.
 - **Checked** by `scripts/android-emulator-check.py`, with stand-ins for the emulator and adb: the ports, whose process it is,
-  the limit, stop, delete, backup.
+  the limit, stop, delete, backup, a refused APK, when `stop` cuts, `stop --force`. Of two starts at the same moment with
+  room for one, one gets `limit`; each waits before and after it counts, so that without `start_emulator`'s lock over the
+  state folder both would (tried).
 - **A backup** is `cp -c` of `avd`, made beside the old one and exchanged by renames, so that a cut-short one leaves a
-  whole one (`recover`).
+  whole one (`recover`). The manager asks before one takes the place of another (`Interface.backUp`), for one instance and
+  for many, and its question about deleting says that the backup goes too.
 
 Measured on 23 December 2026, emulator 36.6.11, an M5 Ultra under load (40 to 75): Android up in 30 s, the test app open in
 27 to 34 s, a large app in 41 s; stop 4 to 6 s; a backup of 2.9 GB 0.2 s; two open at once, and one went on when the other stopped.

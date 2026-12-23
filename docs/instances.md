@@ -118,6 +118,11 @@ refuses emulators refuses this one.
 you, in the window. A later start boots Android again (no snapshots are used), and installs again only after the APK
 changed.
 
+**When Android refuses the APK**, it stays on without the app, and `list` says why: the app in the emulator is signed with
+another key or is a newer version, or the APK is marked `testOnly`. Nothing is uninstalled and no data is deleted for you.
+To go on with the APK, uninstall the app in the emulator, which deletes its data, then `stop` and `start` the instance. For
+a `testOnly` APK, make one with Build APK or Gradle's `assemble` instead of Android Studio's Run.
+
 **Its serial** is `emulator-5680` or a lower even number, kept from one start to the next while nobody else has it. Those
 ports are above the sixteen that adb looks at by itself, so other emulators and ordinary instances keep theirs. adb
 cannot be switched off for it.
@@ -127,7 +132,8 @@ emulator of the Mac, and an emulator that loses it crashes. The internet works a
 microphone.
 
 **Backup** copies the device, app and data, to the instance's folder in under a second on APFS, which shares the blocks
-until they change. There is one per instance; a new one takes its place. It goes back into the same instance only: a
+until they change. There is one per instance; a new one takes its place (the manager asks first and shows the old one's
+date, the command does not ask). It goes back into the same instance only: a
 second device made of it would be the same phone twice, so there is no clone. `delete` removes it with the rest.
 
 **A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)).
@@ -136,6 +142,12 @@ second device made of it would be the same phone twice, so there is no clone. `d
 here). `stop` and `delete` act on nothing but what the instance opened: right before each step the process must be the
 one it started, with its virtual device's name and its port on the command line, and what answers on the port must give
 the same name. When a process id was used again by something else, the command refuses. The adb server is never stopped.
+
+**When `stop` cuts it off.** An Android that does not turn off is cut off (`adb emu kill`), and what its apps had not
+written yet is lost. That happens 20 seconds after it was asked at the earliest, and not before 60% of `--wait`: after 36
+seconds with the usual 60. With a `--wait` of 20 or less it never does: `stop` then says that the instance is still open.
+`--force` ends the process once the wait is over. While Android still boots, installs or opens the app, `stop` ends
+the emulator at once, without turning Android off.
 
 **Not solved.** On the emulator, some videos in one large app were green; why is not known. Not tried: a proxy, and an
 app that Google Play in the emulator updates (the instance goes on with the APK it was made from).
@@ -207,8 +219,9 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `opened`, `created` | seconds since 1970 |
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
-| `kind` | `emulator`, only for an Android emulator, whose row also has the next three. Its `port` is null |
-| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `unopened` when Android runs and the app stopped by itself, else null |
+| `kind` | `emulator`, only for an Android emulator, whose row also has the next four. Its `port` is null |
+| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
+| `refusal` | why Android did not install the APK, while `stage` is `refused`, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
 | `backup` | when it was backed up, or null |
 

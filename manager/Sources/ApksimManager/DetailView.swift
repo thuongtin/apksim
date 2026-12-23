@@ -276,7 +276,7 @@ private struct BackupTab: View {
             VStack(alignment: .leading, spacing: 12) {
                 Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
                 HStack {
-                    Button("Sao lưu") { store.backUp([i.id]) }.disabled(!i.canBackUp)
+                    Button("Sao lưu") { interface.backUp([i.id], store) }.disabled(!i.canBackUp)
                     Button("Khôi phục...") { interface.restoring = i.id }.disabled(!i.canRestore)
                 }
                 Text(i.state.isOpen ? "Dừng máy ảo trước khi sao lưu hoặc khôi phục."
