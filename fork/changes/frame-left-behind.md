@@ -1,6 +1,6 @@
 # A turn of the main loop does not leave a frame's doFrame behind and draw without it
 
-- PR: #58, on thuongtin/apksim
+- PR: #65, on thuongtin/apksim
 - Why: once a turn has run messages for its time it leaves the rest (#56), and the frame could be among them. `Host` takes
   a vsync the clock has passed for one that ran, so it drew before that frame's `doFrame`: the view changes of an
   overloaded main thread's coroutine were drawn outside a frame, or showed a turn late.
