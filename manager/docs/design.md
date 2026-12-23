@@ -14,7 +14,7 @@ cd manager && swift test --scratch-path .build/tests
 |---|---|
 | `--apksim PATH` | Dùng lệnh `apksim` này thay cho lệnh tự tìm được |
 | `--headless-instances` | Mở instance không cửa sổ |
-| `--demo`, `--count N`, `--stuck` | Dữ liệu mẫu, không chạy gì; cài đặt lưu riêng. Có `--stuck` thì instance mẫu chỉ dừng khi bị buộc |
+| `--demo`, `--count N`, `--stuck` | Dữ liệu mẫu, không chạy gì; cài đặt lưu riêng, trừ cỡ cửa sổ và bề rộng cột. Có `--stuck` thì instance mẫu chỉ dừng khi bị buộc |
 | `--behind`, `--bench`, `--keys PIPE` | Để kiểm: mở dưới mọi cửa sổ khác, đo độ mượt, nhận phím qua named pipe |
 
 App nằm trên ổ ngoài thì macOS hỏi quyền dùng ổ đĩa ở lần mở đầu. Bản build ký ad hoc có chữ ký mới mỗi lần build, nên
@@ -229,4 +229,5 @@ Theo phép tính, màn hình 6K (3008x1692 pt) chứa khoảng 7 điện thoại
   còn chỗ cho nút mới. Thanh nào trong cột cần rộng hơn thì sidebar và khung chi tiết bị đẩy ra ngoài cửa sổ, nên thứ
   thêm vào các thanh này phải co lại được (`ViewThatFits`).
 - `--keys PIPE` nhận phím và cỡ cửa sổ (`size 1100x900`) qua named pipe và gửi thẳng vào cửa sổ của app, nên kiểm được bàn phím mà không chiếm focus
-  (`KeyDriver.swift`). Popover ở nền không nhận phím theo cách này; hộp thoại và sheet thì nhận.
+  (`KeyDriver.swift`). Popover ở nền không nhận phím theo cách này; hộp thoại và sheet thì nhận. Dựng bản để kiểm bằng
+  `BUNDLE_ID=... manager/scripts/build-app.sh`, nếu không thì cỡ cửa sổ và cột của app đang dùng đổi theo.

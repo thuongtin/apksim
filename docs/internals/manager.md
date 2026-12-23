@@ -61,16 +61,26 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   at 1100 there are 170 for chips: "device: Galaxy S25" (146) is whole from 1100 up (measured to 1700 by 5 points
   and back by 20). More chips, or a longer one, scroll, and the newest keeps its button in sight: that takes a `scrollTo` when the
   width changes, because `defaultScrollAnchor`, with `.sizeChanges` too, stays where it was when the view gets narrower.
-  Look at a picture for this: `onGeometryChange` said the chip was in sight while it was drawn cut off. The bars keep
+  Look at a picture for this: `onGeometryChange` said the chip was in sight while it was drawn cut off. The chips and the
+  field are one layout with one field in it (`ChipLine`). They were a `ViewThatFits` of a line that scrolls and one that
+  does not, each with a field of its own, so the Delete that made the chips fit again took the insertion point away with
+  the field that had it: the next key went nowhere (at 1100, 1300 and 1600, from two chips to one). The bars keep
   their heights, and all of it comes back with the width. Before, the column needed 833: `NavigationSplitView` does not
   squeeze a column below its minimum but overflows, centred, so below about 1430 the sidebar and the details were cut
   off at the window's edges.
 
-**Checking it.** `--demo` fills it with made-up instances and starts nothing (its preferences are separate); with
+**Checking it.** `--demo` fills it with made-up instances and starts nothing. What the app keeps for itself is then kept
+apart, but not what AppKit keeps: the window's size, its columns and the table's go into the preferences of the bundle
+id, so a demo that is made small makes the installed app small. `BUNDLE_ID=... manager/scripts/build-app.sh` builds one
+with preferences of its own. (Another id for the demo's `Window` is no way out: macOS restores the windows by their id,
+and an app whose last window had another id opens with none.) With
 `--stuck` they stop only by force. `--behind` opens it under every other window, `--keys PIPE` takes keys, dropped files
 (`drop PATH`) and window sizes (`size 1100x900`) from a named pipe (`KeyDriver.swift`) and `--bench` prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
 measures memory, CPU and first frames of N instances. `.github/workflows/manager.yml` runs the tests and the build when
-`manager/`, `scripts/instance.py` or `scripts/apk_info.py` changes; ci.yml starts no Mac runner for it.
+`manager/`, `scripts/instance.py` or `scripts/apk_info.py` changes; ci.yml starts no Mac runner for it. Its Xcode (16.4)
+is older than the one used here, and refuses some things the newer one takes.
+`ApksimManagerTests` is for what needs a real view: it puts one in a window that is never shown, and asks AppKit where
+the insertion point is and how wide things are.
 
 Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
 together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and

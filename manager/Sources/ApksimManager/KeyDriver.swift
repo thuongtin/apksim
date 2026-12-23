@@ -116,7 +116,8 @@ import AppKit
     let draggingLocation: NSPoint
     let draggingPasteboard: NSPasteboard
     let draggingSourceOperationMask: NSDragOperation = [.copy, .generic]
-    let draggedImage: NSImage? = nil
+    /// Xcode 16's AppKit asks for this one outside the main actor, and later ones do not mind.
+    nonisolated var draggedImage: NSImage? { nil }
     let draggingSource: Any? = nil
     let draggingSequenceNumber = 1
     let springLoadingHighlight = NSSpringLoadingHighlight.none

@@ -11,5 +11,7 @@ let package = Package(
         .testTarget(name: "ManagerCoreTests", dependencies: ["ManagerCore"],
                     // What `apksim devices` really answered, shortened.
                     resources: [.copy("Samples")]),
+        // What needs a real view: the window they put it in is never shown.
+        .testTarget(name: "ApksimManagerTests", dependencies: ["ApksimManager"]),
     ]
 )

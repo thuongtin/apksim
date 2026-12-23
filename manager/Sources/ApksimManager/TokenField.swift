@@ -49,9 +49,8 @@ struct TokenField: View {
         HStack(spacing: 8) {
             if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).font(.system(size: 15)) }
             if singleLine {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) { chipViews; field.frame(minWidth: typing) }
-                    HStack(spacing: 5) {
+                ChipLine(spacing: 5, typing: typing) {
+                    if !chips.isEmpty {
                         ScrollViewReader { scroll in
                             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 5) { chipViews } }
                                 .defaultScrollAnchor(.trailing)
@@ -60,8 +59,8 @@ struct TokenField: View {
                                     if let last = chips.last { scroll.scrollTo(last.id, anchor: .trailing) }
                                 }
                         }
-                        field.frame(width: typing)
                     }
+                    field
                 }
             } else {
                 FlowLayout(spacing: 5) { chipViews; field.frame(minWidth: 110) }
@@ -269,6 +268,31 @@ struct CommandTextField: NSViewRepresentable {
         if context.coordinator.focused != focus {
             context.coordinator.focused = focus
             DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+        }
+    }
+}
+
+/// The search's one line: the chips, then the field, which has what they leave. Chips that would leave it less than
+/// `typing` scroll. One layout, not a `ViewThatFits` of a line that scrolls and one that does not: each of those has a
+/// field of its own, and the insertion point was lost when Delete made the chips fit again.
+struct ChipLine: Layout {
+    let spacing: CGFloat
+    /// What the field always keeps.
+    let typing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let whole = sizes.dropLast().reduce(typing) { $0 + $1.width + spacing }
+        return CGSize(width: max(proposal.width ?? whole, typing), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for view in subviews {
+            let left = max(bounds.maxX - x, 0), isField = view == subviews.last
+            let width = isField ? left : max(min(view.sizeThatFits(.unspecified).width, left - spacing - typing), 0)
+            view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .init(width: width, height: bounds.height))
+            x += width + spacing
         }
     }
 }
