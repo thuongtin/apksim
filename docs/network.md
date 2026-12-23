@@ -329,7 +329,10 @@ unless it ran `apksim network unmatched clear` (a test that checks the unmatched
     name closes the socket with an `SSLPeerUnverifiedException`. An `HttpsURLConnection` whose app set a
     `HostnameVerifier` still asks that one. A host with a dot at its end, one with an underscore and an IPv6
     address are checked by Android's rules after the handshake, as the JDK throws on them for a wrapped socket. An
-    international name is compared in its ASCII form (`xn--`), which is how a certificate spells it.
+    international name is compared in its ASCII form (`xn--`), which is how a certificate spells it. Not covered: where the JDK's own socket
+    checks the name, it refuses every host with an underscore ("Illegal given domain name"). The engine's connection to the server and
+    `--network-unmatched fetch:` do that, and so does a redirect from another host. A redirect to a host with a dot at its
+    end or to an IPv6 address fails only when the socket is wrapped.
   - The JDK's client opens a second connection when the TLS of the first fails, straight to the server even when the
     first went through the app's proxy. Android has no such step, so `Net.TrackingFactory` refuses it.
   - `HttpsURLConnection.setSSLSocketFactory(f)`: keeps the wrapper (or the fake transport) and hands `f` on, so the

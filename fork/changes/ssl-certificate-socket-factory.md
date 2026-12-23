@@ -17,9 +17,11 @@
 - Not done: while the network engine carries a connection, an app's factory gets an international host as typed, a secure
   factory's socket for an address has the address checked as its name, and the ALPN, protocols and cipher suites the engine
   sets come after the factory's handshake. A call through a variable of the type SSLCertificateSocketFactory does not reach
-  the engine. A second `startHandshake()` made by reflection or from native code still negotiates again. A redirect from
-  another host to one with a dot at its end or an underscore, or to an IPv6 address, fails in the JDK when the socket is
-  wrapped. Parameters set on the engine's own socket after its handshake do not check the name again.
+  the engine. A second `startHandshake()` made by reflection or from native code still negotiates again. A host with an
+  underscore is still refused ("Illegal given domain name") where the JDK's socket checks the name itself: on the network
+  engine's own connection and `--network-unmatched fetch:`, unless an app's factory has shaken hands already, and after a
+  redirect from another host. A redirect from another host to one with a dot at its end or to an IPv6 address fails in the
+  JDK only when the socket is wrapped. Parameters set on the engine's own socket after its handshake do not check the name again.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/SimRunner.java`: two rows of shadows
