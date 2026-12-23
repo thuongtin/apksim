@@ -173,7 +173,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`throwException`, `subscriptionList`), and `ShadowTelecomManager` (`accounts`). Re-check those field names at every
   Robolectric upgrade (`PermissionGuardsTest`, `Target28Test`).
 - `org.robolectric.android.controller.ActivityController` (apksim's copy of Robolectric 4.18.1's, ahead of it on the
-  class path), three changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
+  class path), four changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
   Robolectric collects there after destroying the old activity (its activities share one base context, and
   it wants AppCompat's weak per-context caches flushed so tests do not depend on when a collection last ran): a full
   stop-the-world collection inside every rotation, appearance, locale or font-scale change, for each activity of the
@@ -200,7 +200,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   trampoline ran code that a device never reaches (`IllegalStateException` in an onResume that reads what onCreate had
   not set). `StartActivityTest` has the orders, also for a rotation's new
   instance and for an activity that the test launches itself; `ci-smoke.sh`'s sign-in steps open `SignInRedirectActivity`, which throws
-  when it is started, resumed or stopped.
+  when it is started, resumed or stopped. Fourth, an activity is made from its component's class name, not from a class:
+  `launch(className, intent)` asks the app's `AppComponentFactory` for the name and takes what it answers, of whatever
+  class, as `ActivityThread.performLaunchActivity` does; only the factory's own `ClassNotFoundException` ends the start.
+  The controller keeps the name (`componentClassName()`), and the component name, the ActivityInfo, the title, the theme
+  and the soft input mode are that component's. Whatever makes the activity again (`recreate`, a configuration change,
+  `process-death`, `apksim replay`) asks for the same name. `Robolectric.buildActivity(Class)` needs the class first,
+  and drops a factory's answer of another class. A large social app has its launcher activity in a dex file it unpacks
+  itself: until that is done its factory answers with a splash from `classes.dex`, which calls `recreate()` when the
+  files are there, and gets the real activity for the same component. `Host.start`, `TestActivities.launch` and the
+  "already running" lookups of `singleTop` and `singleTask` go by the component's name too. The test app's `apksim://standin` is
+  such a component (`StandInActivity`, `StartActivityTest#theAppsFactoryMakesAnActivityWhoseClassIsNotInTheApk`,
+  `ci-smoke.sh`). Not done: an app's own `Instrumentation.newActivity` (plugin frameworks) is not asked.
   Also, the four places where it ran the main looper until nothing was due call
   `ApksimLooper.idleStarting`, which stops after 100 ms in a running instance (a test run keeps Robolectric's idle).
 - `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:

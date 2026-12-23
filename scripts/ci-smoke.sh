@@ -321,6 +321,21 @@ echo "Injected: $i0 -> $i1 -> $i2"
    && "$i1" == 'text="injected: from-factory (instances 2, intent=apksim://injected)"' \
    && "$i2" == 'text="injected: from-factory (instances 3, intent=apksim://injected)"' ]] \
   || { echo "constructor-injected activity did not survive resize/recreate via AppComponentFactory" >&2; exit 1; }
+# A component whose class the APK lacks is the AppComponentFactory's to make, at a start and when it is made again: a
+# splash that recreates itself into the real activity, as an app does that unpacks its dex files at its first launch.
+standin() { drive nodes | grep -oE 'text="standin: [^"]*"'; }
+drive 'open apksim://standin' 'wait 1500' >/dev/null
+s0="$(standin)"
+drive 'tap-text standin' 'wait 1500' >/dev/null
+s1="$(standin)"
+drive 'process-death' 'wait 1500' >/dev/null
+s2="$(standin)"
+drive back 'wait 800' >/dev/null
+echo "Stand-in: $s0 -> $s1 -> $s2"
+[[ "$s0" == 'text="standin: splash for .NotInThisApkActivity, tap to go on"' \
+   && "$s1" == 'text="standin: real for .NotInThisApkActivity, state from splash"' \
+   && "$s2" == 'text="standin: real for .NotInThisApkActivity, state from null"' ]] \
+  || { echo "an activity made by the app's factory for a class the APK lacks did not start, or was not made again" >&2; exit 1; }
 # Views hosted in Compose through AndroidView are in `nodes` and `tap-text` reaches them (issue 478).
 drive 'open apksim://interop' 'wait 2000' >/dev/null
 drive nodes | grep -q 'text="Row 3"' || { echo "nodes lacks a View hosted in Compose (AndroidView)" >&2; exit 1; }

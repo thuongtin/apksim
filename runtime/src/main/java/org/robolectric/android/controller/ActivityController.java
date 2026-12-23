@@ -1,6 +1,6 @@
 package org.robolectric.android.controller;
 
-// apksim's copy of Robolectric 4.18.1's ActivityController, ahead of it on the class path. Three changes:
+// apksim's copy of Robolectric 4.18.1's ActivityController, ahead of it on the class path. Four changes:
 // 1. In configurationChange: no System.gc() after the old activity is destroyed. It is a full stop-the-world collection
 //    inside every rotation, appearance, locale or font-scale change that recreates an activity (any in the stack, shown
 //    or not): ~60 ms on the test app's heap, 180-250 ms with 500 MB live, with every thread stopped, where a device
@@ -13,6 +13,8 @@ package org.robolectric.android.controller;
 // 3. An activity that called finish() is not started, resumed or shown, nor paused when it was not resumed, and one
 //    that did so in onCreate is not stopped either: it goes from onCreate to onDestroy, as ActivityThread takes it
 //    (handleStartActivity, performResumeActivity, performPauseActivity and performStopActivityInner look at mFinished).
+// 4. launch() makes an activity from its component's class name, as ActivityThread.performLaunchActivity does, and what
+//    is made again is made from that name: the app's AppComponentFactory may answer an activity of another class.
 
 import static android.os.Build.VERSION_CODES.N_MR1;
 import static android.os.Build.VERSION_CODES.O_MR1;
@@ -38,6 +40,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.view.ViewRootImpl;
 import android.view.WindowManager;
@@ -87,6 +90,7 @@ public class ActivityController<T extends Activity>
 
   private org.robolectric.shadows.ActivityReflector activityReflector;
   private LifecycleState currentState = LifecycleState.INITIAL;
+  private final String componentClassName;
 
   public static <T extends Activity> ActivityController<T> of(
       T activity, Intent intent, @Nullable Bundle activityOptions) {
@@ -97,13 +101,35 @@ public class ActivityController<T extends Activity>
     return new ActivityController<>(activity, intent).attach(/* activityOptions= */ null);
   }
 
+  /**
+   * apksim: the controller of the app's activity component whose class is {@code className}, attached. The app's
+   * factory gets the name, as from Instrumentation.newActivity, and need not have a class of it: an app that unpacks its
+   * dex files at the first launch answers a splash activity for its launcher component until they can be loaded, and then
+   * calls recreate(), which asks the factory for the same name again.
+   */
+  public static ActivityController<? extends Activity> launch(String className, Intent intent)
+      throws ClassNotFoundException {
+    return new ActivityController<>(instantiateActivity(className, null, intent), intent, className)
+        .attach(/* activityOptions= */ null);
+  }
+
+  /** apksim: the class name of the component this activity was made for, which the activity's own class may not be. */
+  public String componentClassName() {
+    return componentClassName;
+  }
+
   public static <T extends Activity> ActivityController<T> of(T activity) {
     return new ActivityController<>(activity, null).attach(/* activityOptions= */ null);
   }
 
   private ActivityController(T activity, Intent intent) {
+    this(activity, intent, activity.getClass().getName());
+  }
+
+  private ActivityController(T activity, Intent intent, String componentClassName) {
     super(activity, intent);
 
+    this.componentClassName = componentClassName;
     activityReflector = reflector(org.robolectric.shadows.ActivityReflector.class, component);
   }
 
@@ -123,23 +149,46 @@ public class ActivityController<T extends Activity>
     // make sure the component is enabled
     Context context = RuntimeEnvironment.getApplication().getBaseContext();
     PackageManager packageManager = context.getPackageManager();
-    ComponentName componentName =
-        new ComponentName(context.getPackageName(), this.component.getClass().getName());
+    ComponentName componentName = new ComponentName(context.getPackageName(), componentClassName);
     ((ShadowPackageManager) extract(packageManager)).addActivityIfNotPresent(componentName);
     packageManager.setComponentEnabledSetting(
         componentName, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 0);
     ShadowActivity shadowActivity = Shadow.extract(component);
     shadowActivity.callAttach(
         getIntent(), activityOptions, lastNonConfigurationInstances, overrideConfig);
+    if (!componentClassName.equals(component.getClass().getName())) {
+      describeAsComponent(packageManager, componentName);
+    }
     shadowActivity.attachController(this);
     attached = true;
     return this;
   }
 
+  /**
+   * apksim: ShadowActivity.callAttach described the activity by its class. What the manifest says of it (theme, title,
+   * launch mode, keyboard mode) is the component's, as ActivityThread passes it to Activity.attach.
+   */
+  private void describeAsComponent(PackageManager packageManager, ComponentName componentName) {
+    ActivityInfo info;
+    try {
+      info = packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA);
+    } catch (PackageManager.NameNotFoundException e) {
+      throw new RuntimeException(e);
+    }
+    ReflectionHelpers.setField(Activity.class, component, "mActivityInfo", info);
+    ReflectionHelpers.setField(Activity.class, component, "mTitle", info.loadLabel(packageManager));
+    if (info.softInputMode != WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED) {
+      component.getWindow().setSoftInputMode(info.softInputMode);
+    }
+    // From nothing: a theme set over another keeps what the first one has and the second does not.
+    ReflectionHelpers.setField(ContextThemeWrapper.class, component, "mTheme", null);
+    ReflectionHelpers.setField(ContextThemeWrapper.class, component, "mThemeResource", 0);
+    if (info.getThemeResource() != 0) component.setTheme(info.getThemeResource());
+  }
+
   private ActivityInfo getActivityInfo(Application application) {
     PackageManager packageManager = application.getPackageManager();
-    ComponentName componentName =
-        new ComponentName(application.getPackageName(), this.component.getClass().getName());
+    ComponentName componentName = new ComponentName(application.getPackageName(), componentClassName);
     try {
       return packageManager.getActivityInfo(componentName, PackageManager.GET_META_DATA);
     } catch (PackageManager.NameNotFoundException e) {
@@ -349,13 +398,15 @@ public class ActivityController<T extends Activity>
   }
 
   /**
-   * apksim: instantiates a recreated activity through LoadedApk's AppComponentFactory on API 28+ (as
-   * Robolectric.buildActivity does) before falling back to the no-arg constructor, so constructor-injected
-   * activities survive configuration changes and recreate() (issue 867).
+   * apksim: makes the activity of the component whose class is {@code className} through LoadedApk's
+   * AppComponentFactory on API 28+ (as Robolectric.buildActivity does) before falling back to the no-arg constructor, so
+   * constructor-injected activities survive configuration changes and recreate() (issue 867). {@code was} is the class
+   * of the instance this one replaces, null at a launch.
    */
-  @SuppressWarnings("unchecked")
-  private static <T extends Activity> T instantiateActivity(
-      Class<T> activityClass, @Nullable Intent intent) {
+  private static Activity instantiateActivity(
+      String className, @Nullable Class<? extends Activity> was, @Nullable Intent intent)
+      throws ClassNotFoundException {
+    ClassLoader cl = null;
     if (RuntimeEnvironment.getApiLevel() >= P) {
       ActivityThread activityThread = (ActivityThread) RuntimeEnvironment.getActivityThread();
       Application app = activityThread == null ? null : activityThread.getApplication();
@@ -370,15 +421,9 @@ public class ActivityController<T extends Activity>
         AppComponentFactory factory = loadedApk.getAppFactory();
         if (factory != null) {
           try {
-            ClassLoader cl = loadedApk.getClassLoader();
-            if (cl == null) {
-              cl = activityClass.getClassLoader();
-            }
-            Activity activity =
-                factory.instantiateActivity(cl, activityClass.getName(), intent);
-            if (activity != null && activityClass.isAssignableFrom(activity.getClass())) {
-              return (T) activity;
-            }
+            cl = loadedApk.getClassLoader();
+            Activity activity = factory.instantiateActivity(cl, className, intent);
+            if (activity != null) return activity;
           } catch (ReflectiveOperationException e) {
             org.robolectric.util.Logger.debug(
                 "Failed to instantiate Activity using AppComponentFactory", e);
@@ -386,7 +431,20 @@ public class ActivityController<T extends Activity>
         }
       }
     }
-    return ReflectionHelpers.callConstructor(activityClass);
+    if (was != null && was.getName().equals(className)) return ReflectionHelpers.callConstructor(was);
+    if (cl == null) cl = RuntimeEnvironment.getApplication().getClassLoader();
+    return ReflectionHelpers.callConstructor(
+        Class.forName(className, true, cl).asSubclass(Activity.class));
+  }
+
+  /** apksim: the instance that takes this one's place: of the same component, which need not be of the same class. */
+  @SuppressWarnings("unchecked")
+  private T instantiateAgain(@Nullable Intent intent) {
+    try {
+      return (T) instantiateActivity(componentClassName, component.getClass(), intent);
+    } catch (ClassNotFoundException e) {
+      throw new RuntimeException("Unable to instantiate activity " + componentClassName + ": " + e, e);
+    }
   }
 
   private void makeActivityEligibleForGc() {
@@ -552,8 +610,7 @@ public class ActivityController<T extends Activity>
     } else {
       @SuppressWarnings("unchecked")
       final T recreatedActivity =
-          instantiateActivity(
-              (Class<T>) component.getClass(),
+          instantiateAgain(
               component.getIntent() != null ? component.getIntent() : getIntent());
       final org.robolectric.shadows.ActivityReflector activityReflector =
           reflector(org.robolectric.shadows.ActivityReflector.class, recreatedActivity);
@@ -733,7 +790,7 @@ public class ActivityController<T extends Activity>
     Intent recreateIntent = component.getIntent() != null ? component.getIntent() : getIntent();
     destroy();
 
-    component = instantiateActivity((Class<T>) component.getClass(), recreateIntent);
+    component = instantiateAgain(recreateIntent);
     activityReflector = reflector(org.robolectric.shadows.ActivityReflector.class, component);
     attached = false;
     attach(/* activityOptions= */ null, lastNonConfigurationInstances, overrideConfig);

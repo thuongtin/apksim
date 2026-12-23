@@ -28,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import org.robolectric.Robolectric;
 import org.robolectric.android.controller.ActivityController;
 
 /**
@@ -362,14 +361,15 @@ final class Replay {
         Class<?> c = Class.forName(name, false, Host.class.getClassLoader());
         if (!Activity.class.isAssignableFrom(c)) throw new IllegalStateException(name + " is not an activity in this build");
       } catch (ClassNotFoundException | LinkageError e) {
+        // One the manifest names can be the app's factory's to make (ActivityController.launch).
+        if (e instanceof ClassNotFoundException && declared(name)) continue;
         throw new IllegalStateException("this build has no activity " + name + " (the recording's)");
       }
     }
     Crashes.app(() -> {
       for (int i = 0; i < names.size(); i++) {
-        Class<? extends Activity> cls = Class.forName(names.get(i), true, Host.class.getClassLoader()).asSubclass(Activity.class);
         Bundle b = states.get(i);
-        ActivityController<? extends Activity> c = Robolectric.buildActivity(cls, intents.get(i));
+        ActivityController<? extends Activity> c = ActivityController.launch(names.get(i), intents.get(i));
         if (b != null) c.create(b).start().restoreInstanceState(b).postCreate(b);
         else c.create().start().postCreate(null);
         if (i == names.size() - 1) c.resume().visible();
@@ -380,6 +380,16 @@ final class Replay {
       return null;
     });
     return names.size();
+  }
+
+  private static boolean declared(String activity) {
+    android.content.Context app = org.robolectric.RuntimeEnvironment.getApplication();
+    try {
+      return app.getPackageManager().getActivityInfo(
+          new android.content.ComponentName(app.getPackageName(), activity), 0) != null;
+    } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------- the journal

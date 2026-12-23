@@ -1587,7 +1587,7 @@ final class DeviceControls {
     }
   }
 
-  private String rebuildFromSavedState() {
+  private String rebuildFromSavedState() throws ClassNotFoundException {
     results.cancelForOthers();  // the activities other apps are waiting on are replaced: their requests are cancelled
     java.util.List<ActivityController<? extends Activity>> old = new java.util.ArrayList<>(stack);
     java.util.Collections.reverse(old);  // bottom first
@@ -1602,9 +1602,9 @@ final class DeviceControls {
     for (ActivityController<? extends Activity> c : old) Host.destroyActivity(c);
     stack.clear();
     for (int i = 0; i < old.size(); i++) {
-      Activity was = old.get(i).get();
+      ActivityController<? extends Activity> was = old.get(i);
       android.os.Bundle b = states.get(i);
-      ActivityController<? extends Activity> c = org.robolectric.Robolectric.buildActivity(was.getClass(), was.getIntent());
+      ActivityController<? extends Activity> c = ActivityController.launch(was.componentClassName(), was.get().getIntent());
       c.create(b).start().restoreInstanceState(b).postCreate(b);
       if (i == old.size() - 1 && hiddenBy == null) {
         c.resume().visible();

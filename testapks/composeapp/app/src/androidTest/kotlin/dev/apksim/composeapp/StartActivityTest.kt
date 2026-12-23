@@ -2,16 +2,22 @@ package dev.apksim.composeapp
 
 import android.app.Activity
 import android.app.Application
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.TypedValue
+import android.view.WindowManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.UiDevice
 import java.util.Collections
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -58,6 +64,64 @@ class StartActivityTest {
       assertTrue("a new MainActivity is resumed: $resumed", resumed.any { it is MainActivity && it !== first })
     }
   }
+
+  /**
+   * A component no class of the app is named after: the app's AppComponentFactory is asked for it by name, and what it
+   * answers is that component's activity, of whatever class. After recreate() the factory is asked for the same name, not
+   * for the class of the instance that goes: an app that shows a splash until its dex files are unpacked (large ones do,
+   * at the first launch) gets from it to its real activity this way.
+   */
+  @Test
+  fun theAppsFactoryMakesAnActivityWhoseClassIsNotInTheApk() {
+    assumeTrue(InstrumentationRegistry.getArguments().getString("startActivities") == "true")
+    StandInActivity.unpacked = false
+    StandInActivity.asked.clear()
+    val component = ComponentName(InstrumentationRegistry.getInstrumentation().targetContext, StandInActivity.COMPONENT)
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      try {
+        scenario.onActivity { it.startActivity(Intent().setComponent(component)) }
+        val splash = resumed()
+        assertEquals(StandInActivity::class.java, splash.javaClass)
+        assertDescribedAs(component, splash)
+
+        StandInActivity.unpacked = true
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { splash.recreate() }
+        val real = resumed()
+        assertEquals(StandInActivity.Replaced::class.java, real.javaClass)
+        assertEquals("splash", (real as StandInActivity.Replaced).restoredFrom)
+        assertDescribedAs(component, real)
+        assertEquals(List(2) { StandInActivity.COMPONENT }, StandInActivity.asked.toList())
+
+        // It is found running under its component's name too: a singleTop one takes the start itself.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { real.startActivity(Intent().setComponent(component)) }
+        assertSame(real, resumed())
+        assertEquals(1, real.newIntents)
+      } finally {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { resumedNow().forEach { it.finish() } }
+      }
+    }
+  }
+
+  /** What the manifest says of [component] is what [activity] has. */
+  private fun assertDescribedAs(component: ComponentName, activity: Activity) {
+    assertEquals(component, activity.componentName)
+    assertEquals("Stand-in", activity.title.toString())
+    assertEquals(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING,
+      activity.window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST)
+    val light = TypedValue()
+    assertTrue(activity.theme.resolveAttribute(android.R.attr.isLightTheme, light, true))
+    assertEquals("the component's own theme, which is dark", 0, light.data)
+  }
+
+  private fun resumed(): Activity {
+    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    var now: List<Activity> = emptyList()
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { now = resumedNow() }
+    return now.single()
+  }
+
+  private fun resumedNow(): List<Activity> =
+    ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList()
 
   /** finish() in onCreate: onDestroy is next, with no onStart, onResume, onPause or onStop, and the one below resumes. */
   @Test

@@ -10,12 +10,18 @@ import androidx.annotation.RequiresApi
  * Instantiates [InjectedActivity] through its non-empty constructor (issue 867: constructor-injected activities
  * have no default no-arg constructor and must be created via AppComponentFactory on launch, configuration changes
  * and recreate).
+ *
+ * It also stands in for a component whose class the app does not have (yet): see [StandInActivity].
  */
 @RequiresApi(28)
 class ComposeAppComponentFactory : AppComponentFactory() {
   override fun instantiateActivity(cl: ClassLoader, className: String, intent: Intent?): Activity {
     if (className == InjectedActivity::class.java.name) {
       return InjectedActivity(INJECTED_TAG)
+    }
+    if (className == StandInActivity.COMPONENT) {
+      StandInActivity.asked += className
+      return if (StandInActivity.unpacked) StandInActivity.Replaced() else StandInActivity()
     }
     return super.instantiateActivity(cl, className, intent)
   }

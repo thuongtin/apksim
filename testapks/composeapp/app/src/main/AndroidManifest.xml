@@ -466,6 +466,18 @@
                 <data android:scheme="apksim" android:host="injected" />
             </intent-filter>
         </activity>
+        <!-- apksim://standin: no class of the APK has this name; the AppComponentFactory answers StandInActivity for it, as an
+             app does that has yet to unpack its dex files. The theme, the title and the modes are this component's. -->
+        <activity android:name=".NotInThisApkActivity" android:exported="true" android:label="Stand-in"
+            android:theme="@android:style/Theme.Material.NoActionBar" android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustNothing" tools:ignore="MissingClass">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="apksim" android:host="standin" />
+            </intent-filter>
+        </activity>
         <!-- apksim://install: install-time state the app's onCreate saw, and a bind to a service nothing provides. -->
         <activity android:name=".InstallStateActivity" android:exported="true">
             <intent-filter>

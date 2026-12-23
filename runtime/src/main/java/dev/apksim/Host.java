@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.robolectric.Robolectric;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
@@ -1522,10 +1521,9 @@ public class Host {
         ? new Intent(intent).setComponent(new ComponentName(System.getProperty("apksim.package"), name)) : intent;
     String className = AppInfo.activityClass(name);
     Crashes.app(() -> {
-      Class<? extends Activity> cls = Class.forName(className, true, Host.class.getClassLoader()).asSubclass(Activity.class);
       ActivityController<? extends Activity> top = stack.peek();
       if (top != null) top.pause();
-      ActivityController<? extends Activity> c = Robolectric.buildActivity(cls, started);
+      ActivityController<? extends Activity> c = ActivityController.launch(className, started);
       stack.push(c);
       Restarts.beforeCreate(className, started);
       c.setup();
@@ -1744,7 +1742,7 @@ public class Host {
     boolean onTop = true;
     for (ActivityController<? extends Activity> c : stack) {  // top first
       if (c.get().isFinishing()) continue;
-      if (c.get().getClass().getName().equals(className)) {
+      if (c.componentClassName().equals(className)) {
         target = c;
         break;
       }

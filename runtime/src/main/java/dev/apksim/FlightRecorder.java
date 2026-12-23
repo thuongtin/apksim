@@ -1132,7 +1132,7 @@ final class FlightRecorder {
       List<byte[]> intents, List<byte[]> states, List<String> notes) {
     for (ActivityController<? extends Activity> c : bottomFirst) {
       Activity act = c.get();
-      names.add(act.getClass().getName());
+      names.add(c.componentClassName());
       intents.add(marshall(p -> act.getIntent().writeToParcel(p, 0), act.getClass().getName() + "'s intent", notes));
       Bundle b = new Bundle();
       c.saveInstanceState(b);

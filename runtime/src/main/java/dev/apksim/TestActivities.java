@@ -1569,13 +1569,12 @@ public final class TestActivities {
     try {
       // An activity-alias's name is the alias; the class to make is its targetActivity (the intent keeps the alias).
       String className = info.targetActivity != null ? info.targetActivity : info.name;
-      Class<? extends Activity> cls = Class.forName(className, true, app.getClassLoader()).asSubclass(Activity.class);
       Activity top = running.isEmpty() ? null : running.get(running.size() - 1);
       ActivityController<?> below = top == null ? null : controller(top);
       if (below != null && top.isResumed()) below.pause();
       Intent start = new Intent(intent);
       if (start.getComponent() == null) start.setComponent(new android.content.ComponentName(info.packageName, info.name));
-      org.robolectric.Robolectric.buildActivity(cls, start).setup();
+      ActivityController.launch(className, start).setup();
       // Those below are stopped and hidden, as ActivityThread hides a stopped activity's window (UiAutomator found the
       // views of every activity below, and screenshots and failure bundles drew them under the top one), unless the
       // new one is see-through (a dialog-themed activity): then they stay visible, paused.
@@ -1624,7 +1623,10 @@ public final class TestActivities {
       Activity existing = null;
       // Started through an activity-alias, the running instance's class is the alias's targetActivity.
       String className = info.targetActivity != null ? info.targetActivity : info.name;
-      for (Activity a : running) if (a.getClass().getName().equals(className)) existing = a;
+      for (Activity a : running) {
+        ActivityController<?> c = controller(a);
+        if ((c != null ? c.componentClassName() : a.getClass().getName()).equals(className)) existing = a;
+      }
       boolean onTop = existing != null && running.get(running.size() - 1) == existing;
       boolean reuse = existing != null && (info.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK
           || info.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE
