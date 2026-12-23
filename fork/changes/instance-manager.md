@@ -1,6 +1,6 @@
 # The instance manager: a Mac app over apksim instance
 
-- PR: #6, #79 (the box about forcing a stop), #87 (narrow windows, that box's words)
+- PR: #6, #79 (the box about forcing a stop), #87 (narrow windows, that box's words), #89 (Delete in the search)
 - Why: up to 200 instances are made, opened, watched and closed from one window, in Vietnamese.
 - Behavior to keep:
   - The manager works only through `apksim instance`: quitting it leaves instances running, and opening it finds them.
