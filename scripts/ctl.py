@@ -80,6 +80,18 @@ def slot_names(pkg_dir):
     return sorted(s for s in os.listdir(pkg_dir) if not s.endswith(".device"))
 
 
+def give_rights(name, at=None):
+    """Gives a folder all its owner's rights. A link is not followed, also not one put there a moment ago."""
+    if hasattr(os, "O_PATH"):  # Linux's chmod follows links in every Python before 3.14, a handle on the folder does not
+        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY, dir_fd=at)
+        try:
+            os.chmod(f"/proc/self/fd/{fd}", 0o700)
+        finally:
+            os.close(fd)
+    else:
+        os.chmod(name, 0o700, dir_fd=at, follow_symlinks=False)
+
+
 def remove_tree(path):
     """Deletes a folder of an app's data, with the folders in it the app made read-only: nothing can be deleted from one,
     and on a device that stops nobody, because installd clears an app's data as root."""
@@ -87,13 +99,14 @@ def remove_tree(path):
         return shutil.rmtree(path)
     except PermissionError:
         pass
-    # No link is followed, also not one put there since: where the system cannot promise that, islink has to do.
-    how = {"follow_symlinks": False} if os.chmod in os.supports_follow_symlinks else {}
-    os.chmod(path, 0o700, **how)
-    for folder, names, _ in os.walk(path):  # a folder's own are listed only after its turn here
-        for p in (os.path.join(folder, n) for n in names):
-            if not os.path.islink(p):
-                os.chmod(p, 0o700, **how)
+    give_rights(path)
+    # By name within an open folder, not by path: a process the app left could put a link in the middle of one.
+    for _, names, _, at in os.fwalk(path):  # a folder's own are listed only after its turn here
+        for name in names:
+            try:
+                give_rights(name, at)
+            except OSError:  # gone, or a link: what is left in the way, rmtree says
+                pass
     shutil.rmtree(path)
 
 

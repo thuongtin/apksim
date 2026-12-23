@@ -6,13 +6,14 @@
   device `installd` clears an app's data as root.
 - Behavior to keep:
   - `--fresh`, `ctl.py erase`, `apksim instance delete`, `apksim maestro` and serve delete such folders with the rest.
-  - No link in the data is followed: what it names stays, and so do its rights.
+  - No link in the data is followed: what it names stays, and so do its rights. `ctl.py`, which no sandbox holds, works
+    through open folders, so that also a link put there meanwhile is not.
 - Not done: serve leaves a folder nobody may read. An app that deletes its own files gets the error, as on a device.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/Storage.java`: `clearDataDir`, `deleteTree`, `openFolders`
     - `runtime/src/main/java/dev/apksim/serve/SlotPack.java`: `clear`
-    - `scripts/ctl.py`: `remove_tree`
+    - `scripts/ctl.py`: `remove_tree`, `give_rights`
     - `scripts/instance.py`, `scripts/maestro.py`: they use it
     - `scripts/instance-check.py`, `scripts/run-quick-checks.py`
     - `docs/internals/storage-and-device.md`, `docs/internals/scripts-docs-ci.md`
