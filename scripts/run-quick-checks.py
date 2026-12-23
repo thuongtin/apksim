@@ -83,7 +83,6 @@ CHECKS = [
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
     ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("A data slot stays its instance's", ["scripts/check-slot-lock.sh"]),
-    ("An APK's libraries stay in their folder", ["scripts/check-native-libs.sh"]),
     ("Names the Python scripts use", [sys.executable, "scripts/python-names-check.py"]),
     ("apksim instance", [sys.executable, "-B", "scripts/instance-check.py"]),
     ("Android emulator instances", [sys.executable, "-B", "scripts/android-emulator-check.py"]),
@@ -102,6 +101,7 @@ CHECKS = [
     ("Launch options", [sys.executable, "scripts/check-launch-options.py"]),
     ("multiapp nodes parsers", ["scripts/multiapp-check.sh", "--parse-check"]),
     ("Native census", [sys.executable, "scripts/native-census.py"]),
+    ("An APK's libraries stay in their folder", ["scripts/check-native-libs.sh"]),
     ("Bundle index", [sys.executable, "scripts/bundle-index-check.py"]),
     ("Coverage of changed lines", [sys.executable, "scripts/coverage-diff-check.py"]),
     # Its launches read what the Mac's native libraries fake (/proc, /sys): elsewhere, the table alone.

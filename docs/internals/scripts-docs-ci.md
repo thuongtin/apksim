@@ -83,6 +83,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   for a scan including process startup, the 123 MB mpv APK 0.11–0.17 s (three runs each).
   `coverage-diff.py` / `coverage-diff-check.py` (changed lines of a PR against merged coverage; CI quick check on made-up
   files; docs/coverage.md "Changed lines"),
+  `check-native-libs.sh` (CI quick check, `NativeLibsCheck`: which entries of an APK are put in the app's library folder; native.md),
   `native-census.py` (CI quick check: every NDK symbol has a status in `scripts/native-census.tsv`, the shims' tables and the
   generated `native/native_census.h` agree with it, and no variadic or `va_list` function is taken from macOS; `--update`,
   `--compare`; native.md "The native census"), `gen-ndk-returns.py` (makes `scripts/ndk-variadics.tsv`, `native/ndk_returns.h` and `native/gles_abi.h` from an NDK), `native-stubs-check.py` (in
@@ -193,7 +194,6 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-clear-data.sh` (CI quick check, `ClearDataCheck`: an app's data goes with the folders it made read-only; storage-and-device.md),
   `check-slot-lock.sh` (CI quick check, `SlotLockCheck`: a data slot stays its instance's until that ends, whatever the app
   does to the `.lock` in its data; storage-and-device.md),
-  `check-native-libs.sh` (CI quick check, `NativeLibsCheck`: which entries of an APK are put in the app's library folder; native.md),
   `python-names-check.py` (CI quick check: no Python script reads a name its file never gives, such as an import taken out
   too early; and `maestro.py` starts, as far as its list of what is missing),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
