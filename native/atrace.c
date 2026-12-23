@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app_exception.h"
 #include "elfloader.h"
 
 static JavaVM *vm;
@@ -81,64 +82,80 @@ static JNIEnv *acquire_env(void) {
   return NULL;
 }
 
+// The start and the end of a call of Java's. [app]: an exception of the app's that was pending, which it gets back.
+static JNIEnv *enter(jthrowable *app) {
+  JNIEnv *env = acquire_env();
+  *app = env ? hold_by(jni, env) : NULL;
+  return env;
+}
+static void leave(JNIEnv *env, jthrowable app) {
+  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
+  let_go_by(jni, env, app);
+}
+
 static bool s_atrace_is_enabled(void) {
   return atomic_load_explicit(&atrace_on, memory_order_acquire) != 0;
 }
 
 static void s_atrace_begin_section(const char *section_name) {
   if (!s_atrace_is_enabled()) return;
-  JNIEnv *env = acquire_env();
+  jthrowable app;
+  JNIEnv *env = enter(&app);
   if (!env) return;
   jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
     jni->CallStaticVoidMethod(env, helper, m_begin, name);
     jni->DeleteLocalRef(env, name);
   }
-  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
+  leave(env, app);
 }
 
 static void s_atrace_end_section(void) {
   if (!s_atrace_is_enabled()) return;
-  JNIEnv *env = acquire_env();
+  jthrowable app;
+  JNIEnv *env = enter(&app);
   if (!env) return;
   jni->CallStaticVoidMethod(env, helper, m_end);
-  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
+  leave(env, app);
 }
 
 static void s_atrace_begin_async_section(const char *section_name, int32_t cookie) {
   if (!s_atrace_is_enabled()) return;
-  JNIEnv *env = acquire_env();
+  jthrowable app;
+  JNIEnv *env = enter(&app);
   if (!env) return;
   jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
     jni->CallStaticVoidMethod(env, helper, m_async_begin, name, (jint)cookie);
     jni->DeleteLocalRef(env, name);
   }
-  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
+  leave(env, app);
 }
 
 static void s_atrace_end_async_section(const char *section_name, int32_t cookie) {
   if (!s_atrace_is_enabled()) return;
-  JNIEnv *env = acquire_env();
+  jthrowable app;
+  JNIEnv *env = enter(&app);
   if (!env) return;
   jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
     jni->CallStaticVoidMethod(env, helper, m_async_end, name, (jint)cookie);
     jni->DeleteLocalRef(env, name);
   }
-  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
+  leave(env, app);
 }
 
 static void s_atrace_set_counter(const char *counter_name, int64_t counter_value) {
   if (!s_atrace_is_enabled()) return;
-  JNIEnv *env = acquire_env();
+  jthrowable app;
+  JNIEnv *env = enter(&app);
   if (!env) return;
   jstring name = jni->NewStringUTF(env, counter_name ? counter_name : "counter");
   if (name) {
     jni->CallStaticVoidMethod(env, helper, m_counter, name, (jlong)counter_value);
     jni->DeleteLocalRef(env, name);
   }
-  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
+  leave(env, app);
 }
 
 void *atrace_lookup(const char *name) {

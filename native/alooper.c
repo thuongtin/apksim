@@ -20,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app_exception.h"
 #include "elfloader.h"
 
 enum { POLL_WAKE = -1, POLL_CALLBACK = -2, POLL_TIMEOUT = -3, POLL_ERROR = -4 };
@@ -444,6 +445,7 @@ static Looper *for_thread(int create_native, int opts) {
   int attached = 0;
   JNIEnv *env = env_for_thread(&attached);
   jobject jl = NULL;
+  jthrowable app = hold(env);
   if (env && helper) {
     jl = (*env)->CallStaticObjectMethodA(env, helper, m_my_looper, NULL);
     if ((*env)->ExceptionCheck(env)) {
@@ -451,6 +453,7 @@ static Looper *for_thread(int create_native, int opts) {
       jl = NULL;
     }
   }
+  let_go(env, app);
   if (!jl && !create_native) return NULL;
   l = looper_new(jl ? 0 : (opts & PREPARE_ALLOW_NON_CALLBACKS), jl, env);
   if (jl) (*env)->DeleteLocalRef(env, jl);

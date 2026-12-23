@@ -14,6 +14,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include "app_exception.h"
 #include "elfloader.h"
 
 static JavaVM *vm;
@@ -123,6 +124,7 @@ static Asset *am_open(Manager *m, const char *name, int mode) {
   if (!m || !name) return NULL;
   JNIEnv *env = env_for_call();
   if (!env) return NULL;
+  jthrowable app = hold(env);
   Asset *a = NULL;
   jstring jname = (*env)->NewStringUTF(env, name);
   jobject am = (*env)->NewLocalRef(env, m->java);
@@ -152,6 +154,7 @@ out:
   if (bytes) (*env)->DeleteLocalRef(env, bytes);
   if (jname) (*env)->DeleteLocalRef(env, jname);
   threw(env, "AAssetManager_open");
+  let_go(env, app);
   return a;
 }
 
@@ -159,6 +162,7 @@ static Dir *am_open_dir(Manager *m, const char *name) {
   if (!m || !name) return NULL;
   JNIEnv *env = env_for_call();
   if (!env) return NULL;
+  jthrowable app = hold(env);
   Dir *d = calloc(1, sizeof *d);
   jstring jname = (*env)->NewStringUTF(env, name);
   jobject am = (*env)->NewLocalRef(env, m->java);
@@ -182,6 +186,7 @@ static Dir *am_open_dir(Manager *m, const char *name) {
   if (am) (*env)->DeleteLocalRef(env, am);
   if (jname) (*env)->DeleteLocalRef(env, jname);
   threw(env, "AAssetManager_openDir");
+  let_go(env, app);
   return d;  // a folder with no files is an empty AAssetDir, as on a device
 }
 
@@ -235,6 +240,7 @@ static int asset_fd64(Asset *a, int64_t *start, int64_t *length) {
   if (!a) return -1;
   JNIEnv *env = env_for_call();
   if (!env) return -1;
+  jthrowable app = hold(env);
   int r = -1;
   jstring jname = (*env)->NewStringUTF(env, a->name);
   jobject am = (*env)->NewLocalRef(env, a->manager->java);
@@ -260,6 +266,7 @@ static int asset_fd64(Asset *a, int64_t *start, int64_t *length) {
   if (am) (*env)->DeleteLocalRef(env, am);
   if (jname) (*env)->DeleteLocalRef(env, jname);
   threw(env, "AAsset_openFileDescriptor");
+  let_go(env, app);
   return r;
 }
 

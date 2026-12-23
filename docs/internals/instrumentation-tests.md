@@ -307,7 +307,7 @@ resource numbers, multibyte and variadic functions and dlopen's failures (`libcf
 `process_vm_readv` and `nftw` (`processorfixture.c`),
 imports nothing implements and GL in Java's context (`missingfixture.c`, `glesfixture.c`, a library of their own), native EGL and windows (`eglfixture.c`, its own library, run by `NativeEglTest`: skipped
 where native code has no EGL, as in the Linux images), JNI `IsAssignableFrom`'s argument order (`assignable`), a library that replaces the thread's JNI function table
-(`hookedjnifixture.c`, its own library), and `onloadfixture.c`'s pair (a library loaded
+(`hookedjnifixture.c`, its own library), NDK calls with an exception of the app's pending (`pendingfixture.c`, its own library), and `onloadfixture.c`'s pair (a library loaded
 first as another's DT_NEEDED, then by the app: its JNI_OnLoad must run; `nativeLibraryDir` and `mapLibraryName` as
 Android's). It is
 built for API 29, so it also has Android's own RELR tags (`DT_ANDROID_RELR`, which the NDK writes for API 28-29

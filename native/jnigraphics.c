@@ -22,6 +22,7 @@
 #include <dispatch/dispatch.h>
 #endif
 
+#include "app_exception.h"
 #include "elfloader.h"
 #include "gles_abi.h"
 
@@ -257,6 +258,7 @@ static int bm_compress(const BitmapInfo *info, int32_t data_space, const void *p
     if ((*vm)->AttachCurrentThread(vm, (void **)&env, NULL) != JNI_OK) return RESULT_JNI_EXCEPTION;
     attached = 1;
   }
+  jthrowable app = hold(env);
   size_t size = (size_t)info->stride * (info->height - 1) + (size_t)info->width * bpp;
   int r;
   jobject buf = (*env)->NewDirectByteBuffer(env, (void *)pixels, (jlong)size);
@@ -280,12 +282,15 @@ static int bm_compress(const BitmapInfo *info, int32_t data_space, const void *p
       threw(env, "AndroidBitmap_compress");
       r = RESULT_ALLOCATION_FAILED;
     } else {
+      let_go(env, app);  // before the app's function, which may ask for it or throw one of its own
+      app = NULL;
       r = n && write(context, bytes, (size_t)n) ? RESULT_SUCCESS : RESULT_JNI_EXCEPTION;
     }
     if (bytes) (*env)->ReleaseByteArrayElements(env, out, bytes, JNI_ABORT);
     (*env)->DeleteLocalRef(env, out);
   }
 done:
+  let_go(env, app);
   if (attached) (*vm)->DetachCurrentThread(vm);
   return r;
 }

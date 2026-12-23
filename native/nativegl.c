@@ -28,6 +28,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "app_exception.h"
 #include "elfloader.h"
 
 typedef void *EGLDisplay, *EGLConfig, *EGLSurface, *EGLContext;
@@ -94,19 +95,6 @@ static int threw(JNIEnv *env, const char *fn) {
   fprintf(stderr, "[apksim] %s: ", fn);
   (*env)->ExceptionDescribe(env);
   return 1;
-}
-
-// A JNI method of the app's may tidy up here with an exception pending, which is its caller's: no call of Java may be made
-// with it, so it is held during ours and thrown again after.
-static jthrowable hold(JNIEnv *env) {
-  jthrowable app = env ? (*env)->ExceptionOccurred(env) : NULL;
-  if (app) (*env)->ExceptionClear(env);
-  return app;
-}
-static void let_go(JNIEnv *env, jthrowable app) {
-  if (!app) return;
-  (*env)->Throw(env, app);
-  (*env)->DeleteLocalRef(env, app);
 }
 
 // A thread the JVM never saw (an engine's raster thread) is attached at its first call and detached when it ends.

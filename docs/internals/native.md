@@ -48,6 +48,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `atrace` running, without which the ATrace calls do nothing). Not done: the JDK's and Robolectric's own native
   libraries call through `*env`, with the Mac's `va_list` too, so one that runs on such a thread still reaches the
   app's variadic and V functions.
+- A JNI method that failed may end its trace section, close an asset or free a window before it returns, with its
+  exception pending. On a device those NDK functions are C++ and leave it alone; here they call Java, which must not be
+  done with an exception pending, and then clear what the call threw. `app_exception.h`: `hold` takes the app's exception
+  off the thread before the call and `let_go` throws it again after (`ATrace_*`, the first `ALooper_forThread` or
+  `ALooper_prepare` of a thread, `AAssetManager_open`, `AAssetManager_openDir`, `AAsset_openFileDescriptor`,
+  `AndroidBitmap_compress`, `ANativeWindow_*`). Before, all but the windows' lost it: the Java caller went on as if the
+  method had worked, and the call itself did nothing. A new function there that calls Java does the same.
+  `pendingfixture.c` / `NativeLoaderTest.ndkCallsLeaveTheAppsPendingExceptionAlone` (with an `atrace` running). Not
+  done: `AndroidBitmap_getInfo`, `lockPixels`, `unlockPixels` and `getDataSpace`, which use JNI on a device too, where
+  CheckJNI ends a debuggable app for calling them so.
 - `dlsym(RTLD_NEXT, name)` (bionic's handle -1) finds the next definition after the calling library, never its own
   (issue 875): `s_dlsym` takes the caller from its return address and `elf_find_next` searches the libraries loaded
   after it (ahead of it in the newest-first `modules` list; the nearest wins), then its local group past it (its

@@ -2,6 +2,7 @@ package dev.apksim.composeapp
 
 import android.graphics.SurfaceTexture
 import android.os.Build
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -91,6 +92,37 @@ class NativeLoaderTest {
     } finally {
       shell("atrace --async_stop")
     }
+  }
+
+  // A JNI method that failed ends its trace section and frees what it holds with its exception pending, and its caller
+  // gets it: on a device none of these functions touch JNI. apksim's call Java, and cleared the app's exception with
+  // their own. On a new thread with a Looper: ALooper_forThread asks Java at a thread's first call.
+  @Test fun ndkCallsLeaveTheAppsPendingExceptionAlone() {
+    fun shell(command: String) {
+      val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+      ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
+    val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+    val wrong = mutableListOf<String>()
+    shell("atrace --async_start app")
+    try {
+      if (Build.FINGERPRINT == "robolectric") assertTrue("no trace is running", PendingFixture.traced())
+      val thread = Thread {
+        Looper.prepare()
+        for (name in PendingFixture.functions) {
+          val own = IllegalStateException("the app's own")
+          val worked = BooleanArray(1)
+          val thrown = runCatching { PendingFixture.call(name, own, assets, worked) }.exceptionOrNull()
+          if (thrown !== own) wrong += "$name lost the exception ($thrown)"
+          if (!worked[0]) wrong += "$name did not work"
+        }
+      }
+      thread.start()
+      thread.join()
+    } finally {
+      shell("atrace --async_stop")
+    }
+    assertEquals(emptyList<String>(), wrong)
   }
 
   // dlsym(RTLD_NEXT) from an interposer (a library defining __cxa_throw or getpagesize that forwards to the real one):
