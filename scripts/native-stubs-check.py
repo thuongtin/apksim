@@ -27,17 +27,20 @@ def host_same():
 # The JVM's own table, kept before an app could replace a thread's: jnibridge*.c's and atrace.c's.
 JVMS_TABLE = {"jni_orig", "jni"}
 VARIADIC_JNI = re.compile(r"([\w.\]]+)\s*\)?\s*->\s*((?:Call\w*Method|NewObject)V?)\s*\(")
+# Literals too, so that the /* of a "*/*" starts no comment.
+COMMENT_OR_LITERAL = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", re.S)
 
 
 def variadic_jni(text):
     """The lines of a C source that call a variadic or va_list JNI function through a table an app may have replaced."""
-    text = re.sub(r"//[^\n]*|/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
+    text = COMMENT_OR_LITERAL.sub(lambda m: "\n" * m[0].count("\n") if m[0][0] == "/" else m[0], text)
     return [text.count("\n", 0, m.start()) + 1 for m in VARIADIC_JNI.finditer(text) if m[1] not in JVMS_TABLE]
 
 
 def jni_table_checks(check):
     wrong = ["(*env)->CallVoidMethod(env, o, m);", "( *e )->CallStaticObjectMethodV(e, c, m, a);", "env->NewObject(c, m);",
-             "(*t->env)->CallNonvirtualIntMethod (t->env, o, c, m);", "(*envs[0])\n  ->NewObjectV(e, c, m, a);"]
+             "(*t->env)->CallNonvirtualIntMethod (t->env, o, c, m);", "(*envs[0])\n  ->NewObjectV(e, c, m, a);",
+             'x = @"*/*"; (*env)->CallVoidMethod(env, o, m); /* c */', """c = '"'; (*env)->CallVoidMethod(env, o, m); // " """]
     right = ["(*env)->CallVoidMethodA(env, o, m, a);", "jni_orig->CallVoidMethod(env, o, m);", "jni->NewObject(env, c, m);",
              "(*env)->NewObjectA(env, c, m, a);", "(*env)->NewObjectArray(env, 1, c, 0);", "// (*env)->CallVoidMethod(env, o, m)"]
     check("a variadic JNI call is seen", [s for s in wrong if not variadic_jni(s)], [])

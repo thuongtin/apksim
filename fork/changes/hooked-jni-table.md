@@ -15,6 +15,7 @@
     - `native/jnibridge.c`, `native/linux/jnibridge_linux.c`: `s_find_class`; the Linux one keeps the JVM's table
     - `native/atrace.c`: every call after `atrace_init`
     - `scripts/native-stubs-check.py`: no variadic call through a thread's table
+    - `.github/workflows/ci.yml`: `mac-native`, which runs that check, also for `native/linux/`
     - `testapks/loader-fixture/build.sh`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`
     - `docs/internals/native.md`, `docs/internals/instrumentation-tests.md`

@@ -7,6 +7,7 @@
 - Behavior to keep:
   - In a running instance a turn leaves a message once it has run them for 16 ms (100 ms while an activity starts and
     until the first frame), but only one posted at the time the clock still shows; order is the queue's.
+    It leaves none while the Choreographer's frame is still in the queue (`frame-left-behind.md`).
   - Each such turn still runs the vsync that came due, so frames and taps go on under the task.
   - The clock moves by the whole step whether or not a message is left. Test runs keep Robolectric's `idle`.
 - Touches:
