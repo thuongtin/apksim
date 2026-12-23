@@ -15,11 +15,10 @@ public enum CoreWords {
         }
         for (theirs, ours) in sentences {
             guard let parts = match(text, theirs) else { continue }
-            var said = ours
-            for (n, part) in parts.enumerated() {
-                said = said.replacing("@\(n + 1)", with: self.said(part)).replacing("$\(n + 1)", with: part)
+            return ours.replacing(#/([$@])(\d)/#) { hole in
+                let part = parts[Int(hole.2)! - 1]
+                return hole.1 == "@" ? said(part) : part
             }
-            return said
         }
         return text
     }
@@ -54,7 +53,7 @@ public enum CoreWords {
     }
 
     /// The first that fits is taken. `$1` is what stood for the first `*`, `@1` the same as a sentence of its own.
-    private static let sentences: [(String, String)] = [
+    static let sentences: [(String, String)] = [
         ("", "Không rõ lý do"),
         ("null", "Không rõ lý do"),  // what a Java exception without a message says
         ("[Errno 28] No space left on device*", "Hết chỗ trên ổ đĩa$1"),

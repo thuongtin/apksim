@@ -29,6 +29,14 @@ struct CoreWordsTests {
             == "Chưa xóa hết: Không có quyền truy cập: '/x/i6e93b9331c'")
         #expect(said("apksim instance create: cannot save: [Errno 28] No space left on device")
             == "Không lưu được: Hết chỗ trên ổ đĩa")
+        // A path is put in as it is, also with what would stand for another part of the sentence in it.
+        #expect(said("cannot read the APK /x/a@2x$2.zip: no APKs in it") == "Không đọc được APK /x/a@2x$2.zip: Bên trong không có APK nào")
+    }
+
+    @Test func aSentenceUsesOnlyPartsThatItsPatternHas() {
+        for (theirs, ours) in CoreWords.sentences {
+            #expect(ours.matches(of: #/[$@](\d)/#).allSatisfy { (1...9 ~= Int($0.1)!) && Int($0.1)! <= theirs.count { $0 == "*" } }, "\(theirs)")
+        }
     }
 
     @Test func whatIsNotKnownIsShownAsItCame() {
