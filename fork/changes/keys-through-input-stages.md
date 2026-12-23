@@ -24,7 +24,7 @@
     - `runtime/src/main/java/dev/apksim/SimWindow.java`: `TYPED`
     - `runtime/src/main/java/dev/apksim/TouchMode.java`: `left`
     - `native/simwindow.m`: `keyDown`
-    - `scripts/ci-smoke.sh`: the check
+    - `scripts/ci-smoke.sh`: the check, and the gap its sign-in form meets
     - `docs/internals/host.md`, `docs/internals/control-commands.md`, `docs/internals/scripts-docs-ci.md`
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/KeyDelivery.java`

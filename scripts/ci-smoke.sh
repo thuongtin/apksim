@@ -111,6 +111,9 @@ known = (  # open gaps: a default an app could notice (no apostrophes here: macO
     "EGL14._nativeClassInit(",
     "GLES20._nativeClassInit(",
     "MediaCodec.setVideoScalingMode(",  # VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING does not crop
+    # A window whose last password field goes: the listener that would end the content protection is never told. Nothing
+    # here protects a window from a screen share, but a listener an app adds itself is not told either.
+    "SurfaceControl.nativeAddTransactionCommittedListener(",
     "libcore.io.AsynchronousCloseMonitor.signalBlockedThreads(",  # a thread blocked on a descriptor another closes stays so; here a file (the diff command)
 )
 if out.startswith("no unshadowed") or out.startswith("not counted"):
