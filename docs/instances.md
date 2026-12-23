@@ -134,8 +134,9 @@ microphone.
 
 **Backup** copies the device, app and data, to the instance's folder in under a second on APFS, which shares the blocks
 until they change. There is one per instance; a new one takes its place (the manager asks first and shows the old one's
-date, the command does not ask). It goes back into the same instance only: a
-second device made of it would be the same phone twice, so there is no clone. `delete` removes it with the rest.
+date, the command does not ask). A device that is damaged is not copied, so the backup there stays. It goes back into
+the same instance only: a second device made of it would be the same phone twice, so there is no clone. `delete` removes
+it with the rest.
 
 **A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)).
 

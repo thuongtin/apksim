@@ -1,6 +1,6 @@
 # An instance can be Google's Android emulator, for an app that does not run in apksim
 
-- PR: #63, #77
+- PR: #63, #77, #91
 - Why: some apps check their own code as it runs, and close in apksim, where native code is changed to run on macOS. They
   have to run unmodified somewhere, and nothing here may hide a change from them.
 - Behavior to keep:
@@ -19,6 +19,8 @@
   - Both questions act only on the instances they named or counted when asked, not on one that stopped since.
   - A proxy still means that the instance does not open.
   - A backup goes back into its own instance only. There is no clone.
+  - A virtual device without its `config.ini` is not backed up, so the backup there stays, and a backup without it is not
+    put back. A copy that fails leaves both as they were and nothing beside them.
 - Touches:
   - Upstream files changed:
     - `docker/scripts.list`, `scripts/package-release.sh`: `android_emulator.py` beside `instance.py`

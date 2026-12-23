@@ -12,7 +12,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   uncompressed; a full folder only lets SoLoader find them by path, and its `System.load(path)` of one reaches `ElfLoader` by
   file name. The cache folder is named for the APK's contents (`ApkCache.key`), so `lib/.extracted`, written once every
   library is out, makes a later launch one stat (extracting cost the test app's cold launch 2-4 ms on the main thread);
-  a library missing from a marked folder is extracted again, once a process. `System.mapLibraryName` in app code is
+  a library missing from a marked folder is extracted again, once a process. Only entries directly in `lib/ABI/` are
+  extracted (`ElfLoader.extract`), as by Android's installer (`iterateOverNativeFiles` in `NativeLibraryHelper`): an entry
+  `lib/ABI/../../x.so` wrote over a file of the state folder, and one in a folder below ended the extraction, so that
+  the app had none of the libraries after it (`scripts/check-native-libs.sh`). `System.mapLibraryName` in app code is
   `Natives.mapLibraryName`, `libNAME.so` as on Android (the JDK's gives `libNAME.dylib`; SoLoader looked for that).
 - **Libraries of a loader the app made** (a `DexClassLoader`'s library path, "Code loaded at run time" in
   translator-and-caches.md): each such loader has a number (`ElfLoader.SPACES`, `Module.space`; 0 is the app's own), as

@@ -98,14 +98,19 @@ final class ElfLoader {
     return dir;
   }
 
-  /** The APK's libraries for this machine's ABI, into dir (each once: a file whose CRC matches is kept). */
+  /**
+   * The APK's libraries for this machine's ABI, into dir (each once: a file whose CRC matches is kept). Those directly in
+   * lib/ABI/, as Android's installer takes them: an entry's name is the APK's, and with a folder in it (../ among them)
+   * it would lead out of dir or stop the extraction.
+   */
   private static void extract(Path apk, Path dir) throws IOException {
     try (ZipFile zip = new ZipFile(apk.toFile())) {
       Enumeration<? extends ZipEntry> entries = zip.entries();
       while (entries.hasMoreElements()) {
         ZipEntry e = entries.nextElement();
-        if (!e.getName().startsWith(ABI_DIR) || !e.getName().endsWith(".so")) continue;
-        Path out = dir.resolve(e.getName().substring(ABI_DIR.length()));
+        String n = e.getName();
+        if (!n.startsWith(ABI_DIR) || !n.endsWith(".so") || n.indexOf('/', ABI_DIR.length()) >= 0) continue;
+        Path out = dir.resolve(n.substring(ABI_DIR.length()));
         Path crc = dir.resolve(out.getFileName() + ".crc");
         String want = Long.toHexString(e.getCrc());
         if (Files.exists(out) && Files.exists(crc) && Files.readString(crc).equals(want)) continue;

@@ -147,7 +147,9 @@ only the row (`kind`, `stage`, `refusal`, `windowed`, `backup`) and the refusals
   room for one, one gets `limit`; each waits before and after it counts, so that without `start_emulator`'s lock over the
   state folder both would (tried).
 - **A backup** is `cp -c` of `avd`, made beside the old one and exchanged by renames, so that a cut-short one leaves a
-  whole one (`recover`). The manager asks before one takes the place of another (`Interface.backUp`), for one instance and
+  whole one (`recover`), and one that fails, as on a full disk, leaves nothing of the copy. Only what has the device's
+  `config.ini` is copied, both ways (`is_device`): before, `backup` of a damaged device was accepted and took the place of
+  the last good copy, the one `start` had just said to restore. The manager asks before one takes the place of another (`Interface.backUp`), for one instance and
   for many, and its question about deleting says that the backup goes too. Both questions hold the instances as they were
   when asked (`Question`): one that stops while the box is open is not in its words, so it is neither deleted nor backed
   up over. Before, the button looked at the selection again.

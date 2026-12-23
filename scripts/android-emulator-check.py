@@ -269,6 +269,29 @@ def stand_in(tmp, sdk, strangers):
     disk.write_text('{"p.app": 1, "data": "new"}')
     check("restore wants --yes", t.run("restore", a).returncode == 2 and "new" in disk.read_text())
     check("restore", told("restore", a, "--yes")["ok"] is True and "old" in disk.read_text() and t.row(a)["backup"], disk.read_text())
+    # What cannot be a backup, or a device, does not take the place of one.
+    kept, whole = home / a / "backup/avd" / f"apksim_{a}.avd", tmp / "whole"
+    for part in ("avd", "backup"):
+        shutil.copytree(home / a / part, whole / part)
+    hurt = lambda at, name: (at / name).unlink() if name == "config.ini" else (at / name).chmod(0)
+    for what, at, name, args, words in (
+            ("a damaged virtual device is not backed up", disk.parent, "config.ini", ("backup", a), ("missing or damaged", "restore its backup")),
+            ("a damaged backup is not put back", kept, "config.ini", ("restore", a, "--yes"), ("backup is damaged",)),
+            ("a device that cannot be read is not backed up", disk.parent, "disk", ("backup", a), ("not copied",)),
+            ("nor a backup that cannot be read put back", kept, "disk", ("restore", a, "--yes"), ("not copied",))):
+        if name == "disk" and not os.geteuid():
+            continue  # root reads it
+        disk.write_text('{"p.app": 1, "data": "new"}')
+        hurt(at, name)
+        was = tree(home / a)
+        refused(what, args, *words)
+        now = tree(home / a)
+        for d in (disk, kept / "disk"):
+            d.chmod(0o600)
+        check(f"{what}: both are as they were, with nothing beside them", now == was and "new" in disk.read_text() and "old" in (kept / "disk").read_text(), (was, now))
+        for part in ("avd", "backup"):
+            shutil.rmtree(home / a / part)
+            shutil.copytree(whole / part, home / a / part)
     os.rename(home / a / "avd", home / a / "avd.old")  # as an exchange cut short leaves them
     (home / a / "avd.new").mkdir()
     again = opened(a)

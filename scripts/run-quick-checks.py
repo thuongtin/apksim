@@ -83,6 +83,7 @@ CHECKS = [
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
     ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("A data slot stays its instance's", ["scripts/check-slot-lock.sh"]),
+    ("An APK's libraries stay in their folder", ["scripts/check-native-libs.sh"]),
     ("Names the Python scripts use", [sys.executable, "scripts/python-names-check.py"]),
     ("apksim instance", [sys.executable, "-B", "scripts/instance-check.py"]),
     ("Android emulator instances", [sys.executable, "-B", "scripts/android-emulator-check.py"]),

@@ -127,11 +127,21 @@ def make(d, name):
     describe(d, name)
 
 
+def is_device(d, top):
+    """Whether `top`, the instance's `avd` or its backup's, has a virtual device in it."""
+    avd = top / f"{avd_name(d)}.avd"
+    return not top.is_symlink() and not avd.is_symlink() and (avd / "config.ini").is_file()
+
+
+def need_device(d):
+    if not is_device(d, d / "avd"):
+        raise Unusable("its virtual device is missing or damaged" + (": restore its backup" if backed_up(d) else ""))
+
+
 def describe(d, name):
     """What changes between starts: where the folder is now, and the window's title, which is the instance's name."""
+    need_device(d)
     top, avd = d / "avd", d / "avd" / f"{avd_name(d)}.avd"
-    if top.is_symlink() or avd.is_symlink() or not (avd / "config.ini").is_file():
-        raise Unusable("its virtual device is missing or damaged" + (": restore its backup" if backed_up(d) else ""))
     (top / f"{avd_name(d)}.ini").write_text(f"avd.ini.encoding=UTF-8\npath={avd}\npath.rel=avd/{avd.name}\ntarget={PLATFORM}\n")
     config = avd / "config.ini"
     lines = [l for l in config.read_text().splitlines() if not l.startswith("avd.ini.displayname=")]
@@ -680,6 +690,7 @@ def backup(d):
     """The whole virtual device, app and data, as the one backup the instance has."""
     closed(d)
     recover(d)
+    need_device(d)  # the backup there may be the last whole one
     (d / "stage").write_text("backup")
     try:
         new = d / "backup.new"
@@ -689,6 +700,7 @@ def backup(d):
         exchange(d, "backup")
     finally:
         (d / "stage").unlink(missing_ok=True)
+        recover(d)  # of a copy that failed nothing stays: it can be as large as the device
 
 
 def restore(d):
@@ -698,12 +710,15 @@ def restore(d):
     recover(d)
     if backed_up(d) is None:
         raise Unusable("it has no backup of its own", "no-backup")
+    if not is_device(d, d / "backup" / "avd"):
+        raise Unusable("its backup is damaged: the virtual device stays as it is")
     (d / "stage").write_text("restore")
     try:
         copy(d / "backup" / "avd", d / "avd.new")
         exchange(d, "avd")
     finally:
         (d / "stage").unlink(missing_ok=True)
+        recover(d)
 
 
 if __name__ == "__main__":
