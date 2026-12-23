@@ -2,6 +2,7 @@ package dev.apksim.composeapp
 
 import android.graphics.SurfaceTexture
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -74,6 +75,22 @@ class NativeLoaderTest {
     DepJavaFixture.loadRegUser()
     assertEquals(200, DepJavaFixture.registeredOverride())
     assertEquals(201, DepJavaFixture.regUserValue())
+  }
+
+  // A library may replace the thread's JNI function table (a messaging app's JNI monitor does). FindClass and ATrace do
+  // not go through it on a device; apksim's called the library's variadic functions in the Mac's calling convention, and
+  // the process died of SIGSEGV. The trace is for ATrace, whose calls do nothing without one.
+  @Test fun aLibraryMayReplaceTheThreadsJniTable() {
+    fun shell(command: String) {
+      val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+      ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+    }
+    shell("atrace --async_start app")
+    try {
+      assertEquals(0, HookedJniFixture.check())
+    } finally {
+      shell("atrace --async_stop")
+    }
   }
 
   // dlsym(RTLD_NEXT) from an interposer (a library defining __cxa_throw or getpagesize that forwards to the real one):

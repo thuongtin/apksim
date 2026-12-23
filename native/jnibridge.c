@@ -422,13 +422,14 @@ static __thread jobject onload_loader;
 static jmethodID find_from_elf;
 static jclass (JNICALL *find_class)(JNIEnv *, const char *);
 
+// Through the JVM's own table: *env may be one the app put on this thread, whose functions expect Android's varargs.
 static jclass JNICALL s_find_class(JNIEnv *env, const char *name) {
   if (onload_loader && name) {
-    jstring n = (*env)->NewStringUTF(env, name);
-    jclass found = n ? (*env)->CallStaticObjectMethod(env, elf_loader, find_from_elf, onload_loader, n) : NULL;
-    (*env)->DeleteLocalRef(env, n);
+    jstring n = jni_orig->NewStringUTF(env, name);
+    jclass found = n ? jni_orig->CallStaticObjectMethod(env, elf_loader, find_from_elf, onload_loader, n) : NULL;
+    jni_orig->DeleteLocalRef(env, n);
     if (found) return found;
-    (*env)->ExceptionClear(env);
+    jni_orig->ExceptionClear(env);
   }
   return find_class(env, name);
 }

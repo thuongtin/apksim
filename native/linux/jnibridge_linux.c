@@ -86,14 +86,16 @@ static jobject JNICALL s_call_nonvirtual_object_method(JNIEnv *env, jobject o, j
 static __thread jobject onload_loader;
 static jmethodID find_from_elf;
 static jclass (JNICALL *find_class)(JNIEnv *, const char *);
+static jniNativeInterface *jni_orig;  // the JVM's table, before install_table
 
+// Through the JVM's own table: *env may be one the app put on this thread, and ART's FindClass calls none of its functions.
 static jclass JNICALL s_find_class(JNIEnv *env, const char *name) {
   if (onload_loader && name) {
-    jstring n = (*env)->NewStringUTF(env, name);
-    jclass found = n ? (*env)->CallStaticObjectMethod(env, elf_loader, find_from_elf, onload_loader, n) : NULL;
-    (*env)->DeleteLocalRef(env, n);
+    jstring n = jni_orig->NewStringUTF(env, name);
+    jclass found = n ? jni_orig->CallStaticObjectMethod(env, elf_loader, find_from_elf, onload_loader, n) : NULL;
+    jni_orig->DeleteLocalRef(env, n);
     if (found) return found;
-    (*env)->ExceptionClear(env);
+    jni_orig->ExceptionClear(env);
   }
   return find_class(env, name);
 }
@@ -230,7 +232,8 @@ static void install_table(JNIEnv *env, jclass cls) {
   elf_loader = (*env)->NewGlobalRef(env, cls);
   find_from_elf = (*env)->GetStaticMethodID(env, cls, "findFromNative", "(Ljava/lang/ClassLoader;Ljava/lang/String;)Ljava/lang/Class;");
   link_class = (*env)->GetStaticMethodID(env, cls, "link", "(Ljava/lang/Class;)V");
-  if (jni_names_init(env) && find_from_elf && (*jvmti)->GetJNIFunctionTable(jvmti, &table) == JVMTI_ERROR_NONE) {
+  if (jni_names_init(env) && find_from_elf && (*jvmti)->GetJNIFunctionTable(jvmti, &jni_orig) == JVMTI_ERROR_NONE &&
+      (*jvmti)->GetJNIFunctionTable(jvmti, &table) == JVMTI_ERROR_NONE) {
     call_object_method_a = table->CallObjectMethodA;
     table->CallObjectMethodA = s_call_object_method_a;
     call_object_method_v = table->CallObjectMethodV;

@@ -38,6 +38,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`elf_find_in_group`), which runs again when the app loads that library itself. Before, none ran, and a
   messaging app whose WebRTC has its `JNI_OnLoad` in a library the loaded one needs aborted (`Check failed: g_jvm`).
   `NativeLoaderTest.jniOnLoadOfALibraryTheLoadedOneNeedsRunsForIt`.
+- An app may put a JNI function table of its own on a thread (`*env = &mine`; the JNI monitor of a large messaging app
+  does). Its variadic functions take their arguments as Android passes them, in registers, and macOS passes them on the
+  stack, so apksim's C code must not call one: `s_find_class` and `atrace.c` call through the JVM's table, which they
+  keep (`jni_orig`, `jni`). ART's `FindClass` and libandroid's ATrace call none of the app's functions either, so this
+  holds on Linux too, where the conventions agree. Before, `FindClass` in a later library's `JNI_OnLoad` crashed in
+  libjvm with arguments read from the wrong place. Calls that are not variadic have the same layout on both sides and
+  may go through `*env`. `hookedjnifixture.c` / `NativeLoaderTest.aLibraryMayReplaceTheThreadsJniTable` (with an
+  `atrace` running, without which the ATrace calls do nothing). Not done: the JDK's and Robolectric's own native
+  libraries call through `*env`, with the Mac's `va_list` too, so one that runs on such a thread still reaches the
+  app's variadic and V functions.
 - `dlsym(RTLD_NEXT, name)` (bionic's handle -1) finds the next definition after the calling library, never its own
   (issue 875): `s_dlsym` takes the caller from its return address and `elf_find_next` searches the libraries loaded
   after it (ahead of it in the newest-first `modules` list; the nearest wins), then its local group past it (its

@@ -14,6 +14,9 @@
 #include "elfloader.h"
 
 static JavaVM *vm;
+// The JVM's function table. A thread's (*env) may be one the app put there, whose variadic functions expect Android's
+// varargs, and ATrace calls none of the app's functions on a device.
+static const struct JNINativeInterface_ *jni;
 static jclass helper;
 static jmethodID m_begin, m_end, m_async_begin, m_async_end, m_counter;
 static atomic_int atrace_on = 0;
@@ -38,27 +41,28 @@ JNIEXPORT void JNICALL Java_dev_apksim_NativeTrace_nativeSetEnabled(JNIEnv *env,
 void atrace_init(void *jenv) {
   JNIEnv *env = jenv;
   if (helper) return;
+  jni = *env;
   pthread_once(&attach_key_once, init_attach_key);
-  (*env)->GetJavaVM(env, &vm);
-  jclass c = (*env)->FindClass(env, "dev/apksim/NativeTrace");
+  jni->GetJavaVM(env, &vm);
+  jclass c = jni->FindClass(env, "dev/apksim/NativeTrace");
   if (!c) {
-    (*env)->ExceptionClear(env);
+    jni->ExceptionClear(env);
     return;
   }
-  m_begin = (*env)->GetStaticMethodID(env, c, "beginSection", "(Ljava/lang/String;)V");
-  m_end = (*env)->GetStaticMethodID(env, c, "endSection", "()V");
-  m_async_begin = (*env)->GetStaticMethodID(env, c, "beginAsyncSection", "(Ljava/lang/String;I)V");
-  m_async_end = (*env)->GetStaticMethodID(env, c, "endAsyncSection", "(Ljava/lang/String;I)V");
-  m_counter = (*env)->GetStaticMethodID(env, c, "setCounter", "(Ljava/lang/String;J)V");
-  jmethodID m_ready = (*env)->GetStaticMethodID(env, c, "markReady", "()V");
-  if ((*env)->ExceptionCheck(env)) {
-    (*env)->ExceptionClear(env);
+  m_begin = jni->GetStaticMethodID(env, c, "beginSection", "(Ljava/lang/String;)V");
+  m_end = jni->GetStaticMethodID(env, c, "endSection", "()V");
+  m_async_begin = jni->GetStaticMethodID(env, c, "beginAsyncSection", "(Ljava/lang/String;I)V");
+  m_async_end = jni->GetStaticMethodID(env, c, "endAsyncSection", "(Ljava/lang/String;I)V");
+  m_counter = jni->GetStaticMethodID(env, c, "setCounter", "(Ljava/lang/String;J)V");
+  jmethodID m_ready = jni->GetStaticMethodID(env, c, "markReady", "()V");
+  if (jni->ExceptionCheck(env)) {
+    jni->ExceptionClear(env);
     return;
   }
-  helper = (*env)->NewGlobalRef(env, c);
+  helper = jni->NewGlobalRef(env, c);
   if (m_ready) {
-    (*env)->CallStaticVoidMethod(env, helper, m_ready);
-    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    jni->CallStaticVoidMethod(env, helper, m_ready);
+    if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
   }
 }
 
@@ -85,56 +89,56 @@ static void s_atrace_begin_section(const char *section_name) {
   if (!s_atrace_is_enabled()) return;
   JNIEnv *env = acquire_env();
   if (!env) return;
-  jstring name = (*env)->NewStringUTF(env, section_name ? section_name : "");
+  jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
-    (*env)->CallStaticVoidMethod(env, helper, m_begin, name);
-    (*env)->DeleteLocalRef(env, name);
+    jni->CallStaticVoidMethod(env, helper, m_begin, name);
+    jni->DeleteLocalRef(env, name);
   }
-  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
 }
 
 static void s_atrace_end_section(void) {
   if (!s_atrace_is_enabled()) return;
   JNIEnv *env = acquire_env();
   if (!env) return;
-  (*env)->CallStaticVoidMethod(env, helper, m_end);
-  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  jni->CallStaticVoidMethod(env, helper, m_end);
+  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
 }
 
 static void s_atrace_begin_async_section(const char *section_name, int32_t cookie) {
   if (!s_atrace_is_enabled()) return;
   JNIEnv *env = acquire_env();
   if (!env) return;
-  jstring name = (*env)->NewStringUTF(env, section_name ? section_name : "");
+  jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
-    (*env)->CallStaticVoidMethod(env, helper, m_async_begin, name, (jint)cookie);
-    (*env)->DeleteLocalRef(env, name);
+    jni->CallStaticVoidMethod(env, helper, m_async_begin, name, (jint)cookie);
+    jni->DeleteLocalRef(env, name);
   }
-  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
 }
 
 static void s_atrace_end_async_section(const char *section_name, int32_t cookie) {
   if (!s_atrace_is_enabled()) return;
   JNIEnv *env = acquire_env();
   if (!env) return;
-  jstring name = (*env)->NewStringUTF(env, section_name ? section_name : "");
+  jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
-    (*env)->CallStaticVoidMethod(env, helper, m_async_end, name, (jint)cookie);
-    (*env)->DeleteLocalRef(env, name);
+    jni->CallStaticVoidMethod(env, helper, m_async_end, name, (jint)cookie);
+    jni->DeleteLocalRef(env, name);
   }
-  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
 }
 
 static void s_atrace_set_counter(const char *counter_name, int64_t counter_value) {
   if (!s_atrace_is_enabled()) return;
   JNIEnv *env = acquire_env();
   if (!env) return;
-  jstring name = (*env)->NewStringUTF(env, counter_name ? counter_name : "counter");
+  jstring name = jni->NewStringUTF(env, counter_name ? counter_name : "counter");
   if (name) {
-    (*env)->CallStaticVoidMethod(env, helper, m_counter, name, (jlong)counter_value);
-    (*env)->DeleteLocalRef(env, name);
+    jni->CallStaticVoidMethod(env, helper, m_counter, name, (jlong)counter_value);
+    jni->DeleteLocalRef(env, name);
   }
-  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
 }
 
 void *atrace_lookup(const char *name) {
