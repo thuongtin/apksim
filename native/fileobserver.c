@@ -16,7 +16,8 @@ static int add(int fd, const char *path, uint32_t mask) {
 static void take(int fd, int wd) { ((int (*)(int, int))inotify_lookup("inotify_rm_watch"))(fd, wd); }
 static ssize_t events(int fd, void *buf, size_t n) {
   ssize_t r = -1;
-  return inotify_reads(fd, buf, n, &r) ? r : -1;
+  while (inotify_reads(fd, buf, n, &r) && r < 0 && errno == EINTR);
+  return r;
 }
 #else
 #include <sys/inotify.h>

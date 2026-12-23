@@ -280,8 +280,9 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   `IllegalArgumentException: No events to register` from `startWatching`, one on a folder not made yet threw `NoSuchFileException` (a device watches nothing and says nothing), and on a Mac,
   where the JDK polls, events came about 2 s late. The shadow stands in for the thread's four natives only. Its queue is made by the first watch, not as the class loads, so an app with an
   observer it never starts pays nothing. As on a device: one thread named `FileObserver` tells all observers, a watched file's events have no name, an exception
-  from `onEvent` is logged, one watch a folder and process, the last observer to ask having it. *Not done*: what kqueue cannot tell on a Mac (OPEN, ACCESS and
-  CLOSE_NOWRITE never come). `FileObserverTest`.
+  from `onEvent` is logged, one watch a folder and process, the last observer to ask having it. A folder of any size is told of in
+  full; on a Mac, a file past the process's 4,096th watched one up to half a second late, and `startWatching` takes 3 ms for 100 files and 23 ms for 4,000 (native.md "Large folders"). *Not done*: what
+  kqueue cannot tell on a Mac (OPEN, ACCESS and CLOSE_NOWRITE never come). `FileObserverTest`.
 - `ShadowSimActivityManager`: `getMemoryInfo` is a phone sold with 8 GB (7,600 MB in total, about 4,600 less this process' Java heap available, threshold
   216 MB, never `lowMemory`), not the host's memory: an app on a 64 GB Mac would size its caches for it. A named device has its own
   (`galaxy-s25`: 12 GB, and `advertisedMem` with it; device-profiles.md). The

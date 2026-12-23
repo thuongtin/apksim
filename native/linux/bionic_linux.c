@@ -6,6 +6,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -53,6 +54,8 @@ static char *s_gnu_strerror_r(int errnum, char *buf, size_t len) {
 static int s_dup2(int from, int to) { return bionic_keeps_output(from, to) ? to : dup2(from, to); }
 static int s_dup3(int from, int to, int flags) { return bionic_keeps_output(from, to) ? to : dup3(from, to, flags); }
 static void s_set_abort_message(const char *m) { fprintf(stderr, "F/libc: %s\n", m); }
+// glibc's goes by the locale's order; bionic's strcoll is strcmp. The 64-bit struct dirent is the same.
+static int s_alphasort(const struct dirent **a, const struct dirent **b) { return strcmp((*a)->d_name, (*b)->d_name); }
 static void s_noop(void) {}
 static int s_zero(void) { return 0; }
 
@@ -684,6 +687,7 @@ static const Entry table[] = {
     E("pthread_mutex_timedlock", s_mutex_timedlock), E("pthread_mutex_clocklock", s_mutex_clocklock),
 #endif
     E("__errno", s_errno), E("mmap", s_mmap), E("mmap64", s_mmap), E("dup2", s_dup2), E("dup3", s_dup3),
+    E("alphasort", s_alphasort), E("alphasort64", s_alphasort),
     E("pthread_cond_init", s_cond_init), E("pthread_cond_destroy", s_cond_destroy), E("pthread_cond_signal", s_cond_signal),
     E("pthread_cond_broadcast", s_cond_broadcast), E("pthread_cond_wait", s_cond_wait), E("pthread_cond_timedwait", s_cond_timedwait), E("pthread_cond_clockwait", s_cond_clockwait),
     E("pthread_cond_timedwait_monotonic_np", s_cond_timedwait_monotonic),

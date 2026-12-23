@@ -70,8 +70,9 @@ final class ElfLoader {
   }
 
   /**
-   * The ABIs the app has libraries for when this machine's is none of them ("armeabi-v7a"), else "". Android refuses to
-   * install such an app; here it starts, as much of one can run without its libraries, and fails where it loads one.
+   * The ABIs the app has libraries for when this machine's is none of them ("armeabi-v7a"), else "". A device that has
+   * none of them either refuses to install such an app; here it starts, as much of one can run without its libraries, and
+   * fails where it loads one.
    */
   static volatile String otherAbis = "";
 
@@ -99,7 +100,7 @@ final class ElfLoader {
     if (Boolean.getBoolean("apksim.quiet")) return;
     String own = HostOs.apkAbi();
     System.err.println("[apksim] this app's native libraries are for " + abis + " only and " + own + " is what runs here, so none"
-        + " of them loads (Android refuses to install such an app on an " + own + " device: INSTALL_FAILED_NO_MATCHING_ABIS)."
+        + " of them loads (a device with " + own + " alone refuses to install such an app: INSTALL_FAILED_NO_MATCHING_ABIS)."
         + " Use its " + own + " or universal build.");
   }
 

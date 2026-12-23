@@ -19,7 +19,7 @@ import org.robolectric.annotation.RealObject;
  */
 @Implements(FileObserver.class)
 public class ShadowSimFileObserver {
-  private static int queue = -1;
+  private static volatile int queue = -1;
 
   /** Opened by the first watch, not as the class loads: an app that only has an observer pays nothing. */
   private static synchronized int queue() {

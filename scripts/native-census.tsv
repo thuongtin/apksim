@@ -676,8 +676,8 @@ adler32_combine64	z	missing	host-same	arm64: not in the NDK's headers; x86_64: n
 adler32_z	z	host-same	host-same
 alarm	c	host-differs	host-differs		the timer's signal would end the process: the app's handler is never installed
 aligned_alloc	c	host-same	host-same
-alphasort	c	shim	host-same	mac: dirent is 280 bytes against 1048
-alphasort64	c	shim	host-same
+alphasort	c	shim	shim	mac: dirent is 280 bytes against 1048
+alphasort64	c	shim	shim
 android_crash_detail_register	c	missing	missing
 android_crash_detail_replace_data	c	missing	missing
 android_crash_detail_replace_name	c	missing	missing

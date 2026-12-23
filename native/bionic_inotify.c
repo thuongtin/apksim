@@ -6,7 +6,8 @@
 // epoll, ALooper and FIONREAD see it as Linux's. One thread, started by the first watch, holds a kqueue with a knote on
 // each watched folder and on each file in it (O_EVTONLY descriptors), looks at a folder again when it changed, and says
 // what came, went and moved. kqueue does not say when a file is closed, so a file that was written to is looked for
-// among this process's descriptors until none has it open for writing: that is IN_CLOSE_WRITE.
+// among this process's descriptors until none has it open for writing: that is IN_CLOSE_WRITE. A file without a
+// descriptor of its own (MAX_FILES) is looked at by its name every half a second.
 #ifdef __APPLE__
 #include <dirent.h>
 #include <errno.h>
@@ -51,6 +52,7 @@ typedef struct Node {
   int seen;          // in this look at the folder
   int busy;          // gone() is at it
   int marked;        // has macOS's own com.apple.provenance
+  unsigned turn;     // of looks(), when it was last looked at by its name
   int64_t check_at;  // when to look whether it is still open for writing (ns), 0: nothing was written
   int64_t wait;      // and how long to wait after that
   struct timespec changed;            // its ctime at the last event
@@ -77,12 +79,15 @@ typedef struct Notify {
 } Notify;
 
 #define FDS 65536
-#define MAX_FILES 4096  // files with a descriptor of their own, in the process; past them a folder's names are followed
+#define MAX_FILES 4096  // files with a descriptor of their own, in the process; past them looks() goes by their names
+#define AT_ONCE 512     // of a folder's files, those opened as it is watched; the thread opens the others, so that its caller does not wait
+#define CONTENT (A_IN_MODIFY | A_IN_ATTRIB | A_IN_CLOSE_WRITE)  // what a file is followed for, and not its folder
 static unsigned char in_mark[FDS];
 static Notify *all;
 static Node *by_fd[FDS];
 static int kq = -1, files_open;
 static uint32_t cookies;
+static int64_t look_at;  // when looks() has its next turn (ns)
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;  // everything above
 
 static int64_t now_ns(void) { return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
@@ -122,14 +127,23 @@ static void tell(Watch *w, uint32_t mask, uint32_t cookie, const Node *file) {
 
 // ---------------------------------------------------------------- nodes, with mu held
 
+static int before(struct timespec a, struct timespec b) { return a.tv_sec != b.tv_sec ? a.tv_sec < b.tv_sec : a.tv_nsec < b.tv_nsec; }
+static int same(struct timespec a, struct timespec b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; }
+// What later looks at the file are held against.
+static void node_was(Node *f, const struct stat *s) {
+  f->changed = s->st_ctimespec;
+  f->modified = s->st_mtimespec;
+  f->size = s->st_size;
+}
 // macOS gives a file this attribute a moment after it made it.
 static int marked(int fd) { return fgetxattr(fd, "com.apple.provenance", NULL, 0, 0, 0) >= 0; }
+// Its descriptor from now on, with a knote; closed when it cannot have one.
 static void node_open(Node *f, int fd) {
   f->fd = -1;
   if (fd < 0) return;
   struct stat s;
   f->marked = marked(fd);
-  if (!fstat(fd, &s)) f->changed = s.st_ctimespec, f->modified = s.st_mtimespec, f->size = s.st_size;
+  if (!fstat(fd, &s)) node_was(f, &s);
   struct kevent k;
   EV_SET(&k, fd, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_DELETE | NOTE_WRITE | NOTE_EXTEND | NOTE_ATTRIB | NOTE_RENAME, 0, NULL);
   if (fd >= FDS || kevent(kq, &k, 1, NULL, 0, NULL)) {
@@ -160,16 +174,29 @@ static void watch_free(Watch *w) {
   node_close(&w->self);
   free(w);
 }
-// Opens the file by its name, to hear of its writes. A pipe or a device is not opened: that could wait, or mean something to its other end.
-static void node_follow(Node *f) {
-  if (f->fd >= 0 || !(S_ISREG(f->mode) || S_ISDIR(f->mode)) || files_open >= MAX_FILES) return;
-  int fd = openat(f->watch->self.fd, f->name, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW);
+// A pipe or a device is not opened: that could wait, or mean something to its other end.
+static int opens(const Node *f) { return S_ISREG(f->mode) || S_ISDIR(f->mode); }
+// A descriptor for the file, by the name it has in its folder. -1: none, or another file has the name since.
+static int by_name(const Node *f) {
+  int fd = opens(f) ? openat(f->watch->self.fd, f->name, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW) : -1;
   struct stat now;
-  if (fd >= 0 && (fstat(fd, &now) || now.st_ino != f->ino || now.st_dev != f->dev)) {  // another has the name since
-    close(fd);
-    fd = -1;
-  }
-  node_open(f, fd);
+  if (fd < 0 || (!fstat(fd, &now) && now.st_ino == f->ino && now.st_dev == f->dev)) return fd;
+  close(fd);
+  return -1;
+}
+// One for wherever it is now.
+static int by_number(const Node *f) {
+  char path[64];
+  snprintf(path, sizeof path, "/.vol/%d/%llu", f->dev, f->ino);
+  return opens(f) ? open(path, O_EVTONLY | O_CLOEXEC) : -1;
+}
+static int node_stat(const Node *f, struct stat *s) {
+  if (f->fd >= 0) return fstat(f->fd, s);
+  return fstatat(f->watch->self.fd, f->name, s, AT_SYMLINK_NOFOLLOW) || s->st_ino != f->ino || s->st_dev != f->dev ? -1 : 0;
+}
+// Opens the file, to hear of its writes.
+static void node_follow(Node *f) {
+  if (f->fd < 0 && files_open < MAX_FILES) node_open(f, by_name(f));
 }
 static Node *file_new(Watch *w, const char *name, const struct stat *s) {
   Node *f = calloc(1, sizeof *f);
@@ -182,8 +209,7 @@ static Node *file_new(Watch *w, const char *name, const struct stat *s) {
   f->mode = s->st_mode;
   f->watch = w;
   f->fd = -1;
-  f->size = s->st_size;
-  node_follow(f);
+  node_was(f, s);
   f->next = w->files;
   w->files = f;
   return f;
@@ -212,16 +238,13 @@ static int open_for_writing(const Node *f) {
   }
   return 0;
 }
-static int before(struct timespec a, struct timespec b) { return a.tv_sec != b.tv_sec ? a.tv_sec < b.tv_sec : a.tv_nsec < b.tv_nsec; }
-static int same(struct timespec a, struct timespec b) { return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec; }
 // It was written to: said once for what a look at the file, or at its descriptors, found before its knote's event.
 static void modified(Node *f) {
   struct stat s;
-  if (f->fd >= 0 && !fstat(f->fd, &s)) {
+  if (!node_stat(f, &s)) {
     if (same(s.st_ctimespec, f->written)) return;
-    f->written = f->changed = s.st_ctimespec;
-    f->modified = s.st_mtimespec;
-    f->size = s.st_size;
+    node_was(f, &s);
+    f->written = s.st_ctimespec;
   }
   tell(f->watch, A_IN_MODIFY, 0, f);
 }
@@ -229,11 +252,15 @@ static void modified(Node *f) {
 // of the file mapped into memory, by any process), and for what macOS itself sets on a file it has just made.
 static int attributes(Node *f) {
   struct stat s;
-  if (fstat(f->fd, &s)) return 0;
+  if (node_stat(f, &s)) return 0;
   // The time IN_MODIFY was said for may be a chmod's just after the write, which is still to be told: the mtime is older then.
   int known = same(s.st_ctimespec, f->attributed) || (same(s.st_ctimespec, f->changed) &&
       (!same(s.st_ctimespec, f->written) || same(s.st_ctimespec, s.st_mtimespec) || before(s.st_ctimespec, s.st_atimespec)));
-  if (!known && !f->marked && s.st_mode == f->mode) known = f->marked = marked(f->fd);
+  if (!known && !f->marked && s.st_mode == f->mode) {
+    int fd = f->fd >= 0 ? f->fd : by_name(f);
+    known = f->marked = marked(fd);
+    if (fd >= 0 && fd != f->fd) close(fd);
+  }
   f->changed = s.st_ctimespec;
   f->mode = s.st_mode;
   return !known && s.st_nlink > 0;
@@ -257,7 +284,7 @@ static int64_t closes(void) {
           } else {
             struct stat s;
             f->check_at = 0;
-            if (f->fd >= 0 && !fstat(f->fd, &s) && !same(s.st_mtimespec, f->modified)) modified(f);  // its event is still to come
+            if (!node_stat(f, &s) && !same(s.st_mtimespec, f->modified)) modified(f);  // its event is still to come
             tell(w, A_IN_CLOSE_WRITE, 0, f);
             continue;
           }
@@ -349,26 +376,30 @@ static Step *step(const Look *l, Node *f, Step *under) {
   const New *c = new_file(l, f);
   struct stat s, there;
   char now[PATH_MAX];
+  int fd = c || f->fd >= 0 ? f->fd : by_number(f);
   if (c) {
     at->how = MOVED;
     at->to = l->w;
     at->name = strdup(c->name);
     at->changed = c->s.st_ctimespec;
-  } else if (f->fd >= 0 && !fstat(f->fd, &s) && s.st_nlink && !fcntl(f->fd, F_GETPATH, now) && !lstat(now, &there) && there.st_ino == f->ino && there.st_dev == f->dev) {
+  } else if (fd >= 0 && !fstat(fd, &s) && s.st_nlink && !fcntl(fd, F_GETPATH, now) && !lstat(now, &there) && there.st_ino == f->ino && there.st_dev == f->dev) {
     const char *name = strrchr(now, '/') + 1;
     // Left with a name this folder had for it already: this one was deleted.
-    for (const Node *o = w->files; o; o = o->next)
-      if (o != f && o->ino == f->ino && o->dev == f->dev && leads(o)) return at;
-    at->how = AWAY;
-    at->to = w->of->watches;
-    while (at->to && !holds(at->to, now)) at->to = at->to->next;
-    const Node *known = at->to ? named(at->to, name, f) : NULL;
-    if (at->to && !(known && known->ino == f->ino && known->dev == f->dev)) {
-      at->how = MOVED;
-      at->name = strdup(name);
-      at->changed = s.st_ctimespec;
+    const Node *o = w->files;
+    while (o && (o == f || o->ino != f->ino || o->dev != f->dev || !leads(o))) o = o->next;
+    if (!o) {
+      at->how = AWAY;
+      at->to = w->of->watches;
+      while (at->to && !holds(at->to, now)) at->to = at->to->next;
+      const Node *known = at->to ? named(at->to, name, f) : NULL;
+      if (at->to && !(known && known->ino == f->ino && known->dev == f->dev)) {
+        at->how = MOVED;
+        at->name = strdup(name);
+        at->changed = s.st_ctimespec;
+      }
     }
   }
+  if (fd >= 0 && fd != f->fd) close(fd);
   if (at->how == MOVED && !at->name) at->how = AWAY;
   return at;
 }
@@ -395,11 +426,14 @@ static void step_said(Look *l, Step *at) {
       f->changed = at->changed;  // a new name moves it
       tell(at->to, A_IN_MOVED_TO, cookie, f);
     }
-    off_t size = f->size;
-    if (f->fd < 0) node_follow(f);  // it was renamed before it could be opened
-    if (f->fd >= 0 && f->size != size) {
-      modified(f);
-      written(f);
+    if (f->fd < 0) {  // it was renamed before it could be opened, or looked at
+      const Node was = *f;
+      struct stat s;
+      node_follow(f);
+      if (!node_stat(f, &s) && (s.st_size != was.size || !same(s.st_mtimespec, was.modified))) {
+        modified(f);
+        written(f);
+      }
     }
     free(at->name);
     return;
@@ -448,6 +482,7 @@ static void look(Watch *w, int first) {
   for (Node *f = w->files; f; f = f->next) f->seen = 0;
   Look l = {w, NULL};
   New **end = &l.came;
+  int opened = 0;
   for (struct dirent *e; d && (e = readdir(d));) {
     if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || fstatat(fd, e->d_name, &s, AT_SYMLINK_NOFOLLOW)) continue;
     Node *f = w->files;
@@ -480,13 +515,15 @@ static void look(Watch *w, int first) {
     if (from) gone(&l, from);  // its old folder's look is still to come, or this one read both names
     if (l.came != c) continue;
     Node *f = file_new(w, c->name, &c->s);
+    if (f && (!first || opened++ < AT_ONCE)) node_follow(f);
+    if (f && first && f->fd < 0) f->marked = 1;  // it was made before
     if (f && !first) {
       // A file older than the last look was moved here from a folder nobody watches, unless it is a second name.
       int moved = c->over || ((S_ISDIR(c->s.st_mode) || c->s.st_nlink == 1) && before(c->s.st_birthtimespec, last) && came_in(w, c->name));
       tell(w, moved ? A_IN_MOVED_TO : A_IN_CREATE, moved ? ++cookies : 0, f);
       if (!moved && S_ISREG(c->s.st_mode) && c->s.st_nlink == 1) {
         struct stat now;
-        int empty = (f->fd >= 0 && !fstat(f->fd, &now) ? now.st_size : c->s.st_size) == 0;
+        int empty = (!node_stat(f, &now) ? now.st_size : c->s.st_size) == 0;
         if (!empty) modified(f);
         written(f);
         // open() makes the file before it has the descriptor: one not open yet is not closed. A write brings the look forward.
@@ -519,7 +556,7 @@ static void changed(Node *f, unsigned what) {
   Watch *w = f->watch;
   struct stat now;
   int mode = 0;  // changed too, by a chmod beside the write
-  if (S_ISREG(f->mode) && (what & NOTE_ATTRIB) && !fstat(f->fd, &now)) {
+  if (S_ISREG(f->mode) && (what & NOTE_ATTRIB) && !node_stat(f, &now)) {
     if (now.st_size != f->size) what |= NOTE_WRITE;  // a file cut shorter has a changed attribute, for kqueue
     mode = (what & (NOTE_WRITE | NOTE_EXTEND)) && now.st_mode != f->mode;
   }
@@ -553,6 +590,42 @@ static void changed(Node *f, unsigned what) {
   }
 }
 
+// A file that has no descriptor: it gets one if there is one to have, and what happened to it since the last look is said.
+static void look_by_name(Node *f) {
+  const Node was = *f;
+  struct stat s;
+  node_follow(f);
+  if (node_stat(f, &s) || same(s.st_ctimespec, was.changed)) return;
+  f->changed = was.changed;  // as it was then, not as it was opened
+  f->modified = was.modified;
+  f->size = was.size;
+  f->marked = was.marked;
+  // A time set to an older one is not a write; one set to the present looks like one.
+  int wrote = !same(s.st_mtimespec, f->modified) && !before(s.st_mtimespec, f->changed);
+  changed(f, NOTE_ATTRIB | (wrote ? NOTE_WRITE : 0));
+  if (S_ISDIR(f->mode)) node_was(f, &s);
+}
+// Has a look at the files without a descriptor, some at a time so that nobody waits long for mu. The time to go on, 0 for never.
+static int64_t looks(void) {
+  static unsigned turn = 1;
+  if (look_at > now_ns()) return look_at;
+  int left = 64;
+  int64_t files = 0;
+  for (Notify *n = all; n; n = n->next)
+    for (Watch *w = n->watches; w; w = w->next)
+      for (Node *f = w->mask & CONTENT ? w->files : NULL; f; f = f->next) {
+        if (f->fd >= 0 || !opens(f)) continue;
+        files++;
+        if (f->turn == turn) continue;
+        if (!left--) return look_at = now_ns() + 100000;
+        f->turn = turn;
+        look_by_name(f);
+      }
+  turn++;
+  // One takes some 4 us: every half a second, or a fiftieth of the thread's time.
+  return look_at = files ? now_ns() + (files > 2500 ? files * 200000 : 500000000) : 0;
+}
+
 static void *run(void *unused) {
   (void)unused;
   pthread_setname_np("apksim-inotify");
@@ -573,7 +646,9 @@ static void *run(void *unused) {
         Node *f = by_fd[k[i].ident];  // NULL: closed since
         if (f && (f->name == NULL) == folders) changed(f, k[i].fflags);
       }
+    int64_t looking = looks();
     next = closes();
+    if (looking && (!next || looking < next)) next = looking;
     for (Notify *o = all; o; o = o->next)
       for (Watch *w = o->watches, *after; w; w = after) {
         after = w->next;
@@ -583,7 +658,12 @@ static void *run(void *unused) {
   }
   return NULL;
 }
-// With mu held.
+// The thread comes round. With mu held, as the next.
+static void wake(void) {
+  struct kevent k;
+  EV_SET(&k, 1, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
+  kevent(kq, &k, 1, NULL, 0, NULL);
+}
 static int thread_ready(void) {
   if (kq >= 0) return 1;
   int q = kqueue();
@@ -667,8 +747,12 @@ static int s_inotify_add_watch(int fd, const char *path, uint32_t mask) {
   } else if (w) {  // the file has one already: the same watch, asked for something else
     if (mask & A_IN_MASK_CREATE) e = EEXIST;
     else {
+      int content = w->mask & CONTENT;
       w->mask = mask & A_IN_MASK_ADD ? w->mask | asked : asked;
       wd = w->wd;
+      if (!content)  // what happened to them before is nobody's
+        for (Node *f = w->files; f; f = f->next)
+          if (f->fd < 0 && !node_stat(f, &s)) node_was(f, &s);
     }
   } else if (!thread_ready() || !(w = calloc(1, sizeof *w))) {
     e = ENOMEM;
@@ -687,6 +771,10 @@ static int s_inotify_add_watch(int fd, const char *path, uint32_t mask) {
       n->watches = w;
       if (S_ISDIR(s.st_mode)) look(w, 1);
     }
+  }
+  if (wd >= 0) {
+    look_at = 0;  // the files that are not open yet
+    wake();
   }
   pthread_mutex_unlock(&mu);
   if (file >= 0) close(file);
@@ -762,9 +850,7 @@ void inotify_closing(int fd) {
       for (Watch *w = o->watches; w; w = w->next)
         for (Node *f = w->self.check_at ? &w->self : w->files; f; f = f == &w->self ? w->files : f->next)
           if (f->check_at && f->ino == s.st_ino && f->dev == s.st_dev) waiting = 1, f->wait = 1000000, f->check_at = now_ns() + f->wait;
-    struct kevent k;
-    EV_SET(&k, 1, EVFILT_USER, 0, NOTE_TRIGGER, 0, NULL);
-    if (waiting) kevent(kq, &k, 1, NULL, 0, NULL);
+    if (waiting) wake();
   }
   pthread_mutex_unlock(&mu);
 }

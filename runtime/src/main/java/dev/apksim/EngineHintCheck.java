@@ -24,6 +24,8 @@ final class EngineHintCheck {
     Throwable[] apps = {new IllegalStateException("x"), new NullPointerException(), new OutOfMemoryError(), again, loop,
         new ExceptionInInitializerError(new IllegalStateException("the app's")), new NoSuchMethodException("reflection")};
     for (Throwable t : apps) check("not named after " + t.getClass().getName() + ": " + t.getMessage(), !EngineHint.enginesOwn(t));
+    check("a library in a cause", EngineHint.overLibrary(new RuntimeException("x", new UnsatisfiedLinkError("libx.so"))));
+    for (Throwable t : new Throwable[] {null, loop, new ClassNotFoundException("a.B")}) check("no library in " + t, !EngineHint.overLibrary(t));
     check("nothing without a failure", EngineHint.of(null) == null);
     System.setProperty("os.name", "Mac OS X");
     check("the line", EngineHint.LINE.equals(EngineHint.of(ours[0])) && EngineHint.LINE.contains("--engine droidsim"));

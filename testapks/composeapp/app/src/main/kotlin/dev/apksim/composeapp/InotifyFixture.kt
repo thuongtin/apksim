@@ -10,6 +10,15 @@ object InotifyFixture {
     System.loadLibrary("inotifyfixture")
   }
 
-  /** [name]: "files", "watches", "descriptor" or "many". */
+  /** [name]: "files", "watches" or another of the source's `checks`. */
   external fun check(name: String, dir: String): String
+
+  /** The calling thread, for [interrupt]. */
+  external fun thread(): Long
+
+  /**
+   * Interrupts what [thread] waits in with a few of [signal] (EINTR), for a handler of the fixture's own, or with [jvms]
+   * for the one the JVM has for it. How many were handled, or with [jvms] sent.
+   */
+  external fun interrupt(thread: Long, signal: Int, jvms: Boolean): Int
 }

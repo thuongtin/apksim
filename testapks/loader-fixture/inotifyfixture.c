@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -313,6 +315,55 @@ static const char *moves(int fd, const char *dir) {
   return NULL;
 }
 
+enum { CROWD = 5000, NEW = 20, EACH = 40 };
+// Reads until every [EACH]th file of the crowd's, from [first] to before [end], has had [want]'s events, for ten seconds at most.
+static const char *gather(int fd, int first, int end, uint32_t want) {
+  static __thread uint32_t seen[CROWD + NEW], cookies[CROWD + NEW];
+  memset(seen, 0, sizeof seen);
+  int each = first ? 1 : EACH, left = (end - first + each - 1) / each, all = left;
+  struct timespec start, now;
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  while (left) {
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    struct pollfd p = {fd, POLLIN, 0};
+    int wait = 10000 - (int)((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000);
+    if (wait <= 0 || poll(&p, 1, wait) <= 0) FAIL("%d of %d files had the events 0x%x", all - left, all, want);
+    _Alignas(struct inotify_event) char buf[4096];
+    ssize_t n = read(fd, buf, sizeof buf);
+    if (n <= 0) FAIL("read answered %zd, errno %d", n, errno);
+    for (char *at = buf; at < buf + n; at += sizeof(struct inotify_event) + ((struct inotify_event *)at)->len) {
+      struct inotify_event *e = (struct inotify_event *)at;
+      int i = e->len ? atoi(e->name + 1) : -1;
+      if (i < first || i >= end || i % each || !(e->mask & want)) FAIL("an event 0x%x for '%s', not 0x%x", e->mask, e->len ? e->name : "", want);
+      if (e->wd != (e->mask & IN_MOVED_TO ? 2 : 1)) FAIL("0x%x for '%s' is from watch %d", e->mask, e->name, e->wd);
+      if (e->mask & IN_MOVED_FROM) cookies[i] = e->cookie;
+      if ((e->mask & IN_MOVED_TO) && (!e->cookie || e->cookie != cookies[i])) FAIL("'%s' came with cookie %u and went with %u", e->name, e->cookie, cookies[i]);
+      if ((seen[i] & want) != want && ((seen[i] |= e->mask) & want) == want) left--;
+    }
+  }
+  return expect(fd, "", 100);
+}
+
+// A folder of more files than the Mac's inotify has descriptors for (bionic_inotify.c, MAX_FILES): all are told of alike.
+static const char *crowd(int fd, const char *dir) {
+  DO(mkdir(A("w"), 0700));
+  DO(mkdir(A("o"), 0700));
+  char name[32], to[32];
+#define EVERY(first, end, each, call) for (int i = first; i < end; i += each) { snprintf(name, sizeof name, "w/f%d", i); snprintf(to, sizeof to, "o/f%d", i); DO(call); }
+  EVERY(0, CROWD, 1, put(A(name), O_CREAT, "x"))
+  if (inotify_add_watch(fd, A("w"), ALL) != 1 || inotify_add_watch(fd, A("o"), ALL) != 2) FAIL("add_watch: errno %d", errno);
+  EVERY(0, CROWD, EACH, put(A(name), O_APPEND, "y"))
+  TRY(gather(fd, 0, CROWD, IN_MODIFY | IN_CLOSE_WRITE));
+  EVERY(0, CROWD, EACH, chmod(A(name), 0640))
+  TRY(gather(fd, 0, CROWD, IN_ATTRIB));
+  EVERY(0, CROWD, EACH, rename(A(name), B(to)))
+  TRY(gather(fd, 0, CROWD, IN_MOVED_FROM | IN_MOVED_TO));
+  EVERY(CROWD, CROWD + NEW, 1, put(A(name), O_CREAT, "x"))
+  TRY(gather(fd, CROWD, CROWD + NEW, IN_CREATE | IN_MODIFY | IN_CLOSE_WRITE));
+  EVERY(CROWD, CROWD + NEW, 1, unlink(A(name)))
+  return gather(fd, CROWD, CROWD + NEW, IN_DELETE);
+}
+
 // More than the queue holds (on Linux 16,384 unless it is set otherwise) while nobody reads: the last event says some are lost, and later ones come again.
 static const char *overflow(int fd, const char *dir) {
   if (inotify_add_watch(fd, dir, IN_CREATE) != 1) FAIL("add_watch: errno %d", errno);
@@ -349,7 +400,7 @@ static const char *overflow(int fd, const char *dir) {
 }
 
 static const struct { const char *name; const char *(*run)(int, const char *); } checks[] = {
-    {"files", files}, {"watches", watches}, {"descriptor", descriptor}, {"many", many}, {"truncated", truncated}, {"moves", moves}, {"overflow", overflow}};
+    {"files", files}, {"watches", watches}, {"descriptor", descriptor}, {"many", many}, {"truncated", truncated}, {"moves", moves}, {"crowd", crowd}, {"overflow", overflow}};
 
 static const char *check(const char *name, const char *dir) {
   for (size_t i = 0; i < sizeof checks / sizeof checks[0]; i++) {
@@ -384,5 +435,25 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_InotifyFixture_check(JNIEnv
   (*env)->ReleaseStringUTFChars(env, name, n);
   (*env)->ReleaseStringUTFChars(env, dir, d);
   return r;
+}
+
+// For FileObserverTest: the thread that calls this, and signals to it that interrupt what it waits in (EINTR), as their
+// handler does not ask for the call to go on (SA_RESTART): the one here, or with [jvms] the JVM's own, as apksim runs no
+// handler of an app's. How many were handled, or with [jvms] sent.
+JNIEXPORT jlong JNICALL Java_dev_apksim_composeapp_InotifyFixture_thread(JNIEnv *env, jobject self) {
+  (void)env, (void)self;
+  return (jlong)pthread_self();
+}
+static volatile sig_atomic_t taken;
+static void take(int s) { (void)s, taken++; }
+JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_InotifyFixture_interrupt(JNIEnv *env, jobject self, jlong thread, jint signal, jboolean jvms) {
+  (void)env, (void)self;
+  struct sigaction sa = {.sa_handler = take}, old;
+  int sent = 0;
+  taken = 0;
+  if (!jvms && sigaction(signal, &sa, &old)) return -1;
+  for (; sent < 5 && !pthread_kill((pthread_t)thread, signal); sent++) usleep(20000);
+  if (!jvms) sigaction(signal, &old, NULL);
+  return jvms ? sent : taken;
 }
 #endif

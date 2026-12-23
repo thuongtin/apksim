@@ -1,6 +1,7 @@
 package dev.apksim.composeapp
 
 import android.os.FileObserver
+import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,6 +12,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -123,7 +125,42 @@ class FileObserverTest {
     assertEquals("CREATE b", other.next())
     w.stopWatching()
     File(folders[0], "c").createNewFile()
-    assertNull(w.events.poll(200, TimeUnit.MILLISECONDS))
+    // The kernel's word that the watch has ended (IN_IGNORED) may come still: the framework ends it before it forgets its observer.
+    assertNull(generateSequence { w.events.poll(200, TimeUnit.MILLISECONDS) }.find { it != "0x8000 null" })
+  }
+
+  // More files than the Mac's inotify keeps a descriptor each for.
+  @Test fun aLargeFoldersFilesAreAllToldOf() {
+    val files = List(5000) { File(dir, "f$it").apply { writeText("one") } }
+    val w = watch(FileObserver.MODIFY or FileObserver.CLOSE_WRITE)
+    val written = files.filterIndexed { i, _ -> i % 100 == 0 }.onEach { it.appendText("two") }
+    val missing = written.flatMap { listOf("MODIFY ${it.name}", "CLOSE_WRITE ${it.name}") }.toMutableSet()
+    while (missing.isNotEmpty()) missing -= w.next() ?: break
+    assertEquals(emptySet<String>(), missing)
+  }
+
+  // A read that a signal ends (EINTR) is not the end of the thread all observers are called on. apksim runs no handler of
+  // an app's, so there it is the signal the JVM wakes its own threads with: SIGIO on a Mac.
+  @Test fun aSignalEndsNothing() {
+    val host = System.getProperties()
+    val apksim = host.stringPropertyNames().any { it.startsWith("apksim.") }
+    assumeTrue("the JVM's signal on Linux is none of Android's", !apksim || host.getProperty("os.name").orEmpty().startsWith("Mac"))
+    val threads = LinkedBlockingQueue<Long>()
+    val w = object : FileObserver(dir, CREATE) {
+      override fun onEvent(event: Int, path: String?) {
+        if (event == CREATE) threads.add(InotifyFixture.thread())
+      }
+    }
+    w.startWatching()
+    try {
+      File(dir, "a").createNewFile()
+      val thread = threads.poll(10, TimeUnit.SECONDS)!!
+      assertTrue(InotifyFixture.interrupt(thread, if (apksim) OsConstants.SIGIO else OsConstants.SIGALRM, apksim) > 0)
+      File(dir, "b").createNewFile()
+      assertEquals(thread, threads.poll(10, TimeUnit.SECONDS))
+    } finally {
+      w.stopWatching()
+    }
   }
 
   @Test fun anExceptionInOnEventEndsNothing() {

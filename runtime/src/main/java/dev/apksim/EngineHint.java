@@ -56,6 +56,13 @@ final class EngineHint {
     return System.getProperty("os.name", "").startsWith("Mac") || "amd64".equals(System.getProperty("os.arch"));
   }
 
+  /** Whether a library that did not load, or a native method without one, is in a failure's cause chain. */
+  static boolean overLibrary(Throwable t) {
+    int depth = 0;
+    for (Throwable x = t; x != null && depth++ < 20; x = x.getCause()) if (x instanceof UnsatisfiedLinkError) return true;
+    return false;
+  }
+
   /** Whether a failure is of a kind another engine would not have: in its cause chain, as frameworks wrap them. */
   static boolean enginesOwn(Throwable t) {
     int depth = 0;

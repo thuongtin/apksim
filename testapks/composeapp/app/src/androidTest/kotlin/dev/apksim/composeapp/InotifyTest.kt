@@ -44,5 +44,8 @@ class InotifyTest {
   // A log's rotation, and a move into a folder that has just changed.
   @Test fun quickRenamesAreToldAsTheyWere() = check("moves")
 
+  // Five thousand: more than the Mac's keeps a descriptor each for.
+  @Test fun aLargeFoldersFilesAreAllToldOf() = check("crowd")
+
   @Test fun aFullQueueSaysThatEventsAreLost() = check("overflow")
 }
