@@ -7,7 +7,7 @@
 # About ten seconds. Usage: scripts/check-train-status.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-T="$(cd "$(mktemp -d)" && pwd -P)"
+T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 FIRST=""; TRAINER=""; OUT="$T/out"
 trap '[[ -z "$FIRST" ]] || kill "$FIRST" 2>/dev/null || true; [[ -z "$TRAINER" ]] || kill -KILL -- "-$TRAINER" 2>/dev/null || true; chmod -R u+w "$T"; rm -rf "$T"' EXIT
 fails=0

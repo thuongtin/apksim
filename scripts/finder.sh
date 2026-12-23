@@ -17,7 +17,8 @@ case "$CMD" in
     [[ "$LAUNCHER" == /* ]] || LAUNCHER="$PWD/$LAUNCHER"
     mkdir -p "$(dirname "$APP")"; rm -rf "$APP"
     # One launch per file; the path is quoted by AppleScript, so spaces and quotes survive.
-    SCRIPT="$(mktemp -d)/open.applescript"
+    STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+    SCRIPT="$STAGE/open.applescript"
     cat > "$SCRIPT" <<AS
 on open theFiles
 	repeat with f in theFiles
@@ -28,7 +29,7 @@ on run
 	display dialog "Open an .apk with this app: drop it on the icon, or choose Open With in Finder." buttons {"OK"} default button 1
 end run
 AS
-    osacompile -o "$APP" "$SCRIPT"; rm -rf "$(dirname "$SCRIPT")"
+    osacompile -o "$APP" "$SCRIPT"
     P="$APP/Contents/Info.plist"; PB=/usr/libexec/PlistBuddy
     "$PB" -c "Delete :CFBundleDocumentTypes" "$P" 2>/dev/null || true
     "$PB" -c "Add :CFBundleDocumentTypes array" -c "Add :CFBundleDocumentTypes:0 dict" \

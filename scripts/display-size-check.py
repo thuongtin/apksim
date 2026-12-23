@@ -14,16 +14,16 @@ Usage: scripts/display-size-check.py APK [--window] [--port 7464]
        scripts/display-size-check.py APK --docker IMAGE --out DIR   (headless, in the Linux image; DIR is mounted at /work)
 """
 import argparse
-import atexit
 import os
 import re
 import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
+
+import check_folder
 
 ROOT = Path(__file__).resolve().parent.parent
 # Name or WxH[@density], and its size in pixels: given ones, whole ones, and dp sizes that do not come out whole.
@@ -65,10 +65,8 @@ def main():
         sys.exit("--docker needs --out DIR")
     if a.docker and a.window:
         sys.exit("--window is the Mac window: not with --docker")
-    work = Path(a.out).resolve() if a.out else Path(tempfile.mkdtemp(prefix="display-size-"))
+    work = Path(a.out).resolve() if a.out else Path(check_folder.make("display-size-", inputs=["app.apk"]))
     work.mkdir(parents=True, exist_ok=True)
-    if not a.out:
-        atexit.register(shutil.rmtree, work, ignore_errors=True)
     shutil.copy(a.apk, work / "app.apk")
     inside = Path("/work") if a.docker else work
     name = f"apksim-display-check-{os.getpid()}"
@@ -172,4 +170,4 @@ try:
     main()
 finally:
     print("\nFAILED: " + ", ".join(failures) if failures else "\nall passed")
-sys.exit(1 if failures else 0)
+check_folder.leave(1 if failures else 0)

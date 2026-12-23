@@ -47,7 +47,7 @@ up() {  # up PORT: waits for its app's first activity
 slot_of() { ctl "$1" stats | sed -n 's/.* data=\([^ ]*\).*/\1/p' | sed 's|.*/||'; }
 
 for port in "$PORT_A" "$PORT_B"; do
-  [[ -z "$(ctl "$port" ping 2>/dev/null)" ]] || { echo "port $port already has an instance on it: set DATASLOTCHECK_PORT" >&2; trap - EXIT; exit 1; }
+  [[ -z "$(ctl "$port" ping 2>/dev/null)" ]] || { echo "port $port already has an instance on it: set DATASLOTCHECK_PORT" >&2; rm -rf "$OUT"; trap - EXIT; exit 1; }
 done
 
 long="$(printf 'a%.0s' $(seq 1 41))" stopped=1

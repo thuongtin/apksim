@@ -6,6 +6,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT  # the JVM's temporary files: the check leaves them
+source "$ROOT/scripts/java-check.sh"
 CP="$ROOT/work/apksim.jar:$(ls "$ROOT"/work/runtime/lib/*.jar | tr '\n' ':')"
-"$JDK/bin/java" -Djava.io.tmpdir="$T" -cp "$CP" dev.apksim.JourneyCheck
+java_check -cp "$CP" dev.apksim.JourneyCheck

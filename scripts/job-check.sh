@@ -13,10 +13,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APK="${1:-$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk}"
 PORT="${PORT:-7431}"
+if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then echo "job-check: port $PORT is in use (PORT=...)" >&2; exit 2; fi
 LOG="$(mktemp)"
 drive() { python3 "$ROOT/scripts/drive.py" "$PORT" "$@"; }
 trap 'drive quit >/dev/null 2>&1 || true; wait; rm -f "$LOG"' EXIT
-if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then echo "job-check: port $PORT is in use (PORT=...)" >&2; trap - EXIT; exit 2; fi
 "$ROOT/apksim" --headless --control "$PORT" "$APK" > "$LOG" 2>&1 &
 APP=$!
 alive() { kill -0 "$APP" 2>/dev/null || { echo "FAIL: the app ended"; grep -A3 -E "FATAL|exit [0-9]" "$LOG" | head -8; exit 1; }; }

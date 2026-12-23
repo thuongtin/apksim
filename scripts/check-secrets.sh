@@ -4,8 +4,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
-"$JDK/bin/java" -cp "$ROOT/work/apksim.jar" dev.apksim.SecretsCheck
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+source "$ROOT/scripts/java-check.sh"
+java_check -cp "$ROOT/work/apksim.jar" dev.apksim.SecretsCheck
 mkdir -p "$T/state/secrets"
 run() { APKSIM_SECRETS_KEY_FILE="$T/key" "$JDK/bin/java" -Dapksim.state="$T/state" -Dapksim.secrets.dir="$T/dir" -cp "$ROOT/work/apksim.jar" dev.apksim.Secrets "$@" 2>&1 || true; }
 fails=0

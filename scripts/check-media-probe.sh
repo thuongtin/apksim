@@ -4,5 +4,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
+source "$ROOT/scripts/java-check.sh"
 CP="$ROOT/work/apksim.jar:$(ls "$ROOT"/work/runtime/lib/*.jar | tr "\n" ":")"
-exec "$JDK/bin/java" -cp "$CP" dev.apksim.video.MediaProbeCheck
+java_check -cp "$CP" dev.apksim.video.MediaProbeCheck

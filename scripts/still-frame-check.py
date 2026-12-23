@@ -10,15 +10,15 @@ Prints the stills' encode time and size per screen.
 --shots: where the instance writes `shot` files and where this script reads them (a container's /work and the host
 folder mounted there); by default this machine's temporary folder for both. Standard library only (PNG decoded with
 zlib), so it runs where serve-check.py does."""
-import argparse, atexit, math, os, shutil, socket, struct, sys, tempfile, threading, time, zlib
+import argparse, math, os, socket, struct, sys, threading, time, zlib
+
+import check_folder
 
 ap = argparse.ArgumentParser()
 ap.add_argument("port", type=int)
 ap.add_argument("--shots", nargs=2, metavar=("INSTANCE_DIR", "LOCAL_DIR"))
 a = ap.parse_args()
-remote_dir, local_dir = a.shots if a.shots else (tempfile.mkdtemp(prefix="still-check-"),) * 2
-if not a.shots:
-    atexit.register(shutil.rmtree, local_dir, ignore_errors=True)
+remote_dir, local_dir = a.shots if a.shots else (check_folder.make("still-check-"),) * 2
 fails = 0
 
 
@@ -119,7 +119,7 @@ still = Stream("stream 80 h264 4000 still")
 plain = Stream("stream 80 h264 4000")
 if still.answer != "ok stream h264":
     print(f"skipped: no H.264 encoder here ({still.answer})")
-    sys.exit(0)
+    check_folder.leave(0)
 
 
 def wait_still(n0, seconds=4.0):
@@ -195,4 +195,4 @@ still.close()
 plain.close()
 for name, ms, size, vid in results:
     print(f"RESULT-STILL {name} encodeMs={ms:.1f} bytes={size} h264Bytes={vid}")
-sys.exit(1 if fails else 0)
+check_folder.leave(1 if fails else 0)

@@ -3,7 +3,7 @@
 # that an app's sandbox cannot write the pin or the releases. No network, no JDK.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-T="$(cd "$(mktemp -d)" && pwd -P)"
+T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home"
 unset APKSIM_HOME APKSIM_NO_PIN APKSIM_DOWNLOAD_URL

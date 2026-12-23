@@ -6,4 +6,5 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
-exec "$JDK/bin/java" -Dapksim.launcher="$ROOT/apksim" -cp "$ROOT/work/apksim.jar" dev.apksim.serve.CrashCheck
+source "$ROOT/scripts/java-check.sh"
+java_check -Dapksim.launcher="$ROOT/apksim" -cp "$ROOT/work/apksim.jar" dev.apksim.serve.CrashCheck

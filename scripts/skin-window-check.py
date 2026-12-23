@@ -15,8 +15,10 @@ check that the screen's corners land at the app's corners, the floating button c
 Usage: scripts/skin-window-check.py APK [--window] [--port 7463]
        scripts/skin-window-check.py APK --docker IMAGE --out DIR   (headless, in the Linux image; DIR is mounted at /work)
 """
-import argparse, atexit, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
+import argparse, json, os, re, shutil, socket, struct, subprocess, sys, threading, time, zlib
 from pathlib import Path
+
+import check_folder
 
 ROOT = Path(__file__).resolve().parent.parent
 FW, FH = 560, 1100                          # the frame image
@@ -143,10 +145,8 @@ def main():
         sys.exit("--docker needs --out DIR")
     if a.docker and a.window:
         sys.exit("--window is the Mac window: not with --docker")
-    work = Path(a.out).resolve() if a.out else Path(tempfile.mkdtemp(prefix="skin-window-"))
+    work = Path(a.out).resolve() if a.out else Path(check_folder.make("skin-window-", inputs=["app.apk"]))
     work.mkdir(parents=True, exist_ok=True)
-    if not a.out:
-        atexit.register(shutil.rmtree, work, ignore_errors=True)
     store = work / "skins"
     shutil.rmtree(store, ignore_errors=True)
     write_skin(store)
@@ -440,4 +440,4 @@ try:
     main()
 finally:
     print("\nFAILED: " + ", ".join(failures) if failures else "\nall passed")
-sys.exit(1 if failures else 0)
+check_folder.leave(1 if failures else 0)

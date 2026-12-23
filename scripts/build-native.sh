@@ -49,14 +49,13 @@ cc clang -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework 
   -framework CoreText -framework CoreImage -framework UniformTypeIdentifiers -lbsm -o "$ROOT/work/runtime/apksim-shell.new" "$ROOT/native/shell.m" "$ROOT/native/surfaceclient.m"
 # An instance's own browser (docs/internals/browser.md). It runs outside the app's sandbox: the hardened runtime's
 # signature makes the loader ignore the app's DYLD_INSERT_LIBRARIES. The engine's names come from the pins.
-BROWSER_H="$(mktemp -d)"
+BROWSER_H="$(mktemp -d)"; trap 'rm -rf "$BROWSER_H"' EXIT
 awk -F'\t' '!/^#/ { n = toupper($1); printf "#define ENGINE_%s_DIR \"%s-%s\"\n#define ENGINE_%s_EXE \"%s\"\n", n, $1, $2, n, $7 }' \
   "$ROOT/scripts/browser-engine.tsv" > "$BROWSER_H/browser_engine.h"
 cc clang -O2 -fobjc-arc -Wall -I"$BROWSER_H" -framework AppKit -o "$ROOT/work/runtime/apksim-browser.new" "$ROOT/native/browser.m"
 failed=""
 for p in "${pids[@]}"; do wait "$p" || failed=1; done
 [[ -z "$failed" ]] || { echo "build-native.sh: a library did not compile (above)" >&2; exit 1; }
-rm -rf "$BROWSER_H"
 codesign -f -s - -o runtime -i dev.apksim.browser "$ROOT/work/runtime/apksim-browser.new" 2>/dev/null
 mv -f "$ROOT/work/runtime/apksim-browser.new" "$ROOT/work/runtime/apksim-browser"
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"

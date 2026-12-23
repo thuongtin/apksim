@@ -15,10 +15,11 @@ run() {  # APK LOG: taps Notify on the Settings tab, leaves the instance's stder
   wait "$pid" 2>/dev/null || true
 }
 T="$(mktemp -d)"
+# The instances' logs are kept when the check fails, and named.
+trap 'rc=$?; if [[ $rc == 0 ]]; then rm -rf "$T"; else echo "instance logs: $T" >&2; fi' EXIT
 run "$1" "$T/default.log"
 run "$2" "$T/t28.log"
 grep -q "notification not shown, POST_NOTIFICATIONS is not granted" "$T/default.log" || { echo "FAIL: the target-36 app's notification was shown without the permission"; exit 1; }
 grep -q "^\[apksim\] notification: Trip reminder" "$T/t28.log" || { echo "FAIL: the target-28 app's notification was not shown"; exit 1; }
 grep -q "not shown" "$T/t28.log" && { echo "FAIL: the target-28 app's notification was held back"; exit 1; }
 echo "target-gate-check: ok (target 36 held back, target 28 shown)"
-rm -rf "$T"

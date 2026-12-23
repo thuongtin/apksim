@@ -45,7 +45,7 @@ if [[ "${1:-}" == --parse-check ]]; then
 fi
 
 APK="${1:-$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk}"
-OUT="${2:-}"; [[ -n "$OUT" ]] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/multiapp-check.XXXXXX")"
+OUT="${2:-}"; [[ -n "$OUT" ]] || OUT="$(mktemp -d "${TMPDIR:-/tmp}/multiapp-check.XXXXXX")"  # temp: stays, the last line names it
 OUT="$(mkdir -p "$OUT" && cd "$OUT" && pwd)"
 [[ "$(uname)" == Darwin ]] || { echo "multiapp-check: Mac only" >&2; exit 2; }
 [[ -x "$ROOT/work/runtime/apksim-shell" ]] || { echo "multiapp-check: run scripts/build-native.sh" >&2; exit 2; }
@@ -62,6 +62,7 @@ fail() {
   echo "== shell log" >&2; tail -20 "$LOG" >&2
   dir="$(sed -n 's/.*shell logs in //p' "$LOG" | head -1)"
   for f in "$dir"/*.log; do [[ -f "$f" ]] && { echo "== $f" >&2; tail -15 "$f" >&2; }; done
+  echo "multiapp-check: logs and screenshots in $OUT" >&2
   exit 1
 }
 cleanup() {

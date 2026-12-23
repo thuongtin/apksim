@@ -29,6 +29,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -103,8 +104,9 @@ def java_check(jar):
     if jdk.returncode or not jdk.stdout:
         sys.exit("class-cache-key-check: no JDK: " + jdk.stderr.strip())
     cp = os.pathsep.join([jar] + sorted(glob.glob(os.path.join(ROOT, "work", "runtime", "lib", "*.jar"))))
-    r = subprocess.run([os.path.join(jdk.stdout, "bin", "java"), "-cp", cp, "dev.apksim.ClassCacheKeyCheck"],
-                       capture_output=True, text=True, timeout=600)
+    with tempfile.TemporaryDirectory(prefix="class-cache-key-") as tmp:
+        r = subprocess.run([os.path.join(jdk.stdout, "bin", "java"), f"-Djava.io.tmpdir={tmp}", "-cp", cp,
+                            "dev.apksim.ClassCacheKeyCheck"], capture_output=True, text=True, timeout=600)
     lines = r.stdout.splitlines()
     if r.returncode or not lines or not lines[0].startswith("ok "):
         print("class-cache-key-check: " + (r.stdout + r.stderr).strip())

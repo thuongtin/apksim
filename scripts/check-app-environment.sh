@@ -8,7 +8,7 @@
 # Every variable here is a stand-in: nothing of the caller's environment is printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-T="$(cd "$(mktemp -d)" && pwd -P)"
+T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 fails=0
 ok() { echo "ok   $1"; }

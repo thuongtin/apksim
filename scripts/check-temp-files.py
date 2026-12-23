@@ -2,48 +2,157 @@
 """No check leaves its temporary files behind.
 
 Usage: check-temp-files.py [--self-test]
-Reads the sources; runs nothing. A check that ends with System.exit or sys.exit runs no `finally` it has not reached,
-and nobody notices one folder more in $TMPDIR: one Mac had 3,400 entries of them after two days of CI's quick checks.
-1. A dev.apksim *Check class that makes a temporary file (Files.createTemp...) removes it itself, or each script that
-   starts it gives it a folder of the script's own (-Djava.io.tmpdir=, removed by an EXIT trap). $TMPDIR would not do:
-   a Mac's JVM does not read it.
-2. A Python script that asks for a temporary file it has to remove itself (mkdtemp, mkstemp, delete=False) removes it, or
-   says on that line what becomes of it: `# temp: REASON`.
-Exits 1 with a line for each that does neither.
+Reads the sources of scripts/*.sh and scripts/*.py; runs nothing. Nobody notices one folder more in $TMPDIR: one Mac had
+3,400 entries of them after two days of CI's quick checks. `# temp: REASON` on the line that makes a file says what
+becomes of it instead, for rules 2 and 3.
+1. Java. A dev.apksim *Check class that makes a temporary file (Files.createTemp...) is only started with a temporary
+   folder of the script's own, whether or not the class removes its files: one that fails ends with System.exit, which
+   runs no `finally`. That is `java_check` (scripts/java-check.sh), or -Djava.io.tmpdir="$DIR" with a DIR rule 2 holds
+   for. $TMPDIR would not do: a Mac's JVM does not read it.
+2. Shell. What mktemp gives is put in a variable of its own, and an EXIT trap removes that variable, itself or through a
+   function it calls. A later EXIT trap replaces the first, so it has to remove it too (`trap - EXIT` comes right after
+   an `rm` of it), and no `exec COMMAND` follows, because a script that became another program runs no trap.
+   `cd "$(mktemp -d)"` is refused: when mktemp fails, `cd ""` succeeds, and what the trap removes is the current folder.
+3. Python. What mkdtemp, mkstemp, mktemp or delete=False gives is removed by some line of the script, or the folder is
+   check_folder.py's, which goes when the check passed and is named when it did not.
+
+What it does not see. It matches lines, and follows no control flow:
+- a Python script that removes its file on one way out only (a plain rmtree at the end that a failure does not reach);
+  one with `tempfile.tempdir =` is not read any further, and neither is one that runs a class by a name it puts together;
+- a shell trap in the wrong subshell, one set only on some way through, a variable given another value before the trap
+  runs, or one of the same name in two functions; what a here document or a quoted `bash -c` text does;
+- files made at a name the script chose itself (> /tmp/x), by a program it runs, or by a class not named *Check;
+- a kill -9, which nothing cleans up after; and scripts in other folders (scripts/hooks, testapks, docker, .github).
+Exits 1 with a line for each that breaks a rule.
 """
 import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JAVA_TEMP = re.compile(r"(?:(\w+)\s*=\s*)?\b(?:Files|File)\.createTemp\w+\(")
-PY_TEMP = re.compile(r"\b(?:mkdtemp|mkstemp)\(|delete=False")
+JAVA_TEMP = re.compile(r"\b(?:Files|File)\.createTemp\w+\(")
+PY_TEMP = re.compile(r"\b(?:mkdtemp|mkstemp|tempfile\.mktemp)\(|delete\s*=\s*False")
 PY_NAMES = re.compile(r"\s*(?:with\b.*\bas\s+(\w+):|([\w.]+(?:\s*,\s*[\w.]+)*)\s*=[^=])")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*\\?(['\"]?)([A-Za-z_]\w*)\2")
+TRAP = re.compile(r"\btrap\s+(?:--\s+)?('[^']*'|\"(?:\\.|[^\"\\])*\"|[\w-]+)((?:\s+(?:EXIT|0|INT|TERM|HUP|QUIT))+)")
+EXEC = re.compile(r"(?:^|[;&|{]|\b(?:then|do|else)\b)\s*exec\s+(?![\d{<>&])")
+WHY = "one that is to stay says so on this line, `# temp: REASON`"
 
 
-def java_leaves(text):
-    """The lines of a class that make a temporary file no line of it removes."""
-    left = []
-    for m in JAVA_TEMP.finditer(text):
-        var = m.group(1)
-        if not var or not re.search(r"(?:\w*[dD]elete\w*|\bwalk)\(\s*%s\s*\)|\b%s\.delete" % (var, var), text):
-            left.append(text.count("\n", 0, m.start()) + 1)
-    return left
+def commands(text):
+    """(line, command) of a shell script, with no comments and no here documents, and a continued command in one."""
+    out, end, joined = [], None, None
+    for n, line in enumerate(text.split("\n"), 1):
+        if end:
+            if (line.lstrip("\t") if end[0] else line) == end[1]:
+                end = None
+            continue
+        if joined is None and line.lstrip().startswith("#"):
+            continue
+        first, line = (n, line) if joined is None else (joined[0], joined[1] + " " + line)
+        joined = (first, line[:-1]) if line.endswith("\\") else None
+        if joined:
+            continue
+        out.append((first, line))
+        m = HEREDOC.search(line)
+        end = m and (m.group(1), m.group(3))
+    return out + ([joined] if joined else [])
 
 
-def runs_without_folder(text, cls):
-    """The lines of a shell script that start `cls` with no temporary folder of the script's own."""
-    text = "\n".join("" if line.lstrip().startswith("#") else line for line in text.split("\n"))
-    text = re.sub(r"\\\n", lambda m: "\\\0", text)  # one command, one line
-    bad, line = [], 1
-    for command in text.split("\n"):
-        if re.search(r"/java\b.*\s%s(?![\w.])" % re.escape(cls), command) and not (
-                "-Djava.io.tmpdir=" in command and re.search(r"trap .*EXIT", text)):
-            bad.append(line)
-        line += 1 + command.count("\0")
+def functions(cmds):
+    """The text of each function of a shell script: one line, or up to the brace in its first line's column."""
+    found = {}
+    for i, (_, line) in enumerate(cmds):
+        m = re.match(r"(\s*)([\w-]+)\s*\(\)\s*[{(]", line)
+        if not m:
+            continue
+        body = [line]
+        if not re.search(r"[})]\s*(?:#.*)?$", line):
+            for _, more in cmds[i + 1:]:
+                body.append(more)
+                if re.match(m.group(1) + r"[})]", more):
+                    break
+        found[m.group(2)] = "\n".join(body)
+    return found
+
+
+def removes(text, var, funcs, depth=3):
+    """Whether shell text removes $var itself (not only something in it), or calls a function that does."""
+    if re.search(r"\brm\s[^;&|\n]*\$(?:%s|\{%s\})(?!\w)(?!\"?/)" % (var, var), text):
+        return True
+    return depth > 0 and any(re.search(r"(?<![\w$-])%s(?![\w-])" % re.escape(name), text) and removes(body, var, funcs, depth - 1)
+                             for name, body in funcs.items())
+
+
+def exit_traps(cmds):
+    """(index, position, text or None for `trap - EXIT`) of each EXIT trap."""
+    return [(i, m.start(), None if m.group(1) == "-" else m.group(1)) for i, (_, line) in enumerate(cmds)
+            for m in TRAP.finditer(line) if re.search(r"\b(?:EXIT|0)\b", m.group(2))]
+
+
+def in_subshell(line, at):
+    """Whether a parenthesis of this line is open there: $(...) and (...) have traps of their own."""
+    depth = 0
+    for c in line[:at]:
+        depth = depth + 1 if c == "(" else max(0, depth - 1) if c == ")" else depth  # a case's `x)` closes nothing
+    return depth > 0
+
+
+def variable_goes(cmds, i, var):
+    """What is wrong with how $var, made in command i, is removed; None when nothing is."""
+    funcs, traps = functions(cmds), exit_traps(cmds)
+    held = any(text and removes(text, var, funcs) for j, _, text in traps if j < i)
+    for j, at, text in (t for t in traps if t[0] >= i):
+        if text is None:
+            just_before = "\n".join(line for _, line in cmds[max(i, j - 2):j]) + "\n" + cmds[j][1][:at]
+            if not removes(TRAP.sub("", just_before), var, {}):
+                return f"line {cmds[j][0]} takes the EXIT trap away before ${var} is removed"
+        elif removes(text, var, funcs):
+            held = True
+        elif held:
+            return f"the EXIT trap of line {cmds[j][0]} replaces the one that removes ${var}"
+    if not held:
+        return f"no EXIT trap removes ${var}"
+    for n, line in cmds[i:]:
+        if any(not in_subshell(line, m.end()) for m in EXEC.finditer(line)):
+            return f"line {n} execs another program, so the EXIT trap that removes ${var} never runs"
+    return None
+
+
+def shell_leaves(text):
+    """(line, what is wrong) for each mktemp of a shell script that breaks rule 2."""
+    cmds, bad = commands(text), []
+    for i, (n, line) in enumerate(cmds):
+        if not re.search(r"(?:\$\(|`)\s*(?:command\s+)?mktemp\b", line) and not re.match(r"\s*mktemp\b", line) or "# temp: " in line:
+            continue
+        if re.search(r"\bcd\s[^;&|]*(?:\$\(|`)\s*mktemp\b", line):
+            bad.append((n, "cd into what mktemp gives: when it fails, this is the current folder. Two steps: T=\"$(mktemp -d)\"; cd \"$T\""))
+            continue
+        names = re.findall(r"\b(\w+)=\"?(?:\$\{\w+:-)?(?:\$\(|`)\s*(?:command\s+)?mktemp\b(?![^()]*\)/)", line)
+        if not names:
+            bad.append((n, "a temporary file in no variable of its own: nothing can remove it"))
+        bad += [(n, wrong) for wrong in (variable_goes(cmds, i, var) for var in names) if wrong]
+    return bad
+
+
+def shell_runs(text, cls):
+    """(line, what is wrong) for each time a shell script starts `cls` with no temporary folder of its own."""
+    cmds, bad = commands(text), []
+    for n, line in cmds:
+        if not re.search(r"\s%s(?![\w.])" % re.escape(cls), line):
+            continue
+        if re.search(r"\bjava_check\s", line):
+            if not re.search(r"(?m)^\s*(?:\.|source)\s.*\bjava-check\.sh\b", text):
+                bad.append((n, "java_check without scripts/java-check.sh"))
+        elif re.search(r"/java\b|\bjava\s", line):
+            m = re.search(r"-Djava\.io\.tmpdir=\"?\$\{?(\w+)", line)
+            made = m and next((i for i, (_, c) in enumerate(cmds) if re.search(r"\b%s=.*\bmktemp\b" % m.group(1), c)), None)
+            wrong = variable_goes(cmds, made, m.group(1)) if made is not None else "no temporary folder of the script's own"
+            if wrong:
+                bad.append((n, wrong))
     return bad
 
 
 def python_leaves(text):
-    """The lines of a script that make a temporary file no line of it removes, nor says why it stays."""
+    """(line, what is wrong) for each temporary file of a Python script that no line of it removes."""
     if "tempfile.tempdir = " in text:  # every one is in a folder that goes
         return []
     left = []
@@ -54,27 +163,60 @@ def python_leaves(text):
         name = m and "(?:%s)" % "|".join(re.escape(n.strip()) for n in (m.group(1) or m.group(2)).split(","))
         if not name or not re.search(r"\b(?:rmtree|rmdir|unlink|remove|replace|rename)\W+(?:\w+\W+)?%s\b|\b%s(?:\.name\))?\.(?:unlink|replace|rename)\("
                                      % (name, name), text):
-            left.append(i)
+            left.append((i, "a temporary file nothing removes"))
     return left
 
 
 def self_test():
-    java = 'Path dir = Files.createTempDirectory("x");\n%s\n'
-    assert java_leaves(java % "System.exit(0);") == [1]
-    assert java_leaves(java % 'Files.delete(dir.resolve("a"));') == [1]
-    assert java_leaves(java % "deleteTree(dir);") == [] and java_leaves(java % "try (var w = Files.walk(dir)) {") == []
-    assert java_leaves('File f = File.createTempFile("x", ".wav");\nf.deleteOnExit();') == []
-    assert java_leaves('new Journey(Files.createTempFile("x", ".json"));') == [1]
+    def lines(found):
+        return [n for n, _ in found]
     trap = "trap 'rm -rf \"$T\"' EXIT\n"
-    assert runs_without_folder(trap + '"$JDK/bin/java" -cp a.jar dev.apksim.XCheck\n', "dev.apksim.XCheck") == [2]
-    assert runs_without_folder(trap + 'java \\\n  -cp a.jar x\n"$JDK/bin/java" \\\n  dev.apksim.XCheck "$1"', "dev.apksim.XCheck") == [4]
-    assert runs_without_folder('"$JDK/bin/java" -Djava.io.tmpdir="$T" dev.apksim.XCheck', "dev.apksim.XCheck") == [1]
-    assert runs_without_folder(trap + '"$JDK/bin/java" -Djava.io.tmpdir="$T" \\\n  dev.apksim.XCheck', "dev.apksim.XCheck") == []
-    assert runs_without_folder("# java dev.apksim.XCheck\njava dev.apksim.XCheckTwo", "dev.apksim.XCheck") == []
-    assert python_leaves("a = 1\nd = tempfile.mkdtemp()\n") == [2]
+    good = 'T="$(mktemp -d)"; ' + trap
+    cls = "dev.apksim.XCheck"
+    # Shell: the ways a folder was, or would have been, left.
+    assert shell_leaves(good) == [] and shell_leaves('T="$(mktemp -d)"\necho a\n' + trap) == []
+    assert lines(shell_leaves('a=1\nT="$(mktemp -d)"\n')) == [2]                                   # no trap
+    assert lines(shell_leaves('T="$(mktemp -d)"\necho\nrm -rf "$T"\n')) == [1]                     # only when it passes
+    assert "replaces" in shell_leaves(good + "trap 'kill $P' EXIT\n")[0][1]
+    assert shell_leaves(good + "trap 'kill $P; rm -rf \"$T\"' EXIT\n") == []
+    assert "no EXIT trap removes $T" == shell_leaves('T="$(mktemp -d)"; trap \'rm -rf "$U"\' EXIT\n')[0][1]
+    assert lines(shell_leaves('T="$(mktemp -d)"; trap \'rm -rf "$T/x" "$TWO"\' EXIT\n')) == [1]     # not $T itself
+    assert lines(shell_leaves('T="$(mktemp -d)"; trap \'rm -rf "$T"\' INT TERM\n')) == [1]
+    assert "execs" in shell_leaves(good + '"$A" && exit\nexec "$JDK/bin/java" -cp a.jar x\n')[0][1]
+    assert "execs" in shell_leaves(good + 'if a; then exec b; fi\n')[0][1]
+    assert shell_leaves(good + "exec 3<>/dev/tcp/h/1\nexec 9>&-\n(exec a)\nx) b=$(c; exec a) ;;\nfind . -exec rm {} +\n") == []
+    assert shell_leaves('T="${OUT:-$(mktemp -d)}"\n[[ -n "${OUT:-}" ]] || ' + trap) == []
+    assert shell_leaves("exec_it() { :; }\n" + good) == []
+    assert "takes the EXIT trap away" in shell_leaves(good + "a || { trap - EXIT; exit 2; }\n")[0][1]
+    assert shell_leaves(good + 'a || { rm -rf "$T"; trap - EXIT; exit 2; }\n') == []
+    assert shell_leaves(good + 'rm -rf "$T"\ntrap - EXIT\n') == []
+    assert "current folder" in shell_leaves('T="$(cd "$(mktemp -d)" && pwd -P)"; ' + trap)[0][1]
+    assert shell_leaves('T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"\n' + trap) == []
+    assert "no variable" in shell_leaves('F="$(mktemp -d)/x"; trap \'rm -f "$F"\' EXIT\n')[0][1]
+    assert "no variable" in shell_leaves('a "$(mktemp)"\n')[0][1]
+    assert shell_leaves('cleanup() {\n  kill 1\n  rm -rf "$T"\n}\nT="$(mktemp -d)"\ntrap cleanup EXIT\n') == []
+    assert lines(shell_leaves('cleanup() {\n  kill 1\n}\nT="$(mktemp -d)"\nrm -rf "$T"\ntrap cleanup EXIT\n')) == [4]
+    assert shell_leaves('T=""; trap \'rm -rf "${T}"\' EXIT\nT="$(mktemp -d)"\n') == []
+    assert shell_leaves('T="$(mktemp -d)"  # temp: stays, the last line names it\n# X="$(mktemp)"\n') == []
+    assert shell_leaves("cat > a <<'EOF'\nX=\"$(mktemp)\"\nEOF\n") == [] and lines(shell_leaves('cat <<EOF\nEOF\nX="$(mktemp)"\n')) == [3]
+    # Java.
+    run = '"$JDK/bin/java" -Djava.io.tmpdir="$T" \\\n  dev.apksim.XCheck\n'
+    assert shell_runs(good + run, cls) == []
+    assert lines(shell_runs(good + '"$JDK/bin/java" -cp a.jar dev.apksim.XCheck\n', cls)) == [2]
+    assert lines(shell_runs(good + 'java \\\n  -cp a.jar x\n"$JDK/bin/java" \\\n  dev.apksim.XCheck "$1"', cls)) == [4]
+    assert lines(shell_runs(run, cls)) == [1]                                                       # nobody's $T
+    assert lines(shell_runs(good + '"$JDK/bin/java" -Djava.io.tmpdir=/tmp dev.apksim.XCheck\n', cls)) == [2]
+    assert "execs" in shell_runs(good + "exec " + run, cls)[0][1]
+    assert "no EXIT trap" in shell_runs('U="$(mktemp -d)"\n' + good + run.replace("$T", "$U"), cls)[0][1]
+    assert shell_runs("# java dev.apksim.XCheck\njava dev.apksim.XCheckTwo", cls) == []
+    assert shell_runs('source "$ROOT/scripts/java-check.sh"\njava_check -cp a dev.apksim.XCheck\n', cls) == []
+    assert lines(shell_runs("java_check -cp a dev.apksim.XCheck\n", cls)) == [1]
+    # Python.
+    assert lines(python_leaves("a = 1\nd = tempfile.mkdtemp()\n")) == [2]
     assert python_leaves("d = tempfile.mkdtemp()  # temp: stays, its pictures are to look at\n") == []
-    assert python_leaves("d = tempfile.mkdtemp()\nos.replace(a, b)\n") == [1]
-    assert python_leaves("f(tempfile.mkdtemp())\n") == [1]
+    assert lines(python_leaves("d = tempfile.mkdtemp()\nos.replace(a, b)\n")) == [1]
+    assert lines(python_leaves("f(tempfile.mkdtemp())\n")) == [1]
+    assert lines(python_leaves("p = tempfile.mktemp()\nwith NamedTemporaryFile(delete = False) as f:\n    pass\n")) == [1, 2]
     assert python_leaves("tempfile.tempdir = d.name\nf(tempfile.mkdtemp())\n") == []
     assert python_leaves("fd, path = tempfile.mkstemp()\nos.unlink(path)\n") == []
     assert python_leaves("with tempfile.NamedTemporaryFile(delete=False) as out:\n    pass\nPath(out.name).replace(x)\n") == []
@@ -88,36 +230,42 @@ def main():
     def read(path):
         with open(os.path.join(ROOT, path), encoding="utf-8") as f:
             return f.read()
-    scripts = sorted(os.listdir(os.path.join(ROOT, "scripts")))
-    shell = {n: read(f"scripts/{n}") for n in scripts if n.endswith(".sh")}
-    bad, seen = [], 0
+    names = sorted(os.listdir(os.path.join(ROOT, "scripts")))
+    shell = {n: read(f"scripts/{n}") for n in names if n.endswith(".sh")}
+    python = {n: read(f"scripts/{n}") for n in names if n.endswith(".py") and n != os.path.basename(__file__)}
+    bad, seen = [], {"class": 0, "shell script": 0, "Python script": 0}
     src = os.path.join(ROOT, "runtime/src/main/java")
-    for folder, _, names in sorted(os.walk(src)):
-        for name in sorted(n for n in names if n.endswith("Check.java")):
+    for folder, _, files in sorted(os.walk(src)):
+        for name in sorted(n for n in files if n.endswith("Check.java")):
             path = os.path.relpath(os.path.join(folder, name), ROOT)
-            text = read(path)
-            seen += bool(JAVA_TEMP.search(text))
-            left = java_leaves(text)
-            if not left:
+            if not JAVA_TEMP.search(read(path)):
                 continue
+            seen["class"] += 1
             cls = os.path.relpath(os.path.join(folder, name), src)[:-len(".java")].replace(os.sep, ".")
-            runs = [(n, runs_without_folder(t, cls)) for n, t in shell.items() if re.search(r"\s%s(?![\w.])" % re.escape(cls), t)]
+            word = re.compile(r"(?<![\w.])%s(?![\w.])" % re.escape(cls))
+            runs = [n for n, text in {**shell, **python}.items() if word.search(text)]
             if not runs:
-                bad.append(f"{path}:{left[0]}: makes a temporary file it does not remove, and no script gives it a folder")
-            bad += [f"scripts/{n}:{line}: starts {cls} without -Djava.io.tmpdir= of its own; {name}:{left[0]} leaves a file there"
-                    for n, lines in runs for line in lines]
-    for name in (n for n in scripts if n.endswith(".py") and n != os.path.basename(__file__)):
-        text = read(f"scripts/{name}")
-        seen += bool(PY_TEMP.search(text))
-        bad += [f"scripts/{name}:{line}: a temporary file nothing removes" for line in python_leaves(text)]
+                bad.append(f"{path}: makes temporary files, and no script starts it with a folder for them")
+            bad += [f"scripts/{n}:{line}: starts {cls}, which makes temporary files: {wrong}"
+                    for n in runs if n in shell for line, wrong in shell_runs(shell[n], cls)]
+            bad += [f"scripts/{n}: starts {cls}, which makes temporary files, without -Djava.io.tmpdir="
+                    for n in runs if n in python and "-Djava.io.tmpdir=" not in python[n]]
+    for n, text in shell.items():
+        seen["shell script"] += any("mktemp" in line for _, line in commands(text))
+        bad += [f"scripts/{n}:{line}: {wrong}" + (f"; {WHY}" if "current folder" not in wrong else "") for line, wrong in shell_leaves(text)]
+    for n, text in python.items():
+        seen["Python script"] += bool(PY_TEMP.search(text))
+        bad += [f"scripts/{n}:{line}: {wrong}; {WHY}" for line, wrong in python_leaves(text)]
     for line in bad:
         print("FAIL " + line)
-    if seen < 20:
-        bad.append("")
-        print(f"FAIL only {seen} files that make temporary files were found: the patterns no longer match the sources")
-    if bad:
+    # Fewer than these, and it is the patterns that no longer match the sources.
+    few = [f"{n} of kind {kind}" for (kind, n), least in zip(seen.items(), (10, 40, 15)) if n < least]
+    if few:
+        print("FAIL too few files that make temporary files were found: " + ", ".join(few))
+    if bad or few:
         sys.exit(1)
-    print(f"check-temp-files: {seen} files make temporary files, and each removes them or says why not")
+    print("check-temp-files: ok, " + ", ".join(f"{n} {kind}{'es' if kind == 'class' else 's'}" for kind, n in seen.items())
+          + " that make temporary files")
 
 
 if __name__ == "__main__":

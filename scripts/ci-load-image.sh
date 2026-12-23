@@ -32,9 +32,8 @@ if [[ -z "$IMAGE" ]]; then
   [[ -n "$IMAGE" ]] || { echo "ci-load-image.sh: no image was loaded: $loaded" >&2; exit 1; }
   classes() { file classes.tar.zst | zstd -dc; }
 else
-  classes() {  # as the Dockerfile's `ci-classes`
-    local apks
-    apks="$(mktemp -d)"
+  classes() (  # as the Dockerfile's `ci-classes`; a subshell, for a trap of its own
+    apks="$(mktemp -d)"; trap 'rm -rf "$apks"' EXIT
     "$(dirname "$0")/ci-class-apks.sh" "$apks"
     docker run --rm -v "$apks:/apks:ro" --entrypoint bash apksim:shipped -c '
       for apk in /apks/*.apk; do
@@ -43,8 +42,7 @@ else
         APKSIM_STANDBY=0 apksim --prepare "$apk" $test >&2 || exit 1
       done
       tar -C /opt/apksim/work/cache -cf - classes'
-    rm -rf "$apks"
-  }
+  )
 fi
 docker tag "$IMAGE" apksim:shipped
 if [[ -n "$SHIPPED_ONLY" ]]; then

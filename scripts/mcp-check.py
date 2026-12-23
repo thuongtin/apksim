@@ -7,18 +7,18 @@ test app, and measures an action's answer against a full nodes dump.
 Journey: tap the FAB and read the new count from the answer, rename a trip on Trips, dark appearance, save a recording,
 and the refusals (an APK outside the allowed folders, a launch option off the allow-list, a path in a record name).
 """
-import argparse, atexit, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
+import argparse, json, os, re, subprocess, sys, time, zipfile
+
+import check_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 ap = argparse.ArgumentParser()
 ap.add_argument("--apk", default=os.path.join(ROOT, "testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk"))
-ap.add_argument("--keep", help="output folder to keep (default: a temporary one)")
+ap.add_argument("--keep", help="output folder to keep (default: a temporary one, kept when the check fails)")
 args = ap.parse_args()
 apk = os.path.realpath(args.apk)
-out = os.path.realpath(args.keep or tempfile.mkdtemp(prefix="mcp-check-"))
+out = os.path.realpath(args.keep or check_folder.make("mcp-check-"))
 os.makedirs(out, exist_ok=True)
-if not args.keep:
-    atexit.register(shutil.rmtree, out, ignore_errors=True)
 fails = []
 
 
@@ -293,7 +293,9 @@ def stuck(mode, call, launch=4):
     q = subprocess.Popen([sys.executable, os.path.join(ROOT, "scripts/mcp.py"), "--apps", os.path.dirname(apk), "--out", out,
                           "--apksim", fake, "--call-timeout", str(call), "--launch-timeout", str(launch)],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    signal.alarm(60)  # without the bound these would wait for ever: the check fails
+    # Without the bound these would wait for ever. An exit and not the signal's own end: the output folder is named.
+    signal.signal(signal.SIGALRM, lambda *_: sys.exit("FAIL a call did not come back within 60 s"))
+    signal.alarm(60)
     return q, Client(q, True)
 
 
@@ -339,4 +341,4 @@ q.stdin.close(); q.wait(30)
 signal.alarm(0)
 print("output folder:", sorted(os.listdir(out)))
 print("FAILED: %d" % len(fails) if fails else "all checks passed")
-sys.exit(1 if fails else 0)
+check_folder.leave(1 if fails else 0)

@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 REPO="$PWD"
 E2E=""
 if [[ "${1:-}" == --e2e ]]; then E2E="${2:?--e2e takes an APK}"; E2E="$(cd "$(dirname "$E2E")" && pwd -P)/$(basename "$E2E")"; fi
-T="$(cd "$(mktemp -d)" && pwd -P)"
+T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 cleanup() {
   [[ -n "$E2E" && -x "${INST_E2E:-/nonexistent}/apksim" ]] && HOME="$T/home-e2e" "$INST_E2E/apksim" --stop-standbys >/dev/null 2>&1 || true
   # The launcher's links to the stand-in installs' libraries, which are not in $T.

@@ -4,11 +4,12 @@ running instance of the test app launched with --nav-bar buttons, over its --con
 frame has the status bar and the three buttons where `shot` (the app's own pixels) has none, that they go when the app
 hides the bars and come back when it shows them, and that the buttons act: Back leaves the screen, Home goes home.
 Decodes the JPEG frames with macOS's sips. Usage: stream-bars-check.py PORT"""
-import atexit, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import os, socket, struct, subprocess, sys, threading, time
+
+import check_folder
 
 port = int(sys.argv[1])
-tmp = tempfile.mkdtemp(prefix="stream-bars-")
-atexit.register(shutil.rmtree, tmp, ignore_errors=True)
+tmp = check_folder.make("stream-bars-")
 fails = 0
 
 
@@ -122,4 +123,4 @@ print("    sysbars:", bars)
 check("hidden=home" in bars, "Home in the bar sends the app home")
 check(len(frames) > 0, "the tab gets the home screen's frame")
 print(cmd("resume"))
-sys.exit(1 if fails else 0)
+check_folder.leave(1 if fails else 0)

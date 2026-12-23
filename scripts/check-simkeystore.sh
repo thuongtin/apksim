@@ -6,4 +6,5 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
-exec "$JDK/bin/java" -cp "$ROOT/work/apksim.jar" dev.apksim.SimKeyStoreCheck
+source "$ROOT/scripts/java-check.sh"
+java_check -cp "$ROOT/work/apksim.jar" dev.apksim.SimKeyStoreCheck
