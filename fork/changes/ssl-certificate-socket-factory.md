@@ -1,6 +1,6 @@
 # android.net.SSLCertificateSocketFactory makes sockets
 
-- PR: #0, on thuongtin/apksim
+- PR: #71, on thuongtin/apksim
 - Why: every `createSocket` of the platform's old TLS socket factory ended in a ClassCastException, because it casts the JDK's
   socket to Conscrypt's class, and the app's trust and key managers were dropped. `SSLSessionCache.install` refused every
   context. A large social app's own HTTP client uses the factory: it said "Connection lost" and showed no screen after its splash.
