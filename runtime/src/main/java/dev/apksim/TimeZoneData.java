@@ -9,6 +9,8 @@ import java.nio.file.Path;
  * The time zone module's files (/apex/com.android.tzdata on a device), which the framework reads itself for
  * android.text.format.Time and TimeUtils: tzdata, tzlookup.xml and telephonylookup.xml. The framework jar has them as
  * /usr/share/zoneinfo; its readers take paths, so a file is copied out when it is first asked for. Most apps never do.
+ * It goes to the process's own scratch folder, not to java.io.tmpdir as it is then: an app may point that at a folder of
+ * its own, where the files would outlive an upgrade of the framework.
  */
 public final class TimeZoneData {
   private TimeZoneData() {}
@@ -16,7 +18,7 @@ public final class TimeZoneData {
   /** The host's path of a file of the module, or null when the framework jar has no such file. */
   public static synchronized String file(String name) {
     if (name.indexOf('/') >= 0) return null;
-    Path dir = Path.of(System.getProperty("java.io.tmpdir"), "zoneinfo");
+    Path dir = Storage.scratch().resolve("zoneinfo");
     Path file = dir.resolve(name);
     if (Files.exists(file)) return file.toString();
     try (InputStream in = TimeZoneData.class.getResourceAsStream("/usr/share/zoneinfo/" + name)) {

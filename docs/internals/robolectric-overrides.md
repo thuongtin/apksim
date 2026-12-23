@@ -445,7 +445,7 @@ for each, ahead of the framework's on the class path as `com.google.android.gles
 - **The files.** `TimeZoneDataFiles` makes its paths from `ANDROID_TZDATA_ROOT`, which this process does not have. The
   framework jar itself carries `tzdata`, `tzlookup.xml` and `telephonylookup.xml` under `usr/share/zoneinfo/`, and the
   readers take paths, so `dev.apksim.TimeZoneData` copies one into the process's scratch folder when it is first asked
-  for. An app that never asks pays nothing.
+  for (`Storage.scratch()`, whatever the app has made of `java.io.tmpdir`). An app that never asks pays nothing.
 - **The mapping.** `com.android.i18n.timezone.internal.MemoryMappedFile` used `Os.mmap` (unshadowed, answers 0) and the
   `peek` natives of its package's `Memory` (absent). The copy maps the file as a ByteBuffer and hands it to the
   framework's own `ByteBufferIterator`.

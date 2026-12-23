@@ -5,7 +5,8 @@
   because the framework's readers found no tzdata, could not have read it, and could not log that. A large messaging app
   exited at its launch for it.
 - Behavior to keep: `Time`, `TimeUtils.getTimeZone`, `getTimeZoneIdsForCountryCode` and `getTimeZoneDatabaseVersion` work
-  from the files in the framework jar, copied out when first asked for.
+  from the files in the framework jar, copied out when first asked for. The copies go to the process's scratch folder even
+  when the app has changed `java.io.tmpdir` (#65).
 - Touches:
   - Upstream files changed:
     - `docs/internals/robolectric-overrides.md`: how, and what is not done

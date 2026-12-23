@@ -2,16 +2,21 @@
 
 package dev.apksim.composeapp
 
+import android.content.Context
 import android.text.format.Time
 import android.util.TimeUtils
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -25,6 +30,24 @@ class TimeZoneDataTest {
   // Zones and years whose rules no release of the time zone data still changes.
   private val zones = listOf("UTC", "Asia/Ho_Chi_Minh", "Asia/Kolkata", "America/New_York", "Europe/London", "Australia/Sydney")
   private val dates = (2000..2030 step 5).flatMap { year -> listOf(1, 4, 7, 10).map { LocalDateTime.of(year, it, 15, 13, 45, 30) } }
+
+  // An app may point java.io.tmpdir at a folder of its own: the module's files do not go there, where they would grow old.
+  private val moved = File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "moved-tmp")
+  private val tmpdir: String? = System.getProperty("java.io.tmpdir")
+
+  @Before
+  fun moveTheTemporaryFolder() {
+    moved.mkdirs()
+    System.setProperty("java.io.tmpdir", moved.path)
+  }
+
+  @After
+  fun nothingWentToTheMovedFolder() {
+    tmpdir?.let { System.setProperty("java.io.tmpdir", it) }
+    val files = moved.list()?.toList()
+    moved.deleteRecursively()
+    assertEquals(emptyList<String>(), files)
+  }
 
   @Test
   fun aTimeIsInTheDefaultZone() {
