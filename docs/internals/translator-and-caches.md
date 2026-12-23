@@ -304,6 +304,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   method, until every chunk fits (issue 1047, `wide-calls.dex`). Overloads that are both split name their chunks apart
   (`fill$apksim$0`, `fill$1$apksim$0`): with one name the JVM ran one overload's code for both. A single oversized
   instruction can still exceed the limit.
+  **Methods over 32 KB** are written as they are, with long jumps, except when ASM 9.11 cannot (`wide-jumps.dex`). It
+  widens the jumps over 32 KB and first marks those that this brings over it, a loop's jump back among them; its own
+  reader then takes that distance as forward and fails with an ArrayIndexOutOfBoundsException (ASM 9.10.1 does not mark
+  them; 9.11.1, which Robolectric 4.18.1 brings, does). `ClassTranslator` then translates the class again, measures its
+  methods and splits those over 32 KB. One class each of Instagram, Threads and WhatsApp Business, whose activity for
+  links it is, had failed. In the seven apps tried no other class changed.
   **Locks in a split method** (issue 1094, `monitors-d8-debug.dex`, `monitors-r8.dex`): a JVM method must release the
   locks it took, so no chunk takes one. A chunk that reaches a monitor-enter or -exit leaves the object in the result's
   register slot and returns `-2 - instruction`; the driver, the split method itself, does it and calls the chunk with

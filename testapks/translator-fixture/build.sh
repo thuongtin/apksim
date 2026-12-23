@@ -55,6 +55,36 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --debug --min-api 26 --lib "$A
   --output "$OUT/long" "$OUT/long/fixture/Checks.class"
 cp "$OUT/long/classes.dex" "$HERE/long-block.dex"
 
+# A loop of nearly 32 KB of JVM code with jumps out of it that are longer. ASM 9.11 widens those jumps, and with them the
+# loop's own jump back, which it then cannot read. That one must be under 32 KB before and over it after: from 1140 to 1160
+# rounds do it, and the translated class then has chunks (javap -p: wide$apksim$0). Any jump over 32 KB in javac's own code
+# makes D8 order the blocks another way.
+mkdir -p "$OUT/jumps"
+{
+  echo 'package fixture; public class Checks {'
+  echo '  static boolean stop(int[] a, int at) { return ++a[1] == at; }'
+  echo '  static void wide(int times, int at, int[] a) {'
+  echo '    out: { while (times-- > 0) {'
+  for ((i=0; i<1150; i++)); do echo "      if (stop(a, at)) break out; a[0] = a[0] * 31 + $((i % 6));"; done
+  echo '    }'
+  for ((i=0; i<600; i++)); do echo "    a[0] = a[0] * 17 + $((i % 6));"; done
+  echo '    } }'
+  echo '  static void small(int times, int at, int[] a) {'
+  echo '    while (times-- > 0) for (int i = 0; i < BODY; i++) { if (stop(a, at)) return; a[0] = a[0] * 31 + i % 6; }'
+  echo '    for (int i = 0; i < TAIL; i++) a[0] = a[0] * 17 + i % 6;'
+  echo '  }'
+  echo '  static String check(int times, int at) {'
+  echo '    int[] got = {1, 0}, want = {1, 0}; wide(times, at, got); small(times, at, want);'
+  echo '    return java.util.Arrays.equals(got, want) ? "" : times + " times, stopping at " + at + ": " + got[0] + " after " + got[1] + ", not " + want[0] + " after " + want[1] + "\n";'
+  echo '  }'
+  echo '  public static String run() { return check(0, -1) + check(1, -1) + check(3, -1) + check(3, 1) + check(3, BODY) + check(3, BODY * 2 + 7); }'
+  echo '}'
+} | sed "s/BODY/1150/g; s/TAIL/600/g" > "$OUT/jumps/Checks.java"
+javac --release 8 -nowarn -g:none -d "$OUT/jumps" "$OUT/jumps/Checks.java"
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --debug --min-api 26 --lib "$ANDROID_JAR" \
+  --output "$OUT/jumps" "$OUT/jumps/fixture/Checks.class"
+cp "$OUT/jumps/classes.dex" "$HERE/wide-jumps.dex"
+
 # Annotations whose types carry no @Retention, as some minifiers leave them: the uses are compiled against the types as
 # written, and the types once more without it.
 mkdir -p "$OUT/retention/classes" "$OUT/retention/bare" "$OUT/retention/dex"

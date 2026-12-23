@@ -8,8 +8,10 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodTooLargeException;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
@@ -37,6 +39,10 @@ public final class ClassTranslator implements Opcodes {
   private final Consumer<String> refSink;
   private final boolean stripKotlinMetadata;
   private ClassWriter cw;
+  /** What methods with code are written to: the writer, or one that measures them for {@link #methodSizes}. */
+  private ClassVisitor methods;
+  /** Null until ASM fails on a jump: then how long each method's code is, or the longest of its chunks. */
+  private Map<String, Integer> methodSizes;
   /** Methods (name and descriptor) over the JVM's size limit, and the DEX code units each of their chunks may hold. */
   private final Map<String, Integer> split = new HashMap<>();
   /** What the chunks of each split method are named after, and the method they belong to. */
@@ -103,31 +109,35 @@ public final class ClassTranslator implements Opcodes {
     while (true) {
       try {
         interfacesGrew = false;
-        byte[] out = translateOnce();
-        if (interfacesGrew) continue;
-        return out;
+        byte[] translated = translateOnce();
+        if (interfacesGrew || translated == null) continue;
+        return translated;
       } catch (MethodTooLargeException e) {
-        // Dalvik methods have no 64 KB limit. Redo the class, splitting this one, or into smaller chunks if it was one
-        // of a split method's chunks that is too large.
-        String method = e.getMethodName() + e.getDescriptor();
-        String chunked = chunkOwner(e);
-        if (chunked == null) {
-          if (split.putIfAbsent(method, MethodTranslator.CHUNK_UNITS) != null) throw e;
-        } else {
-          // How much JVM code a unit becomes varies widely: a call with 40 arguments is 3 units and over 200 bytes.
-          int units = split.get(chunked) / 2;
-          if (units == 0) throw e;
-          split.put(chunked, units);
-        }
+        // Dalvik methods have no 64 KB limit. Redo the class with this one split, or in smaller chunks.
+        String owner = owner(e.getMethodName(), e.getDescriptor());
+        if (owner == null || !divide(owner)) throw e;
       }
     }
   }
 
-  /** The split method (name and descriptor) whose chunk was too large, or null if it was a method of the class itself. */
-  private String chunkOwner(MethodTooLargeException e) {
-    int at = e.getMethodName().lastIndexOf(MethodTranslator.CHUNK_MARK);
-    if (at < 0 || !MethodTranslator.CHUNK_DESC.equals(e.getDescriptor())) return null;
-    return chunkBases.get(e.getMethodName().substring(0, at));
+  /** Splits a method (name and descriptor) from the next pass on, or halves its chunks. False when it has no smaller ones. */
+  private boolean divide(String method) {
+    Integer units = split.get(method);
+    // How much JVM code a unit becomes varies widely: a call with 40 arguments is 3 units and over 200 bytes.
+    if (units != null && units / 2 == 0) return false;
+    split.put(method, units == null ? MethodTranslator.CHUNK_UNITS : units / 2);
+    return true;
+  }
+
+  /**
+   * The method to divide when the written one is too large: itself, or the one it is a chunk of. Null for what is left of
+   * a method that is split already, which smaller chunks would only make longer.
+   */
+  private String owner(String method, String descriptor) {
+    int at = method.lastIndexOf(MethodTranslator.CHUNK_MARK);
+    String owner = at < 0 || !MethodTranslator.CHUNK_DESC.equals(descriptor) ? null : chunkBases.get(method.substring(0, at));
+    if (owner != null) return owner;
+    return split.containsKey(method + descriptor) ? null : method + descriptor;
   }
 
   /** A name for the chunks of a split method, its own for each: overloads would otherwise give two chunks one name. */
@@ -138,6 +148,7 @@ public final class ClassTranslator implements Opcodes {
     return base;
   }
 
+  /** The class, or null when it has to be translated again. */
   private byte[] translateOnce() {
     chunkBases.clear();
     annotationDefaults = Map.of();
@@ -155,6 +166,8 @@ public final class ClassTranslator implements Opcodes {
     paramAnnots.clear();
     classAnnots = 0;
     cw = new ClassWriter(0);
+    methods = methodSizes == null ? cw : measured();
+    if (methodSizes != null) methodSizes.clear();
     String desc = dex.type(dex.i32(def));
     name = desc.substring(1, desc.length() - 1);
     int access = dex.i32(def + 4) & 0xffff;
@@ -235,7 +248,47 @@ public final class ClassTranslator implements Opcodes {
     }
     if (cov != null) finishCoverage();
     cw.visitEnd();
-    return cw.toByteArray();
+    if (methodSizes != null && divideLongMethods()) return null;
+    try {
+      return cw.toByteArray();
+    } catch (ArrayIndexOutOfBoundsException e) {
+      // ASM 9.11 widens the jumps over 32 KB of a method, and first marks those that this brings over it. Its reader takes
+      // a marked distance as forward, so a marked jump back leads past the end of any method. Only a method over 32 KB has
+      // one: translate again, measuring, and divide those.
+      if (methodSizes != null) throw e;
+      methodSizes = new HashMap<>();
+      return null;
+    }
+  }
+
+  /** Divides each method whose jumps can be over 32 KB. False when there is none, or none that can be divided. */
+  private boolean divideLongMethods() {
+    boolean divided = false;
+    for (var method : methodSizes.entrySet()) {
+      if (method.getValue() > Short.MAX_VALUE) divided |= divide(method.getKey());
+    }
+    return divided;
+  }
+
+  /** The class writer, noting how much code each method that can be divided has, by the method to divide. */
+  private ClassVisitor measured() {
+    return new ClassVisitor(Opcodes.ASM9, cw) {
+      @Override
+      public MethodVisitor visitMethod(int access, String method, String descriptor, String signature, String[] exceptions) {
+        MethodVisitor to = super.visitMethod(access, method, descriptor, signature, exceptions);
+        String owner = owner(method, descriptor);
+        if (owner == null) return to;
+        return new MethodVisitor(Opcodes.ASM9, to) {
+          @Override
+          public void visitMaxs(int maxStack, int maxLocals) {
+            Label end = new Label();
+            super.visitLabel(end);
+            methodSizes.merge(owner, end.getOffset(), Math::max);
+            super.visitMaxs(maxStack, maxLocals);
+          }
+        };
+      }
+    };
   }
 
   private static String internal(String d) {
@@ -362,7 +415,7 @@ public final class ClassTranslator implements Opcodes {
       l.add(new org.objectweb.asm.tree.InsnNode(IASTORE));
       node.instructions.insert(l);
       node.maxStack = Math.max(node.maxStack, 5);
-      node.accept(cw);
+      node.accept(methods);
     }
     covPending = new ArrayList<>();
     String[] chunks = cov.chunks();
@@ -395,7 +448,7 @@ public final class ClassTranslator implements Opcodes {
       org.objectweb.asm.tree.MethodNode node = probe || cov != null || counted
           ? new org.objectweb.asm.tree.MethodNode(org.objectweb.asm.Opcodes.ASM9, access, m.name(), m.descriptor(), sig, exceptions)
           : null;
-      MethodVisitor mv = node != null ? node : cw.visitMethod(access, m.name(), m.descriptor(), sig, exceptions);
+      MethodVisitor mv = node != null ? node : methods.visitMethod(access, m.name(), m.descriptor(), sig, exceptions);
       if (annots != null) {
         writeAnnotations(annots, mv::visitAnnotation);
       }
@@ -410,7 +463,7 @@ public final class ClassTranslator implements Opcodes {
       if (code != 0) {
         try {
           Integer chunkUnits = split.get(m.name() + m.descriptor());
-          MethodTranslator mt = new MethodTranslator(dex, mv, chunkUnits != null ? cw : null, m.name(), isInterface, hierarchy, code, name, (access & ACC_STATIC) != 0, m.params(), m.ret(), node == null && PEEPHOLE, refSink);
+          MethodTranslator mt = new MethodTranslator(dex, mv, chunkUnits != null ? methods : null, m.name(), isInterface, hierarchy, code, name, (access & ACC_STATIC) != 0, m.params(), m.ret(), node == null && PEEPHOLE, refSink);
           if (node == null) mt.pool(cw);
           mt.superInterfaces(itf -> {
             if (addedInterfaces.add(itf)) interfacesGrew = true;
@@ -433,7 +486,7 @@ public final class ClassTranslator implements Opcodes {
         if (probe && code != 0) addProbe(node);
         if (counted) addCount(node, dex.countBase + idx);
         if (cov != null && code != 0) covPending.add(new Object[] {node, covSlot});
-        else node.accept(cw);
+        else node.accept(methods);
       }
     }
   }
