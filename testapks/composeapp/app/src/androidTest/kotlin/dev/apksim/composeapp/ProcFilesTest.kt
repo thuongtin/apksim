@@ -426,6 +426,19 @@ class ProcFilesTest {
   @Test
   fun thereAreNoMadeUpMaps() {
     assumeTrue(mac)
-    for (name in listOf("maps", "smaps")) assertFalse(name, File("/proc/self/$name").exists())
+    assertFalse(File("/proc/self/maps").exists())
+  }
+
+  /** An app took the page size from the first KernelPageSize line, and ended without one; memory meters add up the others. */
+  @Test
+  fun smapsTellsThePageSizeAndTheMemory() {
+    val lines = FileReader("/proc/self/smaps").use { it.readLines() }
+    val first = lines.first { it.startsWith("KernelPageSize:") }.split(Regex("\\s+"))
+    assertEquals(listOf("KernelPageSize:", "${Os.sysconf(OsConstants._SC_PAGESIZE) / 1024}", "kB"), first)
+    fun sum(name: String) = lines.filter { it.startsWith("$name:") }.sumOf { it.split(Regex("\\s+"))[1].toLong() }
+    val resident = File("/proc/self/statm").readText().split(" ")[1].toLong() * Os.sysconf(OsConstants._SC_PAGESIZE) / 1024
+    assertTrue("$resident kB resident, smaps: ${sum("Rss")}", sum("Rss") in resident / 2..resident * 2)
+    assertTrue("Pss ${sum("Pss")}", sum("Pss") in 1..sum("Rss"))
+    assertEquals(sum("Rss"), listOf("Shared_Clean", "Shared_Dirty", "Private_Clean", "Private_Dirty").sumOf { sum(it) })
   }
 }

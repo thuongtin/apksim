@@ -118,7 +118,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `/proc/self/...` and `/proc/PID/...`, for the JDK's file calls (RandomAccessFile, FileReader, `File.exists`, `Files`) and native code's.
   A Mac has no /proc, so a startup-metrics library that reads its start from `/proc/self/stat` in Application.onCreate got
   FileNotFoundException, and an app that does not catch it died there; in the Linux image the file was the JVM's (named `java`, the host's uid, a start counted from the host's boot).
-  - On a Mac: `stat`, `status`, `comm`, `statm`, `cmdline`, `limits` and `io`, the folders `task` and `fd` (below), `/proc/meminfo` (what `getMemoryInfo` says, as at the process's start) and `/proc/cpuinfo`.
+  - On a Mac: `stat`, `status`, `comm`, `statm`, `cmdline`, `limits`, `io` and `smaps`, the folders `task` and `fd` (below), `/proc/meminfo` (what `getMemoryInfo` says, as at the process's start) and `/proc/cpuinfo`.
     Each open for reading gets a fresh text (CPU times, threads and memory are the process's now) in an unlinked file of the scratch folder; `stat`, `access`
     and `opendir` see a folder of empty files (`STATE/tmp/PID/device-proc`), as a device's /proc says 0 bytes. `exe` is a link to `/system/bin/app_process64`, which is not
     there: the Dart VM reads the link as it starts (without one it copied -1 bytes, and every Flutter app died).
@@ -159,9 +159,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` does on a named device (device-profiles.md) and tells of the host's memory without one (bionic.c).
   - The name in brackets is the last 15 characters of the process name, as the runtime sets it.
   - Not there on a Mac (ENOENT, as before): `/proc/stat`, `uptime`, `loadavg` and `version`, which SELinux refuses an app on a device (there: EACCES;
-    in the Linux image the host's can be read), the folders of other processes, which a device hides from an app too (its /proc is mounted with `hidepid=2`; it would show the app's own second process), and, though a device has them, `maps` and `smaps`. Native
+    in the Linux image the host's can be read), the folders of other processes, which a device hides from an app too (its /proc is mounted with `hidepid=2`; it would show the app's own second process), and, though a device has it, `maps`. Native
     hooking libraries take a library's load address and file offsets from `maps` and patch its code by them, and no true listing says here what they rely on: a loaded library is a copy in the
     loader's own memory, whose code was rewritten as it loaded and whose data may have moved (native.md; `dl_iterate_phdr` tells of that), and macOS refuses to make its code writable. `dl_iterate_phdr` answers for the loaded libraries. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
+  - `/proc/self/smaps` has one entry on a Mac, for the whole process, named `[rollup]` as the kernel names such a sum in `smaps_rollup`: the page size
+    (a large app takes it from the first `KernelPageSize` line and ended without one), and the resident, dirty and compressed memory as macOS counts
+    them, for what adds up the lines. It names no library and no library's address, for the reason `maps` is not there. macOS does not tell which pages
+    other processes have too, so all count as the process's own and `Pss` is `Rss`. `smaps_rollup` itself is not there
+    (`ProcFilesTest.smapsTellsThePageSizeAndTheMemory`).
   - The processors' files (Mac only; Linux has its own): `/sys/devices/system/cpu` goes the same way as `/proc` (`kernels` in `devicepaths.c`; issue 1045; why,
     native.md), from the same moment and with the same refusals. `possible`, `present`, `online`, `offline`, `kernel_max` and `cpuN/topology/` (one package,
     no hyperthreads) hold their text, as it never changes: they are written in `device-proc/sys` at the first look at one of them, so a launch that reads

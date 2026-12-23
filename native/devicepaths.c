@@ -301,11 +301,11 @@ static char *const *fts_paths(char *const *argv, char **store, char (*bufs)[PATH
 // initializer included.
 //
 // The files, written afresh at each open: stat, status and comm of this process on both, and on a Mac statm, cmdline,
-// limits, io, and /proc/meminfo (its figures are those at the process's start) and cpuinfo, and the folders task and fd
+// limits, io, smaps (one entry for the whole process), and /proc/meminfo (its figures are those at the process's start) and cpuinfo, and the folders task and fd
 // ("Threads" and "Open files" below). Asking about a file (stat, access, opendir)
 // reaches an empty one, as long as a device says they are. Nothing there can be written, made, renamed or deleted
 // (proc_refuses). Everything else under /proc is not found on a Mac, among it what a device refuses an app (/proc/stat,
-// uptime, loadavg: SELinux), and /proc/self/maps and smaps, which native hooking libraries would patch code by
+// uptime, loadavg: SELinux), and /proc/self/maps, which native hooking libraries would patch code by
 // (storage-and-device.md says why there is no true one).
 //
 // Two clocks: Java's SystemClock is Robolectric's, the app's native code reads the host's. The start is on the clock of
@@ -396,7 +396,7 @@ __attribute__((visibility("default"))) long apksim_thread_id_of(pthread_t t) {
 #endif
 
 // P_OWN_STAT: /proc/TID/stat, which has the thread's id, name and state with the process's times, as /proc/self/task/TID/stat has not.
-enum { P_NONE, P_STAT, P_OWN_STAT, P_STATUS, P_COMM, P_STATM, P_CMDLINE, P_MEMINFO, P_CPUINFO, P_LIMITS, P_IO };
+enum { P_NONE, P_STAT, P_OWN_STAT, P_STATUS, P_COMM, P_STATM, P_CMDLINE, P_MEMINFO, P_CPUINFO, P_LIMITS, P_IO, P_SMAPS };
 
 #ifdef __APPLE__
 /** [s] as a number written the way the kernel names a folder by it, up to its end or a '/' ([rest]); -1 when it is none. */
@@ -492,6 +492,7 @@ static int proc_file(const char *p, long long *tid) {
     if (!strcmp(r, "cmdline")) return P_CMDLINE;
     if (!strcmp(r, "limits")) return P_LIMITS;
     if (!strcmp(r, "io")) return P_IO;
+    if (!strcmp(r, "smaps")) return P_SMAPS;
     if (!strncmp(r, "task/", 5) && (*tid = folder_number(r + 5, &r)) > 0) {
       return !strcmp(r, "/stat") ? P_STAT : !strcmp(r, "/status") ? P_STATUS : !strcmp(r, "/comm") ? P_COMM : P_NONE;
     }
@@ -525,6 +526,27 @@ static int limits_text(char *o) {
     }
     n += rows[i].unit ? snprintf(o + n, (size_t)(PROC_MAX - n), "%-10s\n", rows[i].unit) : snprintf(o + n, (size_t)(PROC_MAX - n), "\n");
   }
+  return n;
+}
+
+/**
+ * smaps with one entry, for the whole process: the page size, which apps take from its first KernelPageSize line, and the
+ * sums that memory meters add up are true, and no library is said to be anywhere. The kernel writes such an entry in
+ * smaps_rollup, with the same name. macOS does not tell which pages others have too: all count as the process's own.
+ */
+static int smaps_text(char *o, long page) {
+  task_vm_info_data_t t = {0};
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&t, &count) != KERN_SUCCESS) return 0;
+  unsigned long long rss = t.resident_size >> 10, dirty = t.internal >> 10, swap = t.compressed >> 10;
+  if (dirty > rss) dirty = rss;
+  const struct { const char *name; unsigned long long kb; } rows[] = {
+      {"Size:", t.virtual_size >> 10}, {"KernelPageSize:", (unsigned long long)page >> 10}, {"MMUPageSize:", (unsigned long long)page >> 10},
+      {"Rss:", rss}, {"Pss:", rss}, {"Shared_Clean:", 0}, {"Shared_Dirty:", 0}, {"Private_Clean:", rss - dirty}, {"Private_Dirty:", dirty},
+      {"Referenced:", rss}, {"Anonymous:", dirty}, {"Swap:", swap}, {"SwapPss:", swap}, {"Locked:", 0}};
+  int n = snprintf(o, PROC_MAX, "%llx-%llx ---p 00000000 00:00 0                          [rollup]\n",
+      (unsigned long long)t.min_address, (unsigned long long)t.max_address);
+  for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) n += snprintf(o + n, (size_t)(PROC_MAX - n), "%-15s %8llu kB\n", rows[i].name, rows[i].kb);
   return n;
 }
 
@@ -576,6 +598,7 @@ static size_t proc_text(int file, long long tid, int java, char *o) {
     }
     case P_COMM: n = snprintf(o, PROC_MAX, "%s\n", comm); break;
     case P_LIMITS: n = limits_text(o); break;
+    case P_SMAPS: n = smaps_text(o, page); break;
     case P_IO: {  // macOS counts what reached the disk, not the calls and their bytes
       struct rusage_info_v2 d = {0};
       proc_pid_rusage(getpid(), RUSAGE_INFO_V2, (rusage_info_t *)&d);
@@ -647,7 +670,7 @@ static int proc_folder(void) {
   static int made;
   pthread_mutex_lock(&proc_lock);
   if (!made) {
-    static const char *const OWN[] = {"task", "fd", "stat", "status", "comm", "statm", "cmdline", "limits", "io"};
+    static const char *const OWN[] = {"task", "fd", "stat", "status", "comm", "statm", "cmdline", "limits", "io", "smaps"};
     char d[PATH_MAX + 64], f[PATH_MAX + 96], me[16];
     snprintf(me, sizeof me, "%d", (int)getpid());
     mkdir(proc_root, 0700);
