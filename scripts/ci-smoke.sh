@@ -232,7 +232,12 @@ app_replaced_class() {
   # The framework's own subclasses of the classes whose shadow apksim replaces (testapks/replaced-class-fixture; issue 898).
   APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -v $OUT:/work $IMAGE" OUTDIR="$OUT" "$ROOT/scripts/replaced-class-check.sh"
 }
-run_lanes "first::app_first_checks" "splits::app_split_and_overlay" "manifest::app_manifest_and_late" "replaced::app_replaced_class"
+app_native_activity() {
+  # NativeActivity's framework loader and non-graphics lifecycle (testapks/nativeactivity-fixture; issue 1144).
+  APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -e APKSIM_STANDBY=0 -v $OUT:/work $IMAGE" OUTDIR="$OUT" \
+    python3 "$ROOT/scripts/nativeactivity-check.py"
+}
+run_lanes "first::app_first_checks" "splits::app_split_and_overlay" "manifest::app_manifest_and_late" "replaced::app_replaced_class" "nativeactivity::app_native_activity"
 
 # The checks of a running instance, in sessions side by side: each a lane with an instance of its own, driven over its
 # control channel. They mostly wait (for an animation, a timeout, a second of sensor events), so one after another they
@@ -1111,6 +1116,7 @@ if [[ -f "$wear" || "${SMOKE_WEAR:-}" == required ]]; then  # CI: a lost artifac
   if [[ -f "$ROOT/runtime/src/main/java/com/google/wear/services/ambient/AmbientManager.java" ]]; then
     WEAR_MODERN=1 "$ROOT/scripts/wear-check.sh" "$wear" "$OUT/wear-modern" "$IMAGE"
   fi
+  "$ROOT/scripts/wear-home-check.sh" "$wear" "$OUT/wear-home" "$IMAGE"
   "$ROOT/scripts/health-services-check.sh" "$wear" "$OUT/health-services" "$IMAGE"
   # CI's minified job puts the tile host beside the fixture; in a checkout it is where build-tile-host.sh left it.
   tiles="$ROOT/testapks/wearapp/build/outputs/apk/wear-tile-host.apk"

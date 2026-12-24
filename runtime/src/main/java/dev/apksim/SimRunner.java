@@ -677,6 +677,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.app.UiAutomation", "dev.apksim.ShadowSimUiAutomation", "0"},
       {"android.app.ActivityClient", "dev.apksim.TestActivities$ShadowSimActivityClient", "0"},
       {"android.app.Activity", "dev.apksim.TestActivities$ShadowSimActivity", "0"},
+      {"android.app.NativeActivity", "dev.apksim.ShadowSimNativeActivity", "0"},
       // An object has one shadow, so a class below a replaced one needs a shadow that extends the replacement, where
       // Robolectric has its own for it (scripts/stub-census.java fails the build otherwise; issue 898).
       {"android.app.ActivityGroup", "dev.apksim.TestActivities$ShadowSimActivityGroup", "0"},
@@ -715,6 +716,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.os.Environment", "dev.apksim.ShadowSimEnvironment", "0"},
       {"android.os.storage.StorageManager", "dev.apksim.ShadowSimStorageManager", "0"},
       {"android.media.AudioTrack", "dev.apksim.video.ShadowSimAudioTrack", "0"},
+      {"android.media.AudioRecord", "dev.apksim.ShadowSimAudioRecord", "0"},
       {"android.net.LocalServerSocket", "dev.apksim.LocalSockets$ShadowSimLocalServerSocket", "0"},
       {"android.net.LocalSocket", "dev.apksim.LocalSockets$ShadowSimLocalSocket", "0"},
       {"dalvik.system.VMRuntime", "dev.apksim.ShadowSimVMRuntime", "0"},
@@ -738,6 +740,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.bluetooth.BluetoothGatt", "dev.apksim.ble.Devices$ShadowSimBluetoothGatt", "0"},
       {"android.bluetooth.BluetoothDevice", "dev.apksim.ble.Devices$ShadowSimBluetoothDevice", "0"},
       {"android.view.MotionEvent", "dev.apksim.ShadowSimMotionEvent", "0"},
+      {"android.view.VelocityTracker", "dev.apksim.ShadowSimVelocityTracker", "0"},
       {"android.view.ViewRootImpl", "dev.apksim.ShadowSimViewRootImpl", "0"},
       {"com.android.internal.dev.perfetto.sdk.PerfettoNativeMemoryCleaner", "dev.apksim.trace.ShadowSimPerfettoTrace$ShadowNativeMemoryCleaner", "0"},
       {"com.android.internal.dev.perfetto.sdk.PerfettoTrace", "dev.apksim.trace.ShadowSimPerfettoTrace$ShadowPerfettoTrace", "0"},

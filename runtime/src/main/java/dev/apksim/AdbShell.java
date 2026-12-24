@@ -1449,6 +1449,7 @@ final class AdbShell {
           return 1;
         }
         boolean removed = Packages.uninstall(which);
+        if (removed) AppLinks.forget(which);
         print(removed ? "Success\n" : "Failure [DELETE_FAILED_INTERNAL_ERROR]\n");
         return removed ? 0 : 1;
       }
@@ -1474,10 +1475,10 @@ final class AdbShell {
           // An intent (-a ACTION, -d URI, -c CATEGORY): what the package manager resolves for it, the stand-in browser
           // included (issue 236). A browser's filter needs BROWSABLE, which `am start` adds for a web link.
           Intent q = parsed.intent;
-          // A package restriction (-p PKG, or a trailing PKG) keeps its meaning: none but the app's own package can
-          // match, and the app's is searched alone.
+          // A package restriction (-p PKG, or a trailing PKG) keeps its meaning: none but the app's own package and the
+          // stand-in browser's can match, and that one is searched alone.
           String only = q.getPackage();
-          if (only != null && !only.equals(pkg)) {
+          if (only != null && !only.equals(pkg) && !only.equals(InstallState.BROWSER)) {
             print("No activity found\n");
             return 1;
           }
@@ -1527,6 +1528,11 @@ final class AdbShell {
         if (grantsAll(a) && r.equals("Success")) grantRuntime(apks.get(0));
         print(r + "\n");
         return r.equals("Success") ? 0 : 1;
+      }
+      case "get-app-links", "set-app-links", "set-app-links-user-selection", "set-app-links-allowed", "reset-app-links" -> {
+        AppLinks.Result r = onMain(() -> AppLinks.command(a));
+        print(r.output());
+        return r.status();
       }
       default -> {
         print("Unknown command: " + a.get(0) + "\n");
@@ -2635,6 +2641,9 @@ final class AdbShell {
       case "sensor" -> {
         return Sensors.command(a);  // until the next test's setup
       }
+      case "whs" -> {
+        return Device.current().watch() ? dev.apksim.wear.HealthServices.command(a) : "error: whs: the device is not a watch";
+      }
       case "compat" -> {
         return CompatTable.report(a.length > 1 && a[1].equals("all"));
       }
@@ -2647,6 +2656,9 @@ final class AdbShell {
       case "camera" -> {
         return Cameras.command(a);  // until the next test's setup
       }
+      case "mic" -> {
+        return Microphone.command(a);  // until the next test's setup
+      }
       case "permission" -> {
         // `pm grant|revoke PKG NAME` in a test run: Robolectric's granted set, which the next test's setup resets.
         if (a.length < 3 || !a[1].matches("grant|revoke")) return "error: permission grant|revoke NAME... in a test run";
@@ -2658,6 +2670,7 @@ final class AdbShell {
             org.robolectric.Shadows.shadowOf(app()).denyPermissions(p);
           }
         }
+        if (a[1].equals("revoke")) SystemFeatures.permissionLost();
         return "ok";
       }
       default -> {

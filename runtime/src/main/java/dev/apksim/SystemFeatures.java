@@ -76,6 +76,11 @@ final class SystemFeatures {
     dev.apksim.wear.HealthServices.install(d.watch());
   }
 
+  /** The app lost a permission: Health Services on a watch ends what needed it. */
+  static void permissionLost() {
+    if (Device.current().watch()) dev.apksim.wear.HealthServices.permissionLost();
+  }
+
   /** The `device` command switched to another kind of device (a TV and back). */
   static void deviceChanged(Application app, Device d) {
     Map<String, Boolean> list = list();
@@ -114,6 +119,7 @@ final class SystemFeatures {
     for (String f : Sensors.ALL_FEATURES) want.put(f, false);
     for (String f : Sensors.features()) want.put(f, true);
     if (Cameras.fake()) for (String f : Cameras.FEATURES) want.put(f, true);  // --camera fake
+    if (Microphone.present()) want.put(Microphone.FEATURE, true);  // --mic
     want.putAll(launchOptions());
     Map<String, Boolean> list = list();
     for (Map.Entry<String, Boolean> e : want.entrySet()) {

@@ -12,7 +12,7 @@ the moves missed meanwhile go out as the event's history, 8 ms apart, as a devic
 no fling, so a scroll by the same distance every time; what screenshot specs, crawl.py and the MCP swipe tool send. Its
 moves are a fixed series of points, one per 8.3 ms of MS, one per loop turn, not read off the clock: a list that takes
 a touch over at the slop starts from the first sample past it, which the clock put anywhere within a step; and
-Robolectric's VelocityTracker reads its last 20 samples in 200 ms, so a 120 ms hold of ~16 moves still flung. The same
+Robolectric's VelocityTracker, replaced since by `ShadowSimVelocityTracker`, read its last 20 samples in 200 ms, so a 120 ms hold of ~16 moves still flung. The same
 drag landed up to ~50 px apart before. On a screen slower than 120 fps the moves take longer than MS (a turn each: a
 300 ms drag at 20 fps ~1.8 s), and a drag under the touch slop stays down ~0.5 s, near a long press; `scripts/drag-check.py`, in ci-smoke.sh),
 `wheel x y amount`, `type text`, `key NAME [count] [ctrl|shift|alt|meta|numlock|capslock] [flags=N]` (e.g. `key A 1 ctrl`, `key DEL 5`; the number pad's digits type only with `numlock`; N the KeyEvent flags, 0 without it, as `input keyevent`'s), `back` (the system's own Back; `key BACK` is an injected one, and differs in its flags only: host.md "A key's flags"),
@@ -212,9 +212,14 @@ reads. `HealthConnectTest` (18; all but three apksim-only ones pass on an API 36
 `camera [pattern|image PATH|off]` (`Cameras`, see "Camera": what the simulated cameras see; alone, their state: source,
 open and streaming devices, frames, images, drops, outputs, then `manager: idLists N availabilityCallbacks N (registered N) announced N opens N open [...]`: what the app asked CameraManager, also logged as `[apksim] camera: ...` lines on stderr outside test runs).
 
-`touch down X Y` starts a contact. While held, `touch second-down X Y` adds a stationary second finger in the same
-window. `touch move X Y` moves the first finger, `touch second-up X Y` lifts the second, and `touch up X Y`
-ends the gesture (lifting a still-held second finger first). `touch cancel X Y` cancels both. Run
+`mic [synthetic|file PATH|off]` (`Microphone`, media.md "Microphone": what the simulated microphone hears; alone, its
+state). An error without `--mic`. In test runs too, until the next test's setup.
+
+`touch down X Y` starts a contact. While held, `touch second-down X Y [ID]` adds another finger in the same window (ID: its
+pointer id, 1 to 31, 1 when left out; one at a time). `touch move X Y [ID X Y]...` moves the first finger, and those named
+with it, in one event; the others stay where they are. `touch second-up X Y [ID]` lifts one, and `touch up X Y`
+ends the gesture (lifting the fingers still held first, the highest id first). `touch cancel X Y` cancels all. Every touch
+is a TOOL_TYPE_FINGER, as on a device: Compose cancels a gesture whose tool type changes. Run
 `scripts/second-touch-check.sh` to check the pointer IDs, action indices, coordinates and down times.
 An out-of-sequence second contact answers `ok` without changing the gesture. Serve tabs refuse these commands.
 
@@ -266,8 +271,10 @@ Compose published them) and reply `#index [l,t,r,b] "utterance"`; `activate` per
 tap); `traversal` lists every stop (a missing label shows as "Unlabeled", a wrong order as the sequence). An utterance reads
 as TalkBack's: label (content description, else text, else a field's hint, else merged children), role, state, then "double tap
 to activate". `log [N]` returns what was said and announced, each `#seq kind "text"` with kind focus, activate, announcement,
-window (title change), toast or live (a live-region change whose event carries text; Compose live regions send none and are not
-heard), also echoed to stderr as `[apksim] screen reader: ...`. `outline` (on by default) draws a blue rectangle over the focus
+window (title change), toast or live (a live region changed: its event has no text, for a view as for a provider's node
+(Compose's), so the node is read once the call that sent the event is over; a view group with no label of its own says its
+views' labels, a provider's node only its own; a region hidden from accessibility says nothing, and one that says what it
+said last is not logged again; `ui-inspect-check.py` on `apksim://own-nodes?bars=live`), also echoed to stderr as `[apksim] screen reader: ...`. `outline` (on by default) draws a blue rectangle over the focus
 in a ViewOverlay of the window's root view, so it shows in `shot` (it does not follow later layout changes until focus moves or
 `outline on` is called again). No speech engine: utterances are text only. Simplified: no
 TalkBack sort of siblings by position, no gestures, headings/links navigation or reading controls. Test runs (`adb shell apksim`) do not
@@ -355,7 +362,13 @@ turns, so a command whose turns take over two minutes is refused.
 On a watch, `ShadowSimInputManagerGlobal` lists the encoder with an `AXIS_SCROLL` range. `Host.dispatchWheel`
 sets both the event ID and Robolectric's separate device reference. `apksim://rotary` checks both directions
 and the framework scroll factors across device switches in `ci-smoke.sh`.
-`ambient [on [burnin] [lowbit]|off]` (Wear OS
+`whs [distance METRES|calories KCAL|floors N|heart-rate off-body|unavailable|auto|gps unavailable|no-gnss|acquiring|tethered|auto|asleep|awake|fall|
+auto-pause|auto-resume|end REASON|other-app NAME|off|
+speed M/S|off|cadence N|off|elevation METRES|off|vo2max N|off|
+lacks WORD...|nothing]`
+(a watch's Health Services, health-services.md: the exercise in progress, an amount covered or burned now, why a sensor has
+no reading, what the wearer does, or what
+the watch or another app does to the exercise, or what the watch lacks). `ambient [on [burnin] [lowbit]|off]` (Wear OS
 ambient mode through `com.google.android.wearable.compat.WearableActivityController`, apksim's stand-in for the watch's shared
 library, which androidx.wear.ambient finds; never entered unless asked). `burnin` and `lowbit` are what the display asks of an
 ambient screen (`EXTRA_BURN_IN_PROTECTION`, `EXTRA_LOWBIT_AMBIENT`, `ConfigurationDetails`; Wear Compose's
@@ -374,6 +387,8 @@ already covers the SDK classes outside `dev/apksim`. `--device watch|watch-small
 streamed frames and default `shot` / first-frame `--shot` captures (unless `shot --raw`). Not done: a round mask in the Mac window, complications.
 `tile [status|list|show COMPONENT|refresh|remove]` (`WearTiles`): a Wear OS tile of the app's, bound and drawn as a watch does; see wear-tiles.md. `show` takes a
 component as `--activity` does and answers at once; `tile` then says `loading`, `shown requests=N renders=N` or `error: WHY`.
+`launcher [status|face|apps]` (`WearHome`, on a watch started with `--launcher`): the watch face or the list of apps, in front of the
+stopped app; `launcher` answers `app`, `face` or `apps`. See wear-home.md.
 `bars [status on|off|toggle] [nav gesture|buttons|off|toggle]` (`SystemBars`; `buttons`: three-button navigation, a
 48 dp bar as a Pixel's, which Robolectric's THREE_BUTTON_NAVIGATION would make 56 dp on any display taller than 600 dp,
 so apksim gives SystemUi a behaviour of its own (a proxy: bottom, or the side of a phone turned sideways), and
@@ -391,7 +406,11 @@ system does for the window's behaviour: BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE (l
 the app for 2.25 s with the insets unchanged, anything else calls the window's `show` (a device's `IWindow.showInsets`),
 and the deprecated show-by-touch behaviour (legacy flags without IMMERSIVE) shows them on any touch. Test runs keep
 Robolectric's no bars unless `--status-bar`/`--nav-bar` ask for them, reset at each test's setup; a test's
-`executeShellCommand("apksim bars ...")` changes them for that test (`SystemBarsTest`). The test app's
+`executeShellCommand("apksim bars ...")` changes them for that test (`SystemBarsTest`). Behind three buttons an app that
+draws from edge to edge gets Android's contrast scrim, unless it turned `setNavigationBarContrastEnforced` off, and with
+gestures none: SystemUI marks the gesture bar's insets FLAG_SUPPRESS_SCRIM (`config_navBarNeedsScrim`, off in the gesture
+overlay) and DecorView draws none then; Robolectric's insets lack the flag, so `SystemBars.scrim` sets it on each window's
+insets state (`scripts/navbar-check.py`, its colours an API 36 emulator's). The test app's
 `apksim://systembars` screen shows its insets ("bars: status=48 nav=48") and has buttons that hide the bars each way.
 The Android Keystore (`SimKeyStore`, provider "AndroidKeyStore": KeyStore including `KeyStore.Entry` methods
 `getEntry`/`setEntry`/`entryInstanceOf` without entry passwords, AES/HMAC KeyGenerator, EC/RSA
@@ -473,8 +492,8 @@ erase with each slot's `<slot>.device/` (its /sdcard and Settings values, `SlotD
 `scripts/ctl.py list` / `ctl.py [@PID|@PORT|@APKNAME] CMD [ARGS] [';' CMD...]` finds running instances by themselves
 (each writes `work/tmp/<pid>/control.port`, and `launch.info` with APK, device and launch owner); `--control auto` takes a free port.
 `ctl.py` (for a chain of commands) and `drive.py` print the length instead of the text of `type`, `type64`, `paste64`, `autofill fill`,
-`devpush` (not its package), the last word (the extras) of `system deliver|result|bind|broadcast`, a `key` that types, `clipboard set` and `auth`: the list the
-instance's own log line uses (`CommandLog`), plus the last two. A `key` that types (`CommandLog.typingKey`: letters, digits, symbols, Space, the number pad,
+`devpush` (not its package), the last word (the extras) of `system deliver|result|bind|broadcast`, a `key` that types, `clipboard set` and `auth`: the instance's
+own log line (`CommandLog`) hides the same ones. A `key` that types (`CommandLog.typingKey`: letters, digits, symbols, Space, the number pad,
 Shift and Alt; the flight recorder's rule for a password field too) is `key (1 characters)`, its modifiers left out, since a password also comes a key at a
 time: UiAutomation's `injectInputEvent` (Maestro's `inputText`) and `adb shell input keyevent` (issue 1129). A line a key tells the length, as `type` does.
 Enter, Delete, Tab, Back, arrows and anything with `ctrl` or `meta` are shown as sent. The reply to a character no key is named by

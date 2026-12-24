@@ -35,7 +35,7 @@ behind it: Material Components' BottomSheetDialog (the test app's only use of th
 framework Dialog with BOTTOM gravity (`ci-smoke.sh` checks it ends at the navigation bar); its sheet has a "Count" button; `--feature dev.apksim.testapp.launch_overlay` has its
 Application add an empty 0x0 overlay window before any activity, and `--feature dev.apksim.testapp.frame_monitor` has it post a
 frame callback that posts itself again for as long as it lives, as performance SDKs do (`ci-smoke.sh`: the first frame still comes with either). `snapshots/` has its screenshot-test specs
-  (`spec.json`: 5 screens × 16 combinations; `ci.json`, the CI's). Build with `./gradlew :app:assembleDebug` inside it. Its `uiserver` module is an instrumentation-only APK, a
+  (`spec.json`: 5 screens × 16 combinations; `ci.json`, the CI's). Build with `./gradlew :app:assembleDebug` inside it. `apksim://touches` is a pad whose text is the touches it received (`adb-check.py`, `PinchTest`). Its `uiserver` module is an instrumentation-only APK, a
   tool's on-device server in miniature, for `scripts/adb-check.py` (`./gradlew :uiserver:assembleDebug`). Its `peer` module
   (`dev.apksim.peer`, plain views, no libraries) is a second app for cross-app activities: an exported ANSWER activity that
   shows the question it was asked and answers or declines (a request with a `token` extra is answered with that token,
@@ -76,8 +76,8 @@ The `minified` build type (`:app:assembleMinified`, `app/minified-rules.pro`) is
 debug signing key: the only build here whose Compose classes are renamed (`scripts/ui-inspect-check.py --minified`).
 
 ## The WebView tests
-`WebViewPageTest`, `WebViewFilesTest`, `WebViewInputTest`, `WebViewNavigationTest` and `WebViewNetworkTest` in `src/androidTest` skip themselves without the `-e` arguments
-`scripts/webview-check.py` gives them: they need a Mac's WebKit, and the last the servers of `scripts/webview-fixture.py`. `noNetworkForAnyAddress` needs an app
+`WebViewPageTest`, `WebViewFilesTest`, `WebViewInputTest`, `WebViewInterceptTest`, `WebViewLocalhostTest`, `WebViewNavigationTest` and `WebViewNetworkTest` in `src/androidTest` skip themselves without the `-e` arguments
+`scripts/webview-check.py` gives them: they need a Mac's WebKit, and the last the servers of `scripts/webview-fixture.py`. `noNetworkForAnyAddress` and `noNetworkWhereTheAppMayAnswer` need an app
 without the INTERNET permission; the check makes one of the test app by changing that name in its binary manifest.
 
 ## The Android upgrade suite
@@ -146,6 +146,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
 - `testapks/kotlin-reflect-fixture`: a Kotlin enum read through kotlin-reflect in an app R8 has minified (all but the enum and
   the activity renamed), kept by the rules Expo's modules have. Built by its `build.sh` (kotlinc and its own libraries, R8,
   aapt2; unsigned), the APK committed. `scripts/kotlin-reflect-check.sh` (translator-and-caches.md "Kotlin's metadata").
+- `testapks/nativeactivity-fixture`: a no-DEX `android.app.NativeActivity` app whose small arm64-v8a/x86_64 library
+  logs the create and lifecycle callbacks, recreates once (saved state), then finishes; built by its `build.sh`, the APK
+  committed. `scripts/nativeactivity-check.py` (native.md "nativeactivity.c").
 - `testapks/gaps-fixture`: an app that declares what apksim ignores (other processes, an isolated service, a shared user
   id) and does one thing apksim lacks per `gapsfixture://NAME` link or `--feature gapsfixture.NAME`: `web-url`, `web-file`,
   `web-post`..., `sms`, `recorder`, `missing`, `crash` (a native crash after missing functions), `syscall` (its own `svc #1`, which the loader does not rewrite),
@@ -155,6 +158,11 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   printing every callback as a `FIX ...` line. Not committed built: `scripts/webview-engine-check.sh` builds it (browser.md "Checks").
 - `testapks/focus-fixture`: a grid of three rows of three focusable Views that log which one is focused or clicked; only
   `cell12` handles a key itself, the up arrow. Built by its `build.sh`, the APK committed. `scripts/focus-check.py` (control-commands.md, `touchmode`).
+- `testapks/shadow-fixture`: twelve cards that never change and a dot that moves for ever above them;
+  `shadowfixture://show?shadow=S&layer=true` picks the shadow (`none`, `elevation`, `roundrect`, `path`) and puts the cards in a
+  hardware layer. Built by its `build.sh`, the APK committed. `scripts/shadow-check.py` (rendering.md "What HWUI's CPU pipeline drew again").
+- `testapks/navbar-fixture`: one colour from edge to edge, target SDK 36; `navbarfixture://show?icons=light` and `?contrast=false`
+  change what it asks of the navigation bar. Built by its `build.sh`, the APK committed. `scripts/navbar-check.py` (control-commands.md, `bars`).
 - `testapks/fd-fixture`: a small native library (`libfdfixture.so`) that opens, reads, writes and closes raw descriptors
   and tells which inode one has open, for `DescriptorOwnershipTest`. Built by its `build.sh` (needs the NDK) into the
   test app's `jniLibs`, committed there.
@@ -236,5 +244,7 @@ com.google.android.support:wearable reads the crown through (below 1 it reports 
 (`DeviceControls.naturalRotation`): Robolectric calls it turned, and the library then moves the buttons a quarter turn.
 See the fixture README for commands.
 `MeasureActivity` shows what Health Services' client is told (health-services.md).
+`ExerciseActivity` runs an exercise with that client, and `PassiveActivity` follows the day.
+`LifeActivity` shows the callbacks it got as letters, and `OtherActivity` has a task affinity of its own (wear-home.md).
 `CounterTile`, `ClockTile`, `BrokenTile` and `DeepTile` are its tiles (wear-tiles.md).
 `EagerTile` is one more, which asks for an update of itself in every request.
