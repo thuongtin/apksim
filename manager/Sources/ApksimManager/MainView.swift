@@ -33,9 +33,9 @@ struct MainView: View {
                 list
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .overlay(alignment: .bottomTrailing) { NoticeView(text: store.notice) }
+            .overlay(alignment: .bottomTrailing) { NoticeStack(store: store, interface: interface, width: width) }
             .overlay { SearchSuggestions(store: store, place: search) }
-            .modifier(AppDrop(store: store) { interface.create($0) })
+            .modifier(AppDrop(take: interface.create))
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar { MainToolbar(store: store, interface: interface, place: search, width: width) }
@@ -48,7 +48,7 @@ struct MainView: View {
                 .toolbar { DetailToolbar(interface: interface) }
         }
         .overlay { if interface.showsPalette { PaletteView(store: store, interface: interface) } }
-        .sheet(isPresented: $interface.creating) { interface.dropped = nil } content: { BatchSheet(store: store, app: interface.dropped) }
+        .sheet(isPresented: $interface.creating) { interface.dropped = [] } content: { BatchSheet(store: store, dropped: interface.dropped) }
         .sheet(item: $interface.assigning) { AssignSheet(store: store, key: $0.key) }
         .modifier(Questions(store: store, interface: interface))
         .onChange(of: interface.hasForm) { if interface.hasForm { interface.showsPalette = false } }
@@ -103,26 +103,5 @@ struct ProblemBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color(nsColor: .systemYellow).opacity(0.14))
-    }
-}
-
-/// What was just done, for a moment, over the list: nothing moves for it.
-struct NoticeView: View {
-    let text: String
-
-    var body: some View {
-        if !text.isEmpty {
-            Text(text)
-                .font(.system(size: 14))
-                .lineLimit(3)
-                .help(text)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)))
-                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-                .frame(maxWidth: 392, alignment: .trailing)
-                .padding(20)
-        }
     }
 }

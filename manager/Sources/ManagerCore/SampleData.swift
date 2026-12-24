@@ -66,8 +66,7 @@ public enum SampleData {
             switch roll(1000) {
             case 0..<85: run(&row, port: 50_000 + n, place: places.popLast(), at: now.addingTimeInterval(-Double.random(in: 60...30_000, using: &rng)))
             case 85..<105:
-                row.state = "failed"
-                row.details!.exit = Row.Exit(code: [10, 11, 134, 12].randomElement(using: &rng)!, reason: nil)
+                crash(&row, code: [10, 11, 134, 12].randomElement(using: &rng)!)
             default: break
             }
             return row
@@ -100,6 +99,11 @@ public enum SampleData {
         row.details!.opened = at.timeIntervalSince1970
         row.details!.exit = nil
         row.details!.adbSerial = row.details!.adb == false ? nil : place.map { "emulator-\($0)" } ?? "localhost:\(port + 1)"
+    }
+
+    public static func crash(_ row: inout Row, code: Int) {
+        row.state = "failed"
+        row.details!.exit = Row.Exit(code: code, reason: nil)
     }
 
     public static func library(count: Int = 340, seed: UInt64 = 7, now: Date = Date()) -> Library {

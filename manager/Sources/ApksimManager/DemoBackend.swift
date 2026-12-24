@@ -1,7 +1,7 @@
 import Foundation
 import ManagerCore
 
-/// `--demo`: invented instances that open and close on a timer. No process is started and no file is read or written.
+/// `--demo`: invented instances that open and close on a timer. No process is started, and of files only the names count.
 @MainActor final class DemoBackend: Backend {
     let apps = SampleData.apps
     private var rows: [String: Row]
@@ -20,13 +20,44 @@ import ManagerCore
 
     func list(_ ids: [String]) async throws -> [Row] { ids.isEmpty ? Array(rows.values) : ids.compactMap { rows[$0] } }
 
-    /// The sample apps have names and no files.
-    func inspect(_ apks: [String]) async throws -> [AppFile] { [] }
+    /// The sample apps have names and no files. For what is dropped on it the names say what apksim would read in it:
+    /// `lotus-base.apk` and `lotus-config.vi.apk` are of one app, and `broken.apk` cannot be read.
+    func inspect(_ apks: [String]) async throws -> [AppFile] {
+        try await Task.sleep(for: .milliseconds(250))
+        return apks.filter { path in !apps.contains { $0.apk == path } }.map { path in
+            var file = AppFile(apk: path, package: package(path)), folder: ObjCBool = false
+            if !FileManager.default.fileExists(atPath: path, isDirectory: &folder) {
+                file.error = "no such file: \(path)"
+            } else if folder.boolValue {
+                let parts = ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).filter { $0.hasSuffix(".apk") }
+                let bases = parts.filter { !$0.contains("-config") }
+                if let base = bases.first { file.package = package(base) }
+                if bases.count != 1 {
+                    let why = bases.isEmpty ? "no base APK in it (every APK is a split)" : "more than one base APK in it (\(bases[0]), \(bases[1])): one app's splits only"
+                    file.error = "cannot read the APK \(path): \(why)"
+                }
+            } else if path.contains("broken") {
+                file.error = "cannot read the APK \(path): File is not a zip file"
+            }
+            file.label = file.package.map { String($0.split(separator: ".").last!).capitalized }
+            if file.error != nil { (file.package, file.label) = (nil, nil) }
+            return file
+        }
+    }
+
+    private func package(_ path: String) -> String {
+        let name = URL(filePath: path).deletingPathExtension().lastPathComponent
+        return "com.example." + (name.split(separator: "-").first.map(String.init) ?? name).lowercased()
+    }
 
     func create(_ new: [NewInstance]) async throws -> [Row] {
-        new.map { one in
+        try await Task.sleep(for: .milliseconds(700))
+        if let bad = new.first(where: { $0.apk.contains("broken") }) {
+            throw Refused(why: "instance 1 of \(new.count): cannot read the APK \(bad.apk): File is not a zip file")
+        }
+        return new.map { one in
             made += 1
-            let package = apps.first { $0.apk == one.apk }?.id ?? "com.example.app"
+            let package = apps.first { $0.apk == one.apk }?.id ?? package(one.apk)
             let row = SampleData.row(String(format: "id%09x", made), one, package: package, using: &rng)
             rows[row.id] = row
             return row
@@ -55,9 +86,17 @@ import ManagerCore
                 SampleData.run(&rows[id]!, port: 50_000 + (Int(id.dropFirst(2), radix: 16) ?? 0) % 10_000, place: place)
                 changed(id)
                 stats()
+                if row.details!.app.apk.contains("crash") { later(2) { [self] in crash(id) } }
             }
             return Outcome(id: id, ok: true)
         }
+    }
+
+    /// What an app from a file named `crash...` does soon after it has opened.
+    private func crash(_ id: String) {
+        guard rows[id]?.state == "running" else { return }
+        SampleData.crash(&rows[id]!, code: 10)
+        changed(id)
     }
 
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome] {

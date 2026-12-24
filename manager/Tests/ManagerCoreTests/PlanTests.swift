@@ -5,7 +5,7 @@ import Testing
 @Suite struct PlanTests {
     func spec(_ change: (inout BatchSpec) -> Void = { _ in }) -> BatchSpec {
         var s = BatchSpec()
-        s.appID = "com.example.lotusshop"
+        s.appIDs = ["com.example.lotusshop"]
         s.deviceIDs = ["galaxy-s25", "galaxy-a56"]
         s.count = 3
         change(&s)
@@ -13,6 +13,10 @@ import Testing
     }
 
     func codes(_ plan: BatchPlan) -> Set<String> { Set((plan.issues + plan.rows.flatMap(\.issues)).map(\.code)) }
+
+    func requests(_ spec: BatchSpec) -> [NewInstance] {
+        BatchPlan(spec, Fixture.library).batches(spec, Fixture.library).flatMap(\.instances)
+    }
 
     @Test func dealsOutDevicesAndNames() {
         let plan = BatchPlan(spec { $0.pattern = "{app} {device} {n:03}" }, Fixture.library)
@@ -23,22 +27,22 @@ import Testing
 
     @Test func requestsAreWhatCreateTakes() throws {
         let s = spec { ($0.count, $0.region, $0.category, $0.tags) = (2, .of("JP"), "Đào tạo", ["mới"]) }
-        let requests = BatchPlan(s, Fixture.library).requests(s, Fixture.library)
+        let requests = self.requests(s)
         #expect(requests.count == 2)
         let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(requests[0])) as? [String: Any])
         #expect(Set(json.keys) == ["apk", "name", "device", "locale", "timezone", "category", "tags"])
         #expect(json["apk"] as? String == "/Demo/lotusshop.apk")
         #expect(json["locale"] as? String == "ja-JP")
         let quiet = spec { $0.adb = false }
-        #expect(BatchPlan(quiet, Fixture.library).requests(quiet, Fixture.library).allSatisfy { $0.adb == false })
+        #expect(self.requests(quiet).allSatisfy { $0.adb == false })
         let plain = spec { $0.region = .of("") }
-        let bare = try JSONEncoder().encode(BatchPlan(plain, Fixture.library).requests(plain, Fixture.library)[0])
+        let bare = try JSONEncoder().encode(self.requests(plain)[0])
         #expect(!String(decoding: bare, as: UTF8.self).contains("locale"))  // apksim's own default
     }
 
     @Test func androidEmulatorsHaveNoDeviceRegionOrAdbToChoose() throws {
         let s = spec { ($0.emulator, $0.adb, $0.region, $0.pattern) = (true, false, .of("JP"), "{app} {device} {n}") }
-        let plan = BatchPlan(s, Fixture.library), requests = plan.requests(s, Fixture.library)
+        let plan = BatchPlan(s, Fixture.library), requests = self.requests(s)
         #expect(plan.canCreate)
         #expect(plan.rows.map(\.name).last == "Shop Sen Máy ảo Android 3")
         #expect(requests.count == 3)
@@ -50,7 +54,7 @@ import Testing
 
     @Test func whatIsPastedIsMadePrintable() {
         let s = spec { ($0.count, $0.pattern, $0.category, $0.tags) = (1, "a\u{A0}\u{FEFF}b", "\u{200B}", ["x\u{2028}y", "\u{200B}"]) }
-        let made = BatchPlan(s, Fixture.library).requests(s, Fixture.library)[0]
+        let made = requests(s)[0]
         #expect((made.name, made.category, made.tags) == ("a b", nil, ["x y"]))
     }
 
@@ -66,6 +70,41 @@ import Testing
         library.instances[0].name = "shop sen 1"
         let plan = BatchPlan(spec { $0.pattern = "{app} {n}" }, library)
         #expect(plan.rows.map(\.name) == ["Shop Sen 2", "Shop Sen 3", "Shop Sen 4"])
+    }
+
+    @Test func severalAppsHaveTheirOwnNumbersDevicesAndCommands() {
+        let s = spec { ($0.appIDs, $0.count, $0.pattern) = (["com.example.lotusshop", "com.example.quickchat"], 2, "{app} {n}") }
+        let plan = BatchPlan(s, Fixture.library), batches = plan.batches(s, Fixture.library)
+        #expect(plan.rows.map(\.name) == ["Shop Sen 1", "Shop Sen 2", "Quick Chat 1", "Quick Chat 2"])
+        #expect(plan.rows.map(\.deviceID) == ["galaxy-s25", "galaxy-a56", "galaxy-s25", "galaxy-a56"])
+        #expect(plan.canCreate && plan.rows.map(\.id) == [0, 1, 2, 3])
+        #expect(batches.map(\.app.id) == s.appIDs)
+        #expect(batches.map { Set($0.instances.map(\.apk)) } == [["/Demo/lotusshop.apk"], ["/Demo/quickchat.apk"]])
+        #expect(batches.map { $0.instances.map(\.name) } == [["Shop Sen 1", "Shop Sen 2"], ["Quick Chat 1", "Quick Chat 2"]])
+
+        // One name for all: which field makes them different depends on how many of each there are.
+        func advice(_ count: Int) -> String? {
+            let same = spec { ($0.appIDs, $0.count, $0.pattern) = (s.appIDs, count, "x") }
+            return BatchPlan(same, Fixture.library).issues.first { $0.code == "pattern" }?.message
+        }
+        #expect(advice(1)?.contains("{app}") == true && advice(2)?.contains("{app}") == false)
+        // What apksim takes at once is shared among them.
+        let most = spec { ($0.appIDs, $0.count) = (s.appIDs, 100) }, more = spec { ($0.appIDs, $0.count) = (s.appIDs, 101) }
+        #expect(BatchPlan(most, Fixture.library).canCreate && BatchPlan(more, Fixture.library).issues.map(\.code) == ["count"])
+    }
+
+    @Test func oneAppThatCannotBeReadLeavesTheOthers() {
+        var library = Fixture.library
+        library.apps.append(AppInfo(file: "/a/bad.apk").described(by: AppFile(apk: "/a/bad.apk", error: "no base APK in it"), icon: nil))
+        let s = spec { ($0.appIDs, $0.count, $0.pattern) = (["com.example.lotusshop", library.apps.last!.id], 1, "{app}") }
+        let plan = BatchPlan(s, library)
+        #expect(plan.canCreate && plan.issues.count == 1 && plan.issues[0].message.contains("bad"))
+        #expect(plan.rows.map { $0.issues.map(\.severity) } == [[], [.warning]] && plan.blockingRows == 0)
+    }
+
+    @Test func namesOfInstancesAboutToBeMadeAreTaken() {
+        let plan = BatchPlan(spec { ($0.count, $0.pattern) = (1, "{app} {n}") }, Fixture.library, reserved: ["shop sen 1"])
+        #expect(plan.rows.map(\.name) == ["Shop Sen 2"])
     }
 
     @Test func whatApksimWouldRefuseBlocks() {

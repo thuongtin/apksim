@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What can be done without a selection: one list for the menu bar and the palette, so that neither has one the other lacks.
 enum AppCommand: String, CaseIterable, Identifiable {
-    case create, category, find, saveFilter, clearFilter, table, grid, details, launcher
+    case create, category, find, saveFilter, clearFilter, table, grid, details, closeNotices, stopAdding, launcher
 
     var id: String { rawValue }
 
@@ -17,6 +17,8 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .table: "Xem dạng bảng"
         case .grid: "Xem dạng lưới"
         case .details: "Ẩn hoặc hiện chi tiết"
+        case .closeNotices: "Đóng mọi thông báo"
+        case .stopAdding: "Dừng thêm app"
         case .launcher: "Chọn lệnh apksim..."
         }
     }
@@ -31,6 +33,8 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .table: "list.bullet"
         case .grid: "square.grid.2x2"
         case .details: "sidebar.trailing"
+        case .closeNotices: "bell.slash"
+        case .stopAdding: "stop.circle"
         case .launcher: "terminal"
         }
     }
@@ -45,7 +49,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .table: .init("1")
         case .grid: .init("2")
         case .details: .init("i", modifiers: [.command, .option])
-        case .launcher: nil
+        case .closeNotices, .stopAdding, .launcher: nil
         }
     }
 
@@ -62,6 +66,8 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .clearFilter: !store.effectiveQuery.isEmpty
         case .table: interface.viewMode != .table
         case .grid: interface.viewMode != .grid
+        case .closeNotices: store.notices.all.canClose || store.adder.job?.isOver == true
+        case .stopAdding: store.adder.job?.isOver == false && store.adder.job?.isCancelled == false
         default: true
         }
     }
@@ -77,6 +83,10 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .table: interface.viewMode = .table
         case .grid: interface.viewMode = .grid
         case .details: interface.showsDetail.toggle()
+        case .closeNotices:
+            store.notices.closeAll()
+            store.adder.close()
+        case .stopAdding: store.adder.cancel()
         case .launcher: interface.chooseLauncher(store)
         }
     }

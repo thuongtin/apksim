@@ -54,7 +54,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **What apksim refuses** to delete, back up, restore or save is told in a box that stays until it is closed (`Failure`,
   `Store.failures`): which instances, how many of how many, and each reason once with the names it is about. An error with
   each one's own path in it, a full disk say, is one reason: it is shown as the first one's, and says so. It was a
-  notice that is gone after 5 seconds, with the first reason only. What did work is still said that way.
+  notice that is gone after 5 seconds, with the first reason only. What did work is said that way (`NoticeStack`).
   One box is open at a time; the next comes half a second after (`Questions`). Edits refused together are told together. An
   instance that the answer says nothing of counts as refused, so it is not taken off the list as deleted.
 - **The sentences of `instance.py` come in English and are shown in Vietnamese** (`CoreWords`). They have no code, and the
@@ -67,8 +67,30 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   blocks the batch form.
 - An app's name and icon come from `apksim instance inspect`, asked once for each new path (`Store.readAPKs`); until it
   answers, and when it fails, the name is made from the package. A saved filter written with that older name still finds
-  the app (`AppInfo.alias`). An APK, a set of splits (`.xapk`, `.apks`, `.apkm`) or a folder of APKs dropped on the
-  list's column opens the batch form with it (`AppDrop`).
+  the app (`AppInfo.alias`). APKs, sets of splits (`.xapk`, `.apks`, `.apkm`) and folders of APKs dropped on the
+  list's column, or on the form, go into the batch form (`AppDrop`); the zone says how many before they are let go.
+- **Which files are one app** is decided by `AppFiles.targets`. A set or a folder is one app. Loose APKs with the same
+  package are its parts and go to apksim as one folder: their own when it has no other APK, else a folder of links in
+  `~/Library/Application Support/com.thuongtin.apksim.manager/sets`, the same one each time and never deleted, because the
+  instances made of it go on using it. `inspect` has the last word: when it refuses such a folder, and finds a whole app
+  in each APK put in a folder by itself, they are two builds of one app and stay apart. A copy of a file that is there too
+  (`app (1).apk`, the same byte for byte) counts once, as a set with a part twice is refused. A single APK is read without
+  saying that it is a part, so a part dropped alone is refused by apksim and not here.
+- **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is
+  given when one is refused. So a broken file leaves the others alone. The form closes at once and the card in the corner
+  says how far each app is, from `create`'s answers and the instances' `RunState` and `Stage`; the bar is the number of
+  apps that are done, and there is no percentage. Stopping it (also "Dừng thêm app" in the menu bar and the palette)
+  begins nothing more, takes those that wait to open out of the queue and deletes nothing: each line says "Đã tạo" or
+  "Chưa thêm". The one being created is finished, as the command is at it. Quitting in the middle of it loses what has
+  not begun. One app alone is created while the form waits, as before.
+- **Notices** (`Notices`, `NoticeCenter`, `NoticeStack`) stack in the list's lower right corner, at most four, errors on top. They move
+  nothing and take no focus. News goes after 5 seconds, or 10 when it can be undone, and waits while the pointer is on
+  it; an error stays until it is closed, and is never only there: the list, the details or a box says it too. VoiceOver
+  is told of each. With Reduce Motion they come and go without moving. Instances that break are told once, together
+  (`Breakdowns`), with "Xem log" for one.
+- **Undo** of a category or a tag is in its notice and in Edit > Undo, and gives each instance what it had (`LabelChange`),
+  field by field, so what was edited since stays. When the same field of the same instance is changed again, the older
+  notice goes. Undoing in the notice takes that step out of Edit > Undo. Deleting offers none, as it is for good.
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
 - Cloning and assigning a proxy are not shown, as apksim has neither; the batch form says that a proxy is not supported. A
   backup is for Android emulators only.
@@ -117,7 +139,7 @@ id, so a demo that is made small makes the installed app small. `BUNDLE_ID=... m
 with preferences of its own. (Another id for the demo's `Window` is no way out: macOS restores the windows by their id,
 and an app whose last window had another id opens with none.) With
 `--stuck` they stop only by force. `--behind` opens it under every other window, `--keys PIPE` takes keys, dropped files
-(`drop PATH`) and window sizes (`size 1100x900`) from a named pipe (`KeyDriver.swift`) and `--bench` prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
+(`drop PATH PATH...`, or `over PATH PATH...` and `leave` to hold them there) and window sizes (`size 1100x900`) from a named pipe (`KeyDriver.swift`) and `--bench` prints the time of keystrokes and scroll steps, so that none of it takes the focus. `manager/scripts/measure-capacity.py`
 measures memory, CPU and first frames of N instances. `.github/workflows/manager.yml` runs the tests and the build when
 `manager/`, `scripts/instance.py` or `scripts/apk_info.py` changes; ci.yml starts no Mac runner for it. Its Xcode (16.4)
 is older than the one used here, and refuses some things the newer one takes.

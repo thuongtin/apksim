@@ -9,6 +9,13 @@ struct SavedFilter: Identifiable, Codable, Hashable {
     var query: Query
 }
 
+/// One edit of labels, as the undo manager and its notice know it.
+@MainActor private final class Edit {
+    let change: LabelChange, name: String
+
+    init(_ change: LabelChange, _ name: String) { (self.change, self.name) = (change, name) }
+}
+
 /// The window's state. What an instance is comes from the backend's rows; what is laid over them here is only what the
 /// rows cannot say yet: a place in the launch queue, a command on its way, a label being saved.
 @MainActor @Observable
@@ -38,7 +45,7 @@ final class Store {
     private(set) var queue = LaunchQueue()
     /// The queue waits for memory, not for a place.
     private(set) var isShortOfMemory = false
-    private(set) var notice = ""
+    let notices = NoticeCenter()
     /// Why apksim cannot be heard; nil while it can.
     private(set) var problem: String?
     /// The first list has come.
@@ -56,13 +63,14 @@ final class Store {
     private(set) var backend: Backend?
 
     @ObservationIgnored private var index = SearchIndex()
-    @ObservationIgnored private var noticeID = 0
     /// The rows, as instances.
     @ObservationIgnored private var truth: [String: Instance] = [:]
     /// Commands on their way: the state to show until the row says it.
     @ObservationIgnored private var busy: [String: RunState] = [:]
     @ObservationIgnored private var refusals: [String: Refusal] = [:]
     @ObservationIgnored private var pending: [String: Labels] = [:]
+    /// What the notices that offer to take something back would take back, by the notice's id.
+    @ObservationIgnored private var offers: [Int: Edit] = [:]
     @ObservationIgnored private var saving: Set<String> = []
     /// Of the edits being saved now: every instance in them, and why some were refused. They are told about together.
     @ObservationIgnored private var edited: Set<String> = []
@@ -77,8 +85,9 @@ final class Store {
     @ObservationIgnored private var sizesWait = false
     /// In the order they are shown, with the empty ones.
     @ObservationIgnored private var categories: [String] { didSet { save(categories, "categories") } }
-    /// APKs somebody chose, newest first.
-    @ObservationIgnored private var apks: [String] { didSet { save(apks, "apks") } }
+    /// APKs somebody chose, newest first. The last ones are remembered.
+    @ObservationIgnored private var apks: [String] { didSet { save(Array(apks.prefix(20)), "apks") } }
+    @ObservationIgnored private(set) lazy var adder = Adder(self)
 
     /// What the APKs say, by path, with the name each icon is kept under.
     @ObservationIgnored private var files: [String: (AppFile, icon: String?)] = [:]
@@ -249,10 +258,22 @@ final class Store {
         asked.remove(path)
         defer { readAPKs() }
         if let known = library.apps.first(where: { $0.apk == path }) { return known.id }
-        apks = [path] + apks.filter { $0 != path }.prefix(19)
+        apks = [path] + apks.filter { $0 != path }
         rebuild(Set())
         return path
     }
+
+    /// Adds the apps in what was dropped or picked; answers their ids.
+    func addApps(in files: AppFiles) async throws -> [String] {
+        guard let backend else { return [] }
+        return try await files.targets(in: Self.sets) { try await backend.inspect($0) }.map(addAPK)
+    }
+
+    /// Where the parts of apps are brought together, one folder of links for each. The instances made of one go on using
+    /// it, so nothing here is ever deleted.
+    private static let sets = Options.demo
+        ? FileManager.default.temporaryDirectory.appending(path: "apksim-manager-demo")
+        : URL.applicationSupportDirectory.appending(path: "com.thuongtin.apksim.manager/sets")
 
     /// apksim's own list, with what is known of the real ones in it, and the catalogue's that are in use here.
     private func profiles() -> [DeviceProfile] {
@@ -347,6 +368,8 @@ final class Store {
             counts[scope] = library.instances.count { scope.contains($0, context) }
         }
         scopeCounts = counts
+        notices.look(at: library.instances)
+        adder.look()
         countSaved()
         refresh()
     }
@@ -406,33 +429,60 @@ final class Store {
 
     func selected() -> [Instance] { visible.filter { selection.contains($0.id) } }
 
-    /// Changes instances' labels in one undoable step. They show at once and are saved behind.
-    func edit(_ ids: Set<String>, _ name: String, _ change: (inout Labels) -> Void) {
+    /// Changes instances' labels in one undoable step. They show at once and are saved behind. Answers what it changed.
+    @discardableResult
+    private func edit(_ ids: Set<String>, _ name: String, _ change: (inout Labels) -> Void) -> Edit? {
         var after: [String: Labels] = [:]
         for i in library.instances where ids.contains(i.id) && !i.broken {
             var labels = i.labels
             change(&labels)
             after[i.id] = labels
         }
-        put(after, name)
+        return make(LabelChange(from: byID.mapValues(\.labels), to: after), name)
     }
 
-    private func put(_ after: [String: Labels], _ name: String) {
-        var before: [String: Labels] = [:]
-        for (id, labels) in after {
-            guard let i = byID[id], i.labels != labels else { continue }
-            before[id] = i.labels
-            pending[id] = labels
-        }
-        guard !before.isEmpty else { return }
-        undo?.registerUndo(withTarget: self) { store in
-            MainActor.assumeIsolated {
-                store.put(before, name)
+    /// Makes a change in the labels as they are now, and says how to take it back.
+    private func make(_ change: LabelChange, _ name: String, undoable: Bool = true) -> Edit? {
+        let now = byID.filter { change.ids.contains($0.key) && !$0.value.broken }.mapValues(\.labels), after = change.made(in: now)
+        let made = Edit(LabelChange(from: now, to: after), name)
+        guard !made.change.isEmpty else { return nil }
+        for id in made.change.ids { pending[id] = after[id] }
+        withdraw { $0.change.meets(made.change) }
+        if undoable {
+            // The undo manager does not hold on to its target, so the closure does.
+            undo?.registerUndo(withTarget: made) { [weak self, made] _ in
+                MainActor.assumeIsolated { _ = self?.make(made.change.reversed, name) }
             }
+            undo?.setActionName(name)
         }
-        undo?.setActionName(name)
-        rebuild(Set(before.keys))
-        for id in before.keys { savePending(id) }
+        rebuild(made.change.ids)
+        for id in made.change.ids { savePending(id) }
+        return made
+    }
+
+    /// Says what was changed, and offers to take it back.
+    private func offer(_ edit: Edit, _ title: String) { offers[notices.say(title, action: .undo)] = edit }
+
+    /// Notices that offer to take back what can no longer be go away.
+    private func withdraw(_ stale: (Edit) -> Bool) {
+        for (id, edit) in offers where notices.all[id] == nil || stale(edit) {
+            offers[id] = nil
+            notices.close(id)
+        }
+    }
+
+    /// Takes back what a notice tells of. Edit > Undo then goes on with what was changed before it.
+    func takeBack(_ notice: Int) {
+        guard let edit = offers[notice] else { return }
+        undo?.removeAllActions(withTarget: edit)
+        _ = make(edit.change.reversed, edit.name, undoable: false)
+        withdraw { $0 === edit }
+        say("Đã hoàn tác: \(edit.name.lowercased())")
+    }
+
+    /// What a notice calls the instances of a change: the name of one, the number of several.
+    private func called(_ ids: Set<String>) -> String {
+        ids.count == 1 ? ids.first.flatMap { byID[$0]?.name } ?? "" : "\(ids.count) instance"
     }
 
     /// One `set` at a time for an instance, and another when it was edited again meanwhile.
@@ -448,6 +498,7 @@ final class Store {
                 } catch {
                     pending[id] = nil
                     unsaved[id] = error.localizedDescription
+                    withdraw { $0.change.ids.contains(id) }
                     rebuild([id])
                 }
             }
@@ -462,8 +513,11 @@ final class Store {
 
     func setCategory(_ ids: Set<String>, _ wanted: String?) {
         let category = wanted.map { $0.label(Labels.longestCategory) }.flatMap { $0.isEmpty ? nil : $0 }
-        edit(ids, "Đổi category") { labels in labels.category = category }
-        say("\(ids.count) instance vào \(category ?? "Chưa xếp")")
+        let place = category ?? "Chưa xếp"
+        guard let edit = edit(ids, "Đổi category", { labels in labels.category = category }) else {
+            return say("\(called(ids)) đã ở \(place) từ trước")
+        }
+        offer(edit, "Đã chuyển \(called(edit.change.ids)) vào \(place)")
     }
 
     func setTags(_ id: String, _ tags: [String]) {
@@ -494,9 +548,12 @@ final class Store {
 
     func addTags(_ ids: Set<String>, _ tags: [String]) {
         let new = tags.map { $0.label(Labels.longestTag) }.filter { !$0.isEmpty }
-        edit(ids, "Thêm tag") { labels in
+        let edit = edit(ids, "Thêm tag") { labels in
             labels.tags = Array((labels.tags + new.filter { !labels.tags.contains($0) }).prefix(Labels.mostTags))
         }
+        let what = new.count == 1 ? "tag \(new[0])" : "\(new.count) tag"
+        guard let edit else { return say("\(called(ids)) không có gì đổi: đã có \(what) hoặc đủ \(Labels.mostTags) tag") }
+        offer(edit, "Đã thêm \(what) cho \(called(edit.change.ids))")
     }
 
     func addCategory(_ wanted: String) -> String {
@@ -512,7 +569,7 @@ final class Store {
         let name = wanted.label(Labels.longestCategory)
         guard !name.isEmpty, name != old else { return }
         guard !library.categories.contains(where: { $0.name == name }) else {
-            say("Đã có category \(name)")
+            tell(Failure(title: "Không đổi được tên category \(old)", why: "Đã có category \(name)."))
             return
         }
         categories = library.categories.map { $0.name == old ? name : $0.name }
@@ -542,23 +599,40 @@ final class Store {
 
     var canSaveFilter: Bool { !effectiveQuery.isEmpty && activeFilter == nil }
 
-    /// All of them or none; answers why not.
+    /// Creates what the form says; answers why not. One app's instances are made while the form waits, all of them or none.
+    /// Several apps are added one after another, and `adder` says how far it is.
     func create(_ spec: BatchSpec, start: Bool) async -> String? {
-        let plan = BatchPlan(spec, library)
-        guard let backend else { return problem }
+        let plan = BatchPlan(spec, library, reserved: adder.reserved)
+        guard backend != nil else { return problem }
         guard plan.canCreate else { return "Còn dòng chưa tạo được" }
+        let batches = plan.batches(spec, library)
+        guard batches.count == 1 else {
+            adder.add(batches, opens: start)
+            return nil
+        }
         do {
-            let rows = try await backend.create(plan.requests(spec, library)), ids = Set(rows.map(\.id))
-            take(rows)
-            scope = .all
-            clearFilters()
-            selection = ids
-            say("Đã tạo \(rows.count) instance")
+            let ids = Set(try await createInstances(batches[0].instances))
+            showNew(ids)
+            say("Đã tạo \(called(ids))")
             if start { self.start(ids) }
             return nil
         } catch {
             return error.localizedDescription
         }
+    }
+
+    /// Answers their ids.
+    func createInstances(_ new: [NewInstance]) async throws -> [String] {
+        guard let backend else { throw Refused(why: problem ?? "") }
+        let rows = try await backend.create(new)
+        take(rows)
+        return rows.map(\.id)
+    }
+
+    /// Selects those just made, with nothing that hides them.
+    func showNew(_ ids: Set<String>) {
+        show(.all)
+        selection = ids
     }
 
     /// Copies the whole device of each closed Android emulator, in place of the backup it had.
@@ -578,11 +652,12 @@ final class Store {
                       _ run: @escaping @MainActor (Backend, [String]) async throws -> [Outcome]) {
         guard let backend, !ids.isEmpty else { return }
         let all = library.instances
-        say("\(now) \(ids.count) máy ảo Android")
+        let notice = notices.say("\(now) \(ids.count) máy ảo Android", .busy)
         Task {
             let refused = await whyRefused(ids) { try await run(backend, ids) }
             await reload(ids)
-            say(refused.count == ids.count ? "" : "\(done) \(ids.count - refused.count) máy ảo Android")
+            notices.close(notice)
+            if refused.count < ids.count { say("\(done) \(ids.count - refused.count) máy ảo Android") }
             tell(failed, refused, of: ids.count, all)
         }
     }
@@ -614,13 +689,14 @@ final class Store {
         guard let backend, !ids.isEmpty else { return }
         let all = library.instances
         for id in ids { busy[id] = .stopping }
-        say("Đang xóa \(ids.count) instance")
+        let notice = notices.say("Đang xóa \(ids.count) instance", .busy)
         rebuild(Set())
         Task {
             let refused = await whyRefused(ids) { try await backend.delete(ids) }
             for id in ids where refused[id] == nil { forget(id) }
             await reload(ids.filter { refused[$0] != nil })
-            say(refused.count == ids.count ? "" : "Đã xóa \(ids.count - refused.count) instance")
+            notices.close(notice)
+            if refused.count < ids.count { say("Đã xóa \(ids.count - refused.count) instance") }
             tell("Không xóa được", refused, of: ids.count, all)
         }
     }
@@ -637,8 +713,10 @@ final class Store {
             if hidden { startHidden.insert(i.id) } else { startHidden.remove(i.id) }
         }
         queue.enqueue(wanted.filter(\.canOpen).map(\.id))
-        let blocked = wanted.count { $0.blocked && !$0.state.isOpen }
-        if blocked > 0 { say("\(blocked) instance có proxy nên không mở: apksim chưa hỗ trợ proxy") }
+        let blocked = Set(wanted.filter { $0.blocked && !$0.state.isOpen }.map(\.id))
+        if !blocked.isEmpty {
+            notices.say("Không mở được \(called(blocked))", .error, detail: "Có proxy, mà apksim chưa hỗ trợ proxy")
+        }
         rebuild(Set())
     }
 
@@ -722,19 +800,23 @@ final class Store {
         if let i = byID[id], i.isEmulator { return showEmulator(i) }
         guard let backend, let port = byID[id]?.controlPort else { return }
         Task {
-            do { try await backend.showWindow(port: port) } catch { say("Không hiện được cửa sổ: \(error.localizedDescription)") }
+            do { try await backend.showWindow(port: port) } catch { noWindow(id, error.localizedDescription) }
         }
     }
 
     /// An emulator has no control port: its window is brought forward as any other app's.
     private func showEmulator(_ i: Instance) {
-        guard i.windowed else { return say("\(i.name) đang chạy ẩn. Dừng rồi bấm Mở để có cửa sổ.") }
+        guard i.windowed else { return noWindow(i.id, "Nó đang chạy ẩn. Dừng rồi bấm Mở để có cửa sổ.") }
         guard let app = i.pid.flatMap({ NSRunningApplication(processIdentifier: pid_t($0)) }) else {
-            return say("Không thấy cửa sổ của \(i.name)")
+            return noWindow(i.id, "Không thấy tiến trình của nó.")
         }
         app.unhide()
         NSApp.yieldActivation(to: app)
         app.activate()
+    }
+
+    private func noWindow(_ id: String, _ why: String) {
+        tell(Failure(title: "Không hiện được cửa sổ của \(byID[id]?.name ?? id)", why: why))
     }
 
     /// What a double-click does: the window of an open one, and a closed one opens.
@@ -745,15 +827,7 @@ final class Store {
 
     func queuePosition(_ id: String) -> Int? { queue.waiting.firstIndex(of: id).map { $0 + 1 } }
 
-    func say(_ message: String) {
-        noticeID += 1
-        let mine = noticeID
-        notice = message
-        Task {
-            try? await Task.sleep(for: .seconds(5))
-            if mine == noticeID { notice = "" }
-        }
-    }
+    func say(_ message: String) { notices.say(message) }
 
     // MARK: Remembered between launches
 

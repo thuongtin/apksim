@@ -35,6 +35,9 @@ struct CoreWordsTests {
     @Test func aSentenceInsideAnotherIsToo() {
         #expect(said("instance 3 of 9: cannot read the APK /x/a.zip: no APKs in it")
             == "Instance thứ 3 trong 9: Không đọc được APK /x/a.zip: Bên trong không có APK nào")
+        #expect(said("cannot read the APK /x/a.apk: File is not a zip file") == "Không đọc được APK /x/a.apk: File hỏng hoặc không phải APK")
+        // Of one alone its number says nothing.
+        #expect(said("instance 1 of 1: cannot read the APK /x/a.zip: no APKs in it") == "Không đọc được APK /x/a.zip: Bên trong không có APK nào")
         #expect(said("i6e93b9331c: not all deleted: [Errno 13] Permission denied: '/x/i6e93b9331c'", of: "i6e93b9331c")
             == "Chưa xóa hết: Không có quyền truy cập: '/x/i6e93b9331c'")
         #expect(said("apksim instance create: cannot save: [Errno 28] No space left on device")

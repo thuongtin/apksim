@@ -118,6 +118,11 @@ public struct Failure: Hashable, Sendable {
     public let title: String
     public let why: String
 
+    public init(title: String, why: String) {
+        self.title = title
+        self.why = why
+    }
+
     /// `verb`: "Không xóa được", say. `reasons` are what apksim said of each that failed, of the `count` it was asked to do.
     public init(_ verb: String, _ reasons: [String: String], of count: Int, in all: [Instance]) {
         self.init(verb, reasons, of: count, called: Reasons.names(all))

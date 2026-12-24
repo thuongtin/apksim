@@ -88,6 +88,7 @@ struct ApksimManagerApp: App {
             CommandGroup(replacing: .newItem) {
                 item(.create)
                 item(.category)
+                item(.stopAdding)
             }
             CommandGroup(replacing: .saveItem) {}
             CommandGroup(after: .textEditing) {
@@ -104,6 +105,7 @@ struct ApksimManagerApp: App {
                 item(.table)
                 item(.grid)
                 item(.details)
+                item(.closeNotices)
                 Divider()
             }
             CommandMenu("Instance") {

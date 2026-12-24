@@ -31,7 +31,9 @@ import Testing
         var library = Library(), spec = BatchSpec()
         library.apps = [bad]
         library.devices = SampleData.library(count: 1).devices
-        (spec.appID, spec.deviceIDs) = (bad.id, [library.devices[0].id])
+        spec.appIDs = [bad.id]
+        #expect(BatchPlan(spec, library).issues.map(\.code) == ["apk"])  // before a device is chosen
+        spec.deviceIDs = [library.devices[0].id]
         let plan = BatchPlan(spec, library)
         #expect(plan.issues.contains { $0.code == "apk" && $0.message.contains("no base APK") })
         // apksim has the last word: the file may be right again.
@@ -44,18 +46,5 @@ import Testing
         let catalog = Catalog(library)
         #expect(catalog.resolve(.app, "Lotus") == ["com.example.lotus"])
         #expect(catalog.resolve(.app, "lotus shop") == ["com.example.lotus"])
-    }
-
-    @Test func oneFileOrFolderIsTakenFromADrop() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "apksim-drop-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let files = ["a.apk", "b.XAPK", "c.apks", "d.apkm", "e.txt"].map { folder.appending(path: $0) }
-        for file in files { try Data().write(to: file) }
-        #expect(files.map { AppFile.dropped([$0]) } == files.prefix(4).map(\.path) + [nil])
-        #expect(AppFile.dropped([folder]) == folder.path)
-        #expect(AppFile.dropped(Array(files.prefix(2))) == nil)
-        #expect(AppFile.dropped([folder.appending(path: "gone.apk")]) == nil)
-        #expect(AppFile.dropped([URL(string: "https://example.com/a.apk")!]) == nil)
     }
 }

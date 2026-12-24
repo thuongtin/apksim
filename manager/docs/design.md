@@ -50,6 +50,9 @@ Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục
 | [06-error-state](images/06-error-state.png) | Danh sách "Cần xử lý", đang chọn một instance lỗi |
 | [07-instance-detail](images/07-instance-detail.png) | Chi tiết, tab Thiết bị |
 | [08-palette](images/08-palette.png) | Bảng lệnh |
+| [09-drop](images/09-drop.png) | Kéo nhiều file vào danh sách |
+| [10-progress](images/10-progress.png) | Đang thêm nhiều app |
+| [11-undo](images/11-undo.png) | Thông báo có Hoàn tác |
 
 **Bố cục.** Toolbar chia theo cột: trên danh sách là tên danh sách, số lượng, kiểu xem, "Tạo" và ô tìm kiếm có menu bộ lọc ở
 cuối; trên khung chi tiết là nút ẩn hiện khung đó. Chọn hay bỏ chọn không làm danh sách xê dịch.
@@ -102,8 +105,17 @@ máy và mức dữ liệu. Mặc định chỉ hiện máy chạy được; má
 Không mức nào nghĩa là giống hệt máy thật. "Android 17: giả định" là máy chưa được công bố chạy Android 17. Danh sách mã
 model của Google chỉ được tải khi bấm "Tải danh sách mã model".
 
-**Tạo hàng loạt.** Chọn app, nhiều thiết bị, số lượng (tối đa 200 mỗi lần, bằng giới hạn của `create --json`) và mẫu tên.
-Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. Tạo được hết hoặc không tạo cái nào.
+**Tạo hàng loạt.** Chọn một hoặc nhiều app, nhiều thiết bị, số lượng (tối đa 200 mỗi lần, bằng giới hạn của `create --json`) và mẫu tên.
+Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. Với một app thì tạo được hết hoặc không tạo cái nào.
+
+**Thả nhiều file.** Thả APK, XAPK, APKS, APKM hoặc thư mục vào danh sách, bao nhiêu cũng được. Vùng thả ghi số file; các file
+của cùng một app được gộp lại. Sau đó form tạo mở ra để chọn thiết bị. Nhiều app thì tạo lần lượt từng app: thẻ ở góc dưới
+phải ghi từng app đang tới đâu, thanh chạy theo số app đã xong. File hỏng chỉ hỏng phần của nó. "Hủy" dừng phần chưa bắt
+đầu, giữ những gì đã tạo và ghi rõ cái nào "Chưa thêm".
+
+**Thông báo** xếp chồng ở góc dưới phải danh sách, không đẩy bố cục và không lấy bàn phím. Tin thường tự mất sau 5 giây
+(10 giây khi có "Hoàn tác"), không mất khi con trỏ đang ở trên. Lỗi ở lại đến khi đóng, có "Xem log", và luôn hiện thêm ở danh
+sách, khung chi tiết hoặc một hộp. "Hoàn tác" có cho đổi category và thêm tag, trả đúng giá trị cũ của từng instance.
 
 **Xóa** hỏi lại, chỉ nhận instance đã dừng, và xóa cả dữ liệu của app trong slot đó. Không hoàn tác được.
 
@@ -113,7 +125,7 @@ chúng, tối đa năm tên rồi đến số còn lại.
 
 **Việc không làm được** (xóa, sao lưu, khôi phục, lưu tên, tag, ghi chú...) hiện trong một hộp, ở lại đến khi bấm "Đóng": những
 instance nào, và lý do bằng tiếng Việt. Lý do mà app chưa biết thì giữ nguyên chữ gốc của apksim. Việc làm được chỉ
-báo một dòng ngắn ở góc dưới phải danh sách.
+là một thông báo.
 
 **Học từ đâu.**
 

@@ -38,8 +38,8 @@ final class Interface {
 
     var showsPalette = false
     var creating = false
-    /// The app the form for new instances opens with.
-    var dropped: String?
+    /// The files the form for new instances opens with.
+    var dropped: [URL] = []
     var namingFilter = false
     var assigning: Assign?
     var renamingCategory: String?
@@ -97,8 +97,8 @@ final class Interface {
         list?.window?.makeFirstResponder(list)
     }
 
-    func create(_ app: String) {
-        dropped = app
+    func create(from files: [URL]) {
+        dropped = files
         creating = true
     }
 
@@ -125,7 +125,7 @@ final class Interface {
         panel.showsHiddenFiles = true
         guard panel.runModal() == .OK, let path = panel.url?.path else { return }
         guard Launcher.isUsable(path) else {
-            store.say("Không chạy được \(path)")
+            store.tell(Failure(title: "Không dùng được lệnh này", why: "Không chạy được \(path)."))
             return
         }
         defaults.set(path, forKey: "launcher")
@@ -133,13 +133,14 @@ final class Interface {
         if store.backend == nil { store.connect(ApksimBackend(launcher: path)) } else { store.say("Mở lại app quản lý để dùng \(path)") }
     }
 
-    /// The APK, set of splits or folder of APKs somebody picks, or nil.
-    static func chooseAPK() -> String? {
+    /// The APKs, sets of splits and folders of APKs somebody picks.
+    static func chooseApps() -> [URL] {
         let panel = NSOpenPanel()
         panel.message = "Chọn file APK, XAPK, APKS, APKM, hoặc thư mục chứa bộ APK chia nhỏ"
         panel.canChooseDirectories = true
-        panel.allowedContentTypes = AppFile.extensions.compactMap { UTType(filenameExtension: $0) }
-        return panel.runModal() == .OK ? panel.url?.path : nil
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = AppFiles.extensions.compactMap { UTType(filenameExtension: $0) }
+        return panel.runModal() == .OK ? panel.urls : []
     }
 }
 

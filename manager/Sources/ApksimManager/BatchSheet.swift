@@ -1,12 +1,13 @@
 import ManagerCore
 import SwiftUI
 
-/// One form for one instance or hundreds: everything it would create is listed before anything is.
+/// One form for one instance or hundreds, of one app or several: everything it would create is listed before anything is.
 struct BatchSheet: View {
     let store: Store
+    /// What it opens with.
+    let dropped: [URL]
     @Environment(\.dismiss) private var dismiss
-    @State private var spec: BatchSpec
-    @State private var app: [String]
+    @State private var spec = BatchSpec()
     @State private var category: [String] = []
     @State private var countText = "1"
     @State private var countTouched = false
@@ -17,7 +18,9 @@ struct BatchSheet: View {
     /// The line of the device list the keyboard is on.
     @State private var highlighted: Int?
     @State private var working = false
-    /// Why apksim made none of them.
+    /// Files whose apps are still being told apart.
+    @State private var reading = 0
+    /// Why apksim made none of them, or what of the files is no app.
     @State private var refusal = ""
 
     private enum Pane: String, CaseIterable {
@@ -26,16 +29,8 @@ struct BatchSheet: View {
         var title: String { self == .devices ? "Thiết bị" : "Xem trước" }
     }
 
-    init(store: Store, app: String? = nil) {
-        self.store = store
-        var spec = BatchSpec()
-        spec.appID = app
-        _spec = State(initialValue: spec)
-        _app = State(initialValue: app.map { [$0] } ?? [])
-    }
-
     var body: some View {
-        let plan = BatchPlan(spec, store.library)
+        let plan = BatchPlan(spec, store.library, reserved: store.adder.reserved)
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
                 form.frame(width: 430)
@@ -47,6 +42,10 @@ struct BatchSheet: View {
                 Toggle("Mở ngay sau khi tạo", isOn: $startsNow)
                 Spacer()
                 Button("Hủy", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                if reading > 0 {
+                    ProgressView().controlSize(.small)
+                    Text("Đang đọc \(reading) file").foregroundStyle(.secondary)
+                }
                 Text(refusal).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(2).textSelection(.enabled)
                 Button(working ? "Đang tạo" : "Tạo \(plan.rows.count) instance") {
                     working = true
@@ -58,25 +57,25 @@ struct BatchSheet: View {
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
-                .disabled(!plan.canCreate || working)
+                .disabled(!plan.canCreate || working || reading > 0)
             }
             .controlSize(.large)
             .padding(16)
         }
         .font(.system(size: 14))
         .frame(width: 1320, height: 780)
-        .modifier(AppDrop(store: store) { app = [$0] })
-        .onChange(of: app) {
+        .modifier(AppDrop(take: read))
+        .onChange(of: spec.appIDs) {
             // What is typed instead of chosen is a file.
-            if let typed = app.first, store.catalog.apps[typed] == nil {
-                let path = (typed as NSString).expandingTildeInPath
-                let isAPK = path.hasPrefix("/") && FileManager.default.isReadableFile(atPath: path)
-                refusal = isAPK ? "" : "Không có file \(typed)"
-                app = isAPK ? [store.addAPK(path)] : []
-            }
-            spec.appID = app.first
+            let typed = spec.appIDs.filter { store.catalog.apps[$0] == nil }
+            guard !typed.isEmpty else { return }
+            spec.appIDs.removeAll(where: typed.contains)
+            read(typed.map { URL(filePath: ($0 as NSString).expandingTildeInPath) })
         }
-        .onAppear { store.browser.open() }
+        .onAppear {
+            store.browser.open()
+            read(dropped)
+        }
         .onChange(of: deviceText) {
             store.browser.search.text = deviceText
             if !deviceText.isEmpty { pane = .devices }
@@ -87,14 +86,37 @@ struct BatchSheet: View {
         .onChange(of: spec.deviceIDs) { if !countTouched { countText = "\(max(1, spec.deviceIDs.count))" } }
     }
 
+    /// Adds the apps in these files to the form.
+    private func read(_ urls: [URL]) {
+        let files = AppFiles(urls)
+        refusal = files.refused.isEmpty ? "" : "Không có, hoặc không phải file app: \(files.refused.joined(separator: ", "))"
+        guard files.count > 0 else { return }
+        reading += files.count
+        Task {
+            defer { reading -= files.count }
+            do {
+                for id in try await store.addApps(in: files) where !spec.appIDs.contains(id) { spec.appIDs.append(id) }
+            } catch {
+                refusal = "Không đọc được các file: \(error.localizedDescription)"
+            }
+        }
+    }
+
     private var form: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Tạo instance").font(.system(size: 20, weight: .semibold)).padding([.horizontal, .top], 20)
+            // Many apps and devices take several rows of chips each, which is more than the sheet's height.
+            ScrollView { fields.padding(.horizontal, 20).padding(.vertical, 13) }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var fields: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text("Tạo instance").font(.system(size: 20, weight: .semibold))
             field("App") {
                 HStack(alignment: .top) {
-                    ChoiceField(store: store, key: .app, selection: $app, multiple: false, allowsNew: true,
-                                placeholder: "Chọn app, dán đường dẫn hoặc thả APK vào đây", focus: 1)
-                    Button("Chọn APK...") { if let path = Interface.chooseAPK() { app = [store.addAPK(path)] } }
+                    ChoiceField(store: store, key: .app, selection: $spec.appIDs, allowsNew: true,
+                                placeholder: "Chọn app, dán đường dẫn hoặc thả APK vào đây", focus: dropped.isEmpty ? 1 : 0)
+                    Button("Chọn APK...") { read(Interface.chooseApps()) }
                 }
             }
             .zIndex(9)
@@ -125,9 +147,10 @@ struct BatchSheet: View {
                     .labelsHidden()
                     .frame(width: 70)
                     Stepper("Số lượng", value: Binding { spec.count } set: { (countText, countTouched) = ("\($0)", true) },
-                            in: 1...BatchPlan.most)
+                            in: 1...max(1, BatchPlan.most / max(1, spec.appIDs.count)))
                         .labelsHidden()
-                    if !spec.emulator { Text("chia lần lượt cho các thiết bị").foregroundStyle(.secondary) }
+                    Text([spec.appIDs.count > 1 ? "mỗi app" : nil, spec.emulator ? nil : "chia lần lượt cho các thiết bị"]
+                        .compactMap(\.self).joined(separator: ", ")).foregroundStyle(.secondary)
                 }
             }
             if !spec.emulator {
@@ -135,7 +158,8 @@ struct BatchSheet: View {
                     Picker("Vùng", selection: $spec.region) { ForEach(Region.all) { Text($0.name).tag($0) } }.labelsHidden()
                 }
             }
-            field("Proxy") {
+            HStack(alignment: .firstTextBaseline) {
+                title("Proxy")
                 Text("Chưa hỗ trợ: instance dùng mạng của Mac").foregroundStyle(.secondary)
             }
             field("Mẫu tên") {
@@ -158,11 +182,9 @@ struct BatchSheet: View {
                 Toggle("Cho Android CLI/adb điều khiển", isOn: $spec.adb)
                     .help("Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở")
             }
-            Spacer(minLength: 0)
         }
         .textFieldStyle(.roundedBorder)
         .controlSize(.large)
-        .padding(20)
     }
 
     /// Typed here, listed and chosen on the right: Up and Down move there, Return chooses and starts a new search.
@@ -172,6 +194,8 @@ struct BatchSheet: View {
             label: "Thiết bị", placeholder: "Tìm theo hãng, tên, mã model, codename",
             chips: spec.deviceIDs.map { .init(id: $0, title: store.deviceName($0)) },
             text: $deviceText, rows: items.map { .init(id: $0.id, title: $0.title) }, preselects: !deviceText.isEmpty,
+            // With the apps dropped, the devices are what is left to choose.
+            focus: dropped.isEmpty ? 0 : 1,
             elsewhere: { highlighted = $0.highlighted }, opened: { pane = .devices },
             accept: { id in
                 guard store.browser.isCurrent, let item = items.first(where: { $0.id == id }), item.refusal == nil else { return }
@@ -183,9 +207,13 @@ struct BatchSheet: View {
 
     private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            self.title(title)
             content()
         }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
     }
 
     private func side(_ plan: BatchPlan) -> some View {
@@ -220,6 +248,9 @@ struct BatchSheet: View {
     private func preview(_ plan: BatchPlan) -> some View {
         Table(onlyProblems ? plan.rows.filter { !$0.issues.isEmpty } : plan.rows) {
             TableColumn("Tên") { Text($0.name) }.width(min: 150, ideal: 195)
+            if spec.appIDs.count > 1 {
+                TableColumn("App") { Text(store.catalog.apps[$0.appID]?.name ?? "") }.width(min: 110, ideal: 150)
+            }
             TableColumn("Thiết bị") { Text(store.deviceName($0.deviceID)) }.width(min: 110, ideal: 150)
             TableColumn("Vấn đề") { row in
                 if let worst = row.issues.max(by: { $0.severity.rawValue < $1.severity.rawValue }) {
@@ -247,44 +278,5 @@ struct BatchSheet: View {
         .help("\(n) dòng \(title)")
         .accessibilityElement()
         .accessibilityLabel("\(n) dòng \(title)")
-    }
-}
-
-/// Changes the category or tags of every selected instance.
-struct AssignSheet: View {
-    let store: Store
-    let key: Key
-    @Environment(\.dismiss) private var dismiss
-    @State private var values: [String] = []
-
-    private var ids: Set<String> { store.selection }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(key == .tag ? "Thêm tag cho \(ids.count) instance" : "Đổi category của \(ids.count) instance")
-                .font(.system(size: 17, weight: .semibold))
-            ChoiceField(store: store, key: key, selection: $values, multiple: key != .category, allowsNew: true,
-                        allowsNone: true, focus: 1)
-                .zIndex(1)
-            Spacer(minLength: 0)
-            HStack {
-                Spacer()
-                Button("Hủy", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Áp dụng") {
-                    switch key {
-                    case .category: store.setCategory(ids, values.first.flatMap { $0 == Catalog.none ? nil : $0 })
-                    default: store.addTags(ids, values)
-                    }
-                    dismiss()
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
-                .disabled(values.isEmpty)
-            }
-            .controlSize(.large)
-        }
-        .font(.system(size: 14))
-        .padding(20)
-        .frame(width: 560, height: 390)
     }
 }

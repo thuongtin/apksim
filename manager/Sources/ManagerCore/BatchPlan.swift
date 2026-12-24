@@ -15,12 +15,13 @@ public struct Issue: Hashable, Identifiable, Sendable {
     }
 }
 
-/// The form for creating many instances of one app.
+/// The form for creating many instances of one app, or of several.
 public struct BatchSpec: Hashable, Sendable {
-    public var appID: String?
+    public var appIDs: [String] = []
     /// Android emulators: they have one size of display and none of the choices of device, region and adb.
     public var emulator = false
     public var deviceIDs: [String] = []
+    /// Of each app.
     public var count = 1
     public var region = Region.home
     public var pattern = "{app} {n:03}"
@@ -34,9 +35,16 @@ public struct BatchSpec: Hashable, Sendable {
 
 public struct PlannedInstance: Identifiable, Hashable, Sendable {
     public var id: Int
+    public var appID: String
     public var name: String
     public var deviceID: String
     public var issues: [Issue]
+}
+
+/// What one `apksim instance create` makes: the instances of one app, so one it refuses leaves the other apps alone.
+public struct AppBatch: Hashable, Sendable {
+    public var app: AppInfo
+    public var instances: [NewInstance]
 }
 
 /// What a `BatchSpec` would create, with everything wrong with it. Nothing is created here.
@@ -50,47 +58,59 @@ public struct BatchPlan: Sendable {
     /// Problems with the form as a whole.
     public var issues: [Issue] = []
 
-    public var blockingRows: Int { rows.filter { !$0.issues.isEmpty }.count }
+    public var blockingRows: Int { rows.count { $0.issues.contains { $0.severity == .blocking } } }
     public var canCreate: Bool {
         !rows.isEmpty && blockingRows == 0 && !issues.contains { $0.severity == .blocking }
     }
 
-    public init(_ spec: BatchSpec, _ library: Library) {
-        guard let app = library.apps.first(where: { $0.id == spec.appID }) else { return }
+    /// `reserved`: names that instances about to be made have.
+    public init(_ spec: BatchSpec, _ library: Library, reserved: [String] = []) {
+        let apps = Self.apps(spec, library)
         let devices = spec.emulator ? [.emulator] : spec.deviceIDs.compactMap { id in library.devices.first { $0.id == id } }
-        guard !devices.isEmpty else { return }
-        let count = min(max(spec.count, 0), Self.most)
+        // Said before a device is chosen, while the file is still what one has in mind.
+        let unread = apps.filter { $0.problem != nil }
+        if apps.count == 1, let problem = unread.first?.problem {
+            issues.append(Issue("apk", .warning, problem))
+        } else if !unread.isEmpty {
+            issues.append(Issue("apk", .warning, "\(unread.count) app không đọc được: \(unread.map(\.name).joined(separator: ", "))"))
+        }
+        guard !apps.isEmpty, !devices.isEmpty else { return }
+        let count = min(max(spec.count, 0), Self.most / apps.count)
 
-        var names = Set(library.instances.map(\.name.folded))
+        var names = Set((library.instances.map(\.name) + reserved).map(\.folded))
         let numbered = NamePattern.isNumbered(spec.pattern)
-        var number = 1
-        for row in 0..<count {
-            let device = devices[row % devices.count]
-            var problems: [Issue] = []
+        for app in apps {
+            // Every app has numbers of its own.
+            var number = 1
+            for row in 0..<count {
+                let device = devices[row % devices.count]
+                var problems: [Issue] = []
 
-            func name(_ n: Int) -> String { NamePattern.fill(spec.pattern, app: app.name, device: device.name, number: n) }
-            var made = name(number)
-            // Numbers already taken are skipped, so a second batch continues where the first one ended.
-            while numbered && names.contains(made.folded) {
+                func name(_ n: Int) -> String { NamePattern.fill(spec.pattern, app: app.name, device: device.name, number: n) }
+                var made = name(number)
+                // Numbers already taken are skipped, so a second batch continues where the first one ended.
+                while numbered && names.contains(made.folded) {
+                    number += 1
+                    made = name(number)
+                }
                 number += 1
-                made = name(number)
+                if made.isEmpty {
+                    problems.append(Issue("name-empty", .blocking, "Tên trống"))
+                } else if made.unicodeScalars.count > Labels.longestName {
+                    problems.append(Issue("name-long", .blocking, "Tên dài quá \(Labels.longestName) ký tự"))
+                } else if !names.insert(made.folded).inserted {
+                    problems.append(Issue("name-taken", .blocking, "Trùng tên"))
+                }
+                if apps.count > 1, let problem = app.problem { problems.append(Issue("apk", .warning, problem)) }
+                rows.append(PlannedInstance(id: rows.count, appID: app.id, name: made, deviceID: device.id, issues: problems))
             }
-            number += 1
-            if made.isEmpty {
-                problems.append(Issue("name-empty", .blocking, "Tên trống"))
-            } else if made.unicodeScalars.count > Labels.longestName {
-                problems.append(Issue("name-long", .blocking, "Tên dài quá \(Labels.longestName) ký tự"))
-            } else if !names.insert(made.folded).inserted {
-                problems.append(Issue("name-taken", .blocking, "Trùng tên"))
-            }
-            rows.append(PlannedInstance(id: row, name: made, deviceID: device.id, issues: problems))
         }
 
-        if let problem = app.problem { issues.append(Issue("apk", .warning, problem)) }
         if spec.count < 1 {
-            issues.append(Issue("count", .blocking, "Nhập số lượng từ 1 đến \(Self.most)"))
-        } else if spec.count > Self.most {
-            issues.append(Issue("count", .blocking, "Mỗi lần tạo tối đa \(Self.most) instance"))
+            issues.append(Issue("count", .blocking, "Nhập số lượng từ 1 đến \(Self.most / apps.count)"))
+        } else if spec.count > Self.most / apps.count {
+            issues.append(Issue("count", .blocking, "Mỗi lần tạo tối đa \(Self.most) instance"
+                                + (apps.count > 1 ? ", nên mỗi app tối đa \(Self.most / apps.count)" : "")))
         }
         if let category = spec.category?.label(), category.unicodeScalars.count > Labels.longestCategory {
             issues.append(Issue("category-long", .blocking, "Category dài quá \(Labels.longestCategory) ký tự"))
@@ -101,26 +121,28 @@ public struct BatchPlan: Sendable {
         if spec.tags.contains(where: { $0.label().unicodeScalars.count > Labels.longestTag }) {
             issues.append(Issue("tag-long", .blocking, "Tag dài quá \(Labels.longestTag) ký tự"))
         }
-        if count > 1 && !numbered && rows.contains(where: { $0.issues.contains { $0.code == "name-taken" } }) {
-            issues.append(Issue("pattern", .blocking, "Thêm {n} vào mẫu tên để các tên khác nhau"))
+        if rows.count > 1 && !numbered && rows.contains(where: { $0.issues.contains { $0.code == "name-taken" } }) {
+            issues.append(Issue("pattern", .blocking, count > 1 ? "Thêm {n} vào mẫu tên để các tên khác nhau" : "Thêm {app} hoặc {n} vào mẫu tên để các tên khác nhau"))
         }
     }
 
-    /// The planned rows as `apksim instance create --json` takes them. Their identities are apksim's to make.
-    public func requests(_ spec: BatchSpec, _ library: Library) -> [NewInstance] {
-        guard let app = library.apps.first(where: { $0.id == spec.appID }) else { return [] }
+    private static func apps(_ spec: BatchSpec, _ library: Library) -> [AppInfo] {
+        spec.appIDs.prefix(most).compactMap { id in library.apps.first { $0.id == id } }
+    }
+
+    /// The planned rows as `apksim instance create --json` takes them, app by app. Their identities are apksim's to make.
+    public func batches(_ spec: BatchSpec, _ library: Library) -> [AppBatch] {
         let category = spec.category.map { $0.label() }.flatMap { $0.isEmpty ? nil : $0 }
         let tags = spec.tags.map { $0.label() }.filter { !$0.isEmpty }
-        if spec.emulator {
-            return rows.map {
-                NewInstance(apk: app.apk, name: $0.name, device: Self.emulatorDisplay, category: category, tags: tags,
-                            kind: NewInstance.emulator)
-            }
-        }
-        return rows.map {
-            NewInstance(apk: app.apk, name: $0.name, device: $0.deviceID, locale: spec.region.locale,
-                        timezone: spec.region.timezone, category: category, tags: tags,
-                        adb: spec.adb ? nil : false)
+        let planned = Dictionary(grouping: rows, by: \.appID)
+        return Self.apps(spec, library).map { app in
+            AppBatch(app: app, instances: (planned[app.id] ?? []).map {
+                spec.emulator
+                    ? NewInstance(apk: app.apk, name: $0.name, device: Self.emulatorDisplay, category: category, tags: tags,
+                                  kind: NewInstance.emulator)
+                    : NewInstance(apk: app.apk, name: $0.name, device: $0.deviceID, locale: spec.region.locale,
+                                  timezone: spec.region.timezone, category: category, tags: tags, adb: spec.adb ? nil : false)
+            })
         }
     }
 }

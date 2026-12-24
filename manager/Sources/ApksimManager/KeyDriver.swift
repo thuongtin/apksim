@@ -1,14 +1,18 @@
 import AppKit
 
 /// `--keys PATH`: works the app from the keyboard without giving it the user's focus, for checks and screenshots.
-/// PATH is a named pipe; each line is `type TEXT`, `key NAME` (`down`, `return`, `cmd+shift+n`, ...), `drop PATH`, a file
-/// let go in the middle of the window, or `size WIDTHxHEIGHT`, the window's in points. The events go straight to this
-/// app's own window, so they take the same path as real ones and no other app sees them.
+/// PATH is a named pipe; each line is `type TEXT`, `key NAME` (`down`, `return`, `cmd+shift+n`, ...), `over PATH PATH...`,
+/// files dragged to the middle of the window and held there, `leave`, which takes them away again, `drop PATH PATH...`,
+/// which lets them go there, or `size WIDTHxHEIGHT`, the window's in points. The events go straight to this app's own
+/// window, so they take the same path as real ones and no other app sees them.
 @MainActor enum KeyDriver {
     private static let named: [String: (UInt16, String)] = [
         "return": (36, "\r"), "tab": (48, "\t"), "space": (49, " "), "delete": (51, "\u{7f}"), "escape": (53, "\u{1b}"),
         "left": (123, "\u{f702}"), "right": (124, "\u{f703}"), "down": (125, "\u{f701}"), "up": (126, "\u{f700}"),
     ]
+
+    /// The files held over the window, and the view they are over.
+    private static var held: (NSView, Drag)?
 
     /// The key being sent and where to. For a real one these are the app's current event and key window.
     private(set) static var pressed: (NSEvent?, NSWindow?)?
@@ -25,11 +29,13 @@ import AppKit
 
     private static func run(_ line: String) async {
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        if parts == ["leave"] { return leave() }
         guard parts.count == 2 else { return }
         if parts[0] == "type" {
             for character in parts[1] { await send(0, String(character), []) }
-        } else if parts[0] == "drop" {
-            drop(URL(filePath: parts[1]))
+        } else if parts[0] == "over" || parts[0] == "drop" {
+            hold(parts[1].split(separator: #/ (?=/)/#).map { URL(filePath: String($0)) })
+            if parts[0] == "drop" { letGo() }
         } else if parts[0] == "size" {
             resize(parts[1].split(separator: "x").compactMap { Double($0) })
         } else {
@@ -58,22 +64,36 @@ import AppKit
         window.setFrame(frame, display: true)
     }
 
-    /// Drops a file at the window's middle. SwiftUI registers a view of its own for drops, laid over what it covers and
-    /// left out of hit tests, so the one that takes the file is looked for among all views there.
-    private static func drop(_ file: URL) {
+    /// Drags files to the window's middle. SwiftUI registers a view of its own for drops, laid over what it covers and
+    /// left out of hit tests, so the one that takes the files is looked for among all views there.
+    private static func hold(_ files: [URL]) {
+        leave()
         guard let window = front, let content = window.contentView else { return }
-        let drag = Drag(file, window, NSPoint(x: content.bounds.midX, y: content.bounds.midY))
+        let drag = Drag(files, window, NSPoint(x: content.bounds.midX, y: content.bounds.midY))
         func taker(_ view: NSView) -> NSView? {
             for one in view.subviews.reversed() { if let found = taker(one) { return found } }
             return !view.registeredDraggedTypes.isEmpty && view.bounds.contains(view.convert(drag.draggingLocation, from: nil))
                 && !view.draggingEntered(drag).isEmpty ? view : nil
         }
         guard let view = taker(content) else {
-            return FileHandle.standardError.write(Data("nobody takes \(file.path)\n".utf8))
+            return FileHandle.standardError.write(Data("nobody takes \(files.map(\.path))\n".utf8))
         }
         _ = view.draggingUpdated(drag)
+        held = (view, drag)
+    }
+
+    private static func leave() {
+        guard let (view, drag) = held else { return }
+        view.draggingExited(drag)
+        view.draggingEnded(drag)
+        held = nil
+    }
+
+    private static func letGo() {
+        guard let (view, drag) = held else { return }
         if view.prepareForDragOperation(drag), view.performDragOperation(drag) { view.concludeDragOperation(drag) }
         view.draggingEnded(drag)
+        held = nil
     }
 
     private static func send(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) async {
@@ -110,7 +130,7 @@ import AppKit
     }
 }
 
-/// One file being dragged in from elsewhere.
+/// Files being dragged in from elsewhere.
 @MainActor private final class Drag: NSObject, NSDraggingInfo {
     let draggingDestinationWindow: NSWindow?
     let draggingLocation: NSPoint
@@ -124,14 +144,15 @@ import AppKit
     var draggedImageLocation: NSPoint { draggingLocation }
     var draggingFormation = NSDraggingFormation.default
     var animatesToDestination = false
-    var numberOfValidItemsForDrop = 1
+    var numberOfValidItemsForDrop: Int
 
-    init(_ file: URL, _ window: NSWindow, _ at: NSPoint) {
+    init(_ files: [URL], _ window: NSWindow, _ at: NSPoint) {
         (draggingDestinationWindow, draggingLocation) = (window, at)
         // Its own: the user's clipboard is not touched.
         draggingPasteboard = NSPasteboard.withUniqueName()
+        numberOfValidItemsForDrop = files.count
         super.init()
-        draggingPasteboard.writeObjects([file as NSURL])
+        draggingPasteboard.writeObjects(files as [NSURL])
     }
 
     func slideDraggedImage(to screenPoint: NSPoint) {}

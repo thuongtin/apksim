@@ -52,7 +52,8 @@ struct Questions: ViewModifier {
                    presenting: interface.forcing) { question in
                 Button("Buộc dừng", role: .destructive) {
                     let ids = question.toForce(store.stuck)
-                    store.say(question.notForced(ids, in: store.library.instances))
+                    let others = question.notForced(ids, in: store.library.instances)
+                    if !others.isEmpty { store.say(others) }
                     store.answered(question)
                     store.stop(ids, force: true)
                 }

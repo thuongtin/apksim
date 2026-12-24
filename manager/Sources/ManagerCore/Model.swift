@@ -58,15 +58,8 @@ public struct AppFile: Decodable, Hashable, Sendable {
     public var icon: Icon?
     public var error: String?
 
-    /// The kinds `apksim FILE` runs; a folder of APKs is one too.
-    public static let extensions = ["apk", "xapk", "apks", "apkm"]
-
-    /// The one app in what somebody dropped, or nil: several files at once would be a guess.
-    public static func dropped(_ files: [URL]) -> String? {
-        guard files.count == 1, let file = files.first, file.isFileURL else { return nil }
-        var folder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: file.path, isDirectory: &folder) else { return nil }
-        return folder.boolValue || extensions.contains(file.pathExtension.lowercased()) ? file.path : nil
+    public init(apk: String, package: String? = nil, error: String? = nil) {
+        (self.apk, self.package, self.error) = (apk, package, error)
     }
 }
 
