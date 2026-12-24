@@ -93,8 +93,9 @@
 - On upstream sync: an Android or Robolectric upgrade can add methods to `WebViewProvider` and its delegates: javac names
   them in `WebViewImpl.java`. When upstream changes `ShadowKnownGaps.ShadowAnnouncedWebView` or the `webview` words, keep
   this side. A new way for the process to end needs `WebViews.exit()`. Drop this change when upstream's engine
-  keeps the statements above. At 12dff698 it does not: no `APKSIM_BROWSER_PROXY`, no `shouldInterceptRequest`, no dialogs of
-  pages, web storage gone with the process, and WebKit's processes outside the sandbox.
+  keeps the statements above. At 6a49ce03 it does not: it has `shouldInterceptRequest` now (`net/PageProxy.java`
+  reads the requests), but still no `APKSIM_BROWSER_PROXY`, no dialogs of pages, web storage gone with the process, and
+  WebKit's processes outside the sandbox.
 - Depends on: `instance-browser.md`, whose files it changes further: the `webview` command in `native/browser.m`, either
   engine in `InstanceBrowser.java`, the second engine in `scripts/browser.sh` and `scripts/browser-engine.tsv`, and
   "WebView" in `docs/internals/browser.md`

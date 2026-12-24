@@ -5,7 +5,7 @@ one file for each change of behavior the fork carries, so that whoever brings in
 still be true afterwards, and how to prove it. Git shows which lines differ; it does not say why, or what a conflict
 must not lose.
 
-- Last upstream commit synced: `12dff698f80a1bfc4e1bdb019ad8008bbd6c3bad` (2026-12-23, upstream 1322)
+- Last upstream commit synced: `6a49ce03b9b029ac0adece8426c3428f8830208d` (2026-12-24, upstream 1374)
 
 That is `git merge-base origin/main upstream/main`, with `upstream` a remote for aglose/apksim.
 
