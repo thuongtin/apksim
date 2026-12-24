@@ -130,6 +130,10 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   by `SearchPlace`, tells the new one which Command-F was met, and where somebody was typing: without it every new field
   took the insertion point once Command-F had been pressed, and typing stopped when a width was crossed. `ToolbarSpacer` is behind `#if compiler(>=6.2)` for CI's Xcode, and
   the items sit over the column whose view declares them: the button for the details is declared in the details.
+- **Return in a field with chips** (`TokenField`, `ChoiceField`) takes the first row only while something is typed or nothing
+  is chosen; a row that the arrows are on is taken always. Return pressed once more after choosing used to put the first
+  category in the place of the chosen one. With nothing to take, Return is the form's: it applies "Đổi category" and "Thêm
+  tag" (`ChoiceField.submit`), and does nothing in the batch form, whose button is Command-Return (`ReturnKeyTests`).
 - **There is no View > Hide Toolbar** (`ToolbarCommands`): the search is only there, and Command-F would go nowhere.
 - **The toolbar cuts off what hangs below it**, so the search tells `SearchPlace` where it is and what is highlighted, and
   the list's column draws the suggestions (`SearchSuggestions`).
