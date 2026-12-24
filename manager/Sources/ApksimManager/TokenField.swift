@@ -85,7 +85,10 @@ struct TokenField: View {
             }
         }
         .onChange(of: text) { highlighted = nil }
-        .onChange(of: isOpen) { if isOpen { opened() } }
+        .onChange(of: isOpen) {
+            typing?.isOpen = isOpen
+            if isOpen { opened() }
+        }
         .onChange(of: Listing(isOpen: isOpen, highlighted: isOpen ? current : nil), initial: true) { _, now in elsewhere?(now) }
     }
 
@@ -234,6 +237,8 @@ struct CommandTextField: NSViewRepresentable {
         fileprivate var met = 0
         /// Where somebody was typing in the field that went.
         fileprivate var range: NSRange?
+        /// Whether the rows are listed. A field that is taken away says nothing more, so it stays as it was then.
+        fileprivate var isOpen = false
     }
 
     final class Field: NSTextField {
@@ -258,7 +263,9 @@ struct CommandTextField: NSViewRepresentable {
             if let wanted { typing.met = wanted }
             wanted = nil
             window.makeFirstResponder(self)
-            if let range { currentEditor()?.selectedRange = range }
+            guard let range else { return }
+            currentEditor()?.selectedRange = range
+            if typing.isOpen { clicked() }
         }
 
         override func textDidEndEditing(_ note: Notification) {

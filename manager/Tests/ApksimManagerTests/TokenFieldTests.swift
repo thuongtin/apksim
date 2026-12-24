@@ -11,6 +11,8 @@ import Testing
         var focus = 0
         /// Another one is another field, as in the toolbar at another width.
         var place = 0
+        var rows: [TokenField.Row] = []
+        var isOpen = false
     }
 
     private struct Line: View {
@@ -18,8 +20,8 @@ import Testing
         let typing: CommandTextField.Typing
 
         var body: some View {
-            TokenField(label: "Tìm instance", chips: search.chips, text: $search.text, rows: [], singleLine: true,
-                       focus: search.focus, typing: typing,
+            TokenField(label: "Tìm instance", chips: search.chips, text: $search.text, rows: search.rows, singleLine: true,
+                       focus: search.focus, typing: typing, elsewhere: { search.isOpen = $0.isOpen },
                        accept: { _ in }, remove: { id in search.chips.removeAll { $0.id == id } })
                 .id(search.place)
         }
@@ -148,5 +150,18 @@ import Testing
         let new = try field()
         #expect(new !== old && isTyping)
         #expect(new.currentEditor()?.selectedRange == NSRange(location: 3, length: 0))
+    }
+
+    @Test func anotherFieldKeepsTheRowsAsTheyWere() async throws {
+        (search.text, search.rows) = ("app:ch", [.init(id: "chat", title: "Chat")])
+        try await settle()
+        window.makeFirstResponder(try field())
+        for (key, isOpen) in [(#selector(NSResponder.moveDown(_:)), true), (#selector(NSResponder.cancelOperation(_:)), false)] {
+            (window.firstResponder as? NSTextView)?.doCommand(by: key)
+            try await settle()
+            search.place += 1
+            try await settle()
+            #expect(isTyping && search.isOpen == isOpen)
+        }
     }
 }

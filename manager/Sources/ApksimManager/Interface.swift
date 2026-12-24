@@ -54,7 +54,7 @@ final class Interface {
     /// What did not work, until it has been read.
     var telling: Failure?
     /// A box of these is open, so another one waits.
-    var isAsking: Bool { deleting != nil || backingUp != nil || restoring != nil || forcing != nil || telling != nil }
+    var isAsking: Bool { namingFilter || deleting != nil || backingUp != nil || restoring != nil || forcing != nil || telling != nil }
 
     /// The table or the grid that is shown.
     @ObservationIgnored weak var list: NSView?
@@ -78,7 +78,7 @@ final class Interface {
     }
 
     /// A form or a question is open.
-    var hasForm: Bool { creating || assigning != nil || namingFilter || isAsking }
+    var hasForm: Bool { creating || assigning != nil || isAsking }
 
     /// Not over a form or a question: what it would do then belongs to what is under them.
     func openPalette() {
