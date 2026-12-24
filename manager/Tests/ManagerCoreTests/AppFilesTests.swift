@@ -39,6 +39,21 @@ import Testing
 
     private func names(_ folder: String) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder).sorted() }
 
+    @Test func aCopyIsKnownByWhatIsInIt() throws {
+        let one = try file("one.apk"), copy = root.appending(path: "copy.apk"), other = try file("two.apk")
+        try FileManager.default.copyItem(at: one, to: copy)
+        #expect(AppFiles.same(one.path, copy.path) && !AppFiles.same(one.path, other.path))
+        // A set of the manager's is a folder of links, and apksim's copy of it has the files.
+        let links = root.appending(path: "links"), kept = root.appending(path: "kept")
+        for folder in [links, kept] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) }
+        try FileManager.default.createSymbolicLink(at: links.appending(path: "base.apk"), withDestinationURL: one)
+        try FileManager.default.copyItem(at: one, to: kept.appending(path: "base.apk"))
+        #expect(AppFiles.same(links.path, kept.path) && !AppFiles.same(links.path, one.path) && !AppFiles.same(one.path, links.path))
+        try FileManager.default.copyItem(at: other, to: kept.appending(path: "part.apk"))
+        #expect(!AppFiles.same(links.path, kept.path))
+        #expect(!AppFiles.same(one.path, root.appending(path: "gone.apk").path))
+    }
+
     @Test func filesAreSortedByWhatTheyCanBe() throws {
         let all = try ["a.apk", "b.XAPK", "c.apks", "d.apkm", "e.txt"].map(file), gone = root.appending(path: "gone.apk")
         let files = AppFiles(all + [root, gone, all[0], URL(string: "https://example.com/f.apk")!])

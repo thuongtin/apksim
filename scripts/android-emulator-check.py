@@ -433,7 +433,11 @@ def stand_in(tmp, sdk, strangers):
     (sdk.devices / "no-room").unlink()
     held = home / b / "avd" / f"apksim_{b}.avd/userdata-qemu.img.qcow2"
     before, was = held_in(held), len(sdk.said())
-    os.utime(apk, (1, 1))  # another build of it, over the app that is in there
+    with zipfile.ZipFile(tmp / "newer.apk", "w") as z:
+        z.writestr("AndroidManifest.xml", base.manifest("p.app"))
+        z.writestr("version", "2")
+    r = t.run("set", b, "--apk", str(tmp / "newer.apk"))  # another build of it, over the app that is in there
+    check("the instance gets another build of its app", r.returncode == 0 and Path(t.row(b)["app"]["apk"]).name == "newer.apk", r.stderr)
     signed = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package p.app signatures do not match"
     (sdk.devices / "no-install").write_text(signed)
     told("start", b)
@@ -463,6 +467,17 @@ def stand_in(tmp, sdk, strangers):
     (sdk.devices / "closed-now").unlink()
     opened(b)
     check("the next start installs it", json.loads(held_in(held)) == {"p.app": 1}, held_in(held))
+
+    # One from before apksim kept copies: the same APK from its new place is no other build.
+    told("stop", b)
+    base.as_before(home, b, str(tmp / "before.apk"))
+    note = home / b / "avd/installed"
+    note.write_text(ae.fingerprint(str(tmp / "before.apk")))
+    was = len(sdk.said())
+    opened(b)
+    check("an instance from before gets a copy, and nothing is installed for that", t.row(b)["kept"] is True
+          and note.read_text() == ae.fingerprint(t.row(b)["app"]["apk"])
+          and not [w for w in sdk.said()[was:] if any(x.startswith("install") for x in w)], sdk.said()[was:])
 
     # Two at the same moment, when there is room for one. Each waits before and after it counts the open ones: without
     # the lock over both, each would count the other, and neither would open.

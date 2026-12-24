@@ -32,6 +32,8 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
         public var adb: Bool?
         /// What `adb -s` takes while it is open.
         public var adbSerial: String?
+        /// Whether it runs from a copy of its APK that apksim keeps. nil from an apksim that keeps none.
+        public var kept: Bool?
         /// `emulator` for an Android emulator; the others have none. What follows is only in an emulator's row.
         public var kind: String?
         /// What it is doing: `booting`, `installing`, `starting`, `backup`, `restore`; nil once its app is open.
@@ -104,7 +106,7 @@ extension Instance {
                   lastOpened: d.opened.map(Date.init(timeIntervalSince1970:)), pid: d.pid, controlPort: d.port,
                   firstFrameMs: d.firstFrameMs, log: d.log, data: d.data)
         blocked = blocked || d.blocked != nil
-        (adb, adbSerial) = (d.adb, d.adbSerial)
+        (adb, adbSerial, kept) = (d.adb, d.adbSerial, d.kept)
         if emulated {
             (isEmulator, stage, windowed) = (true, d.stage.map { Stage(rawValue: $0) ?? .starting }, d.windowed ?? true)
             backup = d.backup.map(Date.init(timeIntervalSince1970:))

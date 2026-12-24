@@ -24,6 +24,7 @@ gles.sh
 instance.py
 instrument.py
 journey.py
+kept_apks.py
 launch-config.sh
 launch-options.tsv
 maestro.py

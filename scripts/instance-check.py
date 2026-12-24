@@ -202,6 +202,9 @@ def stand_in(tmp):
     refused = lambda given, why: (lambda e: check(f"create refuses {why}", isinstance(e, str) and "Traceback" not in e, e))(t.create(given))
 
     app_files(t, tmp, refused)
+    for i in t.rows():
+        t.run("delete", i["id"], "--yes")
+    kept_copies(t, tmp, env)
 
     # Create.
     check("nothing at first", t.rows() == [])
@@ -229,7 +232,7 @@ def stand_in(tmp):
     refused({"apk": apk, "proxy": {"scheme": "socks5", "host": "h", "port": 1, "secret": "hunter2"}}, "one as its secret's name")
     r = t.create({"apk": apk, "proxy": {"scheme": "socks5", "host": "h", "port": 1, "secret": "hunter2"}})
     check("and does not repeat it", "hunter2" not in r, r)
-    check("a refusal creates nothing", len(t.rows()) == count and len(os.listdir(home)) == count)
+    check("a refusal creates nothing", len(t.rows()) == count and len([n for n in os.listdir(home) if n != ".apks"]) == count)
 
     # Real devices, as `apksim devices show` names them.
     says = lambda name: (lambda e: e if isinstance(e, str) else e[0]["device"])(t.create({"apk": apk, "device": name}))
@@ -285,7 +288,7 @@ def stand_in(tmp):
     mine = next(l for l in said if b in l["args"])
     want = ["--data-slot", b, "--device", "galaxy-a56", "--serial", before[1]["identity"]["serial"], "--setting",
             f"secure:android_id={before[1]['identity']['androidID']}"]
-    check("with their own slot, device and identity", " ".join(want) in " ".join(mine["args"]) and mine["args"][-1] == apk, mine)
+    check("with their own slot, device and identity", " ".join(want) in " ".join(mine["args"]) and mine["args"][-1] == before[1]["app"]["apk"], mine)
     check("and no APKSIM_ options of the shell's", mine["env"] == ["APKSIM_DEVICE_PROFILE", "APKSIM_HOME", "APKSIM_NO_DEFAULTS",
           "APKSIM_OWNER", "APKSIM_STANDBY"], mine["env"])
     check("nor a default device profile", mine["profile"] == "", mine["profile"])
@@ -422,10 +425,8 @@ def stand_in(tmp):
 
     # The APK at the saved path became another app's: apksim would keep its data under that one's package.
     n = len((state / "launches").read_text().splitlines())
-    swapped = str(tmp / "swapped.apk")
-    shutil.copy(apk, swapped)
-    w = t.create({"apk": swapped})[0]["id"]
-    with zipfile.ZipFile(swapped, "w") as z:
+    w = as_before(home, new(), str(tmp / "swapped.apk"))
+    with zipfile.ZipFile(tmp / "swapped.apk", "w") as z:
         z.writestr("AndroidManifest.xml", manifest("p.other"))
     r = t.run("start", w)
     check("an APK that is another app now is not opened", r.returncode == 1 and "p.other" in r.stderr and t.state(w) == "stopped", r.stderr)
@@ -547,6 +548,204 @@ def stand_in(tmp):
             t.run("stop", r["id"], "--force", "--wait", "1")
 
 
+def as_before(home, iid, apk):
+    """The instance as an apksim without copies saved it: it names a file that is anywhere."""
+    f = home / iid / "instance.json"
+    m = json.loads(f.read_text())
+    if not os.path.exists(apk):
+        shutil.copy2(m["app"]["apk"], apk)
+        os.chmod(apk, 0o600)
+    m["app"]["apk"] = apk
+    f.write_text(json.dumps(m))
+    return iid
+
+
+def kept_copies(t, tmp, env):
+    """Each instance opens a copy of its APK that apksim keeps, which instances with the same one share."""
+    home = Path(env["APKSIM_HOME"]) / "instances"
+    store = home / ".apks"
+
+    def build(name, version, package="p.app"):
+        with zipfile.ZipFile(tmp / name, "w") as z:
+            z.writestr("AndroidManifest.xml", manifest(package))
+            z.writestr("version", str(version))
+        os.utime(tmp / name, (1_600_000_000 + version, 1_600_000_000 + version))
+        return str(tmp / name)
+    copies = lambda: sorted(n for n in os.listdir(store) if n != ".lock") if store.is_dir() else []
+    launched = lambda: json.loads((home.parent / "launches").read_text().splitlines()[-1])["args"][-1]
+    create = lambda *apks: [r["id"] for r in t.create([{"apk": a} for a in apks])]
+    delete = lambda *iids: t.run("delete", *iids, "--yes")
+    answer = lambda *args: (lambda r: json.loads(r.stdout))(t.run(*args, "--json"))
+    apk = lambda iid: t.row(iid)["app"]["apk"]
+    check("the last instance's copies went with it", copies() == [], copies())
+
+    # Shared by what is in it, and gone with the last that uses it.
+    one = build("one.apk", 1)
+    shutil.copy(one, tmp / "the same.apk")
+    a, b = create(one, str(tmp / "the same.apk"))
+    c, = create(one)
+    was = os.stat(one)
+    check("instances with one APK share one copy, whatever its files are called", len(copies()) == 1 and apk(a) == apk(b) == apk(c)
+          and Path(apk(a)).name == "one.apk", (copies(), apk(b)))
+    check("a row says that it is kept", all(r["kept"] is True for r in t.rows()))
+    check("the copy has the file's time, and nobody writes to it", os.stat(apk(a)).st_mtime_ns == was.st_mtime_ns and os.stat(apk(a)).st_mode & 0o777 == 0o400)
+    os.unlink(one)
+    os.unlink(tmp / "the same.apk")
+    r = t.run("start", a)
+    check("it opens with the file it was made from deleted", r.returncode == 0 and until(lambda: t.state(a) == "running") and launched() == apk(a), r.stderr)
+    r = delete(b, c)
+    check("the copy stays while one instance uses it", r.returncode == 0 and os.path.exists(apk(a)), r.stderr)
+    d, = create(apk(a))
+    check("an instance can be made from another one's copy", apk(d) == apk(a) and len(copies()) == 1)
+    r = answer("set", a, "--apk", build("two.apk", 2))
+    check("the APK of an open instance is not changed", r["code"] == "open" and Path(apk(a)).name == "one.apk", r)
+    t.run("stop", a)
+    delete(d)
+
+    # Another version, and a file that is gone.
+    (home.parent / "cache/data/p.app" / a / "saved").write_text("its data")
+    old = apk(a)
+    r = answer("set", a, "--name", "newer", "--apk", str(tmp / "two.apk"))
+    check("set --apk gives it another version, and its data stays", r["app"]["apk"] == apk(a) != old and r["name"] == "newer" and r["kept"]
+          and (home.parent / "cache/data/p.app" / a / "saved").read_text() == "its data", r)
+    check("the version before goes when no instance uses it", len(copies()) == 1 and not os.path.exists(old))
+    r = answer("set", a, "--apk", build("other.apk", 3, "p.other"))
+    check("but not another app's", r["code"] == "other-app" and Path(apk(a)).name == "two.apk" and len(copies()) == 1, r)
+    r = answer("set", a, "--apk", str(tmp / "nowhere.apk"))
+    check("nor one that is not there", r["code"] == "no-apk", r)
+    shutil.rmtree(Path(apk(a)).parent)
+    r = answer("start", a)[0]
+    check("a copy somebody deleted: not opened, with a reason that has a name", r["code"] == "no-apk" and t.row(a)["kept"] is False
+          and t.state(a) == "stopped", r)
+    r = answer("set", a, "--apk", str(tmp / "two.apk"))
+    check("and the file chosen again mends it", r.get("kept") is True and t.run("start", a).returncode == 0, r)
+    until(lambda: t.state(a) == "running")
+    t.run("stop", a)
+
+    # Instances from before: their file is copied at the next start.
+    e, f = create(str(tmp / "two.apk"), str(tmp / "two.apk"))
+    before = build("before.apk", 4)
+    as_before(home, e, before)
+    as_before(home, f, str(tmp / "lost.apk"))
+    os.unlink(tmp / "lost.apk")
+    check("one from before says that nothing is kept", t.row(e)["kept"] is False and apk(e) == before)
+    r = t.run("start", e)
+    check("its first start keeps a copy", r.returncode == 0 and until(lambda: t.state(e) == "running") and t.row(e)["kept"] is True and launched() == apk(e) != before, r.stderr)
+    os.unlink(before)
+    t.run("stop", e)
+    check("and the next one needs the file no more", t.run("start", e).returncode == 0 and until(lambda: t.state(e) == "running"))
+    t.run("stop", e)
+    r = answer("start", f)[0]
+    check("one whose file is lost says so", r["code"] == "no-apk" and "lost.apk" in r["error"], r)
+    r = answer("set", f, "--apk", str(tmp / "two.apk"))
+    check("and goes on with it chosen again", r["kept"] and apk(f) == apk(a), r)
+
+    # Nothing is deleted on a guess.
+    file = home / f / "instance.json"
+    good, had = file.read_text(), copies()
+    file.write_text("{")
+    delete(e)
+    check("with an instance.json that cannot be read, no copy is deleted", copies() == had, copies())
+    file.write_text(good)
+    (store / ".new-0123").mkdir()
+    (store / ".new-0123" / "half.apk").write_text("half")
+    g, = create(str(tmp / "two.apk"))
+    check("later the unused go, and what a copying cut short left", len(copies()) == 1 and os.path.exists(apk(f)), copies())
+
+    # The state folder is moved.
+    moved = home.parent.with_name("moved")
+    os.rename(home.parent, moved)
+    away = Tool(t.cmd, {**t.env, "APKSIM_HOME": str(moved)})
+    row = away.row(f)
+    check("a state folder that was moved finds its copies", row["kept"] is True and row["app"]["apk"].startswith(str(moved)), row)
+    os.rename(moved, home.parent)
+
+    # A folder of splits: its APKs, whatever they are links to, and nothing else.
+    parts = tmp / "parts"
+    parts.mkdir()
+    (parts / "base.apk").symlink_to(tmp / "two.apk")
+    (parts / "readme.txt").write_text("no")
+    h, = create(str(parts))
+    shutil.rmtree(parts)
+    kept = Path(apk(h))
+    check("a folder's APKs are copied, not the links to them", os.listdir(kept) == ["base.apk"] and not (kept / "base.apk").is_symlink()
+          and t.run("start", h).returncode == 0 and until(lambda: t.state(h) == "running"))
+    t.run("stop", h)
+    delete(a, f, g, h)
+    check("nothing is left of them", copies() == [], copies())
+
+    # No room: nothing half made. An instance from before still opens from its file.
+    sys.path.insert(0, str(ROOT / "scripts"))
+    script = tmp / "full.py"
+    script.write_text(f"""import errno, sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import instance, kept_apks
+def full(source, to):
+    with open(to, "wb") as f:
+        f.write(open(source, "rb").read(20))
+    raise OSError(errno.ENOSPC, "No space left on device")
+kept_apks.clone, kept_apks.shutil.copyfile = lambda *_: False, full
+sys.exit(instance.main(sys.argv[1:]))
+""")
+    disk = Tool([sys.executable, "-B", str(script), *t.cmd[3:]], env)
+    r = disk.run("create", "--json", given=json.dumps([{"apk": str(tmp / "two.apk")}] * 2))
+    check("a full disk: no instance and no copy", json.loads(r.stdout)["code"] == "no-space" and "No space left" in r.stderr and t.rows() == [] and copies() == [], r)
+    i, = create(str(tmp / "two.apk"))
+    was = (home / i / "instance.json").read_text()
+    r = disk.run("set", i, "--apk", build("three.apk", 5), "--json")
+    check("a new version that does not fit leaves the one it has", json.loads(r.stdout)["code"] == "no-space" and (home / i / "instance.json").read_text() == was
+          and len(copies()) == 1 and t.row(i)["kept"], r)
+    as_before(home, i, str(tmp / "three.apk"))
+    r = disk.run("start", i)
+    check("one from before opens from its file", r.returncode == 0 and until(lambda: t.state(i) == "running") and launched() == str(tmp / "three.apk"), r)
+    t.run("stop", i)
+    check("copied plainly, on a disk without clones, it is the same", plain_copy(tmp, t, home, i))
+    delete(i)
+
+    # `create` and `delete` of the same APK at once: whatever comes first, every instance that is there has its copy.
+    many, lost = create(*[str(tmp / "two.apk")] * 6), []
+    for n in range(6):
+        run = [subprocess.Popen([*t.cmd, "delete", many[n], "--yes"], env=env, stderr=subprocess.PIPE),
+               *(subprocess.Popen([*t.cmd, "create", str(tmp / "two.apk")], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2))]
+        said = [p.communicate(timeout=60) for p in run]
+        lost += [e for p, (_, e) in zip(run, said) if p.returncode]
+        if n % 2:  # down to none and up again, where the copy itself goes and comes back
+            lost += [r["id"] for r in t.rows() if not r["kept"]]
+            delete(*[r["id"] for r in t.rows() if r["id"] not in many])
+    rows = t.rows()
+    check("instances created as others are deleted all have their copy", not lost and all(r["kept"] for r in rows), lost)
+    racing_last(t, env, str(tmp / "two.apk"), copies)
+
+
+def racing_last(t, env, apk, copies):
+    """The last user of a copy is deleted while a new one is created."""
+    lost = []
+    for _ in range(10):
+        t.run("delete", *[r["id"] for r in t.rows()], "--yes") if t.rows() else None
+        last = t.create({"apk": apk})[0]["id"]
+        run = [subprocess.Popen([*t.cmd, *a], env=env, stdout=subprocess.DEVNULL) for a in (("delete", last, "--yes"), ("create", apk))]
+        codes = [p.wait(60) for p in run]
+        rows = t.rows()
+        if codes != [0, 0] or len(rows) != 1 or not rows[0]["kept"] or len(copies()) != 1:
+            lost.append((codes, rows, copies()))
+    check("also when the one deleted was the last that used it", not lost, lost)
+    t.run("delete", *[r["id"] for r in t.rows()], "--yes")
+    check("and in the end no copy is left", copies() == [], copies())
+
+
+def plain_copy(tmp, t, home, iid):
+    import kept_apks
+    source, to, was = t.row(iid)["app"]["apk"], tmp / "plain.apk", kept_apks.clone
+    kept_apks.clone = lambda *_: False
+    try:
+        kept_apks.copy(source, to)
+    finally:
+        kept_apks.clone = was
+    same = kept_apks.digest(str(to)) == kept_apks.digest(source) and os.stat(to).st_mtime_ns == os.stat(source).st_mtime_ns
+    os.unlink(to)
+    return same
+
+
 def adb_switch(t, home, state, new, refused, apk):
     """Whether adb sees an instance, and the serial it is listed under."""
     def told(iid):
@@ -643,11 +842,11 @@ def app_files(t, tmp, refused):
     top = {Path(n).name: b for n, b in real_set.items()}
     forms = [str(source), archive("set.XAPK", {"manifest.json": b"{}", **top}), archive("set.apkm", top, zipfile.ZIP_DEFLATED), str(whole)]
     made = [t.create({"apk": f}) for f in forms]
-    check("a set of splits as .apks, .xapk, .apkm and a folder", all(isinstance(m, list) and m[0]["app"] == {"package": "dev.apksim.splitfixture", "apk": f}
-          and m[0]["name"].startswith("split fixture ") for m, f in zip(made, forms)), made)
+    check("a set of splits as .apks, .xapk, .apkm and a folder", all(isinstance(m, list) and m[0]["app"]["package"] == "dev.apksim.splitfixture"
+          and Path(m[0]["app"]["apk"]).name == Path(f).name and m[0]["kept"] is True and m[0]["name"].startswith("split fixture ") for m, f in zip(made, forms)), made)
     r = t.run("start", made[1][0]["id"])
     asked = until(lambda: (tmp / "a state folder" / "launches").exists() and (tmp / "a state folder" / "launches").read_text())
-    check("a launch is given the set as it is", r.returncode == 0 and json.loads(asked.splitlines()[-1])["args"][-1] == forms[1], r.stderr or asked)
+    check("a launch is given the set as it is", r.returncode == 0 and json.loads(asked.splitlines()[-1])["args"][-1] == made[1][0]["app"]["apk"], r.stderr or asked)
     t.run("stop", made[1][0]["id"], "--force")
     t.run("delete", *[m[0]["id"] for m in made], "--yes")
     (tmp / "a state folder" / "launches").unlink()

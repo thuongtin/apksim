@@ -87,6 +87,14 @@ final class Store {
     @ObservationIgnored private var categories: [String] { didSet { save(categories, "categories") } }
     /// APKs somebody chose, newest first. The last ones are remembered.
     @ObservationIgnored private var apks: [String] { didSet { save(Array(apks.prefix(20)), "apks") } }
+    /// The copy apksim made of a chosen APK, by the path that was chosen. Instances say only the copy, so this is what tells
+    /// that the chosen file is an app they have.
+    @ObservationIgnored private var copies: [String: String] { didSet { if copies != oldValue { save(copies, "copies") } } }
+    /// The last change of each instance's APK, which nothing else that needs the instance closed may run beside.
+    @ObservationIgnored private var apkWork: [String: Task<Void, Never>] = [:]
+    /// A copy is being made for an instance from before apksim kept any. Each is tried once.
+    @ObservationIgnored private var isKeeping = false
+    @ObservationIgnored private var keptOnce: Set<String> = []
     @ObservationIgnored private(set) lazy var adder = Adder(self)
 
     /// What the APKs say, by path, with the name each icon is kept under.
@@ -113,6 +121,7 @@ final class Store {
         ] : [])
         categories = load("categories") ?? (Options.demo ? SampleData.categories : [])
         apks = load("apks") ?? []
+        copies = load("copies") ?? [:]
         devices = load("devices") ?? [:]
         queue.limits.reserveMB = min(queue.limits.reserveMB, Memory.totalMB / 6)
         rebuild(Set())
@@ -170,7 +179,9 @@ final class Store {
         for row in rows {
             let old = truth[row.id], new = Instance(row)
             truth[row.id] = new
-            if new.state.isOpen { refusals[row.id] = nil }
+            let isOther = old.map { ($0.apk, $0.kept) != (new.apk, new.kept) } ?? false
+            if new.state.isOpen || isOther && refusals[row.id]?.fault.needsAPK == true { refusals[row.id] = nil }
+            if let old, old.kept == false, new.kept == true { know(new.apk, copyOf: old.apk) }
             if !new.state.isOpen {
                 memory[row.id] = nil
                 stuck[row.id] = nil
@@ -183,6 +194,7 @@ final class Store {
     private func forget(_ id: String) {
         truth[id] = nil
         (busy[id], refusals[id], pending[id], memory[id], dataSize[id], stuck[id]) = (nil, nil, nil, nil, nil, nil)
+        apkWork[id] = nil
         queue.ended(id)
     }
 
@@ -215,6 +227,7 @@ final class Store {
         libraryChanged()
         readAPKs()
         readDevices()
+        keepAPKs()
     }
 
     /// Asks for the names and icons of the apps that are new here. They have their packages' names until the answer.
@@ -254,16 +267,26 @@ final class Store {
         let named = backend?.apps ?? [], names = Set(named.map(\.id))
         func described(_ app: AppInfo) -> AppInfo { files[app.apk].map { app.described(by: $0.0, icon: $0.icon) } ?? app }
         let used = Set(found.values.map(\.apk))
-        return apks.filter { !used.contains($0) }.map { described(AppInfo(file: $0)) } + named
+        return apks.filter { !used.contains(copies[$0] ?? $0) }.map { described(AppInfo(file: $0)) } + named
             + found.values.filter { !names.contains($0.appID) }.map { described(AppInfo(package: $0.appID, apk: $0.apk)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// `copy` is the same app as `apk`, which somebody chose or an instance ran from.
+    private func know(_ copy: String, copyOf apk: String) {
+        guard copy != apk else { return }
+        if let file = files[apk] { files[copy] = file }
+        if apks.contains(apk) { copies[apk] = copy }
+    }
+
     /// Adds APKs to the apps instances can be made of; answers their ids.
     private func addAPKs(_ paths: [String]) -> [String] {
-        let known = Dictionary(library.apps.map { ($0.apk, $0.id) }) { first, _ in first }, new = paths.filter { known[$0] == nil }
+        let apps = Dictionary(library.apps.map { ($0.apk, $0.id) }) { first, _ in first }
+        let known = Dictionary(paths.map { ($0, apps[copies[$0] ?? $0]) }) { first, _ in first }.compactMapValues(\.self)
+        let new = paths.filter { known[$0] == nil }
         asked.subtract(paths)
         apks = new + apks.filter { !new.contains($0) }
+        copies = copies.filter { apks.contains($0.key) }
         rebuild(Set())
         return paths.map { known[$0] ?? $0 }
     }
@@ -271,11 +294,17 @@ final class Store {
     /// Adds the apps in what was dropped or picked; answers their ids.
     func addApps(in files: AppFiles) async throws -> [String] {
         guard let backend else { return [] }
-        return addAPKs(try await files.targets(in: Self.sets) { try await backend.inspect($0) })
+        let paths = try await files.targets(in: Self.sets) { try await backend.inspect($0) }
+        // The file may be another build by now than the one that was copied.
+        let old = await Task.detached { [copies] in
+            paths.filter { path in copies[path].map { !AppFiles.same(path, $0) } ?? false }
+        }.value
+        for path in old { copies[path] = nil }
+        return addAPKs(paths)
     }
 
-    /// Where the parts of apps are brought together, one folder of links for each. The instances made of one go on using
-    /// it, so nothing here is ever deleted.
+    /// Where the parts of apps are brought together, one folder of links for each. An app that was chosen and has no instance
+    /// is there only, and so are the instances of an apksim that keeps no copies, so nothing here is ever deleted.
     private static let sets = Options.demo
         ? FileManager.default.temporaryDirectory.appending(path: "apksim-manager-demo")
         : URL.applicationSupportDirectory.appending(path: "com.thuongtin.apksim.manager/sets")
@@ -655,6 +684,7 @@ final class Store {
     func createInstances(_ new: [NewInstance]) async throws -> [String] {
         guard let backend else { throw Refused(why: problem ?? "") }
         let rows = try await backend.create(new)
+        for (one, row) in zip(new, rows) { if let copy = row.details?.app.apk { know(copy, copyOf: one.apk) } }
         take(rows)
         return rows.map(\.id)
     }
@@ -663,6 +693,67 @@ final class Store {
     func showNew(_ ids: Set<String>) {
         show(.all)
         selection = ids
+    }
+
+    // MARK: The APK
+
+    /// Runs what changes an instance's APK, after what is doing so already. What would open, delete or copy the instance
+    /// waits for it (`apksReady`): apksim refuses one that is busy.
+    private func onAPK(of id: String, _ run: @escaping @MainActor () async -> Void) {
+        let before = apkWork[id]
+        apkWork[id] = Task {
+            await before?.value
+            await run()
+        }
+    }
+
+    private func apksReady(_ ids: [String]) async {
+        for id in ids { await apkWork[id]?.value }
+    }
+
+    /// Has the closed instances from before apksim kept APKs run from copies, one after another, while their files are
+    /// still there. One whose file is gone already says so.
+    private func keepAPKs() {
+        guard let backend, !isKeeping, let i = library.instances.first(where: {
+            $0.kept == false && $0.canChangeAPK && $0.state != .queued && !keptOnce.contains($0.id)
+        }) else { return }
+        isKeeping = true
+        keptOnce.insert(i.id)
+        onAPK(of: i.id) { [self] in
+            do {
+                let row = try await backend.setAPK(i.id, i.apk)
+                if truth[i.id] != nil { take([row]) }
+            } catch let refused as Refused {
+                // No room for it, say: it runs from its file as before, and apksim tries again whenever it opens.
+                let refusal = Refusal(refused.why, code: refused.code, opened: truth[i.id]?.lastOpened)
+                if truth[i.id] != nil, refusal.fault.needsAPK { refusals[i.id] = refusal }
+            } catch {}
+            isKeeping = false
+            rebuild([i.id])
+        }
+    }
+
+    /// Has a closed instance run from another APK of its app, one it lost or a newer one. Its data stays.
+    func changeAPK(_ id: String, _ files: AppFiles) {
+        guard let backend, let i = byID[id], i.canChangeAPK else { return }
+        let notice = notices.say("Đang đổi APK của \(i.name)", .busy)
+        onAPK(of: id) { [self] in
+            do {
+                let found = try await files.targets(in: Self.sets) { try await backend.inspect($0) }
+                guard found.count == 1 else { throw Refused(why: "Chọn một file APK, hoặc các phần của cùng một app.") }
+                let row = try await backend.setAPK(id, found[0])
+                if let copy = row.details?.app.apk { know(copy, copyOf: found[0]) }
+                // The same APK again has the same place, so nothing else says that it is back.
+                if refusals[id]?.fault.needsAPK == true { refusals[id] = nil }
+                if truth[id] != nil { take([row]) }
+                notices.close(notice)
+                say("Đã đổi APK của \(i.name)")
+            } catch {
+                notices.close(notice)
+                let why = (error as? Refused).map { CoreWords.said($0.why, of: id) } ?? error.localizedDescription
+                tell(Failure(title: "Không đổi được APK của \(i.name)", why: why))
+            }
+        }
     }
 
     /// Copies the whole device of each closed Android emulator, in place of the backup it had.
@@ -684,6 +775,7 @@ final class Store {
         let all = library.instances
         let notice = notices.say("\(now) \(ids.count) máy ảo Android", .busy)
         Task {
+            await apksReady(ids)
             let refused = await whyRefused(ids) { try await run(backend, ids) }
             await reload(ids)
             notices.close(notice)
@@ -722,6 +814,7 @@ final class Store {
         let notice = notices.say("Đang xóa \(ids.count) instance", .busy)
         rebuild(Set())
         Task {
+            await apksReady(ids)
             let refused = await whyRefused(ids) { try await backend.delete(ids) }
             for id in ids where refused[id] == nil { forget(id) }
             await reload(ids.filter { refused[$0] != nil })
@@ -771,6 +864,7 @@ final class Store {
             @MainActor func refuse(_ id: String, _ why: String, _ code: String? = nil) {
                 refusals[id] = Refusal(why, code: code, opened: opened[id])
             }
+            await apksReady(ids)
             let quiet = ids.filter(startHidden.contains)
             startHidden.subtract(ids)
             for (group, hidden) in [(ids.filter { !quiet.contains($0) }, false), (quiet, true)] where !group.isEmpty {

@@ -28,6 +28,8 @@ struct CoreWordsTests {
             ("this Mac has no Android SDK with the emulator and platform-tools (looked in /a, /b): install them with Android Studio",
              "Mac này chưa có Android SDK kèm emulator và platform-tools (đã tìm ở /a, /b)"),
             ("not copied: cp: /x/avd: No space left on device", "Không chép được: cp: /x/avd: No space left on device"),
+            ("cannot keep a copy of the APK: No space left on device", "Không giữ được bản sao của APK: Hết chỗ trên ổ đĩa"),
+            ("i6e93b9331c: that APK is another app: dev.a, not dev.b", "i6e93b9331c: File APK đã chọn là app khác: dev.a, không phải dev.b"),
             ("no device is called nokia: apksim devices search nokia", "Không có máy nào tên nokia"),
         ] { #expect(said(theirs) == ours) }
     }

@@ -76,6 +76,9 @@ import Testing
             #expect((i.state, i.stage, i.canStop, i.canOpen) == (.running, .refused, true, false))
             #expect(i.fault?.detail == why && i.fault?.explanation.contains(words) == true)
         }
+        // One whose APK is lost opens again with another, whoever says so.
+        for code in ["no-apk", "other-app"] { #expect(Fault(code: code, why: "x")?.needsAPK == true) }
+        #expect(Fault(code: "no-image", why: "x")?.needsAPK == false && Fault(code: "no-space", why: "x") == nil)
         // While its device is copied nothing else may touch it.
         i = Instance(try row(Self.emulator("stopped", stage: #""backup""#, backup: "1797919600")))
         #expect(!i.canOpen && !i.canDelete && !i.canBackUp && !i.canRestore)

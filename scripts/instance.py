@@ -8,6 +8,7 @@
   apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
                              [--adb on|off]   whether adb and the Android CLI see it (from its next start)
+  apksim instance set ID --apk APK     another version of its app, or the same file chosen again; its data stays
   apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
   apksim instance stop ID... [--force] [--wait SEC]
   apksim instance list [--json] [ID...]
@@ -19,11 +20,13 @@
 Each instance is a folder, instances/ID in the state folder, with instance.json and the log of its last launch. Its
 serial number and ANDROID_ID are drawn at random when it is made and never change; its data is in the slot named ID.
 D is one of apksim's own devices, a size, or a real device as `apksim devices` lists it.
-APK is one file or a set of splits: .apks, .xapk, .apkm or a folder of APKs.
+APK is one file or a set of splits: .apks, .xapk, .apkm or a folder of APKs. The instance keeps a copy (kept_apks.py):
+the file can be moved or deleted.
 Every command takes --json (docs/instances.md).
 """
 import argparse
 import concurrent.futures
+import errno
 import fcntl
 import json
 import os
@@ -43,6 +46,7 @@ import time
 import android_emulator
 import apk_info
 import ctl
+import kept_apks
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = 1
@@ -296,6 +300,7 @@ def load(iid):
             raise Refused("bad package name")
         if not os.path.isabs(app["apk"]):
             raise Refused("the APK's path is not absolute")
+        app["apk"] = kept_apks.here(root(), app["apk"])
         if not isinstance(who, dict) or set(who) != {"serial", "androidID", "locale", "timezone"}:
             raise Refused("bad identity")
         for key, form in (("serial", r"[A-Z0-9]{8,20}"), ("androidID", r"[0-9a-f]{16}")):
@@ -509,7 +514,7 @@ def view(iid):
     except Refused as e:
         return {"id": iid, "state": "broken", "error": str(e)}
     row = {k: m[k] for k in FIELDS - {"schema"}}
-    row["adb"] = m.get("adb", True)
+    row.update(adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]))
     pid, launched = slot_holder(slot), run_locked(d)
     port = control_port(pid) if pid else None
     frame = first_frame(d) if launched else None
@@ -544,7 +549,7 @@ def view_emulator(d, m):
     else:
         state = "failed" if ended and ended["code"] and not asked else "stopped"
     row = {k: m[k] for k in FIELDS - {"schema"}}
-    row.update(kind=m["kind"], adb=True, state=state, stage=doing, pid=pid, port=None,
+    row.update(kind=m["kind"], adb=True, kept=kept_apks.is_kept(root(), m["app"]["apk"]), state=state, stage=doing, pid=pid, port=None,
                refusal=android_emulator.refusal(d) if launched else None,
                adbSerial=android_emulator.serial(port) if pid else None, firstFrameMs=frame, exit=ended,
                log=str(d / "log"), data=str(d / "avd"), blocked="proxy" if m["proxy"] is not None else None,
@@ -651,19 +656,100 @@ def create(specs, launcher):
     root().mkdir(mode=0o700, parents=True, exist_ok=True)
     if root().is_symlink():
         raise Refused(f"{root()} is a link")
-    try:
-        for m in new:
-            d = root() / m["id"]
-            d.mkdir(mode=0o700)
-            made.append(d)
-            if "kind" in m:
-                android_emulator.make(d, m["name"])
-            save(d, m)
-    except OSError as e:
-        for d in made:
-            shutil.rmtree(d, ignore_errors=True)
-        raise Refused(f"cannot save: {printable(e)}") from None
+    with kept_apks.lock(root()):
+        try:
+            copies = {}
+            for m in new:
+                app = m["app"]
+                if app["apk"] not in copies:
+                    copies[app["apk"]] = own_copy(app["apk"], app["package"])
+                app["apk"] = copies[app["apk"]]
+            for m in new:
+                d = root() / m["id"]
+                d.mkdir(mode=0o700)
+                made.append(d)
+                if "kind" in m:
+                    android_emulator.make(d, m["name"])
+                save(d, m)
+        except (OSError, Refused) as e:
+            for d in made:
+                shutil.rmtree(d, ignore_errors=True)
+            if isinstance(e, Refused):
+                raise
+            raise Refused(f"cannot save: {printable(e)}") from None
+        finally:
+            kept_apks.collect(root())
     return [m["id"] for m in new]
+
+
+def own_copy(apk, package):
+    """The copy of an APK that instances run from. Called with the lock on the copies held until its path is saved. The copy
+    is read again, as the file may have been written to since it was looked at."""
+    try:
+        copy = kept_apks.add(root(), apk)
+    except OSError as e:
+        full = e.errno in (errno.ENOSPC, errno.EDQUOT)
+        raise Refused(f"cannot keep a copy of the APK: {os.strerror(e.errno) if e.errno else printable(e)}", "no-space" if full else None) from None
+    found = inspect(copy, package_only)["package"]
+    if found != package:
+        raise Refused(f"the APK is another app now: {printable(found)}, not {package}")
+    return copy
+
+
+def usable_apk(iid, app):
+    """Refuses an APK that is not there, or names another package: apksim keeps data under the package the APK names, and
+    status, stop and delete look under the one that is saved."""
+    if not os.path.exists(app["apk"]):
+        raise Refused(f"{iid}: its APK is gone: {printable(app['apk'])}", "no-apk")
+    package = inspect(app["apk"], package_only)["package"]
+    if package != app["package"]:
+        raise Refused(f"{iid}: its APK is another app now: {package}, not {app['package']}", "other-app")
+
+
+def bring_apk(d, m):
+    """An instance from before there were copies gets its own, at its first start since. Without room for one it still
+    opens from the original, and the next start tries again."""
+    if kept_apks.is_kept(root(), m["app"]["apk"]):
+        return m
+    try:
+        return take_apk(d, m, m["app"]["apk"])
+    except (Refused, OSError) as e:
+        print(f"apksim instance start: {m['id']}: {printable(e)}", file=sys.stderr)
+        return m
+
+
+def take_apk(d, m, apk, changes=None):
+    """Has an instance run from its own copy of `apk`; its data stays. Called with its run.lock held: an open instance
+    goes on reading the copy it was opened with, which may be deleted here."""
+    old = m["app"]["apk"]
+    with kept_apks.lock(root()):
+        try:
+            app = {**m["app"], "apk": own_copy(apk, m["app"]["package"])}
+            if "kind" in m and apk == old:
+                android_emulator.same_apk(d, old, app["apk"])
+            edit(m["id"], {**(changes or {}), "app": app})
+        finally:
+            kept_apks.collect(root())
+    return load(m["id"])
+
+
+def replace_apk(iid, apk, changes):
+    """`set --apk`: another version of the app, or its file when that was lost."""
+    d, apk = folder(iid), os.path.abspath(apk)
+    if not os.path.exists(apk):
+        raise Refused(f"{iid}: there is no APK at {printable(apk)}", "no-apk")
+    lock = run_lock(d)
+    if lock is None:
+        raise Refused(f"{iid} is open: stop it first", "open")
+    try:
+        m = load(iid)
+        labels({**m, **changes})
+        package = inspect(apk, package_only)["package"]
+        if package != m["app"]["package"]:
+            raise Refused(f"{iid}: that APK is another app: {package}, not {m['app']['package']}", "other-app")
+        take_apk(d, m, apk, changes)
+    finally:
+        os.close(lock)
 
 
 def edit(iid, changes):
@@ -750,12 +836,6 @@ def start(iid, launcher, window="nofocus"):
     if "kind" in m:
         return start_emulator(d, m, window)
     slot = slot_folder(m)
-    if not os.path.exists(m["app"]["apk"]):
-        raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
-    # apksim keeps data under the package the APK names, and status, stop and delete look under the one saved here.
-    package = inspect(m["app"]["apk"], package_only)["package"]
-    if package != m["app"]["package"]:
-        raise Refused(f"{iid}: its APK is another app now: {package}, not {m['app']['package']}")
     lock = run_lock(d)
     if lock is None:
         raise Refused(f"{iid} is already open")
@@ -766,6 +846,8 @@ def start(iid, launcher, window="nofocus"):
             raise Refused(f"{iid}: not opened: {NO_PROXY}")
         if slot_holder(slot):
             raise Refused(f"{iid}: its data is in use by process {slot_holder(slot)}")
+        usable_apk(iid, m["app"])
+        m = bring_apk(d, m)
         for old in ("exit", "stopping", "wrapper", "opened", "place"):
             (d / old).unlink(missing_ok=True)
         if os.path.lexists(d / "log"):
@@ -810,11 +892,6 @@ def unusable(iid, do, *given):
 def start_emulator(d, m, window):
     """It has a window or none: the modes that keep one out of sight open it without."""
     iid = m["id"]
-    if not os.path.exists(m["app"]["apk"]):
-        raise Refused(f"{iid}: its APK is gone: {printable(m['app']['apk'])}")
-    package = inspect(m["app"]["apk"], package_only)["package"]
-    if package != m["app"]["package"]:
-        raise Refused(f"{iid}: its APK is another app now: {package}, not {m['app']['package']}")
     every = os.open(root(), os.O_RDONLY)
     try:
         fcntl.flock(every, fcntl.LOCK_EX)
@@ -825,6 +902,8 @@ def start_emulator(d, m, window):
             m = load(iid)
             if m["proxy"] is not None:
                 raise Refused(f"{iid}: not opened: {NO_PROXY}")
+            usable_apk(iid, m["app"])
+            m = bring_apk(d, m)
             others = [root() / o for o in ids() if o != iid and (root() / o / "avd").is_dir()]
             unusable(iid, android_emulator.start, d, m, lock, others, run_locked,
                      window in ("front", "nofocus", "background"))
@@ -1093,6 +1172,7 @@ def main(argv):
     c = command("set", help="change an instance's name, category, tags or note, and whether adb sees it")
     c.add_argument("id")
     about(c)
+    c.add_argument("--apk", help="another version of its app, or the same file chosen again; its data stays (while it is closed)")
     c.add_argument("--adb", choices=("on", "off"), help="whether adb and the Android CLI see it, from its next start")
     c.add_argument("--no-tags", action="store_true")
     c = command("start", help="open instances")
@@ -1146,7 +1226,10 @@ def main(argv):
         if a.cmd == "set":
             changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note, adb=a.adb and a.adb == "on",
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}
-            edit(a.id, changes)
+            if a.apk is None:
+                edit(a.id, changes)
+            else:
+                replace_apk(a.id, a.apk, changes)
             print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
             return 0
         if a.cmd == "list":
@@ -1207,6 +1290,12 @@ def main(argv):
     wanted = list(dict.fromkeys(a.id))
     with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:
         errors = dict(zip(wanted, pool.map(one, wanted)))
+    if a.cmd == "delete" and root().is_dir():
+        try:
+            with kept_apks.lock(root()):
+                kept_apks.collect(root())
+        except OSError as e:  # the next `delete` does it
+            print(f"apksim instance delete: {printable(e)}", file=sys.stderr)
     if a.json:
         print(json.dumps([{"id": i, "ok": e is None, "error": e, **({"code": codes[i]} if i in codes else {})}
                           for i, e in errors.items()], ensure_ascii=False))

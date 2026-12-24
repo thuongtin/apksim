@@ -3,6 +3,13 @@ import Foundation
 import Testing
 @testable import ApksimManager
 
+/// Keeps what the app would, for one test.
+final class SomeSettings: UserDefaults {
+    private var kept: [String: Any] = [:]
+    override func data(forKey key: String) -> Data? { kept[key] as? Data }
+    override func set(_ value: Any?, forKey key: String) { kept[key] = value }
+}
+
 /// Keeps nothing, and reads nothing of what the app has kept on this Mac.
 final class NoSettings: UserDefaults {
     override func data(forKey key: String) -> Data? { nil }
@@ -16,6 +23,14 @@ final class NoSettings: UserDefaults {
     var rows: [String: Row] = [:], refusals: [String: String] = [:], broken: String?, unsaid: Set<String> = []
     /// While true, `create` does not answer.
     var isHeld = false
+    /// The same for `setAPK`.
+    var isAPKHeld = false
+    /// The reason that goes with a refusal that has a name.
+    var codes: [String: String] = [:]
+    /// What it was told to do with APKs and instances, in order.
+    private(set) var log: [String] = []
+    /// `create` keeps a copy of each APK, as apksim does.
+    var keeps = false
     /// Tells the window something that it did not do itself.
     private(set) var hear: @MainActor (Heard) -> Void = { _ in }
 
@@ -33,7 +48,7 @@ final class NoSettings: UserDefaults {
 
     private func answer(_ ids: [String]) throws -> [Outcome] {
         if let broken { throw Refused(why: broken) }
-        return ids.filter { !unsaid.contains($0) }.map { Outcome(id: $0, ok: refusals[$0] == nil, error: refusals[$0]) }
+        return ids.filter { !unsaid.contains($0) }.map { Outcome(id: $0, ok: refusals[$0] == nil, error: refusals[$0], code: codes[$0]) }
     }
 
     func watch(_ hear: @escaping @MainActor (Heard) -> Void) {
@@ -46,7 +61,8 @@ final class NoSettings: UserDefaults {
         while isHeld { try await Task.sleep(for: .milliseconds(5)) }
         if let why = broken ?? new.lazy.compactMap({ self.refusals[$0.apk] }).first { throw Refused(why: why) }
         return try new.map {
-            let row = try Self.row("new-\($0.name)", $0.name, $0.apk)
+            var row = try Self.row("new-\($0.name)", $0.name, keeps ? Self.copy($0.apk) : $0.apk)
+            if keeps { row.details!.kept = true }
             rows[row.id] = row
             return row
         }
@@ -57,9 +73,21 @@ final class NoSettings: UserDefaults {
         (rows[id]!.details!.tags, rows[id]!.details!.note) = (labels.tags, labels.note)
         return rows[id]!
     }
-    func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] { try answer(ids) }
+    nonisolated static func copy(_ apk: String) -> String { "/kept\(apk)" }
+    func setAPK(_ id: String, _ apk: String) async throws -> Row {
+        log.append("apk \(id) \(apk)")
+        while isAPKHeld { try await Task.sleep(for: .milliseconds(5)) }
+        if let why = broken ?? refusals[id] { throw Refused(why: why, code: codes[id]) }
+        (rows[id]!.details!.app.apk, rows[id]!.details!.kept) = (Self.copy(apk), true)
+        return rows[id]!
+    }
+    func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
+        log += ids.map { "start \($0)" }
+        return try answer(ids)
+    }
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome] { try answer(ids) }
     func delete(_ ids: [String]) async throws -> [Outcome] {
+        log += ids.map { "delete \($0)" }
         let outcomes = try answer(ids)
         for outcome in outcomes where outcome.ok { rows[outcome.id] = nil }
         return outcomes

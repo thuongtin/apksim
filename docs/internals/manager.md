@@ -71,12 +71,21 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   list's column, or on the form, go into the batch form (`AppDrop`); the zone says how many before they are let go.
 - **Which files are one app** is decided by `AppFiles.targets`. A set or a folder is one app. Loose APKs with the same
   package are its parts and go to apksim as one folder of links in
-  `~/Library/Application Support/com.thuongtin.apksim.manager/sets`, the same one each time and never deleted, because the
-  instances made of it go on using it. It is never the folder they lie in: an APK downloaded there later would break the
+  `~/Library/Application Support/com.thuongtin.apksim.manager/sets`, the same one each time and never deleted, because an app
+  that was chosen and has no instance is there only, and the instances of an apksim that keeps no copies use it. It is never the folder they lie in: an APK downloaded there later would break the
   app. `inspect` has the last word: when it refuses the folder, and finds a whole app in each APK by itself, or in those
   of each folder they come from, they are builds of one app and stay apart. A copy of a file that is there too
   (`app (1).apk`, the same byte for byte) counts once in an app, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
+- **An instance runs from apksim's copy of its APK** ([instances.md "The APK"](../instances.md#the-apk)), so its row does not
+  say which file was chosen. `Store.copies` remembers that, for the files somebody chose, or the form would list the app twice.
+  A file that is chosen again is compared with its copy byte for byte: a newer build under the old name is another choice.
+- **Instances from before there were copies** (`kept` is `false`) get theirs in the background, each once in a run of the
+  manager (`Store.keepAPKs`, `set ID --apk` with its own path), because the file may be deleted before the next start. The
+  one whose file is gone, or is another app, is `failed` with that reason and offers "Chọn lại APK" first, as its notice
+  does (`Fault.needsAPK`). Another reason (no room) is not told: it opens from its file as before.
+- **What changes an APK goes first**: apksim refuses to open, delete, back up or restore an instance that is busy, so these wait
+  for `Store.apkWork`. "Đổi file APK" is for one closed instance, and is not offered with an apksim whose rows have no `kept`.
 - **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is
   given when one is refused. So a broken file leaves the others alone. The form closes at once and the card in the corner
   says how far each app is, from `create`'s answers and the instances' `RunState` and `Stage`; the bar is the number of
