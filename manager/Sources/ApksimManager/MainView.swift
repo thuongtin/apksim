@@ -49,7 +49,7 @@ struct MainView: View {
         }
         .overlay { if interface.showsPalette { PaletteView(store: store, interface: interface) } }
         .sheet(isPresented: $interface.creating) { interface.dropped = [] } content: { BatchSheet(store: store, dropped: interface.dropped) }
-        .sheet(item: $interface.assigning) { AssignSheet(store: store, key: $0.key) }
+        .sheet(item: $interface.assigning) { AssignSheet(store: store, assign: $0) }
         .modifier(Questions(store: store, interface: interface))
         .onChange(of: interface.hasForm) { if interface.hasForm { interface.showsPalette = false } }
         .onChange(of: undo, initial: true) { store.undo = undo }

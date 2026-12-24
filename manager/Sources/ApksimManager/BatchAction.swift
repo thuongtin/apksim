@@ -114,7 +114,9 @@ enum BatchAction: String, CaseIterable, Identifiable {
 
     @MainActor func run(_ ids: Set<String>, _ store: Store, _ interface: Interface) {
         guard !belongsToText else { return }
-        guard applies(to: store.library.instances.filter { ids.contains($0.id) }) else { return }
+        // Some may be gone since what asks for this was opened.
+        let list = store.library.instances.filter { ids.contains($0.id) }, ids = Set(list.map(\.id)), taken = Set(takes(list).map(\.id))
+        guard !taken.isEmpty else { return }
         switch self {
         case .start: store.start(ids)
         case .startHidden: store.start(ids, hidden: true)
@@ -122,8 +124,8 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .window: ids.forEach(store.showWindow)
         case .log: ids.first.map { interface.showLog($0, store) }
         case .serial: store.copySerials(ids)
-        case .category: interface.assigning = .category
-        case .tag: interface.assigning = .tag
+        case .category: interface.assigning = .init(key: .category, ids: taken)
+        case .tag: interface.assigning = .init(key: .tag, ids: taken)
         case .snapshot: interface.backUp(ids, store)
         case .restore: ids.first.map { interface.restore($0, store) }
         case .delete: interface.deleting = .delete(ids, in: store.library.instances)
@@ -131,9 +133,11 @@ enum BatchAction: String, CaseIterable, Identifiable {
     }
 }
 
-/// The context menu of the table and the grid: what applies to the selection, and nothing else.
+/// The context menu of the table and the grid: what applies to the selection, and nothing else. It is about what was selected
+/// when it opened, whatever is by the time of the click.
 @MainActor final class BatchMenu: NSObject, NSMenuDelegate {
     let store: Store, interface: Interface
+    private var ids: Set<String> = []
 
     init(_ store: Store, _ interface: Interface) {
         self.store = store
@@ -144,6 +148,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         menu.removeAllItems()
         menu.autoenablesItems = false
         let list = store.selected()
+        ids = Set(list.map(\.id))
         var startsGroup = false
         for action in BatchAction.allCases {
             startsGroup = startsGroup || action.startsGroup
@@ -160,6 +165,6 @@ enum BatchAction: String, CaseIterable, Identifiable {
 
     @objc private func run(_ item: NSMenuItem) {
         guard let action = (item.representedObject as? String).flatMap(BatchAction.init) else { return }
-        action.run(store.selection, store, interface)
+        action.run(ids, store, interface)
     }
 }

@@ -72,11 +72,12 @@ public struct BatchPlan: Sendable {
         }
         let devices = spec.emulator ? [.emulator] : spec.deviceIDs.compactMap { id in library.devices.first { $0.id == id } }
         // Said before a device is chosen, while the file is still what one has in mind.
-        let unread = apps.filter { $0.problem != nil }
+        // Those that can be read are made, whatever the others are.
+        let unread = apps.filter { $0.problem != nil }, severity: Issue.Severity = unread.count == apps.count ? .blocking : .warning
         if apps.count == 1, let problem = unread.first?.problem {
-            issues.append(Issue("apk", .warning, problem))
+            issues.append(Issue("apk", severity, problem))
         } else if !unread.isEmpty {
-            issues.append(Issue("apk", .warning, "\(unread.count) app không đọc được: \(unread.map(\.name).joined(separator: ", "))"))
+            issues.append(Issue("apk", severity, "\(unread.count) app không đọc được: \(unread.map(\.name).joined(separator: ", "))"))
         }
         guard !apps.isEmpty, !devices.isEmpty else { return }
         let count = min(max(spec.count, 0), Self.most / apps.count)
@@ -105,7 +106,7 @@ public struct BatchPlan: Sendable {
                 } else if !names.insert(made.folded).inserted {
                     problems.append(Issue("name-taken", .blocking, "Trùng tên"))
                 }
-                if apps.count > 1, let problem = app.problem { problems.append(Issue("apk", .warning, problem)) }
+                if apps.count > 1, let problem = app.problem { problems.append(Issue("apk", severity, problem)) }
                 rows.append(PlannedInstance(id: rows.count, appID: app.id, name: made, deviceID: device.id, issues: problems))
             }
         }

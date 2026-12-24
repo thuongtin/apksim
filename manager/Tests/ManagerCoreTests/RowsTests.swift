@@ -173,5 +173,7 @@ import Testing
         #expect("👩\u{200D}💻".label(40) == "👩\u{200D}💻")
         #expect("a\r\n\tb\u{2029}c\u{7}\u{A0}d".printable(lines: true) == "a\n\tb\nc d")
         #expect(String(repeating: "x", count: 50).label(40).count == 40)
+        #expect("ab cd".label(3) == "ab")  // no space where it is cut
+
     }
 }

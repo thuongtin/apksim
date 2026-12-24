@@ -29,6 +29,7 @@ import SwiftUI
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let store: Store, interface = Interface()
+    private lazy var leaving = Leaving(store, interface)
 
     override init() {
         // AppKit takes an option's value for a file to open (the 60 of `--demo --count 60`), and then shows no window.
@@ -50,6 +51,7 @@ import SwiftUI
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         if Options.behind { NSApp.windows.forEach { $0.orderBack(nil) } }
+        leaving.watch(NSApp.windows)
         if let pipe = Options.value("--keys") { KeyDriver.listen(pipe) }
         if Options.bench { Task { await Bench.run(store, interface) } }
     }
@@ -58,6 +60,9 @@ import SwiftUI
 
     /// Instances go on running. A label just typed is still on its way to apksim, though: it gets there first.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        if leaving.asks() { return .terminateCancel }
+        // Nothing more begins while the last labels are saved.
+        store.adder.cancel()
         // Closing the window ends the text field being typed in, which hands its words over.
         app.windows.forEach { $0.makeFirstResponder(nil) }
         Task {

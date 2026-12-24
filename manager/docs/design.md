@@ -110,12 +110,17 @@ Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. 
 
 **Thả nhiều file.** Thả APK, XAPK, APKS, APKM hoặc thư mục vào danh sách, bao nhiêu cũng được. Vùng thả ghi số file; các file
 của cùng một app được gộp lại. Sau đó form tạo mở ra để chọn thiết bị. Nhiều app thì tạo lần lượt từng app: thẻ ở góc dưới
-phải ghi từng app đang tới đâu, thanh chạy theo số app đã xong. File hỏng chỉ hỏng phần của nó. "Hủy" dừng phần chưa bắt
-đầu, giữ những gì đã tạo và ghi rõ cái nào "Chưa thêm".
+phải ghi từng app đang tới đâu, thanh chạy theo số app đã xong. File hỏng chỉ hỏng phần của nó; mọi file đều hỏng thì nút Tạo
+tắt. "Hủy" dừng phần chưa bắt đầu, giữ những gì đã tạo và ghi rõ cái nào "Chưa thêm".
 
 **Thông báo** xếp chồng ở góc dưới phải danh sách, không đẩy bố cục và không lấy bàn phím. Tin thường tự mất sau 5 giây
 (10 giây khi có "Hoàn tác"), không mất khi con trỏ đang ở trên. Lỗi ở lại đến khi đóng, có "Xem log", và luôn hiện thêm ở danh
 sách, khung chi tiết hoặc một hộp. "Hoàn tác" có cho đổi category và thêm tag, trả đúng giá trị cũ của từng instance.
+Trường đã đổi tiếp sau đó và instance đã xóa thì bỏ qua, và thông báo ghi đúng số đã trả về.
+
+**Thoát khi còn app chưa thêm** (Cmd+Q, Dock, nút đóng cửa sổ) hỏi lại và ghi số app còn lại. "Ở lại" thì việc thêm vẫn chạy.
+Đăng xuất và tắt máy không hỏi. Bảng chọn category, tag, hộp xác nhận, bảng lệnh và menu chuột phải chỉ áp dụng cho những
+instance đã chọn lúc mở.
 
 **Xóa** hỏi lại, chỉ nhận instance đã dừng, và xóa cả dữ liệu của app trong slot đó. Không hoàn tác được.
 

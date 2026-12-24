@@ -5,7 +5,11 @@ import SwiftUI
 /// What the window says over its list, for as long as it says it.
 @MainActor @Observable
 final class NoticeCenter {
-    private(set) var all = Notices()
+    private(set) var all = Notices() {
+        // One that goes from under the pointer does not say that the pointer left it. A pointer that is still over the others
+        // holds them again as soon as it moves.
+        didSet { if oldValue.shown.contains(where: { all[$0.id] == nil }) { isHeld = false } }
+    }
     /// The pointer is on them: somebody is reading, or about to click.
     @ObservationIgnored var isHeld = false
 
@@ -35,8 +39,6 @@ final class NoticeCenter {
             breakdowns.clear()
             broken = nil
         }
-        // One that goes from under the pointer does not say that the pointer left it.
-        if all.shown.isEmpty { isHeld = false }
     }
 
     func closeAll() {

@@ -24,6 +24,9 @@ public struct AddJob: Sendable {
         public var ids: [String] { if case .made(let ids) = phase { ids } else { [] } }
         public var why: String? { if case .failed(let why) = phase { why } else { nil } }
 
+        /// Not there yet, and still to come.
+        public var isLeft: Bool { phase == .waiting || phase == .creating }
+
         var isDone: Bool {
             switch phase {
             case .made: settled
@@ -45,6 +48,7 @@ public struct AddJob: Sendable {
     }
 
     public var done: Int { entries.count(where: \.isDone) }
+    public var left: Int { entries.count(where: \.isLeft) }
     public var isOver: Bool { entries.allSatisfy { $0.isDone || $0.phase == .cancelled } }
     /// Every app is there, and opened if it was to.
     public var isWhole: Bool { entries.allSatisfy { $0.isDone && $0.why == nil && !$0.isBroken } }

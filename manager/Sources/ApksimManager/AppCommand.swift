@@ -78,7 +78,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .create: interface.creating = true
         case .category: interface.newCategory(store)
         case .find: store.focusSearch += 1
-        case .saveFilter: interface.namingFilter = true
+        case .saveFilter: interface.naming = store.effectiveQuery
         case .clearFilter: store.clearFilters()
         case .table: interface.viewMode = .table
         case .grid: interface.viewMode = .grid

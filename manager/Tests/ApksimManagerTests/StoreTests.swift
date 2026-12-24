@@ -5,76 +5,9 @@ import Testing
 
 /// What the window says when apksim refuses something, and what can be taken back.
 @MainActor @Suite struct StoreTests {
-    /// Keeps nothing, and reads nothing of what the app has kept on this Mac.
-    private final class NoSettings: UserDefaults {
-        override func data(forKey key: String) -> Data? { nil }
-        override func set(_ value: Any?, forKey key: String) {}
-    }
-
-    /// Closed Android emulators, all called "Quay". It answers for each what `refusals` says, nothing for those in
-    /// `unsaid`, or fails as a whole. What it is told to create it makes, but for the APKs in `refusals`.
-    private final class Refusing: Backend {
-        let apps: [AppInfo] = []
-        var rows: [String: Row] = [:], refusals: [String: String] = [:], broken: String?, unsaid: Set<String> = []
-        /// While true, `create` does not answer.
-        var isHeld = false
-
-        init(_ ids: [String]) throws {
-            for id in ids { rows[id] = try Self.row(id, "Quay", "/a.apk") }
-        }
-
-        private static func row(_ id: String, _ name: String, _ apk: String) throws -> Row {
-            try JSONDecoder().decode(Row.self, from: Data("""
-                {"id": "\(id)", "slot": "\(id)", "name": "\(name)", "tags": [], "note": "", "kind": "emulator", "backup": 5,
-                 "app": {"apk": "\(apk)", "package": "dev.example.app"}, "device": "medium_phone", "identity": {},
-                 "created": 1, "state": "stopped", "data": "", "log": ""}
-                """.utf8))
-        }
-
-        private func answer(_ ids: [String]) throws -> [Outcome] {
-            if let broken { throw Refused(why: broken) }
-            return ids.filter { !unsaid.contains($0) }.map { Outcome(id: $0, ok: refusals[$0] == nil, error: refusals[$0]) }
-        }
-
-        func watch(_ hear: @escaping @MainActor (Heard) -> Void) { hear(.event(.snapshot(Array(rows.values)))) }
-        func list(_ ids: [String]) async throws -> [Row] { ids.compactMap { rows[$0] } }
-        func inspect(_ apks: [String]) async throws -> [AppFile] { [] }
-        func create(_ new: [NewInstance]) async throws -> [Row] {
-            while isHeld { try await Task.sleep(for: .milliseconds(5)) }
-            if let why = broken ?? new.lazy.compactMap({ self.refusals[$0.apk] }).first { throw Refused(why: why) }
-            return try new.map {
-                let row = try Self.row("new-\($0.name)", $0.name, $0.apk)
-                rows[row.id] = row
-                return row
-            }
-        }
-        func set(_ id: String, _ labels: Labels) async throws -> Row {
-            if let why = broken ?? refusals[id] { throw Refused(why: why) }
-            (rows[id]!.details!.name, rows[id]!.details!.category) = (labels.name, labels.category)
-            (rows[id]!.details!.tags, rows[id]!.details!.note) = (labels.tags, labels.note)
-            return rows[id]!
-        }
-        func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] { try answer(ids) }
-        func stop(_ ids: [String], force: Bool) async throws -> [Outcome] { try answer(ids) }
-        func delete(_ ids: [String]) async throws -> [Outcome] {
-            let outcomes = try answer(ids)
-            for outcome in outcomes where outcome.ok { rows[outcome.id] = nil }
-            return outcomes
-        }
-        func backup(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
-        func restore(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
-        func showWindow(port: Int) async throws {}
-        func devices(_ arguments: [String]) async throws -> CommandOutput { throw DeviceSearchError.unsupported }
-    }
-
     private let ids = ["i00000011aa", "i00000022bb", "i00000033cc"]
 
     private func store(_ backend: Refusing) -> Store { Store(backend, NoSettings()) }
-
-    private func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(done())
-    }
 
     private func said(_ store: Store) -> [String] { store.notices.all.shown.map(\.title) }
 
@@ -156,7 +89,7 @@ import Testing
         let notice = try #require(store.notices.all.shown.first)
         #expect(notice.title == "Đã thêm tag mới cho 2 instance" && notice.action == .undo)
         store.takeBack(notice.id)
-        #expect(tags(store) == [["cũ"], ["mới"], []] && said(store) == ["Đã hoàn tác: thêm tag"])
+        #expect(tags(store) == [["cũ"], ["mới"], []] && said(store) == ["Đã hoàn tác thêm tag cho 2 instance"])
         try await wait { !store.isSaving }
         #expect(ids.map { backend.rows[$0]!.details!.tags } == [["cũ"], ["mới"], []])
         // Pressed twice it does nothing more, and Edit > Undo goes on with what came before.
@@ -184,6 +117,39 @@ import Testing
         #expect(ids.map { backend.rows[$0]!.details!.category } == ["A", nil, nil])
     }
 
+    /// Somebody changes one from the command line, and deletes another.
+    @Test func takingBackLeavesWhatWasChangedSinceAlone() async throws {
+        let backend = try Refusing(ids), store = store(backend), (undo, step) = undo(store)
+        step { store.setCategory(Set(ids), "A") }
+        let notice = try #require(store.notices.all.shown.first)
+        try await wait { !store.isSaving }
+        backend.rows[ids[1]]!.details!.category = "B"
+        backend.hear(.event(.changed(backend.rows[ids[1]]!)))
+        backend.hear(.event(.deleted(ids[2])))
+        #expect(store.byID[ids[1]]?.categoryID == "B" && store.byID[ids[2]] == nil)
+        store.takeBack(notice.id)
+        #expect(store.byID[ids[0]]?.categoryID == nil && store.byID[ids[1]]?.categoryID == "B" && store.byID.count == 2)
+        let said = try #require(store.notices.all.shown.first)
+        #expect(said.title == "Đã hoàn tác đổi category cho Quay" && said.action == nil)
+        #expect(said.detail == "1 instance có thay đổi mới hơn nên giữ nguyên, 1 instance đã bị xóa")
+        #expect(!undo.canUndo)
+        try await wait { !store.isSaving }
+        #expect(backend.rows[ids[1]]!.details!.category == "B")
+    }
+
+    @Test func editUndoSaysWhatItLeftAlone() async throws {
+        let backend = try Refusing(ids), store = store(backend), (undo, step) = undo(store)
+        step { store.addTags([ids[0]], ["mới"]) }
+        try await wait { !store.isSaving }
+        store.notices.closeAll()
+        backend.rows[ids[0]]!.details!.tags = ["mới", "khác"]
+        backend.hear(.event(.changed(backend.rows[ids[0]]!)))
+        undo.undo()
+        #expect(tags(store)[0] == ["mới", "khác"])
+        #expect(store.notices.all.shown.map(\.title) == ["Không còn gì để hoàn tác"])
+        #expect(store.notices.all.shown.map(\.detail) == ["1 instance có thay đổi mới hơn nên giữ nguyên"])
+    }
+
     @Test func aLaterEditOfTheSameInstanceEndsTheOffer() async throws {
         let store = store(try Refusing(ids)), (_, step) = undo(store)
         step { store.setCategory([ids[0]], "A") }
@@ -194,13 +160,6 @@ import Testing
     }
 
     // MARK: Several apps
-
-    private func batches(_ names: [String]) -> [AppBatch] {
-        names.map { name in
-            AppBatch(app: AppInfo(id: "/\(name).apk", name: name, apk: "/\(name).apk"),
-                     instances: [NewInstance(apk: "/\(name).apk", name: name, device: "galaxy-s25", tags: [])])
-        }
-    }
 
     @Test func anAppThatIsRefusedLeavesTheOthersAlone() async throws {
         let backend = try Refusing([])

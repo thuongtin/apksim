@@ -96,7 +96,14 @@ import AppKit
         held = nil
     }
 
+    /// From the run loop, as real keys come: Command-Q waits in a loop of its own for the last labels to be saved, which
+    /// would never be with the main queue held here.
     private static func send(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) async {
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { deliver(code, characters, flags) } }
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    private static func deliver(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags) {
         guard let window = front, let event = NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
@@ -108,7 +115,6 @@ import AppKit
         if !(flags.contains(.command) && (choose(characters, flags, NSApp.mainMenu, window) || window.performKeyEquivalent(with: event))) {
             window.sendEvent(event)
         }
-        try? await Task.sleep(for: .milliseconds(30))
     }
 
     /// Chooses the menu item with this shortcut. AppKit looks for an action's target from the key window, and this one is

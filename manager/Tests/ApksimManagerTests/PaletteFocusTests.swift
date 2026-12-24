@@ -5,12 +5,6 @@ import Testing
 
 /// Who has the keyboard once the palette is gone. The window is never on the screen.
 @MainActor @Suite(.serialized) struct PaletteFocusTests {
-    /// Keeps nothing, and reads nothing of what the app has kept on this Mac.
-    private final class NoSettings: UserDefaults {
-        override func data(forKey key: String) -> Data? { nil }
-        override func set(_ value: Any?, forKey key: String) {}
-    }
-
     private final class ListView: NSView { override var acceptsFirstResponder: Bool { true } }
 
     private struct Stand: NSViewRepresentable {

@@ -21,7 +21,7 @@ struct NoticeStack: View {
             }
         }
         .frame(width: max(0, min(392, width - 40)))
-        .onHover { store.notices.isHeld = $0 }
+        .onContinuousHover { store.notices.isHeld = if case .active = $0 { true } else { false } }
         .padding(20)
         .animation(still ? nil : .snappy(duration: 0.25), value: notices.map(\.id))
         .animation(still ? nil : .snappy(duration: 0.25), value: store.adder.job == nil)

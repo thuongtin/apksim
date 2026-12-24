@@ -11,6 +11,15 @@ struct PaletteView: View {
     /// The line Return runs; nil is the first that can be.
     @State private var chosen: String?
     @State private var focus = FocusBefore()
+    /// What was selected when it opened, which its first lines are about for as long as it is open.
+    @State private var ids: Set<String>
+
+    init(store: Store, interface: Interface) {
+        (self.store, self.interface) = (store, interface)
+        _ids = State(initialValue: store.selection)
+    }
+
+    private var selected: [Instance] { ids.isEmpty ? [] : store.library.instances.filter { ids.contains($0.id) } }
 
     var body: some View {
         let lines = lines, sections = Palette.find(lines.map(\.item), typed), items = sections.flatMap(\.items)
@@ -84,7 +93,7 @@ struct PaletteView: View {
     private func heading(_ group: PaletteItem.Group) -> String {
         switch group {
         case .selection:
-            let list = store.selected()
+            let list = selected
             return list.isEmpty ? "Instance đang chọn" : list.count == 1 ? "Instance đang chọn: \(list[0].name)" : "\(list.count) instance đang chọn"
         case .commands: return "Lệnh"
         case .places: return "Đi tới"
@@ -102,7 +111,7 @@ struct PaletteView: View {
     private var lines: [Line] { actions + commands + places + instances }
 
     private var actions: [Line] {
-        let list = store.selected(), ids = store.selection
+        let list = selected
         return BatchAction.allCases.map { action in
             Line(item: PaletteItem(id: "action \(action.id)", group: .selection, title: action.title(for: list), detail: action.note(for: list),
                                    symbol: action.symbol, shortcut: action.keys, isEnabled: action.applies(to: list), isSuggested: true,

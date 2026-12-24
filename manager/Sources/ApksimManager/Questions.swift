@@ -10,14 +10,14 @@ struct Questions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Lưu bộ lọc", isPresented: $interface.namingFilter) {
+            .alert("Lưu bộ lọc", isPresented: isThere($interface.naming), presenting: interface.naming) { query in
                 TextField("Tên", text: $filterName)
-                Button("Lưu") { if !filterName.isEmpty { store.saveFilter(named: filterName) } }
+                Button("Lưu") { if !filterName.isEmpty { store.saveFilter(query, named: filterName) } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(filterName.isEmpty)
                 Button("Hủy", role: .cancel) {}
             }
-            .onChange(of: interface.namingFilter) { filterName = "" }
+            .onChange(of: interface.naming) { filterName = "" }
             .box($interface.deleting, \.title) { question in
                 Button("Xóa", role: .destructive) { confirm(question, question.toDelete, "Không xóa được", store.delete) }
                 Button("Hủy", role: .cancel) {}
@@ -81,11 +81,14 @@ struct Questions: ViewModifier {
     }
 }
 
+@MainActor private func isThere<Item: Sendable>(_ item: Binding<Item?>) -> Binding<Bool> {
+    Binding { item.wrappedValue != nil } set: { if !$0 { item.wrappedValue = nil } }
+}
+
 extension View {
     /// An alert while there is something to say. Swift 6.1 cannot make out several with their bindings written in place.
     fileprivate func box<Item: Sendable>(_ item: Binding<Item?>, _ title: (Item) -> String, @ViewBuilder actions: (Item) -> some View,
                                          @ViewBuilder message: (Item) -> some View) -> some View {
-        alert(item.wrappedValue.map(title) ?? "", isPresented: Binding { item.wrappedValue != nil } set: { if !$0 { item.wrappedValue = nil } },
-              presenting: item.wrappedValue, actions: actions, message: message)
+        alert(item.wrappedValue.map(title) ?? "", isPresented: isThere(item), presenting: item.wrappedValue, actions: actions, message: message)
     }
 }

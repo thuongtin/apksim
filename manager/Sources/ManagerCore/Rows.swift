@@ -249,6 +249,6 @@ extension String {
     public func label(_ length: Int = .max) -> String {
         var out = printable().trimmingCharacters(in: .whitespacesAndNewlines)
         while out.unicodeScalars.count > length { out.removeLast() }  // apksim counts code points
-        return out
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)  // the cut may leave a space at the end, which apksim drops
     }
 }

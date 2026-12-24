@@ -1,18 +1,17 @@
 import ManagerCore
 import SwiftUI
 
-/// Changes the category or tags of every selected instance.
+/// Changes the category or tags of the instances it was opened for.
 struct AssignSheet: View {
     let store: Store
-    let key: Key
+    let assign: Interface.Assign
     @Environment(\.dismiss) private var dismiss
     @State private var values: [String] = []
 
-    private var ids: Set<String> { store.selection }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(key == .tag ? "Thêm tag cho \(ids.count) instance" : "Đổi category của \(ids.count) instance")
+        let key = assign.key, count = assign.left(store).count
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(key == .tag ? "Thêm tag cho \(count) instance" : "Đổi category của \(count) instance")
                 .font(.system(size: 17, weight: .semibold))
             ChoiceField(store: store, key: key, selection: $values, multiple: key != .category, allowsNew: true,
                         allowsNone: true, focus: 1)
@@ -22,15 +21,12 @@ struct AssignSheet: View {
                 Spacer()
                 Button("Hủy", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Áp dụng") {
-                    switch key {
-                    case .category: store.setCategory(ids, values.first.flatMap { $0 == Catalog.none ? nil : $0 })
-                    default: store.addTags(ids, values)
-                    }
+                    assign.apply(values, store)
                     dismiss()
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
-                .disabled(values.isEmpty)
+                .disabled(values.isEmpty || count == 0)
             }
             .controlSize(.large)
         }

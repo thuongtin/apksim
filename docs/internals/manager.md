@@ -82,16 +82,27 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   says how far each app is, from `create`'s answers and the instances' `RunState` and `Stage`; the bar is the number of
   apps that are done, and there is no percentage. Stopping it (also "Dừng thêm app" in the menu bar and the palette)
   begins nothing more, takes those that wait to open out of the queue and deletes nothing: each line says "Đã tạo" or
-  "Chưa thêm". The one being created is finished, as the command is at it. Quitting in the middle of it loses what has
-  not begun. One app alone is created while the form waits, as before.
+  "Chưa thêm". The one being created is finished, as the command is at it. One app alone is created while the form
+  waits, as before. A file already known to be broken blocks the form only when no other app is in it (`BatchPlan`), and
+  is read again each time the form opens.
+- **Quitting while apps are left to add is asked about** (`Leaving`), since what has not begun is lost: Command-Q, the
+  Dock, and the window's close button, whose action it takes over, as closing the window quits the app. The box counts down
+  while the adding goes on behind it, and goes when nothing is left. Logging out and shutting down (a quit event with a
+  reason) are never asked back and quit whatever is open, which AppKit refuses while there is a sheet. With the form open,
+  Command-Q and the close button do nothing, as AppKit has it: nothing is lost then either.
+- **What is asked about is settled when it is asked** (`Interface.Assign`, `Question`, the context menu's and the palette's
+  own `ids`): apps that were being added select themselves when they are done, and "Áp dụng" once gave them the
+  category meant for others. An instance that is gone by then is left out. The menu bar acts on the selection at the click.
 - **Notices** (`Notices`, `NoticeCenter`, `NoticeStack`) stack in the list's lower right corner, errors on top. Only news
   makes room when there are more than four, and the same error again takes the place of the first. They move
   nothing and take no focus. News goes after 5 seconds, or 10 when it can be undone, and waits while the pointer is on
   it; an error stays until it is closed, and is never only there: the list, the details or a box says it too. VoiceOver
-  is told of each. With Reduce Motion they come and go without moving. Instances that break are told once, together
+  is told of each. A notice that goes, however it does, lets the others go again (`isHeld`): no "left" comes from the pointer
+  for one that is not there. With Reduce Motion they come and go without moving. Instances that break are told once, together
   (`Breakdowns`), with "Xem log" for one.
 - **Undo** of a category or a tag is in its notice and in Edit > Undo, and gives each instance what it had (`LabelChange`),
-  field by field, so what was edited since stays. When the same field of the same instance is changed again, the older
+  field by field and only where the field still has what was written, so what was edited since stays. The notice says how
+  many went back, how many were left because of a newer change, and how many are deleted. When the same field of the same instance is changed again, the older
   notice goes. Undoing in the notice takes that step out of Edit > Undo. Deleting offers none, as it is for good.
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
 - Cloning and assigning a proxy are not shown, as apksim has neither; the batch form says that a proxy is not supported. A

@@ -1,0 +1,84 @@
+import Foundation
+@testable import ManagerCore
+import Testing
+@testable import ApksimManager
+
+/// Keeps nothing, and reads nothing of what the app has kept on this Mac.
+final class NoSettings: UserDefaults {
+    override func data(forKey key: String) -> Data? { nil }
+    override func set(_ value: Any?, forKey key: String) {}
+}
+
+/// Closed Android emulators, all called "Quay". It answers for each what `refusals` says, nothing for those in
+/// `unsaid`, or fails as a whole. What it is told to create it makes, but for the APKs in `refusals`.
+@MainActor final class Refusing: Backend {
+    let apps: [AppInfo] = []
+    var rows: [String: Row] = [:], refusals: [String: String] = [:], broken: String?, unsaid: Set<String> = []
+    /// While true, `create` does not answer.
+    var isHeld = false
+    /// Tells the window something that it did not do itself.
+    private(set) var hear: @MainActor (Heard) -> Void = { _ in }
+
+    init(_ ids: [String]) throws {
+        for id in ids { rows[id] = try Self.row(id, "Quay", "/a.apk") }
+    }
+
+    private static func row(_ id: String, _ name: String, _ apk: String) throws -> Row {
+        try JSONDecoder().decode(Row.self, from: Data("""
+            {"id": "\(id)", "slot": "\(id)", "name": "\(name)", "tags": [], "note": "", "kind": "emulator", "backup": 5,
+             "app": {"apk": "\(apk)", "package": "dev.example.app"}, "device": "medium_phone", "identity": {},
+             "created": 1, "state": "stopped", "data": "", "log": ""}
+            """.utf8))
+    }
+
+    private func answer(_ ids: [String]) throws -> [Outcome] {
+        if let broken { throw Refused(why: broken) }
+        return ids.filter { !unsaid.contains($0) }.map { Outcome(id: $0, ok: refusals[$0] == nil, error: refusals[$0]) }
+    }
+
+    func watch(_ hear: @escaping @MainActor (Heard) -> Void) {
+        self.hear = hear
+        hear(.event(.snapshot(Array(rows.values))))
+    }
+    func list(_ ids: [String]) async throws -> [Row] { ids.compactMap { rows[$0] } }
+    func inspect(_ apks: [String]) async throws -> [AppFile] { [] }
+    func create(_ new: [NewInstance]) async throws -> [Row] {
+        while isHeld { try await Task.sleep(for: .milliseconds(5)) }
+        if let why = broken ?? new.lazy.compactMap({ self.refusals[$0.apk] }).first { throw Refused(why: why) }
+        return try new.map {
+            let row = try Self.row("new-\($0.name)", $0.name, $0.apk)
+            rows[row.id] = row
+            return row
+        }
+    }
+    func set(_ id: String, _ labels: Labels) async throws -> Row {
+        if let why = broken ?? refusals[id] { throw Refused(why: why) }
+        (rows[id]!.details!.name, rows[id]!.details!.category) = (labels.name, labels.category)
+        (rows[id]!.details!.tags, rows[id]!.details!.note) = (labels.tags, labels.note)
+        return rows[id]!
+    }
+    func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] { try answer(ids) }
+    func stop(_ ids: [String], force: Bool) async throws -> [Outcome] { try answer(ids) }
+    func delete(_ ids: [String]) async throws -> [Outcome] {
+        let outcomes = try answer(ids)
+        for outcome in outcomes where outcome.ok { rows[outcome.id] = nil }
+        return outcomes
+    }
+    func backup(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
+    func restore(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
+    func showWindow(port: Int) async throws {}
+    func devices(_ arguments: [String]) async throws -> CommandOutput { throw DeviceSearchError.unsupported }
+}
+
+/// Apps to add, each with one instance.
+func batches(_ names: [String]) -> [AppBatch] {
+    names.map { name in
+        AppBatch(app: AppInfo(id: "/\(name).apk", name: name, apk: "/\(name).apk"),
+                 instances: [NewInstance(apk: "/\(name).apk", name: name, device: "galaxy-s25", tags: [])])
+    }
+}
+
+@MainActor func wait(_ done: () -> Bool) async throws {
+    for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(done())
+}

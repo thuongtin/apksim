@@ -121,6 +121,16 @@ import Testing
         #expect(change.reversed.made(in: now) == ["1": Labels(name: "a", category: "x", tags: ["t", "u"])])
     }
 
+    @Test func aNewerValueOfTheSameThingStays() {
+        let change = moved()
+        var now = before.merging(change.made(in: before)) { $1 }
+        now["1"]!.category = "z"
+        let back = change.reversed
+        #expect(back.made(in: now) == ["1": now["1"]!, "2": before["2"]!])
+        // Told apart from one that has what it had already.
+        #expect(!back.isMade("1", in: now["1"]!) && !back.isMade("2", in: now["2"]!) && back.isMade("1", in: before["1"]!))
+    }
+
     @Test func onlyTheSameThingOfTheSameInstanceMeets() {
         func change(_ id: String, _ edit: (inout Labels) -> Void) -> LabelChange {
             var after = before

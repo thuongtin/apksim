@@ -36,8 +36,8 @@ import Testing
         spec.deviceIDs = [library.devices[0].id]
         let plan = BatchPlan(spec, library)
         #expect(plan.issues.contains { $0.code == "apk" && $0.message.contains("no base APK") })
-        // apksim has the last word: the file may be right again.
-        #expect(plan.canCreate)
+        // Nothing could come of it. The form reads the file again when it opens, as it may be right by then.
+        #expect(!plan.canCreate)
     }
 
     @Test func aFilterSavedWithTheOldNameStillFinds() throws {

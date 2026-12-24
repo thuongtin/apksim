@@ -100,6 +100,12 @@ import Testing
         let plan = BatchPlan(s, library)
         #expect(plan.canCreate && plan.issues.count == 1 && plan.issues[0].message.contains("bad"))
         #expect(plan.rows.map { $0.issues.map(\.severity) } == [[], [.warning]] && plan.blockingRows == 0)
+        // With none that can be read there is nothing to make, and one app's reason is said once.
+        let bad = spec { ($0.appIDs, $0.count, $0.pattern) = ([library.apps.last!.id], 1, "{app}") }, none = BatchPlan(bad, library)
+        #expect(!none.canCreate && none.issues.map(\.severity) == [.blocking] && none.rows.map(\.issues) == [[]])
+        library.apps.append(AppInfo(file: "/a/worse.apk").described(by: AppFile(apk: "/a/worse.apk", error: "no base APK in it"), icon: nil))
+        let both = spec { ($0.appIDs, $0.count, $0.pattern) = (library.apps.suffix(2).map(\.id), 1, "{app}") }
+        #expect(!BatchPlan(both, library).canCreate && BatchPlan(both, library).blockingRows == 2)
     }
 
     @Test func tooManyAppsAreRefusedAndNoneIsLeftOutUnsaid() {

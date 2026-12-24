@@ -46,13 +46,14 @@ struct BatchSheet: View {
                     ProgressView().controlSize(.small)
                     Text("Đang đọc \(reading) file").foregroundStyle(.secondary)
                 }
-                Text(refusal).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(2).textSelection(.enabled)
+                // The line about the file above may say the same by now.
+                Text(plan.issues.contains { refusal.contains($0.message) } ? "" : refusal).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(2).textSelection(.enabled)
                 Button(working ? "Đang tạo" : "Tạo \(plan.rows.count) instance") {
                     working = true
                     Task {
-                        refusal = await store.create(spec, start: startsNow) ?? ""
-                        working = false
-                        if refusal.isEmpty { dismiss() }
+                        let why = await store.create(spec, start: startsNow)
+                        (refusal, working) = (why ?? "", false)
+                        if why == nil { dismiss() }
                     }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
@@ -74,6 +75,7 @@ struct BatchSheet: View {
         }
         .onAppear {
             store.browser.open()
+            store.readBrokenAppsAgain()
             read(dropped)
         }
         .onChange(of: deviceText) {

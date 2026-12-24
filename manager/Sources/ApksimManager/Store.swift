@@ -238,6 +238,12 @@ final class Store {
         }
     }
 
+    /// Files that could not be read may be whole by now, and the form makes nothing of those that cannot.
+    func readBrokenAppsAgain() {
+        asked.subtract(library.apps.filter { $0.problem != nil }.map(\.apk))
+        readAPKs()
+    }
+
     private func apps() -> [AppInfo] {
         var found: [String: Instance] = [:]
         for i in library.instances where !i.broken {
@@ -392,8 +398,8 @@ final class Store {
         typed = ""
     }
 
-    func saveFilter(named name: String) {
-        savedFilters.append(SavedFilter(name: name, query: effectiveQuery))
+    func saveFilter(_ query: Query, named name: String) {
+        savedFilters.append(SavedFilter(name: name, query: query))
     }
 
     func apply(_ filter: SavedFilter) {
@@ -450,13 +456,32 @@ final class Store {
         if undoable {
             // The undo manager does not hold on to its target, so the closure does.
             undo?.registerUndo(withTarget: made) { [weak self, made] _ in
-                MainActor.assumeIsolated { _ = self?.make(made.change.reversed, name) }
+                MainActor.assumeIsolated { self?.reverse(made) }
             }
             undo?.setActionName(name)
         }
         rebuild(made.change.ids)
         for id in made.change.ids { savePending(id) }
         return made
+    }
+
+    /// Edit > Undo and Redo. What they do shows in the list, so they only say what they left alone.
+    private func reverse(_ edit: Edit) {
+        let change = edit.change.reversed, redoes = undo?.isRedoing == true
+        let made = make(change, edit.name)
+        if made?.change.ids != change.ids { tell(of: made, change, redoes ? "làm lại" : "hoàn tác", edit.name) }
+    }
+
+    /// Says how many instances a change was taken back in, or made in again, and why not in the others.
+    private func tell(of made: Edit?, _ wanted: LabelChange, _ what: String, _ name: String) {
+        let done = made?.change.ids ?? [], left = wanted.ids.subtracting(done)
+        let gone = left.count { byID[$0] == nil }, unread = left.count { byID[$0]?.broken == true }
+        // One whose change was never saved has nothing to take back, and is not one that was changed since.
+        let newer = left.count { id in byID[id].map { !$0.broken && !wanted.isMade(id, in: $0.labels) } ?? false }
+        let why = [(newer, "có thay đổi mới hơn nên giữ nguyên"), (gone, "đã bị xóa"), (unread, "không đọc được")]
+            .filter { $0.0 > 0 }.map { "\($0.0) instance \($0.1)" }.joined(separator: ", ")
+        notices.say(done.isEmpty ? "Không còn gì để \(what)" : "Đã \(what) \(name.lowercased()) cho \(called(done))",
+                    detail: why.isEmpty ? nil : why)
     }
 
     /// Says what was changed, and offers to take it back.
@@ -474,9 +499,9 @@ final class Store {
     func takeBack(_ notice: Int) {
         guard let edit = offers[notice] else { return }
         undo?.removeAllActions(withTarget: edit)
-        _ = make(edit.change.reversed, edit.name, undoable: false)
+        let made = make(edit.change.reversed, edit.name, undoable: false)
         withdraw { $0 === edit }
-        say("Đã hoàn tác: \(edit.name.lowercased())")
+        tell(of: made, edit.change.reversed, "hoàn tác", edit.name)
     }
 
     /// What a notice calls the instances of a change: the name of one, the number of several.

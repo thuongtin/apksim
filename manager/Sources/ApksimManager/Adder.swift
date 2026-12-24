@@ -6,7 +6,10 @@ import Observation
 /// meanwhile, and `job` says how far it is.
 @MainActor @Observable
 final class Adder {
-    private(set) var job: AddJob?
+    private(set) var job: AddJob? {
+        // Its card may go from under the pointer, which then does not leave it.
+        didSet { if job == nil { store?.notices.isHeld = false } }
+    }
 
     @ObservationIgnored private weak var store: Store?
     /// What to create for each entry of the job.
@@ -27,9 +30,11 @@ final class Adder {
     /// Names that instances still to be made have.
     var reserved: [String] {
         guard let job else { return [] }
-        let left = zip(job.entries, batches).filter { [.waiting, .creating].contains($0.0.phase) }
-        return left.flatMap { $0.1.instances.map(\.name) }
+        return zip(job.entries, batches).filter(\.0.isLeft).flatMap { $0.1.instances.map(\.name) }
     }
+
+    /// How many apps are still to be added.
+    var left: Int { job?.left ?? 0 }
 
     func add(_ new: [AppBatch], opens: Bool) {
         if job?.isOver != false { (job, batches) = (AddJob(), []) }

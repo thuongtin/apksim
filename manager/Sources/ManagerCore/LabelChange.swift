@@ -1,5 +1,5 @@
 /// One edit of instances' labels, which can be taken back: what each had before it, field by field. Taking it back leaves
-/// alone what else was changed in them since.
+/// alone what else was changed in them since, and also what it changed itself when that has another value by now.
 public struct LabelChange: Hashable, Sendable {
     private enum Field: CaseIterable { case name, category, tags, note, adb }
 
@@ -16,15 +16,21 @@ public struct LabelChange: Hashable, Sendable {
 
     public var reversed: LabelChange { LabelChange(from: after, to: before) }
 
-    /// The labels with this change made in them. An instance that is gone stays gone.
+    /// The labels with this change made in them, where they are still as they were before it. An instance that is gone stays
+    /// gone.
     public func made(in now: [String: Labels]) -> [String: Labels] {
         var all: [String: Labels] = [:]
         for (id, wanted) in after {
-            guard var labels = now[id] else { continue }
-            for field in fields(id) { Self.copy(field, from: wanted, to: &labels) }
+            guard var labels = now[id], let old = before[id] else { continue }
+            for field in fields(id) where Self.isSame(field, labels, old) { Self.copy(field, from: wanted, to: &labels) }
             all[id] = labels
         }
         return all
+    }
+
+    /// It has these labels already, so there is nothing to change in it.
+    public func isMade(_ id: String, in labels: Labels) -> Bool {
+        after[id].map { new in fields(id).allSatisfy { Self.isSame($0, labels, new) } } ?? false
     }
 
     /// Both changed the same thing of the same instance, so the older one can no longer be taken back by itself.
@@ -34,11 +40,13 @@ public struct LabelChange: Hashable, Sendable {
 
     private func fields(_ id: String) -> [Field] {
         guard let old = before[id], let new = after[id] else { return [] }
-        return Field.allCases.filter { field in
-            var copy = old
-            Self.copy(field, from: new, to: &copy)
-            return copy != old
-        }
+        return Field.allCases.filter { !Self.isSame($0, old, new) }
+    }
+
+    private static func isSame(_ field: Field, _ one: Labels, _ other: Labels) -> Bool {
+        var copy = one
+        Self.copy(field, from: other, to: &copy)
+        return copy == one
     }
 
     private static func copy(_ field: Field, from: Labels, to: inout Labels) {
