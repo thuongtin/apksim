@@ -1,0 +1,218 @@
+import AppKit
+import ManagerCore
+import SwiftUI
+
+/// Command-K: every command, list and instance by name. In the window itself, not a panel of its own, so that the window
+/// stays the one that is used and gets its insertion point back.
+struct PaletteView: View {
+    let store: Store
+    let interface: Interface
+    @State private var typed = ""
+    /// The line Return runs; nil is the first that can be.
+    @State private var chosen: String?
+
+    var body: some View {
+        let lines = lines, sections = Palette.find(lines.map(\.item), typed), items = sections.flatMap(\.items)
+        let current = chosen.flatMap { id in items.contains { $0.id == id && $0.isEnabled } ? id : nil } ?? items.first(where: \.isEnabled)?.id
+        let run = { (id: String?) in
+            guard let line = lines.first(where: { $0.item.id == id }), line.item.isEnabled else { return }
+            interface.showsPalette = false
+            // After the focus is back where it was: a command may move it on.
+            Task { line.run() }
+        }
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.35).ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(.secondary)
+                    CommandTextField(text: $typed, label: "Tìm lệnh", placeholder: "Tìm lệnh, instance, category, bộ lọc", focus: 1, size: 20,
+                                     opened: {}, ended: close) { command in
+                        switch command {
+                        case .down, .up: chosen = Palette.step(items, from: current, by: command == .down ? 1 : -1)
+                        case .enter: run(current)
+                        case .escape: close()
+                        case .tab: break
+                        case .deleteWhenEmpty: return false
+                        }
+                        return true
+                    }
+                    .frame(height: 28)
+                }
+                .padding(.horizontal, 20)
+                .frame(height: 56)
+                Divider()
+                if items.isEmpty {
+                    Text("Không tìm thấy").font(.system(size: 14)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 90)
+                } else {
+                    PaletteList(sections: sections, current: current, heading: heading, run: run)
+                }
+                Divider()
+                HStack(spacing: 18) {
+                    Text("↑↓ chọn")
+                    Text("↩ chạy")
+                    Text("esc đóng")
+                    Spacer()
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .frame(height: 34)
+            }
+            .frame(width: 620)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .background(FocusKeeper())
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.14)))
+            .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
+            .padding(.top, 98)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Bảng lệnh")
+            .accessibilityAddTraits(.isModal)
+        }
+        .onChange(of: typed) { chosen = nil }
+    }
+
+    private func close() { interface.showsPalette = false }
+
+    private func heading(_ group: PaletteItem.Group) -> String {
+        switch group {
+        case .selection:
+            let list = store.selected()
+            return list.isEmpty ? "Instance đang chọn" : list.count == 1 ? "Instance đang chọn: \(list[0].name)" : "\(list.count) instance đang chọn"
+        case .commands: return "Lệnh"
+        case .places: return "Đi tới"
+        case .instances: return "Instance"
+        }
+    }
+
+    // MARK: What is in it
+
+    private struct Line {
+        let item: PaletteItem
+        let run: () -> Void
+    }
+
+    private var lines: [Line] { actions + commands + places + instances }
+
+    private var actions: [Line] {
+        let list = store.selected(), ids = store.selection
+        return BatchAction.allCases.map { action in
+            Line(item: PaletteItem(id: "action \(action.id)", group: .selection, title: action.title(for: list), detail: action.note(for: list),
+                                   symbol: action.symbol, shortcut: action.keys, isEnabled: action.applies(to: list), isSuggested: true,
+                                   also: [action.title])) { action.run(ids, store, interface) }
+        }
+    }
+
+    private var commands: [Line] {
+        AppCommand.allCases.map { command in
+            let applies = command.applies(store, interface)
+            return Line(item: PaletteItem(id: "command \(command.id)", group: .commands, title: command.title, detail: applies ? "" : "Không áp dụng lúc này",
+                                          symbol: command.symbol, shortcut: command.keys, isEnabled: applies,
+                                          isSuggested: [.create, .category, .find].contains(command))) { command.run(store, interface) }
+        } + [Line(item: PaletteItem(id: "command sidebar", group: .commands, title: "Ẩn hoặc hiện sidebar", symbol: "sidebar.leading",
+                                    shortcut: "⌃⌘S")) { interface.showsSidebar.toggle() }]
+    }
+
+    private var places: [Line] {
+        func place(_ scope: Scope, _ title: String, isSuggested: Bool = false) -> Line {
+            Line(item: PaletteItem(id: "scope \(scope)", group: .places, title: title, detail: "\(store.scopeCounts[scope] ?? 0) instance",
+                                   symbol: scope.symbol, isSuggested: isSuggested)) { store.show(scope) }
+        }
+        return Scope.smartLists.map { place($0, $0.title, isSuggested: [.all, .running, .failed].contains($0)) }
+            + store.library.categories.map { place(.category($0.id), $0.name) } + [place(.category(nil), "Chưa xếp")]
+            + store.savedFilters.map { filter in
+                Line(item: PaletteItem(id: "filter \(filter.id)", group: .places, title: filter.name,
+                                       detail: "\(store.savedCounts[filter.id] ?? 0) instance", symbol: "line.3.horizontal.decrease.circle",
+                                       also: ["bộ lọc"])) { store.apply(filter) }
+            }
+    }
+
+    private var instances: [Line] {
+        store.library.instances.map { i in
+            let app = store.catalog.apps[i.appID], device = store.deviceName(i.deviceID)
+            return Line(item: PaletteItem(id: "instance \(i.id)", group: .instances, title: i.name, detail: device, symbol: app?.symbol ?? "app",
+                                          also: [i.id, app?.name ?? i.appID, device, i.categoryID ?? ""] + i.tags)) { interface.reveal(i.id, store) }
+        }
+    }
+}
+
+private struct PaletteList: View {
+    let sections: [PaletteSection]
+    let current: String?
+    let heading: (PaletteItem.Group) -> String
+    let run: (String?) -> Void
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(sections) { section in
+                        Text(heading(section.group))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 12)
+                            .padding(.bottom, 5)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(section.items) { item in
+                            Button { run(item.id) } label: { PaletteRow(item: item, isCurrent: item.id == current) }
+                                .buttonStyle(.plain)
+                                .disabled(!item.isEnabled)
+                                .id(item.id)
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .frame(height: min(height, 380))
+            .onChange(of: current) { if let current { scroll.scrollTo(current) } }
+        }
+    }
+}
+
+private struct PaletteRow: View {
+    let item: PaletteItem
+    let isCurrent: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            RowSymbol(name: item.symbol).frame(width: 22)
+            Text(item.title).font(.system(size: 15))
+            Text(item.detail).font(.system(size: 13)).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(item.shortcut).font(.system(size: 13)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .opacity(item.isEnabled ? 1 : 0.45)
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(isCurrent ? Color.accentColor.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+
+/// Gives the insertion point, or the list's selection, back to what had it before.
+private struct FocusKeeper: NSViewRepresentable {
+    final class Keeper: NSView {
+        private weak var before: NSResponder?
+
+        override func viewWillMove(toWindow new: NSWindow?) {
+            super.viewWillMove(toWindow: new)
+            if let new {
+                // A field being typed in has the window's editor in its place.
+                let now = new.firstResponder
+                before = (now as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSResponder : nil } ?? now
+            } else if let before {
+                window?.makeFirstResponder(before)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Keeper { Keeper() }
+    func updateNSView(_ view: Keeper, context: Context) {}
+}

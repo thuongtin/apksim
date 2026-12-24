@@ -172,7 +172,7 @@ struct BatchSheet: View {
             label: "Thiết bị", placeholder: "Tìm theo hãng, tên, mã model, codename",
             chips: spec.deviceIDs.map { .init(id: $0, title: store.deviceName($0)) },
             text: $deviceText, rows: items.map { .init(id: $0.id, title: $0.title) }, preselects: !deviceText.isEmpty,
-            elsewhere: { highlighted = $0 }, opened: { pane = .devices },
+            elsewhere: { highlighted = $0.highlighted }, opened: { pane = .devices },
             accept: { id in
                 guard store.browser.isCurrent, let item = items.first(where: { $0.id == id }), item.refusal == nil else { return }
                 DevicePicker.toggle(item, item.id(typed: deviceText), &spec.deviceIDs, store)

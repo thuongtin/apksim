@@ -49,12 +49,12 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   All four boxes hold the instances as they were when asked. One that was opened, is being copied, or has another backup
   than the box spoke of is not deleted, backed up over or restored: its backup would go without anybody having been asked.
   The others are done, and the box of `Failure` names it with the reason. One that stopped by itself before "Buộc dừng"
-  was pressed is only a line beside the actions, as nothing went wrong. Before, deleting did not look at the backup, and
+  was pressed is only a line over the list, as nothing went wrong. Before, deleting did not look at the backup, and
   "Đã xóa 2 instance" was all that was said of three.
 - **What apksim refuses** to delete, back up, restore or save is told in a box that stays until it is closed (`Failure`,
   `Store.failures`): which instances, how many of how many, and each reason once with the names it is about. An error with
-  each one's own path in it, a full disk say, is one reason: it is shown as the first one's, and says so. It was the notice
-  beside the actions, one line that is gone after 5 seconds, with the first reason only. What did work is still said there.
+  each one's own path in it, a full disk say, is one reason: it is shown as the first one's, and says so. It was a
+  notice that is gone after 5 seconds, with the first reason only. What did work is still said that way.
   One box is open at a time; the next comes half a second after (`Questions`). Edits refused together are told together. An
   instance that the answer says nothing of counts as refused, so it is not taken off the list as deleted.
 - **The sentences of `instance.py` come in English and are shown in Vietnamese** (`CoreWords`). They have no code, and the
@@ -68,28 +68,43 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - An app's name and icon come from `apksim instance inspect`, asked once for each new path (`Store.readAPKs`); until it
   answers, and when it fails, the name is made from the package. A saved filter written with that older name still finds
   the app (`AppInfo.alias`). An APK, a set of splits (`.xapk`, `.apks`, `.apkm`) or a folder of APKs dropped on the
-  middle of the window (the table and what is above it, not the sidebar or the details) opens the batch form with it
-  (`AppDrop`).
+  list's column opens the batch form with it (`AppDrop`).
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
-- Cloning, assigning a proxy: shown off, marked as not supported. A backup is for Android emulators only.
+- Cloning and assigning a proxy are not shown, as apksim has neither; the batch form says that a proxy is not supported. A
+  backup is for Android emulators only.
+- **What can be done is in two lists**: `BatchAction` for the selected instances and `AppCommand` for the rest. The menu
+  bar, the palette (Command-K), the details and the context menu are all made from them, so with the details hidden
+  nothing is out of reach. A line of the menu bar is never disabled: SwiftUI brings a menu up to date when it opens, so the
+  shortcut would still be off right after something changed. `run` does nothing when the action does not apply.
+- **The palette** (`PaletteView`; the search is `ManagerCore/Palette.swift`) is a view in the window, not a panel, so the
+  window stays the one that is used. `FocusKeeper` gives the insertion point back to what had it. Its field asks for the
+  focus again once it is in a window (`Field.takeFocus`): once, on a busy start, it had asked before that, and what was
+  typed went to the sidebar. Return on a line that does not apply does nothing, and deleting still asks.
+- **The details** (`DetailView`) have the actions with their words and shortcuts. With nothing selected they are
+  `HomePanel`: what needs attention, what is open, the Mac. What was folded stays folded (`Interface.Section`).
 
-- **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** The sidebar
-  (218) and the smallest details (380) leave the list's column 500 points there (measured on macOS 27.2), and the action
-  bar, its buttons at their closest, needs all 500: a button added to it needs another way to give way. When there is
-  no room, the filter menus become one ("Bộ lọc"), the action buttons stand closer, the counts below the list are
-  shorter, and a notice is said below the list, not beside the actions. The six menus are apart from a column of about
-  870, where the search keeps 300 beside them as it does at 1100 (`WithRoom`): at its own minimum of 220, from 798, it
-  had 38 points for a chip of 106. Beside chips the search keeps 80 points for typing, not 140 (`TokenField.typing`), so
-  at 1100 there are 170 for chips: "device: Galaxy S25" (146) is whole from 1100 up (measured to 1700 by 5 points
-  and back by 20). More chips, or a longer one, scroll, and the newest keeps its button in sight: that takes a `scrollTo` when the
-  width changes, because `defaultScrollAnchor`, with `.sizeChanges` too, stays where it was when the view gets narrower.
-  Look at a picture for this: `onGeometryChange` said the chip was in sight while it was drawn cut off. The chips and the
-  field are one layout with one field in it (`ChipLine`). They were a `ViewThatFits` of a line that scrolls and one that
-  does not, each with a field of its own, so the Delete that made the chips fit again took the insertion point away with
-  the field that had it: the next key went nowhere (at 1100, 1300 and 1600, from two chips to one). The bars keep
-  their heights, and all of it comes back with the width. Before, the column needed 833: `NavigationSplitView` does not
-  squeeze a column below its minimum but overflows, centred, so below about 1430 the sidebar and the details were cut
-  off at the window's edges.
+- **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
+  are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",
+  and a search of 230. From 640 on there are the two-part switch and "Tạo" in words, and the search gets 250, 320 and 420.
+  `NavigationSplitView` does not squeeze a column below its minimum but overflows, centred, and cuts off the sidebar and
+  the details at the window's edges: an item added to the toolbar needs another one to give way.
+- **A toolbar item that was once too wide stays in the overflow**, however narrow it gets afterwards (macOS 27.2). So each
+  width of the search is a `ToolbarItem` of its own. `ToolbarSpacer` is behind `#if compiler(>=6.2)` for CI's Xcode, and
+  the items sit over the column whose view declares them: the button for the details is declared in the details.
+- **The toolbar cuts off what hangs below it**, so the search tells `SearchPlace` where it is and what is highlighted, and
+  the list's column draws the suggestions (`SearchSuggestions`).
+- **The search** keeps 80 points for typing beside chips, and 12, the insertion point's place, while nothing is typed
+  (`TokenField.typing`): so "device: Galaxy S25" is whole at 1100 with the details shown. More chips, or a longer one,
+  scroll, and the newest keeps its button in sight: that takes a `scrollTo` when the width changes, because
+  `defaultScrollAnchor`, with `.sizeChanges` too, stays where it was when the view gets narrower. Look at a picture for
+  this: `onGeometryChange` said the chip was in sight while it was drawn cut off. The chips and the field are one layout
+  with one field in it (`ChipLine`). They were a `ViewThatFits` of a line that scrolls and one that does not, each with a
+  field of its own, so the Delete that made the chips fit again took the insertion point away with the field that had it.
+- **The grid shares out its width** (`CardGrid`, `InstanceGrid.Cards`): as many cards as fit at 180 points, and what is
+  left divided among them. A card draws again when its size changes (`setFrameSize`); with `.onSetNeedsDisplay` it kept
+  its old picture. Selecting moves nothing, in the grid or the table: the actions are in the details.
+- **A scroll view that reaches the toolbar** in the details leaves the toolbar's height free twice, so the heading stands
+  outside it (`PanelScroll`).
 
 **Checking it.** `--demo` fills it with made-up instances and starts nothing. What the app keeps for itself is then kept
 apart, but not what AppKit keeps: the window's size, its columns and the table's go into the preferences of the bundle

@@ -84,33 +84,39 @@ struct ApksimManagerApp: App {
         .defaultSize(width: 1600, height: 960)
         .commands {
             SidebarCommands()
-            CommandGroup(after: .appSettings) {
-                Button("Chọn lệnh apksim...") { interface.chooseLauncher(store) }
-            }
+            ToolbarCommands()
+            CommandGroup(after: .appSettings) { item(.launcher) }
             CommandGroup(replacing: .newItem) {
-                Button("Tạo instance") { interface.creating = true }.keyboardShortcut("n")
-                Button("Category mới") { interface.newCategory(store) }.keyboardShortcut("n", modifiers: [.command, .shift])
+                item(.create)
+                item(.category)
             }
             CommandGroup(replacing: .saveItem) {}
             CommandGroup(after: .textEditing) {
-                Button("Tìm instance") { store.focusSearch += 1 }.keyboardShortcut("f")
-                Button("Lưu bộ lọc") { if store.canSaveFilter { interface.namingFilter = true } }.keyboardShortcut("s", modifiers: [.command, .shift])
+                item(.find)
+                item(.saveFilter)
+                item(.clearFilter)
+                Divider()
+                Button("Bảng lệnh") {
+                    if interface.showsPalette { interface.showsPalette = false } else { interface.openPalette() }
+                }
+                .keyboardShortcut("k")
             }
             CommandGroup(before: .sidebar) {
-                Button("Bảng") { interface.viewMode = .table }.keyboardShortcut("1")
-                Button("Lưới") { interface.viewMode = .grid }.keyboardShortcut("2")
-                Button("Ẩn hoặc hiện chi tiết") { interface.showsDetail.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+                item(.table)
+                item(.grid)
+                item(.details)
                 Divider()
             }
             CommandMenu("Instance") {
-                // What is supported is never disabled: SwiftUI brings a menu up to date when it opens, so right after a selection its
-                // shortcuts would still be off. `run` does nothing when an action does not apply.
+                // Never disabled, as with `CommandItem`.
                 ForEach(BatchAction.allCases) { action in
+                    if action.startsGroup { Divider() }
                     Button(action.title) { action.run(store.selection, store, interface) }
                         .keyboardShortcut(action.shortcut.map { KeyboardShortcut(KeyEquivalent($0)) })
-                        .disabled(!action.isSupported)
                 }
             }
         }
     }
+
+    private func item(_ command: AppCommand) -> CommandItem { CommandItem(command, store, interface) }
 }

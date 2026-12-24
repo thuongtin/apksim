@@ -1,338 +1,185 @@
 import ManagerCore
 import SwiftUI
 
+/// The panel at the window's right: what is selected and what can be done to it, or, with nothing selected, what needs a look.
 struct DetailView: View {
     let store: Store
-    @Bindable var interface: Interface
+    let interface: Interface
 
     var body: some View {
         let list = store.selected()
-        if let i = list.first, list.count == 1 {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(i.name).font(.system(size: 19, weight: .semibold)).lineLimit(1).textSelection(.enabled)
-                StatusBlock(store: store, interface: interface, instance: i)
-                Picker("Mục", selection: $interface.tab) {
-                    ForEach(Interface.DetailTab.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                // A log is read from its end, and followed there.
-                ScrollView {
-                    tab(i).frame(maxWidth: .infinity, alignment: .topLeading).padding(.bottom, 16)
-                }
-                .defaultScrollAnchor(interface.tab == .log ? .bottom : .top)
-                .defaultScrollAnchor(.top, for: .alignment)
-                .id(interface.tab)
+        Group {
+            if list.isEmpty {
+                HomePanel(store: store, interface: interface)
+            } else if list.count == 1 {
+                OnePanel(store: store, interface: interface, instance: list[0]).id(list[0].id)
+            } else {
+                ManyPanel(store: store, interface: interface, list: list)
             }
-            .font(.system(size: 14))
-            .padding([.horizontal, .top], 16)
-            .id(i.id)
-        } else {
-            Text(list.isEmpty ? "Chọn một instance để xem chi tiết" : "\(list.count) instance đã chọn")
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    @ViewBuilder private func tab(_ i: Instance) -> some View {
-        switch interface.tab {
-        case .overview: OverviewTab(store: store, instance: i)
-        case .device: DeviceTab(store: store, instance: i)
-        case .proxy: ProxyTab(store: store, instance: i)
-        case .snapshots: BackupTab(store: store, interface: interface, instance: i)
-        case .log: LogTab(instance: i)
-        }
+        .font(.system(size: 14))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
-/// The same height in every state: an icon, what is going on, why, and the one thing to do next.
-struct StatusBlock: View {
+/// One instance: who it is and how it is, the two things to do first, and the tabs.
+private struct OnePanel: View {
     let store: Store
-    let interface: Interface
+    @Bindable var interface: Interface
     let instance: Instance
 
     var body: some View {
-        let i = instance, failed = i.state == .failed
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: i.state.symbol).font(.system(size: 18)).foregroundStyle(Color(nsColor: i.state.color)).frame(width: 24)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(i.fault?.title ?? (i.blocked && !i.state.isOpen ? "Có proxy, chưa mở được" : i.state.title)).font(.system(size: 15, weight: .semibold))
-                Text(why(i))
+        let i = instance, first = BatchAction.first(for: i)
+        VStack(alignment: .leading, spacing: 14) {
+            header
+            if let why {
+                Text(why)
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
-                    .lineLimit(3)
+                    .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(why(i))
+                    .help(why)
+                    .textSelection(.enabled)
             }
-            Spacer(minLength: 0)
-            action(i)
-        }
-        .padding(12)
-        .frame(height: 98, alignment: .top)
-        .background(failed ? Color(nsColor: .systemRed).opacity(0.16) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(failed ? Color(nsColor: .systemRed).opacity(0.6) : .clear))
-    }
-
-    private func why(_ i: Instance) -> String {
-        if let fault = i.fault { return [fault.explanation, fault.detail.map { CoreWords.said($0, of: i.id) }].compactMap { $0 }.joined(separator: " ") }
-        if i.blocked && !i.state.isOpen {
-            return "apksim chưa hỗ trợ proxy. Instance này không được mở bằng mạng trực tiếp của Mac."
-        }
-        return store.stateDetail(i)
-    }
-
-    @ViewBuilder private func action(_ i: Instance) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            if i.canStop || i.state == .stopping {
-                Button("Dừng") { store.stop([i.id]) }.disabled(!i.canStop)
-            } else {
-                Button("Mở") { store.start([i.id]) }.disabled(!i.canOpen)
+            HStack(spacing: 8) {
+                ForEach(first) { ActionButton(action: $0, list: [i], isMain: $0 == .start, store: store, interface: interface) }
             }
-            if i.state == .running { Button("Hiện cửa sổ") { store.showWindow(i.id) } }
+            Picker("Mục", selection: $interface.tab) {
+                ForEach(Interface.DetailTab.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .controlSize(.large)
+            // A log is read from its end, and followed there.
+            ScrollView {
+                tab(first).frame(maxWidth: .infinity, alignment: .topLeading).padding(.horizontal, 20).padding(.bottom, 16)
+            }
+            .padding(.horizontal, -20)
+            .defaultScrollAnchor(interface.tab == .log ? .bottom : .top)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .id(interface.tab)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+    }
+
+    private var header: some View {
+        let i = instance, app = store.catalog.apps[i.appID]
+        return HStack(spacing: 14) {
+            DeviceDrawing(device: store.catalog.devices[i.deviceID], symbol: app?.symbol ?? "app", isLive: i.state == .running)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(i.name).font(.system(size: 18, weight: .semibold)).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(i.name)
+                Text(store.deviceName(i.deviceID)).foregroundStyle(.secondary).lineLimit(1)
+                StateLine(state: i.state, text: status)
+            }
         }
     }
-}
 
-struct Field: View {
-    var title: String
-    var value: String
-    var color: Color = .primary
-
-    init(_ title: String, _ value: String, color: Color = .primary) {
-        self.title = title
-        self.value = value
-        self.color = color
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title).foregroundStyle(.secondary).frame(width: 118, alignment: .leading)
-            Text(value).foregroundStyle(color).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+    private var status: String {
+        let i = instance, detail = store.stateDetail(i)
+        return switch i.state {
+        case .failed: i.fault?.title ?? i.state.title
+        case .stopped: i.stage == nil && !i.blocked && i.lastOpened != nil ? "Đã dừng, mở \(detail)" : detail
+        default: detail.isEmpty || detail == i.state.title ? i.state.title : "\(i.state.title), \(detail.prefix(1).lowercased() + detail.dropFirst())"
         }
-        .padding(.vertical, 5)
     }
-}
 
-private struct OverviewTab: View {
-    let store: Store
-    let instance: Instance
-    @State private var name = ""
-    @State private var note = ""
-    @FocusState private var focus: String?
-
-    var body: some View {
+    /// Only for what somebody has to understand before going on.
+    private var why: String? {
         let i = instance
-        VStack(alignment: .leading, spacing: 12) {
-            labelled("Tên") {
-                TextField("Tên", text: $name).focused($focus, equals: "name").onSubmit(save)
-            }
-            labelled("Category") {
-                ChoiceField(store: store, key: .category, selection: Binding {
-                    [i.categoryID ?? Catalog.none]
-                } set: { new in store.setCategory([i.id], new.last.flatMap { $0 == Catalog.none ? nil : $0 }) },
-                multiple: false, allowsNew: true, allowsNone: true)
-            }
-            .zIndex(2)
-            labelled("Tag") {
-                ChoiceField(store: store, key: .tag, selection: Binding { i.tags } set: { new in
-                    store.setTags(i.id, new)
-                }, allowsNew: true)
-            }
-            .zIndex(1)
-            labelled("Ghi chú") {
-                TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(3...6).focused($focus, equals: "note").onSubmit(save)
-            }
-            if i.isEmulator {
-                Text("Android CLI và adb luôn điều khiển được máy ảo Android khi nó đang mở.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-            } else if let adb = i.adb {
-                VStack(alignment: .leading, spacing: 5) {
-                    Toggle("Cho Android CLI/adb điều khiển", isOn: Binding { adb } set: { store.setAdb([i.id], $0) })
-                        .toggleStyle(.switch)
-                        .controlSize(.regular)
-                    Text(adbNote(i, adb)).font(.system(size: 12)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            VStack(spacing: 0) {
-                if let serial = i.adbSerial {
-                    HStack {
-                        Field("Serial adb", serial)
-                        Button("Chép serial", systemImage: "doc.on.doc") { store.copySerials([i.id]) }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
-                            .help("Chép \(serial)")
-                    }
-                }
-                Field("App", i.appID)
-                Field("File APK", (i.apk as NSString).lastPathComponent).help(i.apk)
-                Field(i.isEmulator ? "Dữ liệu máy ảo" : "Slot dữ liệu", i.dataMB == 0 ? i.slot : "\(i.slot), \(Format.megabytes(i.dataMB))")
-                Field("RAM", i.memoryMB == 0 ? "Không chạy" : Format.megabytes(Double(i.memoryMB)))
-                if !i.isEmulator { Field("Cổng điều khiển", i.controlPort.map { "127.0.0.1:\($0)" } ?? "Không chạy") }
-                Field("PID", i.pid.map(String.init) ?? "Không chạy")
-                Field(i.isEmulator ? "App mở xong" : "Hình đầu tiên", i.firstFrameMs.map {
-                    i.isEmulator ? "Sau \($0 / 1000) giây" : "Sau \($0) ms"
-                } ?? "Chưa có")
-                Field("Mở lần cuối", Format.ago(i.lastOpened))
-                Field("Tạo lúc", i.created.map(Format.date) ?? "")
-            }
+        if let fault = i.fault {
+            return [fault.explanation, fault.detail.map { CoreWords.said($0, of: i.id) }].compactMap { $0 }.joined(separator: " ")
         }
-        .textFieldStyle(.roundedBorder)
-        .controlSize(.large)
-        .disabled(i.broken)
-        .onAppear {
-            (name, note) = (i.name, i.note)
-            store.measure(i)
-        }
-        // Leaving a field keeps what was typed, as in the Finder.
-        .onChange(of: focus) { save() }
-        .onDisappear(perform: save)
-        .onChange(of: i.name) { name = i.name }
-        .onChange(of: i.note) { note = i.note }
+        return i.blocked && !i.state.isOpen ? "apksim chưa hỗ trợ proxy. Instance này không được mở bằng mạng trực tiếp của Mac." : nil
     }
 
-    /// What the switch means now: it is read when the instance opens, and the port has no password.
-    private func adbNote(_ i: Instance, _ on: Bool) -> String {
-        if i.state == .running, on != (i.adbSerial != nil) { return "Có hiệu lực từ lần mở sau." }
-        if i.needsConnect { return "Đã hết chỗ emulator nên dùng cổng thường. Nếu adb không thấy: adb connect \(i.adbSerial!)" }
-        return on ? "Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở." : "adb không thấy instance này."
-    }
-
-    private func save() {
-        let new = name.label(Labels.longestName)
-        if new.isEmpty { name = instance.name }
-        if !new.isEmpty, new != instance.name { store.rename(instance.id, new) }
-        if note != instance.note { store.setNote(instance.id, note) }
-    }
-
-    private func labelled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-            content()
+    @ViewBuilder private func tab(_ first: [BatchAction]) -> some View {
+        switch interface.tab {
+        case .overview:
+            VStack(alignment: .leading, spacing: 20) {
+                Fold("Hành động", .actions, interface) {
+                    ActionRows(actions: BatchAction.allCases.filter { !first.contains($0) }, list: [instance], store: store, interface: interface)
+                }
+                Fold("Thông tin", .facts, interface) { OverviewTab(store: store, instance: instance).padding(.top, 6) }
+            }
+            .padding(.top, 6)
+        case .device: DeviceTab(store: store, instance: instance)
+        case .proxy: ProxyTab(store: store, instance: instance)
+        case .snapshots: BackupTab(store: store, interface: interface, instance: instance)
+        case .log: LogTab(instance: instance)
         }
     }
 }
 
-private struct DeviceTab: View {
-    let store: Store
-    let instance: Instance
-
-    var body: some View {
-        if instance.isEmulator { emulator } else { apksim }
-    }
-
-    private var emulator: some View {
-        let d = DeviceProfile.emulator
-        return VStack(alignment: .leading, spacing: 0) {
-            Field("Loại", d.name)
-            Field("Màn hình", "\(d.width) x \(d.height), cỡ màn hình A56")
-            Field("Model", "sdk_gphone64_arm64, máy ảo của Google")
-            Text("Chỉ cỡ màn hình giống Galaxy A56. App vẫn thấy đây là máy ảo Android của Google. Ngôn ngữ và múi giờ đổi trong Cài đặt của máy ảo. Bluetooth và UWB đã tắt.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
-        }
-    }
-
-    private var apksim: some View {
-        let i = instance, fallback = "Theo mặc định của apksim"
-        return VStack(alignment: .leading, spacing: 0) {
-            Field("Thiết bị", store.deviceName(i.deviceID))
-            let device = store.catalog.devices[i.deviceID]
-            if let d = device {
-                Field("Màn hình", "\(d.width) x \(d.height), tỉ lệ \(d.density.formatted())")
-            }
-            if let real = device?.real {
-                Field("Hãng", real.maker)
-                Field("Model", real.model ?? "Mã thường dùng của máy")
-                Field("Codename", real.codename)
-                Field("Mức dữ liệu", real.data.title)
-                Field("Fingerprint", real.fingerprint ? "Có, đo từ máy thật" : "Chưa có")
-                if real.android17Assumed { Field("Android 17", "Giả định: chưa thấy máy này chạy Android 17") }
-            } else if DeviceProfile.own.contains(where: { $0.id == i.deviceID }) {
-                Field("Máy thật", "Không, đây là máy của apksim")
-            }
-            Divider().padding(.vertical, 8)
-            Text("Danh tính riêng của instance").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-            Field("Serial", i.identity.serial ?? "")
-            Field("ANDROID_ID", i.identity.androidID ?? "")
-            Field("Ngôn ngữ", i.identity.locale ?? fallback)
-            Field("Múi giờ", i.identity.timezone ?? fallback)
-        }
-    }
-}
-
-/// One backup of the whole device, for an Android emulator. It goes back to the same instance only.
-private struct BackupTab: View {
+/// Several at once: how many are how, and what can be done to them together.
+private struct ManyPanel: View {
     let store: Store
     let interface: Interface
-    let instance: Instance
+    let list: [Instance]
+    private static let most = 100
 
     var body: some View {
-        let i = instance
-        if i.isEmulator {
-            VStack(alignment: .leading, spacing: 12) {
-                Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
-                HStack {
-                    Button("Sao lưu") { interface.backUp([i.id], store) }.disabled(!i.canBackUp)
-                    Button("Khôi phục...") { interface.restore(i.id, store) }.disabled(!i.canRestore)
+        PanelScroll {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(list.count) đã chọn").font(.system(size: 18, weight: .semibold)).monospacedDigit()
+                    Spacer()
+                    Button("Bỏ chọn") { store.selection = [] }.buttonStyle(.borderless)
                 }
-                Text(i.state.isOpen ? "Dừng máy ảo trước khi sao lưu hoặc khôi phục."
-                     : "Mỗi máy giữ một bản sao lưu, bản mới thay bản cũ. Chỉ khôi phục được vào chính máy ảo này.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(summary).foregroundStyle(.secondary)
             }
-            .controlSize(.large)
-        } else {
-            Text("Hiện chỉ máy ảo Android sao lưu được").foregroundStyle(.secondary)
+        } content: {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 8) {
+                    ForEach([BatchAction.start, .stop]) {
+                        ActionButton(action: $0, list: list, isMain: $0 == .start, store: store, interface: interface)
+                    }
+                }
+                Fold("Hành động", .actions, interface) {
+                    ActionRows(actions: BatchAction.allCases.filter { $0 != .start && $0 != .stop }, list: list, store: store, interface: interface)
+                }
+                Fold("Đã chọn", .chosen, interface) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(list.prefix(Self.most)) { InstanceLine(store: store, instance: $0) }
+                        if list.count > Self.most {
+                            Text("và \(list.count - Self.most) instance khác")
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private var summary: String {
+        let states: [(RunState, String)] = [(.running, "đang chạy"), (.starting, "đang mở"), (.queued, "đang chờ"),
+                                            (.stopping, "đang dừng"), (.failed, "lỗi"), (.stopped, "đã dừng")]
+        return states.compactMap { state, word in
+            let count = list.count { $0.state == state }
+            return count == 0 ? nil : "\(count) \(word)"
+        }
+        .joined(separator: ", ")
     }
 }
 
-private struct ProxyTab: View {
+/// One of the selected, by name: a click keeps it alone.
+private struct InstanceLine: View {
     let store: Store
     let instance: Instance
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let p = instance.proxy {
-                Field("Proxy", "\(p.scheme)://\(p.name)")
-                Field("Tình trạng", "Chưa hỗ trợ")
-                Text("apksim chưa dùng được proxy, nên instance này không mở được. Nó không bao giờ được mở bằng mạng trực tiếp của Mac.")
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 10)
-            } else {
-                Field("Proxy", "Không có, dùng mạng của Mac")
-                Text("Gán proxy: chưa hỗ trợ").foregroundStyle(.secondary).padding(.top, 10)
+        Button { store.selection = [instance.id] } label: {
+            HStack(spacing: 10) {
+                RowSymbol(name: store.catalog.apps[instance.appID]?.symbol ?? "app")
+                Text(instance.name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(store.deviceName(instance.deviceID)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                StateIcon(state: instance.state).font(.system(size: 11)).frame(width: 16)
             }
+            .frame(height: 32)
         }
-    }
-}
-
-/// The end of the instance's log file, read again while it is shown.
-private struct LogTab: View {
-    let instance: Instance
-    @State private var text = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(text.isEmpty ? "Chưa có log" : text)
-                .font(.system(size: 12, design: .monospaced))
-                .textSelection(.enabled)
-            Button("Hiện file trong Finder") {
-                NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: instance.log)])
-            }
-            .disabled(text.isEmpty)
-        }
-        .task(id: instance.log) {
-            while !Task.isCancelled {
-                let path = instance.log
-                let new = await Task.detached { LogText.end(of: Files.tail(path), most: 30_000) }.value
-                if new != text { text = new }
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        .buttonStyle(RowButtonStyle())
+        .help("Chỉ chọn \(instance.name)")
     }
 }

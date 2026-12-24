@@ -66,6 +66,7 @@ struct InstanceTable: NSViewRepresentable {
         menu.delegate = context.coordinator
         table.menu = menu
         context.coordinator.table = table
+        interface.list = table
 
         let scroll = NSScrollView()
         scroll.documentView = table

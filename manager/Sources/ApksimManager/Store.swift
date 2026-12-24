@@ -19,6 +19,7 @@ final class Store {
     private(set) var byID: [String: Instance] = [:]
     private(set) var facets = Facets()
     private(set) var scopeCounts: [Scope: Int] = [:]
+    private(set) var savedCounts: [String: Int] = [:]
     private(set) var proxyUse: [String: Int] = [:]
 
     var query = Query() { didSet { if query != oldValue { refresh(keepingSelection: false) } } }
@@ -27,7 +28,12 @@ final class Store {
     var scope = Scope.all { didSet { if scope != oldValue { refresh(keepingSelection: false) } } }
     var sort: ListOrder { didSet { save(sort, "sort"); refresh() } }
     var selection: Set<String> = []
-    var savedFilters: [SavedFilter] { didSet { save(savedFilters, "savedFilters") } }
+    var savedFilters: [SavedFilter] {
+        didSet {
+            save(savedFilters, "savedFilters")
+            countSaved()
+        }
+    }
 
     private(set) var queue = LaunchQueue()
     /// The queue waits for memory, not for a place.
@@ -341,7 +347,15 @@ final class Store {
             counts[scope] = library.instances.count { scope.contains($0, context) }
         }
         scopeCounts = counts
+        countSaved()
         refresh()
+    }
+
+    private func countSaved() {
+        savedCounts = Dictionary(savedFilters.map { saved in
+            let filter = Filter(saved.query, catalog)
+            return (saved.id, library.instances.count { filter.matches($0, catalog, &index) })
+        }) { $1 }
     }
 
     func commitTyped() {
@@ -364,6 +378,22 @@ final class Store {
         scope = .all
         typed = filter.query.text
         query = Query(tokens: filter.query.tokens)
+    }
+
+    /// Selects it alone, and first lets go of what hides it.
+    func reveal(_ id: String) {
+        guard byID[id] != nil else { return }
+        if !visible.contains(where: { $0.id == id }) {
+            clearFilters()
+            scope = .all
+        }
+        selection = [id]
+    }
+
+    /// Shows one of the sidebar's lists, whole.
+    func show(_ wanted: Scope) {
+        clearFilters()
+        scope = wanted
     }
 
     /// The saved filter that is showing now.

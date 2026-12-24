@@ -13,11 +13,10 @@ struct InstanceGrid: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(store, interface) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let layout = NSCollectionViewFlowLayout()
-        layout.itemSize = NSSize(width: 188, height: 262)
+        let layout = Cards()
         layout.minimumInteritemSpacing = 12
         layout.minimumLineSpacing = 12
-        layout.sectionInset = NSEdgeInsets(top: 12, left: 16, bottom: 16, right: 16)
+        layout.sectionInset = NSEdgeInsets(top: 8, left: 20, bottom: 20, right: 20)
         let grid = Grid()
         grid.collectionViewLayout = layout
         grid.isSelectable = true
@@ -34,6 +33,7 @@ struct InstanceGrid: NSViewRepresentable {
         menu.delegate = context.coordinator.batchMenu
         grid.menu = menu
         context.coordinator.grid = grid
+        interface.list = grid
 
         let scroll = NSScrollView()
         scroll.documentView = grid
@@ -44,6 +44,31 @@ struct InstanceGrid: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection) }
+
+    /// Lines of cards that fill the width.
+    final class Cards: NSCollectionViewFlowLayout {
+        /// The width the cards were last shared out over.
+        private var across: CGFloat = 0
+
+        /// The clip's width: the grid's own is still the old one while the window is resized.
+        private var clip: CGFloat { collectionView?.enclosingScrollView?.contentView.bounds.width ?? 0 }
+
+        override func prepare() {
+            across = clip
+            let width = CardGrid(across: across - sectionInset.left - sectionInset.right, smallest: 180, spacing: minimumInteritemSpacing).width
+            if itemSize.width != width { itemSize = NSSize(width: width, height: 248) }
+            super.prepare()
+        }
+
+        override func shouldInvalidateLayout(forBoundsChange new: NSRect) -> Bool { clip != across }
+
+        override func invalidationContext(forBoundsChange new: NSRect) -> NSCollectionViewLayoutInvalidationContext {
+            let context = super.invalidationContext(forBoundsChange: new)
+            // Or it keeps the places of the cards at their old width.
+            (context as? NSCollectionViewFlowLayoutInvalidationContext)?.invalidateFlowLayoutDelegateMetrics = true
+            return context
+        }
+    }
 
     @MainActor final class Coordinator: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate {
         let store: Store, batchMenu: BatchMenu
@@ -64,7 +89,7 @@ struct InstanceGrid: NSViewRepresentable {
             self.apps = apps
             if old.count == new.count && zip(old, new).allSatisfy({ $0.id == $1.id }) {
                 // Set in place: reloading an item would drop its selection.
-                for path in grid.indexPathsForVisibleItems() 
+                for path in grid.indexPathsForVisibleItems()
                 where renamed || old[path.item] != new[path.item] || new[path.item].state == .queued {
                     (grid.item(at: path) as? Item)?.show(new[path.item], store)
                 }
@@ -154,6 +179,11 @@ struct InstanceGrid: NSViewRepresentable {
         }
         var isSelected = false { didSet { if isSelected != oldValue { needsDisplay = true } } }
 
+        override func setFrameSize(_ size: NSSize) {
+            if size != frame.size { needsDisplay = true }
+            super.setFrameSize(size)
+        }
+
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
@@ -169,45 +199,48 @@ struct InstanceGrid: NSViewRepresentable {
         override var isFlipped: Bool { true }
 
         override func draw(_ dirty: NSRect) {
-            let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
-            (isSelected ? NSColor.controlAccentColor.withAlphaComponent(0.28) : NSColor.quaternarySystemFill).setFill()
+            let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+            (isSelected ? NSColor.controlAccentColor.withAlphaComponent(0.18) : NSColor.labelColor.withAlphaComponent(0.045)).setFill()
             box.fill()
-            (isSelected ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
-            box.lineWidth = isSelected ? 2 : 1
-            box.stroke()
+            if isSelected {
+                NSColor.controlAccentColor.setStroke()
+                box.lineWidth = 2
+                box.stroke()
+            }
 
             // The device's outline, in its proportions.
-            let area = NSRect(x: 12, y: 14, width: bounds.width - 24, height: 150)
+            let area = NSRect(x: 14, y: 16, width: bounds.width - 28, height: 132)
             let size = content.aspect > area.width / area.height
                 ? NSSize(width: area.width, height: area.width / content.aspect)
                 : NSSize(width: area.height * content.aspect, height: area.height)
             let device = NSRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2, width: size.width, height: size.height)
             let live = content.state == .running
-            let outline = NSBezierPath(roundedRect: device, xRadius: 9, yRadius: 9)
-            NSColor.black.withAlphaComponent(live ? 0.65 : 0.3).setFill()
+            let outline = NSBezierPath(roundedRect: device, xRadius: 10, yRadius: 10)
+            (live ? Style.liveScreen : NSColor.black.withAlphaComponent(0.28)).setFill()
             outline.fill()
-            NSColor.tertiaryLabelColor.setStroke()
-            outline.lineWidth = 1.5
+            NSColor.white.withAlphaComponent(live ? 0.42 : 0.2).setStroke()
+            outline.lineWidth = 1
             outline.stroke()
             if content.isFold {
-                NSColor.quaternaryLabelColor.setFill()
-                NSRect(x: device.midX - 0.5, y: device.minY + 2, width: 1, height: device.height - 4).fill()
+                NSColor.white.withAlphaComponent(0.12).setFill()
+                NSRect(x: device.midX - 0.5, y: device.minY + 1, width: 1, height: device.height - 2).fill()
             }
             if let icon = Style.icon(content.symbol) {
-                icon.draw(in: NSRect(x: device.midX - 22, y: device.midY - 22, width: 44, height: 44), from: .zero,
+                icon.draw(in: NSRect(x: device.midX - 20, y: device.midY - 20, width: 40, height: 40), from: .zero,
                           operation: .sourceOver, fraction: live ? 1 : 0.5, respectFlipped: true, hints: nil)
             } else {
                 symbol(content.symbol, 26, live ? .labelColor : .tertiaryLabelColor, center: NSPoint(x: device.midX, y: device.midY))
             }
 
-            let inner = bounds.width - 24
-            text(content.name, .systemFont(ofSize: 14, weight: .medium), .labelColor, NSRect(x: 12, y: 174, width: inner, height: 19))
-            text(content.device, .systemFont(ofSize: 13), .secondaryLabelColor, NSRect(x: 12, y: 194, width: inner - 52, height: 18))
+            let inner = bounds.width - 28, proxy = content.proxy.isEmpty ? 0 : inner * 0.4
+            text(content.name, .systemFont(ofSize: 14, weight: .medium), .labelColor, NSRect(x: 14, y: 161, width: inner, height: 19))
+            text(content.device, .systemFont(ofSize: 13), .secondaryLabelColor, NSRect(x: 14, y: 181, width: inner - proxy, height: 18))
             text(content.proxy, .systemFont(ofSize: 13), .secondaryLabelColor,
-                 NSRect(x: bounds.width - 64, y: 194, width: 52, height: 18), .right)
-            symbol(content.state.symbol, 12, content.state.color, center: NSPoint(x: 20, y: 230))
-            text(content.detail, .systemFont(ofSize: 12), content.state == .failed ? .systemRed : .secondaryLabelColor,
-                 NSRect(x: 34, y: 222, width: bounds.width - 46, height: 32), wraps: true)
+                 NSRect(x: bounds.width - 14 - proxy, y: 181, width: proxy, height: 18), .right)
+            symbol(content.state.symbol, 11, content.state.color, center: NSPoint(x: 20, y: 214))
+            // Two lines: some causes are that long.
+            text(content.detail, .systemFont(ofSize: 13), content.state == .failed ? .systemRed : .secondaryLabelColor,
+                 NSRect(x: 33, y: 205, width: bounds.width - 47, height: 34), wraps: true)
         }
 
         private func text(_ s: String, _ font: NSFont, _ color: NSColor, _ box: NSRect, _ align: NSTextAlignment = .left,

@@ -42,15 +42,31 @@ Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục
 
 | Ảnh (dữ liệu mẫu) | Nội dung |
 |---|---|
-| [01-table](images/01-table.png) | Bảng, kèm chi tiết instance bên phải |
-| [02-grid](images/02-grid.png) | Lưới |
+| [01-table](images/01-table.png) | Bảng |
+| [02-grid](images/02-grid.png) | Lưới, tự chia cột cho đầy bề ngang |
 | [03-autocomplete-open](images/03-autocomplete-open.png) | Gợi ý đang mở |
 | [04-combined-filter](images/04-combined-filter.png) | Ba bộ lọc kết hợp |
 | [05-bulk-create](images/05-bulk-create.png) | Tạo hàng loạt |
-| [06-error-state](images/06-error-state.png) | Danh sách "Cần xử lý" |
+| [06-error-state](images/06-error-state.png) | Danh sách "Cần xử lý", đang chọn một instance lỗi |
 | [07-instance-detail](images/07-instance-detail.png) | Chi tiết, tab Thiết bị |
+| [08-palette](images/08-palette.png) | Bảng lệnh |
 
-**Một câu lọc duy nhất.** Ô tìm kiếm, các menu lọc và bộ lọc đã lưu cùng sửa một `Query`, nên không bao giờ hiện hai
+**Bố cục.** Toolbar chia theo cột: trên danh sách là tên danh sách, số lượng, kiểu xem, "Tạo" và ô tìm kiếm có menu bộ lọc ở
+cuối; trên khung chi tiết là nút ẩn hiện khung đó. Chọn hay bỏ chọn không làm danh sách xê dịch.
+
+| Khung chi tiết khi | Có gì |
+|---|---|
+| Chưa chọn | "Cần xử lý" (Mở lại, Xem log), "Đang mở" (hiện cửa sổ, dừng), "Máy Mac" (tiến trình, đang chờ, RAM) |
+| Chọn một | Hai nút chính, năm tab như trước; các hành động khác có chữ và phím tắt nằm đầu tab Tổng quan |
+| Chọn nhiều | Hành động cho cả nhóm. Hành động chỉ hợp với một phần nhóm thì ghi "3 trên 8" |
+
+Phần nào thu gọn thì lần sau vẫn thu gọn. Ẩn khung chi tiết thì mọi hành động vẫn có ở thanh menu, menu chuột phải và bảng
+lệnh.
+
+**Bảng lệnh** (Cmd+K) tìm lệnh, instance, category và bộ lọc đã lưu; gõ không dấu cũng ra. Mũi tên để chọn, Return để
+chạy, Esc để đóng. Lệnh không áp dụng được thì mờ và không chạy. Lệnh xóa vẫn hỏi lại.
+
+**Một câu lọc duy nhất.** Ô tìm kiếm, menu bộ lọc và bộ lọc đã lưu cùng sửa một `Query`, nên không bao giờ hiện hai
 điều khác nhau. Ví dụ `app:clip device:galaxy -tag:smoke tết`:
 
 - Khác loại thì phải thỏa tất cả. Cùng loại thì thỏa một là đủ, riêng nhiều `tag:` thì phải có đủ.
@@ -65,9 +81,10 @@ Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục
 | Cmd+N, Shift+Cmd+N | Tạo instance, tạo category |
 | Cmd+O, Cmd+. | Mở, dừng |
 | Cmd+E | Hiện cửa sổ của instance đang chạy |
-| Cmd+K, Cmd+T | Đổi category, thêm tag cho cả nhóm |
+| Cmd+K | Bảng lệnh |
+| Cmd+L, Cmd+T | Đổi category, thêm tag cho cả nhóm |
 | Cmd+Delete | Xóa, có hỏi lại |
-| Shift+Cmd+S | Lưu bộ lọc |
+| Shift+Cmd+S, Shift+Cmd+F | Lưu bộ lọc, xóa bộ lọc |
 | Cmd+1, Cmd+2, Opt+Cmd+I | Bảng, lưới, ẩn hoặc hiện chi tiết |
 | Cmd+Z | Hoàn tác sửa tên, category, tag, ghi chú |
 
@@ -95,8 +112,8 @@ khác cùng tên: "Xóa Quay (id ...78f1)?". Id đầy đủ là "Slot dữ li�
 chúng, tối đa năm tên rồi đến số còn lại.
 
 **Việc không làm được** (xóa, sao lưu, khôi phục, lưu tên, tag, ghi chú...) hiện trong một hộp, ở lại đến khi bấm "Đóng": những
-instance nào, và lý do bằng tiếng Việt. Lý do mà app chưa biết thì giữ nguyên chữ gốc của apksim. Việc làm được vẫn chỉ
-báo một dòng ngắn cạnh các nút.
+instance nào, và lý do bằng tiếng Việt. Lý do mà app chưa biết thì giữ nguyên chữ gốc của apksim. Việc làm được chỉ
+báo một dòng ngắn ở góc dưới phải danh sách.
 
 **Học từ đâu.**
 
@@ -203,7 +220,7 @@ Có app tự kiểm mã của chính nó lúc chạy nên không mở được t
 
 ## 5. Chưa hỗ trợ
 
-apksim chưa có phần phía sau, nên các nút này hiện ở dạng tắt, có ghi "chưa hỗ trợ":
+apksim chưa có phần phía sau, nên giao diện không hiện "Nhân bản" và "Đổi proxy"; form tạo ghi proxy chưa hỗ trợ:
 
 | Tính năng | Cần gì ở apksim |
 |---|---|
@@ -233,9 +250,8 @@ Theo phép tính, màn hình 6K (3008x1692 pt) chứa khoảng 7 điện thoại
 - `Backend.swift` là chỗ duy nhất gọi `apksim instance` và `apksim devices`; `DemoBackend.swift` thay nó khi có `--demo`.
 - Từ macOS 14, `NSView` không tự cắt phần vẽ tràn. Ô bảng tự vẽ phải đặt `clipsToBounds = true`.
 - Sau `noteNumberOfRowsChanged`, gọi `tile()`, nếu không thanh cuộn dọc còn lại của các dòng đã mất.
-- Cửa sổ hẹp nhất là 1100, và ở đó cột danh sách chỉ còn 500 (đo trên macOS 27.2). Thanh hành động đã dùng hết 500, không
-  còn chỗ cho nút mới. Thanh nào trong cột cần rộng hơn thì sidebar và khung chi tiết bị đẩy ra ngoài cửa sổ, nên thứ
-  thêm vào các thanh này phải co lại được (`ViewThatFits`).
+- Cửa sổ hẹp nhất là 1100: sidebar 220, danh sách 530, chi tiết 320. Toolbar trên danh sách dùng hết 530, nên thêm một nút
+  vào đó thì phải có nút khác co lại (`MainToolbar.isNarrow`), nếu không sidebar và khung chi tiết bị đẩy ra ngoài cửa sổ.
 - `--keys PIPE` nhận phím và cỡ cửa sổ (`size 1100x900`) qua named pipe và gửi thẳng vào cửa sổ của app, nên kiểm được bàn phím mà không chiếm focus
   (`KeyDriver.swift`). Popover ở nền không nhận phím theo cách này; hộp thoại và sheet thì nhận. Dựng bản để kiểm bằng
   `BUNDLE_ID=... manager/scripts/build-app.sh`, nếu không thì cỡ cửa sổ và cột của app đang dùng đổi theo.

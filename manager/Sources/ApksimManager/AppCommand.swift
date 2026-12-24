@@ -1,0 +1,101 @@
+import ManagerCore
+import SwiftUI
+
+/// What can be done without a selection: one list for the menu bar and the palette, so that neither has one the other lacks.
+enum AppCommand: String, CaseIterable, Identifiable {
+    case create, category, find, saveFilter, clearFilter, table, grid, details, launcher
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .create: "Tạo instance"
+        case .category: "Category mới"
+        case .find: "Tìm instance"
+        case .saveFilter: "Lưu bộ lọc"
+        case .clearFilter: "Xóa bộ lọc"
+        case .table: "Xem dạng bảng"
+        case .grid: "Xem dạng lưới"
+        case .details: "Ẩn hoặc hiện chi tiết"
+        case .launcher: "Chọn lệnh apksim..."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .create: "plus"
+        case .category: "folder.badge.plus"
+        case .find: "magnifyingglass"
+        case .saveFilter: "bookmark"
+        case .clearFilter: "xmark.circle"
+        case .table: "list.bullet"
+        case .grid: "square.grid.2x2"
+        case .details: "sidebar.trailing"
+        case .launcher: "terminal"
+        }
+    }
+
+    var shortcut: KeyboardShortcut? {
+        switch self {
+        case .create: .init("n")
+        case .category: .init("n", modifiers: [.command, .shift])
+        case .find: .init("f")
+        case .saveFilter: .init("s", modifiers: [.command, .shift])
+        case .clearFilter: .init("f", modifiers: [.command, .shift])
+        case .table: .init("1")
+        case .grid: .init("2")
+        case .details: .init("i", modifiers: [.command, .option])
+        case .launcher: nil
+        }
+    }
+
+    /// The shortcut as a menu writes it.
+    var keys: String {
+        guard let shortcut else { return "" }
+        return (shortcut.modifiers.contains(.option) ? "⌥" : "") + (shortcut.modifiers.contains(.shift) ? "⇧" : "") + "⌘"
+            + String(shortcut.key.character).uppercased()
+    }
+
+    @MainActor func applies(_ store: Store, _ interface: Interface) -> Bool {
+        switch self {
+        case .saveFilter: store.canSaveFilter
+        case .clearFilter: !store.effectiveQuery.isEmpty
+        case .table: interface.viewMode != .table
+        case .grid: interface.viewMode != .grid
+        default: true
+        }
+    }
+
+    @MainActor func run(_ store: Store, _ interface: Interface) {
+        guard applies(store, interface) else { return }
+        switch self {
+        case .create: interface.creating = true
+        case .category: interface.newCategory(store)
+        case .find: store.focusSearch += 1
+        case .saveFilter: interface.namingFilter = true
+        case .clearFilter: store.clearFilters()
+        case .table: interface.viewMode = .table
+        case .grid: interface.viewMode = .grid
+        case .details: interface.showsDetail.toggle()
+        case .launcher: interface.chooseLauncher(store)
+        }
+    }
+}
+
+/// Its line in a menu. It is never disabled: SwiftUI brings a menu up to date when it opens, so right after something
+/// changed its shortcut would still be off. `run` does nothing when it does not apply.
+struct CommandItem: View {
+    let command: AppCommand
+    let store: Store
+    let interface: Interface
+
+    init(_ command: AppCommand, _ store: Store, _ interface: Interface) {
+        self.command = command
+        self.store = store
+        self.interface = interface
+    }
+
+    var body: some View {
+        Button(command.title) { command.run(store, interface) }.keyboardShortcut(command.shortcut)
+    }
+}

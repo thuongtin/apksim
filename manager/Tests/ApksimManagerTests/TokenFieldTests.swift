@@ -95,17 +95,24 @@ import Testing
         try await settle()
         let two = try measure()
         #expect(two.seen == two.all && two.all == 2 * one.all + 5 && two.field == 1000 - 18 - two.all - 5)
-        // The narrowest search that holds a whole chip and the 80 points to type in.
+        // The narrowest search that holds a whole chip and the insertion point.
         search.chips = chips(1)
-        try await settle(18 + one.all + 5 + 80)
+        try await settle(18 + one.all + 5 + 12)
         let tight = try measure()
-        #expect(tight.seen == tight.all && tight.field == 80)
+        #expect(tight.seen == tight.all && tight.field == 12)
+        // Typing takes 80 points, and the newest chip keeps the button at its end.
+        window.makeFirstResponder(try field())
+        search.text = "chat"
+        try await settle()
+        let typed = try measure()
+        #expect(typed.seen < typed.all && typed.end == typed.all && typed.field == 80 && isTyping)
+        search.text = ""
         // More of them scroll, at the newest one also after the window gets narrower.
         search.chips = chips(6)
         for width in [900, 500, 300] as [CGFloat] {
             try await settle(width)
             let six = try measure()
-            #expect(six.seen < six.all && six.end == six.all && six.field == 80, "\(width) points")
+            #expect(six.seen < six.all && six.end == six.all && six.field == 12, "\(width) points")
         }
     }
 }

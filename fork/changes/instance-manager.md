@@ -16,10 +16,10 @@
     instances and each reason once. A reason that differs only by each instance's id is one reason, shown as the first
     one's.
   - Reasons are in Vietnamese. One the manager does not know is shown as it came.
-  - At every width the window allows (from 1100), the sidebar, the list and the details are whole: the bars of the list
-    give way, and the window does not get a larger minimum.
-  - At those widths a filter of usual length ("device: Galaxy S25") is whole in the search. More filters, or a longer
-    one, scroll, and the newest keeps the button that removes it in sight, after the window gets narrower too.
+  - At every width the window allows (from 1100), the sidebar, the list and the details are whole: the toolbar over the
+    list gives way, and the window does not get a larger minimum.
+  - At those widths a filter of usual length ("device: Galaxy S25") is whole in the search while nothing is typed beside
+    it. More filters, or a longer one, scroll, and the newest keeps the button that removes it in sight, after the window gets narrower too.
   - Delete in the empty search removes the filters one after another, at every width: the insertion point stays.
   - A change under `manager/` alone starts no `startup-gate`, and `manager.yml` tests it.
 - Touches:

@@ -30,12 +30,19 @@ struct TokenField: View {
     var singleLine = false
     var visibleRows = 9
     var focus = 0
-    /// Set when the rows are listed elsewhere: it is told which one is highlighted, nil while the field is left alone.
-    var elsewhere: ((Int?) -> Void)?
+    /// Set when the rows are listed elsewhere: it is told whether they are wanted now, and which one is highlighted.
+    var elsewhere: ((Listing) -> Void)?
+    /// In a toolbar that draws its own shape around it.
+    var isBare = false
     var opened: () -> Void = {}
     var accept: (Row.ID) -> Void
     var remove: (Chip.ID) -> Void
     var submit: () -> Void = {}
+
+    struct Listing: Equatable {
+        var isOpen = false
+        var highlighted: Int?
+    }
 
     @State private var isOpen = false
     @State private var highlighted: Int?
@@ -69,8 +76,8 @@ struct TokenField: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .frame(minHeight: 34)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
+        .background(.quaternary.opacity(isBare ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary).opacity(isBare ? 0 : 1))
         .overlay(alignment: .topLeading) {
             GeometryReader { box in
                 if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + 4).frame(width: max(box.size.width, 260)) }
@@ -78,12 +85,12 @@ struct TokenField: View {
         }
         .onChange(of: text) { highlighted = nil }
         .onChange(of: isOpen) { if isOpen { opened() } }
-        .onChange(of: isOpen ? current : nil) { _, now in elsewhere?(now) }
+        .onChange(of: Listing(isOpen: isOpen, highlighted: isOpen ? current : nil)) { _, now in elsewhere?(now) }
     }
 
-    /// What one line keeps for typing. Beside chips it is less: the field scrolls as one types, and a chip cut off has no
-    /// button to remove it.
-    private var typing: CGFloat { chips.isEmpty ? 140 : 80 }
+    /// What one line keeps for typing. Beside chips it is less, as the field scrolls while one types, and before that only
+    /// the insertion point's place: the narrowest search shows a filter whole.
+    private var typing: CGFloat { chips.isEmpty ? 140 : text.isEmpty ? 12 : 80 }
 
     /// A form keeps its shape with a hundred proxies chosen: the newest few are shown and the rest are one chip.
     private var folded: [Chip] { singleLine || chips.count <= 7 ? [] : chips.dropLast(6) }
@@ -117,42 +124,7 @@ struct TokenField: View {
     }
 
     private var list: some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
-                        HStack(spacing: 9) {
-                            RowSymbol(name: row.symbol)
-                            Text(row.title)
-                            Spacer(minLength: 12)
-                            Text(row.detail).foregroundStyle(.secondary).font(.system(size: 12))
-                            if let count = row.count {
-                                Text("\(count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 30, alignment: .trailing)
-                            }
-                        }
-                        .font(.system(size: 14))
-                        .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .frame(height: 30)
-                        .background(n == current ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        .contentShape(Rectangle())
-                        .onTapGesture { take(row) }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(n == current ? [.isButton, .isSelected] : .isButton)
-                        .accessibilityAction { take(row) }
-                        .id(row.id)
-                    }
-                }
-                .padding(5)
-            }
-            .frame(height: CGFloat(min(rows.count, visibleRows)) * 30 + 10)
-            .onChange(of: current) { if let current { scroll.scrollTo(rows[current].id) } }
-        }
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
-        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Gợi ý \(label)")
+        SuggestionList(label: label, rows: rows, current: current, visibleRows: visibleRows, take: take)
     }
 
     private func take(_ row: Row) {
@@ -191,6 +163,54 @@ struct TokenField: View {
     }
 }
 
+/// The rows under a field, wherever they are drawn.
+struct SuggestionList: View {
+    let label: String
+    let rows: [TokenField.Row]
+    let current: Int?
+    var visibleRows = 9
+    let take: (TokenField.Row) -> Void
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
+                        HStack(spacing: 9) {
+                            RowSymbol(name: row.symbol)
+                            Text(row.title)
+                            Spacer(minLength: 12)
+                            Text(row.detail).foregroundStyle(.secondary).font(.system(size: 12))
+                            if let count = row.count {
+                                Text("\(count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 30, alignment: .trailing)
+                            }
+                        }
+                        .font(.system(size: 14))
+                        .lineLimit(1)
+                        .padding(.horizontal, 9)
+                        .frame(height: 30)
+                        .background(n == current ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { take(row) }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(n == current ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { take(row) }
+                        .id(row.id)
+                    }
+                }
+                .padding(5)
+            }
+            .frame(height: CGFloat(min(rows.count, visibleRows)) * 30 + 10)
+            .onChange(of: current) { if let row = current.flatMap({ rows[safe: $0] }) { scroll.scrollTo(row.id) } }
+        }
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+        .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Gợi ý \(label)")
+    }
+}
+
 /// A borderless NSTextField that reports the keys a suggestion list needs. SwiftUI's TextField keeps some of them.
 struct CommandTextField: NSViewRepresentable {
     enum Command { case up, down, enter, tab, escape, deleteWhenEmpty }
@@ -199,12 +219,31 @@ struct CommandTextField: NSViewRepresentable {
     var label: String
     var placeholder: String
     var focus: Int
+    var size: CGFloat = 14
     var opened: () -> Void
     var ended: () -> Void
     var command: (Command) -> Bool
 
     final class Field: NSTextField {
         var clicked: () -> Void = {}
+        private var wantsFocus = false
+
+        /// Now, or once it is in a window: a busy start can ask before that.
+        func takeFocus() {
+            wantsFocus = true
+            DispatchQueue.main.async { self.focusIfWanted() }
+        }
+
+        private func focusIfWanted() {
+            guard wantsFocus, let window else { return }
+            wantsFocus = false
+            window.makeFirstResponder(self)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { self.focusIfWanted() }
+        }
 
         override func mouseDown(with event: NSEvent) {
             super.mouseDown(with: event)
@@ -247,7 +286,7 @@ struct CommandTextField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = Style.body
+        field.font = .systemFont(ofSize: size)
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
         field.delegate = context.coordinator
@@ -267,7 +306,7 @@ struct CommandTextField: NSViewRepresentable {
         }
         if context.coordinator.focused != focus {
             context.coordinator.focused = focus
-            DispatchQueue.main.async { field.window?.makeFirstResponder(field) }
+            field.takeFocus()
         }
     }
 }
