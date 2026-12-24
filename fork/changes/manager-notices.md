@@ -9,8 +9,8 @@
   - Changing the category and adding tags can be undone from the notice and from Edit > Undo, and each instance gets back
     what it had. Deleting offers no undo.
   - Any number of APKs, sets and folders can be dropped or picked at once, and the devices are chosen before anything is
-    created. The parts of one app stay one app; two builds of one app stay two, and a copy
-    of a file counts once.
+    created. The parts of one app stay one app; two builds of one app stay two, even with
+    a part in common, and a copy of a file counts once in an app.
   - Several apps are created one after another, so a broken file leaves the others alone. The card says how far each is
     from apksim's own answers, and its bar counts the apps that are done.
   - Stopping it begins nothing more, deletes nothing and says which apps were not added.

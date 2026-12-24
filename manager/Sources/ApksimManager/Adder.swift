@@ -27,9 +27,8 @@ final class Adder {
     /// Names that instances still to be made have.
     var reserved: [String] {
         guard let job else { return [] }
-        return zip(job.entries, batches).flatMap { entry, batch in
-            entry.phase == .waiting || entry.phase == .creating ? batch.instances.map(\.name) : []
-        }
+        let left = zip(job.entries, batches).filter { [.waiting, .creating].contains($0.0.phase) }
+        return left.flatMap { $0.1.instances.map(\.name) }
     }
 
     func add(_ new: [AppBatch], opens: Bool) {
@@ -81,7 +80,7 @@ final class Adder {
     /// is closed.
     func look() {
         guard let store, !isTold, var now = job else { return }
-        now.see { store.byID[$0]?.state }
+        now.see { store.byID[$0] }
         if now.entries != job!.entries { job = now }
         guard now.isOver else { return }
         isTold = true

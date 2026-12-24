@@ -41,19 +41,23 @@ public struct AppFiles: Hashable, Sendable {
     /// here.
     @MainActor public func targets(in root: URL, _ inspect: ([String]) async throws -> [AppFile]) async throws -> [String] {
         guard count > 1 else { return sets + apks }
-        let (sets, apks) = await Task.detached { [sets, apks] in (Self.distinct(sets), Self.distinct(apks)) }.value
-        guard apks.count > 1 else { return sets + apks }
+        let (first, sets) = await Task.detached { [sets, apks] in
+            let same = Self.firsts(sets)
+            return (Self.firsts(apks), sets.filter { same[$0] == $0 })
+        }.value
+        let own = apks.filter { first[$0] == $0 }
+        guard own.count > 1 else { return sets + own }
         var packages: [String] = [], parts: [String: [String]] = [:]
-        let read = Dictionary(try await inspect(apks).map { ($0.apk, $0) }) { $1 }
+        let read = Dictionary(try await inspect(own).map { ($0.apk, $0) }) { $1 }
         for apk in apks {
             // One that cannot be read is one by itself, and the form says why.
-            let package = read[apk].flatMap { $0.error == nil ? $0.package : nil } ?? apk
+            let package = read[first[apk]!].flatMap { $0.error == nil ? $0.package : nil } ?? first[apk]!
             if parts[package] == nil { packages.append(package) }
             parts[package, default: []].append(apk)
         }
         var all = sets
         for package in packages {
-            for build in try await Self.builds(parts[package]!, inspect) {
+            for build in try await Self.builds(parts[package]!, first, inspect) {
                 all.append(try build.count == 1 ? build[0] : Self.folder(of: build, named: package, in: root))
             }
         }
@@ -62,24 +66,37 @@ public struct AppFiles: Hashable, Sendable {
 
     /// These APKs of one package as the apps they are: one in parts, or else several builds of it, each whole in its APK or
     /// in those of its folder. When apksim takes them in no way they stay together, and the form says what is wrong.
-    @MainActor private static func builds(_ apks: [String], _ inspect: ([String]) async throws -> [AppFile]) async throws -> [[String]] {
+    /// `first`: as `firsts` answers. Copies count once in one app, but two builds in folders of their own may share a part.
+    @MainActor private static func builds(_ apks: [String], _ first: [String: String],
+                                          _ inspect: ([String]) async throws -> [AppFile]) async throws -> [[String]] {
+        func once(_ apks: [String]) -> [String] {
+            var seen: Set<String> = []
+            return apks.filter { seen.insert(first[$0]!).inserted }
+        }
+        let own = once(apks)
+        guard own.count > 1 else { return [own] }
         let there = Dictionary(grouping: apks) { URL(filePath: $0).deletingLastPathComponent().path }
-        let ways = [[apks], apks.map { [$0] }, there.values.sorted { $0[0] < $1[0] }]
+        let ways = [[own], own.map { [$0] }, there.values.map(once).sorted { $0[0] < $1[0] }]
         for way in ways where try await areWhole(way, inspect) { return way }
-        return [apks]
+        return [own]
     }
 
-    /// These without the copies among them, "app (1).apk" say: apksim refuses a set that has a part twice.
-    private static func distinct(_ paths: [String]) -> [String] {
+    /// Each file with the first of them that is the same byte for byte: itself, or what it is a copy of, as "app (1).apk"
+    /// is. apksim refuses a set that has a part twice.
+    private static func firsts(_ paths: [String]) -> [String: String] {
         let files = FileManager.default
-        var sizes: [Int: [String]] = [:]
-        return paths.filter { path in
+        var sizes: [Int: [String]] = [:], first: [String: String] = [:]
+        for path in paths {
+            first[path] = path
             guard let about = try? files.attributesOfItem(atPath: path), about[.type] as? FileAttributeType == .typeRegular,
-                  let size = about[.size] as? Int else { return true }
-            if sizes[size, default: []].contains(where: { files.contentsEqual(atPath: $0, andPath: path) }) { return false }
-            sizes[size, default: []].append(path)
-            return true
+                  let size = about[.size] as? Int else { continue }
+            if let same = sizes[size, default: []].first(where: { files.contentsEqual(atPath: $0, andPath: path) }) {
+                first[path] = same
+            } else {
+                sizes[size, default: []].append(path)
+            }
         }
+        return first
     }
 
     /// Whether each of them is an app without the others. A part by itself is read as an APK like any other, and only in a

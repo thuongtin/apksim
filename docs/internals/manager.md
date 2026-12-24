@@ -75,7 +75,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   instances made of it go on using it. It is never the folder they lie in: an APK downloaded there later would break the
   app. `inspect` has the last word: when it refuses the folder, and finds a whole app in each APK by itself, or in those
   of each folder they come from, they are builds of one app and stay apart. A copy of a file that is there too
-  (`app (1).apk`, the same byte for byte) counts once, as a set with a part twice is refused. A single APK is read without
+  (`app (1).apk`, the same byte for byte) counts once in an app, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
 - **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is
   given when one is refused. So a broken file leaves the others alone. The form closes at once and the card in the corner

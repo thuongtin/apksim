@@ -77,12 +77,12 @@ public struct AddJob: Sendable {
     }
 
     /// Looks at how far the instances are. An app that has opened stays so, whatever happens to it later.
-    public mutating func see(_ state: (String) -> RunState?) {
+    public mutating func see(_ instance: (String) -> Instance?) {
         for n in entries.indices where !entries[n].settled {
             guard case .made(let ids) = entries[n].phase else { continue }
-            let states = ids.map(state)
-            entries[n].settled = !states.contains { $0 == .queued || $0 == .starting }
-            entries[n].isBroken = states.contains(.failed)
+            let instances = ids.compactMap(instance)
+            entries[n].settled = !instances.contains { $0.state == .queued || $0.state == .starting }
+            entries[n].isBroken = instances.contains(where: \.didNotOpen)
         }
     }
 
@@ -111,8 +111,8 @@ public struct AddJob: Sendable {
         case .made(let ids):
             if !entry.opens { return ids.count == 1 ? "Đã tạo" : "Đã tạo \(ids.count) instance" }
             if ids.count > 1 {
-                let broken = instances.count { $0.state == .failed }
-                return "Đã mở \(instances.count { $0.state == .running }) trên \(ids.count)" + (broken > 0 ? ", \(broken) lỗi" : "")
+                let broken = instances.count(where: \.didNotOpen)
+                return "Đã mở \(instances.count { $0.state == .running && !$0.didNotOpen }) trên \(ids.count)" + (broken > 0 ? ", \(broken) lỗi" : "")
             }
             guard let one = instances.first else { return "Đã tạo" }
             if one.state == .running { return one.stage?.title ?? "Đã mở" }

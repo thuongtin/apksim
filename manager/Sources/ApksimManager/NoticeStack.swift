@@ -152,7 +152,7 @@ private struct AddRow: View {
         case .creating: ("arrow.down.circle", .primary)
         case .failed: ("exclamationmark.triangle.fill", Color(nsColor: .systemRed))
         case .cancelled: ("minus.circle", .secondary)
-        case .made where instances.contains { $0.state == .failed }: ("exclamationmark.triangle.fill", Color(nsColor: .systemRed))
+        case .made where instances.contains(where: \.didNotOpen): ("exclamationmark.triangle.fill", Color(nsColor: .systemRed))
         case .made where instances.contains { $0.state == .queued }: ("clock", .secondary)
         case .made where instances.contains { $0.state == .starting }: ("arrow.down.circle", .primary)
         case .made: ("checkmark.circle.fill", Color(nsColor: .systemGreen))

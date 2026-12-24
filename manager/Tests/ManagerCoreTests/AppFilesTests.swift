@@ -84,6 +84,13 @@ import Testing
         #expect(try found.map { try FileManager.default.destinationOfSymbolicLink(atPath: $0 + "/lotus-config.vi.apk") } == [split[3].path, split[1].path])
     }
 
+    @Test func buildsMayShareAPart() async throws {
+        let files = try ["old/lotus-1.apk", "old/lotus-config.vi.apk", "new/lotus-2.apk"].map(file), shared = root.appending(path: "new/lotus-config.vi.apk")
+        try FileManager.default.copyItem(at: files[1], to: shared)
+        let found = try await targets(files + [shared])
+        #expect(try found.map(names) == [["lotus-2.apk", "lotus-config.vi.apk"], ["lotus-1.apk", "lotus-config.vi.apk"]])
+    }
+
     @Test func aCopyCountsOnce() async throws {
         let base = try file("x/lotus-base.apk"), part = try file("x/lotus-config.vi.apk"), set = try file("x/chat.xapk")
         func copy(_ one: URL, _ name: String) throws -> URL {

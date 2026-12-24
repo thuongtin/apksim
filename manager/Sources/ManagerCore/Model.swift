@@ -372,6 +372,8 @@ public struct Instance: Identifiable, Hashable, Sendable {
     }
 
     public var proxyID: String? { proxy?.id }
+    /// It ended by itself, or its Android is on without the app.
+    public var didNotOpen: Bool { state == .failed || stage == .refused || stage == .unopened }
     private var isCopying: Bool { stage?.isCopying == true }
     public var canOpen: Bool { !broken && !blocked && !state.isOpen && !isCopying }
     public var canStop: Bool { !broken && state.isOpen && state != .stopping }

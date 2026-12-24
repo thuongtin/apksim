@@ -8,24 +8,30 @@ import Testing
         return job
     }
 
+    private func one(_ id: String, _ state: RunState, _ stage: Stage? = nil) -> Instance {
+        var one = Fixture.one(id, id, "a", "phone", nil, nil, [], state)
+        one.stage = stage
+        return one
+    }
+
     @Test func anAppIsDoneWhenItsInstancesHaveOpened() {
         var job = job("a", "b"), states: [String: RunState] = ["1": .queued, "2": .starting]
         #expect(job.title == "Đang thêm 2 app" && job.done == 0)
         #expect(job.next() == 0)
         job.made(0, ["1", "2"])
-        job.see { states[$0] }
+        job.see { one($0, states[$0]!) }
         #expect(job.done == 0 && job.next() == 1)
         states = ["1": .running, "2": .starting]
-        job.see { states[$0] }
+        job.see { one($0, states[$0]!) }
         #expect(job.done == 0)
         states["2"] = .running
-        job.see { states[$0] }
+        job.see { one($0, states[$0]!) }
         #expect(job.done == 1 && !job.isOver)
         job.made(1, ["3"])
         states["3"] = .running
         // One that has opened stays done, whatever happens to it later.
         states["1"] = .starting
-        job.see { states[$0] }
+        job.see { one($0, states[$0]!) }
         #expect(job.done == 2 && job.isOver && job.isWhole && job.title == "Đã thêm 2 app" && job.next() == nil)
     }
 
@@ -35,12 +41,24 @@ import Testing
         job.made(0, ["1"])
         _ = job.next()
         job.made(1, ["2"])
-        job.see { states[$0] }
+        job.see { one($0, states[$0]!) }
         // Stopping what waits to open is about these only.
         #expect(job.opening == ["2"])
         states["2"] = .failed
-        job.see { states[$0] }
+        job.see { one($0, states[$0]!) }
         #expect(job.isOver && !job.isWhole && job.opening.isEmpty && job.title == "Đã thêm 2 app")
+    }
+
+    /// An Android emulator goes on running when it does not take the app, or the app ends as it opens.
+    @Test func anEmulatorWithoutTheAppIsNotWell() {
+        for stage in [Stage.refused, .unopened] {
+            var job = job("a")
+            _ = job.next()
+            job.made(0, ["1", "2"])
+            let all = [one("1", .running, stage), one("2", .running)]
+            job.see { id in all.first { $0.id == id } }
+            #expect(job.isOver && !job.isWhole && job.word(job.entries[0], all) { _ in "" } == "Đã mở 1 trên 2, 1 lỗi")
+        }
     }
 
     @Test func oneThatIsNotToOpenIsDoneOnceMade() {
@@ -74,7 +92,7 @@ import Testing
         // apksim was at the second one: it is made, and does not open. The first one is taken out of the queue.
         #expect(!job.entries[1].opens)
         job.made(1, ["2"])
-        job.see { _ in .stopped }
+        job.see { one($0, .stopped) }
         #expect(job.isOver && !job.isWhole && job.done == 2 && job.title == "Đã thêm 2 trên 4 app")
         #expect(job.entries.map { job.word($0, [], { _ in "" }) } == ["Đã tạo", "Đã tạo", "Chưa thêm", "Chưa thêm"])
         #expect(job.failure(from: 0) == nil)
@@ -90,7 +108,6 @@ import Testing
     }
 
     @Test func wordsAreWhatTheInstancesSay() {
-        func one(_ id: String, _ state: RunState) -> Instance { Fixture.one(id, id, "a", "phone", nil, nil, [], state) }
         var job = job("a")
         func word(_ instances: Instance...) -> String { job.word(job.entries[0], instances) { "như danh sách: \($0.id)" } }
         #expect(word() == "Đang chờ")
