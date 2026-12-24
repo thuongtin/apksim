@@ -37,4 +37,10 @@ import Testing
             #expect(BatchAction.first(for: i).allSatisfy { $0.applies(to: [i]) }, "\(i.id)")
         }
     }
+
+    /// The palette opens on the first of these, and Return does it.
+    @Test func theFirstForAnOpenOneIsItsWindow() throws {
+        let open = try instance("c", "running")
+        #expect(BatchAction.allCases.first { $0.applies(to: [open]) } == .window)
+    }
 }

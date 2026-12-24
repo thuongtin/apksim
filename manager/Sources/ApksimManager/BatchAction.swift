@@ -3,8 +3,9 @@ import ManagerCore
 import SwiftUI
 
 /// What can be done to the selected instances: one list for the details, the context menu, the menu bar and the palette.
+/// Showing the window comes before stopping, so that Command-K and Return on one open instance does not stop it.
 enum BatchAction: String, CaseIterable, Identifiable {
-    case start, startHidden, stop, window, log, serial, category, tag, snapshot, restore, delete
+    case start, startHidden, window, stop, log, serial, category, tag, snapshot, restore, delete
 
     var id: String { rawValue }
     var startsGroup: Bool { [.serial, .category, .snapshot, .delete].contains(self) }

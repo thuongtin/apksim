@@ -10,6 +10,7 @@ struct PaletteView: View {
     @State private var typed = ""
     /// The line Return runs; nil is the first that can be.
     @State private var chosen: String?
+    @State private var focus = FocusBefore()
 
     var body: some View {
         let lines = lines, sections = Palette.find(lines.map(\.item), typed), items = sections.flatMap(\.items)
@@ -26,12 +27,12 @@ struct PaletteView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(.secondary)
                     CommandTextField(text: $typed, label: "Tìm lệnh", placeholder: "Tìm lệnh, instance, category, bộ lọc", focus: 1, size: 20,
-                                     opened: {}, ended: close) { command in
+                                     opened: {}, ended: leave) { command in
                         switch command {
                         case .down, .up: chosen = Palette.step(items, from: current, by: command == .down ? 1 : -1)
                         case .enter: run(current)
                         case .escape: close()
-                        case .tab: break
+                        case .tab, .backtab: break
                         case .deleteWhenEmpty: return false
                         }
                         return true
@@ -60,7 +61,7 @@ struct PaletteView: View {
             }
             .frame(width: 620)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-            .background(FocusKeeper())
+            .background(FocusKeeper(focus: focus))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.14)))
             .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
             .padding(.top, 98)
@@ -72,6 +73,13 @@ struct PaletteView: View {
     }
 
     private func close() { interface.showsPalette = false }
+
+    /// The field has lost the insertion point: with the palette still open, something else took it, as Command-F does.
+    private func leave() {
+        guard interface.showsPalette else { return }
+        focus.isTaken = true
+        close()
+    }
 
     private func heading(_ group: PaletteItem.Group) -> String {
         switch group {
@@ -196,27 +204,47 @@ private struct PaletteRow: View {
     }
 }
 
-/// Gives the insertion point, or the list's selection, back to what had it before.
+/// What had the insertion point, or the keyboard, before the palette.
+@MainActor private final class FocusBefore {
+    private weak var holder: NSResponder?
+    private var range: NSRange?
+    /// Somebody else has it by now, and keeps it.
+    var isTaken = false
+
+    func note(in window: NSWindow) {
+        // A field being typed in has the window's editor in its place.
+        let now = window.firstResponder, editor = (now as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+        holder = editor?.delegate as? NSResponder ?? now
+        range = editor?.selectedRange()
+    }
+
+    func giveBack(in window: NSWindow) {
+        // The window itself is nobody.
+        guard let holder, !isTaken || window.firstResponder === window else { return }
+        window.makeFirstResponder(holder)
+        // A field selects all it has when it is entered, and the next key would replace that.
+        if let range { (holder as? NSTextField)?.currentEditor()?.selectedRange = range }
+    }
+}
+
+/// Comes and goes with the palette, and has the focus noted and given back then.
 private struct FocusKeeper: NSViewRepresentable {
+    let focus: FocusBefore
+
     final class Keeper: NSView {
-        private weak var before: NSResponder?
-        private var range: NSRange?
+        var focus: FocusBefore?
 
         override func viewWillMove(toWindow new: NSWindow?) {
             super.viewWillMove(toWindow: new)
-            if let new {
-                // A field being typed in has the window's editor in its place.
-                let now = new.firstResponder, editor = (now as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
-                before = editor?.delegate as? NSResponder ?? now
-                range = editor?.selectedRange()
-            } else if let before {
-                window?.makeFirstResponder(before)
-                // A field selects all it has when it is entered, and the next key would replace that.
-                if let range { (before as? NSTextField)?.currentEditor()?.selectedRange = range }
-            }
+            if let new { focus?.note(in: new) } else if let window { focus?.giveBack(in: window) }
         }
     }
 
-    func makeNSView(context: Context) -> Keeper { Keeper() }
+    func makeNSView(context: Context) -> Keeper {
+        let view = Keeper()
+        view.focus = focus
+        return view
+    }
+
     func updateNSView(_ view: Keeper, context: Context) {}
 }

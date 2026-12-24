@@ -29,27 +29,25 @@ struct MainToolbar: ToolbarContent {
                 .pickerStyle(.segmented)
             }
         }
-        gap
+        // Where the system joins neighbours into one shape, these three stay apart.
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+        #endif
         ToolbarItem {
             Button { interface.creating = true } label: {
                 if isNarrow { Label("Tạo", systemImage: "plus").labelStyle(.iconOnly) } else { Label("Tạo", systemImage: "plus").labelStyle(.titleAndIcon) }
             }
             .help("Tạo instance (⌘N)")
         }
-        gap
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+        #endif
         // An item that was too wide once stays out, however narrow it gets, so each width is an item of its own.
         if width < 640 { search(230) } else if width < 760 { search(250) } else if width < 860 { search(320) } else { search(420) }
     }
 
     private func search(_ width: CGFloat) -> some ToolbarContent {
         ToolbarItem { SearchField(store: store, interface: interface, place: place).frame(width: width) }
-    }
-
-    /// Where the system joins neighbours into one shape, these three stay apart.
-    @ToolbarContentBuilder private var gap: some ToolbarContent {
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-        #endif
     }
 }
 

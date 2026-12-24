@@ -77,9 +77,11 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   nothing is out of reach. A line of the menu bar is never disabled: SwiftUI brings a menu up to date when it opens, so the
   shortcut would still be off right after something changed. `run` does nothing when the action does not apply.
 - **The palette** (`PaletteView`; the search is `ManagerCore/Palette.swift`) is a view in the window, not a panel, so the
-  window stays the one that is used. `FocusKeeper` gives the insertion point back to what had it. Its field asks for the
-  focus again once it is in a window (`Field.takeFocus`): once, on a busy start, it had asked before that, and what was
-  typed went to the sidebar. Return on a line that does not apply does nothing, and deleting still asks.
+  window stays the one that is used. `FocusKeeper` gives the insertion point back to what had it, unless something else has
+  taken it by then: Command-F and Shift-Command-N close the palette and keep it (`PaletteFocusTests`). Tab and Shift-Tab
+  stay in the palette. For one open instance showing its window comes before stopping it, so Command-K and Return
+  does not stop it. Its field asks for the focus again once it is in a window (`Field.takeFocus`): once, on a busy start,
+  it had asked before that, and what was typed went to the sidebar. Return on a line that does not apply does nothing, and deleting still asks.
 - **The details** (`DetailView`) have the actions with their words and shortcuts. With nothing selected they are
   `HomePanel`: what needs attention, what is open, the Mac. What was folded stays folded (`Interface.Section`).
 

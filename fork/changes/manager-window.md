@@ -13,7 +13,8 @@
   - With nothing selected the details show what needs attention, what is open and how the Mac is doing. A part that was
     folded stays folded after the app is opened again.
   - Command-K opens the palette: commands, instances, categories and saved filters, found without typing accents. A line
-    that does not apply does not run, deleting still asks, and closing it gives the insertion point back.
+    that does not apply does not run, deleting still asks, and closing it gives the insertion point back, except where a
+    command has put it somewhere else (Command-F, Shift-Command-N). For an open instance the first line shows its window.
   - "Đổi category" is Command-L.
   - The grid's cards share out the whole width, at every width.
   - "Nhân bản" and "Đổi proxy" are not shown while apksim has neither.
@@ -32,6 +33,7 @@
     - `manager/Sources/ApksimManager/PanelParts.swift`
     - `manager/Sources/ApksimManager/Questions.swift`
     - `manager/Tests/ApksimManagerTests/BatchActionTests.swift`
+    - `manager/Tests/ApksimManagerTests/PaletteFocusTests.swift`
     - `manager/Tests/ManagerCoreTests/PaletteTests.swift`
 - Proof: `swift test --package-path manager`, and by eye with
   `manager/.build/ApksimManager.app/Contents/MacOS/ApksimManager --demo --count 60 --behind --keys PIPE` at 1100x640,

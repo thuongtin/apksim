@@ -157,6 +157,7 @@ struct TokenField: View {
             // An untouched field lets Tab move on to the next one.
             guard isOpen, !text.isEmpty || highlighted != nil, let row = rows[safe: current ?? 0] else { return false }
             take(row)
+        case .backtab: return false
         case .escape:
             if isOpen { isOpen = false } else if text.isEmpty { return false } else { text = "" }
         case .deleteWhenEmpty:
@@ -217,7 +218,7 @@ struct SuggestionList: View {
 
 /// A borderless NSTextField that reports the keys a suggestion list needs. SwiftUI's TextField keeps some of them.
 struct CommandTextField: NSViewRepresentable {
-    enum Command { case up, down, enter, tab, escape, deleteWhenEmpty }
+    enum Command { case up, down, enter, tab, backtab, escape, deleteWhenEmpty }
 
     @Binding var text: String
     var label: String
@@ -310,6 +311,7 @@ struct CommandTextField: NSViewRepresentable {
             case #selector(NSResponder.moveDown(_:)): parent.command(.down)
             case #selector(NSResponder.insertNewline(_:)): parent.command(.enter)
             case #selector(NSResponder.insertTab(_:)): parent.command(.tab)
+            case #selector(NSResponder.insertBacktab(_:)): parent.command(.backtab)
             case #selector(NSResponder.cancelOperation(_:)): parent.command(.escape)
             case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty: parent.command(.deleteWhenEmpty)
             default: false
