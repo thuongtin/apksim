@@ -117,7 +117,13 @@ import Testing
         job.made(0, ["1"])
         #expect(word(one("1", .starting)) == "như danh sách: 1" && word(one("1", .failed)) == "như danh sách: 1")
         #expect(word(one("1", .running)) == "Đã mở" && word(one("1", .stopped)) == "Đã tạo, chưa mở" && word() == "Đã tạo")
+        var closed = one("1", .stopped), refused = closed
+        closed.lastOpened = .now
+        #expect(word(closed) == "Đã dừng")
+        refused.blocked = true
+        #expect(word(refused) == "như danh sách: 1")
         several.made(0, ["1", "2", "3"])
+        #expect(several.word(several.entries[0], [one("1", .running), closed, one("3", .stopped)]) { _ in "" } == "Đã mở 2 trên 3")
         #expect(several.word(several.entries[0], [one("1", .running), one("2", .failed), one("3", .queued)]) { _ in "" } == "Đã mở 1 trên 3, 1 lỗi")
     }
 }

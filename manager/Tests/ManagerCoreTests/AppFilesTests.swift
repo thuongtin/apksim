@@ -120,6 +120,24 @@ import Testing
         #expect(try await targets([base, copies[0]]) == [base.path])
     }
 
+    @Test func aLinkIsACopyOfItsFile() async throws {
+        let base = try file("x/lotus-base.apk"), part = try file("x/lotus-config.vi.apk"), set = try file("x/chat.xapk")
+        func link(_ one: URL, _ name: String) throws -> URL {
+            let to = root.appending(path: name)
+            try FileManager.default.createSymbolicLink(at: to, withDestinationURL: one)
+            return to
+        }
+        let links = try [link(part, "again.apk"), link(set, "chat.xapk"), link(root.appending(path: "x"), "folder")]
+        let found = try await targets([base, part, set] + links.prefix(2))
+        #expect(found.count == 2 && found[0] == set.path)
+        #expect(try names(found[1]) == ["lotus-base.apk", "lotus-config.vi.apk"])
+        // A copy of what a link leads to as well, and a folder with a link to it.
+        let copy = root.appending(path: "copy.apk")
+        try FileManager.default.copyItem(at: base, to: copy)
+        #expect(try await targets([link(base, "first.apk"), copy, base]) == [root.appending(path: "first.apk").path])
+        #expect(try await targets([links[2], root.appending(path: "x")]) == [links[2].path])
+    }
+
     @Test func partsWithoutTheirAppAreOneAppThatCannotBeMade() async throws {
         let files = try ["x/lotus-config.vi.apk", "y/lotus-config.en.apk"].map(file)
         let found = try await targets(files)

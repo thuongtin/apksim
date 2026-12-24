@@ -116,11 +116,13 @@ public struct AddJob: Sendable {
             if !entry.opens { return ids.count == 1 ? "Đã tạo" : "Đã tạo \(ids.count) instance" }
             if ids.count > 1 {
                 let broken = instances.count(where: \.didNotOpen)
-                return "Đã mở \(instances.count { $0.state == .running && !$0.didNotOpen }) trên \(ids.count)" + (broken > 0 ? ", \(broken) lỗi" : "")
+                // One that somebody has closed since has opened too.
+                return "Đã mở \(instances.count { !$0.didNotOpen && ($0.state == .running || $0.state == .stopped && $0.lastOpened != nil) }) trên \(ids.count)" + (broken > 0 ? ", \(broken) lỗi" : "")
             }
             guard let one = instances.first else { return "Đã tạo" }
             if one.state == .running { return one.stage?.title ?? "Đã mở" }
-            return one.state == .stopped && one.stage == nil ? "Đã tạo, chưa mở" : detail(one)
+            guard one.state == .stopped, one.stage == nil, !one.blocked else { return detail(one) }
+            return one.lastOpened == nil ? "Đã tạo, chưa mở" : "Đã dừng"
         }
     }
 }

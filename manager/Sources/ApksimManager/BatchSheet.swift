@@ -78,6 +78,8 @@ struct BatchSheet: View {
             store.readBrokenAppsAgain()
             read(dropped)
         }
+        // An earlier job may make instances of a file that is chosen here.
+        .onChange(of: store.library.apps.map(\.id)) { spec.appIDs = store.listed(spec.appIDs) }
         .onChange(of: deviceText) {
             store.browser.search.text = deviceText
             if !deviceText.isEmpty { pane = .devices }

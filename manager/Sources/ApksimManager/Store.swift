@@ -281,6 +281,15 @@ final class Store {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// The same apps by the ids they have now: a chosen file is listed as its app once an instance is made of it.
+    func listed(_ ids: [String]) -> [String] {
+        var seen: Set<String> = []
+        return ids.map { id in
+            guard catalog.apps[id] == nil, apks.contains(id) else { return id }
+            return library.instances.first { !$0.broken && $0.apk == copies[id] ?? id }?.appID ?? id
+        }.filter { seen.insert($0).inserted }
+    }
+
     /// `copy` is the same app as `apk`, which somebody chose or an instance ran from.
     private func know(_ copy: String, copyOf apk: String) {
         guard copy != apk else { return }
