@@ -109,7 +109,7 @@ extension RunState {
     func stateDetail(_ i: Instance) -> String {
         switch i.state {
         case .running: i.stage?.title ?? Format.uptime(i.lastOpened)
-        case .queued: queuePosition(i.id).map { "Thứ \($0) trong hàng" } ?? ""
+        case .queued: queuePosition(i.id).map { $0 == 1 && isShortOfMemory ? "Chờ RAM trống" : "Thứ \($0) trong hàng" } ?? ""
         case .starting: i.stage?.title ?? i.state.title
         case .stopping: i.state.title
         case .failed: i.fault?.title ?? ""

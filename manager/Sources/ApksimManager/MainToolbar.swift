@@ -73,6 +73,7 @@ struct DetailToolbar: ToolbarContent {
 @MainActor @Observable
 final class SearchPlace {
     var listing = TokenField.Listing()
+    @ObservationIgnored let typing = CommandTextField.Typing()
     @ObservationIgnored weak var field: NSView?
     @ObservationIgnored weak var list: NSView?
 
@@ -100,9 +101,8 @@ private struct Anchor: NSViewRepresentable {
 /// The token search. Its menu of filters edits the same query.
 struct SearchField: View {
     @Bindable var store: Store
-    @Bindable var interface: Interface
+    let interface: Interface
     let place: SearchPlace
-    @State private var name = ""
 
     /// macOS 26 draws a shape around each toolbar item, for an app built with its tools.
     private static let isBare: Bool = {
@@ -127,7 +127,7 @@ struct SearchField: View {
                 symbol: "magnifyingglass", chips: chips, text: $store.typed, rows: suggestions.rows,
                 // "chat" and Return is a plain search; "app:ch" and Return means the first app.
                 preselects: suggestions.isKeyed && !store.typed.hasSuffix(" "),
-                singleLine: true, focus: store.focusSearch,
+                singleLine: true, focus: store.focusSearch, typing: place.typing,
                 elsewhere: { place.listing = $0 }, isBare: true,
                 accept: { suggestions.accept($0, store) },
                 remove: { id in
@@ -138,17 +138,6 @@ struct SearchField: View {
         }
         .background(.quaternary.opacity(Self.isBare ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 8))
         .background(Anchor { place.field = $0 })
-        .alert("Lưu bộ lọc", isPresented: $interface.namingFilter) {
-            TextField("Tên", text: $name)
-            Button("Lưu", action: save).keyboardShortcut(.defaultAction).disabled(name.isEmpty)
-            Button("Hủy", role: .cancel) {}
-        }
-        .onChange(of: interface.namingFilter) { name = "" }
-    }
-
-    private func save() {
-        guard !name.isEmpty else { return }
-        store.saveFilter(named: name)
     }
 }
 

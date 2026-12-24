@@ -8,6 +8,7 @@
     that hides the details is over the details. There is no bar of actions and no status bar.
   - Every action has words and stands in the details, for one instance and for many. With the details hidden each is still
     in the menu bar, the context menu and the palette.
+    With one instance the details list them all under "Tổng quan"; over the other tabs stand the first two for its state.
   - Selecting moves neither the list nor the grid.
   - With nothing selected the details show what needs attention, what is open and how the Mac is doing. A part that was
     folded stays folded after the app is opened again.
@@ -22,10 +23,15 @@
     - `manager/Sources/ManagerCore/Palette.swift`
     - `manager/Sources/ManagerCore/CardGrid.swift`
     - `manager/Sources/ApksimManager/AppCommand.swift`
+    - `manager/Sources/ApksimManager/AppDrop.swift`
     - `manager/Sources/ApksimManager/BatchAction.swift`
+    - `manager/Sources/ApksimManager/DetailTabs.swift`
     - `manager/Sources/ApksimManager/HomePanel.swift`
     - `manager/Sources/ApksimManager/MainToolbar.swift`
     - `manager/Sources/ApksimManager/PaletteView.swift`
+    - `manager/Sources/ApksimManager/PanelParts.swift`
+    - `manager/Sources/ApksimManager/Questions.swift`
+    - `manager/Tests/ApksimManagerTests/BatchActionTests.swift`
     - `manager/Tests/ManagerCoreTests/PaletteTests.swift`
 - Proof: `swift test --package-path manager`, and by eye with
   `manager/.build/ApksimManager.app/Contents/MacOS/ApksimManager --demo --count 60 --behind --keys PIPE` at 1100x640,

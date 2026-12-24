@@ -200,15 +200,19 @@ private struct PaletteRow: View {
 private struct FocusKeeper: NSViewRepresentable {
     final class Keeper: NSView {
         private weak var before: NSResponder?
+        private var range: NSRange?
 
         override func viewWillMove(toWindow new: NSWindow?) {
             super.viewWillMove(toWindow: new)
             if let new {
                 // A field being typed in has the window's editor in its place.
-                let now = new.firstResponder
-                before = (now as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSResponder : nil } ?? now
+                let now = new.firstResponder, editor = (now as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+                before = editor?.delegate as? NSResponder ?? now
+                range = editor?.selectedRange()
             } else if let before {
                 window?.makeFirstResponder(before)
+                // A field selects all it has when it is entered, and the next key would replace that.
+                if let range { (before as? NSTextField)?.currentEditor()?.selectedRange = range }
             }
         }
     }

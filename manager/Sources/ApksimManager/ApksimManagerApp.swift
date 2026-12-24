@@ -84,7 +84,6 @@ struct ApksimManagerApp: App {
         .defaultSize(width: 1600, height: 960)
         .commands {
             SidebarCommands()
-            ToolbarCommands()
             CommandGroup(after: .appSettings) { item(.launcher) }
             CommandGroup(replacing: .newItem) {
                 item(.create)

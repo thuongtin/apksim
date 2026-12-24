@@ -89,8 +89,11 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   `NavigationSplitView` does not squeeze a column below its minimum but overflows, centred, and cuts off the sidebar and
   the details at the window's edges: an item added to the toolbar needs another one to give way.
 - **A toolbar item that was once too wide stays in the overflow**, however narrow it gets afterwards (macOS 27.2). So each
-  width of the search is a `ToolbarItem` of its own. `ToolbarSpacer` is behind `#if compiler(>=6.2)` for CI's Xcode, and
+  width of the search is a `ToolbarItem` of its own, and its field is another one at each. `CommandTextField.Typing`, kept
+  by `SearchPlace`, tells the new one which Command-F was met, and where somebody was typing: without it every new field
+  took the insertion point once Command-F had been pressed, and typing stopped when a width was crossed. `ToolbarSpacer` is behind `#if compiler(>=6.2)` for CI's Xcode, and
   the items sit over the column whose view declares them: the button for the details is declared in the details.
+- **There is no View > Hide Toolbar** (`ToolbarCommands`): the search is only there, and Command-F would go nowhere.
 - **The toolbar cuts off what hangs below it**, so the search tells `SearchPlace` where it is and what is highlighted, and
   the list's column draws the suggestions (`SearchSuggestions`).
 - **The search** keeps 80 points for typing beside chips, and 12, the insertion point's place, while nothing is typed

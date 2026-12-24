@@ -2,13 +2,22 @@ import ManagerCore
 import SwiftUI
 
 /// What is asked before it is done: deleting, replacing a backup, and ending what does not stop by itself. And what did not
-/// work after it: a notice is gone after five seconds and has room for one line.
+/// work after it: a notice is gone after five seconds and has room for one line. And the name of a filter to save.
 struct Questions: ViewModifier {
     let store: Store
-    let interface: Interface
+    @Bindable var interface: Interface
+    @State private var filterName = ""
 
     func body(content: Content) -> some View {
         content
+            .alert("Lưu bộ lọc", isPresented: $interface.namingFilter) {
+                TextField("Tên", text: $filterName)
+                Button("Lưu") { if !filterName.isEmpty { store.saveFilter(named: filterName) } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(filterName.isEmpty)
+                Button("Hủy", role: .cancel) {}
+            }
+            .onChange(of: interface.namingFilter) { filterName = "" }
             .alert(interface.deleting?.title ?? "",
                    isPresented: Binding { interface.deleting != nil } set: { if !$0 { interface.deleting = nil } },
                    presenting: interface.deleting) { question in

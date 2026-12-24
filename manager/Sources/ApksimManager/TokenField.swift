@@ -30,6 +30,7 @@ struct TokenField: View {
     var singleLine = false
     var visibleRows = 9
     var focus = 0
+    var typing: CommandTextField.Typing?
     /// Set when the rows are listed elsewhere: it is told whether they are wanted now, and which one is highlighted.
     var elsewhere: ((Listing) -> Void)?
     /// In a toolbar that draws its own shape around it.
@@ -56,7 +57,7 @@ struct TokenField: View {
         HStack(spacing: 8) {
             if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).font(.system(size: 15)) }
             if singleLine {
-                ChipLine(spacing: 5, typing: typing) {
+                ChipLine(spacing: 5, typing: room) {
                     if !chips.isEmpty {
                         ScrollViewReader { scroll in
                             ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 5) { chipViews } }
@@ -85,12 +86,12 @@ struct TokenField: View {
         }
         .onChange(of: text) { highlighted = nil }
         .onChange(of: isOpen) { if isOpen { opened() } }
-        .onChange(of: Listing(isOpen: isOpen, highlighted: isOpen ? current : nil)) { _, now in elsewhere?(now) }
+        .onChange(of: Listing(isOpen: isOpen, highlighted: isOpen ? current : nil), initial: true) { _, now in elsewhere?(now) }
     }
 
     /// What one line keeps for typing. Beside chips it is less, as the field scrolls while one types, and before that only
     /// the insertion point's place: the narrowest search shows a filter whole.
-    private var typing: CGFloat { chips.isEmpty ? 140 : text.isEmpty ? 12 : 80 }
+    private var room: CGFloat { chips.isEmpty ? 140 : text.isEmpty ? 12 : 80 }
 
     /// A form keeps its shape with a hundred proxies chosen: the newest few are shown and the rest are one chip.
     private var folded: [Chip] { singleLine || chips.count <= 7 ? [] : chips.dropLast(6) }
@@ -118,7 +119,7 @@ struct TokenField: View {
     }
 
     private var field: some View {
-        CommandTextField(text: $text, label: label, placeholder: chips.isEmpty ? placeholder : "", focus: focus,
+        CommandTextField(text: $text, label: label, placeholder: chips.isEmpty ? placeholder : "", focus: focus, typing: typing,
                          opened: { isOpen = true }, ended: { isOpen = false }, command: handle)
             .frame(height: 24)
     }
@@ -218,26 +219,57 @@ struct CommandTextField: NSViewRepresentable {
     @Binding var text: String
     var label: String
     var placeholder: String
+    /// Each new number is one request for the insertion point.
     var focus: Int
+    /// From whoever makes the field anew, as the toolbar does for another width: nil is a field that stays.
+    var typing: Typing?
     var size: CGFloat = 14
     var opened: () -> Void
     var ended: () -> Void
     var command: (Command) -> Bool
 
+    /// What a field that takes another one's place has to know.
+    @MainActor final class Typing {
+        /// The request that was met last.
+        fileprivate var met = 0
+        /// Where somebody was typing in the field that went.
+        fileprivate var range: NSRange?
+    }
+
     final class Field: NSTextField {
         var clicked: () -> Void = {}
-        private var wantsFocus = false
+        fileprivate var typing = Typing()
+        private var wanted: Int?
+        /// Where the insertion point was a moment ago: a field loses it just before it is taken out of the window.
+        private var ended: NSRange?
 
         /// Now, or once it is in a window: a busy start can ask before that.
-        func takeFocus() {
-            wantsFocus = true
+        fileprivate func takeFocus(_ request: Int) {
+            guard typing.met != request, wanted != request else { return }
+            wanted = request
             DispatchQueue.main.async { self.focusIfWanted() }
         }
 
         private func focusIfWanted() {
-            guard wantsFocus, let window else { return }
-            wantsFocus = false
+            guard let window else { return }
+            let range = window.firstResponder === window ? typing.range : nil
+            typing.range = nil
+            guard wanted != nil || range != nil else { return }
+            if let wanted { typing.met = wanted }
+            wanted = nil
             window.makeFirstResponder(self)
+            if let range { currentEditor()?.selectedRange = range }
+        }
+
+        override func textDidEndEditing(_ note: Notification) {
+            ended = (note.object as? NSTextView)?.selectedRange()
+            DispatchQueue.main.async { self.ended = nil }
+            super.textDidEndEditing(note)
+        }
+
+        override func viewWillMove(toWindow new: NSWindow?) {
+            if new == nil, let ended { typing.range = ended }
+            super.viewWillMove(toWindow: new)
         }
 
         override func viewDidMoveToWindow() {
@@ -253,7 +285,6 @@ struct CommandTextField: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: CommandTextField
-        var focused = 0
 
         init(_ parent: CommandTextField) { self.parent = parent }
 
@@ -290,6 +321,7 @@ struct CommandTextField: NSViewRepresentable {
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
         field.delegate = context.coordinator
+        if let typing { field.typing = typing }
         field.setAccessibilityLabel(label)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -304,10 +336,7 @@ struct CommandTextField: NSViewRepresentable {
             field.stringValue = text
             field.currentEditor()?.selectedRange = NSRange(location: text.utf16.count, length: 0)
         }
-        if context.coordinator.focused != focus {
-            context.coordinator.focused = focus
-            field.takeFocus()
-        }
+        field.takeFocus(focus)
     }
 }
 

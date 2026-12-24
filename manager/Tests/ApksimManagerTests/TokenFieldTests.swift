@@ -8,14 +8,20 @@ import Testing
     @Observable final class Search {
         var chips: [TokenField.Chip] = []
         var text = ""
+        var focus = 0
+        /// Another one is another field, as in the toolbar at another width.
+        var place = 0
     }
 
     private struct Line: View {
         @Bindable var search: Search
+        let typing: CommandTextField.Typing
 
         var body: some View {
             TokenField(label: "Tìm instance", chips: search.chips, text: $search.text, rows: [], singleLine: true,
+                       focus: search.focus, typing: typing,
                        accept: { _ in }, remove: { id in search.chips.removeAll { $0.id == id } })
+                .id(search.place)
         }
     }
 
@@ -24,7 +30,7 @@ import Testing
     init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 40), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Line(search: search))
+        window.contentView = NSHostingView(rootView: Line(search: search, typing: CommandTextField.Typing()))
     }
 
     /// Lets SwiftUI bring the views up to date.
@@ -114,5 +120,33 @@ import Testing
             let six = try measure()
             #expect(six.seen < six.all && six.end == six.all && six.field == 12, "\(width) points")
         }
+    }
+
+    @Test func anotherFieldDoesNotTakeTheKeyboard() async throws {
+        search.focus = 1
+        try await settle()
+        #expect(isTyping)
+        window.makeFirstResponder(nil)
+        try await settle()
+        search.place = 1
+        try await settle()
+        #expect(!isTyping)
+        // The next request is one to the new field.
+        search.focus = 2
+        try await settle()
+        #expect(isTyping)
+    }
+
+    @Test func anotherFieldGoesOnWhereSomebodyWasTyping() async throws {
+        search.text = "galaxy"
+        try await settle()
+        let old = try field()
+        window.makeFirstResponder(old)
+        old.currentEditor()?.selectedRange = NSRange(location: 3, length: 0)
+        search.place = 1
+        try await settle()
+        let new = try field()
+        #expect(new !== old && isTyping)
+        #expect(new.currentEditor()?.selectedRange == NSRange(location: 3, length: 0))
     }
 }
