@@ -237,9 +237,9 @@ final class DeviceControls {
       return false;
     }
     String name = AppInfo.activityClass(wanted.getClassName());
-    if (mode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP) return task.get(task.size() - 1).get().getClass().getName().equals(name);
+    if (mode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP) return task.get(task.size() - 1).componentClassName().equals(name);
     if (mode != android.content.pm.ActivityInfo.LAUNCH_SINGLE_TASK && mode != android.content.pm.ActivityInfo.LAUNCH_SINGLE_INSTANCE) return false;
-    for (ActivityController<? extends Activity> c : task) if (c.get().getClass().getName().equals(name)) return true;
+    for (ActivityController<? extends Activity> c : task) if (c.componentClassName().equals(name)) return true;
     return false;
   }
 

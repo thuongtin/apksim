@@ -24,7 +24,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 
 /**
@@ -87,7 +86,7 @@ final class AppLinks {
   }
 
   private static PackageManager packageManager() {
-    return RuntimeEnvironment.getApplication().getPackageManager();
+    return PermissionGuards.context().getPackageManager();  // an app may ask while it is being made
   }
 
   private static PackageInfo info(String pkg) throws PackageManager.NameNotFoundException {
