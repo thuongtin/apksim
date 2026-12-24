@@ -99,6 +99,16 @@ import Testing
         #expect(store.byID[ids[2]]?.note == "" && tags(store) == [["cũ"], ["mới"], []])
     }
 
+    /// Two that differ only after the length a tag is cut to are one, to apksim too.
+    @Test func longTagsThatAreTheSameAfterTheCutAreOne() async throws {
+        let backend = try Refusing(ids), store = store(backend), long = String(repeating: "a", count: Labels.longestTag)
+        store.addTags([ids[0]], [long + "1", long + "2"])
+        #expect(tags(store)[0] == [long] && said(store) == ["Đã thêm tag \(long) cho Quay"])
+        store.takeBack(try #require(store.notices.all.shown.first).id)
+        #expect(tags(store)[0] == [])
+        try await wait { !store.isSaving }
+    }
+
     @Test func editUndoAndRedoGiveEachItsOwnCategory() async throws {
         let backend = try Refusing(ids)
         backend.rows[ids[0]]!.details!.category = "A"

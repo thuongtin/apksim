@@ -545,9 +545,15 @@ final class Store {
     }
 
     func setTags(_ id: String, _ tags: [String]) {
+        let clean = Self.clean(tags)
+        edit([id], "Đổi tag") { labels in labels.tags = Array(clean.prefix(Labels.mostTags)) }
+    }
+
+    /// As apksim keeps them: each once, also when two long ones are the same after the cut. Undo compares with what is kept.
+    private static func clean(_ tags: [String]) -> [String] {
         var clean: [String] = []
         for tag in tags.map({ $0.label(Labels.longestTag) }) where !tag.isEmpty && !clean.contains(tag) { clean.append(tag) }
-        edit([id], "Đổi tag") { labels in labels.tags = Array(clean.prefix(Labels.mostTags)) }
+        return clean
     }
 
     func rename(_ id: String, _ name: String) { edit([id], "Đổi tên") { labels in labels.name = name } }
@@ -571,7 +577,7 @@ final class Store {
     }
 
     func addTags(_ ids: Set<String>, _ tags: [String]) {
-        let new = tags.map { $0.label(Labels.longestTag) }.filter { !$0.isEmpty }
+        let new = Self.clean(tags)
         let edit = edit(ids, "Thêm tag") { labels in
             labels.tags = Array((labels.tags + new.filter { !labels.tags.contains($0) }).prefix(Labels.mostTags))
         }
