@@ -38,13 +38,14 @@ final class Adder {
         job!.add(new.map(\.app.name), opens: opens)
         batches += new
         store?.notices.announce(job!.title)
-        if !isRunning { Task { await run() } }
+        guard !isRunning else { return }
+        isRunning = true
+        Task { await run() }
     }
 
     private func run() async {
-        guard let store else { return }
-        isRunning = true
         defer { isRunning = false }
+        guard let store else { return }
         let place = Place(store), first = job?.entries.first { $0.phase == .waiting }?.id ?? 0
         var made: Set<String> = []
         while let n = job?.next() {
@@ -68,7 +69,7 @@ final class Adder {
     func cancel() {
         guard let store, job?.isOver == false else { return }
         job!.cancel()
-        store.stop(Set(job!.entries.flatMap(\.ids)).filter { store.byID[$0]?.state == .queued })
+        store.stop(Set(job!.opening).filter { store.byID[$0]?.state == .queued })
         look()
     }
 

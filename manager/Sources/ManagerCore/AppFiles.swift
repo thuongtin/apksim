@@ -53,16 +53,20 @@ public struct AppFiles: Hashable, Sendable {
         }
         var all = sets
         for package in packages {
-            let list = parts[package]!
-            guard list.count > 1 else { all += list; continue }
-            let folder = try Self.folder(of: list, named: package, in: root)
-            if try await inspect([folder]).contains(where: { $0.error != nil }), try await areWhole(list, inspect) {
-                all += list
-            } else {
-                all.append(folder)
+            for build in try await Self.builds(parts[package]!, inspect) {
+                all.append(try build.count == 1 ? build[0] : Self.folder(of: build, named: package, in: root))
             }
         }
         return all
+    }
+
+    /// These APKs of one package as the apps they are: one in parts, or else several builds of it, each whole in its APK or
+    /// in those of its folder. When apksim takes them in no way they stay together, and the form says what is wrong.
+    @MainActor private static func builds(_ apks: [String], _ inspect: ([String]) async throws -> [AppFile]) async throws -> [[String]] {
+        let there = Dictionary(grouping: apks) { URL(filePath: $0).deletingLastPathComponent().path }
+        let ways = [[apks], apks.map { [$0] }, there.values.sorted { $0[0] < $1[0] }]
+        for way in ways where try await areWhole(way, inspect) { return way }
+        return [apks]
     }
 
     /// These without the copies among them, "app (1).apk" say: apksim refuses a set that has a part twice.
@@ -80,22 +84,17 @@ public struct AppFiles: Hashable, Sendable {
 
     /// Whether each of them is an app without the others. A part by itself is read as an APK like any other, and only in a
     /// folder of its own does apksim say that its base is missing.
-    @MainActor private func areWhole(_ apks: [String], _ inspect: ([String]) async throws -> [AppFile]) async throws -> Bool {
+    @MainActor private static func areWhole(_ builds: [[String]], _ inspect: ([String]) async throws -> [AppFile]) async throws -> Bool {
         let root = FileManager.default.temporaryDirectory.appending(path: "apksim-parts-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let alone = try apks.enumerated().map { try Self.link([$1], root.appending(path: "\($0)")) }
+        let alone = try builds.enumerated().map { try link($1, root.appending(path: "\($0)")) }
         let answers = try await inspect(alone)
         return answers.count == alone.count && answers.allSatisfy { $0.error == nil }
     }
 
-    /// The folder that has these APKs and no others: their own when it is that, or one of links to them, the same one each
-    /// time.
+    /// A folder of links that has these APKs and no others, the same one each time. Never the one they are in: what is put
+    /// there later would be taken for a part of the app.
     static func folder(of apks: [String], named name: String, in root: URL) throws -> String {
-        let parents = Set(apks.map { URL(filePath: $0).deletingLastPathComponent().path })
-        if parents.count == 1, let parent = parents.first {
-            let there = try FileManager.default.contentsOfDirectory(atPath: parent).filter { $0.lowercased().hasSuffix(".apk") }
-            if Set(there.map { parent + "/" + $0 }) == Set(apks) { return parent }
-        }
         let digest = SHA256.hash(data: Data(apks.sorted().joined(separator: "\n").utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
         return try link(apks.sorted(), root.appending(path: digest).appending(path: name))
     }
@@ -104,9 +103,13 @@ public struct AppFiles: Hashable, Sendable {
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         var names: Set<String> = []
-        for (n, apk) in apks.enumerated() {
-            var name = URL(filePath: apk).lastPathComponent
-            if !names.insert(name.lowercased()).inserted { name = "\(n) \(name)" }
+        for apk in apks {
+            let own = URL(filePath: apk).lastPathComponent
+            var name = own, n = 0
+            while !names.insert(name.lowercased()).inserted {
+                n += 1
+                name = "\(n) \(own)"
+            }
             let link = folder.appending(path: name).path
             if (try? files.destinationOfSymbolicLink(atPath: link)) == apk { continue }
             try? files.removeItem(atPath: link)

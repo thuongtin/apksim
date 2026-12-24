@@ -23,6 +23,13 @@ import Testing
         #expect(all.shown.count == 6 && all.shown.last?.title == "8")
     }
 
+    @Test func theSameErrorAgainIsSaidOnce() {
+        var all = Notices()
+        let first = all.add(.error, "a", detail: "x"), again = all.add(.error, "a", detail: "x")
+        _ = all.add(.error, "a", detail: "y")
+        #expect(all.shown.count == 2 && all[first] == nil && all[again] != nil)
+    }
+
     @Test func onlyWorkThatGoesOnCannotBeClosed() {
         var all = Notices()
         _ = all.add(.busy, "a")
@@ -62,6 +69,12 @@ import Testing
         #expect(notice.title == "Không mở được Máy 1" && notice.detail == now[0].fault?.title && notice.action == .log("1"))
         // It is opened again: there is nothing to tell any more.
         #expect(seen.see(all(.starting, .running)) && seen.notice(in: all(.starting, .running)) == nil)
+    }
+
+    @Test func oneTakenOutOfTheQueueIsNotNews() {
+        let seen = Watch()
+        _ = seen.see(all(.failed))
+        #expect(!seen.see(all(.queued)) && !seen.see(all(.failed)))
     }
 
     @Test func severalAreToldTogetherUntilSomebodyLooks() throws {

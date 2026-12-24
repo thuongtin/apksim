@@ -241,6 +241,7 @@ import Testing
         store.adder.add(batches(["b"]), opens: false)
         #expect(store.adder.job?.entries.count == 2)
         try await wait { store.adder.job?.entries[0].phase == .creating }
+        #expect(store.adder.job?.entries[1].phase == .waiting)  // one after another
         store.selection = [ids[0]]
         backend.isHeld = false
         try await wait { store.adder.job == nil }

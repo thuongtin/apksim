@@ -29,6 +29,20 @@ import Testing
         #expect(job.done == 2 && job.isOver && job.isWhole && job.title == "Đã thêm 2 app" && job.next() == nil)
     }
 
+    @Test func oneThatDidNotOpenIsNotWell() {
+        var job = job("a", "b"), states: [String: RunState] = ["1": .running, "2": .queued]
+        _ = job.next()
+        job.made(0, ["1"])
+        _ = job.next()
+        job.made(1, ["2"])
+        job.see { states[$0] }
+        // Stopping what waits to open is about these only.
+        #expect(job.opening == ["2"])
+        states["2"] = .failed
+        job.see { states[$0] }
+        #expect(job.isOver && !job.isWhole && job.opening.isEmpty && job.title == "Đã thêm 2 app")
+    }
+
     @Test func oneThatIsNotToOpenIsDoneOnceMade() {
         var job = job("a", opens: false)
         _ = job.next()

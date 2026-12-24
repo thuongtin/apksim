@@ -102,6 +102,16 @@ import Testing
         #expect(plan.rows.map { $0.issues.map(\.severity) } == [[], [.warning]] && plan.blockingRows == 0)
     }
 
+    @Test func tooManyAppsAreRefusedAndNoneIsLeftOutUnsaid() {
+        var library = Fixture.library
+        library.apps = (0...BatchPlan.most).map { AppInfo(file: "/a/\($0).apk") }
+        let all = spec { ($0.appIDs, $0.count) = (library.apps.map(\.id), 1) }
+        let plan = BatchPlan(all, library)
+        #expect(!plan.canCreate && plan.rows.isEmpty && plan.issues.map(\.code) == ["apps"])
+        library.apps.removeLast()
+        #expect(BatchPlan(all, library).canCreate)
+    }
+
     @Test func namesOfInstancesAboutToBeMadeAreTaken() {
         let plan = BatchPlan(spec { ($0.count, $0.pattern) = (1, "{app} {n}") }, Fixture.library, reserved: ["shop sen 1"])
         #expect(plan.rows.map(\.name) == ["Shop Sen 2"])

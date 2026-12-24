@@ -18,6 +18,8 @@ public struct AddJob: Sendable {
         public fileprivate(set) var phase = Phase.waiting
         /// Its instances have opened, or will not.
         fileprivate var settled = false
+        /// Some of its instances did not open.
+        fileprivate var isBroken = false
 
         public var ids: [String] { if case .made(let ids) = phase { ids } else { [] } }
         public var why: String? { if case .failed(let why) = phase { why } else { nil } }
@@ -44,8 +46,10 @@ public struct AddJob: Sendable {
 
     public var done: Int { entries.count(where: \.isDone) }
     public var isOver: Bool { entries.allSatisfy { $0.isDone || $0.phase == .cancelled } }
-    /// Every app is there.
-    public var isWhole: Bool { entries.allSatisfy { $0.isDone && $0.why == nil } }
+    /// Every app is there, and opened if it was to.
+    public var isWhole: Bool { entries.allSatisfy { $0.isDone && $0.why == nil && !$0.isBroken } }
+    /// Instances it made that have still to open.
+    public var opening: [String] { entries.filter { !$0.settled }.flatMap(\.ids) }
 
     /// The next one to create, which it then is.
     public mutating func next() -> Int? {
@@ -76,14 +80,16 @@ public struct AddJob: Sendable {
     public mutating func see(_ state: (String) -> RunState?) {
         for n in entries.indices where !entries[n].settled {
             guard case .made(let ids) = entries[n].phase else { continue }
-            entries[n].settled = !ids.contains { [.queued, .starting].contains(state($0)) }
+            let states = ids.map(state)
+            entries[n].settled = !states.contains { $0 == .queued || $0 == .starting }
+            entries[n].isBroken = states.contains(.failed)
         }
     }
 
     public var title: String {
         if !isOver { return isCancelled ? "Đang dừng thêm app" : "Đang thêm \(entries.count) app" }
         let made = entries.count { !$0.ids.isEmpty }
-        return isWhole ? "Đã thêm \(made) app" : made == 0 ? "Chưa thêm được app nào" : "Đã thêm \(made) trên \(entries.count) app"
+        return made == entries.count ? "Đã thêm \(made) app" : made == 0 ? "Chưa thêm được app nào" : "Đã thêm \(made) trên \(entries.count) app"
     }
 
     /// Why some of those from `first` on could not be added, for the box that says so.

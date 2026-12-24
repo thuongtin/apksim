@@ -66,6 +66,10 @@ public struct BatchPlan: Sendable {
     /// `reserved`: names that instances about to be made have.
     public init(_ spec: BatchSpec, _ library: Library, reserved: [String] = []) {
         let apps = Self.apps(spec, library)
+        guard apps.count <= Self.most else {
+            issues.append(Issue("apps", .blocking, "Mỗi lần thêm tối đa \(Self.most) app, đang chọn \(apps.count)"))
+            return
+        }
         let devices = spec.emulator ? [.emulator] : spec.deviceIDs.compactMap { id in library.devices.first { $0.id == id } }
         // Said before a device is chosen, while the file is still what one has in mind.
         let unread = apps.filter { $0.problem != nil }
@@ -127,7 +131,7 @@ public struct BatchPlan: Sendable {
     }
 
     private static func apps(_ spec: BatchSpec, _ library: Library) -> [AppInfo] {
-        spec.appIDs.prefix(most).compactMap { id in library.apps.first { $0.id == id } }
+        spec.appIDs.compactMap { id in library.apps.first { $0.id == id } }
     }
 
     /// The planned rows as `apksim instance create --json` takes them, app by app. Their identities are apksim's to make.

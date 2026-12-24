@@ -70,10 +70,11 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   the app (`AppInfo.alias`). APKs, sets of splits (`.xapk`, `.apks`, `.apkm`) and folders of APKs dropped on the
   list's column, or on the form, go into the batch form (`AppDrop`); the zone says how many before they are let go.
 - **Which files are one app** is decided by `AppFiles.targets`. A set or a folder is one app. Loose APKs with the same
-  package are its parts and go to apksim as one folder: their own when it has no other APK, else a folder of links in
+  package are its parts and go to apksim as one folder of links in
   `~/Library/Application Support/com.thuongtin.apksim.manager/sets`, the same one each time and never deleted, because the
-  instances made of it go on using it. `inspect` has the last word: when it refuses such a folder, and finds a whole app
-  in each APK put in a folder by itself, they are two builds of one app and stay apart. A copy of a file that is there too
+  instances made of it go on using it. It is never the folder they lie in: an APK downloaded there later would break the
+  app. `inspect` has the last word: when it refuses the folder, and finds a whole app in each APK by itself, or in those
+  of each folder they come from, they are builds of one app and stay apart. A copy of a file that is there too
   (`app (1).apk`, the same byte for byte) counts once, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
 - **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is
@@ -83,7 +84,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   begins nothing more, takes those that wait to open out of the queue and deletes nothing: each line says "Đã tạo" or
   "Chưa thêm". The one being created is finished, as the command is at it. Quitting in the middle of it loses what has
   not begun. One app alone is created while the form waits, as before.
-- **Notices** (`Notices`, `NoticeCenter`, `NoticeStack`) stack in the list's lower right corner, at most four, errors on top. They move
+- **Notices** (`Notices`, `NoticeCenter`, `NoticeStack`) stack in the list's lower right corner, errors on top. Only news
+  makes room when there are more than four, and the same error again takes the place of the first. They move
   nothing and take no focus. News goes after 5 seconds, or 10 when it can be undone, and waits while the pointer is on
   it; an error stays until it is closed, and is never only there: the list, the details or a box says it too. VoiceOver
   is told of each. With Reduce Motion they come and go without moving. Instances that break are told once, together

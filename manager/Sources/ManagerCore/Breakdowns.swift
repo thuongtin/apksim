@@ -16,7 +16,8 @@ public struct Breakdowns: Sendable {
             now[i.id] = i.state
             if i.state != .failed {
                 broken[i.id] = nil
-            } else if let before = states[i.id], before != .failed, before != .stopping {
+            } else if let before = states[i.id], before != .failed, before != .stopping, before != .queued {
+                // One taken out of the queue is as broken as it was before.
                 broken[i.id] = before
             }
         }

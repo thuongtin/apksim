@@ -32,6 +32,8 @@ public struct Notices: Hashable, Sendable {
     /// Answers its id. With too many of them the oldest of what is only news goes.
     public mutating func add(_ kind: Notice.Kind, _ title: String, detail: String? = nil, action: Notice.Action? = nil) -> Int {
         last += 1
+        // The same error again takes the place of the first.
+        if kind == .error { all.removeAll { $0.kind == .error && ($0.title, $0.detail) == (title, detail) && $0.action == action } }
         all.append(Notice(id: last, kind: kind, title: title, detail: detail, action: action))
         while all.count > Self.most, let old = all.firstIndex(where: { $0.kind == .done && $0.id != last }) { all.remove(at: old) }
         return last

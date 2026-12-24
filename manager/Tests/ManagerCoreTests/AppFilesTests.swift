@@ -66,19 +66,22 @@ import Testing
         #expect(try await targets(files.reversed()).contains(found[0]))
     }
 
-    @Test func aFolderThatHoldsThePartsAndNothingElseIsUsedItself() async throws {
-        let files = try ["set/lotus-base.apk", "set/lotus-config.vi.apk"].map(file)
-        #expect(try await targets(files) == [root.appending(path: "set").path])
-        #expect(!FileManager.default.fileExists(atPath: made.path))
-        // Beside another app only a folder of its own will do.
-        _ = try file("set/chat.apk")
-        let found = try await targets(files)
+    @Test func theFolderTheyAreInIsNotTheApp() async throws {
+        let found = try await targets(["set/lotus-base.apk", "set/lotus-config.vi.apk"].map(file))
         #expect(found.count == 1 && found[0].hasPrefix(made.path))
+        // Another app that comes to lie beside them is no part of it.
+        _ = try file("set/chat.apk")
+        #expect(try names(found[0]) == ["lotus-base.apk", "lotus-config.vi.apk"])
     }
 
     @Test func twoBuildsOfOneAppStayApart() async throws {
         let files = try ["old/lotus-1.apk", "new/lotus-2.apk"].map(file)
         #expect(try await targets(files) == files.map(\.path))
+        // Each with its parts beside it.
+        let split = try ["old/lotus-base.apk", "old/lotus-config.vi.apk", "new/lotus-base.apk", "new/lotus-config.vi.apk"].map(file)
+        let found = try await targets(split)
+        #expect(found.count == 2)
+        #expect(try found.map { try FileManager.default.destinationOfSymbolicLink(atPath: $0 + "/lotus-config.vi.apk") } == [split[3].path, split[1].path])
     }
 
     @Test func aCopyCountsOnce() async throws {
@@ -111,5 +114,9 @@ import Testing
     @Test func filesOfOneNameAreAllKept() async throws {
         let files = try ["x/lotus-config.apk", "y/lotus-config.apk", "z/lotus-base.apk"].map(file)
         #expect(try names(await targets(files)[0]).count == 3)
+        // Nor is one lost to the name another was given.
+        let more = try ["a/lotus-config.apk", "b/lotus-config.apk", "c/1 lotus-config.apk", "d/lotus-base.apk"].map(file)
+        let folder = try AppFiles.folder(of: more.map(\.path), named: "lotus", in: made)
+        #expect(try Set(names(folder).map { try FileManager.default.destinationOfSymbolicLink(atPath: folder + "/" + $0) }) == Set(more.map(\.path)))
     }
 }

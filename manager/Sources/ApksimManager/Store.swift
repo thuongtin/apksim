@@ -253,20 +253,19 @@ final class Store {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Adds an APK to the apps instances can be made of; answers its id.
-    func addAPK(_ path: String) -> String {
-        asked.remove(path)
-        defer { readAPKs() }
-        if let known = library.apps.first(where: { $0.apk == path }) { return known.id }
-        apks = [path] + apks.filter { $0 != path }
+    /// Adds APKs to the apps instances can be made of; answers their ids.
+    private func addAPKs(_ paths: [String]) -> [String] {
+        let known = Dictionary(library.apps.map { ($0.apk, $0.id) }) { first, _ in first }, new = paths.filter { known[$0] == nil }
+        asked.subtract(paths)
+        apks = new + apks.filter { !new.contains($0) }
         rebuild(Set())
-        return path
+        return paths.map { known[$0] ?? $0 }
     }
 
     /// Adds the apps in what was dropped or picked; answers their ids.
     func addApps(in files: AppFiles) async throws -> [String] {
         guard let backend else { return [] }
-        return try await files.targets(in: Self.sets) { try await backend.inspect($0) }.map(addAPK)
+        return addAPKs(try await files.targets(in: Self.sets) { try await backend.inspect($0) })
     }
 
     /// Where the parts of apps are brought together, one folder of links for each. The instances made of one go on using
