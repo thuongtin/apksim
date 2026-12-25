@@ -1,6 +1,6 @@
 # Names that differ only by case, each instance's own file name, and the mark of an emulator without its app
 
-- PR: #0
+- PR: #107
 - Why: "Hồi quy" and "hồi quy" became two categories; an instance showed the file name of another one with the same APK;
   an Android emulator that was open without its app had a green dot while it was listed among those that need somebody.
 - Behavior to keep:
