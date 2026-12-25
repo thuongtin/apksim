@@ -309,7 +309,7 @@ apksim browser install     # and: apksim browser status, apksim browser remove
 - The page cannot save downloads.
 - **Back** in the simulator window, or closing the browser window, returns to the app without a result.
 - `--fresh` starts with an empty browser too. Under `--no-network` no link, sign-in page or mail address opens at all, in this browser or your Mac's: the log says so.
-- `APKSIM_BROWSER_PROXY=http://HOST:PORT apksim app.apk` sends everything this browser does through a proxy (`http`, `https` or `socks5`, without a password). If the proxy is down, pages fail instead of going around it. It covers the app's WebView pages too, but not the app's own connections.
+- `APKSIM_BROWSER_PROXY=http://HOST:PORT apksim app.apk` sends everything this browser does through a proxy (`http`, `https` or `socks5`, without a password). If the proxy is down, pages fail instead of going around it. It covers the app's WebView pages too, but not the app's own connections. `apksim instance start` takes it the same way for one launch, and refuses it for an Android emulator instance, which it cannot reach.
 
 ![Two instances' browser windows on the same local test site, each known to it by another cookie, and the app's window meanwhile](site-assets/showcase/instance-browser.webp){ loading=lazy width=783 height=450 }
 

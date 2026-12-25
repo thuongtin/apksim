@@ -10,7 +10,7 @@
   - `stop` and `delete` act on that instance's process and files only, checked by the slot's lock and the control port.
     `delete` also removes what its browser kept (`instance-browser.md`).
   - `start` refuses an instance with a proxy while apksim has no `--proxy`, and passes on none of the shell's `APKSIM_`
-    options, saved defaults or device profile.
+    options, saved defaults or device profile, but for `APKSIM_BROWSER_PROXY` (`instance-browser-proxy.md`).
   - An app cannot write `instances/`, and a beamed app cannot read it either.
 - Touches:
   - Upstream files changed:

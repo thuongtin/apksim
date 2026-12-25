@@ -170,6 +170,20 @@ class App(bc.Instance):
         return self.wait(r"FIX where (.*)\n")[1]
 
 
+class Kept(App, bc.Saved):
+    """The same of a saved instance."""
+
+    def __init__(self, name, iid, **env):
+        self.home = env["APKSIM_HOME"]
+        bc.Saved.__init__(self, name, iid, **env)
+
+    def again(self):
+        """It started over: maybe another process, on another port."""
+        bc.until(lambda: self.row()["state"] == "running", 60)
+        row = self.row()
+        self.port, self.proc = row["port"], bc.Ended(row["pid"])
+
+
 def same(got, want):
     assert got == want, f"\n got  {got}\n want {want}"
 
@@ -722,6 +736,49 @@ def updated(base, port):
     print("PASS proxy: kept when adb installs another build, cold and warm, and an error page with it down")
 
 
+def saved(base, port):
+    """A saved instance (`apksim instance start`) from a shell with a proxy: its pages keep to it, also when the instance
+    starts over because adb installed another build, cold and warm, and not in the next start without it."""
+    adb, home, proxy = os.environ["ADB"], str(TMP / "state10"), bc.Proxy(port)
+    env = {"APKSIM_HOME": home, "APKSIM_STANDBY": "1", "APKSIM_BROWSER_PROXY": f"http://127.0.0.1:{proxy.port}"}
+    other = TMP / "saved-other.apk"
+    shutil.copy(APK, other)
+    with zipfile.ZipFile(other, "a") as z:
+        z.writestr("assets/other.txt", "another build")
+    iid = bc.Saved.made(home)
+    try:
+        for name in ("saved-cold", "saved-warm"):
+            p = Kept(name, iid, **env)
+            assert "title One" in p.load(f"http://fixture.test/one?{name}-1")
+            row = p.row()
+            mine = subprocess.run([adb, "-s", p.serial, "shell", "settings get secure android_id"], capture_output=True, text=True, timeout=30).stdout.strip()
+            same(mine, row["identity"]["androidID"])  # no other emulator that adb knows by that name
+            out = subprocess.run([adb, "-s", p.serial, "install", "-r", str(other)], capture_output=True, text=True, timeout=60)
+            assert "Success" in out.stdout, out.stdout + out.stderr
+            # Not `wait`, which gives up with the process: the launch that follows one from a standby is another.
+            bc.until(lambda: "FIX resume" in p.text()[p.at:], 60)
+            p.again()
+            assert "title One" in p.load(f"http://fixture.test/one?{name}-2")
+            same([MARK in h[2] for h in Site.hits if h[1].startswith(name)], [True, True])
+            if name == "saved-warm":
+                assert "] handoff" in p.text(), "not a warm launch"
+                proxy.stop()
+                assert any("ERR_PROXY_CONNECTION_FAILED" in l for l in p.load(f"{base}/one?dead-saved"))
+                assert not [h for h in Site.hits if h[1] == "dead-saved"]
+            else:
+                root = Path(APKSIM).parent
+                sock = subprocess.run([root / "work/runtime/apksim-client", "sock", f"{root}:{home}", ""], capture_output=True, text=True).stdout.strip()
+                bc.until(lambda: Path(sock).exists(), 60)
+            p.quit()
+        p = Kept("saved-next", iid, APKSIM_HOME=home, APKSIM_STANDBY="1")
+        assert "title One" in p.load(f"{base}/one?saved-next")
+        same([MARK in h[2] for h in Site.hits if h[1] == "saved-next"], [False])
+        p.quit()
+    finally:
+        subprocess.run([APKSIM, "--stop-standbys"], env={**os.environ, **env}, capture_output=True)
+    print("PASS a saved instance: its pages keep to the proxy of the shell that started it, over adb's installs, cold and warm, and not the next start's")
+
+
 def without(base):
     """--no-network: a WebView has no engine, so there is nothing that could go around it, and the app is told why."""
     n = App("none", "--no-network", APKSIM_HOME=str(TMP / "state3"))
@@ -796,7 +853,7 @@ def main():
     port, tls = serve(), serve(True)
     base = f"http://127.0.0.1:{port}"
     try:
-        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: proxied_webkit(base), lambda: updated(base, port), lambda: without(base), lambda: warm(base),
+        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: proxied_webkit(base), lambda: updated(base, port), lambda: saved(base, port), lambda: without(base), lambda: warm(base),
                     helper_boxed, lambda: bc.boxed("webview"), lambda: bad_proxy(base), lambda: strict(base),
                     lambda: cookie_rules(base, f"https://localhost:{tls}"))
     finally:

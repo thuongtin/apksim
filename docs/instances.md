@@ -152,7 +152,8 @@ empty disk.
 A device that was never opened has no data disks yet and can be backed up, but that backup is not put over the device once
 it was opened: for an empty phone, create a new instance. Such a backup keeps no `start` from opening the device.
 
-**A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)).
+**A proxy** is not used here either, and `start` refuses such an instance ([below](#a-proxy-is-kept-but-not-used-yet)). Nor can
+`APKSIM_BROWSER_PROXY` reach Android's browser and WebViews: `start` refuses with that variable set.
 
 **Stop** turns Android off as its power button does, so that the app's data is written (4 to 6 seconds; `--wait` is 60
 here). `stop` and `delete` act on nothing but what the instance opened: right before each step the process must be the
@@ -235,7 +236,8 @@ On a Mac an app cannot write `instances/`: a launch's sandbox refuses it (there 
 `--no-sandbox`). An app that a website opened (`apksim beam`) cannot read it either.
 
 An instance is opened with these options alone. Saved defaults (`apksim config`), a default device profile
-(`~/.config/apksim/device.json`) and `APKSIM_` variables of the shell do not apply to it.
+(`~/.config/apksim/device.json`) and `APKSIM_` variables of the shell do not apply to it, but for `APKSIM_BROWSER_PROXY`, which is [used or
+refused](#a-proxy-for-the-browser-and-webviews-of-one-launch).
 
 ## Stop and delete touch one instance
 - The process to stop is the one that holds the instance's data slot, as the kernel says it, not a number kept in a
@@ -253,6 +255,25 @@ A description given to `create --json` can hold a `proxy` (`scheme` `socks5` or 
 the name of a Keychain item as `keychain:NAME`; a password is refused). apksim has no `--proxy` yet, so `start`
 **refuses** such an instance: it would use the Mac's own connection. (`apksim --data-slot ID app.apk`, typed by hand, is
 an ordinary launch: it knows nothing of `instance.json`.)
+
+## A proxy for the browser and WebViews of one launch
+
+```bash
+APKSIM_BROWSER_PROXY=http://HOST:PORT apksim instance start ID
+```
+
+What the instance's [browser window](internals/browser.md) and its WebView pages ask for goes through that proxy (`http`, `https` or
+`socks5`), and when the proxy does not answer the page is an error: nothing goes around it. **The app's own connections do
+not go through it** and use this Mac's own, which `start` says each time. It is for that launch, also when the app starts itself over or
+a new build is installed with adb; the next `start` without the variable has none, and `instance.json` and the log do not keep it.
+
+`start` never leaves the variable out without a word. It refuses:
+
+- a value that is not `SCHEME://HOST:PORT`, or has a user name or password in it. The message does not repeat the value.
+- [an Android emulator](#android-emulator-instances), whose browser and WebViews are Android's own.
+- an instance with a proxy of its own, as above.
+
+A manager opened from a shell with the variable hands it on to every instance it opens.
 
 ## For a program
 `create --json` reads one description or a list of up to 200 from stdin and creates all of them or none:

@@ -17,7 +17,7 @@
     uninstalls the app or deletes its data.
   - The manager asks before a backup takes the place of another, and says that deleting takes the backup too.
   - Both questions act only on the instances they named or counted when asked, not on one that stopped since.
-  - A proxy still means that the instance does not open.
+  - A proxy still means that the instance does not open, and so does `APKSIM_BROWSER_PROXY`.
   - A backup goes back into its own instance only. There is no clone.
   - A virtual device whose files show that it is damaged is not backed up, so the backup there stays, and such a backup is
     not put back: `config.ini` missing or without the system image's name, a data disk that is empty or (a `.qcow2`) does

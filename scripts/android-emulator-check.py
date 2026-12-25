@@ -241,6 +241,9 @@ def stand_in(tmp, sdk, strangers):
     refused("the other kind has no backup", ("backup", plain["id"]), "only an Android emulator")
     p = new(proxy={"scheme": "socks5", "host": "h", "port": 1})
     refused("one with a proxy is not opened", ("start", p), "proxy")
+    r = base.Tool(t.cmd, {**env, "APKSIM_BROWSER_PROXY": "http://proxy.example:8080"}).run("start", a)
+    check("the shell's browser proxy, which Android would not use: not opened", r.returncode == 1 and "does not reach an Android emulator" in r.stderr
+          and "proxy.example" not in r.stderr and t.state(a) == "stopped", r)
     check("nothing was asked of adb so far", sdk.said() == [], sdk.said())
 
     # Ports: not one that is listened on, nor one another emulator was given.
