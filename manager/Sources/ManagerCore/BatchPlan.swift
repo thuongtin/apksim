@@ -145,8 +145,8 @@ public struct BatchPlan: Sendable {
 
     /// The planned rows as `apksim instance create --json` takes them, app by app. Their identities are apksim's to make.
     public func batches(_ spec: BatchSpec, _ library: Library) -> [AppBatch] {
-        let category = spec.category.map { $0.label() }.flatMap { $0.isEmpty ? nil : $0 }
-        let tags = spec.tags.map { $0.label() }.filter { !$0.isEmpty }
+        let category = spec.category.map { $0.label() }.flatMap { $0.isEmpty ? nil : $0.name(in: library.categories.map(\.name)) ?? $0 }
+        let tags = library.tags(spec.tags.map { $0.label() })
         let planned = Dictionary(grouping: rows, by: \.appID)
         return Self.apps(spec, library).map { app in
             AppBatch(app: app, instances: (planned[app.id] ?? []).map {

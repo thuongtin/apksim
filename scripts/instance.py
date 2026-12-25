@@ -28,6 +28,7 @@ Every command takes --json (docs/instances.md).
 """
 import argparse
 import concurrent.futures
+import contextlib
 import errno
 import fcntl
 import json
@@ -299,7 +300,8 @@ def load(iid):
         if m["id"] != iid or m["slot"] != iid:
             raise Refused("it is another instance's")
         app, who = m["app"], m["identity"]
-        if not isinstance(app, dict) or set(app) != {"package", "apk"} or not all(isinstance(v, str) for v in app.values()):
+        if (not isinstance(app, dict) or set(app) - {"file"} != {"package", "apk"} or not all(isinstance(v, str) for v in app.values())
+                or "/" in app.get("file", "")):
             raise Refused("bad app")
         if not PACKAGE.fullmatch(app["package"]):
             raise Refused("bad package name")
@@ -548,7 +550,7 @@ def view(iid):
     except Refused as e:
         return {"id": iid, "state": "broken", "error": str(e)}
     row = {k: m[k] for k in FIELDS - {"schema"}}
-    row.update(adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]))
+    row.update(app={"file": None, **m["app"]}, adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]))
     pid, has_launch = slot_holder(slot), launched(d)
     port = control_port(pid) if pid else None
     frame = first_frame(d) if has_launch else None
@@ -584,7 +586,8 @@ def view_emulator(d, m):
     else:
         state = "failed" if ended and ended["code"] and not asked else "stopped"
     row = {k: m[k] for k in FIELDS - {"schema"}}
-    row.update(kind=m["kind"], adb=True, kept=kept_apks.is_kept(root(), m["app"]["apk"]), state=state, stage=doing, pid=pid, port=None,
+    row.update(app={"file": None, **m["app"]}, kind=m["kind"], adb=True, kept=kept_apks.is_kept(root(), m["app"]["apk"]),
+               state=state, stage=doing, pid=pid, port=None,
                refusal=android_emulator.refusal(d) if has_launch else None,
                adbSerial=android_emulator.serial(port) if pid else None, firstFrameMs=frame, exit=ended,
                log=str(d / "log"), data=str(d / "avd"), blocked="proxy" if m["proxy"] is not None else None,
@@ -693,12 +696,12 @@ def create(specs, launcher):
         raise Refused(f"{root()} is a link")
     with kept_apks.lock(root()):
         try:
-            copies = {}
+            copies, called = {}, {}
             for m in new:
-                app = m["app"]
-                if app["apk"] not in copies:
-                    copies[app["apk"]] = own_copy(app["apk"], app["package"])
-                app["apk"] = copies[app["apk"]]
+                app, apk = m["app"], m["app"]["apk"]
+                if apk not in copies:
+                    copies[apk], called[apk] = own_copy(apk, app["package"]), file_name(apk)
+                app.update(apk=copies[apk], file=called[apk])
             for m in new:
                 d = root() / m["id"]
                 d.mkdir(mode=0o700)
@@ -731,6 +734,21 @@ def own_copy(apk, package):
     return copy
 
 
+def file_name(apk):
+    """What an instance's row calls the APK it is given: a copy has the name of the first file with that content, which may
+    have been another instance's. One made from a copy gets the name that those with it have, when they have one."""
+    if kept_apks.is_kept(root(), apk):
+        names = set()
+        for iid in ids():
+            with contextlib.suppress(Refused):
+                app = load(iid)["app"]
+                if app["apk"] == apk and "file" in app:
+                    names.add(app["file"])
+        if len(names) == 1:
+            return names.pop()
+    return printable(os.path.basename(apk))
+
+
 def usable_apk(iid, app):
     """Refuses an APK that is not there, or names another package: apksim keeps data under the package the APK names, and
     status, stop and delete look under the one that is saved."""
@@ -760,6 +778,8 @@ def take_apk(d, m, apk, changes=None):
     with kept_apks.lock(root()):
         try:
             app = {**m["app"], "apk": own_copy(apk, m["app"]["package"])}
+            if apk != old or app["apk"] != old and "file" not in app:  # its own copy again: what it is called stays
+                app["file"] = file_name(apk)
             if "kind" in m and apk == old:
                 android_emulator.same_apk(d, old, app["apk"])
             edit(m["id"], {**(changes or {}), "app": app})

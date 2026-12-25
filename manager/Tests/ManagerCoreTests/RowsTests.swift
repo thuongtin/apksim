@@ -30,6 +30,16 @@ import Testing
         #expect(i.fault == nil)
     }
 
+    /// The path is that of a copy which others with the same APK share, so its name may be another's.
+    @Test func theAPKHasTheNameItsOwnFileHad() throws {
+        let kept = #""app": {"apk": "/h/.apks/0/one.apk", "file": "bản của tôi.apk", "package": "dev.example.shop"}"#
+        let i = Instance(try row(Self.row("stopped").replacing(#""app": {"apk": "/a/app-debug.apk", "package": "dev.example.shop"}"#, with: kept)))
+        #expect((i.apk, i.apkName) == ("/h/.apks/0/one.apk", "bản của tôi.apk"))
+        #expect(Instance(try row(Self.row("stopped"))).apkName == "app-debug.apk")  // an apksim that does not say
+        let none = kept.replacing(#""bản của tôi.apk""#, with: "null")
+        #expect(Instance(try row(Self.row("stopped").replacing(#""app": {"apk": "/a/app-debug.apk", "package": "dev.example.shop"}"#, with: none))).apkName == "one.apk")
+    }
+
     @Test func adbIsAsApksimSays() throws {
         var i = Instance(try row(Self.row("running", #", "adb": true, "adbSerial": "emulator-5584""#)))
         #expect((i.adb, i.adbSerial, i.needsConnect) == (true, "emulator-5584", false))

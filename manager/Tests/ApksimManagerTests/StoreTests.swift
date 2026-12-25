@@ -113,6 +113,60 @@ import Testing
         try await wait { !store.isSaving }
     }
 
+    // MARK: Names that differ only in case
+
+    private func category(_ store: Store, _ n: Int) -> String? { store.byID[ids[n]]?.categoryID }
+
+    /// Swift takes two spellings of one letter in Unicode for equal; apksim does not, so what is saved is compared by scalars.
+    @Test func aCategoryIsTheOneThereIs() async throws {
+        let backend = try Refusing(ids)
+        backend.rows[ids[0]]!.details!.category = "Hồi quy"
+        let store = store(backend)
+        for wanted in ["hồi quy", " HỒI QUY ", "Hồi quy".decomposedStringWithCanonicalMapping] {
+            store.setCategory([ids[1]], nil)
+            store.setCategory([ids[1]], wanted)
+            #expect(Array(category(store, 1)!.unicodeScalars) == Array("Hồi quy".unicodeScalars), "\(wanted)")
+        }
+        #expect(store.library.categories.map(\.name) == ["Hồi quy"])
+        // Another accent is another name.
+        store.setCategory([ids[1]], "Ma")
+        store.setCategory([ids[2]], "Mã")
+        #expect(category(store, 1) == "Ma" && category(store, 2) == "Mã")
+        #expect(Set(store.library.categories.map(\.name)) == ["Hồi quy", "Ma", "Mã"])
+        try await wait { !store.isSaving }
+    }
+
+    @Test func aCategoryIsRenamedToAnotherCaseOfItselfButNotOfAnother() async throws {
+        let backend = try Refusing(ids)
+        backend.rows[ids[0]]!.details!.category = "hồi quy"
+        backend.rows[ids[1]]!.details!.category = "Bản thử"
+        let store = store(backend)
+        store.renameCategory("hồi quy", "Hồi quy")
+        #expect(category(store, 0) == "Hồi quy" && store.failures.isEmpty)
+        store.renameCategory("Bản thử", "hồi QUY")
+        #expect(category(store, 1) == "Bản thử" && store.failures.map(\.why) == ["Đã có category Hồi quy."])
+        store.renameCategory("Bản thử", "Bản thu")
+        #expect(category(store, 1) == "Bản thu" && store.failures.count == 1)
+        #expect(store.addCategory("HỒI QUY") == "HỒI QUY 2")
+        try await wait { !store.isSaving }
+    }
+
+    @Test func aTagIsTheOneThereIs() async throws {
+        let backend = try Refusing(ids)
+        backend.rows[ids[0]]!.details!.tags = ["Smoke", "smoke"]  // kept as they are: nothing here joins what there is
+        backend.rows[ids[1]]!.details!.tags = ["Ưu tiên"]
+        let store = store(backend)
+        store.addTags([ids[1], ids[2]], ["ưu tiên", "mới", "MỚI"])
+        #expect(tags(store) == [["Smoke", "smoke"], ["Ưu tiên", "mới"], ["Ưu tiên", "mới"]])
+        store.setTags(ids[0], ["Smoke", "smoke", "ưu TIÊN", "Uu tien"])
+        #expect(tags(store)[0] == ["Smoke", "smoke", "Ưu tiên", "Uu tien"])
+        store.addTags([ids[1]], ["SMOKE"])
+        #expect(tags(store)[1] == ["Ưu tiên", "mới", "Smoke"])
+        store.addTags([ids[1]], ["smoke"])
+        #expect(tags(store)[1] == ["Ưu tiên", "mới", "Smoke"])
+        try await wait { !store.isSaving }
+    }
+
     @Test func editUndoAndRedoGiveEachItsOwnCategory() async throws {
         let backend = try Refusing(ids)
         backend.rows[ids[0]]!.details!.category = "A"

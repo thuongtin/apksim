@@ -80,6 +80,14 @@ enum Fixture {
         #expect(!Scope.failed.contains(one, context))
         one.stage = stage
         #expect(Scope.failed.contains(one, context) && Scope.running.contains(one, context))
+        // Filtering, sorting and counting by state go by what is shown of it.
+        let library = Library(apps: [], instances: [one, Fixture.one("2", "Máy khác", "a", "medium_phone", nil, nil, [], .running)])
+        let catalog = Catalog(library)
+        var index = SearchIndex()
+        #expect(Filter(Query("state:failed"), catalog).matches(one, catalog, &index))
+        #expect(!Filter(Query("state:running"), catalog).matches(one, catalog, &index))
+        #expect(Facets(library.instances, Query(""), catalog, &index).counts[.state] == ["failed": 1, "running": 1])
+        #expect(ListOrder(.state).sorted(library.instances, catalog).map(\.id) == RunState.allCases.filter { [.failed, .running].contains($0) }.map { $0 == .failed ? "1" : "2" })
     }
 
     @Test func sortingIsNaturalAndKeepsMissingValuesLast() {

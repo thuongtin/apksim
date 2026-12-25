@@ -4,7 +4,8 @@
 - Why: an instance named the file it was made from, so moving or deleting a download left a phone that did not open.
 - Behavior to keep:
   - `create` copies the APK, or the set of splits, to `instances/.apks/SHA256/NAME` in the state folder and saves that path.
-    On APFS it is a clone. Instances with the same content share one copy.
+    On APFS it is a clone. Instances with the same content share one copy, whose name is the first file's; what each one's own
+    file was called is `app.file` (`manager-daily-faults.md`).
   - A copy is deleted only when no `instance.json` names it. There is no count: the files are read, with the lock
     `.apks/.lock` that `create` holds from before it looks for a copy until its `instance.json` is saved. While an
     `instance.json` cannot be read nothing is deleted.

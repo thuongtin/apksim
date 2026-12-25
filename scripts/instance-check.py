@@ -575,7 +575,7 @@ def as_before(home, iid, apk):
     if not os.path.exists(apk):
         shutil.copy2(m["app"]["apk"], apk)
         os.chmod(apk, 0o600)
-    m["app"]["apk"] = apk
+    m["app"] = {"package": m["app"]["package"], "apk": apk}
     f.write_text(json.dumps(m))
     return iid
 
@@ -597,6 +597,8 @@ def kept_copies(t, tmp, env):
     delete = lambda *iids: t.run("delete", *iids, "--yes")
     answer = lambda *args: (lambda r: json.loads(r.stdout))(t.run(*args, "--json"))
     apk = lambda iid: t.row(iid)["app"]["apk"]
+    called = lambda *iids: [t.row(iid)["app"]["file"] for iid in iids]
+    saved = lambda iid: json.loads((home / iid / "instance.json").read_text())["app"]
     check("the last instance's copies went with it", copies() == [], copies())
 
     # Shared by what is in it, and gone with the last that uses it.
@@ -607,6 +609,10 @@ def kept_copies(t, tmp, env):
     was = os.stat(one)
     check("instances with one APK share one copy, whatever its files are called", len(copies()) == 1 and apk(a) == apk(b) == apk(c)
           and Path(apk(a)).name == "one.apk", (copies(), apk(b)))
+    check("and each says what its own was called", called(a, b, c) == ["one.apk", "the same.apk", "one.apk"], called(a, b, c))
+    e, f = create(str(tmp / "the same.apk"), one)
+    check("also those made at once", called(e, f) == ["the same.apk", "one.apk"] and apk(e) == apk(f) == apk(a), called(e, f))
+    delete(e, f)
     check("a row says that it is kept", all(r["kept"] is True for r in t.rows()))
     check("the copy has the file's time, and nobody writes to it", os.stat(apk(a)).st_mtime_ns == was.st_mtime_ns and os.stat(apk(a)).st_mode & 0o777 == 0o400)
     os.unlink(one)
@@ -617,6 +623,11 @@ def kept_copies(t, tmp, env):
     check("the copy stays while one instance uses it", r.returncode == 0 and os.path.exists(apk(a)), r.stderr)
     d, = create(apk(a))
     check("an instance can be made from another one's copy", apk(d) == apk(a) and len(copies()) == 1)
+    r = answer("set", d, "--apk", str(shutil.copy(apk(a), tmp / "renamed.apk")))
+    check("the same APK under another name: the copy stays, and only its own name is new", apk(d) == apk(a) and len(copies()) == 1
+          and called(a, d) == ["one.apk", "renamed.apk"] and saved(d)["file"] == "renamed.apk", (r, called(a, d)))
+    answer("set", d, "--apk", apk(d))
+    check("given the copy it has, it keeps the name", called(d) == ["renamed.apk"], called(d))
     r = answer("set", a, "--apk", build("two.apk", 2))
     check("the APK of an open instance is not changed", r["code"] == "open" and Path(apk(a)).name == "one.apk", r)
     t.run("stop", a)
@@ -633,6 +644,7 @@ def kept_copies(t, tmp, env):
     old = apk(a)
     r = answer("set", a, "--name", "newer", "--apk", str(tmp / "two.apk"))
     check("set --apk gives it another version, and its data stays", r["app"]["apk"] == apk(a) != old and r["name"] == "newer" and r["kept"]
+          and r["app"]["file"] == "two.apk"
           and (home.parent / "cache/data/p.app" / a / "saved").read_text() == "its data", r)
     check("the version before goes when no instance uses it", len(copies()) == 1 and not os.path.exists(old))
     r = answer("set", a, "--apk", build("other.apk", 3, "p.other"))
@@ -654,9 +666,10 @@ def kept_copies(t, tmp, env):
     as_before(home, e, before)
     as_before(home, f, str(tmp / "lost.apk"))
     os.unlink(tmp / "lost.apk")
-    check("one from before says that nothing is kept", t.row(e)["kept"] is False and apk(e) == before)
+    check("one from before says that nothing is kept", t.row(e)["kept"] is False and apk(e) == before and called(e) == [None])
     r = t.run("start", e)
-    check("its first start keeps a copy", r.returncode == 0 and until(lambda: t.state(e) == "running") and t.row(e)["kept"] is True and launched() == apk(e) != before, r.stderr)
+    check("its first start keeps a copy", r.returncode == 0 and until(lambda: t.state(e) == "running") and t.row(e)["kept"] is True and launched() == apk(e) != before
+          and called(e) == ["before.apk"], r.stderr)
     os.unlink(before)
     t.run("stop", e)
     check("and the next one needs the file no more", t.run("start", e).returncode == 0 and until(lambda: t.state(e) == "running"))
@@ -665,6 +678,29 @@ def kept_copies(t, tmp, env):
     check("one whose file is lost says so", r["code"] == "no-apk" and "lost.apk" in r["error"], r)
     r = answer("set", f, "--apk", str(tmp / "two.apk"))
     check("and goes on with it chosen again", r["kept"] and apk(f) == apk(a), r)
+
+    # Instances whose apksim kept copies and not yet their names.
+    file = home / a / "instance.json"
+    m = json.loads(file.read_text())
+    del m["app"]["file"]
+    file.write_text(json.dumps(m))
+    check("one that does not say what its file was called is read", t.state(a) == "stopped" and called(a) == [None] and t.row(a)["kept"], t.row(a))
+    x, = create(str(shutil.copy(tmp / "two.apk", tmp / "mine.apk")))
+    y, = create(apk(a))
+    delete(f)
+    z, = create(apk(a))
+    check("one made from a copy is called as those that have it, or as the copy when they differ", called(a, x, y, z)
+          == [None, "mine.apk", Path(apk(a)).name, Path(apk(a)).name], called(a, x, y, z))
+    delete(y, z)
+    y, = create(apk(a))
+    check("and one name is that of them all", called(y) == ["mine.apk"], called(y))
+    m["app"]["file"] = "../two.apk"
+    file.write_text(json.dumps(m))
+    check("a name is no path", t.row(a)["state"] == "broken" and "bad app" in t.row(a)["error"], t.row(a))
+    del m["app"]["file"]
+    file.write_text(json.dumps(m))
+    delete(x, y)
+    f, = create(str(tmp / "two.apk"))
 
     # Nothing is deleted on a guess.
     file = home / f / "instance.json"

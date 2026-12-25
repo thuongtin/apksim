@@ -38,6 +38,20 @@ import Testing
         }
     }
 
+    /// Its Android is on without the app: marked as what needs somebody, and it can still be stopped.
+    @Test(arguments: [Stage.unopened, .refused]) func oneOpenWithoutItsAppIsMarkedAndStops(_ stage: Stage) throws {
+        var i = try instance("e", "running")
+        #expect(i.mark == .running)
+        i.stage = stage
+        #expect(i.didNotOpen && i.mark == .failed && i.state == .running)
+        #expect(BatchAction.stop.applies(to: [i]) && BatchAction.first(for: i).contains(.stop) && !BatchAction.start.applies(to: [i]))
+        let context = ScopeContext([i])
+        #expect(Scope.failed.contains(i, context) && Scope.running.contains(i, context))
+        // Once it is being stopped nobody has to do more.
+        i.state = .stopping
+        #expect(!i.didNotOpen && i.mark == .stopping)
+    }
+
     @Test func aClosedOneGetsAnotherAPK() throws {
         var closed = try instance("a", "stopped"), open = try instance("c", "running")
         #expect(!BatchAction.apk.applies(to: [closed]))  // an apksim that keeps no copies has no command for it

@@ -147,8 +147,8 @@ struct InstanceTable: NSViewRepresentable {
             case "name": cell.set(i.name)
             case "state":
                 let detail = store.stateDetail(i)
-                cell.set(detail, symbol: i.state.symbol, tint: i.state.color,
-                         color: i.state == .failed ? .systemRed : .secondaryLabelColor, spoken: "\(i.state.title) \(detail)")
+                cell.set(detail, symbol: i.mark.symbol, tint: i.mark.color,
+                         color: i.mark == .failed ? .systemRed : .secondaryLabelColor, spoken: "\(i.mark.title) \(detail)")
             case "app":
                 let app = apps[i.appID]
                 cell.set(app?.name ?? "", symbol: app?.symbol)

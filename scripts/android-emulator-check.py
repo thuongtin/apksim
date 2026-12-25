@@ -441,7 +441,8 @@ def stand_in(tmp, sdk, strangers):
         z.writestr("AndroidManifest.xml", base.manifest("p.app"))
         z.writestr("version", "2")
     r = t.run("set", b, "--apk", str(tmp / "newer.apk"))  # another build of it, over the app that is in there
-    check("the instance gets another build of its app", r.returncode == 0 and Path(t.row(b)["app"]["apk"]).name == "newer.apk", r.stderr)
+    check("the instance gets another build of its app", r.returncode == 0 and Path(t.row(b)["app"]["apk"]).name == "newer.apk"
+          and t.row(b)["app"]["file"] == "newer.apk", r.stderr)
     signed = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package p.app signatures do not match"
     (sdk.devices / "no-install").write_text(signed)
     told("start", b)

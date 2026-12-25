@@ -593,7 +593,7 @@ final class Store {
     var isSaving: Bool { !saving.isEmpty }
 
     func setCategory(_ ids: Set<String>, _ wanted: String?) {
-        let category = wanted.map { $0.label(Labels.longestCategory) }.flatMap { $0.isEmpty ? nil : $0 }
+        let category = wanted.map { $0.label(Labels.longestCategory) }.flatMap { $0.isEmpty ? nil : $0.name(in: library.categories.map(\.name)) ?? $0 }
         let place = category ?? "Chưa xếp"
         guard let edit = edit(ids, "Đổi category", { labels in labels.category = category }) else {
             return say("\(called(ids)) đã ở \(place) từ trước")
@@ -602,15 +602,13 @@ final class Store {
     }
 
     func setTags(_ id: String, _ tags: [String]) {
-        let clean = Self.clean(tags)
+        let clean = clean(tags, had: byID[id]?.tags ?? [])
         edit([id], "Đổi tag") { labels in labels.tags = Array(clean.prefix(Labels.mostTags)) }
     }
 
-    /// As apksim keeps them: each once, also when two long ones are the same after the cut. Undo compares with what is kept.
-    private static func clean(_ tags: [String]) -> [String] {
-        var clean: [String] = []
-        for tag in tags.map({ $0.label(Labels.longestTag) }) where !tag.isEmpty && !clean.contains(tag) { clean.append(tag) }
-        return clean
+    /// As apksim keeps them, each once, also when two long ones are the same after the cut. Undo compares with what is kept.
+    private func clean(_ tags: [String], had: [String] = []) -> [String] {
+        library.tags(tags.map { $0.label(Labels.longestTag) }, had: had)
     }
 
     func rename(_ id: String, _ name: String) { edit([id], "Đổi tên") { labels in labels.name = name } }
@@ -634,9 +632,9 @@ final class Store {
     }
 
     func addTags(_ ids: Set<String>, _ tags: [String]) {
-        let new = Self.clean(tags)
+        let new = clean(tags)
         let edit = edit(ids, "Thêm tag") { labels in
-            labels.tags = Array((labels.tags + new.filter { !labels.tags.contains($0) }).prefix(Labels.mostTags))
+            labels.tags = Array((labels.tags + new.filter { $0.name(in: labels.tags) == nil }).prefix(Labels.mostTags))
         }
         let what = new.count == 1 ? "tag \(new[0])" : "\(new.count) tag"
         guard let edit else { return say("\(called(ids)) không có gì đổi: đã có \(what) hoặc đủ \(Labels.mostTags) tag") }
@@ -644,9 +642,9 @@ final class Store {
     }
 
     func addCategory(_ wanted: String) -> String {
-        let base = wanted.label(Labels.longestCategory), names = Set(library.categories.map(\.name))
+        let base = wanted.label(Labels.longestCategory), names = library.categories.map(\.name)
         var name = base, n = 2
-        while names.contains(name) { (name, n) = ("\(base) \(n)", n + 1) }
+        while name.name(in: names) != nil { (name, n) = ("\(base) \(n)", n + 1) }
         categories.append(name)
         rebuild(Set())
         return name
@@ -655,8 +653,8 @@ final class Store {
     func renameCategory(_ old: String, _ wanted: String) {
         let name = wanted.label(Labels.longestCategory)
         guard !name.isEmpty, name != old else { return }
-        guard !library.categories.contains(where: { $0.name == name }) else {
-            tell(Failure(title: "Không đổi được tên category \(old)", why: "Đã có category \(name)."))
+        if let other = name.name(in: library.categories.map(\.name).filter { $0 != old }) {
+            tell(Failure(title: "Không đổi được tên category \(old)", why: "Đã có category \(other)."))
             return
         }
         categories = library.categories.map { $0.name == old ? name : $0.name }

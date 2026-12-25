@@ -3,7 +3,13 @@ import Foundation
 /// What `apksim instance` answers with and is given (docs/instances.md). Unknown fields are ignored, so a newer apksim
 /// can say more.
 public struct Row: Codable, Hashable, Identifiable, Sendable {
-    public struct App: Codable, Hashable, Sendable { public var package, apk: String }
+    public struct App: Codable, Hashable, Sendable {
+        public var package, apk: String
+        /// What the file it was made from was called. nil when apksim does not know.
+        public var file: String?
+
+        public init(package: String, apk: String, file: String? = nil) { (self.package, self.apk, self.file) = (package, apk, file) }
+    }
     public struct Exit: Codable, Hashable, Sendable {
         public var code: Int?
         public var reason: String?
@@ -106,7 +112,7 @@ extension Instance {
                   lastOpened: d.opened.map(Date.init(timeIntervalSince1970:)), pid: d.pid, controlPort: d.port,
                   firstFrameMs: d.firstFrameMs, log: d.log, data: d.data)
         blocked = blocked || d.blocked != nil
-        (adb, adbSerial, kept) = (d.adb, d.adbSerial, d.kept)
+        (adb, adbSerial, kept, apkFile) = (d.adb, d.adbSerial, d.kept, d.app.file)
         if emulated {
             (isEmulator, stage, windowed) = (true, d.stage.map { Stage(rawValue: $0) ?? .starting }, d.windowed ?? true)
             backup = d.backup.map(Date.init(timeIntervalSince1970:))
@@ -252,5 +258,17 @@ extension String {
         var out = printable().trimmingCharacters(in: .whitespacesAndNewlines)
         while out.unicodeScalars.count > length { out.removeLast() }  // apksim counts code points
         return out.trimmingCharacters(in: .whitespacesAndNewlines)  // the cut may leave a space at the end, which apksim drops
+    }
+
+    /// The one of `names`, categories or tags, that this is: it, or else the first that differs only in case, in how
+    /// Unicode spells a letter or in the spaces around it. Not by `folded`, which drops accents: "Ma" and "Mã" are two names.
+    public func name(in names: some Sequence<String>) -> String? {
+        let own = trimmingCharacters(in: .whitespacesAndNewlines), any = own.lowercased()
+        var same: String?
+        for name in names {
+            if name == own { return name }
+            if same == nil, name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == any { same = name }
+        }
+        return same
     }
 }

@@ -316,7 +316,10 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var appID: String
+    /// Where the APK it runs from is: a copy that apksim keeps and others with the same one share.
     public var apk: String
+    /// What the file it was made from was called. nil from an apksim that does not say.
+    public var apkFile: String?
     public var deviceID: String
     public var proxy: Proxy?
     /// apksim refuses to open it as it is.
@@ -384,8 +387,12 @@ public struct Instance: Identifiable, Hashable, Sendable {
     }
 
     public var proxyID: String? { proxy?.id }
+    public var apkName: String { apkFile ?? (apk as NSString).lastPathComponent }
     /// It ended by itself, or its Android is on without the app.
-    public var didNotOpen: Bool { state == .failed || stage == .refused || stage == .unopened }
+    public var didNotOpen: Bool { state == .failed || state == .running && (stage == .refused || stage == .unopened) }
+    /// The state it is shown, filtered and counted with. What can be done with it goes by `state`: an Android without its
+    /// app is stopped like any other that is on.
+    public var mark: RunState { didNotOpen ? .failed : state }
     private var isCopying: Bool { stage?.isCopying == true }
     public var canOpen: Bool { !broken && !blocked && !state.isOpen && !isCopying }
     public var canStop: Bool { !broken && state.isOpen && state != .stopping }
@@ -433,5 +440,18 @@ public struct Library: Sendable {
         self.devices = devices
         self.categories = categories
         self.instances = instances
+    }
+
+    /// The tags an instance that has `had` gets: each once, and spelled as some instance has it already. What it had
+    /// itself stays as it is, also two that are one name.
+    public func tags(_ wanted: [String], had: [String] = []) -> [String] {
+        let known = had + instances.flatMap(\.tags)
+        return wanted.reduce(into: []) { tags, tag in
+            if had.contains(tag) {
+                if !tags.contains(tag) { tags.append(tag) }
+            } else if !tag.isEmpty, tag.name(in: tags) == nil {
+                tags.append(tag.name(in: known) ?? tag)
+            }
+        }
     }
 }

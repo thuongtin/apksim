@@ -14,8 +14,8 @@ import Testing
 
     func codes(_ plan: BatchPlan) -> Set<String> { Set((plan.issues + plan.rows.flatMap(\.issues)).map(\.code)) }
 
-    func requests(_ spec: BatchSpec) -> [NewInstance] {
-        BatchPlan(spec, Fixture.library).batches(spec, Fixture.library).flatMap(\.instances)
+    func requests(_ spec: BatchSpec, _ library: Library = Fixture.library) -> [NewInstance] {
+        BatchPlan(spec, library).batches(spec, library).flatMap(\.instances)
     }
 
     @Test func dealsOutDevicesAndNames() {
@@ -56,6 +56,25 @@ import Testing
         let s = spec { ($0.count, $0.pattern, $0.category, $0.tags) = (1, "a\u{A0}\u{FEFF}b", "\u{200B}", ["x\u{2028}y", "\u{200B}"]) }
         let made = requests(s)[0]
         #expect((made.name, made.category, made.tags) == ("a b", nil, ["x y"]))
+    }
+
+    /// Names that differ only in case, in how Unicode spells a letter or in the spaces around them are one name.
+    @Test func namesTakenAreUsedAsTheyAre() {
+        var library = Fixture.library
+        library.categories = ["Bản thử", "Ma"].map(ManagerCore.Category.init)
+        let made = requests(spec { ($0.count, $0.category, $0.tags) = (1, " bản THỬ ", ["smoke", "SMOKE", "Mới tinh", "mới tinh"]) }, library)[0]
+        #expect((made.category, made.tags) == ("Bản thử", ["Smoke", "Mới tinh"]))
+        // Another accent is another name.
+        #expect(requests(spec { ($0.count, $0.category) = (1, "Mã") }, library)[0].category == "Mã")
+    }
+
+    @Test func whatIsTypedIsNewUnlessItIsThere() {
+        let there = ["Hồi quy", "Ma"]
+        #expect("hồi QUY".name(in: there) == "Hồi quy")
+        #expect("Hồi quy".decomposedStringWithCanonicalMapping.name(in: there).map { Array($0.unicodeScalars) } == Array("Hồi quy".unicodeScalars))
+        for new in ["Mã", "Hoi quy", "Hồi quy 2", "Hồi  quy"] { #expect(new.name(in: there) == nil, "\(new)") }
+        // Two that are there already stay two.
+        #expect("ma".name(in: ["Ma", "ma"]) == "ma" && "MA".name(in: ["Ma", "ma"]) == "Ma")
     }
 
     @Test func namePatterns() {

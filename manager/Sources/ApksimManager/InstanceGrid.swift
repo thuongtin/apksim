@@ -158,7 +158,7 @@ struct InstanceGrid: NSViewRepresentable {
             guard let card = view as? Card else { return }
             let app = store.catalog.apps[i.appID], device = store.catalog.devices[i.deviceID]
             card.content = Card.Content(
-                name: i.name, device: store.deviceName(i.deviceID), state: i.state, detail: store.stateDetail(i), proxy: store.proxyName(i),
+                name: i.name, device: store.deviceName(i.deviceID), state: i.mark, detail: store.stateDetail(i), proxy: store.proxyName(i),
                 symbol: app?.symbol ?? "app",
                 aspect: device.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0.46, isFold: device?.form == .fold)
         }
@@ -174,7 +174,7 @@ struct InstanceGrid: NSViewRepresentable {
             didSet {
                 guard content != oldValue else { return }
                 needsDisplay = true
-                setAccessibilityLabel("\(content.name), \(content.state.title), \(content.device), \(content.proxy)")
+                setAccessibilityLabel("\(content.name), \(content.state.title) \(content.detail), \(content.device), \(content.proxy)")
             }
         }
         var isSelected = false { didSet { if isSelected != oldValue { needsDisplay = true } } }

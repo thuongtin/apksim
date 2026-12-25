@@ -79,7 +79,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   (`app (1).apk`, the same byte for byte, or a link to it) counts once in an app, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
 - **An instance runs from apksim's copy of its APK** ([instances.md "The APK"](../instances.md#the-apk)), so its row does not
-  say which file was chosen. `Store.copies` remembers that, for the files somebody chose, or the form would list the app twice.
+  say where the file that was chosen lies, only what it was called: `app.file` (`Instance.apkFile`), which the details show. The
+  copy's own name is that of the first file with its content, maybe another instance's. `Store.copies` remembers the place, for the files somebody chose, or the form would list the app twice.
   A file that is chosen again is compared with its copy byte for byte: a newer build under the old name is another choice.
 - **Instances from before there were copies** (`kept` is `false`) get theirs in the background, each once in a run of the
   manager (`Store.keepAPKs`, `set ID --apk` with its own path), because the file may be deleted before the next start. The
@@ -142,6 +143,14 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **The details** (`DetailView`) have the actions with their words and shortcuts. With nothing selected they are
   `HomePanel`: what needs attention, what is open, the Mac. An Android emulator that runs without its app
   (`Instance.didNotOpen`) is in both of the first two, and so in the list "Cần xử lý". What was folded stays folded (`Interface.Section`).
+- **What an instance looks like is `Instance.mark`, what can be done with it is `Instance.state`.** They differ for that
+  emulator only: it runs, so it can be stopped and is counted under "Đang mở", and its mark is the red triangle of a failed
+  one, in the table, the grid, the details, the order by state and the state filter. `state` drew it a green dot beside
+  "Android không cài app".
+- **Names of categories and tags are the same but for case, the spaces around them and how Unicode writes an accent**
+  (`String.name(in:)`): typing "hồi quy" gives the "Hồi quy" that is there, and offers no "Tạo". Accents do count, "Ma" and
+  "Mã" are two names, so it is not `String.folded`, which is for searching. The spelling that is there wins; renaming a
+  category may still change its case. Two that differed only so before stay two, and each is found by its exact name.
 
 - **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
   are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",

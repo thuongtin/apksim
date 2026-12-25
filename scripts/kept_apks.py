@@ -1,9 +1,10 @@
 """The APKs saved instances run from: each instance opens a copy of its own, so the file it was made from can be moved or
 deleted. Instances with the same APK share one copy. `apksim instance` uses this (docs/instances.md "The APK").
 
-A copy is instances/.apks/CONTENT/NAME: CONTENT is the SHA-256 of what is in it, NAME what the file (or the folder of
-splits) was called. The copy is an APFS clone, which takes no space, or a plain one from another disk. It is made under
-another name and moved into place whole, so a copy that is there is complete.
+A copy is instances/.apks/CONTENT/NAME: CONTENT is the SHA-256 of what is in it, NAME what the first file (or folder of
+splits) with that content was called. What each instance's own was called is in its instance.json. The copy is an APFS
+clone, which takes no space, or a plain one from another disk. It is made under another name and moved into place whole, so
+a copy that is there is complete.
 
 What uses a copy is what the instance.json files say: there is no count that could go wrong. The lock is held from before
 a copy is looked for until the instance.json that names it is saved, and while copies are deleted, so neither can fall
