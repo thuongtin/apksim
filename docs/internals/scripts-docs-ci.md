@@ -168,6 +168,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `agent-controls-check.py PORT` (two clients, lease takeover, cursor toggle, IME transfer to and from an editor and retention under a confirmation alert, independent event reads in ci-smoke's app leg),
   `control-echo-check.py` (CI quick check, no instance: `drive.py` and `ctl.py` against a fake control socket with a made-up string; the instance must get each command whole, and the clients print its length, not the text; control-commands.md),
   `check-control-failures.py` (CI quick check, reads the source: an `error: ` or `usage: ` answer of a control command that is not marked with `Answers.failed`; `--self-test` alone needs no source; control-commands.md),
+  `service-plugin-check.sh` (Mac native CI and locally, JDK 24 after build.sh, optional ANDROID_JAR for SDK stubs):
+  compile the example and a separate client, check invalid selections, bind and transact, close after a failed
+  install, reset across four tests and verify a plain launch loads no plugin classes (external-binders.md),
   `external-binders-check.sh [APK] [APKSIM_ROOT]` (runs `selftest external-binders` and `dev.apksim.ExternalBindersIsolationTest` in one JVM under `SimRunner`: lazy allocation, synthetic package merge, multi-service & rebind tokens, and instrumentation teardown isolation; in `ci-smoke.sh` app leg),
   `fused-location-pilot-check.sh [APK] [TEST_APK]` (manual source-checkout check for `--experimental-gms-location` #1011; not in `ci-smoke.sh` since the Docker image does not stage `work/experimental/`: out-of-JAR check, disabled baseline, fine/coarse-only/date-line/revoked/cleared/fresh-launch fixes, and `FusedLocationInstrumentTest` under `--instrument`),
   `google-sign-in-check.py [--keep DIR]` (by hand, about 20 s: `--google-sign-in` with Google's own client libraries in `testapks/google-signin-fixture` against its local provider `idp/TestIdp.java`; five instances at once: two accounts that stay apart, cancel, denial, another audience, bad tokens, refresh after a restart, known accounts only, auto-select before and after sign-out, a file picker answered while a sign-in waits, `restart` as one waits, `--fresh` with and without the option, a checkpoint without the accounts, a Maps build, a launch without the option, file modes, and no token in any log; the leg through the instance's browser is skipped without its engine),
@@ -220,7 +223,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   resource table without aapt2; the icon is the largest bitmap, or an adaptive or vector icon written as SVG),
   `gles.sh` (`apksim gles`: ANGLE from Google, native.md "Native EGL"), `gles-pin.py URL` (by hand: the lines it pins an emulator package with), `gles-check.py` (quick checks: the installer against a server of its own, the licence question in a terminal, damaged and refused
   downloads, the search compared with `Gl.libraryDir`; `--launch FLUTTER.apk DIR` by hand on a Mac: what a Flutter app and a native crash (`gaps-fixture`) say without a library, and that Flutter draws with an installed one cold, warm and beamed. The warm case needs normal memory pressure, as standbys quit above it: before it looked for the launcher's `cold launch:` line, it passed without one),
-  `check-launch-config.sh` (the launcher's saved-options loader and `launch-config.sh`; `finder.sh` is Mac-only),
+  `check-launch-config.sh` (the launcher's saved-options loader and `launch-config.sh`, and that only `--plugin` selects a
+  plugin; `finder.sh` is Mac-only),
   `check-clear-data.sh` (CI quick check, `ClearDataCheck`: an app's data goes with the folders it made read-only; storage-and-device.md),
   `check-slot-lock.sh` (CI quick check, `SlotLockCheck`: a data slot stays its instance's until that ends, whatever the app
   does to the `.lock` in its data; storage-and-device.md),

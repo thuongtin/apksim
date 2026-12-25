@@ -356,6 +356,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --header "NAME: VALUE", --netrc   HTTP headers or ~/.netrc credentials for URL launches (Artifactory, private releases)
   --skip-library NAME           the app's System.loadLibrary(NAME) throws UnsatisfiedLinkError (repeatable)
   --move-shared-data            macOS: load 4 KB-aligned libraries with data on a code page (experimental)
+  --plugin FILE.jar             load a trusted local service plugin (experimental, repeatable, cold launch)
   --experimental-gms-location   opt-in source-checkout GMS Fused Location pilot (getLastLocation(), getCurrentLocation(),
                                 requestLocationUpdates() with a listener or callback; #1011)
   --google-sign-in FILE         source checkout: Google sign-in with your own OAuth client (docs/google-sign-in.md)
@@ -704,6 +705,12 @@ if [[ "${1:-}" == --stop-standbys ]]; then
 fi
 ORIG=("$@")
 EXTRA=()
+PLUGIN_COUNT=0
+# Only --plugin on the command line loads a plugin. Its property in the JVM's environment variables would reach every
+# launch and stay in the standbys, and a saved file can hold --jvm: both are refused.
+case "${JAVA_TOOL_OPTIONS:-} ${JDK_JAVA_OPTIONS:-} ${_JAVA_OPTIONS:-}" in *apksim.plugin.[0-9]*)
+  echo "JAVA_TOOL_OPTIONS, JDK_JAVA_OPTIONS and _JAVA_OPTIONS cannot select a plugin: use --plugin FILE.jar" >&2; exit 2 ;;
+esac
 STANDBY_SOCK=""
 if [[ "${1:-}" == --standby ]]; then
   STANDBY_SOCK="$2"; shift 2
@@ -746,7 +753,7 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -ge 1 ]]; then
       [[ "$CL" == --engine* && "$CF" == "$CONF_DIR/defaults.conf" ]] && {
         echo "$CF: $CL: not allowed in the defaults (save it under a name: apksim config set NAME $CL)" >&2; exit 2; }
       case "$CL" in
-        --config*|--no-defaults*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
+        --config*|--no-defaults*|--plugin*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
         --*[[:space:]]*) CONF_ARGS+=("${CL%%[[:space:]]*}"); CV="${CL#*[[:space:]]}"; CONF_ARGS+=("${CV#"${CV%%[![:space:]]*}"}") ;;
         --*) CONF_ARGS+=("$CL") ;;
         *) echo "$CF: expected --option [value], got: $CL" >&2; exit 2 ;;
@@ -828,7 +835,9 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --avd-wipe) [[ "$2" =~ ^[0-9-]+$ ]] || { echo "--avd-wipe takes the id of a Wipe Data (digits and '-')" >&2; exit 2; }; EXTRA+=("-Dapksim.avdWipe=$2"); shift 2 ;;
     # An app's own AOT cache is not used with the user's JVM options; gapsAtExit (corpus-run.py's) only prints at the end.
     # A test run's may go with the options CI jobs give: memory, the JIT's limits, logs and properties.
-    --jvm) EXTRA+=("$2"); [[ "$2" == -Dapksim.gapsAtExit=* ]] || USER_JVM=1
+    --jvm)
+      [[ "$2" != *apksim.plugin.[0-9]* ]] || { echo "--jvm cannot select a plugin: use --plugin FILE.jar" >&2; exit 2; }
+      EXTRA+=("$2"); [[ "$2" == -Dapksim.gapsAtExit=* ]] || USER_JVM=1
       case "$2" in -Xm[xsn]*|-Xss*|-Xlog*|-XX:MaxRAM*|-XX:InitialRAM*|-XX:MinRAM*|-XX:MaxMetaspaceSize=*|-XX:TieredStopAtLevel=*|-XX:CICompilerCount=*|-XX:ActiveProcessorCount=*|-XX:?HeapDump*|-XX:HeapDump*|-D*) ;; *) TEST_JVM=1 ;; esac
       shift 2 ;;
     # A JDWP port for IntelliJ/Android Studio "Remote JVM Debug" (attach any time; the app does not wait), and app
@@ -976,6 +985,13 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --location)
       [[ "$2" =~ ^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$ ]] || { echo "--location takes LAT,LNG (51.5007,-0.1246)" >&2; exit 2; }
       EXTRA+=("-Dapksim.location=${2/,/ }"); shift 2 ;;
+    --plugin)
+      [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--plugin is for local launches only" >&2; exit 2; }
+      [[ -f "$2" && -r "$2" ]] || { echo "--plugin: cannot read $2" >&2; exit 2; }
+      # A separate property per file keeps spaces and path separators literal. Not on the warm hand-off list.
+      PLUGIN_FILE="$2"; [[ "$PLUGIN_FILE" == /* ]] || PLUGIN_FILE="$PWD/$PLUGIN_FILE"
+      EXTRA+=("-Dapksim.plugin.$PLUGIN_COUNT=$PLUGIN_FILE")
+      PLUGIN_COUNT=$((PLUGIN_COUNT + 1)); APK_AOT_OFF=1; shift 2 ;;
     # Opt-in GMS Fused Location pilot (issue #1011): outside work/apksim.jar, cold-only, never loaded into standbys.
     --experimental-gms-location)
       EXP_JAR="$ROOT/work/experimental/gms-location.jar"
