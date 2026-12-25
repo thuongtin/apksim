@@ -471,6 +471,7 @@ final class DeviceControls {
           // (Under apksim os the shell says what is in front.)
           if (!SystemLink.linked()) {
             hiddenBy = null;
+            keyboard.covered(false);
             FrameStream.hidden(false);
           }
           AgentEvents.note("screen", "resume");

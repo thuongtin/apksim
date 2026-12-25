@@ -19,6 +19,7 @@
   - A page's downloads are not saved.
   - A frame stream (`stream`, `serve`) shows what comes after a page: the app that a redirect goes back to, and with
     `--launcher` the watch's own face.
+  - The software keyboard is not over a page, and is there again when a redirect goes back to the activity that had it.
   - An app whose last activity has ended stays while its page is open, and leaves when that is closed.
   - Under `--no-network` and in a beamed instance the app cannot start the browser's helper.
   - Under `--no-network` a link, a sign-in page and a mail address open nothing, not the Mac's own browser either, and the
