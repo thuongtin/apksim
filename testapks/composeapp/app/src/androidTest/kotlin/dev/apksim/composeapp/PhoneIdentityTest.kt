@@ -5,10 +5,13 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.CellIdentityNr
+import android.telephony.CellInfo
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
+import android.telephony.PhoneStateListener
 import android.telephony.ServiceState
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -308,6 +311,47 @@ class PhoneIdentityTest {
   }
 
   @Test
+  @Suppress("DEPRECATION")
+  fun scopedManagerAndCallbacksUseTheProfile() {
+    assumeTrue("the default SIM profile", args.getString("noSim") != "true")
+    try {
+      ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      val tm = tm
+      val scoped = requireNotNull(tm.createForSubscriptionId(1))
+      assertEquals(1, scoped.subscriptionId)
+      assertEquals(tm.imei, scoped.imei)
+      assertEquals(tm.simSerialNumber, scoped.simSerialNumber)
+      assertEquals(tm.line1Number, scoped.line1Number)
+      assertNull(tm.createForSubscriptionId(99))
+
+      var listenerService: ServiceState? = null
+      var listenerCells: MutableList<CellInfo>? = null
+      val listener = object : PhoneStateListener(context.mainExecutor) {
+        override fun onServiceStateChanged(serviceState: ServiceState?) { listenerService = serviceState }
+        override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) { listenerCells = cellInfo }
+      }
+      tm.listen(listener, PhoneStateListener.LISTEN_SERVICE_STATE or PhoneStateListener.LISTEN_CELL_INFO)
+      assertEquals(requireNotNull(tm.serviceState).state, requireNotNull(listenerService).state)
+      assertEquals(tm.allCellInfo!!.size, requireNotNull(listenerCells).size)
+
+      var callbackService: ServiceState? = null
+      var callbackCells: MutableList<CellInfo>? = null
+      val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener, TelephonyCallback.CellInfoListener {
+        override fun onServiceStateChanged(serviceState: ServiceState) { callbackService = serviceState }
+        override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) { callbackCells = cellInfo }
+      }
+      tm.registerTelephonyCallback(context.mainExecutor, callback)
+      assertEquals(requireNotNull(tm.serviceState).state, requireNotNull(callbackService).state)
+      assertEquals(tm.allCellInfo!!.size, requireNotNull(callbackCells).size)
+      tm.unregisterTelephonyCallback(callback)
+    } finally {
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+    }
+  }
+
+  @Test
   fun explicitValuesGivenAtLaunchAreRead() {
     val expectedImei = args.getString("expectedImei")
     assumeTrue("run with -e expectedImei and --phone imei=...", expectedImei != null)
@@ -353,6 +397,7 @@ class PhoneIdentityTest {
       assertNull(tm.meid)
       assertTrue("no SIM still has a device IMEI: ${tm.imei}", tm.imei.matches(Regex("[0-9]{15}")) && luhnValid(tm.imei))
       assertEquals(ServiceState.STATE_OUT_OF_SERVICE, requireNotNull(tm.serviceState).state)
+      assertNull(tm.createForSubscriptionId(1))
       assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
       assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)
       assertNotNull(tm.signalStrength)

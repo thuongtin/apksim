@@ -38,8 +38,11 @@ operator/name/country pair fields agree on a home network, and SIM fields are ab
 ## Framework shadows
 
 `ShadowSimTelephony.ShadowSimTelephonyManager` answers the profile from `TelephonyManager` getters: identifiers, SIM
-and network operator fields, SIM state, phone type/count, service state, signal strength and cell info. It keeps the
-per-getter permission rules without toggling Robolectric's shared `readPhoneStatePermission` flag:
+and network operator fields, SIM state, phone type/count, service state, signal strength and cell info. It also
+overrides `createForSubscriptionId` (returning a manager for subscription 1) and `initListener` /
+`initTelephonyCallback` so a new listener or callback starts from the profile's service state, cell info and signal
+instead of Robolectric's empty defaults. It keeps the per-getter permission rules without toggling Robolectric's shared
+`readPhoneStatePermission` flag:
 
 - `READ_PHONE_STATE`: `getImei`, `getPrimaryImei`, `getDeviceId`, `getDeviceSoftwareVersion`, `getSubscriberId`,
   `getSimSerialNumber`, `getServiceState`, `getAllCellInfo` and the existing guarded getters.

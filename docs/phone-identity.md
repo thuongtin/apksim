@@ -58,6 +58,9 @@ profile:
 - `getSimState()` is `READY`, `hasIccCard()` is true, `getPhoneType()` matches `phoneType`, `getPhoneCount()` is 1 and
   `isNetworkRoaming()` is false.
 - `getServiceState()` is in service with the same operator names, operator numeric, network types and no roaming.
+- `createForSubscriptionId(1)` returns a `TelephonyManager` for the simulated subscription (and null for an invalid
+  subscription or no SIM). `listen()` and `registerTelephonyCallback()` receive the profile's service state, one-cell
+  cell list and signal strength on registration.
 - `getAllCellInfo()` returns one registered serving cell for the profile's network type (LTE or NR), with the profile's
   MCC/MNC and operator name and a signal strength. `getSignalStrength()` carries the same cell signal strength, dBm and
   level.

@@ -9,10 +9,13 @@ import android.telecom.TelecomManager;
 import android.telephony.CarrierConfigManager;
 import android.telephony.CellInfo;
 import android.telephony.CellLocation;
+import android.telephony.PhoneStateListener;
 import android.telephony.ServiceState;
 import android.telephony.SignalStrength;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyCallback;
+import android.telephony.TelephonyDisplayInfo;
 import android.telephony.TelephonyManager;
 import android.telephony.UiccCardInfo;
 import android.telephony.emergency.EmergencyNumber;
@@ -20,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowCarrierConfigManager;
@@ -53,6 +57,56 @@ public final class ShadowSimTelephony {
 
     private static boolean validSlot(int slot) {
       return slot == 0;
+    }
+
+    @Implementation
+    @Override
+    protected TelephonyManager createForSubscriptionId(int subId) {
+      return phone().sim && validSub(subId) ? new TelephonyManager(RuntimeEnvironment.getApplication(), subId) : null;
+    }
+
+    @Implementation
+    @Override
+    protected void initListener(PhoneStateListener listener, int events) {
+      PhoneProfile p = phone();
+      if ((events & PhoneStateListener.LISTEN_CALL_STATE) != 0) {
+        listener.onCallStateChanged(ReflectionHelpers.getField(this, "callState"),
+            ReflectionHelpers.getField(this, "incomingPhoneNumber"));
+      }
+      if ((events & PhoneStateListener.LISTEN_CELL_INFO) != 0) listener.onCellInfoChanged(PhoneTelephony.cells(p));
+      if ((events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) listener.onCellLocationChanged(null);
+      if ((events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
+        SignalStrength strength = PhoneTelephony.signal(p);
+        if (strength != null) listener.onSignalStrengthsChanged(strength);
+      }
+      Object display = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
+      if (display instanceof TelephonyDisplayInfo info
+          && (events & PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED) != 0) {
+        listener.onDisplayInfoChanged(info);
+      }
+      if ((events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) listener.onServiceStateChanged(PhoneTelephony.serviceState(p));
+    }
+
+    @Implementation
+    @Override
+    protected void initTelephonyCallback(Object callback) {
+      PhoneProfile p = phone();
+      if (callback instanceof TelephonyCallback.CallStateListener c) {
+        c.onCallStateChanged(ReflectionHelpers.getField(this, "callState"));
+      }
+      if (callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(PhoneTelephony.cells(p));
+      if (callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
+      if (callback instanceof TelephonyCallback.SignalStrengthsListener c) {
+        SignalStrength strength = PhoneTelephony.signal(p);
+        if (strength != null) c.onSignalStrengthsChanged(strength);
+      }
+      Object display = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
+      if (display instanceof TelephonyDisplayInfo info && callback instanceof TelephonyCallback.DisplayInfoListener c) {
+        c.onDisplayInfoChanged(info);
+      }
+      if (callback instanceof TelephonyCallback.ServiceStateListener c) {
+        c.onServiceStateChanged(PhoneTelephony.serviceState(p));
+      }
     }
 
     @Implementation
