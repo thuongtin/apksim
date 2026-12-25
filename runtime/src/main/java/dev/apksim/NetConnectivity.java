@@ -9,7 +9,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.net.ConnectivityManager;
 import android.net.wifi.WifiInfo;
-import android.telephony.TelephonyManager;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,8 +35,6 @@ final class NetConnectivity {
   private static boolean listening;
   /** The networks as installed (the host's, or Robolectric's before HostNetworks), once something hid some; else null. */
   private static List<Saved> host;
-  /** Mobile data has been on since the last setup: TelephonyManager is ours to keep in step. */
-  private static boolean cellularShown;
   /** Capabilities with the signal and bandwidth of now, by the installed ones: the same object while those stay, so
    *  a publish for another reason tells no callback of a change. */
   private static final java.util.Map<NetworkCapabilities, NetworkCapabilities> signalled = new java.util.IdentityHashMap<>();
@@ -66,7 +63,6 @@ final class NetConnectivity {
       });
     }
     host = null;  // the state Robolectric reset to after the last test
-    cellularShown = false;
     signalled.clear();
     Radios.reset();  // may go offline: that publishes (Net's listener)
     if (dev.apksim.net.Net.offline() || Radios.custom()) publish();
@@ -137,7 +133,6 @@ final class NetConnectivity {
     ShadowSimConnectivityManager.rematch();
     Application app = RuntimeEnvironment.application;
     if (app == null || !announce) return;  // before the Application: there is no one to tell yet
-    telephony(app, Radios.cellular && !dev.apksim.net.Net.offline());
     DeviceSettings.radios(app);  // wifi_on, mobile_data, airplane_mode_on
     SystemBroadcasts.network(app);  // CONNECTIVITY_ACTION and Wi-Fi's NETWORK_STATE_CHANGED, sticky as on a device
   }
@@ -228,17 +223,6 @@ final class NetConnectivity {
     return new Saved(n, info, caps, link, false);
   }
 
-  /** TelephonyManager's data connection, as a phone's while mobile data is (not) up. */
-  private static void telephony(Application app, boolean connected) {
-    // Only once mobile data has been on in this test or launch: offline and back otherwise leaves Robolectric's own state.
-    if (Radios.cellular) cellularShown = true;
-    if (!cellularShown) return;
-    TelephonyManager tm = app.getSystemService(TelephonyManager.class);
-    if (tm == null) return;
-    var t = org.robolectric.Shadows.shadowOf(tm);
-    t.setDataEnabled(Radios.cellular);
-    t.setDataState(connected ? TelephonyManager.DATA_CONNECTED : TelephonyManager.DATA_DISCONNECTED);
-  }
 
   /**
    * For SystemSourcesTest only (it calls this by reflection): the device moves its default network from Wi-Fi to

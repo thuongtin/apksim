@@ -693,8 +693,16 @@ public final class ShadowSimTelephony {
     }
 
     @Implementation
+    @Override
     protected boolean isDataEnabled() {
-      return ReflectionHelpers.getField(this, "dataEnabled");
+      return Radios.cellular;
+    }
+
+    @Implementation
+    @Override
+    protected int getDataState() {
+      return Radios.cellular && !PhoneTelephony.offline()
+          ? TelephonyManager.DATA_CONNECTED : TelephonyManager.DATA_DISCONNECTED;
     }
 
     @Implementation

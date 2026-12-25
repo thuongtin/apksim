@@ -397,6 +397,17 @@ class PhoneIdentityTest {
       assertNull(sm.getPhoneNumber(0))
       assertFalse(sm.isActiveSubscriptionId(0))
       assertEquals(SubscriptionManager.INVALID_SIM_SLOT_INDEX, SubscriptionManager.getSlotIndex(0))
+      if (Build.FINGERPRINT == "robolectric") {
+        shell("apksim network cellular on")
+        try {
+          assertTrue("default manager sees mobile data on", tm.isDataEnabled)
+          assertEquals(TelephonyManager.DATA_CONNECTED, tm.dataState)
+          assertEquals("scoped manager shares mobile data enabled", tm.isDataEnabled, scoped.isDataEnabled)
+          assertEquals("scoped manager shares mobile data state", tm.dataState, scoped.dataState)
+        } finally {
+          shell("apksim network cellular off")
+        }
+      }
 
       var listenerService: ServiceState? = null
       var listenerCells: MutableList<CellInfo>? = null
