@@ -98,17 +98,18 @@ class DeviceNetTest {
     assertEquals(link.linkAddresses.first { it.address == own }.prefixLength, ni.interfaceAddresses.first { it.address == own }.networkPrefixLength.toInt())
   }
 
-  /** The router and name server are on the made-up subnet, and WifiManager says the same ones. */
+  /** The router is on the made-up subnet, the name server the carrier's, and WifiManager says the same ones. */
   @Test fun theRouterIsOfTheAppsNetwork() {
     onAMac()
     val own = own().address
     val link = cm.getLinkProperties(cm.activeNetwork)!!
     val router = InetAddress.getByAddress(byteArrayOf(own[0], own[1], own[2], 1))
     assertEquals(listOf(router), link.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway }.filterIsInstance<Inet4Address>())
-    assertEquals(listOf(router), link.dnsServers)
+    val dns = link.dnsServers.single()
+    assertEquals("$dns", 10, dns.address[0].toInt())
     val dhcp = (instrumentation.targetContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).dhcpInfo
     fun address(bits: Int) = InetAddress.getByAddress(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(bits).array())
-    assertEquals(listOf(own(), router, router, router), listOf(dhcp.ipAddress, dhcp.gateway, dhcp.dns1, dhcp.serverAddress).map(::address))
+    assertEquals(listOf(own(), router, dns, router), listOf(dhcp.ipAddress, dhcp.gateway, dhcp.dns1, dhcp.serverAddress).map(::address))
   }
 
   /** A made-up access point of the data slot's, for an app that may know where the device is, and nothing for one that may not. */

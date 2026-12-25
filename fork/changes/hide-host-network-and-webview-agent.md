@@ -14,6 +14,7 @@
   - Its sockets work with those addresses, in Java and native code: bound, connected and sent to, they use the Mac's
     interface behind them, and are reported at the virtual address. So do sockets of a platform `SocketFactory` and URLs; a factory of the app's own is handed the
     virtual address. A question to the virtual name server is answered by the Mac's, a resolver on loopback or an IPv6 one too, and the answer comes from the virtual one.
+    Wi-Fi and mobile data name the same virtual server: two could not be told apart in an answer.
     Real addresses of the LAN stay reachable: the made-up subnet is one the Mac is not on.
   - A packet the app sent or received holds the virtual address, not the Mac's, and can be sent again. A `DatagramSocket`
     subclass of the app's that inherits `send` reaches the same addresses. A link-local address works

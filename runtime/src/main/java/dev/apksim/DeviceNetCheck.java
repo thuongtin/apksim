@@ -27,6 +27,7 @@ final class DeviceNetCheck {
     check("a question goes to the resolver on loopback", answers, DeviceNet.toHost(asked));
     check("its answer is the virtual server's", asked, DeviceNet.peer(answers));
     check("so is a packet's", dns, DeviceNet.getAddress(new DatagramPacket(new byte[1], 1, loopback, 53)));
+    answersComeBack(loopback);
     check("another port of loopback is loopback", loopback, DeviceNet.peer(loopback, 5353));
     DatagramPacket question = new DatagramPacket(new byte[1], 1, dns, 53);
     for (int i = 0; i < 2; i++) check("a packet's question, asked again", loopback, DeviceNet.toHost(question).getAddress());
@@ -41,9 +42,8 @@ final class DeviceNetCheck {
     for (VirtualNetwork.Kind kind : new VirtualNetwork.Kind[] {VirtualNetwork.Kind.WIFI, VirtualNetwork.Kind.CELLULAR}) {
       InetAddress server = VirtualNetwork.table.of(kind).dns();
       check(kind + ": an IPv6 resolver's stand-in is IPv6", true, server instanceof Inet6Address && !server.equals(six));
-      check(kind + ": and a question to it goes there", six, DeviceNet.toHost(server, 53));
     }
-    check("its answer is the stand-in's", VirtualNetwork.primary().dns(), DeviceNet.peer(six, 53));
+    answersComeBack(six);
 
     VirtualNetwork.table = VirtualNetwork.read(true, loopback);
     VirtualNetwork.Link wifi = VirtualNetwork.table.of(VirtualNetwork.Kind.WIFI);
@@ -62,6 +62,21 @@ final class DeviceNetCheck {
     }
     if (failures > 0) System.exit(1);
     System.out.println("device network check: ok");
+  }
+
+  /** Whichever network's name server the app asks, and whichever network is the default one, that server answers. */
+  private static void answersComeBack(InetAddress resolver) {
+    for (boolean wifi : new boolean[] {false, true}) {
+      Radios.wifi = wifi;
+      Radios.cellular = true;
+      for (VirtualNetwork.Kind kind : new VirtualNetwork.Kind[] {VirtualNetwork.Kind.WIFI, VirtualNetwork.Kind.CELLULAR}) {
+        InetAddress server = VirtualNetwork.table.of(kind).dns();
+        String with = kind + "'s name server, Wi-Fi " + wifi + ", " + resolver + ": ";
+        check(with + "asked", resolver, DeviceNet.toHost(server, 53));
+        check(with + "answers", server, DeviceNet.peer(resolver, 53));
+      }
+    }
+    Radios.cellular = false;
   }
 
   private static void check(String what, Object want, Object got) {

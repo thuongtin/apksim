@@ -161,6 +161,12 @@ public final class VirtualNetwork {
     List<Link> links = new ArrayList<>();
     links.add(loopback(loopback));
 
+    // A carrier gives its phone two addresses of a /30: its own and the router's, which is its name server. Wi-Fi's is the
+    // same one, as when the carrier is at home too: an answer of the host's then has one server it can be from.
+    int cell = 10 << 24 | (carrier[0] & 255) << 16 | (carrier[1] & 255) << 8 | carrier[2] & 252;
+    Inet4Address carriers = ipv4(cell | 1);
+    InetAddress dns = nameServer(carriers, hostDns, carrier);
+
     int subnet = subnet(lan, host);
     Inet4Address router = ipv4(subnet | 1);
     Inet4Address address = ipv4(subnet | 20 + (lan[4] & 255) % 200);
@@ -176,13 +182,9 @@ public final class VirtualNetwork {
       System.arraycopy(v6, 13, ula, 8, 8);
     }
     links.add(asIs && direct != null ? asIs(Kind.WIFI, direct, hostDns)
-        : link(Kind.WIFI, "wlan0", direct, index(direct, 0), address, 24, ll, ula, router, nameServer(router, hostDns, v6, 8)));
-
-    // A carrier gives its phone two addresses of a /30: its own and the router's.
-    int cell = 10 << 24 | (carrier[0] & 255) << 16 | (carrier[1] & 255) << 8 | carrier[2] & 252;
-    Inet4Address carriers = ipv4(cell | 1);
+        : link(Kind.WIFI, "wlan0", direct, index(direct, 0), address, 24, ll, ula, router, dns));
     links.add(asIs && direct != null ? asIs(Kind.CELLULAR, direct, hostDns)
-        : link(Kind.CELLULAR, "rmnet_data0", direct, index(direct, 1), ipv4(cell | 2), 30, null, null, carriers, nameServer(carriers, hostDns, carrier, 3)));
+        : link(Kind.CELLULAR, "rmnet_data0", direct, index(direct, 1), ipv4(cell | 2), 30, null, null, carriers, dns));
 
     for (int i = 0; i < tunnels.size(); i++) {
       byte[] vpn = digest("vpn" + i);
@@ -202,14 +204,14 @@ public final class VirtualNetwork {
   }
 
   /**
-   * The router, as at home; for a host with an IPv6 name server alone, an IPv6 address too, in the fd00::/8 network of
-   * the five bytes at `at`: the app's socket is of the address's family, and cannot send to one of the other.
+   * The router; for a host with an IPv6 name server alone, an IPv6 address too, in the fd00::/8 network of
+   * five of the seed's bytes: the app's socket is of the address's family, and cannot send to one of the other.
    */
-  private static InetAddress nameServer(Inet4Address router, InetAddress hostDns, byte[] seed, int at) throws UnknownHostException {
+  private static InetAddress nameServer(Inet4Address router, InetAddress hostDns, byte[] seed) throws UnknownHostException {
     if (!(hostDns instanceof Inet6Address)) return router;
     byte[] server = new byte[16];
     server[0] = (byte) 0xfd;
-    System.arraycopy(seed, at, server, 1, 5);
+    System.arraycopy(seed, 3, server, 1, 5);
     server[15] = 1;
     return InetAddress.getByAddress(server);
   }

@@ -147,7 +147,7 @@ its certificate). Any option turns it on; without one, the hooks cost one static
   `getTypeName()`, `getSubtypeName()` and `getExtraInfo()` were null and `typeName.equals("WIFI")` threw. The first is
   made before Application.onCreate (the sticky broadcasts): three reflected field writes, no ConnectivityManager class.
 - LinkProperties and bandwidth (`HostNetworks`): the Wi-Fi network has a default route, one DNS server and a DHCP server,
-  all three the virtual router ("The virtual network" below). On Linux the router is taken as the container's subnet's first address, which can be
+  the virtual router and the carrier's name server ("The virtual network" below). On Linux the router is taken as the container's subnet's first address, which can be
   wrong, and the DNS server is the first in `/etc/resolv.conf` (IPv4 if it has one), as an app with a resolver of its own
   sends it packets and a guess need not answer (a Docker bridge's gateway does not); without one there is none. A
   tunnel (VPN) gets its on-link routes alone. The estimates are 30/12 Mbps on Wi-Fi and 30/15 on LTE, or what `network 3g`,
@@ -285,7 +285,7 @@ The app is on a phone's network, not on the Mac's. Before, `LinkProperties`, `Wi
 `VirtualNetwork` makes the interfaces from the data slot's seed (`PhoneProfile.seed()`), so a slot keeps them and two
 slots differ: `lo`; `wlan0` with an address of a 192.168.x.0/24 that no interface of the Mac is on (`subnet`: a real machine
 of the LAN stays reachable, so the address changes when the Mac joins that very network), its router .1, which is also
-the DHCP and DNS server, a random link-local IPv6 address, and one of fd00::/8 when the Mac has a global one;
+the DHCP server, a random link-local IPv6 address, and one of fd00::/8 when the Mac has a global one;
 `rmnet_data0` with a /30 of 10.0.0.0/8 while mobile data is on; `tunN` for each VPN of the Mac (issue 347). The access
 point has a made-up name and a locally administered BSSID. Nothing is there with nothing behind it: `Link.host` is the
 Mac's interface that carries the traffic, and without one there is no Wi-Fi.
@@ -310,9 +310,11 @@ Three places tell the app, and must agree, since libwebrtc drops an interface th
   thread may be reading it.
 
 A question to the virtual DNS server goes to the Mac's first name server (`/etc/resolv.conf`), and its answer comes back from the virtual
-one, also when the Mac's is a resolver of its own on 127.0.0.1. The virtual one is the router, or an fd00::/8 address when the
-Mac has IPv6 name servers only, since a socket sends to its own family. A question of a
-beamed app's goes nowhere, as the visitor's resolver is not a web site's to know. An app that asks the Mac's name server by its real address sees that address answer.
+one, also when the Mac's is a resolver of its own on 127.0.0.1. The virtual one is mobile data's router, or an fd00::/8 address when the
+Mac has IPv6 name servers only, since a socket sends to its own family. Wi-Fi and mobile data name the same one, as when a
+home's internet is the carrier's: with one each, nothing in an answer of the Mac's says which of them the app had asked. A question of a
+beamed app's goes nowhere, as the visitor's resolver is not a web site's to know. An app that asks the Mac's name server by its real address sees that address answer,
+and from then on the virtual one's answers come from it too.
 No reverse lookup of the app's own address or the Mac's is made (`DeviceNet.own`, `ifaces_own`): it would tell the Mac's name.
 MAC addresses are null, or 02:00:00:00:00:00 for a target below 30, as on a device.
 
