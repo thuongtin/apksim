@@ -26,4 +26,18 @@ APKSIM_NO_DEFAULTS=1 bash "$T/load.sh" a.apk | grep -qx "a.apk|" || fail "APKSIM
 $C "$T/c" set fast --plugin service.jar 2>/dev/null && fail "--plugin saved"
 echo "--plugin service.jar" >> "$T/c/defaults.conf"
 run a.apk 2>/dev/null && fail "plugin from defaults"
+# The launcher itself: a plugin's property is refused wherever it is not --plugin on the command line. The APK does not exist.
+no_plugin() {
+  local out
+  out="$("$@" "$T/none.apk" 2>&1)" && fail "a plugin was accepted: $*"
+  [[ "$out" == *"cannot select a plugin"* ]] || fail "not refused as a plugin: $*: $out"
+}
+P=-Dapksim.plugin.0=/x.jar
+no_plugin ./apksim --no-defaults --jvm "$P"
+for V in JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS; do
+  no_plugin env "$V=-Xmx1g $P" ./apksim --no-defaults
+  no_plugin env "$V=$P" ./apksim --standby "$T/sock"
+done
+echo "--jvm $P" > "$T/c/defaults.conf"
+no_plugin ./apksim --headless
 echo "launch-config: ok"
