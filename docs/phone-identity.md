@@ -60,7 +60,8 @@ profile:
 - `getServiceState()` is in service with the same operator names, operator numeric, network types and no roaming.
 - `createForSubscriptionId(1)` returns a `TelephonyManager` for the simulated subscription (and null for an invalid
   subscription or no SIM). `listen()` and `registerTelephonyCallback()` receive the profile's service state, one-cell
-  cell list and signal strength on registration; `requestCellInfoUpdate()` delivers the same one-cell list.
+  cell list and signal strength on registration; `requestCellInfoUpdate()` delivers the same one-cell list. Cell
+  info callbacks and `requestCellInfoUpdate()` also need `ACCESS_FINE_LOCATION`, per Android's cell callback contract.
 - `getAllCellInfo()` returns one registered serving cell for the profile's network type (LTE or NR), with the profile's
   MCC/MNC and operator name and a signal strength. `getSignalStrength()` carries the same cell signal strength, dBm and
   level.
@@ -68,7 +69,8 @@ profile:
   carrier and display name, MCC/MNC, ISO country and no data roaming. The list is empty without `READ_PHONE_STATE`;
   with it, the subscription still clears its number unless the app has `READ_PHONE_NUMBERS` (or `READ_SMS`, or
   `READ_PHONE_STATE` below target 30), like `getLine1Number()`. Default subscription ids (data, voice, SMS and
-  active data) are 1, `getSlotIndex(1)` is 0 and `getPhoneId(1)` is 0. `getAccessibleSubscriptionInfoList()` is empty,
+  active data) are 1, `getSlotIndex(1)` is 0 and `getPhoneId(1)` is 0, and `isActiveSubscriptionId(1)` (and the
+  deprecated `isActiveSubId(1)`) is true with `READ_PHONE_STATE`. `getAccessibleSubscriptionInfoList()` is empty,
   as an ordinary app has no carrier privileges.
 - The sticky `android.intent.action.SIM_STATE_CHANGED` broadcast says `READY` with slot 0 and subscription index 1,
   and carries no ICCID. `adb shell getprop` and app reads of system properties show matching `gsm.sim.state`,

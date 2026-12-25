@@ -226,6 +226,7 @@ class PhoneIdentityTest {
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_BASIC_PHONE_STATE)
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
       val sm = context.getSystemService(SubscriptionManager::class.java)
       assertTrue("the subscription list is empty without READ_PHONE_STATE", sm.activeSubscriptionInfoList.isNullOrEmpty())
@@ -245,8 +246,23 @@ class PhoneIdentityTest {
         { tm.voiceNetworkType },
         { tm.networkType },
         { context.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoCount },
+        { context.getSystemService(SubscriptionManager::class.java).isActiveSubscriptionId(1) },
       )
       for (call in calls) assertThrows(SecurityException::class.java, call)
+      val deniedListener = object : PhoneStateListener(context.mainExecutor) {}
+      assertThrows(SecurityException::class.java) {
+        tm.listen(deniedListener, PhoneStateListener.LISTEN_CELL_INFO)
+      }
+      val deniedCallback = object : TelephonyCallback(), TelephonyCallback.CellInfoListener {
+        override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) {}
+      }
+      assertThrows(SecurityException::class.java) {
+        tm.registerTelephonyCallback(Executor { it.run() }, deniedCallback)
+      }
+      val deniedUpdate = object : TelephonyManager.CellInfoCallback() {
+        override fun onCellInfo(cellInfo: MutableList<CellInfo>) {}
+      }
+      assertThrows(SecurityException::class.java) { tm.requestCellInfoUpdate(Executor { it.run() }, deniedUpdate) }
 
       // Those a device answers without a permission still do, including getMeid (API 37 emulator behavior).
       assertNull(tm.meid)
@@ -263,8 +279,9 @@ class PhoneIdentityTest {
       assertFalse(tm.isNetworkRoaming)
       assertTrue(tm.hasIccCard())
 
-      // READ_PHONE_STATE opens identity, cell, service and the subscription, whose number still waits for
-      // READ_PHONE_NUMBERS (READ_SMS or target < 30 READ_PHONE_STATE), as getLine1Number does.
+      // READ_PHONE_STATE opens identity, service and the subscription, whose number still waits for
+      // READ_PHONE_NUMBERS (READ_SMS or target < 30 READ_PHONE_STATE), as getLine1Number does. Cell callbacks and
+      // requestCellInfoUpdate still wait for ACCESS_FINE_LOCATION (Android's cell callback contract).
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
       assertNotNull(tm.imei)
       assertNotNull(tm.deviceId)
@@ -288,6 +305,18 @@ class PhoneIdentityTest {
       assertTrue("number is redacted without READ_PHONE_NUMBERS", one.number.isNullOrEmpty())
       assertThrows(SecurityException::class.java) { tm.line1Number }
       assertThrows(SecurityException::class.java) { sm.getPhoneNumber(1) }
+      assertTrue(sm.isActiveSubscriptionId(1))
+      assertFalse(sm.isActiveSubscriptionId(99))
+      assertThrows(SecurityException::class.java) {
+        tm.listen(deniedListener, PhoneStateListener.LISTEN_CELL_INFO)
+      }
+      ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
+      tm.listen(deniedListener, PhoneStateListener.LISTEN_CELL_INFO)
+      val grantedCallback = object : TelephonyCallback(), TelephonyCallback.CellInfoListener {
+        override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) {}
+      }
+      tm.registerTelephonyCallback(Executor { it.run() }, grantedCallback)
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
 
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
       assertNotNull(tm.line1Number)
@@ -305,6 +334,7 @@ class PhoneIdentityTest {
       assertThrows(SecurityException::class.java) { tm.serviceState }
       assertThrows(SecurityException::class.java) { tm.line1Number }
     } finally {
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
       ensureRevoked(Manifest.permission.READ_BASIC_PHONE_STATE)
@@ -318,7 +348,11 @@ class PhoneIdentityTest {
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
+      val sm = context.getSystemService(SubscriptionManager::class.java)
+      assertTrue(sm.isActiveSubscriptionId(1))
+      assertFalse(sm.isActiveSubscriptionId(99))
       val scoped = requireNotNull(tm.createForSubscriptionId(1))
       assertEquals(1, scoped.subscriptionId)
       assertEquals(tm.imei, scoped.imei)
@@ -357,6 +391,7 @@ class PhoneIdentityTest {
       assertNull(updateError)
       assertEquals(tm.allCellInfo!!.size, requireNotNull(updatedCells).size)
     } finally {
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
@@ -415,6 +450,7 @@ class PhoneIdentityTest {
       assertTrue(tm.allCellInfo!!.isEmpty())
       val sm = context.getSystemService(SubscriptionManager::class.java)
       assertTrue(sm.activeSubscriptionInfoList.isNullOrEmpty())
+      assertFalse(sm.isActiveSubscriptionId(1))
       assertEquals(SubscriptionManager.INVALID_SUBSCRIPTION_ID, SubscriptionManager.getDefaultSubscriptionId())
       val sticky = context.registerReceiver(null, IntentFilter("android.intent.action.SIM_STATE_CHANGED"))
       assertNotNull(sticky)

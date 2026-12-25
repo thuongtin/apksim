@@ -47,6 +47,9 @@ profile's service state, cell info and signal instead of Robolectric's empty def
 - `READ_PHONE_STATE`: `getImei`, `getPrimaryImei`, `getDeviceId`, `getDeviceSoftwareVersion`, `getSubscriberId`,
   `getSimSerialNumber`, `getServiceState`, `getAllCellInfo` and the existing guarded getters.
 - `getLine1Number` remains `PermissionGuards.needLine1Number()`.
+- Cell info callbacks (`LISTEN_CELL_INFO`, `TelephonyCallback.CellInfoListener`) and `requestCellInfoUpdate` also
+  require `ACCESS_FINE_LOCATION`, as Android's cell callback contract does.
+- `isActiveSubscriptionId`/`isActiveSubId` require `READ_PHONE_STATE` and recognize subscription 1 for a SIM profile.
 - Network type getters use `PermissionGuards.needBasicPhoneState()` with the existing target 29/28 rules.
 - `getMeid` has no permission check, as on the API 37 emulator probe.
 

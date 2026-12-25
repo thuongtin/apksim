@@ -58,6 +58,11 @@ public final class ShadowSimTelephony {
       return slot == 0;
     }
 
+    private static void needCellInfoAccess() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PermissionGuards.need(Manifest.permission.ACCESS_FINE_LOCATION);
+    }
+
     @Implementation
     @Override
     protected TelephonyManager createForSubscriptionId(int subId) {
@@ -71,11 +76,18 @@ public final class ShadowSimTelephony {
     protected void initListener(PhoneStateListener listener, int events) {
       PhoneProfile p = phone();
       if ((events & PhoneStateListener.LISTEN_CALL_STATE) != 0) {
+        PermissionGuards.needCallState();
         listener.onCallStateChanged(ReflectionHelpers.getField(this, "callState"),
             ReflectionHelpers.getField(this, "incomingPhoneNumber"));
       }
-      if ((events & PhoneStateListener.LISTEN_CELL_INFO) != 0) listener.onCellInfoChanged(PhoneTelephony.cells(p));
-      if ((events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) listener.onCellLocationChanged(null);
+      if ((events & PhoneStateListener.LISTEN_CELL_INFO) != 0) {
+        needCellInfoAccess();
+        listener.onCellInfoChanged(PhoneTelephony.cells(p));
+      }
+      if ((events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) {
+        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+        listener.onCellLocationChanged(null);
+      }
       if ((events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
         SignalStrength strength = PhoneTelephony.signal(p);
         if (strength != null) listener.onSignalStrengthsChanged(strength);
@@ -85,7 +97,10 @@ public final class ShadowSimTelephony {
           && (events & PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED) != 0) {
         listener.onDisplayInfoChanged(info);
       }
-      if ((events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) listener.onServiceStateChanged(PhoneTelephony.serviceState(p));
+      if ((events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) {
+        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+        listener.onServiceStateChanged(PhoneTelephony.serviceState(p));
+      }
     }
 
     @Implementation
@@ -93,10 +108,17 @@ public final class ShadowSimTelephony {
     protected void initTelephonyCallback(Object callback) {
       PhoneProfile p = phone();
       if (callback instanceof TelephonyCallback.CallStateListener c) {
+        PermissionGuards.needCallState();
         c.onCallStateChanged(ReflectionHelpers.getField(this, "callState"));
       }
-      if (callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(PhoneTelephony.cells(p));
-      if (callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
+      if (callback instanceof TelephonyCallback.CellInfoListener c) {
+        needCellInfoAccess();
+        c.onCellInfoChanged(PhoneTelephony.cells(p));
+      }
+      if (callback instanceof TelephonyCallback.CellLocationListener c) {
+        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+        c.onCellLocationChanged(null);
+      }
       if (callback instanceof TelephonyCallback.SignalStrengthsListener c) {
         SignalStrength strength = PhoneTelephony.signal(p);
         if (strength != null) c.onSignalStrengthsChanged(strength);
@@ -106,6 +128,7 @@ public final class ShadowSimTelephony {
         c.onDisplayInfoChanged(info);
       }
       if (callback instanceof TelephonyCallback.ServiceStateListener c) {
+        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
         c.onServiceStateChanged(PhoneTelephony.serviceState(p));
       }
     }
@@ -580,7 +603,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected void requestCellInfoUpdate(java.util.concurrent.Executor executor, Object callback) {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      needCellInfoAccess();
       if (!(callback instanceof TelephonyManager.CellInfoCallback c)) return;
       List<CellInfo> cells = PhoneTelephony.cells(phone());
       executor.execute(() -> c.onCellInfo(cells));
@@ -762,6 +785,17 @@ public final class ShadowSimTelephony {
     @Override
     protected int[] getActiveSubscriptionIdList() {
       return PhoneProfile.current().sim ? new int[] {1} : new int[0];
+    }
+
+    @Implementation
+    protected boolean isActiveSubId(int subId) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return PhoneProfile.current().sim && subId == 1;
+    }
+
+    @Implementation
+    protected boolean isActiveSubscriptionId(int subId) {
+      return isActiveSubId(subId);
     }
 
     @Implementation
