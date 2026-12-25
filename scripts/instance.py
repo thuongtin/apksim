@@ -798,7 +798,7 @@ def bring_apk(d, m):
         return m
 
 
-def take_apk(d, m, apk, changes=None):
+def take_apk(d, m, apk, changes=None, phone=None):
     """Has an instance run from its own copy of `apk`; its data stays. Called with its run.lock held: an open instance
     goes on reading the copy it was opened with, which nothing would keep from being deleted then."""
     old = m["app"]["apk"]
@@ -810,7 +810,7 @@ def take_apk(d, m, apk, changes=None):
                 app["file"] = file_name(apk)
             if "kind" in m and apk == old:
                 android_emulator.same_apk(d, old, app["apk"])
-            edit(m["id"], {**(changes or {}), "app": app})
+            edit(m["id"], {**(changes or {}), "app": app}, phone)
         except BaseException:
             kept_apks.undo(root(), had)
             raise
@@ -819,7 +819,7 @@ def take_apk(d, m, apk, changes=None):
     return load(m["id"])
 
 
-def replace_apk(iid, apk, changes):
+def replace_apk(iid, apk, changes, phone=None):
     """`set --apk`: another version of the app, or its file when that was lost."""
     d, apk = folder(iid), os.path.abspath(apk)
     if not os.path.exists(apk):
@@ -829,13 +829,15 @@ def replace_apk(iid, apk, changes):
     try:
         sign = copy_lock(d)
         m = load(iid)
+        if phone is not None:
+            changed_phone(iid, m, phone)
         labels({**m, **changes})
         if "kind" not in m and slot_holder(slot_folder(m)):  # the app outlived its launcher, and still reads the copy
             raise Refused(f"{iid} is open: stop it first", "open")
         package = inspect(apk, package_only)["package"]
         if package != m["app"]["package"]:
             raise Refused(f"{iid}: that APK is another app: {package}, not {m['app']['package']}", "other-app")
-        take_apk(d, m, apk, changes)
+        take_apk(d, m, apk, changes, phone)
     finally:
         os.close(lock)
         if sign is not None:
@@ -911,12 +913,14 @@ def megabytes(size):
     return f"{size / 1e6:.1f} MB"
 
 
-def edit(iid, changes):
+def edit(iid, changes, phone=None):
     d = folder(iid)
     fd = os.open(d, os.O_RDONLY)  # one writer at a time: a lock on the folder itself
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         m = load(iid)
+        if phone is not None:
+            changes = {**changes, "phone": changed_phone(iid, m, phone)}
         m.update(changes)
         save(d, labels(m))
     finally:
@@ -1342,9 +1346,9 @@ def phone_spec(a):
     return out
 
 
-def change_phone(iid, spec):
-    """The profile `set --phone`/`--no-sim` gives an instance, keeping what it did not name."""
-    m = load(iid)
+def changed_phone(iid, m, spec):
+    """The profile `set --phone`/`--no-sim` gives an instance from its loaded metadata, keeping what it did not name.
+    Called with the instance folder lock held so concurrent edits merge against the latest saved profile."""
     if "kind" in m:
         raise Refused(f"{iid}: an Android emulator instance has no simulated phone profile")
     old = m.get("phone") or phone_profile.generate(iid)
@@ -1482,12 +1486,10 @@ def main(argv):
             changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note, adb=a.adb and a.adb == "on",
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}
             phone = phone_spec(a)
-            if phone is not None:
-                changes["phone"] = change_phone(a.id, phone)
             if a.apk is None:
-                edit(a.id, changes)
+                edit(a.id, changes, phone)
             else:
-                replace_apk(a.id, a.apk, changes)
+                replace_apk(a.id, a.apk, changes, phone)
             print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
             return 0
         if a.cmd == "list":

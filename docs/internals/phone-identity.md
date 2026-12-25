@@ -19,8 +19,8 @@ from the profile.
 - `DeviceIdentity.properties()` adds the profile's `gsm.*` properties and `persist.radio.multisim.config=none` last, so
   Java `SystemProperties`, native `ElfLoader` and `AdbShell.props()` (`getprop`) agree. Empty values remove a property
   for `--no-sim`.
-- `SystemBroadcasts` sends the sticky `SIM_STATE_CHANGED` as `READY` with phone name and ICCID when a SIM is present, or
-  `ABSENT` when it is not.
+- `SystemBroadcasts` sends the sticky `SIM_STATE_CHANGED` as `READY` with phone name, slot and subscription index when
+  a SIM is present, or `ABSENT` when it is not; it carries no ICCID, as the Android broadcast does not.
 
 ## Validation and generation
 

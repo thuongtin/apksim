@@ -5,6 +5,7 @@ a profile generated here for an instance id is the same one the runtime derives 
 instance has no saved phone field. A profile is fictional and deterministic; see docs/phone-identity.md.
 """
 import hashlib
+import re
 
 KEYS = ("sim", "imei", "imeiSv", "meid", "phoneType", "iccid", "imsi", "simOperator", "simOperatorName",
         "simCountryIso", "networkOperator", "networkOperatorName", "networkCountryIso", "phoneNumber", "networkType")
@@ -32,6 +33,10 @@ MCC_ISO = {
     "621": "ng", "639": "ke", "640": "tz", "655": "za",
 }
 
+
+
+def _ascii_digits(value):
+    return bool(value) and all("0" <= c <= "9" for c in value)
 
 class Invalid(ValueError):
     pass
@@ -152,7 +157,7 @@ def _parse_sim(value):
 
 
 def _validate_operator(name, op):
-    if not isinstance(op, str) or not (5 <= len(op) <= 6) or not op.isdigit():
+    if not isinstance(op, str) or not (5 <= len(op) <= 6) or not _ascii_digits(op):
         raise Invalid(f"{name} must be an MCC and MNC of 5 or 6 digits (MCC 3 digits, MNC 2 or 3)")
     mcc = int(op[:3])
     if not 200 <= mcc <= 799:
@@ -160,15 +165,14 @@ def _validate_operator(name, op):
 
 
 def _validate_imei(imei):
-    if not isinstance(imei, str) or len(imei) != 15 or not imei.isdigit():
+    if not isinstance(imei, str) or len(imei) != 15 or not _ascii_digits(imei):
         raise Invalid("imei must be 15 digits")
     if not _luhn_valid(imei):
         raise Invalid(f"imei must have a valid Luhn check digit: {imei}")
 
 
 def _validate_phone_number(value):
-    import re
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9+() -]{5,24}", value) or sum(c.isdigit() for c in value) < 5:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9+() -]{5,24}", value) or sum("0" <= c <= "9" for c in value) < 5:
         raise Invalid("phoneNumber must be 5 to 24 characters of digits, spaces, +, -, ( and ) with at least 5 digits")
 
 
@@ -218,7 +222,7 @@ def make(seed, explicit=None):
     imei_sv = base["imeiSv"]
     if "imeiSv" in opts:
         imei_sv = _text("imeiSv", opts["imeiSv"])
-        if len(imei_sv) != 2 or not imei_sv.isdigit():
+        if len(imei_sv) != 2 or not _ascii_digits(imei_sv):
             raise Invalid("imeiSv must be 2 digits (as 01)")
     network_type = base["networkType"]
     if "networkType" in opts:
@@ -242,7 +246,7 @@ def make(seed, explicit=None):
     if ex_sim_op is not None and ex_net_op is not None and ex_sim_op != ex_net_op:
         raise Invalid(f"simOperator and networkOperator differ ({ex_sim_op} and {ex_net_op}); a home network has one operator")
     ex_imsi = _non_empty(opts.get("imsi"))
-    if ex_imsi is not None and (len(ex_imsi) != 15 or not ex_imsi.isdigit()):
+    if ex_imsi is not None and (len(ex_imsi) != 15 or not _ascii_digits(ex_imsi)):
         raise Invalid("imsi must be 15 digits")
     operator = ex_sim_op or ex_net_op
     if operator is None:
@@ -290,7 +294,7 @@ def make(seed, explicit=None):
         iso = carrier[2] if carrier else MCC_ISO.get(operator[:3], base["simCountryIso"])
 
     iccid = _text("iccid", opts["iccid"]) if "iccid" in opts else base["iccid"]
-    if len(iccid) not in (19, 20) or not iccid.isdigit():
+    if len(iccid) not in (19, 20) or not _ascii_digits(iccid):
         raise Invalid("iccid must be 19 or 20 digits")
     imsi = ex_imsi if ex_imsi is not None else operator + _digits(seed, "imsi", 15 - len(operator))
     if not imsi.startswith(operator):
@@ -336,7 +340,7 @@ def validate_saved(value):
         if not isinstance(value[key], str):
             raise Invalid(f"phone.{key} must be text")
     _validate_imei(value["imei"])
-    if len(value["imeiSv"]) != 2 or not value["imeiSv"].isdigit():
+    if len(value["imeiSv"]) != 2 or not _ascii_digits(value["imeiSv"]):
         raise Invalid("phone.imeiSv must be 2 digits")
     meid = value["meid"].upper()
     if len(meid) != 14 or any(c not in "0123456789ABCDEF" for c in meid):
@@ -356,9 +360,9 @@ def validate_saved(value):
         _validate_operator(f"phone.{k}", out[k])
     if out["simOperator"] != out["networkOperator"]:
         raise Invalid("phone.simOperator and phone.networkOperator differ")
-    if len(out["iccid"]) not in (19, 20) or not out["iccid"].isdigit():
+    if len(out["iccid"]) not in (19, 20) or not _ascii_digits(out["iccid"]):
         raise Invalid("phone.iccid must be 19 or 20 digits")
-    if len(out["imsi"]) != 15 or not out["imsi"].isdigit():
+    if len(out["imsi"]) != 15 or not _ascii_digits(out["imsi"]):
         raise Invalid("phone.imsi must be 15 digits")
     if not out["imsi"].startswith(out["simOperator"]):
         raise Invalid(f"phone.imsi must begin with phone.simOperator {out['simOperator']}")

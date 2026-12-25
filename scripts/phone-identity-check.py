@@ -219,7 +219,7 @@ def main():
               and fields["defaultSms"] == "1" and fields["defaultVoice"] == "1" and fields["activeData"] == "1"
               and fields["slotOf1"] == "0" and fields["subOfSlot0"] == "1", (fields["subscription"], fields["defaultSub"]))
         check(f"{where}: sticky SIM_STATE_CHANGED and getprop agree", fields["stickySim"] ==
-              f"ss=READY,slot=0,sub=1,state=READY,icc={profile['iccid']},phone={profile['simOperatorName']}"
+              f"ss=READY,slot=0,sub=1,state=READY,icc=null,phone={profile['simOperatorName']}"
               and fields["prop.gsm.sim.state"] == "READY"
               and fields["prop.gsm.sim.operator.numeric"] == profile["simOperator"]
               and fields["prop.gsm.sim.operator.alpha"] == profile["simOperatorName"]

@@ -194,7 +194,7 @@ class PhoneIdentityTest {
       assertEquals(0, sticky.getIntExtra("android.telephony.extra.SLOT_INDEX", -1))
       assertEquals(1, sticky.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
       assertEquals("READY", sticky.getStringExtra("android.telephony.extra.SIM_STATE"))
-      assertEquals(iccid, sticky.getStringExtra("iccId"))
+      assertNull("SIM_STATE_CHANGED carries no ICCID", sticky.getStringExtra("iccId"))
 
       val expectedProps = mapOf(
         "gsm.sim.state" to "READY",
@@ -409,6 +409,7 @@ class PhoneIdentityTest {
       assertNotNull(sticky)
       assertEquals("ABSENT", sticky!!.getStringExtra("ss"))
       assertEquals(-1, sticky.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", 0))
+      assertNull(sticky.getStringExtra("iccId"))
       assertEquals("ABSENT", shell("getprop gsm.sim.state"))
       assertTrue(shell("getprop gsm.sim.operator.numeric").isEmpty())
     } finally {

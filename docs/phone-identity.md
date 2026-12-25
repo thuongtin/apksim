@@ -70,8 +70,8 @@ profile:
   `READ_PHONE_STATE` below target 30), like `getLine1Number()`. Default subscription ids (data, voice, SMS and
   active data) are 1, `getSlotIndex(1)` is 0 and `getPhoneId(1)` is 0. `getAccessibleSubscriptionInfoList()` is empty,
   as an ordinary app has no carrier privileges.
-- The sticky `android.intent.action.SIM_STATE_CHANGED` broadcast says `READY` with slot 0, subscription index 1 and the
-  ICCID. `adb shell getprop` and app reads of system properties show matching `gsm.sim.state`,
+- The sticky `android.intent.action.SIM_STATE_CHANGED` broadcast says `READY` with slot 0 and subscription index 1,
+  and carries no ICCID. `adb shell getprop` and app reads of system properties show matching `gsm.sim.state`,
   `gsm.sim.operator.numeric`, `gsm.sim.operator.alpha`, `gsm.sim.operator.iso-country`, `gsm.operator.numeric`,
   `gsm.operator.alpha`, `gsm.operator.iso-country`, `gsm.operator.isroaming=false`, `gsm.network.type`,
   `gsm.current.phone-type` and `persist.radio.multisim.config=none`.

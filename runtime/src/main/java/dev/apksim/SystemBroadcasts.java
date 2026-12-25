@@ -122,7 +122,6 @@ final class SystemBroadcasts {
         .putExtra("android.telephony.extra.SLOT_INDEX", 0)
         .putExtra("android.telephony.extra.SUBSCRIPTION_INDEX", p.sim ? 1 : -1)
         .putExtra("android.telephony.extra.SIM_STATE", p.sim ? "READY" : "ABSENT");
-    if (p.sim) i.putExtra("iccId", p.iccid);
     sticky(app, i);
   }
 
