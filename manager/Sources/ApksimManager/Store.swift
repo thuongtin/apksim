@@ -218,7 +218,8 @@ final class Store {
             }
         }
         rebuild(changed.union(rows.map(\.id)))
-        if brings, knowsLibrary, libraryProblem == nil { readLibrary() }
+        // The first reading may have begun before the copy was there: one more follows it then.
+        if brings, knowsLibrary || readingLibrary != nil, libraryProblem == nil { readLibrary() }
     }
 
     private func forget(_ id: String) {

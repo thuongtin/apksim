@@ -16,6 +16,8 @@
   - What is the same byte for byte is there once. Two versions of an app are two.
   - Listing opens no APK that was read before: `.apks/.info` has its package, version, name and icon. It is a cache that
     anybody may delete.
+  - What an APK says of itself cannot spoil the list: no control characters in its name and version, and no version code
+    that the manager cannot read (beyond 64 bits it is left out).
   - The manager's forms and its palette offer the library, the last used first, and "Kho APK" shows all of it, with which
     instances use each. Choosing a file and dropping one work as before. A form does not wait for the library.
   - An apksim that lacks `apks` leaves the manager as it was before.
@@ -26,13 +28,14 @@
     - `manager/Sources/ApksimManager/LibrarySheet.swift`
     - `manager/Sources/ManagerCore/KeptAPK.swift`
     - `manager/Tests/ApksimManagerTests/LibraryTests.swift`
+    - `manager/Tests/ApksimManagerTests/ShortcutTests.swift`
     - `manager/Tests/ManagerCoreTests/KeptAPKTests.swift`
 - Proof: the first has a delete that races a create, a copy in use, an `instance.json` that cannot be read, a broken APK, the
   same content twice and two versions of an app:
 
   ```bash
   python3 -B scripts/instance-check.py
-  swift test --package-path manager --filter 'KeptAPKTests|LibraryTests'
+  swift test --package-path manager --filter 'KeptAPKTests|LibraryTests|ShortcutTests'
   ```
 - On upstream sync: an apksim from before this deletes the copies that no instance uses at its `create`, `set --apk` and `delete`.
   If upstream gets saved instances of its own, whatever deletes copies there must ask first.

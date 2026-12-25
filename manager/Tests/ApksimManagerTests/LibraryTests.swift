@@ -56,6 +56,21 @@ import Testing
         #expect(store.picks.map(\.title) == ["Quay 1.0"])
     }
 
+    /// The copy was made after apksim had read the library for its first answer.
+    @Test func whatComesDuringTheFirstReadingIsNotMissed() async throws {
+        let backend = try Refusing(["i1"])
+        (backend.isLibraryHeld, backend.library) = (true, [])
+        let store = Store(backend, NoSettings())
+        try await wait { backend.libraryReadings == 1 }
+        #expect(!store.knowsLibrary)
+        backend.library = [kept("new", "2.0", used: 9)]
+        (backend.rows["i1"]!.details!.app.apk, backend.rows["i1"]!.details!.kept) = (Refusing.copy("/new.apk"), true)
+        backend.hear(.event(.changed(backend.rows["i1"]!)))
+        backend.isLibraryHeld = false
+        try await wait { store.kept.count == 1 }
+        #expect(store.picks.map(\.title) == ["Quay 2.0"])
+    }
+
     @Test func addsAndDeletes() async throws {
         let backend = try Refusing([])
         backend.library = [kept("used", "1.0", used: 1)]
@@ -77,6 +92,16 @@ import Testing
         #expect(refused.isWrong && refused.said == "Quay 1.0: Còn instance đang dùng: i0123456789" && store.kept.count == 2)
         #expect(await store.deleteFromLibrary([id]).said == "Đã xóa 1 APK")
         #expect(store.kept.map(\.version) == ["1.0"] && !store.picks.contains { $0.id == Refusing.copy(file.path) })
+    }
+
+    /// It names one, counts several, and is not asked about one that an instance has.
+    @Test func asksBeforeItDeletes() throws {
+        func line(_ name: String, _ users: String...) -> LibrarySheet.Line { .init(apk: kept(name, "1.0", used: 1), users: users) }
+        let one = try #require(LibrarySheet.Removal([line("a")])), two = try #require(LibrarySheet.Removal([line("a"), line("b")]))
+        #expect(one.title == "Xóa Quay 1.0 khỏi kho?" && one.text.hasPrefix("Giải phóng tối đa \(Format.megabytes(1)). "))
+        #expect(two.title == "Xóa 2 APK khỏi kho?" && two.text.hasPrefix("Giải phóng tối đa \(Format.megabytes(2)). "))
+        #expect(two.apks.map(\.id) == [Refusing.id("/a.apk"), Refusing.id("/b.apk")])
+        #expect(LibrarySheet.Removal([]) == nil && LibrarySheet.Removal([line("a"), line("b", "Máy 1")]) == nil)
     }
 
     /// A file chosen before, whose copy is deleted from the library, is not offered as itself again.

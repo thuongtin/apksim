@@ -847,6 +847,8 @@ def delete_apk(name):
     """Deletes a copy no instance uses; the answer is its id."""
     if not re.fullmatch(r"[0-9a-f]{6,64}", name):
         raise Refused(f"not the id of an APK in the library: {printable(name)!r}")
+    if root().is_symlink():
+        raise Refused(f"{root()} is a link")
     if not root().is_dir():
         raise Refused(f"no APK {name} in the library", "no-apk")
     with kept_apks.lock(root()):
@@ -872,7 +874,7 @@ def apks(as_json):
         return 0
     for r in rows:
         by = f"{len(r['instances'])} instance{'' if len(r['instances']) == 1 else 's'}" if r["instances"] else "not used"
-        what = f"{printable(r['error'])}" if r["error"] else f"{r['package']}  {r['version'] or '-'}  {r['label'] or printable(r['file'])}"
+        what = printable(r["error"] or f"{r['package']}  {r['version'] or '-'}  {r['label'] or r['file']}")
         print(f"{r['id'][:12]}  {megabytes(r['bytes']):>9}  {time.strftime('%Y-%m-%d', time.localtime(r['used']))}  {by:<12}  {what}")
     print(f"{len(rows)} APK{'' if len(rows) == 1 else 's'}, {megabytes(total)}")
     return 0

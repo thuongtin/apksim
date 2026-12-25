@@ -16,7 +16,7 @@ struct LibrarySheet: View {
     @State private var said = ""
     @State private var isWrong = false
     /// Asked about before they are deleted.
-    @State private var deleting: [KeptAPK]?
+    @State private var deleting: Removal?
     @FocusState private var focus: Place?
 
     private enum Place { case search, table }
@@ -32,6 +32,22 @@ struct LibrarySheet: View {
         var bytes: Double { apk.bytes }
         var used: Double { apk.used }
         var count: Int { users.count }
+    }
+
+    /// What is asked before APKs are deleted. Nil when there is none, or an instance has one of them.
+    @MainActor struct Removal {
+        let apks: [KeptAPK]
+
+        init?(_ lines: [Line]) {
+            guard !lines.isEmpty, lines.allSatisfy(\.users.isEmpty) else { return nil }
+            apks = lines.map(\.apk)
+        }
+
+        var title: String { apks.count == 1 ? "Xóa \(apks[0].title) khỏi kho?" : "Xóa \(apks.count) APK khỏi kho?" }
+        /// At most: a copy shares its room with the file it was made from, while that is there unchanged.
+        var text: String {
+            "Giải phóng tối đa \(Format.megabytes(apks.reduce(0) { $0 + $1.megabytes })). Chỉ xóa bản apksim giữ, không xóa file gốc. Muốn dùng lại thì phải thêm lại."
+        }
     }
 
     var body: some View {
@@ -80,20 +96,17 @@ struct LibrarySheet: View {
         }
         .font(.main)
         .frame(width: 900, height: 620)
-        .modifier(AppDrop(take: add))
+        .modifier(AppDrop(isOn: canWork, take: add))
         .onAppear {
             store.readLibrary()
             focus = .search
         }
         .onChange(of: store.kept.map(\.id)) { selection.formIntersection(store.kept.map(\.id)) }
         .onChange(of: selection) { if !selection.isEmpty { (said, isWrong) = ("", false) } }
-        .alert(deleting.map { $0.count == 1 ? "Xóa \($0[0].title) khỏi kho?" : "Xóa \($0.count) APK khỏi kho?" } ?? "",
-               isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { apks in
-            Button("Xóa", role: .destructive) { delete(apks) }
+        .alert(deleting?.title ?? "", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { removal in
+            Button("Xóa", role: .destructive) { delete(removal.apks) }
             Button("Hủy", role: .cancel) {}
-        } message: { apks in
-            Text("Giải phóng \(Format.megabytes(apks.reduce(0) { $0 + $1.megabytes })). Chỉ xóa bản apksim giữ, không xóa file gốc. Muốn dùng lại thì phải thêm lại.")
-        }
+        } message: { Text($0.text) }
     }
 
     /// How much further in than its cells the system begins the title of a column.
@@ -183,7 +196,7 @@ struct LibrarySheet: View {
 
     private var canWork: Bool { working.isEmpty && store.knowsLibrary && store.libraryProblem == nil }
 
-    private func canDelete(_ lines: [Line]) -> Bool { canWork && !lines.isEmpty && lines.allSatisfy(\.users.isEmpty) }
+    private func canDelete(_ lines: [Line]) -> Bool { canWork && Removal(lines) != nil }
 
     private func before(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
 
@@ -203,7 +216,7 @@ struct LibrarySheet: View {
         }
     }
 
-    private func ask(_ lines: [Line]) { if canDelete(lines) { deleting = lines.map(\.apk) } }
+    private func ask(_ lines: [Line]) { if canWork { deleting = Removal(lines) } }
 
     private func delete(_ apks: [KeptAPK]) {
         working = "Đang xóa \(apks.count) APK"

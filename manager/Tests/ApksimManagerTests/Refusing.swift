@@ -37,6 +37,9 @@ final class NoSettings: UserDefaults {
     private(set) var log: [String] = []
     /// What its library has. Nil: an apksim from before that.
     var library: [KeptAPK]?
+    /// While true, `apks` has read the library and does not answer yet.
+    var isLibraryHeld = false
+    private(set) var libraryReadings = 0
     /// `create` keeps a copy of each APK, as apksim does.
     var keeps = false
     /// Tells the window something that it did not do itself.
@@ -117,6 +120,8 @@ final class NoSettings: UserDefaults {
     func showWindow(port: Int) async throws {}
     func apks() async throws -> KeptAPKs {
         guard let library else { throw Refused(why: "argument command: invalid choice: 'apks' (choose from 'list')") }
+        libraryReadings += 1
+        while isLibraryHeld { try await Task.sleep(for: .milliseconds(5)) }
         return KeptAPKs(library)
     }
     func addAPKs(_ apks: [String]) async throws -> [KeptOutcome] {

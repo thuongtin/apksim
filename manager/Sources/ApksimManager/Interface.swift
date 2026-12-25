@@ -104,7 +104,11 @@ final class Interface {
         if !hasForm { showsPalette = true }
     }
 
-    /// Nor this: a window has one sheet at a time.
+    /// Nor these two: a window has one sheet at a time, and a second would come up when the first is closed.
+    func openForm() {
+        if !hasForm { creating = true }
+    }
+
     func openLibrary() {
         if !hasForm { showsLibrary = true }
     }

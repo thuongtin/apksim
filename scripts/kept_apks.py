@@ -245,9 +245,9 @@ def library(top, describe):
                 raise ValueError("files were taken out of it or put into it")
             row.update(info(top, of, apk, describe), error=None)
         except (OSError, ValueError) as e:  # ValueError: apk_info.Unreadable too
-            if not entry.exists():
+            row.update(bytes=room(entry), error=str(e))
+            if not entry.exists():  # last, as it may be deleted at any moment before
                 continue
-            row.update(bytes=sum(f.stat().st_size for f in entry.rglob("*") if f.is_file()), error=str(e))
         rows.append(row)
     with contextlib.suppress(OSError):
         for name in os.listdir(top / FOLDER / INFO):
@@ -255,6 +255,16 @@ def library(top, describe):
                 (top / FOLDER / INFO / name).unlink()
     rows.sort(key=lambda r: (-r["used"], r["id"]))  # by the exact time: several are added within a second
     return [{**r, "used": int(r["used"])} for r in rows], unknown
+
+
+def room(folder):
+    """The bytes of the files that are in it. They may be going meanwhile."""
+    total = 0
+    for at, _, names in os.walk(folder):
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(at, name)).st_size
+    return total
 
 
 def info(top, of, apk, describe):

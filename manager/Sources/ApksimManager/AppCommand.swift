@@ -78,7 +78,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
     @MainActor func run(_ store: Store, _ interface: Interface) {
         guard applies(store, interface) else { return }
         switch self {
-        case .create: interface.creating = true
+        case .create: interface.openForm()
         case .apks: interface.openLibrary()
         case .category: interface.newCategory(store)
         case .find: store.focusSearch += 1

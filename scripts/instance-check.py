@@ -1025,6 +1025,49 @@ def library(t, tmp, env):
     check("delete-apk: by the start of its id", r["ok"] and r["id"] == rows[0]["id"] and [x["id"] for x in listed()] == [rows[1]["id"]]
           and [n for n in os.listdir(info.parent) if n.startswith(r["id"])] == [], r)
 
+    # What a hostile APK says of itself: nothing that a terminal obeys, and no number that the manager cannot read.
+    hostile = []
+    for major, arsc in ((0x7fffffff, table((480, "res/l.png"))), (0x80000000, b"\x02\0\x0c\0 cut short")):
+        with zipfile.ZipFile(tmp / "lib-hostile.apk", "w") as z:
+            z.writestr("AndroidManifest.xml", axml("manifest", {"package": "p.hostile", "versionName": "1\x1b]0;x\x07\x9b2J\n2\u202e", "versionCode": (0x10, 5),
+                                                                "versionCodeMajor": (0x10, major)}, ("application", {"label": "a\x1b[2Jb"})))
+            z.writestr("resources.arsc", arsc)
+        added = answer("add-apk", str(tmp / "lib-hostile.apk"))[0]["id"]
+        hostile.append(next((x["version"], x["versionCode"], x["error"]) for x in listed() if x["id"] == added))
+        text = t.run("apks").stdout
+        check("apks: no control characters from an APK", "1]0;x2J 2" in text and all(c.isprintable() or c == "\n" for c in text), text)
+        t.run("delete-apk", added, "--yes")
+    check("nor a version code that is no signed 64-bit number", hostile == [("1]0;x2J 2", 0x7fffffff << 32 | 5, None), ("1]0;x2J 2", None, None)], hostile)
+
+    # The state folder is not a link to somewhere else.
+    away = home.with_name("away")
+    home.rename(away)
+    home.symlink_to(away)
+    said = [answer(cmd, given, *more)[0] for cmd, given, *more in (("add-apk", new), ("delete-apk", rows[1]["id"], "--yes"))]
+    home.unlink()
+    away.rename(home)
+    check("a folder that is a link is refused", all(x["ok"] is False and x["error"].endswith("is a link") for x in said) and copies() == [rows[1]["id"]], said)
+
+    # A copy that is deleted while its size is added up, as one that cannot be read.
+    import kept_apks
+    of, was = answer("add-apk", build("lib-3.apk", "3.0", 30))[0]["id"], kept_apks.room
+
+    def unreadable(path):
+        raise ValueError("cut short")
+
+    def deleted(entry):
+        size = was(entry)
+        if entry.name == of:
+            kept_apks.remove(home, of)
+        return size
+    shutil.rmtree(info.parent)
+    try:
+        kept_apks.room = deleted
+        left = kept_apks.library(home, unreadable)[0]
+    finally:
+        kept_apks.room = was
+    check("one that is deleted while they are listed is left out", [(x["id"], x["error"], x["bytes"]) for x in left] == [(rows[1]["id"], "cut short", os.path.getsize(new))], left)
+
     # A failure leaves the library as it was.
     r = t.run("create", "--json", given=json.dumps([{"apk": new}, {"apk": str(bad)}]))
     check("a create that is refused adds nothing", r.returncode == 1 and copies() == [rows[1]["id"]])

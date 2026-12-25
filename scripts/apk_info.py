@@ -638,22 +638,23 @@ def icon(res, value):
 def describe(path):
     """{"package", "label", "version", "versionCode", "icon": {"type", "data" (base64)} or None}. Raises Unreadable; what else
     cannot be read is empty (the code None), since the app still runs."""
-    def line(value):
-        return " ".join("".join(c for c in res.text(value) if c.isprintable() or c.isspace()).split())[:100]
+    def line(text):  # one line, with nothing that a terminal obeys
+        return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:100]
 
     with App(path) as app:
         out = {"package": app.package, "label": "", "version": "", "versionCode": None, "icon": None}
         try:
             top = xml(read(app.apks[0], "AndroidManifest.xml", MAX_MANIFEST))
             low, high = (v.data if isinstance(v, Value) else None for v in map(top.a.get, ("versionCode", "versionCodeMajor")))
-            if low is not None:
-                out["versionCode"] = low | (high or 0) << 32
+            code = None if low is None else low | (high or 0) << 32
+            if code is not None and code < 1 << 63:  # Android's is a long; a larger number is one that some JSON readers refuse
+                out["versionCode"] = code
             if isinstance(top.a.get("versionName"), str):  # needs no resources, which may be damaged
-                out["version"] = " ".join(top.a["versionName"].split())[:100]
+                out["version"] = line(top.a["versionName"])
             a = next((k.a for k in top.kids if k.name == "application"), {})
             res = Resources(app)
-            out["version"] = line(top.a.get("versionName"))
-            out["label"] = line(a.get("label"))
+            out["version"] = line(res.text(top.a.get("versionName")))
+            out["label"] = line(res.text(a.get("label")))
             found = icon(res, a.get("icon"))
             if found:
                 out["icon"] = {"type": found[0], "data": base64.b64encode(found[1]).decode()}

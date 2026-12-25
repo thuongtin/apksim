@@ -218,7 +218,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   content, kept until `delete-apk`; its docstring says how it is locked, and what is kept of each APK's name, version and icon
   so that listing hundreds does not open them. `instance-check.py` has creates and deletes at the same moment, a full disk,
   a copying cut short, a lost file, an instance from before there were copies, and for the library a delete that races a
-  create, a copy in use, an `instance.json` that cannot be read, and an APK that is broken),
+  create, a copy in use, an `instance.json` that cannot be read, an APK that is broken, one whose version has control
+  characters or a code beyond 64 bits, a copy deleted while they are listed, and a folder that is a link),
   `android-emulator-check.py` (CI quick check: its instances of kind `emulator`, with stand-ins for the SDK's emulator and
   adb: ports, whose process it is, the limit of two, stop, delete, backup),
   `apk_info.py` (used by `instance.py`: package, version, label and icon of an APK or a set of splits, read from the manifest and

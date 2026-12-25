@@ -89,7 +89,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   from apksim's cache, so a form opens with the list that is there already and never waits for an APK to be read. With an apksim
   that lacks the command there is no library, and the rest is as before.
   - `LibrarySheet` ("Kho APK", Shift-Command-K, and the row at the sidebar's foot): search, add, create from the chosen, delete. It says which
-    instances use each, and does not offer to delete one of those; apksim refuses it too (`in-use`).
+    instances use each, and does not offer to delete one of those; apksim refuses it too (`in-use`). While it adds or
+    deletes it takes no other files: the button is off, and what is dropped springs back. It and the create form do not
+    open over each other (`Interface.openForm`, `openLibrary`), or the second would come up when the first is closed.
   - The create forms offer the library under the field for the app (`KeptAPK.choices`, `Store.picks`): one line for each build,
     the last used first, then the apps that are not in it. The newest build of an app that has instances is that app of
     the list, with its id, so it is not there twice. Any other is chosen by its path, as a file is, so the form has one way
