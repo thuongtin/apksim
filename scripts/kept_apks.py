@@ -1,5 +1,6 @@
-"""The APKs saved instances run from: each instance opens a copy of its own, so the file it was made from can be moved or
-deleted. Instances with the same APK share one copy. `apksim instance` uses this (docs/instances.md "The APK").
+"""The APKs saved instances run from, and those they can be made of: apksim's library. Each instance opens a copy of its
+own, so the file it was made from can be moved or deleted. Instances with the same APK share one copy, and it stays after
+the last of them, until `apksim instance delete-apk`. `apksim instance` uses this (docs/instances.md "The APK", "The library").
 
 A copy is instances/.apks/CONTENT/NAME: CONTENT is the SHA-256 of what is in it, NAME what the first file (or folder of
 splits) with that content was called. What each instance's own was called is in its instance.json. The copy is an APFS
@@ -9,7 +10,13 @@ a copy that is there is complete.
 What uses a copy is what the instance.json files say: there is no count that could go wrong. The lock is held from before
 a copy is looked for until the instance.json that names it is saved, and while copies are deleted, so neither can fall
 between the other's two steps. With an instance.json that cannot be read nothing is deleted, as it may name any of them.
+
+What a copy says of its app is kept beside the copies, in .apks/.info/CONTENT.json and the icon's file, since reading it
+takes a tenth of a second. It is only a cache: anybody may delete it. When a copy was last used is its folder's time. An
+apksim from before the library reads all this as it is, but its create, `set --apk` and delete delete every copy that no
+instance uses.
 """
+import base64
 import contextlib
 import ctypes
 import fcntl
@@ -25,6 +32,9 @@ import sys
 
 FOLDER = ".apks"
 CONTENT = re.compile(r"[0-9a-f]{64}")
+INFO = ".info"
+READER = 1  # what info() keeps; a new number has everything read again
+PICTURES = {"image/png": "png", "image/webp": "webp", "image/jpeg": "jpg", "image/svg+xml": "svg"}
 DATALESS = 0x40000000  # SF_DATALESS: what is in the file is still in iCloud, and a clone of it would be as empty
 
 
@@ -149,21 +159,23 @@ def add(top, apk):
         shutil.rmtree(staged, ignore_errors=True)
 
 
-def used(top):
-    """CONTENT of every copy an instance names, or None when that cannot be told."""
-    out = set()
-    for d in top.iterdir():
+def uses(top):
+    """What instances name: {CONTENT: their ids}, and the ids of those whose instance.json does not tell."""
+    out, unknown = {}, []
+    for d in sorted(top.iterdir()):
         if not re.fullmatch(r"i[0-9a-f]{10}", d.name):
             continue
         try:
             if d.is_symlink():
-                return None
-            out.add(content(json.loads((d / "instance.json").read_text())["app"]["apk"]))
+                raise ValueError("a link")
+            of = content(json.loads((d / "instance.json").read_text())["app"]["apk"])
+            if of:
+                out.setdefault(of, []).append(d.name)
         except FileNotFoundError:
             pass  # a `create` or a `delete` that was cut short: nothing says what it would use
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
-            return None
-    return out
+            unknown.append(d.name)
+    return out, unknown
 
 
 def sweep(top):
@@ -173,10 +185,126 @@ def sweep(top):
             shutil.rmtree(entry, ignore_errors=True)
 
 
-def collect(top):
-    """Deletes the copies no instance uses, and what `sweep` does. With the lock held."""
-    sweep(top)
-    keep = used(top)
-    for entry in (top / FOLDER).iterdir():
-        if keep is not None and CONTENT.fullmatch(entry.name) and entry.name not in keep:
-            shutil.rmtree(entry, ignore_errors=True)
+def entries(top):
+    """CONTENT of every copy."""
+    try:
+        return {n for n in os.listdir(top / FOLDER) if CONTENT.fullmatch(n)}
+    except FileNotFoundError:
+        return set()
+
+
+def undo(top, had):
+    """Deletes the copies that were made since `had`, the entries then, and that no instance uses: those of a command that
+    failed. With the lock held since then, so nobody else's are among them."""
+    new = entries(top) - had
+    if new:
+        named, unknown = uses(top)
+        for of in new - set(named):
+            if not unknown:
+                remove(top, of)
+
+
+def remove(top, of):
+    """Deletes a copy, at once for whoever looks. With the lock held."""
+    old = top / FOLDER / f".old-{secrets.token_hex(8)}"
+    os.rename(top / FOLDER / of, old)
+    shutil.rmtree(old, ignore_errors=True)
+    forget(top, of)
+
+
+# The library ------------------------------------------------------------------------------------------------------------
+
+def touch(top, path):
+    """The copy at `path` is used now."""
+    of = content(path)
+    if of:
+        with contextlib.suppress(OSError):
+            os.utime(top / FOLDER / of)
+
+
+def library(top, describe):
+    """A row for every copy, the last used first, and the ids of the instances whose instance.json does not say which they
+    use. `describe` is apk_info's. It takes no lock: a copy that is deleted meanwhile is left out."""
+    there = entries(top)
+    named, unknown = uses(top) if there else ({}, [])
+    rows = []
+    for of in there:
+        entry = top / FOLDER / of
+        try:
+            used = entry.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        for iid in named.get(of, ()):  # an apksim from before the library leaves the folder's time as it is
+            with contextlib.suppress(OSError):
+                used = max(used, (top / iid / "opened").stat().st_mtime)
+        apk = held(entry)
+        row = {"id": of, "apk": str(apk) if apk else None, "file": apk.name if apk else None, "used": used,
+               "instances": named.get(of, [])}
+        try:
+            if not apk:
+                raise ValueError("files were taken out of it or put into it")
+            row.update(info(top, of, apk, describe), error=None)
+        except (OSError, ValueError) as e:  # ValueError: apk_info.Unreadable too
+            row.update(bytes=room(entry), error=str(e))
+            if not entry.exists():  # last, as it may be deleted at any moment before
+                continue
+        rows.append(row)
+    with contextlib.suppress(OSError):
+        for name in os.listdir(top / FOLDER / INFO):
+            if CONTENT.fullmatch(name.split(".")[0]) and name.split(".")[0] not in there:
+                (top / FOLDER / INFO / name).unlink()
+    rows.sort(key=lambda r: (-r["used"], r["id"]))  # by the exact time: several are added within a second
+    return [{**r, "used": int(r["used"])} for r in rows], unknown
+
+
+def room(folder):
+    """The bytes of the files that are in it. They may be going meanwhile."""
+    total = 0
+    for at, _, names in os.walk(folder):
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(at, name)).st_size
+    return total
+
+
+def info(top, of, apk, describe):
+    """What the copy says of its app: from the last reading, unless what is there has another size now."""
+    own, found = top / FOLDER / INFO, [f.stat().st_size for f in files(apk)]
+    now = {"reader": READER, "bytes": sum(found), "files": len(found)}
+    try:
+        kept = json.loads((own / f"{of}.json").read_text())
+        if {k: kept[k] for k in now} == now and (not kept["icon"] or os.path.isfile(own / kept["icon"])):
+            return told(own, kept)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        pass
+    app = describe(str(apk))
+    kept = {**now, **{k: app[k] for k in ("package", "label", "version", "versionCode")}, "icon": None}
+    with contextlib.suppress(OSError):  # with no room for it, it is read again the next time
+        own.mkdir(mode=0o700, exist_ok=True)
+        if app["icon"] and app["icon"]["type"] in PICTURES:
+            name = f"{of}.{PICTURES[app['icon']['type']]}"
+            place(own / name, base64.b64decode(app["icon"]["data"]))
+            kept["icon"] = name
+        place(own / f"{of}.json", json.dumps(kept).encode())
+    return told(own, kept)
+
+
+def told(own, kept):
+    return {**{k: kept[k] for k in ("package", "label", "version", "versionCode", "bytes", "files")},
+            "icon": str(own / kept["icon"]) if kept["icon"] else None}
+
+
+def place(path, data):
+    """Whole or not at all: two that list at once may write the same one."""
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def forget(top, of):
+    for end in ("json", *PICTURES.values()):
+        with contextlib.suppress(OSError):
+            (top / FOLDER / INFO / f"{of}.{end}").unlink()

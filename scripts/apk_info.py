@@ -1,5 +1,5 @@
 """What an APK, or a set of splits (.apks, .xapk, .apkm, a folder), says of its app without launching it: its package,
-its label and its icon. `apksim instance` uses it (docs/instances.md); Splits.java is what a launch uses for sets, and
+its version, its label and its icon. `apksim instance` uses it (docs/instances.md); Splits.java is what a launch uses for sets, and
 which APK of a set is the base is decided here as it is there.
 
 Files are only read: no APK is merged or signed again, and one that is compressed in its archive is unpacked into a
@@ -37,7 +37,8 @@ ATTRS = {0x01010001: "label", 0x01010002: "icon", 0x01010199: "drawable", 0x0101
          0x01010510: "startX", 0x01010511: "startY", 0x01010512: "endX", 0x01010513: "endY", 0x010101a1: "type",
          0x010101a2: "centerX", 0x010101a3: "centerY", 0x010101a4: "gradientRadius", 0x01010514: "offset",
          0x010101b7: "insetLeft", 0x010101b8: "insetRight", 0x010101b9: "insetTop", 0x010101ba: "insetBottom",
-         0x010104b5: "inset", 0x0101051e: "fillType"}
+         0x010104b5: "inset", 0x0101051e: "fillType",
+         0x0101021b: "versionCode", 0x0101021c: "versionName", 0x01010576: "versionCodeMajor"}
 # The framework colours icons use; its other resources are not in an APK.
 FRAMEWORK = {0x0106000b: 0xffffffff, 0x0106000c: 0xff000000, 0x0106000d: 0}
 REF, STRING, FLOAT, DIMENSION, FRACTION = 0x01, 0x03, 0x04, 0x05, 0x06
@@ -635,15 +636,25 @@ def icon(res, value):
 
 
 def describe(path):
-    """{"package", "label", "icon": {"type", "data" (base64)} or None}. Raises Unreadable; a label or an icon that cannot be
-    read is empty, since the app still runs."""
+    """{"package", "label", "version", "versionCode", "icon": {"type", "data" (base64)} or None}. Raises Unreadable; what else
+    cannot be read is empty (the code None), since the app still runs."""
+    def line(text):  # one line, with nothing that a terminal obeys
+        return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:100]
+
     with App(path) as app:
-        out = {"package": app.package, "label": "", "icon": None}
+        out = {"package": app.package, "label": "", "version": "", "versionCode": None, "icon": None}
         try:
             top = xml(read(app.apks[0], "AndroidManifest.xml", MAX_MANIFEST))
+            low, high = (v.data if isinstance(v, Value) else None for v in map(top.a.get, ("versionCode", "versionCodeMajor")))
+            code = None if low is None else low | (high or 0) << 32
+            if code is not None and code < 1 << 63:  # Android's is a long; a larger number is one that some JSON readers refuse
+                out["versionCode"] = code
+            if isinstance(top.a.get("versionName"), str):  # needs no resources, which may be damaged
+                out["version"] = line(top.a["versionName"])
             a = next((k.a for k in top.kids if k.name == "application"), {})
             res = Resources(app)
-            out["label"] = " ".join("".join(c for c in res.text(a.get("label")) if c.isprintable() or c.isspace()).split())[:100]
+            out["version"] = line(res.text(top.a.get("versionName")))
+            out["label"] = line(res.text(a.get("label")))
             found = icon(res, a.get("icon"))
             if found:
                 out["icon"] = {"type": found[0], "data": base64.b64encode(found[1]).decode()}

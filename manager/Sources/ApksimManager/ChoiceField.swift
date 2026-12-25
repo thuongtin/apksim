@@ -12,6 +12,10 @@ struct ChoiceField: View {
     /// Offers "Chưa xếp".
     var allowsNone = false
     var placeholder = ""
+    /// In place of the key's own values.
+    var offered: [Choice]?
+    /// The list of rows is at least this wide.
+    var listWidth: CGFloat = 260
     var visibleRows = 7
     var focus = 0
     /// Return with nothing typed and no row to take.
@@ -24,7 +28,7 @@ struct ChoiceField: View {
 
     private var typed: String { text.trimmingCharacters(in: .whitespaces) }
 
-    private var choices: [Choice] { store.catalog.choices[key] ?? [] }
+    private var choices: [Choice] { offered ?? store.catalog.choices[key] ?? [] }
 
     /// The one of these that is typed. The path of a file is taken letter by letter.
     private func typed(in names: [String]) -> String? {
@@ -34,7 +38,9 @@ struct ChoiceField: View {
     private var rows: [TokenField.Row] {
         let open = choices.filter { (allowsNone || $0.id != Catalog.none) && !selection.contains($0.id) }
         var rows = Completion.rank(open, text).map { TokenField.Row(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol) }
-        if allowsNew, !typed.isEmpty, typed(in: selection) == nil, typed(in: choices.map(\.title)) == nil {
+        // Words that find apps are no file: under the best match, the arrows would take that row for the second app.
+        let canBeNew = key != .app || rows.isEmpty || AppFiles.canBePath(typed)
+        if allowsNew, canBeNew, !typed.isEmpty, typed(in: selection) == nil, typed(in: choices.map(\.title)) == nil {
             let title = key == .app ? "Dùng file \(typed)" : "Tạo \"\(typed)\""
             rows.insert(TokenField.Row(id: Self.new, title: title, symbol: "plus"), at: min(rows.count, 1))
         }
@@ -45,7 +51,7 @@ struct ChoiceField: View {
         TokenField(
             label: key.title, placeholder: placeholder,
             chips: selection.map { id in .init(id: id, title: choices.first { $0.id == id }?.title ?? id) },
-            text: $text, rows: rows, visibleRows: visibleRows, focus: focus,
+            text: $text, rows: rows, visibleRows: visibleRows, listWidth: listWidth, focus: focus,
             accept: { id in
                 add(id == Self.new ? typed : id)
             },

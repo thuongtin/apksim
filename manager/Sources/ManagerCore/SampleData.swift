@@ -26,6 +26,32 @@ public enum SampleData {
         ("com.example.storekeeper", "Quản Kho", "shippingbox"), ("com.example.musicbar", "Music Bar", "music.note"),
     ].map { AppInfo(id: $0, name: $1, apk: "/Demo/\($0.split(separator: ".").last!).apk", symbol: $2) }
 
+    /// A library with every sample app, older builds of some, one that nothing uses and one that is damaged.
+    public static func apks() -> [KeptAPK] {
+        var all = apps.enumerated().map { n, app in
+            var one = apk(app.apk, package: app.id, label: app.name, version: "\(n % 4 + 1).\(n * 3 % 10).\(n)", days: Double(n * n) / 3)
+            one.icon = app.symbol
+            return one
+        }
+        for (n, app) in apps.prefix(3).enumerated() {
+            var old = apk("/Demo/\(app.id.split(separator: ".").last!)-old.apk", package: app.id, label: app.name, version: "0.\(9 - n)", days: 40 + Double(n) * 30)
+            old.icon = app.symbol
+            all.append(old)
+        }
+        all.append(apk("/Demo/weather.apk", package: "com.example.weather", label: "Dự báo thời tiết", version: "2026.12-beta", days: 12))
+        var damaged = apk("/Demo/damaged.apk", package: "", label: "", version: "", days: 90)
+        (damaged.apk, damaged.package, damaged.label, damaged.version, damaged.file) = (nil, nil, nil, nil, nil)
+        damaged.error = "files were taken out of it or put into it"
+        return all + [damaged]
+    }
+
+    public static func apk(_ path: String, package: String, label: String, version: String, days: Double) -> KeptAPK {
+        let sum = path.unicodeScalars.reduce(5381) { ($0 * 33 + Int($1.value)) % 1_000_003 }
+        return KeptAPK(id: String(format: "%08x", sum) + String(repeating: "0", count: 56), apk: path, file: URL(filePath: path).lastPathComponent,
+                       used: Date().timeIntervalSince1970 - days * 86400 - 600, bytes: Double(4_000_000 + sum * 180 % 170_000_000),
+                       package: package, label: label, version: version, versionCode: sum % 9000)
+    }
+
     public static let categories = ["Bản phát hành", "Bản thử", "Hồi quy", "Hiệu năng", "Trình diễn", "Đào tạo", "Lưu trữ"]
     static let tags = ["smoke", "ưu tiên", "chờ xem lại", "đã kiểm", "màn hình lớn", "tiếng Việt", "tiếng Anh", "ngoại tuyến",
                        "dữ liệu mẫu", "tạm dừng"]

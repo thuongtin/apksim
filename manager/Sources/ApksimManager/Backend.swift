@@ -22,6 +22,12 @@ import ManagerCore
     /// Android emulators only: their whole device, in place of the backup before.
     func backup(_ ids: [String]) async throws -> [Outcome]
     func restore(_ ids: [String]) async throws -> [Outcome]
+    /// The library: every APK apksim keeps, whether an instance has it or not.
+    func apks() async throws -> KeptAPKs
+    /// Puts copies of these in it.
+    func addAPKs(_ apks: [String]) async throws -> [KeptOutcome]
+    /// By id. apksim keeps each that an instance has.
+    func deleteAPKs(_ ids: [String]) async throws -> [KeptOutcome]
     func showWindow(port: Int) async throws
     /// `apksim devices` with these words after it; a cancelled task stops it.
     func devices(_ arguments: [String]) async throws -> CommandOutput
@@ -80,6 +86,12 @@ struct Refused: Error, LocalizedError {
     func backup(_ ids: [String]) async throws -> [Outcome] { try await answer(["backup"] + ids) }
 
     func restore(_ ids: [String]) async throws -> [Outcome] { try await answer(["restore"] + ids + ["--yes"]) }
+
+    func apks() async throws -> KeptAPKs { try await answer(["apks"]) }
+
+    func addAPKs(_ apks: [String]) async throws -> [KeptOutcome] { try await answer(["add-apk"] + apks) }
+
+    func deleteAPKs(_ ids: [String]) async throws -> [KeptOutcome] { try await answer(["delete-apk"] + ids + ["--yes"]) }
 
     func showWindow(port: Int) async throws {
         let answer = try await Task.detached { try Loopback.ask(port, "window front") }.value

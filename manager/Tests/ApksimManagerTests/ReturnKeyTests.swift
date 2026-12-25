@@ -18,10 +18,11 @@ import Testing
         @Bindable var form: Form
         let key: Key
         let multiple: Bool
+        var offered: [Choice]?
 
         var body: some View {
             ChoiceField(store: store, key: key, selection: $form.chosen, multiple: multiple, allowsNew: true, allowsNone: true,
-                        submit: { form.submitted += 1 })
+                        offered: offered, submit: { form.submitted += 1 })
         }
     }
 
@@ -112,6 +113,22 @@ import Testing
         try await show(Fields(store: store, form: form, key: .category, multiple: false))
         try await press(down, enter)
         #expect(form.chosen == ["Alpha"] && form.submitted == 0)
+    }
+
+    @Test func theArrowsGoFromAppToApp() async throws {
+        let apps = ["Shop 2", "Shop 1", "Chat"].map { Choice(id: "/library/\($0).apk", title: $0) }
+        try await show(Fields(store: store, form: form, key: .app, multiple: true, offered: apps))
+        // Words that find apps offer no file of that name between them.
+        try await type("shop")
+        try await press(down, enter)
+        #expect(form.chosen == [apps[1].id])
+        // A path does, and so do words that find nothing.
+        try await type("/x/chat.apk")
+        try await press(enter)
+        #expect(form.chosen == [apps[1].id, "/x/chat.apk"])
+        try await type("nothing")
+        try await press(enter)
+        #expect(form.chosen == [apps[1].id, "/x/chat.apk", "nothing"])
     }
 
     @Test func theDetailsKeepTheCategory() async throws {

@@ -105,6 +105,21 @@ final class Store {
 
     /// What the APKs say, by path, with the name each icon is kept under.
     @ObservationIgnored private var files: [String: (AppFile, icon: String?)] = [:]
+    /// What apksim's library has, the last used first.
+    private(set) var kept: [KeptAPK] = []
+    /// What a form offers to make instances of: the library, and the apps that are not in it.
+    private(set) var picks: [Choice] = []
+    /// Why there is no library to show.
+    private(set) var libraryProblem: String?
+    /// The library has answered, or refused: until then nothing asks for what it may say.
+    private(set) var knowsLibrary = false
+    /// The apps `picks` was made for.
+    @ObservationIgnored private var pickedFrom: [AppInfo]?
+    /// Builds of the library that the open form has, by the path of the copy. The list of apps has no others that the newest
+    /// instance of their app does not have.
+    @ObservationIgnored private var picked: [String] = []
+    @ObservationIgnored private var readingLibrary: Task<Void, Never>?
+    @ObservationIgnored private var readsLibraryAgain = false
     /// Each is asked about once, and again when somebody chooses it again.
     @ObservationIgnored private var asked: Set<String> = []
     /// What has been learnt of real devices, by the id an instance keeps.
@@ -169,6 +184,7 @@ final class Store {
             let gone = Set(truth.keys).subtracting(rows.map(\.id))
             for id in gone { forget(id) }
             take(rows, gone)
+            readLibrary()
         case .event(.changed(let row)):
             take([row])
         case .event(.deleted(let id)):
@@ -186,6 +202,7 @@ final class Store {
     }
 
     private func take(_ rows: [Row], _ changed: Set<String> = []) {
+        var brings = false
         for row in rows {
             let old = truth[row.id], new = Instance(row)
             truth[row.id] = new
@@ -193,6 +210,7 @@ final class Store {
             if new.state.isOpen || isOther && refusals[row.id]?.fault.needsAPK == true { refusals[row.id] = nil }
             if let old, !old.canDelete, new.canDelete, foundOpen.remove(row.id) != nil { keptOnce.remove(row.id) }
             if let old, old.kept == false, new.kept == true { know(new.apk, copyOf: old.apk) }
+            if new.kept == true, old?.apk != new.apk, !kept.contains(where: { $0.apk == new.apk }) { brings = true }
             if !new.state.isOpen {
                 memory[row.id] = nil
                 stuck[row.id] = nil
@@ -200,6 +218,8 @@ final class Store {
             }
         }
         rebuild(changed.union(rows.map(\.id)))
+        // The first reading may have begun before the copy was there: one more follows it then.
+        if brings, knowsLibrary || readingLibrary != nil, libraryProblem == nil { readLibrary() }
     }
 
     private func forget(_ id: String) {
@@ -235,6 +255,7 @@ final class Store {
         let used = Set(library.instances.compactMap(\.categoryID)).subtracting(categories)
         library.categories = (categories + used.sorted()).map(ManagerCore.Category.init)
         catalog = Catalog(library)
+        if pickedFrom != library.apps { listPicks() }
         libraryChanged()
         readAPKs()
         readDevices()
@@ -244,7 +265,7 @@ final class Store {
     /// Asks for the names and icons of the apps that are new here. They have their packages' names until the answer.
     private func readAPKs() {
         let new = library.apps.map(\.apk).filter { !asked.contains($0) }
-        guard let backend, !new.isEmpty else { return }
+        guard let backend, knowsLibrary, !new.isEmpty else { return }
         asked.formUnion(new)
         Task {
             guard let answers = try? await backend.inspect(new) else {
@@ -277,8 +298,12 @@ final class Store {
         }
         let named = backend?.apps ?? [], names = Set(named.map(\.id))
         func described(_ app: AppInfo) -> AppInfo { files[app.apk].map { app.described(by: $0.0, icon: $0.icon) } ?? app }
-        let used = Set(found.values.map(\.apk) + named.map(\.apk))
-        return apks.filter { !used.contains(copies[$0] ?? $0) }.map { described(AppInfo(file: $0)) } + named
+        let used = Set(found.values.map(\.apk) + named.map(\.apk)), whole = Set(kept.filter(\.isWhole).compactMap(\.apk))
+        // A chosen file is its copy once the library has that, wherever the file goes.
+        var seen = used
+        let chosen = (picked.filter(whole.contains) + apks.map { file in copies[file].flatMap { whole.contains($0) ? $0 : nil } ?? file })
+            .filter { seen.insert(copies[$0] ?? $0).inserted }
+        return chosen.map { described(AppInfo(file: $0)) } + named
             + found.values.filter { !names.contains($0.appID) }.map { described(AppInfo(package: $0.appID, apk: $0.apk)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
@@ -681,6 +706,111 @@ final class Store {
         edit(inside, "Xóa category") { labels in labels.category = nil }
         rebuild(inside)
     }
+
+    // MARK: The library of APKs
+
+    /// Asks apksim for it. Once more after that when it is asked for meanwhile: what the first answer has may be older.
+    func readLibrary() {
+        guard let backend else { return }
+        guard readingLibrary == nil else {
+            readsLibraryAgain = true
+            return
+        }
+        readingLibrary = Task {
+            do {
+                let answer = try await backend.apks().apks
+                (libraryProblem, unanswered) = (nil, 0)
+                for one in answer { if let file = one.described { files[file.apk] = (file, one.icon) } }
+                asked.formUnion(answer.compactMap(\.described?.apk))
+                if kept != answer { kept = answer }
+            } catch {
+                // An apksim from before it does not know the word, and works as it did.
+                let isOld = (error as? Refused)?.why.contains("invalid choice: 'apks'") == true
+                libraryProblem = isOld ? "Bản apksim này chưa có kho APK, hãy cập nhật apksim" : error.localizedDescription
+                if isOld { kept = [] }
+            }
+            (knowsLibrary, readingLibrary) = (true, nil)
+            index.forgetAll()
+            rebuild(Set())
+            listPicks()
+            if readsLibraryAgain {
+                readsLibraryAgain = false
+                readLibrary()
+            }
+        }
+    }
+
+    private func listPicks() {
+        pickedFrom = library.apps
+        let now = KeptAPK.choices(kept, library.apps, catalog.choices[.app] ?? [], copies: copies) {
+            "\(Format.megabytes($0.megabytes)), \(Format.ago($0.lastUsed))"
+        }
+        if picks != now { picks = now }
+    }
+
+    /// The builds of the library among these.
+    func builds(in ids: [String]) -> [String] {
+        let whole = Set(kept.filter(\.isWhole).compactMap(\.apk))
+        return ids.filter(whole.contains)
+    }
+
+    /// The path of what `picks` has under this id.
+    func file(ofPick id: String) -> String { catalog.apps[id]?.apk ?? id }
+
+    /// Lists these builds among the apps, for the form that has them.
+    func pick(_ builds: [String]) {
+        picked += builds.filter { !picked.contains($0) }
+        rebuild(Set())
+    }
+
+    /// The form is closed.
+    func forgetPicks() {
+        guard !picked.isEmpty else { return }
+        picked = []
+        rebuild(Set())
+    }
+
+    /// The instances that run from each copy, by its path.
+    var usersOfAPKs: [String: [Instance]] { Dictionary(grouping: library.instances.filter { !$0.broken }, by: \.apk) }
+
+    /// Puts the apps in these files into the library. Answers their ids there, and what became of them.
+    func addToLibrary(_ files: AppFiles) async -> (ids: Set<String>, said: String, isWrong: Bool) {
+        guard let backend else { return ([], problem ?? "", true) }
+        do {
+            let paths = try await files.targets(in: Self.sets) { try await backend.inspect($0) }
+            let outcomes = try await backend.addAPKs(paths)
+            let made = outcomes.filter(\.ok), refused = outcomes.filter { !$0.ok }
+            readLibrary()
+            await libraryRead()
+            let new = made.count { $0.new != false }, old = made.count - new
+            let said = [new > 0 ? "Đã thêm \(new) APK" : nil, old > 0 ? "\(old) APK đã có sẵn" : nil].compactMap(\.self).joined(separator: ", ")
+            let why = refused.map { "\(URL(filePath: $0.apk).lastPathComponent): \(CoreWords.said($0.error ?? "").replacing(" \($0.apk)", with: ""))" }
+            return (Set(made.compactMap(\.id)), (said.isEmpty ? why : [said] + why).joined(separator: ". "), !refused.isEmpty)
+        } catch {
+            return ([], error.localizedDescription, true)
+        }
+    }
+
+    /// Deletes these from the library, for somebody who has been asked. apksim leaves those that instances have.
+    func deleteFromLibrary(_ ids: Set<String>) async -> (said: String, isWrong: Bool) {
+        guard let backend else { return (problem ?? "", true) }
+        let names = Dictionary(kept.map { ($0.id, $0.title) }) { first, _ in first }
+        do {
+            let outcomes = try await backend.deleteAPKs(ids.sorted()), refused = outcomes.filter { !$0.ok }
+            // Nor does a form offer the files they came from any more.
+            let gone = Set(outcomes.filter(\.ok).map(\.apk)), paths = Set(kept.filter { gone.contains($0.id) }.compactMap(\.apk))
+            apks.removeAll { paths.contains(copies[$0] ?? $0) }
+            readLibrary()
+            await libraryRead()
+            guard !refused.isEmpty else { return ("Đã xóa \(outcomes.count) APK", false) }
+            return (refused.map { "\(names[$0.apk] ?? $0.apk): \(CoreWords.said($0.error ?? ""))" }.joined(separator: ". "), true)
+        } catch {
+            return (error.localizedDescription, true)
+        }
+    }
+
+    /// Waits until what was asked for last is here.
+    private func libraryRead() async { while let reading = readingLibrary { await reading.value } }
 
     // MARK: Creating and deleting
 

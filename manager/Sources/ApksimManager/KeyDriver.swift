@@ -53,12 +53,15 @@ import AppKit
 
     private static var front: NSWindow? {
         let main = NSApp.windows.first { $0.isVisible && $0.sheetParent == nil && $0.contentView != nil }
-        return main?.attachedSheet ?? main
+        var front = main
+        while let sheet = front?.attachedSheet { front = sheet }  // a question over a sheet
+        return front
     }
 
     /// As dragging its corner would, so it gets no smaller than the window allows.
     private static func resize(_ size: [Double]) {
-        guard size.count == 2, let window = front?.sheetParent ?? front else { return }
+        guard size.count == 2, var window = front else { return }
+        while let parent = window.sheetParent { window = parent }
         var frame = window.frame
         frame.size = NSSize(width: max(size[0], window.minSize.width), height: max(size[1], window.minSize.height))
         window.setFrame(frame, display: true)

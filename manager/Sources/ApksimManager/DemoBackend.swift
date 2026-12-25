@@ -9,8 +9,47 @@ import ManagerCore
     private var rng = SeededGenerator(seed: 11)
     private var made = 0
     private var catalogue = SampleDevices()
+    private var library: [KeptAPK]
 
-    init(count: Int) { rows = Dictionary(uniqueKeysWithValues: SampleData.rows(count: count).map { ($0.id, $0) }) }
+    init(count: Int) {
+        rows = Dictionary(uniqueKeysWithValues: SampleData.rows(count: count).map { ($0.id, $0) })
+        library = SampleData.apks()
+    }
+
+    func apks() async throws -> KeptAPKs {
+        try await Task.sleep(for: .milliseconds(120))
+        return KeptAPKs(library.sorted { $0.used > $1.used })
+    }
+
+    func addAPKs(_ apks: [String]) async throws -> [KeptOutcome] {
+        try await Task.sleep(for: .milliseconds(500))
+        return try await inspect(apks).map { file in
+            guard file.error == nil else { return KeptOutcome(apk: file.apk, ok: false, error: file.error) }
+            let (id, new) = keep(file.apk)
+            return KeptOutcome(apk: file.apk, ok: true, id: id, new: new)
+        }
+    }
+
+    func deleteAPKs(_ ids: [String]) async throws -> [KeptOutcome] {
+        try await Task.sleep(for: .milliseconds(400))
+        return ids.map { id in
+            let users = rows.values.filter { row in library.contains { $0.id == id && $0.apk == row.details?.app.apk } }.map(\.id).sorted()
+            guard users.isEmpty else { return KeptOutcome(apk: id, ok: false, error: "instances use it: \(users.joined(separator: ", "))") }
+            library.removeAll { $0.id == id }
+            return KeptOutcome(apk: id, ok: true, id: id)
+        }
+    }
+
+    /// Of a sample file its path is the copy too.
+    private func keep(_ apk: String) -> (id: String, new: Bool) {
+        if let at = library.firstIndex(where: { $0.apk == apk }) {
+            library[at].used = Date().timeIntervalSince1970
+            return (library[at].id, false)
+        }
+        let package = package(apk)
+        library.append(SampleData.apk(apk, package: package, label: package.split(separator: ".").last!.capitalized, version: "1.0", days: 0))
+        return (library.last!.id, true)
+    }
 
     func watch(_ hear: @escaping @MainActor (Heard) -> Void) {
         self.hear = hear
@@ -60,7 +99,9 @@ import ManagerCore
             let package = apps.first { $0.apk == one.apk }?.id ?? package(one.apk)
             let row = SampleData.row(String(format: "id%09x", made), one, package: package, using: &rng)
             rows[row.id] = row
-            return row
+            _ = keep(one.apk)
+            rows[row.id]!.details!.kept = true
+            return rows[row.id]!
         }
     }
 
@@ -79,6 +120,7 @@ import ManagerCore
         try await Task.sleep(for: .milliseconds(500))
         guard let app = rows[id]?.details?.app else { throw Refused(why: "no instance \(id)") }
         guard package(apk) == app.package else { throw Refused(why: "\(id): that APK is another app: \(package(apk)), not \(app.package)", code: "other-app") }
+        _ = keep(apk)
         rows[id]!.details!.app = Row.App(package: app.package, apk: apk, file: URL(filePath: apk).lastPathComponent)
         return rows[id]!
     }

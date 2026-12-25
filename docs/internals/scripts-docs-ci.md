@@ -214,12 +214,15 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `osascript` and GitHub; with an APK also switches before and after running sessions and their saves, with `--page` the
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
-  `kept_apks.py` (used by `instance.py`: the copies of APKs that instances run from, one for each content, and when one may
-  be deleted; its docstring says how it is locked. `instance-check.py` has creates and deletes at the same moment, a full disk,
-  a copying cut short, a lost file and an instance from before there were copies),
+  `kept_apks.py` (used by `instance.py`: the library, that is the copies of APKs that instances run from, one for each
+  content, kept until `delete-apk`; its docstring says how it is locked, and what is kept of each APK's name, version and icon
+  so that listing hundreds does not open them. `instance-check.py` has creates and deletes at the same moment, a full disk,
+  a copying cut short, a lost file, an instance from before there were copies, and for the library a delete that races a
+  create, a copy in use, an `instance.json` that cannot be read, an APK that is broken, one whose version has control
+  characters or a code beyond 64 bits, a copy deleted while they are listed, and a folder that is a link),
   `android-emulator-check.py` (CI quick check: its instances of kind `emulator`, with stand-ins for the SDK's emulator and
   adb: ports, whose process it is, the limit of two, stop, delete, backup),
-  `apk_info.py` (used by `instance.py`: package, label and icon of an APK or a set of splits, read from the manifest and
+  `apk_info.py` (used by `instance.py`: package, version, label and icon of an APK or a set of splits, read from the manifest and
   resource table without aapt2; the icon is the largest bitmap, or an adaptive or vector icon written as SVG),
   `gles.sh` (`apksim gles`: ANGLE from Google, native.md "Native EGL"), `gles-pin.py URL` (by hand: the lines it pins an emulator package with), `gles-check.py` (quick checks: the installer against a server of its own, the licence question in a terminal, damaged and refused
   downloads, the search compared with `Gl.libraryDir`; `--launch FLUTTER.apk DIR` by hand on a Mac: what a Flutter app and a native crash (`gaps-fixture`) say without a library, and that Flutter draws with an installed one cold, warm and beamed. The warm case needs normal memory pressure, as standbys quit above it: before it looked for the launcher's `cold launch:` line, it passed without one),

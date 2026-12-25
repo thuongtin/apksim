@@ -5,20 +5,23 @@ import UniformTypeIdentifiers
 /// Takes APKs, sets of splits and folders of APKs dropped from Finder, and says over what it covers what it would do with
 /// them.
 struct AppDrop: ViewModifier {
+    /// While false nothing can be dropped, and Finder takes the files back.
+    var isOn = true
     let take: ([URL]) -> Void
     @State private var hover = AppHover()
 
     func body(content: Content) -> some View {
         content
             .overlay { if hover.isOver { DropZone(files: hover.files) } }
-            .onDrop(of: [.fileURL], delegate: Taker(hover: hover, take: take))
+            .onDrop(of: [.fileURL], delegate: Taker(isOn: isOn, hover: hover, take: take))
     }
 
     private struct Taker: DropDelegate {
+        let isOn: Bool
         let hover: AppHover
         let take: ([URL]) -> Void
 
-        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+        func validateDrop(info: DropInfo) -> Bool { isOn && info.hasItemsConforming(to: [.fileURL]) }
         func dropEntered(info: DropInfo) { hover.enter(info.itemProviders(for: [.fileURL])) }
         func dropExited(info: DropInfo) { hover.leave() }
         func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: hover.files?.count == 0 ? .forbidden : .copy) }

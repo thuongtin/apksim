@@ -3,13 +3,14 @@ import SwiftUI
 
 /// What can be done without a selection: one list for the menu bar and the palette, so that neither has one the other lacks.
 enum AppCommand: String, CaseIterable, Identifiable {
-    case create, category, find, saveFilter, clearFilter, table, grid, details, closeNotices, stopAdding, launcher
+    case create, apks, category, find, saveFilter, clearFilter, table, grid, details, closeNotices, stopAdding, launcher
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .create: "Tạo instance"
+        case .apks: "Kho APK"
         case .category: "Category mới"
         case .find: "Tìm instance"
         case .saveFilter: "Lưu bộ lọc"
@@ -26,6 +27,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .create: "plus"
+        case .apks: "archivebox"
         case .category: "folder.badge.plus"
         case .find: "magnifyingglass"
         case .saveFilter: "bookmark"
@@ -42,6 +44,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
     var shortcut: KeyboardShortcut? {
         switch self {
         case .create: .init("n")
+        case .apks: .init("k", modifiers: [.command, .shift])
         case .category: .init("n", modifiers: [.command, .shift])
         case .find: .init("f")
         case .saveFilter: .init("s", modifiers: [.command, .shift])
@@ -75,7 +78,8 @@ enum AppCommand: String, CaseIterable, Identifiable {
     @MainActor func run(_ store: Store, _ interface: Interface) {
         guard applies(store, interface) else { return }
         switch self {
-        case .create: interface.creating = true
+        case .create: interface.openForm()
+        case .apks: interface.openLibrary()
         case .category: interface.newCategory(store)
         case .find: store.focusSearch += 1
         case .saveFilter: interface.naming = store.effectiveQuery

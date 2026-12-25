@@ -65,7 +65,7 @@ extension Font {
     private static var symbols: [String: NSImage] = [:]
 
     static func symbol(_ name: String) -> NSImage? {
-        if let image = symbols[name] { return image }
+        if let image = symbols[name] ?? icon(name) { return image }
         let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: Size.symbol, weight: .regular))
         symbols[name] = image
@@ -77,10 +77,15 @@ extension Font {
     /// Keeps an app's icon and answers the name to show it by, or nil when it is not a picture. It is drawn once, small:
     /// an adaptive icon is an SVG, which a list would draw again for each row.
     static func keep(_ icon: AppFile.Icon) -> String? {
-        guard let picture = NSImage(data: icon.data), picture.size.width > 0, picture.size.height > 0,
+        let name = "icon \(icons.count)"
+        return keep(icon.data, as: name) ? name : nil
+    }
+
+    private static func keep(_ data: Data, as name: String) -> Bool {
+        guard let picture = NSImage(data: data), picture.size.width > 0, picture.size.height > 0,
               let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96, bitsPerSample: 8, samplesPerPixel: 4,
                                             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return false }
         let scale = 96 / max(picture.size.width, picture.size.height)
         let size = NSSize(width: picture.size.width * scale, height: picture.size.height * scale)
         NSGraphicsContext.saveGraphicsState()
@@ -90,14 +95,20 @@ extension Font {
         NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: 96, height: 96), xRadius: 21, yRadius: 21).addClip()
         picture.draw(in: NSRect(x: (96 - size.width) / 2, y: (96 - size.height) / 2, width: size.width, height: size.height))
         NSGraphicsContext.restoreGraphicsState()
-        let image = NSImage(size: NSSize(width: Size.icon, height: Size.icon)), name = "icon \(icons.count)"
+        let image = NSImage(size: NSSize(width: Size.icon, height: Size.icon))
         image.addRepresentation(bitmap)
         (icons[name], symbols[name]) = (image, image)
-        return name
+        return true
     }
 
-    /// An app's icon by the name `keep` gave it.
-    static func icon(_ name: String) -> NSImage? { icons[name] }
+    /// An app's icon by the name `keep` gave it, or by the path of the picture in apksim's library, which is read when it is
+    /// first shown: a form that opens with hundreds of APKs draws the few in sight.
+    static func icon(_ name: String) -> NSImage? {
+        if let image = icons[name] { return image }
+        guard name.hasPrefix("/") else { return nil }
+        if FileManager.default.contents(atPath: name).map({ keep($0, as: name) }) != true { icons[name] = symbol("app") }
+        return icons[name]
+    }
 }
 
 extension RunState {

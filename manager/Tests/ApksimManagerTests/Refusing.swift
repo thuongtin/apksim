@@ -35,6 +35,11 @@ final class NoSettings: UserDefaults {
     var browserProxy: Bool?
     /// What it was told to do with APKs and instances, in order.
     private(set) var log: [String] = []
+    /// What its library has. Nil: an apksim from before that.
+    var library: [KeptAPK]?
+    /// While true, `apks` has read the library and does not answer yet.
+    var isLibraryHeld = false
+    private(set) var libraryReadings = 0
     /// `create` keeps a copy of each APK, as apksim does.
     var keeps = false
     /// Tells the window something that it did not do itself.
@@ -113,6 +118,27 @@ final class NoSettings: UserDefaults {
     }
     func restore(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
     func showWindow(port: Int) async throws {}
+    func apks() async throws -> KeptAPKs {
+        guard let library else { throw Refused(why: "argument command: invalid choice: 'apks' (choose from 'list')") }
+        libraryReadings += 1
+        while isLibraryHeld { try await Task.sleep(for: .milliseconds(5)) }
+        return KeptAPKs(library)
+    }
+    func addAPKs(_ apks: [String]) async throws -> [KeptOutcome] {
+        log += apks.map { "add \($0)" }
+        return apks.map { apk in
+            if let why = refusals[apk] { return KeptOutcome(apk: apk, ok: false, error: why) }
+            let id = Self.id(apk), isNew = library?.contains { $0.id == id } != true
+            if isNew { library = [KeptAPK(id: id, apk: Self.copy(apk), package: "dev.example.app")] + (library ?? []) }
+            return KeptOutcome(apk: apk, ok: true, id: id, new: isNew)
+        }
+    }
+    func deleteAPKs(_ ids: [String]) async throws -> [KeptOutcome] {
+        log += ids.map { "forget \($0)" }
+        library?.removeAll { ids.contains($0.id) && refusals[$0.id] == nil }
+        return ids.map { KeptOutcome(apk: $0, ok: refusals[$0] == nil, error: refusals[$0]) }
+    }
+    nonisolated static func id(_ apk: String) -> String { "id of \(apk)" }
     func devices(_ arguments: [String]) async throws -> CommandOutput { throw DeviceSearchError.unsupported }
 }
 

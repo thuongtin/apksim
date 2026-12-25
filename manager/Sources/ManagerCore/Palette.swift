@@ -2,7 +2,7 @@ import Foundation
 
 /// One line of the command palette.
 public struct PaletteItem: Identifiable, Equatable, Sendable {
-    public enum Group: Int, CaseIterable, Sendable { case selection, commands, places, instances }
+    public enum Group: Int, CaseIterable, Sendable { case selection, commands, places, instances, apks }
 
     public var id: String
     public var group: Group
