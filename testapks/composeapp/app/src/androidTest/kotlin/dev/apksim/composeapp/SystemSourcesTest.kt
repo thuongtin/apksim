@@ -114,8 +114,9 @@ class SystemSourcesTest {
     assertEquals("connected RSSI", -50, info.rssi)
     assertTrue("frequency ${info.frequency}", info.frequency > 0)
     if (located()) {
-      assertEquals("SSID with location permission", "\"AndroidWifi\"", info.ssid)
-      assertTrue("BSSID with location permission: ${info.bssid}", info.bssid != null && info.bssid != "02:00:00:00:00:00")
+      // A made-up access point of this data slot's, not the emulator's.
+      assertTrue("SSID with location permission: ${info.ssid}", Regex("\"[A-Z][A-Za-z ]+ \\d{4}\"").matches(info.ssid))
+      assertTrue("BSSID with location permission: ${info.bssid}", Regex("[0-9a-f][26ae](:[0-9a-f]{2}){5}").matches(info.bssid) && !info.bssid.startsWith("02:"))
       assertTrue("network id with location permission", info.networkId >= 0)
     } else {
       assertEquals("SSID without location permission", WifiManager.UNKNOWN_SSID, info.ssid)

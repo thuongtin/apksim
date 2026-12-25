@@ -1982,10 +1982,10 @@ hypotl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE 
 iconv	c	host-same	host-same
 iconv_close	c	host-same	host-same
 iconv_open	c	host-same	host-same
-if_freenameindex	c	host-same	host-same
-if_indextoname	c	host-same	host-same
-if_nameindex	c	host-same	host-same
-if_nametoindex	c	host-same	host-same
+if_freenameindex	c	shim	host-same
+if_indextoname	c	shim	host-same
+if_nameindex	c	shim	host-same
+if_nametoindex	c	shim	host-same
 ilogb	m	shim	host-same/shim
 ilogbf	m	shim	host-same/shim
 ilogbl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8, FP_ILOGB0 -2147483647/-2147483648, FP_ILOGBNAN 2147483647/-2147483648; x86_64: int (__float128) against int (long double) noexcept, FP_ILOGB0 -2147483647/-2147483648, FP_ILOGBNAN 2147483647/-2147483648	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's

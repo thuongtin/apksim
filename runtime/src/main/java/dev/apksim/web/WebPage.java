@@ -33,6 +33,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import dev.apksim.WebViews;
 import dev.apksim.net.Net;
+import dev.apksim.webview.WebViewAgent;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -189,7 +190,7 @@ final class WebPage implements WebEngine.Target {
 
   WebPage(WebView view, int targetSdk) {
     this.view = view;
-    this.settings = new WebPageSettings(this::settingsChanged, targetSdk);
+    this.settings = new WebPageSettings(this::settingsChanged, targetSdk, WebViewAgent.of(view.getContext()));
     this.bridge = new WebBridge(this);
   }
 
@@ -480,16 +481,17 @@ final class WebPage implements WebEngine.Target {
     if (!opened) return;
     if (surface != null) surface.metrics();  // the wide viewport
     bridge.changed();  // DOM storage
-    String now = settings.getJavaScriptEnabled() + "|" + settings.ownUserAgent() + "|" + settings.getCacheMode() + "|" + cacheOnly() + "|"
+    String now = settings.getJavaScriptEnabled() + "|" + settings.getUserAgentString() + "|" + settings.getCacheMode() + "|" + cacheOnly() + "|"
         + settings.getDefaultFontSize() + "|" + settings.getDefaultFixedFontSize();
     if (now.equals(overrideSettings)) return;
     overrideSettings = now;
     prepare("Emulation.setScriptExecutionDisabled", "value", !settings.getJavaScriptEnabled());
     Locale locale = Locale.getDefault();
-    // An empty user agent is the engine's own; the languages are the instance's.
+    // The languages are the instance's. Without hints of its own a user agent has none: a WebView's go with its name only.
     prepare("Emulation.setLocaleOverride", "locale", locale.toLanguageTag().replace('-', '_'));
     prepare("Emulation.setTimezoneOverride", "timezoneId", java.util.TimeZone.getDefault().getID());
-    prepare("Network.setUserAgentOverride", "userAgent", settings.getUserAgentString(), "acceptLanguage", languages());
+    prepare("Network.setUserAgentOverride", "userAgent", settings.getUserAgentString(), "acceptLanguage", languages(),
+        "userAgentMetadata", settings.saysWebView() ? WebViewAgent.hints(view.getContext()) : null);
     prepare("Network.setCacheDisabled", "cacheDisabled", settings.getCacheMode() == WebSettings.LOAD_NO_CACHE);
     // Offline for its requests alone, so that navigator.onLine stays as it is: the cache still answers, the network does not.
     JSONArray all = new JSONArray();

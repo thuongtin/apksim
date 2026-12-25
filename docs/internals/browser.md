@@ -209,8 +209,13 @@ before the WebViews and 7.63 after (`/usr/bin/time -l`, medians of 8), the peak 
 an article opened from its link, scrolled, a link in it tapped (the app's own preview came up), the next article read, and
 *Find in article* gave 1/22 with the match marked.
 
-**The User-Agent is the engine's own** and says `HeadlessChrome`. A site that turns WebViews or automation away will
-do so here too; Google's sign-in refuses embedded pages by policy.
+**The User-Agent is an Android WebView's** (`webview/WebViewAgent.java`, which the Mac's WebKit engine uses too): `Mozilla/5.0 (Linux; Android
+VERSION; MODEL Build/ID; wv) ... Version/4.0 Chrome/N Mobile Safari/537.36`, with this device's version, model and build, and N the version of the
+WebView package the app is told of (`Mac.CHROMIUM`), not of the engine. `getDefaultUserAgent`, a new page's settings, the
+header and `navigator.userAgent` say the same, and the client hints (`sec-ch-ua`, `navigator.userAgentData`) agree with it. Before, all of it said
+`Macintosh` and `HeadlessChrome`. An app's own string is sent as it is, and without hints unless it keeps the default in it, as Chromium has it.
+A site that turns WebViews away will do so here too: Google's sign-in refuses embedded pages by policy. `navigator.platform`
+and `navigator.webdriver` are the engine's own. So is everything about the browser window (above), which is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
 Limits, all without a silent success where there is something to answer:
 

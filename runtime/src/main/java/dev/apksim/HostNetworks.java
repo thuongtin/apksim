@@ -11,20 +11,14 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import android.net.RouteInfo;
-import java.io.IOException;
-import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.InterfaceAddress;
-import java.net.NetworkInterface;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Collections;
+import java.util.ArrayList;
+import java.util.List;
 import org.robolectric.shadows.ShadowNetwork;
 import org.robolectric.shadows.ShadowNetworkCapabilities;
 
 /**
- * Shows the app the host's real network interfaces as Android networks. Robolectric's stand-ins have no
+ * Shows the app the host's network interfaces as Android networks, by {@link VirtualNetwork}'s names and addresses. Robolectric's stand-ins have no
  * interface names or addresses, and libwebrtc ignores every interface that ConnectivityManager does not
  * name, so without this a WebRTC call only ever offered loopback candidates. The interface with the
  * default route becomes Wi-Fi; tunnel interfaces with an IPv4 address (WireGuard-style VPNs) become VPNs that also carry the
@@ -67,21 +61,19 @@ final class HostNetworks {
     installedDownKbps = downKbps();
     installedUpKbps = upKbps(false);
     int netId = 100;
+    VirtualNetwork.Table shown = VirtualNetwork.refresh();
     // A device's VPN network carries the underlying network's transports too (WIFI|VPN), and an app classifying the
-    // last callback's transports must see Wi-Fi there (issue 347). The underlying one is the first non-tunnel network.
-    NetworkInterface underlying = null;
-    var interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
-    for (NetworkInterface ni : interfaces) {
-      if (isDirect(ni)) { underlying = ni; break; }
-    }
+    // last callback's transports must see Wi-Fi there (issue 347).
+    VirtualNetwork.Link wifi = shown.of(VirtualNetwork.Kind.WIFI);
+    boolean underlying = wifi.host() != null;
+    List<VirtualNetwork.Link> links = new ArrayList<>();
+    if (underlying) links.add(wifi);
+    links.addAll(shown.tunnels());
     NetworkInfo active = null;
     NetworkCapabilities activeCaps = null;
     LinkProperties activeLinks = null;
-    for (NetworkInterface ni : interfaces) {
-      if (!ni.isUp() || ni.isLoopback() || !hasIpv4(ni)) continue;
-      boolean tunnel = isTunnel(ni);
-      // Bridges and virtual adapters are not the way out.
-      if (!tunnel && !isDirect(ni)) continue;
+    for (VirtualNetwork.Link link : links) {
+      boolean tunnel = link.kind() == VirtualNetwork.Kind.TUNNEL;
       int type = tunnel ? ConnectivityManager.TYPE_VPN : ConnectivityManager.TYPE_WIFI;
       NetworkInfo info = NetInfos.connected(type);
       // Robolectric finds the active network by its type (getActiveNetwork looks netId TYPE_WIFI up), so the default
@@ -93,7 +85,7 @@ final class HostNetworks {
       NetworkCapabilities caps = ShadowNetworkCapabilities.newInstance();
       var capsShadow = shadowOf(caps);
       if (tunnel) capsShadow.addTransportType(NetworkCapabilities.TRANSPORT_VPN);
-      if (!tunnel || underlying != null) capsShadow.addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
+      if (!tunnel || underlying) capsShadow.addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
       capsShadow.addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
       capsShadow.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
       if (!tunnel) capsShadow.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN);
@@ -105,37 +97,25 @@ final class HostNetworks {
           NetworkCapabilities.NET_CAPABILITY_NOT_VCN_MANAGED}) {
         capsShadow.addCapability(c);
       }
-      if (!tunnel || underlying != null) {
+      if (!tunnel || underlying) {
         capsShadow.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
         // As ConnectivityService shows a Wi-Fi network to an app: its WifiInfo (location fields redacted) and signal;
         // a VPN network over it shows the underlying network's.
-        InetAddress v4 = null;
-        for (InterfaceAddress a : (tunnel ? underlying : ni).getInterfaceAddresses()) {
-          if (a.getAddress() instanceof Inet4Address && !a.getAddress().isLinkLocalAddress()) v4 = a.getAddress();
-        }
-        caps.setTransportInfo(SimWifi.connected(false, v4));
+        caps.setTransportInfo(SimWifi.connected(false, wifi.address()));
         caps.setSignalStrength(Radios.rssi);
       }
       caps.setLinkDownstreamBandwidthKbps(installedDownKbps);
       caps.setLinkUpstreamBandwidthKbps(installedUpKbps);
       shadow.setNetworkCapabilities(network, caps);
 
-      LinkProperties lp = new LinkProperties();
-      lp.setInterfaceName(ni.getName());
-      for (InterfaceAddress a : ni.getInterfaceAddresses()) {
-        if (a.getAddress().isLinkLocalAddress()) continue;
-        LinkAddress address = new LinkAddress(a.getAddress(), a.getNetworkPrefixLength());
-        lp.addLinkAddress(address);
-        lp.addRoute(new RouteInfo(address, null, ni.getName()));
-        if (!tunnel && a.getAddress() instanceof Inet4Address) lease(lp, a);
-      }
+      LinkProperties lp = properties(link);
       shadow.setLinkProperties(network, lp);
       if (active == null && !tunnel) {
         active = info;
         activeCaps = caps;
         activeLinks = lp;
       }
-      if (Boolean.getBoolean("apksim.verbose")) System.err.println("[apksim] network " + ni.getName() + " as " + info.getTypeName());
+      if (Boolean.getBoolean("apksim.verbose")) System.err.println("[apksim] network " + link.host().getName() + " as " + link.name() + ", " + info.getTypeName());
     }
     if (active != null) {
       shadow.setActiveNetworkInfo(active);
@@ -158,53 +138,25 @@ final class HostNetworks {
   }
 
   /**
-   * What DHCP gives a device with this address: the router (the subnet's first address, not asked of the host's routing
-   * table) as its default route and DHCP server, and a DNS server that an app's own resolver can ask.
+   * A network's link as Android describes it: its address and the route to its subnet, and with a router the default
+   * route and a DNS server that an app's own resolver can ask. Wi-Fi's come from DHCP, which a carrier's network has not.
    */
-  private static void lease(LinkProperties lp, InterfaceAddress a) {
-    int prefix = a.getNetworkPrefixLength();
-    if (prefix < 1 || prefix > 30 || lp.getDhcpServerAddress() != null) return;
-    byte[] b = a.getAddress().getAddress();
-    int ip = (b[0] & 255) << 24 | (b[1] & 255) << 16 | (b[2] & 255) << 8 | b[3] & 255;
-    int router = (ip & -1 << 32 - prefix) + 1;
-    if (router == ip) router++;  // this machine has the first address
-    try {
-      Inet4Address gateway = (Inet4Address) InetAddress.getByAddress(
-          new byte[] {(byte) (router >> 24), (byte) (router >> 16), (byte) (router >> 8), (byte) router});
-      lp.addRoute(new RouteInfo((IpPrefix) null, gateway, lp.getInterfaceName()));
-      InetAddress dns = BeamSandbox.ON ? gateway : hostDns();
-      if (dns != null) lp.addDnsServer(dns);
-      lp.setDhcpServerAddress(gateway);
-    } catch (java.net.UnknownHostException e) {
-      throw new IllegalStateException(e);  // four bytes are always an address
-    }
+  static LinkProperties properties(VirtualNetwork.Link link) {
+    LinkProperties lp = new LinkProperties();
+    lp.setInterfaceName(link.name());
+    if (link.global() != null) address(lp, link.global(), 64);
+    address(lp, link.address(), link.prefix());
+    if (link.gateway() == null) return lp;
+    lp.addRoute(new RouteInfo((IpPrefix) null, link.gateway(), link.name()));
+    if (link.dns() != null) lp.addDnsServer(link.dns());
+    if (link.kind() == VirtualNetwork.Kind.WIFI) lp.setDhcpServerAddress(link.gateway());
+    return lp;
   }
 
-  /**
-   * The first name server the host asks (/etc/resolv.conf, an IPv4 one if it has any), or null. Not the router: a Docker
-   * bridge's answers no DNS, nor do many offices'. A beamed app gets the router instead: the host's resolver is not
-   * a web site's to know. One that sends its own DNS packets may then get no answer; names looked up through the
-   * system resolve as ever.
-   */
-  private static InetAddress hostDns() {
-    InetAddress found = null;
-    try {
-      for (String line : Files.readAllLines(Path.of("/etc/resolv.conf"), StandardCharsets.ISO_8859_1)) {
-        String[] w = line.trim().split("\\s+");
-        if (w.length < 2 || !w[0].equals("nameserver")) continue;
-        InetAddress a;
-        try {
-          a = InetAddress.ofLiteral(w[1]);
-        } catch (IllegalArgumentException e) {
-          continue;
-        }
-        if (a instanceof Inet4Address) return a;
-        if (found == null && !a.isLinkLocalAddress()) found = a;
-      }
-    } catch (IOException e) {
-      // a host without one: no server is better than one that does not answer
-    }
-    return found;
+  private static void address(LinkProperties lp, InetAddress a, int prefix) {
+    LinkAddress address = new LinkAddress(a, prefix);
+    lp.addLinkAddress(address);
+    lp.addRoute(new RouteInfo(address, null, lp.getInterfaceName()));
   }
 
   private static volatile boolean installed;
@@ -228,22 +180,5 @@ final class HostNetworks {
   static int upKbps(boolean cellular) {
     int held = dev.apksim.net.Net.upKbps(), link = cellular ? 15_000 : 12_000;
     return held > 0 ? Math.min(held, link) : link;
-  }
-
-  private static boolean isTunnel(NetworkInterface ni) throws java.net.SocketException {
-    return ni.getName().startsWith("utun") || ni.isPointToPoint();
-  }
-
-  /** Ethernet is en* on macOS and eth* on Linux (a container's eth0: without it the app saw no network at all there). */
-  private static boolean isDirect(NetworkInterface ni) throws java.net.SocketException {
-    return ni.isUp() && !ni.isLoopback() && hasIpv4(ni) && !isTunnel(ni)
-        && (ni.getName().startsWith("en") || ni.getName().startsWith("eth"));
-  }
-
-  private static boolean hasIpv4(NetworkInterface ni) {
-    for (InterfaceAddress a : ni.getInterfaceAddresses()) {
-      if (a.getAddress() instanceof Inet4Address && !a.getAddress().isLinkLocalAddress()) return true;
-    }
-    return false;
   }
 }

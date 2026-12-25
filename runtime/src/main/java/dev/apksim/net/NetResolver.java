@@ -85,6 +85,8 @@ public final class NetResolver extends InetAddressResolverProvider {
             throw new UnknownHostException(a.getHostAddress());
           }
         }
+        // The Mac's name is not the app's to know, and its virtual addresses are in nobody's DNS.
+        if (dev.apksim.DeviceNet.own(addr)) throw new UnknownHostException(InetAddress.getByAddress(addr).getHostAddress());
         return builtin.lookupByAddress(addr);
       }
     };

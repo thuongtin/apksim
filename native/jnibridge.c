@@ -483,6 +483,19 @@ JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetOffline(JNIEnv *env, j
   net_offline = offline;
 }
 
+#ifdef __APPLE__
+extern void ifaces_set(const void *rows, size_t size, const unsigned char name_server[16]);  // bionic_ifaces.c
+
+JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetInterfaces(JNIEnv *env, jclass c, jbyteArray rows, jbyteArray dns) {
+  jbyte server[16];
+  (*env)->GetByteArrayRegion(env, dns, 0, sizeof server, server);
+  jbyte *b = (*env)->GetByteArrayElements(env, rows, NULL);
+  if (!b) return;
+  ifaces_set(b, (size_t)(*env)->GetArrayLength(env, rows), (const unsigned char *)server);
+  (*env)->ReleaseByteArrayElements(env, rows, b, JNI_ABORT);
+}
+#endif
+
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetMoveSharedData(JNIEnv *env, jclass c, jboolean on) {
   elf_set_move_shared_data(on);
 }

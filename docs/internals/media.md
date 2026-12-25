@@ -5,7 +5,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 
 ## Video
 WebRTC (libwebrtc in the APK) works end to end: `bionic_net.c` translates sockets and emulates the netlink
-interface dump; `HostNetworks` shows the host's interfaces to ConnectivityManager (libwebrtc ignores unnamed ones);
+interface dump; `HostNetworks` names the same virtual interfaces (network.md "The virtual network") to ConnectivityManager (libwebrtc ignores unnamed ones);
 `SimVideoDecoderFactory` adds H.264 (`VtH264Decoder`: VideoToolbox, `native/videotoolbox.m`; on Linux libavcodec, below); `SimEglRenderer`
 draws frames without GL into TextureViews and SurfaceViews via `VideoSurfaces` ("WebRTC's renderer" below). The translator substitutes
 these for `DefaultVideoDecoderFactory` and `EglRenderer` (`MethodTranslator.SUBSTITUTES`). A substitute needs every

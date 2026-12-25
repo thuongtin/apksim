@@ -23,6 +23,7 @@ import android.webkit.WebHistoryItem;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -143,7 +144,9 @@ public class Main extends Activity {
       case "rules": rules(a); break;
       case "accept": cookies.setAcceptCookie(a.equals("true")); say("accept " + cookies.acceptCookie()); break;
       case "third": cookies.setAcceptThirdPartyCookies(web, a.equals("true")); say("third " + cookies.acceptThirdPartyCookies(web)); break;
-      case "agent": say("agent " + web.getSettings().getUserAgentString()); break;
+      case "agent": say("agent " + web.getSettings().getUserAgentString() + " | " + WebSettings.getDefaultUserAgent(this) + " | " + WebView.getCurrentWebViewPackage().versionName
+          + " | " + android.os.Build.VERSION.RELEASE + "; " + android.os.Build.MODEL + " Build/" + android.os.Build.ID); break;
+      case "say": web.getSettings().setUserAgentString(a); say("say"); break;
       case "dialogs": web.setWebChromeClient(new WebChromeClient()); say("dialogs"); break;
       case "cachemode": web.getSettings().setCacheMode(Integer.parseInt(a)); say("cachemode"); break;
       case "block": web.getSettings().setBlockNetworkLoads(a.equals("true")); say("block"); break;

@@ -305,6 +305,10 @@ final class ElfLoader {
       // Natives follow `network offline` too (native/bionic_net.c). Linux's shim has no network layer of its own.
       nativeSetOffline(dev.apksim.net.Net.offline());
       dev.apksim.net.Net.onOfflineChange(ElfLoader::nativeSetOffline);
+      // And its interfaces, which are not the Mac's (native/bionic_ifaces.c).
+      Runnable interfaces = () -> nativeSetInterfaces(VirtualNetwork.rows(), VirtualNetwork.mapped(VirtualNetwork.table().hostDns()));
+      VirtualNetwork.onChange(interfaces);
+      interfaces.run();
     }
     AdbLog.nativeLog();
     libDir = dir;
@@ -712,6 +716,8 @@ final class ElfLoader {
   private static native long[] nativeLocalGroup(long handle);
 
   private static native void nativeSetOffline(boolean offline);
+
+  private static native void nativeSetInterfaces(byte[] rows, byte[] nameServer);
 
   /** The lines native code logged since the last call (AdbLog.nativeLines reads them), or null. */
   static native byte[] nativeTakeLog();

@@ -3,8 +3,9 @@
 // BSD has a length byte and a family byte, and its msghdr and cmsghdr use wider length fields.
 //
 // Android also has no getifaddrs worth the name: libwebrtc lists interfaces by asking the kernel over a
-// netlink socket (RTM_GETADDR), which macOS does not have. Such sockets are emulated here, answered from
-// the host's own getifaddrs, along with the SIOCGIFFLAGS ioctl it asks next.
+// netlink socket (RTM_GETADDR), which macOS does not have. Such sockets are emulated here, along with the
+// SIOCGIFFLAGS ioctl it asks next. The interfaces are the simulated device's, not the Mac's (bionic_ifaces.c),
+// so an address goes through ifaces_to_host on its way to a socket and ifaces_local or ifaces_peer back.
 #define __APPLE_USE_RFC_3542 1  // IPV6_RECVPKTINFO and friends.
 #include <arpa/inet.h>
 #include <errno.h>
@@ -28,6 +29,8 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "bionic_ifaces.h"
 
 int bionic_errno_to_android(int host);
 void timerfd_closing(int fd);  // bionic.c: a timer fd being closed releases its thread
@@ -164,7 +167,7 @@ static void nl_build_addresses(int slot, uint32_t seq) {
   size_t cap = 4096, len = 0;
   char *out = calloc(1, cap);
   struct ifaddrs *list = NULL;
-  getifaddrs(&list);
+  ifaces_getifaddrs(&list);
   for (struct ifaddrs *i = list; i; i = i->ifa_next) {
     if (!i->ifa_addr || (i->ifa_addr->sa_family != AF_INET && i->ifa_addr->sa_family != AF_INET6)) continue;
     int v6 = i->ifa_addr->sa_family == AF_INET6;
@@ -180,7 +183,7 @@ static void nl_build_addresses(int slot, uint32_t seq) {
     IfaMsg *m = (IfaMsg *)(h + 1);
     m->family = v6 ? A_AF_INET6 : A_AF_INET;
     m->prefixlen = (uint8_t)prefix_of(i->ifa_netmask);
-    m->index = if_nametoindex(i->ifa_name);
+    m->index = ifaces_nametoindex(i->ifa_name);
     const void *addr = v6 ? (const void *)&((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr
                           : (const void *)&((struct sockaddr_in *)i->ifa_addr)->sin_addr;
     if (v6 && IN6_IS_ADDR_LINKLOCAL((const struct in6_addr *)addr)) m->scope = 253;  // RT_SCOPE_LINK
@@ -189,14 +192,9 @@ static void nl_build_addresses(int slot, uint32_t seq) {
     r->len = (uint16_t)(sizeof(RtAttr) + alen);
     r->type = v6 ? 1 : 2;  // IFA_ADDRESS for IPv6, IFA_LOCAL for IPv4, as libwebrtc reads them.
     memcpy(r + 1, addr, alen);
-    if (v6) {
-      // macOS's scoped link-local addresses carry the interface in bytes 2-3; Linux's do not.
-      unsigned char *b = (unsigned char *)(r + 1);
-      if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) b[2] = b[3] = 0;
-    }
     len += need;
   }
-  freeifaddrs(list);
+  ifaces_freeifaddrs(list);
   NlHdr *done = (NlHdr *)(out + len);
   memset(done, 0, sizeof *done + 4);
   done->len = sizeof *done + 4;
@@ -293,6 +291,7 @@ static int net_bind(int fd, const void *a, socklen_t alen) {
   struct sockaddr_storage m;
   socklen_t mlen;
   if (addr_a2m(a, alen, &m, &mlen) < 0) return -1;
+  ifaces_to_host(&m);
   return bind(fd, (struct sockaddr *)&m, mlen);
 }
 
@@ -317,6 +316,7 @@ static int net_connect(int fd, const void *a, socklen_t alen) {
     errno = ENETUNREACH;
     return -1;
   }
+  ifaces_to_host(&m);
   return connect(fd, (struct sockaddr *)&m, mlen);
 }
 
@@ -327,6 +327,7 @@ static int net_accept(int fd, void *a, socklen_t *alen) {
   if (r >= 0) {
     int one = 1;
     setsockopt(r, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+    ifaces_peer(&m);
     addr_m2a(&m, mlen, a, alen);
   }
   return r;
@@ -356,7 +357,11 @@ static int name_of(int fd, void *a, socklen_t *alen, int peer) {
   struct sockaddr_storage m;
   socklen_t mlen = sizeof m;
   int r = peer ? getpeername(fd, (struct sockaddr *)&m, &mlen) : getsockname(fd, (struct sockaddr *)&m, &mlen);
-  if (r == 0) addr_m2a(&m, mlen, a, alen);
+  if (r == 0) {
+    if (peer) ifaces_peer(&m);
+    else ifaces_local(&m);
+    addr_m2a(&m, mlen, a, alen);
+  }
   return r;
 }
 static int net_getsockname(int fd, void *a, socklen_t *alen) { return name_of(fd, a, alen, 0); }
@@ -394,6 +399,7 @@ static ssize_t net_sendto(int fd, const void *b, size_t n, int flags, const void
   socklen_t mlen;
   if (addr_a2m(a, alen, &m, &mlen) < 0) return -1;
   if (offline_dest(&m)) return -1;
+  ifaces_to_host(&m);
   return sendto(fd, b, n, msg_flags_a2m(flags), (struct sockaddr *)&m, mlen);
 }
 
@@ -405,9 +411,11 @@ static ssize_t net_recv(int fd, void *b, size_t n, int flags) {
 
 // A stream read can return no sender, leaving the host buffer untouched. Only receive calls
 // use zero for this. getifaddrs asks addr_m2a to infer the size from a known family.
-static void received_address(const struct sockaddr_storage *m, socklen_t len, void *a, socklen_t *alen) {
-  if (len) addr_m2a(m, len, a, alen);
-  else if (alen) *alen = 0;
+static void received_address(struct sockaddr_storage *m, socklen_t len, void *a, socklen_t *alen) {
+  if (len) {
+    ifaces_peer(m);
+    addr_m2a(m, len, a, alen);
+  } else if (alen) *alen = 0;
 }
 
 static ssize_t net_recvfrom(int fd, void *b, size_t n, int flags, void *a, socklen_t *alen) {
@@ -431,6 +439,7 @@ static ssize_t net_sendmsg(int fd, const AMsgHdr *a, int flags) {
   socklen_t mlen = 0;
   if (a->name && addr_a2m(a->name, a->namelen, &m, &mlen) < 0) return -1;
   if (a->name ? offline_dest(&m) : offline_peer(fd)) return -1;
+  if (a->name) ifaces_to_host(&m);
   struct msghdr h = {a->name ? &m : NULL, mlen, a->iov, (int)a->iovlen, NULL, 0, 0};
   return sendmsg(fd, &h, msg_flags_a2m(flags));  // Ancillary data on send is not translated.
 }
@@ -545,6 +554,12 @@ static int net_setsockopt(int fd, int level, int name, const void *v, socklen_t 
     struct timeval tv = {(time_t)t[0], (suseconds_t)t[1]};
     return setsockopt(fd, o->ml, o->mn, &tv, sizeof tv);
   }
+  unsigned char chosen[16];
+  if (o->ml == IPPROTO_IP && o->mn == IP_MULTICAST_IF && v && len <= sizeof chosen) {
+    memcpy(chosen, v, len);
+    ifaces_multicast(chosen, len);
+    v = chosen;
+  }
   int r = setsockopt(fd, o->ml, o->mn, v, len);
   // Options the host refuses for this socket type are not worth failing a connection over.
   if (r < 0 && (errno == ENOPROTOOPT || errno == EINVAL)) return 0;
@@ -560,6 +575,14 @@ static int net_getsockopt(int fd, int level, int name, void *v, socklen_t *len) 
   int r = getsockopt(fd, o->ml, o->mn, v, len);
   if (r == 0 && o->ml == SOL_SOCKET && o->mn == SO_ERROR && *len >= sizeof(int)) {
     *(int *)v = bionic_errno_to_android(*(int *)v);
+  }
+  if (r == 0 && o->ml == IPPROTO_IP && o->mn == IP_MULTICAST_IF && *len >= 4) {
+    struct sockaddr_storage m = {0};
+    struct sockaddr_in *four = (struct sockaddr_in *)&m;
+    m.ss_family = AF_INET;
+    memcpy(&four->sin_addr, v, 4);
+    ifaces_local(&m);
+    memcpy(v, &four->sin_addr, 4);
   }
   return r;
 }
@@ -682,6 +705,8 @@ static const char *net_inet_ntop(int af, const void *src, char *dst, socklen_t s
 // Android's addrinfo has the BSD field order, so only the family and the address inside need converting.
 static int net_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
   struct addrinfo h, *list = NULL;
+  char numbered[NI_MAXHOST];
+  node = ifaces_numbered(node, numbered, sizeof numbered);
   if (net_offline && node && strcmp(node, "localhost") != 0) {
     unsigned char buf[sizeof(struct in6_addr)];
     if (inet_pton(AF_INET, node, buf) != 1 && inet_pton(AF_INET6, node, buf) != 1) return EAI_NONAME;
@@ -727,57 +752,33 @@ static int net_getnameinfo(const void *a, socklen_t alen, char *host, socklen_t 
   struct sockaddr_storage m;
   socklen_t mlen = 0;
   if (!a || addr_a2m(a, alen, &m, &mlen)) return EAI_FAMILY;
-  if (net_offline && !loopback_m(&m)) {  // no name server to ask
+  if ((net_offline && !loopback_m(&m)) || ifaces_own(&m)) {  // no name server to ask, or it would tell the Mac's name
     if (flags & NI_NAMEREQD) return EAI_NONAME;
     flags |= NI_NUMERICHOST;
   }
-  return getnameinfo((struct sockaddr *)&m, mlen, host, hl, service, sl, flags);
+  int r = getnameinfo((struct sockaddr *)&m, mlen, host, hl, service, sl, flags);
+  return r || ifaces_name_scope(&m, host, hl) ? r : EAI_OVERFLOW;
 }
 
-static unsigned if_flags_m2a(unsigned f) {
-  return (f & 0x3ff) | (f & IFF_MULTICAST ? 0x1000 : 0);  // above that, macOS has its own flags
-}
-// struct ifaddrs has the same fields on both. Each entry is one block, with its name and addresses behind it. The
-// link-layer ones (AF_LINK here, AF_PACKET there) are left out: their address is hidden from apps since Android 11.
-typedef struct { struct ifaddrs a; struct sockaddr_storage addr[3]; char name[IFNAMSIZ]; } IfEntry;
 static int net_getifaddrs(struct ifaddrs **out) {
   struct ifaddrs *list;
   *out = NULL;
-  if (getifaddrs(&list)) return -1;
-  struct ifaddrs **tail = out;
+  if (ifaces_getifaddrs(&list)) return -1;
   for (struct ifaddrs *i = list; i; i = i->ifa_next) {
-    if (!i->ifa_addr || (i->ifa_addr->sa_family != AF_INET && i->ifa_addr->sa_family != AF_INET6)) continue;
-    IfEntry *e = calloc(1, sizeof *e);
-    strlcpy(e->name, i->ifa_name, sizeof e->name);
-    e->a.ifa_name = e->name;
-    e->a.ifa_flags = if_flags_m2a(i->ifa_flags);
-    struct sockaddr *from[3] = {i->ifa_addr, i->ifa_netmask, i->ifa_dstaddr};
-    struct sockaddr **to[3] = {&e->a.ifa_addr, &e->a.ifa_netmask, &e->a.ifa_dstaddr};
+    struct sockaddr *sa[3] = {i->ifa_addr, i->ifa_netmask, i->ifa_dstaddr};
     for (int k = 0; k < 3; k++) {
-      if (!from[k]) continue;
-      struct sockaddr_storage m = {0};
-      socklen_t len = sizeof e->addr[k];
-      memcpy(&m, from[k], from[k]->sa_len < sizeof m ? from[k]->sa_len : sizeof m);
-      m.ss_family = i->ifa_addr->sa_family;  // a netmask may come without one
-      addr_m2a(&m, 0, &e->addr[k], &len);
-      *to[k] = (struct sockaddr *)&e->addr[k];
+      if (!sa[k]) continue;
+      struct sockaddr_storage m;
+      socklen_t len = sizeof m;  // each has a whole one behind it (IfEntry)
+      memcpy(&m, sa[k], sizeof m);
+      addr_m2a(&m, 0, sa[k], &len);
     }
-    *tail = &e->a;
-    tail = &e->a.ifa_next;
   }
-  freeifaddrs(list);
+  *out = list;
   return 0;
 }
-static void net_freeifaddrs(struct ifaddrs *a) {
-  while (a) {
-    struct ifaddrs *next = a->ifa_next;
-    free(a);
-    a = next;
-  }
-}
 
-// Interface ioctls: Android's ifreq is 40 bytes and BSD's 32, but the name and the first union member
-// share offsets. Flags agree except IFF_MULTICAST.
+// Interface ioctls: Android's ifreq is 40 bytes, a name and then the answer.
 // The interface requests (a struct ifreq argument); anything else is ENOTTY without touching arg, which a request
 // that takes no argument leaves holding garbage (issue 829: FIOCLEX crashed in the memcpy below).
 static int if_ioctl(int fd, unsigned long req, void *arg) {
@@ -789,33 +790,18 @@ static int if_ioctl(int fd, unsigned long req, void *arg) {
     errno = EFAULT;
     return -1;
   }
-  struct ifreq r;
-  memset(&r, 0, sizeof r);
-  memcpy(r.ifr_name, arg, IFNAMSIZ);
-  switch (req) {
-    case 0x8913: {  // SIOCGIFFLAGS
-      if (ioctl(fd, SIOCGIFFLAGS, &r) < 0) return -1;
-      *(unsigned short *)((char *)arg + 16) = (unsigned short)if_flags_m2a((unsigned short)r.ifr_flags);
-      return 0;
-    }
-    case 0x8933: {  // SIOCGIFINDEX
-      unsigned idx = if_nametoindex(r.ifr_name);
-      if (!idx) {
-        errno = ENODEV;
-        return -1;
-      }
-      *(int *)((char *)arg + 16) = (int)idx;
-      return 0;
-    }
-    case 0x8921: {  // SIOCGIFMTU
-      if (ioctl(fd, SIOCGIFMTU, &r) < 0) return -1;
-      *(int *)((char *)arg + 16) = r.ifr_mtu;
-      return 0;
-    }
-    default:
-      errno = ENOTTY;
-      return -1;
+  (void)fd;
+  char name[IFNAMSIZ + 1] = "";
+  memcpy(name, arg, IFNAMSIZ);
+  unsigned index = ifaces_nametoindex(name);
+  if (!index) {
+    errno = ENODEV;
+    return -1;
   }
+  char *answer = (char *)arg + IFNAMSIZ;
+  if (req == 0x8913) *(unsigned short *)answer = (unsigned short)ifaces_flags(name);  // SIOCGIFFLAGS
+  else *(int *)answer = req == 0x8933 ? (int)index : ifaces_mtu(name);                // SIOCGIFINDEX, SIOCGIFMTU
+  return 0;
 }
 
 int net_ioctl(int fd, unsigned long req, void *arg) {
@@ -864,7 +850,9 @@ static const NetEntry net_table[] = {
     {"ppoll", net_ppoll_r}, {"ppoll64", net_ppoll_r}, {"__ppoll_chk", net_ppoll_chk_r}, {"__ppoll64_chk", net_ppoll_chk_r},
     {"__recvfrom_chk", net_recvfrom_chk_r}, {"__sendto_chk", net_sendto_chk_r}, {"inet_pton", net_inet_pton},
     {"inet_ntop", net_inet_ntop}, {"getaddrinfo", net_getaddrinfo}, {"freeaddrinfo", net_freeaddrinfo},
-    {"getnameinfo", net_getnameinfo}, {"getifaddrs", net_getifaddrs}, {"freeifaddrs", net_freeifaddrs},
+    {"getnameinfo", net_getnameinfo}, {"getifaddrs", net_getifaddrs}, {"freeifaddrs", ifaces_freeifaddrs},
+    {"if_nametoindex", ifaces_nametoindex}, {"if_indextoname", ifaces_indextoname}, {"if_nameindex", ifaces_nameindex},
+    {"if_freenameindex", ifaces_freenameindex},
 };
 
 void *net_lookup(const char *name) {

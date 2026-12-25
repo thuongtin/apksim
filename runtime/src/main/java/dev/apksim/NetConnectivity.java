@@ -62,6 +62,7 @@ final class NetConnectivity {
         else new Handler(Looper.getMainLooper()).post(() -> publish(false));
       });
     }
+    VirtualNetwork.reset();
     host = null;  // the state Robolectric reset to after the last test
     signalled.clear();
     Radios.reset();  // may go offline: that publishes (Net's listener)
@@ -95,6 +96,7 @@ final class NetConnectivity {
   @SuppressWarnings("deprecation")
   static void publish(boolean announce) {
     HostNetworks.ensureInstalled();
+    VirtualNetwork.changed();
     ShadowConnectivityManager shadow = new ShadowConnectivityManager();  // its state is static: any instance has it
     if (host == null) host = snapshot();
     shadow.clearAllNetworks();
@@ -111,7 +113,7 @@ final class NetConnectivity {
         show.add(shown);
         if (s.active) wifiActive = shown;
       }
-      Saved cell = Radios.cellular ? cellular(host) : null;
+      Saved cell = Radios.cellular ? cellular() : null;
       if (cell != null) show.add(cell);
       active = wifiActive != null ? wifiActive : cell;
     }
@@ -196,11 +198,11 @@ final class NetConnectivity {
 
   /**
    * Mobile data's network: TYPE_MOBILE (Robolectric finds the active network by its type, so that is its netId),
-   * LTE, TRANSPORT_CELLULAR with what a phone's default request asks for, and metered (no NOT_METERED). Its link is the
-   * host's way out (the Wi-Fi network's interface): the bytes go there, and libwebrtc finds its candidates by name.
+   * LTE, TRANSPORT_CELLULAR with what a phone's default request asks for, and metered (no NOT_METERED). Its link is
+   * VirtualNetwork's rmnet_data0, whose bytes go the host's one way out, as Wi-Fi's do.
    */
   @SuppressWarnings("deprecation")
-  private static Saved cellular(List<Saved> host) {
+  private static Saved cellular() {
     Network n = org.robolectric.shadows.ShadowNetwork.newInstance(ConnectivityManager.TYPE_MOBILE);
     NetworkInfo info = NetInfos.connected(ConnectivityManager.TYPE_MOBILE);
     NetworkCapabilities caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
@@ -215,11 +217,8 @@ final class NetConnectivity {
     }
     caps.setLinkDownstreamBandwidthKbps(HostNetworks.downKbps());
     caps.setLinkUpstreamBandwidthKbps(HostNetworks.upKbps(true));
-    LinkProperties link = null;
-    for (Saved s : host) {
-      if (s.active && s.link != null) link = new LinkProperties(s.link);
-    }
-    if (link != null) link.setDhcpServerAddress(null);  // a carrier's network has no DHCP server
+    VirtualNetwork.Link rmnet = VirtualNetwork.table().of(VirtualNetwork.Kind.CELLULAR);
+    LinkProperties link = rmnet.host() == null ? null : HostNetworks.properties(rmnet);
     return new Saved(n, info, caps, link, false);
   }
 

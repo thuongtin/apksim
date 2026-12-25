@@ -162,7 +162,7 @@ final class SimWebView {
     settings.setAllowFileAccess(target < 30);
     settings.setAllowFileAccessFromFileURLs(target < 16);
     settings.setAllowUniversalAccessFromFileURLs(target < 16);
-    RoboWebSettings.setDefaultUserAgentOverride(WebViewShadows.userAgent(webView.getContext()));
+    RoboWebSettings.setDefaultUserAgentOverride(WebViewAgent.of(webView.getContext()));
     input = new PageInput(this, webView, view, density);
     field = new PageField(this, webView);
   }

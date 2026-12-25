@@ -47,9 +47,6 @@ final class SimWifi {
 
   static final int FREQUENCY = 5180;
   static final int LINK_SPEED = 866;
-  /** The emulator's network name. */
-  static final String SSID = "AndroidWifi";
-  private static final String BSSID = "02:15:b2:00:01:00";
   private static final String REDACTED_MAC = "02:00:00:00:00:00";
   /** RssiUtil's default thresholds (frameworks/opt/net/wifi, config_wifiRssiLevelThresholds): levels 0..4. */
   private static final int[] LEVEL_THRESHOLDS = {-88, -77, -66, -55};
@@ -105,8 +102,8 @@ final class SimWifi {
     info.setCurrentSecurityType(WifiConfiguration.SECURITY_TYPE_OPEN);  // the emulator's network has no password
     if (located) {
       info.setInformationElements(List.of(ssidElement()));
-      info.setSSID(WifiSsid.fromBytes(SSID.getBytes(StandardCharsets.UTF_8)));
-      info.setBSSID(BSSID);
+      info.setSSID(WifiSsid.fromBytes(VirtualNetwork.ssid().getBytes(StandardCharsets.UTF_8)));
+      info.setBSSID(VirtualNetwork.bssid());
       info.setNetworkId(0);
     } else {
       info.setBSSID(REDACTED_MAC);  // as WifiInfo redacts it (a new WifiInfo has none); SSID stays <unknown ssid>
@@ -117,15 +114,15 @@ final class SimWifi {
   }
 
   private static ScanResult.InformationElement ssidElement() {
-    return new ScanResult.InformationElement(ScanResult.InformationElement.EID_SSID, 0, SSID.getBytes(StandardCharsets.UTF_8));
+    return new ScanResult.InformationElement(ScanResult.InformationElement.EID_SSID, 0, VirtualNetwork.ssid().getBytes(StandardCharsets.UTF_8));
   }
 
   /** The connected access point as a scan finds it, seen just now. */
   @SuppressWarnings("deprecation")
   private static ScanResult accessPoint() {
     ScanResult r = new ScanResult();
-    r.setWifiSsid(WifiSsid.fromBytes(SSID.getBytes(StandardCharsets.UTF_8)));
-    r.BSSID = BSSID;
+    r.setWifiSsid(WifiSsid.fromBytes(VirtualNetwork.ssid().getBytes(StandardCharsets.UTF_8)));
+    r.BSSID = VirtualNetwork.bssid();
     r.capabilities = "[ESS]";  // no security
     r.level = Radios.rssi;
     r.frequency = FREQUENCY;

@@ -2,7 +2,8 @@
 # The Mac's ELF loader and bionic shim (native/, ElfLoader) on the test app's fixture libraries: NativeLoaderTest and
 # NativeBitmapTest as they are, with DexLoadingTest (libraries of a class loader the app made), ProcFilesTest (/proc,
 # which on a Mac is all native/devicepaths.c's), CaFolderTest (the system's certificates as files), TimeZoneFileTest (its
-# time zones), InotifyTest, FileObserverTest (android.os.FileObserver, on the same inotify) and NativeLogTest (liblog's
+# time zones), InotifyTest, DeviceNetTest (the interfaces and socket addresses), FileObserverTest
+# (android.os.FileObserver, on the same inotify) and NativeLogTest (liblog's
 # lines in logcat), the loader tests again with --move-shared-data, --skip-library and -Dapksim.nativeFallthrough=true,
 # which they need for the rest, two of them in French, one with another locale and time zone, three in beam's sandbox,
 # NativeEglTest and one of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
@@ -38,7 +39,7 @@ mkdir "$OUT/patherrno-dir"
 "$OUT/patherrno" "$ROOT/work/runtime/libelfloader.dylib" "$OUT/patherrno-dir" || fail=1
 echo "== stubs and the census"
 python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^ok: ' "$OUT/stubs.txt" || true; fail=1; }
-run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest"
+run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest"
 "$ROOT/scripts/native-far-check.sh" || fail=1
 echo "== resource limit buffers"
 clang -O2 "$ROOT/testapks/loader-fixture/limits.c" -o "$OUT/limits"

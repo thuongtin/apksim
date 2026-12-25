@@ -4,12 +4,8 @@ import org.robolectric.fakes.RoboWebSettings;
 
 /** A WebView's settings: Robolectric's fields with a device's defaults. The page reads them; CHANGED says when to. */
 final class WebPageSettings extends RoboWebSettings {
-  /** The engine in scripts/browser-engine.tsv (scripts/webview-engine-check.sh compares): asked for before an engine runs. */
-  static final String ENGINE = "159.0.8154.112";
-  /** The engine's own, unchanged: a site is told what it talks to (docs/internals/browser.md). */
-  static final String USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
-      + " HeadlessChrome/" + ENGINE + " Safari/537.36";
-
+  /** What a WebView says without a word of the app's (WebViewAgent), not the engine's own. */
+  private final String defaultUserAgent;
   /** Null while the constructor below runs. */
   private Runnable changed;
   private String userAgent;
@@ -17,7 +13,8 @@ final class WebPageSettings extends RoboWebSettings {
   private boolean safeBrowsing = true;
   private int disabledMenuItems;
 
-  WebPageSettings(Runnable changed, int targetSdk) {
+  WebPageSettings(Runnable changed, int targetSdk, String defaultUserAgent) {
+    this.defaultUserAgent = defaultUserAgent;
     super.setNeedInitialFocus(true);
     super.setLayoutAlgorithm(LayoutAlgorithm.NARROW_COLUMNS);
     super.setAllowFileAccess(targetSdk < 30);
@@ -60,12 +57,12 @@ final class WebPageSettings extends RoboWebSettings {
 
   @Override
   public synchronized String getUserAgentString() {
-    return userAgent == null ? USER_AGENT : userAgent;
+    return userAgent == null ? defaultUserAgent : userAgent;
   }
 
-  /** What the app set, or null. */
-  synchronized String ownUserAgent() {
-    return USER_AGENT.equals(userAgent) ? null : userAgent;
+  /** Whether it is still the device's WebView that speaks: an app that only adds its name to the default leaves it so. */
+  synchronized boolean saysWebView() {
+    return getUserAgentString().contains(defaultUserAgent);
   }
 
   @Override

@@ -200,8 +200,8 @@ broadcasts:
   true while it is the default). A listen for cellular hears it; the default stays Wi-Fi until Wi-Fi goes off, when
   default callbacks hear onLost for Wi-Fi and onAvailable for it (Wi-Fi disconnected, as Android tells them), CONNECTIVITY_ACTION names it, and TelephonyManager
   says DATA_CONNECTED. It is off by default (an emulator has one, but apksim never showed one, and a suite counting
-  networks would see a change): `--cellular on` launches with it. Its link properties are the host's way out (the Wi-Fi
-  network's interface), so libwebrtc still finds candidates.
+  networks would see a change): `--cellular on` launches with it. Its interface is `rmnet_data0`, with an address
+  of its own, over the host's way out, so libwebrtc still finds candidates.
 - **Switching the default network** (Wi-Fi to mobile data and back) closes the connections the network layer sees, as a
   device's change of network breaks them; the app reconnects.
 - **The signal**: WifiInfo's RSSI, the Wi-Fi network's `NetworkCapabilities.getSignalStrength()` and its WifiInfo

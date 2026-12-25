@@ -120,6 +120,10 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
     -o "$OUT/$abi/libinotifyfixture.so" "$HERE/inotifyfixture.c"
   "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libinotifyfixture.so"
+  # The network interfaces and socket addresses native code sees (netfixture.c).
+  "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
+    -o "$OUT/$abi/libnetfixture.so" "$HERE/netfixture.c"
+  "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libnetfixture.so"
   # What _FORTIFY_SOURCE makes of ordinary calls, by name (fortifyfixture.c).
   "$BIN/clang" --target="$arch-linux-android30" -O2 -U_FORTIFY_SOURCE -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
     -o "$OUT/$abi/libfortifyfixture.so" "$HERE/fortifyfixture.c"
