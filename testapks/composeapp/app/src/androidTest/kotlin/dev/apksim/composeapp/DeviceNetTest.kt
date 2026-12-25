@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.net.ConnectException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -18,17 +19,21 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.DatagramChannel
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
+import javax.net.ServerSocketFactory
 import javax.net.SocketFactory
+import javax.net.ssl.SSLServerSocketFactory
 import kotlin.concurrent.thread
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -341,6 +346,90 @@ class DeviceNetTest {
     factory.createSocket(own, 1, own, 0).close()
     factory.createSocket(own.hostAddress, 1, own, 0).close()
     assertEquals(listOf(own, own.hostAddress, own, own, own.hostAddress, own), given)
+  }
+
+  /** A server factory's sockets listen on the app's address; one of the app's own is handed that address. */
+  @Test fun aServerFactoryListensAtTheAppsAddress() {
+    val own = own()
+    ServerSocketFactory.getDefault().createServerSocket(0, 5, own).use { server ->
+      assertEquals(own, server.inetAddress)
+      Socket(own, server.localPort).use { assertEquals(own, it.inetAddress) }
+    }
+    (SSLServerSocketFactory.getDefault() as SSLServerSocketFactory).createServerSocket(0, 5, own).use { assertEquals(own, it.inetAddress) }
+    val given = mutableListOf<InetAddress?>()
+    val factory = object : ServerSocketFactory() {
+      override fun createServerSocket(port: Int) = ServerSocket(port)
+      override fun createServerSocket(port: Int, backlog: Int) = ServerSocket(port, backlog)
+      override fun createServerSocket(port: Int, backlog: Int, address: InetAddress?): ServerSocket {
+        given += address
+        return ServerSocket(port, backlog, address)
+      }
+    }
+    factory.createServerSocket(0, 5, own).use { assertEquals(own, it.inetAddress) }
+    assertEquals(listOf<InetAddress?>(own), given)
+  }
+
+  /** The old constructors that say whether it is a stream. */
+  @Test fun aStreamSocketReachesTheAppsAddress() {
+    val own = own()
+    ServerSocket(0, 5, own).use { server ->
+      Socket(own, server.localPort, true).use { assertEquals(own, it.inetAddress) }
+      Socket(own.hostAddress, server.localPort, true).use { assertEquals(own, it.inetAddress) }
+    }
+  }
+
+  /** What an app logs of a socket: by itself, in a string template, and through the calls that take any object. */
+  @Test fun aSocketsTextSaysTheAppsAddress() {
+    val own = own()
+    fun said(what: String, times: Int, vararg texts: String) {
+      val address = Regex("(?<![\\w.])" + Regex.escape(own.hostAddress!!) + "(?![\\w.])")
+      for ((i, text) in texts.withIndex()) assertEquals("$what's text $i does not say the app's address", times, address.findAll(text).count())
+    }
+    ServerSocket(0, 5, own).use { server ->
+      said("a server socket", 1, server.toString(), "$server", "<$server>", StringBuffer().append(server).toString())
+      Socket(own, server.localPort).use { said("a socket", 1, it.toString(), "$it", "<$it>", java.util.Objects.toString(it)) }
+    }
+    ServerSocketChannel.open().use { server ->
+      server.bind(InetSocketAddress(own, 0))
+      said("a server channel's socket", 1, "<${server.socket()}>")
+      SocketChannel.open(server.localAddress).use {
+        said("a channel", 2, it.toString(), "<$it>")
+        said("a channel's socket", 1, "<${it.socket()}>")
+      }
+    }
+    val none: Socket? = if (own.isLoopbackAddress) Socket() else null
+    assertEquals("<null>", "<$none>")
+  }
+
+  /** A connection that fails says where it was going as the app said it, whichever way the network is to blame. */
+  @Test fun aFailedConnectionNamesTheAppsAddress() {
+    onAMac()
+    val own = own()
+    val theirs = computers().flatMap { it.inetAddresses.toList() }.filter { !it.isLoopbackAddress }.map { it.hostAddress!! }
+    fun names(e: Exception) {
+      val message = e.message!!
+      assertTrue("the message does not name the app's address", own.hostAddress!! in message)
+      assertTrue("the message names the computer's address", theirs.none { it in message })
+    }
+    ServerSocket(0, 5, own).use { server ->
+      val to = InetSocketAddress(own, server.localPort)
+      // Connected, and then the network changes: it says so once the factory is done.
+      fun changing(command: String): SocketFactory = object : SocketFactory() {
+        override fun createSocket(address: InetAddress?, port: Int) = Socket(address, port).also { shell("apksim network $command") }
+        override fun createSocket(host: String?, port: Int) = throw UnsupportedOperationException()
+        override fun createSocket(host: String?, port: Int, local: InetAddress?, localPort: Int) = throw UnsupportedOperationException()
+        override fun createSocket(address: InetAddress?, port: Int, local: InetAddress?, localPort: Int) = throw UnsupportedOperationException()
+      }
+      try {
+        names(assertThrows(ConnectException::class.java) { changing("latency 300").createSocket(own, server.localPort) })
+        names(assertThrows(SocketTimeoutException::class.java) { Socket().use { it.connect(to, 100) } })
+        shell("apksim network online")
+        names(assertThrows(ConnectException::class.java) { changing("offline").createSocket(own, server.localPort) })
+        names(assertThrows(ConnectException::class.java) { Socket().use { it.connect(to) } })
+      } finally {
+        shell("apksim network online")
+      }
+    }
   }
 
   @Test fun channelsAreAtTheAppsAddress() {

@@ -303,6 +303,12 @@ Three places tell the app, and must agree, since libwebrtc drops an interface th
   which also decides for a `DatagramSocket` subclass's `send`: it asks who wrote the method, not the class); and a
   URL whose host is the app's own address, or names a virtual interface, goes through `NetEngine` (`Net.open`, `DeviceNet.isOwn`),
   which puts the index in too (`numberedIfKnown`).
+  A `ServerSocketFactory` goes by the same rule as a `SocketFactory`. The JDK writes the Mac's address in a socket's text
+  (`Socket[addr=...]`, a channel's `local=`), and its classes cannot be changed, so the app's calls that make the text are: `toString` of a
+  socket's type, and `append`, `String.valueOf`, `Objects.toString` and `print` of any object where the translator knows the register holds
+  a socket, server socket or `SocketChannel` (a server channel says no address) (`DeviceNetCalls.beforeText`, `DeviceNet.text`). Not covered: a socket the code
+  has as another type (`Object`, `Closeable`, a class of the app's own), in a collection or `String.format`, and a `SelectionKey`. `Net`'s own errors
+  ("failed to connect to ...") name the address as the app has it (`peerIfKnown`), while its routes, rules and the tap go by the Mac's.
 - `native/bionic_ifaces.c`: `getifaddrs`, the emulated netlink dump, `if_nameindex` and its three siblings, the
   interface `ioctl`s, and the addresses of `bind`, `connect`, `accept`, `getsockname`, `getpeername`, `send*`,
   `recv*`, IP_MULTICAST_IF and `getnameinfo` in `bionic_net.c`. `VirtualNetwork.rows()` gives it the table through
@@ -319,7 +325,7 @@ No reverse lookup of the app's own address or the Mac's is made (`DeviceNet.own`
 MAC addresses are null, or 02:00:00:00:00:00 for a target below 30, as on a device.
 
 Checks: `DeviceNetTest` (interfaces in Java, native code and netlink compared; sockets, datagrams and channels at the
-app's own address; radios; `netfixture.c`), `SystemSourcesTest` (the access point, with and without the location permission), `scripts/webrtc-check.py` (libwebrtc finds candidates on these interfaces), `scripts/check-device-net.sh`
+app's own address; radios; the text of a socket and of a failed connection; `netfixture.c`), `SystemSourcesTest` (the access point, with and without the location permission), `scripts/webrtc-check.py` (libwebrtc finds candidates on these interfaces), `scripts/check-device-net.sh`
 (`DeviceNetCheck`, CI quick checks: a resolver on loopback and an IPv6 one, in Java and on a Mac in `bionic_ifaces.c`, and Linux's table, whichever
 machine it runs on).
 

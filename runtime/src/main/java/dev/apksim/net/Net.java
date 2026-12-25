@@ -897,7 +897,8 @@ public final class Net {
   /** {@link #connect} past loopback: directly, or through the engine; [counted] is what `network failures` hears of it. */
   private static void connectOut(Socket s, Socket raw, InetSocketAddress isa, String host, int timeout, NetFailures.Attempt counted) throws IOException {
     Conditions c = conditions;
-    String where = host + (isa.isUnresolved() ? "" : "/" + isa.getAddress().getHostAddress()) + " (port " + isa.getPort() + ")";
+    InetSocketAddress shown = (InetSocketAddress) dev.apksim.DeviceNet.peerIfKnown(isa);  // the app reads it in the errors
+    String where = hostOf(shown) + (shown.isUnresolved() ? "" : "/" + shown.getAddress().getHostAddress()) + " (port " + shown.getPort() + ")";
     if (c.offline()) throw failed(counted, new ConnectException("failed to connect to " + where + ": connect failed: ENETUNREACH (Network is unreachable)"));
     Route route = route(host);
     if (route != Route.DIRECT && s instanceof SSLSocket) {
@@ -1207,7 +1208,7 @@ public final class Net {
     if (conditions.offline()) {
       direct.remove(s);
       s.close();
-      throw new ConnectException("failed to connect to " + a + ": connect failed: ENETUNREACH (Network is unreachable)");
+      throw new ConnectException("failed to connect to " + dev.apksim.DeviceNet.peerIfKnown(a) + ": connect failed: ENETUNREACH (Network is unreachable)");
     }
   }
 
@@ -1221,7 +1222,7 @@ public final class Net {
     if (route(host) == Route.DIRECT) return;
     direct.remove(s);
     s.close();
-    throw new ConnectException("connection reset: the network changed while connecting to " + a);
+    throw new ConnectException("connection reset: the network changed while connecting to " + dev.apksim.DeviceNet.peerIfKnown(a));
   }
 
   public static Socket createSocket(SocketFactory f, InetAddress address, int port) throws IOException {

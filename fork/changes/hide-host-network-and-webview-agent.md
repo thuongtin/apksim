@@ -12,13 +12,15 @@
   - Its addresses, router, name server, SSID and BSSID are made up from the data slot's seed, and stay for a slot. No interface name,
     address or name of the Mac's is in them. The BSSID is locally administered and does not start with `02:`.
   - Its sockets work with those addresses, in Java and native code: bound, connected and sent to, they use the Mac's
-    interface behind them, and are reported at the virtual address. So do sockets of a platform `SocketFactory` and URLs; a factory of the app's own is handed the
+    interface behind them, and are reported at the virtual address. So do sockets of a platform `SocketFactory` or `ServerSocketFactory` and URLs; a factory of the app's own is handed the
     virtual address. A question to the virtual name server is answered by the Mac's, a resolver on loopback or an IPv6 one too, and the answer comes from the virtual one.
     Wi-Fi and mobile data name the same virtual server: two could not be told apart in an answer.
     Real addresses of the LAN stay reachable: the made-up subnet is one the Mac is not on.
   - A packet the app sent or received holds the virtual address, not the Mac's, and can be sent again. A `DatagramSocket`
     subclass of the app's that inherits `send` reaches the same addresses. A link-local address works
     written out with its interface, `fe80::...%wlan0`, in `getByName`, `InetSocketAddress`, a socket's host, a URL and `getaddrinfo`.
+  - The text of a socket, a server socket and a `SocketChannel`, and the message of a connection that failed under `network offline`,
+    `network latency` or a change of either, name the virtual address.
   - `getLocalHost()` is `localhost/127.0.0.1`, and a reverse lookup of an address of the Mac's or the app's gives no name.
   - MAC addresses are null, or `02:00:00:00:00:00` for a target below 30. SSID and BSSID need the location permission.
   - The interfaces go and come with `network offline`, `network wifi` and `network cellular`, for native code too.
@@ -33,8 +35,8 @@
     - `runtime/src/main/java/dev/apksim/NetConnectivity.java`: `VirtualNetwork.reset` and `changed`
     - `runtime/src/main/java/dev/apksim/SimWifi.java`: the access point and the lease
     - `runtime/src/main/java/dev/apksim/ElfLoader.java`, `native/jnibridge.c`: `nativeSetInterfaces`
-    - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: the line that calls `DeviceNetCalls.write`
-    - `runtime/src/main/java/dev/apksim/net/Net.java`: `connect`, `createSocket` and `openConnection` take the app's own address
+    - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: the lines that call `DeviceNetCalls.write` and `beforeText`
+    - `runtime/src/main/java/dev/apksim/net/Net.java`: `connect`, `createSocket` and `openConnection` take the app's own address, and errors name it
     - `runtime/src/main/java/dev/apksim/net/NetEngine.java`: so does the engine
     - `scripts/run-quick-checks.py`: the device network check
     - `runtime/src/main/java/dev/apksim/net/NetResolver.java`: no reverse lookup of an own address

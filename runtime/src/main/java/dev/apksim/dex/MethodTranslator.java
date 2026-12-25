@@ -3066,6 +3066,7 @@ final class MethodTranslator implements Opcodes {
     String ownerName = m.ownerInternal();
     if (kind == 3) {
       loadArgs(s, rs, 0, m.params());
+      DeviceNetCalls.beforeText(mv, rs.length == 0 ? null : arrayDesc(s, rs[rs.length - 1]), ownerName, m.name(), m.descriptor());
       call(INVOKESTATIC, ownerName, m, !"<init>".equals(m.name()) && isInterface.test(ownerName));
     } else {
       load(s, rs[0], K_OBJ);
@@ -3095,6 +3096,7 @@ final class MethodTranslator implements Opcodes {
         }
       }
       loadArgs(s, rs, 1, m.params());
+      if (kind == 0) DeviceNetCalls.beforeText(mv, arrayDesc(s, rs[rs.length - 1]), ownerName, m.name(), m.descriptor());
       switch (kind) {
         case 0 -> call(INVOKEVIRTUAL, protectedCalls == null ? ownerName : protectedCalls.owner(ownerName, m), m, false);
         case 4 -> call(INVOKEINTERFACE, ownerName, m, true);

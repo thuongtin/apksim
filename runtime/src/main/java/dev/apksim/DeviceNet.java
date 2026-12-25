@@ -13,15 +13,21 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.nio.channels.NetworkChannel;
+import java.nio.channels.SocketChannel;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.net.ServerSocketFactory;
 import javax.net.SocketFactory;
 import org.robolectric.RuntimeEnvironment;
 
@@ -257,6 +263,12 @@ public final class DeviceNet {
         ? f.createSocket(toHost(a, port), port, toHost(local), localPort) : f.createSocket(a, port, local, localPort);
   }
 
+  /** The one method of the server factory's that says an address: the interface to listen on. */
+  public static ServerSocket createServerSocket(ServerSocketFactory f, int port, int backlog, InetAddress own) throws IOException {
+    boolean apps = runsApp(f.getClass(), "createServerSocket", MethodType.methodType(ServerSocket.class, int.class, int.class, InetAddress.class));
+    return f.createServerSocket(port, backlog, apps ? own : toHost(own));
+  }
+
   /**
    * The same for the network layer, which also runs with no app (its own checks do): until the interfaces have been
    * read, nobody has an address of theirs to connect to.
@@ -370,6 +382,11 @@ public final class DeviceNet {
     return new InetSocketAddress(shown, isa.getPort());
   }
 
+  /** Where a connection goes, for a message of the network layer's to the app. */
+  public static SocketAddress peerIfKnown(SocketAddress a) {
+    return VirtualNetwork.known() ? peer(a) : a;
+  }
+
   public static InetAddress getInetAddress(Socket s) {
     return peer(s.getInetAddress(), s.getPort());
   }
@@ -384,6 +401,52 @@ public final class DeviceNet {
 
   public static SocketAddress getSocketAddress(DatagramPacket p) {
     return peer(p.getSocketAddress());
+  }
+
+  // A socket's text, which the JDK writes with the host's addresses.
+
+  public static String toString(Socket s) {
+    String text = s.toString();
+    InetAddress a = s.getInetAddress();
+    return shown(text, "addr=|hostname=", a, peer(a, s.getPort()));
+  }
+
+  public static String toString(ServerSocket s) {
+    String text = s.toString();
+    InetAddress a = s.getInetAddress();
+    return shown(text, "addr=", a, local(a));
+  }
+
+  public static String toString(NetworkChannel c) {
+    String text = c.toString();
+    if (!(c instanceof SocketChannel s)) return text;  // the JDK says no address of the others
+    try {
+      // One that is closed throws, and its text has no address.
+      if (s.getLocalAddress() instanceof InetSocketAddress at) text = shown(text, "local=", at.getAddress(), local(at.getAddress()));
+      if (s.getRemoteAddress() instanceof InetSocketAddress to) {
+        text = shown(text, "remote=", to.getAddress(), peer(to.getAddress(), to.getPort()));
+      }
+      return text;
+    } catch (IOException e) {
+      return text;
+    }
+  }
+
+  /** `text` with the address it has after `field` said as the app's; a host name before it, name/address, stays. */
+  private static String shown(String text, String field, InetAddress host, InetAddress shown) {
+    if (host == null || host.equals(shown)) return text;
+    return Pattern.compile("((?:" + field + ")[^\\s,\\]]*?)(?<![\\w.:])" + Pattern.quote(host.getHostAddress()) + "(?![\\w.%])")
+        .matcher(text).replaceAll("$1" + Matcher.quoteReplacement(shown.getHostAddress()));
+  }
+
+  /** What a call that makes text of any object is given for a socket: its text. Anything else as it is. */
+  public static Object text(Object o) {
+    return switch (o) {
+      case Socket s -> toString(s);
+      case ServerSocket s -> toString(s);
+      case NetworkChannel c -> toString(c);
+      case null, default -> o;
+    };
   }
 
   /** The interface a socket sends multicast through. One nobody chose has no index: as it is. */

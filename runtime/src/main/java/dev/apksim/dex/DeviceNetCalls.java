@@ -1,9 +1,12 @@
 package dev.apksim.dex;
 
+import static org.objectweb.asm.Opcodes.DUP2_X1;
 import static org.objectweb.asm.Opcodes.DUP2_X2;
 import static org.objectweb.asm.Opcodes.DUP_X1;
+import static org.objectweb.asm.Opcodes.DUP_X2;
 import static org.objectweb.asm.Opcodes.INVOKESTATIC;
 import static org.objectweb.asm.Opcodes.INVOKEVIRTUAL;
+import static org.objectweb.asm.Opcodes.POP;
 import static org.objectweb.asm.Opcodes.POP2;
 import static org.objectweb.asm.Opcodes.SWAP;
 
@@ -30,6 +33,7 @@ final class DeviceNetCalls {
       "java/net/MulticastSocket", "java/net/DatagramSocket",
       "java/net/Inet6Address", "java/net/InetAddress",
       "javax/net/ssl/SSLSocketFactory", "javax/net/SocketFactory",
+      "javax/net/ssl/SSLServerSocketFactory", "javax/net/ServerSocketFactory",
       "java/nio/channels/SocketChannel", "java/nio/channels/NetworkChannel",
       "java/nio/channels/ServerSocketChannel", "java/nio/channels/NetworkChannel",
       "java/nio/channels/DatagramChannel", "java/nio/channels/NetworkChannel",
@@ -52,6 +56,8 @@ final class DeviceNetCalls {
       "java/net/InetAddress.getByName(Ljava/lang/String;)Ljava/net/InetAddress;",
       "java/net/InetAddress.getAllByName(Ljava/lang/String;)[Ljava/net/InetAddress;",
       "java/net/Socket.getInetAddress()Ljava/net/InetAddress;",
+      "java/net/Socket.toString()Ljava/lang/String;",
+      "java/net/ServerSocket.toString()Ljava/lang/String;",
       "java/net/DatagramSocket.connect(Ljava/net/InetAddress;I)V",
       "java/net/DatagramSocket.getInetAddress()Ljava/net/InetAddress;",
       "java/net/DatagramSocket.send(Ljava/net/DatagramPacket;)V",
@@ -59,7 +65,9 @@ final class DeviceNetCalls {
       "java/net/DatagramPacket.getAddress()Ljava/net/InetAddress;",
       "java/net/DatagramPacket.getSocketAddress()Ljava/net/SocketAddress;",
       "javax/net/SocketFactory.createSocket(Ljava/lang/String;ILjava/net/InetAddress;I)Ljava/net/Socket;",
-      "javax/net/SocketFactory.createSocket(Ljava/net/InetAddress;ILjava/net/InetAddress;I)Ljava/net/Socket;");
+      "javax/net/SocketFactory.createSocket(Ljava/net/InetAddress;ILjava/net/InetAddress;I)Ljava/net/Socket;",
+      "javax/net/ServerSocketFactory.createServerSocket(IILjava/net/InetAddress;)Ljava/net/ServerSocket;",
+      "java/nio/channels/NetworkChannel.toString()Ljava/lang/String;");
 
   /**
    * Calls whose last argument, or last but one before an int or an address, says an address or interface of the app's. A
@@ -72,6 +80,8 @@ final class DeviceNetCalls {
       "java/net/ServerSocket.<init>(IILjava/net/InetAddress;)V",
       "java/net/Socket.<init>(Ljava/lang/String;I)V",
       "java/net/Socket.<init>(Ljava/net/InetAddress;I)V",
+      "java/net/Socket.<init>(Ljava/lang/String;IZ)V",
+      "java/net/Socket.<init>(Ljava/net/InetAddress;IZ)V",
       "java/net/Socket.<init>(Ljava/lang/String;ILjava/net/InetAddress;I)V",
       "java/net/Socket.<init>(Ljava/net/InetAddress;ILjava/net/InetAddress;I)V",
       "java/net/DatagramSocket.<init>(ILjava/net/InetAddress;)V",
@@ -113,6 +123,30 @@ final class DeviceNetCalls {
       Map.entry("java/nio/channels/NetworkChannel.receive(Ljava/nio/ByteBuffer;)Ljava/net/SocketAddress;", "peer"),
       Map.entry("java/nio/channels/NetworkChannel.getOption(Ljava/net/SocketOption;)Ljava/lang/Object;", "shown"));
 
+  /** The types whose text says an address, as DEX code declares them. */
+  private static final Set<String> SAYS_ADDRESS = Set.of(
+      "Ljava/net/Socket;", "Ljavax/net/ssl/SSLSocket;", "Ljava/net/ServerSocket;", "Ljavax/net/ssl/SSLServerSocket;",
+      "Ljava/nio/channels/SocketChannel;");
+
+  /** Calls that make text of the object on top of the stack, whose own class they do not name. */
+  private static final Set<String> MAKES_TEXT = Set.of(
+      "java/lang/Object.toString()Ljava/lang/String;",
+      "java/lang/String.valueOf(Ljava/lang/Object;)Ljava/lang/String;",
+      "java/util/Objects.toString(Ljava/lang/Object;)Ljava/lang/String;",
+      "java/lang/StringBuilder.append(Ljava/lang/Object;)Ljava/lang/StringBuilder;",
+      "java/lang/StringBuffer.append(Ljava/lang/Object;)Ljava/lang/StringBuffer;",
+      "java/io/PrintStream.print(Ljava/lang/Object;)V",
+      "java/io/PrintStream.println(Ljava/lang/Object;)V");
+
+  /**
+   * Before a call whose last operand is an object of this declared type (null: not known): a socket about to become text
+   * becomes the text it has in the app's terms. The type comes first, since it rules out nearly every call.
+   */
+  static void beforeText(MethodVisitor mv, String type, String owner, String name, String descriptor) {
+    if (type == null || !SAYS_ADDRESS.contains(type) || !MAKES_TEXT.contains(owner + "." + name + descriptor)) return;
+    mv.visitMethodInsn(INVOKESTATIC, DEVICE_NET, "text", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+  }
+
   /** Writes the call of `owner.name descriptor` if it is one of these; else writes nothing and says false. */
   static boolean write(MethodVisitor mv, int opcode, String owner, String name, String descriptor, boolean itf) {
     if (!owner.startsWith("java/net/") && !owner.startsWith("java/nio/channels/") && !owner.startsWith("javax/net/")) return false;
@@ -150,6 +184,14 @@ final class DeviceNetCalls {
     String arguments = descriptor.substring(1, descriptor.indexOf(')'));
     if (arguments.equals(HOST + "I") || arguments.equals(ADDRESS + "I")) {
       withPort(mv, arguments);
+      return;
+    }
+    if (arguments.equals(HOST + "IZ") || arguments.equals(ADDRESS + "IZ")) {
+      mv.visitInsn(DUP_X2);
+      mv.visitInsn(POP);
+      withPort(mv, arguments.substring(0, arguments.length() - 1));
+      mv.visitInsn(DUP2_X1);
+      mv.visitInsn(POP2);
       return;
     }
     if (arguments.equals(HOST + "I" + ADDRESS + "I") || arguments.equals(ADDRESS + "I" + ADDRESS + "I")) {
