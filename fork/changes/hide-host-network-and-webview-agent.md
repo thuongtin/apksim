@@ -1,6 +1,6 @@
 # An app sees a phone's network and an Android WebView's User-Agent, not the Mac's
 
-- PR: #PRNUM
+- PR: #113
 - Why: `LinkProperties`, `WifiInfo`, `DhcpInfo` and `NetworkInterface` gave an app the Mac's `en1`, `utun` and `bridge100`
   interfaces, its LAN address, router and name server, and `InetAddress.getLocalHost()` the Mac's name. The Wi-Fi was the
   emulator's `AndroidWifi`. A WebView's User-Agent said `Macintosh` and `HeadlessChrome` with a version that was not
