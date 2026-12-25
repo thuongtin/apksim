@@ -44,7 +44,7 @@ final class DeviceControls {
   interface Resizer {
     void resize(int w, int h, boolean actualSize);
   }
-  private String hiddenBy;
+  private volatile String hiddenBy;  // read from any thread (Host.processState)
   /** The watch's own screens while they are in front of the app (--launcher), else null. */
   private WearHome wearHome;
   /** The affinity of the task each activity is in, as far as the list of apps has asked ({@link #startFromLauncher}). */
@@ -165,13 +165,24 @@ final class DeviceControls {
     hide("home", false);
   }
 
-  /** An activity is being started: the watch's own screens go, if one is shown, and the caller arranges the stack. */
+  /** A notification's tap is about to start an activity of the app: a hidden one stays stopped until that start. */
+  private void tapped() {
+    tapped = hiddenBy != null;
+  }
+
+  /**
+   * An activity is being started: the watch's own screens go, if one is shown, and the caller arranges the stack. A
+   * tapped notification's start uncovers a hidden app the same way, so that nothing resumes before its intent is there.
+   */
   boolean leaveWearHome() {
-    if (wearHome == null) return false;
-    wearHome.close();
+    boolean tap = tapped;
+    tapped = false;
+    if (wearHome == null && !(tap && hiddenBy != null)) return false;
+    if (wearHome != null) wearHome.close();
     wearHome = null;
     hiddenBy = null;
     keyboard.covered(false);
+    FrameStream.hidden(false);
     AgentEvents.note("screen", "resume");
     return true;
   }
@@ -318,8 +329,10 @@ final class DeviceControls {
     return permissions;
   }
 
+  private boolean tapped;
+
   private Notifications notifications() {
-    if (notifications == null) notifications = new Notifications(app);
+    if (notifications == null) notifications = new Notifications(app, this::tapped);
     return notifications;
   }
 
@@ -1355,6 +1368,9 @@ final class DeviceControls {
    * Under `apksim os` it is the shell that says which app is in front, and it is not told (docs/multi-app.md).
    */
   void taskToFront() {
+    boolean tap = tapped;
+    tapped = false;
+    if (tap) show();
     if (!"home".equals(hiddenBy)) return;
     if (SystemLink.linked()) System.err.println("[apksim] bringing the app's own task to the front: not done under apksim os");
     else show();
@@ -1848,9 +1864,17 @@ final class DeviceControls {
   /** "fr-FR" or "fr": sets the resource qualifier and the JVM default the app's formatting uses. */
   private static void applyLocale(String tag) {
     Locale locale = Locale.forLanguageTag(tag);
-    String q = locale.getLanguage() + (locale.getCountry().isEmpty() ? "" : "-r" + locale.getCountry());
-    overlayQualifiers("+" + q);
+    overlayQualifiers("+" + localeQualifier(locale));
     Locale.setDefault(locale);
+  }
+
+  /**
+   * The resource qualifier of a locale: "pt" or "pt-rBR". A numeric region ("es-419") has no qualifier: the parser
+   * takes only two-letter countries, so "es" stands for it.
+   */
+  static String localeQualifier(Locale locale) {
+    String country = locale.getCountry();
+    return locale.getLanguage() + (country.length() == 2 ? "-r" + country : "");
   }
 
   /**

@@ -45,7 +45,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   apksim has it (`-XX:-BytecodeVerificationRemote`): it takes `<init>` only on the class `new` named or, in a
   constructor, on the direct superclass. With it on, the class would need a constructor of its own that passes the
   arguments on. Not done: JNI's `GetMethodID` for a constructor the class only inherits, which HotSpot refuses too, and
-  a method handle of one (`invoke-constructor`): its owner is also the class it makes, so it cannot be replaced.
+  a method handle of one (`invoke-constructor`): its owner is also the class it makes, so it cannot be replaced. Upstream's fixture for the same fault
+  (`elided-init.dex`: two missing levels, a declared overload, arguments and a platform parent) passes with it.
 - An app class in a package under `java` that the JDK does not have (`java.com.example.Widget`: a library whose sources
   lie one folder too high; a large chat app's keyboard library does this). ART refuses only what its boot class path has.
   HotSpot refuses the name from any loader but the boot loader and the platform loader (`SecurityException: Prohibited

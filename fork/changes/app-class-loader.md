@@ -46,3 +46,5 @@
   ```
 - On upstream sync: drop this change when upstream passes the proof without it.
 - Depends on: #28, for the calls to `AppResources` beside these.
+- Upstream 0.106.0 (merged at b981cb81) has a smaller `getClassLoader()` change of its own (`AppLoader.of`, and a
+  `Proxy.newProxyInstance` rewrite). Not taken: `AppClassLoaders` covers it, and `AppLoader.java` stays the fork's.

@@ -7,6 +7,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `DeviceProbe` (`--jvm -Ddev.apksim.testapp.device_probe=true`; only then) logs what the app reads of its device in attachBaseContext, onCreate and
   its first activity, for `scripts/check-device-identity.py`: Build, SystemProperties, native code (`libloaderfixture.so`), the runtime,
   /proc and /sys, memory, display, battery and `System.getProperty`. `RuntimeNamesTest` has the last in test runs.
+- `testapks/credentials-fixture`: asks Credential Manager for everything an app can, through the framework's class and androidx's, and logs what came back and on which
+  executor. Two APKs, without (`plain`) and with (`play`) `credentials-play-services-auth`, built by its `build.sh` (the test app's Gradle wrapper, R8) and
+  committed. `scripts/credentials-check.py` (storage-and-device.md, "Credential Manager").
 - `testapks/composeapp`: the test app, and the sample app Greenroom ships (each release's `apksim-testapp-VERSION.apk`).
   Material 3 Expressive (material3 1.5.0's `MaterialExpressiveTheme`, expressive motion, its own colour roles in
   `ui/theme/Color.kt`, generated from seed #6A3DE8 with the 2025 colour spec's expressive variant; edge to edge). Home
@@ -128,6 +131,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   three APKs: `declared` (its manifest names the library), `old` (targets SDK 27) and `undeclared` (neither: it must not see
   the library); built by its `build.sh`, the APKs committed. `scripts/legacy-http-check.sh` (translator-and-caches.md
   "Shared libraries").
+- `testapks/reader-fixture`: a scrolled column of what a screen reader stops on and what it reads with something else: a
+  clickable card with focusable rows in it, a focusable row of texts, a text whose two links are nodes of its own, a
+  control with no name. Built by its `build.sh`, the APK committed. `scripts/screenreader-check.py` (control-commands.md, `screenreader`).
 - `testapks/split-fixture`: an app delivered as splits, `split-fixture.apks` in bundletool's layout (base-master plus
   config.de, config.xhdpi, config.arm64_v8a, config.x86_64 and a code-only `feature` split): its German greeting, its
   xhdpi value, its native library and its `Feature` class are each only in a split, so the base alone throws before
@@ -143,6 +149,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
 - `testapks/replaced-class-fixture`: an activity each for GLSurfaceView, VideoView, ActivityGroup and TabActivity, one
   with its own EGL code on a SurfaceView, one that checks what TextureViews and SurfaceViews show of it, one that notes what a SurfaceView's callbacks hear, one whose idle handlers throw,that plays a movie with each rotation into both kinds of view, and a test APK that uses three of them in a test run and waits for idle while a thread draws into a TextureView; both APKs are committed.
   `scripts/replaced-class-check.sh` (robolectric-overrides.md "Replaced shadows").
+- `testapks/push-fixture`: a receiver for `push` that logs how important its process is, asked on a worker thread as a push
+  library does, and posts a notification whose tap starts an activity, a broadcast or a service. Built by its `build.sh`,
+  the APK committed. `scripts/push-check.py` (control-commands.md, `notifications`).
 - `testapks/kotlin-reflect-fixture`: a Kotlin enum read through kotlin-reflect in an app R8 has minified (all but the enum and
   the activity renamed), kept by the rules Expo's modules have. Built by its `build.sh` (kotlinc and its own libraries, R8,
   aapt2; unsigned), the APK committed. `scripts/kotlin-reflect-check.sh` (translator-and-caches.md "Kotlin's metadata").

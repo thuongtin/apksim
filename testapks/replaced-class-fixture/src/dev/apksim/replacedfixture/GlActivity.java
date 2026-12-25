@@ -9,7 +9,10 @@ import javax.microedition.khronos.opengles.GL10;
 import javax.microedition.khronos.opengles.GL11;
 import javax.microedition.khronos.opengles.GL11ExtensionPack;
 
-/** A GLSurfaceView that draws all the time, is paused and resumed as an activity does, and then removed. */
+/**
+ * A GLSurfaceView that draws all the time, is paused and resumed as an activity does, and then removed. It draws through
+ * the GL10 its renderer is handed, as libGDX reads its version (`EGLContext.getGL()`).
+ */
 public class GlActivity extends Activity implements GLSurfaceView.Renderer {
   private GLSurfaceView view;
   private boolean resumedOnce;
@@ -37,6 +40,7 @@ public class GlActivity extends Activity implements GLSurfaceView.Renderer {
     Say.line("onSurfaceCreated on " + (Thread.currentThread() == getMainLooper().getThread() ? "the main thread" : "a GL thread"));
     version = String.valueOf(GLES20.glGetString(GLES20.GL_VERSION));
     android.util.Log.i("replacedversion", version);
+    Say.line("its GL10 has GLES20's version " + version.equals(String.valueOf(gl.glGetString(GL10.GL_VERSION))));
     // An OpenGL ES 1 renderer's calls, on the argument it is given (null once, which ended the app).
     gl.glEnable(GL10.GL_TEXTURE_2D);
     gl.glMatrixMode(GL10.GL_PROJECTION);
@@ -67,8 +71,8 @@ public class GlActivity extends Activity implements GLSurfaceView.Renderer {
 
   @Override
   public void onDrawFrame(GL10 gl) {
-    GLES20.glClearColor(0f, 1f, 0f, 1f);
-    GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+    gl.glClearColor(0f, 1f, 0f, 1f);
+    gl.glClear(GL10.GL_COLOR_BUFFER_BIT);
     frames++;
     if (frames == 1 && !resumedOnce && !GLES20.glGetString(GLES20.GL_VERSION).contains("stub")) {  // a real GL: read it back
       gl.glClearColor(1f, 0f, 0f, 1f);

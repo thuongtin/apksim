@@ -39,3 +39,7 @@
   the interface gained would return its default and leave the caller waiting. Drop this change when upstream answers
   the "credential" service itself and the proof still passes on upstream's versions of the files above (the test stays).
 - Depends on: none.
+- Upstream 0.106.0 (merged at b981cb81, its 1369) answers the same requests with a shadow of `CredentialManager`
+  (`EmptyServices.ShadowSimCredentialManager`). Not taken: it would answer before the request reaches the "credential"
+  service, so `--google-sign-in` would never be asked. Its check is now part of the proof: `python3
+  scripts/credentials-check.py` must end in "credentials-check: ok" with `CredentialService`.
