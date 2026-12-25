@@ -41,6 +41,10 @@ import org.robolectric.util.ReflectionHelpers;
 public final class ShadowSimTelephony {
   private ShadowSimTelephony() {}
 
+  private static boolean hasSub(int subId, PhoneProfile p) {
+    return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
+  }
+
   @Implements(TelephonyManager.class)
   public static class ShadowSimTelephonyManager extends ShadowTelephonyManager {
     static {
@@ -49,6 +53,16 @@ public final class ShadowSimTelephony {
 
     private static PhoneProfile phone() {
       return PhoneProfile.current();
+    }
+
+    private int managerSubId() {
+      int subId = -1;
+      if (realTelephonyManager != null) {
+        Object value = ReflectionHelpers.getField(realTelephonyManager, "mSubId");
+        if (value instanceof Integer id) subId = id;
+      }
+      if (SubscriptionManager.isUsableSubIdValue(subId)) return subId;
+      return phone().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
     }
 
     private static boolean validSub(int subId) {
@@ -141,8 +155,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getSimOperator() {
-      PhoneProfile p = phone();
-      return p.sim ? p.simOperator : "";
+      return getSimOperator(managerSubId());
     }
 
     @Implementation
@@ -170,8 +183,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getSimOperatorName() {
-      PhoneProfile p = phone();
-      return p.sim ? p.simOperatorName : "";
+      return getSimOperatorName(managerSubId());
     }
 
     @Implementation
@@ -190,7 +202,7 @@ public final class ShadowSimTelephony {
     @Override
     protected String getSimCountryIso() {
       PhoneProfile p = phone();
-      return p.sim ? p.simCountryIso : "";
+      return p.sim && hasSub(managerSubId(), p) ? p.simCountryIso : "";
     }
 
     @Implementation
@@ -203,9 +215,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getSimSerialNumber() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      PhoneProfile p = phone();
-      return p.sim ? p.iccid : null;
+      return getSimSerialNumber(managerSubId());
     }
 
     @Implementation
@@ -218,9 +228,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getSubscriberId() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      PhoneProfile p = phone();
-      return p.sim ? p.imsi : null;
+      return getSubscriberId(managerSubId());
     }
 
     @Implementation
@@ -287,7 +295,8 @@ public final class ShadowSimTelephony {
     @Override
     protected String getDeviceSoftwareVersion() {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      return phone().imeiSv;
+      PhoneProfile p = phone();
+      return p.sim && !hasSub(managerSubId(), p) ? null : p.imeiSv;
     }
 
     @Implementation
@@ -299,9 +308,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getLine1Number() {
-      PermissionGuards.needLine1Number();
-      PhoneProfile p = phone();
-      return p.sim ? p.phoneNumber : null;
+      return getLine1Number(managerSubId());
     }
 
     @Implementation
@@ -315,14 +322,20 @@ public final class ShadowSimTelephony {
     @Override
     protected ServiceState getServiceState() {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      return PhoneTelephony.serviceState(phone());
+      return managerServiceState();
     }
 
     @Implementation
     @Override
     protected ServiceState getServiceState(int includeLocationData) {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      return PhoneTelephony.serviceState(phone());
+      return managerServiceState();
+    }
+
+    private ServiceState managerServiceState() {
+      PhoneProfile p = phone();
+      if (!p.sim) return PhoneTelephony.serviceState(p);
+      return hasSub(managerSubId(), p) ? PhoneTelephony.serviceState(p) : null;
     }
 
     @Implementation
@@ -340,7 +353,9 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected SignalStrength getSignalStrength() {
-      SignalStrength strength = PhoneTelephony.signal(phone());
+      PhoneProfile p = phone();
+      if (p.sim && !hasSub(managerSubId(), p)) return new SignalStrength();
+      SignalStrength strength = PhoneTelephony.signal(p);
       if (strength != null) return strength;
       SignalStrength was = super.getSignalStrength();
       return was != null ? was : new SignalStrength();
@@ -412,13 +427,7 @@ public final class ShadowSimTelephony {
 
     @Implementation
     protected int getSubscriptionId() {
-      int subId = -1;
-      if (realTelephonyManager != null) {
-        Object value = ReflectionHelpers.getField(realTelephonyManager, "mSubId");
-        if (value instanceof Integer id) subId = id;
-      }
-      if (SubscriptionManager.isUsableSubIdValue(subId)) return subId;
-      return phone().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+      return managerSubId();
     }
 
     @Implementation
@@ -440,42 +449,41 @@ public final class ShadowSimTelephony {
     @Implementation
     protected CharSequence getSimSpecificCarrierIdName() {
       PhoneProfile p = phone();
-      return p.sim ? p.simOperatorName : null;
+      return p.sim && hasSub(managerSubId(), p) ? p.simOperatorName : null;
     }
 
     @Implementation
     @Override
     protected int getCarrierIdFromSimMccMnc() {
       PhoneProfile p = phone();
-      return p.sim ? p.carrierId : -1;
+      return p.sim && hasSub(managerSubId(), p) ? p.carrierId : -1;
     }
 
     @Implementation
     @Override
     protected int getSimCarrierId() {
       PhoneProfile p = phone();
-      return p.sim ? p.carrierId : -1;
+      return p.sim && hasSub(managerSubId(), p) ? p.carrierId : -1;
     }
 
     @Implementation
     @Override
     protected int getSimSpecificCarrierId() {
       PhoneProfile p = phone();
-      return p.sim ? p.carrierId : -1;
+      return p.sim && hasSub(managerSubId(), p) ? p.carrierId : -1;
     }
 
     @Implementation
     @Override
     protected CharSequence getSimCarrierIdName() {
       PhoneProfile p = phone();
-      return p.sim ? p.simOperatorName : null;
+      return p.sim && hasSub(managerSubId(), p) ? p.simOperatorName : null;
     }
 
     @Implementation
     @Override
     protected String getNetworkOperator() {
-      PhoneProfile p = phone();
-      return p.sim ? p.networkOperator : "";
+      return getNetworkOperator(managerSubId());
     }
 
     @Implementation
@@ -493,8 +501,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getNetworkOperatorName() {
-      PhoneProfile p = phone();
-      return p.sim ? p.networkOperatorName : "";
+      return getNetworkOperatorName(managerSubId());
     }
 
     @Implementation
@@ -513,7 +520,7 @@ public final class ShadowSimTelephony {
     @Override
     protected String getNetworkCountryIso() {
       PhoneProfile p = phone();
-      return p.sim ? p.networkCountryIso : "";
+      return p.sim && hasSub(managerSubId(), p) ? p.networkCountryIso : "";
     }
 
     @Implementation
@@ -551,7 +558,7 @@ public final class ShadowSimTelephony {
     protected int getDataNetworkType() {
       PermissionGuards.needBasicPhoneState();
       PhoneProfile p = phone();
-      return profileNetworkType(p);
+      return validSub(managerSubId()) ? profileNetworkType(p) : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     @Implementation
@@ -567,7 +574,7 @@ public final class ShadowSimTelephony {
     protected int getVoiceNetworkType() {
       PermissionGuards.needBasicPhoneState();
       PhoneProfile p = phone();
-      return profileNetworkType(p);
+      return validSub(managerSubId()) ? profileNetworkType(p) : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     @Implementation
@@ -592,7 +599,7 @@ public final class ShadowSimTelephony {
         return TelephonyManager.NETWORK_TYPE_UNKNOWN;
       }
       PhoneProfile p = phone();
-      return profileNetworkType(p);
+      return validSub(managerSubId()) ? profileNetworkType(p) : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     private static int profileNetworkType(PhoneProfile p) {
@@ -724,10 +731,6 @@ public final class ShadowSimTelephony {
     private static SubscriptionInfo profileOne() {
       PhoneProfile p = PhoneProfile.current();
       return PhoneTelephony.subscriptionForCaller(p, true, PermissionGuards.line1NumberAllowed());
-    }
-
-    private static boolean hasSub(int subId, PhoneProfile p) {
-      return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
     }
 
     /** Empty without READ_PHONE_STATE, as the framework filters it; Robolectric's shadow throws instead. */

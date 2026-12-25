@@ -47,6 +47,10 @@ answers as a phone without a SIM), `requestCellInfoUpdate` (delivering the profi
 info and signal instead of Robolectric's empty defaults. It keeps the per-getter permission rules without toggling
 Robolectric's shared `readPhoneStatePermission` flag:
 
+No-argument subscription-scoped getters resolve the manager's `mSubId` (or the profile's default subscription when it
+is not usable) before answering: a manager from `createForSubscriptionId(99)` returns null, empty, unknown or no
+cells instead of reading subscription 1's values, while subscription 1 and the default manager answer the profile.
+
 - `READ_PHONE_STATE`: `getImei`, `getPrimaryImei`, `getDeviceId`, `getDeviceSoftwareVersion`, `getSubscriberId`,
   `getSimSerialNumber`, `getServiceState`, `getAllCellInfo` (with `ACCESS_FINE_LOCATION`) and the existing guarded getters.
 - `getLine1Number` remains `PermissionGuards.needLine1Number()`.
