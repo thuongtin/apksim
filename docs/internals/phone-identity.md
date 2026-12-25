@@ -70,7 +70,8 @@ object survives an airplane-mode switch. `NetConnectivity.telephony` keeps data 
 but no longer sets Robolectric's ignored data network type field. On offline/online transitions `NetConnectivity` calls
 `ShadowSimTelephony.publishPhoneState()`, which delivers the new service state, cell list and signal to
 `PhoneStateListener` and `TelephonyCallback` listeners registered before the transition (with their event and
-permission rules); `listen(listener, 0)` and `unregisterTelephonyCallback` remove them.
+permission rules); `listen(listener, 0)` and `unregisterTelephonyCallback` remove them, and `SimRunner.resetState()`
+clears both registries between instrumented tests.
 
 `ShadowSimSubscriptionManager` overrides instance and static methods to expose one subscription for a SIM profile
 (`id=1`, slot 0) and empty/invalid answers for no SIM, while preserving `setThrowException` on the list getters.
@@ -104,6 +105,8 @@ file untouched.
   launch values, `--no-sim`, and matching `getprop` values. `scripts/ci-tests.sh` runs the class in the Linux `suites`
   leg, including its no-SIM and explicit cases.
 - `NoSimTelephonyTest` exercises both the default SIM and `--no-sim`.
+- `PhoneListenerIsolationTest` registers a listener and a callback in one test without unregistering, then checks
+  the next test's airplane-mode transitions do not reach them after `SimRunner.resetState()`.
 - `scripts/phone-identity-parity-check.py` (CI quick check) compiles `PhoneProfile.java` on its own and compares 200+
   seeds and explicit/edge option cases with `scripts/phone_profile.py`: acceptance, every field, generated ICCIDs'
   Luhn and country prefix, and `validate_saved`. It covers 40-emoji carrier names, UTF-16 length boundaries and C1

@@ -521,6 +521,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.TimeZones$ShadowSimAlarmManager")) TimeZones.ShadowSimAlarmManager.resetSim();
       if (isLoaded(loader, "dev.apksim.SimServices")) SimServices.reset();
       if (isLoaded(loader, "dev.apksim.PhoneProfile")) PhoneProfile.launching();
+      if (isLoaded(loader, "dev.apksim.ShadowSimTelephony")) ShadowSimTelephony.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimJobScheduler")) ShadowSimJobScheduler.reset();
       if (isLoaded(loader, "dev.apksim.web.WebEngine")) dev.apksim.web.WebShadows.resetEngine();
       if (isLoaded(loader, "dev.apksim.ShadowSimCookieManager")) ShadowSimCookieManager.reset();

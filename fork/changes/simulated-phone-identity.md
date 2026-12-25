@@ -29,6 +29,7 @@
     - `scripts/phone-identity-check.py`
     - `scripts/phone-identity-parity-check.py`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/PhoneIdentityTest.kt`
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/PhoneListenerIsolationTest.kt`
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/PhoneProbe.kt`
     - `docs/phone-identity.md`
     - `docs/internals/phone-identity.md`

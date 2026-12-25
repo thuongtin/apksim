@@ -94,6 +94,14 @@ public final class ShadowSimTelephony {
     }
   }
 
+  /** Between tests (SimRunner.resetState, when this class was loaded). */
+  static void reset() {
+    synchronized (REGISTRY_LOCK) {
+      LISTENERS.clear();
+      CALLBACKS.clear();
+    }
+  }
+
   /** Delivers airplane-mode entry or recovery to listeners and callbacks registered before the transition. */
   static void publishPhoneState() {
     List<ListenerEntry> listeners;
