@@ -18,6 +18,10 @@ public struct Issue: Hashable, Identifiable, Sendable {
 /// The form for creating many instances of one app, or of several.
 public struct BatchSpec: Hashable, Sendable {
     public var appIDs: [String] = []
+    /// The APK that was chosen with each of them: the file, or what the app in the list had then.
+    public var apks: [String: String] = [:]
+    /// Those whose chosen APK is no longer to be had: their app has another by now.
+    public var replaced: Set<String> = []
     /// Android emulators: they have one size of display and none of the choices of device, region and adb.
     public var emulator = false
     public var deviceIDs: [String] = []
@@ -78,6 +82,10 @@ public struct BatchPlan: Sendable {
             issues.append(Issue("apk", severity, problem))
         } else if !unread.isEmpty {
             issues.append(Issue("apk", severity, "\(unread.count) app không đọc được: \(unread.map(\.name).joined(separator: ", "))"))
+        }
+        let replaced = apps.filter { spec.replaced.contains($0.id) }.map(\.name)
+        if !replaced.isEmpty {
+            issues.append(Issue("replaced", .warning, "APK của \(replaced.joined(separator: ", ")) đã đổi sang bản khác từ lúc bạn chọn"))
         }
         guard !apps.isEmpty, !devices.isEmpty else { return }
         let count = min(max(spec.count, 0), Self.most / apps.count)

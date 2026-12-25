@@ -75,7 +75,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   that was chosen and has no instance is there only, and the instances of an apksim that keeps no copies use it. It is never the folder they lie in: an APK downloaded there later would break the
   app. `inspect` has the last word: when it refuses the folder, and finds a whole app in each APK by itself, or in those
   of each folder they come from, they are builds of one app and stay apart. A copy of a file that is there too
-  (`app (1).apk`, the same byte for byte) counts once in an app, as a set with a part twice is refused. A single APK is read without
+  (`app (1).apk`, the same byte for byte, or a link to it) counts once in an app, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
 - **An instance runs from apksim's copy of its APK** ([instances.md "The APK"](../instances.md#the-apk)), so its row does not
   say which file was chosen. `Store.copies` remembers that, for the files somebody chose, or the form would list the app twice.
@@ -86,6 +86,15 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   does (`Fault.needsAPK`). Another reason (no room) is not told: it opens from its file as before. Only one that
   apksim refused as `open` is tried again, once it has closed: a copying that failed is not, whatever its row said meanwhile, and
   the others still get theirs. One that a backup or a restore waits for is left until that is done (`Store.copying`).
+- **The form follows the files it has** (`Store.listed`): a file stops being listed once an instance is made of it, as the app is
+  there with its package then. The form had the file's path, so it lost an app that was dropped again while an earlier drop of
+  it was still being added. Listing the file as well while the form is open was tried: two apps of one name then have their
+  ids behind it. The form remembers the APK that each app was chosen with (`BatchSpec.apks`), as the app's id says only
+  "its newest APK". So it goes back to the file when the instance made of it is gone, and when a newer instance has
+  another build: the file is then listed by its path again, beside the app. An app from the list has no file to go back to.
+  When its APK becomes another, the form keeps the app and a line under the list says so (`BatchSpec.replaced`). Not done:
+  when the last instance of an app from the list goes while the form is open, its chip stays with the package's name and
+  makes nothing.
 - **What changes an APK goes first**: apksim refuses to open, delete, back up or restore an instance that is busy, so these wait
   for `Store.apkWork`. "Đổi file APK" is for one closed instance, and is not offered with an apksim whose rows have no `kept`.
 - **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is
@@ -110,7 +119,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   it; an error stays until it is closed, and is never only there: the list, the details or a box says it too. VoiceOver
   is told of each. A notice that goes, however it does, lets the others go again (`isHeld`): no "left" comes from the pointer
   for one that is not there. With Reduce Motion they come and go without moving. Instances that break are told once, together
-  (`Breakdowns`), with "Xem log" for one.
+  (`Breakdowns`), with "Xem log" for one: an Android emulator that is on without its app too, whose state is "running". When
+  that one then ends by itself, it is told again, as stopped.
 - **Undo** of a category or a tag is in its notice and in Edit > Undo, and gives each instance what it had (`LabelChange`),
   field by field and only where the field still has what was written, so what was edited since stays. The notice says how
   many went back, how many were left because of a newer change, and how many are deleted. When the same field of the same instance is changed again, the older
@@ -129,7 +139,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   does not stop it. Its field asks for the focus again once it is in a window (`Field.takeFocus`): once, on a busy start,
   it had asked before that, and what was typed went to the sidebar. Return on a line that does not apply does nothing, and deleting still asks.
 - **The details** (`DetailView`) have the actions with their words and shortcuts. With nothing selected they are
-  `HomePanel`: what needs attention, what is open, the Mac. What was folded stays folded (`Interface.Section`).
+  `HomePanel`: what needs attention, what is open, the Mac. An Android emulator that runs without its app
+  (`Instance.didNotOpen`) is in both of the first two, and so in the list "Cần xử lý". What was folded stays folded (`Interface.Section`).
 
 - **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
   are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",

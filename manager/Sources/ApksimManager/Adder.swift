@@ -82,12 +82,12 @@ final class Adder {
     }
 
     /// Follows the instances. When all is well the card makes way for a line that goes by itself, and else it stays until it
-    /// is closed.
+    /// is closed, and says how they are.
     func look() {
-        guard let store, !isTold, var now = job else { return }
+        guard let store, var now = job else { return }
         now.see { store.byID[$0] }
         if now.entries != job!.entries { job = now }
-        guard now.isOver else { return }
+        guard now.isOver, !isTold else { return }
         isTold = true
         if now.isWhole {
             close()

@@ -117,7 +117,31 @@ import Testing
         job.made(0, ["1"])
         #expect(word(one("1", .starting)) == "như danh sách: 1" && word(one("1", .failed)) == "như danh sách: 1")
         #expect(word(one("1", .running)) == "Đã mở" && word(one("1", .stopped)) == "Đã tạo, chưa mở" && word() == "Đã tạo")
+        job.see { one($0, .running) }
+        #expect(word(one("1", .stopped)) == "Đã dừng")
+        var refused = one("1", .stopped)
+        refused.blocked = true
+        #expect(word(refused) == "như danh sách: 1")
         several.made(0, ["1", "2", "3"])
+        several.see { one($0, $0 == "2" ? .running : .starting) }
+        #expect(several.word(several.entries[0], [one("1", .running), one("2", .stopped), one("3", .stopped)]) { _ in "" } == "Đã mở 2 trên 3")
         #expect(several.word(several.entries[0], [one("1", .running), one("2", .failed), one("3", .queued)]) { _ in "" } == "Đã mở 1 trên 3, 1 lỗi")
+    }
+
+    /// apksim has the time that somebody asked for it, whether the app opened or not.
+    @Test func oneThatClosedBeforeItsAppOpenedHasNotOpened() {
+        var job = job("a", "b")
+        while let n = job.next() { job.made(n, n == 0 ? ["1"] : ["2", "3"]) }
+        func word(_ n: Int, _ instances: Instance...) -> String { job.word(job.entries[n], instances) { _ in "" } }
+        var closed = one("1", .stopped)
+        closed.lastOpened = .now
+        job.see { one($0, .starting, .booting) }
+        #expect(word(0, closed) == "Đã tạo, chưa mở")
+        job.see { one($0, .running, $0 == "3" ? nil : .refused) }
+        #expect(job.isOver && word(0, closed) == "Đã tạo, chưa mở")
+        #expect(word(1, one("2", .stopped), one("3", .stopped)) == "Đã mở 1 trên 2")
+        // Somebody opens it again after the others are done.
+        job.see { one($0, .running) }
+        #expect(word(0, closed) == "Đã dừng" && word(1, one("2", .stopped), one("3", .stopped)) == "Đã mở 2 trên 2")
     }
 }

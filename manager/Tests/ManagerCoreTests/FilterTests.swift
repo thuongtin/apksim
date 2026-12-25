@@ -73,6 +73,15 @@ enum Fixture {
         #expect(ids(.category(nil)) == "4")
     }
 
+    /// An Android emulator goes on running without the app.
+    @Test(arguments: [Stage.refused, .unopened]) func anEmulatorWithoutTheAppNeedsSomebody(_ stage: Stage) {
+        var one = Fixture.one("1", "Máy ảo", "a", "medium_phone", nil, nil, [], .running)
+        let context = ScopeContext([one])
+        #expect(!Scope.failed.contains(one, context))
+        one.stage = stage
+        #expect(Scope.failed.contains(one, context) && Scope.running.contains(one, context))
+    }
+
     @Test func sortingIsNaturalAndKeepsMissingValuesLast() {
         let catalog = Catalog(Fixture.library)
         var list = Fixture.library.instances

@@ -82,18 +82,22 @@ public struct AppFiles: Hashable, Sendable {
     }
 
     /// Each file with the first of them that is the same byte for byte: itself, or what it is a copy of, as "app (1).apk"
-    /// is. apksim refuses a set that has a part twice.
+    /// is, or a link to it. apksim refuses a set that has a part twice.
     private static func firsts(_ paths: [String]) -> [String: String] {
         let files = FileManager.default
-        var sizes: [Int: [String]] = [:], first: [String: String] = [:]
+        // By where they are, as a link is neither of its file's size nor equal to it.
+        var sizes: [Int: [String]] = [:], first: [String: String] = [:], there: [String: String] = [:]
         for path in paths {
-            first[path] = path
-            guard let about = try? files.attributesOfItem(atPath: path), about[.type] as? FileAttributeType == .typeRegular,
+            let place = URL(filePath: path).resolvingSymlinksInPath().path
+            first[path] = there[place].map { first[$0]! } ?? path
+            guard there[place] == nil else { continue }
+            there[place] = path
+            guard let about = try? files.attributesOfItem(atPath: place), about[.type] as? FileAttributeType == .typeRegular,
                   let size = about[.size] as? Int else { continue }
-            if let same = sizes[size, default: []].first(where: { files.contentsEqual(atPath: $0, andPath: path) }) {
-                first[path] = same
+            if let same = sizes[size, default: []].first(where: { files.contentsEqual(atPath: $0, andPath: place) }) {
+                first[path] = there[same]
             } else {
-                sizes[size, default: []].append(path)
+                sizes[size, default: []].append(place)
             }
         }
         return first

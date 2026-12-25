@@ -49,7 +49,7 @@ extension Scope {
         switch self {
         case .all: true
         case .running: [.running, .starting, .queued, .stopping].contains(i.state)
-        case .failed: i.state == .failed
+        case .failed: i.didNotOpen
         case .noProxy: i.proxyID == nil
         case .sharedProxy: (i.proxyID.flatMap { context.proxyUse[$0] } ?? 0) > 1
         case .recent: i.lastOpened.map { context.now.timeIntervalSince($0) < 86_400 } ?? false
