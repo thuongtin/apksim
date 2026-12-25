@@ -25,7 +25,7 @@ final class ShadowKnownGaps {
     protected int getSubscriptionId() {
       int subId = org.robolectric.util.ReflectionHelpers.getField(realSmsManager, "mSubId");
       return subId == android.telephony.SubscriptionManager.DEFAULT_SUBSCRIPTION_ID
-          ? android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+          ? (PhoneProfile.current().sim ? 1 : android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID)
           : subId;
     }
 

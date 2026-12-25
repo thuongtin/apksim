@@ -79,10 +79,12 @@ option	value	cli	serve	beam	mcp	note
 --no-autofill	flag	yes	server-only	server-only	server-only	
 --no-relaunch-on-exit	flag	yes	yes	yes	yes	the session ends when the app restarts its process
 --no-network	flag	yes	server-only	server-only	no: undecided	
+--no-sim	flag	yes	no: direct launches and instances only	no: direct launches and instances only	no: direct launches and instances only	locks a simulated phone with no SIM (PhoneProfile)
 --no-network-inspect	flag	yes	no: the beam agent's own	server-only	no: the serve and beam servers' own	
 --no-sandbox	flag	yes	no: loosens the sandbox	no: loosens the sandbox	no: loosens the sandbox	
 --peer	value	yes	no: names a host file	no: names a host file	no: names a host file	for a system that runs several apps (docs/multi-app.md)
 --permissions	value	yes	yes	yes	yes	as a session option on serve and beam
+--phone	value	yes	no: direct launches and instances only	no: direct launches and instances only	no: direct launches and instances only	simulated phone identity KEY=VALUE (repeatable)
 --pooled	flag	yes	no: test runs only	no: test runs only	no: test runs only	
 --prepare	flag	yes	no: fills the caches, runs nothing	no: fills the caches, runs nothing	no: fills the caches, runs nothing	with --instrument, the pair's
 --precise-waits	value	yes	no: test runs only	no: test runs only	no: test runs only	

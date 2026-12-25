@@ -554,7 +554,8 @@ singleTask/singleTop activity is delivered to its onNewIntent. More of a device'
   `isDiscovering`...) check BLUETOOTH_CONNECT or BLUETOOTH_SCAN beside `Ble`'s checks. The same for
   `BiometricManager.canAuthenticate` (USE_BIOMETRIC), `DevicePolicyManager.getPasswordComplexity`
   (REQUEST_PASSWORD_COMPLEXITY), `E2eeContactKeysManager` (READ_CONTACTS) and
-  `AdvancedProtectionManager` (QUERY_ADVANCED_PROTECTION_MODE). `PermissionGuardsTest`, `Target28Test`.
+  `AdvancedProtectionManager` (QUERY_ADVANCED_PROTECTION_MODE). `PermissionGuardsTest`, `Target28Test`,
+  `PhoneIdentityTest`. The simulated phone profile is described in [phone-identity.md](phone-identity.md).
 - **Notifications and exact alarms by permission**, in running instances too: `ShadowSimNotificationManager`
   answers `areNotificationsEnabled` and `getImportance` by the rule notifications are shown by (`Notifications.allowed`: POST_NOTIFICATIONS
   from target 33), `canUseFullScreenIntent` by its permission and app op, and a device's default policy instead of null.

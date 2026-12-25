@@ -19,9 +19,10 @@ The instance keeps [a copy of the APK](#the-apk), so the file can then be moved 
 
 An app that will not run in apksim can have [an Android emulator](#android-emulator-instances) instead (`--emulator`).
 
-`create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
-name, category, tags (`--no-tags` clears them), note, [adb](#adb-and-the-android-cli) (`--adb on|off`) and
-[the APK](#the-apk) (`--apk APK`). `apks`, `add-apk` and `delete-apk` are for [the library](#the-library) of APKs. `start`, `stop` and `delete` take several ids. Every command
+`create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each), `--note` and
+[`--phone KEY=VALUE` / `--no-sim`](#the-simulated-phone). `set ID` changes the name, category, tags (`--no-tags` clears
+them), note, [adb](#adb-and-the-android-cli) (`--adb on|off`), [the simulated phone](#the-simulated-phone)
+(`--phone KEY=VALUE`, `--no-sim`) and [the APK](#the-apk) (`--apk APK`). `apks`, `add-apk` and `delete-apk` are for [the library](#the-library) of APKs. `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
 ## The device
@@ -39,6 +40,31 @@ that is the device's usual one, so the instance stays that device when a later c
 one. A device whose code is not known here (it has several, or `apksim devices update` was never run) is saved by its
 key. A device apksim cannot run is refused with the reason. An apksim without the `devices` command takes its own names
 and sizes only.
+
+## The simulated phone
+
+Every apksim instance has a fictional, deterministic phone identity: an IMEI and IMEI SV, an optional CDMA MEID, and
+one inserted SIM with ICCID, IMSI, carrier, phone number, network type and matching signal and cell. The full profile
+is saved as `phone` in `instance.json`; two instances have different ids and therefore different generated identities,
+and the same instance keeps its identity when it is reopened or its instance folder is backed up and restored. An
+instance from an older apksim without `phone` still opens and gets the same deterministic profile from its id.
+
+```bash
+apksim instance create app.apk --phone imei=353885102021794 --phone networkType=nr
+apksim instance create app.apk --no-sim
+apksim instance set i3f09c1d2ab --phone phoneNumber="202-555-0199"
+apksim instance set i3f09c1d2ab --no-sim
+```
+
+`--phone KEY=VALUE` is repeatable; `--no-sim` starts with no SIM and empties the SIM fields while keeping the device
+identifiers. The fields are `sim`, `imei`, `imeiSv`, `meid`, `phoneType`, `iccid`, `imsi`, `simOperator`,
+`simOperatorName`, `simCountryIso`, `networkOperator`, `networkOperatorName`, `networkCountryIso`, `phoneNumber` and
+`networkType`. A JSON description takes the same object under `"phone": {...}`. Values are validated before anything is
+saved; a refusal leaves `instance.json` as it was. Android emulator instances have no simulated phone profile and
+refuse these options. See [Simulated phone identity](phone-identity.md) for every field, default, validation rule,
+permission and API behavior.
+
+`create --json` reads one description or a list of up to 200 from stdin and creates all of them or none:
 
 ## The window
 `start` opens the device's window on a Mac, in front of the others but without taking the keyboard (`--window nofocus`);
@@ -244,7 +270,7 @@ that no instance uses. If you run one on the same state folder, the APKs in use 
 only you can read:
 
 - `instance.json`: `id`, `name`, `app` (`package`, the path of the `apk`'s copy, and `file`, [what its own file was called](#the-apk)), `device`, `identity`, `slot`, `proxy`,
-  `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind`, or
+  `category`, `tags`, `note`, `created`, `schema` (1); optional `phone` ([the simulated phone](#the-simulated-phone), absent on instances made before it); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind`, or
   from before `file`, lists an instance that has it as `broken` and does nothing with it.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
@@ -332,6 +358,7 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
 | `app` | `package`, `apk` (the path it runs from) and `file`, [what its own file was called](#the-apk); `null` for one made before apksim kept that |
+| `phone` | the simulated phone profile (the same fields as `instance.json`'s `phone`), absent on an old instance without one and on an Android emulator |
 | `kept` | whether it runs from [its own copy of the APK](#the-apk); `false` for one from an older apksim until it gets one |
 | `kind` | `emulator`, only for an Android emulator, whose row also has the next four. Its `port` is null |
 | `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
@@ -355,7 +382,8 @@ explain in its own words has a `code` too: `no-apk` (the file is gone), `other-a
 `no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`), and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
 and `no-backup`. `add-apk` and `delete-apk` answer `[{"apk", "ok", "error"}]`, with the `id` when it went well (and `new` of what was
 added), and the codes `no-apk` (none with that id), `in-use` and `unknown-use`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is
-`--emulator`.
+`--emulator` and `"phone": {...}` is the simulated phone profile (refused for an emulator, and with unknown or invalid
+fields).
 
 `events` prints one JSON object a line until its reader goes away: first `snapshot` (`instances`, all of them), then
 `changed` (`instance`), `deleted` (`id`) and a `tick` when 10 s passed without another. With `--stats SEC` also `stats`:
@@ -364,4 +392,4 @@ for it: the state is read twice a second from the files and the kernel, so a pro
 sees the instances that kept running.
 
 Checked by `scripts/instance-check.py` (CI, with a stand-in for the launcher, its catalogue too; `--real APK` on a Mac opens five devices)
-and, in the Linux image, by one instance in `scripts/ci-smoke.sh`'s app leg. Android emulator instances: `scripts/android-emulator-check.py` (CI, with a stand-in for the emulator and adb).
+and, in the Linux image, by one instance in `scripts/ci-smoke.sh`'s app leg. Android emulator instances: `scripts/android-emulator-check.py` (CI, with a stand-in for the emulator and adb). The simulated phone on Mac instances: `scripts/phone-identity-check.py`.

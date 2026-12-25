@@ -89,6 +89,13 @@ not in it can come from); every other launch and every test run
 - **Compose's lazy lists prefetch** on a named device, as on a phone: Compose turns that off when `Build.FINGERPRINT` is
   "robolectric" (`TestActivities.prefetchFingerprint`), which it still is without a device.
 
+## The simulated phone identity
+
+The phone identity is separate from a named device profile: `--device` picks the screen and `Build` fields, while
+`PhoneProfile` (`runtime/src/main/java/dev/apksim/PhoneProfile.java`) gives every launch or instance one fictional
+SIM and device identity, or no SIM with `--no-sim`. Its design, fields, validation and shadow behavior are in
+[phone-identity.md](phone-identity.md). Physical devices' telephony services are not modelled beyond this profile.
+
 ## The serial number
 
 An app gets what the phone service gives it on Android 10 and later (`ShadowSimBuild`, `TelephonyPermissions` in AOSP), with or without a

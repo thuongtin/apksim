@@ -16,6 +16,7 @@ import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.telephony.UiccCardInfo;
 import android.telephony.emergency.EmergencyNumber;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +29,10 @@ import org.robolectric.shadows.ShadowTelephonyManager;
 import org.robolectric.util.ReflectionHelpers;
 
 /**
- * Keeps apksim consistent as a phone with no SIM: TelephonyManager returns "" for getSimOperatorName(), an
- * out-of-service ServiceState, and an empty SignalStrength (unless a test explicitly set values on
- * ShadowTelephonyManager); TelecomManager.getOwnSelfManagedPhoneAccounts() returns an empty list instead of throwing.
+ * Keeps TelephonyManager and SubscriptionManager consistent with the simulated {@link PhoneProfile}: one READY SIM
+ * unless launched without one (then ABSENT, out of service and empty), matching identifiers, carrier, service state,
+ * cell, signal and subscription, with a device's READ_PHONE_STATE / READ_PHONE_NUMBERS / READ_BASIC_PHONE_STATE
+ * checks (per getter, never through Robolectric's shared flag). TelecomManager keeps its no-SIM behaviour.
  */
 public final class ShadowSimTelephony {
   private ShadowSimTelephony() {}
@@ -41,68 +43,397 @@ public final class ShadowSimTelephony {
       PermissionGuards.telephonyShadowsReady();
     }
 
+    private static PhoneProfile phone() {
+      return PhoneProfile.current();
+    }
+
+    private static boolean validSub(int subId) {
+      return subId == 0 || subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID;
+    }
+
+    private static boolean validSlot(int slot) {
+      return slot == 0;
+    }
+
+    @Implementation
+    @Override
+    protected String getSimOperator() {
+      PhoneProfile p = phone();
+      return p.sim ? p.simOperator : "";
+    }
+
+    @Implementation
+    protected String getSimOperator(int subId) {
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.simOperator : "";
+    }
+
+    @Implementation
+    protected String getSimOperatorNumeric() {
+      return getSimOperator();
+    }
+
+    @Implementation
+    protected String getSimOperatorNumeric(int subId) {
+      return getSimOperator(subId);
+    }
+
+    @Implementation
+    protected String getSimOperatorNumericForPhone(int phoneId) {
+      PhoneProfile p = phone();
+      return p.sim && phoneId == 0 ? p.simOperator : "";
+    }
+
     @Implementation
     @Override
     protected String getSimOperatorName() {
-      String name = super.getSimOperatorName();
-      return name != null ? name : "";
+      PhoneProfile p = phone();
+      return p.sim ? p.simOperatorName : "";
+    }
+
+    @Implementation
+    protected String getSimOperatorName(int subId) {
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.simOperatorName : "";
+    }
+
+    @Implementation
+    protected String getSimOperatorNameForPhone(int phoneId) {
+      PhoneProfile p = phone();
+      return p.sim && phoneId == 0 ? p.simOperatorName : "";
     }
 
     @Implementation
     @Override
-    protected ServiceState getServiceState() {
-      ServiceState state = super.getServiceState();
-      if (state != null) return state;
-      ServiceState out = new ServiceState();
-      out.setStateOutOfService();
-      return out;
+    protected String getSimCountryIso() {
+      PhoneProfile p = phone();
+      return p.sim ? p.simCountryIso : "";
     }
 
     @Implementation
     @Override
-    protected ServiceState getServiceState(int includeLocationData) {
-      ServiceState state = super.getServiceState(includeLocationData);
-      if (state != null) return state;
-      ServiceState out = new ServiceState();
-      out.setStateOutOfService();
-      return out;
+    protected String getSimCountryIso(int slotIndex) {
+      PhoneProfile p = phone();
+      return p.sim && validSlot(slotIndex) ? p.simCountryIso : "";
     }
 
     @Implementation
     @Override
-    protected SignalStrength getSignalStrength() {
-      SignalStrength strength = super.getSignalStrength();
-      return strength != null ? strength : new SignalStrength();
+    protected String getSimSerialNumber() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = phone();
+      return p.sim ? p.iccid : null;
     }
 
-    /**
-     * A device wants READ_PHONE_NUMBERS (READ_SMS, or READ_PHONE_STATE below target 30). Robolectric's shadow only
-     * looks at its READ_PHONE_STATE flag (issue 955). Read the stored number here: flipping that flag would let a
-     * concurrent permission-checked call through.
-     */
+    @Implementation
+    protected String getSimSerialNumber(int subId) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.iccid : null;
+    }
+
     @Implementation
     @Override
-    protected String getLine1Number() {
-      PermissionGuards.needLine1Number();
-      return ReflectionHelpers.getField(this, "line1Number");
+    protected String getSubscriberId() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = phone();
+      return p.sim ? p.imsi : null;
+    }
+
+    @Implementation
+    protected String getSubscriberId(int subId) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.imsi : null;
+    }
+
+    @Implementation
+    @Override
+    protected String getDeviceId() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = phone();
+      return p.phoneType.equals("cdma") ? p.meid : p.imei;
+    }
+
+    @Implementation
+    @Override
+    protected String getDeviceId(int slotIndex) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!validSlot(slotIndex)) return null;
+      PhoneProfile p = phone();
+      return p.phoneType.equals("cdma") ? p.meid : p.imei;
+    }
+
+    @Implementation
+    @Override
+    protected String getImei() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return phone().imei;
+    }
+
+    @Implementation
+    @Override
+    protected String getImei(int slotIndex) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return validSlot(slotIndex) ? phone().imei : null;
+    }
+
+    @Implementation
+    @Override
+    protected String getPrimaryImei() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return phone().imei;
     }
 
     /** Robolectric checks READ_PHONE_STATE here; the API 37 emulator does not (device-difference probe). */
     @Implementation
     @Override
     protected String getMeid() {
-      return ReflectionHelpers.getField(this, "meid");
+      PhoneProfile p = phone();
+      return p.phoneType.equals("cdma") ? p.meid : null;
     }
 
     @Implementation
     @Override
     protected String getMeid(int slotIndex) {
-      Map<Integer, String> bySlot = ReflectionHelpers.getStaticField(ShadowTelephonyManager.class, "slotIndexToMeid");
-      return bySlot.get(slotIndex);
+      PhoneProfile p = phone();
+      return validSlot(slotIndex) && p.phoneType.equals("cdma") ? p.meid : null;
     }
 
     @Implementation
     @Override
+    protected String getDeviceSoftwareVersion() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return phone().imeiSv;
+    }
+
+    @Implementation
+    protected String getDeviceSoftwareVersion(int slotIndex) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return validSlot(slotIndex) ? phone().imeiSv : null;
+    }
+
+    @Implementation
+    @Override
+    protected String getLine1Number() {
+      PermissionGuards.needLine1Number();
+      PhoneProfile p = phone();
+      return p.sim ? p.phoneNumber : null;
+    }
+
+    @Implementation
+    protected String getLine1Number(int subId) {
+      PermissionGuards.needLine1Number();
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.phoneNumber : null;
+    }
+
+    @Implementation
+    @Override
+    protected ServiceState getServiceState() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return PhoneTelephony.serviceState(phone());
+    }
+
+    @Implementation
+    @Override
+    protected ServiceState getServiceState(int includeLocationData) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return PhoneTelephony.serviceState(phone());
+    }
+
+    @Implementation
+    protected ServiceState getServiceStateForSlot(int slotIndex) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return validSlot(slotIndex) ? PhoneTelephony.serviceState(phone()) : null;
+    }
+
+    @Implementation
+    protected ServiceState getServiceStateForSubscriber(int subId) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return validSub(subId) ? PhoneTelephony.serviceState(phone()) : null;
+    }
+
+    @Implementation
+    @Override
+    protected SignalStrength getSignalStrength() {
+      SignalStrength strength = PhoneTelephony.signal(phone());
+      if (strength != null) return strength;
+      SignalStrength was = super.getSignalStrength();
+      return was != null ? was : new SignalStrength();
+    }
+
+    @Implementation
+    @Override
+    protected int getPhoneType() {
+      return phone().phoneTypeInt();
+    }
+
+    @Implementation
+    @Override
+    protected int getPhoneCount() {
+      return 1;
+    }
+
+    @Implementation
+    @Override
+    protected int getActiveModemCount() {
+      return 1;
+    }
+
+    @Implementation
+    protected int getSupportedModemCount() {
+      return 1;
+    }
+
+    @Implementation
+    @Override
+    protected int getSimState() {
+      PhoneProfile p = phone();
+      return p.sim ? TelephonyManager.SIM_STATE_READY : TelephonyManager.SIM_STATE_ABSENT;
+    }
+
+    @Implementation
+    @Override
+    protected int getSimState(int slotIndex) {
+      if (!validSlot(slotIndex)) return TelephonyManager.SIM_STATE_UNKNOWN;
+      return getSimState();
+    }
+
+    @Implementation
+    protected static int getSimStateForSlotIndex(int slotIndex) {
+      if (slotIndex != 0) return TelephonyManager.SIM_STATE_UNKNOWN;
+      return phone().sim ? TelephonyManager.SIM_STATE_READY : TelephonyManager.SIM_STATE_ABSENT;
+    }
+
+    @Implementation
+    @Override
+    protected boolean isNetworkRoaming() {
+      return false;
+    }
+
+    @Implementation
+    protected boolean isNetworkRoaming(int subId) {
+      return false;
+    }
+
+    @Implementation
+    protected boolean hasIccCard() {
+      return phone().sim;
+    }
+
+    @Implementation
+    protected boolean hasIccCard(int slotIndex) {
+      return validSlot(slotIndex) && phone().sim;
+    }
+
+    @Implementation
+    protected int getSubscriptionId() {
+      return phone().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected int getSlotIndex() {
+      return phone().sim ? 0 : SubscriptionManager.INVALID_SIM_SLOT_INDEX;
+    }
+
+    @Implementation
+    protected int getCurrentPhoneType() {
+      return phone().phoneTypeInt();
+    }
+
+    @Implementation
+    @Override
+    protected int getCurrentPhoneType(int slotIndex) {
+      return validSlot(slotIndex) ? phone().phoneTypeInt() : 0;
+    }
+
+    @Implementation
+    protected CharSequence getSimSpecificCarrierIdName() {
+      PhoneProfile p = phone();
+      return p.sim ? p.simOperatorName : null;
+    }
+
+    @Implementation
+    @Override
+    protected int getCarrierIdFromSimMccMnc() {
+      PhoneProfile p = phone();
+      return p.sim ? p.carrierId : -1;
+    }
+
+    @Implementation
+    @Override
+    protected int getSimCarrierId() {
+      PhoneProfile p = phone();
+      return p.sim ? p.carrierId : -1;
+    }
+
+    @Implementation
+    @Override
+    protected int getSimSpecificCarrierId() {
+      PhoneProfile p = phone();
+      return p.sim ? p.carrierId : -1;
+    }
+
+    @Implementation
+    @Override
+    protected CharSequence getSimCarrierIdName() {
+      PhoneProfile p = phone();
+      return p.sim ? p.simOperatorName : null;
+    }
+
+    @Implementation
+    @Override
+    protected String getNetworkOperator() {
+      PhoneProfile p = phone();
+      return p.sim ? p.networkOperator : "";
+    }
+
+    @Implementation
+    protected String getNetworkOperator(int subId) {
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.networkOperator : "";
+    }
+
+    @Implementation
+    protected String getNetworkOperatorForPhone(int phoneId) {
+      PhoneProfile p = phone();
+      return p.sim && phoneId == 0 ? p.networkOperator : "";
+    }
+
+    @Implementation
+    @Override
+    protected String getNetworkOperatorName() {
+      PhoneProfile p = phone();
+      return p.sim ? p.networkOperatorName : "";
+    }
+
+    @Implementation
+    protected String getNetworkOperatorName(int subId) {
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.networkOperatorName : "";
+    }
+
+    @Implementation
+    protected String getNetworkOperatorNameForPhone(int phoneId) {
+      PhoneProfile p = phone();
+      return p.sim && phoneId == 0 ? p.networkOperatorName : "";
+    }
+
+    @Implementation
+    @Override
+    protected String getNetworkCountryIso() {
+      PhoneProfile p = phone();
+      return p.sim ? p.networkCountryIso : "";
+    }
+
+    @Implementation
+    protected String getNetworkCountryIso(int slotIndex) {
+      PhoneProfile p = phone();
+      return p.sim && validSlot(slotIndex) ? p.networkCountryIso : "";
+    }
+
+    @Implementation
     protected boolean isDataEnabled() {
       return ReflectionHelpers.getField(this, "dataEnabled");
     }
@@ -125,20 +456,36 @@ public final class ShadowSimTelephony {
       return ReflectionHelpers.getStaticField(ShadowTelephonyManager.class, "isTtyModeSupported");
     }
 
-    /** READ_PHONE_STATE or the normal READ_BASIC_PHONE_STATE. Read the field: Robolectric checks only the former. */
+    /** READ_PHONE_STATE or the normal READ_BASIC_PHONE_STATE. */
     @Implementation
     @Override
     protected int getDataNetworkType() {
       PermissionGuards.needBasicPhoneState();
-      return ReflectionHelpers.getField(this, "dataNetworkType");
+      PhoneProfile p = phone();
+      return p.sim ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
-    /** READ_PHONE_STATE or the normal READ_BASIC_PHONE_STATE. Read the field: Robolectric checks only the former. */
+    @Implementation
+    protected int getDataNetworkType(int subId) {
+      PermissionGuards.needBasicPhoneState();
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+    }
+
+    /** READ_PHONE_STATE or the normal READ_BASIC_PHONE_STATE. */
     @Implementation
     @Override
     protected int getVoiceNetworkType() {
       PermissionGuards.needBasicPhoneState();
-      return ReflectionHelpers.getField(this, "voiceNetworkType");
+      PhoneProfile p = phone();
+      return p.sim ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+    }
+
+    @Implementation
+    protected int getVoiceNetworkType(int subId) {
+      PermissionGuards.needBasicPhoneState();
+      PhoneProfile p = phone();
+      return p.sim && validSub(subId) ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     /**
@@ -155,7 +502,8 @@ public final class ShadowSimTelephony {
           && !PermissionGuards.grantedAny(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_BASIC_PHONE_STATE)) {
         return TelephonyManager.NETWORK_TYPE_UNKNOWN;
       }
-      return ReflectionHelpers.getField(this, "networkType");
+      PhoneProfile p = phone();
+      return p.sim ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     /** No permission below target 31. Read the field so this never depends on the shared READ_PHONE_STATE flag. */
@@ -174,19 +522,19 @@ public final class ShadowSimTelephony {
       return ReflectionHelpers.getField(this, "callState");
     }
 
-    /** Device checks Robolectric's shadow skips (issue 955). */
     @Implementation
     @Override
     protected List<CellInfo> getAllCellInfo() {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      return super.getAllCellInfo();
+      List<CellInfo> list = PhoneTelephony.cells(phone());
+      return list != null ? list : Collections.emptyList();
     }
 
     @Implementation
     @Override
     protected CellLocation getCellLocation() {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      return super.getCellLocation();
+      return PhoneTelephony.cells(phone()).isEmpty() ? super.getCellLocation() : null;
     }
 
     @Implementation
@@ -266,23 +614,158 @@ public final class ShadowSimTelephony {
       PermissionGuards.telephonyShadowsReady();
     }
 
+    private static List<SubscriptionInfo> profileList() {
+      return new ArrayList<>(PhoneTelephony.subscriptions(PhoneProfile.current()));
+    }
+
+    private static boolean hasSub(int subId, PhoneProfile p) {
+      return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID || subId == 0);
+    }
+
     /** The API 37 emulator answers these without READ_PHONE_STATE; Robolectric's shadow throws. */
     @Implementation
     @Override
     protected List<SubscriptionInfo> getActiveSubscriptionInfoList() {
       RuntimeException thrown = ReflectionHelpers.getField(this, "throwException");
       if (thrown != null) throw thrown;
-      return ReflectionHelpers.getStaticField(ShadowSubscriptionManager.class, "subscriptionList");
+      return profileList();
+    }
+
+    @Implementation
+    @Override
+    protected List<SubscriptionInfo> getAllSubscriptionInfoList() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return profileList();
+    }
+
+    @Implementation
+    @Override
+    protected List<SubscriptionInfo> getAccessibleSubscriptionInfoList() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return profileList();
+    }
+
+    @Implementation
+    @Override
+    protected List<SubscriptionInfo> getAvailableSubscriptionInfoList() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return profileList();
+    }
+
+    @Implementation
+    @Override
+    protected int getActiveSubscriptionInfoCount() {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      return PhoneProfile.current().sim ? 1 : 0;
+    }
+
+    @Implementation
+    @Override
+    protected SubscriptionInfo getActiveSubscriptionInfo(int subId) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = PhoneProfile.current();
+      return hasSub(subId, p) ? PhoneTelephony.subscription(p) : null;
     }
 
     @Implementation
     @Override
     protected int getActiveSubscriptionInfoCountMax() {
       // Robolectric's implementation delegates to getActiveSubscriptionInfoList() and getActiveSubscriptionInfoCount()
-      // (which checks READ_PHONE_STATE). Reading through our list override keeps setActiveSubscriptionInfoList() and
-      // setThrowException() working without requiring READ_PHONE_STATE, matching the API 37 emulator.
-      List<SubscriptionInfo> list = getActiveSubscriptionInfoList();
-      return list == null ? 0 : list.size();
+      // (which checks READ_PHONE_STATE). Reading through our list override keeps setThrowException() working without
+      // requiring READ_PHONE_STATE, matching the API 37 emulator.
+      RuntimeException thrown = ReflectionHelpers.getField(this, "throwException");
+      if (thrown != null) throw thrown;
+      return PhoneProfile.current().sim ? 1 : 0;
+    }
+
+    @Implementation
+    @Override
+    protected SubscriptionInfo getActiveSubscriptionInfoForSimSlotIndex(int slotIndex) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      PhoneProfile p = PhoneProfile.current();
+      return p.sim && slotIndex == 0 ? PhoneTelephony.subscription(p) : null;
+    }
+
+    @Implementation
+    @Override
+    protected int[] getActiveSubscriptionIdList() {
+      return PhoneProfile.current().sim ? new int[] {1} : new int[0];
+    }
+
+    @Implementation
+    @Override
+    protected boolean isNetworkRoaming(int subId) {
+      return false;
+    }
+
+    @Implementation
+    @Override
+    protected String getPhoneNumber(int subId) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_NUMBERS);
+      PhoneProfile p = PhoneProfile.current();
+      return hasSub(subId, p) ? p.phoneNumber : null;
+    }
+
+    @Implementation
+    @Override
+    protected String getPhoneNumber(int subId, int source) {
+      return getPhoneNumber(subId);
+    }
+
+    @Implementation
+    protected static int getActiveDataSubscriptionId() {
+      return PhoneProfile.current().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected static int getDefaultSubscriptionId() {
+      return PhoneProfile.current().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected static int getDefaultDataSubscriptionId() {
+      return PhoneProfile.current().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected static int getDefaultSmsSubscriptionId() {
+      return PhoneProfile.current().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected static int getDefaultVoiceSubscriptionId() {
+      return PhoneProfile.current().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected static int getPhoneId(int subId) {
+      PhoneProfile p = PhoneProfile.current();
+      return hasSub(subId, p) ? 0 : SubscriptionManager.INVALID_PHONE_INDEX;
+    }
+
+    @Implementation
+    protected static int[] getSubId(int slotIndex) {
+      PhoneProfile p = PhoneProfile.current();
+      return p.sim && slotIndex == 0 ? new int[] {1} : null;
+    }
+
+    @Implementation
+    @Override
+    protected int[] getSubscriptionIds(int slotIndex) {
+      PhoneProfile p = PhoneProfile.current();
+      return p.sim && slotIndex == 0 ? new int[] {1} : null;
+    }
+
+    @Implementation
+    protected static int getSubscriptionId(int slotIndex) {
+      PhoneProfile p = PhoneProfile.current();
+      return p.sim && slotIndex == 0 ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
+    protected static int getSlotIndex(int subId) {
+      PhoneProfile p = PhoneProfile.current();
+      return hasSub(subId, p) ? 0 : SubscriptionManager.INVALID_SIM_SLOT_INDEX;
     }
   }
 

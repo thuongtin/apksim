@@ -15,6 +15,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/**
+ * Telephony answers in both modes: no SIM (a --no-sim launch) and the default READY SIM profile. Also checks that
+ * SmsManager's default subscription follows the profile's default subscription.
+ */
 @RunWith(AndroidJUnit4::class)
 class NoSimTelephonyTest {
     @Test
@@ -26,17 +30,20 @@ class NoSimTelephonyTest {
         instrumentation.uiAutomation.grantRuntimePermission(ctx.packageName, Manifest.permission.MANAGE_OWN_CALLS)
 
         val tm = ctx.getSystemService(TelephonyManager::class.java)
-        assertEquals("", tm.simOperatorName)
+        val noSim = tm.simState == TelephonyManager.SIM_STATE_ABSENT
+        if (noSim) assertEquals("", tm.simOperatorName)
+        else assertTrue(tm.simOperatorName.isNotEmpty())
 
         val serviceState = tm.serviceState
         assertNotNull("getServiceState() should not be null", serviceState)
-        assertEquals(ServiceState.STATE_OUT_OF_SERVICE, serviceState!!.state)
+        assertEquals(if (noSim) ServiceState.STATE_OUT_OF_SERVICE else ServiceState.STATE_IN_SERVICE, serviceState!!.state)
 
         val signalStrength = tm.signalStrength
         assertNotNull("getSignalStrength() should not be null", signalStrength)
 
         val sms = ctx.getSystemService(SmsManager::class.java)
-        assertEquals(SubscriptionManager.INVALID_SUBSCRIPTION_ID, sms.subscriptionId)
+        if (noSim) assertEquals(SubscriptionManager.INVALID_SUBSCRIPTION_ID, sms.subscriptionId)
+        else assertEquals(tm.subscriptionId, sms.subscriptionId)
 
         val telecom = ctx.getSystemService(TelecomManager::class.java)
         val selfManaged = telecom.ownSelfManagedPhoneAccounts
@@ -45,6 +52,6 @@ class NoSimTelephonyTest {
 
         val sticky = ctx.registerReceiver(null, IntentFilter("android.intent.action.SIM_STATE_CHANGED"))
         assertNotNull("sticky SIM_STATE_CHANGED should be present", sticky)
-        assertEquals("ABSENT", sticky!!.getStringExtra("ss"))
+        assertEquals(if (noSim) "ABSENT" else "READY", sticky!!.getStringExtra("ss"))
     }
 }

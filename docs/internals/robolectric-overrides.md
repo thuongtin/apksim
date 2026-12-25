@@ -237,7 +237,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`line1Number`, `meid`, `slotIndexToMeid`, `dataEnabled`, `isDataConnectionAllowed`, `isDataRoamingEnabled`,
   `isTtyModeSupported`, `dataNetworkType`, `voiceNetworkType`, `networkType`, `callState`), `ShadowSubscriptionManager`
   (`throwException`, `subscriptionList`), and `ShadowTelecomManager` (`accounts`). Re-check those field names at every
-  Robolectric upgrade (`PermissionGuardsTest`, `Target28Test`).
+  Robolectric upgrade (`PermissionGuardsTest`, `Target28Test`). The telephony shadow also answers the simulated phone
+  profile (`PhoneProfile`, `PhoneTelephony`): identifiers, SIM and carrier fields, service state, signal, cell info and
+  one subscription, or the no-SIM answers. `ShadowSubscriptionManager`'s profile methods replace the static and
+  instance answers while keeping `setThrowException`; `ShadowAnnouncedSmsManager.getSubscriptionId` follows the profile's
+  default subscription. `PermissionGuards` keeps the per-getter checks (READ_PHONE_STATE, READ_PHONE_NUMBERS or
+  READ_BASIC_PHONE_STATE), never by flipping the shared flag.
 - `org.robolectric.android.controller.ActivityController` (apksim's copy of Robolectric 4.18.1's, ahead of it on the
   class path), four changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
   Robolectric collects there after destroying the old activity (its activities share one base context, and
@@ -700,9 +705,10 @@ first call on the manager then crashed. The answers below were compared with an 
   method's session ("The served view" below), and `ShadowSimActivity.getCurrentFocus` is the window's focused view
   (`InputMethodManagerTest`); `ShadowSimInputManagerGlobal` exposes a virtual keyboard (`-1`) and touchscreen (`1`)
   with display motion ranges matching `Host` touch `MotionEvent` device IDs (`InputDeviceTest`); and
-  `ShadowSimTelephony` (`TelephonyManager`, `TelecomManager`), `ShadowAnnouncedSmsManager.getSubscriptionId`, and a
-  sticky `SIM_STATE_CHANGED = ABSENT` broadcast in `SystemBroadcasts` return consistent no-SIM answers
-  (`NoSimTelephonyTest`). Robolectric's telephony permission flags follow the real grant (issue 955,
+  `ShadowSimTelephony` (`TelephonyManager`, `SubscriptionManager`, `TelecomManager`), `ShadowAnnouncedSmsManager.getSubscriptionId`,
+  `SystemBroadcasts`' sticky `SIM_STATE_CHANGED` and `DeviceIdentity.properties()`'s `gsm.*` properties answer the
+  simulated phone profile, or the no-SIM answers with `--no-sim` (`NoSimTelephonyTest`, `PhoneIdentityTest`, and
+  `scripts/phone-identity-check.py`). Robolectric's telephony permission flags follow the real grant (issue 955,
   `PermissionGuards`); `getLine1Number` checks READ_PHONE_NUMBERS, and `getOwnSelfManagedPhoneAccounts` MANAGE_OWN_CALLS.
   Getters a device answers without READ_PHONE_STATE read the shadow fields directly, so they never flip the shared flag.
   `getDataNetworkType` also accepts READ_BASIC_PHONE_STATE, `getCallState` needs no permission below target 31,

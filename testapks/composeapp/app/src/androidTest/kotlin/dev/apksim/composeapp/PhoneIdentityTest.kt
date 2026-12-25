@@ -1,0 +1,359 @@
+package dev.apksim.composeapp
+
+import android.Manifest
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
+import android.telephony.CellIdentityNr
+import android.telephony.CellInfoLte
+import android.telephony.CellInfoNr
+import android.telephony.ServiceState
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The simulated phone identity (PhoneProfile.java): one consistent fictional SIM and device, permission behavior with
+ * and without READ_PHONE_STATE / READ_PHONE_NUMBERS / READ_BASIC_PHONE_STATE, and matching getprop values. Runs on the
+ * default launch (one READY SIM); scripts/phone-identity-check.py also runs it with --no-sim and explicit --phone.
+ */
+@RunWith(AndroidJUnit4::class)
+class PhoneIdentityTest {
+  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private val context = instrumentation.targetContext
+  private val ui = instrumentation.uiAutomation
+  private val args = InstrumentationRegistry.getArguments()
+
+  private fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+  private fun ensureGranted(permission: String) {
+    if (!granted(permission)) ui.grantRuntimePermission(context.packageName, permission)
+    assertTrue(permission, granted(permission))
+  }
+
+  private fun ensureRevoked(permission: String) {
+    if (granted(permission)) ui.revokeRuntimePermission(context.packageName, permission)
+    assertFalse(permission, granted(permission))
+  }
+
+  private fun shell(command: String): String {
+    val pfd = ui.executeShellCommand(command)
+    return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString().trim() }
+  }
+
+  private fun luhnValid(digits: String): Boolean {
+    var sum = 0
+    var dbl = false
+    for (ch in digits.reversed()) {
+      var d = ch - '0'
+      if (dbl) {
+        d *= 2
+        if (d > 9) d -= 9
+      }
+      sum += d
+      dbl = !dbl
+    }
+    return sum % 10 == 0
+  }
+
+  private val tm get() = context.getSystemService(TelephonyManager::class.java)
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun defaultProfileIsCompleteAndConsistent() {
+    val noSim = args.getString("noSim") == "true"
+    assumeTrue("the default SIM profile", !noSim)
+    try {
+      ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      val tm = tm
+      val imei = tm.imei
+      assertTrue("IMEI 15 digits: $imei", imei.matches(Regex("[0-9]{15}")) && luhnValid(imei))
+      assertEquals(imei, tm.getImei(0))
+      assertEquals(imei, tm.primaryImei)
+      assertTrue("IMEI SV 2 digits: ${tm.deviceSoftwareVersion}", tm.deviceSoftwareVersion!!.matches(Regex("[0-9]{2}")))
+      if (tm.phoneType == TelephonyManager.PHONE_TYPE_CDMA) {
+        assertTrue("MEID 14 hex digits: ${tm.meid}", tm.meid!!.matches(Regex("[0-9A-Fa-f]{14}")))
+        assertEquals(tm.meid, tm.deviceId)
+      } else {
+        assertEquals(TelephonyManager.PHONE_TYPE_GSM, tm.phoneType)
+        assertEquals(imei, tm.deviceId)
+        assertNull("GSM meid is null", tm.meid)
+      }
+
+      val operator = tm.simOperator
+      assertTrue("SIM operator 5 or 6 digits: $operator", operator.matches(Regex("[0-9]{5,6}")))
+      val imsi = tm.subscriberId
+      assertTrue("IMSI 15 digits: $imsi", imsi.matches(Regex("[0-9]{15}")))
+      assertTrue("IMSI starts with SIM operator: $imsi / $operator", imsi.startsWith(operator))
+      val iccid = tm.simSerialNumber
+      assertTrue("ICCID 19 or 20 digits: $iccid", iccid.matches(Regex("[0-9]{19,20}")))
+      val number = tm.line1Number
+      assertTrue("phone number: $number", number != null && number.matches(Regex("[0-9+() -]{5,24}")) && number.count(Char::isDigit) >= 5)
+
+      val simName = tm.simOperatorName
+      val simIso = tm.simCountryIso
+      assertTrue("carrier name: $simName", simName.isNotEmpty())
+      assertTrue("country ISO: $simIso", simIso.matches(Regex("[a-z]{2}")))
+      assertEquals(operator, tm.networkOperator)
+      assertEquals(simName, tm.networkOperatorName)
+      assertEquals(simIso, tm.networkCountryIso)
+      assertEquals(TelephonyManager.SIM_STATE_READY, tm.simState)
+      assertEquals(TelephonyManager.SIM_STATE_READY, tm.getSimState(0))
+      assertEquals(1, tm.phoneCount)
+      assertTrue(tm.hasIccCard())
+      assertFalse(tm.isNetworkRoaming)
+
+      val networkType = tm.networkType
+      assertTrue("LTE or NR: $networkType", networkType == TelephonyManager.NETWORK_TYPE_LTE || networkType == TelephonyManager.NETWORK_TYPE_NR)
+      assertEquals(networkType, tm.dataNetworkType)
+      assertEquals(networkType, tm.voiceNetworkType)
+
+      val service = requireNotNull(tm.serviceState)
+      assertEquals(ServiceState.STATE_IN_SERVICE, service.state)
+      fun serviceCall(name: String): Any? = ServiceState::class.java.getMethod(name).invoke(service)
+      assertEquals(ServiceState.STATE_IN_SERVICE, serviceCall("getVoiceRegState"))
+      assertEquals(ServiceState.STATE_IN_SERVICE, serviceCall("getDataRegState"))
+      assertFalse(service.roaming)
+      assertEquals(simName, service.operatorAlphaLong)
+      assertEquals(simName, service.operatorAlphaShort)
+      assertEquals(operator, service.operatorNumeric)
+      assertEquals(networkType, serviceCall("getDataNetworkType"))
+      assertEquals(networkType, serviceCall("getVoiceNetworkType"))
+
+      val cells = requireNotNull(tm.allCellInfo)
+      assertEquals(1, cells.size)
+      val cell = cells[0]
+      assertTrue(cell.isRegistered)
+      val mcc = operator.substring(0, 3)
+      val mnc = operator.substring(3)
+      val cellDbm = cell.cellSignalStrength.dbm
+      val cellLevel = cell.cellSignalStrength.level
+      when (cell) {
+        is CellInfoLte -> {
+          assertEquals(TelephonyManager.NETWORK_TYPE_LTE, networkType)
+          val id = cell.cellIdentity as android.telephony.CellIdentityLte
+          assertEquals(mcc, id.mccString)
+          assertEquals(mnc, id.mncString)
+          assertEquals(simName, id.operatorAlphaLong.toString())
+        }
+        is CellInfoNr -> {
+          assertEquals(TelephonyManager.NETWORK_TYPE_NR, networkType)
+          val id = cell.cellIdentity as CellIdentityNr
+          assertEquals(mcc, id.mccString)
+          assertEquals(mnc, id.mncString)
+          assertEquals(simName, id.operatorAlphaLong.toString())
+        }
+        else -> throw AssertionError("unexpected cell type ${cell.javaClass.name}")
+      }
+      val signal = requireNotNull(tm.signalStrength)
+      assertTrue(signal.cellSignalStrengths.isNotEmpty())
+      assertEquals(cellDbm, signal.cellSignalStrengths[0].dbm)
+      assertEquals(cellLevel, signal.cellSignalStrengths[0].level)
+      assertEquals(cellLevel, signal.level)
+
+      val sm = context.getSystemService(SubscriptionManager::class.java)
+      val subs = requireNotNull(sm.activeSubscriptionInfoList)
+      assertEquals(1, subs.size)
+      assertEquals(1, sm.activeSubscriptionInfoCount)
+      val sub = subs[0]
+      assertEquals(1, sub.subscriptionId)
+      assertEquals(0, sub.simSlotIndex)
+      assertEquals(iccid, sub.iccId)
+      assertEquals(simName, sub.carrierName.toString())
+      assertEquals(simName, sub.displayName.toString())
+      assertEquals(number, sub.number)
+      assertEquals(mcc, sub.mccString)
+      assertEquals(mnc, sub.mncString)
+      assertEquals(simIso, sub.countryIso)
+      assertEquals(0, sub.dataRoaming)
+      assertEquals(1, SubscriptionManager.getDefaultSubscriptionId())
+      assertEquals(1, SubscriptionManager.getDefaultDataSubscriptionId())
+      assertEquals(1, SubscriptionManager.getDefaultSmsSubscriptionId())
+      assertEquals(1, SubscriptionManager.getDefaultVoiceSubscriptionId())
+      assertEquals(1, SubscriptionManager.getActiveDataSubscriptionId())
+      assertEquals(0, SubscriptionManager.getSlotIndex(1))
+      assertEquals(1, SubscriptionManager.getSubscriptionId(0))
+
+      val sticky = context.registerReceiver(null, IntentFilter("android.intent.action.SIM_STATE_CHANGED"))
+      assertNotNull(sticky)
+      assertEquals("READY", sticky!!.getStringExtra("ss"))
+      assertEquals(0, sticky.getIntExtra("android.telephony.extra.SLOT_INDEX", -1))
+      assertEquals(1, sticky.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1))
+      assertEquals("READY", sticky.getStringExtra("android.telephony.extra.SIM_STATE"))
+      assertEquals(iccid, sticky.getStringExtra("iccId"))
+
+      val expectedProps = mapOf(
+        "gsm.sim.state" to "READY",
+        "gsm.sim.operator.numeric" to operator,
+        "gsm.sim.operator.alpha" to simName,
+        "gsm.sim.operator.iso-country" to simIso,
+        "gsm.operator.numeric" to operator,
+        "gsm.operator.alpha" to simName,
+        "gsm.operator.iso-country" to simIso,
+        "gsm.operator.isroaming" to "false",
+        "gsm.network.type" to if (networkType == TelephonyManager.NETWORK_TYPE_NR) "NR" else "LTE",
+        "gsm.current.phone-type" to if (tm.phoneType == TelephonyManager.PHONE_TYPE_CDMA) "2" else "1",
+        "persist.radio.multisim.config" to "none",
+      )
+      for ((key, want) in expectedProps) assertEquals("getprop $key", want, shell("getprop $key"))
+    } finally {
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+    }
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun permissionGatesFollowEachGettersRules() {
+    val noSim = args.getString("noSim") == "true"
+    assumeTrue("the default SIM profile", !noSim)
+    try {
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_BASIC_PHONE_STATE)
+      val tm = tm
+
+      val calls = listOf<() -> Unit>(
+        { tm.imei },
+        { tm.getImei(0) },
+        { tm.primaryImei },
+        { tm.deviceId },
+        { tm.deviceSoftwareVersion },
+        { tm.subscriberId },
+        { tm.simSerialNumber },
+        { tm.line1Number },
+        { tm.serviceState },
+        { tm.allCellInfo },
+        { tm.dataNetworkType },
+        { tm.voiceNetworkType },
+        { tm.networkType },
+        { context.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoCount },
+      )
+      for (call in calls) assertThrows(SecurityException::class.java, call)
+
+      // Those a device answers without a permission still do, including getMeid (API 37 emulator behavior).
+      assertNull(tm.meid)
+      assertTrue(tm.simOperator.isNotEmpty())
+      assertTrue(tm.simOperatorName.isNotEmpty())
+      assertTrue(tm.simCountryIso.isNotEmpty())
+      assertTrue(tm.networkOperator.isNotEmpty())
+      assertTrue(tm.networkOperatorName.isNotEmpty())
+      assertTrue(tm.networkCountryIso.isNotEmpty())
+      assertEquals(TelephonyManager.SIM_STATE_READY, tm.simState)
+      assertTrue(tm.phoneType == TelephonyManager.PHONE_TYPE_GSM || tm.phoneType == TelephonyManager.PHONE_TYPE_CDMA)
+      assertEquals(1, tm.phoneCount)
+      assertNotNull(tm.signalStrength)
+      assertFalse(tm.isNetworkRoaming)
+      assertTrue(tm.hasIccCard())
+
+      // READ_PHONE_STATE opens identity, cell, service and subscription; line1 still waits for READ_PHONE_NUMBERS.
+      ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      assertNotNull(tm.imei)
+      assertNotNull(tm.deviceId)
+      assertNotNull(tm.deviceSoftwareVersion)
+      assertNotNull(tm.subscriberId)
+      assertNotNull(tm.simSerialNumber)
+      assertNotNull(tm.serviceState)
+      assertNotNull(tm.allCellInfo)
+      assertTrue(tm.dataNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
+      assertTrue(tm.voiceNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
+      assertTrue(tm.networkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
+      assertEquals(1, context.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoCount)
+      assertThrows(SecurityException::class.java) { tm.line1Number }
+
+      ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      assertNotNull(tm.line1Number)
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+
+      // READ_BASIC_PHONE_STATE is enough for network types alone, never for identity or service state.
+      ensureGranted(Manifest.permission.READ_BASIC_PHONE_STATE)
+      assertTrue(tm.dataNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
+      assertTrue(tm.voiceNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
+      assertTrue(tm.networkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
+      assertThrows(SecurityException::class.java) { tm.imei }
+      assertThrows(SecurityException::class.java) { tm.serviceState }
+      assertThrows(SecurityException::class.java) { tm.line1Number }
+    } finally {
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+      ensureRevoked(Manifest.permission.READ_BASIC_PHONE_STATE)
+    }
+  }
+
+  @Test
+  fun explicitValuesGivenAtLaunchAreRead() {
+    val expectedImei = args.getString("expectedImei")
+    assumeTrue("run with -e expectedImei and --phone imei=...", expectedImei != null)
+    try {
+      ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      val tm = tm
+      assertEquals(expectedImei, tm.imei)
+      assertEquals(args.getString("expectedSubscriberId"), tm.subscriberId)
+      assertEquals(args.getString("expectedSimOperator"), tm.simOperator)
+      assertEquals(args.getString("expectedSimOperatorName"), tm.simOperatorName)
+      assertEquals(args.getString("expectedSimCountryIso"), tm.simCountryIso)
+      assertEquals(args.getString("expectedPhoneNumber"), tm.line1Number)
+      if (args.getString("expectedNetworkType") == "nr") {
+        assertEquals(TelephonyManager.NETWORK_TYPE_NR, tm.networkType)
+        assertTrue(tm.allCellInfo!!.first() is CellInfoNr)
+      }
+    } finally {
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+    }
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun noSimLaunchAnswersAsAPhoneWithoutSim() {
+    assumeTrue("run with -e noSim true and --no-sim", args.getString("noSim") == "true")
+    try {
+      ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      val tm = tm
+      assertEquals(TelephonyManager.SIM_STATE_ABSENT, tm.simState)
+      assertFalse(tm.hasIccCard())
+      assertEquals("", tm.simOperator)
+      assertEquals("", tm.simOperatorName)
+      assertEquals("", tm.simCountryIso)
+      assertEquals("", tm.networkOperator)
+      assertEquals("", tm.networkOperatorName)
+      assertEquals("", tm.networkCountryIso)
+      assertNull(tm.subscriberId)
+      assertNull(tm.simSerialNumber)
+      assertNull(tm.line1Number)
+      assertNull(tm.meid)
+      assertTrue("no SIM still has a device IMEI: ${tm.imei}", tm.imei.matches(Regex("[0-9]{15}")) && luhnValid(tm.imei))
+      assertEquals(ServiceState.STATE_OUT_OF_SERVICE, requireNotNull(tm.serviceState).state)
+      assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
+      assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)
+      assertNotNull(tm.signalStrength)
+      assertTrue(tm.allCellInfo!!.isEmpty())
+      val sm = context.getSystemService(SubscriptionManager::class.java)
+      assertTrue(sm.activeSubscriptionInfoList.isNullOrEmpty())
+      assertEquals(SubscriptionManager.INVALID_SUBSCRIPTION_ID, SubscriptionManager.getDefaultSubscriptionId())
+      val sticky = context.registerReceiver(null, IntentFilter("android.intent.action.SIM_STATE_CHANGED"))
+      assertNotNull(sticky)
+      assertEquals("ABSENT", sticky!!.getStringExtra("ss"))
+      assertEquals(-1, sticky.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", 0))
+      assertEquals("ABSENT", shell("getprop gsm.sim.state"))
+      assertTrue(shell("getprop gsm.sim.operator.numeric").isEmpty())
+    } finally {
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+    }
+  }
+}

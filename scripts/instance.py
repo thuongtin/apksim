@@ -3,11 +3,13 @@
 
   apksim instance create APK [--device D] [--name N] [--locale xx-YY] [--timezone ZONE]
                              [--category C] [--tag T]... [--note TEXT] [--no-adb]
+                             [--phone KEY=VALUE]... [--no-sim]
   apksim instance create APK --emulator [--name N] ...   runs in the Android SDK's emulator, not in apksim
   apksim instance create --json        one description, or a list of them (all or none), on stdin
   apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
-                             [--adb on|off]   whether adb and the Android CLI see it (from its next start)
+                             [--adb on|off] [--phone KEY=VALUE]... [--no-sim]
+                                              whether adb and the Android CLI see it, and its simulated phone
   apksim instance set ID --apk APK     another version of its app, or the same file chosen again; its data stays
   apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
                              APKSIM_BROWSER_PROXY=http://HOST:PORT before it: this launch's browser window and WebView
@@ -53,6 +55,7 @@ import android_emulator
 import apk_info
 import ctl
 import kept_apks
+import phone_profile
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = 1
@@ -68,7 +71,7 @@ DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "wat
 # As `apksim --window` has them. nofocus: in front of the other windows, the keyboard left where it is.
 WINDOWS = ("front", "nofocus", "background", "minimized", "hidden", "canvas")
 FIELDS = {"schema", "id", "name", "app", "device", "identity", "slot", "proxy", "category", "tags", "note", "created"}
-SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb", "kind"}
+SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb", "kind", "phone"}
 EMULATOR = "emulator"  # the `kind` of an instance that android_emulator.py runs; one that apksim runs has none
 # The console ports of adb's emulator range, one per device it can list as emulator-N. From the top, because a real
 # emulator takes the lowest that is free: the first one stays emulator-5554.
@@ -296,7 +299,7 @@ def load(iid):
         fd = os.open(d / "instance.json", os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd) as f:
             m = json.load(f)
-        if not isinstance(m, dict) or set(m) - {"adb", "kind"} != FIELDS or m.get("kind", EMULATOR) != EMULATOR:
+        if not isinstance(m, dict) or set(m) - {"adb", "kind", "phone"} != FIELDS or m.get("kind", EMULATOR) != EMULATOR:
             raise Refused("its fields are not those of this version")
         if m["schema"] != SCHEMA:
             raise Refused(f"schema {printable(m['schema'])} is not {SCHEMA}")
@@ -321,6 +324,13 @@ def load(iid):
         check_region(who["locale"], who["timezone"])
         check_device(m["device"])
         check_proxy(m["proxy"])
+        if "phone" in m:
+            if "kind" in m:
+                raise Refused("an Android emulator instance has no simulated phone profile")
+            try:
+                m["phone"] = phone_profile.validate_saved(m["phone"])
+            except phone_profile.Invalid as e:
+                raise Refused(f"bad phone: {e}") from None
         if type(m["created"]) is not int or not 0 <= m["created"] < 1 << 53:
             raise Refused("bad creation time")
         return labels(m)
@@ -553,6 +563,8 @@ def view(iid):
     except Refused as e:
         return {"id": iid, "state": "broken", "error": str(e)}
     row = {k: m[k] for k in FIELDS - {"schema"}}
+    if "phone" in m:
+        row["phone"] = m["phone"]
     row.update(app={"file": None, **m["app"]}, adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]))
     pid, has_launch = slot_holder(slot), launched(d)
     port = control_port(pid) if pid else None
@@ -658,6 +670,8 @@ def describe(spec, apps, devices):
             raise Refused(f"an Android emulator instance has the display of {android_emulator.DEVICE} and no other device's")
         if spec.get("locale") or spec.get("timezone"):
             raise Refused("an Android emulator keeps its language and time zone in its own Settings: they cannot be given here")
+        if spec.get("phone") is not None:
+            raise Refused("an Android emulator instance has no simulated phone profile")
         device = android_emulator.DEVICE
         unusable(None, android_emulator.find_sdk)  # said now, not at the first start
     else:
@@ -666,6 +680,12 @@ def describe(spec, apps, devices):
     check_proxy(spec.get("proxy"))
     letters = string.ascii_uppercase + string.digits
     iid = "i" + secrets.token_hex(5)
+    phone = None
+    if not emulated:
+        try:
+            phone = phone_profile.make(iid, spec.get("phone"))
+        except phone_profile.Invalid as e:
+            raise Refused(f"bad phone: {e}") from None
     made = labels({
         "schema": SCHEMA, "id": iid, "slot": iid,
         "name": spec.get("name") or f"{apps[apk]['label'][:80] or package.rsplit('.', 1)[-1]} {iid[-4:]}",
@@ -677,7 +697,7 @@ def describe(spec, apps, devices):
                      "locale": spec.get("locale"), "timezone": spec.get("timezone")},
         "proxy": spec.get("proxy"), "category": spec.get("category"), "tags": spec.get("tags") or [],
         "note": spec.get("note") or "", "adb": spec.get("adb", True), "created": int(time.time()),
-        **({"kind": EMULATOR} if emulated else {})})
+        **({"kind": EMULATOR} if emulated else {"phone": phone})})
     if emulated:
         made["identity"].update(serial=None, androidID=None)  # Android's own, inside the emulator: not known here
     return made
@@ -1018,6 +1038,8 @@ def start(iid, launcher, window="nofocus"):
             cmd += ["--locale", who["locale"]]
         if who["timezone"]:
             cmd += ["--timezone", who["timezone"]]
+        if "phone" in m:
+            cmd += phone_profile.args(m["phone"])
         if m.get("adb", True):
             cmd += ["--adb", f"emulator:{adb_place(iid)}"]
         if window is None or sys.platform != "darwin":
@@ -1307,6 +1329,60 @@ def events(every):
             time.sleep(max(0.0, now + 0.5 - time.monotonic()))
 
 
+def phone_spec(a):
+    """`--phone KEY=VALUE` and `--no-sim` from the command line into a spec, or None when neither was given."""
+    if not a.phone and not a.no_sim:
+        return None
+    out = {"sim": False} if a.no_sim else {}
+    for item in a.phone or []:
+        if "=" not in item or item.startswith("="):
+            raise Refused("--phone takes FIELD=VALUE")
+        key, value = item.split("=", 1)
+        out[key] = value
+    return out
+
+
+def change_phone(iid, spec):
+    """The profile `set --phone`/`--no-sim` gives an instance, keeping what it did not name."""
+    m = load(iid)
+    if "kind" in m:
+        raise Refused(f"{iid}: an Android emulator instance has no simulated phone profile")
+    old = m.get("phone") or phone_profile.generate(iid)
+    opts = phone_profile.normalize_options(spec or {})
+    target_sim = opts.get("sim", old["sim"])
+    merged = {k: old[k] for k in phone_profile.KEYS if k != "sim"}
+    merged["sim"] = target_sim
+    # A home network has one operator, name and country: setting one side of a pair sets the other too.
+    for a, b in (("simOperator", "networkOperator"), ("simOperatorName", "networkOperatorName"),
+                 ("simCountryIso", "networkCountryIso")):
+        if a in opts and b not in opts:
+            opts = {**opts, b: opts[a]}
+        elif b in opts and a not in opts:
+            opts = {**opts, a: opts[b]}
+    old_op = old.get("simOperator") or ""
+    if "imsi" in opts and "simOperator" not in opts and "networkOperator" not in opts:
+        if old_op and not opts["imsi"].startswith(old_op):
+            for k in ("simOperator", "networkOperator", "simOperatorName", "networkOperatorName",
+                      "simCountryIso", "networkCountryIso", "phoneNumber"):
+                merged.pop(k, None)
+    new_op = opts.get("simOperator") or opts.get("networkOperator")
+    if new_op is not None and new_op != old_op:
+        for k in ("simOperatorName", "networkOperatorName", "simCountryIso", "networkCountryIso", "phoneNumber"):
+            if k not in opts:
+                merged.pop(k, None)
+        if "imsi" not in opts:
+            merged.pop("imsi", None)
+    if not target_sim or not old["sim"]:
+        for k in phone_profile.SIM_FIELDS:
+            if k not in opts:
+                merged.pop(k, None)
+    merged.update(opts)
+    try:
+        return phone_profile.make(iid, merged)
+    except phone_profile.Invalid as e:
+        raise Refused(f"bad phone: {e}") from None
+
+
 def main(argv):
     launcher = str(HERE.parent / "apksim")
     if argv[:1] == ["--apksim"]:
@@ -1332,6 +1408,8 @@ def main(argv):
     c.add_argument("--timezone")
     about(c)
     c.add_argument("--no-adb", action="store_true", help="adb and the Android CLI do not see it")
+    c.add_argument("--phone", action="append", metavar="KEY=VALUE", help="simulated phone identity (imei, imeiSv, meid, phoneType, iccid, imsi, simOperator, simOperatorName, simCountryIso, networkOperator, networkOperatorName, networkCountryIso, phoneNumber, networkType; repeatable)")
+    c.add_argument("--no-sim", action="store_true", help="no SIM in the simulated phone")
     c.add_argument("--emulator", action="store_true",
                    help="run the APK in the Android SDK's emulator, for an app that will not run in apksim (about 4.5 GB of memory each, two at a time)")
     c = command("inspect", help="what an APK or a set of splits says of its app")
@@ -1341,6 +1419,8 @@ def main(argv):
     about(c)
     c.add_argument("--apk", help="another version of its app, or the same file chosen again; its data stays (while it is closed)")
     c.add_argument("--adb", choices=("on", "off"), help="whether adb and the Android CLI see it, from its next start")
+    c.add_argument("--phone", action="append", metavar="KEY=VALUE", help="change the simulated phone identity (repeatable)")
+    c.add_argument("--no-sim", action="store_true", help="take the SIM out of the simulated phone")
     c.add_argument("--no-tags", action="store_true")
     c = command("start", help="open instances")
     c.add_argument("id", nargs="+")
@@ -1390,7 +1470,7 @@ def main(argv):
             else:
                 made = create([{k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
                                 timezone=a.timezone, category=a.category, tags=a.tag, note=a.note,
-                                adb=False if a.no_adb else None,
+                                adb=False if a.no_adb else None, phone=phone_spec(a),
                                 kind=EMULATOR if a.emulator else None).items() if v is not None}], launcher)
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
             return 0
@@ -1401,6 +1481,9 @@ def main(argv):
         if a.cmd == "set":
             changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note, adb=a.adb and a.adb == "on",
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}
+            phone = phone_spec(a)
+            if phone is not None:
+                changes["phone"] = change_phone(a.id, phone)
             if a.apk is None:
                 edit(a.id, changes)
             else:

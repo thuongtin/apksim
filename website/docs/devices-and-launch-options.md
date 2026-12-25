@@ -196,7 +196,8 @@ Finder (opt-in). Details: [saved options](https://github.com/aglose/apksim/blob/
 
 **Saved instances.** `apksim instance create app.apk --device galaxy-a56` saves an instance with a device, a random
 identity and data of its own, and `apksim instance start|stop|list|delete` works with it by its id. Details:
-[saved instances](https://github.com/aglose/apksim/blob/main/docs/instances.md).
+[saved instances](https://github.com/thuongtin/apksim/blob/main/docs/instances.md). Each instance also gets a
+fictional, deterministic phone identity (IMEI, SIM, carrier, subscriptions), saved in its `instance.json`.
 
 ### Start
 
@@ -349,6 +350,18 @@ is allowed in `serve` catalog lines and URL adds, and in beam.
 | `--wifi on\|off`, `--cellular on\|off` | Wi-Fi (default on) and mobile data (default off) at launch; `network wifi\|cellular on\|off` while it runs |
 | `--wifi-signal DBM\|level:N` | Wi-Fi's signal at launch (-50 dBm by default); `network wifi signal -70` while it runs |
 | `--build FIELD=VALUE` | Any `Build` or `Build.VERSION` field, for example `MODEL=Pixel 9`; wins over a named device's. Repeatable |
+| `--phone KEY=VALUE` | A field of the simulated phone identity: `imei`, `imeiSv`, `meid`, `phoneType`, `iccid`, `imsi`, `simOperator`, `simOperatorName`, `simCountryIso`, `networkOperator`, `networkOperatorName`, `networkCountryIso`, `phoneNumber`, `networkType`, or `sim`. Repeatable; validated before the app starts |
+| `--no-sim` | Start with a simulated phone that has no SIM (keeps the IMEI, clears the SIM fields) |
+
+**`--phone` and `--no-sim`** set the fictional phone identity: by default a launch has one READY SIM with an IMEI,
+ICCID, IMSI, carrier, phone number, LTE or NR network, signal and one subscription, generated from the data slot's
+name and the same on every launch. `--phone` overrides any field (for example `networkType=nr` or
+`simOperator=310990`); `--no-sim` gives the old phone-without-SIM answers. `TelephonyManager`, `SubscriptionManager`,
+sticky SIM state and `getprop gsm.*` agree, and permission checks follow READ_PHONE_STATE, READ_PHONE_NUMBERS and
+READ_BASIC_PHONE_STATE. The values are fictional and deterministic, never real subscriber data. Every field,
+validation rule and permission is in
+[Simulated phone identity](https://github.com/thuongtin/apksim/blob/main/docs/phone-identity.md); instances save
+their profile in `instance.json` and take `--phone`/`--no-sim` on `create` and `set`.
 
 **`--feature`** names a feature such as `android.hardware.camera.any`, which `pm list features` then lists too.
 `=false` also removes a default. By default the device has what an emulator of its kind lists for what apksim
