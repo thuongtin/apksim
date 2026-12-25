@@ -10,14 +10,14 @@ struct AssignSheet: View {
 
     var body: some View {
         let key = assign.key, count = assign.left(store).count
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.card) {
             Text(key == .tag ? "Thêm tag cho \(count) instance" : "Đổi category của \(count) instance")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.panelTitle)
             ChoiceField(store: store, key: key, selection: $values, multiple: key != .category, allowsNew: true,
                         allowsNone: true, focus: 1, submit: apply)
                 .zIndex(1)
             Spacer(minLength: 0)
-            HStack {
+            HStack(spacing: Space.near) {
                 Spacer()
                 Button("Hủy", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Áp dụng", action: apply)
@@ -27,8 +27,8 @@ struct AssignSheet: View {
             }
             .controlSize(.large)
         }
-        .font(.system(size: 14))
-        .padding(20)
+        .font(.main)
+        .padding(Space.margin)
         .frame(width: 560, height: 390)
     }
 

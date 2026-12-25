@@ -66,20 +66,20 @@ struct MainView: View {
                              selection: store.selection)
             }
             if store.visible.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: Space.item) {
                     if !store.isReady {
                         Text(store.problem == nil ? "Đang đọc danh sách instance" : "Chưa đọc được danh sách instance")
-                            .font(.system(size: 17, weight: .medium))
+                            .font(.pageMessage)
                     } else if store.library.instances.isEmpty {
-                        Text("Chưa có instance nào").font(.system(size: 17, weight: .medium))
+                        Text("Chưa có instance nào").font(.pageMessage)
                         Button("Tạo instance") { interface.creating = true }
                     } else {
-                        Text("Không có instance nào khớp").font(.system(size: 17, weight: .medium))
+                        Text("Không có instance nào khớp").font(.pageMessage)
                         Button("Xóa bộ lọc") { store.clearFilters() }.disabled(store.effectiveQuery.isEmpty)
                     }
                 }
-                .padding(24)
-                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                .padding(Space.margin)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: Size.cardRadius))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -93,15 +93,15 @@ struct ProblemBar: View {
     let interface: Interface
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(nsColor: .systemYellow))
+        HStack(spacing: Space.near) {
+            Image(systemName: "exclamationmark.triangle.fill").inIconSquare().foregroundStyle(Color(nsColor: .systemYellow))
             Text(problem).lineLimit(2).textSelection(.enabled).help(problem)
             Spacer()
             if store.backend == nil { Button("Chọn lệnh apksim") { interface.chooseLauncher(store) } }
         }
-        .font(.system(size: 14))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .font(.main)
+        .padding(.horizontal, Space.margin)
+        .padding(.vertical, Space.near)
         .background(Color(nsColor: .systemYellow).opacity(0.14))
     }
 }

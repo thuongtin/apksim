@@ -88,17 +88,17 @@ private struct DropZone: View {
         let color = isUsable ? Color.accentColor : Color(nsColor: .systemRed)
         ZStack {
             Rectangle().fill(Color(nsColor: .windowBackgroundColor)).opacity(0.97)
-            RoundedRectangle(cornerRadius: 14).strokeBorder(color, style: .init(lineWidth: 2, dash: [8, 6])).padding(16)
-            VStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: Size.sheetRadius).strokeBorder(color, style: .init(lineWidth: 2, dash: [8, 6])).padding(Space.margin)
+            VStack(spacing: Space.item) {
                 Image(systemName: isUsable ? "square.and.arrow.down" : "nosign").font(.system(size: 40)).foregroundStyle(color)
-                Text(title).font(.system(size: 22, weight: .semibold))
-                Text(detail).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(title).font(.panelTitle)
+                Text(detail).font(.main).foregroundStyle(.secondary)
                 if isUsable, let refused = files?.refused, !refused.isEmpty {
-                    Text("Bỏ qua: \(refused.joined(separator: ", "))").font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                    Text("Bỏ qua: \(refused.joined(separator: ", "))").font(.detail).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
             .multilineTextAlignment(.center)
-            .padding(40)
+            .padding(2 * Space.margin)
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)

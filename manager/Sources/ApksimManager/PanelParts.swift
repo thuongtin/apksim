@@ -8,8 +8,26 @@ struct PanelScroll<Heading: View, Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading.padding(.horizontal, 20).padding(.vertical, 12)
-            ScrollView { content.padding(.horizontal, 20).padding(.bottom, 16) }
+            heading.padding(.horizontal, Space.margin).padding(.vertical, Space.item)
+            MarginScroll { content }
+        }
+    }
+}
+
+/// Scrolls between the same margins as what is above it. A scroll bar that is always shown takes its room from the
+/// margin, not from the content, whose right edge would move to the left of everything that does not scroll.
+struct MarginScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { box in
+            ScrollView {
+                content
+                    .frame(width: max(box.size.width - 2 * Space.margin, 0), alignment: .topLeading)
+                    .padding(.leading, Space.margin)
+                    .padding(.bottom, Space.card)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }
@@ -27,15 +45,15 @@ struct Fold<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.tight) {
             Button { isOpen.toggle() } label: {
-                HStack {
-                    Text(title).font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(isOpen ? 90 : 0))
+                HStack(spacing: Space.near) {
+                    Text(title).font(.groupTitle)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").inIconSquare(10, weight: .semibold).rotationEffect(.degrees(isOpen ? 90 : 0))
                 }
                 .foregroundStyle(.secondary)
-                .frame(height: 22)
+                .frame(height: Size.heading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -80,19 +98,19 @@ struct ActionRows: View {
             ForEach(actions.filter { $0.applies(to: list) }) { action in
                 let count = action.takes(list).count
                 Button { action.run(Set(list.map(\.id)), store, interface) } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: action.symbol).frame(width: 20)
+                    HStack(spacing: Space.near) {
+                        Image(systemName: action.symbol).inIconSquare()
                         Text(action.title(for: list))
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Space.near)
                         Group {
                             if count < list.count { Text("\(count) trên \(list.count)").monospacedDigit() }
                             if !action.keys.isEmpty { Text(action.keys) }
                         }
-                        .font(.system(size: 13))
+                        .font(.detail)
                         .foregroundStyle(.secondary)
                     }
                     .foregroundStyle(action == .delete ? Color(nsColor: .systemRed) : .primary)
-                    .frame(height: 32)
+                    .frame(height: Size.row)
                 }
                 .buttonStyle(RowButtonStyle())
             }
@@ -107,7 +125,7 @@ struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .background(Color.primary.opacity(configuration.isPressed ? 0.14 : isUnder ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6).inset(by: -1))
+            .background(Color.primary.opacity(configuration.isPressed ? 0.14 : isUnder ? 0.07 : 0), in: RoundedRectangle(cornerRadius: Size.controlRadius).inset(by: -1))
             .onHover { isUnder = $0 }
     }
 }
@@ -117,11 +135,11 @@ struct StateLine: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: state.symbol).font(.system(size: 11)).foregroundStyle(Color(nsColor: state.color)).accessibilityHidden(true)
+        HStack(spacing: Space.near) {
+            Image(systemName: state.symbol).font(.system(size: Size.markSymbol)).frame(width: Size.mark).foregroundStyle(Color(nsColor: state.color)).accessibilityHidden(true)
             Text(text).lineLimit(1).foregroundStyle(state == .failed ? Color(nsColor: .systemRed) : .secondary)
         }
-        .font(.system(size: 13))
+        .font(.detail)
         .help(text)
     }
 }

@@ -13,12 +13,13 @@ struct Field: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title).foregroundStyle(.secondary).frame(width: 118, alignment: .leading)
+        HStack(alignment: .firstTextBaseline, spacing: Space.item) {
+            Text(title).foregroundStyle(.secondary).frame(width: Size.factName, alignment: .leading)
             Text(value).foregroundStyle(color).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.vertical, 5)
+        .frame(minHeight: Size.fact)
     }
 }
 
@@ -31,9 +32,10 @@ struct OverviewTab: View {
 
     var body: some View {
         let i = instance
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.item) {
             labelled("Tên") {
                 TextField("Tên", text: $name).focused($focus, equals: "name").onSubmit(save)
+                    .textFieldStyle(BoxFieldStyle(isFocused: focus == "name"))
             }
             labelled("Category") {
                 ChoiceField(store: store, key: .category, selection: Binding {
@@ -49,28 +51,32 @@ struct OverviewTab: View {
             }
             .zIndex(1)
             labelled("Ghi chú") {
-                TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(3...6).focused($focus, equals: "note").onSubmit(save)
+                TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(1...6).focused($focus, equals: "note").onSubmit(save)
+                    .textFieldStyle(BoxFieldStyle(isFocused: focus == "note"))
             }
             if i.isEmulator {
                 Text("Android CLI và adb luôn điều khiển được máy ảo Android khi nó đang mở.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.note).foregroundStyle(.secondary)
             } else if let adb = i.adb {
-                VStack(alignment: .leading, spacing: 5) {
-                    Toggle("Cho Android CLI/adb điều khiển", isOn: Binding { adb } set: { store.setAdb([i.id], $0) })
-                        .toggleStyle(.switch)
-                        .controlSize(.regular)
-                    Text(adbNote(i, adb)).font(.system(size: 12)).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: Space.tight) {
+                    HStack(spacing: Space.near) {
+                        Text("Cho Android CLI/adb điều khiển").accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        Toggle("Cho Android CLI/adb điều khiển", isOn: Binding { adb } set: { store.setAdb([i.id], $0) })
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.regular)
+                    }
+                    .frame(height: Size.control)
+                    Text(adbNote(i, adb)).font(.note).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             VStack(spacing: 0) {
                 if let serial = i.adbSerial {
-                    HStack {
+                    HStack(spacing: Space.near) {
                         Field("Serial adb", serial)
-                        Button("Chép serial", systemImage: "doc.on.doc") { store.copySerials([i.id]) }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
-                            .help("Chép \(serial)")
+                        IconButton(title: "Chép \(serial)", symbol: "doc.on.doc") { store.copySerials([i.id]) }
                     }
                 }
                 Field("App", i.appID)
@@ -86,7 +92,6 @@ struct OverviewTab: View {
                 Field("Tạo lúc", i.created.map(Format.date) ?? "")
             }
         }
-        .textFieldStyle(.roundedBorder)
         .controlSize(.large)
         .disabled(i.broken)
         .onAppear {
@@ -115,8 +120,8 @@ struct OverviewTab: View {
     }
 
     private func labelled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Space.tight) {
+            Text(title).font(.fieldLabel).foregroundStyle(.secondary)
             content()
         }
     }
@@ -139,7 +144,7 @@ struct DeviceTab: View {
             Text("Chỉ cỡ màn hình giống Galaxy A56. App vẫn thấy đây là máy ảo Android của Google. Ngôn ngữ và múi giờ đổi trong Cài đặt của máy ảo. Bluetooth và UWB đã tắt.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 10)
+                .padding(.top, Space.near)
         }
     }
 
@@ -161,8 +166,8 @@ struct DeviceTab: View {
             } else if DeviceProfile.own.contains(where: { $0.id == i.deviceID }) {
                 Field("Máy thật", "Không, đây là máy của apksim")
             }
-            Divider().padding(.vertical, 8)
-            Text("Danh tính riêng của instance").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            Divider().padding(.vertical, Space.near)
+            Text("Danh tính riêng của instance").font(.groupTitle).frame(height: Size.heading).foregroundStyle(.secondary)
             Field("Serial", i.identity.serial ?? "")
             Field("ANDROID_ID", i.identity.androidID ?? "")
             Field("Ngôn ngữ", i.identity.locale ?? fallback)
@@ -180,9 +185,9 @@ struct BackupTab: View {
     var body: some View {
         let i = instance
         if i.isEmulator {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Space.item) {
                 Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
-                HStack {
+                HStack(spacing: Space.near) {
                     Button("Sao lưu") { interface.backUp([i.id], store) }.disabled(!i.canBackUp)
                     Button("Khôi phục...") { interface.restore(i.id, store) }.disabled(!i.canRestore)
                 }
@@ -209,7 +214,7 @@ struct ProxyTab: View {
                 Field("Tình trạng", "Chưa hỗ trợ")
                 Text("apksim chưa dùng được proxy, nên instance này không mở được. Nó không bao giờ được mở bằng mạng trực tiếp của Mac.")
                     .foregroundStyle(.secondary)
-                    .padding(.top, 10)
+                    .padding(.top, Space.near)
             } else {
                 Field("Proxy", "Không có, dùng mạng của Mac")
             }
@@ -223,14 +228,15 @@ struct LogTab: View {
     @State private var text = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.item) {
             Text(text.isEmpty ? "Chưa có log" : text)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.note.monospaced())
                 .textSelection(.enabled)
             Button("Hiện file trong Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: instance.log)])
             }
             .disabled(text.isEmpty)
+            .controlSize(.large)
         }
         .task(id: instance.log) {
             while !Task.isCancelled {

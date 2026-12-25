@@ -31,7 +31,19 @@ struct SidebarView: View {
                     row(scope.title, scope.symbol, store.scopeCounts[scope]).tag(Item.scope(scope))
                 }
             }
-            Section("Bộ lọc đã lưu", isExpanded: interface.isOpen(.saved)) {
+            // An empty group would be a heading with nothing under it.
+            if !store.savedFilters.isEmpty { savedFilters }
+            categories
+        }
+        .listStyle(.sidebar)
+        .font(.main)
+        .contentMargins(.top, Space.near, for: .scrollContent)
+        .safeAreaInset(edge: .bottom) { if Options.demo { SampleBadge() } }
+    }
+
+    private var savedFilters: some View {
+        Section {
+            if interface.isOpen(.saved).wrappedValue {
                 ForEach(store.savedFilters) { filter in
                     row(filter.name, "line.3.horizontal.decrease.circle", store.savedCounts[filter.id])
                         .tag(Item.saved(filter.id))
@@ -41,7 +53,14 @@ struct SidebarView: View {
                         }
                 }
             }
-            Section(isExpanded: interface.isOpen(.categories)) {
+        } header: {
+            SidebarHeading(title: "Bộ lọc đã lưu", isOpen: interface.isOpen(.saved)) {}
+        }
+    }
+
+    private var categories: some View {
+        Section {
+            if interface.isOpen(.categories).wrappedValue {
                 ForEach(store.library.categories) { category in
                     CategoryRow(store: store, interface: interface, category: category)
                         .tag(Item.scope(.category(category.id)))
@@ -51,34 +70,55 @@ struct SidebarView: View {
                     row("Chưa xếp", Scope.category(nil).symbol, store.scopeCounts[.category(nil)])
                 }
                 .tag(Item.scope(.category(nil)))
-            } header: {
-                HStack {
-                    Text("Category")
-                    Spacer()
-                    Button("Category mới", systemImage: "plus") { interface.newCategory(store) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .font(.system(size: 13, weight: .medium))
-                        .help("Tạo category (Shift+Cmd+N)")
-                }
+            }
+        } header: {
+            SidebarHeading(title: "Category", isOpen: interface.isOpen(.categories)) {
+                IconButton(title: "Tạo category (⇧⌘N)", symbol: "plus") { interface.newCategory(store) }
             }
         }
-        .listStyle(.sidebar)
-        .font(.system(size: 14))
-        .safeAreaInset(edge: .bottom) { if Options.demo { SampleBadge() } }
     }
 
     private func row(_ title: String, _ symbol: String, _ count: Int?) -> some View { SidebarRow(title: title, symbol: symbol, count: count) }
 }
 
+/// A group's heading, over its rows' icons at one end and their counts at the other. The fold is beside the words, so that
+/// what else the heading has is in the counts' column.
+private struct SidebarHeading<Trailing: View>: View {
+    let title: String
+    @Binding var isOpen: Bool
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: Space.near) {
+            Button { isOpen.toggle() } label: {
+                HStack(spacing: Space.tight) {
+                    Text(title).font(.groupTitle)
+                    Image(systemName: "chevron.right").inIconSquare(10, weight: .semibold).rotationEffect(.degrees(isOpen ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(isOpen ? "Đang mở rộng" : "Đang thu gọn")
+            trailing
+        }
+        .foregroundStyle(.secondary)
+        .frame(height: Size.heading)
+        // The system sets a heading wider than the rows: its title starts with their icons, its button ends with their counts.
+        .padding(.leading, 4)
+        .padding(.trailing, 11)
+    }
+}
+
 private struct SampleBadge: View {
     var body: some View {
         Label("Dữ liệu mẫu", systemImage: "testtube.2")
-            .font(.system(size: 13, weight: .medium))
+            .font(.fieldLabel)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Space.margin)
+            .padding(.vertical, Space.item)
             .help("Mọi app và instance ở đây là dữ liệu bịa. Không có tiến trình apksim nào được mở.")
     }
 }
@@ -89,13 +129,13 @@ struct SidebarRow: View {
     var count: Int?
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: symbol).frame(width: 20).foregroundStyle(.secondary)
+        HStack(spacing: Space.near) {
+            Image(systemName: symbol).inIconSquare().foregroundStyle(.secondary)
             Text(title).lineLimit(1)
-            Spacer(minLength: 6)
-            if let count { Text("\(count)").monospacedDigit().foregroundStyle(.secondary).font(.system(size: 13)) }
+            Spacer(minLength: Space.near)
+            if let count { Text("\(count)").monospacedDigit().foregroundStyle(.secondary).font(.detail) }
         }
-        .frame(height: 24)
+        .frame(height: Size.sidebarRow)
         .accessibilityElement(children: .combine)
     }
 }
@@ -109,7 +149,7 @@ struct CategoryDrop<Content: View>: View {
 
     var body: some View {
         content
-            .background(targeted ? Color.accentColor.opacity(0.4) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .background(targeted ? Color.accentColor.opacity(0.4) : .clear, in: RoundedRectangle(cornerRadius: Size.controlRadius))
             .dropDestination(for: String.self) { items, _ in
                 let ids = DragItem.ids(items)
                 if !ids.isEmpty { store.setCategory(ids, id) }
@@ -128,8 +168,8 @@ struct CategoryRow: View {
     var body: some View {
         CategoryDrop(store: store, id: category.id) {
             if interface.renamingCategory == category.id {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder").frame(width: 20).foregroundStyle(.secondary)
+                HStack(spacing: Space.near) {
+                    Image(systemName: "folder").inIconSquare().foregroundStyle(.secondary)
                     TextField("Tên category", text: $name)
                         .focused($focused)
                         .onSubmit(finish)
@@ -140,7 +180,7 @@ struct CategoryRow: View {
                         }
                         .onChange(of: focused) { if !focused { finish() } }
                 }
-                .frame(height: 24)
+                .frame(height: Size.sidebarRow)
             } else {
                 SidebarRow(title: category.name, symbol: "folder", count: store.scopeCounts[.category(category.id)])
             }

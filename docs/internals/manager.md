@@ -158,6 +158,20 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   and a search of 230. From 640 on there are the two-part switch and "Tạo" in words, and the search gets 250, 320 and 420.
   `NavigationSplitView` does not squeeze a column below its minimum but overflows, centred, and cuts off the sidebar and
   the details at the window's edges: an item added to the toolbar needs another one to give way.
+- **Sizes are in `Style.swift`** (`Space`, `Size`, the `Font` names), not in the views. A control is 28 points high
+  (`ControlBox`, `BoxFieldStyle`, `BoxButtonStyle`), and a symbol stands in a square of 20, at the start of a row
+  (`RowSymbol`) and at its end (`IconButton`), so that symbols of different widths have their centers on one line.
+  `Tabs` is a segmented control of apksim's own: the system's rounds its width to its parts, and ended a point away from
+  the fields below it. To check a change, measure edges on a picture (`screencapture -x -o -l WINDOW`); a point off is
+  easier to find so than by eye.
+- **Scroll bars that are always shown lie over the content** (seen on macOS 27.2): `NSScrollView` does not make its clip
+  view narrower for them. The table's (`FittingScroll.tile`) does so itself, and the other panels keep the bar inside
+  their margin. `-AppleShowScrollBars Always` after the app's name shows them for that run alone.
+- **The table's columns** get their widths from `ColumnFit`: as many as can be whole from the first, then the room that is
+  left shared among those. AppKit's own ways to do it give the room to one column, or to all alike, and cut the rest off.
+  Dragging a column to another place shares the room out again (`didDrag`, once, as it is let go).
+  A width the user drags is kept in `columnWidths` and not changed again. An earlier version did not tell the user's
+  widths from its own, so what it left (`earlierColumnWidths`) is wanted, but given up for a column to be whole.
 - **A toolbar item that was once too wide stays in the overflow**, however narrow it gets afterwards (macOS 27.2). So each
   width of the search is a `ToolbarItem` of its own, and its field is another one at each. `CommandTextField.Typing`, kept
   by `SearchPlace`, tells the new one which Command-F was met, and where somebody was typing: without it every new field
