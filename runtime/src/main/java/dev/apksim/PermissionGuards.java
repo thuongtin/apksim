@@ -144,10 +144,13 @@ public final class PermissionGuards {
    * {@link android.telephony.TelephonyManager#getLine1Number}: READ_PHONE_NUMBERS, READ_SMS, or READ_PHONE_STATE
    * below target 30. Robolectric's shadow only looks at the READ_PHONE_STATE flag.
    */
+  static boolean line1NumberAllowed() {
+    if (granted(Manifest.permission.READ_PHONE_NUMBERS) || granted(Manifest.permission.READ_SMS)) return true;
+    return targetSdk() < 30 && granted(Manifest.permission.READ_PHONE_STATE);
+  }
+
   static void needLine1Number() {
-    if (granted(Manifest.permission.READ_PHONE_NUMBERS) || granted(Manifest.permission.READ_SMS)) return;
-    if (targetSdk() < 30 && granted(Manifest.permission.READ_PHONE_STATE)) return;
-    need(Manifest.permission.READ_PHONE_NUMBERS);
+    if (!line1NumberAllowed()) need(Manifest.permission.READ_PHONE_NUMBERS);
   }
 
   /**

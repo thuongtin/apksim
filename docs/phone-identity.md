@@ -62,7 +62,9 @@ profile:
   MCC/MNC and operator name and a signal strength. `getSignalStrength()` carries the same cell signal strength, dBm and
   level.
 - `SubscriptionManager` has one active subscription: subscription id 1, SIM slot 0, the profile's ICCID and phone number,
-  carrier and display name, MCC/MNC, ISO country and no data roaming. Default subscription ids (data, voice, SMS and
+  carrier and display name, MCC/MNC, ISO country and no data roaming. The list is empty without `READ_PHONE_STATE`;
+  with it, the subscription still clears its number unless the app has `READ_PHONE_NUMBERS` (or `READ_SMS`, or
+  `READ_PHONE_STATE` below target 30), like `getLine1Number()`. Default subscription ids (data, voice, SMS and
   active data) are 1, `getSlotIndex(1)` is 0 and `getPhoneId(1)` is 0.
 - The sticky `android.intent.action.SIM_STATE_CHANGED` broadcast says `READY` with slot 0, subscription index 1 and the
   ICCID. `adb shell getprop` and app reads of system properties show matching `gsm.sim.state`,
@@ -77,9 +79,9 @@ Permission checks follow Android: a missing permission throws `SecurityException
 | Permission | Getters |
 |---|---|
 | `READ_PHONE_STATE` | IMEI, IMEI SV, primary IMEI, device id, subscriber id, SIM serial number, service state, cell info and the subscription count. `getMeid()` needs no permission, matching the API 37 emulator probe. |
-| `READ_PHONE_NUMBERS` (or `READ_SMS`; `READ_PHONE_STATE` below target 30) | `getLine1Number()` and `getPhoneNumber()`. |
+| `READ_PHONE_NUMBERS` (or `READ_SMS`; `READ_PHONE_STATE` below target 30) | `getLine1Number()`, `SubscriptionManager.getPhoneNumber()`, and the `number` of a `SubscriptionInfo` returned to a caller that also holds `READ_PHONE_STATE`. |
 | `READ_PHONE_STATE` or `READ_BASIC_PHONE_STATE` | `getDataNetworkType()`, `getVoiceNetworkType()` and (from target 30) `getNetworkType()`. At target 29 without either, `getNetworkType()` returns `NETWORK_TYPE_UNKNOWN`; at target 28 and below it needs no permission. |
-| No permission | SIM and network operator/name/country, SIM state, phone type and count, signal strength, roaming, `hasIccCard()`, and `SubscriptionManager.getActiveSubscriptionInfoList()` / `getActiveSubscriptionInfoCountMax()` (matching the API 37 emulator behavior). |
+| No permission | SIM and network operator/name/country, SIM state, phone type and count, signal strength, roaming, `hasIccCard()`, and `SubscriptionManager.getActiveSubscriptionInfoCountMax()`. `getActiveSubscriptionInfoList()` returns an empty list without `READ_PHONE_STATE`, as the framework removes subscriptions the caller cannot see. |
 
 ## No SIM
 

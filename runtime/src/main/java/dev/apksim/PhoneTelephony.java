@@ -3,8 +3,6 @@ package dev.apksim;
 import android.telephony.CellInfo;
 import android.telephony.CellInfoLte;
 import android.telephony.CellInfoNr;
-import android.telephony.CellSignalStrengthLte;
-import android.telephony.CellSignalStrengthNr;
 import android.telephony.ServiceState;
 import android.telephony.SignalStrength;
 import android.telephony.SubscriptionInfo;
@@ -23,56 +21,79 @@ import org.robolectric.shadows.SignalStrengthBuilder;
 /**
  * Android telephony objects for a {@link PhoneProfile}: its subscription, cell and signal strength, and its service
  * state. Built lazily, when an app asks for one, so a launch that never asks the telephony service loads none of
- * these classes.
+ * these classes. The lazily built objects are guarded by one lock so invalidating them for a new profile cannot race
+ * with another thread building them.
  */
 final class PhoneTelephony {
   private PhoneTelephony() {}
 
-  private static volatile PhoneProfile cached;
-  private static volatile SubscriptionInfo subscription;
-  private static volatile List<CellInfo> cells;
-  private static volatile SignalStrength signal;
+  private static final Object LOCK = new Object();
+  private static PhoneProfile cached;
+  private static SubscriptionInfo fullSubscription;
+  private static List<CellInfo> fullCells;
+  private static SignalStrength fullSignal;
 
-  private static void sync(PhoneProfile p) {
+  private static void syncLocked(PhoneProfile p) {
     if (cached != p) {
       cached = p;
-      subscription = null;
-      cells = null;
-      signal = null;
+      fullSubscription = null;
+      fullCells = null;
+      fullSignal = null;
     }
   }
 
-  static List<SubscriptionInfo> subscriptions(PhoneProfile p) {
-    if (p == null || !p.sim) return Collections.emptyList();
-    return List.of(subscription(p));
+  /** The full subscription for internal use, or one with identifiers removed for an app without their permissions. */
+  private static SubscriptionInfo subscription(PhoneProfile p, boolean identifiers, boolean number) {
+    SubscriptionInfo full;
+    synchronized (LOCK) {
+      syncLocked(p);
+      if (fullSubscription == null) fullSubscription = buildSubscription(p);
+      full = fullSubscription;
+    }
+    if (identifiers && number) return full;
+    SubscriptionInfo.Builder filtered = new SubscriptionInfo.Builder(full);
+    if (!identifiers) filtered.setIccId("");
+    if (!number) filtered.setNumber("");
+    return filtered.build();
   }
 
-  static SubscriptionInfo subscription(PhoneProfile p) {
-    sync(p);
-    if (subscription == null) {
-      subscription = new SubscriptionInfo.Builder()
-          .setId(1)
-          .setIccId(p.iccid)
-          .setSimSlotIndex(0)
-          .setDisplayName(p.simOperatorName)
-          .setCarrierName(p.simOperatorName)
-          .setCarrierId(p.carrierId)
-          .setNumber(p.phoneNumber)
-          .setDataRoaming(0)
-          .setMcc(p.mccString())
-          .setMnc(p.mncString())
-          .setCountryIso(p.simCountryIso)
-          .setDisplayNameSource(SubscriptionManager.NAME_SOURCE_SIM_SPN)
-          .build();
+  /** One subscription for a caller that already holds READ_PHONE_STATE, filtered by its other permissions. */
+  static SubscriptionInfo subscriptionForCaller(PhoneProfile p, boolean identifiers, boolean number) {
+    return subscription(p, identifiers, number);
+  }
+
+  /** The list a caller may see: empty without READ_PHONE_STATE, the one profile subscription with it. */
+  static List<SubscriptionInfo> subscriptionsForCaller(PhoneProfile p, boolean identifiers, boolean number) {
+    if (p == null || !p.sim || !PermissionGuards.granted(android.Manifest.permission.READ_PHONE_STATE)) {
+      return Collections.emptyList();
     }
-    return subscription;
+    return List.of(subscription(p, identifiers, number));
+  }
+
+  private static SubscriptionInfo buildSubscription(PhoneProfile p) {
+    return new SubscriptionInfo.Builder()
+        .setId(1)
+        .setIccId(p.iccid)
+        .setSimSlotIndex(0)
+        .setDisplayName(p.simOperatorName)
+        .setCarrierName(p.simOperatorName)
+        .setCarrierId(p.carrierId)
+        .setNumber(p.phoneNumber)
+        .setDataRoaming(0)
+        .setMcc(p.mccString())
+        .setMnc(p.mncString())
+        .setCountryIso(p.simCountryIso)
+        .setDisplayNameSource(SubscriptionManager.NAME_SOURCE_SIM_SPN)
+        .build();
   }
 
   static List<CellInfo> cells(PhoneProfile p) {
-    sync(p);
-    if (!p.sim) return Collections.emptyList();
-    if (cells == null) cells = List.of(cell(p));
-    return cells;
+    if (p == null || !p.sim) return Collections.emptyList();
+    synchronized (LOCK) {
+      syncLocked(p);
+      if (fullCells == null) fullCells = List.of(cell(p));
+      return fullCells;
+    }
   }
 
   private static CellInfo cell(PhoneProfile p) {
@@ -134,13 +155,15 @@ final class PhoneTelephony {
   }
 
   static SignalStrength signal(PhoneProfile p) {
-    sync(p);
-    if (!p.sim) return null;
-    if (signal == null) {
-      CellInfo c = cells(p).get(0);
-      signal = SignalStrengthBuilder.newBuilder().setCellSignalStrengths(List.of(c.getCellSignalStrength())).build();
+    if (p == null || !p.sim) return null;
+    synchronized (LOCK) {
+      syncLocked(p);
+      if (fullSignal == null) {
+        if (fullCells == null) fullCells = List.of(cell(p));
+        fullSignal = SignalStrengthBuilder.newBuilder().setCellSignalStrengths(List.of(fullCells.get(0).getCellSignalStrength())).build();
+      }
+      return fullSignal;
     }
-    return signal;
   }
 
   static ServiceState serviceState(PhoneProfile p) {

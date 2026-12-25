@@ -250,6 +250,7 @@ def main():
               fields["signal"].startswith("level=") and fields["stickySim"].startswith("ss=READY,slot=0,sub=1")
               and fields["prop.gsm.sim.operator.numeric"] == profile["simOperator"]
               and fields["prop.gsm.sim.state"] == "READY", fields)
+        check(f"{where}: the subscription list is empty without READ_PHONE_STATE", fields["subscription"] == "list=0", fields["subscription"])
 
     def check_no_sim_probe(fields, profile, where):
         check(f"{where}: no SIM answers empty/absent and unknown network", fields["simState"] == "1"
@@ -323,9 +324,10 @@ def main():
             check_no_permission(fields, pa, "instance A without permissions")
             grant(port, "android.permission.READ_PHONE_STATE")
             fields = get_probe(port)
-            check("instance A with READ_PHONE_STATE alone refuses line1Number only", fields["imei"] == pa["imei"]
+            check("instance A with READ_PHONE_STATE alone refuses line1Number and redacts the subscription number", fields["imei"] == pa["imei"]
                   and fields["subscriberId"] == pa["imsi"] and fields["line1Number"] == "EX:SecurityException"
-                  and fields["subscriptionCount"] == "1", fields)
+                  and fields["subscriptionCount"] == "1" and "list=1,max=1,id=1,slot=0" in fields["subscription"]
+                  and f"iccid={pa['iccid']}" in fields["subscription"] and "number=,operator=" in fields["subscription"], fields)
             grant(port, "android.permission.READ_PHONE_NUMBERS")
             full = get_probe(port)
             check_sim_probe(full, pa, "instance A with permissions")

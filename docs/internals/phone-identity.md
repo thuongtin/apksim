@@ -49,9 +49,14 @@ per-getter permission rules without toggling Robolectric's shared `readPhoneStat
 
 `ShadowSimSubscriptionManager` overrides instance and static methods to expose one subscription for a SIM profile
 (`id=1`, slot 0) and empty/invalid answers for no SIM, while preserving `setThrowException` on the list getters.
-`getActiveSubscriptionInfoList()` and `getActiveSubscriptionInfoCountMax()` keep the API 37 no-permission behavior;
-counts and per-subscription getters use `READ_PHONE_STATE` / `READ_PHONE_NUMBERS` as a device does. `ShadowAnnouncedSmsManager`
-returns subscription 1 when a SIM profile has a default subscription, and invalid when no SIM is present.
+`getActiveSubscriptionInfoList()` returns an empty list without `READ_PHONE_STATE` (the framework filters out
+subscriptions the caller cannot see) and with it returns a permission-filtered copy: `getPhoneNumber()` and a
+subscription's `number` need `READ_PHONE_NUMBERS` (or `READ_SMS`, or `READ_PHONE_STATE` below target 30), while the
+ICCID follows `READ_PHONE_STATE`. `getActiveSubscriptionInfoCountMax()` keeps the API 37 no-permission answer; counts
+and per-subscription getters use `READ_PHONE_STATE` as a device does. `PhoneTelephony` guards its lazy subscription,
+cell and signal caches with one lock so a profile change cannot race another thread building them.
+`ShadowAnnouncedSmsManager` returns subscription 1 when a SIM profile has a default subscription, and invalid when no
+SIM is present.
 
 `Radios` and `NetConnectivity` are unchanged: mobile data still starts disconnected and a profile's network type is
 reported independently of whether the cellular radio of `ConnectivityManager` is on.

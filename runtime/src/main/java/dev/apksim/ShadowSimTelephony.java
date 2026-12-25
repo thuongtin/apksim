@@ -615,14 +615,20 @@ public final class ShadowSimTelephony {
     }
 
     private static List<SubscriptionInfo> profileList() {
-      return new ArrayList<>(PhoneTelephony.subscriptions(PhoneProfile.current()));
+      PhoneProfile p = PhoneProfile.current();
+      return new ArrayList<>(PhoneTelephony.subscriptionsForCaller(p, true, PermissionGuards.line1NumberAllowed()));
+    }
+
+    private static SubscriptionInfo profileOne() {
+      PhoneProfile p = PhoneProfile.current();
+      return PhoneTelephony.subscriptionForCaller(p, true, PermissionGuards.line1NumberAllowed());
     }
 
     private static boolean hasSub(int subId, PhoneProfile p) {
       return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID || subId == 0);
     }
 
-    /** The API 37 emulator answers these without READ_PHONE_STATE; Robolectric's shadow throws. */
+    /** Empty without READ_PHONE_STATE, as the framework filters it; Robolectric's shadow throws instead. */
     @Implementation
     @Override
     protected List<SubscriptionInfo> getActiveSubscriptionInfoList() {
@@ -664,7 +670,7 @@ public final class ShadowSimTelephony {
     protected SubscriptionInfo getActiveSubscriptionInfo(int subId) {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
       PhoneProfile p = PhoneProfile.current();
-      return hasSub(subId, p) ? PhoneTelephony.subscription(p) : null;
+      return hasSub(subId, p) ? profileOne() : null;
     }
 
     @Implementation
@@ -683,7 +689,7 @@ public final class ShadowSimTelephony {
     protected SubscriptionInfo getActiveSubscriptionInfoForSimSlotIndex(int slotIndex) {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
       PhoneProfile p = PhoneProfile.current();
-      return p.sim && slotIndex == 0 ? PhoneTelephony.subscription(p) : null;
+      return p.sim && slotIndex == 0 ? profileOne() : null;
     }
 
     @Implementation
@@ -701,7 +707,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getPhoneNumber(int subId) {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_NUMBERS);
+      PermissionGuards.needLine1Number();
       PhoneProfile p = PhoneProfile.current();
       return hasSub(subId, p) ? p.phoneNumber : null;
     }

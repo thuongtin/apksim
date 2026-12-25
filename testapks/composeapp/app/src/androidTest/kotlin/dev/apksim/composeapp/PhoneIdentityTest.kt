@@ -223,6 +223,8 @@ class PhoneIdentityTest {
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_BASIC_PHONE_STATE)
       val tm = tm
+      val sm = context.getSystemService(SubscriptionManager::class.java)
+      assertTrue("the subscription list is empty without READ_PHONE_STATE", sm.activeSubscriptionInfoList.isNullOrEmpty())
 
       val calls = listOf<() -> Unit>(
         { tm.imei },
@@ -257,23 +259,36 @@ class PhoneIdentityTest {
       assertFalse(tm.isNetworkRoaming)
       assertTrue(tm.hasIccCard())
 
-      // READ_PHONE_STATE opens identity, cell, service and subscription; line1 still waits for READ_PHONE_NUMBERS.
+      // READ_PHONE_STATE opens identity, cell, service and the subscription, whose number still waits for
+      // READ_PHONE_NUMBERS (READ_SMS or target < 30 READ_PHONE_STATE), as getLine1Number does.
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
       assertNotNull(tm.imei)
       assertNotNull(tm.deviceId)
       assertNotNull(tm.deviceSoftwareVersion)
       assertNotNull(tm.subscriberId)
-      assertNotNull(tm.simSerialNumber)
+      val iccid = tm.simSerialNumber
+      assertNotNull(iccid)
       assertNotNull(tm.serviceState)
       assertNotNull(tm.allCellInfo)
       assertTrue(tm.dataNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
       assertTrue(tm.voiceNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
       assertTrue(tm.networkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
-      assertEquals(1, context.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoCount)
+      assertEquals(1, sm.activeSubscriptionInfoCount)
+      val subs = requireNotNull(sm.activeSubscriptionInfoList)
+      assertEquals(1, subs.size)
+      assertEquals(iccid, subs[0].iccId)
+      assertEquals(tm.simOperatorName, subs[0].carrierName.toString())
+      assertTrue("number is redacted without READ_PHONE_NUMBERS", subs[0].number.isNullOrEmpty())
+      val one = requireNotNull(sm.getActiveSubscriptionInfoForSimSlotIndex(0))
+      assertEquals(iccid, one.iccId)
+      assertTrue("number is redacted without READ_PHONE_NUMBERS", one.number.isNullOrEmpty())
       assertThrows(SecurityException::class.java) { tm.line1Number }
+      assertThrows(SecurityException::class.java) { sm.getPhoneNumber(1) }
 
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
       assertNotNull(tm.line1Number)
+      assertEquals(tm.line1Number, requireNotNull(sm.activeSubscriptionInfoList)[0].number)
+      assertEquals(tm.line1Number, sm.getPhoneNumber(1))
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
 
