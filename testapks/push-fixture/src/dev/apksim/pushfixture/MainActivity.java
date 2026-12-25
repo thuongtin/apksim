@@ -18,6 +18,12 @@ public class MainActivity extends Activity {
   }
 
   @Override
+  protected void onResume() {
+    super.onResume();
+    Log.i("pushfixture", "main resume");
+  }
+
+  @Override
   protected void onNewIntent(Intent intent) {
     super.onNewIntent(intent);
     Log.i("pushfixture", "main again " + intent.getStringExtra("kind"));

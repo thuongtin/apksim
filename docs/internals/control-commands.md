@@ -81,7 +81,9 @@ action titles and whether it pops up as a heads-up; `action` sends an action's i
 not ongoing and sends its deleteIntent; docs/multi-app.md. `open`, `action` and a click on the banner bring the app back
 from the home or lock screen when the intent starts an activity of the app, as its task comes to the front on a device, and
 leave it there for a broadcast, a service or another app's activity (issue 1358). The start is for no
-result, so a running `singleTask` activity gets it as onNewIntent (Robolectric's `PendingIntent.send` gives request code 0). One posted without POST_NOTIFICATIONS (target 33 and up) is dropped once the log
+result, so a running `singleTask` activity gets it as onNewIntent (Robolectric's `PendingIntent.send` gives request code 0). A hidden app (home,
+lock, a page in the browser) stays stopped until the tap's start is taken, so a running activity gets onNewIntent
+before it resumes, and nothing below a newly opened one resumes (`DeviceControls.leaveWearHome`). One posted without POST_NOTIFICATIONS (target 33 and up) is dropped once the log
 has said so, unless it is a foreground service's: `getActiveNotifications()` no longer lists it. `scripts/push-check.py` on
 `testapks/push-fixture`), `backgesture start X Y left|right | progress X Y P | cancel
 | commit` (`Host.backGesture`: a back swipe as the system's gesture handler sends it; start answers

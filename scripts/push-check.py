@@ -3,7 +3,8 @@
 process is FOREGROUND only while the app is in front, which a push library asks before it shows a notification itself;
 a tap brings the app back from behind the home or lock screen when it starts an activity, and leaves it there when it
 starts a broadcast, a service or another app's activity; a singleTask activity
-that runs gets the tap's intent and is not made again; a notification posted without POST_NOTIFICATIONS is dropped.
+that runs gets the tap's intent and is not made again,
+and gets it before it resumes; a notification posted without POST_NOTIFICATIONS is dropped.
 
     scripts/push-check.py        on this checkout, two launches; exits 1 if any check fails"""
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +30,9 @@ RUNNING = [
     ("tap: another app's activity", ["push kind=elsewhere", "wait 500", "notifications open last"], ["push elsewhere importance 400"], "home"),
     ("button: activity", ["push kind=service", "wait 500", "notifications action 1 1"],
      ["push service importance 400", "opened button importance 100"], "none"),
-    ("tap: the running main activity", ["home", "push kind=main", "wait 500", "notifications open last"], ["push main importance 400", "main again main"], "none"),
+    ("tap: the running main activity", ["home", "push kind=main", "wait 500", "notifications open last"], ["push main importance 400", "main again main", "main resume"], "none"),
+    ("tap: the running main activity on top", ["home", "push kind=main", "wait 500", "notifications open last"],
+     ["push main importance 400", "main again main", "main resume"], "none"),
     ("behind the lock screen", ["notifications clear", "lock", "push kind=activity"], ["push activity importance 325"], "lock"),
     ("tap there", ["notifications open last"], ["opened tap importance 100"], "none"),
 ]
