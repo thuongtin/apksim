@@ -1,0 +1,146 @@
+import AppKit
+import Observation
+import SwiftUI
+import Testing
+@testable import ApksimManager
+@testable import ManagerCore
+
+/// Return in the fields that choose: it takes what is typed or highlighted, and what is chosen already stays.
+@MainActor @Suite(.serialized) struct ReturnKeyTests {
+    @Observable final class Form {
+        var chosen: [String] = []
+        var brand: String?
+        var submitted = 0
+    }
+
+    private struct Fields: View {
+        let store: Store
+        @Bindable var form: Form
+        let key: Key
+        let multiple: Bool
+
+        var body: some View {
+            ChoiceField(store: store, key: key, selection: $form.chosen, multiple: multiple, allowsNew: true, allowsNone: true,
+                        submit: { form.submitted += 1 })
+        }
+    }
+
+    private let form = Form(), store: Store
+    private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 390), styleMask: [.titled], backing: .buffered, defer: true)
+
+    init() throws {
+        let ids = ["i00000011aa", "i00000022bb"], backend = try Refusing(ids)
+        for (id, name) in zip(ids, ["Alpha", "Beta"]) {
+            (backend.rows[id]!.details!.category, backend.rows[id]!.details!.tags) = (name, [name])
+        }
+        store = Store(backend, NoSettings())
+        window.isReleasedWhenClosed = false
+    }
+
+    private func show(_ view: some View) async throws {
+        window.contentView = NSHostingView(rootView: view)
+        try await settle()
+        window.makeFirstResponder(try #require(field(in: window.contentView!)))
+        try await settle()
+    }
+
+    private func settle() async throws {
+        for _ in 0..<5 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    private func field(in view: NSView) -> CommandTextField.Field? {
+        view as? CommandTextField.Field ?? view.subviews.lazy.compactMap { field(in: $0) }.first
+    }
+
+    private var editor: NSTextView? { window.firstResponder as? NSTextView }
+
+    private func press(_ keys: Selector...) async throws {
+        for key in keys {
+            try #require(editor).doCommand(by: key)
+            try await settle()
+        }
+    }
+
+    private func type(_ text: String) async throws {
+        try #require(editor).insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await settle()
+    }
+
+    private let enter = #selector(NSResponder.insertNewline(_:)), down = #selector(NSResponder.moveDown(_:))
+    private let tab = #selector(NSResponder.insertTab(_:)), escape = #selector(NSResponder.cancelOperation(_:))
+
+    @Test(arguments: [(Key.category, false), (.tag, true)]) func returnAgainKeepsWhatIsChosen(_ key: Key, _ multiple: Bool) async throws {
+        try await show(Fields(store: store, form: form, key: key, multiple: multiple))
+        try await type("beta")
+        try await press(enter)
+        #expect(form.chosen == ["Beta"] && form.submitted == 0)
+        // The list is open still, and its first row is another one.
+        try await press(enter)
+        #expect(form.chosen == ["Beta"] && form.submitted == 1)
+        // Spaces are nothing typed, for Tab too.
+        try await type(" ")
+        try await press(enter)
+        #expect(form.chosen == ["Beta"] && form.submitted == 2)
+        try await type(" ")
+        try await press(tab)
+        #expect(form.chosen == ["Beta"] && form.submitted == 2)
+    }
+
+    @Test func theArrowsAndTypingStillChooseAnother() async throws {
+        form.chosen = ["Beta"]
+        try await show(Fields(store: store, form: form, key: .category, multiple: false))
+        // The first opens the list: Alpha, then "Chưa xếp".
+        try await press(down, down, down)
+        try await press(enter)
+        #expect(form.chosen == [Catalog.none] && form.submitted == 0)
+        try await type("alp")
+        try await press(enter)
+        #expect(form.chosen == ["Alpha"] && form.submitted == 0)
+        // Its own name typed again is not another one.
+        try await type("Alpha")
+        try await press(escape, enter)
+        #expect(form.chosen == ["Alpha"] && form.submitted == 0)
+        // Return took it out of the field, so the next one is the form's.
+        try await press(enter)
+        #expect(form.chosen == ["Alpha"] && form.submitted == 1)
+    }
+
+    @Test func returnTakesTheFirstRowWhenNothingIsChosen() async throws {
+        try await show(Fields(store: store, form: form, key: .category, multiple: false))
+        try await press(down, enter)
+        #expect(form.chosen == ["Alpha"] && form.submitted == 0)
+    }
+
+    @Test func theDetailsKeepTheCategory() async throws {
+        let id = "i00000022bb"
+        try await show(OverviewTab(store: store, instance: try #require(store.byID[id])))
+        try await press(down, enter)
+        #expect(store.byID[id]?.categoryID == "Beta" && !store.isSaving)
+    }
+
+    @Test func theBrandStays() async throws {
+        let brands = ["Acer", "Google"].map { Choice(id: $0, title: $0) }
+        try await show(BrandField(brands: brands, brand: Binding { form.brand } set: { form.brand = $0 }))
+        try await type("goo")
+        try await press(enter)
+        try await press(enter)
+        #expect(form.brand == "Google")
+    }
+
+    @Test func returnAppliesTheSheet() async throws {
+        let ids: Set = ["i00000011aa", "i00000022bb"]
+        try await show(AssignSheet(store: store, assign: .init(key: .category, ids: ids)))
+        // Nothing chosen and no list: nothing to apply.
+        try await press(enter)
+        #expect(store.byID["i00000011aa"]?.categoryID == "Alpha")
+        try await type("beta")
+        try await press(enter)
+        #expect(store.byID["i00000011aa"]?.categoryID == "Alpha")
+        try await press(enter)
+        #expect(store.byID["i00000011aa"]?.categoryID == "Beta")
+        try await wait { !store.isSaving }
+    }
+}

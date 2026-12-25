@@ -14,6 +14,8 @@ struct ChoiceField: View {
     var placeholder = ""
     var visibleRows = 7
     var focus = 0
+    /// Return with nothing typed and no row to take.
+    var submit: () -> Void = {}
 
     @State private var text = ""
 
@@ -43,7 +45,9 @@ struct ChoiceField: View {
                 add(id == Self.new ? typed : id)
             },
             remove: { id in selection.removeAll { $0 == id } },
-            submit: { if allowsNew, !typed.isEmpty, !selection.contains(typed) { add(typed) } })
+            submit: {
+                if typed.isEmpty { submit() } else if selection.contains(typed) { text = "" } else if allowsNew { add(typed) }
+            })
     }
 
     private func add(_ value: String) {

@@ -24,7 +24,8 @@ struct TokenField: View {
     var chips: [Chip]
     @Binding var text: String
     var rows: [Row]
-    /// Return takes the first row without pressing Down first.
+    /// Return takes the first row without pressing Down first, unless something is chosen and nothing typed: then what is
+    /// chosen stays as it is, and Return is the form's.
     var preselects = true
     /// One line that scrolls sideways (the search) rather than chips that wrap (forms).
     var singleLine = false
@@ -38,6 +39,7 @@ struct TokenField: View {
     var opened: () -> Void = {}
     var accept: (Row.ID) -> Void
     var remove: (Chip.ID) -> Void
+    /// Return with no row to take.
     var submit: () -> Void = {}
 
     struct Listing: Equatable {
@@ -48,9 +50,11 @@ struct TokenField: View {
     @State private var isOpen = false
     @State private var highlighted: Int?
 
+    private var isTyped: Bool { text.contains { !$0.isWhitespace } }
+
     /// The rows can go while one is highlighted: a tag's last instance is deleted in another terminal.
     private var current: Int? {
-        rows.isEmpty ? nil : highlighted.map { min($0, rows.count - 1) } ?? (preselects ? 0 : nil)
+        rows.isEmpty ? nil : highlighted.map { min($0, rows.count - 1) } ?? (preselects && (isTyped || chips.isEmpty) ? 0 : nil)
     }
 
     var body: some View {
@@ -155,7 +159,7 @@ struct TokenField: View {
             }
         case .tab:
             // An untouched field lets Tab move on to the next one.
-            guard isOpen, !text.isEmpty || highlighted != nil, let row = rows[safe: current ?? 0] else { return false }
+            guard isOpen, isTyped || highlighted != nil, let row = rows[safe: current ?? 0] else { return false }
             take(row)
         case .backtab: return false
         case .escape:

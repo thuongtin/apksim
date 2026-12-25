@@ -181,7 +181,7 @@ private struct DeviceLine: View {
 }
 
 /// One of a thousand brands: typed, not scrolled to.
-private struct BrandField: View {
+struct BrandField: View {
     let brands: [Choice]
     @Binding var brand: String?
     @State private var text = ""
