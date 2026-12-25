@@ -42,7 +42,7 @@ private struct OnePanel: View {
                     .textSelection(.enabled)
             }
             HStack(spacing: 8) {
-                ForEach(first) { ActionButton(action: $0, list: [i], isMain: $0 == .start, store: store, interface: interface) }
+                ForEach(first) { ActionButton(action: $0, list: [i], isMain: [.start, .apk].contains($0), store: store, interface: interface) }
             }
             Picker("Mục", selection: $interface.tab) {
                 ForEach(Interface.DetailTab.allCases, id: \.self) { Text($0.title).tag($0) }

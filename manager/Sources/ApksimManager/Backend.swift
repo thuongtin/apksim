@@ -13,6 +13,8 @@ import ManagerCore
     func inspect(_ apks: [String]) async throws -> [AppFile]
     func create(_ new: [NewInstance]) async throws -> [Row]
     func set(_ id: String, _ labels: Labels) async throws -> Row
+    /// Has a closed instance run from a copy of this APK of its app. Its own path: that file, copied now.
+    func setAPK(_ id: String, _ apk: String) async throws -> Row
     /// `hidden`: they wait in the menu bar, and `showWindow` brings one out.
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome]
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
@@ -33,8 +35,11 @@ enum Heard: Sendable {
 }
 
 struct Refused: Error, LocalizedError {
+    /// As apksim said it.
     var why: String
-    var errorDescription: String? { CoreWords.said(why) }
+    /// The reason, when it is one of those with a name.
+    var code: String?
+    var errorDescription: String? { code.flatMap { Fault(code: $0, why: why)?.explanation } ?? CoreWords.said(why) }
 }
 
 /// Runs `apksim instance ... --json`. Instances are apksim's own processes in their own session, so they go on when this
@@ -57,6 +62,8 @@ struct Refused: Error, LocalizedError {
     }
 
     func set(_ id: String, _ labels: Labels) async throws -> Row { try await answer(["set", id] + labels.arguments) }
+
+    func setAPK(_ id: String, _ apk: String) async throws -> Row { try await answer(["set", id, "--apk", apk]) }
 
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         // A window opens above the others and leaves the keyboard where it is: they come one by one, for seconds.
@@ -98,7 +105,7 @@ struct Refused: Error, LocalizedError {
         // start, stop and delete answer for each instance even when some were refused, so the answer goes before the status.
         if let value = try? JSONDecoder().decode(T.self, from: output.out) { return value }
         if let named = try? JSONDecoder().decode(NamedRefusal.self, from: output.out) {
-            throw Refused(why: Fault(code: named.code, why: named.error)?.explanation ?? named.error)
+            throw Refused(why: named.error, code: named.code)
         }
         let lines = output.error.split(separator: "\n").map(String.init)
         throw Refused(why: (lines.last ?? "apksim không trả lời").replacing(#/^apksim instance \w+: /#, with: ""))

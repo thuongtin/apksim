@@ -5,6 +5,8 @@ public struct Notice: Hashable, Identifiable, Sendable {
         /// Takes back the change it tells of.
         case undo
         case log(String)
+        /// Asks for an instance's APK.
+        case apk(String)
         case failed
     }
 

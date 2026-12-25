@@ -211,6 +211,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `osascript` and GitHub; with an APK also switches before and after running sessions and their saves, with `--page` the
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
+  `kept_apks.py` (used by `instance.py`: the copies of APKs that instances run from, one for each content, and when one may
+  be deleted; its docstring says how it is locked. `instance-check.py` has creates and deletes at the same moment, a full disk,
+  a copying cut short, a lost file and an instance from before there were copies),
   `android-emulator-check.py` (CI quick check: its instances of kind `emulator`, with stand-ins for the SDK's emulator and
   adb: ports, whose process it is, the limit of two, stop, delete, backup),
   `apk_info.py` (used by `instance.py`: package, label and icon of an APK or a set of splits, read from the manifest and

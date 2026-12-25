@@ -84,7 +84,7 @@ public enum SampleData {
             name: new.name, app: Row.App(package: package, apk: new.apk), device: new.device,
             identity: new.kind == nil ? identity : Identity(serial: nil, androidID: nil), slot: id,
             category: new.category, tags: new.tags, note: "", created: now.timeIntervalSince1970, log: "", data: "", adb: new.adb ?? true,
-            kind: new.kind))
+            kept: true, kind: new.kind))
     }
 
     /// Sixteen of them can be emulators of the adb server at once.

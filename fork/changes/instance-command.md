@@ -1,6 +1,6 @@
 # apksim instance: saved instances with an identity and data of their own
 
-- PR: #5
+- PR: #5, and `instance-kept-apks.md` for the copies of the APKs
 - Why: many instances of one app, each the same phone every time it is opened, need an id, an identity and data that
   belong to it. The instance manager runs on this command.
 - Behavior to keep:

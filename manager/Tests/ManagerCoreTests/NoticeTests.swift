@@ -71,6 +71,16 @@ import Testing
         #expect(seen.see(all(.starting, .running)) && seen.notice(in: all(.starting, .running)) == nil)
     }
 
+    @Test func oneThatLostItsAPKAsksForIt() throws {
+        let seen = Watch()
+        _ = seen.see(all(.stopped))
+        var now = all(.failed)
+        (now[0].kept, now[0].fault) = (false, Fault(code: "no-apk", why: "1: its APK is gone: /a.apk"))
+        #expect(seen.see(now))
+        let notice = try #require(seen.notice(in: now))
+        #expect(notice.title == "Máy 1 cần chọn lại APK" && notice.detail == now[0].fault?.title && notice.action == .apk("1"))
+    }
+
     @Test func oneTakenOutOfTheQueueIsNotNews() {
         let seen = Watch()
         _ = seen.see(all(.failed))

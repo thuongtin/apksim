@@ -7,6 +7,7 @@ checked with the real one.
   android-emulator-check.py
 """
 import concurrent.futures
+import fcntl
 import importlib.util
 import json
 import os
@@ -433,7 +434,11 @@ def stand_in(tmp, sdk, strangers):
     (sdk.devices / "no-room").unlink()
     held = home / b / "avd" / f"apksim_{b}.avd/userdata-qemu.img.qcow2"
     before, was = held_in(held), len(sdk.said())
-    os.utime(apk, (1, 1))  # another build of it, over the app that is in there
+    with zipfile.ZipFile(tmp / "newer.apk", "w") as z:
+        z.writestr("AndroidManifest.xml", base.manifest("p.app"))
+        z.writestr("version", "2")
+    r = t.run("set", b, "--apk", str(tmp / "newer.apk"))  # another build of it, over the app that is in there
+    check("the instance gets another build of its app", r.returncode == 0 and Path(t.row(b)["app"]["apk"]).name == "newer.apk", r.stderr)
     signed = "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package p.app signatures do not match"
     (sdk.devices / "no-install").write_text(signed)
     told("start", b)
@@ -463,6 +468,70 @@ def stand_in(tmp, sdk, strangers):
     (sdk.devices / "closed-now").unlink()
     opened(b)
     check("the next start installs it", json.loads(held_in(held)) == {"p.app": 1}, held_in(held))
+
+    # One from before apksim kept copies: the same APK from its new place is no other build.
+    told("stop", b)
+    base.as_before(home, b, str(tmp / "before.apk"))
+    note = home / b / "avd/installed"
+    note.write_text(ae.fingerprint(str(tmp / "before.apk")))
+    was = len(sdk.said())
+    opened(b)
+    check("an instance from before gets a copy, and nothing is installed for that", t.row(b)["kept"] is True
+          and note.read_text() == ae.fingerprint(t.row(b)["app"]["apk"])
+          and not [w for w in sdk.said()[was:] if any(x.startswith("install") for x in w)], sdk.said()[was:])
+
+    # While its APK is copied it is as closed as before, and a start that copies is opening.
+    told("stop", b)
+    versions = iter(range(30, 40))
+
+    def build():
+        path = tmp / f"slow{(v := next(versions))}.apk"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("AndroidManifest.xml", base.manifest("p.app"))
+            z.writestr("version", str(v))
+        return str(path)
+
+    slow = base.Slow(t, tmp, env, "set", b, "--apk", build())
+    check("set --apk: closed while it copies", t.state(b) == "stopped" and t.row(b)["stage"] is None, t.row(b))
+    refused("a start waits for the copying", ("start", b), "its APK is being copied", code="copying")
+    refused("so does a backup", ("backup", b), "its APK is being copied", code="copying")
+    refused("and a delete", ("delete", b, "--yes"), "its APK is being copied", code="copying")
+    began = time.monotonic()
+    check("a stop has nothing to do", told("stop", b)["ok"] is True and time.monotonic() < began + 5, t.row(b))
+    check("then it has the other APK", slow.go()[0] == 0 and t.state(b) == "stopped", t.row(b))
+    slow = base.Slow(t, tmp, env, "set", b, "--apk", build())
+    slow.kill()
+    check("kill -9 of the copying: closed", t.state(b) == "stopped", t.row(b))
+    base.as_before(home, b, build())
+    (home / b / "exit").write_text("0")
+    (home / b / "stopping").write_text("inf")
+    slow = base.Slow(t, tmp, env, "start", b)
+    check("a start that copies is opening, and says what it does", (t.state(b), t.row(b)["stage"]) == ("opening", "copying"), t.row(b))
+    check("and not when the last launch had its first frame", t.row(b)["firstFrameMs"] is None, t.row(b))
+    stop = subprocess.Popen([*t.cmd, "stop", b, "--json"], env=env, stdout=subprocess.PIPE, text=True)
+    check("a stop meanwhile is seen", until(lambda: t.state(b) == "stopping", 10), t.row(b))
+    code, said = slow.go()
+    said += stop.communicate(timeout=90)[0]
+    check("and it does not open", code == 0 and stop.returncode == 0 and t.state(b) == "stopped" and t.row(b)["pid"] is None, said)
+
+    # The same when the copy is made and the start waits for that of another, which holds the lock on all of them.
+    base.as_before(home, b, build())
+    slow, every = base.Slow(t, tmp, env, "start", b), os.open(home, os.O_RDONLY)
+    try:
+        fcntl.flock(every, fcntl.LOCK_EX)
+        slow.may_go.write_text("")
+        check("its copy is made", until(lambda: t.row(b)["kept"], 10), t.row(b))
+        time.sleep(0.5)
+        check("a start that has copied and waits for its turn is opening still", t.state(b) == "opening", t.row(b))
+        stop = subprocess.Popen([*t.cmd, "stop", b, "--json"], env=env, stdout=subprocess.PIPE, text=True)
+        check("a stop is seen then too", until(lambda: t.state(b) == "stopping", 10), t.row(b))
+    finally:
+        os.close(every)
+    code, said = slow.go()
+    said += stop.communicate(timeout=90)[0]
+    check("and it does not open either", code == 0 and stop.returncode == 0 and t.state(b) == "stopped"
+          and (t.row(b)["pid"], t.row(b)["stage"]) == (None, None), said)
+    opened(b)
 
     # Two at the same moment, when there is room for one. Each waits before and after it counts the open ones: without
     # the lock over both, each would count the other, and neither would open.

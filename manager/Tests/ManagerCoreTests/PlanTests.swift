@@ -239,6 +239,8 @@ import Testing
         #expect(codes.subtracting(["no-backup"]).allSatisfy { Fault(code: $0, why: "") != nil })  // there Restore is off
         let stages = Set(script.matches(of: /"stage"\)\.write_text\("(\w+)"\)/).map { String($0.1) })
         #expect(stages.count == 7 && stages.allSatisfy { Stage(rawValue: $0) != nil })
+        let core = try String(contentsOf: root.appending(path: "scripts/instance.py"), encoding: .utf8)
+        #expect(core.contains("\"stage\").write_text(\"\(Stage.copying)\")"))
     }
 }
 

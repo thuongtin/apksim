@@ -5,7 +5,7 @@ import SwiftUI
 /// What can be done to the selected instances: one list for the details, the context menu, the menu bar and the palette.
 /// Showing the window comes before stopping, so that Command-K and Return on one open instance does not stop it.
 enum BatchAction: String, CaseIterable, Identifiable {
-    case start, startHidden, window, stop, log, serial, category, tag, snapshot, restore, delete
+    case start, startHidden, window, stop, log, serial, category, tag, apk, snapshot, restore, delete
 
     var id: String { rawValue }
     var startsGroup: Bool { [.serial, .category, .snapshot, .delete].contains(self) }
@@ -20,14 +20,16 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .serial: "Chép serial adb"
         case .category: "Đổi category"
         case .tag: "Thêm tag"
+        case .apk: "Đổi file APK"
         case .snapshot: "Sao lưu máy ảo Android"
         case .restore: "Khôi phục máy ảo Android"
         case .delete: "Xóa instance"
         }
     }
 
-    /// What it is called for these: one that did not open is opened again.
+    /// What it is called for these: one that did not open is opened again, and one that lost its APK gets it again.
     func title(for list: [Instance]) -> String {
+        if self == .apk, list.count == 1, list[0].fault?.needsAPK == true { return "Chọn lại APK" }
         guard self == .start else { return title }
         let opening = list.filter(\.canOpen)
         return !opening.isEmpty && opening.allSatisfy { $0.state == .failed } ? "Mở lại" : title
@@ -43,6 +45,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .serial: "doc.on.doc"
         case .category: "folder"
         case .tag: "tag"
+        case .apk: "shippingbox"
         case .snapshot: "externaldrive.badge.plus"
         case .restore: "clock.arrow.circlepath"
         case .delete: "trash"
@@ -58,7 +61,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: "l"
         case .tag: "t"
         case .delete: "\u{8}"
-        case .startHidden, .log, .serial, .snapshot, .restore: nil
+        case .startHidden, .log, .serial, .apk, .snapshot, .restore: nil
         }
     }
 
@@ -85,6 +88,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .log: list.count == 1 ? list : []
         case .serial: list.filter { $0.adbSerial != nil }
         case .category, .tag: list.filter { !$0.broken }
+        case .apk: list.count == 1 ? list.filter(\.canChangeAPK) : []
         case .snapshot: list.filter(\.canBackUp)
         case .restore: list.count == 1 ? list.filter(\.canRestore) : []
         case .delete: list.filter(\.canDelete)
@@ -97,7 +101,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
     func note(for list: [Instance]) -> String {
         let count = takes(list).count
         if list.isEmpty { return "Chưa chọn instance" }
-        if count == 0 { return list.count > 1 && [.window, .log, .restore].contains(self) ? "Chỉ cho một instance" : "Không áp dụng lúc này" }
+        if count == 0 { return list.count > 1 && [.window, .log, .apk, .restore].contains(self) ? "Chỉ cho một instance" : "Không áp dụng lúc này" }
         return [count < list.count ? "\(count) trên \(list.count)" : "", self == .startHidden ? "không hiện cửa sổ" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -107,7 +111,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         switch i.state {
         case .running: [.window, .stop]
         case .queued, .starting, .stopping: [.stop, .log]
-        case .failed: [.start, .log]
+        case .failed: i.fault?.needsAPK == true && i.canChangeAPK ? [.apk, .log] : [.start, .log]
         case .stopped: [.start, .startHidden]
         }
     }
@@ -126,6 +130,7 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .serial: store.copySerials(ids)
         case .category: interface.assigning = .init(key: .category, ids: taken)
         case .tag: interface.assigning = .init(key: .tag, ids: taken)
+        case .apk: ids.first.map { interface.chooseAPK($0, store) }
         case .snapshot: interface.backUp(ids, store)
         case .restore: ids.first.map { interface.restore($0, store) }
         case .delete: interface.deleting = .delete(ids, in: store.library.instances)

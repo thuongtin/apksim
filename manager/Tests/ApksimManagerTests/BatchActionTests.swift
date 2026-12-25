@@ -38,6 +38,17 @@ import Testing
         }
     }
 
+    @Test func aClosedOneGetsAnotherAPK() throws {
+        var closed = try instance("a", "stopped"), open = try instance("c", "running")
+        #expect(!BatchAction.apk.applies(to: [closed]))  // an apksim that keeps no copies has no command for it
+        (closed.kept, open.kept) = (true, true)
+        #expect(BatchAction.apk.applies(to: [closed]) && !BatchAction.apk.applies(to: [open]))
+        #expect(!BatchAction.apk.applies(to: [closed, closed]) && BatchAction.apk.note(for: [closed, open]) == "Chỉ cho một instance")
+        #expect(BatchAction.apk.title(for: [closed]) == "Đổi file APK")
+        (closed.state, closed.fault) = (.failed, Fault(code: "no-apk", why: "x"))
+        #expect(BatchAction.first(for: closed) == [.apk, .log] && BatchAction.apk.title(for: [closed]) == "Chọn lại APK")
+    }
+
     /// The palette opens on the first of these, and Return does it.
     @Test func theFirstForAnOpenOneIsItsWindow() throws {
         let open = try instance("c", "running")

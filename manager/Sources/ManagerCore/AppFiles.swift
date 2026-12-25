@@ -99,6 +99,23 @@ public struct AppFiles: Hashable, Sendable {
         return first
     }
 
+    /// Whether two files are the same byte for byte, or two folders have the same APKs. Slow: it reads all of both.
+    public static func same(_ one: String, _ other: String) -> Bool {
+        let files = FileManager.default
+        func apks(_ folder: String) -> [String]? {
+            var isFolder: ObjCBool = false
+            guard files.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else { return nil }
+            return ((try? files.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.lowercased().hasSuffix(".apk") }.sorted()
+        }
+        // `contentsEqual` compares links by where they lead.
+        func equal(_ one: String, _ other: String) -> Bool {
+            files.contentsEqual(atPath: URL(filePath: one).resolvingSymlinksInPath().path,
+                                andPath: URL(filePath: other).resolvingSymlinksInPath().path)
+        }
+        guard let parts = apks(one) else { return apks(other) == nil && equal(one, other) }
+        return parts == apks(other) && parts.allSatisfy { equal("\(one)/\($0)", "\(other)/\($0)") }
+    }
+
     /// Whether each of them is an app without the others. A part by itself is read as an APK like any other, and only in a
     /// folder of its own does apksim say that its base is missing.
     @MainActor private static func areWhole(_ builds: [[String]], _ inspect: ([String]) async throws -> [AppFile]) async throws -> Bool {

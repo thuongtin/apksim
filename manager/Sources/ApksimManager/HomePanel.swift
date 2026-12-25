@@ -100,7 +100,7 @@ private struct BrokenCard: View {
             .buttonStyle(.plain)
             .help("Chọn \(instance.name)")
             HStack(spacing: 8) {
-                ForEach([BatchAction.start, .log]) {
+                ForEach(BatchAction.first(for: instance)) {
                     ActionButton(action: $0, list: [instance], isMain: false, store: store, interface: interface)
                 }
             }

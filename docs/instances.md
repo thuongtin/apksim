@@ -15,11 +15,13 @@ apksim instance delete i3f09c1d2ab --yes # the instance and the app's data, for 
 
 The app is an APK, or one delivered as [splits](internals/translator-and-caches.md#split-apks): an `.xapk`, `.apks` or
 `.apkm` file or a folder of APKs. Without `--name` an instance gets the app's own label and the end of its id.
+The instance keeps [a copy of the APK](#the-apk), so the file can then be moved or deleted.
 
 An app that will not run in apksim can have [an Android emulator](#android-emulator-instances) instead (`--emulator`).
 
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
-name, category, tags (`--no-tags` clears them), note and [adb](#adb-and-the-android-cli) (`--adb on|off`). `start`, `stop` and `delete` take several ids. Every command
+name, category, tags (`--no-tags` clears them), note, [adb](#adb-and-the-android-cli) (`--adb on|off`) and
+[the APK](#the-apk) (`--apk APK`). `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
 ## The device
@@ -121,8 +123,8 @@ changed.
 **When Android refuses the APK**, it stays on without opening the app, and `list` says why: the app in the emulator is signed with
 another key or is a newer version, or the APK is marked `testOnly`. Nothing is uninstalled and no data is deleted for you.
 To go on with the APK, uninstall the app in the emulator, which deletes its data, then `stop` and `start` the instance. For
-a `testOnly` APK, put one from Build APK or Gradle's `assemble` in its place instead of Android Studio's Run, then `stop`
-and `start` as well.
+a `testOnly` APK, which Android Studio's Run makes, `stop` the instance, give it one from Build APK or Gradle's `assemble`
+with `set ID --apk APK`, and `start` it.
 
 **Its serial** is `emulator-5680` or a lower even number, kept from one start to the next while nobody else has it. Those
 ports are above the sixteen that adb looks at by itself, so other emulators and ordinary instances keep theirs. adb
@@ -164,20 +166,62 @@ seconds with the usual 60. With a `--wait` of 20 or less it never does: `stop` t
 the emulator at once, without turning Android off.
 
 **Not solved.** On the emulator, some videos in one large app were green; why is not known. Not tried: a proxy, and an
-app that Google Play in the emulator updates (the instance goes on with the APK it was made from).
+app that Google Play in the emulator updates (the instance goes on with its own copy of the APK).
+
+## The APK
+`create` copies the APK into the state folder, and the instance runs from that copy: the file it was made from can be moved
+or deleted. On APFS the copy is a clone, which takes no space until the original changes; from another disk it is an
+ordinary copy. A set of splits is copied as it is, neither merged nor signed again; of a folder, the APKs in it are, and
+none if one of them is a link to a file that is not there.
+Instances with the same APK share one copy, whatever the file was called or wherever it was, and the copy goes with the
+last instance that uses it.
+
+**A newer build** of the app is given to an instance with
+
+```bash
+apksim instance set i3f09c1d2ab --apk app-2.apk
+```
+
+while it is closed. The app's data stays, as when an app is updated on a phone, and the instance's Android emulator, if it is one,
+installs the APK at its next start. The APK of another app (another package) is refused. A build written over the
+original file does not change the instance: say `set --apk` again, or run `apksim app.apk` while you develop.
+
+**An instance from an older apksim** names the original file and has no copy (`kept` is `false` in `list --json`). It gets
+one at its next `start`, or from `set ID --apk` with that same file, and is not installed or read as a new app for it. When the copy cannot be made,
+for lack of room say, `start` prints why and opens the instance from the original, as before. When the original is gone,
+`start` refuses (`its APK is gone`) and deletes nothing: `set ID --apk APK` with the app's file from wherever you have it
+opens the instance again, with its data.
+
+**While the copy is made**, which takes a while only from another disk, `set --apk` leaves the instance closed: `stop` answers at
+once, and `start`, `delete`, `backup` and `restore` refuse (`its APK is being copied`). A `start` that has to copy first is
+`opening` from the beginning, and a `stop` meanwhile keeps the app from being opened, unless the copying
+takes longer than `stop` waits: it says then that the instance is still open, and the app opens. When the process that copies is
+killed, the instance is closed as before, and can be opened.
+
+**When something goes wrong**, no half copy is used. `create` refuses when the disk is full (`cannot keep a copy of the APK`)
+and leaves neither an instance nor a copy; `set --apk` leaves the instance with the APK it had. What a cut-off copying left is
+removed by the next `create`, `set --apk` or `delete`. A copy is deleted only when no `instance.json` names it, with a lock that
+`create` holds until it has saved its own; while some `instance.json` cannot be read, none is deleted.
+
+**A [backup](#android-emulator-instances)** of an Android emulator has the app installed in it and needs no APK. After a
+restore, the next start installs the instance's present APK when it is not the one in the backup.
 
 ## What is kept
 `instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which
 only you can read:
 
-- `instance.json`: `id`, `name`, `app` (`package` and the `apk`'s path), `device`, `identity`, `slot`, `proxy`,
+- `instance.json`: `id`, `name`, `app` (`package` and the path of the `apk`'s copy), `device`, `identity`, `slot`, `proxy`,
   `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind` lists
   such an instance as `broken` and does nothing with it.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
-  ([exit statuses](exit-statuses.md)).
+  ([exit statuses](exit-statuses.md)). `run.lock` and `copy.lock`: held by the process that opens it or copies its APK;
+  the kernel lets go of them when that process ends, however it ends.
 - `avd`, `backup` and `port`, for an [Android emulator](#android-emulator-instances) only: its virtual device, the copy of
   it, and the port it asks for.
+
+`instances/.apks/` has the [copies of the APKs](#the-apk): `CONTENT/NAME`, where `CONTENT` is the SHA-256 of what is in the
+APK and `NAME` what its file was called.
 
 **Identity.** The serial number and `ANDROID_ID` are drawn at random when the instance is created and are never
 changed; `create` does not accept them. `--locale` and `--timezone` are given as well when they were set.
@@ -185,9 +229,7 @@ changed; `create` does not accept them. `--locale` and `--timezone` are given as
 **Data.** The app's data is in the [data slot](internals/storage-and-device.md) named after the id
 (`cache/data/PACKAGE/ID`). The launch takes that slot or ends (`--data-slot`), so it never runs on another instance's data.
 
-**The APK** is not copied: a launch uses the file at the path as it is then. A newer build is
-fine; a file that became another app (another package) is refused. A set of splits is given to the launch as it is, neither
-merged nor signed again; its package, label and icon are the base APK's.
+**The APK** is the instance's own [copy](#the-apk). The package, label and icon of a set of splits are the base APK's.
 
 On a Mac an app cannot write `instances/`: a launch's sandbox refuses it (there is none on Linux, or with
 `--no-sandbox`). An app that a website opened (`apksim beam`) cannot read it either.
@@ -233,8 +275,9 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `opened`, `created` | seconds since 1970 |
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
+| `kept` | whether it runs from [its own copy of the APK](#the-apk); `false` for one from an older apksim until it gets one |
 | `kind` | `emulator`, only for an Android emulator, whose row also has the next four. Its `port` is null |
-| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
+| `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
 | `refusal` | why Android did not install the APK, while `stage` is `refused`, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
 | `backup` | when it was backed up, or null |
@@ -243,9 +286,10 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 "error"}]`, in the order given. `icon` is `{"type", "data"}` (a media type such as `image/png` or `image/svg+xml`, and
 base64) or null; an APK that cannot be read has only `apk` and `error`, and the status is then 1.
 
-`start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A refusal of an Android emulator that a
-program may want to explain in its own words has a `code` too: `no-sdk`, `no-image`, `limit` (two are open), `no-port`,
-`no-backup`, `open`. `create --json` then prints `{"error", "code"}`. In a description, `"kind": "emulator"` is
+`start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A refusal that a program may want to
+explain in its own words has a `code` too: `no-apk` (the file is gone), `other-app` (the APK is of another package),
+`no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`), and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
+and `no-backup`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is
 `--emulator`.
 
 `events` prints one JSON object a line until its reader goes away: first `snapshot` (`instances`, all of them), then

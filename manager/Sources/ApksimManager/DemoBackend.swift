@@ -75,9 +75,21 @@ import ManagerCore
         return row
     }
 
+    func setAPK(_ id: String, _ apk: String) async throws -> Row {
+        try await Task.sleep(for: .milliseconds(500))
+        guard let app = rows[id]?.details?.app else { throw Refused(why: "no instance \(id)") }
+        guard package(apk) == app.package else { throw Refused(why: "\(id): that APK is another app: \(package(apk)), not \(app.package)", code: "other-app") }
+        rows[id]!.details!.app.apk = apk
+        return rows[id]!
+    }
+
+    /// One from a file in a folder named `lost` has none, as when an apksim from before it kept copies made it.
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         ids.map { id in
             guard let row = rows[id], row.details?.blocked == nil else { return Outcome(id: id, ok: false, error: "proxy") }
+            if let apk = row.details?.app.apk, apk.contains("/lost/") {
+                return Outcome(id: id, ok: false, error: "\(id): its APK is gone: \(apk)", code: "no-apk")
+            }
             rows[id]!.state = "opening"
             later(.random(in: 0.9...2.2)) { [self] in
                 guard rows[id]?.state == "opening" else { return }

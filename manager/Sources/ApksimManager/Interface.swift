@@ -129,6 +129,13 @@ final class Interface {
         if !question.going.isEmpty { restoring = question }
     }
 
+    /// Another APK for one instance. All that is picked is one app: a file, or its parts.
+    func chooseAPK(_ id: String, _ store: Store) {
+        guard let name = store.byID[id]?.name else { return }
+        let files = AppFiles(Self.chooseApps("Chọn file APK cho \(name). Dữ liệu app được giữ nguyên."))
+        if files.count > 0 { store.changeAPK(id, files) }
+    }
+
     func newCategory(_ store: Store) {
         showsSidebar = true
         closed.remove(Section.categories.rawValue)
@@ -150,9 +157,9 @@ final class Interface {
     }
 
     /// The APKs, sets of splits and folders of APKs somebody picks.
-    static func chooseApps() -> [URL] {
+    static func chooseApps(_ message: String = "Chọn file APK, XAPK, APKS, APKM, hoặc thư mục chứa bộ APK chia nhỏ") -> [URL] {
         let panel = NSOpenPanel()
-        panel.message = "Chọn file APK, XAPK, APKS, APKM, hoặc thư mục chứa bộ APK chia nhỏ"
+        panel.message = message
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = AppFiles.extensions.compactMap { UTType(filenameExtension: $0) }

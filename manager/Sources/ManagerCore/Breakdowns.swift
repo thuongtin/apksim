@@ -34,6 +34,9 @@ public struct Breakdowns: Sendable {
         let list = all.filter { broken[$0.id] != nil }
         guard let first = list.first else { return nil }
         if list.count == 1 {
+            if first.fault?.needsAPK == true, first.canChangeAPK {
+                return ("\(first.name) cần chọn lại APK", first.fault?.title, .apk(first.id))
+            }
             let opened = broken[first.id] == .running
             return (opened ? "\(first.name) đã dừng" : "Không mở được \(first.name)", first.fault?.title, .log(first.id))
         }

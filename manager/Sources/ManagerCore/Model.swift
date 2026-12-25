@@ -178,6 +178,8 @@ public struct Fault: Hashable, Sendable {
     /// What apksim itself said.
     public var detail: String?
     public var exitCode: Int?
+    /// It opens again once somebody chooses its APK.
+    public private(set) var needsAPK = false
 
     /// The statuses are apksim's (docs/exit-statuses.md).
     public init(exitCode: Int?, reason: String?) {
@@ -222,14 +224,14 @@ public struct Fault: Hashable, Sendable {
         } else if said.contains("INSTALL_FAILED_VERSION_DOWNGRADE") {
             "App đang có trong máy ảo là bản mới hơn. \(again)"
         } else if said.contains("INSTALL_FAILED_TEST_ONLY") {
-            "APK này là bản chỉ để thử (testOnly). Hãy thay bằng APK tạo bằng Build APK, rồi dừng và mở lại máy này."
+            "APK này là bản chỉ để thử (testOnly). Dừng máy này, đổi sang file APK tạo bằng Build APK rồi mở lại."
         } else {
             "Máy ảo vẫn mở, app chưa được cài."
         }
         return Fault(title: "Android không cài app", explanation: explanation, detail: why)
     }
 
-    /// The refusals apksim gives a name (`Unusable` in scripts/android_emulator.py); nil for one unknown here.
+    /// The refusals apksim gives a name (docs/instances.md); nil for one that has no words of its own here.
     public init?(code: String, why: String) {
         let studio = "Mở Android Studio, vào Settings > Languages & Frameworks > Android SDK"
         switch code {
@@ -249,6 +251,13 @@ public struct Fault: Hashable, Sendable {
             self.init(title: "Hết cổng cho máy ảo Android",
                       explanation: "Các cổng dành cho máy ảo đang được chương trình khác dùng. Tắt bớt máy ảo khác rồi thử lại.",
                       detail: why)
+        case "no-apk":
+            self.init(title: "Không tìm thấy file APK", explanation: "Dữ liệu app còn nguyên. Chọn lại file APK để mở tiếp.", detail: why)
+            needsAPK = true
+        case "other-app":
+            self.init(title: "File APK là của app khác", explanation: "Dữ liệu app còn nguyên. Chọn lại file APK của app này để mở tiếp.",
+                      detail: why)
+            needsAPK = true
         default: return nil
         }
     }
@@ -285,10 +294,11 @@ public struct Identity: Hashable, Codable, Sendable {
 
 /// What an Android emulator is doing when its app is not open yet, or while its device is copied.
 public enum Stage: String, Sendable {
-    case booting, installing, starting, refused, unopened, backup, restore
+    case copying, booting, installing, starting, refused, unopened, backup, restore
 
     public var title: String {
         switch self {
+        case .copying: "Đang chép APK"
         case .booting: "Đang khởi động Android"
         case .installing: "Đang cài app"
         case .starting: "Đang mở app"
@@ -331,6 +341,8 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var adb: Bool?
     /// The adb device it is now, `emulator-5584`, or `localhost:PORT` when no emulator place was free.
     public var adbSerial: String?
+    /// Whether apksim keeps a copy of its APK, so the file it was made from may go. nil from an apksim that keeps none.
+    public var kept: Bool?
     /// It is a whole Android in Google's emulator, not an app in apksim's own process.
     public var isEmulator = false
     public var stage: Stage?
@@ -378,6 +390,8 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var canOpen: Bool { !broken && !blocked && !state.isOpen && !isCopying }
     public var canStop: Bool { !broken && state.isOpen && state != .stopping }
     public var canDelete: Bool { !broken && !state.isOpen && !isCopying }
+    /// It gets another file of the same app, or its lost one again. Its data stays.
+    public var canChangeAPK: Bool { kept != nil && canDelete }
     /// Its whole device is copied, so it has to be closed.
     public var canBackUp: Bool { isEmulator && canDelete }
     public var canRestore: Bool { canBackUp && backup != nil }

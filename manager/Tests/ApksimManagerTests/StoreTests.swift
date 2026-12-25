@@ -7,7 +7,11 @@ import Testing
 @MainActor @Suite struct StoreTests {
     private let ids = ["i00000011aa", "i00000022bb", "i00000033cc"]
 
-    private func store(_ backend: Refusing) -> Store { Store(backend, NoSettings()) }
+    /// On a Mac with memory to spare, whichever this one is: CI's has too little for an Android emulator, and there each
+    /// launch would wait in the queue.
+    private func store(_ backend: Refusing, freeMB: @escaping () -> Int = { 90_000 }) -> Store {
+        Store(backend, NoSettings(), freeMB: freeMB)
+    }
 
     private func said(_ store: Store) -> [String] { store.notices.all.shown.map(\.title) }
 
@@ -223,5 +227,174 @@ import Testing
         let backend = try Refusing([])
         backend.broken = "instance 2 of 9: its data is in use: stop it first"
         #expect(Refused(why: backend.broken!).localizedDescription == "Instance thứ 2 trong 9: Dữ liệu đang được dùng, hãy dừng nó trước")
+    }
+
+    // MARK: The APKs apksim keeps
+
+    /// Closed instances from before there were copies.
+    private func early(_ ids: [String]) throws -> Refusing {
+        let backend = try Refusing(ids)
+        for id in ids { backend.rows[id]!.details!.kept = false }
+        return backend
+    }
+
+    @Test func instancesFromBeforeGetCopiesOnce() async throws {
+        let backend = try early(ids)
+        backend.refusals[ids[0]] = "\(ids[0]): its APK is gone: /a.apk"
+        backend.codes[ids[0]] = "no-apk"
+        backend.refusals[ids[1]] = "cannot keep a copy of the APK: No space left on device"
+        backend.codes[ids[1]] = "no-space"
+        let store = store(backend)
+        try await wait { store.byID[ids[2]]?.kept == true }
+        #expect(backend.log == ids.map { "apk \($0) /a.apk" })
+        #expect(store.byID[ids[2]]?.apk == "/kept/a.apk")
+        // The one that lost its file says so and is among those that need somebody. One without room opens as before.
+        #expect(store.byID[ids[0]]?.state == .failed && store.byID[ids[0]]?.fault?.needsAPK == true)
+        #expect(store.byID[ids[1]]?.state == .stopped && store.failures.isEmpty)
+        backend.hear(.event(.tick))
+        #expect(backend.log.count == 3)
+    }
+
+    @Test func anInstanceWaitsForItsCopy() async throws {
+        for (command, run) in [("start", { $0.start([$1]) }), ("delete", { $0.delete([$1]) })] as [(String, (Store, String) -> Void)] {
+            let backend = try early([ids[0]])
+            backend.heldAPKs = [ids[0]]
+            let store = store(backend)
+            try await wait { !backend.log.isEmpty }
+            run(store, ids[0])
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(backend.log == ["apk \(ids[0]) /a.apk"])
+            backend.heldAPKs = []
+            try await wait { backend.log.count == 2 }
+            #expect(backend.log.last == "\(command) \(ids[0])")
+        }
+    }
+
+    /// A backup that waits for one instance's copy is not refused because the next one's is being made.
+    @Test func noCopyIsMadeOfWhatIsBackedUp() async throws {
+        let backend = try early([ids[0], ids[1]])
+        (backend.heldAPKs, backend.isBackupHeld) = ([ids[0]], true)
+        let store = store(backend)
+        try await wait { !backend.log.isEmpty }
+        store.backUp([ids[0], ids[1]])
+        backend.heldAPKs = []
+        try await wait { backend.log.contains("backup \(ids[1])") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.log == ["apk \(ids[0]) /a.apk", "backup \(ids[0])", "backup \(ids[1])"])
+        backend.isBackupHeld = false
+        try await wait { store.byID[ids[1]]?.kept == true }
+        #expect(store.failures.isEmpty)
+    }
+
+    /// The copy that waited for a change of the APK must not put the earlier APK back.
+    @Test func anAPKChosenMeanwhileStays() async throws {
+        let backend = try early([ids[0], ids[1]])
+        backend.heldAPKs = [ids[0], ids[1]]
+        let store = store(backend)
+        try await wait { !backend.log.isEmpty }
+        let file = FileManager.default.temporaryDirectory.appending(path: "apksim-\(UUID()).apk")
+        try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        store.changeAPK(ids[1], AppFiles([file]))
+        try await wait { backend.log.count == 2 }
+        backend.heldAPKs = [ids[1]]
+        try await wait { store.byID[ids[0]]?.kept == true }
+        backend.heldAPKs = []
+        try await wait { said(store).contains("Đã đổi APK của Quay") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.log == ["apk \(ids[0]) /a.apk", "apk \(ids[1]) \(file.path)"])
+        #expect(store.byID[ids[1]]?.apk == Refusing.copy(file.path))
+    }
+
+    /// Whatever its row says meanwhile, or it would be copied for ever and the others never.
+    @Test func aCopyThatFailsIsNotTriedAgainAndTheOthersGetTheirs() async throws {
+        let backend = try early(ids)
+        backend.seemsOpen = true
+        backend.refusals[ids[0]] = "cannot keep a copy of the APK: No space left on device"
+        backend.codes[ids[0]] = "no-space"
+        let store = store(backend)
+        try await wait { backend.log.count >= 3 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(backend.log == ids.map { "apk \($0) /a.apk" })
+        #expect(store.byID[ids[1]]?.kept == true && store.byID[ids[2]]?.kept == true)
+        // Nor when it was opened and closed since: that start tried it.
+        var row = backend.rows[ids[0]]!
+        row.state = "running"
+        backend.hear(.event(.changed(row)))
+        backend.hear(.event(.changed(backend.rows[ids[0]]!)))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.log.count == 3)
+    }
+
+    @Test func oneThatWasOpenGetsItsCopyWhenItCloses() async throws {
+        let backend = try early([ids[0]])
+        backend.refusals[ids[0]] = "\(ids[0]) is open: stop it first"
+        backend.codes[ids[0]] = "open"
+        let store = store(backend)
+        try await wait { backend.log.count == 1 }
+        var row = backend.rows[ids[0]]!
+        row.state = "running"
+        backend.hear(.event(.changed(row)))
+        backend.refusals = [:]
+        backend.hear(.event(.changed(backend.rows[ids[0]]!)))
+        try await wait { store.byID[ids[0]]?.kept == true }
+        #expect(backend.log.count == 2)
+    }
+
+    @Test func aLaunchWaitsForMemory() async throws {
+        let backend = try Refusing([ids[0]])
+        backend.rows[ids[0]]!.details!.kept = true
+        var free = 1_000
+        let store = store(backend) { free }
+        store.start([ids[0]])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(store.byID[ids[0]]?.state == .queued && store.isShortOfMemory && backend.log.isEmpty)
+        free = 90_000
+        backend.hear(.event(.tick))
+        try await wait { backend.log == ["start \(ids[0])"] }
+        #expect(!store.isShortOfMemory)
+    }
+
+    @Test func anInstanceThatLostItsAPKGetsItAgain() async throws {
+        let backend = try Refusing([ids[0]])
+        backend.rows[ids[0]]!.details!.kept = true
+        backend.refusals[ids[0]] = "\(ids[0]): its APK is gone: /a.apk"
+        backend.codes[ids[0]] = "no-apk"
+        let store = store(backend)
+        store.start([ids[0]])
+        try await wait { store.byID[ids[0]]?.fault?.needsAPK == true }
+        let file = FileManager.default.temporaryDirectory.appending(path: "apksim-\(UUID()).apk")
+        try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        // The wrong one first: it is told, and the instance still needs one.
+        backend.refusals[ids[0]] = "\(ids[0]): that APK is another app: dev.a, not dev.b"
+        backend.codes[ids[0]] = "other-app"
+        store.changeAPK(ids[0], AppFiles([file]))
+        try await wait { !store.failures.isEmpty }
+        #expect(store.failures == [Failure(title: "Không đổi được APK của Quay", why: "File APK đã chọn là app khác: dev.a, không phải dev.b")])
+        #expect(store.byID[ids[0]]?.fault?.needsAPK == true && !store.notices.all.shown.contains { $0.kind == .busy })
+        backend.refusals = [:]
+        store.changeAPK(ids[0], AppFiles([file]))
+        try await wait { said(store).contains("Đã đổi APK của Quay") }
+        #expect(store.byID[ids[0]]?.state == .stopped && store.byID[ids[0]]?.fault == nil)
+        #expect(store.byID[ids[0]]?.apk == Refusing.copy(file.path))
+    }
+
+    /// Instances say only the copy, so the chosen file must not be listed as another app.
+    @Test func anAppIsListedOnceWithItsCopy() async throws {
+        let backend = try Refusing([]), settings = SomeSettings()
+        backend.keeps = true
+        let store = Store(backend, settings)
+        let file = FileManager.default.temporaryDirectory.appending(path: "apksim-\(UUID()).apk")
+        try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try await store.addApps(in: AppFiles([file])) == [file.path])
+        #expect(store.library.apps.map(\.apk) == [file.path])
+        _ = try await store.createInstances([NewInstance(apk: file.path, name: "a", device: "galaxy-s25", tags: [])])
+        #expect(store.library.apps.map(\.id) == ["dev.example.app"])
+        #expect(Store(backend, settings).library.apps.map(\.id) == ["dev.example.app"])  // the next time as well
+        // The copy that this backend tells of is not there, so the file counts as another build.
+        #expect(try await store.addApps(in: AppFiles([file])) == [file.path])
+        #expect(store.library.apps.count == 2)
     }
 }

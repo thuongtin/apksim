@@ -53,8 +53,8 @@ REFUSALS = {
                                           "deletes its data, then stop and start the instance",
     "INSTALL_FAILED_VERSION_DOWNGRADE": "the app in the emulator is a newer version. Uninstall it there, which deletes its "
                                         "data, then stop and start the instance",
-    "INSTALL_FAILED_TEST_ONLY": "the APK is marked testOnly, as Android Studio's Run makes it. Put one from Build APK or "
-                                "Gradle's assemble in its place, then stop and start the instance",
+    "INSTALL_FAILED_TEST_ONLY": "the APK is marked testOnly, as Android Studio's Run makes it. Stop the "
+                                "instance, give it one from Build APK or Gradle's assemble with `set --apk`, and start it",
 }
 
 
@@ -297,7 +297,7 @@ def choose_port(d, others, running):
 
 def open_ones(others, locked):
     """The other instances of this state folder whose Android emulator is open."""
-    return sorted(o.name for o in others if emulator(o)[0] or locked(o) and stage(o) not in ("backup", "restore"))
+    return sorted(o.name for o in others if emulator(o)[0] or locked(o) and stage(o) not in ("backup", "restore", "copying"))
 
 
 def start(d, m, lock, others, locked, window):
@@ -444,6 +444,14 @@ def fingerprint(apk):
     files = [os.path.join(apk, n) for n in sorted(os.listdir(apk)) if n.lower().endswith(".apk")] if os.path.isdir(apk) else [apk]
     said = [(os.path.basename(f), os.stat(f).st_size, os.stat(f).st_mtime_ns) for f in files]
     return hashlib.sha256(json.dumps(said).encode()).hexdigest()
+
+
+def same_apk(d, old, new):
+    """The APK is in another place, or under another name, and is the same: what was installed from `old`, here and in the
+    backup, is not installed again for that."""
+    for note in (d / "avd" / "installed", d / "backup" / "avd" / "installed"):
+        if note.is_file() and not note.is_symlink() and note.read_text() == fingerprint(old):
+            note.write_text(fingerprint(new))
 
 
 def install(d, sdk, port, package, apk):

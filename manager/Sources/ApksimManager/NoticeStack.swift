@@ -75,6 +75,7 @@ private struct NoticeRow: View {
         switch notice.action {
         case .undo: Button("Hoàn tác") { store.takeBack(notice.id) }
         case .log(let id): Button("Xem log") { interface.showLog(id, store) }
+        case .apk(let id): Button("Chọn lại APK") { interface.chooseAPK(id, store) }
         case .failed: Button("Xem các lỗi") { store.show(.failed) }
         case nil: EmptyView()
         }
