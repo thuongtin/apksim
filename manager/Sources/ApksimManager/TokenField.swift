@@ -119,7 +119,7 @@ struct TokenField: View {
         }
         .font(.system(size: 13))
         .lineLimit(1)
-        .fixedSize()
+        .truncationMode(.middle)
         .padding(.horizontal, 8)
         .frame(height: 24)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
@@ -378,7 +378,7 @@ struct ChipLine: Layout {
     }
 }
 
-/// Left to right, wrapping; the last view takes what is left of its line.
+/// Left to right, wrapping; the last view takes what is left of its line, and none is wider than a line.
 struct FlowLayout: Layout {
     var spacing: CGFloat
 
@@ -388,6 +388,7 @@ struct FlowLayout: Layout {
             var size = view.sizeThatFits(.unspecified)
             let last = n == views.count - 1
             if last { size.width = 110 }
+            size.width = min(size.width, width)
             if x > 0 && x + size.width > width {
                 (x, y, line) = (0, y + line + spacing, 0)
             }

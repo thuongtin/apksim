@@ -69,8 +69,9 @@ struct BatchSheet: View {
         .onChange(of: spec.appIDs) {
             // What is typed instead of chosen is a file.
             let typed = spec.appIDs.filter { store.catalog.apps[$0] == nil }
-            guard !typed.isEmpty else { return }
             spec.appIDs.removeAll(where: typed.contains)
+            spec = store.listed(spec)
+            guard !typed.isEmpty else { return }
             read(typed.map { URL(filePath: ($0 as NSString).expandingTildeInPath) })
         }
         .onAppear {
@@ -78,8 +79,8 @@ struct BatchSheet: View {
             store.readBrokenAppsAgain()
             read(dropped)
         }
-        // An earlier job may make instances of a file that is chosen here.
-        .onChange(of: store.library.apps.map(\.id)) { spec.appIDs = store.listed(spec.appIDs) }
+        // An earlier job may make instances of a file that is chosen here, and any instance may go.
+        .onChange(of: store.library.apps.map { [$0.id, $0.apk] }) { spec = store.listed(spec) }
         .onChange(of: deviceText) {
             store.browser.search.text = deviceText
             if !deviceText.isEmpty { pane = .devices }
@@ -99,7 +100,8 @@ struct BatchSheet: View {
         Task {
             defer { reading -= files.count }
             do {
-                for id in try await store.addApps(in: files) where !spec.appIDs.contains(id) { spec.appIDs.append(id) }
+                let added = try await store.addApps(in: files)
+                spec = store.listed(spec, adding: added)
             } catch {
                 refusal = "Không đọc được các file: \(error.localizedDescription)"
             }

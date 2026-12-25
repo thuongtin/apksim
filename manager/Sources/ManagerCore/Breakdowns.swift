@@ -16,8 +16,9 @@ public struct Breakdowns: Sendable {
             now[i.id] = i
             if !i.didNotOpen {
                 broken[i.id] = nil
-            } else if let before = last[i.id], !before.didNotOpen, before.state != .stopping, before.state != .queued {
-                // One taken out of the queue is as broken as it was before.
+            } else if let before = last[i.id], !before.didNotOpen || i.state == .failed && before.state != .failed,
+                      before.state != .stopping, before.state != .queued {
+                // An Android without its app that ends by itself is news again. One taken out of the queue is as broken as before.
                 broken[i.id] = before.state
             }
         }

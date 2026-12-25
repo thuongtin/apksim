@@ -89,8 +89,12 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **The form follows the files it has** (`Store.listed`): a file stops being listed once an instance is made of it, as the app is
   there with its package then. The form had the file's path, so it lost an app that was dropped again while an earlier drop of
   it was still being added. Listing the file as well while the form is open was tried: two apps of one name then have their
-  ids behind it, and the path ran over the button beside the field. Not done: of two builds of one app that are both being
-  added and are dropped again, the form keeps the one made last, as an app is listed once with its newest APK.
+  ids behind it. The form remembers the APK that each app was chosen with (`BatchSpec.apks`), as the app's id says only
+  "its newest APK". So it goes back to the file when the instance made of it is gone, and when a newer instance has
+  another build: the file is then listed by its path again, beside the app. An app from the list has no file to go back to.
+  When its APK becomes another, the form keeps the app and a line under the list says so (`BatchSpec.replaced`). Not done:
+  when the last instance of an app from the list goes while the form is open, its chip stays with the package's name and
+  makes nothing.
 - **What changes an APK goes first**: apksim refuses to open, delete, back up or restore an instance that is busy, so these wait
   for `Store.apkWork`. "Đổi file APK" is for one closed instance, and is not offered with an apksim whose rows have no `kept`.
 - **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is
@@ -115,7 +119,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   it; an error stays until it is closed, and is never only there: the list, the details or a box says it too. VoiceOver
   is told of each. A notice that goes, however it does, lets the others go again (`isHeld`): no "left" comes from the pointer
   for one that is not there. With Reduce Motion they come and go without moving. Instances that break are told once, together
-  (`Breakdowns`), with "Xem log" for one: an Android emulator that is on without its app too, whose state is "running".
+  (`Breakdowns`), with "Xem log" for one: an Android emulator that is on without its app too, whose state is "running". When
+  that one then ends by itself, it is told again, as stopped.
 - **Undo** of a category or a tag is in its notice and in Edit > Undo, and gives each instance what it had (`LabelChange`),
   field by field and only where the field still has what was written, so what was edited since stays. The notice says how
   many went back, how many were left because of a newer change, and how many are deleted. When the same field of the same instance is changed again, the older

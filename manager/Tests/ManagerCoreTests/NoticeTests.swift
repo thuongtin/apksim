@@ -93,6 +93,27 @@ import Testing
         #expect(!Watch().see(refused))
     }
 
+    /// Then it ends by itself.
+    @Test(arguments: [Stage.unopened, .refused]) func anEmulatorWithoutItsAppThatEndsIsNewsAgain(stage: Stage) throws {
+        func android(_ state: RunState, _ stage: Stage? = nil) -> [Instance] {
+            var one = all(state)[0]
+            (one.isEmulator, one.stage) = (true, stage)
+            return [one]
+        }
+        for isRead in [true, false] {
+            let seen = Watch()
+            _ = seen.see(android(.starting, .installing))
+            #expect(seen.see(android(.running, stage)))
+            if isRead { seen.clear() }
+            #expect(seen.see(android(.failed)) && !seen.see(android(.failed)))
+            #expect(seen.notice(in: android(.failed))?.title == "Máy 1 đã dừng")
+        }
+        // Not when somebody closes it.
+        let seen = Watch()
+        _ = seen.see(android(.running, stage))
+        #expect(!seen.see(android(.stopping)) && !seen.see(android(.failed)))
+    }
+
     @Test func oneThatLostItsAPKAsksForIt() throws {
         let seen = Watch()
         _ = seen.see(all(.stopped))

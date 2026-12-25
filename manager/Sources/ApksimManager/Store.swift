@@ -275,41 +275,50 @@ final class Store {
         }
         let named = backend?.apps ?? [], names = Set(named.map(\.id))
         func described(_ app: AppInfo) -> AppInfo { files[app.apk].map { app.described(by: $0.0, icon: $0.icon) } ?? app }
-        let used = Set(found.values.map(\.apk))
+        let used = Set(found.values.map(\.apk) + named.map(\.apk))
         return apks.filter { !used.contains(copies[$0] ?? $0) }.map { described(AppInfo(file: $0)) } + named
             + found.values.filter { !names.contains($0.appID) }.map { described(AppInfo(package: $0.appID, apk: $0.apk)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// The same apps by the ids they have now: a chosen file is listed as its app once an instance is made of it.
-    func listed(_ ids: [String]) -> [String] {
-        var seen: Set<String> = []
-        return ids.map { id in
-            guard catalog.apps[id] == nil, apks.contains(id) else { return id }
-            return library.instances.first { !$0.broken && $0.apk == copies[id] ?? id }?.appID ?? id
-        }.filter { seen.insert($0).inserted }
+    /// The form with the APKs it was given, by the ids they have now: a file is listed as its app while the app's newest
+    /// instance has it, and else by its path. `files` are chosen too.
+    func listed(_ spec: BatchSpec, adding files: [String] = []) -> BatchSpec {
+        func build(_ apk: String) -> String { copies[apk] ?? apk }
+        var now = spec
+        (now.appIDs, now.apks, now.replaced) = ([], [:], [])
+        for (id, chosen) in spec.appIDs.map({ ($0, spec.apks[$0]) }) + files.map({ ($0, $0) }) {
+            let apk = chosen ?? catalog.apps[id]?.apk ?? id
+            let app = library.apps.first { $0.apk == apk } ?? library.apps.first { build($0.apk) == build(apk) }
+            let listed = app?.id ?? id
+            if !now.appIDs.contains(listed) {
+                now.appIDs.append(listed)
+                now.apks[listed] = apk
+            }
+            // One from the list, whose app has another APK by now.
+            if app == nil, catalog.apps[id] != nil { now.replaced.insert(id) }
+        }
+        return now
     }
 
     /// `copy` is the same app as `apk`, which somebody chose or an instance ran from.
     private func know(_ copy: String, copyOf apk: String) {
         guard copy != apk else { return }
         if let file = files[apk] { files[copy] = file }
-        if apks.contains(apk) { copies[apk] = copy }
+        copies[apk] = copy
     }
 
-    /// Adds APKs to the apps instances can be made of; answers their ids.
-    private func addAPKs(_ paths: [String]) -> [String] {
-        let apps = Dictionary(library.apps.map { ($0.apk, $0.id) }) { first, _ in first }
-        let known = Dictionary(paths.map { ($0, apps[copies[$0] ?? $0]) }) { first, _ in first }.compactMapValues(\.self)
-        let new = paths.filter { known[$0] == nil }
+    /// Adds APKs to the apps instances can be made of.
+    private func addAPKs(_ paths: [String]) {
+        let known = Set(library.apps.map(\.apk)), new = paths.filter { !apks.contains($0) || !known.contains(copies[$0] ?? $0) }
         asked.subtract(paths)
         apks = new + apks.filter { !new.contains($0) }
-        copies = copies.filter { apks.contains($0.key) }
+        let used = Set(library.instances.map(\.apk))
+        copies = copies.filter { apks.contains($0.key) || used.contains($0.value) }
         rebuild(Set())
-        return paths.map { known[$0] ?? $0 }
     }
 
-    /// Adds the apps in what was dropped or picked; answers their ids.
+    /// Adds the apps in what was dropped or picked; answers their files, for `listed`.
     func addApps(in files: AppFiles) async throws -> [String] {
         guard let backend else { return [] }
         let paths = try await files.targets(in: Self.sets) { try await backend.inspect($0) }
@@ -318,7 +327,8 @@ final class Store {
             paths.filter { path in copies[path].map { !AppFiles.same(path, $0) } ?? false }
         }.value
         for path in old { copies[path] = nil }
-        return addAPKs(paths)
+        addAPKs(paths)
+        return paths
     }
 
     /// Where the parts of apps are brought together, one folder of links for each. An app that was chosen and has no instance
@@ -679,6 +689,7 @@ final class Store {
     /// Creates what the form says; answers why not. One app's instances are made while the form waits, all of them or none.
     /// Several apps are added one after another, and `adder` says how far it is.
     func create(_ spec: BatchSpec, start: Bool) async -> String? {
+        let spec = listed(spec)
         let plan = BatchPlan(spec, library, reserved: adder.reserved)
         guard backend != nil else { return problem }
         guard plan.canCreate else { return "Còn dòng chưa tạo được" }
