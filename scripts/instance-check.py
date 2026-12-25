@@ -205,6 +205,7 @@ def stand_in(tmp):
     for i in t.rows():
         t.run("delete", i["id"], "--yes")
     kept_copies(t, tmp, env)
+    library(t, tmp, env)
 
     # Create.
     check("nothing at first", t.rows() == [])
@@ -592,7 +593,9 @@ def kept_copies(t, tmp, env):
             z.writestr("version", str(version))
         os.utime(tmp / name, (1_600_000_000 + version, 1_600_000_000 + version))
         return str(tmp / name)
-    copies = lambda: sorted(n for n in os.listdir(store) if n != ".lock") if store.is_dir() else []
+    copies = lambda: sorted(n for n in os.listdir(store) if n not in (".lock", ".info")) if store.is_dir() else []
+    # Out of the library with what no instance uses.
+    drop = lambda: [t.run("delete-apk", r["id"], "--yes") for r in json.loads(t.run("apks", "--json").stdout)["apks"] if not r["instances"]]
     launched = lambda: json.loads((home.parent / "launches").read_text().splitlines()[-1])["args"][-1]
     create = lambda *apks: [r["id"] for r in t.create([{"apk": a} for a in apks])]
     delete = lambda *iids: t.run("delete", *iids, "--yes")
@@ -600,9 +603,11 @@ def kept_copies(t, tmp, env):
     apk = lambda iid: t.row(iid)["app"]["apk"]
     called = lambda *iids: [t.row(iid)["app"]["file"] for iid in iids]
     saved = lambda iid: json.loads((home / iid / "instance.json").read_text())["app"]
-    check("the last instance's copies went with it", copies() == [], copies())
+    check("copies stay when the last instances that used them are deleted", copies() != [] and t.rows() == [], copies())
+    drop()
+    check("until they are deleted from the library", copies() == [], copies())
 
-    # Shared by what is in it, and gone with the last that uses it.
+    # Shared by what is in it.
     one = build("one.apk", 1)
     shutil.copy(one, tmp / "the same.apk")
     a, b = create(one, str(tmp / "the same.apk"))
@@ -647,7 +652,9 @@ def kept_copies(t, tmp, env):
     check("set --apk gives it another version, and its data stays", r["app"]["apk"] == apk(a) != old and r["name"] == "newer" and r["kept"]
           and r["app"]["file"] == "two.apk"
           and (home.parent / "cache/data/p.app" / a / "saved").read_text() == "its data", r)
-    check("the version before goes when no instance uses it", len(copies()) == 1 and not os.path.exists(old))
+    check("the version before stays in the library", len(copies()) == 2 and os.path.exists(old))
+    drop()
+    check("until it is deleted there", len(copies()) == 1 and not os.path.exists(old))
     r = answer("set", a, "--apk", build("other.apk", 3, "p.other"))
     check("but not another app's", r["code"] == "other-app" and Path(apk(a)).name == "two.apk" and len(copies()) == 1, r)
     r = answer("set", a, "--apk", str(tmp / "nowhere.apk"))
@@ -708,12 +715,14 @@ def kept_copies(t, tmp, env):
     good, had = file.read_text(), copies()
     file.write_text("{")
     delete(e)
-    check("with an instance.json that cannot be read, no copy is deleted", copies() == had, copies())
+    left = [json.loads(t.run("delete-apk", n, "--yes", "--json").stdout)[0].get("code") for n in had]
+    check("with an instance.json that cannot be read, no copy is deleted", copies() == had and "unknown-use" in left, (had, left))
     file.write_text(good)
     (store / ".new-0123").mkdir()
     (store / ".new-0123" / "half.apk").write_text("half")
+    drop()
     g, = create(str(tmp / "two.apk"))
-    check("later the unused go, and what a copying cut short left", len(copies()) == 1 and os.path.exists(apk(f)), copies())
+    check("later it is, and what a copying cut short left goes too", len(copies()) == 1 and os.path.exists(apk(f)), copies())
 
     # The state folder is moved.
     moved = home.parent.with_name("moved")
@@ -748,6 +757,7 @@ def kept_copies(t, tmp, env):
           and launched() == str(parts) and t.row(h)["kept"] is False, r.stderr)
     t.run("stop", h)
     delete(a, f, g, h)
+    drop()
     check("nothing is left of them", copies() == [], copies())
 
     # No room: nothing half made. An instance from before still opens from its file.
@@ -777,6 +787,7 @@ sys.exit(instance.main(sys.argv[1:]))
     t.run("stop", i)
     check("copied plainly, on a disk without clones, it is the same", plain_copy(tmp, t, home, i))
     delete(i)
+    drop()
 
     while_copying(t, tmp, env, build, copies)
 
@@ -787,7 +798,7 @@ sys.exit(instance.main(sys.argv[1:]))
                *(subprocess.Popen([*t.cmd, "create", str(tmp / "two.apk")], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(2))]
         said = [p.communicate(timeout=60) for p in run]
         lost += [e for p, (_, e) in zip(run, said) if p.returncode]
-        if n % 2:  # down to none and up again, where the copy itself goes and comes back
+        if n % 2:  # down to none and up again
             lost += [r["id"] for r in t.rows() if not r["kept"]]
             delete(*[r["id"] for r in t.rows() if r["id"] not in many])
     rows = t.rows()
@@ -908,24 +919,137 @@ def while_copying(t, tmp, env, build, copies):
     r = answer("delete", "i0123456789", "--yes")
     check("a refused delete does not wait for a copying", r["ok"] is False and r["took"] < 5, r)
     slow.go()
-    r = t.run("delete", iid, other, "--yes")
+    # Nor does any other: the copies are not its to delete.
+    slow = Slow(t, tmp, env, "set", iid, "--apk", build("twelfth.apk", 31))
+    r = answer("delete", other, "--yes")
+    check("nor one that deletes", r["ok"] is True and r["took"] < 5, r)
+    slow.go()
+    r = t.run("delete", iid, "--yes")
+    t.run("delete-apk", *copies(), "--yes")
     check("nothing is left of these, nor of the copying that was killed", r.returncode == 0 and copies() == [], (r.stderr, copies()))
 
 
 def racing_last(t, env, apk, copies):
-    """The last user of a copy is deleted while a new one is created."""
-    lost = []
-    for _ in range(10):
+    """A copy is deleted from the library while an instance is created from its file, or from the copy itself."""
+    lost, kept_it, deleted = [], 0, 0
+    for n in range(12):
         t.run("delete", *[r["id"] for r in t.rows()], "--yes") if t.rows() else None
-        last = t.create({"apk": apk})[0]["id"]
-        run = [subprocess.Popen([*t.cmd, *a], env=env, stdout=subprocess.DEVNULL) for a in (("delete", last, "--yes"), ("create", apk))]
-        codes = [p.wait(60) for p in run]
-        rows = t.rows()
-        if codes != [0, 0] or len(rows) != 1 or not rows[0]["kept"] or len(copies()) != 1:
-            lost.append((codes, rows, copies()))
-    check("also when the one deleted was the last that used it", not lost, lost)
+        t.run("add-apk", apk)
+        of, = copies()
+        source = json.loads(t.run("apks", "--json").stdout)["apks"][0]["apk"] if n % 2 else apk
+        run = [subprocess.Popen([*t.cmd, *a], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+               for a in (("delete-apk", of, "--yes"), ("create", source))]
+        said = [p.communicate(timeout=60)[1] for p in run]
+        rows, codes = t.rows(), [p.returncode for p in run]
+        deleted, kept_it = deleted + (codes[0] == 0), kept_it + (codes[0] != 0)
+        whole = len(rows) == 1 and rows[0]["kept"] and len(copies()) == 1
+        # The copy it was to be made from went first: no instance, and it says why.
+        gone = n % 2 and codes == [0, 1] and rows == [] and copies() == [] and ("cannot read the APK" in said[1] or "cannot keep a copy" in said[1])
+        if not (whole and codes[1] == 0 and (codes[0] == 0 or "instances use it" in said[0]) or gone):
+            lost.append((codes, said, rows, copies()))
+    check("an APK deleted from the library as an instance is made of it: the instance has its copy, or there is none", not lost, lost)
     t.run("delete", *[r["id"] for r in t.rows()], "--yes")
+    t.run("delete-apk", *copies(), "--yes")
     check("and in the end no copy is left", copies() == [], copies())
+
+
+def library(t, tmp, env):
+    """What `apks`, `add-apk` and `delete-apk` say and do."""
+    home = Path(env["APKSIM_HOME"]) / "instances"
+    store = home / ".apks"
+    copies = lambda: sorted(n for n in os.listdir(store) if len(n) == 64)
+    answer = lambda *args: json.loads(t.run(*args, "--json").stdout)
+    listed = lambda: answer("apks")["apks"]
+    icon = (1, 0x7f010000)
+
+    def build(name, version, code, package="p.app"):
+        with zipfile.ZipFile(tmp / name, "w") as z:
+            z.writestr("AndroidManifest.xml", axml("manifest", {"package": package, "versionName": version, "versionCode": (0x10, code)},
+                                                   ("application", {"label": "Ứng dụng", "icon": icon})))
+            z.writestr("resources.arsc", table((480, "res/l.png")))
+            z.writestr("res/l.png", b"\x89PNG\r\n\x1a\n" + version.encode())
+        return str(tmp / name)
+
+    check("nothing in the library", answer("apks") == {"apks": [], "bytes": 0, "unknown": []}, answer("apks"))
+    old, new, bad = build("lib-1.apk", "1.0", 10), build("lib-2.apk", "2.0 beta", 20), tmp / "lib-bad.apk"
+    bad.write_text("no APK")
+    r = t.run("add-apk", "--json", old, str(bad), new)
+    said = json.loads(r.stdout)
+    check("add-apk: a damaged one is refused, and the others are added", r.returncode == 1 and [x["ok"] for x in said] == [True, False, True]
+          and "cannot read the APK" in said[1]["error"] and len(copies()) == 2 and t.rows() == [], r)
+    again = answer("add-apk", str(shutil.copy(old, tmp / "lib-again.apk")))[0]
+    check("the same content again is the one that is there", (said[0]["new"], again["new"], again["id"]) == (True, False, said[0]["id"]) and len(copies()) == 2, again)
+    rows = listed()
+    check("apks: what each is, the last used first", [(x["package"], x["label"], x["version"], x["versionCode"], x["file"], x["files"], x["instances"], x["error"]) for x in rows]
+          == [("p.app", "Ứng dụng", "1.0", 10, "lib-1.apk", 1, [], None), ("p.app", "Ứng dụng", "2.0 beta", 20, "lib-2.apk", 1, [], None)], rows)
+    check("its size, and that of them all", rows[0]["bytes"] == os.path.getsize(old) and answer("apks")["bytes"] == sum(map(os.path.getsize, (old, new))), rows)
+    check("and its icon, as a file", Path(rows[1]["icon"]).suffix == ".png" and Path(rows[1]["icon"]).read_bytes().endswith(b"2.0 beta"), rows)
+    text = t.run("apks").stdout
+    check("apks: for people", "2.0 beta" in text and "not used" in text and text.strip().endswith("MB") and "2 APKs" in text, text)
+
+    # What a copy says is read once.
+    info = store / ".info" / f"{rows[0]['id']}.json"
+    kept = json.loads(info.read_text())
+    info.write_text(json.dumps({**kept, "label": "as it was read"}))
+    check("a copy is not read again", listed()[0]["label"] == "as it was read")
+    info.write_text(json.dumps({**kept, "label": "from another version", "reader": -1}))
+    check("but by another version of the reader it is", listed()[0]["label"] == "Ứng dụng")
+    for harm in (lambda: info.write_text("{"), lambda: info.write_text(json.dumps({**kept, "icon": 3})), lambda: Path(rows[0]["icon"]).unlink(),
+                 lambda: shutil.rmtree(info.parent)):
+        harm()
+        check("and what was kept of it can be lost", listed() == rows, listed())
+
+    # Instances use it, and are deleted.
+    os.unlink(old)
+    os.unlink(tmp / "lib-again.apk")
+    iid = t.create({"apk": rows[0]["apk"]})[0]["id"]
+    check("an instance is made from the library, with no file but the copy", t.row(iid)["kept"] and t.row(iid)["app"] == {"package": "p.app", "apk": rows[0]["apk"], "file": "lib-1.apk"}
+          and len(copies()) == 2 and [x["instances"] for x in listed()] == [[iid], []], t.row(iid))
+    r = answer("delete-apk", rows[0]["id"], "--yes")[0]
+    check("delete-apk: not one an instance uses", r["ok"] is False and r["code"] == "in-use" and iid in r["error"] and len(copies()) == 2, r)
+    check("nor without --yes", t.run("delete-apk", rows[1]["id"]).returncode == 2 and len(copies()) == 2)
+    for name, code in (("../../x", None), ("0" * 64, "no-apk"), ("abc", None)):
+        r = answer("delete-apk", name, "--yes")[0]
+        check("nor one that is no id there", r["ok"] is False and r.get("code") == code and len(copies()) == 2, r)
+    aged = store / rows[0]["id"]
+    os.utime(aged, (1_600_000_000, 1_600_000_000))
+    check("the one used longest ago is last", [x["id"] for x in listed()] == [rows[1]["id"], rows[0]["id"]])
+    t.run("start", iid)
+    check("a start is a use", until(lambda: t.state(iid) == "running") and listed()[0]["id"] == rows[0]["id"], listed())
+    os.utime(aged, (1_600_000_000, 1_600_000_000))
+    check("also one by an apksim that does not say so to the library", listed()[0]["id"] == rows[0]["id"])
+    t.run("stop", iid)
+    t.run("delete", iid, "--yes")
+    check("the instance goes, and its APK stays", t.rows() == [] and len(copies()) == 2)
+    r = answer("delete-apk", rows[0]["id"][:12], "--yes")[0]
+    check("delete-apk: by the start of its id", r["ok"] and r["id"] == rows[0]["id"] and [x["id"] for x in listed()] == [rows[1]["id"]]
+          and [n for n in os.listdir(info.parent) if n.startswith(r["id"])] == [], r)
+
+    # A failure leaves the library as it was.
+    r = t.run("create", "--json", given=json.dumps([{"apk": new}, {"apk": str(bad)}]))
+    check("a create that is refused adds nothing", r.returncode == 1 and copies() == [rows[1]["id"]])
+
+    # Sets of splits, and a copy somebody took apart.
+    parts = tmp / "lib parts"
+    parts.mkdir()
+    shutil.copy(new, parts / "base.apk")
+    with zipfile.ZipFile(parts / "vi.apk", "w") as z:
+        z.writestr("AndroidManifest.xml", manifest("p.app", "config.vi"))
+    of = answer("add-apk", str(parts))[0]["id"]
+    row = next(x for x in listed() if x["id"] == of)
+    check("a set of splits is one APK there", (row["files"], row["file"], row["version"]) == (2, "lib parts", "2.0 beta")
+          and row["bytes"] == sum(f.stat().st_size for f in parts.iterdir()), row)
+    (store / of / "more").write_text("more")
+    shutil.rmtree(store / rows[1]["id"])
+    (store / rows[1]["id"]).mkdir()
+    (store / rows[1]["id"] / "lib-2.apk").write_text("cut")
+    broken = {x["id"]: x for x in listed()}
+    check("one that is not whole says so", broken[of]["error"] and broken[of]["apk"] is None and "cannot" not in str(broken[of]["bytes"])
+          and broken[rows[1]["id"]]["error"] and len(broken) == 2, broken)
+    r = answer("add-apk", new)[0]
+    check("and the file added again mends it", r["ok"] and next(x for x in listed() if x["id"] == r["id"])["version"] == "2.0 beta", r)
+    r = answer("delete-apk", *copies(), "--yes")
+    check("all of them can be deleted, whole or not", all(x["ok"] for x in r) and copies() == [] and os.listdir(info.parent) == [], (r, os.listdir(info.parent)))
 
 
 def holding(lock):
