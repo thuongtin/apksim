@@ -119,13 +119,14 @@ current assignee and how to verify the result. There are no promised release dat
 
 ### Simulated eSIM
 
-Explore an opt-in simulation for apps that display carrier information or let users switch mobile plans.
-Use fictional profiles only. Real carrier provisioning and cellular service are outside the scope of this experiment.
+apksim now gives each launch or saved instance one active fictional SIM profile: IMEI, ICCID, IMSI, carrier, phone
+number, LTE or NR network, signal, cells and one matching subscription, with `--no-sim` for a phone without a SIM
+([Simulated phone identity](phone-identity.md)). Each instance keeps its profile across reopen and backup/restore, and
+apps read consistent answers from `TelephonyManager`, `SubscriptionManager`, the sticky SIM state and `getprop`.
 
-Start with one active profile. Switch to a second profile and check that the app shows the new carrier
-and active subscription without restarting. Repeat with a simulated activation failure and verify that
-the app receives an error and the original profile stays active. With the simulation off, apps should
-still see a phone with no SIM.
+Still open: switching between two profiles while the app runs, a simulated activation failure where the app receives an
+error and the original profile stays active, and an eSIM-specific API surface. Real carrier provisioning and cellular
+service remain outside the scope of this experiment.
 
 ### More experiments
 

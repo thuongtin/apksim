@@ -64,7 +64,7 @@ final class SystemBroadcasts {
     lastWifiState = WIFI_STATE_UNKNOWN;
     battery(app);
     sound(app);
-    simAbsent(app);
+    simState(app);
     if (dev.apksim.net.Net.offline() || Radios.custom()) {
       network(app);
     } else {
@@ -110,16 +110,18 @@ final class SystemBroadcasts {
     sticky(app, i);
   }
 
-  /** No SIM inserted: matches a phone without a SIM so sticky SIM_STATE_CHANGED queries see ABSENT. */
-  private static void simAbsent(Context app) {
+  /** One SIM, READY when the profile has one; ABSENT when it was launched without one. */
+  private static void simState(Context app) {
+    PhoneProfile p = PhoneProfile.current();
     Intent i = new Intent("android.intent.action.SIM_STATE_CHANGED")
         .addFlags(Intent.FLAG_RECEIVER_REPLACE_PENDING)
-        .putExtra("phoneName", "Phone")
-        .putExtra("ss", "ABSENT")
+        .putExtra("phoneName", p.sim ? p.simOperatorName : "Phone")
+        .putExtra("ss", p.sim ? "READY" : "ABSENT")
         .putExtra("phone", 0)
         .putExtra("slot", 0)
         .putExtra("android.telephony.extra.SLOT_INDEX", 0)
-        .putExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1);
+        .putExtra("android.telephony.extra.SUBSCRIPTION_INDEX", p.sim ? 1 : -1)
+        .putExtra("android.telephony.extra.SIM_STATE", p.sim ? "READY" : "ABSENT");
     sticky(app, i);
   }
 

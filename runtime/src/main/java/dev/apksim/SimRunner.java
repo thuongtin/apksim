@@ -377,6 +377,7 @@ public class SimRunner extends RobolectricTestRunner {
       // SystemClock's shadow reads it; super publishes it again.
       org.robolectric.config.ConfigurationRegistry.instance = new org.robolectric.config.ConfigurationRegistry(config.map());
       DeviceProfile.launching();  // before the process's /proc, which tells of its memory and processors
+      PhoneProfile.launching();
       ShadowSimProcess.starting(manifest);
       DeviceIdentity.beforeApplication();
       Device.configured = false;
@@ -519,6 +520,8 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.ShadowSimNotificationManager")) ShadowSimNotificationManager.resetSim();
       if (isLoaded(loader, "dev.apksim.TimeZones$ShadowSimAlarmManager")) TimeZones.ShadowSimAlarmManager.resetSim();
       if (isLoaded(loader, "dev.apksim.SimServices")) SimServices.reset();
+      if (isLoaded(loader, "dev.apksim.PhoneProfile")) PhoneProfile.launching();
+      if (isLoaded(loader, "dev.apksim.PhoneTelephonyListeners")) PhoneTelephonyListeners.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimJobScheduler")) ShadowSimJobScheduler.reset();
       if (isLoaded(loader, "dev.apksim.web.WebEngine")) dev.apksim.web.WebShadows.resetEngine();
       if (isLoaded(loader, "dev.apksim.ShadowSimCookieManager")) ShadowSimCookieManager.reset();

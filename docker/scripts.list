@@ -29,6 +29,7 @@ launch-config.sh
 launch-options.tsv
 maestro.py
 mcp.py
+phone_profile.py
 pr-evidence.py
 snapshot.py
 so-imports.py

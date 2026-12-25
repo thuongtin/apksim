@@ -25,6 +25,8 @@ import xml.etree.ElementTree
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import phone_profile
 FAILED = []
 
 
@@ -280,6 +282,8 @@ def stand_in(tmp):
     check("and not the identity", got["identity"] == before[0]["identity"])
     r = t.run("set", a, "--json", "--category", "", "--no-tags")
     check("set clears them", (lambda g: g["category"] is None and g["tags"] == [])(json.loads(r.stdout)))
+
+    phone_instances(t, tmp, home, state, new, refused, apk)
 
     # Start, and what the launcher is told.
     r = t.run("start", a, b, "--headless")
@@ -1114,6 +1118,144 @@ def plain_copy(tmp, t, home, iid):
     same = kept_apks.digest(str(to)) == kept_apks.digest(source) and os.stat(to).st_mtime_ns == os.stat(source).st_mtime_ns
     os.unlink(to)
     return same
+
+
+def phone_instances(t, tmp, home, state, new, refused, apk):
+    """Simulated phone profiles on instances: generated, explicit, validated, stored, applied, kept across restore and absent from older files."""
+    saved = lambda i: json.loads((home / i / "instance.json").read_text())
+    def launch(i):
+        lines = (state / "launches").read_text().splitlines() if (state / "launches").exists() else []
+        return next((json.loads(x)["args"] for x in reversed(lines) if i in json.loads(x)["args"]), [])
+
+    def luhn(s):
+        total, dbl = 0, False
+        for c in reversed(s):
+            d = int(c)
+            if dbl:
+                d *= 2
+                if d > 9: d -= 9
+            total += d; dbl = not dbl
+        return total % 10 == 0
+
+    a, b = new(name="phone-one"), new(name="phone-two")
+    pa, pb = saved(a)["phone"], saved(b)["phone"]
+    check("a new instance stores a complete fictional phone profile", set(pa) == set(phone_profile.KEYS) and pa["sim"] is True
+          and phone_profile.validate_saved(pa) == pa, pa)
+    check("its generated values pass their checks", len(pa["imei"]) == 15 and luhn(pa["imei"]) and len(pa["imsi"]) == 15
+          and pa["imsi"].startswith(pa["simOperator"]) and len(pa["iccid"]) in (19, 20)
+          and luhn(pa["iccid"]) and pa["iccid"].startswith(phone_profile.iccid_prefix(pa["simCountryIso"]))
+          and pa["networkOperator"] == pa["simOperator"], pa)
+    check("two instances get different phone identities", len({pa["imei"], pb["imei"]}) == 2 and pa["imsi"] != pb["imsi"]
+          and pa["iccid"] != pb["iccid"] and pa["meid"] != pb["meid"], (pa, pb))
+
+    r = t.run("start", a, "--headless")
+    check("the launcher is given every saved phone field", r.returncode == 0 and until(lambda: t.state(a) == "running")
+          and " ".join(phone_profile.args(pa)) in " ".join(launch(a)), r.stderr)
+    t.run("stop", a)
+    until(lambda: t.state(a) == "stopped")
+    first = launch(a)
+    r = t.run("start", a, "--headless")
+    check("reopening the instance keeps the same profile and options", r.returncode == 0 and until(lambda: t.state(a) == "running")
+          and launch(a) == first and saved(a)["phone"] == pa, r.stderr)
+    t.run("stop", a)
+    until(lambda: t.state(a) == "stopped")
+
+    # Backup and restore of the instance folder: the profile saved before comes back, changed profile is discarded.
+    backup = tmp / "phone-backup"
+    if backup.exists(): shutil.rmtree(backup)
+    shutil.copytree(home / a, backup)
+    r = t.run("set", a, "--json", "--phone", "imei=353885102021794", "--phone", "networkType=nr")
+    changed = json.loads(r.stdout) if r.returncode == 0 else {}
+    check("set changes the phone profile and keeps the other fields", r.returncode == 0 and changed.get("phone", {}).get("imei") == "353885102021794"
+          and changed["phone"]["imsi"] == pa["imsi"] and changed["phone"]["networkType"] == "nr", r.stderr or r.stdout)
+    shutil.rmtree(home / a)
+    shutil.copytree(backup, home / a)
+    r = t.run("start", a, "--headless")
+    check("restoring the instance folder restores its phone profile", r.returncode == 0 and until(lambda: t.state(a) == "running")
+          and saved(a)["phone"] == pa and " ".join(phone_profile.args(pa)) in " ".join(launch(a)), r.stderr)
+    t.run("stop", a)
+    until(lambda: t.state(a) == "stopped")
+
+    # An older instance.json without phone still opens; its profile is derived from its id by the runtime.
+    old = new(name="old-phone")
+    m = saved(old)
+    m.pop("phone")
+    (home / old / "instance.json").write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+    slot = home.parent / "cache/data/p.app" / old
+    slot.mkdir(parents=True, exist_ok=True)
+    (slot / "kept.txt").write_text("kept")
+    r = t.run("start", old, "--headless")
+    opened = r.returncode == 0 and until(lambda: t.state(old) == "running")
+    args = launch(old)
+    check("an instance from before phone profiles opens without phone options, and its data stays", opened
+          and "--phone" not in args and "--no-sim" not in args
+          and (slot / "kept.txt").read_text() == "kept" and "phone" not in saved(old), (r.returncode, r.stderr, args))
+    check("its list row has no phone until it is set", "phone" not in t.row(old))
+    t.run("stop", old)
+    until(lambda: t.state(old) == "stopped")
+
+    # Explicit values from the command line and JSON, and no SIM.
+    r = t.run("create", apk, "--name", "cli-phone", "--phone", "imei=353885102021794", "--phone", "networkType=nr",
+              "--phone", "simOperatorName=Test Mobile", "--phone", "simCountryIso=us", "--phone", "simCountryIso=us")
+    made = r.stdout.strip()
+    if r.returncode == 0:
+        m = saved(made)
+        check("create --phone applies explicit fields and generates the rest", m["phone"]["imei"] == "353885102021794"
+              and m["phone"]["networkType"] == "nr" and m["phone"]["simOperatorName"] == "Test Mobile"
+              and m["phone"]["networkCountryIso"] == "us", m["phone"])
+        t.run("delete", made, "--yes")
+    else:
+        check("create --phone applies explicit fields and generates the rest", False, r.stderr)
+
+    r = t.run("create", apk, "--name", "no-sim-cli", "--no-sim")
+    ns = r.stdout.strip()
+    if r.returncode == 0:
+        pn = saved(ns)["phone"]
+        check("--no-sim saves a profile with no SIM fields", pn["sim"] is False and all(pn[k] == "" for k in phone_profile.SIM_FIELDS)
+              and len(pn["imei"]) == 15 and luhn(pn["imei"]), pn)
+        r = t.run("start", ns, "--headless")
+        opened = r.returncode == 0 and until(lambda: t.state(ns) == "running")
+        args = launch(ns)
+        check("its launch tells the launcher --no-sim and no SIM fields", opened
+              and "--no-sim" in args and "--phone" in args and not any(x.startswith("iccid=") or x.startswith("imsi=") for x in args), (r.returncode, r.stderr, args))
+        t.run("stop", ns)
+        t.run("delete", ns, "--yes")
+    else:
+        check("--no-sim saves a profile with no SIM fields", False, r.stderr)
+
+    # Invalid options are refused before anything is written.
+    before = (home / a / "instance.json").read_bytes()
+    bads = [
+        {"imei": "12345"}, {"imei": "352321127878224"}, {"imeiSv": "1"}, {"meid": "xyz"},
+        {"iccid": "123"}, {"imsi": "123456789012345"}, {"simOperator": "310"}, {"simOperator": "12345"},
+        {"simCountryIso": "USA"}, {"networkType": "wifi"}, {"phoneType": "wimax"},
+        {"phoneNumber": "abc"}, {"sim": False, "iccid": "8944083749414971489"}, {"unknown": "x"},
+    ]
+    for bad in bads:
+        refused({"apk": apk, "phone": bad}, f"phone {bad}")
+    r = t.run("set", a, "--json", "--phone", "imei=352321127878224")
+    check("set refuses an invalid phone and leaves instance.json alone", r.returncode != 0 and (home / a / "instance.json").read_bytes() == before
+          and (t.row(a).get("error") or "").find("phone") == -1, r.stdout + r.stderr)
+    r = t.run("set", a, "--json", "--phone", "bogus=1")
+    check("set refuses an unknown phone field too", r.returncode != 0 and (home / a / "instance.json").read_bytes() == before, r.stdout + r.stderr)
+
+    # Setting no SIM on an existing instance and back again.
+    r = t.run("set", b, "--json", "--no-sim")
+    pn = json.loads(r.stdout).get("phone", {}) if r.returncode == 0 else {}
+    check("set --no-sim clears the SIM fields and keeps the device ones", r.returncode == 0 and pn.get("sim") is False
+          and all(pn.get(k) == "" for k in phone_profile.SIM_FIELDS) and pn.get("imei") == pb["imei"], r.stderr or r.stdout)
+    r = t.run("set", b, "--json", "--phone", "sim=true")
+    p2 = json.loads(r.stdout).get("phone", {}) if r.returncode == 0 else {}
+    check("and sim=true gives it a SIM again", r.returncode == 0 and p2.get("sim") is True and len(p2.get("imsi", "")) == 15
+          and p2.get("imei") == pb["imei"], r.stderr or r.stdout)
+    r = t.run("set", b, "--json", "--phone", "simOperator=310260")
+    p3 = json.loads(r.stdout).get("phone", {}) if r.returncode == 0 else {}
+    check("set changes a carrier and its dependent fields cleanly", r.returncode == 0 and p3.get("simOperator") == "310260"
+          and p3.get("networkOperator") == "310260" and p3.get("simCountryIso") == "us"
+          and p3.get("networkCountryIso") == "us" and p3.get("imsi", "").startswith("310260")
+          and p3.get("imei") == pb["imei"], r.stderr or r.stdout)
+
+    t.run("delete", a, b, old, "--yes")
 
 
 def adb_switch(t, home, state, new, refused, apk):

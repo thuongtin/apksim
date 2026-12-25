@@ -18,7 +18,8 @@ import org.robolectric.RuntimeEnvironment;
  *   ConnectivityManager.TYPE_MOBILE, LTE), else the app is offline as with `network offline`.
  * - Mobile data on: a cellular network alongside Wi-Fi, as a phone keeps both (the default stays Wi-Fi; a listen for
  *   cellular hears it). Off by default: an emulator has one, but apksim never showed one and a suite counting
- *   networks would see a change. TelephonyManager says data is connected (LTE) while it is up.
+ *   networks would see a change. TelephonyManager says mobile data is connected while it is up; the simulated phone
+ *   profile owns the reported network type and service state, except that `network offline` powers telephony off.
  * - The signal: WifiInfo's RSSI, the Wi-Fi network's signal strength (onCapabilitiesChanged), and RSSI_CHANGED_ACTION.
  *   -50 dBm (level 4 of 4) by default; `level N` picks a value inside level N of RssiUtil's thresholds.
  * The app's bytes still go out the Mac's own network whichever radio it is told it has: degrade them with `network 3g`,

@@ -127,6 +127,13 @@ public final class Main {
       Standby.halt(2);
       return;
     }
+    try {
+      PhoneProfile.launching();
+    } catch (IllegalArgumentException e) {
+      System.err.println("[apksim] --phone: " + e.getMessage());
+      Standby.halt(2);
+      return;
+    }
     AppProperties.beforeApp();
     Path apkCacheRoot = BeamSandbox.ON ? BeamSandbox.apkCacheRoot() : Path.of(System.getProperty("apksim.cacheRoot"));
     // The APK's cache entry (a content key, locks, ~2 ms) while the ports and the window open.

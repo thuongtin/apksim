@@ -105,6 +105,7 @@ nav:
       - 'Installation': installation.md
       - 'Features': features.md
       - 'Devices and Launch Options': devices-and-launch-options.md
+      - 'Simulated Phone Identity': phone-identity.md
       - 'The Simulator Window': simulator-window.md
       - 'Limitations': limitations.md
       - 'apksim vs. Google''s droidsim': apksim-vs-droidsim.md

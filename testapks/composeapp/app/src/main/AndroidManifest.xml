@@ -82,6 +82,8 @@
             </intent-filter>
         </activity>
         <!-- Handles size and orientation changes itself (not recreated on rotation): StackWindowsTest. -->
+        <!-- PhoneProbe: logs the simulated phone's TelephonyManager/SubscriptionManager/getprop answers (scripts/phone-identity-check.py). -->
+        <activity android:name=".PhoneProbeActivity" android:exported="true" />
         <activity android:name=".TripChooserActivity" android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
         <!-- apksim://network: an HTTPS fetch with OkHttp and with HttpURLConnection (docs/network.md "Checks"). -->

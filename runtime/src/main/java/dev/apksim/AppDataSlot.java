@@ -29,6 +29,7 @@ public final class AppDataSlot {
     if (dir != null || TestActivities.testRun() || System.getProperty("apksim.package") == null) return;
     try {
       take();
+      PhoneProfile.slotTaken();
     } catch (Exception e) {
       throw new IllegalStateException("app data slot", e);
     }

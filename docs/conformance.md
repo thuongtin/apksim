@@ -494,7 +494,7 @@ A running instance is hardly better than a test run; most of the test-only diffe
 | Null | the current input method |
 | Lists | no input method, no input devices |
 | Activity | `isUiContext()` false |
-| Telephony | no SIM: the line's number, the operator's, voicemail's and service state's getters null with the permission granted |
+| Telephony | no radio/SMS/calls: cell location, forbidden PLMNs, MMS user agent and profile, TAC, voicemail package/number/tag and telecom dialer accounts remain null or throw; identity, SIM, carrier, network, cell, signal and subscriptions follow the simulated profile (docs/phone-identity.md) |
 | Others | `TrafficStats` -1, no encoders but AAC and H.264 (from a Surface only where OpenGL draws) |
 
 (b) Cosmetic or by design: remaining permission checks apksim does not make (location, Settings, SMS, privileged identifiers); telephony, telecom, Bluetooth adapter getters, biometric `canAuthenticate`, password complexity, contact keys and advanced protection follow the grant (issue 955, `PermissionGuardsTest`); the `Build` fields (`robolectric`, `unknown`; `--build`); features not simulated (camera without `--camera fake`, microphone, telephony,

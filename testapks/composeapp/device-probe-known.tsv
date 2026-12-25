@@ -77,13 +77,6 @@ obj.sensor.pressure.getId	all	>0	(b) sensor ids and additional-info support are 
 obj.sensor.proximity.getId	all	>0	(b) sensor ids and additional-info support are apksim's own
 obj.sensor.rotationVector.getId	all	>0	(b) sensor ids and additional-info support are apksim's own
 obj.sensor.stepCounter	app,activity	non-null	(b) apksim simulates a step counter; the emulator has none
-obj.serviceState.getChannelNumber	app,activity	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-obj.serviceState.getOperatorAlphaLong	app,activity	null	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-obj.serviceState.getOperatorAlphaShort	app,activity	null	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-obj.serviceState.getOperatorNumeric	app,activity	null	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-obj.serviceState.getState	app,activity	>0	(b) no SIM and no telephony service: out-of-service state where the emulator has a simulated SIM with a network
-obj.signalStrength.getCellSignalStrengths	all	empty	(b) no SIM and no telephony service: empty signal strength where the emulator has a simulated SIM with a network
-obj.signalStrength.getLevel	all	0	(b) no SIM and no telephony service: empty signal strength where the emulator has a simulated SIM with a network
 obj.window.rootInsets.getPrivacyIndicatorBounds	activity	null	(b) WindowInsets.getPrivacyIndicatorBounds is null (nullable in the SDK)
 obj.windowMetrics.insets.getPrivacyIndicatorBounds	all	null	(b) WindowInsets.getPrivacyIndicatorBounds is null (nullable in the SDK)
 obj.windowMetrics.insets.getStableInsetBottom	test	0	(b) by design: a test run's device has no system bars, as Robolectric's (`--status-bar on`, `--nav-bar gesture` add them, and then these have them)
@@ -112,12 +105,6 @@ static.Debug.getPss	all	0	(b) ART and native-heap statistics are 0 or empty (an 
 static.Debug.getRss	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Debug.getRuntimeStats	all	empty	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Process.getExclusiveCores	all	null	(b) null where a device has an array (no exclusive cores either way)
-static.SmsManager.getDefaultSmsSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-static.SubscriptionManager.getActiveDataSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-static.SubscriptionManager.getDefaultDataSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-static.SubscriptionManager.getDefaultSmsSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-static.SubscriptionManager.getDefaultSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-static.SubscriptionManager.getDefaultVoiceSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 static.TrafficStats.getMobileRxBytes	all	0	(b) no cellular traffic has flowed on this fresh instance; the emulator had boot traffic
 static.TrafficStats.getMobileRxPackets	all	0	(b) no cellular traffic has flowed on this fresh instance; the emulator had boot traffic
 static.TrafficStats.getMobileTxBytes	all	0	(b) no cellular traffic has flowed on this fresh instance; the emulator had boot traffic
@@ -188,50 +175,31 @@ svc.media_session.getMediaKeyEventSessionPackageName	all	empty	(b) a device thro
 svc.notification.areBubblesEnabled	all	false	(b) bubbles are not simulated
 svc.notification.shouldHideSilentStatusBarIcons	all	false	(b) a device throws SecurityException for the app (no permission); apksim answers false
 svc.npu	all	android.npumanager.NpuManager	(b) getSystemService gives a manager where this device has no such hardware and answers null
-svc.phone.getAllCellInfo	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getCallComposerStatus	all	0	(b) no permission check: without the permission a device throws SecurityException, so an app that forgets to ask for it works here and crashes there
-svc.phone.getCarrierIdFromSimMccMnc	all	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getCellLocation	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.phone.getCurrentTtyMode	app,activity	0	(b) no SIM and no telephony service: 0 where a phone has a TTY mode, with the permission granted
-svc.phone.getDataNetworkType	app,activity	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getDataState	all	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getDeviceId	app,activity	null	(b) privileged identifier: a device throws SecurityException for an ordinary app, apksim answers null
-svc.phone.getDeviceSoftwareVersion	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
+svc.phone.getDeviceId	app,activity	non-empty	(b) by design: the simulated phone profile returns its fictional identifier when READ_PHONE_STATE is granted; a device treats this identifier as privileged
 svc.phone.getEmergencyNumberList	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getEquivalentHomePlmns	all	EXCEPTION:IllegalStateException	(b) IllegalStateException (telephony service is null): apksim has no telephony service
 svc.phone.getForbiddenPlmns	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
-svc.phone.getImei	app,activity	null	(b) privileged identifier: a device throws SecurityException for an ordinary app, apksim answers null
-svc.phone.getLine1Number	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a number, with READ_PHONE_NUMBERS granted; a call on it throws (#959)
+svc.phone.getImei	app,activity	non-empty	(b) by design: the simulated phone profile returns its fictional identifier when READ_PHONE_STATE is granted; a device treats this identifier as privileged
 svc.phone.getManualNetworkSelectionPlmn	app,activity	empty	(b) no SIM and no telephony service: empty where a phone has a PLMN, with the permission granted
 svc.phone.getMmsUAProfUrl	all	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.phone.getMmsUserAgent	all	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.phone.getNai	all	null	(b) privileged identifier: a device throws SecurityException for an ordinary app, apksim answers null
-svc.phone.getNetworkCountryIso	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getNetworkOperator	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getNetworkOperatorName	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getNetworkSelectionMode	app,activity	0	(b) no SIM and no telephony service: 0 where a phone has a selection mode, with the permission granted
 svc.phone.getNetworkSpecifier	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getNetworkType	app,activity	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getPhoneAccountHandle	app,activity	null	(b) no SIM and no telephony service: null where a phone has a handle, with the permission granted
-svc.phone.getPrimaryImei	app,activity	null	(b) privileged identifier: a device throws SecurityException for an ordinary app, apksim answers null
-svc.phone.getSimCarrierId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getSimCarrierIdName	all	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
-svc.phone.getSimCountryIso	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getSimOperator	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getSimOperatorName	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getSimSerialNumber	app,activity	null	(b) privileged identifier: a device throws SecurityException for an ordinary app, apksim answers null
-svc.phone.getSimSpecificCarrierId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.getSimSpecificCarrierIdName	all	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
-svc.phone.getSubscriberId	app,activity	null	(b) privileged identifier: a device throws SecurityException for an ordinary app, apksim answers null
-svc.phone.getSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
+svc.phone.getPrimaryImei	app,activity	non-empty	(b) by design: the simulated phone profile returns its fictional identifier when READ_PHONE_STATE is granted; a device treats this identifier as privileged
+svc.phone.getSimSerialNumber	app,activity	non-empty	(b) by design: the simulated phone profile returns its fictional identifier when READ_PHONE_STATE is granted; a device treats this identifier as privileged
+svc.phone.getSubscriberId	app,activity	non-empty	(b) by design: the simulated phone profile returns its fictional identifier when READ_PHONE_STATE is granted; a device treats this identifier as privileged
 svc.phone.getSupportedRadioAccessFamily	app,activity	0	(b) no SIM and no telephony service: 0 where a phone has a radio access family, with the permission granted
 svc.phone.getTypeAllocationCode	all	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.phone.getUiccCardsInfo	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.getVisualVoicemailPackageName	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.phone.getVoiceMailAlphaTag	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.phone.getVoiceMailNumber	app,activity	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
-svc.phone.getVoiceNetworkType	app,activity	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.phone.hasIccCard	all	false	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.isConcurrentVoiceAndDataSupported	all	false	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.isDataConnectionAllowed	all	false	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.phone.isDataEnabled	all	false	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
@@ -243,7 +211,6 @@ svc.sensor.getSensors	all	0	(b) the deprecated bit mask of sensors is 0
 svc.sms.getCarrierConfigValues	all	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.sms.getSmsCapacityOnIcc	test	0	(b) no permission check: without the permission a device throws SecurityException, so an app that forgets to ask for it works here and crashes there
 svc.sms.getSmscAddress	all	null	(b) no permission check: without the permission a device throws SecurityException, so an app that forgets to ask for it works here and crashes there
-svc.sms.getSubscriptionId	all	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.storage.getStorageVolumesIncludingSharedProfiles	all	non-empty	(b) a device throws SecurityException for the app (no permission); apksim answers non-empty
 svc.storage.isCheckpointSupported	all	false	(b) no checkpoints (a property of the device's file system)
 svc.telecom.getCallCapablePhoneAccounts	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
@@ -252,10 +219,6 @@ svc.telecom.getRegisteredPhoneAccounts	all	EXCEPTION:IllegalStateException	(a) n
 svc.telecom.getSystemDialerPackage	all	null	(a) no SIM or telephony service: null where a phone (here the emulator's simulated SIM) has a value, with the permission granted; a call on it throws (#959)
 svc.telecom.getUserSelectedOutgoingPhoneAccount	app,activity	null	(b) no SIM and no telephony service: null where a phone has an account, with the permission granted
 svc.telecom.isTtySupported	app,activity	false	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.telephony_subscription_service.getActiveSubscriptionInfoCount	app,activity	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.telephony_subscription_service.getActiveSubscriptionInfoCountMax	all	0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.telephony_subscription_service.getActiveSubscriptionInfoList	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
-svc.telephony_subscription_service.getAllSubscriptionInfoList	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.telephony_subscription_service.getCompleteActiveSubscriptionInfoList	app,activity	empty	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 svc.textservices.getCurrentSpellCheckerInfo	all	null	(b) no spell checker is installed (nullable in the SDK)
 svc.textservices.getEnabledSpellCheckerInfos	all	empty	(b) no spell checkers
@@ -293,7 +256,6 @@ svc.wifirtt	all	android.net.wifi.rtt.WifiRttManager	(b) getSystemService gives a
 svc.window.isCrossWindowBlurEnabled	all	false	(b) blur across windows is not simulated
 svcname.net.sip.SipManager	all	EXCEPTION:ClassNotFoundException	(b) Class.forName fails: android.net.sip, which is in the SDK, is not in apksim's framework; a device has the class but no service
 tel.dataState	all	0	(b) TelephonyManager is Robolectric's: no SIM, data disconnected
-tel.hasIccCard	all	false	(b) TelephonyManager is Robolectric's: no SIM, data disconnected
-tel.networkType	app,activity	true	(b) no SIM and no telephony service: the data network's type is UNKNOWN, with the permission granted
 vibrator.amplitudeControl	all	false	(b) Vibrator.hasAmplitudeControl false (device true)
 obj.dhcpInfo.dns2	all	0	(b) by design: apksim's Wi-Fi network has one DNS server; the emulator's has two
+obj.serviceState.getDuplexMode	app,activity	>0	(b) the simulated service state reports its LTE/NR channel duplex; the probe device reports unknown (0)

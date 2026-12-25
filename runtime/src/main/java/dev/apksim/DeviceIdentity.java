@@ -91,7 +91,10 @@ final class DeviceIdentity {
       out.put("ro.sf.lcd_density", String.valueOf(Math.round(d.density() * 160)));
     }
     Map<String, String> given = buildOptions();
-    if (given.isEmpty()) return out;
+    if (given.isEmpty()) {
+      applyPhoneTo(out);
+      return out;
+    }
     String print = out.getOrDefault("ro.build.fingerprint", "");
     // The release went into the map above: it is compared with the one in the fingerprint itself.
     boolean fingerprintStands = print.contains(":" + given.getOrDefault("VERSION.RELEASE", Build.VERSION.RELEASE) + "/");
@@ -105,7 +108,24 @@ final class DeviceIdentity {
     if (profile != null && !fingerprintStands && given.get("FINGERPRINT") == null) out.put("ro.build.fingerprint", "");
     String time = given.get("TIME");
     if (time != null && time.matches("\\d{4,18}")) out.put("ro.build.date.utc", time.substring(0, time.length() - 3));
+    applyPhoneTo(out);
     return out;
+  }
+
+  /** The simulated phone's gsm.* and persist.* properties, on every launch (with or without a device profile). */
+  private static void applyPhoneTo(Map<String, String> out) {
+    out.putAll(PhoneProfile.current().properties());
+  }
+
+  /** Re-applies only the phone's properties after the data slot is taken (serve and ordinary launches). */
+  static void applyPhoneProperties() {
+    PhoneProfile p = PhoneProfile.current();
+    for (String key : new String[] {"gsm.current.phone-type", "persist.radio.multisim.config", "gsm.sim.state",
+        "gsm.operator.isroaming", "gsm.sim.operator.numeric", "gsm.sim.operator.alpha", "gsm.sim.operator.iso-country",
+        "gsm.operator.numeric", "gsm.operator.alpha", "gsm.operator.iso-country", "gsm.network.type"}) {
+      String value = p.properties().get(key);
+      ShadowSystemProperties.override(key, value == null || value.isEmpty() ? null : value);
+    }
   }
 
   /**

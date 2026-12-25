@@ -36,7 +36,7 @@ STATUS = {
     'bluetooth-classic': ('missing', '', 'adapter state only (`bluetooth on|off`); no sockets, A2DP or headset profiles'),
     'network-stats': ('partial', '', 'NetworkStatsManager returns empty usage records, TrafficStats thread tags work'),
     'nfc': ('missing', '', 'no NFC adapter'),
-    'telephony-sms': ('missing', '', 'Robolectric TelephonyManager/SmsManager stubs: no radio, SMS or calls'),
+    'telephony-sms': ('partial', '--phone, --no-sim', 'simulated fictional phone identity, SIM/carrier network, cell, signal and subscriptions (docs/phone-identity.md); no radio, SMS or calls'),
     'usb': ('missing', '', 'no USB host or accessory'),
     'camera': ('partial', '--camera fake, camera', 'Camera2 and CameraX see a test pattern or image, not a webcam; MediaRecorder records it, and an encoder\'s Surface takes it with --gles on; CameraX\'s VideoCapture does not work yet'),
     'camera-legacy': ('missing', '', 'android.hardware.Camera (the deprecated API) is not simulated'),

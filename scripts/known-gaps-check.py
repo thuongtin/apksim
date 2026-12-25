@@ -61,7 +61,7 @@ def static():
           and all(table[k].startswith(v) for k, v in (USES | PAGES).items()), str(table))
     for key in USES:
         status = compat.audit.STATUS.get(key, ("absent",))[0]
-        want = "partial" if key in ("webview", "microphone") else "missing"  # WebView: only where no engine runs
+        want = "partial" if key in ("webview", "telephony-sms", "microphone") else "missing"  # WebView: only where no engine runs; telephony: identity only
         check(f"{key} is `{want}` in subsystem-audit.py's table", status == want, status)
     page = (ROOT / "website/pages/limitations.md").read_text()
     for anchor in ("## One process per app", "## WebView pages"):

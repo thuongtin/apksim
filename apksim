@@ -348,6 +348,9 @@ Common options (each is listed with its values in the README, "Devices and launc
   --rec CHANNELS                flight recorder: input,logcat,net,db,screen or all (docs/flight-recorder.md)
   --rec-window S, --rec-checkpoint S   seconds it keeps (120), between checkpoints (30; 0: when asked)
   rec view [FILE]               open a .apkrec or zipped failure bundle in the trace viewer (docs/trace-viewer.md)
+  --phone FIELD=VALUE, --no-sim  simulated phone identity (imei, imeiSv, meid, phoneType, iccid, imsi,
+                                simOperator, simOperatorName, simCountryIso, networkOperator, networkOperatorName,
+                                networkCountryIso, phoneNumber, networkType; repeatable; docs/phone-identity.md)
   --data-slot NAME              the app's data in the slot of that name and no other: status 12 when it is in use
   --no-network, --no-sandbox, --fresh, --debug PORT, --jvm OPTION
   --timeout SEC                 end the run with status 124 after SEC seconds; --anr-timeout N (default 5, 0 off): status 11
@@ -956,6 +959,17 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --build)
       [[ "$2" == ?*=* ]] || { echo "--build takes FIELD=VALUE" >&2; exit 2; }
       EXTRA+=("-Dapksim.build.${2%%=*}=${2#*=}"); shift 2 ;;
+    # Simulated phone identity (PhoneProfile.java): KEY=VALUE, repeatable. Values are validated before the app starts.
+    --phone)
+      [[ "$2" == ?*=* ]] || { echo "--phone takes FIELD=VALUE" >&2; exit 2; }
+      PHONE_FIELD="${2%%=*}"; PHONE_VALUE="${2#*=}"
+      case "$PHONE_FIELD" in
+        sim|imei|imeiSv|meid|phoneType|iccid|imsi|simOperator|simOperatorName|simCountryIso|networkOperator|networkOperatorName|networkCountryIso|phoneNumber|networkType) ;;
+        *) echo "--phone: unknown field '$PHONE_FIELD' (known: sim, imei, imeiSv, meid, phoneType, iccid, imsi, simOperator, simOperatorName, simCountryIso, networkOperator, networkOperatorName, networkCountryIso, phoneNumber, networkType)" >&2; exit 2 ;;
+      esac
+      [[ -n "$PHONE_VALUE" ]] || { echo "--phone: $PHONE_FIELD is empty" >&2; exit 2; }
+      EXTRA+=("-Dapksim.phone.$PHONE_FIELD=$PHONE_VALUE"); shift 2 ;;
+    --no-sim) EXTRA+=("-Dapksim.phone.sim=false"); shift ;;
     # Mockito's mock maker for the tests: auto (ART makers become JVM ones), keep, subclass, inline, or a maker name.
     --mock-maker) EXTRA+=("-Dapksim.mockMaker=$2"); shift 2 ;;
     --biometrics)
@@ -1419,7 +1433,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
     case "$e" in
       -Dapksim.activity=*|-Dapksim.noActivity=*|-Dapksim.wearHome=*|-Dapksim.peer.*|-Dapksim.screenshot=*|-Dapksim.exitAfterFirstFrame=*|-Dapksim.control=*|-Dapksim.controlBind=*|-Dapksim.controlTokenFile=*|-Dapksim.adb=*|-Dapksim.adbServerPort=*|-Dapksim.consoleTokenFile=*|-Dapksim.avdName=*|-Dapksim.avdPath=*|-Dapksim.avdWipe=*) ;;
       -Dapksim.device=*|-Dapksim.fold=*|-Dapksim.deviceKind=*|-Dapksim.skinShape=*|-Dapksim.skin=*|-Dapksim.skinsDir=*|-Dapksim.skinsShared=*|-Dapksim.appearance=*|-Dapksim.locale=*|-Dapksim.timezone=*|-Dapksim.fontScale=*|-Dapksim.permissions=*|-Dapksim.clock=*) ;;
-      -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
+      -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.phone.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
       # Seeds and broadcasts travel twice in the hand-off's argv (macOS limits it): large ones launch cold.
       -Dapksim.sdcard.*|-Dapksim.dataFile.*|-Dapksim.broadcast.*) SDCARD_BYTES=$((${SDCARD_BYTES:-0} + ${#e})); ((SDCARD_BYTES <= 49152)) || { WARM_OK=""; COLD_OPT="seeds and broadcasts over 48 KB"; } ;;
       -Dapksim.timeout=*|-Dapksim.anrTimeout=*|-Dapksim.maxFps=*|-Dapksim.video=*|-Dapksim.audio=*|-Dapksim.animScale=*|-Dapksim.tabRelay=*|-Dapksim.linksToTab=*|-Dapksim.forwardLink=*|-Dapksim.browser.proxy=*) ;;
