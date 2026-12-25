@@ -857,7 +857,8 @@ public final class Net {
     return mapped || conditions.shaped() ? Route.RELAY : Route.DIRECT;
   }
 
-  public static void connect(Socket s, SocketAddress a, int timeout) throws IOException {
+  public static void connect(Socket s, SocketAddress address, int timeout) throws IOException {
+    SocketAddress a = dev.apksim.DeviceNet.toHostIfKnown(address);
     Socket raw = s;  // what connects directly
     if (s instanceof RelaySocket rs) {  // the tab relay is on (docs/beam.md "The tab relay"), or the engine is in memory
       if (rs.relayConnect(a)) return;

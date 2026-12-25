@@ -90,7 +90,7 @@ static const char census_names[] =
     "\7gzputs\0" "\7gzread\0" "\7gzrewind\0" "\7gzseek\0" "\6gzseek64\0" "\7gzsetparams\0" "\7gztell\0" "\6gztell64\0"
     "\7gzungetc\0" "\6gzvprintf\0" "\7gzwrite\0" "\6hasmntopt\0" "\7hcreate\0" "\7hdestroy\0" "\7herror\0" "\6hsearch\0"
     "\7hstrerror\0" "\7htonl\0" "\7htons\0" "\7hypot\0" "\7hypotf\0" "\2hypotl\0" "\7iconv\0" "\7iconv_close\0"
-    "\7iconv_open\0" "\7if_freenameindex\0" "\7if_indextoname\0" "\7if_nameindex\0" "\7if_nametoindex\0" "\2ilogb\0"
+    "\7iconv_open\0" "\6if_freenameindex\0" "\6if_indextoname\0" "\6if_nameindex\0" "\6if_nametoindex\0" "\2ilogb\0"
     "\2ilogbf\0" "\2ilogbl\0" "\7imaxabs\0" "\7imaxdiv\0" "\7in6addr_any\0" "\7in6addr_loopback\0" "\7inet_addr\0"
     "\7inet_aton\0" "\7inet_lnaof\0" "\7inet_makeaddr\0" "\7inet_netof\0" "\7inet_network\0" "\7inet_nsap_addr\0"
     "\7inet_nsap_ntoa\0" "\7inet_ntoa\0" "\6inet_ntop\0" "\6inet_pton\0" "\7inflate\0" "\7inflateBack\0"

@@ -21,7 +21,6 @@ spec = importlib.util.spec_from_file_location("browser_check", Path(__file__).wi
 bc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bc)
 APKSIM, APK, TMP, MARK = bc.APKSIM, bc.APK, bc.TMP, bc.MARK
-ENGINE = re.search(r"\b\d+\.\d+\.\d+\.\d+\b", Path(__file__).with_name("browser-engine.tsv").read_text())[0]
 
 HEAD = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
 PAGES = {
@@ -563,10 +562,21 @@ def cookie_rules(base, tls):
     rules()
     assert not c.browser_pids(), "cookies alone started the engine"
     c.web("agent")
-    agent = c.wait(r"FIX agent (.*)\n")[1]
-    c.load(base + "/one?agent")
-    same([[h for h in Site.hits if h[1] == "agent"][0][2]["User-Agent"], c.script("navigator.userAgent")], [agent, agent])
-    assert "/" + ENGINE in agent, f"WebPageSettings.ENGINE is not {ENGINE}: {agent}"
+    agent, default, version, device = c.wait(r"FIX agent (.*)\n")[1].split(" | ")
+    # An Android WebView on this device, of the version its package has: nothing of the Mac or of the engine.
+    same([agent, default], [f"Mozilla/5.0 (Linux; Android {device}; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/{version} Mobile Safari/537.36"] * 2)
+    hints = ("(() => { const d = navigator.userAgentData; return d ? [d.platform, d.mobile, d.brands.map(b => b.brand + ' ' + b.version).sort().join()] : null })()")
+    major = version.split(".")[0]
+
+    def seen(name):
+        c.load(base + "/one?" + name)
+        sent = [h for h in Site.hits if h[1] == name][0][2]
+        return [sent["User-Agent"], c.script("navigator.userAgent"), sent.get("sec-ch-ua-platform"), c.script(hints)]
+    same(seen("agent"), [agent, agent, '"Android"', ["Android", True, f"Android WebView {major},Chromium {major},Not?A_Brand 99"]])
+    c.web("say", "mine/1")  # the app's own name goes as it is, and nothing says WebView beside it
+    c.wait(r"FIX say\n")
+    said = seen("named")
+    same([said[:3], (said[3] or ["", False, ""])[2]], [["mine/1", "mine/1", None], ""])
     rules()
     for on, page in (("false", ""), ("true", "after=1; mine=1")):
         c.web("accept", on)

@@ -16,6 +16,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewDatabase;
 import android.webkit.WebViewFactoryProvider;
 import android.webkit.WebViewProvider;
+import dev.apksim.webview.WebViewAgent;
 import java.util.List;
 
 /** What the framework's WebView classes are made of here, where a device loads its WebView package. */
@@ -91,7 +92,7 @@ final class WebProvider implements WebViewFactoryProvider, WebViewFactoryProvide
 
   @Override
   public String getDefaultUserAgent(Context context) {
-    return WebPageSettings.USER_AGENT;
+    return WebViewAgent.of(context);
   }
 
   @Override

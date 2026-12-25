@@ -134,7 +134,7 @@ its certificate). Any option turns it on; without one, the hooks cost one static
 - WifiManager as a connected API 31+ device's (`SimWifi`; issue 96's actual cause): getMaxSignalLevel() 4 and
   calculateSignalLevel(rssi) on RssiUtil's default thresholds (-88/-77/-66/-55), the static
   calculateSignalLevel(rssi, n) by the classic -100..-55 formula, getConnectionInfo at -50 dBm, 5180 MHz, 866 Mbps while
-  the active network is Wi-Fi (SSID "AndroidWifi", BSSID and network id only with ACCESS_FINE_LOCATION, else redacted
+  the active network is Wi-Fi (a made-up SSID and BSSID, "The virtual network" below, and the network id only with ACCESS_FINE_LOCATION, else redacted
   as a device does; offline: disconnected, rssi -127). Robolectric's stub IWifiManager made getMaxSignalLevel() 0, so code that
   buckets the level as `level / (max / 4)` threw ArithmeticException (issue 96), which an app's coroutine may never
   report. HostNetworks gives the Wi-Fi network's capabilities that (redacted) WifiInfo and signal strength. A tunnel network (VPN) also gets TRANSPORT_WIFI, NOT_METERED, that WifiInfo and signal when the host has a direct interface, as a device's VPN network reports the underlying transports (issue 347); VPN-only without one.
@@ -147,10 +147,9 @@ its certificate). Any option turns it on; without one, the hooks cost one static
   `getTypeName()`, `getSubtypeName()` and `getExtraInfo()` were null and `typeName.equals("WIFI")` threw. The first is
   made before Application.onCreate (the sticky broadcasts): three reflected field writes, no ConnectivityManager class.
 - LinkProperties and bandwidth (`HostNetworks`): the Wi-Fi network has a default route, one DNS server and a DHCP server,
-  route and DHCP server the router's address, taken as the subnet's first, not from the host's routing table, so it can be
-  wrong. The DNS server is the host's first in `/etc/resolv.conf` (IPv4 if it has one), as an app with a resolver of its own
-  sends it packets and a guess need not answer (a Docker bridge's gateway does not); without one there is none. A beamed app
-  gets the router's address, not the visitor's resolver, which is not a web site's to know: one with a resolver of its own may then get no answer, the system's lookups are unaffected. A
+  all three the virtual router ("The virtual network" below). On Linux the router is taken as the container's subnet's first address, which can be
+  wrong, and the DNS server is the first in `/etc/resolv.conf` (IPv4 if it has one), as an app with a resolver of its own
+  sends it packets and a guess need not answer (a Docker bridge's gateway does not); without one there is none. A
   tunnel (VPN) gets its on-link routes alone. The estimates are 30/12 Mbps on Wi-Fi and 30/15 on LTE, or what `network 3g`,
   `lossy` or `bandwidth KBPS` leaves when that is lower: `Net.onRateChange` publishes the networks again and callbacks
   hear onCapabilitiesChanged. Replay changes none of it (the estimates are the conditions', not the recording's);
@@ -277,6 +276,49 @@ HTTP/2 while requests are read, reading a relayed host, https to a name with an 
 `onReceivedSslError`, client certificates. If an app has put Conscrypt first
 among the security providers, the JDK's TLS fails ("Could not generate XDH keypair"), here as in the engine; with Bouncy
 Castle first it works.
+
+## The virtual network
+The app is on a phone's network, not on the Mac's. Before, `LinkProperties`, `WifiInfo`, `DhcpInfo` and
+`NetworkInterface` gave it `en1`, `utun3` and `bridge100`, the Mac's address, router and name server, and
+`InetAddress.getLocalHost()` the Mac's name; the Wi-Fi was the emulator's "AndroidWifi", which apps look for.
+
+`VirtualNetwork` makes the interfaces from the data slot's seed (`PhoneProfile.seed()`), so a slot keeps them and two
+slots differ: `lo`; `wlan0` with an address of a 192.168.x.0/24 that no interface of the Mac is on (`subnet`: a real machine
+of the LAN stays reachable, so the address changes when the Mac joins that very network), its router .1, which is also
+the DHCP and DNS server, a random link-local IPv6 address, and one of fd00::/8 when the Mac has a global one;
+`rmnet_data0` with a /30 of 10.0.0.0/8 while mobile data is on; `tunN` for each VPN of the Mac (issue 347). The access
+point has a made-up name and a locally administered BSSID. Nothing is there with nothing behind it: `Link.host` is the
+Mac's interface that carries the traffic, and without one there is no Wi-Fi.
+
+Three places tell the app, and must agree, since libwebrtc drops an interface that ConnectivityManager does not name:
+- `HostNetworks` and `SimWifi`: ConnectivityManager's and WifiManager's answers.
+- `DeviceNet`: `java.net` and the channels. `dex/DeviceNetCalls` rewrites the calls in the app's code
+  (`MethodTranslator`), by three rules: a call answered here (`NetworkInterface.*`, `getLocalHost`), an argument put in
+  the Mac's terms before the call (`toHost`: bind, connect, send, join), a result put in the app's after it (`local`, `peer`:
+  `getLocalAddress`, a packet's sender). apksim's own code and the JDK call the real methods.
+- `native/bionic_ifaces.c`: `getifaddrs`, the emulated netlink dump, `if_nameindex` and its three siblings, the
+  interface `ioctl`s, and the addresses of `bind`, `connect`, `accept`, `getsockname`, `getpeername`, `send*`,
+  `recv*`, IP_MULTICAST_IF and `getnameinfo` in `bionic_net.c`. `VirtualNetwork.rows()` gives it the table through
+  `ElfLoader` whenever `VirtualNetwork.changed()` is called (the networks' install, a radio, offline). The table before is not freed: another
+  thread may be reading it.
+
+A question to the virtual DNS server goes to the Mac's first name server (`/etc/resolv.conf`), and its answer comes back from the virtual
+one; a beamed app's goes nowhere, as the visitor's resolver is not a web site's to know. An app that asks the Mac's name server by its real address sees that address answer.
+No reverse lookup of the app's own address or the Mac's is made (`DeviceNet.own`, `ifaces_own`): it would tell the Mac's name.
+MAC addresses are null, or 02:00:00:00:00:00 for a target below 30, as on a device.
+
+Checks: `DeviceNetTest` (interfaces in Java, native code and netlink compared; sockets, datagrams and channels at the
+app's own address; radios; `netfixture.c`), `SystemSourcesTest` (the access point, with and without the location permission), `scripts/webrtc-check.py` (libwebrtc finds candidates on these interfaces).
+
+**Not covered:**
+- **Linux** (the image): the app sees the container's interfaces and addresses (`asIs`), since its native code asks the kernel itself. The access
+  point, `getLocalHost` and the MACs are the virtual ones there too.
+- Calls that are not in the app's DEX: reflection on `java.net`, asynchronous channels, and what the framework or the JDK
+  itself prints. `gethostbyaddr` in native code.
+- WebRTC's host candidates carry the virtual address. Two apps on this Mac still meet by loopback or by a STUN
+  server's answer, not by those. An app that scans its subnet scans one with nobody on it.
+- One direct interface is shown, the first with an IPv4 address: a Mac on Ethernet and Wi-Fi has one Wi-Fi. A socket bound to the address
+  of mobile data while Wi-Fi is on says Wi-Fi's.
 
 ## Code notes
 - `net/`: the app's network observed (`Tap`, `TapHttp1`, `TapHttp2`, `Hpack`, `TapWebSocket`, `TapSslSocket`:

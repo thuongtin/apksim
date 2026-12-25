@@ -3536,6 +3536,7 @@ final class MethodTranslator implements Opcodes {
         return;
       }
     }
+    if (DeviceNetCalls.write(mv, opcode, ownerName, m.name(), m.descriptor(), itf)) return;
     if (opcode != INVOKESPECIAL && ownerName.startsWith("javax/xml/")) {
       String hook = XML_HOOKS.get(ownerName + "." + m.name() + m.descriptor());
       if (hook != null) {

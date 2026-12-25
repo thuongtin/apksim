@@ -465,6 +465,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   DEX code names one of them); startup unchanged (`bench.py` interleaved on the test app from two fresh checkouts,
   warm medians 662/492/322/278 ms before against 381/281/266/262 after, the machine busy); the test app's suite
   passes (535 tests, none failed).
+- **The device's network** (`dev.apksim.dex.DeviceNetCalls`): app calls of `java.net.NetworkInterface`,
+  `InetAddress.getLocalHost`, and of sockets and channels that take or return the device's own address, go through
+  `dev.apksim.DeviceNet`, which tells of the virtual network and not of the Mac's (network.md "The virtual network"). A call is matched
+  by the JDK class, its name and descriptor, with a subclass (`SSLSocket`, `SocketChannel`) looked up under the class that
+  declares the method. The call itself stays the app's, with an argument or the result converted beside it.
 - **Final fields** (`dev.apksim.dex.ArtFields`, from `ArtAccess`): code written for Android makes a final field
   writable by clearing FINAL in `java.lang.reflect.Field`'s private `int accessFlags`. Expo does it twice: the dev
   client's `ReactActivityDelegateWrapper.onCreate` replaces `ReactActivity.mDelegate` (issue 1048: a dev build stopped
