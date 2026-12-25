@@ -26,6 +26,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The simulated phone identity (PhoneProfile.java): one consistent fictional SIM and device, permission behavior with
@@ -447,11 +449,17 @@ class PhoneIdentityTest {
       assertTrue(onlineNetwork == TelephonyManager.NETWORK_TYPE_LTE || onlineNetwork == TelephonyManager.NETWORK_TYPE_NR)
       assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(tm.serviceState).state)
       assertEquals(1, tm.allCellInfo!!.size)
+      val callbackExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "phone-callback") }
       var listenerService: ServiceState? = null
       var listenerCells: MutableList<CellInfo>? = null
       var listenerSignal: SignalStrength? = null
-      val listener = object : PhoneStateListener(context.mainExecutor) {
-        override fun onServiceStateChanged(serviceState: ServiceState?) { listenerService = serviceState }
+      val listenerOfflineThread = AtomicReference<String?>()
+      val callbackOfflineThread = AtomicReference<String?>()
+      val listener = object : PhoneStateListener(callbackExecutor) {
+        override fun onServiceStateChanged(serviceState: ServiceState?) {
+          listenerService = serviceState
+          if (serviceState?.state == ServiceState.STATE_POWER_OFF) listenerOfflineThread.set(Thread.currentThread().name)
+        }
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) { listenerCells = cellInfo }
         override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) { listenerSignal = signalStrength }
       }
@@ -460,13 +468,16 @@ class PhoneIdentityTest {
       var callbackSignal: SignalStrength? = null
       val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener,
           TelephonyCallback.CellInfoListener, TelephonyCallback.SignalStrengthsListener {
-        override fun onServiceStateChanged(serviceState: ServiceState) { callbackService = serviceState }
+        override fun onServiceStateChanged(serviceState: ServiceState) {
+          callbackService = serviceState
+          if (serviceState.state == ServiceState.STATE_POWER_OFF) callbackOfflineThread.set(Thread.currentThread().name)
+        }
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) { callbackCells = cellInfo }
         override fun onSignalStrengthsChanged(signalStrength: SignalStrength) { callbackSignal = signalStrength }
       }
       tm.listen(listener, PhoneStateListener.LISTEN_SERVICE_STATE or PhoneStateListener.LISTEN_CELL_INFO or
           PhoneStateListener.LISTEN_SIGNAL_STRENGTHS)
-      tm.registerTelephonyCallback(context.mainExecutor, callback)
+      tm.registerTelephonyCallback(callbackExecutor, callback)
       try {
         assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(listenerService).state)
         assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(callbackService).state)
@@ -490,6 +501,8 @@ class PhoneIdentityTest {
           assertTrue("airplane mode has no signal", requireNotNull(tm.signalStrength).cellSignalStrengths.isEmpty())
           waitFor("listener POWER_OFF") { listenerService?.state == ServiceState.STATE_POWER_OFF }
           waitFor("callback POWER_OFF") { callbackService?.state == ServiceState.STATE_POWER_OFF }
+          assertEquals("listener dispatches on its executor", "phone-callback", listenerOfflineThread.get())
+          assertEquals("callback dispatches on its executor", "phone-callback", callbackOfflineThread.get())
           assertTrue("listener sees no cell", requireNotNull(listenerCells).isEmpty())
           assertTrue("callback sees no cell", requireNotNull(callbackCells).isEmpty())
           assertTrue("listener sees no signal", requireNotNull(listenerSignal).cellSignalStrengths.isEmpty())
@@ -515,6 +528,7 @@ class PhoneIdentityTest {
       } finally {
         tm.listen(listener, PhoneStateListener.LISTEN_NONE)
         tm.unregisterTelephonyCallback(callback)
+        callbackExecutor.shutdownNow()
       }
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)

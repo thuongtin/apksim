@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.RuntimeEnvironment;
@@ -42,9 +43,9 @@ import org.robolectric.util.ReflectionHelpers;
 public final class ShadowSimTelephony {
   private ShadowSimTelephony() {}
 
-  private record ListenerEntry(WeakReference<PhoneStateListener> listener, int events) {}
+  private record ListenerEntry(WeakReference<PhoneStateListener> listener, int events, Executor executor) {}
 
-  private record CallbackEntry(WeakReference<Object> callback) {}
+  private record CallbackEntry(WeakReference<Object> callback, Executor executor) {}
 
   private static final Object REGISTRY_LOCK = new Object();
   private static final List<ListenerEntry> LISTENERS = new ArrayList<>();
@@ -55,10 +56,24 @@ public final class ShadowSimTelephony {
   }
 
   static void rememberListener(PhoneStateListener listener, int events) {
+    Executor executor = listenerExecutor(listener);
     synchronized (REGISTRY_LOCK) {
       forgetListenerLocked(listener);
-      LISTENERS.add(new ListenerEntry(new WeakReference<>(listener), events));
+      LISTENERS.add(new ListenerEntry(new WeakReference<>(listener), events, executor));
     }
+  }
+
+  private static Executor listenerExecutor(PhoneStateListener listener) {
+    try {
+      Object callback = ReflectionHelpers.getField(listener, "callback");
+      if (callback != null) {
+        Object executor = ReflectionHelpers.getField(callback, "mExecutor");
+        if (executor instanceof Executor e) return e;
+      }
+    } catch (RuntimeException e) {
+      // A listener without a readable dispatcher falls back to direct delivery.
+    }
+    return null;
   }
 
   private static void forgetListenerLocked(PhoneStateListener listener) {
@@ -74,10 +89,10 @@ public final class ShadowSimTelephony {
     }
   }
 
-  static void rememberCallback(Object callback) {
+  static void rememberCallback(Object callback, Executor executor) {
     synchronized (REGISTRY_LOCK) {
       forgetCallbackLocked(callback);
-      CALLBACKS.add(new CallbackEntry(new WeakReference<>(callback)));
+      CALLBACKS.add(new CallbackEntry(new WeakReference<>(callback), executor));
     }
   }
 
@@ -122,30 +137,52 @@ public final class ShadowSimTelephony {
       PhoneStateListener listener = entry.listener().get();
       if (listener == null) continue;
       int events = entry.events();
-      if (state != null && (events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) {
-        listener.onServiceStateChanged(state);
-      }
-      if (cell && (events & PhoneStateListener.LISTEN_CELL_INFO) != 0) {
-        listener.onCellInfoChanged(cells);
-      }
-      if (read && (events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) {
-        listener.onCellLocationChanged(null);
-      }
-      if (strength != null && (events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
-        listener.onSignalStrengthsChanged(strength);
-      }
+      ServiceState deliveredState = state;
+      List<CellInfo> deliveredCells = cells;
+      SignalStrength deliveredStrength = strength;
+      dispatch(entry.executor(), () -> {
+        if (deliveredState != null && (events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) {
+          listener.onServiceStateChanged(deliveredState);
+        }
+        if (cell && (events & PhoneStateListener.LISTEN_CELL_INFO) != 0) {
+          listener.onCellInfoChanged(deliveredCells);
+        }
+        if (read && (events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) {
+          listener.onCellLocationChanged(null);
+        }
+        if (deliveredStrength != null && (events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
+          listener.onSignalStrengthsChanged(deliveredStrength);
+        }
+      });
     }
     for (CallbackEntry entry : callbacks) {
       Object callback = entry.callback().get();
       if (callback == null) continue;
-      if (state != null && callback instanceof TelephonyCallback.ServiceStateListener c) {
-        c.onServiceStateChanged(state);
-      }
-      if (cell && callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(cells);
-      if (read && callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
-      if (strength != null && callback instanceof TelephonyCallback.SignalStrengthsListener c) {
-        c.onSignalStrengthsChanged(strength);
-      }
+      ServiceState deliveredState = state;
+      List<CellInfo> deliveredCells = cells;
+      SignalStrength deliveredStrength = strength;
+      dispatch(entry.executor(), () -> {
+        if (deliveredState != null && callback instanceof TelephonyCallback.ServiceStateListener c) {
+          c.onServiceStateChanged(deliveredState);
+        }
+        if (cell && callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(deliveredCells);
+        if (read && callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
+        if (deliveredStrength != null && callback instanceof TelephonyCallback.SignalStrengthsListener c) {
+          c.onSignalStrengthsChanged(deliveredStrength);
+        }
+      });
+    }
+  }
+
+  private static void dispatch(Executor executor, Runnable delivery) {
+    if (executor == null) {
+      delivery.run();
+      return;
+    }
+    try {
+      executor.execute(delivery);
+    } catch (RuntimeException e) {
+      // The registration's executor is gone; there is nobody to deliver to.
     }
   }
 
@@ -262,7 +299,13 @@ public final class ShadowSimTelephony {
         PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
         c.onServiceStateChanged(PhoneTelephony.serviceState(p));
       }
-      rememberCallback(callback);
+    }
+
+    @Implementation
+    @Override
+    public void registerTelephonyCallback(Executor executor, Object callback) {
+      super.registerTelephonyCallback(executor, callback);
+      rememberCallback(callback, executor);
     }
 
     @Implementation
