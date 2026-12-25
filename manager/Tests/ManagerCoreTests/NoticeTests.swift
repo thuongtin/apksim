@@ -71,6 +71,28 @@ import Testing
         #expect(seen.see(all(.starting, .running)) && seen.notice(in: all(.starting, .running)) == nil)
     }
 
+    /// Its Android runs on, so its state alone does not say it.
+    @Test func anEmulatorWithoutItsAppIsNews() throws {
+        func android(_ state: RunState, _ stage: Stage?, _ fault: Fault? = nil) -> [Instance] {
+            var one = all(state)[0]
+            (one.isEmulator, one.stage, one.fault) = (true, stage, fault)
+            return [one]
+        }
+        let seen = Watch()
+        _ = seen.see(android(.starting, .installing))
+        let refused = android(.running, .refused, .notInstalled("no room"))
+        #expect(seen.see(refused) && !seen.see(refused))
+        let notice = try #require(seen.notice(in: refused))
+        #expect(notice.title == "Không mở được Máy 1" && notice.detail == refused[0].fault?.title && notice.action == .log("1"))
+        // Closing it is nothing to tell, nor is one that opens at last.
+        #expect(seen.see(android(.stopped, nil)) && seen.notice(in: android(.stopped, nil)) == nil)
+        #expect(!seen.see(android(.starting, .starting)) && !seen.see(android(.running, nil)))
+        _ = seen.see(android(.starting, .starting))
+        let unopened = android(.running, .unopened)
+        #expect(seen.see(unopened) && seen.notice(in: unopened)?.detail == Stage.unopened.title)
+        #expect(!Watch().see(refused))
+    }
+
     @Test func oneThatLostItsAPKAsksForIt() throws {
         let seen = Watch()
         _ = seen.see(all(.stopped))

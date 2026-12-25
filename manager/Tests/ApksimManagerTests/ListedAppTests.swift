@@ -6,8 +6,10 @@ import Testing
 /// What the batch form has while instances are being made of the same files.
 @MainActor @Suite struct ListedAppTests {
     /// The same file is dropped again while an instance is being made of it.
-    @Test func theFormKeepsAnAppThatIsMadeMeanwhile() async throws {
-        let store = Store(try Refusing([]), NoSettings())
+    @Test(arguments: [false, true]) func theFormKeepsAnAppThatIsMadeMeanwhile(keeps: Bool) async throws {
+        let backend = try Refusing([])
+        backend.keeps = keeps
+        let store = Store(backend, NoSettings())
         let files = ["a", "b"].map { FileManager.default.temporaryDirectory.appending(path: "apksim-\(UUID())-\($0).apk") }
         for file in files { try Data(file.path.utf8).write(to: file) }
         defer { for file in files { try? FileManager.default.removeItem(at: file) } }

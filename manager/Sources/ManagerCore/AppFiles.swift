@@ -89,7 +89,7 @@ public struct AppFiles: Hashable, Sendable {
         var sizes: [Int: [String]] = [:], first: [String: String] = [:], there: [String: String] = [:]
         for path in paths {
             let place = URL(filePath: path).resolvingSymlinksInPath().path
-            first[path] = there[place] ?? path
+            first[path] = there[place].map { first[$0]! } ?? path
             guard there[place] == nil else { continue }
             there[place] = path
             guard let about = try? files.attributesOfItem(atPath: place), about[.type] as? FileAttributeType == .typeRegular,

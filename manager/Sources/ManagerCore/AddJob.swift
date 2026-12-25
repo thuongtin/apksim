@@ -20,6 +20,8 @@ public struct AddJob: Sendable {
         fileprivate var settled = false
         /// Some of its instances did not open.
         fileprivate var isBroken = false
+        /// The instances that were seen open. Theirs has the time it was asked for, which an app that was refused has too.
+        fileprivate var opened: Set<String> = []
 
         public var ids: [String] { if case .made(let ids) = phase { ids } else { [] } }
         public var why: String? { if case .failed(let why) = phase { why } else { nil } }
@@ -82,9 +84,11 @@ public struct AddJob: Sendable {
 
     /// Looks at how far the instances are. An app that has opened stays so, whatever happens to it later.
     public mutating func see(_ instance: (String) -> Instance?) {
-        for n in entries.indices where !entries[n].settled {
+        for n in entries.indices {
             guard case .made(let ids) = entries[n].phase else { continue }
             let instances = ids.compactMap(instance)
+            entries[n].opened.formUnion(instances.filter { $0.state == .running && !$0.didNotOpen }.map(\.id))
+            if entries[n].settled { continue }
             entries[n].settled = !instances.contains { $0.state == .queued || $0.state == .starting }
             entries[n].isBroken = instances.contains(where: \.didNotOpen)
         }
@@ -117,12 +121,12 @@ public struct AddJob: Sendable {
             if ids.count > 1 {
                 let broken = instances.count(where: \.didNotOpen)
                 // One that somebody has closed since has opened too.
-                return "Đã mở \(instances.count { !$0.didNotOpen && ($0.state == .running || $0.state == .stopped && $0.lastOpened != nil) }) trên \(ids.count)" + (broken > 0 ? ", \(broken) lỗi" : "")
+                return "Đã mở \(instances.count { !$0.didNotOpen && ($0.state == .running || $0.state == .stopped && entry.opened.contains($0.id)) }) trên \(ids.count)" + (broken > 0 ? ", \(broken) lỗi" : "")
             }
             guard let one = instances.first else { return "Đã tạo" }
             if one.state == .running { return one.stage?.title ?? "Đã mở" }
             guard one.state == .stopped, one.stage == nil, !one.blocked else { return detail(one) }
-            return one.lastOpened == nil ? "Đã tạo, chưa mở" : "Đã dừng"
+            return entry.opened.contains(one.id) ? "Đã dừng" : "Đã tạo, chưa mở"
         }
     }
 }

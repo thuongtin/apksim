@@ -1,7 +1,7 @@
-/// Which instances broke since somebody last looked: they would not open, or ended by themselves. It is told once for each
-/// time, together, and an instance that is no longer in `.failed` is no longer in it.
+/// Which instances broke since somebody last looked: they would not open, ended by themselves, or have their Android on without
+/// the app. It is told once for each time, together, and an instance of which that is no longer so is no longer in it.
 public struct Breakdowns: Sendable {
-    private var states: [String: RunState] = [:]
+    private var last: [String: Instance] = [:]
     /// With what each was doing before.
     private var broken: [String: RunState] = [:]
 
@@ -11,18 +11,18 @@ public struct Breakdowns: Sendable {
     /// this window was open.
     public mutating func see(_ all: [Instance]) -> Bool {
         let old = broken
-        var now: [String: RunState] = [:]
+        var now: [String: Instance] = [:]
         for i in all where !i.broken {
-            now[i.id] = i.state
-            if i.state != .failed {
+            now[i.id] = i
+            if !i.didNotOpen {
                 broken[i.id] = nil
-            } else if let before = states[i.id], before != .failed, before != .stopping, before != .queued {
+            } else if let before = last[i.id], !before.didNotOpen, before.state != .stopping, before.state != .queued {
                 // One taken out of the queue is as broken as it was before.
-                broken[i.id] = before
+                broken[i.id] = before.state
             }
         }
         broken = broken.filter { now[$0.key] != nil }
-        states = now
+        last = now
         return broken != old
     }
 
@@ -38,7 +38,7 @@ public struct Breakdowns: Sendable {
                 return ("\(first.name) cần chọn lại APK", first.fault?.title, .apk(first.id))
             }
             let opened = broken[first.id] == .running
-            return (opened ? "\(first.name) đã dừng" : "Không mở được \(first.name)", first.fault?.title, .log(first.id))
+            return (opened ? "\(first.name) đã dừng" : "Không mở được \(first.name)", first.fault?.title ?? first.stage?.title, .log(first.id))
         }
         let names = Reasons.names(all)
         return (broken.values.contains(.running) ? "\(list.count) instance gặp lỗi" : "Không mở được \(list.count) instance",

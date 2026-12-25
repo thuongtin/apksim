@@ -135,6 +135,10 @@ import Testing
         let copy = root.appending(path: "copy.apk")
         try FileManager.default.copyItem(at: base, to: copy)
         #expect(try await targets([link(base, "first.apk"), copy, base]) == [root.appending(path: "first.apk").path])
+        // Links to a copy, which is not the first of them, are no other app beside a part.
+        let copies = try [link(copy, "copy again.apk"), link(copy, "and again.apk")]
+        let whole = try await targets([base, part, copy] + copies)
+        #expect(try whole.count == 1 && names(whole[0]) == ["lotus-base.apk", "lotus-config.vi.apk"])
         #expect(try await targets([links[2], root.appending(path: "x")]) == [links[2].path])
     }
 
