@@ -1,6 +1,6 @@
 #!/bin/bash
 # Checks what an app is told of its network on hosts other than this one (dev.apksim.DeviceNetCheck, and on a Mac the same
-# of native/bionic_ifaces.c): a host whose resolver is on loopback, whose answers come from the virtual name server, and
+# of native/bionic_ifaces.c): a host whose resolver is on loopback or IPv6, whose answers come from the virtual name server, and
 # Linux, whose one interface stands for Wi-Fi and mobile data. Exits 1 if any check fails. Needs work/apksim.jar
 # (scripts/build.sh).
 set -euo pipefail
@@ -37,6 +37,17 @@ static Addr mapped(const char *ip) {
   return a;
 }
 
+static void check_six(const char *what, void (*f)(struct sockaddr_storage *), const char *ip, const char *want) {
+  struct sockaddr_storage m = {.ss_family = AF_INET6};
+  struct sockaddr_in6 *six = (struct sockaddr_in6 *)&m;
+  char got[INET6_ADDRSTRLEN];
+  six->sin6_port = htons(53);
+  inet_pton(AF_INET6, ip, &six->sin6_addr);
+  f(&m);
+  inet_ntop(AF_INET6, &six->sin6_addr, got, sizeof got);
+  if (strcmp(got, want)) failures++, printf("FAIL native: %s: expected %s, got %s\n", what, want, got);
+}
+
 int main(void) {
   Row wlan = {.name = "wlan0", .host = "none", .address = mapped("192.0.2.20"), .dns = mapped("192.0.2.1"), .index = 20, .kind = WIFI, .prefix = 24, .primary = 1, .up = 1};
   Addr resolver = mapped("127.0.0.1");
@@ -55,6 +66,12 @@ int main(void) {
   char host[16] = "fe80::1%en1", tight[12] = "fe80::1%en1";
   if (!ifaces_name_scope(&peer, host, sizeof host) || strcmp(host, "fe80::1%wlan0")) failures++, printf("FAIL native: the name of a scope: got %s\n", host);
   if (ifaces_name_scope(&peer, tight, sizeof tight)) failures++, puts("FAIL native: the name of a scope does not fit");
+  atomic_store(&real_dns, 0);
+  inet_pton(AF_INET6, "fd01::1", &wlan.dns);
+  inet_pton(AF_INET6, "2001:db8::53", &resolver);
+  ifaces_set(&wlan, sizeof wlan, resolver.b);
+  check_six("a question goes to an IPv6 resolver", ifaces_to_host, "fd01::1", "2001:db8::53");
+  check_six("its answer is the virtual server's", ifaces_peer, "2001:db8::53", "fd01::1");
   if (!failures) puts("device network check, native: ok");
   return failures > 0;
 }

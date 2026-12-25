@@ -298,8 +298,9 @@ Three places tell the app, and must agree, since libwebrtc drops an interface th
   `getLocalAddress`, a packet's sender). An app's `DatagramPacket` never holds an address of the Mac's: `send` sends a copy,
   `receive` puts the sender in the app's terms. A literal that names the interface, `fe80::...%wlan0`, is given to the JDK and to
   `getaddrinfo` with the index instead (`numbered`), as neither knows the name, and `getnameinfo` writes the name back. apksim's own code and the JDK call the real methods, so three calls that dial
-  inside the JDK are translated where they start: a platform `SocketFactory` is handed the Mac's address
-  (`DeviceNet.connected`, `createSocket`), one of the app's own the virtual one, as its own calls are rewritten; and a
+  inside the JDK are translated where they start: a `SocketFactory` whose `createSocket` is the platform's is handed the Mac's address
+  (`DeviceNet.connected`, `createSocket`), one with its own the virtual one, as the calls it makes are rewritten (`runsApp`,
+  which also decides for a `DatagramSocket` subclass's `send`: it asks who wrote the method, not the class); and a
   URL whose host is the app's own address goes through `NetEngine` (`Net.open`, `DeviceNet.isOwn`).
 - `native/bionic_ifaces.c`: `getifaddrs`, the emulated netlink dump, `if_nameindex` and its three siblings, the
   interface `ioctl`s, and the addresses of `bind`, `connect`, `accept`, `getsockname`, `getpeername`, `send*`,
@@ -308,13 +309,15 @@ Three places tell the app, and must agree, since libwebrtc drops an interface th
   thread may be reading it.
 
 A question to the virtual DNS server goes to the Mac's first name server (`/etc/resolv.conf`), and its answer comes back from the virtual
-one, also when the Mac's is a resolver of its own on 127.0.0.1; a beamed app's goes nowhere, as the visitor's resolver is not a web site's to know. An app that asks the Mac's name server by its real address sees that address answer.
+one, also when the Mac's is a resolver of its own on 127.0.0.1. The virtual one is the router, or an fd00::/8 address when the
+Mac has IPv6 name servers only, since a socket sends to its own family. A question of a
+beamed app's goes nowhere, as the visitor's resolver is not a web site's to know. An app that asks the Mac's name server by its real address sees that address answer.
 No reverse lookup of the app's own address or the Mac's is made (`DeviceNet.own`, `ifaces_own`): it would tell the Mac's name.
 MAC addresses are null, or 02:00:00:00:00:00 for a target below 30, as on a device.
 
 Checks: `DeviceNetTest` (interfaces in Java, native code and netlink compared; sockets, datagrams and channels at the
 app's own address; radios; `netfixture.c`), `SystemSourcesTest` (the access point, with and without the location permission), `scripts/webrtc-check.py` (libwebrtc finds candidates on these interfaces), `scripts/check-device-net.sh`
-(`DeviceNetCheck`, CI quick checks: a resolver on loopback, in Java and on a Mac in `bionic_ifaces.c`, and Linux's table, whichever
+(`DeviceNetCheck`, CI quick checks: a resolver on loopback and an IPv6 one, in Java and on a Mac in `bionic_ifaces.c`, and Linux's table, whichever
 machine it runs on).
 
 **Not covered:**
@@ -323,6 +326,8 @@ machine it runs on).
   listed once, and is up while either is on.
 - Calls that are not in the app's DEX: reflection on `java.net`, asynchronous channels, and what the framework or the JDK
   itself prints. `gethostbyaddr` in native code.
+- A call the app's code makes through a class of its own, or of the framework's, that extends a socket or a factory:
+  the translator goes by the class the call names, and knows the JDK's. Through the JDK's type the same object is covered.
 - WebRTC's host candidates carry the virtual address. Two apps on this Mac still meet by loopback or by a STUN
   server's answer, not by those. An app that scans its subnet scans one with nobody on it.
 - In the beam sandbox a URL to the app's own address: the engine is not on loopback there.

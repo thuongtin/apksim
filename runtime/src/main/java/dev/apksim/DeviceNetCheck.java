@@ -1,6 +1,7 @@
 package dev.apksim;
 
 import java.net.DatagramPacket;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -10,7 +11,7 @@ import java.util.List;
 
 /**
  * Checks on a plain JVM of what the app is told about its network on hosts other than the one at hand
- * (scripts/check-device-net.sh): one whose resolver is on loopback, as a local DNS proxy's is, and Linux, where Wi-Fi and
+ * (scripts/check-device-net.sh): one whose resolver is on loopback, as a local DNS proxy's is, or IPv6, and Linux, where Wi-Fi and
  * mobile data are both the container's interface. DeviceNetTest checks the rest in an app.
  */
 final class DeviceNetCheck {
@@ -33,6 +34,16 @@ final class DeviceNetCheck {
     check("and its answer is that one's", asked, DeviceNet.peer(answers));
     check("asked by its own address", answers, DeviceNet.toHost(answers));
     check("it answers by that", answers, DeviceNet.peer(answers));
+
+    InetAddress six = InetAddress.ofLiteral("2001:db8::53");
+    VirtualNetwork.table = VirtualNetwork.read(false, six);
+    DeviceNet.realDns = false;  // asked above
+    for (VirtualNetwork.Kind kind : new VirtualNetwork.Kind[] {VirtualNetwork.Kind.WIFI, VirtualNetwork.Kind.CELLULAR}) {
+      InetAddress server = VirtualNetwork.table.of(kind).dns();
+      check(kind + ": an IPv6 resolver's stand-in is IPv6", true, server instanceof Inet6Address && !server.equals(six));
+      check(kind + ": and a question to it goes there", six, DeviceNet.toHost(server, 53));
+    }
+    check("its answer is the stand-in's", VirtualNetwork.primary().dns(), DeviceNet.peer(six, 53));
 
     VirtualNetwork.table = VirtualNetwork.read(true, loopback);
     VirtualNetwork.Link wifi = VirtualNetwork.table.of(VirtualNetwork.Kind.WIFI);

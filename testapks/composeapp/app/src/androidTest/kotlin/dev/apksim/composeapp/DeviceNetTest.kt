@@ -210,6 +210,44 @@ class DeviceNetTest {
     }
   }
 
+  /** A socket class of the app's sends as the platform's does, whether it has a send of its own or not. */
+  @Test fun aSocketOfTheAppsSendsToItsAddress() {
+    val own = own()
+    class Counting : DatagramSocket(0, own) {
+      var received = 0
+      override fun receive(p: DatagramPacket) { super.receive(p); received++ }
+    }
+    class Sending : DatagramSocket(0, own) {
+      var given: InetAddress? = null
+      override fun send(p: DatagramPacket) { given = p.address; super.send(p) }
+    }
+    Counting().use { inherits ->
+      Sending().use { sends ->
+        inherits.soTimeout = 5000
+        sends.soTimeout = 5000
+        for ((from, to) in listOf<Pair<DatagramSocket, DatagramSocket>>(inherits to sends, sends to inherits)) {
+          from.send(DatagramPacket(byteArrayOf(7), 1, own, to.localPort))
+          val got = DatagramPacket(ByteArray(1), 1)
+          to.receive(got)
+          assertEquals("the sender", own to from.localPort, got.address to got.port)
+        }
+        assertEquals(1, inherits.received)
+        assertEquals("what its own send is given", own, sends.given)
+      }
+    }
+  }
+
+  /** The same of a socket factory of the app's that makes its sockets the platform's way. */
+  @Test fun aFactoryOfTheAppsConnectsToItsAddress() {
+    val own = own()
+    class Inherits : android.net.SSLCertificateSocketFactory(0)
+    ServerSocket(0, 5, own).use { server ->
+      val factory: javax.net.SocketFactory = Inherits()
+      factory.createSocket(own, server.localPort).use { assertEquals(own, it.inetAddress) }
+      factory.createSocket(own, server.localPort, own, 0).use { assertEquals(own, it.inetAddress) }
+    }
+  }
+
   /** A link-local address names its interface, and is written out with that name. */
   @Test fun aLinkLocalAddressIsReachedByItsText() {
     val own = interfaces().filter { it.isUp }.flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet6Address && it.isLinkLocalAddress }

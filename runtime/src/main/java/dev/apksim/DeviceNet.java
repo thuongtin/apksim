@@ -4,6 +4,8 @@ import dev.apksim.VirtualNetwork.Kind;
 import dev.apksim.VirtualNetwork.Link;
 import dev.apksim.VirtualNetwork.Table;
 import java.io.IOException;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
@@ -32,7 +34,7 @@ public final class DeviceNet {
   private DeviceNet() {}
 
   /** The app has sent to the host's name server by its real address, so an answer from that address is what it expects. */
-  private static volatile boolean realDns;
+  static volatile boolean realDns;
 
   // NetworkInterface and InetAddress: the app's calls, by the same names.
 
@@ -204,30 +206,50 @@ public final class DeviceNet {
   }
 
   /**
-   * Whether what goes to this factory is to be the host's: a factory of the platform's connects as it is told. One of the
-   * app's own is handed what the app gave, and the calls it makes are translated in their turn.
+   * Whether a call of this method runs the app's code, whose own calls are translated in their turn. A class of the app's
+   * may inherit the platform's. The method alone is looked up: Class.getMethod resolves the types of all of them, and an
+   * app may lack some.
    */
-  private static boolean connects(SocketFactory f) {
-    return VirtualNetwork.known() && !AppCallbacks.fromApk(f.getClass());
+  private static boolean runsApp(Class<?> c, String method, MethodType type) {
+    if (!AppCallbacks.fromApk(c)) return false;
+    try {
+      MethodHandles.Lookup in = MethodHandles.privateLookupIn(c, MethodHandles.lookup());
+      return AppCallbacks.fromApk(in.revealDirect(in.findVirtual(c, method, type)).getDeclaringClass());
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);  // the platform's class has the method, public, so each subclass has
+    }
+  }
+
+  private static final ClassValue<Boolean> SENDS_ITSELF = new ClassValue<>() {
+    @Override protected Boolean computeValue(Class<?> c) {
+      return runsApp(c, "send", MethodType.methodType(void.class, DatagramPacket.class));
+    }
+  };
+
+  /** Whether what goes to this method of the factory's is to be the host's: the platform's connects as it is told. */
+  private static boolean connects(SocketFactory f, Class<?> host, Class<?>... more) {
+    return VirtualNetwork.known() && !runsApp(f.getClass(), "createSocket", MethodType.methodType(Socket.class, host, more));
   }
 
   /** `f.createSocket(host, port)`, for the network layer. */
   public static Socket connected(SocketFactory f, String host, int port) throws IOException {
-    return f.createSocket(connects(f) ? toHost(host, port) : host, port);
+    return f.createSocket(connects(f, String.class, int.class) ? toHost(host, port) : host, port);
   }
 
   public static Socket connected(SocketFactory f, InetAddress a, int port) throws IOException {
-    return f.createSocket(connects(f) ? toHost(a, port) : a, port);
+    return f.createSocket(connects(f, InetAddress.class, int.class) ? toHost(a, port) : a, port);
   }
 
   // The app's calls of a factory that say the socket's own address too.
 
   public static Socket createSocket(SocketFactory f, String host, int port, InetAddress local, int localPort) throws IOException {
-    return connects(f) ? f.createSocket(toHost(host, port), port, toHost(local), localPort) : f.createSocket(host, port, local, localPort);
+    return connects(f, String.class, int.class, InetAddress.class, int.class)
+        ? f.createSocket(toHost(host, port), port, toHost(local), localPort) : f.createSocket(host, port, local, localPort);
   }
 
   public static Socket createSocket(SocketFactory f, InetAddress a, int port, InetAddress local, int localPort) throws IOException {
-    return connects(f) ? f.createSocket(toHost(a, port), port, toHost(local), localPort) : f.createSocket(a, port, local, localPort);
+    return connects(f, InetAddress.class, int.class, InetAddress.class, int.class)
+        ? f.createSocket(toHost(a, port), port, toHost(local), localPort) : f.createSocket(a, port, local, localPort);
   }
 
   /**
@@ -263,7 +285,7 @@ public final class DeviceNet {
   /** A connected socket fills in the address of a packet that has none. */
   public static void send(DatagramSocket s, DatagramPacket p) throws IOException {
     if (p == null || p.getAddress() != null) {
-      s.send(AppCallbacks.fromApk(s.getClass()) ? p : toHost(p));  // an app's own send is translated itself
+      s.send(SENDS_ITSELF.get(s.getClass()) ? p : toHost(p));  // an app's own send is translated itself
       return;
     }
     try {

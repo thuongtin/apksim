@@ -176,13 +176,13 @@ public final class VirtualNetwork {
       System.arraycopy(v6, 13, ula, 8, 8);
     }
     links.add(asIs && direct != null ? asIs(Kind.WIFI, direct, hostDns)
-        : link(Kind.WIFI, "wlan0", direct, index(direct, 0), address, 24, ll, ula, router, router));
+        : link(Kind.WIFI, "wlan0", direct, index(direct, 0), address, 24, ll, ula, router, nameServer(router, hostDns, v6, 8)));
 
     // A carrier gives its phone two addresses of a /30: its own and the router's.
     int cell = 10 << 24 | (carrier[0] & 255) << 16 | (carrier[1] & 255) << 8 | carrier[2] & 252;
     Inet4Address carriers = ipv4(cell | 1);
     links.add(asIs && direct != null ? asIs(Kind.CELLULAR, direct, hostDns)
-        : link(Kind.CELLULAR, "rmnet_data0", direct, index(direct, 1), ipv4(cell | 2), 30, null, null, carriers, carriers));
+        : link(Kind.CELLULAR, "rmnet_data0", direct, index(direct, 1), ipv4(cell | 2), 30, null, null, carriers, nameServer(carriers, hostDns, carrier, 3)));
 
     for (int i = 0; i < tunnels.size(); i++) {
       byte[] vpn = digest("vpn" + i);
@@ -199,6 +199,19 @@ public final class VirtualNetwork {
       for (InetAddress a : Collections.list(ni.getInetAddresses())) byHost.put(a, shown);  // null: the default network's
     }
     return new Table(List.copyOf(links), Collections.unmodifiableMap(byHost), hostDns);
+  }
+
+  /**
+   * The router, as at home; for a host with an IPv6 name server alone, an IPv6 address too, in the fd00::/8 network of
+   * the five bytes at `at`: the app's socket is of the address's family, and cannot send to one of the other.
+   */
+  private static InetAddress nameServer(Inet4Address router, InetAddress hostDns, byte[] seed, int at) throws UnknownHostException {
+    if (!(hostDns instanceof Inet6Address)) return router;
+    byte[] server = new byte[16];
+    server[0] = (byte) 0xfd;
+    System.arraycopy(seed, at, server, 1, 5);
+    server[15] = 1;
+    return InetAddress.getByAddress(server);
   }
 
   /** Indexes are the host's, which scope ids and multicast options name; mobile data's is apart from Wi-Fi's. */
