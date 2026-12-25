@@ -188,7 +188,8 @@ final class Notifications {
       return;
     }
     ResolveInfo to = app.getPackageManager().resolveActivity(shadowOf(intent).getSavedIntent(), 0);
-    if (to != null && app.getPackageName().equals(to.activityInfo.packageName)) toFront.run();
+    // Not for a cancelled intent, which starts nothing: the app's next start of its own would come to the front for it.
+    if (!shadowOf(intent).isCanceled() && to != null && app.getPackageName().equals(to.activityInfo.packageName)) toFront.run();
     // As PendingIntent.send(), but for no result: Robolectric's own passes request code 0, which Host takes for a start
     // for a result, and so made a second copy of a singleTask activity where the running one gets onNewIntent.
     ReflectionHelpers.callInstanceMethod(ShadowPendingIntent.class, shadowOf(intent), "send",

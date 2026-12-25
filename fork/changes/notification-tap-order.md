@@ -7,9 +7,11 @@
 - Behavior to keep:
   - A tap on a hidden app (home, lock, a page in the browser) delivers `onNewIntent` before `onResume`.
   - A tap that opens a new activity does not resume the one below first.
+  - A tap on a cancelled intent does not leave the app to be brought back by its next start of its own.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`: `tapped`, `leaveWearHome`, `taskToFront`, `notifications`
+    - `runtime/src/main/java/dev/apksim/Notifications.java`: no `toFront` for a cancelled intent
     - `scripts/push-check.py`, `testapks/push-fixture` (`MainActivity.onResume` logs), `docs/internals/control-commands.md`
 - Proof:
   ```bash

@@ -14,8 +14,8 @@ import android.util.Log;
 /**
  * Takes a push as a push library does: asks on a worker thread how important the process is, logs it, and posts a
  * notification whose tap starts what the push's {@code kind} names: activity, broadcast,
- * service, main (the app's singleTask activity) or elsewhere (another app's). Its button always
- * starts the activity.
+ * service, main (the app's singleTask activity), elsewhere (another app's) or cancelled (an activity,
+ * cancelled once posted). Its button always starts the activity. The kind start posts nothing and starts an activity.
  */
 public class PushReceiver extends BroadcastReceiver {
   @Override
@@ -24,6 +24,11 @@ public class PushReceiver extends BroadcastReceiver {
     PendingResult result = goAsync();
     new Thread(() -> {
       Log.i("pushfixture", "push " + kind + " importance " + importance(context));
+      if (kind.equals("start")) {  // no notification: a start of the app's own, which leaves a hidden app where it is
+        context.startActivity(new Intent(context, OpenedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("kind", kind));
+        result.finish();
+        return;
+      }
       NotificationManager manager = context.getSystemService(NotificationManager.class);
       manager.createNotificationChannel(new NotificationChannel("push", "Push", NotificationManager.IMPORTANCE_DEFAULT));
       Intent opened = new Intent(context, OpenedActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -36,6 +41,7 @@ public class PushReceiver extends BroadcastReceiver {
       manager.notify(kind, 1, new Notification.Builder(context, "push").setSmallIcon(android.R.drawable.ic_dialog_info)
           .setContentTitle("Push").setContentText(kind).setContentIntent(tap).setAutoCancel(true)
           .addAction(new Notification.Action.Builder(null, "Open", button).build()).build());
+      if (kind.equals("cancelled")) tap.cancel();
       result.finish();
     }).start();
   }
