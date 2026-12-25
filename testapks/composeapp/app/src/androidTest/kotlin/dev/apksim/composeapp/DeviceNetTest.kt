@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
@@ -177,6 +178,59 @@ class DeviceNetTest {
         a.receive(got)
         assertArrayEquals(byteArrayOf(1, 2), got.data)
         assertEquals(b.localSocketAddress, got.socketAddress)
+      }
+    }
+  }
+
+  /** A packet is the app's: sent, received into or filled in by its socket, it says no address of the computer's. */
+  @Test fun aPacketKeepsTheAppsAddress() {
+    val own = own()
+    // Not through the app's own calls, which would show the virtual address of either.
+    fun raw(p: DatagramPacket) = DatagramPacket::class.java.getMethod("getAddress").invoke(p)
+    DatagramSocket(0, own).use { a ->
+      DatagramSocket(0, own).use { b ->
+        a.soTimeout = 5000
+        b.soTimeout = 5000
+        val packet = DatagramPacket(byteArrayOf(9, 1, 2), 1, 2, own, a.localPort)
+        repeat(2) {
+          b.send(packet)
+          assertEquals("sent", own, raw(packet))
+          val got = DatagramPacket(ByteArray(4), 4)
+          a.receive(got)
+          assertArrayEquals(byteArrayOf(1, 2), got.data.copyOf(got.length))
+          assertEquals("received", own, raw(got))
+          a.send(got)
+          b.receive(DatagramPacket(ByteArray(4), 4))
+        }
+        b.connect(own, a.localPort)
+        val unaddressed = DatagramPacket(byteArrayOf(3), 1)
+        b.send(unaddressed)
+        assertEquals("filled in", own to a.localPort, raw(unaddressed) to unaddressed.port)
+      }
+    }
+  }
+
+  /** A link-local address names its interface, and is written out with that name. */
+  @Test fun aLinkLocalAddressIsReachedByItsText() {
+    val own = interfaces().filter { it.isUp }.flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet6Address && it.isLinkLocalAddress }
+    assumeTrue("the device has a link-local address", own != null)
+    val text = own!!.hostAddress!!
+    val name = NetworkInterface.getByInetAddress(own).name
+    assertTrue(text, text.endsWith("%$name"))
+    assertEquals(listOf(own to text, own to text), (InetAddress.getAllByName(text).toList() + InetAddress.getByName("[$text]")).map { it to it.hostAddress })
+    val other = InetAddress.getByName("fe80::1%$name").hostAddress!!
+    assertTrue(other, other.endsWith(":1%$name"))
+    ServerSocket().use { server ->
+      server.bind(InetSocketAddress(text, 0))
+      server.soTimeout = 5000
+      val port = server.localPort
+      val ways = mapOf<String, () -> Socket>(
+        "Socket" to { Socket(text, port) },
+        "factory" to { SocketFactory.getDefault().createSocket(text, port) },
+        "InetSocketAddress" to { Socket().apply { connect(InetSocketAddress(text, port), 5000) } },
+      )
+      for ((way, connect) in ways) connect().use { client ->
+        server.accept().use { accepted -> assertEquals(way, listOf(own, own), listOf(client.inetAddress, accepted.inetAddress)) }
       }
     }
   }

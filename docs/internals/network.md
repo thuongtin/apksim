@@ -295,7 +295,9 @@ Three places tell the app, and must agree, since libwebrtc drops an interface th
 - `DeviceNet`: `java.net` and the channels. `dex/DeviceNetCalls` rewrites the calls in the app's code
   (`MethodTranslator`), by three rules: a call answered here (`NetworkInterface.*`, `getLocalHost`), an argument put in
   the Mac's terms before the call (`toHost`: bind, connect, send, join), a result put in the app's after it (`local`, `peer`:
-  `getLocalAddress`, a packet's sender). apksim's own code and the JDK call the real methods, so three calls that dial
+  `getLocalAddress`, a packet's sender). An app's `DatagramPacket` never holds an address of the Mac's: `send` sends a copy,
+  `receive` puts the sender in the app's terms. A literal that names the interface, `fe80::...%wlan0`, is given to the JDK and to
+  `getaddrinfo` with the index instead (`numbered`), as neither knows the name, and `getnameinfo` writes the name back. apksim's own code and the JDK call the real methods, so three calls that dial
   inside the JDK are translated where they start: a platform `SocketFactory` is handed the Mac's address
   (`DeviceNet.connected`, `createSocket`), one of the app's own the virtual one, as its own calls are rewritten; and a
   URL whose host is the app's own address goes through `NetEngine` (`Net.open`, `DeviceNet.isOwn`).

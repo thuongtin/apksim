@@ -21,4 +21,8 @@ struct if_nameindex *ifaces_nameindex(void);
 void ifaces_freenameindex(struct if_nameindex *list);
 unsigned ifaces_flags(const char *name);
 int ifaces_mtu(const char *name);
+// `node`, or in `buffer` the same with an index for the name of an interface of the device's: fe80::1%wlan0.
+const char *ifaces_numbered(const char *node, char *buffer, size_t size);
+// The other way round, in place, for an address the host wrote with its own name for the scope. 0 when it does not fit.
+int ifaces_name_scope(const struct sockaddr_storage *m, char *host, size_t size);
 #endif

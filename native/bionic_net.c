@@ -705,6 +705,8 @@ static const char *net_inet_ntop(int af, const void *src, char *dst, socklen_t s
 // Android's addrinfo has the BSD field order, so only the family and the address inside need converting.
 static int net_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
   struct addrinfo h, *list = NULL;
+  char numbered[NI_MAXHOST];
+  node = ifaces_numbered(node, numbered, sizeof numbered);
   if (net_offline && node && strcmp(node, "localhost") != 0) {
     unsigned char buf[sizeof(struct in6_addr)];
     if (inet_pton(AF_INET, node, buf) != 1 && inet_pton(AF_INET6, node, buf) != 1) return EAI_NONAME;
@@ -754,7 +756,8 @@ static int net_getnameinfo(const void *a, socklen_t alen, char *host, socklen_t 
     if (flags & NI_NAMEREQD) return EAI_NONAME;
     flags |= NI_NUMERICHOST;
   }
-  return getnameinfo((struct sockaddr *)&m, mlen, host, hl, service, sl, flags);
+  int r = getnameinfo((struct sockaddr *)&m, mlen, host, hl, service, sl, flags);
+  return r || ifaces_name_scope(&m, host, hl) ? r : EAI_OVERFLOW;
 }
 
 static int net_getifaddrs(struct ifaddrs **out) {

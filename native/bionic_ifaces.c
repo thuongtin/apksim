@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -321,6 +322,27 @@ char *ifaces_indextoname(unsigned index, char *name) {
   }
   bionic_set_errno(ENXIO);
   return NULL;
+}
+
+const char *ifaces_numbered(const char *node, char *buffer, size_t size) {
+  const char *zone = node ? strchr(node, '%') : NULL;
+  const Row *r = zone ? up_named(net(), zone + 1) : NULL;
+  if (!r) return node;
+  int n = snprintf(buffer, size, "%.*s%%%d", (int)(zone - node), node, r->index);
+  return n > 0 && (size_t)n < size ? buffer : node;
+}
+
+int ifaces_name_scope(const struct sockaddr_storage *m, char *host, size_t size) {
+  char *zone = m->ss_family == AF_INET6 && host && size ? strchr(host, '%') : NULL;
+  if (!zone) return 1;
+  uint32_t scope = ((const struct sockaddr_in6 *)m)->sin6_scope_id;
+  char number[16];
+  snprintf(number, sizeof number, "%u", scope);
+  const char *name = number;
+  const Net *n = net();
+  for (int i = 0; i < n->rows; i++) if (n->row[i].up && (uint32_t)n->row[i].index == scope) name = n->row[i].name;
+  size_t left = size - (size_t)(zone + 1 - host);
+  return (size_t)snprintf(zone + 1, left, "%s", name) < left;
 }
 
 struct if_nameindex *ifaces_nameindex(void) {

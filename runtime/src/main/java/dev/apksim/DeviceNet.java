@@ -14,6 +14,7 @@ import java.net.NetworkInterface;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketException;
+import java.net.UnknownHostException;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
@@ -68,7 +69,7 @@ public final class DeviceNet {
   }
 
   /** A device's host name is localhost; the JDK gives the Mac's name and its LAN address. */
-  public static InetAddress getLocalHost() throws java.net.UnknownHostException {
+  public static InetAddress getLocalHost() throws UnknownHostException {
     return InetAddress.getByAddress("localhost", new byte[] {127, 0, 0, 1});
   }
 
@@ -141,7 +142,7 @@ public final class DeviceNet {
   private static InetAddress wildcard(boolean v4) {
     try {
       return InetAddress.getByAddress(new byte[v4 ? 4 : 16]);
-    } catch (java.net.UnknownHostException e) {
+    } catch (UnknownHostException e) {
       throw new IllegalStateException(e);  // zeros of either length are an address
     }
   }
@@ -162,14 +163,44 @@ public final class DeviceNet {
   /** The same for a host the app names: its own address may be written out, and no name is looked up. */
   public static String toHost(String host, int port) {
     if (host == null) return null;
+    String numbered = numbered(host);
     InetAddress a;
     try {
-      a = InetAddress.ofLiteral(host);
+      a = InetAddress.ofLiteral(numbered);
     } catch (IllegalArgumentException e) {
       return host;
     }
     InetAddress to = toHost(a, port);
-    return to == a ? host : to.getHostAddress();
+    return to == a ? numbered : to.getHostAddress();
+  }
+
+  // An address written out with the interface it is on, fe80::...%wlan0: the JDK looks the name up among the host's.
+
+  /** The interface's index in place of a virtual one's name; the index of Wi-Fi's is the host's too. */
+  public static String numbered(String host) {
+    Link l = zone(host);
+    if (l == null) return host;
+    int at = host.indexOf('%') + 1;
+    return host.substring(0, at) + l.shown().getIndex() + host.substring(at + l.name().length());
+  }
+
+  private static Link zone(String host) {
+    int at = host == null ? -1 : host.indexOf('%');
+    if (at < 0) return null;
+    String name = host.substring(at + 1, host.endsWith("]") ? host.length() - 1 : host.length());
+    for (Link l : VirtualNetwork.visible()) if (l.name().equals(name)) return l;
+    return null;
+  }
+
+  /** InetAddress.getByName: NetworkInterface has one too. */
+  public static InetAddress addressByName(String host) throws UnknownHostException {
+    InetAddress a = InetAddress.getByName(numbered(host));
+    Link l = zone(host);
+    return l != null && a instanceof Inet6Address ? VirtualNetwork.scoped(l, a) : a;  // it prints the name, as it was given
+  }
+
+  public static InetAddress[] getAllByName(String host) throws UnknownHostException {
+    return zone(host) == null ? InetAddress.getAllByName(host) : new InetAddress[] {addressByName(host)};
   }
 
   /**
@@ -222,12 +253,35 @@ public final class DeviceNet {
     return a;
   }
 
-  /** The packet about to be sent, to the host's address behind the virtual one it names. */
+  /** What to send for the app's packet: one to the host's address behind the virtual one it names. The app's keeps its own. */
   public static DatagramPacket toHost(DatagramPacket p) {
     if (p == null || p.getAddress() == null) return p;
     InetAddress to = toHost(p.getAddress(), p.getPort());
-    if (to != p.getAddress()) p.setAddress(to);
-    return p;
+    return to == p.getAddress() ? p : new DatagramPacket(p.getData(), p.getOffset(), p.getLength(), to, p.getPort());
+  }
+
+  /** A connected socket fills in the address of a packet that has none. */
+  public static void send(DatagramSocket s, DatagramPacket p) throws IOException {
+    if (p == null || p.getAddress() != null) {
+      s.send(AppCallbacks.fromApk(s.getClass()) ? p : toHost(p));  // an app's own send is translated itself
+      return;
+    }
+    try {
+      s.send(p);
+    } finally {
+      show(p);
+    }
+  }
+
+  /** The sender is the app's to answer with the same packet. */
+  public static void receive(DatagramSocket s, DatagramPacket p) throws IOException {
+    s.receive(p);
+    show(p);
+  }
+
+  private static void show(DatagramPacket p) {
+    InetAddress a = p.getAddress(), shown = peer(a, p.getPort());
+    if (shown != a) p.setAddress(shown);
   }
 
   /** The port says whether it is the name server's. */
@@ -319,7 +373,7 @@ public final class DeviceNet {
   }
 
   /** Whether the address is one of this machine's or the app's: no reverse lookup may tell the app the Mac's name. */
-  public static boolean own(byte[] address) throws java.net.UnknownHostException {
+  public static boolean own(byte[] address) throws UnknownHostException {
     InetAddress a = InetAddress.getByAddress(address);
     if (a.isLoopbackAddress()) return false;
     Table t = VirtualNetwork.table();

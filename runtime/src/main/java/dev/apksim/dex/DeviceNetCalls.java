@@ -28,6 +28,7 @@ final class DeviceNetCalls {
       "javax/net/ssl/SSLSocket", "java/net/Socket",
       "javax/net/ssl/SSLServerSocket", "java/net/ServerSocket",
       "java/net/MulticastSocket", "java/net/DatagramSocket",
+      "java/net/Inet6Address", "java/net/InetAddress",
       "javax/net/ssl/SSLSocketFactory", "javax/net/SocketFactory",
       "java/nio/channels/SocketChannel", "java/nio/channels/NetworkChannel",
       "java/nio/channels/ServerSocketChannel", "java/nio/channels/NetworkChannel",
@@ -48,9 +49,13 @@ final class DeviceNetCalls {
       "java/net/NetworkInterface.getMTU()I",
       "java/net/NetworkInterface.getHardwareAddress()[B",
       "java/net/InetAddress.getLocalHost()Ljava/net/InetAddress;",
+      "java/net/InetAddress.getByName(Ljava/lang/String;)Ljava/net/InetAddress;",
+      "java/net/InetAddress.getAllByName(Ljava/lang/String;)[Ljava/net/InetAddress;",
       "java/net/Socket.getInetAddress()Ljava/net/InetAddress;",
       "java/net/DatagramSocket.connect(Ljava/net/InetAddress;I)V",
       "java/net/DatagramSocket.getInetAddress()Ljava/net/InetAddress;",
+      "java/net/DatagramSocket.send(Ljava/net/DatagramPacket;)V",
+      "java/net/DatagramSocket.receive(Ljava/net/DatagramPacket;)V",
       "java/net/DatagramPacket.getAddress()Ljava/net/InetAddress;",
       "java/net/DatagramPacket.getSocketAddress()Ljava/net/SocketAddress;",
       "javax/net/SocketFactory.createSocket(Ljava/lang/String;ILjava/net/InetAddress;I)Ljava/net/Socket;",
@@ -73,7 +78,7 @@ final class DeviceNetCalls {
       "java/net/DatagramSocket.<init>(Ljava/net/SocketAddress;)V",
       "java/net/DatagramSocket.bind(Ljava/net/SocketAddress;)V",
       "java/net/DatagramSocket.connect(Ljava/net/SocketAddress;)V",
-      "java/net/DatagramSocket.send(Ljava/net/DatagramPacket;)V",
+      "java/net/DatagramSocket.send(Ljava/net/DatagramPacket;)V",  // a subclass's super.send
       "java/net/DatagramSocket.joinGroup(Ljava/net/SocketAddress;Ljava/net/NetworkInterface;)V",
       "java/net/DatagramSocket.leaveGroup(Ljava/net/SocketAddress;Ljava/net/NetworkInterface;)V",
       "java/net/DatagramSocket.setNetworkInterface(Ljava/net/NetworkInterface;)V",
@@ -82,6 +87,9 @@ final class DeviceNetCalls {
       "java/nio/channels/NetworkChannel.send(Ljava/nio/ByteBuffer;Ljava/net/SocketAddress;)I",
       "java/nio/channels/NetworkChannel.join(Ljava/net/InetAddress;Ljava/net/NetworkInterface;)Ljava/nio/channels/MembershipKey;",
       "java/nio/channels/NetworkChannel.join(Ljava/net/InetAddress;Ljava/net/NetworkInterface;Ljava/net/InetAddress;)Ljava/nio/channels/MembershipKey;");
+
+  /** Looks its host up inside the JDK, which knows no virtual interface that a literal names. */
+  private static final String NAMED = "java/net/InetSocketAddress.<init>(Ljava/lang/String;I)V";
 
   /** Channels' calls that take an address last (or before a backlog) but return the channel's own class. */
   private static final Set<String> CHANNEL_ARGUMENT = Set.of(
@@ -112,10 +120,15 @@ final class DeviceNetCalls {
     if (ANSWERED.contains(key) && (opcode == INVOKEVIRTUAL || opcode == INVOKESTATIC)) {
       // The receiver as the class that declares the method: DeviceNet has one for each.
       String receiver = opcode == INVOKESTATIC ? "" : "L" + DECLARED_BY.getOrDefault(owner, owner) + ";";
-      mv.visitMethodInsn(INVOKESTATIC, DEVICE_NET, name, "(" + receiver + descriptor.substring(1), false);
+      String answer = key.startsWith("java/net/InetAddress.getByName(") ? "addressByName" : name;  // NetworkInterface has one too
+      mv.visitMethodInsn(INVOKESTATIC, DEVICE_NET, answer, "(" + receiver + descriptor.substring(1), false);
       return true;
     }
-    if (takesOwnAddress(key, name, descriptor)) toHost(mv, descriptor);
+    if (key.equals(NAMED)) {
+      mv.visitInsn(SWAP);
+      mv.visitMethodInsn(INVOKESTATIC, DEVICE_NET, "numbered", "(" + HOST + ")" + HOST, false);
+      mv.visitInsn(SWAP);
+    } else if (takesOwnAddress(key, name, descriptor)) toHost(mv, descriptor);
     else if (!RESULT.containsKey(key)) return false;
     mv.visitMethodInsn(opcode, owner, name, descriptor, itf);
     String result = RESULT.get(key);

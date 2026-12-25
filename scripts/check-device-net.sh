@@ -46,6 +46,15 @@ int main(void) {
   check("another port of loopback is loopback", ifaces_peer, "127.0.0.1", 5353, "127.0.0.1");
   check("asked by its own address", ifaces_to_host, "127.0.0.1", 53, "127.0.0.1");
   check("it answers by that", ifaces_peer, "127.0.0.1", 53, "127.0.0.1");
+  char buffer[64];
+  const char *numbered = ifaces_numbered("fe80::1%wlan0", buffer, sizeof buffer);
+  if (strcmp(numbered, "fe80::1%20")) failures++, printf("FAIL native: a scope that names wlan0: got %s\n", numbered);
+  if (strcmp(ifaces_numbered("example.com", buffer, sizeof buffer), "example.com")) failures++, puts("FAIL native: a name with no scope");
+  struct sockaddr_storage peer = {.ss_family = AF_INET6};
+  ((struct sockaddr_in6 *)&peer)->sin6_scope_id = 20;
+  char host[16] = "fe80::1%en1", tight[12] = "fe80::1%en1";
+  if (!ifaces_name_scope(&peer, host, sizeof host) || strcmp(host, "fe80::1%wlan0")) failures++, printf("FAIL native: the name of a scope: got %s\n", host);
+  if (ifaces_name_scope(&peer, tight, sizeof tight)) failures++, puts("FAIL native: the name of a scope does not fit");
   if (!failures) puts("device network check, native: ok");
   return failures > 0;
 }

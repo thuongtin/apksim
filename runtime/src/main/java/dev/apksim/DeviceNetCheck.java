@@ -27,6 +27,10 @@ final class DeviceNetCheck {
     check("its answer is the virtual server's", asked, DeviceNet.peer(answers));
     check("so is a packet's", dns, DeviceNet.getAddress(new DatagramPacket(new byte[1], 1, loopback, 53)));
     check("another port of loopback is loopback", loopback, DeviceNet.peer(loopback, 5353));
+    DatagramPacket question = new DatagramPacket(new byte[1], 1, dns, 53);
+    for (int i = 0; i < 2; i++) check("a packet's question, asked again", loopback, DeviceNet.toHost(question).getAddress());
+    check("the packet still names the virtual server", dns, question.getAddress());
+    check("and its answer is that one's", asked, DeviceNet.peer(answers));
     check("asked by its own address", answers, DeviceNet.toHost(answers));
     check("it answers by that", answers, DeviceNet.peer(answers));
 

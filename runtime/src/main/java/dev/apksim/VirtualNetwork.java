@@ -261,6 +261,16 @@ public final class VirtualNetwork {
     return Inet6Address.getByAddress(null, address, shown(name, index, List.of(plain), new int[] {64}));
   }
 
+  /** The address on the app's interface `l`, whose name it prints. */
+  static InetAddress scoped(Link l, InetAddress a) throws UnknownHostException {
+    if (!a.isLinkLocalAddress()) return a;
+    try {
+      return scoped(l.name(), l.shown().getIndex(), a.getAddress());
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException(e);  // the table was made the same way
+    }
+  }
+
   /** The JDK makes these only of the host's interfaces: its fields are set instead (--add-opens java.net). */
   private static NetworkInterface shown(String name, int index, List<InetAddress> addresses, int[] prefixes)
       throws UnknownHostException, ReflectiveOperationException {
