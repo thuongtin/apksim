@@ -1,0 +1,41 @@
+# A deterministic simulated phone identity for launches and instances
+
+- PR: #110, on thuongtin/apksim
+- Why: apps that read telephony identity, SIM/carrier fields and subscriptions got no-SIM answers or bare Robolectric defaults. The fork needs fictional per-instance identities for testing those apps without a device, configurable per launch or saved instance, with no-SIM mode kept for apps that test the absent case.
+- Behavior to keep:
+  - A launch without options has one READY fictional SIM: valid Luhn IMEI, IMEI SV, MEID, ICCID, IMSI prefixed by simOperator, carrier/country/name, phone number, LTE or NR network, signal, one cell and one subscription (id 1, slot 0). Values are deterministic from the data slot name (instance id or "default").
+  - `--phone KEY=VALUE` (repeatable) and `--no-sim` apply to direct launches and to `apksim instance create|set`; invalid keys/values or contradictions exit 2 before the app starts, or refuse to save and leave `instance.json` unchanged.
+  - TelephonyManager, SubscriptionManager, ServiceState, SignalStrength, CellInfo, sticky SIM_STATE_CHANGED, SmsManager default subscription and getprop gsm.*/persist.radio.multisim.config agree with the profile, with READ_PHONE_STATE, READ_PHONE_NUMBERS, READ_PHONE_STATE or READ_BASIC_PHONE_STATE and no-permission getters checked per getter.
+  - New instances store a resolved `phone` object in `instance.json` and get different identities; reopening and restoring the instance folder keep the profile; older instances without `phone` derive the same deterministic profile from the instance id. Android emulator instances have no profile and refuse explicit phone options.
+  - `--no-sim` or `sim=false` keeps device identifiers and returns ABSENT/empty/out-of-service answers, empty SubscriptionManager and unknown network types.
+- Touches:
+  - Upstream files changed:
+    - `apksim`: `--phone`, `--no-sim` option parsing and standby allowed properties
+    - `runtime/src/main/java/dev/apksim/ShadowSimTelephony.java`: simulated TelephonyManager and SubscriptionManager answers, overloads and per-getter permissions
+    - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`, `SystemBroadcasts.java`, `Main.java`, `SimRunner.java`, `AppDataSlot.java`, `ShadowKnownGaps.java`: phone properties, sticky SIM state, launch validation, setup, slot seed and SMS default subscription
+    - `scripts/instance.py`, `scripts/instance-check.py`, `scripts/launch-options.tsv`: instance phone field, create/set/start options, validation and tests
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NoSimTelephonyTest.kt`, `testapks/composeapp/app/src/main/AndroidManifest.xml`: dual-mode no-SIM/SIM test and PhoneProbeActivity declaration
+    - `docs/instances.md`, `docs/internals/device-profiles.md`, `docs/internals/instrumentation-tests.md`, `docs/internals/robolectric-overrides.md`, `docs/internals/scripts-docs-ci.md`, `docs/internals/test-app.md`, `docs/public-roadmap.md`, `AGENTS.md`, `website/docs/devices-and-launch-options.md`: docs and index updates
+  - New files of the fork:
+    - `runtime/src/main/java/dev/apksim/PhoneProfile.java`
+    - `runtime/src/main/java/dev/apksim/PhoneTelephony.java`
+    - `scripts/phone_profile.py`
+    - `scripts/phone-identity-check.py`
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/PhoneIdentityTest.kt`
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/PhoneProbe.kt`
+    - `docs/phone-identity.md`
+    - `docs/internals/phone-identity.md`
+    - `fork/changes/simulated-phone-identity.md`
+- Proof:
+
+  ```bash
+  scripts/build.sh
+  python3 scripts/phone-identity-check.py
+  python3 scripts/instance-check.py
+  python3 scripts/check-launch-options.py
+  python3 scripts/check-fork-changes.py
+  ```
+
+  Build the test app with `testapks/composeapp/gradlew :app:assembleDebug :app:assembleDebugAndroidTest` before the phone check.
+- On upstream sync: keep `PhoneProfile.java`, `PhoneTelephony.java`, `scripts/phone_profile.py` and their integration unless upstream has an equivalent simulated telephony profile and the proof still passes; if upstream moves DeviceIdentity/SystemBroadcasts/SimRunner hooks, keep the `PhoneProfile.launching()` and property/broadcast wiring. Conflicts in `ShadowSimTelephony.java` or `scripts/instance.py` need the field names, validation, permissions and `phone` schema kept together. Drop this change only when upstream's telephony simulation passes the proof and keeps per-instance deterministic profiles plus no-SIM mode.
+- Depends on: none.
