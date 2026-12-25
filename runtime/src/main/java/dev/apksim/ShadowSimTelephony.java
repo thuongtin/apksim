@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowCarrierConfigManager;
@@ -62,7 +61,9 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected TelephonyManager createForSubscriptionId(int subId) {
-      return phone().sim && validSub(subId) ? new TelephonyManager(RuntimeEnvironment.getApplication(), subId) : null;
+      if (!phone().sim || !validSub(subId)) return null;
+      android.content.Context context = PermissionGuards.context();
+      return context != null ? new TelephonyManager(context, subId) : null;
     }
 
     @Implementation
