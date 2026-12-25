@@ -87,3 +87,6 @@ One line each: the change, its pull request, the sync that dropped it, and why.
   same code as its 1151.
 - React Native timers under another package stay on the frame clock (#42): dropped in the sync to d3789fdf, upstream merged
   the same code as its 1150.
+- The errno of a failed `pread` and `pwrite` (part of #49), and of `preadv`, `pwritev` and their 64 names (part of #78):
+  dropped in the sync to e03403db, upstream has it (`native/bionic.c`). The rest of both entries stays: `getcwd`'s errno,
+  and `epoll_pwait64` and the Linux `nativeLoad` argument.
