@@ -30,7 +30,7 @@ DECLARED = ("2 components with android:process (:remote) run in the app's one pr
             "isolated, sharedUserId is ignored")
 USES = {"webview": "WebView pages do not load", "telephony-sms": "SMS are not sent",
         "microphone": "MediaRecorder records silence"}
-PAGES = {"webview-network": "WebView does not call shouldInterceptRequest yet",
+PAGES = {"webview-network": "WebView does not call shouldInterceptRequest for localhost with a port or without a network, this Mac's own addresses",
          "webview-input": "WebView pages have no date, time, colour or file picker",
          "webview-dialogs": "WebView pages have no alert"}  # where WebKit loads them (dev.apksim.webview)
 failures = 0
@@ -61,7 +61,7 @@ def static():
           and all(table[k].startswith(v) for k, v in (USES | PAGES).items()), str(table))
     for key in USES:
         status = compat.audit.STATUS.get(key, ("absent",))[0]
-        want = "partial" if key == "webview" else "missing"  # WebView: only where no engine runs
+        want = "partial" if key in ("webview", "microphone") else "missing"  # WebView: only where no engine runs
         check(f"{key} is `{want}` in subsystem-audit.py's table", status == want, status)
     page = (ROOT / "website/pages/limitations.md").read_text()
     for anchor in ("## One process per app", "## WebView pages"):

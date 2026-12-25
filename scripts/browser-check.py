@@ -315,6 +315,49 @@ def two_instances(base):
     print("PASS no sign-in address in the logs")
 
 
+def streamed(base):
+    """A frame stream while a page is over the app: what is shown next reaches it, the watch's own face or the app."""
+    i = Instance("w1", "--device", "watch", "--launcher", APKSIM_HOME=str(TMP / "state6"))  # its data slot is none of two_instances
+    got = [0]
+    with socket.create_connection(("127.0.0.1", i.port)) as s:
+        s.sendall(b"stream\n")
+
+        def drain():
+            try:
+                while data := s.recv(1 << 16):
+                    got[0] += len(data)
+            except OSError:
+                pass
+        threading.Thread(target=drain, daemon=True).start()
+
+        def still():
+            """Waits until nothing has come for a second, and says how much has."""
+            seen, at, end = got[0], time.monotonic(), time.monotonic() + 15
+            while time.monotonic() - at < 1:
+                assert time.monotonic() < end, "the stream is never still"
+                time.sleep(0.05)
+                if got[0] != seen:
+                    seen, at = got[0], time.monotonic()
+            return seen
+        i.do("visit", u=f"{base}/visit?t=w1")
+        i.wait(r"FIX stop")
+        assert "hidden=browser" in i.send("sysbars"), i.send("sysbars")
+        before = still()
+        i.send("home")
+        assert i.send("launcher") == "face", i.send("launcher")
+        until(lambda: got[0] > before + 1000)
+        i.send("resume")
+        i.wait(r"FIX resume")
+        i.do("signin", idp=base, back="test.browser.app:/cb", hold=1)
+        i.wait(r"opened in this instance's browser")
+        until(lambda: "hidden=browser" in i.send("sysbars"))
+        before = still()
+        i.wait(r"FIX resume redirected\n")
+        until(lambda: got[0] > before + 1000)
+    i.quit()
+    print("PASS a frame stream: the watch's face after a page, and the app after a sign-in")
+
+
 def tab(base):
     """An instance started for a tab (apksim serve): a link from before the tab watches waits for it."""
     t = Instance("tab", "--jvm", "-Dapksim.linksToTab=true", APKSIM_HOME=str(TMP / "state3"))
@@ -493,7 +536,7 @@ def main():
     port = server.server_port
     base = f"http://127.0.0.1:{port}"
     try:
-        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: tab(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
+        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: tab(base), lambda: streamed(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
     finally:
         for p in Instance.all:
             if p.proc.poll() is None:

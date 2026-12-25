@@ -497,8 +497,11 @@ public final class Sensors {
     return TestActivities.testRun() && !RealTimeClock.requested();
   }
 
+  /** A periodic sensor event on the main looper: the next reading, not work that changes the screen, so `settle` ignores it. */
+  public interface Tick extends Runnable {}
+
   /** One (listener, sensor) registration: a delayed message on a Handler of its own on the app's looper. */
-  static final class Reg implements Runnable {
+  static final class Reg implements Tick {
     final SensorEventListener listener;
     final Sensor sensor;
     final Spec spec;
@@ -593,11 +596,27 @@ public final class Sensors {
     for (Reg r : REGS) if (r.spec == spec && r.active && spec.mode() != CONTINUOUS) r.post();
   }
 
-  /** Told when the heart rate changes, a reading that stops included: Health Services on a watch, else null. */
-  private static volatile Runnable onHeartRate;
+  /** Health Services on a watch. */
+  public interface BodyListener {
+    /** The heart rate (a reading that stops included) or the step count changed; by a reset, nobody walked the steps. */
+    void changed(boolean reset);
+  }
 
-  public static void onHeartRate(Runnable listener) {
-    onHeartRate = listener;
+  private static volatile BodyListener onBody;
+  private static volatile boolean resetting;
+
+  public static void onBody(BodyListener listener) {
+    onBody = listener;
+  }
+
+  private static void bodyChanged() {
+    BodyListener listener = onBody;
+    if (listener != null && !resetting) listener.changed(false);
+  }
+
+  /** The step counter's value. */
+  public static float steps() {
+    return steps;
   }
 
   /** Beats per minute, NaN while there is no reading. */
@@ -897,6 +916,7 @@ public final class Sensors {
             if (now != old) changed(STEPS);
             Spec det = byType(Sensor.TYPE_STEP_DETECTOR);
             if (det != null && now > old) stepEvents(det, (int) Math.min(100, now - old));
+            if (now != old) bodyChanged();
             return "steps " + (long) now;
           }
         }
@@ -905,22 +925,26 @@ public final class Sensors {
             float before = heartRate;
             heartRate = a[2].equals("off") ? Float.NaN : num(a[2]);
             if (!Float.isNaN(heartRate) && heartRate != before) changed(HEART);
-            Runnable listener = onHeartRate;
-            if (listener != null && Float.compare(heartRate, before) != 0) listener.run();
+            if (Float.compare(heartRate, before) != 0) bodyChanged();
             return "heart-rate " + (Float.isNaN(heartRate) ? "off" : fmt(new float[] {heartRate}));
           }
         }
         case "reset" -> {
-          defaults();
-          synchronized (LOCK) {
-            REMOVED.clear();
+          resetting = true;  // the body changes once, below, not with each of the launch's values
+          try {
+            defaults();
+            synchronized (LOCK) {
+              REMOVED.clear();
+            }
+            rebuild();
+            syncRegs();
+            launchOptions();  // the launch's --sensor values again
+          } finally {
+            resetting = false;
           }
-          rebuild();
-          syncRegs();
-          launchOptions();  // the launch's --sensor values again
           for (Spec sp : specs()) if (sp.mode() == ON_CHANGE) changed(sp);  // on-change listeners hear their values back
-          Runnable listener = onHeartRate;
-          if (listener != null) listener.run();
+          BodyListener listener = onBody;
+          if (listener != null) listener.changed(true);
           refreshFeatures();
           return "sensors reset";
         }

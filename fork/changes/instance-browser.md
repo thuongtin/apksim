@@ -17,6 +17,9 @@
     tab goes to that tab, also one that is opened before the tab is there.
   - A page stays when it goes from one address to another that the same activity takes on the same host.
   - A page's downloads are not saved.
+  - A frame stream (`stream`, `serve`) shows what comes after a page: the app that a redirect goes back to, and with
+    `--launcher` the watch's own face.
+  - The software keyboard is not over a page, and is there again when a redirect goes back to the activity that had it.
   - An app whose last activity has ended stays while its page is open, and leaves when that is closed.
   - Under `--no-network` and in a beamed instance the app cannot start the browser's helper.
   - Under `--no-network` a link, a sign-in page and a mail address open nothing, not the Mac's own browser either, and the
@@ -32,7 +35,8 @@
     - `apksim`: the `browser` command, `-Dapksim.browser.proxy` and its place in the list of options that allow a warm
       launch, `--spawn-standby` (drops the proxy), and the sandbox profile's rules for `browser/`, `apksim-browser`, the
       state folder's Mach name, `lsopen`, two services under `NO_NET`, and Chrome for Testing's temp folder
-    - `runtime/src/main/java/dev/apksim/DeviceControls.java`: `openOnHost` and what it asks first
+    - `runtime/src/main/java/dev/apksim/DeviceControls.java`: `openOnHost` and what it asks first,
+      and `hide`, where a page may be behind the watch's own screens
     - `runtime/src/main/java/dev/apksim/Host.java`: `openOnHost` of `controls`, *Back* and clicks behind a page, and the
       exit with no activity left
     - `runtime/src/main/java/dev/apksim/HostLinks.java`: `forTab`

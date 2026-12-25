@@ -80,8 +80,19 @@ refresh rate (no more than `--max-fps`) are the device's too.
     (default interval 20 ms; two minutes at most in all).
 - **Ambient mode:** `ambient on|off` (`ambient on burnin lowbit` for a display that asks for burn-in protection or low-bit drawing) enters it through a stand-in `com.google.android.wearable` library and Wear Compose's `rememberAmbientModeManager()`.
 - **Health Services:** `MeasureClient` works, and measures the heart rate that `sensor heart-rate 72` sets
-    (`off`: no reading). `ExerciseClient` and `PassiveMonitoringClient` are not there yet.
+    (`off`: no reading). `ExerciseClient` tracks a workout with steps from `sensor steps +N`, distance from `location run` or
+    `whs distance METRES`, and calories from `whs calories KCAL`; `whs` prints it.
+    `whs speed 2.5`, `whs cadence 160`, `whs elevation 47` and `whs vo2max 48` set what it reads. `whs auto-pause` and
+    `whs auto-resume` stop and continue it as the watch does, and `whs other-app running` is a workout in another app. `whs lacks heart-rate gps` is
+    a watch without those sensors (`nothing` gives them back). `whs heart-rate off-body` is a watch that is
+    not worn, and `whs gps no-gnss` one without a satellite fix (`auto` ends either).
+    `PassiveMonitoringClient` tells a callback or a listener service the same values, floors (`whs floors N`), the day's
+    totals and daily goals, and whether the wearer exercises, sleeps (`whs asleep`) or fell (`whs fall`).
 - **Tiles** (from a source checkout, after `scripts/build-tile-host.sh`): `tile list` names the app's tiles and `tile show COMPONENT` draws one as a watch does. Taps, screenshots and `nodes` work on it, and an activity it opens goes above it. `tile` says whether it is shown or why not, `tile refresh` asks for it again, `tile remove` takes it away as the user can. Start with `--no-activity` to run the tile alone.
+- **Watch face and apps:** with `--launcher`, `home`, Back on the last screen and the crown's button lead to a watch face and a list of
+    the app's launcher activities, which can be tapped, scrolled and read as any screen. `key STEM_PRIMARY` then goes to the
+    system rather than the app. `launcher` says what is in front (`app`, `face`, `apps`) and `launcher face|apps` goes there.
+    The face shows the time only: there are no notifications or tiles on it yet.
 - **Shape:** On round watches, `shot watch.png` and first-frame `--shot watch.png` save a PNG with transparent
     corners, using the same circle as `serve`. Use `shot --raw watch.png` to keep the full rectangular frame
     for existing screenshot baselines (`snapshot.py --raw`, or `"raw": true` in its spec, does so for
@@ -133,14 +144,15 @@ Read each finding as a prediction for the path that uses that feature.
   BLE and biometrics findings include the relevant controls. Cronet and Ktor CIO bypass the network tap.
   Bundled SQLite bypasses framework SQL recording. A Play Services or WebView reference may come from
   unused library code. An unresolved function import can let the library load but fail when called. An
-  enabled activity that is, or extends, `android.app.NativeActivity` that is not the launcher (nor the
-  target of an enabled alias) cannot start. A library that uses Vulkan, which apksim does not have, is named:
-  apps that fall back to OpenGL ES or the CPU run.
+  enabled activity that is, or extends, `android.app.NativeActivity` has partial non-graphics lifecycle
+  support: surface and input-queue callbacks are not dispatched, and `AConfiguration_*`, the `ANativeActivity_*`
+  helpers and Vulkan are unsupported (native EGL/GLES and `ANativeWindow_*` are available to native code on
+  Apple Silicon and in the Linux image); a library or import failure is still reported separately.
+  Components explicitly disabled with `android:enabled="false"` (or a disabled application) are ignored
+  (resource-valued flags are not resolved).
+  A library that uses Vulkan, which apksim does not have, is named: apps that fall back to OpenGL ES or the CPU run.
 - **Likely blocker** covers a Flutter app on a Mac without that library ([`apksim gles install`](installation.md#flutter-apps-on-a-mac)
-  gets it), a missing ABI, a required native library absent for this ABI, an incomplete split
-  set, or an enabled launcher activity (or enabled alias targeting one) that is, or extends,
-  `android.app.NativeActivity` (apksim does not implement its native loader). Components explicitly
-  disabled with `android:enabled="false"` (or under a disabled application) are ignored. On Mac, if
+  gets it), a missing ABI, a required native library absent for this ABI, or an incomplete split set. On Mac, if
   writable data shares a 16 KB page with code, rebuild for 16 KB pages. The experimental
   `--move-shared-data` option may help. Linux does not enforce this Mac restriction.
 
@@ -192,6 +204,7 @@ identity and data of its own, and `apksim instance start|stop|list|delete` works
 |---|---|
 | `--activity PKG/.Act\|.Act\|CLASS` | Start this activity instead of the manifest's first launcher one, as `am start -n` would |
 | `--no-activity` | Start the app's process with no activity: what an app of services alone runs as |
+| `--launcher` | On a watch, leaving the app shows a watch face and the list of its apps (no effect on other devices) |
 | `--peer OTHER.apk` | Another app on this app's device, in its PackageManager from its first line (repeatable) |
 | `--engine apksim\|droidsim` | `droidsim` runs the app in the simulator of Google's Android CLI, which you install yourself, with the options and control commands it has an equivalent for ([Google's droidsim as the engine](droidsim-engine.md)) |
 | `--no-relaunch-on-exit` | An app that restarts its own process ends the instance instead of being launched again ([App restarts](restart.md)) |
@@ -331,6 +344,7 @@ is allowed in `serve` catalog lines and URL adds, and in beam.
 | `--serial VALUE` | The serial number: `ro.serialno` in `adb shell getprop`, and `Build.SERIAL` for an app that targets Android 8.1 or older. Other apps are refused it, as on a device. By default 16 letters and digits, the same every launch of one data slot (and in test runs) |
 | `--feature NAME[=false]` | A system feature that `PackageManager.hasSystemFeature` reports; `=false` takes one away. Repeatable |
 | `--camera off\|fake\|fake=IMAGE` | Simulated cameras, a back and a front one (default off) |
+| `--mic off\|synthetic\|FILE.wav` | A simulated microphone for `AudioRecord` (default off) |
 | `--bluetooth on\|off` | The Bluetooth adapter at launch (default on, as an emulator boots) |
 | `--wifi on\|off`, `--cellular on\|off` | Wi-Fi (default on) and mobile data (default off) at launch; `network wifi\|cellular on\|off` while it runs |
 | `--wifi-signal DBM\|level:N` | Wi-Fi's signal at launch (-50 dBm by default); `network wifi signal -70` while it runs |
@@ -339,7 +353,7 @@ is allowed in `serve` catalog lines and URL adds, and in beam.
 **`--feature`** names a feature such as `android.hardware.camera.any`, which `pm list features` then lists too.
 `=false` also removes a default. By default the device has what an emulator of its kind lists for what apksim
 simulates: Bluetooth and BLE, Wi-Fi, location, multitouch, a fingerprint sensor and audio output (a TV has leanback
-and no touchscreen), and no camera.
+and no touchscreen), and no camera or microphone.
 
 **`--camera fake`** declares `android.hardware.camera`, `.any` and `.front`, and lists a back camera (id `0`) and
 a front one (`1`) in `CameraManager`.
@@ -350,6 +364,17 @@ a front one (`1`) in `CameraManager`.
     `ImageAnalysis`, `ImageCapture`) get 30 fps frames of a moving test pattern, or of the still `IMAGE`.
 - **While the app runs:** the `camera pattern|image PATH|off` command and Features > Camera switch the source.
     `off` gives black frames, as Android's camera privacy toggle does.
+
+**`--mic`** declares `android.hardware.microphone`, lists a built-in microphone in `AudioManager`, and gives `AudioRecord`
+its input. Your Mac's microphone is never used.
+
+- **Input:** a 16-bit PCM WAV file, heard once from each `startRecording()` and followed by silence, or `synthetic`, a
+    fixed pattern for tests. Reads take as long as the sound they return. On a Mac, keep the file out of `~/Desktop` and
+    `~/Documents`: the sandbox apksim runs in cannot read them.
+- **Recording** needs the `RECORD_AUDIO` permission. 16-bit and float PCM work, at any rate. `MediaRecorder` still
+    writes silence.
+- **While the app runs:** the `mic synthetic|file PATH|off` command switches the input. `off` is silence, as with Android's
+    microphone privacy toggle.
 
 **`--build`** takes fields such as `VERSION.SECURITY_PATCH=2026-10-05`, but not `VERSION.SDK_INT`: the framework
 is API 37. In test runs leave `FINGERPRINT` alone: with a device's, Compose's test rule waits for draw passes that
@@ -365,7 +390,7 @@ never come.
 | `--audio on\|mute\|off` | `mute` keeps the timing and plays silence; `off` lists no AAC, MP3 or Opus codecs |
 | `--anim-scale N` | The animator duration scale from the start: 0 jumps animations to their end, 10 slows them. In test runs it is set again at each test's setup |
 | `--ui-inspect names,recompositions,attributes` | Turn on parts of the [UI inspection](ui-inspection.md) before the first screen: composables' names and call sites, recomposition counts, views' XML attributes. Without it each is a control command followed by `recreate` |
-| `--gles on\|off` | OpenGL ES for Java and Kotlin code, and for native code in a context they made current, offscreen and in a `TextureView`; in running instances also in a `SurfaceView` or `GLSurfaceView`, which stay blank with `--instrument`. `MediaCodec`'s H.264 encoder lists `COLOR_FormatSurface` and takes an input Surface only where this is on (on in test runs by default; off falls back to Robolectric's stand-ins, which draw nothing, and takes native EGL from native code) |
+| `--gles on\|off` | Java and Kotlin use real OpenGL ES in tests and when a native GL import precedes their first GL call. Use `on` for apps that call Java GL first. Native code can draw and swap on windows made with EGL14. `off` disables native EGL and leaves Java with stand-ins that draw nothing. Real GL draws offscreen and in a `TextureView`, and in running instances also in a `SurfaceView` or `GLSurfaceView` (blank with `--instrument`). The H.264 encoder offers `COLOR_FormatSurface` only with real GL. |
 
 **`--max-fps`** keeps animations at their speed in fewer frames, and the app still sees the display's refresh
 rate (a [named device](#devices)'s is at most N). It is the biggest saving for many headless instances: the test app's Shader tab costs about 0.7 of a core at

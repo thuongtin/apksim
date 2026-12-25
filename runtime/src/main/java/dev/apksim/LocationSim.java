@@ -20,9 +20,9 @@ import org.robolectric.shadows.ShadowLocationManager;
  * bicycle ride, freeway drive, or a GPX track), or none. Fixes go to the GPS, network and fused providers once a
  * second while moving. Apps that use Play Services' FusedLocationProviderClient are not covered by default (no Play
  * Services); an opt-in source-checkout pilot ({@code --experimental-gms-location}, #1011) observes fixes here for
- * {@code getLastLocation()}.
+ * {@code getLastLocation()}, {@code getCurrentLocation()} and {@code requestLocationUpdates()}.
  */
-final class LocationSim {
+public final class LocationSim {
   /** Apple Park, as the Simulator's default custom location; routes loop around it. */
   private static final double HOME_LAT = 37.3349;
   private static final double HOME_LNG = -122.0090;
@@ -30,7 +30,7 @@ final class LocationSim {
 
   private final LocationManager manager;
   private final ShadowLocationManager shadow;
-  private List<double[]> route;  // lat, lng, seconds from start
+  private List<double[]> route;  // lat, lng, seconds from start, altitude (NaN for none)
   private double[] fixed;  // a custom location, reported again every second like a stationary GPS
   private double routeSeconds;
   private long routeStart;
@@ -63,6 +63,8 @@ final class LocationSim {
       Location.distanceBetween(a[0], a[1], b[0], b[1], d);
       l.setSpeed((float) (d[0] / Math.max(0.001, b[2] - a[2])));
       l.setBearing(d[1] < 0 ? d[1] + 360 : d[1]);
+      double altitude = a[3] + (b[3] - a[3]) * f;
+      if (!Double.isNaN(altitude)) l.setAltitude(altitude);
       send(l);
       return;
     }
@@ -72,6 +74,20 @@ final class LocationSim {
 
   static void setObserver(java.util.function.Consumer<Location> obs) {
     observer = obs;
+  }
+
+  private static volatile java.util.function.Consumer<Location> onFix;
+
+  /** Told of each fix, and null for `location none`: Health Services on a watch, else null. */
+  public static void onFix(java.util.function.Consumer<Location> listener) {
+    onFix = listener;
+  }
+
+  private static void observed(Location l) {
+    var obs = observer;
+    if (obs != null) obs.accept(l);
+    var fixes = onFix;
+    if (fixes != null) fixes.accept(l);
   }
 
   /** location LAT LNG | location run|bike|drive | location gpx FILE | location none | location (current). */
@@ -86,8 +102,7 @@ final class LocationSim {
         route = null;
         fixed = null;
         for (String p : PROVIDERS) shadow.setProviderEnabled(p, false);
-        var obs = observer;
-        if (obs != null) obs.accept(null);
+        observed(null);
         return "ok";
       }
       case "run", "bike", "drive" -> {
@@ -100,7 +115,7 @@ final class LocationSim {
           double ang = 2 * Math.PI * i / 72;
           double lat = HOME_LAT + radius * Math.cos(ang) / 111_320.0;
           double lng = HOME_LNG + radius * Math.sin(ang) / (111_320.0 * Math.cos(Math.toRadians(HOME_LAT)));
-          points.add(new double[] {lat, lng, circumference * i / 72 / speed});
+          points.add(new double[] {lat, lng, circumference * i / 72 / speed, Double.NaN});
         }
         return start(points);
       }
@@ -149,8 +164,7 @@ final class LocationSim {
       copy.setProvider(p);
       shadow.simulateLocation(copy);
     }
-    var obs = observer;
-    if (obs != null) obs.accept(l);
+    observed(l);
   }
 
   private static Location fix(double lat, double lng) {
@@ -163,25 +177,27 @@ final class LocationSim {
     return l;
   }
 
-  /** Track points with their times (or 1 s apart when the file has none). */
+  /** Track points with their times (or 1 s apart when the file has none) and elevations. */
   private static List<double[]> readGpx(Path file) throws java.io.IOException {
     String xml = Files.readString(file);
     Matcher m = Pattern.compile("<trkpt[^>]*lat=\"([-0-9.]+)\"[^>]*lon=\"([-0-9.]+)\"[^>]*>(.*?)</trkpt>|<trkpt[^>]*lon=\"([-0-9.]+)\"[^>]*lat=\"([-0-9.]+)\"[^>]*>(.*?)</trkpt>", Pattern.DOTALL).matcher(xml);
     Pattern time = Pattern.compile("<time>([^<]+)</time>");
+    Pattern elevation = Pattern.compile("<ele>\\s*([-0-9.]+)\\s*</ele>");
     List<double[]> out = new ArrayList<>();
     Long t0 = null;
     while (m.find()) {
       boolean latFirst = m.group(1) != null;
       double lat = Double.parseDouble(latFirst ? m.group(1) : m.group(5));
       double lng = Double.parseDouble(latFirst ? m.group(2) : m.group(4));
-      Matcher tm = time.matcher(latFirst ? m.group(3) : m.group(6));
+      String point = latFirst ? m.group(3) : m.group(6);
+      Matcher tm = time.matcher(point), em = elevation.matcher(point);
       double seconds = out.size();
       if (tm.find()) {
         long ms = java.time.Instant.parse(tm.group(1)).toEpochMilli();
         if (t0 == null) t0 = ms;
         seconds = (ms - t0) / 1000.0;
       }
-      out.add(new double[] {lat, lng, seconds});
+      out.add(new double[] {lat, lng, seconds, em.find() ? Double.parseDouble(em.group(1)) : Double.NaN});
     }
     return out;
   }
