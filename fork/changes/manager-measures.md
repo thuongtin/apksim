@@ -9,8 +9,9 @@
   - A symbol at the start of a row stands in the same square on every row, and one at the end too, so their centers are
     on one line. A column's title starts where its texts do.
   - Scroll bars that are always shown move no edge and cover nothing at the end of a row.
-  - The table's columns share its width out: as many as can be are whole, from the first. A width the user gave a column
-    stays, also one from before this change, as far as the others leave room for it.
+  - The table's columns share its width out: as many as can be are whole, from the first, also after one was dragged to
+    another place. A width the user gave a column stays, also one from before this change, as far as the others leave
+    room for it.
 - Touches:
   - Upstream files changed: none
   - New files of the fork:

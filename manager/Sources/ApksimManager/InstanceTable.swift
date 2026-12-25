@@ -23,12 +23,13 @@ struct InstanceTable: NSViewRepresentable {
         var max: Double
     }
 
-    /// With the sidebar and the details beside them, those up to the category are whole in a window 1440 wide.
+    /// With the sidebar and the details beside them, a window 1440 wide shows the columns up to the proxy whole, also
+    /// with scroll bars that always show. The longest states and proxies are cut off there.
     static let columns = [
         Column(field: .name, id: "name", title: "Tên", min: 128, ideal: 180, max: 520),
         Column(field: .state, id: "state", title: "Trạng thái", min: 160, ideal: 190, max: 320),
         Column(field: .app, id: "app", title: "App", min: 116, ideal: 130, max: 260),
-        Column(field: .device, id: "device", title: "Thiết bị", min: 108, ideal: 140, max: 280),
+        Column(field: .device, id: "device", title: "Thiết bị", min: 112, ideal: 140, max: 280),
         Column(field: nil, id: "adb", title: "ADB", min: 104, ideal: 112, max: 170),
         Column(field: .proxy, id: "proxy", title: "Proxy", min: 60, ideal: 90, max: 200),
         Column(field: .category, id: "category", title: "Category", min: 96, ideal: 130, max: 280),
@@ -39,7 +40,9 @@ struct InstanceTable: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(store, interface) }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSScrollView { Self.list(context.coordinator, sort, Options.defaults) }
+
+    static func list(_ coordinator: Coordinator, _ sort: ListOrder, _ defaults: UserDefaults) -> FittingScroll {
         let table = NSTableView()
         table.style = .fullWidth
         table.rowHeight = Size.row
@@ -48,7 +51,7 @@ struct InstanceTable: NSViewRepresentable {
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = true
         table.columnAutoresizingStyle = .noColumnAutoresizing
-        for c in Self.columns {
+        for c in columns {
             let column = NSTableColumn(identifier: .init(c.id))
             column.title = c.title
             (column.width, column.minWidth, column.maxWidth) = (c.ideal, c.min, c.max)
@@ -59,18 +62,18 @@ struct InstanceTable: NSViewRepresentable {
         table.sortDescriptors = [NSSortDescriptor(key: sort.field.rawValue, ascending: sort.ascending)]
         table.autosaveName = "instances"
         table.autosaveTableColumns = true
-        context.coordinator.widths = ColumnWidths(table)
-        table.delegate = context.coordinator
-        table.dataSource = context.coordinator
-        table.target = context.coordinator
+        coordinator.widths = ColumnWidths(table, defaults)
+        table.delegate = coordinator
+        table.dataSource = coordinator
+        table.target = coordinator
         table.doubleAction = #selector(Coordinator.doubleClicked(_:))
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
         table.setAccessibilityLabel("Danh sách instance")
         let menu = NSMenu()
-        menu.delegate = context.coordinator
+        menu.delegate = coordinator
         table.menu = menu
-        context.coordinator.table = table
-        interface.list = table
+        coordinator.table = table
+        coordinator.interface.list = table
 
         let scroll = FittingScroll()
         scroll.documentView = table
@@ -78,7 +81,6 @@ struct InstanceTable: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
-        let coordinator = context.coordinator
         scroll.fit = { [weak coordinator] in coordinator?.fit($0) }
         return scroll
     }
@@ -91,7 +93,7 @@ struct InstanceTable: NSViewRepresentable {
         private(set) var rows: [Instance] = []
         private var apps: [String: AppInfo] = [:]
         private var updating = false
-        var widths = ColumnWidths()
+        var widths: ColumnWidths?
         private var fitting = false
 
         init(_ store: Store, _ interface: Interface) {
@@ -141,7 +143,7 @@ struct InstanceTable: NSViewRepresentable {
             }
         }
 
-        /// Shares the list's width out among the columns, each time it changes.
+        /// Shares the list's width out among the columns, each time it or their order changes.
         func fit(_ across: CGFloat) {
             guard let table, !fitting, table.numberOfColumns > 0 else { return }
             fitting = true
@@ -150,7 +152,7 @@ struct InstanceTable: NSViewRepresentable {
             let known = Dictionary(uniqueKeysWithValues: InstanceTable.columns.map { ($0.id, $0) })
             let fitted = ColumnFit.widths(columns.map { column in
                 let id = column.identifier.rawValue, usual = known[id]!
-                return .init(min: usual.min, ideal: widths.earlier[id] ?? usual.ideal, max: usual.max, own: widths.own[id])
+                return .init(min: usual.min, ideal: widths?.earlier[id] ?? usual.ideal, max: usual.max, own: widths?.own[id])
             }, spacing: table.intercellSpacing.width, room: across - edges)
             for (column, width) in zip(columns, fitted) where column.width != width { column.width = width }
         }
@@ -158,8 +160,13 @@ struct InstanceTable: NSViewRepresentable {
         /// By its edge in the header: no other column moves, and this one keeps that width from now on.
         func tableViewColumnDidResize(_ note: Notification) {
             guard !fitting, let column = note.userInfo?["NSTableColumn"] as? NSTableColumn else { return }
-            widths.own[column.identifier.rawValue] = column.width
-            widths.save()
+            widths?.own[column.identifier.rawValue] = column.width
+            widths?.save()
+        }
+
+        /// By its title in the header, once it is let go: other columns are the first ones now.
+        func tableView(_ table: NSTableView, didDrag column: NSTableColumn) {
+            if let scroll = table.enclosingScrollView { fit(scroll.contentView.bounds.width) }
         }
 
         func numberOfRows(in table: NSTableView) -> Int { rows.count }
@@ -231,11 +238,11 @@ struct InstanceTable: NSViewRepresentable {
         var own: [String: Double] = [:]
         /// What an earlier version left, which did not tell the user's from its own: wanted, and given up for a whole column.
         var earlier: [String: Double] = [:]
+        private let defaults: UserDefaults
         private static let key = "columnWidths", earlierKey = "earlierColumnWidths"
 
-        init() {}
-
-        @MainActor init(_ table: NSTableView, _ defaults: UserDefaults = .standard) {
+        @MainActor init(_ table: NSTableView, _ defaults: UserDefaults) {
+            self.defaults = defaults
             func read(_ key: String) -> [String: Double]? { defaults.dictionary(forKey: key) as? [String: Double] }
             own = read(Self.key) ?? [:]
             if let earlier = read(Self.earlierKey) { self.earlier = earlier } else {
@@ -246,7 +253,7 @@ struct InstanceTable: NSViewRepresentable {
             }
         }
 
-        func save() { UserDefaults.standard.set(own, forKey: Self.key) }
+        func save() { defaults.set(own, forKey: Self.key) }
     }
 
     /// Tells the width it has for the columns, a scroll bar that is always shown taken off.
@@ -256,7 +263,8 @@ struct InstanceTable: NSViewRepresentable {
 
         override func tile() {
             super.tile()
-            // Scroll bars that always show lie over the last column and the last row (macOS 27.2).
+            // In a window whose content reaches under its toolbar, scroll bars that always show lie over the last column and
+            // the last row (macOS 27.2).
             if scrollerStyle == .legacy {
                 var room = contentView.frame
                 if let bar = verticalScroller, !bar.isHidden { room.size.width = min(room.width, bar.frame.minX - room.minX) }

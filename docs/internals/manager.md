@@ -169,6 +169,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   their margin. `-AppleShowScrollBars Always` after the app's name shows them for that run alone.
 - **The table's columns** get their widths from `ColumnFit`: as many as can be whole from the first, then the room that is
   left shared among those. AppKit's own ways to do it give the room to one column, or to all alike, and cut the rest off.
+  Dragging a column to another place shares the room out again (`didDrag`, once, as it is let go).
   A width the user drags is kept in `columnWidths` and not changed again. An earlier version did not tell the user's
   widths from its own, so what it left (`earlierColumnWidths`) is wanted, but given up for a column to be whole.
 - **A toolbar item that was once too wide stays in the overflow**, however narrow it gets afterwards (macOS 27.2). So each
