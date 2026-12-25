@@ -305,6 +305,17 @@ public class SimRunner extends RobolectricTestRunner {
       if (base == null) return c;
       boolean application = chosen != null && Config.Builder.isDefaultApplication(base.application());
       String screen = !TestActivities.testRun() && base.qualifiers().isEmpty() ? System.getProperty("apksim.qualifiers") : null;
+      // A --locale goes ahead of the screen, so the Application's onCreate loads its strings in that locale.
+      // A tag with no language ("pt_BR", "") is not a locale: nothing is set for it, as without --locale.
+      String tag = !TestActivities.testRun() ? System.getProperty("apksim.locale") : null;
+      Locale locale = tag == null ? null : Locale.forLanguageTag(tag);
+      if (locale != null && !locale.getLanguage().isEmpty()) {
+        Locale.setDefault(locale);
+        if (base.qualifiers().isEmpty()) {
+          String localeQualifier = DeviceControls.localeQualifier(locale);
+          screen = screen == null ? localeQualifier : localeQualifier + "-" + screen;
+        }
+      }
       if (!application && screen == null) return c;
       Config.Builder b = new Config.Builder(base);
       if (application) b.setApplication(chosen);
@@ -506,6 +517,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.RealTimeClock")) RealTimeClock.endTest();
       if (isLoaded(loader, "dev.apksim.Thermal")) Thermal.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimNotificationManager")) ShadowSimNotificationManager.resetSim();
+      if (isLoaded(loader, "dev.apksim.TimeZones$ShadowSimAlarmManager")) TimeZones.ShadowSimAlarmManager.resetSim();
       if (isLoaded(loader, "dev.apksim.SimServices")) SimServices.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimJobScheduler")) ShadowSimJobScheduler.reset();
       if (isLoaded(loader, "dev.apksim.web.WebEngine")) dev.apksim.web.WebShadows.resetEngine();
@@ -675,6 +687,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.hardware.biometrics.BiometricManager", "dev.apksim.ShadowNoBiometrics", "0"},
       {"android.security.advancedprotection.AdvancedProtectionManager", "dev.apksim.ShadowSimAdvancedProtection", "0"},
       {"android.hardware.biometrics.BiometricPrompt", "dev.apksim.ShadowSimBiometricPrompt", "0"},
+      {"android.app.KeyguardManager", "dev.apksim.ShadowSimKeyguardManager", "0"},
       {"android.app.UiAutomation", "dev.apksim.ShadowSimUiAutomation", "0"},
       {"android.app.ActivityClient", "dev.apksim.TestActivities$ShadowSimActivityClient", "0"},
       {"android.app.Activity", "dev.apksim.TestActivities$ShadowSimActivity", "0"},

@@ -66,3 +66,6 @@
   fingerprint and build value in `devices.tsv` is of the old one: look them up again or mark them `unpublished`.
   Rebuild `libloaderfixture.so` with `testapks/loader-fixture/build.sh`.
 - Depends on: `device-abi.md`
+- Upstream 0.106.0 (merged at b981cb81) answers `java.runtime.name` with "Android Runtime" through a
+  `getHostProperty` rewrite of its own. Not taken: `AppProperties` already gives app code every ART value, and
+  upstream's `RuntimeNameTest` passes with it.

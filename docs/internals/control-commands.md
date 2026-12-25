@@ -78,7 +78,12 @@ window only; a `.mp4` name gets MP4, else QuickTime; the last picture is held to
 shell, `apksim os`: `watch` prints `[apksim] system: notifications` at each change to what is shown, `shell` answers
 base64 of a JSON array with each one's key, texts, time, ongoing, progress, small icon as a white 48 px PNG, color,
 action titles and whether it pops up as a heads-up; `action` sends an action's intent, `dismiss` cancels one that is
-not ongoing and sends its deleteIntent; docs/multi-app.md), `backgesture start X Y left|right | progress X Y P | cancel
+not ongoing and sends its deleteIntent; docs/multi-app.md. `open`, `action` and a click on the banner bring the app back
+from the home or lock screen when the intent starts an activity of the app, as its task comes to the front on a device, and
+leave it there for a broadcast, a service or another app's activity (issue 1358). The start is for no
+result, so a running `singleTask` activity gets it as onNewIntent (Robolectric's `PendingIntent.send` gives request code 0). One posted without POST_NOTIFICATIONS (target 33 and up) is dropped once the log
+has said so, unless it is a foreground service's: `getActiveNotifications()` no longer lists it. `scripts/push-check.py` on
+`testapks/push-fixture`), `backgesture start X Y left|right | progress X Y P | cancel
 | commit` (`Host.backGesture`: a back swipe as the system's gesture handler sends it; start answers
 `target=home|activity|app animated=0|1`, where Back would go, and an app whose Back takes the swipe gets its progress:
 an OnBackAnimationCallback on top of the window's dispatcher, else an androidx OnBackPressedDispatcher with an enabled
@@ -93,7 +98,10 @@ both off is offline as `network offline` is; the signal reaches WifiInfo, the ne
 RSSI_CHANGED_ACTION; Features > Network > Wi-Fi / Mobile Data, `svc wifi|data`, `cmd wifi set-wifi-enabled`, `cmd phone
 data`; mobile data is off by default, as apksim never showed a cellular network; docs/network.md "Wi-Fi and mobile
 data", `RadiosTest`),
-`biometrics [enroll|unenroll|match|nomatch|cancel]`, `bluetooth [on|off|toggle]` (`Bluetooth`: the adapter, on at
+`biometrics [enroll|unenroll|match|nomatch|cancel]` (enrolled, KeyguardManager's `isDeviceSecure` and `isKeyguardSecure` are
+true as well, `ShadowSimKeyguardManager`, `BiometricsTest`: a device takes a fingerprint only with a PIN, pattern or password
+set. Not done: the PIN screen. `createConfirmDeviceCredentialIntent` is the framework's, an intent for Settings, as on any
+secure device, and a running instance answers a start of it for a result RESULT_CANCELED; a test run only records it), `bluetooth [on|off|toggle]` (`Bluetooth`: the adapter, on at
 launch as an emulator boots, `--bluetooth off` otherwise; each switch, the app's own BluetoothAdapter.enable()/disable()
 included (`ShadowSimBluetoothAdapter`, allowed at any targetSdk as Robolectric allowed it), goes TURNING_ON then ON, or
 TURNING_OFF then OFF, with an ACTION_STATE_CHANGED broadcast for each and Settings.Global `bluetooth_on` following
@@ -156,7 +164,12 @@ whose onBind answers with a JobServiceEngine's binder (JobIntentService), and ta
 of the same id since then waits for that run to stop and has its own work. Not done: a reschedule asked for with jobFinished
 or onStopJob, and onStopJob for a job replaced while it runs. `scripts/job-check.sh` checks it (by hand on the Mac, not in
 CI). Alarms fire on the simulated clock
-(Robolectric's auto-schedule) and reach manifest receivers. `jobs [run ID]`, `services`, `alarms` list them.
+(Robolectric's auto-schedule) and reach manifest receivers. Those set for a time of day (RTC, RTC_WAKEUP,
+setAlarmClock) fire from Host's loop once `SimClock` reaches them, so within its 250 ms idle sleep
+(`TimeZones.ShadowSimAlarmManager.fireWallClockAlarms`; Robolectric posts them at their time since 1970 minus
+elapsedRealtime, decades ahead): `clock` makes them due, earliest first, a repeating one fires once for all the times
+it missed, and `settle` waits for one due within its horizon (`apksim://alarms`, `ci-smoke.sh`). All contexts'
+AlarmManagers share one list (Robolectric keeps one each). `jobs [run ID]`, `services`, `alarms` list them.
 Bound services (`BoundServices`, from `TestActivities.ShadowSimInstrumentation`'s bindService/unbindService, so in
 test runs and running instances alike): Robolectric never runs a service on bind and calls onServiceConnected with a
 registered binder, else with (null, null). For a service in the app's own manifest apksim binds as a device does: a
@@ -265,9 +278,7 @@ issue 805): an opt-in screen reader for testing accessibility without a device. 
 does under TalkBack (`isEnabled`, `isTouchExplorationEnabled`, one enabled spoken-feedback service, state and touch-exploration
 listeners called; Robolectric's `ShadowAccessibilityManager`), so apps and Compose publish their semantics as for a screen
 reader; `off` reverses it (not while a test's UiAutomation keeps accessibility on). `next`/`previous`/`first`/`last` move one
-focus through the topmost accessibility window's elements in tree order (visible, important for accessibility, not under
-noHideDescendants, labelled or actionable; a clickable view's labelled children merge into it, Compose nodes arrive merged as
-Compose published them) and reply `#index [l,t,r,b] "utterance"`; `activate` performs ACTION_CLICK on the focus (a double
+focus through the topmost accessibility window's stops in tree order and reply `#index [l,t,r,b] "utterance"`; `activate` performs ACTION_CLICK on the focus (a double
 tap); `traversal` lists every stop (a missing label shows as "Unlabeled", a wrong order as the sequence). An utterance reads
 as TalkBack's: label (content description, else text, else a field's hint, else merged children), role, state, then "double tap
 to activate". `log [N]` returns what was said and announced, each `#seq kind "text"` with kind focus, activate, announcement,
@@ -276,8 +287,18 @@ window (title change), toast or live (a live region changed: its event has no te
 views' labels, a provider's node only its own; a region hidden from accessibility says nothing, and one that says what it
 said last is not logged again; `ui-inspect-check.py` on `apksim://own-nodes?bars=live`), also echoed to stderr as `[apksim] screen reader: ...`. `outline` (on by default) draws a blue rectangle over the focus
 in a ViewOverlay of the window's root view, so it shows in `shot` (it does not follow later layout changes until focus moves or
-`outline on` is called again). No speech engine: utterances are text only. Simplified: no
-TalkBack sort of siblings by position, no gestures, headings/links navigation or reading controls. Test runs (`adb shell apksim`) do not
+`outline on` is called again). Which nodes are stops is TalkBack's own rule (`ScreenReaderTree`, issue 1359;
+`AccessibilityNodeInfoUtils.shouldFocusNode` in github.com/google/talkback): one that is focusable, clickable, long-clickable or
+marked as screen reader focusable, or an item of a list or scroller, when it says something itself or through children
+that are none of these, or has no children; and any other node with a text or state that has no such one above it. So a
+focusable, labelled child of a clickable card is a stop and not read with the card, a focusable row without a label is
+read as its texts, and a scroller around them is none. Considered are visible nodes, not under noHideDescendants: the
+views that are important for accessibility, as the system gives a service no others, and a provider's nodes, those it
+marks important if it marks any (Compose, Flutter), else all (the links ExploreByTouchHelper makes of a text's spans, as
+React Native does, say nothing about it). `scripts/screenreader-check.py` on `testapks/reader-fixture`.
+No speech engine: utterances are text only. Simplified: no
+TalkBack sort of siblings by position, no gestures, headings/links navigation or reading controls, and a child that is off the screen does not count for the one
+around it. Test runs (`adb shell apksim`) do not
 route it yet.
 `thermal [none|light|moderate|severe|critical|emergency|shutdown]` (`Thermal`, issue 149): PowerManager's thermal status,
 NONE at launch; `addThermalStatusListener(Executor, listener)` registers (Robolectric's shadow covered only the one-argument

@@ -44,7 +44,7 @@ final class DeviceControls {
   interface Resizer {
     void resize(int w, int h, boolean actualSize);
   }
-  private String hiddenBy;
+  private volatile String hiddenBy;  // read from any thread (Host.processState)
   /** The watch's own screens while they are in front of the app (--launcher), else null. */
   private WearHome wearHome;
   /** The affinity of the task each activity is in, as far as the list of apps has asked ({@link #startFromLauncher}). */
@@ -319,7 +319,7 @@ final class DeviceControls {
   }
 
   private Notifications notifications() {
-    if (notifications == null) notifications = new Notifications(app);
+    if (notifications == null) notifications = new Notifications(app, this::show);
     return notifications;
   }
 
@@ -1848,9 +1848,17 @@ final class DeviceControls {
   /** "fr-FR" or "fr": sets the resource qualifier and the JVM default the app's formatting uses. */
   private static void applyLocale(String tag) {
     Locale locale = Locale.forLanguageTag(tag);
-    String q = locale.getLanguage() + (locale.getCountry().isEmpty() ? "" : "-r" + locale.getCountry());
-    overlayQualifiers("+" + q);
+    overlayQualifiers("+" + localeQualifier(locale));
     Locale.setDefault(locale);
+  }
+
+  /**
+   * The resource qualifier of a locale: "pt" or "pt-rBR". A numeric region ("es-419") has no qualifier: the parser
+   * takes only two-letter countries, so "es" stands for it.
+   */
+  static String localeQualifier(Locale locale) {
+    String country = locale.getCountry();
+    return locale.getLanguage() + (country.length() == 2 ? "-r" + country : "");
   }
 
   /**

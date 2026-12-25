@@ -34,3 +34,5 @@
 - On upstream sync: a new implementation of `Hierarchy` answers `isApps` and `isRuntimes`. Drop this change when upstream
   passes the proof without it (the fixture stays).
 - Depends on: none.
+- Upstream 0.106.0 (merged at b981cb81) has its own version (`constructorOwner` in `MethodTranslator`). Not taken: the
+  fork's covers its `elided-init.dex` fixture, which `check-translator.sh` now runs too.

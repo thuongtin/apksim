@@ -163,6 +163,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   shadow, so the app lost them: one that an app makes now shares the state of the one in ActivityThread (`__constructor__`). A
   wrapper that hands its calls to the first one works for the same reason. Not done: an Instrumentation made before the
   process's first one, or kept from an earlier test of a run, has a state of its own. `OwnInstrumentationTest`.
+- `TimeZones.ShadowSimAlarmManager` subclasses `ShadowAlarmManager` and reflects on its private `scheduledAlarms` field
+  so every context's `AlarmManager` in a running instance shares the first manager's queue and `nextWallClockAt` can be
+  recomputed without copying it. Re-check that field name and type (`PriorityQueue<InternalScheduledAlarm>`, a
+  `Collection<? extends ScheduledAlarm>`) at every Robolectric upgrade: `ci-smoke.sh`'s `apksim://alarms` check
+  exercises it.
 - **Replaced shadows and the classes below them** (issue 898): an object has one shadow, of its own class or the
   nearest superclass with one, and a method is called on the shadow class of the class that declares it. So when
   `SimRunner` replaces the shadow of a class, Robolectric's shadows of its subclasses must be replaced too, with ones that
@@ -679,7 +684,8 @@ first call on the manager then crashed. The answers below were compared with an 
   AOSP (android16-release), not compared with a device; `CredentialServiceTest` states them. Not done: a credential
   provider the app itself brings (`CredentialProviderService`) is not asked, and passkeys and passwords cannot be
   saved.
-- `SystemFeatures` lists `android.software.midi` and `android.software.device_lock` for handhelds, as the emulator does.
+- `SystemFeatures` lists `android.software.midi` and `android.software.device_lock` for handhelds, as the emulator does, and
+  `android.software.credentials` for handhelds and watches, as AOSP's `handheld_core_hardware.xml` and `wearable_core_hardware.xml` do.
 - Left null: `app_search` (the platform's document index is not simulated; a service that failed every session would be no
   better) and `app_function`, which is indexed by it.
 - Not done: the app's own MidiDeviceService and MediaSession2 sessions are not listed; `createHintSession` accepts another
