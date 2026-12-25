@@ -302,6 +302,26 @@ import Testing
         #expect(store.byID[ids[1]]?.apk == Refusing.copy(file.path))
     }
 
+    /// Whatever its row says meanwhile, or it would be copied for ever and the others never.
+    @Test func aCopyThatFailsIsNotTriedAgainAndTheOthersGetTheirs() async throws {
+        let backend = try early(ids)
+        backend.seemsOpen = true
+        backend.refusals[ids[0]] = "cannot keep a copy of the APK: No space left on device"
+        backend.codes[ids[0]] = "no-space"
+        let store = store(backend)
+        try await wait { backend.log.count >= 3 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(backend.log == ids.map { "apk \($0) /a.apk" })
+        #expect(store.byID[ids[1]]?.kept == true && store.byID[ids[2]]?.kept == true)
+        // Nor when it was opened and closed since: that start tried it.
+        var row = backend.rows[ids[0]]!
+        row.state = "running"
+        backend.hear(.event(.changed(row)))
+        backend.hear(.event(.changed(backend.rows[ids[0]]!)))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.log.count == 3)
+    }
+
     @Test func oneThatWasOpenGetsItsCopyWhenItCloses() async throws {
         let backend = try early([ids[0]])
         backend.refusals[ids[0]] = "\(ids[0]) is open: stop it first"

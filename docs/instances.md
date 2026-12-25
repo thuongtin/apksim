@@ -192,6 +192,11 @@ for lack of room say, `start` prints why and opens the instance from the origina
 `start` refuses (`its APK is gone`) and deletes nothing: `set ID --apk APK` with the app's file from wherever you have it
 opens the instance again, with its data.
 
+**While the copy is made**, which takes a while only from another disk, `set --apk` leaves the instance closed: `stop` answers at
+once, and `start`, `delete`, `backup` and `restore` refuse (`its APK is being copied`). A `start` that has to copy first is
+`opening` from the beginning, and a `stop` meanwhile keeps the app from being opened. When the process that copies is
+killed, the instance is closed as before, and can be opened.
+
 **When something goes wrong**, no half copy is used. `create` refuses when the disk is full (`cannot keep a copy of the APK`)
 and leaves neither an instance nor a copy; `set --apk` leaves the instance with the APK it had. What a cut-off copying left is
 removed by the next `create`, `set --apk` or `delete`. A copy is deleted only when no `instance.json` names it, with a lock that
@@ -209,7 +214,8 @@ only you can read:
   such an instance as `broken` and does nothing with it.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
-  ([exit statuses](exit-statuses.md)).
+  ([exit statuses](exit-statuses.md)). `run.lock` and `copy.lock`: held by the process that opens it or copies its APK;
+  the kernel lets go of them when that process ends, however it ends.
 - `avd`, `backup` and `port`, for an [Android emulator](#android-emulator-instances) only: its virtual device, the copy of
   it, and the port it asks for.
 
@@ -270,7 +276,7 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `blocked` | `proxy` when it cannot be opened |
 | `kept` | whether it runs from [its own copy of the APK](#the-apk); `false` for one from an older apksim until it gets one |
 | `kind` | `emulator`, only for an Android emulator, whose row also has the next four. Its `port` is null |
-| `stage` | what it is doing before its app is open (`booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
+| `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
 | `refusal` | why Android did not install the APK, while `stage` is `refused`, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
 | `backup` | when it was backed up, or null |
@@ -281,7 +287,7 @@ base64) or null; an APK that cannot be read has only `apk` and `error`, and the 
 
 `start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A refusal that a program may want to
 explain in its own words has a `code` too: `no-apk` (the file is gone), `other-app` (the APK is of another package),
-`no-space` (for the APK's copy), `open`, and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
+`no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`), and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
 and `no-backup`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is
 `--emulator`.
 

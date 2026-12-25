@@ -25,6 +25,8 @@ final class NoSettings: UserDefaults {
     var isHeld = false
     /// The instances that `setAPK` does not answer for now.
     var heldAPKs: Set<String> = []
+    /// While `setAPK` copies, those who watch are told that the instance opens, as an apksim did that took a copying for a launch.
+    var seemsOpen = false
     /// The same for `backup`.
     var isBackupHeld = false
     /// The reason that goes with a refusal that has a name.
@@ -79,6 +81,14 @@ final class NoSettings: UserDefaults {
     func setAPK(_ id: String, _ apk: String) async throws -> Row {
         log.append("apk \(id) \(apk)")
         while heldAPKs.contains(id) { try await Task.sleep(for: .milliseconds(5)) }
+        if seemsOpen {
+            let closed = rows[id]!
+            var row = closed
+            row.state = "opening"
+            hear(.event(.changed(row)))
+            try await Task.sleep(for: .milliseconds(10))
+            hear(.event(.changed(closed)))
+        }
         if let why = broken ?? refusals[id] { throw Refused(why: why, code: codes[id]) }
         (rows[id]!.details!.app.apk, rows[id]!.details!.kept) = (Self.copy(apk), true)
         return rows[id]!

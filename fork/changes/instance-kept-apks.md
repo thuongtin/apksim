@@ -9,6 +9,12 @@
     `.apks/.lock` that `create` holds from before it looks for a copy until its `instance.json` is saved. While an
     `instance.json` cannot be read nothing is deleted.
   - A copying that fails or is cut short leaves no instance, and no copy that something could use.
+  - Copying for `set --apk` is not an opening: the instance stays closed, `stop` answers at once, and `start` and `delete`
+    say that its APK is being copied (`copying`). The sign is a lock of its own, `copy.lock`, which a killed process cannot
+    leave behind. A `start` that copies is an opening, and clears what the last launch left before it copies.
+  - What a cut-off copying left goes before the next copying, which may need the room.
+  - `delete` waits for the lock of the copies only when it deleted an instance.
+  - The manager tries each background copying once in a run, and again only after `open`; one that fails holds up no other.
   - A folder with an APK that is a link to nothing is not copied, as the copy would lack a split.
   - An instance whose app still runs keeps its copy: `set --apk` refuses it (`open`), also when only the app is left.
   - An instance from before gets its copy at `start`, or from the manager in the background. When that fails it opens from
@@ -25,7 +31,7 @@
   - New files of the fork:
     - `scripts/kept_apks.py`
 - Proof: the first has two processes that create and delete at the same moment, a disk that is full, a copying that is cut
-  short, a lost file and an instance from before; the second has the same for Android emulators:
+  short, the commands given during a slow one, a lost file and an instance from before; the second has the same for Android emulators:
 
   ```bash
   python3 -B scripts/instance-check.py

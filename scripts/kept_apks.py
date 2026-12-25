@@ -125,6 +125,7 @@ def add(top, apk):
     room for it, say; nothing is left then."""
     if is_kept(top, apk):
         return apk
+    sweep(top)  # the room that takes may be what this one needs
     staged = top / FOLDER / f".new-{secrets.token_hex(8)}"
     staged.mkdir(mode=0o700)
     try:
@@ -164,9 +165,17 @@ def used(top):
     return out
 
 
+def sweep(top):
+    """Deletes what a copying that was cut short left. With the lock held, so none is going on."""
+    for entry in (top / FOLDER).iterdir():
+        if entry.name.startswith((".new-", ".old-")):
+            shutil.rmtree(entry, ignore_errors=True)
+
+
 def collect(top):
-    """Deletes the copies no instance uses, and what a copying that was cut short left. With the lock held."""
+    """Deletes the copies no instance uses, and what `sweep` does. With the lock held."""
+    sweep(top)
     keep = used(top)
     for entry in (top / FOLDER).iterdir():
-        if entry.name.startswith((".new-", ".old-")) or keep is not None and CONTENT.fullmatch(entry.name) and entry.name not in keep:
+        if keep is not None and CONTENT.fullmatch(entry.name) and entry.name not in keep:
             shutil.rmtree(entry, ignore_errors=True)

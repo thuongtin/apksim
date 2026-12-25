@@ -94,9 +94,11 @@ final class Store {
     @ObservationIgnored private var apkWork: [String: Task<Void, Never>] = [:]
     /// Android emulators that a backup or a restore is waiting for or copying now.
     @ObservationIgnored private var copying: Set<String> = []
-    /// A copy is being made for an instance from before apksim kept any. Each is tried once, and again after it was in use.
+    /// A copy is being made for an instance from before apksim kept any. Each is tried once, whatever its row says
+    /// meanwhile, and again only when apksim refused it as open and it has closed since.
     @ObservationIgnored private var isKeeping = false
     @ObservationIgnored private var keptOnce: Set<String> = []
+    @ObservationIgnored private var foundOpen: Set<String> = []
     @ObservationIgnored private(set) lazy var adder = Adder(self)
 
     /// What the APKs say, by path, with the name each icon is kept under.
@@ -183,7 +185,7 @@ final class Store {
             truth[row.id] = new
             let isOther = old.map { ($0.apk, $0.kept) != (new.apk, new.kept) } ?? false
             if new.state.isOpen || isOther && refusals[row.id]?.fault.needsAPK == true { refusals[row.id] = nil }
-            if let old, !old.canDelete { keptOnce.remove(row.id) }
+            if let old, !old.canDelete, new.canDelete, foundOpen.remove(row.id) != nil { keptOnce.remove(row.id) }
             if let old, old.kept == false, new.kept == true { know(new.apk, copyOf: old.apk) }
             if !new.state.isOpen {
                 memory[row.id] = nil
@@ -733,6 +735,7 @@ final class Store {
                 let row = try await backend.setAPK(i.id, now.apk)
                 if truth[i.id] != nil { take([row]) }
             } catch let refused as Refused {
+                if refused.code == "open" { foundOpen.insert(i.id) }
                 // No room for it, say: it runs from its file as before, and apksim tries again whenever it opens.
                 let refusal = Refusal(refused.why, code: refused.code, opened: truth[i.id]?.lastOpened)
                 if truth[i.id] != nil, refusal.fault.needsAPK { refusals[i.id] = refusal }

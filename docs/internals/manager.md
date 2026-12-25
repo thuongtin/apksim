@@ -83,8 +83,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **Instances from before there were copies** (`kept` is `false`) get theirs in the background, each once in a run of the
   manager (`Store.keepAPKs`, `set ID --apk` with its own path), because the file may be deleted before the next start. The
   one whose file is gone, or is another app, is `failed` with that reason and offers "Chọn lại APK" first, as its notice
-  does (`Fault.needsAPK`). Another reason (no room) is not told: it opens from its file as before. One that was in use is
-  tried again when it closes, and one that a backup or a restore waits for is left until that is done (`Store.copying`).
+  does (`Fault.needsAPK`). Another reason (no room) is not told: it opens from its file as before. Only one that
+  apksim refused as `open` is tried again, once it has closed: a copying that failed is not, whatever its row said meanwhile, and
+  the others still get theirs. One that a backup or a restore waits for is left until that is done (`Store.copying`).
 - **What changes an APK goes first**: apksim refuses to open, delete, back up or restore an instance that is busy, so these wait
   for `Store.apkWork`. "Đổi file APK" is for one closed instance, and is not offered with an apksim whose rows have no `kept`.
 - **Several apps are several `create` commands**, one after another (`Adder`, `AddJob`), as `create` refuses all it is

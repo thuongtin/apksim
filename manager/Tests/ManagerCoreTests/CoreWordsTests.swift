@@ -10,6 +10,7 @@ struct CoreWordsTests {
             ("name is empty", "Tên trống"),
             ("tag is longer than 40 characters", "Tag dài quá 40 ký tự"),
             ("i6e93b9331c is open: stop it first", "i6e93b9331c: Đang mở, hãy dừng trước"),
+            ("i6e93b9331c: its APK is being copied: wait for that", "i6e93b9331c: Đang chép APK, hãy chờ xong"),
             ("i6e93b9331c: its APK is gone: /x/a b.apk", "i6e93b9331c: File APK không còn ở chỗ cũ: /x/a b.apk"),
             ("i6e93b9331c: its APK is another app now: dev.a, not dev.b", "i6e93b9331c: File APK giờ là app khác: dev.a, không phải dev.b"),
             ("its virtual device is missing or damaged: restore its backup", "Máy ảo bị thiếu hoặc hỏng, hãy khôi phục từ bản sao lưu"),

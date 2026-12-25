@@ -297,7 +297,7 @@ def choose_port(d, others, running):
 
 def open_ones(others, locked):
     """The other instances of this state folder whose Android emulator is open."""
-    return sorted(o.name for o in others if emulator(o)[0] or locked(o) and stage(o) not in ("backup", "restore"))
+    return sorted(o.name for o in others if emulator(o)[0] or locked(o) and stage(o) not in ("backup", "restore", "copying"))
 
 
 def start(d, m, lock, others, locked, window):

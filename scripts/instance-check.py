@@ -715,6 +715,8 @@ sys.exit(instance.main(sys.argv[1:]))
     check("copied plainly, on a disk without clones, it is the same", plain_copy(tmp, t, home, i))
     delete(i)
 
+    while_copying(t, tmp, env, build, copies)
+
     # `create` and `delete` of the same APK at once: whatever comes first, every instance that is there has its copy.
     many, lost = create(*[str(tmp / "two.apk")] * 6), []
     for n in range(6):
@@ -728,6 +730,123 @@ sys.exit(instance.main(sys.argv[1:]))
     rows = t.rows()
     check("instances created as others are deleted all have their copy", not lost and all(r["kept"] for r in rows), lost)
     racing_last(t, env, str(tmp / "two.apk"), copies)
+
+
+class Slow:
+    """A command whose copying of an APK stays half done until `go`, or until it is killed."""
+
+    def __init__(self, t, tmp, env, *args):
+        self.began, self.may_go = tmp / "copying began", tmp / "copying may go on"
+        for f in (self.began, self.may_go):
+            f.unlink(missing_ok=True)
+        code = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import instance, kept_apks
+whole = kept_apks.shutil.copyfile
+def slow(source, to):
+    with open(to, "wb") as f:
+        f.write(open(source, "rb").read(20))
+    open({str(self.began)!r}, "w").close()
+    while not os.path.exists({str(self.may_go)!r}):
+        time.sleep(0.02)
+    return whole(source, to)
+kept_apks.clone, kept_apks.shutil.copyfile = lambda *_: False, slow
+sys.exit(instance.main(sys.argv[1:]))
+"""
+        self.p = subprocess.Popen([sys.executable, "-B", "-c", code, *t.cmd[3:], *args, "--json"], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        check(f"{args[0]} copies", until(self.began.exists), args)
+
+    def go(self):
+        self.may_go.write_text("")
+        out, err = self.p.communicate(timeout=60)
+        return self.p.returncode, out + err
+
+    def kill(self):
+        self.p.kill()
+        self.p.communicate(timeout=60)
+
+
+def while_copying(t, tmp, env, build, copies):
+    """An instance whose APK is being copied is as closed as before, and says why it has to wait."""
+    home = Path(env["APKSIM_HOME"]) / "instances"
+
+    def answer(*args):
+        began, r = time.monotonic(), t.run(*args, "--json")
+        return {**json.loads(r.stdout)[0], "took": time.monotonic() - began}
+
+    def closed(what, state, iid, slow):
+        check(f"{what}: {state} while its APK is copied", t.state(iid) == state, t.row(iid))
+        for args in (("start", iid), ("delete", iid, "--yes")):
+            r = answer(*args)
+            check(f"{what}: {args[0]} says that it waits for the copying, at once", r["ok"] is False and r.get("code") == "copying"
+                  and "its APK is being copied" in r["error"] and r["took"] < 5, r)
+        r = answer("stop", iid)
+        check(f"{what}: stop has nothing to do", r["ok"] is True and r["took"] < 5, r)
+        check(f"{what}: and it is {state} yet", t.state(iid) == state, t.row(iid))
+        code, said = slow.go()
+        check(f"{what}: then it has the other APK", code == 0 and t.state(iid) == state and t.row(iid)["kept"], said)
+
+    iid = t.create({"apk": build("first.apk", 20)})[0]["id"]
+    d = home / iid
+    closed("never opened", "stopped", iid, Slow(t, tmp, env, "set", iid, "--apk", build("second.apk", 21)))
+    t.run("start", iid)
+    until(lambda: t.state(iid) == "running")
+    t.run("stop", iid)
+    check("a stopped one keeps the note that it was asked to", (d / "stopping").exists() and (d / "exit").exists())
+    closed("stopped", "stopped", iid, Slow(t, tmp, env, "set", iid, "--apk", build("third.apk", 22)))
+    (d / "stopping").unlink()  # as one whose app ended by itself, with the log of a launch that was up
+    check("its app had shown something", "first-frame" in (d / "log").read_text(), (d / "log").read_text())
+    closed("ended by itself", "stopped", iid, Slow(t, tmp, env, "set", iid, "--apk", build("fourth.apk", 23)))
+    code = (d / "exit").read_text()
+    (d / "exit").write_text("3")
+    check("one that failed", t.state(iid) == "failed", (code, t.row(iid)))
+    closed("failed", "failed", iid, Slow(t, tmp, env, "set", iid, "--apk", build("fifth.apk", 24)))
+
+    # The process that copies is killed: its sign goes with it.
+    had, slow = t.row(iid)["app"]["apk"], Slow(t, tmp, env, "set", iid, "--apk", build("sixth.apk", 25))
+    slow.kill()
+    check("kill -9 of the copying: closed, with the APK it had", t.state(iid) == "failed" and t.row(iid)["app"]["apk"] == had and os.path.exists(had), t.row(iid))
+    check("half a copy is left", any(n.startswith(".new-") for n in copies()), copies())
+    import kept_apks
+    seen, whole = [], kept_apks.copy
+    kept_apks.copy = lambda *a: (seen.append([n for n in copies() if n.startswith(".new-")]), whole(*a))
+    try:
+        with kept_apks.lock(home):
+            kept_apks.add(home, build("seventh.apk", 26))
+    finally:
+        kept_apks.copy = whole
+    check("which goes before the next copying needs the room", [len(s) for s in seen] == [1], seen)
+    r = answer("start", iid)
+    check("and it opens", r["ok"] is True and until(lambda: t.state(iid) == "running"), r)
+    t.run("stop", iid)
+
+    # The copying of a start is an opening, whatever is left of the launch before.
+    for left, note in (("ended by itself", None), ("stopped", "inf")):
+        as_before(home, iid, build("eighth.apk" if note else "ninth.apk", 27 if note else 28))
+        (d / "stopping").unlink(missing_ok=True) if note is None else (d / "stopping").write_text(note)
+        check(f"{left} before", t.state(iid) == "stopped" and (d / "exit").exists(), t.row(iid))
+        slow = Slow(t, tmp, env, "start", iid)
+        check(f"{left} before: a start that copies is opening", t.state(iid) == "opening", t.row(iid))
+        if note:
+            stop = subprocess.Popen([*t.cmd, "stop", iid, "--json"], env=env, stdout=subprocess.PIPE, text=True)
+            check("a stop meanwhile is seen", until(lambda: t.state(iid) == "stopping"), t.row(iid))
+        code, said = slow.go()
+        if note:
+            said += stop.communicate(timeout=60)[0]
+            check("and it does not open", code == 0 and stop.returncode == 0 and t.state(iid) == "stopped" and not (d / "wrapper").exists(), said)
+        else:
+            check("and then it opens", code == 0 and until(lambda: t.state(iid) == "running"), said)
+            t.run("stop", iid)
+
+    # A `delete` that deletes nothing has nothing to tidy up, so it does not wait for what others copy.
+    other = t.create({"apk": build("tenth.apk", 29)})[0]["id"]
+    slow = Slow(t, tmp, env, "set", iid, "--apk", build("eleventh.apk", 30))
+    r = answer("delete", "i0123456789", "--yes")
+    check("a refused delete does not wait for a copying", r["ok"] is False and r["took"] < 5, r)
+    slow.go()
+    r = t.run("delete", iid, other, "--yes")
+    check("nothing is left of these, nor of the copying that was killed", r.returncode == 0 and copies() == [], (r.stderr, copies()))
 
 
 def racing_last(t, env, apk, copies):

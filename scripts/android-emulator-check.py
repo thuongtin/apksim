@@ -479,6 +479,40 @@ def stand_in(tmp, sdk, strangers):
           and note.read_text() == ae.fingerprint(t.row(b)["app"]["apk"])
           and not [w for w in sdk.said()[was:] if any(x.startswith("install") for x in w)], sdk.said()[was:])
 
+    # While its APK is copied it is as closed as before, and a start that copies is opening.
+    told("stop", b)
+    versions = iter(range(30, 40))
+
+    def build():
+        path = tmp / f"slow{(v := next(versions))}.apk"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("AndroidManifest.xml", base.manifest("p.app"))
+            z.writestr("version", str(v))
+        return str(path)
+
+    slow = base.Slow(t, tmp, env, "set", b, "--apk", build())
+    check("set --apk: closed while it copies", t.state(b) == "stopped" and t.row(b)["stage"] is None, t.row(b))
+    refused("a start waits for the copying", ("start", b), "its APK is being copied", code="copying")
+    refused("so does a backup", ("backup", b), "its APK is being copied", code="copying")
+    refused("and a delete", ("delete", b, "--yes"), "its APK is being copied", code="copying")
+    began = time.monotonic()
+    check("a stop has nothing to do", told("stop", b)["ok"] is True and time.monotonic() < began + 5, t.row(b))
+    check("then it has the other APK", slow.go()[0] == 0 and t.state(b) == "stopped", t.row(b))
+    slow = base.Slow(t, tmp, env, "set", b, "--apk", build())
+    slow.kill()
+    check("kill -9 of the copying: closed", t.state(b) == "stopped", t.row(b))
+    base.as_before(home, b, build())
+    (home / b / "exit").write_text("0")
+    (home / b / "stopping").write_text("inf")
+    slow = base.Slow(t, tmp, env, "start", b)
+    check("a start that copies is opening, and says what it does", (t.state(b), t.row(b)["stage"]) == ("opening", "copying"), t.row(b))
+    stop = subprocess.Popen([*t.cmd, "stop", b, "--json"], env=env, stdout=subprocess.PIPE, text=True)
+    check("a stop meanwhile is seen", until(lambda: t.state(b) == "stopping", 10), t.row(b))
+    code, said = slow.go()
+    said += stop.communicate(timeout=90)[0]
+    check("and it does not open", code == 0 and stop.returncode == 0 and t.state(b) == "stopped" and t.row(b)["pid"] is None, said)
+    opened(b)
+
     # Two at the same moment, when there is room for one. Each waits before and after it counts the open ones: without
     # the lock over both, each would count the other, and neither would open.
     slow = changed("look = ae.open_ones; ae.open_ones = lambda *x: (time.sleep(1), look(*x), time.sleep(1))[1]")
