@@ -103,6 +103,9 @@ import Testing
         try await type("Alpha")
         try await press(escape, enter)
         #expect(form.chosen == ["Alpha"] && form.submitted == 0)
+        // Return took it out of the field, so the next one is the form's.
+        try await press(enter)
+        #expect(form.chosen == ["Alpha"] && form.submitted == 1)
     }
 
     @Test func returnTakesTheFirstRowWhenNothingIsChosen() async throws {

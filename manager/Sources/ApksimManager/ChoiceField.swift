@@ -46,7 +46,7 @@ struct ChoiceField: View {
             },
             remove: { id in selection.removeAll { $0 == id } },
             submit: {
-                if typed.isEmpty { submit() } else if allowsNew, !selection.contains(typed) { add(typed) }
+                if typed.isEmpty { submit() } else if selection.contains(typed) { text = "" } else if allowsNew { add(typed) }
             })
     }
 
