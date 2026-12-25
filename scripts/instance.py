@@ -10,6 +10,8 @@
                              [--adb on|off]   whether adb and the Android CLI see it (from its next start)
   apksim instance set ID --apk APK     another version of its app, or the same file chosen again; its data stays
   apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
+                             APKSIM_BROWSER_PROXY=http://HOST:PORT before it: this launch's browser window and WebView
+                             pages go through that proxy, not the app's own connections; an Android emulator refuses it
   apksim instance stop ID... [--force] [--wait SEC]
   apksim instance list [--json] [ID...]
   apksim instance delete ID... --yes
@@ -69,6 +71,9 @@ EMULATOR = "emulator"  # the `kind` of an instance that android_emulator.py runs
 EMULATORS = range(5584, 5552, -2)
 MAX_BATCH = 200
 NO_PROXY = "it has a proxy and apksim has no --proxy yet: opening it would use this Mac's own connection"
+BROWSER_PROXY = "APKSIM_BROWSER_PROXY"
+# What native/browser.m's proxyFlags takes, or less: what it does not take fails every page.
+PROXY_ADDRESS = re.compile(r"(?:http|https|socks5)://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})")
 
 
 class Refused(Exception):
@@ -861,12 +866,30 @@ def adb_place(iid):
         os.close(fd)
 
 
+def browser_proxy(iid, m):
+    """The proxy that the shell gives this launch's browser and WebViews (docs/internals/browser.md "Proxy"), or None. It is
+    used or the instance does not open: without it their connections would be this Mac's own. The value can name a
+    private host, so no message, log or file repeats it."""
+    proxy = os.environ.get(BROWSER_PROXY)
+    if not proxy:
+        return None
+    if "kind" in m:
+        raise Refused(f"{iid}: not opened: APKSIM_BROWSER_PROXY does not reach an Android emulator instance: its browser and "
+                      "WebViews are Android's own and would use this Mac's own connection")
+    port = PROXY_ADDRESS.fullmatch(proxy)
+    if not port or not 0 < int(port[1]) < 65536:
+        raise Refused(f"{iid}: not opened: APKSIM_BROWSER_PROXY is not a proxy's address (http, https or socks5://HOST:PORT, "
+                      "without a user name or password)")
+    return proxy
+
+
 def start(iid, launcher, window="nofocus"):
     """Opens an instance; `window` is a --window mode, or None for no window at all (--headless)."""
     d = folder(iid)
     m = load(iid)
     if m["proxy"] is not None:
         raise Refused(f"{iid}: not opened: {NO_PROXY}")
+    proxy = browser_proxy(iid, m)
     if "kind" in m:
         return start_emulator(d, m, window)
     slot = slot_folder(m)
@@ -902,11 +925,14 @@ def start(iid, launcher, window="nofocus"):
         else:
             # The display is the device's, whatever the window's size: what the app reads stays what the profile says.
             cmd += ["--window", window, "--lock-display", "--window-cascade", str(take_place(iid))]
-        # The launch is what instance.json says: no saved defaults, nor APKSIM_ options of the shell this came from.
+        # The launch is what instance.json says: no saved defaults, nor APKSIM_ options of the shell this came from. Its
+        # proxy is the exception, for this launch only.
         keep = ("APKSIM_JAVA", "APKSIM_NO_PIN", "APKSIM_STANDBY", "APKSIM_CANVAS_PREVIEW")
         env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_") or k in keep}
         # An empty profile is none: ~/.config/apksim/device.json (a model, features, settings) would be read without it.
         env.update(APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="", APKSIM_OWNER=m["name"][:64])
+        if proxy:
+            env[BROWSER_PROXY] = proxy
         if "APKSIM_HOME" in os.environ:
             env["APKSIM_HOME"] = os.path.abspath(ctl.STATE)
         subprocess.Popen(["/bin/sh", "-c", WRAPPER, "apksim-instance", str(d), *cmd, m["app"]["apk"]],
@@ -1336,6 +1362,9 @@ def main(argv):
                 kept_apks.collect(root())
         except OSError as e:  # the next `delete` does it
             print(f"apksim instance delete: {printable(e)}", file=sys.stderr)
+    if a.cmd == "start" and os.environ.get(BROWSER_PROXY) and None in errors.values():
+        print("apksim instance start: APKSIM_BROWSER_PROXY is for the browser window and WebView pages only: the app's own "
+              "connections do not go through it", file=sys.stderr)
     if a.json:
         print(json.dumps([{"id": i, "ok": e is None, "error": e, **({"code": codes[i]} if i in codes else {})}
                           for i, e in errors.items()], ensure_ascii=False))

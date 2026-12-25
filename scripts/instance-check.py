@@ -68,7 +68,7 @@ if a[:1] == ["devices"]:
         print(f"apksim devices: no device is called {a[2]}: apksim devices search {a[2]}", file=sys.stderr); sys.exit(1)
     print(json.dumps({"format": 1, "device": "google/husky", "runnable": True, "reason": None, **known[a[2]]})); sys.exit(0)
 with open(os.path.join(state, "launches"), "a") as f:
-    f.write(json.dumps({"args": a, "env": sorted(k for k in os.environ if k.startswith("APKSIM_")), "profile": os.environ.get("APKSIM_DEVICE_PROFILE"), "cwd": os.getcwd()}) + "\n")
+    f.write(json.dumps({"args": a, "env": sorted(k for k in os.environ if k.startswith("APKSIM_")), "profile": os.environ.get("APKSIM_DEVICE_PROFILE"), "proxy": os.environ.get("APKSIM_BROWSER_PROXY"), "cwd": os.getcwd()}) + "\n")
 if "refuses" in does:
     print("apksim: a bad option", flush=True); sys.exit(2)
 if "never starts" in does:
@@ -440,6 +440,32 @@ def stand_in(tmp):
     r = t.run("start", p)
     check("an instance with a proxy is not opened", r.returncode == 1 and "proxy" in r.stderr and t.row(p)["blocked"] == "proxy", r.stderr)
     check("the launcher was not called", len((state / "launches").read_text().splitlines()) == n)
+
+    # The shell's proxy for the browser and WebViews: used for that launch, or the instance is not opened.
+    def through(proxy):
+        return Tool(t.cmd, {**env, "APKSIM_BROWSER_PROXY": proxy})
+    r = through("http://127.0.0.1:9").run("start", p)
+    check("nor does the shell's browser proxy open that one", r.returncode == 1 and "no --proxy yet" in r.stderr, r.stderr)
+    web = new(name="browses")
+    for bad in ("direct://", "proxy.example:8080", "HTTP://proxy.example:8080", "socks4://proxy.example:1080", "http://proxy.example", "http://proxy.example:0",
+                "http://proxy.example:65536", "http://proxy.example:8080/", "http://u:hunter2@proxy.example:8080", "http://a b:1", "http://:80",
+                "http://proxy.example:80\n", " http://proxy.example:80", "http://proxy.example:\u0661", "http://pr\u00f6xy.example:80", " "):
+        r = through(bad).run("start", web, "--json")
+        said = json.loads(r.stdout)[0]
+        check(f"a browser proxy that is none is refused: {bad!r}", r.returncode == 1 and not said["ok"] and "APKSIM_BROWSER_PROXY is not" in said["error"]
+              and t.state(web) == "stopped" and not (bad.strip() and bad in r.stdout + r.stderr) and "proxy.example" not in r.stdout + r.stderr, (r.stdout, r.stderr))
+    check("nor is the launcher called for those", len((state / "launches").read_text().splitlines()) == n)
+    last = lambda: json.loads((state / "launches").read_text().splitlines()[-1])
+    for good in ("http://proxy.example:8080", "https://10.0.0.1:443", "socks5://[::1]:1080", ""):
+        r = through(good).run("start", web, "--headless")
+        check(f"the launch has the browser's proxy {good!r}", r.returncode == 0 and until(lambda: t.state(web) == "running") and last()["proxy"] == (good or None), (r.stderr, last()))
+        check("what it does not cover is said, not the address", ("the app's own connections do not" in r.stderr) == bool(good) and not (good and good in r.stderr), r.stderr)
+        kept = "".join(f.read_text() for f in (home / web).iterdir() if f.is_file())
+        check("nothing keeps it", not (good and good.split("://")[1] in kept) and "BROWSER_PROXY" not in kept, kept)
+        t.run("stop", web)
+    t.run("start", web, "--headless")
+    check("the next launch has none", until(lambda: t.state(web) == "running") and last()["proxy"] is None, last())
+    t.run("stop", web)
 
     # Ids, links and manifests that lead elsewhere.
     outside = tmp / "outside"

@@ -195,6 +195,53 @@ class Instance:
             time.sleep(0.1)
 
 
+class Ended:
+    """The process of a launch that is not this check's child, as subprocess.Popen has it: how it ended is not known."""
+
+    def __init__(self, pid):
+        self.pid = pid
+
+    def poll(self):
+        return None if subprocess.run(["ps", "-p", str(self.pid)], capture_output=True).returncode == 0 else 0
+
+    def wait(self, timeout):
+        until(lambda: self.poll() is not None, timeout)
+        return 0
+
+    def kill(self):
+        os.kill(self.pid, signal.SIGKILL)
+
+
+def instance(env, *args, given=""):
+    """`apksim instance ARGS` with these variables."""
+    return subprocess.run([APKSIM, "instance", *args], env={**os.environ, **env}, input=given, capture_output=True, text=True, timeout=40)
+
+
+class Saved(Instance):
+    """An instance of `apksim instance`, opened with `start` from a shell that has these variables."""
+
+    def __init__(self, name, iid, **env):
+        self.name, self.id, self.env, self.at = name, iid, env, 0
+        self.log = Path(env["APKSIM_HOME"]) / "instances" / iid / "log"
+        out = instance(env, "start", iid, "--headless")
+        assert out.returncode == 0, out.stderr
+        until(lambda: self.row()["state"] == "running", 60)
+        row = self.row()
+        self.port, self.serial, self.proc = row["port"], row["adbSerial"], Ended(row["pid"])
+        Instance.all.append(self)
+        self.wait(r"FIX resume", 60)
+
+    @staticmethod
+    def made(home, **spec):
+        out = instance({"APKSIM_HOME": home}, "create", "--json", given=json.dumps({"apk": APK, **spec}))
+        assert out.returncode == 0, out.stdout + out.stderr
+        made = json.loads(out.stdout)
+        return (made[0] if isinstance(made, list) else made)["id"]
+
+    def row(self):
+        return json.loads(instance(self.env, "list", "--json", self.id).stdout)[0]
+
+
 def hits(path, tag=None):
     return [h for h in Site.hits if h[0] == path and (tag is None or h[1] == tag)]
 
@@ -423,6 +470,29 @@ def proxied(base, site_port):
     print("PASS a proxy that is not one: refused")
 
 
+def saved(base, site_port):
+    """`apksim instance start` from a shell with a proxy: that launch's browser has it, and only that launch's."""
+    proxy, home = Proxy(site_port), str(TMP / "state7")
+    env = {"APKSIM_HOME": home, "APKSIM_BROWSER_PROXY": f"http://127.0.0.1:{proxy.port}"}
+    iid = Saved.made(home, adb=False)
+    one = Saved("saved1", iid, **env)
+    assert visit(one, "i1", base)[3], "a request went around the proxy"
+    proxy.stop()
+    one.do("visit", u=base + "/visit?t=i-dead")
+    one.wait(r"opened in this instance's browser")
+    time.sleep(3)
+    assert not hits("/visit", "i-dead"), f"fetched with the proxy down: {hits('/visit', 'i-dead')}"
+    one.send("back")
+    one.wait(r"page was closed")
+    one.quit()
+    out = instance({**env, "APKSIM_BROWSER_PROXY": "direct://"}, "start", iid, "--headless")
+    assert out.returncode == 1 and "APKSIM_BROWSER_PROXY" in out.stderr and "direct:" not in out.stderr, out
+    two = Saved("saved2", iid, APKSIM_HOME=home)
+    assert not visit(two, "i2", base)[3], "the second launch has the first one's proxy"
+    two.quit()
+    print("PASS a saved instance: the browser keeps to the proxy of the shell that started it, for that launch, and a wrong one opens nothing")
+
+
 def standby(base, site_port):
     """One launch's proxy is not the next one's, which a standby that the first started becomes."""
     proxy = Proxy(site_port)
@@ -536,7 +606,7 @@ def main():
     port = server.server_port
     base = f"http://127.0.0.1:{port}"
     try:
-        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: tab(base), lambda: streamed(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
+        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: saved(base, port), lambda: tab(base), lambda: streamed(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
     finally:
         for p in Instance.all:
             if p.proc.poll() is None:
