@@ -26,10 +26,15 @@ struct ChoiceField: View {
 
     private var choices: [Choice] { store.catalog.choices[key] ?? [] }
 
+    /// The one of these that is typed. The path of a file is taken letter by letter.
+    private func typed(in names: [String]) -> String? {
+        key == .app ? names.first { $0 == typed } : typed.name(in: names)
+    }
+
     private var rows: [TokenField.Row] {
         let open = choices.filter { (allowsNone || $0.id != Catalog.none) && !selection.contains($0.id) }
         var rows = Completion.rank(open, text).map { TokenField.Row(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol) }
-        if allowsNew, !typed.isEmpty, !selection.contains(typed), !choices.contains(where: { $0.title == typed }) {
+        if allowsNew, !typed.isEmpty, typed(in: selection) == nil, typed(in: choices.map(\.title)) == nil {
             let title = key == .app ? "Dùng file \(typed)" : "Tạo \"\(typed)\""
             rows.insert(TokenField.Row(id: Self.new, title: title, symbol: "plus"), at: min(rows.count, 1))
         }
@@ -46,7 +51,7 @@ struct ChoiceField: View {
             },
             remove: { id in selection.removeAll { $0 == id } },
             submit: {
-                if typed.isEmpty { submit() } else if selection.contains(typed) { text = "" } else if allowsNew { add(typed) }
+                if typed.isEmpty { submit() } else if typed(in: selection) != nil { text = "" } else if allowsNew { add(typed) }
             })
     }
 

@@ -74,7 +74,7 @@ struct OverviewTab: View {
                     }
                 }
                 Field("App", i.appID)
-                Field("File APK", (i.apk as NSString).lastPathComponent).help(i.apk)
+                Field("File APK", i.apkName).help(i.apk)
                 Field(i.isEmulator ? "Dữ liệu máy ảo" : "Slot dữ liệu", i.dataMB == 0 ? i.slot : "\(i.slot), \(Format.megabytes(i.dataMB))")
                 Field("RAM", i.memoryMB == 0 ? "Không chạy" : Format.megabytes(Double(i.memoryMB)))
                 if !i.isEmulator { Field("Cổng điều khiển", i.controlPort.map { "127.0.0.1:\($0)" } ?? "Không chạy") }

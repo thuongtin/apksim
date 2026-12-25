@@ -79,7 +79,7 @@ import ManagerCore
         try await Task.sleep(for: .milliseconds(500))
         guard let app = rows[id]?.details?.app else { throw Refused(why: "no instance \(id)") }
         guard package(apk) == app.package else { throw Refused(why: "\(id): that APK is another app: \(package(apk)), not \(app.package)", code: "other-app") }
-        rows[id]!.details!.app.apk = apk
+        rows[id]!.details!.app = Row.App(package: app.package, apk: apk, file: URL(filePath: apk).lastPathComponent)
         return rows[id]!
     }
 
@@ -104,10 +104,10 @@ import ManagerCore
         }
     }
 
-    /// What an app from a file named `crash...` does soon after it has opened.
+    /// What an app from a file named `crash...` does soon after it has opened. An Android stays on without it.
     private func crash(_ id: String) {
         guard rows[id]?.state == "running" else { return }
-        SampleData.crash(&rows[id]!, code: 10)
+        if rows[id]!.details!.kind == nil { SampleData.crash(&rows[id]!, code: 10) } else { rows[id]!.details!.stage = "unopened" }
         changed(id)
     }
 
@@ -118,6 +118,7 @@ import ManagerCore
                 return Outcome(id: id, ok: false, error: "\(id) is still open: its app did not quit (--force ends its process)")
             }
             rows[id]?.state = "stopped"
+            rows[id]?.details?.stage = nil
             rows[id]?.details?.port = nil
             rows[id]?.details?.pid = nil
             rows[id]?.details?.adbSerial = nil

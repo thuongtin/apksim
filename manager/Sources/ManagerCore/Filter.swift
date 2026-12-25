@@ -110,7 +110,7 @@ public struct Filter: Sendable {
             case .app: rule.ids.contains(i.appID)
             case .device: rule.ids.contains(i.deviceID)
             case .proxy: rule.ids.contains(i.proxyID ?? Catalog.none)
-            case .state: rule.ids.contains(i.state.rawValue)
+            case .state: rule.ids.contains(i.mark.rawValue)
             case .category: rule.ids.contains(i.categoryID ?? Catalog.none)
             case .tag: i.tags.contains(where: rule.ids.contains)
             }
@@ -146,7 +146,7 @@ public struct ListOrder: Hashable, Codable, Sendable {
         return list.sorted { a, b in
             var r: ComparisonResult = switch field {
             case .name: .orderedSame
-            case .state: number(states[a.state]!, states[b.state]!)
+            case .state: number(states[a.mark]!, states[b.mark]!)
             case .app: a.appID == b.appID ? .orderedSame
                 : order(catalog.apps[a.appID]?.name ?? "", catalog.apps[b.appID]?.name ?? "")
             case .device: a.deviceID == b.deviceID ? .orderedSame
@@ -189,7 +189,7 @@ public struct Facets: Equatable, Sendable {
                 case .app: found[i.appID, default: 0] += 1
                 case .device: found[i.deviceID, default: 0] += 1
                 case .proxy: found[i.proxyID ?? Catalog.none, default: 0] += 1
-                case .state: found[i.state.rawValue, default: 0] += 1
+                case .state: found[i.mark.rawValue, default: 0] += 1
                 case .category: found[i.categoryID ?? Catalog.none, default: 0] += 1
                 case .tag: for tag in i.tags { found[tag, default: 0] += 1 }
                 }

@@ -66,19 +66,20 @@ private struct OnePanel: View {
     private var header: some View {
         let i = instance, app = store.catalog.apps[i.appID]
         return HStack(spacing: 14) {
-            DeviceDrawing(device: store.catalog.devices[i.deviceID], symbol: app?.symbol ?? "app", isLive: i.state == .running)
+            DeviceDrawing(device: store.catalog.devices[i.deviceID], symbol: app?.symbol ?? "app", isLive: i.mark == .running)
             VStack(alignment: .leading, spacing: 4) {
                 Text(i.name).font(.system(size: 18, weight: .semibold)).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(i.name)
                 Text(store.deviceName(i.deviceID)).foregroundStyle(.secondary).lineLimit(1)
-                StateLine(state: i.state, text: status)
+                StateLine(state: i.mark, text: status)
             }
         }
     }
 
     private var status: String {
         let i = instance, detail = store.stateDetail(i)
-        return switch i.state {
-        case .failed: i.fault?.title ?? i.state.title
+        return switch i.mark {
+        // A fault's own words, under the buttons, say that Android is on.
+        case .failed: i.fault?.title ?? (i.state == .running ? "\(detail), Android vẫn chạy" : i.mark.title)
         case .stopped: i.stage == nil && !i.blocked && i.lastOpened != nil ? "Đã dừng, mở \(detail)" : detail
         default: detail.isEmpty || detail == i.state.title ? i.state.title : "\(i.state.title), \(detail.prefix(1).lowercased() + detail.dropFirst())"
         }
@@ -156,7 +157,7 @@ private struct ManyPanel: View {
         let states: [(RunState, String)] = [(.running, "đang chạy"), (.starting, "đang mở"), (.queued, "đang chờ"),
                                             (.stopping, "đang dừng"), (.failed, "lỗi"), (.stopped, "đã dừng")]
         return states.compactMap { state, word in
-            let count = list.count { $0.state == state }
+            let count = list.count { $0.mark == state }
             return count == 0 ? nil : "\(count) \(word)"
         }
         .joined(separator: ", ")
@@ -175,7 +176,7 @@ private struct InstanceLine: View {
                 Text(instance.name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 Text(store.deviceName(instance.deviceID)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-                StateIcon(state: instance.state).font(.system(size: 11)).frame(width: 16)
+                StateIcon(state: instance.mark).font(.system(size: 11)).frame(width: 16)
             }
             .frame(height: 32)
         }

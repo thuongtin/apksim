@@ -204,6 +204,10 @@ and leaves neither an instance nor a copy; `set --apk` leaves the instance with 
 removed by the next `create`, `set --apk` or `delete`. A copy is deleted only when no `instance.json` names it, with a lock that
 `create` holds until it has saved its own; while some `instance.json` cannot be read, none is deleted.
 
+**The name of the file** it was made from stays with each instance (`app.file` in `list --json`), and the manager shows it. The
+copy's own path does not always have it: instances with the same content share one copy, which has the first file's name. An
+instance made before apksim kept the name has none until the next `set --apk`.
+
 **A [backup](#android-emulator-instances)** of an Android emulator has the app installed in it and needs no APK. After a
 restore, the next start installs the instance's present APK when it is not the one in the backup.
 
@@ -211,9 +215,9 @@ restore, the next start installs the instance's present APK when it is not the o
 `instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which
 only you can read:
 
-- `instance.json`: `id`, `name`, `app` (`package` and the path of the `apk`'s copy), `device`, `identity`, `slot`, `proxy`,
-  `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind` lists
-  such an instance as `broken` and does nothing with it.
+- `instance.json`: `id`, `name`, `app` (`package`, the path of the `apk`'s copy, and `file`, [what its own file was called](#the-apk)), `device`, `identity`, `slot`, `proxy`,
+  `category`, `tags`, `note`, `created`, `schema` (1); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind`, or
+  from before `file`, lists an instance that has it as `broken` and does nothing with it.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
   ([exit statuses](exit-statuses.md)). `run.lock` and `copy.lock`: held by the process that opens it or copies its APK;
@@ -222,7 +226,7 @@ only you can read:
   it, and the port it asks for.
 
 `instances/.apks/` has the [copies of the APKs](#the-apk): `CONTENT/NAME`, where `CONTENT` is the SHA-256 of what is in the
-APK and `NAME` what its file was called.
+APK and `NAME` what the first file with that content was called.
 
 **Identity.** The serial number and `ANDROID_ID` are drawn at random when the instance is created and are never
 changed; `create` does not accept them. `--locale` and `--timezone` are given as well when they were set.
@@ -296,6 +300,7 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `opened`, `created` | seconds since 1970 |
 | `log`, `data` | paths |
 | `blocked` | `proxy` when it cannot be opened |
+| `app` | `package`, `apk` (the path it runs from) and `file`, [what its own file was called](#the-apk); `null` for one made before apksim kept that |
 | `kept` | whether it runs from [its own copy of the APK](#the-apk); `false` for one from an older apksim until it gets one |
 | `kind` | `emulator`, only for an Android emulator, whose row also has the next four. Its `port` is null |
 | `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
