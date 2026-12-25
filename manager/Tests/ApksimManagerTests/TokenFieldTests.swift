@@ -94,18 +94,19 @@ import Testing
     }
 
     @Test func theFieldKeepsRoomAndTheNewestChipStaysInSight() async throws {
-        // Chips that fit are whole, and the field has the rest: the box's padding is 9 on each side, the spacing 5.
+        // Chips that fit are whole, and the field has the rest: the box keeps 3 before the chips and 8 after the field.
+        let edges = 11.0, gap = 4.0
         search.chips = chips(1)
         try await settle(1000)
         let one = try measure()
-        #expect(one.seen == one.all && one.field == 1000 - 18 - one.all - 5)
+        #expect(one.seen == one.all && one.field == 1000 - edges - one.all - gap)
         search.chips = chips(2)
         try await settle()
         let two = try measure()
-        #expect(two.seen == two.all && two.all == 2 * one.all + 5 && two.field == 1000 - 18 - two.all - 5)
+        #expect(two.seen == two.all && two.all == 2 * one.all + gap && two.field == 1000 - edges - two.all - gap)
         // The narrowest search that holds a whole chip and the insertion point.
         search.chips = chips(1)
-        try await settle(18 + one.all + 5 + 12)
+        try await settle(edges + one.all + gap + 12)
         let tight = try measure()
         #expect(tight.seen == tight.all && tight.field == 12)
         // Typing takes 80 points, and the newest chip keeps the button at its end.

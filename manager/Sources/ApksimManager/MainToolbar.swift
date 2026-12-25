@@ -14,40 +14,73 @@ struct MainToolbar: ToolbarContent {
     private var isNarrow: Bool { width < 640 }
 
     var body: some ToolbarContent {
-        ToolbarItem {
-            if isNarrow {
-                let isTable = interface.viewMode == .table
-                Button { interface.viewMode = isTable ? .grid : .table } label: {
-                    Label(isTable ? "Xem dạng lưới" : "Xem dạng bảng", systemImage: isTable ? "square.grid.2x2" : "list.bullet")
+        BoxItem {
+            HStack(spacing: 0) {
+                if isNarrow {
+                    mode(interface.viewMode == .table ? .grid : .table)
+                } else {
+                    mode(.table)
+                    mode(.grid)
                 }
-                .help(isTable ? "Xem dạng lưới (⌘2)" : "Xem dạng bảng (⌘1)")
-            } else {
-                Picker("Kiểu xem", selection: $interface.viewMode) {
-                    Image(systemName: "list.bullet").help("Xem dạng bảng (⌘1)").accessibilityLabel("Bảng").tag(Interface.ViewMode.table)
-                    Image(systemName: "square.grid.2x2").help("Xem dạng lưới (⌘2)").accessibilityLabel("Lưới").tag(Interface.ViewMode.grid)
-                }
-                .pickerStyle(.segmented)
             }
+            .modifier(ControlBox())
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Kiểu xem")
         }
-        // Where the system joins neighbours into one shape, these three stay apart.
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-        #endif
-        ToolbarItem {
+        BoxItem {
             Button { interface.creating = true } label: {
-                if isNarrow { Label("Tạo", systemImage: "plus").labelStyle(.iconOnly) } else { Label("Tạo", systemImage: "plus").labelStyle(.titleAndIcon) }
+                HStack(spacing: Space.tight) {
+                    Image(systemName: "plus").inIconSquare()
+                    if !isNarrow { Text("Tạo").font(.main) }
+                }
+                .padding(.leading, Space.tight)
+                .padding(.trailing, isNarrow ? Space.tight : Space.item)
+                .frame(height: Size.control)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(BoxButtonStyle())
+            .modifier(ControlBox())
             .help("Tạo instance (⌘N)")
+            .accessibilityLabel("Tạo")
         }
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-        #endif
         // An item that was too wide once stays out, however narrow it gets, so each width is an item of its own.
         if width < 640 { search(230) } else if width < 760 { search(250) } else if width < 860 { search(320) } else { search(420) }
     }
 
+    private func mode(_ mode: Interface.ViewMode) -> some View {
+        let isTable = mode == .table, isOn = interface.viewMode == mode
+        return Button { interface.viewMode = mode } label: {
+            Image(systemName: isTable ? "list.bullet" : "square.grid.2x2").inIconSquare()
+                .frame(width: isNarrow ? Size.control : 36, height: Size.control)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(BoxButtonStyle(isOn: isOn))
+        .help(isTable ? "Xem dạng bảng (⌘1)" : "Xem dạng lưới (⌘2)")
+        .accessibilityLabel(isNarrow ? (isTable ? "Xem dạng bảng" : "Xem dạng lưới") : (isTable ? "Bảng" : "Lưới"))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
     private func search(_ width: CGFloat) -> some ToolbarContent {
-        ToolbarItem { SearchField(store: store, interface: interface, place: place).frame(width: width) }
+        BoxItem { SearchField(store: store, interface: interface, place: place).frame(width: width) }
+    }
+}
+
+/// An item that draws its own box, the same one for all of them: the system gives a segmented control, a button and a
+/// view of one's own three different ones, and none at all to some while the window is not in front.
+private struct BoxItem<Content: View>: ToolbarContent {
+    @ViewBuilder let content: Content
+
+    var body: some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            // Without the system's box an item has no room of its own around it.
+            ToolbarItem { content.padding(.leading, Space.near) }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem { content }
+        }
+        #else
+        ToolbarItem { content }
+        #endif
     }
 }
 
@@ -102,14 +135,6 @@ struct SearchField: View {
     let interface: Interface
     let place: SearchPlace
 
-    /// macOS 26 draws a shape around each toolbar item, for an app built with its tools.
-    private static let isBare: Bool = {
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { return true }
-        #endif
-        return false
-    }()
-
     private var chips: [TokenField.Chip] {
         store.query.tokens.enumerated().map { n, token in
             .init(id: "\(n) \(token.raw)", prefix: (token.negated ? "-" : "") + token.key.rawValue + ":",
@@ -134,7 +159,7 @@ struct SearchField: View {
                 submit: store.commitTyped)
             FilterMenu(store: store, interface: interface)
         }
-        .background(.quaternary.opacity(Self.isBare ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 8))
+        .modifier(ControlBox())
         .background(Anchor { place.field = $0 })
     }
 }
@@ -176,7 +201,7 @@ struct SearchSuggestions: View {
                         suggestions.accept($0.id, store)
                     }
                     .frame(width: width)
-                    .offset(x: max(min(field.minX, box.size.width - width - 8), 8), y: max(field.maxY, 0) + 6)
+                    .offset(x: max(min(field.minX, box.size.width - width - Space.near), Space.near), y: max(field.maxY, 0) + Space.tight)
                 }
             }
         }
@@ -201,14 +226,14 @@ private struct FilterMenu: View {
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 14))
+                .inIconSquare()
                 .foregroundStyle(active ? Color.accentColor : .secondary)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.trailing, 10)
+        .padding(.trailing, Space.near)
         .help("Chọn bộ lọc")
         .accessibilityLabel("Bộ lọc")
     }

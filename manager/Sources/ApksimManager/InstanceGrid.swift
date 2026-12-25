@@ -14,9 +14,9 @@ struct InstanceGrid: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let layout = Cards()
-        layout.minimumInteritemSpacing = 12
-        layout.minimumLineSpacing = 12
-        layout.sectionInset = NSEdgeInsets(top: 8, left: 20, bottom: 20, right: 20)
+        layout.minimumInteritemSpacing = Space.item
+        layout.minimumLineSpacing = Space.item
+        layout.sectionInset = NSEdgeInsets(top: Space.near, left: Space.margin, bottom: Space.margin, right: Space.margin)
         let grid = Grid()
         grid.collectionViewLayout = layout
         grid.isSelectable = true
@@ -56,7 +56,7 @@ struct InstanceGrid: NSViewRepresentable {
         override func prepare() {
             across = clip
             let width = CardGrid(across: across - sectionInset.left - sectionInset.right, smallest: 180, spacing: minimumInteritemSpacing).width
-            if itemSize.width != width { itemSize = NSSize(width: width, height: 248) }
+            if itemSize.width != width { itemSize = NSSize(width: width, height: Card.height) }
             super.prepare()
         }
 
@@ -198,8 +198,13 @@ struct InstanceGrid: NSViewRepresentable {
 
         override var isFlipped: Bool { true }
 
+        /// From the top: the device, the name, the device's name and the proxy, then the state in two lines.
+        private static let drawing: CGFloat = 136, nameTop = 2 * Space.item + drawing, deviceTop = nameTop + 20, stateTop = deviceTop + 24
+        static let height = stateTop + 36 + Space.item
+
         override func draw(_ dirty: NSRect) {
-            let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+            let box = NSBezierPath(roundedRect: bounds.insetBy(dx: isSelected ? 1 : 0, dy: isSelected ? 1 : 0),
+                                   xRadius: Size.cardRadius, yRadius: Size.cardRadius)
             (isSelected ? NSColor.controlAccentColor.withAlphaComponent(0.18) : NSColor.labelColor.withAlphaComponent(0.045)).setFill()
             box.fill()
             if isSelected {
@@ -209,7 +214,7 @@ struct InstanceGrid: NSViewRepresentable {
             }
 
             // The device's outline, in its proportions.
-            let area = NSRect(x: 14, y: 16, width: bounds.width - 28, height: 132)
+            let area = NSRect(x: Space.item, y: Space.item, width: bounds.width - 2 * Space.item, height: Self.drawing)
             let size = content.aspect > area.width / area.height
                 ? NSSize(width: area.width, height: area.width / content.aspect)
                 : NSSize(width: area.height * content.aspect, height: area.height)
@@ -232,15 +237,16 @@ struct InstanceGrid: NSViewRepresentable {
                 symbol(content.symbol, 26, live ? .labelColor : .tertiaryLabelColor, center: NSPoint(x: device.midX, y: device.midY))
             }
 
-            let inner = bounds.width - 28, proxy = content.proxy.isEmpty ? 0 : inner * 0.4
-            text(content.name, .systemFont(ofSize: 14, weight: .medium), .labelColor, NSRect(x: 14, y: 161, width: inner, height: 19))
-            text(content.device, .systemFont(ofSize: 13), .secondaryLabelColor, NSRect(x: 14, y: 181, width: inner - proxy, height: 18))
-            text(content.proxy, .systemFont(ofSize: 13), .secondaryLabelColor,
-                 NSRect(x: bounds.width - 14 - proxy, y: 181, width: proxy, height: 18), .right)
-            symbol(content.state.symbol, 11, content.state.color, center: NSPoint(x: 20, y: 214))
+            let left = Space.item, inner = bounds.width - 2 * left, detail = NSFont.systemFont(ofSize: 13), proxy = content.proxy.isEmpty ? 0 : inner * 0.4
+            text(content.name, .systemFont(ofSize: 14, weight: .medium), .labelColor, NSRect(x: left, y: Self.nameTop, width: inner, height: 19))
+            text(content.device, detail, .secondaryLabelColor, NSRect(x: left, y: Self.deviceTop, width: inner - proxy, height: 18))
+            text(content.proxy, detail, .secondaryLabelColor,
+                 NSRect(x: bounds.width - left - proxy, y: Self.deviceTop, width: proxy, height: 18), .right)
+            symbol(content.state.symbol, Size.markSymbol, content.state.color, center: NSPoint(x: left + Size.mark / 2, y: Self.stateTop + 8))
+            let words = left + Size.mark + Space.near
             // Two lines: some causes are that long.
-            text(content.detail, .systemFont(ofSize: 13), content.state == .failed ? .systemRed : .secondaryLabelColor,
-                 NSRect(x: 33, y: 205, width: bounds.width - 47, height: 34), wraps: true)
+            text(content.detail, detail, content.state == .failed ? .systemRed : .secondaryLabelColor,
+                 NSRect(x: words, y: Self.stateTop, width: bounds.width - words - left, height: 36), wraps: true)
         }
 
         private func text(_ s: String, _ font: NSFont, _ color: NSColor, _ box: NSRect, _ align: NSTextAlignment = .left,

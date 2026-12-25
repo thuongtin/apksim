@@ -9,6 +9,7 @@ struct BatchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var spec = BatchSpec()
     @State private var category: [String] = []
+    @FocusState private var typing: Typed?
     @State private var countText = "1"
     @State private var countTouched = false
     @State private var startsNow = false
@@ -22,6 +23,8 @@ struct BatchSheet: View {
     @State private var reading = 0
     /// Why apksim made none of them, or what of the files is no app.
     @State private var refusal = ""
+
+    private enum Typed { case count, pattern }
 
     private enum Pane: String, CaseIterable {
         case devices, preview
@@ -38,7 +41,7 @@ struct BatchSheet: View {
                 side(plan)
             }
             Divider()
-            HStack(spacing: 14) {
+            HStack(spacing: Space.near) {
                 Toggle("Mở ngay sau khi tạo", isOn: $startsNow)
                 Spacer()
                 Button("Hủy", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -61,9 +64,10 @@ struct BatchSheet: View {
                 .disabled(!plan.canCreate || working || reading > 0)
             }
             .controlSize(.large)
-            .padding(16)
+            .padding(.horizontal, Space.margin)
+            .padding(.vertical, Space.item)
         }
-        .font(.system(size: 14))
+        .font(.main)
         .frame(width: 1320, height: 780)
         .modifier(AppDrop(take: read))
         .onChange(of: spec.appIDs) {
@@ -110,29 +114,25 @@ struct BatchSheet: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Tạo instance").font(.system(size: 20, weight: .semibold)).padding([.horizontal, .top], 20)
+            // In one line with what stands over the list beside it.
+            Text("Tạo instance").font(.panelTitle).frame(height: Size.control).padding([.horizontal, .top], Space.margin).padding(.bottom, Space.near)
             // Many apps and devices take several rows of chips each, which is more than the sheet's height.
-            ScrollView { fields.padding(.horizontal, 20).padding(.vertical, 13) }.scrollBounceBehavior(.basedOnSize)
+            MarginScroll { fields.padding(.top, Space.tight) }.scrollBounceBehavior(.basedOnSize)
         }
     }
 
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: Space.item) {
             field("App") {
-                HStack(alignment: .top) {
+                HStack(alignment: .top, spacing: Space.near) {
                     ChoiceField(store: store, key: .app, selection: $spec.appIDs, allowsNew: true,
-                                placeholder: "Chọn app, dán đường dẫn hoặc thả APK vào đây", focus: dropped.isEmpty ? 1 : 0)
+                                placeholder: "Chọn app, dán đường dẫn, thả APK", focus: dropped.isEmpty ? 1 : 0)
                     Button("Chọn APK...") { read(Interface.chooseApps()) }
                 }
             }
             .zIndex(9)
             field("Loại") {
-                Picker("Loại", selection: $spec.emulator) {
-                    Text("App trong apksim").tag(false)
-                    Text(DeviceProfile.emulator.name).tag(true)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
+                Tabs(label: "Loại", selection: $spec.emulator, values: [(false, "App trong apksim"), (true, DeviceProfile.emulator.name)])
             }
             if spec.emulator {
                 Text("Cỡ màn hình A56 (1080 x 2340). App chạy trong máy ảo Android của Google, nên hợp với app không mở được trong apksim. Mỗi máy cần khoảng 4,5 GB RAM và 5 đến 12 GB ổ đĩa, mỗi lúc mở được \(Fault.mostEmulators) máy. Điều khoản của app và đăng nhập do bạn tự làm trong cửa sổ máy ảo.")
@@ -145,13 +145,15 @@ struct BatchSheet: View {
                 .zIndex(8)
             }
             field("Số lượng") {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.near) {
                     TextField("Số lượng", text: Binding { countText } set: { text in
                         let digits = String(text.filter(\.isNumber).prefix(9))
                         if digits != countText { (countText, countTouched) = (digits, true) }
                     })
                     .labelsHidden()
-                    .frame(width: 70)
+                    .focused($typing, equals: .count)
+                    .textFieldStyle(BoxFieldStyle(isFocused: typing == .count))
+                    .frame(width: 72)
                     Stepper("Số lượng", value: Binding { spec.count } set: { (countText, countTouched) = ("\($0)", true) },
                             in: 1...max(1, BatchPlan.most / max(1, spec.appIDs.count)))
                         .labelsHidden()
@@ -164,13 +166,15 @@ struct BatchSheet: View {
                     Picker("Vùng", selection: $spec.region) { ForEach(Region.all) { Text($0.name).tag($0) } }.labelsHidden()
                 }
             }
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.item) {
                 title("Proxy")
                 Text("Chưa hỗ trợ: instance dùng mạng của Mac").foregroundStyle(.secondary)
             }
             field("Mẫu tên") {
                 TextField("Mẫu tên", text: $spec.pattern).labelsHidden()
-                HStack(spacing: 6) {
+                    .focused($typing, equals: .pattern)
+                    .textFieldStyle(BoxFieldStyle(isFocused: typing == .pattern))
+                HStack(spacing: Space.near) {
                     ForEach(NamePattern.fields, id: \.self) { name in
                         Button(name) { spec.pattern += (spec.pattern.isEmpty || spec.pattern.hasSuffix(" ") ? "" : " ") + name }
                             .buttonStyle(.link)
@@ -189,7 +193,6 @@ struct BatchSheet: View {
                     .help("Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở")
             }
         }
-        .textFieldStyle(.roundedBorder)
         .controlSize(.large)
     }
 
@@ -212,35 +215,34 @@ struct BatchSheet: View {
     }
 
     private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: Space.tight) {
             self.title(title)
             content()
         }
     }
 
     private func title(_ text: String) -> some View {
-        Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+        Text(text).font(.fieldLabel).foregroundStyle(.secondary)
     }
 
     private func side(_ plan: BatchPlan) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 18) {
-                Picker("Bảng bên phải", selection: $pane) { ForEach(Pane.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    .labelsHidden()
-                    .pickerStyle(.segmented)
+        VStack(alignment: .leading, spacing: Space.item) {
+            HStack(spacing: Space.card) {
+                Tabs(label: "Bảng bên phải", selection: $pane, values: Pane.allCases.map { ($0, $0.title) })
                     .frame(width: 260)
                     .disabled(spec.emulator)
                 Spacer()
-                count(plan.blockingRows, "không tạo được", "xmark.octagon.fill", .systemRed)
                 Toggle("Chỉ dòng có vấn đề", isOn: $onlyProblems).opacity(pane == .preview ? 1 : 0).disabled(pane != .preview)
+                count(plan.blockingRows, "không tạo được", "xmark.octagon.fill", .systemRed)
             }
-            .frame(height: 26)
+            .controlSize(.large)
+            .frame(height: Size.control)
             switch pane {
             case .devices: DevicePicker(store: store, browser: store.browser, chosen: $spec.deviceIDs, highlighted: highlighted)
             case .preview: preview(plan)
             }
             // Two lines are kept for messages about the whole form, so the table does not jump.
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Space.tight) {
                 ForEach(plan.issues) { issue in
                     Label(issue.message, systemImage: issue.severity == .blocking ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
                 }
@@ -248,7 +250,8 @@ struct BatchSheet: View {
             .foregroundStyle(.secondary)
             .frame(height: 42, alignment: .topLeading)
         }
-        .padding(20)
+        .padding([.horizontal, .top], Space.margin)
+        .padding(.bottom, Space.near)
     }
 
     private func preview(_ plan: BatchPlan) -> some View {
@@ -260,7 +263,7 @@ struct BatchSheet: View {
             TableColumn("Thiết bị") { Text(store.deviceName($0.deviceID)) }.width(min: 110, ideal: 150)
             TableColumn("Vấn đề") { row in
                 if let worst = row.issues.max(by: { $0.severity.rawValue < $1.severity.rawValue }) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Space.near) {
                         Image(systemName: worst.severity == .blocking ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(Color(nsColor: worst.severity == .blocking ? .systemRed : .systemYellow))
                             .accessibilityLabel(worst.severity == .blocking ? "Không tạo được" : "Cảnh báo")
@@ -277,7 +280,7 @@ struct BatchSheet: View {
     }
 
     private func count(_ n: Int, _ title: String, _ symbol: String, _ color: NSColor) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.tight) {
             Image(systemName: symbol).foregroundStyle(n == 0 ? Color.secondary : Color(nsColor: color))
             Text("\(n)").monospacedDigit()
         }

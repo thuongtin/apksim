@@ -33,9 +33,9 @@ struct PaletteView: View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.35).ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: close).accessibilityHidden(true)
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(.secondary)
-                    CommandTextField(text: $typed, label: "Tìm lệnh", placeholder: "Tìm lệnh, instance, category, bộ lọc", focus: 1, size: 20,
+                HStack(spacing: Space.near) {
+                    Image(systemName: "magnifyingglass").inIconSquare(18).foregroundStyle(.secondary)
+                    CommandTextField(text: $typed, label: "Tìm lệnh", placeholder: "Tìm lệnh, instance, category, bộ lọc", focus: 1, size: 18,
                                      opened: {}, ended: leave) { command in
                         switch command {
                         case .down, .up: chosen = Palette.step(items, from: current, by: command == .down ? 1 : -1)
@@ -46,32 +46,32 @@ struct PaletteView: View {
                         }
                         return true
                     }
-                    .frame(height: 28)
+                    .frame(height: Size.control)
                 }
-                .padding(.horizontal, 20)
-                .frame(height: 56)
+                .padding(.horizontal, Space.margin)
+                .padding(.vertical, Space.item)
                 Divider()
                 if items.isEmpty {
-                    Text("Không tìm thấy").font(.system(size: 14)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 90)
+                    Text("Không tìm thấy").font(.main).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 90)
                 } else {
                     PaletteList(sections: sections, current: current, heading: heading, run: run)
                 }
                 Divider()
-                HStack(spacing: 18) {
+                HStack(spacing: Space.card) {
                     Text("↑↓ chọn")
                     Text("↩ chạy")
                     Text("esc đóng")
                     Spacer()
                 }
-                .font(.system(size: 12))
+                .font(.note)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 20)
-                .frame(height: 34)
+                .padding(.horizontal, Space.margin)
+                .frame(height: Size.row)
             }
             .frame(width: 620)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Size.sheetRadius))
             .background(FocusKeeper(focus: focus))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: Size.sheetRadius).strokeBorder(.white.opacity(0.14)))
             .shadow(color: .black.opacity(0.5), radius: 30, y: 14)
             .padding(.top, 98)
             .accessibilityElement(children: .contain)
@@ -165,12 +165,12 @@ private struct PaletteList: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(sections) { section in
                         Text(heading(section.group))
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.groupTitle)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                            .padding(.horizontal, 12)
-                            .padding(.top, 12)
-                            .padding(.bottom, 5)
+                            .padding(.horizontal, Space.item)
+                            .frame(height: Size.heading)
+                            .padding(.top, Space.near)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(section.items) { item in
                             Button { run(item.id) } label: { PaletteRow(item: item, isCurrent: item.id == current) }
@@ -180,8 +180,8 @@ private struct PaletteList: View {
                         }
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+                .padding(.horizontal, Space.margin - Space.item)
+                .padding(.bottom, Space.near)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .frame(height: min(height, 380))
@@ -195,18 +195,18 @@ private struct PaletteRow: View {
     let isCurrent: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            RowSymbol(name: item.symbol).frame(width: 22)
-            Text(item.title).font(.system(size: 15))
-            Text(item.detail).font(.system(size: 13)).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(item.shortcut).font(.system(size: 13)).foregroundStyle(.secondary)
+        HStack(spacing: Space.near) {
+            RowSymbol(name: item.symbol)
+            Text(item.title).font(.main)
+            Text(item.detail).font(.detail).foregroundStyle(.secondary)
+            Spacer(minLength: Space.near)
+            Text(item.shortcut).font(.detail).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .opacity(item.isEnabled ? 1 : 0.45)
-        .padding(.horizontal, 12)
-        .frame(height: 38)
-        .background(isCurrent ? Color.accentColor.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, Space.item)
+        .frame(height: Size.row)
+        .background(isCurrent ? Color.accentColor.opacity(0.55) : .clear, in: RoundedRectangle(cornerRadius: Size.controlRadius))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isCurrent ? .isSelected : [])

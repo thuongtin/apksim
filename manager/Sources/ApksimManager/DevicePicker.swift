@@ -9,18 +9,16 @@ struct DevicePicker: View {
     /// The line the keyboard is on.
     let highlighted: Int?
 
-    static let rowHeight: CGFloat = 54
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.item) {
             filters.disabled(browser.isOld).zIndex(1)
             list
-            status.frame(height: 28)
+            status.frame(height: Size.control)
         }
     }
 
     private var filters: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: Space.near) {
             Group {
                 BrandField(brands: browser.brands, brand: $browser.search.brand).frame(width: 220)
                 Picker("Loại máy", selection: $browser.search.form) {
@@ -36,10 +34,10 @@ struct DevicePicker: View {
             }
             .labelsHidden()
             Spacer(minLength: 0)
-            Toggle("Chỉ máy chạy được", isOn: $browser.search.runnable).frame(height: 34)
+            Toggle("Chỉ máy chạy được", isOn: $browser.search.runnable).frame(height: Size.control)
         }
         .controlSize(.large)
-        .frame(height: 34, alignment: .top)
+        .frame(height: Size.control, alignment: .top)
     }
 
     private var list: some View {
@@ -54,7 +52,7 @@ struct DevicePicker: View {
                         .onAppear { if n >= browser.results.items.count - 10 { browser.more() } }
                     }
                 }
-                .padding(5)
+                .padding(Space.tight)
                 // As wide with the scroll bar as without it, so that a short list has its columns in the same places.
                 .frame(width: max(0, box.size.width - NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,8 +62,8 @@ struct DevicePicker: View {
             }
             .onChange(of: browser.search) { if let first = browser.results.items.first { scroll.scrollTo(first.id, anchor: .top) } }
         } }
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Size.controlRadius))
+        .overlay(RoundedRectangle(cornerRadius: Size.controlRadius).strokeBorder(.quaternary))
         .overlay {
             if browser.results.items.isEmpty {
                 Text(browser.isLooking ? "Đang tìm" : "Không có máy nào khớp").foregroundStyle(.secondary)
@@ -76,7 +74,7 @@ struct DevicePicker: View {
     }
 
     private var status: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.near) {
             if let failure = browser.failure {
                 Text(failure).foregroundStyle(Color(nsColor: .systemRed)).lineLimit(1).help(failure).textSelection(.enabled)
                 Button("Thử lại") { browser.look() }
@@ -99,7 +97,7 @@ struct DevicePicker: View {
             .disabled(open.isEmpty || !browser.isCurrent)
         }
         .foregroundStyle(.secondary)
-        .controlSize(.regular)
+        .controlSize(.large)
     }
 
     /// The lines that are here and can still be chosen, as many as one batch takes.
@@ -125,35 +123,35 @@ private struct DeviceLine: View {
 
     var body: some View {
         let known = item.known(picked)
-        return HStack(spacing: 11) {
+        return HStack(spacing: Space.near) {
             Image(systemName: picked.isEmpty ? "circle" : "checkmark.circle.fill")
-                .font(.system(size: 17))
+                .inIconSquare(17)
                 .foregroundStyle(picked.isEmpty ? Color.secondary : Color.accentColor)
                 .opacity(item.refusal == nil ? 1 : 0)
             RowSymbol(name: item.form.symbol)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                Text(item.refusal ?? about).font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(item.refusal ?? about).font(.note).foregroundStyle(.secondary)
             }
             .help(item.refusal ?? about)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.near)
             if item.refusal == nil, item.models.count > 1 { models.frame(width: 150) }
             VStack(alignment: .trailing, spacing: 2) {
                 Text(verbatim: known.screen.map { "\($0.width) x \($0.height)" } ?? "").monospacedDigit()
-                Text(verbatim: known.screen.map { "\($0.dpi) dpi" } ?? "").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+                Text(verbatim: known.screen.map { "\($0.dpi) dpi" } ?? "").font(.note).foregroundStyle(.secondary).monospacedDigit()
             }
             .frame(width: 100, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(known.data?.title ?? "Máy của apksim")
-                Text(known.android17Assumed ? "Android 17: giả định" : "").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(known.android17Assumed ? "Android 17: giả định" : "").font(.note).foregroundStyle(.secondary)
             }
             .frame(width: 155, alignment: .leading)
         }
-        .font(.system(size: 14))
+        .font(.main)
         .lineLimit(1)
-        .padding(.horizontal, 10)
-        .frame(height: DevicePicker.rowHeight)
-        .background(isHighlighted ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, Space.near)
+        .frame(height: Size.tallRow)
+        .background(isHighlighted ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: Size.controlRadius))
         .contentShape(Rectangle())
         .opacity(item.refusal == nil ? 1 : 0.5)
         .onTapGesture { toggle(item.id) }

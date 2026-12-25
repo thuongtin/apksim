@@ -12,7 +12,7 @@ struct NoticeStack: View {
 
     var body: some View {
         let notices = store.notices.all.shown
-        VStack(alignment: .trailing, spacing: 10) {
+        VStack(alignment: .trailing, spacing: Space.near) {
             ForEach(notices) { notice in
                 FloatingCard { NoticeRow(notice: notice, store: store, interface: interface) }.transition(coming)
             }
@@ -20,9 +20,9 @@ struct NoticeStack: View {
                 FloatingCard { AddProgress(job: job, store: store) }.transition(coming)
             }
         }
-        .frame(width: max(0, min(392, width - 40)))
+        .frame(width: max(0, min(392, width - 2 * Space.margin)))
         .onContinuousHover { store.notices.isHeld = if case .active = $0 { true } else { false } }
-        .padding(20)
+        .padding(Space.margin)
         .animation(still ? nil : .snappy(duration: 0.25), value: notices.map(\.id))
         .animation(still ? nil : .snappy(duration: 0.25), value: store.adder.job == nil)
     }
@@ -35,10 +35,10 @@ private struct FloatingCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(14)
+            .padding(Space.item)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Size.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: Size.cardRadius).strokeBorder(Color(nsColor: .separatorColor)))
             .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
     }
 }
@@ -49,15 +49,15 @@ private struct NoticeRow: View {
     let interface: Interface
 
     var body: some View {
-        HStack(spacing: 10) {
-            symbol.frame(width: 18)
+        HStack(spacing: Space.near) {
+            symbol.frame(width: Size.icon, height: Size.icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title).font(.system(size: 14, weight: notice.kind == .error ? .medium : .regular)).lineLimit(2).help(notice.title)
-                if let detail = notice.detail { Text(detail).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2).help(detail) }
+                Text(notice.title).font(.main.weight(notice.kind == .error ? .medium : .regular)).lineLimit(2).help(notice.title)
+                if let detail = notice.detail { Text(detail).font(.detail).foregroundStyle(.secondary).lineLimit(2).help(detail) }
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            action
+            action.controlSize(.large)
             if notice.kind == .error { IconButton(title: "Đóng thông báo", symbol: "xmark") { store.notices.close(notice.id) } }
         }
     }
@@ -91,18 +91,18 @@ private struct AddProgress: View {
     private static let rows = 6
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Text(job.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+        VStack(alignment: .leading, spacing: Space.near) {
+            HStack(spacing: Space.near) {
+                Text(job.title).font(.main.weight(.medium)).lineLimit(1)
                 Spacer(minLength: 0)
-                Text("Xong \(job.done) trên \(job.entries.count)").font(.system(size: 13)).monospacedDigit().foregroundStyle(.secondary)
+                Text("Xong \(job.done) trên \(job.entries.count)").font(.detail).monospacedDigit().foregroundStyle(.secondary)
                 if job.isOver {
                     IconButton(title: "Đóng thông báo", symbol: "xmark") { store.adder.close() }
                 } else if !job.isCancelled {
-                    Button("Hủy") { store.adder.cancel() }.help("Dừng phần chưa bắt đầu. Những gì đã tạo được giữ lại.")
+                    Button("Hủy") { store.adder.cancel() }.controlSize(.large).help("Dừng phần chưa bắt đầu. Những gì đã tạo được giữ lại.")
                 }
             }
-            .frame(height: 24)
+            .frame(height: Size.control)
             ProgressView(value: Double(job.done), total: Double(job.entries.count))
                 .labelsHidden()
                 .accessibilityLabel(job.title)
@@ -110,7 +110,7 @@ private struct AddProgress: View {
             if job.entries.count > Self.rows {
                 ScrollViewReader { scroll in
                     ScrollView { entries }
-                        .frame(height: CGFloat(Self.rows) * 24 + 12)
+                        .frame(height: (CGFloat(Self.rows) + 0.5) * Size.sidebarRow)
                         // Follows the app apksim is at, unless somebody is looking at another.
                         .onChange(of: job.entries.first { $0.phase == .creating }?.id) { _, now in
                             if let now, !store.notices.isHeld { scroll.scrollTo(now, anchor: .center) }
@@ -135,14 +135,14 @@ private struct AddRow: View {
     var body: some View {
         let instances = entry.ids.compactMap { store.byID[$0] }, word = job.word(entry, instances, store.stateDetail)
         let (symbol, color) = look(instances)
-        HStack(spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(color).frame(width: 18).accessibilityHidden(true)
+        HStack(spacing: Space.near) {
+            Image(systemName: symbol).foregroundStyle(color).frame(width: Size.icon).accessibilityHidden(true)
             Text(entry.name).lineLimit(1).truncationMode(.middle).layoutPriority(1)
             Spacer(minLength: 0)
             Text(word).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
         }
-        .font(.system(size: 13))
-        .frame(height: 24)
+        .font(.detail)
+        .frame(height: Size.sidebarRow)
         .help(entry.why ?? "\(entry.name): \(word)")
         .accessibilityElement(children: .combine)
     }

@@ -34,7 +34,7 @@ struct TokenField: View {
     var typing: CommandTextField.Typing?
     /// Set when the rows are listed elsewhere: it is told whether they are wanted now, and which one is highlighted.
     var elsewhere: ((Listing) -> Void)?
-    /// In a toolbar that draws its own shape around it.
+    /// In a box with something beside it, which draws the box around both.
     var isBare = false
     var opened: () -> Void = {}
     var accept: (Row.ID) -> Void
@@ -58,13 +58,13 @@ struct TokenField: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let symbol { Image(systemName: symbol).foregroundStyle(.secondary).font(.system(size: 15)) }
+        HStack(spacing: Space.near) {
+            if let symbol { Image(systemName: symbol).inIconSquare().foregroundStyle(.secondary) }
             if singleLine {
-                ChipLine(spacing: 5, typing: room) {
+                ChipLine(spacing: Space.tight, typing: room) {
                     if !chips.isEmpty {
                         ScrollViewReader { scroll in
-                            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 5) { chipViews } }
+                            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: Space.tight) { chipViews } }
                                 .defaultScrollAnchor(.trailing)
                                 // The anchor does not hold when the window gets narrower: the newest chip lost its button.
                                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
@@ -75,17 +75,17 @@ struct TokenField: View {
                     field
                 }
             } else {
-                FlowLayout(spacing: 5) { chipViews; field.frame(minWidth: 110) }
+                FlowLayout(spacing: Space.tight) { chipViews; field.frame(minWidth: 110) }
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .frame(minHeight: 34)
-        .background(.quaternary.opacity(isBare ? 0 : 0.5), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary).opacity(isBare ? 0 : 1))
+        .padding(.leading, chips.isEmpty || symbol != nil ? Space.near : Self.chipGap)
+        .padding(.trailing, Space.near)
+        .padding(.vertical, Self.chipGap)
+        .frame(minHeight: Size.control)
+        .modifier(ControlBox(isShown: !isBare))
         .overlay(alignment: .topLeading) {
             GeometryReader { box in
-                if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + 4).frame(width: max(box.size.width, 260)) }
+                if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + Space.tight).frame(width: max(box.size.width, 260)) }
             }
         }
         .onChange(of: text) { highlighted = nil }
@@ -95,6 +95,9 @@ struct TokenField: View {
         }
         .onChange(of: Listing(isOpen: isOpen, highlighted: isOpen ? current : nil), initial: true) { _, now in elsewhere?(now) }
     }
+
+    /// Between a chip and the box around it, on every side.
+    private static let chipGap: CGFloat = 3, chipHeight = Size.control - 2 * chipGap
 
     /// What one line keeps for typing. Beside chips it is less, as the field scrolls while one types, and before that only
     /// the insertion point's place: the narrowest search shows a filter whole.
@@ -109,7 +112,7 @@ struct TokenField: View {
     }
 
     private func chipView(_ chip: Chip, _ remove: @escaping () -> Void) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.tight) {
             if !chip.prefix.isEmpty { Text(chip.prefix).foregroundStyle(.secondary) }
             Text(chip.title)
             Button(action: remove) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
@@ -117,18 +120,18 @@ struct TokenField: View {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("Bỏ \(chip.prefix)\(chip.title)")
         }
-        .font(.system(size: 13))
+        .font(.detail)
         .lineLimit(1)
         .truncationMode(.middle)
-        .padding(.horizontal, 8)
-        .frame(height: 24)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, Space.near)
+        .frame(height: Self.chipHeight)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: Size.controlRadius - 2))
     }
 
     private var field: some View {
         CommandTextField(text: $text, label: label, placeholder: chips.isEmpty ? placeholder : "", focus: focus, typing: typing,
                          opened: { isOpen = true }, ended: { isOpen = false }, command: handle)
-            .frame(height: 24)
+            .frame(height: Self.chipHeight)
     }
 
     private var list: some View {
@@ -185,20 +188,20 @@ struct SuggestionList: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
-                        HStack(spacing: 9) {
+                        HStack(spacing: Space.near) {
                             RowSymbol(name: row.symbol)
                             Text(row.title)
-                            Spacer(minLength: 12)
-                            Text(row.detail).foregroundStyle(.secondary).font(.system(size: 12))
+                            Spacer(minLength: Space.item)
+                            Text(row.detail).foregroundStyle(.secondary).font(.note)
                             if let count = row.count {
                                 Text("\(count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 30, alignment: .trailing)
                             }
                         }
-                        .font(.system(size: 14))
+                        .font(.main)
                         .lineLimit(1)
-                        .padding(.horizontal, 9)
-                        .frame(height: 30)
-                        .background(n == current ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(.horizontal, Space.near)
+                        .frame(height: Size.row)
+                        .background(n == current ? Color.accentColor.opacity(0.45) : .clear, in: RoundedRectangle(cornerRadius: Size.controlRadius))
                         .contentShape(Rectangle())
                         .onTapGesture { take(row) }
                         .accessibilityElement(children: .combine)
@@ -207,13 +210,13 @@ struct SuggestionList: View {
                         .id(row.id)
                     }
                 }
-                .padding(5)
+                .padding(Space.tight)
             }
-            .frame(height: CGFloat(min(rows.count, visibleRows)) * 30 + 10)
+            .frame(height: CGFloat(min(rows.count, visibleRows)) * Size.row + 2 * Space.tight)
             .onChange(of: current) { if let row = current.flatMap({ rows[safe: $0] }) { scroll.scrollTo(row.id) } }
         }
-        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: Size.cardRadius))
+        .overlay(RoundedRectangle(cornerRadius: Size.cardRadius).strokeBorder(Color(nsColor: .separatorColor)))
         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Gợi ý \(label)")

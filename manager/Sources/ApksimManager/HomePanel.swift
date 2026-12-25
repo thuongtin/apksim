@@ -12,16 +12,15 @@ struct HomePanel: View {
         let broken = store.library.instances.filter { Scope.failed.contains($0, context) }
         let open = store.library.instances.filter { Scope.running.contains($0, context) }
         PanelScroll {
-            Text("Tổng quan").font(.system(size: 18, weight: .semibold))
+            Text("Tổng quan").font(.panelTitle)
         } content: {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Space.group) {
                 if !broken.isEmpty {
                     Fold("Cần xử lý", .attention, interface) {
-                        VStack(spacing: 10) {
+                        VStack(spacing: Space.near) {
                             ForEach(broken.prefix(Self.mostBroken)) { BrokenCard(store: store, interface: interface, instance: $0) }
                             rest(of: broken.count, Self.mostBroken, .failed)
                         }
-                        .padding(.top, 4)
                     }
                 }
                 Fold("Đang mở", .open, interface) {
@@ -29,7 +28,7 @@ struct HomePanel: View {
                         ForEach(open.prefix(Self.mostOpen)) { OpenLine(store: store, interface: interface, instance: $0) }
                         rest(of: open.count, Self.mostOpen, .running)
                         if open.isEmpty {
-                            Text("Không có instance nào đang mở").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            Text("Không có instance nào đang mở").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: Size.fact, alignment: .leading)
                         }
                     }
                 }
@@ -42,7 +41,7 @@ struct HomePanel: View {
         if count > most {
             Button("Xem tất cả \(count) instance") { store.show(scope) }
                 .buttonStyle(.borderless)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: Size.fact, alignment: .leading)
         }
     }
 
@@ -73,7 +72,7 @@ private struct Fact: View {
             Spacer()
             Text(value)
         }
-        .frame(height: 28)
+        .frame(height: Size.fact)
         .accessibilityElement(children: .combine)
     }
 }
@@ -84,13 +83,13 @@ private struct BrokenCard: View {
     let instance: Instance
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.item) {
             Button { interface.reveal(instance.id, store) } label: {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Space.tight) {
                     HStack {
                         Text(instance.name).fontWeight(.medium).truncationMode(.middle)
-                        Spacer(minLength: 8)
-                        Text(store.deviceName(instance.deviceID)).font(.system(size: 13)).foregroundStyle(.secondary)
+                        Spacer(minLength: Space.near)
+                        Text(store.deviceName(instance.deviceID)).font(.detail).foregroundStyle(.secondary)
                     }
                     StateLine(state: .failed, text: instance.fault?.title ?? store.stateDetail(instance))
                 }
@@ -99,14 +98,14 @@ private struct BrokenCard: View {
             }
             .buttonStyle(.plain)
             .help("Chọn \(instance.name)")
-            HStack(spacing: 8) {
+            HStack(spacing: Space.near) {
                 ForEach(BatchAction.first(for: instance)) {
                     ActionButton(action: $0, list: [instance], isMain: false, store: store, interface: interface)
                 }
             }
         }
-        .padding(14)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .padding(Space.item)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: Size.cardRadius))
     }
 }
 
@@ -116,13 +115,13 @@ private struct OpenLine: View {
     let instance: Instance
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.item) {
             Button { interface.reveal(instance.id, store) } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.near) {
                     RowSymbol(name: store.catalog.apps[instance.appID]?.symbol ?? "app")
                     VStack(alignment: .leading, spacing: 1) {
                         Text(instance.name).truncationMode(.middle)
-                        Text(store.stateDetail(instance)).font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text(store.stateDetail(instance)).font(.note).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
                 }
@@ -134,7 +133,7 @@ private struct OpenLine: View {
             icon(.window)
             icon(.stop)
         }
-        .frame(height: 44)
+        .frame(height: Size.tallRow)
     }
 
     private func icon(_ action: BatchAction) -> some View {
