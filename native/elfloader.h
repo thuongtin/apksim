@@ -39,6 +39,7 @@ typedef struct Module {
   int64_t file_offset;  // where it begins there, when another file holds it (android_dlopen_ext)
   int copy;  // android_dlopen_ext loaded it although its file or its name was loaded: its opener's only, by the handle
   uintptr_t base;
+  size_t thunk_prefix;  // bytes owned before base, excluded from ELF-relative addresses
   size_t size;
   const void *symtab;
   const char *strtab;
@@ -93,6 +94,8 @@ Module *elf_load_for(uint64_t space, const char *path, const char *dir, char *er
 typedef struct { int fd; int64_t offset; int again, loaded_only; } ElfFile;
 Module *elf_load_file(uint64_t space, const char *path, const char *dir, const ElfFile *from, char *err, size_t errlen);
 void elf_set_search_dir(const char *dir);
+void elf_set_syslib_dir(const char *dir);
+const char *elf_syslib_dir(void);
 #ifdef __APPLE__
 void elf_set_move_shared_data(int on);  // --move-shared-data
 #endif
@@ -122,7 +125,7 @@ int raw_ready(void);
 void raw_count(const uint8_t *code, size_t size, int *calls, int *reads, int *cache_types);
 void raw_patch_cache_type(uint8_t *code, size_t size);  // macOS
 size_t raw_thunks_size(int calls, int reads);
-int raw_patch(uint8_t *code, size_t size, uint32_t **thunks);
+int raw_patch(uint8_t *code, size_t size, uint32_t **thunks, uint32_t *limit);
 #endif
 
 // Whether a device has this library for every app: 0 no, else whether the shim has any of its functions. The app's own
@@ -138,6 +141,9 @@ void *icu_lookup(const char *name);  // icu.c: the device's ICU, which bionic_lo
 long bionic_gettid(void);              // the thread's number as Java and /proc have it (macOS)
 long bionic_gettid_of(pthread_t t);    // another's; -1: there is none (macOS)
 void bionic_pthread_exit(void *value);  // runs what the thread has pushed
+#ifdef __linux__
+void leave_thread(void *value);         // linux/bionic_linux.c: ends a thread of the app's; returns for another's
+#endif
 // bionic_common.c: what both hosts' shims share.
 void *missing_stub(const char *name);
 void *gles_symbol(const char *name);   // a GL or EGL function by name (dlsym, eglGetProcAddress), or NULL

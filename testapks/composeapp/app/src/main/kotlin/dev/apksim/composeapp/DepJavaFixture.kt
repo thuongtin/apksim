@@ -9,6 +9,12 @@ package dev.apksim.composeapp
 object DepJavaFixture {
   /** How often libdepjavachild.so's JNI_OnLoad ran. */
   @JvmField var childOnLoads = 0
+  @JvmField var freshTailInitialized = false
+
+  @JvmStatic external fun mapped(name: String, form: Int): String
+  @JvmStatic external fun reload(name: String, path: Boolean)
+  @JvmStatic external fun tailLoad(name: String, path: Boolean)
+  @JvmStatic external fun tailRuntimeLoad(name: String, path: Boolean)
 
   fun loadParentOnly() {
     System.loadLibrary("depjavaparent")
@@ -51,4 +57,16 @@ object DepJavaFixture {
 
   /** Exported by libdepjavareguser.so (DT_NEEDED: libdepjavareg.so): 201. */
   @JvmStatic external fun regUserValue(): Int
+}
+
+/**
+ * Untouched before libdepjavareg.so's JNI_OnLoad registers tailLoad via RegisterNatives: checks that registration
+ * leaves the class uninitialized and that Linux's JNI load hook identifies tail calls from a fresh unprepared class.
+ */
+object DepJavaFreshTail {
+  init {
+    DepJavaFixture.freshTailInitialized = true
+  }
+
+  @JvmStatic external fun tailLoad(name: String, path: Boolean)
 }

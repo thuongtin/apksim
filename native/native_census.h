@@ -102,7 +102,7 @@ static const char census_names[] =
     "\6inotify_rm_watch\0" "\7insque\0" "\6ioctl\0" "\7isascii\0" "\7isinf\0" "\6isinff\0" "\2isinfl\0" "\7isnan\0"
     "\6isnanf\0" "\2isnanl\0" "\7j0\0" "\6j0f\0" "\7j1\0" "\6j1f\0" "\7jn\0" "\6jnf\0" "\7jrand48\0" "\6klogctl\0"
     "\7labs\0" "\7lchown\0" "\7lcong48\0" "\7ldexp\0" "\7ldexpf\0" "\2ldexpl\0" "\7ldiv\0" "\7lfind\0" "\7lgamma\0"
-    "\7lgamma_r\0" "\7lgammaf\0" "\7lgammaf_r\0" "\2lgammal\0" "\2lgammal_r\0" "\6lgetxattr\0" "\7link\0" "\6linkat\0"
+    "\7lgamma_r\0" "\7lgammaf\0" "\7lgammaf_r\0" "\2lgammal\0" "\2lgammal_r\0" "\6lgetxattr\0" "\6link\0" "\6linkat\0"
     "\7listen\0" "\6listxattr\0" "\7llabs\0" "\7lldiv\0" "\6llistxattr\0" "\7llrint\0" "\7llrintf\0" "\2llrintl\0"
     "\7llround\0" "\7llroundf\0" "\2llroundl\0" "\7localtime\0" "\7localtime_r\0" "\7lockf\0" "\6lockf64\0" "\7log\0"
     "\7log10\0" "\7log10f\0" "\2log10l\0" "\7log1p\0" "\7log1pf\0" "\2log1pl\0" "\7log2\0" "\7log2f\0" "\2log2l\0"
@@ -110,7 +110,7 @@ static const char census_names[] =
     "\6lremovexattr\0" "\7lrint\0" "\7lrintf\0" "\2lrintl\0" "\7lround\0" "\7lroundf\0" "\2lroundl\0" "\7lsearch\0"
     "\6lseek\0" "\6lseek64\0" "\6lsetxattr\0" "\6lstat\0" "\6lstat64\0" "\7lutimes\0" "\7malloc\0" "\6malloc_info\0"
     "\6malloc_usable_size\0" "\6mallopt\0" "\6memalign\0" "\7memccpy\0" "\7memchr\0" "\7memcmp\0" "\7memcpy\0"
-    "\6memfd_create\0" "\7memmem\0" "\7memmove\0" "\6memrchr\0" "\7memset\0" "\6mincore\0" "\7mkdir\0" "\6mkdirat\0"
+    "\6memfd_create\0" "\7memmem\0" "\7memmove\0" "\6memrchr\0" "\7memset\0" "\6mincore\0" "\6mkdir\0" "\6mkdirat\0"
     "\7mkdtemp\0" "\7mkfifo\0" "\6mkfifoat\0" "\6mknod\0" "\6mknodat\0" "\6mkostemp\0" "\6mkostemp64\0" "\6mkostemps\0"
     "\6mkostemps64\0" "\7mkstemp\0" "\6mkstemp64\0" "\7mkstemps\0" "\6mkstemps64\0" "\7mktemp\0" "\7mktime\0"
     "\7mlock\0" "\6mlock2\0" "\7mlockall\0" "\7modf\0" "\7modff\0" "\2modfl\0" "\6mount\0" "\6mprotect\0" "\7mrand48\0"
@@ -128,7 +128,7 @@ static const char census_names[] =
     "\1posix_spawn_file_actions_addfchdir_np\0" "\1posix_spawn_file_actions_destroy\0"
     "\1posix_spawn_file_actions_init\0" "\1posix_spawnattr_destroy\0" "\1posix_spawnattr_getpgroup\0"
     "\1posix_spawnattr_init\0" "\1posix_spawnattr_setpgroup\0" "\1posix_spawnp\0" "\7pow\0" "\7powf\0" "\2powl\0"
-    "\6ppoll\0" "\6prctl\0" "\6pread\0" "\6pread64\0" "\7preadv\0" "\6preadv2\0" "\6preadv64\0" "\6preadv64v2\0"
+    "\6ppoll\0" "\6prctl\0" "\6pread\0" "\6pread64\0" "\6preadv\0" "\6preadv2\0" "\6preadv64\0" "\6preadv64v2\0"
     "\6printf\0" "\6prlimit\0" "\6prlimit64\0" "\6process_madvise\0" "\6process_vm_readv\0" "\6process_vm_writev\0"
     "\6pselect\0" "\6psiginfo\0" "\6psignal\0" "\4pthread_attr_destroy\0" "\4pthread_attr_getdetachstate\0"
     "\4pthread_attr_getguardsize\0" "\4pthread_attr_getschedparam\0" "\4pthread_attr_getschedpolicy\0"
@@ -154,13 +154,13 @@ static const char census_names[] =
     "\6pthread_setspecific\0" "\6pthread_spin_destroy\0" "\6pthread_spin_init\0" "\6pthread_spin_lock\0"
     "\6pthread_spin_trylock\0" "\6pthread_spin_unlock\0" "\7ptsname\0" "\6ptsname_r\0" "\7putchar\0"
     "\7putchar_unlocked\0" "\7putenv\0" "\7puts\0" "\2pututline\0" "\7putwchar\0" "\6pwrite\0" "\6pwrite64\0"
-    "\7pwritev\0" "\6pwritev2\0" "\6pwritev64\0" "\6pwritev64v2\0" "\7qsort\0" "\7quick_exit\0" "\6quotactl\0"
+    "\6pwritev\0" "\6pwritev2\0" "\6pwritev64\0" "\6pwritev64v2\0" "\7qsort\0" "\7quick_exit\0" "\6quotactl\0"
     "\7rand\0" "\7rand_r\0" "\7random\0" "\6read\0" "\6readahead\0" "\6readdir\0" "\6readdir64\0" "\6readdir64_r\0"
-    "\6readdir_r\0" "\7readlink\0" "\6readlinkat\0" "\7readv\0" "\7realloc\0" "\6reallocarray\0" "\7realpath\0"
+    "\6readdir_r\0" "\6readlink\0" "\6readlinkat\0" "\6readv\0" "\7realloc\0" "\6reallocarray\0" "\7realpath\0"
     "\6reboot\0" "\6recv\0" "\6recvfrom\0" "\6recvmmsg\0" "\6recvmsg\0" "\1regcomp\0" "\1regerror\0" "\1regexec\0"
     "\1regfree\0" "\7remainder\0" "\7remainderf\0" "\2remainderl\0" "\7remove\0" "\6removexattr\0" "\7remque\0"
-    "\7remquo\0" "\7remquof\0" "\2remquol\0" "\7rename\0" "\6renameat\0" "\6renameat2\0" "\1res_init\0"
-    "\6res_mkquery\0" "\7res_query\0" "\7res_search\0" "\7rewinddir\0" "\7rint\0" "\7rintf\0" "\2rintl\0" "\7rmdir\0"
+    "\7remquo\0" "\7remquof\0" "\2remquol\0" "\6rename\0" "\6renameat\0" "\6renameat2\0" "\1res_init\0"
+    "\6res_mkquery\0" "\7res_query\0" "\7res_search\0" "\7rewinddir\0" "\7rint\0" "\7rintf\0" "\2rintl\0" "\6rmdir\0"
     "\7round\0" "\7roundf\0" "\2roundl\0" "\6sbrk\0" "\7scalb\0" "\6scalbf\0" "\7scalbln\0" "\7scalblnf\0"
     "\2scalblnl\0" "\7scalbn\0" "\7scalbnf\0" "\2scalbnl\0" "\6scandir\0" "\6scandir64\0" "\6scandirat\0"
     "\6scandirat64\0" "\6sched_get_priority_max\0" "\6sched_get_priority_min\0" "\6sched_getaffinity\0"
@@ -182,17 +182,17 @@ static const char census_names[] =
     "\7strncat\0" "\7strncmp\0" "\7strncpy\0" "\7strndup\0" "\7strnlen\0" "\7strpbrk\0" "\7strrchr\0" "\7strsep\0"
     "\7strspn\0" "\7strstr\0" "\7strtod\0" "\7strtof\0" "\7strtoimax\0" "\7strtok\0" "\7strtok_r\0" "\7strtol\0"
     "\2strtold\0" "\7strtoll\0" "\7strtoul\0" "\7strtoull\0" "\7strtoumax\0" "\7swab\0" "\6swapoff\0" "\6swapon\0"
-    "\6swprintf\0" "\7symlink\0" "\6symlinkat\0" "\7sync\0" "\6sync_file_range\0" "\6syncfs\0" "\6sysinfo\0"
+    "\6swprintf\0" "\6symlink\0" "\6symlinkat\0" "\7sync\0" "\6sync_file_range\0" "\6syncfs\0" "\6sysinfo\0"
     "\7system\0" "\7tan\0" "\7tanf\0" "\7tanh\0" "\7tanhf\0" "\2tanhl\0" "\2tanl\0" "\6tcdrain\0" "\6tcflow\0"
     "\6tcflush\0" "\7tcgetpgrp\0" "\6tcgetsid\0" "\6tcsendbreak\0" "\7tcsetpgrp\0" "\7tdelete\0" "\6tdestroy\0"
-    "\6tee\0" "\7telldir\0" "\7tempnam\0" "\7tfind\0" "\7tgamma\0" "\7tgammaf\0" "\2tgammal\0" "\6thrd_create\0"
-    "\6thrd_current\0" "\6thrd_detach\0" "\6thrd_equal\0" "\6thrd_join\0" "\6thrd_sleep\0" "\6thrd_yield\0" "\7time\0"
-    "\7timegm\0" "\7timelocal\0" "\6timer_create\0" "\6timer_delete\0" "\6timer_getoverrun\0" "\6timer_gettime\0"
-    "\6timer_settime\0" "\6timerfd_create\0" "\6timerfd_gettime\0" "\6timerfd_settime\0" "\7times\0" "\7timespec_get\0"
+    "\6tee\0" "\7telldir\0" "\7tempnam\0" "\7tfind\0" "\7tgamma\0" "\7tgammaf\0" "\2tgammal\0" "\6thrd_current\0"
+    "\6thrd_detach\0" "\6thrd_equal\0" "\6thrd_join\0" "\6thrd_sleep\0" "\6thrd_yield\0" "\7time\0" "\7timegm\0"
+    "\7timelocal\0" "\6timer_create\0" "\6timer_delete\0" "\6timer_getoverrun\0" "\6timer_gettime\0" "\6timer_settime\0"
+    "\6timerfd_create\0" "\6timerfd_gettime\0" "\6timerfd_settime\0" "\7times\0" "\7timespec_get\0"
     "\6timespec_getres\0" "\7timezone\0" "\7tmpfile\0" "\6tmpfile64\0" "\7tmpnam\0" "\7toascii\0" "\7trunc\0"
     "\7truncate\0" "\6truncate64\0" "\7truncf\0" "\2truncl\0" "\7tsearch\0" "\6tss_create\0" "\6tss_delete\0"
     "\6tss_get\0" "\6tss_set\0" "\7ttyname\0" "\7ttyname_r\0" "\7twalk\0" "\7tzname\0" "\7tzset\0" "\7umask\0"
-    "\6umount\0" "\6umount2\0" "\7uncompress\0" "\7uncompress2\0" "\7unlink\0" "\6unlinkat\0" "\7unlockpt\0"
+    "\6umount\0" "\6umount2\0" "\7uncompress\0" "\7uncompress2\0" "\6unlink\0" "\6unlinkat\0" "\7unlockpt\0"
     "\7unsetenv\0" "\6unshare\0" "\7uselocale\0" "\7usleep\0" "\7utime\0" "\6utimensat\0" "\7utimes\0" "\6utmpname\0"
     "\6vasprintf\0" "\6vdprintf\0" "\6verr\0" "\6verrx\0" "\7vfork\0" "\6vmsplice\0" "\6vprintf\0" "\6vsnprintf\0"
     "\6vsprintf\0" "\6vswprintf\0" "\6vwarn\0" "\6vwarnx\0" "\6vwprintf\0" "\7wait\0" "\6wait4\0" "\6waitid\0"
@@ -200,7 +200,7 @@ static const char census_names[] =
     "\7wcscspn\0" "\7wcsdup\0" "\7wcslcat\0" "\7wcslcpy\0" "\7wcslen\0" "\7wcsncat\0" "\7wcsncmp\0" "\7wcsncpy\0"
     "\7wcsnlen\0" "\7wcspbrk\0" "\7wcsrchr\0" "\7wcsspn\0" "\7wcsstr\0" "\7wcstod\0" "\7wcstof\0" "\7wcstoimax\0"
     "\7wcstok\0" "\7wcstol\0" "\2wcstold\0" "\7wcstoll\0" "\7wcstoul\0" "\7wcstoull\0" "\7wcstoumax\0" "\7wmemchr\0"
-    "\7wmemcmp\0" "\7wmemcpy\0" "\7wmemmove\0" "\6wmempcpy\0" "\7wmemset\0" "\6wprintf\0" "\6write\0" "\7writev\0"
+    "\7wmemcmp\0" "\7wmemcpy\0" "\7wmemmove\0" "\6wmempcpy\0" "\7wmemset\0" "\6wprintf\0" "\6write\0" "\6writev\0"
     "\7y0\0" "\6y0f\0" "\7y1\0" "\6y1f\0" "\7yn\0" "\6ynf\0" "\7zError\0" "\7zlibCompileFlags\0" "\7zlibVersion\0";
 
 static const uint16_t census_offsets[] = {
@@ -265,14 +265,14 @@ static const uint16_t census_offsets[] = {
     12367, 12376, 12385, 12394, 12403, 12412, 12420, 12428, 12436, 12444, 12452, 12463, 12471, 12481, 12489, 12498,
     12507, 12516, 12526, 12537, 12543, 12552, 12560, 12570, 12579, 12590, 12596, 12613, 12621, 12630, 12638, 12643,
     12649, 12655, 12662, 12669, 12675, 12684, 12692, 12701, 12712, 12722, 12735, 12746, 12755, 12765, 12770, 12779,
-    12788, 12795, 12803, 12812, 12821, 12834, 12848, 12861, 12873, 12884, 12896, 12908, 12914, 12922, 12933, 12947,
-    12961, 12979, 12994, 13009, 13025, 13042, 13059, 13066, 13080, 13097, 13107, 13116, 13127, 13135, 13144, 13151,
-    13161, 13173, 13181, 13189, 13198, 13210, 13222, 13231, 13240, 13249, 13260, 13267, 13275, 13282, 13289, 13297,
-    13306, 13318, 13331, 13339, 13349, 13359, 13369, 13378, 13389, 13397, 13404, 13415, 13423, 13433, 13444, 13454,
-    13460, 13467, 13474, 13484, 13493, 13504, 13514, 13525, 13532, 13540, 13550, 13556, 13563, 13571, 13580, 13586,
-    13593, 13601, 13610, 13618, 13626, 13634, 13642, 13651, 13659, 13668, 13677, 13685, 13694, 13703, 13712, 13721,
-    13730, 13739, 13747, 13755, 13763, 13771, 13782, 13790, 13798, 13807, 13816, 13825, 13835, 13846, 13855, 13864,
-    13873, 13883, 13893, 13902, 13911, 13918, 13926, 13930, 13935, 13939, 13944, 13948, 13953, 13961, 13979,
+    12788, 12795, 12803, 12812, 12821, 12835, 12848, 12860, 12871, 12883, 12895, 12901, 12909, 12920, 12934, 12948,
+    12966, 12981, 12996, 13012, 13029, 13046, 13053, 13067, 13084, 13094, 13103, 13114, 13122, 13131, 13138, 13148,
+    13160, 13168, 13176, 13185, 13197, 13209, 13218, 13227, 13236, 13247, 13254, 13262, 13269, 13276, 13284, 13293,
+    13305, 13318, 13326, 13336, 13346, 13356, 13365, 13376, 13384, 13391, 13402, 13410, 13420, 13431, 13441, 13447,
+    13454, 13461, 13471, 13480, 13491, 13501, 13512, 13519, 13527, 13537, 13543, 13550, 13558, 13567, 13573, 13580,
+    13588, 13597, 13605, 13613, 13621, 13629, 13638, 13646, 13655, 13664, 13672, 13681, 13690, 13699, 13708, 13717,
+    13726, 13734, 13742, 13750, 13758, 13769, 13777, 13785, 13794, 13803, 13812, 13822, 13833, 13842, 13851, 13860,
+    13870, 13880, 13889, 13898, 13905, 13913, 13917, 13922, 13926, 13931, 13935, 13940, 13948, 13966,
 };
 
 static int census_host_same(const char *name) {

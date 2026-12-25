@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.After
@@ -169,5 +170,48 @@ class FileObserverTest {
     assertEquals("CREATE a", w.next())
     File(dir, "b").createNewFile()
     assertEquals("CREATE b", w.next())
+  }
+
+  @Test fun missingParentDoesNotPreventAnotherWatch() {
+    val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+    val dir = File(cache, "watch-" + System.nanoTime())
+    assertTrue(dir.mkdir())
+    val seen = CountDownLatch(1)
+    val observer = object : FileObserver(listOf(File(dir, "missing/child"), dir), FileObserver.CREATE) {
+      override fun onEvent(event: Int, path: String?) {
+        if (path == "created") seen.countDown()
+      }
+    }
+    try {
+      observer.startWatching()
+      File(dir, "created").writeText("created")
+      assertTrue(seen.await(10, TimeUnit.SECONDS))
+    } finally {
+      observer.stopWatching()
+      dir.deleteRecursively()
+    }
+  }
+
+  // inotify has no watch for a path that does not exist, so it is the folder itself that a later start watches.
+  @Test fun aLaterStartRetriesAMissingFolder() {
+    val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+    val parent = File(cache, "missing-" + System.nanoTime())
+    val seen = CountDownLatch(1)
+    val observer = object : FileObserver(parent, FileObserver.CREATE) {
+      override fun onEvent(event: Int, path: String?) {
+        if (event and FileObserver.CREATE != 0) seen.countDown()
+      }
+    }
+    try {
+      observer.startWatching()
+      observer.stopWatching()
+      assertTrue(parent.mkdir())
+      observer.startWatching()
+      File(parent, "created").writeText("created")
+      assertTrue(seen.await(10, TimeUnit.SECONDS))
+    } finally {
+      observer.stopWatching()
+      parent.deleteRecursively()
+    }
   }
 }
