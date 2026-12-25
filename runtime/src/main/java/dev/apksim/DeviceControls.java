@@ -469,7 +469,10 @@ final class DeviceControls {
           // resume and take the sign-in for cancelled (AppAuth's does).
           // Whatever hides the app by now (`home` after the page opened, `lock`): a link's activity comes to the front.
           // (Under apksim os the shell says what is in front.)
-          if (!SystemLink.linked()) hiddenBy = null;
+          if (!SystemLink.linked()) {
+            hiddenBy = null;
+            FrameStream.hidden(false);
+          }
           AgentEvents.note("screen", "resume");
           ActivityController<? extends Activity> top = stack.peek();
           Crashes.app(() -> {
@@ -1333,6 +1336,7 @@ final class DeviceControls {
     keyboard.covered(true);
     AgentEvents.note("screen", why);
     if (wear) {
+      FrameStream.hidden(false);  // a browser's page was over the app: this screen is drawn, not a still picture
       wearHome = new WearHome(app, this::startFromLauncher);
       wearHome.show(WearHome.FACE);
       return "ok";
