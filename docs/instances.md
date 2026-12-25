@@ -194,7 +194,8 @@ opens the instance again, with its data.
 
 **While the copy is made**, which takes a while only from another disk, `set --apk` leaves the instance closed: `stop` answers at
 once, and `start`, `delete`, `backup` and `restore` refuse (`its APK is being copied`). A `start` that has to copy first is
-`opening` from the beginning, and a `stop` meanwhile keeps the app from being opened. When the process that copies is
+`opening` from the beginning, and a `stop` meanwhile keeps the app from being opened, unless the copying
+takes longer than `stop` waits: it says then that the instance is still open, and the app opens. When the process that copies is
 killed, the instance is closed as before, and can be opened.
 
 **When something goes wrong**, no half copy is used. `create` refuses when the disk is full (`cannot keep a copy of the APK`)

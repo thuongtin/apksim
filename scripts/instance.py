@@ -569,12 +569,12 @@ def view_emulator(d, m):
     open, or with its backup), `refusal` (why it was not installed), `windowed`, and when it was backed up."""
     (pid, port), has_launch, asked = android_emulator.emulator(d), launched(d), asked_to_stop(d)
     doing = android_emulator.stage(d) if has_launch else None
-    frame = first_frame(d) if has_launch else None
+    frame = first_frame(d) if has_launch and doing != "copying" else None  # the log is the last launch's until then
     ended = None if has_launch or pid else last_exit(d)
     if doing in ("backup", "restore"):
         state = "stopped"
     elif has_launch or pid:
-        state = ("stopping" if asked else "opening" if doing == "copying" else
+        state = ("stopping" if asked else
                  "running" if frame is not None or not has_launch or doing in ("unopened", "refused") else "opening")
     else:
         state = "failed" if ended and ended["code"] and not asked else "stopped"

@@ -506,6 +506,7 @@ def stand_in(tmp, sdk, strangers):
     (home / b / "stopping").write_text("inf")
     slow = base.Slow(t, tmp, env, "start", b)
     check("a start that copies is opening, and says what it does", (t.state(b), t.row(b)["stage"]) == ("opening", "copying"), t.row(b))
+    check("and not when the last launch had its first frame", t.row(b)["firstFrameMs"] is None, t.row(b))
     stop = subprocess.Popen([*t.cmd, "stop", b, "--json"], env=env, stdout=subprocess.PIPE, text=True)
     check("a stop meanwhile is seen", until(lambda: t.state(b) == "stopping", 10), t.row(b))
     code, said = slow.go()
