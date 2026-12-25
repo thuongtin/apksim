@@ -80,6 +80,7 @@ class PhoneIdentityTest {
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
       val imei = tm.imei
       assertTrue("IMEI 15 digits: $imei", imei.matches(Regex("[0-9]{15}")) && luhnValid(imei))
@@ -212,6 +213,7 @@ class PhoneIdentityTest {
       )
       for ((key, want) in expectedProps) assertEquals("getprop $key", want, shell("getprop $key"))
     } finally {
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
@@ -290,7 +292,7 @@ class PhoneIdentityTest {
       val iccid = tm.simSerialNumber
       assertNotNull(iccid)
       assertNotNull(tm.serviceState)
-      assertNotNull(tm.allCellInfo)
+      assertThrows(SecurityException::class.java) { tm.allCellInfo }
       assertTrue(tm.dataNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
       assertTrue(tm.voiceNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
       assertTrue(tm.networkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
@@ -311,6 +313,7 @@ class PhoneIdentityTest {
         tm.listen(deniedListener, PhoneStateListener.LISTEN_CELL_INFO)
       }
       ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
+      assertNotNull(tm.allCellInfo)
       tm.listen(deniedListener, PhoneStateListener.LISTEN_CELL_INFO)
       val grantedCallback = object : TelephonyCallback(), TelephonyCallback.CellInfoListener {
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) {}
@@ -404,6 +407,7 @@ class PhoneIdentityTest {
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
       assertEquals(expectedImei, tm.imei)
       assertEquals(args.getString("expectedSubscriberId"), tm.subscriberId)
@@ -416,6 +420,7 @@ class PhoneIdentityTest {
         assertTrue(tm.allCellInfo!!.first() is CellInfoNr)
       }
     } finally {
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
@@ -428,6 +433,7 @@ class PhoneIdentityTest {
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
       assertEquals(TelephonyManager.SIM_STATE_ABSENT, tm.simState)
       assertFalse(tm.hasIccCard())
@@ -460,6 +466,7 @@ class PhoneIdentityTest {
       assertEquals("ABSENT", shell("getprop gsm.sim.state"))
       assertTrue(shell("getprop gsm.sim.operator.numeric").isEmpty())
     } finally {
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }

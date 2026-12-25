@@ -63,8 +63,8 @@ profile:
   cell list and signal strength on registration; `requestCellInfoUpdate()` delivers the same one-cell list. Cell
   info callbacks and `requestCellInfoUpdate()` also need `ACCESS_FINE_LOCATION`, per Android's cell callback contract.
 - `getAllCellInfo()` returns one registered serving cell for the profile's network type (LTE or NR), with the profile's
-  MCC/MNC and operator name and a signal strength. `getSignalStrength()` carries the same cell signal strength, dBm and
-  level.
+  MCC/MNC and operator name and a signal strength; it needs `READ_PHONE_STATE` and `ACCESS_FINE_LOCATION`.
+  `getSignalStrength()` carries the same cell signal strength, dBm and level.
 - `SubscriptionManager` has one active subscription: subscription id 1, SIM slot 0, the profile's ICCID and phone number,
   carrier and display name, MCC/MNC, ISO country and no data roaming. The list is empty without `READ_PHONE_STATE`;
   with it, the subscription still clears its number unless the app has `READ_PHONE_NUMBERS` (or `READ_SMS`, or
@@ -84,7 +84,7 @@ Permission checks follow Android: a missing permission throws `SecurityException
 
 | Permission | Getters |
 |---|---|
-| `READ_PHONE_STATE` | IMEI, IMEI SV, primary IMEI, device id, subscriber id, SIM serial number, service state, cell info and the subscription count. `getMeid()` needs no permission, matching the API 37 emulator probe. |
+| `READ_PHONE_STATE` | IMEI, IMEI SV, primary IMEI, device id, subscriber id, SIM serial number, service state, `SubscriptionManager.isActiveSubscriptionId()` and the subscription count. Cell info (`getAllCellInfo()`, `requestCellInfoUpdate()`, `LISTEN_CELL_INFO`, `TelephonyCallback.CellInfoListener`) also needs `ACCESS_FINE_LOCATION`. `getMeid()` needs no permission, matching the API 37 emulator probe. |
 | `READ_PHONE_NUMBERS` (or `READ_SMS`; `READ_PHONE_STATE` below target 30) | `getLine1Number()`, `SubscriptionManager.getPhoneNumber()`, and the `number` of a `SubscriptionInfo` returned to a caller that also holds `READ_PHONE_STATE`. |
 | `READ_PHONE_STATE` or `READ_BASIC_PHONE_STATE` | `getDataNetworkType()`, `getVoiceNetworkType()` and (from target 30) `getNetworkType()`. At target 29 without either, `getNetworkType()` returns `NETWORK_TYPE_UNKNOWN`; at target 28 and below it needs no permission. |
 | No permission | SIM and network operator/name/country, SIM state, phone type and count, signal strength, roaming, `hasIccCard()`, and `SubscriptionManager.getActiveSubscriptionInfoCountMax()`. `getActiveSubscriptionInfoList()` returns an empty list without `READ_PHONE_STATE`, as the framework removes subscriptions the caller cannot see. |

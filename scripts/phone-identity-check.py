@@ -324,11 +324,13 @@ def main():
             check_no_permission(fields, pa, "instance A without permissions")
             grant(port, "android.permission.READ_PHONE_STATE")
             fields = get_probe(port)
-            check("instance A with READ_PHONE_STATE alone refuses line1Number and redacts the subscription number", fields["imei"] == pa["imei"]
+            check("instance A with READ_PHONE_STATE alone refuses line1Number and cell info and redacts the subscription number", fields["imei"] == pa["imei"]
                   and fields["subscriberId"] == pa["imsi"] and fields["line1Number"] == "EX:SecurityException"
+                  and fields["cellInfo"] == "EX:SecurityException"
                   and fields["subscriptionCount"] == "1" and "list=1,max=1,id=1,slot=0" in fields["subscription"]
                   and f"iccid={pa['iccid']}" in fields["subscription"] and "number=,operator=" in fields["subscription"], fields)
             grant(port, "android.permission.READ_PHONE_NUMBERS")
+            grant(port, "android.permission.ACCESS_FINE_LOCATION")
             full = get_probe(port)
             check_sim_probe(full, pa, "instance A with permissions")
             stop(a)
@@ -338,6 +340,7 @@ def main():
                 port = adb_port(got)
                 grant(port, "android.permission.READ_PHONE_STATE")
                 grant(port, "android.permission.READ_PHONE_NUMBERS")
+                grant(port, "android.permission.ACCESS_FINE_LOCATION")
                 again = get_probe(port)
                 check("reopening an instance keeps every phone answer", again == full, (again, full))
                 stop(a)
@@ -357,6 +360,7 @@ def main():
             port = adb_port(got)
             grant(port, "android.permission.READ_PHONE_STATE")
             grant(port, "android.permission.READ_PHONE_NUMBERS")
+            grant(port, "android.permission.ACCESS_FINE_LOCATION")
             restored = get_probe(port)
             check("restoring the instance folder restores the phone profile", restored == full, restored)
             stop(a)
@@ -409,6 +413,7 @@ def main():
             port = adb_port(got)
             grant(port, "android.permission.READ_PHONE_STATE")
             grant(port, "android.permission.READ_PHONE_NUMBERS")
+            grant(port, "android.permission.ACCESS_FINE_LOCATION")
             fields = get_probe(port)
             check_sim_probe(fields, explicit, "explicit profile with 5G NR")
             check("explicit profile uses NR and its given fields", fields["networkType"] == "20"
@@ -424,6 +429,7 @@ def main():
             port = adb_port(got)
             grant(port, "android.permission.READ_PHONE_STATE")
             grant(port, "android.permission.READ_PHONE_NUMBERS")
+            grant(port, "android.permission.ACCESS_FINE_LOCATION")
             fields = get_probe(port)
             check_no_sim_probe(fields, pe, "no-SIM instance")
             stop(e)

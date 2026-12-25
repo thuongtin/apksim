@@ -612,7 +612,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected List<CellInfo> getAllCellInfo() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      needCellInfoAccess();
       List<CellInfo> list = PhoneTelephony.cells(phone());
       return list != null ? list : Collections.emptyList();
     }

@@ -45,7 +45,7 @@ profile's service state, cell info and signal instead of Robolectric's empty def
 `readPhoneStatePermission` flag:
 
 - `READ_PHONE_STATE`: `getImei`, `getPrimaryImei`, `getDeviceId`, `getDeviceSoftwareVersion`, `getSubscriberId`,
-  `getSimSerialNumber`, `getServiceState`, `getAllCellInfo` and the existing guarded getters.
+  `getSimSerialNumber`, `getServiceState`, `getAllCellInfo` (with `ACCESS_FINE_LOCATION`) and the existing guarded getters.
 - `getLine1Number` remains `PermissionGuards.needLine1Number()`.
 - Cell info callbacks (`LISTEN_CELL_INFO`, `TelephonyCallback.CellInfoListener`) and `requestCellInfoUpdate` also
   require `ACCESS_FINE_LOCATION`, as Android's cell callback contract does.
