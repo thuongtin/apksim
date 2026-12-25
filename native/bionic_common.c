@@ -264,8 +264,11 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
   Module *m;
   // From a library of a class loader the app made (a plugin's): the file it names, or its neighbour, before the app's.
   Module *caller = elf_module_for(from);
+  const char *sysdir = elf_syslib_dir();
+  size_t syslen = sysdir ? strlen(sysdir) : 0;
+  int in_syslib = syslen > 0 && !strncmp(name, sysdir, syslen) && name[syslen] == '/' && !strchr(name + syslen + 1, '/');
   // A file of its own; for a second copy by a plain name bionic too finds the loaded one first.
-  if (file && (file->fd >= 0 || (base != name && !access(name, F_OK)))) {
+  if (file && (file->fd >= 0 || (base != name && !in_syslib && !access(name, F_OK)))) {
     char why[400] = "";
     ElfFile asked = *file;
     asked.loaded_only = (flags & A_RTLD_NOLOAD) != 0;
@@ -275,13 +278,13 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
   if (caller && caller->space && elf_system_lib(base) != ELF_SYSTEM) {
     if (base == name) {
       if ((m = elf_loaded_in(caller->space, base))) return m;
-    } else if ((m = elf_loaded_file(caller->space, name))) {
+    } else if (!in_syslib && (m = elf_loaded_file(caller->space, name))) {
       return m;
     }
     char own[1200], why[400] = "";
     if (base != name) strlcpy(own, name, sizeof own);
     else if (!elf_in_runpath(caller, base, own, sizeof own)) snprintf(own, sizeof own, "%s/%s", caller->dir, base);
-    if (!access(own, F_OK)) {
+    if (!in_syslib && !access(own, F_OK)) {
       if (flags & A_RTLD_NOLOAD) return DL_FAIL("dlopen failed: library \"%s\" wasn't loaded and RTLD_NOLOAD prevented it", name);
       if ((m = elf_load_for(caller->space, own, base == name ? caller->dir : NULL, why, sizeof why))) return m;
       return DL_FAIL("dlopen failed: %s", why);
@@ -289,7 +292,7 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
   }
   if (base == name) {
     if ((m = elf_loaded(base))) return m;
-  } else {
+  } else if (!in_syslib) {
     if ((m = elf_loaded_file(0, name))) return m;
     if (access(name, F_OK) == 0) {
       if (flags & A_RTLD_NOLOAD) return DL_FAIL("dlopen failed: library \"%s\" wasn't loaded and RTLD_NOLOAD prevented it", name);
@@ -309,9 +312,9 @@ static void *open_library(const char *name, int flags, const ElfFile *file, cons
     snprintf(path, sizeof path, "%s/%s", elf_search_dir(), base);
     packaged = !access(path, F_OK);
   }
-  if (base != name && packaged && (m = elf_loaded_file(0, path))) return m;
-  if (system && !packaged && (base == name || !strncmp(name, "/system/", 8) || !strncmp(name, "/apex/", 6))) {
-    if (system != ELF_SYSTEM_UNIMPLEMENTED) return &system_library;
+  if (base != name && !in_syslib && packaged && (m = elf_loaded_file(0, path))) return m;
+  if (system && !packaged && (base == name || in_syslib || !strncmp(name, "/system/", 8) || !strncmp(name, "/apex/", 6))) {
+    if (system != ELF_SYSTEM_UNIMPLEMENTED || in_syslib) return &system_library;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 20) dprintf(bionic_log_fd(), "[apksim] dlopen(\"%s\") fails: apksim has no implementation of it\n", name);
     return DL_FAIL("dlopen failed: library \"%s\" not found", name);
@@ -679,7 +682,10 @@ void bionic_pthread_exit(void *value) {
     cleanups = c->previous;
     c->routine(c->arg);
   }
-  pthread_exit(value);  // glibc's unwinds the stack, but libgcc finds no frames for a library of the app's and stops there
+#ifdef __linux__
+  leave_thread(value);
+#endif
+  pthread_exit(value);
 }
 
 // The number of another thread, as gettid gives it there; -1 when there is none.

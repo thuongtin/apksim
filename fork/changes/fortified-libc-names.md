@@ -8,6 +8,7 @@
     `umask`, `mempcpy`, `memrchr` and `stpncpy` do the call after bionic's size check, which aborts. All but `mempcpy` itself
     and `__stpncpy_chk2` are upstream's now (its 1188): the fork's copies went in the sync to d3789fdf.
   - `pread`, `pwrite` and `getcwd`, by each of their names, leave a failure's errno where a caller already has its address.
+    `pread` and `pwrite` are upstream's now (`native/bionic.c`): the fork's copies went in the sync to e03403db.
   - `funopen64` answers on a Mac.
   - The `pshared` attributes of mutexes, conditions and read-write locks keep the value set, and refuse any but bionic's two.
   - `pthread_cleanup_pop`, `pthread_exit` and `pthread_gettid_np` were part of this and are upstream's since the sync to 12dff698.
@@ -15,7 +16,7 @@
   - Upstream files changed:
     - `native/bionic_common.c`: `mempcpy`, `__stpncpy_chk2`
     - `native/bionic.c`: the attributes, and the names only a Mac lacks
-    - `native/bionic_libc.c`: `pread`, `pwrite` and `getcwd`
+    - `native/bionic_libc.c`: `getcwd`
     - `native/native_census.h`: generated from the census
     - `scripts/native-census.tsv`: a row for each name
     - `docs/internals/native.md`: the entries about them

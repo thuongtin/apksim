@@ -697,9 +697,36 @@ public final class TestActivities {
       ProfileRecorder.fullyDrawn();
     }
 
+    // On a device finish sends the result through Binder before returning. Host drains finishes later,
+    // when the sender may already have changed the result or an object inside its extras.
+    private boolean sentResult;
+    private int sentCode;
+    private Intent sentData;
+
+    @Override public int getResultCode() { return sentResult ? sentCode : super.getResultCode(); }
+    @Override public Intent getResultIntent() { return sentResult ? sentData : super.getResultIntent(); }
+
+    private void snapshotResult() {
+      sentCode = super.getResultCode();
+      Intent data = super.getResultIntent();
+      if (data != null) {
+        android.os.Parcel parcel = android.os.Parcel.obtain();
+        try {
+          data.writeToParcel(parcel, 0);
+          parcel.setDataPosition(0);
+          sentData = Intent.CREATOR.createFromParcel(parcel);
+          sentData.setExtrasClassLoader(realActivity.getClassLoader());
+        } finally {
+          parcel.recycle();
+        }
+      }
+      sentResult = true;
+    }
+
     @Implementation
     @Override
     protected void finish() {
+      if (!testRun() && !sentResult) snapshotResult();
       Exits.finishing(realActivity, "finish");  // who, for the exit line if it was the last activity
       Bundles.finishing(realActivity);  // a failure bundle's tree, while this activity's windows are still there
       super.finish();
@@ -1619,6 +1646,7 @@ public final class TestActivities {
           SimRunner.installExperimentalPilot("dev.apksim.WearablePilot", app);
         }
         try {
+          if (NativeUptime.enabled()) NativeUptime.catchUp(0);
           InstallState.beforeApplicationOnCreate(app);
         } catch (Throwable crash) {
           // A content provider that failed with -Dapksim.providerFailures=fail (running instances log and go on by
@@ -1632,6 +1660,8 @@ public final class TestActivities {
         java.lang.reflect.Method m = Instrumentation.class.getDeclaredMethod(
             "$$robo$$android_app_Instrumentation$callApplicationOnCreate", android.app.Application.class);
         m.setAccessible(true);
+        // Deadlines posted here must start after the time spent preparing the process.
+        if (NativeUptime.enabled()) NativeUptime.catchUp(0);
         m.invoke(self, app);
       } catch (java.lang.reflect.InvocationTargetException e) {
         // A running instance's Application.onCreate threw: on a device the main thread dies with it (Crashes). Returns
@@ -1853,6 +1883,7 @@ public final class TestActivities {
           && RuntimeEnvironment.getApplication().getPackageManager().resolveActivity(intent, 0) == null) {
         throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
       }
+      Cameras.checkCapturePermission(who, intent);
       Instrumentation.ActivityResult r = super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
       Restarts.started(intent);  // running instances: a start just before an exit is the app restarting (issue 658)
       AppTasks.requested(intent, who);
@@ -1869,6 +1900,7 @@ public final class TestActivities {
     @Override
     protected Instrumentation.ActivityResult execStartActivity(Context who, IBinder contextThread, IBinder token,
         String target, Intent intent, int requestCode, Bundle options) {
+      Cameras.checkCapturePermission(who, intent);
       Instrumentation.ActivityResult r = super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
       Restarts.started(intent);
       AppTasks.requested(intent, who);

@@ -177,6 +177,7 @@ final class InstallState {
    */
   private static boolean seesBrowser(Application app, android.content.IntentFilter web) throws Exception {
     if (app.getApplicationInfo().targetSdkVersion < 30) return true;
+    if (Boolean.FALSE.equals(AppInfo.manifestHasQueriesOrAll(app.getApplicationInfo().sourceDir))) return false;
     android.content.res.AssetManager assets = app.getAssets();
     int cookie = assets.findCookieForPath(app.getApplicationInfo().sourceDir);
     if (cookie == 0) return true;  // no APK of its own to ask
@@ -293,9 +294,9 @@ final class InstallState {
     }
   }
 
-  /** Whether an activity is a stand-in's (the documents app's or the browser's): nothing that opens, only a yes to who asks. */
+  /** Whether an activity is a stand-in's (the documents app's, the browser's or the camera's): nothing that opens, only a yes to who asks. */
   static boolean isStandIn(android.content.ComponentName c) {
-    return DOCUMENTS.equals(c.getPackageName()) || BROWSER.equals(c.getPackageName());
+    return DOCUMENTS.equals(c.getPackageName()) || BROWSER.equals(c.getPackageName()) || Cameras.isCaptureActivity(c);
   }
 
   /** The stand-in WebView provider's package. */

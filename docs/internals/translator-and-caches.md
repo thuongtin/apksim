@@ -111,6 +111,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `getAnnotation` gave null for annotations the app reads. A `@Retention` that is there is left as it is. Seen by an app
   only as a `Retention` on the annotation type that a device would not show. Checked (2026-12-22):
   `annotation-retention.dex` fails without it; of two large apps' annotation types 19 of 130 and 162 of 162 have none.
+- Older D8/R8 builds can omit `ACC_PUBLIC` from a nested type's or nested `@interface`'s DEX `class_def` while keeping
+  `ACC_PUBLIC` or `ACC_PROTECTED` in `dalvik.annotation.InnerClass`; `ClassTranslator` promotes top-level `ACC_PUBLIC`
+  from `innerAccess` (leaving package-private and `private` nested classes non-public) so OpenJDK's `ProxyBuilder` and
+  cross-package callers can access them. Checked by `inner-public.dex` (`scripts/check-translator.sh`).
 - `AppClasses`: adds an `apksim:` URL to the JVM app class path. Class bytes are translated from DEX on demand.
   The JDK percent-encodes the name it asks that URL for, so its handler decodes it (`MappedClassPath.decodePercent`, as
   the runtime's own class path does). Without that, a class or Java resource with a space or a non-ASCII letter in its
@@ -153,14 +157,23 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   volume repeat PIDs. `scripts/apk-cache-check.sh` checks it (CI: `ci-smoke.sh`).
 - `ClassCache`: translated classes kept between launches in `work/cache/classes/<runtime hash>/<dex crc>.pack`.
   An entry is used only while the "is X an interface?" answers it was translated with still hold, and the
-  hierarchy answers a retargeted super call used, the names of the enum constants its annotations hold, and whether its
+  hierarchy answers a retargeted super call or constructor used, the names of the enum constants its annotations hold, and whether its
   outer class lists it (the translator's only inputs from other classes; the last three kinds each kept as 14
   bits of a hash in two one-byte answers, so a changed hierarchy leaves a stale entry in use once in ~16,000).
   `<package>.classes` lists what the app loaded, so worker threads pre-translate the classes of changed DEX files once
   the app asks for its first class. `--jvm -Dapksim.classCache=false` turns it off.
   *A pack* ("AXC2", `ClassCache.Pack`) is mapped, not read: its classes one after another, then a table of name hashes
   and offsets sorted by hash, in which a class is found when it is asked for. The old format was read whole into a map
-  as the pack was opened, which a pack holding every class of its DEX file made dear for each test process.
+  as the pack was opened, which a pack holding every class of its DEX file made dear for each test process. `get()`
+  reads already-open packs without taking `ClassCache`'s monitor (`Pack.read` is a `ConcurrentHashMap`, `loaded[]` uses
+  release/acquire `VarHandle` accesses, `hits` is an `AtomicInteger`, and `loaded()` skips synchronizing for names
+  already in the immutable `previousSet`), so the `answer` callback must be thread-safe. Before that, `apksim-load-*`
+  workers contended on the single `ClassCache` monitor while holding `BuiltinClassLoader` locks and blocked the main
+  thread for 26–38 ms during warm startup (alongside `InstallState.seesBrowser()` re-parsing `AndroidManifest.xml`,
+  which now checks `AppInfo.manifestHasQueriesOrAll` first): fixing both brought warm first frame on the test app from
+  +23% down to +7.6% against v0.90.0 (blocked time 0 ms). `Pack.open` skips `setLastModifiedTime` when a pack was
+  touched within 5 minutes (`Pack.TOUCH_SKIP_MS`), and `capPacks` widens its 1-hour guard by that margin so a pack used
+  within the hour is never dropped.
   *Saves merge*: a save takes `save.lock` in the folder, reads the pack that is there then and adds its classes to it
   (raw copies of the entries), and renames the new file over it. Before, a process wrote what it had read at its start plus its own, so
   of the test processes that ended at the same moments the last to save lost the others' classes (the test app's packs
@@ -204,8 +217,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   property the translator reads that `ClassCache.open` adds no suffix for, and on a class or resource the translator
   loads by name. It runs `ClassCacheKeyCheck` first, with apksim's class path, for what a reference scan cannot see:
   each class outside `dev/apksim/` the key leaves out must be a copy of a class of another jar on the class path, of
-  the same kind (interface or class), or one of apksim's own two it lists with the reason no app names them
-  (`ApksimClock`, a thread of the `FailOnTimeout` copy); every `KEYED_CLASSES` name must be a class of the jar; and the
+  the same kind (interface or class), or one of apksim's own classes listed with the reason no app names them
+  (for example `ApksimClock`, `ApksimResults` and a thread of the `FailOnTimeout` copy); every `KEYED_CLASSES` name must be a class of the jar; and the
   key must change with the `android-all*.jar` names and the JDK's release. Narrowing the key to the translator alone,
   or dropping one of those inputs, fails it (each tried). Failure
   bundles' `runtime:` line names the whole jar (`ClassCache.jarHash`) and this key. `scripts/build.sh` renames a new
@@ -934,3 +947,9 @@ R8-minified apps have pc-encoded lines (retrace them with the app's mapping file
   "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=PORT"` and attach `scripts/jdi/Trace.java` (which
   methods run, with arguments) or `Ret.java` (what they return). Suspect the translator when a value is impossible:
   `scripts/translate-class.java` and javap show `aconst_null`/`if_acmpne` where Dalvik had ints.
+
+### Enum constants in annotations
+
+See "An enum constant in an annotation" at the top of this file (`dex/EnumNames`). `enum-name.dex` (D8 debug) and
+`enum-name-r8.dex` (a real R8 build with an unreferenced early constant and 24 constants) also check default, explicit
+and high-ordinal annotation values in `scripts/check-translator.sh`.

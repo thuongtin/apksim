@@ -38,12 +38,13 @@
     - `testapks/loader-fixture/libcfixture.c`, both `libloaderfixture.so`, `NativeLoaderTest.kt`: `folderLists`
     - `testapks/loader-fixture/inotifyfixture.c`, both `libinotifyfixture.so`, `InotifyFixture.kt`, `InotifyTest.kt`: `crowd`,
       and the signal of `FileObserverTest`
+    - `runtime/src/main/java/dev/apksim/ShadowSimFileObserver.java`,
+      `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/FileObserverTest.kt`: upstream has files of
+      these names since the sync to e03403db (see "On upstream sync")
     - `docs/internals/native.md`, `docs/internals/storage-and-device.md`, `docs/internals/translator-and-caches.md`,
       `docs/internals/scripts-docs-ci.md`, `docs/exit-statuses.md`, `website/pages/limitations.md`
   - New files of the fork:
-    - `runtime/src/main/java/dev/apksim/ShadowSimFileObserver.java`
     - `native/fileobserver.c`
-    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/FileObserverTest.kt`
 - Proof: after `scripts/build.sh`, `scripts/build-native.sh` and a build of the test app's two APKs:
 
   ```bash
@@ -55,4 +56,8 @@
   ```
 - On upstream sync: drop the part upstream passes the proof without. Upstream's own shims of the folder functions replace
   these row by row in the census.
+  Upstream's own `ShadowSimFileObserver` (the sync to e03403db) keeps Robolectric's watcher and skips a folder that is not
+  there; the fork's stays, as it has every mask and no delay. Of upstream's two tests, the second expected a watch of a
+  file that does not exist to work on a later start, which inotify does not give a device either: it watches the folder
+  itself now.
 - Depends on: none.
