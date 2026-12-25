@@ -67,7 +67,10 @@ off) the service state is `STATE_POWER_OFF` with unknown radio technology, netwo
 Turning mobile data off while the profile still has LTE/NR leaves the profile's network type and service state alone.
 `PhoneTelephony` and `ShadowSimTelephony.ShadowSimTelephonyManager` read the offline state when answering, so no cached cell or signal
 object survives an airplane-mode switch. `NetConnectivity.telephony` keeps data enabled/state in step with the radios
-but no longer sets Robolectric's ignored data network type field.
+but no longer sets Robolectric's ignored data network type field. On offline/online transitions `NetConnectivity` calls
+`ShadowSimTelephony.publishPhoneState()`, which delivers the new service state, cell list and signal to
+`PhoneStateListener` and `TelephonyCallback` listeners registered before the transition (with their event and
+permission rules); `listen(listener, 0)` and `unregisterTelephonyCallback` remove them.
 
 `ShadowSimSubscriptionManager` overrides instance and static methods to expose one subscription for a SIM profile
 (`id=1`, slot 0) and empty/invalid answers for no SIM, while preserving `setThrowException` on the list getters.

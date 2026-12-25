@@ -19,6 +19,7 @@ import android.telephony.TelephonyDisplayInfo;
 import android.telephony.TelephonyManager;
 import android.telephony.UiccCardInfo;
 import android.telephony.emergency.EmergencyNumber;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -41,8 +42,103 @@ import org.robolectric.util.ReflectionHelpers;
 public final class ShadowSimTelephony {
   private ShadowSimTelephony() {}
 
+  private record ListenerEntry(WeakReference<PhoneStateListener> listener, int events) {}
+
+  private record CallbackEntry(WeakReference<Object> callback) {}
+
+  private static final Object REGISTRY_LOCK = new Object();
+  private static final List<ListenerEntry> LISTENERS = new ArrayList<>();
+  private static final List<CallbackEntry> CALLBACKS = new ArrayList<>();
+
   private static boolean hasSub(int subId, PhoneProfile p) {
     return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
+  }
+
+  static void rememberListener(PhoneStateListener listener, int events) {
+    synchronized (REGISTRY_LOCK) {
+      forgetListenerLocked(listener);
+      LISTENERS.add(new ListenerEntry(new WeakReference<>(listener), events));
+    }
+  }
+
+  private static void forgetListenerLocked(PhoneStateListener listener) {
+    LISTENERS.removeIf(e -> {
+      PhoneStateListener l = e.listener().get();
+      return l == null || l == listener;
+    });
+  }
+
+  static void forgetListener(PhoneStateListener listener) {
+    synchronized (REGISTRY_LOCK) {
+      forgetListenerLocked(listener);
+    }
+  }
+
+  static void rememberCallback(Object callback) {
+    synchronized (REGISTRY_LOCK) {
+      forgetCallbackLocked(callback);
+      CALLBACKS.add(new CallbackEntry(new WeakReference<>(callback)));
+    }
+  }
+
+  private static void forgetCallbackLocked(Object callback) {
+    CALLBACKS.removeIf(e -> {
+      Object c = e.callback().get();
+      return c == null || c == callback;
+    });
+  }
+
+  static void forgetCallback(Object callback) {
+    synchronized (REGISTRY_LOCK) {
+      forgetCallbackLocked(callback);
+    }
+  }
+
+  /** Delivers airplane-mode entry or recovery to listeners and callbacks registered before the transition. */
+  static void publishPhoneState() {
+    List<ListenerEntry> listeners;
+    List<CallbackEntry> callbacks;
+    synchronized (REGISTRY_LOCK) {
+      LISTENERS.removeIf(e -> e.listener().get() == null);
+      CALLBACKS.removeIf(e -> e.callback().get() == null);
+      listeners = new ArrayList<>(LISTENERS);
+      callbacks = new ArrayList<>(CALLBACKS);
+    }
+    PhoneProfile p = PhoneProfile.current();
+    boolean read = PermissionGuards.granted(Manifest.permission.READ_PHONE_STATE);
+    boolean cell = read && PermissionGuards.granted(Manifest.permission.ACCESS_FINE_LOCATION);
+    ServiceState state = read ? PhoneTelephony.serviceState(p) : null;
+    List<CellInfo> cells = cell ? PhoneTelephony.cells(p) : Collections.emptyList();
+    SignalStrength strength = PhoneTelephony.signal(p);
+    for (ListenerEntry entry : listeners) {
+      PhoneStateListener listener = entry.listener().get();
+      if (listener == null) continue;
+      int events = entry.events();
+      if (state != null && (events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) {
+        listener.onServiceStateChanged(state);
+      }
+      if (cell && (events & PhoneStateListener.LISTEN_CELL_INFO) != 0) {
+        listener.onCellInfoChanged(cells);
+      }
+      if (read && (events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) {
+        listener.onCellLocationChanged(null);
+      }
+      if (strength != null && (events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
+        listener.onSignalStrengthsChanged(strength);
+      }
+    }
+    for (CallbackEntry entry : callbacks) {
+      Object callback = entry.callback().get();
+      if (callback == null) continue;
+      if (state != null && callback instanceof TelephonyCallback.ServiceStateListener c) {
+        c.onServiceStateChanged(state);
+      }
+      if (cell && callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(cells);
+      if (read && callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
+      if (strength != null && callback instanceof TelephonyCallback.SignalStrengthsListener c) {
+        c.onSignalStrengthsChanged(strength);
+      }
+    }
   }
 
   @Implements(TelephonyManager.class)
@@ -120,6 +216,14 @@ public final class ShadowSimTelephony {
         PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
         listener.onServiceStateChanged(PhoneTelephony.serviceState(p));
       }
+      rememberListener(listener, events);
+    }
+
+    @Implementation
+    @Override
+    protected void listen(PhoneStateListener listener, int events) {
+      forgetListener(listener);
+      super.listen(listener, events);
     }
 
     @Implementation
@@ -150,6 +254,14 @@ public final class ShadowSimTelephony {
         PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
         c.onServiceStateChanged(PhoneTelephony.serviceState(p));
       }
+      rememberCallback(callback);
+    }
+
+    @Implementation
+    @Override
+    public void unregisterTelephonyCallback(Object callback) {
+      forgetCallback(callback);
+      super.unregisterTelephonyCallback(callback);
     }
 
     @Implementation

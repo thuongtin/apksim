@@ -10,6 +10,7 @@ import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
 import android.telephony.PhoneStateListener
 import android.telephony.ServiceState
+import android.telephony.SignalStrength
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -53,6 +54,15 @@ class PhoneIdentityTest {
   private fun shell(command: String): String {
     val pfd = ui.executeShellCommand(command)
     return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString().trim() }
+  }
+
+  private fun waitFor(what: String, done: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5_000
+    while (!done()) {
+      assertTrue("timed out waiting for $what", System.currentTimeMillis() < deadline)
+      instrumentation.waitForIdleSync()
+      Thread.sleep(20)
+    }
   }
 
   private fun luhnValid(digits: String): Boolean {
@@ -437,32 +447,75 @@ class PhoneIdentityTest {
       assertTrue(onlineNetwork == TelephonyManager.NETWORK_TYPE_LTE || onlineNetwork == TelephonyManager.NETWORK_TYPE_NR)
       assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(tm.serviceState).state)
       assertEquals(1, tm.allCellInfo!!.size)
-      shell("apksim network offline")
-      try {
-        val state = requireNotNull(tm.serviceState)
-        fun stateCall(name: String): Any? = ServiceState::class.java.getMethod(name).invoke(state)
-        assertEquals(ServiceState.STATE_POWER_OFF, state.state)
-        assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getVoiceRegState"))
-        assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getDataRegState"))
-        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, stateCall("getDataNetworkType"))
-        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, stateCall("getVoiceNetworkType"))
-        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
-        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)
-        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.voiceNetworkType)
-        assertTrue("airplane mode has no cell", tm.allCellInfo!!.isEmpty())
-        assertTrue("airplane mode has no signal", requireNotNull(tm.signalStrength).cellSignalStrengths.isEmpty())
-        var updatedCells: MutableList<CellInfo>? = null
-        tm.requestCellInfoUpdate(Executor { it.run() }, object : TelephonyManager.CellInfoCallback() {
-          override fun onCellInfo(cellInfo: MutableList<CellInfo>) { updatedCells = cellInfo }
-        })
-        assertTrue("airplane mode returns no updated cells", requireNotNull(updatedCells).isEmpty())
-        assertEquals(TelephonyManager.SIM_STATE_READY, tm.simState)
-      } finally {
-        shell("apksim network online")
+      var listenerService: ServiceState? = null
+      var listenerCells: MutableList<CellInfo>? = null
+      var listenerSignal: SignalStrength? = null
+      val listener = object : PhoneStateListener(context.mainExecutor) {
+        override fun onServiceStateChanged(serviceState: ServiceState?) { listenerService = serviceState }
+        override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) { listenerCells = cellInfo }
+        override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) { listenerSignal = signalStrength }
       }
-      assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(tm.serviceState).state)
-      assertEquals(onlineNetwork, tm.networkType)
-      assertEquals(1, tm.allCellInfo!!.size)
+      var callbackService: ServiceState? = null
+      var callbackCells: MutableList<CellInfo>? = null
+      var callbackSignal: SignalStrength? = null
+      val callback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener,
+          TelephonyCallback.CellInfoListener, TelephonyCallback.SignalStrengthsListener {
+        override fun onServiceStateChanged(serviceState: ServiceState) { callbackService = serviceState }
+        override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) { callbackCells = cellInfo }
+        override fun onSignalStrengthsChanged(signalStrength: SignalStrength) { callbackSignal = signalStrength }
+      }
+      tm.listen(listener, PhoneStateListener.LISTEN_SERVICE_STATE or PhoneStateListener.LISTEN_CELL_INFO or
+          PhoneStateListener.LISTEN_SIGNAL_STRENGTHS)
+      tm.registerTelephonyCallback(context.mainExecutor, callback)
+      try {
+        assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(listenerService).state)
+        assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(callbackService).state)
+        assertEquals(1, requireNotNull(listenerCells).size)
+        assertEquals(1, requireNotNull(callbackCells).size)
+        assertEquals(1, requireNotNull(listenerSignal).cellSignalStrengths.size)
+        assertEquals(1, requireNotNull(callbackSignal).cellSignalStrengths.size)
+        shell("apksim network offline")
+        try {
+          val state = requireNotNull(tm.serviceState)
+          fun stateCall(name: String): Any? = ServiceState::class.java.getMethod(name).invoke(state)
+          assertEquals(ServiceState.STATE_POWER_OFF, state.state)
+          assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getVoiceRegState"))
+          assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getDataRegState"))
+          assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, stateCall("getDataNetworkType"))
+          assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, stateCall("getVoiceNetworkType"))
+          assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
+          assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)
+          assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.voiceNetworkType)
+          assertTrue("airplane mode has no cell", tm.allCellInfo!!.isEmpty())
+          assertTrue("airplane mode has no signal", requireNotNull(tm.signalStrength).cellSignalStrengths.isEmpty())
+          waitFor("listener POWER_OFF") { listenerService?.state == ServiceState.STATE_POWER_OFF }
+          waitFor("callback POWER_OFF") { callbackService?.state == ServiceState.STATE_POWER_OFF }
+          assertTrue("listener sees no cell", requireNotNull(listenerCells).isEmpty())
+          assertTrue("callback sees no cell", requireNotNull(callbackCells).isEmpty())
+          assertTrue("listener sees no signal", requireNotNull(listenerSignal).cellSignalStrengths.isEmpty())
+          assertTrue("callback sees no signal", requireNotNull(callbackSignal).cellSignalStrengths.isEmpty())
+          var updatedCells: MutableList<CellInfo>? = null
+          tm.requestCellInfoUpdate(Executor { it.run() }, object : TelephonyManager.CellInfoCallback() {
+            override fun onCellInfo(cellInfo: MutableList<CellInfo>) { updatedCells = cellInfo }
+          })
+          assertTrue("airplane mode returns no updated cells", requireNotNull(updatedCells).isEmpty())
+          assertEquals(TelephonyManager.SIM_STATE_READY, tm.simState)
+        } finally {
+          shell("apksim network online")
+        }
+        waitFor("listener back IN_SERVICE") { listenerService?.state == ServiceState.STATE_IN_SERVICE }
+        waitFor("callback back IN_SERVICE") { callbackService?.state == ServiceState.STATE_IN_SERVICE }
+        assertEquals(1, requireNotNull(listenerCells).size)
+        assertEquals(1, requireNotNull(callbackCells).size)
+        assertEquals(1, requireNotNull(listenerSignal).cellSignalStrengths.size)
+        assertEquals(1, requireNotNull(callbackSignal).cellSignalStrengths.size)
+        assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(tm.serviceState).state)
+        assertEquals(onlineNetwork, tm.networkType)
+        assertEquals(1, tm.allCellInfo!!.size)
+      } finally {
+        tm.listen(listener, PhoneStateListener.LISTEN_NONE)
+        tm.unregisterTelephonyCallback(callback)
+      }
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)

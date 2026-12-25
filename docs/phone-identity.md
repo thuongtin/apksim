@@ -70,7 +70,9 @@ profile:
   usable subscription id or the profile's default subscription id. `listen()` and `registerTelephonyCallback()` receive
   the profile's service state, one-cell cell list and signal strength on registration; `requestCellInfoUpdate()`
   delivers the same one-cell list. Cell info callbacks and `requestCellInfoUpdate()` also need
-  `ACCESS_FINE_LOCATION`, per Android's cell callback contract.
+  `ACCESS_FINE_LOCATION`, per Android's cell callback contract. Listeners and callbacks registered before a
+  `network offline`/`network online` transition also receive the changed service state, empty or restored cell list
+  and signal.
 - `getAllCellInfo()` returns one registered serving cell for the profile's network type (LTE or NR), with the profile's
   MCC/MNC and operator name and a signal strength; it needs `READ_PHONE_STATE` and `ACCESS_FINE_LOCATION`.
   `getSignalStrength()` carries the same cell signal strength, dBm and level.

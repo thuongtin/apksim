@@ -48,8 +48,15 @@ final class NetConnectivity {
     if (!listening) {
       listening = true;
       dev.apksim.net.Net.onOfflineChange(offline -> {
-        if (Looper.getMainLooper().isCurrentThread()) publish();
-        else new Handler(Looper.getMainLooper()).post(NetConnectivity::publish);
+        if (Looper.getMainLooper().isCurrentThread()) {
+          publish();
+          ShadowSimTelephony.publishPhoneState();
+        } else {
+          new Handler(Looper.getMainLooper()).post(() -> {
+            publish();
+            ShadowSimTelephony.publishPhoneState();
+          });
+        }
       });
       // `network 3g`, `bandwidth KBPS`: the networks' bandwidth estimates follow (onCapabilitiesChanged).
       dev.apksim.net.Net.onRateChange(() -> {
