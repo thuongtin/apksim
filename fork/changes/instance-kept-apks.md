@@ -9,6 +9,8 @@
     `.apks/.lock` that `create` holds from before it looks for a copy until its `instance.json` is saved. While an
     `instance.json` cannot be read nothing is deleted.
   - A copying that fails or is cut short leaves no instance, and no copy that something could use.
+  - A folder with an APK that is a link to nothing is not copied, as the copy would lack a split.
+  - An instance whose app still runs keeps its copy: `set --apk` refuses it (`open`), also when only the app is left.
   - An instance from before gets its copy at `start`, or from the manager in the background. When that fails it opens from
     the original as before. When the original is gone it is refused with the code `no-apk`, and its data stays.
   - `set ID --apk APK` gives a closed instance another build of its app, or its lost file again. Another package is refused

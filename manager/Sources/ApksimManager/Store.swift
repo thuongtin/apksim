@@ -92,7 +92,9 @@ final class Store {
     @ObservationIgnored private var copies: [String: String] { didSet { if copies != oldValue { save(copies, "copies") } } }
     /// The last change of each instance's APK, which nothing else that needs the instance closed may run beside.
     @ObservationIgnored private var apkWork: [String: Task<Void, Never>] = [:]
-    /// A copy is being made for an instance from before apksim kept any. Each is tried once.
+    /// Android emulators that a backup or a restore is waiting for or copying now.
+    @ObservationIgnored private var copying: Set<String> = []
+    /// A copy is being made for an instance from before apksim kept any. Each is tried once, and again after it was in use.
     @ObservationIgnored private var isKeeping = false
     @ObservationIgnored private var keptOnce: Set<String> = []
     @ObservationIgnored private(set) lazy var adder = Adder(self)
@@ -181,6 +183,7 @@ final class Store {
             truth[row.id] = new
             let isOther = old.map { ($0.apk, $0.kept) != (new.apk, new.kept) } ?? false
             if new.state.isOpen || isOther && refusals[row.id]?.fault.needsAPK == true { refusals[row.id] = nil }
+            if let old, !old.canDelete { keptOnce.remove(row.id) }
             if let old, old.kept == false, new.kept == true { know(new.apk, copyOf: old.apk) }
             if !new.state.isOpen {
                 memory[row.id] = nil
@@ -715,7 +718,7 @@ final class Store {
     /// still there. One whose file is gone already says so.
     private func keepAPKs() {
         guard let backend, !isKeeping, let i = library.instances.first(where: {
-            $0.kept == false && $0.canChangeAPK && $0.state != .queued && !keptOnce.contains($0.id)
+            $0.kept == false && $0.canChangeAPK && $0.state != .queued && !keptOnce.contains($0.id) && !copying.contains($0.id)
         }) else { return }
         isKeeping = true
         keptOnce.insert(i.id)
@@ -774,9 +777,11 @@ final class Store {
         guard let backend, !ids.isEmpty else { return }
         let all = library.instances
         let notice = notices.say("\(now) \(ids.count) máy ảo Android", .busy)
+        copying.formUnion(ids)
         Task {
             await apksReady(ids)
             let refused = await whyRefused(ids) { try await run(backend, ids) }
+            copying.subtract(ids)
             await reload(ids)
             notices.close(notice)
             if refused.count < ids.count { say("\(done) \(ids.count - refused.count) máy ảo Android") }

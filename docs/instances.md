@@ -171,7 +171,8 @@ app that Google Play in the emulator updates (the instance goes on with its own 
 ## The APK
 `create` copies the APK into the state folder, and the instance runs from that copy: the file it was made from can be moved
 or deleted. On APFS the copy is a clone, which takes no space until the original changes; from another disk it is an
-ordinary copy. A set of splits is copied as it is, neither merged nor signed again; of a folder, the APKs in it are.
+ordinary copy. A set of splits is copied as it is, neither merged nor signed again; of a folder, the APKs in it are, and
+none if one of them is a link to a file that is not there.
 Instances with the same APK share one copy, whatever the file was called or wherever it was, and the copy goes with the
 last instance that uses it.
 

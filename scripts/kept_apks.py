@@ -70,10 +70,12 @@ def lock(top):
 
 
 def files(path):
-    """The files that make up an APK: itself, or the APKs of a folder of splits, as Splits.java takes them."""
+    """The files that make up an APK: itself, or the APKs of a folder of splits, as Splits.java takes them. OSError when one
+    is a link to something that is not there now, on a disk that is not mounted say: a copy without it would not be whole."""
     if not os.path.isdir(path):
         return [Path(path)]
-    return [Path(path) / n for n in sorted(os.listdir(path)) if n.lower().endswith(".apk") and os.path.isfile(os.path.join(path, n))]
+    apks = [Path(path) / n for n in sorted(os.listdir(path)) if n.lower().endswith(".apk")]
+    return [f for f in apks if stat.S_ISREG(f.stat().st_mode)]
 
 
 def clone(source, to):

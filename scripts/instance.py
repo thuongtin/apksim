@@ -744,6 +744,8 @@ def replace_apk(iid, apk, changes):
     try:
         m = load(iid)
         labels({**m, **changes})
+        if "kind" not in m and slot_holder(slot_folder(m)):  # the app outlived its launcher, and still reads the copy
+            raise Refused(f"{iid} is open: stop it first", "open")
         package = inspect(apk, package_only)["package"]
         if package != m["app"]["package"]:
             raise Refused(f"{iid}: that APK is another app: {package}, not {m['app']['package']}", "other-app")
@@ -892,6 +894,16 @@ def unusable(iid, do, *given):
 def start_emulator(d, m, window):
     """It has a window or none: the modes that keep one out of sight open it without."""
     iid = m["id"]
+    if not kept_apks.is_kept(root(), m["app"]["apk"]):  # before the lock on all of them: copying can take long
+        lock = run_lock(d)
+        if lock is None:
+            raise Refused(f"{iid} is already open")
+        try:
+            m = load(iid)
+            usable_apk(iid, m["app"])
+            bring_apk(d, m)
+        finally:
+            os.close(lock)
     every = os.open(root(), os.O_RDONLY)
     try:
         fcntl.flock(every, fcntl.LOCK_EX)
@@ -903,7 +915,6 @@ def start_emulator(d, m, window):
             if m["proxy"] is not None:
                 raise Refused(f"{iid}: not opened: {NO_PROXY}")
             usable_apk(iid, m["app"])
-            m = bring_apk(d, m)
             others = [root() / o for o in ids() if o != iid and (root() / o / "avd").is_dir()]
             unusable(iid, android_emulator.start, d, m, lock, others, run_locked,
                      window in ("front", "nofocus", "background"))

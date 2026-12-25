@@ -266,6 +266,37 @@ import Testing
         }
     }
 
+    /// A backup that waits for one instance's copy is not refused because the next one's is being made.
+    @Test func noCopyIsMadeOfWhatIsBackedUp() async throws {
+        let backend = try early([ids[0], ids[1]])
+        (backend.isAPKHeld, backend.isBackupHeld) = (true, true)
+        let store = store(backend)
+        try await wait { !backend.log.isEmpty }
+        store.backUp([ids[0], ids[1]])
+        backend.isAPKHeld = false
+        try await wait { backend.log.contains("backup \(ids[1])") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.log == ["apk \(ids[0]) /a.apk", "backup \(ids[0])", "backup \(ids[1])"])
+        backend.isBackupHeld = false
+        try await wait { store.byID[ids[1]]?.kept == true }
+        #expect(store.failures.isEmpty)
+    }
+
+    @Test func oneThatWasOpenGetsItsCopyWhenItCloses() async throws {
+        let backend = try early([ids[0]])
+        backend.refusals[ids[0]] = "\(ids[0]) is open: stop it first"
+        backend.codes[ids[0]] = "open"
+        let store = store(backend)
+        try await wait { backend.log.count == 1 }
+        var row = backend.rows[ids[0]]!
+        row.state = "running"
+        backend.hear(.event(.changed(row)))
+        backend.refusals = [:]
+        backend.hear(.event(.changed(backend.rows[ids[0]]!)))
+        try await wait { store.byID[ids[0]]?.kept == true }
+        #expect(backend.log.count == 2)
+    }
+
     @Test func anInstanceThatLostItsAPKGetsItAgain() async throws {
         let backend = try Refusing([ids[0]])
         backend.rows[ids[0]]!.details!.kept = true

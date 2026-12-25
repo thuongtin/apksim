@@ -383,12 +383,6 @@ def stand_in(tmp):
     (data / f).mkdir(parents=True, exist_ok=True)
     (data / f"{f}.device").mkdir(exist_ok=True)
 
-    def holding(lock):
-        p = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f,fcntl.LOCK_EX);"
-                              "print(1,flush=True); time.sleep(60)", str(lock)], stdout=subprocess.PIPE)
-        p.stdout.readline()
-        return p
-
     held = holding(data / f"{f}.device" / ".lock")
     check("a slot held by the lock beside it alone is not deleted", t.run("delete", f, "--yes").returncode == 1 and (data / f).exists())
     held.kill()
@@ -603,6 +597,12 @@ def kept_copies(t, tmp, env):
     delete(d)
 
     # Another version, and a file that is gone.
+    slot = home.parent / "cache/data/p.app" / a
+    app = holding(slot / ".lock")
+    r = answer("set", a, "--apk", str(tmp / "two.apk"))
+    check("nor of one whose app has outlived its launcher", r["code"] == "open" and Path(apk(a)).name == "one.apk", r)
+    app.kill()
+    app.wait()
     (home.parent / "cache/data/p.app" / a / "saved").write_text("its data")
     old = apk(a)
     r = answer("set", a, "--name", "newer", "--apk", str(tmp / "two.apk"))
@@ -671,6 +671,19 @@ def kept_copies(t, tmp, env):
     check("a folder's APKs are copied, not the links to them", os.listdir(kept) == ["base.apk"] and not (kept / "base.apk").is_symlink()
           and t.run("start", h).returncode == 0 and until(lambda: t.state(h) == "running"))
     t.run("stop", h)
+
+    # A split on a disk that is not there now: the set without it is not taken for the whole of it.
+    parts.mkdir()
+    shutil.copy(tmp / "two.apk", parts / "base.apk")
+    (parts / "split.apk").symlink_to(tmp / "no disk" / "split.apk")
+    had = copies()
+    r = t.run("create", str(parts))
+    check("a folder with an APK that is not there is not copied without it", r.returncode == 1 and "cannot keep a copy" in r.stderr and copies() == had, r.stderr)
+    as_before(home, h, str(parts))
+    r = t.run("start", h)
+    check("and an instance from before opens from the folder itself", r.returncode == 0 and until(lambda: t.state(h) == "running")
+          and launched() == str(parts) and t.row(h)["kept"] is False, r.stderr)
+    t.run("stop", h)
     delete(a, f, g, h)
     check("nothing is left of them", copies() == [], copies())
 
@@ -731,6 +744,14 @@ def racing_last(t, env, apk, copies):
     check("also when the one deleted was the last that used it", not lost, lost)
     t.run("delete", *[r["id"] for r in t.rows()], "--yes")
     check("and in the end no copy is left", copies() == [], copies())
+
+
+def holding(lock):
+    """A process that has this lock, as an app has its data slot's."""
+    p = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f=open(sys.argv[1],'w'); fcntl.lockf(f,fcntl.LOCK_EX);"
+                          "print(1,flush=True); time.sleep(60)", str(lock)], stdout=subprocess.PIPE)
+    p.stdout.readline()
+    return p
 
 
 def plain_copy(tmp, t, home, iid):

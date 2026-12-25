@@ -4,9 +4,9 @@ name: manager
 on:
   push:
     branches: [main]
-    paths: ['manager/**', 'scripts/instance.py', 'scripts/android_emulator.py', 'scripts/apk_info.py', '.github/workflows/manager.yml']
+    paths: ['manager/**', 'scripts/instance.py', 'scripts/android_emulator.py', 'scripts/apk_info.py', 'scripts/kept_apks.py', '.github/workflows/manager.yml']
   pull_request:
-    paths: ['manager/**', 'scripts/instance.py', 'scripts/android_emulator.py', 'scripts/apk_info.py', '.github/workflows/manager.yml']
+    paths: ['manager/**', 'scripts/instance.py', 'scripts/android_emulator.py', 'scripts/apk_info.py', 'scripts/kept_apks.py', '.github/workflows/manager.yml']
 
 concurrency:
   group: manager-${{ github.event_name }}-${{ github.ref }}

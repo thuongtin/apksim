@@ -25,6 +25,8 @@ final class NoSettings: UserDefaults {
     var isHeld = false
     /// The same for `setAPK`.
     var isAPKHeld = false
+    /// The same for `backup`.
+    var isBackupHeld = false
     /// The reason that goes with a refusal that has a name.
     var codes: [String: String] = [:]
     /// What it was told to do with APKs and instances, in order.
@@ -92,7 +94,11 @@ final class NoSettings: UserDefaults {
         for outcome in outcomes where outcome.ok { rows[outcome.id] = nil }
         return outcomes
     }
-    func backup(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
+    func backup(_ ids: [String]) async throws -> [Outcome] {
+        log += ids.map { "backup \($0)" }
+        while isBackupHeld { try await Task.sleep(for: .milliseconds(5)) }
+        return try answer(ids)
+    }
     func restore(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
     func showWindow(port: Int) async throws {}
     func devices(_ arguments: [String]) async throws -> CommandOutput { throw DeviceSearchError.unsupported }
