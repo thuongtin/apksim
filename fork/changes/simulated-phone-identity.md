@@ -14,7 +14,7 @@
     - `apksim`: `--phone`, `--no-sim` option parsing and standby allowed properties
     - `runtime/src/main/java/dev/apksim/ShadowSimTelephony.java`: simulated TelephonyManager and SubscriptionManager answers, overloads and per-getter permissions
     - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`, `SystemBroadcasts.java`, `Main.java`, `SimRunner.java`, `AppDataSlot.java`, `ShadowKnownGaps.java`: phone properties, sticky SIM state, launch validation, setup, slot seed and SMS default subscription
-    - `scripts/instance.py`, `scripts/instance-check.py`, `scripts/launch-options.tsv`, `docker/scripts.list`: instance phone field, create/set/start options, validation, tests and image shipping
+    - `scripts/instance.py`, `scripts/instance-check.py`, `scripts/launch-options.tsv`, `docker/scripts.list`, `scripts/package-release.sh`: instance phone field, create/set/start options, validation, tests, image and Mac release shipping
     - `scripts/subsystem-audit.py`, `scripts/subsystem-audit-check.py`, `scripts/known-gaps-check.py`: telephony-sms is partial (identity only), and PhoneProbeActivity counts as test-app telephony use
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NoSimTelephonyTest.kt`, `testapks/composeapp/app/src/main/AndroidManifest.xml`, `testapks/composeapp/device-probe-known.tsv`: dual-mode no-SIM/SIM test, PhoneProbeActivity declaration and updated device-probe differences
     - `docs/conformance.md`: device probe notes and telephony row updated for the simulated profile
