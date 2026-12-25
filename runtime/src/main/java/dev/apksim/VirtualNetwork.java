@@ -57,7 +57,7 @@ public final class VirtualNetwork {
     }
   }
 
-  private static volatile Table table;
+  static volatile Table table;  // DeviceNetCheck puts its own here
   private static final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
   /** Before each Application: the slot may be another one's, as in a warm launch, whose JVM booted without one. */
@@ -78,7 +78,7 @@ public final class VirtualNetwork {
   /** Reads the host's interfaces again: at the install of the networks, and when a socket has an address not seen before. */
   static synchronized Table refresh() {
     try {
-      Table t = read();
+      Table t = read(!HostOs.MAC, BeamSandbox.ON ? null : hostDns());
       table = t;
       changed();
       return t;
@@ -144,7 +144,8 @@ public final class VirtualNetwork {
     return new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, own[0], own[1], own[2], own[3]};
   }
 
-  private static Table read() throws SocketException, UnknownHostException, ReflectiveOperationException {
+  /** `asIs`: the host's interfaces themselves, as on Linux ({@link #asIs(Kind, NetworkInterface, InetAddress)}). */
+  static Table read(boolean asIs, InetAddress hostDns) throws SocketException, UnknownHostException, ReflectiveOperationException {
     List<NetworkInterface> host = Collections.list(NetworkInterface.getNetworkInterfaces());
     NetworkInterface loopback = null, direct = null;
     List<NetworkInterface> tunnels = new ArrayList<>();
@@ -174,20 +175,19 @@ public final class VirtualNetwork {
       System.arraycopy(v6, 8, ula, 1, 5);
       System.arraycopy(v6, 13, ula, 8, 8);
     }
-    boolean asIs = !HostOs.MAC;
-    links.add(asIs && direct != null ? asIs(Kind.WIFI, direct)
+    links.add(asIs && direct != null ? asIs(Kind.WIFI, direct, hostDns)
         : link(Kind.WIFI, "wlan0", direct, index(direct, 0), address, 24, ll, ula, router, router));
 
     // A carrier gives its phone two addresses of a /30: its own and the router's.
     int cell = 10 << 24 | (carrier[0] & 255) << 16 | (carrier[1] & 255) << 8 | carrier[2] & 252;
     Inet4Address carriers = ipv4(cell | 1);
-    links.add(asIs && direct != null ? asIs(Kind.CELLULAR, direct)
+    links.add(asIs && direct != null ? asIs(Kind.CELLULAR, direct, hostDns)
         : link(Kind.CELLULAR, "rmnet_data0", direct, index(direct, 1), ipv4(cell | 2), 30, null, null, carriers, carriers));
 
     for (int i = 0; i < tunnels.size(); i++) {
       byte[] vpn = digest("vpn" + i);
       Inet4Address own = ipv4(10 << 24 | (vpn[0] & 255) << 16 | (vpn[1] & 255) << 8 | 2 + (vpn[2] & 127));
-      links.add(asIs ? asIs(Kind.TUNNEL, tunnels.get(i))
+      links.add(asIs ? asIs(Kind.TUNNEL, tunnels.get(i), hostDns)
           : link(Kind.TUNNEL, "tun" + i, tunnels.get(i), index(tunnels.get(i), 0), own, 32, null, null, null, null));
     }
 
@@ -198,7 +198,7 @@ public final class VirtualNetwork {
       for (Link l : links) if (l.kind() == Kind.TUNNEL && ni.equals(l.host())) shown = l;
       for (InetAddress a : Collections.list(ni.getInetAddresses())) byHost.put(a, shown);  // null: the default network's
     }
-    return new Table(List.copyOf(links), Collections.unmodifiableMap(byHost), BeamSandbox.ON ? null : hostDns());
+    return new Table(List.copyOf(links), Collections.unmodifiableMap(byHost), hostDns);
   }
 
   /** Indexes are the host's, which scope ids and multicast options name; mobile data's is apart from Wi-Fi's. */
@@ -231,7 +231,7 @@ public final class VirtualNetwork {
    * On Linux the app's native code asks the kernel about interfaces itself (native/bionic_ifaces.c is the Mac's shim), and
    * libwebrtc drops an interface that ConnectivityManager does not name: the app is shown the container's own there.
    */
-  private static Link asIs(Kind kind, NetworkInterface ni) throws UnknownHostException, ReflectiveOperationException {
+  private static Link asIs(Kind kind, NetworkInterface ni, InetAddress hostDns) throws UnknownHostException, ReflectiveOperationException {
     Inet4Address v4 = null;
     int prefix = 0;
     byte[] linkLocal = null, global = null;
@@ -251,7 +251,7 @@ public final class VirtualNetwork {
       int own = bits(v4.getAddress()), first = (own & -1 << 32 - prefix) + 1;
       router = ipv4(first == own ? first + 1 : first);
     }
-    InetAddress dns = router == null || BeamSandbox.ON ? router : hostDns();
+    InetAddress dns = router == null || BeamSandbox.ON ? router : hostDns;
     return link(kind, ni.getName(), ni, ni.getIndex(), v4, prefix, linkLocal, global, router, dns);
   }
 

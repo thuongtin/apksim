@@ -35,6 +35,7 @@ CHECKS = [
     ("page proxy check", ["scripts/check-page-proxy.sh"]),
     ("tab relay check", ["scripts/check-tab-relay.sh"]),
     ("network fetch check", ["scripts/check-net-fetch.sh"]),
+    ("device network check", ["scripts/check-device-net.sh"]),
     ("Translator check", ["scripts/check-translator.sh"]),
     ("Stub census check", ["scripts/stub-census.sh"]),
     ("Mapped resource tables check", ["scripts/check-mapped-resources.sh", DEBUG_APK]),

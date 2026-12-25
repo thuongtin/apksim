@@ -17,11 +17,14 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.DatagramChannel
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
+import javax.net.SocketFactory
+import kotlin.concurrent.thread
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -176,6 +179,66 @@ class DeviceNetTest {
         assertEquals(b.localSocketAddress, got.socketAddress)
       }
     }
+  }
+
+  /** Every other call that makes a connected socket, with the address and with its digits as the host. */
+  @Test fun aConnectedSocketReachesTheAppsAddress() {
+    val own = own()
+    val digits = own.hostAddress!!
+    val platform = SocketFactory.getDefault()
+    ServerSocket().use { server ->
+      server.bind(InetSocketAddress(own, 0))
+      val port = server.localPort
+      val ways = mapOf<String, () -> Socket>(
+        "Socket(host)" to { Socket(digits, port) },
+        "Socket(address, own)" to { Socket(own, port, own, 0) },
+        "Socket(host, own)" to { Socket(digits, port, own, 0) },
+        "factory(address)" to { platform.createSocket(own, port) },
+        "factory(host)" to { platform.createSocket(digits, port) },
+        "factory(address, own)" to { platform.createSocket(own, port, own, 0) },
+        "factory(host, own)" to { platform.createSocket(digits, port, own, 0) },
+      )
+      server.soTimeout = 5000
+      for ((way, connect) in ways) connect().use { client ->
+        server.accept().use { accepted ->
+          assertEquals(way, listOf(own, own, own), listOf(client.inetAddress, client.localAddress, accepted.inetAddress))
+        }
+      }
+    }
+  }
+
+  @Test fun aUrlReachesTheAppsAddress() {
+    val own = own()
+    ServerSocket().use { server ->
+      server.bind(InetSocketAddress(own, 0))
+      server.soTimeout = 5000
+      thread {
+        server.accept().use {
+          it.getInputStream().read(ByteArray(4096))
+          it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
+        }
+      }
+      val connection = URL("http://${own.hostAddress}:${server.localPort}/").openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }
+      assertEquals("ok", connection.getInputStream().use { it.readBytes().decodeToString() })
+    }
+  }
+
+  /** A factory of the app's own is handed the address the app gave: the computer's would tell it. */
+  @Test fun theAppsFactoryIsGivenTheAppsAddress() {
+    val own = own()
+    val given = mutableListOf<Any?>()
+    val factory: SocketFactory = object : SocketFactory() {
+      private fun made(vararg what: Any?) = Socket().also { given.addAll(what) }
+      override fun createSocket(host: String?, port: Int) = made(host)
+      override fun createSocket(host: String?, port: Int, local: InetAddress?, localPort: Int) = made(host, local)
+      override fun createSocket(address: InetAddress?, port: Int) = made(address)
+      override fun createSocket(address: InetAddress?, port: Int, local: InetAddress?, localPort: Int) = made(address, local)
+    }
+    factory.createSocket(own, 1).close()
+    factory.createSocket(own.hostAddress, 1).close()
+    factory.createSocket(own, 1, own, 0).close()
+    factory.createSocket(own.hostAddress, 1, own, 0).close()
+    assertEquals(listOf(own, own.hostAddress, own, own, own.hostAddress, own), given)
   }
 
   @Test fun channelsAreAtTheAppsAddress() {

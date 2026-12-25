@@ -180,10 +180,26 @@ static Addr behind(const Row *r, const Addr *shown) {
   return found;
 }
 
+// A question to the virtual name server goes to the Mac's, which may be a resolver on loopback.
+static void ask(const Net *n, struct sockaddr_storage *m, const Addr *a) {
+  if (port(m) != 53 || none(&n->name_server)) return;
+  if (same(a, &n->name_server)) atomic_store(&real_dns, 1);
+  for (int i = 0; i < n->rows; i++) {
+    if (!none(&n->row[i].dns) && same(a, &n->row[i].dns)) {
+      put(m, &n->name_server);
+      return;
+    }
+  }
+}
+
 void ifaces_to_host(struct sockaddr_storage *m) {
   Addr a;
-  if (!get((struct sockaddr *)m, &a) || everywhere(&a)) return;
+  if (!get((struct sockaddr *)m, &a)) return;
   const Net *n = net();
+  if (everywhere(&a)) {
+    ask(n, m, &a);
+    return;
+  }
   if (m->ss_family == AF_INET6) {
     struct sockaddr_in6 *six = (struct sockaddr_in6 *)m;
     for (int i = 0; i < n->rows; i++) {
@@ -199,14 +215,7 @@ void ifaces_to_host(struct sockaddr_storage *m) {
     put(m, &a);
     return;
   }
-  if (port(m) != 53 || none(&n->name_server)) return;
-  if (same(&a, &n->name_server)) atomic_store(&real_dns, 1);
-  for (int i = 0; i < n->rows; i++) {
-    if (!none(&n->row[i].dns) && same(&a, &n->row[i].dns)) {
-      put(m, &n->name_server);
-      return;
-    }
-  }
+  ask(n, m, &a);
 }
 
 static void show(const Net *n, const HostAddr *h, struct sockaddr_storage *m, const Addr *a) {
@@ -231,12 +240,13 @@ void ifaces_local(struct sockaddr_storage *m) {
 
 void ifaces_peer(struct sockaddr_storage *m) {
   Addr a;
-  if (!get((struct sockaddr *)m, &a) || everywhere(&a)) return;
+  if (!get((struct sockaddr *)m, &a)) return;
   const Net *n = net();
-  if (port(m) == 53 && !atomic_load(&real_dns) && same(&a, &n->name_server) && !none(&primary(n)->dns)) {
+  if (port(m) == 53 && !none(&n->name_server) && !atomic_load(&real_dns) && same(&a, &n->name_server) && !none(&primary(n)->dns)) {
     put(m, &primary(n)->dns);
     return;
   }
+  if (everywhere(&a)) return;
   const HostAddr *h = host_of(n, &a);
   if (h) show(n, h, m, &a);
 }

@@ -1,7 +1,10 @@
 package dev.apksim.dex;
 
+import static org.objectweb.asm.Opcodes.DUP2_X2;
+import static org.objectweb.asm.Opcodes.DUP_X1;
 import static org.objectweb.asm.Opcodes.INVOKESTATIC;
 import static org.objectweb.asm.Opcodes.INVOKEVIRTUAL;
+import static org.objectweb.asm.Opcodes.POP2;
 import static org.objectweb.asm.Opcodes.SWAP;
 
 import java.util.Map;
@@ -18,6 +21,7 @@ final class DeviceNetCalls {
   private DeviceNetCalls() {}
 
   private static final String DEVICE_NET = "dev/apksim/DeviceNet";
+  private static final String HOST = "Ljava/lang/String;", ADDRESS = "Ljava/net/InetAddress;";
 
   /** The same methods in a subclass of the JDK's: looked up under the class that declares them. */
   private static final Map<String, String> DECLARED_BY = Map.of(
@@ -48,19 +52,23 @@ final class DeviceNetCalls {
       "java/net/DatagramSocket.connect(Ljava/net/InetAddress;I)V",
       "java/net/DatagramSocket.getInetAddress()Ljava/net/InetAddress;",
       "java/net/DatagramPacket.getAddress()Ljava/net/InetAddress;",
-      "java/net/DatagramPacket.getSocketAddress()Ljava/net/SocketAddress;");
+      "java/net/DatagramPacket.getSocketAddress()Ljava/net/SocketAddress;",
+      "javax/net/SocketFactory.createSocket(Ljava/lang/String;ILjava/net/InetAddress;I)Ljava/net/Socket;",
+      "javax/net/SocketFactory.createSocket(Ljava/net/InetAddress;ILjava/net/InetAddress;I)Ljava/net/Socket;");
 
-  /** Calls whose last argument, or last but one before an int or an address, says an address or interface of the app's. */
+  /**
+   * Calls whose last argument, or last but one before an int or an address, says an address or interface of the app's. A
+   * socket's constructor of four says two: where to, and its own.
+   */
   private static final Set<String> ARGUMENT = Set.of(
       "java/net/Socket.bind(Ljava/net/SocketAddress;)V",
       "java/net/ServerSocket.bind(Ljava/net/SocketAddress;)V",
       "java/net/ServerSocket.bind(Ljava/net/SocketAddress;I)V",
       "java/net/ServerSocket.<init>(IILjava/net/InetAddress;)V",
+      "java/net/Socket.<init>(Ljava/lang/String;I)V",
       "java/net/Socket.<init>(Ljava/net/InetAddress;I)V",
       "java/net/Socket.<init>(Ljava/lang/String;ILjava/net/InetAddress;I)V",
       "java/net/Socket.<init>(Ljava/net/InetAddress;ILjava/net/InetAddress;I)V",
-      "javax/net/SocketFactory.createSocket(Ljava/lang/String;ILjava/net/InetAddress;I)Ljava/net/Socket;",
-      "javax/net/SocketFactory.createSocket(Ljava/net/InetAddress;ILjava/net/InetAddress;I)Ljava/net/Socket;",
       "java/net/DatagramSocket.<init>(ILjava/net/InetAddress;)V",
       "java/net/DatagramSocket.<init>(Ljava/net/SocketAddress;)V",
       "java/net/DatagramSocket.bind(Ljava/net/SocketAddress;)V",
@@ -127,6 +135,17 @@ final class DeviceNetCalls {
   /** Converts the argument on top of the stack, or the one below it when an int or a multicast source is on top. */
   private static void toHost(MethodVisitor mv, String descriptor) {
     String arguments = descriptor.substring(1, descriptor.indexOf(')'));
+    if (arguments.equals(HOST + "I") || arguments.equals(ADDRESS + "I")) {
+      withPort(mv, arguments);
+      return;
+    }
+    if (arguments.equals(HOST + "I" + ADDRESS + "I") || arguments.equals(ADDRESS + "I" + ADDRESS + "I")) {
+      swapPairs(mv);
+      withPort(mv, arguments.substring(0, arguments.length() - ADDRESS.length() - 1));
+      swapPairs(mv);
+      withPort(mv, ADDRESS + "I");
+      return;
+    }
     String last = arguments.endsWith("I") ? "I" : arguments.substring(arguments.lastIndexOf('L'));
     String before = arguments.substring(0, arguments.length() - last.length());
     boolean below = last.equals("I") || before.endsWith("Ljava/net/NetworkInterface;");
@@ -134,5 +153,17 @@ final class DeviceNetCalls {
     if (below) mv.visitInsn(SWAP);
     mv.visitMethodInsn(INVOKESTATIC, DEVICE_NET, "toHost", "(" + type + ")" + type, false);
     if (below) mv.visitInsn(SWAP);
+  }
+
+  /** Converts a host or address below its port, which may be a name server's: [a, port] to [toHost(a, port), port]. */
+  private static void withPort(MethodVisitor mv, String arguments) {
+    mv.visitInsn(DUP_X1);
+    mv.visitMethodInsn(INVOKESTATIC, DEVICE_NET, "toHost", "(" + arguments + ")" + arguments.substring(0, arguments.length() - 1), false);
+    mv.visitInsn(SWAP);
+  }
+
+  private static void swapPairs(MethodVisitor mv) {
+    mv.visitInsn(DUP2_X2);
+    mv.visitInsn(POP2);
   }
 }

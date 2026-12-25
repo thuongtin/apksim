@@ -12,12 +12,13 @@
   - Its addresses, router, name server, SSID and BSSID are made up from the data slot's seed, and stay for a slot. No interface name,
     address or name of the Mac's is in them. The BSSID is locally administered and does not start with `02:`.
   - Its sockets work with those addresses, in Java and native code: bound, connected and sent to, they use the Mac's
-    interface behind them, and are reported at the virtual address. A question to the virtual name server is answered by the Mac's.
+    interface behind them, and are reported at the virtual address. So do sockets of a platform `SocketFactory` and URLs; a factory of the app's own is handed the
+    virtual address. A question to the virtual name server is answered by the Mac's, a resolver on loopback too, and the answer comes from the virtual one.
     Real addresses of the LAN stay reachable: the made-up subnet is one the Mac is not on.
   - `getLocalHost()` is `localhost/127.0.0.1`, and a reverse lookup of an address of the Mac's or the app's gives no name.
   - MAC addresses are null, or `02:00:00:00:00:00` for a target below 30. SSID and BSSID need the location permission.
   - The interfaces go and come with `network offline`, `network wifi` and `network cellular`, for native code too.
-  - On Linux the app sees the container's interfaces, as its native code asks the kernel. The access point and `getLocalHost()` are made up there too.
+  - On Linux the app sees the container's interfaces, each once, as its native code asks the kernel. The access point and `getLocalHost()` are made up there too.
   - `WebSettings.getDefaultUserAgent()`, a new WebView's settings, the header and `navigator.userAgent` say
     `Mozilla/5.0 (Linux; Android VERSION; MODEL Build/ID; wv) ... Version/4.0 Chrome/N Mobile Safari/537.36` in both
     engines, N being the announced WebView package's version. The client hints agree. An app's own string is sent as it is.
@@ -29,7 +30,9 @@
     - `runtime/src/main/java/dev/apksim/SimWifi.java`: the access point and the lease
     - `runtime/src/main/java/dev/apksim/ElfLoader.java`, `native/jnibridge.c`: `nativeSetInterfaces`
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: the line that calls `DeviceNetCalls.write`
-    - `runtime/src/main/java/dev/apksim/net/Net.java`: `connect` takes the app's own address
+    - `runtime/src/main/java/dev/apksim/net/Net.java`: `connect`, `createSocket` and `openConnection` take the app's own address
+    - `runtime/src/main/java/dev/apksim/net/NetEngine.java`: so does the engine
+    - `scripts/run-quick-checks.py`: the device network check
     - `runtime/src/main/java/dev/apksim/net/NetResolver.java`: no reverse lookup of an own address
     - `native/bionic_net.c`: `getifaddrs`, netlink and the interface `ioctl`s moved to `bionic_ifaces.c`; the socket calls convert addresses
     - `scripts/build-native.sh`: `bionic_ifaces.c`
@@ -46,6 +49,8 @@
     - `runtime/src/main/java/dev/apksim/VirtualNetwork.java`
     - `runtime/src/main/java/dev/apksim/DeviceNet.java`
     - `runtime/src/main/java/dev/apksim/dex/DeviceNetCalls.java`
+    - `runtime/src/main/java/dev/apksim/DeviceNetCheck.java`
+    - `scripts/check-device-net.sh`
     - `runtime/src/main/java/dev/apksim/webview/WebViewAgent.java`
     - `native/bionic_ifaces.c`
     - `native/bionic_ifaces.h`
@@ -58,6 +63,7 @@
 
   ```bash
   scripts/native-loader-check.sh
+  scripts/check-device-net.sh
   scripts/webview-engine-check.sh
   scripts/instrument.py APP.apk TEST.apk -e class dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.SystemSourcesTest,dev.apksim.composeapp.NetworkDetailsTest
   ```

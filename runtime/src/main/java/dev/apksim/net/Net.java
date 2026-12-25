@@ -1145,7 +1145,7 @@ public final class Net {
       long t0 = System.nanoTime();
       Socket s;
       try {
-        s = f.createSocket(host, port);  // as the factory makes it
+        s = dev.apksim.DeviceNet.connected(f, host, port);  // as the factory makes it
       } catch (IOException e) {
         if (!(e instanceof UnknownHostException)) Tap.connectFailed(host, port, e);
         throw e;
@@ -1185,7 +1185,7 @@ public final class Net {
       }
       log("network: " + host + ":" + port + " connected directly by " + f.getClass().getName() + " (it makes only connected sockets): no rule, mapping or condition reaches it");
       long t0 = System.nanoTime();
-      return made(dest.isUnresolved() ? f.createSocket(host, port) : f.createSocket(dest.getAddress(), port), host, port, t0);
+      return made(dest.isUnresolved() ? dev.apksim.DeviceNet.connected(f, host, port) : dev.apksim.DeviceNet.connected(f, dest.getAddress(), port), host, port, t0);
     }
     connect(s, dest, 0);
     if (f instanceof SSLSocketFactory ssl && !(s instanceof SSLSocket)) return createSocket(ssl, s, host, port, true);
@@ -1233,7 +1233,7 @@ public final class Net {
     String host = hostOf(dest);
     if (!conditions.offline() && route(host) == Route.DIRECT) {
       long t0 = System.nanoTime();
-      return made(f.createSocket(address, port), host, port, t0);
+      return made(dev.apksim.DeviceNet.connected(f, address, port), host, port, t0);
     }
     return createSocket(f, dest, dest.getHostString());
   }
@@ -1288,6 +1288,8 @@ public final class Net {
     // Plain http through the JDK's client has no socket the tap could read: while exchanges are kept it goes through
     // the engine, which reads HTTP/1.1 as it stands (what the JDK's client speaks anyway).
     if (route == Route.DIRECT && proto.equals("http") && !ownProxy && !inMemory && Tap.on) route = Route.MITM;
+    // The JDK's client would dial the app's own address as it stands; the engine knows the host's behind it.
+    if (route == Route.DIRECT && !ownProxy && !inMemory && dev.apksim.DeviceNet.isOwn(host)) route = Route.RELAY;
     if (route == Route.DIRECT) return trackedTls(p == null ? u.openConnection() : u.openConnection(p));
     if (inMemory && mode != Mode.REPLAY && !ownProxy) {
       // The engine's proxy would be on loopback, which the beam sandbox denies: out directly (read by the tap, if https).

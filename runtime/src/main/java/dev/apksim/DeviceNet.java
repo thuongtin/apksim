@@ -3,6 +3,7 @@ package dev.apksim;
 import dev.apksim.VirtualNetwork.Kind;
 import dev.apksim.VirtualNetwork.Link;
 import dev.apksim.VirtualNetwork.Table;
+import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
@@ -18,6 +19,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import javax.net.SocketFactory;
 import org.robolectric.RuntimeEnvironment;
 
 /**
@@ -42,7 +44,7 @@ public final class DeviceNet {
   }
 
   private static List<NetworkInterface> shown() {
-    return VirtualNetwork.visible().stream().map(Link::shown).toList();
+    return VirtualNetwork.visible().stream().map(Link::shown).distinct().toList();
   }
 
   public static NetworkInterface getByName(String name) {
@@ -103,7 +105,9 @@ public final class DeviceNet {
     return app == null || app.getApplicationInfo().targetSdkVersion >= 30 ? null : new byte[] {2, 0, 0, 0, 0, 0};
   }
 
+  /** One that is up first: on Linux Wi-Fi and mobile data are the same interface of the container's. */
   private static Link link(NetworkInterface ni) {
+    for (Link l : VirtualNetwork.visible()) if (l.shown().equals(ni)) return l;
     for (Link l : VirtualNetwork.table().links()) if (l.shown().equals(ni)) return l;
     return null;
   }
@@ -145,9 +149,54 @@ public final class DeviceNet {
   /** As {@link #toHost(InetAddress)}, and the host's name server for a DNS port of the virtual one. */
   public static SocketAddress toHost(SocketAddress a) {
     if (!(a instanceof InetSocketAddress isa) || isa.isUnresolved()) return a;
-    InetAddress to = toHost(isa.getAddress());
-    if (isa.getPort() == 53) to = nameServer(to);
+    InetAddress to = toHost(isa.getAddress(), isa.getPort());
     return to == isa.getAddress() ? a : new InetSocketAddress(to, isa.getPort());
+  }
+
+  /** As {@link #toHost(SocketAddress)}, for a call that takes the address and the port apart. */
+  public static InetAddress toHost(InetAddress a, int port) {
+    InetAddress to = toHost(a);
+    return port == 53 && to != null ? nameServer(to) : to;
+  }
+
+  /** The same for a host the app names: its own address may be written out, and no name is looked up. */
+  public static String toHost(String host, int port) {
+    if (host == null) return null;
+    InetAddress a;
+    try {
+      a = InetAddress.ofLiteral(host);
+    } catch (IllegalArgumentException e) {
+      return host;
+    }
+    InetAddress to = toHost(a, port);
+    return to == a ? host : to.getHostAddress();
+  }
+
+  /**
+   * Whether what goes to this factory is to be the host's: a factory of the platform's connects as it is told. One of the
+   * app's own is handed what the app gave, and the calls it makes are translated in their turn.
+   */
+  private static boolean connects(SocketFactory f) {
+    return VirtualNetwork.known() && !AppCallbacks.fromApk(f.getClass());
+  }
+
+  /** `f.createSocket(host, port)`, for the network layer. */
+  public static Socket connected(SocketFactory f, String host, int port) throws IOException {
+    return f.createSocket(connects(f) ? toHost(host, port) : host, port);
+  }
+
+  public static Socket connected(SocketFactory f, InetAddress a, int port) throws IOException {
+    return f.createSocket(connects(f) ? toHost(a, port) : a, port);
+  }
+
+  // The app's calls of a factory that say the socket's own address too.
+
+  public static Socket createSocket(SocketFactory f, String host, int port, InetAddress local, int localPort) throws IOException {
+    return connects(f) ? f.createSocket(toHost(host, port), port, toHost(local), localPort) : f.createSocket(host, port, local, localPort);
+  }
+
+  public static Socket createSocket(SocketFactory f, InetAddress a, int port, InetAddress local, int localPort) throws IOException {
+    return connects(f) ? f.createSocket(toHost(a, port), port, toHost(local), localPort) : f.createSocket(a, port, local, localPort);
   }
 
   /**
@@ -156,6 +205,13 @@ public final class DeviceNet {
    */
   public static SocketAddress toHostIfKnown(SocketAddress a) {
     return VirtualNetwork.known() ? toHost(a) : a;
+  }
+
+  /** Whether a URL's host is one of the app's own addresses, written out, with another of the host's behind it. */
+  public static boolean isOwn(String host) {
+    if (!VirtualNetwork.known()) return false;
+    String literal = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+    return !literal.equals(toHost(literal, 0));
   }
 
   private static InetAddress nameServer(InetAddress a) {
@@ -169,16 +225,14 @@ public final class DeviceNet {
   /** The packet about to be sent, to the host's address behind the virtual one it names. */
   public static DatagramPacket toHost(DatagramPacket p) {
     if (p == null || p.getAddress() == null) return p;
-    InetAddress to = toHost(p.getAddress());
-    if (p.getPort() == 53) to = nameServer(to);
+    InetAddress to = toHost(p.getAddress(), p.getPort());
     if (to != p.getAddress()) p.setAddress(to);
     return p;
   }
 
   /** The port says whether it is the name server's. */
   public static void connect(DatagramSocket s, InetAddress a, int port) {
-    InetAddress to = toHost(a);
-    s.connect(port == 53 && to != null ? nameServer(to) : to, port);
+    s.connect(toHost(a, port), port);
   }
 
   public static NetworkInterface toHost(NetworkInterface ni) throws SocketException {
@@ -220,9 +274,11 @@ public final class DeviceNet {
 
   /** The other end's address, or a sender's: another socket of this Mac's is one of the app's own device. */
   public static InetAddress peer(InetAddress a, int port) {
-    if (a == null || a.isLoopbackAddress()) return a;
+    if (a == null) return null;
     Table t = VirtualNetwork.table();
-    if (port == 53 && !realDns && a.equals(t.hostDns())) return VirtualNetwork.primary().dns();
+    // Before loopback: the host may ask a resolver of its own there.
+    if (port == 53 && !realDns && a.equals(t.hostDns()) && VirtualNetwork.primary().dns() != null) return VirtualNetwork.primary().dns();
+    if (a.isLoopbackAddress()) return a;
     return t.byHost().containsKey(a) ? shown(t, a) : a;
   }
 
