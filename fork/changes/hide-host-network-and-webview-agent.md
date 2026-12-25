@@ -17,7 +17,7 @@
     Real addresses of the LAN stay reachable: the made-up subnet is one the Mac is not on.
   - A packet the app sent or received holds the virtual address, not the Mac's, and can be sent again. A `DatagramSocket`
     subclass of the app's that inherits `send` reaches the same addresses. A link-local address works
-    written out with its interface, `fe80::...%wlan0`, in `getByName`, `InetSocketAddress`, a socket's host and `getaddrinfo`.
+    written out with its interface, `fe80::...%wlan0`, in `getByName`, `InetSocketAddress`, a socket's host, a URL and `getaddrinfo`.
   - `getLocalHost()` is `localhost/127.0.0.1`, and a reverse lookup of an address of the Mac's or the app's gives no name.
   - MAC addresses are null, or `02:00:00:00:00:00` for a target below 30. SSID and BSSID need the location permission.
   - The interfaces go and come with `network offline`, `network wifi` and `network cellular`, for native code too.

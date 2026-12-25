@@ -254,7 +254,7 @@ final class NetEngine {
     InetSocketAddress m = Net.hostMap.get(host.toLowerCase(Locale.ROOT));
     if (m != null) return new InetSocketAddress(m.getHostString(), m.getPort() > 0 ? m.getPort() : port);
     if (address != null) return new InetSocketAddress(InetAddress.getByAddress(host, InetAddress.getByName(address).getAddress()), port);
-    return new InetSocketAddress(host, port);
+    return new InetSocketAddress(dev.apksim.DeviceNet.numberedIfKnown(host), port);
   }
 
   // ------------------------------------------------------------------ one client connection
@@ -1672,7 +1672,7 @@ final class NetEngine {
       if (m != null) {
         to.add(new InetSocketAddress(m.getHostString(), m.getPort() > 0 ? m.getPort() : p));
       } else {
-        for (InetAddress a : NetResolver.systemLookup(h)) to.add(new InetSocketAddress(InetAddress.getByAddress(h, a.getAddress()), p));
+        for (InetAddress a : NetResolver.systemLookup(dev.apksim.DeviceNet.numberedIfKnown(h))) to.add(new InetSocketAddress(InetAddress.getByAddress(h, a.getAddress()), p));
       }
       IOException failed = null;
       for (InetSocketAddress a : to) {

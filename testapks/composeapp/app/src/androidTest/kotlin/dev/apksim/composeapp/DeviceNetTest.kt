@@ -299,8 +299,17 @@ class DeviceNetTest {
     }
   }
 
-  @Test fun aUrlReachesTheAppsAddress() {
-    val own = own()
+  @Test fun aUrlReachesTheAppsAddress() = aUrlReaches(own())
+
+  /** Its host names the interface too: http://[fe80::...%wlan0]:8080/. */
+  @Test fun aUrlReachesTheAppsLinkLocalAddress() {
+    val own = interfaces().filter { it.isUp }.flatMap { it.inetAddresses.toList() }.firstOrNull { it is Inet6Address && it.isLinkLocalAddress }
+    assumeTrue("the device has a link-local address", own != null)
+    aUrlReaches(own!!)
+  }
+
+  private fun aUrlReaches(own: InetAddress) {
+    val host = if (own is Inet6Address) "[${own.hostAddress}]" else own.hostAddress
     ServerSocket().use { server ->
       server.bind(InetSocketAddress(own, 0))
       server.soTimeout = 5000
@@ -310,7 +319,7 @@ class DeviceNetTest {
           it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".toByteArray())
         }
       }
-      val connection = URL("http://${own.hostAddress}:${server.localPort}/").openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }
+      val connection = URL("http://$host:${server.localPort}/").openConnection().apply { connectTimeout = 5000; readTimeout = 5000 }
       assertEquals("ok", connection.getInputStream().use { it.readBytes().decodeToString() })
     }
   }

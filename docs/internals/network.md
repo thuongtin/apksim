@@ -301,7 +301,8 @@ Three places tell the app, and must agree, since libwebrtc drops an interface th
   inside the JDK are translated where they start: a `SocketFactory` whose `createSocket` is the platform's is handed the Mac's address
   (`DeviceNet.connected`, `createSocket`), one with its own the virtual one, as the calls it makes are rewritten (`runsApp`,
   which also decides for a `DatagramSocket` subclass's `send`: it asks who wrote the method, not the class); and a
-  URL whose host is the app's own address goes through `NetEngine` (`Net.open`, `DeviceNet.isOwn`).
+  URL whose host is the app's own address, or names a virtual interface, goes through `NetEngine` (`Net.open`, `DeviceNet.isOwn`),
+  which puts the index in too (`numberedIfKnown`).
 - `native/bionic_ifaces.c`: `getifaddrs`, the emulated netlink dump, `if_nameindex` and its three siblings, the
   interface `ioctl`s, and the addresses of `bind`, `connect`, `accept`, `getsockname`, `getpeername`, `send*`,
   `recv*`, IP_MULTICAST_IF and `getnameinfo` in `bionic_net.c`. `VirtualNetwork.rows()` gives it the table through

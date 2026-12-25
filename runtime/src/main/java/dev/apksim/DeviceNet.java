@@ -186,6 +186,11 @@ public final class DeviceNet {
     return host.substring(0, at) + l.shown().getIndex() + host.substring(at + l.name().length());
   }
 
+  /** The same for the network layer, as {@link #toHostIfKnown}: with no interfaces read, no name of theirs is out. */
+  public static String numberedIfKnown(String host) {
+    return VirtualNetwork.known() ? numbered(host) : host;
+  }
+
   private static Link zone(String host) {
     int at = host == null ? -1 : host.indexOf('%');
     if (at < 0) return null;
