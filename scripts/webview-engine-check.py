@@ -755,7 +755,8 @@ def saved(base, port):
             same(mine, row["identity"]["androidID"])  # no other emulator that adb knows by that name
             out = subprocess.run([adb, "-s", p.serial, "install", "-r", str(other)], capture_output=True, text=True, timeout=60)
             assert "Success" in out.stdout, out.stdout + out.stderr
-            p.wait(r"FIX resume", 60)
+            # Not `wait`, which gives up with the process: the launch that follows one from a standby is another.
+            bc.until(lambda: "FIX resume" in p.text()[p.at:], 60)
             p.again()
             assert "title One" in p.load(f"http://fixture.test/one?{name}-2")
             same([MARK in h[2] for h in Site.hits if h[1].startswith(name)], [True, True])
