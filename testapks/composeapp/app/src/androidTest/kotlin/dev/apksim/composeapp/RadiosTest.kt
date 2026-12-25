@@ -255,10 +255,29 @@ class RadiosTest {
     @Volatile var inOnCreate: List<Any?>? = null
   }
 
+  /**
+   * Whether this process will run h_ right after g_. Balanced shards and affected-test selections can put only g_
+   * in a process, so its hook must not switch Wi-Fi off in an unrelated later test's Application.
+   */
+  private fun nextTestIsH(): Boolean {
+    val args = InstrumentationRegistry.getArguments()
+    val classes = args.getString("class")
+    if (classes == null) {
+      val shards = args.getString("numShards")
+      return shards == null || shards == "1"
+    }
+    return classes.split(',').any {
+      val selector = it.trim()
+      selector == RadiosTest::class.java.name ||
+          selector == "${RadiosTest::class.java.name}#h_wifiSwitchedOffInTheConstructorIsOffInOnCreate"
+    }
+  }
+
   @Suppress("DEPRECATION")
   @Test
   fun g_theNextApplicationSwitchesWifiOffInItsConstructor() {
     defaultLaunch()
+    if (!nextTestIsH()) return
     HarnessTestApplication.onNextConstructor = {
       val thread = Class.forName("android.app.ActivityThread")
       val system = thread.getMethod("getSystemContext").invoke(thread.getMethod("currentActivityThread").invoke(null)) as Context
@@ -267,11 +286,13 @@ class RadiosTest {
     }
     HarnessTestApplication.onNextCreate = { app ->
       val sticky = app.registerReceiver(null, IntentFilter(WifiManager.WIFI_STATE_CHANGED_ACTION))
+      val wifi = app.getSystemService(WifiManager::class.java)
       NextApplication.inOnCreate = listOf(
-        app.getSystemService(WifiManager::class.java).isWifiEnabled,
+        wifi.isWifiEnabled,
         sticky?.getIntExtra(WifiManager.EXTRA_WIFI_STATE, -1),
         Settings.Global.getInt(app.contentResolver, Settings.Global.WIFI_ON, -1),
         app.getSystemService(ConnectivityManager::class.java).activeNetwork)
+      wifi.setWifiEnabled(true)
     }
   }
 
