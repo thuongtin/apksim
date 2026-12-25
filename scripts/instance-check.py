@@ -1142,7 +1142,9 @@ def phone_instances(t, tmp, home, state, new, refused, apk):
     check("a new instance stores a complete fictional phone profile", set(pa) == set(phone_profile.KEYS) and pa["sim"] is True
           and phone_profile.validate_saved(pa) == pa, pa)
     check("its generated values pass their checks", len(pa["imei"]) == 15 and luhn(pa["imei"]) and len(pa["imsi"]) == 15
-          and pa["imsi"].startswith(pa["simOperator"]) and len(pa["iccid"]) in (19, 20) and pa["networkOperator"] == pa["simOperator"], pa)
+          and pa["imsi"].startswith(pa["simOperator"]) and len(pa["iccid"]) in (19, 20)
+          and luhn(pa["iccid"]) and pa["iccid"].startswith(phone_profile.iccid_prefix(pa["simCountryIso"]))
+          and pa["networkOperator"] == pa["simOperator"], pa)
     check("two instances get different phone identities", len({pa["imei"], pb["imei"]}) == 2 and pa["imsi"] != pb["imsi"]
           and pa["iccid"] != pb["iccid"] and pa["meid"] != pb["meid"], (pa, pb))
 

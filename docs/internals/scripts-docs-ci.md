@@ -214,9 +214,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `osascript` and GitHub; with an APK also switches before and after running sessions and their saves, with `--page` the
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
-  `phone_profile.py` (the fictional phone profile generator/validator shared with the runtime), `phone-identity-check.py`
-  (by hand on a Mac: PhoneIdentityTest, real instances read through PhoneProbeActivity over adb, permissions, reopen,
-  backup/restore, old instances, explicit and no-SIM profiles; docs/phone-identity.md),
+  `phone_profile.py` (the fictional phone profile generator/validator shared with the runtime),
+  `phone-identity-parity-check.py` (CI quick check: compiles PhoneProfile.java and compares 200+ seeds, edge cases,
+  generated ICCIDs and validate_saved with the Python side), `phone-identity-check.py` (by hand on a Mac:
+  PhoneIdentityTest, real instances read through PhoneProbeActivity over adb, permissions, airplane mode, reopen,
+  backup/restore, old instances, explicit and no-SIM profiles; docs/phone-identity.md; Linux CI runs PhoneIdentityTest
+  in the `suites` leg and the parity check in quick checks),
   `kept_apks.py` (used by `instance.py`: the library, that is the copies of APKs that instances run from, one for each
   content, kept until `delete-apk`; its docstring says how it is locked, and what is kept of each APK's name, version and icon
   so that listing hundreds does not open them. `instance-check.py` has creates and deletes at the same moment, a full disk,

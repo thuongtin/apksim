@@ -32,11 +32,43 @@ MCC_ISO = {
     "525": "sg", "528": "bn", "530": "nz", "602": "eg", "603": "dz", "604": "ma", "605": "tn", "620": "gh",
     "621": "ng", "639": "ke", "640": "tz", "655": "za",
 }
+COUNTRY_CALLING = {
+    "us": "1", "ca": "1", "gb": "44", "fr": "33", "au": "61", "de": "49", "jp": "81", "cn": "86",
+    "in": "91", "br": "55", "es": "34", "it": "39", "nl": "31", "se": "46", "ch": "41", "sg": "65",
+    "hk": "852", "kr": "82", "mx": "52", "nz": "64", "za": "27", "ng": "234", "eg": "20", "ae": "971",
+    "sa": "966", "il": "972", "tr": "90", "ru": "7", "ua": "380", "pl": "48", "cz": "420", "at": "43",
+    "be": "32", "dk": "45", "no": "47", "fi": "358", "ie": "353", "pt": "351", "gr": "30", "hu": "36",
+    "ro": "40", "bg": "359", "hr": "385", "rs": "381", "si": "386", "sk": "421", "lt": "370", "lv": "371",
+    "ee": "372", "is": "354", "lu": "352", "mt": "356", "cy": "357", "al": "355", "mk": "389", "me": "382",
+    "ba": "387",
+}
 
 
 
 def _ascii_digits(value):
     return bool(value) and all("0" <= c <= "9" for c in value)
+
+
+def _trim(value):
+    """Java String.trim(): strip leading and trailing characters at or below U+0020."""
+    left, right = 0, len(value)
+    while left < right and ord(value[left]) <= 0x20:
+        left += 1
+    while right > left and ord(value[right - 1]) <= 0x20:
+        right -= 1
+    return value[left:right]
+
+
+def _is_control(ch):
+    """Java Character.isISOControl(char): C0, DEL and C1 control characters."""
+    n = ord(ch)
+    return n <= 0x1F or 0x7F <= n <= 0x9F
+
+
+def _utf16_len(value):
+    """Java String.length(): UTF-16 code units."""
+    return len(value.encode("utf-16-le")) // 2
+
 
 class Invalid(ValueError):
     pass
@@ -98,6 +130,16 @@ def _signal_dbm(seed, network_type):
     return -85 - (_digest(seed, "signal:" + network_type)[0] % 21)
 
 
+def iccid_prefix(iso):
+    return "89" + COUNTRY_CALLING.get(iso, "0")
+
+
+def generate_iccid(seed, iso):
+    prefix = iccid_prefix(iso)
+    payload = prefix + _digits(seed, "iccid", 18 - len(prefix))
+    return payload + _luhn_check(payload)
+
+
 def generate(seed):
     b = _digest(seed, "carrier")
     mcc, mnc, iso, name, mask = CARRIERS[b[0] % len(CARRIERS)]
@@ -112,7 +154,7 @@ def generate(seed):
         "imeiSv": f"{sv:02d}",
         "meid": "A1" + _hex6(seed, "meid"),
         "phoneType": "gsm",
-        "iccid": "8944" + _digits(seed, "iccid", 15),
+        "iccid": generate_iccid(seed, iso),
         "imsi": operator + _digits(seed, "imsi", 15 - len(operator)),
         "simOperator": operator,
         "simOperatorName": name,
@@ -128,10 +170,10 @@ def generate(seed):
 def _text(name, value):
     if not isinstance(value, str):
         raise Invalid(f"{name} must be text")
-    v = value.strip()
+    v = _trim(value)
     if not v:
         raise Invalid(f"{name} is empty")
-    if any(ord(c) < 32 or ord(c) == 127 for c in v):
+    if any(_is_control(c) for c in v):
         raise Invalid(f"{name} has a control character")
     return v
 
@@ -139,7 +181,7 @@ def _text(name, value):
 def _non_empty(value):
     if value is None:
         return None
-    v = value.strip()
+    v = _trim(value)
     return v or None
 
 
@@ -148,7 +190,7 @@ def _parse_sim(value):
         return value
     if not isinstance(value, str):
         raise Invalid("sim must be true or false")
-    v = value.strip().lower()
+    v = _trim(value).lower()
     if v in ("true", "on", "yes", "1"):
         return True
     if v in ("false", "off", "no", "0"):
@@ -215,7 +257,7 @@ def make(seed, explicit=None):
             raise Invalid("meid must be 14 hexadecimal digits")
     phone_type = base["phoneType"]
     if "phoneType" in opts:
-        v = opts["phoneType"].strip().lower()
+        v = _trim(opts["phoneType"]).lower()
         if v not in ("gsm", "cdma"):
             raise Invalid(f"phoneType must be gsm or cdma, not {opts['phoneType']!r}")
         phone_type = v
@@ -226,7 +268,7 @@ def make(seed, explicit=None):
             raise Invalid("imeiSv must be 2 digits (as 01)")
     network_type = base["networkType"]
     if "networkType" in opts:
-        v = opts["networkType"].strip().lower()
+        v = _trim(opts["networkType"]).lower()
         if v in ("lte", "4g"):
             v = "lte"
         elif v in ("nr", "5g"):
@@ -276,7 +318,7 @@ def make(seed, explicit=None):
         raise Invalid("simOperatorName and networkOperatorName differ")
     name = ex_name if ex_name is not None else ex_net_name
     if name is not None:
-        if len(name) > 64 or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        if _utf16_len(name) > 64 or any(_is_control(c) for c in name):
             raise Invalid("simOperatorName has a control character or is longer than 64 characters")
     else:
         name = carrier[3] if carrier else (base["simOperatorName"] if operator == base["simOperator"] else "Fictional Mobile")
@@ -293,7 +335,7 @@ def make(seed, explicit=None):
     else:
         iso = carrier[2] if carrier else MCC_ISO.get(operator[:3], base["simCountryIso"])
 
-    iccid = _text("iccid", opts["iccid"]) if "iccid" in opts else base["iccid"]
+    iccid = _text("iccid", opts["iccid"]) if "iccid" in opts else generate_iccid(seed, iso)
     if len(iccid) not in (19, 20) or not _ascii_digits(iccid):
         raise Invalid("iccid must be 19 or 20 digits")
     imsi = ex_imsi if ex_imsi is not None else operator + _digits(seed, "imsi", 15 - len(operator))
@@ -367,7 +409,7 @@ def validate_saved(value):
     if not out["imsi"].startswith(out["simOperator"]):
         raise Invalid(f"phone.imsi must begin with phone.simOperator {out['simOperator']}")
     for k in ("simOperatorName", "networkOperatorName"):
-        if not out[k] or len(out[k]) > 64:
+        if not out[k] or _utf16_len(out[k]) > 64 or any(_is_control(c) for c in out[k]):
             raise Invalid(f"phone.{k} is empty or longer than 64 characters")
     for k in ("simCountryIso", "networkCountryIso"):
         if len(out[k]) != 2 or not out[k].isalpha() or not out[k].isascii():

@@ -103,6 +103,7 @@ class PhoneIdentityTest {
       assertTrue("IMSI starts with SIM operator: $imsi / $operator", imsi.startsWith(operator))
       val iccid = tm.simSerialNumber
       assertTrue("ICCID 19 or 20 digits: $iccid", iccid.matches(Regex("[0-9]{19,20}")))
+      assertTrue("ICCID has a valid Luhn check digit: $iccid", luhnValid(iccid))
       val number = tm.line1Number
       assertTrue("phone number: $number", number != null && number.matches(Regex("[0-9+() -]{5,24}")) && number.count(Char::isDigit) >= 5)
 
@@ -110,6 +111,11 @@ class PhoneIdentityTest {
       val simIso = tm.simCountryIso
       assertTrue("carrier name: $simName", simName.isNotEmpty())
       assertTrue("country ISO: $simIso", simIso.matches(Regex("[a-z]{2}")))
+      val calling = mapOf("us" to "1", "ca" to "1", "gb" to "44", "fr" to "33", "au" to "61")
+      assertTrue(
+        "ICCID starts with the carrier country's calling code: $iccid / $simIso",
+        iccid.startsWith("89" + requireNotNull(calling[simIso])),
+      )
       assertEquals(operator, tm.networkOperator)
       assertEquals(simName, tm.networkOperatorName)
       assertEquals(simIso, tm.networkCountryIso)
@@ -361,7 +367,12 @@ class PhoneIdentityTest {
       assertEquals(tm.imei, scoped.imei)
       assertEquals(tm.simSerialNumber, scoped.simSerialNumber)
       assertEquals(tm.line1Number, scoped.line1Number)
-      assertNull(tm.createForSubscriptionId(99))
+      val unknownSub = requireNotNull(tm.createForSubscriptionId(99))
+      assertEquals(99, unknownSub.subscriptionId)
+      assertNull(sm.getActiveSubscriptionInfo(0))
+      assertNull(sm.getPhoneNumber(0))
+      assertFalse(sm.isActiveSubscriptionId(0))
+      assertEquals(SubscriptionManager.INVALID_SIM_SLOT_INDEX, SubscriptionManager.getSlotIndex(0))
 
       var listenerService: ServiceState? = null
       var listenerCells: MutableList<CellInfo>? = null
@@ -393,6 +404,53 @@ class PhoneIdentityTest {
       })
       assertNull(updateError)
       assertEquals(tm.allCellInfo!!.size, requireNotNull(updatedCells).size)
+    } finally {
+      ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
+      ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(Manifest.permission.READ_PHONE_STATE)
+    }
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun airplaneModePowersTelephonyOffAndBack() {
+    assumeTrue("the default SIM profile", args.getString("noSim") != "true")
+    assumeTrue("apksim's network command", Build.FINGERPRINT == "robolectric")
+    try {
+      ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
+      val tm = tm
+      val onlineNetwork = tm.networkType
+      assertTrue(onlineNetwork == TelephonyManager.NETWORK_TYPE_LTE || onlineNetwork == TelephonyManager.NETWORK_TYPE_NR)
+      assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(tm.serviceState).state)
+      assertEquals(1, tm.allCellInfo!!.size)
+      shell("apksim network offline")
+      try {
+        val state = requireNotNull(tm.serviceState)
+        fun stateCall(name: String): Any? = ServiceState::class.java.getMethod(name).invoke(state)
+        assertEquals(ServiceState.STATE_POWER_OFF, state.state)
+        assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getVoiceRegState"))
+        assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getDataRegState"))
+        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, stateCall("getDataNetworkType"))
+        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, stateCall("getVoiceNetworkType"))
+        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
+        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)
+        assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.voiceNetworkType)
+        assertTrue("airplane mode has no cell", tm.allCellInfo!!.isEmpty())
+        assertTrue("airplane mode has no signal", requireNotNull(tm.signalStrength).cellSignalStrengths.isEmpty())
+        var updatedCells: MutableList<CellInfo>? = null
+        tm.requestCellInfoUpdate(Executor { it.run() }, object : TelephonyManager.CellInfoCallback() {
+          override fun onCellInfo(cellInfo: MutableList<CellInfo>) { updatedCells = cellInfo }
+        })
+        assertTrue("airplane mode returns no updated cells", requireNotNull(updatedCells).isEmpty())
+        assertEquals(TelephonyManager.SIM_STATE_READY, tm.simState)
+      } finally {
+        shell("apksim network online")
+      }
+      assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(tm.serviceState).state)
+      assertEquals(onlineNetwork, tm.networkType)
+      assertEquals(1, tm.allCellInfo!!.size)
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
@@ -449,7 +507,13 @@ class PhoneIdentityTest {
       assertNull(tm.meid)
       assertTrue("no SIM still has a device IMEI: ${tm.imei}", tm.imei.matches(Regex("[0-9]{15}")) && luhnValid(tm.imei))
       assertEquals(ServiceState.STATE_OUT_OF_SERVICE, requireNotNull(tm.serviceState).state)
-      assertNull(tm.createForSubscriptionId(1))
+      val scoped = requireNotNull(tm.createForSubscriptionId(1))
+      assertNull(scoped.subscriberId)
+      assertNull(scoped.simSerialNumber)
+      assertNull(scoped.line1Number)
+      assertEquals(ServiceState.STATE_OUT_OF_SERVICE, requireNotNull(scoped.serviceState).state)
+      assertTrue(scoped.allCellInfo!!.isEmpty())
+      requireNotNull(tm.createForSubscriptionId(99))
       assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
       assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)
       assertNotNull(tm.signalStrength)

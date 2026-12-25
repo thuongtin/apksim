@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.shadows.ShadowCarrierConfigManager;
 import org.robolectric.shadows.ShadowSubscriptionManager;
 import org.robolectric.shadows.ShadowTelecomManager;
@@ -51,7 +52,7 @@ public final class ShadowSimTelephony {
     }
 
     private static boolean validSub(int subId) {
-      return subId == 0 || subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID;
+      return subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID;
     }
 
     private static boolean validSlot(int slot) {
@@ -66,9 +67,13 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected TelephonyManager createForSubscriptionId(int subId) {
-      if (!phone().sim || !validSub(subId)) return null;
       android.content.Context context = PermissionGuards.context();
-      return context != null ? new TelephonyManager(context, subId) : null;
+      if (context == null) {
+        Object real = ReflectionHelpers.getField(this, "realTelephonyManager");
+        if (real instanceof TelephonyManager manager) context = ReflectionHelpers.getField(manager, "mContext");
+      }
+      if (context == null) context = RuntimeEnvironment.systemContext;
+      return new TelephonyManager(context, subId);
     }
 
     @Implementation
@@ -407,6 +412,12 @@ public final class ShadowSimTelephony {
 
     @Implementation
     protected int getSubscriptionId() {
+      int subId = -1;
+      if (realTelephonyManager != null) {
+        Object value = ReflectionHelpers.getField(realTelephonyManager, "mSubId");
+        if (value instanceof Integer id) subId = id;
+      }
+      if (SubscriptionManager.isUsableSubIdValue(subId)) return subId;
       return phone().sim ? 1 : SubscriptionManager.INVALID_SUBSCRIPTION_ID;
     }
 
@@ -540,14 +551,14 @@ public final class ShadowSimTelephony {
     protected int getDataNetworkType() {
       PermissionGuards.needBasicPhoneState();
       PhoneProfile p = phone();
-      return p.sim ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+      return profileNetworkType(p);
     }
 
     @Implementation
     protected int getDataNetworkType(int subId) {
       PermissionGuards.needBasicPhoneState();
       PhoneProfile p = phone();
-      return p.sim && validSub(subId) ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+      return validSub(subId) ? profileNetworkType(p) : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     /** READ_PHONE_STATE or the normal READ_BASIC_PHONE_STATE. */
@@ -556,14 +567,14 @@ public final class ShadowSimTelephony {
     protected int getVoiceNetworkType() {
       PermissionGuards.needBasicPhoneState();
       PhoneProfile p = phone();
-      return p.sim ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+      return profileNetworkType(p);
     }
 
     @Implementation
     protected int getVoiceNetworkType(int subId) {
       PermissionGuards.needBasicPhoneState();
       PhoneProfile p = phone();
-      return p.sim && validSub(subId) ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+      return validSub(subId) ? profileNetworkType(p) : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     /**
@@ -581,7 +592,11 @@ public final class ShadowSimTelephony {
         return TelephonyManager.NETWORK_TYPE_UNKNOWN;
       }
       PhoneProfile p = phone();
-      return p.sim ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
+      return profileNetworkType(p);
+    }
+
+    private static int profileNetworkType(PhoneProfile p) {
+      return p.sim && !PhoneTelephony.offline() ? p.networkTypeInt() : TelephonyManager.NETWORK_TYPE_UNKNOWN;
     }
 
     /** No permission below target 31. Read the field so this never depends on the shared READ_PHONE_STATE flag. */
@@ -712,7 +727,7 @@ public final class ShadowSimTelephony {
     }
 
     private static boolean hasSub(int subId, PhoneProfile p) {
-      return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID || subId == 0);
+      return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
     }
 
     /** Empty without READ_PHONE_STATE, as the framework filters it; Robolectric's shadow throws instead. */

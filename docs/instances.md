@@ -271,7 +271,9 @@ only you can read:
 
 - `instance.json`: `id`, `name`, `app` (`package`, the path of the `apk`'s copy, and `file`, [what its own file was called](#the-apk)), `device`, `identity`, `slot`, `proxy`,
   `category`, `tags`, `note`, `created`, `schema` (1); optional `phone` ([the simulated phone](#the-simulated-phone), absent on instances made before it); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind`, or
-  from before `file`, lists an instance that has it as `broken` and does nothing with it.
+  from before `file`, lists an instance that has it as `broken` and does nothing with it. An apksim from before `phone`
+  lists an instance whose `instance.json` has `phone` as `broken` and does nothing with it; to downgrade, close the
+  instance and remove `phone` from its `instance.json`.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
   ([exit statuses](exit-statuses.md)). `run.lock` and `copy.lock`: held by the process that opens it or copies its APK;

@@ -183,13 +183,26 @@ def main():
         adb_shell(port, f"pm revoke {PACKAGE} {permission}")
 
     def check_sim_probe(fields, profile, where):
+        def luhn(digits):
+            total, dbl = 0, False
+            for ch in reversed(digits):
+                d = ord(ch) - 48
+                if dbl:
+                    d *= 2
+                    if d > 9:
+                        d -= 9
+                total += d
+                dbl = not dbl
+            return total % 10 == 0
+
         check(f"{where}: IMEI/IMEI SV/MEID and device IDs agree", fields["imei"] == profile["imei"]
               and fields["imeiSlot0"] == profile["imei"] and fields["primaryImei"] == profile["imei"]
               and fields["deviceSoftwareVersion"] == profile["imeiSv"]
               and fields["deviceId"] == (profile["meid"] if profile["phoneType"] == "cdma" else profile["imei"])
               and fields["meid"] == (profile["meid"] if profile["phoneType"] == "cdma" else "null"), fields)
         check(f"{where}: subscriber, SIM serial and phone number agree", fields["subscriberId"] == profile["imsi"]
-              and fields["simSerialNumber"] == profile["iccid"] and fields["line1Number"] == profile["phoneNumber"], fields)
+              and fields["simSerialNumber"] == profile["iccid"] and fields["line1Number"] == profile["phoneNumber"]
+              and luhn(profile["iccid"]) and profile["iccid"].startswith(phone_profile.iccid_prefix(profile["simCountryIso"])), fields)
         check(f"{where}: SIM and network carrier fields agree", fields["simOperator"] == profile["simOperator"]
               and fields["simOperatorName"] == profile["simOperatorName"] and fields["simCountryIso"] == profile["simCountryIso"]
               and fields["networkOperator"] == profile["networkOperator"]
@@ -287,7 +300,7 @@ def main():
 
         explicit_explicit = {
             "imei": "353885102021794", "imeiSv": "42", "meid": "A1AABBCCDDEEFF", "phoneType": "gsm",
-            "iccid": "8944000000000000001", "imsi": "310990151854784", "simOperator": "310990",
+            "iccid": phone_profile.generate_iccid("phone-check-explicit", "us"), "imsi": "310990151854784", "simOperator": "310990",
             "simOperatorName": "Test Mobile", "simCountryIso": "us", "networkOperator": "310990",
             "networkOperatorName": "Test Mobile", "networkCountryIso": "us", "phoneNumber": "202-555-0199",
             "networkType": "nr",
@@ -333,6 +346,15 @@ def main():
             grant(port, "android.permission.ACCESS_FINE_LOCATION")
             full = get_probe(port)
             check_sim_probe(full, pa, "instance A with permissions")
+            adb_shell(port, "apksim network offline")
+            offline = get_probe(port)
+            check("instance A in airplane mode has no service, network type or cell",
+                  "state=3,voice=3,data=3" in offline["serviceState"]
+                  and offline["networkType"] == "0" and offline["dataNetworkType"] == "0"
+                  and offline["voiceNetworkType"] == "0" and offline["cellInfo"] == "empty"
+                  and "count=0" in offline["signal"], offline)
+            adb_shell(port, "apksim network online")
+            check("instance A online again matches before airplane mode", get_probe(port) == full)
             stop(a)
             got, err = start(a)
             check("instance A reopens", got is not None, err)

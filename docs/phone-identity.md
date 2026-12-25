@@ -25,7 +25,7 @@ apksim instance set i3f09c1d2ab --phone phoneNumber="202-555-0199"
 | `imeiSv` | 2 digits (01-99), the IMEI software version returned by `getDeviceSoftwareVersion()`. |
 | `meid` | 14 hexadecimal digits. Returned by `getMeid()` and (on CDMA) by `getDeviceId()` only when `phoneType=cdma`; on GSM `getMeid()` is null. |
 | `phoneType` | `gsm` (default) or `cdma`. |
-| `iccid` | 19 or 20 digits (generated starting with `89`). Returned by `getSimSerialNumber()` and `SubscriptionInfo.getIccId()`. |
+| `iccid` | 19 or 20 digits. Generated as `89` + the carrier country's E.164 calling code + deterministic digits + a valid Luhn check digit, for example `8944...` for the UK carrier in the catalogue. Returned by `getSimSerialNumber()` and `SubscriptionInfo.getIccId()`. |
 | `imsi` | 15 digits, beginning with the SIM operator (MCC and MNC). Returned by `getSubscriberId()`. Generated from the seed when not set; an explicit value must start with the effective SIM operator. |
 | `simOperator` | 5 or 6 digits: MCC (3 digits, 200-799) followed by MNC (2 or 3 digits), for example `310990` or `23499`. |
 | `simOperatorName` | A carrier name of at most 64 characters. Generated from a small catalogue of fictional carriers. |
@@ -43,7 +43,10 @@ also derived from the seed and network type, so they stay the same on every laun
 Invalid values are refused before the app starts (`--phone` exits 2) and before an instance is saved (`create` and `set`
 exit 1 and leave `instance.json` alone). Validation covers field names, IMEI length and Luhn digit, IMEI SV length, MEID
 hex digits, ICCID and IMSI lengths, MCC range and operator length, IMSI prefix matching the SIM operator, ISO country
-code shape, phone number characters, network and phone type values, and contradictory operator or SIM settings.
+code shape, phone number characters, network and phone type values, and contradictory operator or SIM settings. Text
+fields reject C0, DEL and C1 control characters and carrier names are at most 64 UTF-16 code units, so Java and Python
+accept and reject the same values. Explicit ICCID values are stored as given when they are 19 or 20 digits; generated
+ICCIDs carry the Luhn check digit.
 
 ## What an app reads
 
@@ -58,10 +61,16 @@ profile:
 - `getSimState()` is `READY`, `hasIccCard()` is true, `getPhoneType()` matches `phoneType`, `getPhoneCount()` is 1 and
   `isNetworkRoaming()` is false.
 - `getServiceState()` is in service with the same operator names, operator numeric, network types and no roaming.
-- `createForSubscriptionId(1)` returns a `TelephonyManager` for the simulated subscription (and null for an invalid
-  subscription or no SIM). `listen()` and `registerTelephonyCallback()` receive the profile's service state, one-cell
-  cell list and signal strength on registration; `requestCellInfoUpdate()` delivers the same one-cell list. Cell
-  info callbacks and `requestCellInfoUpdate()` also need `ACCESS_FINE_LOCATION`, per Android's cell callback contract.
+  `network offline` (airplane mode) changes the service state to `STATE_POWER_OFF`, network types to
+  `NETWORK_TYPE_UNKNOWN`, and cell info and signal strength to empty; `network online` restores the profile. Turning
+  mobile data off while the profile still has LTE/NR keeps the profile's network type and service state.
+- `createForSubscriptionId(subId)` always returns a `TelephonyManager`, as AOSP does, never null: subscription 1
+  answers the simulated subscription, an unknown subscription id has empty or invalid subscription-scoped answers, and
+  without a SIM the returned manager answers as a phone without a SIM. `getSubscriptionId()` reports the manager's
+  usable subscription id or the profile's default subscription id. `listen()` and `registerTelephonyCallback()` receive
+  the profile's service state, one-cell cell list and signal strength on registration; `requestCellInfoUpdate()`
+  delivers the same one-cell list. Cell info callbacks and `requestCellInfoUpdate()` also need
+  `ACCESS_FINE_LOCATION`, per Android's cell callback contract.
 - `getAllCellInfo()` returns one registered serving cell for the profile's network type (LTE or NR), with the profile's
   MCC/MNC and operator name and a signal strength; it needs `READ_PHONE_STATE` and `ACCESS_FINE_LOCATION`.
   `getSignalStrength()` carries the same cell signal strength, dBm and level.
@@ -80,7 +89,11 @@ profile:
 
 ### Permissions
 
-Permission checks follow Android: a missing permission throws `SecurityException` rather than returning an empty value.
+Permission checks throw `SecurityException` rather than returning an empty value when the permission is missing. For
+the device identifiers this follows the simulated phone's device-check behaviour: with `READ_PHONE_STATE` an ordinary
+app may read the fictional IMEI, IMSI, ICCID and device id, unlike a real device where those are privileged identifiers
+(listed as a known difference in `testapks/composeapp/device-probe-known.tsv`). Other getters keep Android's
+permission split below.
 
 | Permission | Getters |
 |---|---|
@@ -102,6 +115,9 @@ behavior, now selected by the launch instead of being the default.
 
 - New instances store the full resolved profile as `phone` in `instance.json`, so an explicit choice stays explicit and
   a generated one is copied with the instance folder. The field is optional for files from older apksim versions.
+- **Downgrading:** an apksim version from before the `phone` field lists an instance that has it as `broken` and does
+  nothing with it (the same behaviour as new `kind` or `file` fields). To use that instance with an older apksim,
+  close it and remove `phone` from its `instance.json`; an older apksim then opens it without a saved profile.
 - An older instance without `phone` still opens. Its profile is generated in the runtime from the instance id (the data
   slot name), giving the same deterministic values that `scripts/phone_profile.py` would generate for that id.
 - A new instance gets a new id and therefore a different generated profile; a cloned instance folder with an edited id

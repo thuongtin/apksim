@@ -249,6 +249,34 @@ EOF
     -e class dev.apksim.composeapp.RadiosTest#y_theLaunchOptionsSetTheRadios \
     -- --cellular on --wifi-signal level:1
   python3 scripts/ci-no-skips.py tests/junit-radios.xml 1
+  # Simulated phone identity: default, permissions, scoped managers, airplane mode, no-SIM and explicit values
+  python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
+    --xml tests/junit-phone.xml -e class dev.apksim.composeapp.PhoneIdentityTest
+  python3 - tests/junit-phone.xml <<'EOF'
+import sys, xml.etree.ElementTree as ET
+cases = list(ET.parse(sys.argv[1]).iter("testcase"))
+skipped = {c.get("name") for c in cases if c.find("skipped") is not None}
+failed = [c.get("name") for c in cases if c.find("failure") is not None]
+assert len(cases) == 6 and not failed and skipped == {"explicitValuesGivenAtLaunchAreRead", "noSimLaunchAnswersAsAPhoneWithoutSim"}, \
+    f"tests: {[c.get('name') for c in cases]}, failed {failed}, skipped {skipped}"
+print(f"{len(cases)} simulated phone identity tests")
+EOF
+  python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
+    --xml tests/junit-phone-nosim.xml \
+    -e class dev.apksim.composeapp.PhoneIdentityTest#noSimLaunchAnswersAsAPhoneWithoutSim \
+    -e noSim true -- --no-sim
+  python3 scripts/ci-no-skips.py tests/junit-phone-nosim.xml 1
+  python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
+    --xml tests/junit-phone-explicit.xml \
+    -e class dev.apksim.composeapp.PhoneIdentityTest#explicitValuesGivenAtLaunchAreRead \
+    -e expectedImei 353885102021794 -e expectedSubscriberId 310990151854784 \
+    -e expectedSimOperator 310990 -e expectedSimOperatorName "Test Mobile" \
+    -e expectedSimCountryIso us -e expectedPhoneNumber 202-555-0199 -e expectedNetworkType nr \
+    -- --phone imei=353885102021794 --phone imeiSv=42 --phone meid=A1AABBCCDDEEFF \
+    --phone phoneType=gsm --phone imsi=310990151854784 --phone simOperator=310990 \
+    --phone "simOperatorName=Test Mobile" --phone simCountryIso=us \
+    --phone phoneNumber=202-555-0199 --phone networkType=nr
+  python3 scripts/ci-no-skips.py tests/junit-phone-explicit.xml 1
   # Folding devices
   python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
     --xml tests/junit-fold-open.xml -e class dev.apksim.composeapp.FoldTest -e fold open -- --device pixel-10-pro-fold

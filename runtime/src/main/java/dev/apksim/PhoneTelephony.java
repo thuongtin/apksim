@@ -33,6 +33,11 @@ final class PhoneTelephony {
   private static List<CellInfo> fullCells;
   private static SignalStrength fullSignal;
 
+  /** Whether the device's network is offline (airplane mode or both radios off). */
+  static boolean offline() {
+    return dev.apksim.net.Net.offline();
+  }
+
   private static void syncLocked(PhoneProfile p) {
     if (cached != p) {
       cached = p;
@@ -88,7 +93,7 @@ final class PhoneTelephony {
   }
 
   static List<CellInfo> cells(PhoneProfile p) {
-    if (p == null || !p.sim) return Collections.emptyList();
+    if (p == null || !p.sim || offline()) return Collections.emptyList();
     synchronized (LOCK) {
       syncLocked(p);
       if (fullCells == null) fullCells = List.of(cell(p));
@@ -156,6 +161,7 @@ final class PhoneTelephony {
 
   static SignalStrength signal(PhoneProfile p) {
     if (p == null || !p.sim) return null;
+    if (offline()) return new SignalStrength();
     synchronized (LOCK) {
       syncLocked(p);
       if (fullSignal == null) {
@@ -170,6 +176,18 @@ final class PhoneTelephony {
     if (!p.sim) {
       ServiceState out = new ServiceState();
       out.setStateOutOfService();
+      return out;
+    }
+    if (offline()) {
+      ServiceState out = new ServiceState();
+      out.setState(ServiceState.STATE_POWER_OFF);
+      out.setVoiceRegState(ServiceState.STATE_POWER_OFF);
+      out.setDataRegState(ServiceState.STATE_POWER_OFF);
+      out.setRoaming(false);
+      out.setVoiceRoaming(false);
+      out.setDataRoaming(false);
+      out.setRilVoiceRadioTechnology(ServiceState.RIL_RADIO_TECHNOLOGY_UNKNOWN);
+      out.setRilDataRadioTechnology(ServiceState.RIL_RADIO_TECHNOLOGY_UNKNOWN);
       return out;
     }
     ServiceState s = new ServiceState();

@@ -231,7 +231,6 @@ final class NetConnectivity {
     var t = org.robolectric.Shadows.shadowOf(tm);
     t.setDataEnabled(Radios.cellular);
     t.setDataState(connected ? TelephonyManager.DATA_CONNECTED : TelephonyManager.DATA_DISCONNECTED);
-    t.setDataNetworkType(connected ? TelephonyManager.NETWORK_TYPE_LTE : TelephonyManager.NETWORK_TYPE_UNKNOWN);
   }
 
   /**

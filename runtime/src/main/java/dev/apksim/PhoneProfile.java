@@ -22,8 +22,9 @@ import java.util.TreeMap;
  *
  * <p>Choices are validated here and in scripts/instance.py (the same messages, so a bad launch exits 2 and a bad
  * instance create/set is refused before anything is saved): IMEI 15 digits with a valid Luhn check digit, MEID 14 hex
- * digits, ICCID 19 or 20 digits, IMSI 15 digits beginning with the SIM operator (MCC/MNC), an MCC of 200-799, a
- * 5- or 6-digit operator, a 2-letter country code, and a phone number of digits, spaces, +, -, ( and ).
+ * digits, ICCID 19 or 20 digits (generated with the carrier country's E.164 calling code and a Luhn check digit),
+ * IMSI 15 digits beginning with the SIM operator (MCC/MNC), an MCC of 200-799, a 5- or 6-digit operator, a 2-letter
+ * country code, and a phone number of digits, spaces, +, -, ( and ).
  *
  * <p>Only JDK types are used here: the Android telephony classes are loaded by {@link PhoneTelephony} when an app
  * actually asks the telephony service, so an ordinary launch that never asks loads none of them.
@@ -71,6 +72,24 @@ final class PhoneProfile {
       Map.entry("525", "sg"), Map.entry("528", "bn"), Map.entry("530", "nz"), Map.entry("602", "eg"),
       Map.entry("603", "dz"), Map.entry("604", "ma"), Map.entry("605", "tn"), Map.entry("620", "gh"),
       Map.entry("621", "ng"), Map.entry("639", "ke"), Map.entry("640", "tz"), Map.entry("655", "za"));
+
+  /** E.164 calling codes for countries whose carriers or explicit country options are common. */
+  private static final Map<String, String> COUNTRY_CALLING = Map.ofEntries(
+      Map.entry("us", "1"), Map.entry("ca", "1"), Map.entry("gb", "44"), Map.entry("fr", "33"),
+      Map.entry("au", "61"), Map.entry("de", "49"), Map.entry("jp", "81"), Map.entry("cn", "86"),
+      Map.entry("in", "91"), Map.entry("br", "55"), Map.entry("es", "34"), Map.entry("it", "39"),
+      Map.entry("nl", "31"), Map.entry("se", "46"), Map.entry("ch", "41"), Map.entry("sg", "65"),
+      Map.entry("hk", "852"), Map.entry("kr", "82"), Map.entry("mx", "52"), Map.entry("nz", "64"),
+      Map.entry("za", "27"), Map.entry("ng", "234"), Map.entry("eg", "20"), Map.entry("ae", "971"),
+      Map.entry("sa", "966"), Map.entry("il", "972"), Map.entry("tr", "90"), Map.entry("ru", "7"),
+      Map.entry("ua", "380"), Map.entry("pl", "48"), Map.entry("cz", "420"), Map.entry("at", "43"),
+      Map.entry("be", "32"), Map.entry("dk", "45"), Map.entry("no", "47"), Map.entry("fi", "358"),
+      Map.entry("ie", "353"), Map.entry("pt", "351"), Map.entry("gr", "30"), Map.entry("hu", "36"),
+      Map.entry("ro", "40"), Map.entry("bg", "359"), Map.entry("hr", "385"), Map.entry("rs", "381"),
+      Map.entry("si", "386"), Map.entry("sk", "421"), Map.entry("lt", "370"), Map.entry("lv", "371"),
+      Map.entry("ee", "372"), Map.entry("is", "354"), Map.entry("lu", "352"), Map.entry("mt", "356"),
+      Map.entry("cy", "357"), Map.entry("al", "355"), Map.entry("mk", "389"), Map.entry("me", "382"),
+      Map.entry("ba", "387"));
 
   private static volatile PhoneProfile current;
 
@@ -196,7 +215,8 @@ final class PhoneProfile {
     if (opts.containsKey("phoneType")) {
       phoneType = normalizePhoneType(opts.get("phoneType"));
     }
-    if (!sim) return new PhoneProfile(false, imei, imeiSv, meid, phoneType, "", "", "", "", "", "", "", "", "", base.networkType, base.carrierId, base.signalDbm);
+    String networkType = opts.containsKey("networkType") ? normalizeNetworkType(opts.get("networkType")) : base.networkType;
+    if (!sim) return new PhoneProfile(false, imei, imeiSv, meid, phoneType, "", "", "", "", "", "", "", "", "", networkType, base.carrierId, base.signalDbm);
 
     String exSimOp = nonEmpty(opts.get("simOperator"));
     String exNetOp = nonEmpty(opts.get("networkOperator"));
@@ -243,7 +263,7 @@ final class PhoneProfile {
         : carrier != null ? carrier.iso()
         : MCC_ISO.getOrDefault(operator.substring(0, 3), base.simCountryIso);
 
-    String iccid = opts.containsKey("iccid") ? requireText("iccid", opts.get("iccid")) : base.iccid;
+    String iccid = opts.containsKey("iccid") ? requireText("iccid", opts.get("iccid")) : generateIccid(seed, iso);
     validateIccid(iccid);
 
     String imsi = exImsi != null ? exImsi : operator + digits(seed, "imsi", 15 - operator.length());
@@ -263,7 +283,6 @@ final class PhoneProfile {
       phoneNumber = fillMask(seed, "555-01##");
     }
 
-    String networkType = opts.containsKey("networkType") ? normalizeNetworkType(opts.get("networkType")) : base.networkType;
     String mcc = operator.substring(0, 3);
     String mnc = operator.substring(3);
     return new PhoneProfile(true, imei, imeiSv, meid, phoneType, iccid, imsi, operator, name, iso,
@@ -281,7 +300,7 @@ final class PhoneProfile {
     int sv = 1 + ((digest(seed, "imei-sv")[0] & 0xff) % 99);
     String imeiSv = String.format(Locale.ROOT, "%02d", sv);
     String meid = "A1" + hex6(seed, "meid");
-    String iccid = "8944" + digits(seed, "iccid", 15);
+    String iccid = generateIccid(seed, c.iso());
     String imsi = operator + digits(seed, "imsi", 15 - operator.length());
     String phoneNumber = fillMask(seed, c.numberMask());
     return new PhoneProfile(true, imei, imeiSv, meid, "gsm", iccid, imsi, operator, c.name(), c.iso(),
@@ -433,6 +452,12 @@ final class PhoneProfile {
   static int signalDbm(String seed, String networkType) {
     byte[] b = digest(seed, "signal:" + networkType);
     return -85 - ((b[0] & 0xff) % 21);
+  }
+
+  static String generateIccid(String seed, String iso) {
+    String prefix = "89" + COUNTRY_CALLING.getOrDefault(iso, "0");
+    String payload = prefix + digits(seed, "iccid", 18 - prefix.length());
+    return payload + luhnCheck(payload);
   }
 
   private static String requireText(String name, String value) {
