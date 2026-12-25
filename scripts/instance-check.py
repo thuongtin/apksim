@@ -1027,7 +1027,7 @@ def library(t, tmp, env):
 
     # What a hostile APK says of itself: nothing that a terminal obeys, and no number that the manager cannot read.
     hostile = []
-    for major, arsc in ((0x7fffffff, table((480, "res/l.png"))), (0x80000000, b"\x02\0\x0c\0 cut short")):
+    for major, arsc in ((0x7fffffff, table((480, "res/l.png"))), (0x80000000, b"\x02\0\x0c")):
         with zipfile.ZipFile(tmp / "lib-hostile.apk", "w") as z:
             z.writestr("AndroidManifest.xml", axml("manifest", {"package": "p.hostile", "versionName": "1\x1b]0;x\x07\x9b2J\n2\u202e", "versionCode": (0x10, 5),
                                                                 "versionCodeMajor": (0x10, major)}, ("application", {"label": "a\x1b[2Jb"})))
