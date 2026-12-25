@@ -72,7 +72,7 @@ profile:
   delivers the same one-cell list. Cell info callbacks and `requestCellInfoUpdate()` also need
   `ACCESS_FINE_LOCATION`, per Android's cell callback contract. Listeners and callbacks registered before a
   `network offline`/`network online` transition also receive the changed service state, empty or restored cell list
-  and signal.
+  and signal; listeners on an unknown subscription do not receive subscription 1's service state.
 - `getAllCellInfo()` returns one registered serving cell for the profile's network type (LTE or NR), with the profile's
   MCC/MNC and operator name and a signal strength; it needs `READ_PHONE_STATE` and `ACCESS_FINE_LOCATION`.
   `getSignalStrength()` carries the same cell signal strength, dBm and level.
@@ -110,8 +110,9 @@ permission split below.
 is `ABSENT`, `hasIccCard()` is false, the operator and country getters return empty strings, identifiers and phone
 number return null, `getServiceState()` is out of service, the network types are unknown, `getAllCellInfo()` is empty,
 `getSignalStrength()` is non-null (empty), `SubscriptionManager` has no subscriptions and its default ids are
-`INVALID_SUBSCRIPTION_ID`, and the sticky broadcast and system properties say `ABSENT`. This is the old apksim no-SIM
-behavior, now selected by the launch instead of being the default.
+`INVALID_SUBSCRIPTION_ID`, and the sticky broadcast and system properties say `ABSENT`. In airplane mode that service
+state becomes `STATE_POWER_OFF`, as on a device. This is the old apksim no-SIM behavior, now selected by the launch
+instead of being the default.
 
 ## Instances, persistence and backups
 

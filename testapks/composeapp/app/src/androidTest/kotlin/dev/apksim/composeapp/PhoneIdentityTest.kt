@@ -443,6 +443,61 @@ class PhoneIdentityTest {
       })
       assertNull(updateError)
       assertEquals(tm.allCellInfo!!.size, requireNotNull(updatedCells).size)
+
+      var unknownServiceCalls = 0
+      val unknownListener = object : PhoneStateListener(Executor { it.run() }) {
+        override fun onServiceStateChanged(serviceState: ServiceState?) { unknownServiceCalls++ }
+      }
+      unknownSub.listen(unknownListener, PhoneStateListener.LISTEN_SERVICE_STATE)
+      var unknownCallbackCalls = 0
+      val unknownCallback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+        override fun onServiceStateChanged(serviceState: ServiceState) { unknownCallbackCalls++ }
+      }
+      unknownSub.registerTelephonyCallback(Executor { it.run() }, unknownCallback)
+      assertEquals("unknown subscription listener gets no subscription 1 state", 0, unknownServiceCalls)
+      assertEquals("unknown subscription callback gets no subscription 1 state", 0, unknownCallbackCalls)
+      unknownSub.listen(unknownListener, PhoneStateListener.LISTEN_NONE)
+      unknownSub.unregisterTelephonyCallback(unknownCallback)
+
+      if (Build.FINGERPRINT == "robolectric") {
+        var directListenerCalls = 0
+        var directListener: PhoneStateListener? = null
+        val unregisteringListener = object : PhoneStateListener(Executor { it.run() }) {
+          override fun onServiceStateChanged(serviceState: ServiceState?) {
+            directListenerCalls++
+            directListener?.let { tm.listen(it, PhoneStateListener.LISTEN_NONE) }
+          }
+        }
+        directListener = unregisteringListener
+        tm.listen(unregisteringListener, PhoneStateListener.LISTEN_SERVICE_STATE)
+        assertEquals("listener initial callback runs once", 1, directListenerCalls)
+        var directCallbackCalls = 0
+        var directCallback: TelephonyCallback? = null
+        val unregisteringCallback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+          override fun onServiceStateChanged(serviceState: ServiceState) {
+            directCallbackCalls++
+            directCallback?.let { tm.unregisterTelephonyCallback(it) }
+          }
+        }
+        directCallback = unregisteringCallback
+        tm.registerTelephonyCallback(Executor { it.run() }, unregisteringCallback)
+        assertEquals("callback initial callback runs once", 1, directCallbackCalls)
+        val failingCallback = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+          override fun onServiceStateChanged(serviceState: ServiceState) { throw IllegalStateException("boom") }
+        }
+        val thrown = assertThrows(IllegalStateException::class.java) {
+          tm.registerTelephonyCallback(Executor { it.run() }, failingCallback)
+        }
+        assertEquals("boom", thrown.message)
+        tm.unregisterTelephonyCallback(failingCallback)
+        try {
+          shell("apksim network offline")
+          assertEquals("unregistered listener stays unregistered", 1, directListenerCalls)
+          assertEquals("unregistered callback stays unregistered", 1, directCallbackCalls)
+        } finally {
+          shell("apksim network online")
+        }
+      }
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
@@ -617,6 +672,20 @@ class PhoneIdentityTest {
       assertNull(scoped.line1Number)
       assertEquals(ServiceState.STATE_OUT_OF_SERVICE, requireNotNull(scoped.serviceState).state)
       assertTrue(scoped.allCellInfo!!.isEmpty())
+      if (Build.FINGERPRINT == "robolectric") {
+        shell("apksim network offline")
+        try {
+          val offline = requireNotNull(tm.serviceState)
+          fun stateCall(name: String): Any? = ServiceState::class.java.getMethod(name).invoke(offline)
+          assertEquals(ServiceState.STATE_POWER_OFF, offline.state)
+          assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getVoiceRegState"))
+          assertEquals(ServiceState.STATE_POWER_OFF, stateCall("getDataRegState"))
+          assertEquals(ServiceState.STATE_POWER_OFF, requireNotNull(scoped.serviceState).state)
+        } finally {
+          shell("apksim network online")
+        }
+        assertEquals(ServiceState.STATE_OUT_OF_SERVICE, requireNotNull(tm.serviceState).state)
+      }
       requireNotNull(tm.createForSubscriptionId(99))
       assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.networkType)
       assertEquals(TelephonyManager.NETWORK_TYPE_UNKNOWN, tm.dataNetworkType)

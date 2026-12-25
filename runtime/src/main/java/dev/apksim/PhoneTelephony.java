@@ -173,11 +173,6 @@ final class PhoneTelephony {
   }
 
   static ServiceState serviceState(PhoneProfile p) {
-    if (!p.sim) {
-      ServiceState out = new ServiceState();
-      out.setStateOutOfService();
-      return out;
-    }
     if (offline()) {
       ServiceState out = new ServiceState();
       out.setState(ServiceState.STATE_POWER_OFF);
@@ -188,6 +183,11 @@ final class PhoneTelephony {
       out.setDataRoaming(false);
       out.setRilVoiceRadioTechnology(ServiceState.RIL_RADIO_TECHNOLOGY_UNKNOWN);
       out.setRilDataRadioTechnology(ServiceState.RIL_RADIO_TECHNOLOGY_UNKNOWN);
+      return out;
+    }
+    if (!p.sim) {
+      ServiceState out = new ServiceState();
+      out.setStateOutOfService();
       return out;
     }
     ServiceState s = new ServiceState();

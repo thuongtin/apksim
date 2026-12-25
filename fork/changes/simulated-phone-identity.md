@@ -12,7 +12,7 @@
 - Touches:
   - Upstream files changed:
     - `apksim`: `--phone`, `--no-sim` option parsing and standby allowed properties
-    - `runtime/src/main/java/dev/apksim/ShadowSimTelephony.java`, `PhoneTelephony.java`: simulated TelephonyManager and SubscriptionManager answers, overloads, per-getter permissions, scoped managers and airplane-mode state
+    - `runtime/src/main/java/dev/apksim/ShadowSimTelephony.java`, `PhoneTelephonyListeners.java`, `PhoneTelephony.java`: simulated TelephonyManager and SubscriptionManager answers, overloads, per-getter permissions, scoped managers and airplane-mode state
     - `runtime/src/main/java/dev/apksim/NetConnectivity.java`, `Radios.java`: data state stays in step with the radios without overriding the profile's network type; airplane-mode comment and behavior
     - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`, `SystemBroadcasts.java`, `Main.java`, `SimRunner.java`, `AppDataSlot.java`, `ShadowKnownGaps.java`: phone properties, sticky SIM state, launch validation, setup, slot seed and SMS default subscription
     - `scripts/instance.py`, `scripts/instance-check.py`, `scripts/launch-options.tsv`, `docker/scripts.list`, `scripts/package-release.sh`: instance phone field, create/set/start options, validation, tests, image and Mac release shipping

@@ -64,17 +64,20 @@ cells instead of reading subscription 1's values, while subscription 1 and the d
 `PhoneTelephony.offline()` follows `dev.apksim.net.Net.offline()`: in airplane mode (`network offline`, or both radios
 off) the service state is `STATE_POWER_OFF` with unknown radio technology, network type getters return
 `NETWORK_TYPE_UNKNOWN`, cell info is empty, and signal strength is empty. `network online` restores the profile.
-Turning mobile data off while the profile still has LTE/NR leaves the profile's network type and service state alone.
+This also applies without a SIM, where the online state is out of service. Turning mobile data off while the profile
+still has LTE/NR leaves the profile's network type and service state alone.
 `PhoneTelephony` and `ShadowSimTelephony.ShadowSimTelephonyManager` read the offline state when answering, so no cached cell or signal
 object survives an airplane-mode switch. `isDataEnabled()` and `getDataState()` derive from the shared radios and
 offline state for every manager, including managers returned by `createForSubscriptionId`, instead of per-manager
 Robolectric fields that `NetConnectivity` would not update. On offline/online transitions `NetConnectivity` calls
-`ShadowSimTelephony.publishPhoneState()`, which delivers the new service state, cell list and signal to
+`PhoneTelephonyListeners.publishPhoneState()`, which delivers the new service state, cell list and signal to
 `PhoneStateListener` and `TelephonyCallback` listeners registered before the transition (with their event and
 permission rules). Initial registration notifications validate permissions synchronously and both initial and transition
 deliveries run through each listener's dispatcher executor or callback's registration executor; `listen(listener, 0)`
 and `unregisterTelephonyCallback` remove them, and `SimRunner.resetState()` clears both registries between instrumented
-tests.
+tests. `PhoneTelephonyListeners` owns the registries, the initial delivery and `publishPhoneState`; registrations are
+recorded before their initial delivery, service state follows the manager's subscription (an unknown subscription gets
+no subscription 1 state), and only `RejectedExecutionException` from an executor is ignored.
 
 `ShadowSimSubscriptionManager` overrides instance and static methods to expose one subscription for a SIM profile
 (`id=1`, slot 0) and empty/invalid answers for no SIM, while preserving `setThrowException` on the list getters.

@@ -19,7 +19,6 @@ import android.telephony.TelephonyDisplayInfo;
 import android.telephony.TelephonyManager;
 import android.telephony.UiccCardInfo;
 import android.telephony.emergency.EmergencyNumber;
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -43,148 +42,8 @@ import org.robolectric.util.ReflectionHelpers;
 public final class ShadowSimTelephony {
   private ShadowSimTelephony() {}
 
-  private record ListenerEntry(WeakReference<PhoneStateListener> listener, int events, Executor executor) {}
-
-  private record CallbackEntry(WeakReference<Object> callback, Executor executor) {}
-
-  private static final Object REGISTRY_LOCK = new Object();
-  private static final List<ListenerEntry> LISTENERS = new ArrayList<>();
-  private static final List<CallbackEntry> CALLBACKS = new ArrayList<>();
-  private static final ThreadLocal<Executor> REGISTERING_EXECUTOR = new ThreadLocal<>();
-
-  private static boolean hasSub(int subId, PhoneProfile p) {
+  static boolean hasSub(int subId, PhoneProfile p) {
     return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
-  }
-
-  static void rememberListener(PhoneStateListener listener, int events) {
-    Executor executor = listenerExecutor(listener);
-    synchronized (REGISTRY_LOCK) {
-      forgetListenerLocked(listener);
-      LISTENERS.add(new ListenerEntry(new WeakReference<>(listener), events, executor));
-    }
-  }
-
-  private static Executor listenerExecutor(PhoneStateListener listener) {
-    try {
-      Object callback = ReflectionHelpers.getField(listener, "callback");
-      if (callback != null) {
-        Object executor = ReflectionHelpers.getField(callback, "mExecutor");
-        if (executor instanceof Executor e) return e;
-      }
-    } catch (RuntimeException e) {
-      // A listener without a readable dispatcher falls back to direct delivery.
-    }
-    return null;
-  }
-
-  private static void forgetListenerLocked(PhoneStateListener listener) {
-    LISTENERS.removeIf(e -> {
-      PhoneStateListener l = e.listener().get();
-      return l == null || l == listener;
-    });
-  }
-
-  static void forgetListener(PhoneStateListener listener) {
-    synchronized (REGISTRY_LOCK) {
-      forgetListenerLocked(listener);
-    }
-  }
-
-  static void rememberCallback(Object callback, Executor executor) {
-    synchronized (REGISTRY_LOCK) {
-      forgetCallbackLocked(callback);
-      CALLBACKS.add(new CallbackEntry(new WeakReference<>(callback), executor));
-    }
-  }
-
-  private static void forgetCallbackLocked(Object callback) {
-    CALLBACKS.removeIf(e -> {
-      Object c = e.callback().get();
-      return c == null || c == callback;
-    });
-  }
-
-  static void forgetCallback(Object callback) {
-    synchronized (REGISTRY_LOCK) {
-      forgetCallbackLocked(callback);
-    }
-  }
-
-  /** Between tests (SimRunner.resetState, when this class was loaded). */
-  static void reset() {
-    synchronized (REGISTRY_LOCK) {
-      LISTENERS.clear();
-      CALLBACKS.clear();
-    }
-  }
-
-  /** Delivers airplane-mode entry or recovery to listeners and callbacks registered before the transition. */
-  static void publishPhoneState() {
-    List<ListenerEntry> listeners;
-    List<CallbackEntry> callbacks;
-    synchronized (REGISTRY_LOCK) {
-      LISTENERS.removeIf(e -> e.listener().get() == null);
-      CALLBACKS.removeIf(e -> e.callback().get() == null);
-      listeners = new ArrayList<>(LISTENERS);
-      callbacks = new ArrayList<>(CALLBACKS);
-    }
-    PhoneProfile p = PhoneProfile.current();
-    boolean read = PermissionGuards.granted(Manifest.permission.READ_PHONE_STATE);
-    boolean cell = read && PermissionGuards.granted(Manifest.permission.ACCESS_FINE_LOCATION);
-    ServiceState state = read ? PhoneTelephony.serviceState(p) : null;
-    List<CellInfo> cells = cell ? PhoneTelephony.cells(p) : Collections.emptyList();
-    SignalStrength strength = PhoneTelephony.signal(p);
-    for (ListenerEntry entry : listeners) {
-      PhoneStateListener listener = entry.listener().get();
-      if (listener == null) continue;
-      int events = entry.events();
-      ServiceState deliveredState = state;
-      List<CellInfo> deliveredCells = cells;
-      SignalStrength deliveredStrength = strength;
-      dispatch(entry.executor(), () -> {
-        if (deliveredState != null && (events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) {
-          listener.onServiceStateChanged(deliveredState);
-        }
-        if (cell && (events & PhoneStateListener.LISTEN_CELL_INFO) != 0) {
-          listener.onCellInfoChanged(deliveredCells);
-        }
-        if (read && (events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) {
-          listener.onCellLocationChanged(null);
-        }
-        if (deliveredStrength != null && (events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
-          listener.onSignalStrengthsChanged(deliveredStrength);
-        }
-      });
-    }
-    for (CallbackEntry entry : callbacks) {
-      Object callback = entry.callback().get();
-      if (callback == null) continue;
-      ServiceState deliveredState = state;
-      List<CellInfo> deliveredCells = cells;
-      SignalStrength deliveredStrength = strength;
-      dispatch(entry.executor(), () -> {
-        if (deliveredState != null && callback instanceof TelephonyCallback.ServiceStateListener c) {
-          c.onServiceStateChanged(deliveredState);
-        }
-        if (cell && callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(deliveredCells);
-        if (read && callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
-        if (deliveredStrength != null && callback instanceof TelephonyCallback.SignalStrengthsListener c) {
-          c.onSignalStrengthsChanged(deliveredStrength);
-        }
-      });
-    }
-  }
-
-  private static void dispatch(Executor executor, Runnable delivery) {
-    if (executor == null) {
-      delivery.run();
-      return;
-    }
-    try {
-      executor.execute(delivery);
-    } catch (RuntimeException e) {
-      // The registration's executor is gone; there is nobody to deliver to.
-    }
   }
 
   @Implements(TelephonyManager.class)
@@ -197,7 +56,7 @@ public final class ShadowSimTelephony {
       return PhoneProfile.current();
     }
 
-    private int managerSubId() {
+    int managerSubId() {
       int subId = -1;
       if (realTelephonyManager != null) {
         Object value = ReflectionHelpers.getField(realTelephonyManager, "mSubId");
@@ -235,90 +94,37 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected void initListener(PhoneStateListener listener, int events) {
-      PhoneProfile p = phone();
-      boolean call = (events & PhoneStateListener.LISTEN_CALL_STATE) != 0;
-      boolean cellInfo = (events & PhoneStateListener.LISTEN_CELL_INFO) != 0;
-      boolean cellLocation = (events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0;
-      boolean signal = (events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0;
-      boolean displayEvent = (events & PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED) != 0;
-      boolean service = (events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0;
-      if (call) PermissionGuards.needCallState();
-      if (cellInfo) needCellInfoAccess();
-      if (cellLocation || service) PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      Object displayInfo = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
-      int callState = call ? ReflectionHelpers.getField(this, "callState") : 0;
-      String incoming = call ? ReflectionHelpers.getField(this, "incomingPhoneNumber") : null;
-      List<CellInfo> cells = cellInfo ? PhoneTelephony.cells(p) : Collections.emptyList();
-      SignalStrength strength = signal ? PhoneTelephony.signal(p) : null;
-      ServiceState state = service ? PhoneTelephony.serviceState(p) : null;
-      dispatch(listenerExecutor(listener), () -> {
-        if (call) listener.onCallStateChanged(callState, incoming);
-        if (cellInfo) listener.onCellInfoChanged(cells);
-        if (cellLocation) listener.onCellLocationChanged(null);
-        if (signal && strength != null) listener.onSignalStrengthsChanged(strength);
-        if (displayEvent && displayInfo instanceof TelephonyDisplayInfo info) listener.onDisplayInfoChanged(info);
-        if (service) listener.onServiceStateChanged(state);
-      });
-      rememberListener(listener, events);
+      PhoneTelephonyListeners.initListener(this, listener, events);
     }
 
     @Implementation
     @Override
     protected void listen(PhoneStateListener listener, int events) {
-      forgetListener(listener);
+      PhoneTelephonyListeners.forgetListener(listener);
       super.listen(listener, events);
     }
 
     @Implementation
     @Override
     protected void initTelephonyCallback(Object callback) {
-      PhoneProfile p = phone();
-      boolean call = callback instanceof TelephonyCallback.CallStateListener;
-      boolean cellInfo = callback instanceof TelephonyCallback.CellInfoListener;
-      boolean cellLocation = callback instanceof TelephonyCallback.CellLocationListener;
-      boolean signal = callback instanceof TelephonyCallback.SignalStrengthsListener;
-      boolean service = callback instanceof TelephonyCallback.ServiceStateListener;
-      if (call) PermissionGuards.needCallState();
-      if (cellInfo) needCellInfoAccess();
-      if (cellLocation || service) PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      Object displayInfo = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
-      int callState = call ? ReflectionHelpers.getField(this, "callState") : 0;
-      List<CellInfo> cells = cellInfo ? PhoneTelephony.cells(p) : Collections.emptyList();
-      SignalStrength strength = signal ? PhoneTelephony.signal(p) : null;
-      ServiceState state = service ? PhoneTelephony.serviceState(p) : null;
-      dispatch(REGISTERING_EXECUTOR.get(), () -> {
-        if (call && callback instanceof TelephonyCallback.CallStateListener c) c.onCallStateChanged(callState);
-        if (cellInfo && callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(cells);
-        if (cellLocation && callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
-        if (signal && strength != null && callback instanceof TelephonyCallback.SignalStrengthsListener c) {
-          c.onSignalStrengthsChanged(strength);
-        }
-        if (displayInfo instanceof TelephonyDisplayInfo info
-            && callback instanceof TelephonyCallback.DisplayInfoListener c) {
-          c.onDisplayInfoChanged(info);
-        }
-        if (service && callback instanceof TelephonyCallback.ServiceStateListener c) c.onServiceStateChanged(state);
-      });
+      PhoneTelephonyListeners.initTelephonyCallback(this, callback);
     }
 
     @Implementation
     @Override
     public void registerTelephonyCallback(Executor executor, Object callback) {
-      Executor previous = REGISTERING_EXECUTOR.get();
-      REGISTERING_EXECUTOR.set(executor);
+      Executor previous = PhoneTelephonyListeners.swapRegisteringExecutor(executor);
       try {
         super.registerTelephonyCallback(executor, callback);
       } finally {
-        if (previous != null) REGISTERING_EXECUTOR.set(previous);
-        else REGISTERING_EXECUTOR.remove();
+        PhoneTelephonyListeners.swapRegisteringExecutor(previous);
       }
-      rememberCallback(callback, executor);
     }
 
     @Implementation
     @Override
     public void unregisterTelephonyCallback(Object callback) {
-      forgetCallback(callback);
+      PhoneTelephonyListeners.forgetCallback(callback);
       super.unregisterTelephonyCallback(callback);
     }
 
@@ -502,7 +308,7 @@ public final class ShadowSimTelephony {
       return managerServiceState();
     }
 
-    private ServiceState managerServiceState() {
+    ServiceState managerServiceState() {
       PhoneProfile p = phone();
       if (!p.sim) return PhoneTelephony.serviceState(p);
       return hasSub(managerSubId(), p) ? PhoneTelephony.serviceState(p) : null;

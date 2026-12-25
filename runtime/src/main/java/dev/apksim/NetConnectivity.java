@@ -47,11 +47,11 @@ final class NetConnectivity {
       dev.apksim.net.Net.onOfflineChange(offline -> {
         if (Looper.getMainLooper().isCurrentThread()) {
           publish();
-          ShadowSimTelephony.publishPhoneState();
+          PhoneTelephonyListeners.publishPhoneState();
         } else {
           new Handler(Looper.getMainLooper()).post(() -> {
             publish();
-            ShadowSimTelephony.publishPhoneState();
+            PhoneTelephonyListeners.publishPhoneState();
           });
         }
       });
