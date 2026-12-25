@@ -254,13 +254,13 @@ import Testing
     @Test func anInstanceWaitsForItsCopy() async throws {
         for (command, run) in [("start", { $0.start([$1]) }), ("delete", { $0.delete([$1]) })] as [(String, (Store, String) -> Void)] {
             let backend = try early([ids[0]])
-            backend.isAPKHeld = true
+            backend.heldAPKs = [ids[0]]
             let store = store(backend)
             try await wait { !backend.log.isEmpty }
             run(store, ids[0])
             try await Task.sleep(for: .milliseconds(50))
             #expect(backend.log == ["apk \(ids[0]) /a.apk"])
-            backend.isAPKHeld = false
+            backend.heldAPKs = []
             try await wait { backend.log.count == 2 }
             #expect(backend.log.last == "\(command) \(ids[0])")
         }
@@ -269,17 +269,37 @@ import Testing
     /// A backup that waits for one instance's copy is not refused because the next one's is being made.
     @Test func noCopyIsMadeOfWhatIsBackedUp() async throws {
         let backend = try early([ids[0], ids[1]])
-        (backend.isAPKHeld, backend.isBackupHeld) = (true, true)
+        (backend.heldAPKs, backend.isBackupHeld) = ([ids[0]], true)
         let store = store(backend)
         try await wait { !backend.log.isEmpty }
         store.backUp([ids[0], ids[1]])
-        backend.isAPKHeld = false
+        backend.heldAPKs = []
         try await wait { backend.log.contains("backup \(ids[1])") }
         try await Task.sleep(for: .milliseconds(50))
         #expect(backend.log == ["apk \(ids[0]) /a.apk", "backup \(ids[0])", "backup \(ids[1])"])
         backend.isBackupHeld = false
         try await wait { store.byID[ids[1]]?.kept == true }
         #expect(store.failures.isEmpty)
+    }
+
+    /// The copy that waited for a change of the APK must not put the earlier APK back.
+    @Test func anAPKChosenMeanwhileStays() async throws {
+        let backend = try early([ids[0], ids[1]])
+        backend.heldAPKs = [ids[0], ids[1]]
+        let store = store(backend)
+        try await wait { !backend.log.isEmpty }
+        let file = FileManager.default.temporaryDirectory.appending(path: "apksim-\(UUID()).apk")
+        try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        store.changeAPK(ids[1], AppFiles([file]))
+        try await wait { backend.log.count == 2 }
+        backend.heldAPKs = [ids[1]]
+        try await wait { store.byID[ids[0]]?.kept == true }
+        backend.heldAPKs = []
+        try await wait { said(store).contains("Đã đổi APK của Quay") }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(backend.log == ["apk \(ids[0]) /a.apk", "apk \(ids[1]) \(file.path)"])
+        #expect(store.byID[ids[1]]?.apk == Refusing.copy(file.path))
     }
 
     @Test func oneThatWasOpenGetsItsCopyWhenItCloses() async throws {

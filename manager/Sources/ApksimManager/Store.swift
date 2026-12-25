@@ -723,16 +723,20 @@ final class Store {
         isKeeping = true
         keptOnce.insert(i.id)
         onAPK(of: i.id) { [self] in
+            defer {
+                isKeeping = false
+                rebuild([i.id])
+            }
+            // Somebody may have given it another APK while this waited.
+            guard let now = truth[i.id], now.kept == false else { return }
             do {
-                let row = try await backend.setAPK(i.id, i.apk)
+                let row = try await backend.setAPK(i.id, now.apk)
                 if truth[i.id] != nil { take([row]) }
             } catch let refused as Refused {
                 // No room for it, say: it runs from its file as before, and apksim tries again whenever it opens.
                 let refusal = Refusal(refused.why, code: refused.code, opened: truth[i.id]?.lastOpened)
                 if truth[i.id] != nil, refusal.fault.needsAPK { refusals[i.id] = refusal }
             } catch {}
-            isKeeping = false
-            rebuild([i.id])
         }
     }
 
