@@ -702,8 +702,10 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected List<SubscriptionInfo> getAccessibleSubscriptionInfoList() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-      return profileList();
+      // An ordinary app has no carrier privileges, so no subscription is accessible to it (device probe: empty).
+      RuntimeException thrown = ReflectionHelpers.getField(this, "throwException");
+      if (thrown != null) throw thrown;
+      return Collections.emptyList();
     }
 
     @Implementation

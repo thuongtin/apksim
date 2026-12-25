@@ -59,7 +59,8 @@ ICCID follows `READ_PHONE_STATE`. `getActiveSubscriptionInfoCountMax()` keeps th
 and per-subscription getters use `READ_PHONE_STATE` as a device does. `PhoneTelephony` guards its lazy subscription,
 cell and signal caches with one lock so a profile change cannot race another thread building them.
 `ShadowAnnouncedSmsManager` returns subscription 1 when a SIM profile has a default subscription, and invalid when no
-SIM is present.
+SIM is present, for both an instance and the static default. `getAccessibleSubscriptionInfoList()` is empty because an
+ordinary app has no carrier privileges.
 
 `Radios` and `NetConnectivity` are unchanged: mobile data still starts disconnected and a profile's network type is
 reported independently of whether the cellular radio of `ConnectivityManager` is on.

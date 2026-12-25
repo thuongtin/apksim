@@ -185,6 +185,7 @@ final class PhoneTelephony {
         ? ServiceState.RIL_RADIO_TECHNOLOGY_NR : ServiceState.RIL_RADIO_TECHNOLOGY_LTE;
     s.setRilVoiceRadioTechnology(tech);
     s.setRilDataRadioTechnology(tech);
+    s.setChannelNumber(p.networkType.equals("nr") ? 627264 : 6300);
     return s;
   }
 }

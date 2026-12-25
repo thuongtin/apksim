@@ -30,6 +30,11 @@ final class ShadowKnownGaps {
     }
 
     @Implementation
+    protected static int getDefaultSmsSubscriptionId() {
+      return PhoneProfile.current().sim ? 1 : android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+    }
+
+    @Implementation
     @Override
     protected void sendTextMessage(String to, String center, String text, PendingIntent sent, PendingIntent delivered) {
       KnownGaps.used("telephony-sms", "SmsManager.sendTextMessage");
