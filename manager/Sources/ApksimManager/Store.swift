@@ -115,10 +115,14 @@ final class Store {
     /// Requests in a row for names and icons that failed as a whole.
     @ObservationIgnored private var unanswered = 0
     @ObservationIgnored private let settings: UserDefaults
+    /// The memory the Mac has left for the next launch.
+    @ObservationIgnored private let freeMB: () -> Int
 
-    init(_ backend: Backend?, _ settings: UserDefaults = Options.defaults) {
+    init(_ backend: Backend?, _ settings: UserDefaults = Options.defaults,
+         freeMB: @escaping () -> Int = { Options.demo ? 90_000 : Memory.availableMB }) {
         func load<T: Decodable>(_ key: String) -> T? { settings.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
         self.settings = settings
+        self.freeMB = freeMB
         sort = load("sort") ?? ListOrder()
         savedFilters = load("savedFilters") ?? (Options.demo ? [
             SavedFilter(name: "Galaxy đang lỗi", query: Query("device:Galaxy state:Lỗi")),
@@ -866,7 +870,7 @@ final class Store {
             isShortOfMemory = false
             return
         }
-        let ids = queue.next(freeMB: Options.demo ? 90_000 : Memory.availableMB)
+        let ids = queue.next(freeMB: freeMB())
         isShortOfMemory = !queue.waiting.isEmpty && queue.starting.count < queue.limits.startingAtOnce
             && queue.starting.count + queue.running.count < queue.limits.running
         guard !ids.isEmpty else { return }

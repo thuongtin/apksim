@@ -7,7 +7,11 @@ import Testing
 @MainActor @Suite struct StoreTests {
     private let ids = ["i00000011aa", "i00000022bb", "i00000033cc"]
 
-    private func store(_ backend: Refusing) -> Store { Store(backend, NoSettings()) }
+    /// On a Mac with memory to spare, whichever this one is: CI's has too little for an Android emulator, and there each
+    /// launch would wait in the queue.
+    private func store(_ backend: Refusing, freeMB: @escaping () -> Int = { 90_000 }) -> Store {
+        Store(backend, NoSettings(), freeMB: freeMB)
+    }
 
     private func said(_ store: Store) -> [String] { store.notices.all.shown.map(\.title) }
 
@@ -335,6 +339,20 @@ import Testing
         backend.hear(.event(.changed(backend.rows[ids[0]]!)))
         try await wait { store.byID[ids[0]]?.kept == true }
         #expect(backend.log.count == 2)
+    }
+
+    @Test func aLaunchWaitsForMemory() async throws {
+        let backend = try Refusing([ids[0]])
+        backend.rows[ids[0]]!.details!.kept = true
+        var free = 1_000
+        let store = store(backend) { free }
+        store.start([ids[0]])
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(store.byID[ids[0]]?.state == .queued && store.isShortOfMemory && backend.log.isEmpty)
+        free = 90_000
+        backend.hear(.event(.tick))
+        try await wait { backend.log == ["start \(ids[0])"] }
+        #expect(!store.isShortOfMemory)
     }
 
     @Test func anInstanceThatLostItsAPKGetsItAgain() async throws {

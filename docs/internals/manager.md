@@ -173,11 +173,12 @@ measures memory, CPU and first frames of N instances. `.github/workflows/manager
 is older than the one used here, and refuses some things the newer one takes.
 `ApksimManagerTests` is for what needs a real view: it puts one in a window that is never shown, and asks AppKit where
 the insertion point is and how wide things are. `StoreTests` gives `Store` a backend that refuses, and settings
-that keep nothing: the ones it uses by itself are the app's own on this Mac (`Options.defaults`).
+that keep nothing: the ones it uses by itself are the app's own on this Mac (`Options.defaults`). It gives the free memory
+too: GitHub's Mac has 7 GB, on which the launch of an Android emulator waits in the queue for ever.
 
 Checked by hand on 22 December 2026: five instances of the test app on five devices created as one batch and open
 together, each with its own size, ANDROID_ID and data; one stopped with the other four unaffected; the manager quit and
-opened again. Not checked: bringing an instance's window to the front, the queue on a Mac short of memory.
+opened again. Not checked: bringing an instance's window to the front, the queue on a Mac that is really short of memory.
 
 ## Android emulator instances
 What it is for and what it does for somebody using it: [instances.md](../instances.md#android-emulator-instances). The code is
