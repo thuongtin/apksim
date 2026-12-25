@@ -7,6 +7,7 @@ checked with the real one.
   android-emulator-check.py
 """
 import concurrent.futures
+import fcntl
 import importlib.util
 import json
 import os
@@ -512,6 +513,24 @@ def stand_in(tmp, sdk, strangers):
     code, said = slow.go()
     said += stop.communicate(timeout=90)[0]
     check("and it does not open", code == 0 and stop.returncode == 0 and t.state(b) == "stopped" and t.row(b)["pid"] is None, said)
+
+    # The same when the copy is made and the start waits for that of another, which holds the lock on all of them.
+    base.as_before(home, b, build())
+    slow, every = base.Slow(t, tmp, env, "start", b), os.open(home, os.O_RDONLY)
+    try:
+        fcntl.flock(every, fcntl.LOCK_EX)
+        slow.may_go.write_text("")
+        check("its copy is made", until(lambda: t.row(b)["kept"], 10), t.row(b))
+        time.sleep(0.5)
+        check("a start that has copied and waits for its turn is opening still", t.state(b) == "opening", t.row(b))
+        stop = subprocess.Popen([*t.cmd, "stop", b, "--json"], env=env, stdout=subprocess.PIPE, text=True)
+        check("a stop is seen then too", until(lambda: t.state(b) == "stopping", 10), t.row(b))
+    finally:
+        os.close(every)
+    code, said = slow.go()
+    said += stop.communicate(timeout=90)[0]
+    check("and it does not open either", code == 0 and stop.returncode == 0 and t.state(b) == "stopped"
+          and (t.row(b)["pid"], t.row(b)["stage"]) == (None, None), said)
     opened(b)
 
     # Two at the same moment, when there is room for one. Each waits before and after it counts the open ones: without

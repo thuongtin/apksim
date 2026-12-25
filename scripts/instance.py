@@ -927,36 +927,36 @@ def unusable(iid, do, *given):
 def start_emulator(d, m, window):
     """It has a window or none: the modes that keep one out of sight open it without."""
     iid = m["id"]
-    if not kept_apks.is_kept(root(), m["app"]["apk"]):  # before the lock on all of them: copying can take long
-        lock = closed_lock(d, Refused(f"{iid} is already open"))
-        try:
+    lock = every = None
+    try:
+        if not kept_apks.is_kept(root(), m["app"]["apk"]):  # before the lock on all of them: copying can take long
+            lock = closed_lock(d, Refused(f"{iid} is already open"))
             m = load(iid)
             usable_apk(iid, m["app"])
             for old in ("exit", "stopping"):
                 (d / old).unlink(missing_ok=True)
             (d / "stage").write_text("copying")
             bring_apk(d, m)
-            if asked_to_stop(d):
-                return
-        finally:
-            (d / "stage").unlink(missing_ok=True)
-            os.close(lock)
-    every = os.open(root(), os.O_RDONLY)
-    try:
+        every = os.open(root(), os.O_RDONLY)
         fcntl.flock(every, fcntl.LOCK_EX)
-        lock = closed_lock(d, Refused(f"{iid} is already open"))
-        try:
-            m = load(iid)
-            if m["proxy"] is not None:
-                raise Refused(f"{iid}: not opened: {NO_PROXY}")
-            usable_apk(iid, m["app"])
-            others = [root() / o for o in ids() if o != iid and (root() / o / "avd").is_dir()]
-            unusable(iid, android_emulator.start, d, m, lock, others, launched,
-                     window in ("front", "nofocus", "background"))
-        finally:
-            os.close(lock)
+        if lock is None:  # only now: without a stage, one that waits for its turn would count as an open one
+            lock = closed_lock(d, Refused(f"{iid} is already open"))
+        elif asked_to_stop(d):  # its lock was never let go, so a `stop` found it opening, here too
+            return
+        m = load(iid)
+        if m["proxy"] is not None:
+            raise Refused(f"{iid}: not opened: {NO_PROXY}")
+        usable_apk(iid, m["app"])
+        others = [root() / o for o in ids() if o != iid and (root() / o / "avd").is_dir()]
+        unusable(iid, android_emulator.start, d, m, lock, others, launched,
+                 window in ("front", "nofocus", "background"))
     finally:
-        os.close(every)
+        if lock is not None:
+            if android_emulator.stage(d) == "copying":
+                (d / "stage").unlink(missing_ok=True)
+            os.close(lock)
+        if every is not None:
+            os.close(every)
 
 
 def keep(iid, do):

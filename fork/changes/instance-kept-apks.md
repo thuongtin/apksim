@@ -12,6 +12,8 @@
   - Copying for `set --apk` is not an opening: the instance stays closed, `stop` answers at once, and `start` and `delete`
     say that its APK is being copied (`copying`). The sign is a lock of its own, `copy.lock`, which a killed process cannot
     leave behind. A `start` that copies is an opening, and clears what the last launch left before it copies.
+  - A `start` that copies holds `run.lock` from before the copying until the app's own process has it. An Android emulator's
+    also waits for the lock on the folder of all instances: let go in between, a `stop` would find it closed, and it would open.
   - What a cut-off copying left goes before the next copying, which may need the room.
   - `delete` waits for the lock of the copies only when it deleted an instance.
   - The manager tries each background copying once in a run, and again only after `open`; one that fails holds up no other.
