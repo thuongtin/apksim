@@ -579,6 +579,15 @@ public final class ShadowSimTelephony {
 
     @Implementation
     @Override
+    protected void requestCellInfoUpdate(java.util.concurrent.Executor executor, Object callback) {
+      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!(callback instanceof TelephonyManager.CellInfoCallback c)) return;
+      List<CellInfo> cells = PhoneTelephony.cells(phone());
+      executor.execute(() -> c.onCellInfo(cells));
+    }
+
+    @Implementation
+    @Override
     protected List<CellInfo> getAllCellInfo() {
       PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
       List<CellInfo> list = PhoneTelephony.cells(phone());

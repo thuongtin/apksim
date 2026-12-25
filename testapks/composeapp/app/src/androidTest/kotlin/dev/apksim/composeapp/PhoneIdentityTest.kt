@@ -24,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.Executor
 
 /**
  * The simulated phone identity (PhoneProfile.java): one consistent fictional SIM and device, permission behavior with
@@ -345,6 +346,16 @@ class PhoneIdentityTest {
       assertEquals(requireNotNull(tm.serviceState).state, requireNotNull(callbackService).state)
       assertEquals(tm.allCellInfo!!.size, requireNotNull(callbackCells).size)
       tm.unregisterTelephonyCallback(callback)
+
+      var updatedCells: MutableList<CellInfo>? = null
+      var updateError: Throwable? = null
+      val direct = Executor { it.run() }
+      tm.requestCellInfoUpdate(direct, object : TelephonyManager.CellInfoCallback() {
+        override fun onCellInfo(cellInfo: MutableList<CellInfo>) { updatedCells = cellInfo }
+        override fun onError(errorCode: Int, detail: Throwable?) { updateError = detail ?: RuntimeException("error $errorCode") }
+      })
+      assertNull(updateError)
+      assertEquals(tm.allCellInfo!!.size, requireNotNull(updatedCells).size)
     } finally {
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
