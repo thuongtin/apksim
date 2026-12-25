@@ -249,13 +249,15 @@ it to that launch, says that the app's own connections are not covered, and refu
 proxy (`PROXY_ADDRESS`, which takes no more than `proxyFlags`; looser would only mean pages that fail), and an Android emulator
 instance, whose browser is Android's. Neither the messages, `instance.json` nor the log have the value. A cold launch that starts
 itself over is an `exec` of the same command line, and one that came from a standby has the launcher's client run it
-again with the same environment, so both keep it. The manager passes its own environment on (`Launcher.environment`).
+again with the same environment, so both keep it. The manager passes its own environment on (`Launcher.environment`); it reads no stderr of a `start` that went well, so
+the answer of `--json` has `browserProxy`, for its notice.
 
 The flags (`proxyFlags`) and what each stops:
 
 - `--proxy-server`, with `--proxy-bypass-list=<-loopback>`: Chromium otherwise goes to localhost directly.
 - `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE proxy`: no DNS from this Mac; the proxy resolves names. With `socks5`
-  too, since Chromium sends it the name.
+  too, since Chromium sends it the name. The rule compares `proxy` with the host as Chromium keeps it: an IPv6 address
+  without brackets and in its shortest form (`bareHost`). As it was typed, `[::1]` was not excluded and every page failed.
 - `--disable-quic`, and both `--force-webrtc-ip-handling-policy` and `--webrtc-ip-handling-policy=disable_non_proxied_udp`: no UDP
   around it. TURN over TCP goes through the proxy.
 
@@ -278,7 +280,7 @@ decision and stays that way.
 
 - `scripts/browser-check.sh` (needs the engine; about 25 s; not in CI, whose runners would download it): a forged state folder, OAuth there and
   back for a custom scheme and an https link, two instances with their own cookies, a restart, `--fresh`, a link opened for a
-  result, a download, a sign-in that ends after `home`, a site the app takes part of, the proxy, a dead one, a wrong value, the
+  result, a download, a sign-in that ends after `home`, a site the app takes part of, the proxy (at IPv6 addresses too, short and long), a dead one, a wrong value, the
   launch after it from a standby, a saved instance started with the variable (through the proxy, a dead one, a wrong value, and the next start
   without it), and no code in any log. `--no-network`, headless and with a window: no link opens anything; and
   the engine's program started inside that sandbox with its own off, on a page that tries loopback, the Mac's address, its
@@ -286,7 +288,7 @@ decision and stays that way.
 - `scripts/check-no-network.sh` (CI): the helper refuses under `--no-network` and in a beamed instance.
 - `scripts/webview-engine-check.sh` (needs `apksim browser install webview` and the Android SDK; about a minute; not in CI): `testapks/webview-fixture`
   against a local site, all of "WebView" above: loads, callbacks and their order, the bridge, dialogs, errors, history, touch, typing,
-  deleting around a selection, the cache alone, an app that throws, the picture, two instances' cookies and storage, a restart, cleared data, the proxy alive and dead (addresses, a posted body, a load's own headers, a downloaded file; WebKit asked for by name is not taken; after `adb install` of another build started the instance over, cold and warm, a saved instance too), a killed page process, no engine.
+  deleting around a selection, the cache alone, an app that throws, the picture, two instances' cookies and storage, a restart, cleared data, the proxy alive and dead (at an IPv6 address too; addresses, a posted body, a load's own headers, a downloaded file; WebKit asked for by name is not taken; after `adb install` of another build started the instance over, cold and warm, a saved instance too), a killed page process, no engine.
   `--no-network`, from a cold start and from a standby: no engine process, no request, and an error that names the option, a
   reload's too. The app cannot go around that: the helper started inside its sandbox refuses, and the engine's program started
   there with its own sandbox off runs its page, but nothing it tries arrives (loopback, the Mac's address, its `.local` name, STUN

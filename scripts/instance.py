@@ -1362,11 +1362,13 @@ def main(argv):
                 kept_apks.collect(root())
         except OSError as e:  # the next `delete` does it
             print(f"apksim instance delete: {printable(e)}", file=sys.stderr)
-    if a.cmd == "start" and os.environ.get(BROWSER_PROXY) and None in errors.values():
+    proxied = {"browserProxy": True} if a.cmd == "start" and os.environ.get(BROWSER_PROXY) else {}
+    if proxied and None in errors.values():
         print("apksim instance start: APKSIM_BROWSER_PROXY is for the browser window and WebView pages only: the app's own "
               "connections do not go through it", file=sys.stderr)
     if a.json:
-        print(json.dumps([{"id": i, "ok": e is None, "error": e, **({"code": codes[i]} if i in codes else {})}
+        print(json.dumps([{"id": i, "ok": e is None, "error": e, **({"code": codes[i]} if i in codes else {}),
+                           **({} if e else proxied)}
                           for i, e in errors.items()], ensure_ascii=False))
     for e in errors.values():
         if e:

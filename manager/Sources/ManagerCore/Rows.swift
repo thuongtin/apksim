@@ -150,9 +150,11 @@ public struct Outcome: Codable, Hashable, Sendable {
     public var error: String?
     /// The reason, when it is one of those with a name (`Fault.init(code:why:)`).
     public var code: String?
+    /// `start` gave its browser and WebViews the proxy of this app's environment, which the app's own connections do not use.
+    public var browserProxy: Bool?
 
-    public init(id: String, ok: Bool, error: String? = nil, code: String? = nil) {
-        (self.id, self.ok, self.error, self.code) = (id, ok, error, code)
+    public init(id: String, ok: Bool, error: String? = nil, code: String? = nil, browserProxy: Bool? = nil) {
+        (self.id, self.ok, self.error, self.code, self.browserProxy) = (id, ok, error, code, browserProxy)
     }
 }
 

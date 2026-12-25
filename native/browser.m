@@ -20,6 +20,7 @@
 // no way to ask for a page's picture or text.
 // No address is ever written to stderr: they carry sign-in codes.
 #import <AppKit/AppKit.h>
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
@@ -152,6 +153,29 @@ static NSString *profileFolder(NSString *kind, NSString *state, NSString *packag
   return [NSString pathWithComponents:@[dir, ident, kind]];
 }
 
+// The proxy's host as Chromium writes it where it compares names: an IPv6 address without its brackets, in the short form
+// of the URL standard (never a dotted end, which inet_ntop gives some). nil for brackets around anything else.
+static NSString *bareHost(NSString *host) {
+  if (![host hasPrefix:@"["]) return host.lowercaseString;
+  struct in6_addr a;
+  if (host.length < 4 || ![host hasSuffix:@"]"] || inet_pton(AF_INET6, [host substringWithRange:NSMakeRange(1, host.length - 2)].UTF8String, &a) != 1) return nil;
+  int part[8], from = -1, zeros = 1;  // the first of the longest runs of zeros, of two or more
+  for (int i = 0; i < 8; i++) part[i] = a.s6_addr[2 * i] << 8 | a.s6_addr[2 * i + 1];
+  for (int i = 0; i < 8; i++) {
+    int n = 0;
+    while (i + n < 8 && part[i + n] == 0) n++;
+    if (n > zeros) from = i, zeros = n;
+  }
+  NSMutableString *out = [NSMutableString string];
+  for (int i = 0; i < 8; i++) {
+    if (i == from) {
+      [out appendString:@"::"];
+      i += zeros - 1;
+    } else [out appendFormat:i == 0 || (from >= 0 && i == from + zeros) ? @"%x" : @":%x", part[i]];
+  }
+  return out;
+}
+
 // The proxy flags (docs/internals/browser.md "Proxy"): everything through it, names resolved by it, loopback too, and
 // nothing that does not go through a proxy (QUIC, WebRTC's UDP). It fails closed: there is no fallback to a direct
 // connection. nil for an endpoint that is not one, which stops the launch rather than going without.
@@ -161,9 +185,10 @@ static NSArray<NSString *> *proxyFlags(NSString *proxy) {
   if (![@[@"http", @"https", @"socks5"] containsObject:u.scheme ?: @""] || host.length == 0 || u.port.intValue < 1 || u.port.intValue > 65535
       || u.user || u.password || u.path.length > 0 || u.query || u.fragment) return nil;
   NSCharacterSet *odd = [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]"] invertedSet];
-  if ([host rangeOfCharacterFromSet:odd].location != NSNotFound) return nil;
+  NSString *bare = bareHost(host);
+  if ([host rangeOfCharacterFromSet:odd].location != NSNotFound || !bare) return nil;
   return @[[NSString stringWithFormat:@"--proxy-server=%@://%@:%@", u.scheme, host, u.port], @"--proxy-bypass-list=<-loopback>",
-    [NSString stringWithFormat:@"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE %@", host], @"--disable-quic",
+    [NSString stringWithFormat:@"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE %@", bare], @"--disable-quic",
     @"--force-webrtc-ip-handling-policy=disable_non_proxied_udp", @"--webrtc-ip-handling-policy=disable_non_proxied_udp"];
 }
 
@@ -545,7 +570,7 @@ static void webview(NSString *exe, NSString *profile, NSString *state, NSArray *
       home(), @(real), dir, profile, profile, @(temp), exe, kid];
   if (proxy) {
     NSURLComponents *u = [NSURLComponents componentsWithString:proxy];
-    BOOL here = [@[@"localhost", @"127.0.0.1", @"[::1]"] containsObject:u.host.lowercaseString];
+    BOOL here = [@[@"localhost", @"127.0.0.1", @"::1"] containsObject:bareHost(u.host)];
     [box appendFormat:@"(deny network-outbound (remote ip))(allow network-outbound (remote ip \"%@:%@\"))", here ? @"localhost" : @"*", u.port];
   }
   NSMutableArray *av = [@[@"/usr/bin/sandbox-exec", @"-p", box, exe, @"--remote-debugging-pipe", [@"--user-data-dir=" stringByAppendingString:profile],

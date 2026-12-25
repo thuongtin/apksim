@@ -685,6 +685,21 @@ def proxied(base, port):
     print("PASS proxy: pages, forms, headers and files through it, WebRTC finds no way around, an error page with it down")
 
 
+def proxied_ipv6(base, port):
+    """A proxy at an IPv6 address, written the long way: the engine's sandbox lets it be reached, and nothing else."""
+    proxy = bc.Proxy(port, "::1")
+    p = App("proxy6", APKSIM_HOME=str(TMP / "state11"), APKSIM_BROWSER_PROXY=f"http://[0:0:0:0:0:0:0:1]:{proxy.port}")
+    assert "title One" in p.load("http://fixture.test/one?p6a")  # a name only the proxy knows
+    assert "title One" in p.load(base + "/one?p6b")
+    same([MARK in h[2] for h in Site.hits if h[1] in ("p6a", "p6b")], [True, True])
+    proxy.stop()
+    got = p.load(base + "/one?dead6")
+    assert any("ERR_PROXY_CONNECTION_FAILED" in l for l in got), got
+    assert not [h for h in Site.hits if h[1] == "dead6"]
+    p.quit()
+    print("PASS proxy at an IPv6 address: pages through it, an error page with it down")
+
+
 def proxied_webkit(base):
     """The Mac's WebKit (dev.apksim.webview), asked for by name, is not taken with a proxy: it does not know the proxy."""
     proxy = bc.Proxy(urllib.parse.urlsplit(base).port)
@@ -853,7 +868,7 @@ def main():
     port, tls = serve(), serve(True)
     base = f"http://127.0.0.1:{port}"
     try:
-        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: proxied_webkit(base), lambda: updated(base, port), lambda: saved(base, port), lambda: without(base), lambda: warm(base),
+        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: proxied_ipv6(base, port), lambda: proxied_webkit(base), lambda: updated(base, port), lambda: saved(base, port), lambda: without(base), lambda: warm(base),
                     helper_boxed, lambda: bc.boxed("webview"), lambda: bad_proxy(base), lambda: strict(base),
                     lambda: cookie_rules(base, f"https://localhost:{tls}"))
     finally:

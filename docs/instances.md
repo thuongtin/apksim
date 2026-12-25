@@ -273,7 +273,10 @@ a new build is installed with adb; the next `start` without the variable has non
 - [an Android emulator](#android-emulator-instances), whose browser and WebViews are Android's own.
 - an instance with a proxy of its own, as above.
 
-A manager opened from a shell with the variable hands it on to every instance it opens.
+An empty variable (`APKSIM_BROWSER_PROXY=`) counts as not set: the browser and WebViews then use this Mac's own connection.
+
+A manager opened from a shell with the variable hands it on to every instance it opens, and a notice in its window says that the
+app's own connections do not go through it.
 
 ## For a program
 `create --json` reads one description or a list of up to 200 from stdin and creates all of them or none:
@@ -307,7 +310,8 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 "error"}]`, in the order given. `icon` is `{"type", "data"}` (a media type such as `image/png` or `image/svg+xml`, and
 base64) or null; an APK that cannot be read has only `apk` and `error`, and the status is then 1.
 
-`start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A refusal that a program may want to
+`start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A `start` that gave the browser and WebViews the proxy of
+`APKSIM_BROWSER_PROXY` has `"browserProxy": true` too. A refusal that a program may want to
 explain in its own words has a `code` too: `no-apk` (the file is gone), `other-app` (the APK is of another package),
 `no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`), and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
 and `no-backup`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is

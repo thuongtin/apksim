@@ -78,6 +78,8 @@ final class Store {
     @ObservationIgnored private var stopAfterStart: Set<String> = []
     /// Waiting in the queue to be opened without a window.
     @ObservationIgnored private var startHidden: Set<String> = []
+    /// What the proxy of a start does not cover was said since somebody last opened something: the queue starts in parts.
+    @ObservationIgnored private var saidProxy = false
     @ObservationIgnored private var memory: [String: Int] = [:]
     @ObservationIgnored private var dataSize: [String: Double] = [:]
     @ObservationIgnored private var measuring: Set<String> = []
@@ -871,6 +873,7 @@ final class Store {
             refusals[i.id] = nil
             if hidden { startHidden.insert(i.id) } else { startHidden.remove(i.id) }
         }
+        saidProxy = false
         queue.enqueue(wanted.filter(\.canOpen).map(\.id))
         let blocked = Set(wanted.filter { $0.blocked && !$0.state.isOpen }.map(\.id))
         if !blocked.isEmpty {
@@ -905,8 +908,11 @@ final class Store {
             startHidden.subtract(ids)
             for (group, hidden) in [(ids.filter { !quiet.contains($0) }, false), (quiet, true)] where !group.isEmpty {
                 do {
-                    for outcome in try await backend.start(group, hidden: hidden) where !outcome.ok {
-                        refuse(outcome.id, outcome.error ?? "", outcome.code)
+                    let outcomes = try await backend.start(group, hidden: hidden)
+                    for outcome in outcomes where !outcome.ok { refuse(outcome.id, outcome.error ?? "", outcome.code) }
+                    if !saidProxy, outcomes.contains(where: { $0.ok && $0.browserProxy == true }) {
+                        saidProxy = true
+                        notices.say("Đã mở với proxy cho trình duyệt và WebView", detail: "Kết nối riêng của app không qua proxy này")
                     }
                 } catch {
                     for id in group { refuse(id, error.localizedDescription) }

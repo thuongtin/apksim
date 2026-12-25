@@ -92,6 +92,8 @@ import Testing
     @Test func aRefusalWithANameHasItsOwnWords() throws {
         let said = #"[{"id": "i1", "ok": false, "error": "2 are open", "code": "limit"}, {"id": "i2", "ok": false, "error": "x", "code": "new"}]"#
         let outcomes = try JSONDecoder().decode([Outcome].self, from: Data(said.utf8))
+        let proxied = try JSONDecoder().decode([Outcome].self, from: Data(#"[{"id": "i1", "ok": true, "error": null, "browserProxy": true}]"#.utf8))
+        #expect(proxied.map(\.browserProxy) == [true] && outcomes.map(\.browserProxy) == [nil, nil])
         let faults = outcomes.map { Refusal($0.error!, code: $0.code, opened: nil).fault }
         #expect(faults.map(\.title) == ["Đã đủ 2 máy ảo Android", "Không mở được"])
         #expect(faults.map(\.detail) == ["2 are open", "x"])

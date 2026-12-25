@@ -75,9 +75,10 @@ class Site(http.server.BaseHTTPRequestHandler):
 class Proxy:
     """An HTTP proxy that marks what it forwards and answers names itself: fixture.test is the site."""
 
-    def __init__(self, site):
+    def __init__(self, site, host="127.0.0.1"):
         self.site, self.targets, self.up, self.open = site, [], True, set()
-        self.sock = socket.create_server(("127.0.0.1", 0))
+        self.host = host
+        self.sock = socket.create_server((host, 0), family=socket.AF_INET6 if ":" in host else socket.AF_INET)
         self.port = self.sock.getsockname()[1]
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
@@ -123,7 +124,7 @@ class Proxy:
 
     def stop(self):
         self.up = False
-        socket.create_connection(("127.0.0.1", self.port)).close()  # ends the accept it is in, which outlives a close
+        socket.create_connection((self.host, self.port)).close()  # ends the accept it is in, which outlives a close
         self.thread.join()
         self.sock.close()
         for c in list(self.open):  # and what the browser has open ahead of its next request
@@ -470,6 +471,21 @@ def proxied(base, site_port):
     print("PASS a proxy that is not one: refused")
 
 
+def ipv6(base, site_port, name, written):
+    """A proxy at an IPv6 address, however it is written: pages come through it, and none with it down."""
+    proxy = Proxy(site_port, "::1")
+    p = Instance(name, APKSIM_HOME=str(TMP / "state2"), APKSIM_BROWSER_PROXY=f"http://[{written}]:{proxy.port}")
+    assert visit(p, name, "http://fixture.test")[3]  # a name only the proxy knows
+    assert visit(p, name + "-own", base)[3], "a request went around the proxy"
+    proxy.stop()
+    p.do("visit", u=f"{base}/visit?t={name}-dead")
+    p.wait(r"opened in this instance's browser")
+    time.sleep(3)
+    assert not hits("/visit", name + "-dead"), f"fetched with the proxy down: {hits('/visit', name + '-dead')}"
+    p.quit()
+    print(f"PASS a proxy at [{written}]: requests through it, none with it down")
+
+
 def saved(base, site_port):
     """`apksim instance start` from a shell with a proxy: that launch's browser has it, and only that launch's."""
     proxy, home = Proxy(site_port), str(TMP / "state7")
@@ -606,7 +622,8 @@ def main():
     port = server.server_port
     base = f"http://127.0.0.1:{port}"
     try:
-        together(lambda: two_instances(base), lambda: proxied(base, port), lambda: saved(base, port), lambda: tab(base), lambda: streamed(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
+        together(lambda: two_instances(base), lambda: proxied(base, port),
+                 lambda: ipv6(base, port, "six", "::1"), lambda: ipv6(base, port, "six-long", "0:0:0:0:0:0:0:1"), lambda: saved(base, port), lambda: tab(base), lambda: streamed(base), lambda: standby(base, port), lambda: no_network(base), lambda: boxed("window"))
     finally:
         for p in Instance.all:
             if p.proc.poll() is None:
