@@ -1,6 +1,6 @@
 # The manager's measures: one set of sizes, and a table that shows its columns whole
 
-- PR: TBD, on thuongtin/apksim
+- PR: #109, on thuongtin/apksim
 - Why: the owner saw parts of unequal size that stood off each other's edges. Every view had numbers of its own, scroll
   bars pushed what was beside them, and the table cut off "Proxy" while "Tên" and "Trạng thái" had room to spare.
 - Behavior to keep:
