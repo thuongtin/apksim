@@ -194,6 +194,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   is chosen; a row that the arrows are on is taken always. Return pressed once more after choosing used to put the first
   category in the place of the chosen one. With nothing to take, Return is the form's: it applies "Đổi category" and "Thêm
   tag" (`ChoiceField.submit`), and does nothing in the batch form, whose button is Command-Return (`ReturnKeyTests`).
+  What is typed for an app is offered as a file only when it can be a path (`AppFiles.canBePath`) or finds nothing.
 - **There is no View > Hide Toolbar** (`ToolbarCommands`): the search is only there, and Command-F would go nowhere.
 - **The toolbar cuts off what hangs below it**, so the search tells `SearchPlace` where it is and what is highlighted, and
   the list's column draws the suggestions (`SearchSuggestions`).

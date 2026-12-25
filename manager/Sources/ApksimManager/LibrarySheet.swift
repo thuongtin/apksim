@@ -115,7 +115,9 @@ struct LibrarySheet: View {
                 .padding(.leading, Self.lead)
                 .help([line.apk.problem, line.apk.file].compactMap(\.self).joined(separator: "\n"))
             }
-            .width(min: 200, ideal: 300)
+            // With hundreds of lines the system takes the ideal widths as they are, before it takes off a scroll bar that
+            // is always shown: together they leave room for one, or the table scrolls sideways.
+            .width(min: 200, ideal: 280)
             TableColumn("Phiên bản", value: \.version) {
                 Text($0.version).padding(.leading, Self.lead).help($0.apk.versionCode.map { "Mã phiên bản \($0)" } ?? "")
             }
@@ -132,7 +134,7 @@ struct LibrarySheet: View {
                     .padding(.leading, Self.lead)
                     .help(line.users.prefix(40).joined(separator: "\n") + (line.count > 40 ? "\nvà \(line.count - 40) instance khác" : ""))
             }
-            .width(min: 100, ideal: 170)
+            .width(min: 100, ideal: 150)
         }
         .lineLimit(1)
         .alternatingRowBackgrounds(.disabled)  // it paints lines of another height under the last one

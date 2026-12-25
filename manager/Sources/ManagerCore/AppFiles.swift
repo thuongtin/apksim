@@ -14,6 +14,11 @@ public struct AppFiles: Hashable, Sendable {
     public static let extensions = ["apk", "xapk", "apks", "apkm"]
     public static let kinds = "APK, XAPK, APKS, APKM hoặc thư mục"
 
+    /// Whether these typed words can be the path of an app, and not only words to look for one with.
+    public static func canBePath(_ typed: String) -> Bool {
+        typed.contains("/") || extensions.contains(URL(filePath: typed).pathExtension.lowercased())
+    }
+
     public init(_ files: [URL]) {
         for file in files {
             var folder: ObjCBool = false

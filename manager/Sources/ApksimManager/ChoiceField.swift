@@ -38,7 +38,9 @@ struct ChoiceField: View {
     private var rows: [TokenField.Row] {
         let open = choices.filter { (allowsNone || $0.id != Catalog.none) && !selection.contains($0.id) }
         var rows = Completion.rank(open, text).map { TokenField.Row(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol) }
-        if allowsNew, !typed.isEmpty, typed(in: selection) == nil, typed(in: choices.map(\.title)) == nil {
+        // Words that find apps are no file: under the best match, the arrows would take that row for the second app.
+        let canBeNew = key != .app || rows.isEmpty || AppFiles.canBePath(typed)
+        if allowsNew, canBeNew, !typed.isEmpty, typed(in: selection) == nil, typed(in: choices.map(\.title)) == nil {
             let title = key == .app ? "Dùng file \(typed)" : "Tạo \"\(typed)\""
             rows.insert(TokenField.Row(id: Self.new, title: title, symbol: "plus"), at: min(rows.count, 1))
         }
