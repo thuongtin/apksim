@@ -31,6 +31,8 @@ final class NoSettings: UserDefaults {
     var isBackupHeld = false
     /// The reason that goes with a refusal that has a name.
     var codes: [String: String] = [:]
+    /// `start` gave its browser a proxy.
+    var browserProxy: Bool?
     /// What it was told to do with APKs and instances, in order.
     private(set) var log: [String] = []
     /// `create` keeps a copy of each APK, as apksim does.
@@ -95,7 +97,7 @@ final class NoSettings: UserDefaults {
     }
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         log += ids.map { "start \($0)" }
-        return try answer(ids)
+        return try answer(ids).map { Outcome(id: $0.id, ok: $0.ok, error: $0.error, code: $0.code, browserProxy: $0.ok ? browserProxy : nil) }
     }
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome] { try answer(ids) }
     func delete(_ ids: [String]) async throws -> [Outcome] {

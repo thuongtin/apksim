@@ -409,6 +409,25 @@ import Testing
         #expect(!store.isShortOfMemory)
     }
 
+    @Test func aProxySaysWhatItDoesNotCoverOnceForEachStart() async throws {
+        let backend = try Refusing(ids)
+        backend.refusals[ids[2]] = "\(ids[2]): an Android emulator"
+        let store = store(backend)
+        func start(_ those: [String]) async throws -> Int {
+            let before = backend.log.count
+            store.start(Set(those))
+            // Two emulators at a time: the queue takes these in parts.
+            try await wait { backend.log.count == before + those.count && store.queue.starting.isEmpty }
+            return store.notices.all.shown.count { $0.detail == "Kết nối riêng của app không qua proxy này" }
+        }
+        #expect(try await start([ids[0]]) == 0)
+        backend.browserProxy = true
+        #expect(try await start([ids[2]]) == 0)
+        #expect(try await start(ids) == 1)
+        #expect(said(store).last == "Đã mở với proxy cho trình duyệt và WebView")
+        #expect(try await start([ids[1]]) == 2)
+    }
+
     @Test func anInstanceThatLostItsAPKGetsItAgain() async throws {
         let backend = try Refusing([ids[0]])
         backend.rows[ids[0]]!.details!.kept = true

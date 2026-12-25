@@ -33,7 +33,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   so. The catalogue goes to the network only for the button "Tải danh sách mã model" (`devices update`).
 - **An instance with a proxy does not open**, here or in `scripts/instance.py`: apksim has no `--proxy`, and it would
   use the Mac's own connection. The day `--proxy` exists, both change together. `APKSIM_BROWSER_PROXY` in the manager's own environment goes to every
-  `instance start`, which uses or refuses it (browser.md "Proxy").
+  `instance start`, which uses or refuses it (browser.md "Proxy"). When one used it (`Outcome.browserProxy`), a floating
+  notice says that the app's own connections do not, once for each time somebody opens instances (`Store.saidProxy`).
 - Opening shows the window (`--window nofocus`), of one instance or many. "Mở ẩn" (`BatchAction.startHidden`) opens
   with `--window canvas`, waiting in the menu bar; the queue starts the two kinds with separate commands.
 - The switch "Cho Android CLI/adb điều khiển" is `set --adb on|off`, part of an instance's `Labels`, so it is undone like

@@ -453,11 +453,12 @@ def stand_in(tmp):
         r = through(bad).run("start", web, "--json")
         said = json.loads(r.stdout)[0]
         check(f"a browser proxy that is none is refused: {bad!r}", r.returncode == 1 and not said["ok"] and "APKSIM_BROWSER_PROXY is not" in said["error"]
-              and t.state(web) == "stopped" and not (bad.strip() and bad in r.stdout + r.stderr) and "proxy.example" not in r.stdout + r.stderr, (r.stdout, r.stderr))
+              and t.state(web) == "stopped" and "browserProxy" not in said and not (bad.strip() and bad in r.stdout + r.stderr) and "proxy.example" not in r.stdout + r.stderr, (r.stdout, r.stderr))
     check("nor is the launcher called for those", len((state / "launches").read_text().splitlines()) == n)
     last = lambda: json.loads((state / "launches").read_text().splitlines()[-1])
     for good in ("http://proxy.example:8080", "https://10.0.0.1:443", "socks5://[::1]:1080", ""):
-        r = through(good).run("start", web, "--headless")
+        r = through(good).run("start", web, "--headless", "--json")
+        check(f"and its answer for a program says so {good!r}", json.loads(r.stdout) == [{"id": web, "ok": True, "error": None, **({"browserProxy": True} if good else {})}], r.stdout)
         check(f"the launch has the browser's proxy {good!r}", r.returncode == 0 and until(lambda: t.state(web) == "running") and last()["proxy"] == (good or None), (r.stderr, last()))
         check("what it does not cover is said, not the address", ("the app's own connections do not" in r.stderr) == bool(good) and not (good and good in r.stderr), r.stderr)
         kept = "".join(f.read_text() for f in (home / web).iterdir() if f.is_file())

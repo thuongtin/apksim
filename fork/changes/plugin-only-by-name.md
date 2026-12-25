@@ -12,7 +12,8 @@
   - A launch with a plugin is cold, leaves no standby and neither uses nor builds an app's own startup cache.
   - The sandbox gets no rule for the JAR: one in a folder it closes (`~/.ssh`, `~/Documents`) cannot be read.
   - A release archive does not carry `work/plugin-api.jar`: it is for compiling a plugin in a checkout.
-  - Not held: a file that a JVM option names (`-XX:VMOptionsFile`), which can also name a Java agent.
+  - Not held: a file that a JVM option names (`-XX:VMOptionsFile`, or an `@FILE` of arguments: `--jvm @FILE` and
+    `JDK_JAVA_OPTIONS=@FILE`), which can also name a Java agent.
 - Touches:
   - Upstream files changed:
     - `apksim`: the `case` after `PLUGIN_COUNT=0`, and `--jvm`
