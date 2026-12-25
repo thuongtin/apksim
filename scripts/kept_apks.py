@@ -238,7 +238,7 @@ def library(top, describe):
             with contextlib.suppress(OSError):
                 used = max(used, (top / iid / "opened").stat().st_mtime)
         apk = held(entry)
-        row = {"id": of, "apk": str(apk) if apk else None, "file": apk.name if apk else None, "used": int(used),
+        row = {"id": of, "apk": str(apk) if apk else None, "file": apk.name if apk else None, "used": used,
                "instances": named.get(of, [])}
         try:
             if not apk:
@@ -253,7 +253,8 @@ def library(top, describe):
         for name in os.listdir(top / FOLDER / INFO):
             if CONTENT.fullmatch(name.split(".")[0]) and name.split(".")[0] not in there:
                 (top / FOLDER / INFO / name).unlink()
-    return sorted(rows, key=lambda r: (-r["used"], r["id"])), unknown
+    rows.sort(key=lambda r: (-r["used"], r["id"]))  # by the exact time: several are added within a second
+    return [{**r, "used": int(r["used"])} for r in rows], unknown
 
 
 def info(top, of, apk, describe):

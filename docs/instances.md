@@ -21,7 +21,7 @@ An app that will not run in apksim can have [an Android emulator](#android-emula
 
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each) and `--note`. `set ID` changes the
 name, category, tags (`--no-tags` clears them), note, [adb](#adb-and-the-android-cli) (`--adb on|off`) and
-[the APK](#the-apk) (`--apk APK`). `start`, `stop` and `delete` take several ids. Every command
+[the APK](#the-apk) (`--apk APK`). `apks`, `add-apk` and `delete-apk` are for [the library](#the-library) of APKs. `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
 ## The device
@@ -174,8 +174,8 @@ app that Google Play in the emulator updates (the instance goes on with its own 
 or deleted. On APFS the copy is a clone, which takes no space until the original changes; from another disk it is an
 ordinary copy. A set of splits is copied as it is, neither merged nor signed again; of a folder, the APKs in it are, and
 none if one of them is a link to a file that is not there.
-Instances with the same APK share one copy, whatever the file was called or wherever it was, and the copy goes with the
-last instance that uses it.
+Instances with the same APK share one copy, whatever the file was called or wherever it was. The copy stays after the last
+instance that uses it, in [the library](#the-library), until you delete it there.
 
 **A newer build** of the app is given to an instance with
 
@@ -201,8 +201,7 @@ killed, the instance is closed as before, and can be opened.
 
 **When something goes wrong**, no half copy is used. `create` refuses when the disk is full (`cannot keep a copy of the APK`)
 and leaves neither an instance nor a copy; `set --apk` leaves the instance with the APK it had. What a cut-off copying left is
-removed by the next `create`, `set --apk` or `delete`. A copy is deleted only when no `instance.json` names it, with a lock that
-`create` holds until it has saved its own; while some `instance.json` cannot be read, none is deleted.
+removed by the next `create`, `set --apk`, `add-apk` or `delete-apk`.
 
 **The name of the file** it was made from stays with each instance (`app.file` in `list --json`), and the manager shows it. The
 copy's own path does not always have it: instances with the same content share one copy, which has the first file's name. An
@@ -210,6 +209,35 @@ instance made before apksim kept the name has none until the next `set --apk`.
 
 **A [backup](#android-emulator-instances)** of an Android emulator has the app installed in it and needs no APK. After a
 restore, the next start installs the instance's present APK when it is not the one in the backup.
+
+## The library
+The copies are the library: every APK an instance was made of, those of the instances you have now among them, to make
+the next one from. In the manager it is "Kho APK" (Shift-Command-K), and the create forms and the command palette offer
+what is in it.
+
+```bash
+apksim instance apks                          # each one: its id, size, last use, how many instances use it, what it is
+apksim instance add-apk app.apk other.xapk    # puts APKs there without making an instance
+apksim instance create "$(apksim instance apks --json | jq -r '.apks[0].apk')"   # from the one used last
+apksim instance delete-apk 1f0c9a2b --yes     # the id, or its first 6 characters or more
+```
+
+- What is the same byte for byte is there once, whatever the files were called: `add-apk` says `already there`. Two versions
+  of an app are two entries, and a set of splits is one. A file that is no APK, or a set without its base, is refused
+  and leaves nothing.
+- `delete-apk` refuses a copy that an instance uses (code `in-use`, with the instances' names), and every copy while some
+  `instance.json` cannot be read, as that one may use it (`unknown-use`). Delete the instances first, or give them another
+  APK. It needs `--yes`, since the file the copy was made from may be gone.
+- Last use is when an instance was last made of it, given it or started with it.
+- Commands at the same moment wait for each other: a lock is held from before a copy is looked for until the
+  `instance.json` that names it is saved, and while a copy is deleted.
+- What an entry says of itself (package, name, version, icon) is read from the APK once and kept beside the copies, in
+  `instances/.apks/.info`. Deleting that folder loses nothing.
+- Nothing is deleted by itself, so the library grows. On APFS a copy takes no space while the original is there and
+  unchanged; after that it takes its size, which `apks` and the manager add up.
+
+**An apksim from before the library** reads the same folder, but its `create`, `set --apk` and `delete` remove every copy
+that no instance uses. If you run one on the same state folder, the APKs in use stay and the rest of the library goes.
 
 ## What is kept
 `instances/ID/` in the state folder (`work/` in a checkout, `~/Library/Application Support/apksim` for a release), which
@@ -315,11 +343,18 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 "error"}]`, in the order given. `icon` is `{"type", "data"}` (a media type such as `image/png` or `image/svg+xml`, and
 base64) or null; an APK that cannot be read has only `apk` and `error`, and the status is then 1.
 
+`apks --json` is `{"apks", "bytes", "unknown"}`: the entries of [the library](#the-library), the last used first, their size
+together, and the instances whose `instance.json` cannot be read. An entry has `id`, `apk` (the copy's path, for
+`create` and `set --apk`), `file` (what the first file with this content was called), `used` (seconds since 1970), `instances`
+(ids), `bytes`, `files` (how many APKs it is), `package`, `label`, `version`, `versionCode`, `icon` (a file's path, or null) and `error`:
+when that is not null, the APK cannot be read and what it says of itself is missing.
+
 `start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A `start` that gave the browser and WebViews the proxy of
 `APKSIM_BROWSER_PROXY` has `"browserProxy": true` too. A refusal that a program may want to
 explain in its own words has a `code` too: `no-apk` (the file is gone), `other-app` (the APK is of another package),
 `no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`), and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
-and `no-backup`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is
+and `no-backup`. `add-apk` and `delete-apk` answer `[{"apk", "ok", "error"}]`, with the `id` when it went well (and `new` of what was
+added), and the codes `no-apk` (none with that id), `in-use` and `unknown-use`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is
 `--emulator`.
 
 `events` prints one JSON object a line until its reader goes away: first `snapshot` (`instances`, all of them), then

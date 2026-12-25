@@ -83,6 +83,19 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   say where the file that was chosen lies, only what it was called: `app.file` (`Instance.apkFile`), which the details show. The
   copy's own name is that of the first file with its content, maybe another instance's. `Store.copies` remembers the place, for the files somebody chose, or the form would list the app twice.
   A file that is chosen again is compared with its copy byte for byte: a newer build under the old name is another choice.
+- **The library of APKs** ([instances.md "The library"](../instances.md#the-library)) is what `apksim instance apks --json`
+  answers (`KeptAPK`, `Store.library`); the manager keeps no list of its own. It is read at the start and after what
+  changes it, one reading at a time: what asks while one runs gets one more after it. The rows say what each APK is
+  from apksim's cache, so a form opens with the list that is there already and never waits for an APK to be read. With an apksim
+  that lacks the command there is no library, and the rest is as before.
+  - `LibrarySheet` ("Kho APK", Shift-Command-K, and the row at the sidebar's foot): search, add, create from the chosen, delete. It says which
+    instances use each, and does not offer to delete one of those; apksim refuses it too (`in-use`).
+  - The create forms offer the library under the field for the app (`KeptAPK.choices`, `Store.picks`): one line for each build,
+    the last used first, then the apps that are not in it. The newest build of an app that has instances is that app of
+    the list, with its id, so it is not there twice. Any other is chosen by its path, as a file is, so the form has one way
+    for both.
+  - The palette finds them by name and version, not by package: `com` would find them all.
+  - The times are compared exactly and shown in days: several APKs added at once have the same second.
 - **Instances from before there were copies** (`kept` is `false`) get theirs in the background, each once in a run of the
   manager (`Store.keepAPKs`, `set ID --apk` with its own path), because the file may be deleted before the next start. The
   one whose file is gone, or is another app, is `failed` with that reason and offers "Chọn lại APK" first, as its notice

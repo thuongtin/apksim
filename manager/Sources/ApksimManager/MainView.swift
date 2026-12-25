@@ -48,7 +48,17 @@ struct MainView: View {
                 .toolbar { DetailToolbar(interface: interface) }
         }
         .overlay { if interface.showsPalette { PaletteView(store: store, interface: interface) } }
-        .sheet(isPresented: $interface.creating) { interface.dropped = [] } content: { BatchSheet(store: store, dropped: interface.dropped) }
+        .sheet(isPresented: $interface.creating) {
+            (interface.dropped, interface.picked) = ([], [])
+            store.forgetPicks()
+        } content: {
+            BatchSheet(store: store, dropped: interface.dropped, picked: interface.picked)
+        }
+        .sheet(isPresented: $interface.showsLibrary) {
+            if !interface.picked.isEmpty { interface.creating = true }
+        } content: {
+            LibrarySheet(store: store, interface: interface)
+        }
         .sheet(item: $interface.assigning) { AssignSheet(store: store, assign: $0) }
         .modifier(Questions(store: store, interface: interface))
         .onChange(of: interface.hasForm) { if interface.hasForm { interface.showsPalette = false } }

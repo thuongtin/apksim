@@ -98,6 +98,7 @@ struct PaletteView: View {
         case .commands: return "Lệnh"
         case .places: return "Đi tới"
         case .instances: return "Instance"
+        case .apks: return "Tạo instance từ APK"
         }
     }
 
@@ -108,7 +109,7 @@ struct PaletteView: View {
         let run: () -> Void
     }
 
-    private var lines: [Line] { actions + commands + places + instances }
+    private var lines: [Line] { actions + commands + places + instances + apks }
 
     private var actions: [Line] {
         let list = selected
@@ -124,7 +125,7 @@ struct PaletteView: View {
             let applies = command.applies(store, interface)
             return Line(item: PaletteItem(id: "command \(command.id)", group: .commands, title: command.title, detail: applies ? "" : "Không áp dụng lúc này",
                                           symbol: command.symbol, shortcut: command.keys, isEnabled: applies,
-                                          isSuggested: [.create, .category, .find].contains(command))) { command.run(store, interface) }
+                                          isSuggested: [.create, .apks, .category, .find].contains(command))) { command.run(store, interface) }
         } + [Line(item: PaletteItem(id: "command sidebar", group: .commands, title: "Ẩn hoặc hiện sidebar", symbol: "sidebar.leading",
                                     shortcut: "⌃⌘S")) { interface.showsSidebar.toggle() }]
     }
@@ -141,6 +142,14 @@ struct PaletteView: View {
                                        detail: "\(store.savedCounts[filter.id] ?? 0) instance", symbol: "line.3.horizontal.decrease.circle",
                                        also: ["bộ lọc"])) { store.apply(filter) }
             }
+    }
+
+    private var apks: [Line] {
+        store.picks.map { pick in
+            Line(item: PaletteItem(id: "apk \(pick.id)", group: .apks, title: pick.title, detail: pick.detail, symbol: pick.symbol)) {
+                interface.create(picked: [store.file(ofPick: pick.id)])
+            }
+        }
     }
 
     private var instances: [Line] {

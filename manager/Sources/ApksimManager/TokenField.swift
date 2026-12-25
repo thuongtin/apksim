@@ -30,6 +30,7 @@ struct TokenField: View {
     /// One line that scrolls sideways (the search) rather than chips that wrap (forms).
     var singleLine = false
     var visibleRows = 9
+    var listWidth: CGFloat = 260
     var focus = 0
     var typing: CommandTextField.Typing?
     /// Set when the rows are listed elsewhere: it is told whether they are wanted now, and which one is highlighted.
@@ -85,7 +86,7 @@ struct TokenField: View {
         .modifier(ControlBox(isShown: !isBare))
         .overlay(alignment: .topLeading) {
             GeometryReader { box in
-                if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + Space.tight).frame(width: max(box.size.width, 260)) }
+                if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + Space.tight).frame(width: max(box.size.width, listWidth)) }
             }
         }
         .onChange(of: text) { highlighted = nil }
@@ -186,13 +187,14 @@ struct SuggestionList: View {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                VStack(spacing: 0) {
+                // There may be hundreds of APKs, and each has an icon to draw.
+                LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
                         HStack(spacing: Space.near) {
                             RowSymbol(name: row.symbol)
-                            Text(row.title)
+                            Text(row.title).truncationMode(.middle)
                             Spacer(minLength: Space.item)
-                            Text(row.detail).foregroundStyle(.secondary).font(.note)
+                            Text(row.detail).foregroundStyle(.secondary).font(.note).layoutPriority(1)
                             if let count = row.count {
                                 Text("\(count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 30, alignment: .trailing)
                             }

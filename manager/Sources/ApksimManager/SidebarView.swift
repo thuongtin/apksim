@@ -38,7 +38,20 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .font(.main)
         .contentMargins(.top, Space.near, for: .scrollContent)
-        .safeAreaInset(edge: .bottom) { if Options.demo { SampleBadge() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                Button(action: interface.openLibrary) {
+                    SidebarRow(title: AppCommand.apks.title, symbol: AppCommand.apks.symbol, count: store.kept.isEmpty ? nil : store.kept.count)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, Space.card)  // where the list has its rows
+                .padding(.vertical, Space.near)
+                .help("Các APK apksim đang giữ (\(AppCommand.apks.keys))")
+                if Options.demo { SampleBadge() }
+            }
+        }
     }
 
     private var savedFilters: some View {
@@ -113,12 +126,10 @@ private struct SidebarHeading<Trailing: View>: View {
 
 private struct SampleBadge: View {
     var body: some View {
-        Label("Dữ liệu mẫu", systemImage: "testtube.2")
-            .font(.fieldLabel)
+        SidebarRow(title: "Dữ liệu mẫu", symbol: "testtube.2")
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.margin)
-            .padding(.vertical, Space.item)
+            .padding(.horizontal, Space.card)
+            .padding(.bottom, Space.near)
             .help("Mọi app và instance ở đây là dữ liệu bịa. Không có tiến trình apksim nào được mở.")
     }
 }

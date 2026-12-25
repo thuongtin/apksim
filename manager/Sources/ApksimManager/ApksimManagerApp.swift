@@ -92,6 +92,7 @@ struct ApksimManagerApp: App {
             CommandGroup(after: .appSettings) { item(.launcher) }
             CommandGroup(replacing: .newItem) {
                 item(.create)
+                item(.apks)
                 item(.category)
                 item(.stopAdding)
             }

@@ -51,6 +51,9 @@ final class Interface {
     var creating = false
     /// The files the form for new instances opens with.
     var dropped: [URL] = []
+    /// The builds of the library it opens with, by path.
+    var picked: [String] = []
+    var showsLibrary = false
     /// The filter that is being given a name to save it under, as it was when that was asked for.
     var naming: Query?
     var assigning: Assign?
@@ -94,11 +97,16 @@ final class Interface {
     }
 
     /// A form or a question is open.
-    var hasForm: Bool { creating || assigning != nil || isAsking }
+    var hasForm: Bool { creating || showsLibrary || assigning != nil || isAsking }
 
     /// Not over a form or a question: what it would do then belongs to what is under them.
     func openPalette() {
         if !hasForm { showsPalette = true }
+    }
+
+    /// Nor this: a window has one sheet at a time.
+    func openLibrary() {
+        if !hasForm { showsLibrary = true }
     }
 
     func showLog(_ id: String, _ store: Store) {
@@ -111,6 +119,11 @@ final class Interface {
     func reveal(_ id: String, _ store: Store) {
         store.reveal(id)
         list?.window?.makeFirstResponder(list)
+    }
+
+    func create(picked builds: [String]) {
+        picked = builds
+        creating = true
     }
 
     func create(from files: [URL]) {

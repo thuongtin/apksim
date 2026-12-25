@@ -6,6 +6,8 @@ struct BatchSheet: View {
     let store: Store
     /// What it opens with.
     let dropped: [URL]
+    /// And of the library, by path.
+    let picked: [String]
     @Environment(\.dismiss) private var dismiss
     @State private var spec = BatchSpec()
     @State private var category: [String] = []
@@ -71,16 +73,23 @@ struct BatchSheet: View {
         .frame(width: 1320, height: 780)
         .modifier(AppDrop(take: read))
         .onChange(of: spec.appIDs) {
-            // What is typed instead of chosen is a file.
-            let typed = spec.appIDs.filter { store.catalog.apps[$0] == nil }
-            spec.appIDs.removeAll(where: typed.contains)
-            spec = store.listed(spec)
+            // A build of the library that is not the newest instance's, or else a file somebody typed instead of choosing.
+            let unknown = spec.appIDs.filter { store.catalog.apps[$0] == nil }, builds = store.builds(in: unknown)
+            let typed = unknown.filter { !builds.contains($0) }
+            if !unknown.isEmpty { spec.appIDs.removeAll(where: unknown.contains) }
+            if !builds.isEmpty { store.pick(builds) }
+            spec = store.listed(spec, adding: builds)
             guard !typed.isEmpty else { return }
             read(typed.map { URL(filePath: ($0 as NSString).expandingTildeInPath) })
         }
         .onAppear {
             store.browser.open()
             store.readBrokenAppsAgain()
+            store.readLibrary()
+            if !picked.isEmpty {
+                store.pick(picked)
+                spec = store.listed(spec, adding: picked)
+            }
             read(dropped)
         }
         // An earlier job may make instances of a file that is chosen here, and any instance may go.
@@ -112,6 +121,9 @@ struct BatchSheet: View {
         }
     }
 
+    /// It opened with the apps chosen.
+    private var hasApps: Bool { !dropped.isEmpty || !picked.isEmpty }
+
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
             // In one line with what stands over the list beside it.
@@ -126,7 +138,8 @@ struct BatchSheet: View {
             field("App") {
                 HStack(alignment: .top, spacing: Space.near) {
                     ChoiceField(store: store, key: .app, selection: $spec.appIDs, allowsNew: true,
-                                placeholder: "Chọn app, dán đường dẫn, thả APK", focus: dropped.isEmpty ? 1 : 0)
+                                placeholder: "Chọn app, dán đường dẫn, thả APK", offered: store.picks, listWidth: 390,
+                                focus: hasApps ? 0 : 1)
                     Button("Chọn APK...") { read(Interface.chooseApps()) }
                 }
             }
@@ -204,7 +217,7 @@ struct BatchSheet: View {
             chips: spec.deviceIDs.map { .init(id: $0, title: store.deviceName($0)) },
             text: $deviceText, rows: items.map { .init(id: $0.id, title: $0.title) }, preselects: !deviceText.isEmpty,
             // With the apps dropped, the devices are what is left to choose.
-            focus: dropped.isEmpty ? 0 : 1,
+            focus: hasApps ? 1 : 0,
             elsewhere: { highlighted = $0.highlighted }, opened: { pane = .devices },
             accept: { id in
                 guard store.browser.isCurrent, let item = items.first(where: { $0.id == id }), item.refusal == nil else { return }
@@ -255,10 +268,12 @@ struct BatchSheet: View {
     }
 
     private func preview(_ plan: BatchPlan) -> some View {
-        Table(onlyProblems ? plan.rows.filter { !$0.issues.isEmpty } : plan.rows) {
+        // With the version: two builds of one app may be chosen.
+        let titles = Dictionary(store.picks.map { ($0.id, $0.title) }) { first, _ in first }
+        return Table(onlyProblems ? plan.rows.filter { !$0.issues.isEmpty } : plan.rows) {
             TableColumn("Tên") { Text($0.name) }.width(min: 150, ideal: 195)
             if spec.appIDs.count > 1 {
-                TableColumn("App") { Text(store.catalog.apps[$0.appID]?.name ?? "") }.width(min: 110, ideal: 150)
+                TableColumn("App") { Text(titles[$0.appID] ?? store.catalog.apps[$0.appID]?.name ?? "") }.width(min: 110, ideal: 150)
             }
             TableColumn("Thiết bị") { Text(store.deviceName($0.deviceID)) }.width(min: 110, ideal: 150)
             TableColumn("Vấn đề") { row in
