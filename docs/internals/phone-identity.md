@@ -71,7 +71,8 @@ offline state for every manager, including managers returned by `createForSubscr
 Robolectric fields that `NetConnectivity` would not update. On offline/online transitions `NetConnectivity` calls
 `ShadowSimTelephony.publishPhoneState()`, which delivers the new service state, cell list and signal to
 `PhoneStateListener` and `TelephonyCallback` listeners registered before the transition (with their event and
-permission rules), using each callback's registration executor and each listener's dispatcher executor; `listen(listener, 0)`
+permission rules). Initial registration notifications validate permissions synchronously and both initial and transition
+deliveries run through each listener's dispatcher executor or callback's registration executor; `listen(listener, 0)`
 and `unregisterTelephonyCallback` remove them, and `SimRunner.resetState()` clears both registries between instrumented
 tests.
 

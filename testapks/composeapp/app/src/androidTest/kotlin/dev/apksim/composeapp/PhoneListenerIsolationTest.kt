@@ -54,6 +54,15 @@ class PhoneListenerIsolationTest {
     return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString().trim() }
   }
 
+  private fun waitFor(what: String, done: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5_000
+    while (!done()) {
+      assertTrue("timed out waiting for $what", System.currentTimeMillis() < deadline)
+      instrumentation.waitForIdleSync()
+      Thread.sleep(10)
+    }
+  }
+
   @Test
   fun a_registersListenerAndCallbackWithoutUnregistering() {
     ensureGranted(Manifest.permission.READ_PHONE_STATE)
@@ -70,6 +79,7 @@ class PhoneListenerIsolationTest {
       val tm = context.getSystemService(TelephonyManager::class.java)
       tm.listen(listener, PhoneStateListener.LISTEN_SERVICE_STATE)
       tm.registerTelephonyCallback(context.mainExecutor, callback)
+      waitFor("both initial registrations") { notifications == 2 }
       assertEquals("both registrations deliver their initial state", 2, notifications)
     } finally {
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)

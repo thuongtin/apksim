@@ -416,6 +416,8 @@ class PhoneIdentityTest {
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) { listenerCells = cellInfo }
       }
       tm.listen(listener, PhoneStateListener.LISTEN_SERVICE_STATE or PhoneStateListener.LISTEN_CELL_INFO)
+      waitFor("listener initial service") { listenerService != null }
+      waitFor("listener initial cells") { listenerCells != null }
       assertEquals(requireNotNull(tm.serviceState).state, requireNotNull(listenerService).state)
       assertEquals(tm.allCellInfo!!.size, requireNotNull(listenerCells).size)
 
@@ -426,6 +428,8 @@ class PhoneIdentityTest {
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) { callbackCells = cellInfo }
       }
       tm.registerTelephonyCallback(context.mainExecutor, callback)
+      waitFor("callback initial service") { callbackService != null }
+      waitFor("callback initial cells") { callbackCells != null }
       assertEquals(requireNotNull(tm.serviceState).state, requireNotNull(callbackService).state)
       assertEquals(tm.allCellInfo!!.size, requireNotNull(callbackCells).size)
       tm.unregisterTelephonyCallback(callback)
@@ -464,12 +468,17 @@ class PhoneIdentityTest {
       var listenerService: ServiceState? = null
       var listenerCells: MutableList<CellInfo>? = null
       var listenerSignal: SignalStrength? = null
+      val listenerInitialThread = AtomicReference<String?>()
       val listenerOfflineThread = AtomicReference<String?>()
+      val callbackInitialThread = AtomicReference<String?>()
       val callbackOfflineThread = AtomicReference<String?>()
       val listener = object : PhoneStateListener(callbackExecutor) {
         override fun onServiceStateChanged(serviceState: ServiceState?) {
           listenerService = serviceState
-          if (serviceState?.state == ServiceState.STATE_POWER_OFF) listenerOfflineThread.set(Thread.currentThread().name)
+          when (serviceState?.state) {
+            ServiceState.STATE_IN_SERVICE -> listenerInitialThread.set(Thread.currentThread().name)
+            ServiceState.STATE_POWER_OFF -> listenerOfflineThread.set(Thread.currentThread().name)
+          }
         }
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) { listenerCells = cellInfo }
         override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) { listenerSignal = signalStrength }
@@ -481,7 +490,10 @@ class PhoneIdentityTest {
           TelephonyCallback.CellInfoListener, TelephonyCallback.SignalStrengthsListener {
         override fun onServiceStateChanged(serviceState: ServiceState) {
           callbackService = serviceState
-          if (serviceState.state == ServiceState.STATE_POWER_OFF) callbackOfflineThread.set(Thread.currentThread().name)
+          when (serviceState.state) {
+            ServiceState.STATE_IN_SERVICE -> callbackInitialThread.set(Thread.currentThread().name)
+            ServiceState.STATE_POWER_OFF -> callbackOfflineThread.set(Thread.currentThread().name)
+          }
         }
         override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) { callbackCells = cellInfo }
         override fun onSignalStrengthsChanged(signalStrength: SignalStrength) { callbackSignal = signalStrength }
@@ -490,12 +502,14 @@ class PhoneIdentityTest {
           PhoneStateListener.LISTEN_SIGNAL_STRENGTHS)
       tm.registerTelephonyCallback(callbackExecutor, callback)
       try {
-        assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(listenerService).state)
-        assertEquals(ServiceState.STATE_IN_SERVICE, requireNotNull(callbackService).state)
-        assertEquals(1, requireNotNull(listenerCells).size)
-        assertEquals(1, requireNotNull(callbackCells).size)
-        assertEquals(1, requireNotNull(listenerSignal).cellSignalStrengths.size)
-        assertEquals(1, requireNotNull(callbackSignal).cellSignalStrengths.size)
+        waitFor("listener initial IN_SERVICE") { listenerService?.state == ServiceState.STATE_IN_SERVICE }
+        waitFor("callback initial IN_SERVICE") { callbackService?.state == ServiceState.STATE_IN_SERVICE }
+        waitFor("listener initial cells") { listenerCells?.size == 1 }
+        waitFor("callback initial cells") { callbackCells?.size == 1 }
+        waitFor("listener initial signal") { listenerSignal?.cellSignalStrengths?.size == 1 }
+        waitFor("callback initial signal") { callbackSignal?.cellSignalStrengths?.size == 1 }
+        assertEquals("initial listener dispatches on its executor", "phone-callback", listenerInitialThread.get())
+        assertEquals("initial callback dispatches on its executor", "phone-callback", callbackInitialThread.get())
         shell("apksim network offline")
         try {
           val state = requireNotNull(tm.serviceState)

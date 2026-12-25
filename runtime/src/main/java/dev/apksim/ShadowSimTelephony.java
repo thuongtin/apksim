@@ -50,6 +50,7 @@ public final class ShadowSimTelephony {
   private static final Object REGISTRY_LOCK = new Object();
   private static final List<ListenerEntry> LISTENERS = new ArrayList<>();
   private static final List<CallbackEntry> CALLBACKS = new ArrayList<>();
+  private static final ThreadLocal<Executor> REGISTERING_EXECUTOR = new ThreadLocal<>();
 
   private static boolean hasSub(int subId, PhoneProfile p) {
     return p.sim && (subId == 1 || subId == SubscriptionManager.DEFAULT_SUBSCRIPTION_ID);
@@ -235,32 +236,29 @@ public final class ShadowSimTelephony {
     @Override
     protected void initListener(PhoneStateListener listener, int events) {
       PhoneProfile p = phone();
-      if ((events & PhoneStateListener.LISTEN_CALL_STATE) != 0) {
-        PermissionGuards.needCallState();
-        listener.onCallStateChanged(ReflectionHelpers.getField(this, "callState"),
-            ReflectionHelpers.getField(this, "incomingPhoneNumber"));
-      }
-      if ((events & PhoneStateListener.LISTEN_CELL_INFO) != 0) {
-        needCellInfoAccess();
-        listener.onCellInfoChanged(PhoneTelephony.cells(p));
-      }
-      if ((events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0) {
-        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-        listener.onCellLocationChanged(null);
-      }
-      if ((events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0) {
-        SignalStrength strength = PhoneTelephony.signal(p);
-        if (strength != null) listener.onSignalStrengthsChanged(strength);
-      }
-      Object display = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
-      if (display instanceof TelephonyDisplayInfo info
-          && (events & PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED) != 0) {
-        listener.onDisplayInfoChanged(info);
-      }
-      if ((events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0) {
-        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-        listener.onServiceStateChanged(PhoneTelephony.serviceState(p));
-      }
+      boolean call = (events & PhoneStateListener.LISTEN_CALL_STATE) != 0;
+      boolean cellInfo = (events & PhoneStateListener.LISTEN_CELL_INFO) != 0;
+      boolean cellLocation = (events & PhoneStateListener.LISTEN_CELL_LOCATION) != 0;
+      boolean signal = (events & PhoneStateListener.LISTEN_SIGNAL_STRENGTHS) != 0;
+      boolean displayEvent = (events & PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED) != 0;
+      boolean service = (events & PhoneStateListener.LISTEN_SERVICE_STATE) != 0;
+      if (call) PermissionGuards.needCallState();
+      if (cellInfo) needCellInfoAccess();
+      if (cellLocation || service) PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      Object displayInfo = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
+      int callState = call ? ReflectionHelpers.getField(this, "callState") : 0;
+      String incoming = call ? ReflectionHelpers.getField(this, "incomingPhoneNumber") : null;
+      List<CellInfo> cells = cellInfo ? PhoneTelephony.cells(p) : Collections.emptyList();
+      SignalStrength strength = signal ? PhoneTelephony.signal(p) : null;
+      ServiceState state = service ? PhoneTelephony.serviceState(p) : null;
+      dispatch(listenerExecutor(listener), () -> {
+        if (call) listener.onCallStateChanged(callState, incoming);
+        if (cellInfo) listener.onCellInfoChanged(cells);
+        if (cellLocation) listener.onCellLocationChanged(null);
+        if (signal && strength != null) listener.onSignalStrengthsChanged(strength);
+        if (displayEvent && displayInfo instanceof TelephonyDisplayInfo info) listener.onDisplayInfoChanged(info);
+        if (service) listener.onServiceStateChanged(state);
+      });
       rememberListener(listener, events);
     }
 
@@ -275,36 +273,45 @@ public final class ShadowSimTelephony {
     @Override
     protected void initTelephonyCallback(Object callback) {
       PhoneProfile p = phone();
-      if (callback instanceof TelephonyCallback.CallStateListener c) {
-        PermissionGuards.needCallState();
-        c.onCallStateChanged(ReflectionHelpers.getField(this, "callState"));
-      }
-      if (callback instanceof TelephonyCallback.CellInfoListener c) {
-        needCellInfoAccess();
-        c.onCellInfoChanged(PhoneTelephony.cells(p));
-      }
-      if (callback instanceof TelephonyCallback.CellLocationListener c) {
-        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-        c.onCellLocationChanged(null);
-      }
-      if (callback instanceof TelephonyCallback.SignalStrengthsListener c) {
-        SignalStrength strength = PhoneTelephony.signal(p);
-        if (strength != null) c.onSignalStrengthsChanged(strength);
-      }
-      Object display = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
-      if (display instanceof TelephonyDisplayInfo info && callback instanceof TelephonyCallback.DisplayInfoListener c) {
-        c.onDisplayInfoChanged(info);
-      }
-      if (callback instanceof TelephonyCallback.ServiceStateListener c) {
-        PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
-        c.onServiceStateChanged(PhoneTelephony.serviceState(p));
-      }
+      boolean call = callback instanceof TelephonyCallback.CallStateListener;
+      boolean cellInfo = callback instanceof TelephonyCallback.CellInfoListener;
+      boolean cellLocation = callback instanceof TelephonyCallback.CellLocationListener;
+      boolean signal = callback instanceof TelephonyCallback.SignalStrengthsListener;
+      boolean service = callback instanceof TelephonyCallback.ServiceStateListener;
+      if (call) PermissionGuards.needCallState();
+      if (cellInfo) needCellInfoAccess();
+      if (cellLocation || service) PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      Object displayInfo = ReflectionHelpers.getField(this, "telephonyDisplayInfo");
+      int callState = call ? ReflectionHelpers.getField(this, "callState") : 0;
+      List<CellInfo> cells = cellInfo ? PhoneTelephony.cells(p) : Collections.emptyList();
+      SignalStrength strength = signal ? PhoneTelephony.signal(p) : null;
+      ServiceState state = service ? PhoneTelephony.serviceState(p) : null;
+      dispatch(REGISTERING_EXECUTOR.get(), () -> {
+        if (call && callback instanceof TelephonyCallback.CallStateListener c) c.onCallStateChanged(callState);
+        if (cellInfo && callback instanceof TelephonyCallback.CellInfoListener c) c.onCellInfoChanged(cells);
+        if (cellLocation && callback instanceof TelephonyCallback.CellLocationListener c) c.onCellLocationChanged(null);
+        if (signal && strength != null && callback instanceof TelephonyCallback.SignalStrengthsListener c) {
+          c.onSignalStrengthsChanged(strength);
+        }
+        if (displayInfo instanceof TelephonyDisplayInfo info
+            && callback instanceof TelephonyCallback.DisplayInfoListener c) {
+          c.onDisplayInfoChanged(info);
+        }
+        if (service && callback instanceof TelephonyCallback.ServiceStateListener c) c.onServiceStateChanged(state);
+      });
     }
 
     @Implementation
     @Override
     public void registerTelephonyCallback(Executor executor, Object callback) {
-      super.registerTelephonyCallback(executor, callback);
+      Executor previous = REGISTERING_EXECUTOR.get();
+      REGISTERING_EXECUTOR.set(executor);
+      try {
+        super.registerTelephonyCallback(executor, callback);
+      } finally {
+        if (previous != null) REGISTERING_EXECUTOR.set(previous);
+        else REGISTERING_EXECUTOR.remove();
+      }
       rememberCallback(callback, executor);
     }
 
