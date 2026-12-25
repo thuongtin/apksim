@@ -15,7 +15,8 @@
     - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`, `SystemBroadcasts.java`, `Main.java`, `SimRunner.java`, `AppDataSlot.java`, `ShadowKnownGaps.java`: phone properties, sticky SIM state, launch validation, setup, slot seed and SMS default subscription
     - `scripts/instance.py`, `scripts/instance-check.py`, `scripts/launch-options.tsv`: instance phone field, create/set/start options, validation and tests
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NoSimTelephonyTest.kt`, `testapks/composeapp/app/src/main/AndroidManifest.xml`: dual-mode no-SIM/SIM test and PhoneProbeActivity declaration
-    - `docs/instances.md`, `docs/internals/device-profiles.md`, `docs/internals/instrumentation-tests.md`, `docs/internals/robolectric-overrides.md`, `docs/internals/scripts-docs-ci.md`, `docs/internals/test-app.md`, `docs/public-roadmap.md`, `AGENTS.md`, `website/docs/devices-and-launch-options.md`: docs and index updates
+    - `docs/instances.md`, `docs/internals/device-profiles.md`, `docs/internals/instrumentation-tests.md`, `docs/internals/robolectric-overrides.md`, `docs/internals/scripts-docs-ci.md`, `docs/internals/test-app.md`, `docs/public-roadmap.md`, `AGENTS.md`, `website/docs/devices-and-launch-options.md`, `website/mkdocs.yml`, `website/descriptions.tsv`: docs, nav and index updates
+    - `manager/Sources/ManagerCore/CoreWords.swift`: Vietnamese wording for the new instance phone refusal messages (no SwiftUI view changed)
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/PhoneProfile.java`
     - `runtime/src/main/java/dev/apksim/PhoneTelephony.java`
