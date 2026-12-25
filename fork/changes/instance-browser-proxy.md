@@ -1,6 +1,6 @@
 # A saved instance never opens without the browser proxy it was given
 
-- PR: #NNN, on thuongtin/apksim
+- PR: #106, on thuongtin/apksim
 - Why: `APKSIM_BROWSER_PROXY=... apksim instance start ID` dropped the variable and said nothing, so the browser window and
   the WebView pages used the Mac's own connection, which the documentation says cannot happen.
 - Behavior to keep:
