@@ -10,7 +10,7 @@
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AppProcesses.java`: private launch file and permission snapshot
-    - `runtime/src/main/java/dev/apksim/Storage.java`, `InstallState.java`: early slot and permission selection
+    - `runtime/src/main/java/dev/apksim/Storage.java`, `InstallState.java`: early slot and permission selection without loading binder classes in the slot lock check
     - `runtime/src/main/java/dev/apksim/health/Health.java`: only the slot owner can queue a store write
     - `scripts/app-processes-check.sh`, `testapks/process-fixture/src/dev/apksim/processes/App.java`, `MainActivity.java`: compare the two processes before onCreate
     - `testapks/process-fixture/process-fixture.apk`: rebuilt with the checks

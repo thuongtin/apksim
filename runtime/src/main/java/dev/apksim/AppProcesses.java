@@ -68,7 +68,7 @@ final class AppProcesses {
   static volatile boolean on;
 
   /** What a process the default one started is told: null in the default process. */
-  private record Told(String name, Path data, String slot, int uid, String endpoint, int handle, List<String> permissions) {}
+  private record Told(String name, int uid, String endpoint, int handle, List<String> permissions) {}
 
   private static volatile Told told;
 
@@ -116,8 +116,9 @@ final class AppProcesses {
     for (String k : p.stringPropertyNames()) if (profileOption(k)) System.setProperty(k, p.getProperty(k));
     System.setProperty("apksim.clockOffset", p.getProperty("clock"));
     String permissions = p.getProperty("permissions");
-    told = new Told(p.getProperty("name"), Path.of(p.getProperty("data")), p.getProperty("slot"),
-        Integer.parseInt(p.getProperty("uid")), p.getProperty("endpoint"), Integer.parseInt(p.getProperty("handle")),
+    Storage.inheritSlot(Path.of(p.getProperty("data")), p.getProperty("slot"));
+    told = new Told(p.getProperty("name"), Integer.parseInt(p.getProperty("uid")),
+        p.getProperty("endpoint"), Integer.parseInt(p.getProperty("handle")),
         permissions.isEmpty() ? List.of() : List.of(permissions.split(",")));
     SimKeyStore.shared = true;
     return on = true;
@@ -138,16 +139,6 @@ final class AppProcesses {
   static int uid() {
     Told t = told;
     return t == null ? -1 : t.uid;
-  }
-
-  /** The data slot of the app's default process, which holds its lock; null in that process. */
-  static Path data() {
-    Told t = told;
-    return t == null ? null : t.data;
-  }
-
-  static String slot() {
-    return told.slot;
   }
 
   private static Application app() {

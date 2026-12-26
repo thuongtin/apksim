@@ -24,7 +24,8 @@ publishes providers then: a service asked for waits for the main thread, and so 
 so does it.
 
 **Slot ownership in the fork.** The early locale lookup and `AppDataSlot` use the parent's directory even for a
-named slot. Only the parent locks or wipes it. Its slot name seeds the serial, ANDROID_ID and phone profile.
+named slot. The child passes that slot to `Storage.inheritSlot` before locale selection, so the slot code need
+not load Android binder classes on the plain JVM of `scripts/check-slot-lock.sh`. Only the parent locks or wipes it. Its slot name seeds the serial, ANDROID_ID and phone profile.
 The parent's permission snapshot applies before attach, including changes made since launch; live changes still
 travel over the binder. The process fixture compares the Android ID, model, SIM state and camera permission seen
 at attach and checks the live grant and revoke separately.
