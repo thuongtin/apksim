@@ -27,11 +27,16 @@ import Testing
         interface.creating = true
         try await settle(window)
         let sheet = try #require(window.attachedSheet)
+        // What the window has, which may be a little more than what was asked of it, or less on a small screen.
+        let room = window.contentLayoutRect.size
         if isWide {
-            #expect(sheet.frame.size == CGSize(width: 1320, height: 780))
+            if room.width >= 1320 && room.height >= 780 {
+                #expect(sheet.frame.size == CGSize(width: 1320, height: 780))
+            } else {
+                // A CI runner's screen holds no window this large.
+                #expect(sheet.frame.width == min(room.width, 1320) && sheet.frame.height <= min(room.height, 780), "\(sheet.frame.size) in \(room)")
+            }
         } else {
-            // What the window has, which may be a little more than what was asked of it.
-            let room = window.contentLayoutRect.size
             #expect(sheet.frame.width == room.width && sheet.frame.height <= room.height, "\(sheet.frame.size) in \(room)")
             #expect(sheet.frame.height >= size.height - 60, "\(sheet.frame.size) in \(room)")
             #expect(room.width <= size.width && room.height < 780)
