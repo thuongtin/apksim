@@ -172,14 +172,22 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   for a value already chosen, a row that says so, by the chosen name, and only clears the field). Part of a name still
   takes the suggestion, and a name that differs only in case is the one that is there (`ReturnKeyTests`).
 - **No category can be named "Chưa xếp"**, with or without its accents: that is the choice of none, and the field offers
-  no "Tạo" for it even where it does not offer that choice (the batch form).
+  no "Tạo" for it even where it does not offer that choice (the batch form). The sidebar refuses it too, renaming a
+  category or adding one, and says why (`String.namesNoCategory`, `StoreTests`). The field reads what is typed as it
+  would be written (`label()`), so a no-break space or a zero width space in it does not make another name
+  (`ReturnKeyTests`). `setCategory` does not check it, so that instances can still be put in a category of that name made
+  earlier, and nor does the command line: `apksim instance create --category` takes any name.
 
 - **The batch form is 1320x780 where there is room, and as large as the window otherwise** (`BatchSheet.room`, measured
   in `MainView`); at 1100 wide the device filters put "Chỉ máy chạy được" on a second line (`EndOrUnder`,
   `SheetSizeTests`).
 - **A list of suggestions in the batch form stays in sight** (`listsStayInView`): the form scrolls, and cuts off what
   hangs out of it. A list with too little room below its field, and more above, opens over the field, as many rows as fit;
-  the rest scroll, and the highlighted one is kept in sight. Nothing else moves. Elsewhere lists open below as before.
+  the rest scroll, and the highlighted one is kept in sight. Nothing else moves. The details panel does the same for its
+  Category and Tag fields (`SheetSizeTests`); elsewhere lists open below as before.
+- **The row Return would take is in sight when a list opens,** not only when the arrows move it: a list closed with Escape
+  and opened again keeps its highlighted row (`SuggestionList`, `TokenFieldTests`). Not done: after the list is scrolled
+  by hand, the highlighted row can be out of sight until an arrow moves it.
 - **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
   are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",
   and a search of 230. From 640 on there are the two-part switch and "Tạo" in words, and the search gets 250, 320 and 420.

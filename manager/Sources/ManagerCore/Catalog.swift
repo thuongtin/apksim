@@ -5,6 +5,9 @@ extension Array {
 }
 
 extension String {
+    /// "Chưa xếp", with its accents or without, is no category's name but the choice of having none.
+    public var namesNoCategory: Bool { folded == "Chưa xếp".folded }
+
     /// Lower case without diacritics, so "dien thoai" finds "Điện thoại". Foundation leaves "đ" alone.
     public var folded: String {
         folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)

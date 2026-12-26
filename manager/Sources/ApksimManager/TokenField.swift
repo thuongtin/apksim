@@ -257,13 +257,20 @@ struct SuggestionList: View {
                 .padding(Space.tight)
             }
             .frame(height: CGFloat(min(rows.count, visibleRows)) * Size.row + 2 * Space.tight)
-            .onChange(of: current) { if let row = current.flatMap({ rows[safe: $0] }) { scroll.scrollTo(row.id) } }
+            // Return takes the highlighted row, so it is in sight: also in a list opened again after Escape, which has kept
+            // it, and in one the form's scrolling made shorter.
+            .onChange(of: current, initial: true) { show(current, scroll) }
+            .onChange(of: visibleRows) { show(current, scroll) }
         }
         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: Size.cardRadius))
         .overlay(RoundedRectangle(cornerRadius: Size.cardRadius).strokeBorder(Color(nsColor: .separatorColor)))
         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Gợi ý \(label)")
+    }
+
+    private func show(_ current: Int?, _ scroll: ScrollViewProxy) {
+        if let row = current.flatMap({ rows[safe: $0] }) { scroll.scrollTo(row.id) }
     }
 }
 

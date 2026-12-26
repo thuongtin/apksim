@@ -43,13 +43,13 @@ struct OverviewTab: View {
                 } set: { new in store.setCategory([i.id], new.last.flatMap { $0 == Catalog.none ? nil : $0 }) },
                 multiple: false, allowsNew: true, allowsNone: true)
             }
-            .zIndex(2)
+            .fieldOrder(2)
             labelled("Tag") {
                 ChoiceField(store: store, key: .tag, selection: Binding { i.tags } set: { new in
                     store.setTags(i.id, new)
                 }, allowsNew: true)
             }
-            .zIndex(1)
+            .fieldOrder(1)
             labelled("Ghi chú") {
                 TextField("Ghi chú", text: $note, axis: .vertical).lineLimit(1...6).focused($focus, equals: "note").onSubmit(save)
                     .textFieldStyle(BoxFieldStyle(isFocused: focus == "note"))

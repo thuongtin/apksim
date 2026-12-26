@@ -47,6 +47,7 @@ private struct OnePanel: View {
             Tabs(label: "Mục", selection: $interface.tab, values: Interface.DetailTab.allCases.map { ($0, $0.title) })
             // A log is read from its end, and followed there.
             MarginScroll { tab(first) }
+            .environment(\.listsStayInView, true)
             .padding(.horizontal, -Space.margin)
             .defaultScrollAnchor(interface.tab == .log ? .bottom : .top)
             .defaultScrollAnchor(.top, for: .alignment)

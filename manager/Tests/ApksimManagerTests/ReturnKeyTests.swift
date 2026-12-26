@@ -11,6 +11,7 @@ import Testing
         var chosen: [String] = []
         var brand: String?
         var submitted = 0
+        var height: CGFloat = 370
     }
 
     private struct Fields: View {
@@ -23,6 +24,21 @@ import Testing
         var body: some View {
             ChoiceField(store: store, key: key, selection: $form.chosen, multiple: multiple, allowsNew: true, allowsNone: true,
                         offered: offered, submit: { form.submitted += 1 })
+        }
+    }
+
+    /// A field in a scroll view whose height the test changes, as a form that is scrolled leaves less room for a list.
+    private struct Shrinking: View {
+        let store: Store
+        @Bindable var form: Form
+
+        var body: some View {
+            ScrollView {
+                ChoiceField(store: store, key: .category, selection: $form.chosen, multiple: false,
+                            offered: (1...7).map { Choice(id: "\($0)", title: "Loại \($0)") })
+            }
+            .environment(\.listsStayInView, true)
+            .frame(height: form.height)
         }
     }
 
@@ -56,6 +72,10 @@ import Testing
         view as? CommandTextField.Field ?? view.subviews.lazy.compactMap { field(in: $0) }.first
     }
 
+    private func scrolls(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap { scrolls(in: $0) }
+    }
+
     private var editor: NSTextView? { window.firstResponder as? NSTextView }
 
     private func press(_ keys: Selector...) async throws {
@@ -70,7 +90,7 @@ import Testing
         try await settle()
     }
 
-    private let enter = #selector(NSResponder.insertNewline(_:)), down = #selector(NSResponder.moveDown(_:))
+    private let enter = #selector(NSResponder.insertNewline(_:)), down = #selector(NSResponder.moveDown(_:)), up = #selector(NSResponder.moveUp(_:))
     private let tab = #selector(NSResponder.insertTab(_:)), escape = #selector(NSResponder.cancelOperation(_:))
 
     @Test(arguments: [(Key.category, false), (.tag, true)]) func returnAgainKeepsWhatIsChosen(_ key: Key, _ multiple: Bool) async throws {
@@ -163,7 +183,7 @@ import Testing
     }
 
     /// "Chưa xếp" is never made a category, also by a field that does not offer it.
-    @Test(arguments: ["Chưa xếp", "chua xep"]) func noCategoryIsNamedForNone(_ name: String) async throws {
+    @Test(arguments: ["Chưa xếp", "chua xep", "Chưa\u{A0}xếp", "Chưa x\u{200B}ếp"]) func noCategoryIsNamedForNone(_ name: String) async throws {
         try await show(Fields(store: store, form: form, key: .category, multiple: false, offered: [Choice(id: "Beta", title: "Beta")]))
         try await type(name)
         try await press(enter)
@@ -194,6 +214,22 @@ import Testing
         try await type("nothing")
         try await press(enter)
         #expect(form.chosen == [apps[1].id, "/x/chat.apk", "nothing"])
+    }
+
+    /// Return takes the highlighted row, so it stays in sight when the list gets fewer rows while it is open.
+    @Test func aListMadeShorterKeepsTheHighlightedRowInSight() async throws {
+        try await show(Shrinking(store: store, form: form))
+        // Opened, and from the first row up to the last.
+        try await press(down, down, up, up)
+        form.height = 130
+        try await settle()
+        let outer = try #require(scrolls(in: window.contentView!).first)
+        let inside = try #require(outer.documentView)
+        let list = try #require(scrolls(in: inside).first)
+        let rows = try #require(list.documentView)
+        #expect(list.frame.height < 4 * Size.row, "\(list.frame)")
+        // The last row ends where the padding under it starts.
+        #expect(list.contentView.bounds.maxY >= rows.frame.height - Space.tight - 1, "\(list.contentView.bounds) of \(rows.frame)")
     }
 
     @Test func theDetailsKeepTheCategory() async throws {
