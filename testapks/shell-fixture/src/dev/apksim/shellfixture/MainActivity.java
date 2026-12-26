@@ -94,6 +94,17 @@ public class MainActivity extends Activity {
     run("errorsDropped", () -> r.exec(new String[] {"sh", "-c", "ls /nope 2>/dev/null"}));
     run("errorsToFile", () -> r.exec(
         new String[] {"sh", "-c", "ls /nope >both.txt 2>&1; cat both.txt; echo to >&2"}, null, files));
+    run("errorsOrder", () -> r.exec(new String[] {"sh", "-c", "echo hidden 2>/dev/null >&2; echo moved >ordered.txt >&2; cat ordered.txt"}, null, files));
+    run("noRedirect", () -> r.exec(
+        new String[] {"sh", "-c", "ls /nope 2>missing/errors || echo recovered"}, null, files));
+    java.io.File locked = new java.io.File(files, "locked");
+    java.io.File kept = new java.io.File(locked, "kept");
+    kept.mkdirs();
+    locked.setWritable(false);
+    run("rmFails", () -> r.exec(new String[] {"rm", "-r", "locked/kept"}, null, files));
+    locked.setWritable(true);
+    kept.delete();
+    locked.delete();
     run("brokenPipe", () -> {
       java.util.List<Process> both = ProcessBuilder.startPipeline(java.util.List.of(
           new ProcessBuilder("logcat"), new ProcessBuilder("true")));

@@ -8,9 +8,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -579,6 +582,22 @@ public final class AppExec {
       return status;
     }
 
+    /** rm -r: links are removed, not followed, and the first thing that stays is the failure. */
+    private static void delete(Path tree) throws IOException {
+      Files.walkFileTree(tree, new SimpleFileVisitor<>() {
+        @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
+          Files.delete(f);
+          return FileVisitResult.CONTINUE;
+        }
+
+        @Override public FileVisitResult postVisitDirectory(Path d, IOException e) throws IOException {
+          if (e != null) throw e;
+          Files.delete(d);
+          return FileVisitResult.CONTINUE;
+        }
+      });
+    }
+
     private int change(String cmd, List<String> args) throws IOException {
       boolean recursive = args.stream().anyMatch(a -> a.startsWith("-") && (a.contains("r") || a.contains("R")));
       boolean force = args.stream().anyMatch(a -> a.startsWith("-") && a.contains("f"));
@@ -603,20 +622,30 @@ public final class AppExec {
                 if (!force) throw new IOException("No such file or directory");
               } else if (Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
                 if (!recursive) throw new IOException("Is a directory");
-                Storage.deleteTree(p);
+                delete(p);
               } else {
                 Files.delete(p);
               }
             }
           }
         } catch (IOException e) {
-          String why = e instanceof java.nio.file.FileAlreadyExistsException ? "File exists"
-              : e instanceof java.nio.file.NoSuchFileException ? "No such file or directory" : e.getMessage();
-          status = error(cmd + ": " + f + ": " + why, 1);
+          status = error(cmd + ": " + f + ": " + why(e), 1);
         }
       }
       return status;
     }
+  }
+
+  /** What a shell says of a failure. Java's own message is the host's path, which the app must not read. */
+  static String why(IOException e) {
+    if (e instanceof java.nio.file.AccessDeniedException) return "Permission denied";
+    if (e instanceof java.nio.file.FileAlreadyExistsException) return "File exists";
+    if (e instanceof java.nio.file.NoSuchFileException || e instanceof java.io.FileNotFoundException) {
+      return "No such file or directory";
+    }
+    if (e instanceof java.nio.file.DirectoryNotEmptyException) return "Directory not empty";
+    if (e instanceof java.nio.file.FileSystemException f) return f.getReason() != null ? f.getReason() : "I/O error";
+    return e.getMessage();
   }
 
   // ---------------------------------------------------------------- the process

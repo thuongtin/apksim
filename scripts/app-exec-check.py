@@ -96,6 +96,9 @@ def main() -> int:
     check("errorsToOutput", "1", "ls: /nope: No such file or directory\n", "")
     check("errorsDropped", "1", "", "")
     check("errorsToFile", "0", "ls: /nope: No such file or directory\n", "to\n")
+    check("errorsOrder", "0", "", "moved\n")
+    check("noRedirect", "0", "recovered\n", "/system/bin/sh: missing/errors: No such file or directory\n")
+    check("rmFails", "1", "", "rm: locked/kept: Permission denied\n")
     check("brokenPipe", "141", "", "")
     for name in ("logcat", "shLogcat"):
         check(name, "143", "read=true alive=true early=false ended=true after=false", "")

@@ -163,13 +163,12 @@ final class AdbShell {
         continue;
       }
       OutputStream saved = out;
-      if (c.redirect != null) {
-        Path p = app == null ? Paths.host(c.redirect, cwd) : app.file(c.redirect);
+      if (app == null && c.redirect != null) {
+        Path p = Paths.host(c.redirect, cwd);
         if (c.redirect.equals("/dev/null")) {
           out = OutputStream.nullOutputStream();
         } else if (p == null) {
-          if (app != null) app.complain("/system/bin/sh: " + c.redirect + ": Permission denied");
-          else print("sh: " + c.redirect + ": Read-only file system\n");
+          print("sh: " + c.redirect + ": Read-only file system\n");
           status = last = 1;
           continue;
         } else {
@@ -179,38 +178,16 @@ final class AdbShell {
           out = java.nio.channels.Channels.newOutputStream(file);
         }
       }
-      // The app's shell has two streams: where this command's errors go.
-      OutputStream errors = app == null ? null : app.errors(), errorsFile = null;
-      boolean borrowed = false;
       if (app != null) {
-        if (c.outputToErrors && c.redirect == null) {
-          out = errors;
-          borrowed = true;
-        }
-        if (c.errorsToOutput) {
-          app.errors(c.errorsFirst ? saved : out);
-        } else if (c.errors != null) {
-          Path p = c.errors.equals("/dev/null") ? null : app.file(c.errors);
-          if (p == null && !c.errors.equals("/dev/null")) {
-            app.complain("/system/bin/sh: " + c.errors + ": Permission denied");
-            if (out != saved && !borrowed) out.close();
+        status = appExec(c);
+      } else {
+        try {
+          status = exec(c.args);
+        } finally {
+          if (out != saved) {
+            out.close();
             out = saved;
-            status = last = 1;
-            continue;
           }
-          errorsFile = p == null ? OutputStream.nullOutputStream() : Files.newOutputStream(p, StandardOpenOption.CREATE,
-              StandardOpenOption.WRITE, c.errorsAppend ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
-          app.errors(errorsFile);
-        }
-      }
-      try {
-        status = exec(c.args);
-      } finally {
-        if (app != null) app.errors(errors);
-        if (errorsFile != null) errorsFile.close();
-        if (out != saved) {
-          if (!borrowed) out.close();
-          out = saved;
         }
       }
       out.flush();
@@ -218,6 +195,45 @@ final class AdbShell {
       last = status;
     }
     return status;
+  }
+
+  /**
+   * One command of the app's sh, which has two streams: its redirections apply left to right, and one that cannot be
+   * opened, like a file the command itself cannot read, fails this command alone.
+   */
+  private int appExec(Command c) throws Exception {
+    OutputStream output = out, errors = app.errors();
+    List<OutputStream> opened = new ArrayList<>();
+    String path = null;
+    try {
+      for (Redirect r : c.redirects) {
+        OutputStream to;
+        path = r.path();
+        if (r.copy() != 0) {
+          to = r.copy() == 1 ? out : app.errors();
+        } else if (path.equals("/dev/null")) {
+          to = OutputStream.nullOutputStream();
+        } else {
+          Path p = app.file(path);
+          if (p == null) throw new java.nio.file.AccessDeniedException(path);
+          to = Files.newOutputStream(p, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+              r.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+          opened.add(to);
+        }
+        if (r.fd() == 1) out = to;
+        else app.errors(to);
+      }
+      path = null;
+      return exec(c.args);
+    } catch (java.nio.file.FileSystemException | java.io.FileNotFoundException e) {
+      app.complain("/system/bin/sh: " + (path != null ? path : c.args.get(0)) + ": " + AppExec.why(e));
+      return 1;
+    } finally {
+      out.flush();
+      out = output;
+      app.errors(errors);
+      for (OutputStream o : opened) o.close();
+    }
   }
 
   /**
@@ -392,13 +408,12 @@ final class AdbShell {
     String after = ";";  // the operator before this command
     String redirect;
     boolean append;
-    String errors;  // 2>'s file
-    boolean errorsAppend;
-    boolean errorsToOutput;  // 2>&1
-    boolean errorsFirst;  // ... said before the > that moves the output
-    boolean outputToErrors;  // >&2
+    final List<Redirect> redirects = new ArrayList<>();  // all of them, in order: the app's sh applies each
     boolean piped;  // an unquoted | is among the words
   }
+
+  /** `N>PATH`, `N>>PATH`, or `N>&M` with `copy` M, for N and M 1 or 2. */
+  record Redirect(int fd, String path, boolean append, int copy) {}
 
   /** Splits a line into commands at unquoted ; & && ||, with '' "" and \ quoting, and > / >> redirections. */
   static List<Command> parse(String line) {
@@ -409,6 +424,7 @@ final class AdbShell {
     boolean redirectNext = false;
     boolean discardNext = false;  // the target of <
     boolean errorsNext = false;  // the target of 2>
+    boolean errorsAppend = false;
     for (int i = 0; i <= line.length(); i++) {
       char ch = i < line.length() ? line.charAt(i) : '\n';
       // An unquoted lone `&` (`am instrument -w ... &`) ends a command as `;` does: it runs here, and its output
@@ -424,8 +440,11 @@ final class AdbShell {
         if (word != null) {
           String w = word.toString();
           if (discardNext) discardNext = false;
-          else if (errorsNext) c.errors = w;
-          else if (redirectNext) c.redirect = w;
+          else if (errorsNext) c.redirects.add(new Redirect(2, w, errorsAppend, 0));
+          else if (redirectNext) {
+            c.redirect = w;
+            c.redirects.add(new Redirect(1, w, c.append, 0));
+          }
           else c.args.add(w);
           if (!quoted && w.equals("|")) c.piped = true;
           quoted = false;
@@ -442,18 +461,17 @@ final class AdbShell {
           char to = i + 2 < line.length() && line.charAt(i + 1) == '&' ? line.charAt(i + 2) : 0;
           if (to == '1' || to == '2') i += 2;
           if (fd != null && fd.equals("2")) {
-            if (to == '1') {
-              c.errorsToOutput = true;
-              c.errorsFirst = c.redirect == null;
-            } else if (to == 0) {
+            if (to != 0) {
+              c.redirects.add(new Redirect(2, null, false, to - '0'));
+            } else {
               errorsNext = true;
-              c.errorsAppend = twice;
+              errorsAppend = twice;
             }
           } else if (fd != null && !fd.equals("1")) {
             if (to == 0) discardNext = true;
-          } else if (to == '2') {
-            c.outputToErrors = true;
-          } else if (to == 0) {
+          } else if (to != 0) {
+            c.redirects.add(new Redirect(1, null, false, to - '0'));
+          } else {
             c.append = twice;
             redirectNext = true;
           }
