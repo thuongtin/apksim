@@ -10,7 +10,6 @@
 #include <arpa/nameser.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
-#include <pthread.h>
 #include <resolv.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -25,14 +24,24 @@
 #define RESOLV_CONF _PATH_RESCONF  // dnsfallback.c puts its own here
 #endif
 
-// Bonjour's name of this Mac, which its host name need not be (a DHCP server can give it another).
-static char local_host_name[NS_MAXCDNAME];
-
-static void read_local_host_name(void) {
+// Bonjour's name of this Mac, which its host name need not be (a DHCP server can give it another). macOS changes it when
+// another machine claims it, so it is read each time it can matter (about 160 us, measured, macOS 27).
+static void read_local_host_name(char *out, size_t size) {
+  out[0] = 0;
   CFStringRef name = SCDynamicStoreCopyLocalHostName(NULL);
   if (!name) return;
-  if (!CFStringGetCString(name, local_host_name, sizeof local_host_name, kCFStringEncodingUTF8)) local_host_name[0] = 0;
+  if (!CFStringGetCString(name, out, (CFIndex)size, kCFStringEncodingUTF8)) out[0] = 0;
   CFRelease(name);
+}
+
+// The Mac's resolver normalizes a name before it asks: fullwidth letters become ASCII ones, a soft hyphen or a zero width
+// space goes. A device's resolver does not, and has no address for a name with such bytes (Android's refuses the answer:
+// res_hnok in DnsResolver's getaddrinfo.cpp), so none is asked for, rather than guessing at the Mac's normalizing.
+static int ascii(const uint8_t *bytes, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (bytes[i] >= 0x80) return 0;
+  }
+  return 1;
 }
 
 // A name in wire form, as its labels.
@@ -194,19 +203,25 @@ int names_literal(const char *name) {
 
 int names_private(const char *name) {
   Labels l;
-  if (!name || names_literal(name) || !labels(name, &l) || !l.n) return 0;
+  if (!name) return 0;
+  if (!ascii((const uint8_t *)name, strlen(name))) return 1;
+  if (names_literal(name)) return 0;
+  if (!labels(name, &l)) return 1;  // not one a device could send; what the Mac would make of it is not known
+  for (int i = 0; i < l.n; i++) {
+    if (!ascii(l.label[i] + 1, l.label[i][0])) return 1;  // written as \DDD
+  }
+  if (!l.n) return 0;
   if (label_is(l.label[l.n - 1], "local") || private_reverse(&l)) return 1;
   char host[NS_MAXCDNAME] = "";
   if (gethostname(host, sizeof host - 1)) host[0] = 0;
   Labels mine;
   if (!labels(host, &mine)) mine.n = 0;
   if (hosts_name(&l, &mine, host)) return 1;
-  // Reading Bonjour's name opens a session with configd, after which every getaddrinfo of the process took about 150 us
-  // longer (measured, macOS 27): only for a name it could matter to, which an Internet server's is not.
+  // Only for a name Bonjour's could matter to, which an Internet server's is not: reading it asks configd.
   if (!could_name_a_host(&l, &mine)) return 0;
-  static pthread_once_t once = PTHREAD_ONCE_INIT;
-  pthread_once(&once, read_local_host_name);
-  return hosts_name(&l, &mine, local_host_name);
+  char bonjour[NS_MAXCDNAME];
+  read_local_host_name(bonjour, sizeof bonjour);
+  return hosts_name(&l, &mine, bonjour);
 }
 
 const char *names_asked(const char *name, char *buffer, size_t size) {

@@ -109,14 +109,68 @@ int main(int argc, char **argv) {
     refused(brief, "the Bonjour name alone");
     snprintf(name, sizeof name, "%s.local", brief);
     refused(name, "the .local name");
+    // Spellings the Mac's resolver normalizes to the .local name.
+    static const char *const spelt[][2] = {
+        {"\xef\xbd\x8c\xef\xbd\x8f\xef\xbd\x83\xef\xbd\x81\xef\xbd\x8c", "local in fullwidth"},
+        {"lo\xc2\xad" "cal", "local with a soft hyphen"},
+        {"lo\xe2\x80\x8b" "cal", "local with a zero width space"},
+        {"lo\\194\\173cal", "local with a soft hyphen as \\DDD"},
+        {"lo\\226\\128\\139cal", "local with a zero width space as \\DDD"},
+    };
+    for (size_t i = 0; i < sizeof spelt / sizeof *spelt; i++) {
+      snprintf(name, sizeof name, "%s.%s", brief, spelt[i][0]);
+      refused(name, spelt[i][1]);
+    }
+    // Unicode's other dots: refused like any name that is not ASCII.
+    static const char *const dots[][2] = {
+        {"\xe3\x80\x82", "an ideographic full stop"},
+        {"\xef\xbc\x8e", "a fullwidth full stop"},
+        {"\xef\xbd\xa1", "a halfwidth ideographic full stop"},
+    };
+    for (size_t i = 0; i < sizeof dots / sizeof *dots; i++) {
+      snprintf(name, sizeof name, "%s%slocal", brief, dots[i][0]);
+      refused(name, dots[i][1]);
+    }
     struct __res_state st = {0};
     if (!res_ninit(&st)) {
       for (int i = 0; i < MAXDNSRCH && st.dnsrch[i]; i++) {
         snprintf(name, sizeof name, "%s.%s", brief, st.dnsrch[i]);
         refused(name, "the name under a search domain");
+        snprintf(name, sizeof name, "%.1s\xc2\xad%s.%s", brief, brief + 1, st.dnsrch[i]);
+        refused(name, "the name under a search domain, with a soft hyphen");
       }
       res_ndestroy(&st);
     }
+  }
+
+  // Nor a list of what is on this network (DNS-SD), however "local" is spelt.
+  static const char *const browsed[] = {"_services._dns-sd._udp.lo\xc2\xad" "cal",
+      "_services._dns-sd._udp.\xef\xbd\x8c\xef\xbd\x8f\xef\xbd\x83\xef\xbd\x81\xef\xbd\x8c"};
+  for (size_t i = 0; i < 2; i++) {
+    unsigned char answer[4096];
+    int rcode = -1, fd = nquery(0, browsed[i], ns_c_in, ns_t_ptr, 0);
+    check(fd >= 0 && nresult(fd, &rcode, answer, sizeof answer) >= 12 && rcode == 3 && !answer[6] && !answer[7],
+          "android_res_nquery", "a DNS-SD browse under a respelt local");
+    if (query) check(query(browsed[i], ns_c_in, ns_t_ptr, answer, sizeof answer) == -1, "res_query",
+                     "a DNS-SD browse under a respelt local");
+    if (search) check(search(browsed[i], ns_c_in, ns_t_ptr, answer, sizeof answer) == -1, "res_search",
+                      "a DNS-SD browse under a respelt local");
+  }
+  // Nor a link-local reverse name, spelt so.
+  {
+    unsigned char answer[4096];
+    int rcode = -1, fd = nquery(0, "1.0.254.169.in-addr.ar\xc2\xad" "pa", ns_c_in, ns_t_ptr, 0);
+    check(fd >= 0 && nresult(fd, &rcode, answer, sizeof answer) >= 12 && rcode == 3 && !answer[6] && !answer[7],
+          "android_res_nquery", "a reverse name with a soft hyphen");
+  }
+
+  // localhost over the resolver calls too.
+  {
+    unsigned char answer[4096];
+    if (query) check(query("localhost", ns_c_in, ns_t_a, answer, sizeof answer) >= 12 && (answer[6] || answer[7]),
+                     "res_query", "localhost");
+    if (search) check(search("localhost", ns_c_in, ns_t_a, answer, sizeof answer) >= 12 && (answer[6] || answer[7]),
+                      "res_search", "localhost");
   }
 
   // No reverse lookup of the Mac's addresses.

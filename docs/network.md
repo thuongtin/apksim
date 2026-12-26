@@ -59,7 +59,12 @@ code (`getaddrinfo`, `gethostbyname`, `res_query` and the rest). Two things foll
 
 - A name of one label is asked as it is, without the Mac's search domain. Give a server on your LAN by its whole name, or
   by address.
-- For a server another machine announces as `.local`, map a name to it with `--network-host`.
+- For a server another machine announces as `.local`, map a name to it with `--network-host`. That mapping applies to
+  Java's lookups and connections only: native code gets "no such host" for the `.local` name, so give it an address.
+
+A name written outside ASCII answers "no such host" too: the Mac's resolver would read some spellings of its own name as
+that name. An Android device does not resolve such a name either, so give an internationalized domain in its `xn--` form,
+as OkHttp, `HttpURLConnection` and browsers already send it.
 
 In Java, the Mac's host name itself is loopback, as `InetAddress.getLocalHost()` needs an answer for it.
 

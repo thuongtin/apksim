@@ -811,9 +811,20 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     answers it), and `res_search` asks what `res_query` asks. An app therefore gets no multicast DNS answer through these
     calls, and a LAN server known by one label needs its whole name. The `res_query` pair also answers as `--no-network`
     does elsewhere (`TRY_AGAIN`), and `gethostbyname` and `gethostbyaddr` give no name but loopback's there.
+    A name with a byte outside ASCII, as written or as `\DDD`, is refused the same way. The Mac's resolver (macOS 27,
+    measured) reads fullwidth letters as plain ones and drops U+00AD and U+200B, also from `\DDD` escapes, so those
+    spellings of the Mac's names answered; it does not read U+3002, U+FF0E or U+FF61 as dots, decode `xn--` labels back
+    or percent decode. Normalizing as it does would need its tables. Android has no IDNA on this path (libcore hands the
+    name to `android_getaddrinfofornetwork` as written), and DnsResolver's `getaddrinfo` refuses the answer's question
+    name (`dn_expand` escapes those bytes, `res_hnok` rejects the backslash), so a raw Vietnamese or Chinese domain name
+    resolves on neither; OkHttp, `HttpURLConnection` and browsers send `xn--`. A DNS-SD instance name with such bytes,
+    queried through `res_query` or `android_res_n*`, is refused too, which a device would ask.
+    `res_query` here is libsystem's (`<resolv.h>` renames it to libresolv's `res_9_query`, which answers no `localhost`
+    and skips split DNS).
     Two things the rule avoids for what they cost later lookups: `res_ninit` (search domains come from
     `/etc/resolv.conf` instead, so one that only a VPN's supplemental resolver has is not known) and, for any name that
-    could not be the Mac's, `SCDynamicStoreCopyLocalHostName`; after either, every `getaddrinfo` of the process took
+    could not be the Mac's, `SCDynamicStoreCopyLocalHostName` (otherwise read each time, so a rename is followed; about
+    160 us); after either, every `getaddrinfo` of the process took
     about 150 us longer on macOS 27. Measured after: the rule about 20 us, `getaddrinfo` of `localhost` and of a name
     on the Internet as before. Checked by `hostnames.c` (this Mac's real names through the built library),
     `dnsfallback.c` (a made-up Mac and search domain) and `HostNamesCheck` (Java), in `native-loader-check.sh`; none

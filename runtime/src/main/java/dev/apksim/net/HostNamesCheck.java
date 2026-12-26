@@ -4,8 +4,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.UnknownHostException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -23,6 +26,17 @@ public final class HostNamesCheck {
         {"another .local", "apksim-check.local"}}) {
       if (n[1].equalsIgnoreCase(host)) continue;
       check(n[0] + " does not exist", unknown(n[1]));
+    }
+    // Spellings the Mac's resolver normalizes (fullwidth, a soft hyphen, a zero width space), and Unicode's dots.
+    for (String[] n : new String[][] {{"fullwidth local", brief + ".\uff4c\uff4f\uff43\uff41\uff4c"},
+        {"local with a soft hyphen", brief + ".lo\u00adcal"}, {"local with a zero width space", brief + ".lo\u200bcal"},
+        {"an ideographic full stop", brief + "\u3002local"}, {"a fullwidth full stop", brief + "\uff0elocal"},
+        {"a halfwidth ideographic full stop", brief + "\uff61local"}}) {
+      check(n[0] + " does not exist", unknown(n[1]));
+    }
+    for (String domain : searchDomains()) {
+      check("the name under a search domain, with a soft hyphen, does not exist",
+          unknown(brief.substring(0, 1) + "\u00ad" + brief.substring(1) + "." + domain));
     }
     // The host name is localhost, asked before and after getLocalHost(): the JDK caches both under the one name.
     check("host name is loopback", loopback(InetAddress.getAllByName(host)));
@@ -55,6 +69,12 @@ public final class HostNamesCheck {
 
   private static String command(String... command) throws Exception {
     return new String(new ProcessBuilder(command).start().getInputStream().readAllBytes()).trim();
+  }
+
+  private static List<String> searchDomains() throws Exception {
+    return Files.readAllLines(Path.of("/etc/resolv.conf")).stream()
+        .filter(l -> l.startsWith("search ") || l.startsWith("domain "))
+        .flatMap(l -> Arrays.stream(l.split("\\s+")).skip(1)).toList();
   }
 
   private static boolean unknown(String name) {

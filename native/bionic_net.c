@@ -22,6 +22,10 @@
 #include <poll.h>
 #include <pthread.h>
 #include <resolv.h>
+// <resolv.h> renames res_query to libresolv's res_9_query, which sends its own DNS packets past mDNSResponder and does not
+// answer localhost. An app's res_query is libsystem's, as for any import of the host's.
+#undef res_query
+int res_query(const char *name, int cls, int type, unsigned char *answer, int size);
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
