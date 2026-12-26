@@ -575,8 +575,8 @@ abstract class SimEncoder implements InputSurface.Taker {
     private long sinceKey, lastUs;
     private boolean keyWanted, suspended;
     private H264Encoder encoder;
-    /** The last parameter sets sent in the output format or in a key frame. */
-    private byte[] told;
+    /** Parameter sets available to a new receiver, and the last ones sent to a continuing receiver. */
+    private byte[] formatHeaders, told;
 
     Avc(String name, Events events) {
       super(name, events);
@@ -628,7 +628,7 @@ abstract class SimEncoder implements InputSurface.Taker {
       encoder = openEncoder(bitrate);
       if (encoder == null) throw new IllegalArgumentException(name + " cannot be opened for " + format);
       keyWanted = suspended = false;
-      told = null;
+      formatHeaders = told = null;
       sinceKey = 0;
       lastUs = Long.MIN_VALUE;
       input.put(MediaFormat.KEY_COLOR_FORMAT, colour);
@@ -770,7 +770,8 @@ abstract class SimEncoder implements InputSurface.Taker {
       byte[] headers = Arrays.copyOf(sps, sps.length + pps.length);
       System.arraycopy(pps, 0, headers, sps.length, pps.length);
       describe(sps, pps);
-      if (prependHeaders || (told != null && !Arrays.equals(told, headers))) {
+      if (formatHeaders == null) formatHeaders = told = headers;
+      if (prependHeaders || !Arrays.equals(formatHeaders, headers) || !Arrays.equals(told, headers)) {
         byte[] both = Arrays.copyOf(headers, headers.length + slices.length);
         System.arraycopy(slices, 0, both, headers.length, slices.length);
         slices = both;

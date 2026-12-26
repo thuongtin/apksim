@@ -127,8 +127,9 @@ are the garbage collector's after release, as an app may still hold views of the
 On the Mac a non-real-time VideoToolbox session accepts a new `AverageBitRate` but keeps the old rate.
 `nativeSetBitrate` reports that this session needs replacing. `SimEncoder.Avc` opens the next one before closing
 the old one, keeps the timestamps and asks for a key frame. There is no queue to drain: each call waits for
-its picture. Changes within the same whole kbit/s are ignored. Compare SPS and PPS with the last sets sent,
-not just the initial format: going back to a previous level must restore its sets too.
+its picture. Changes within the same whole kbit/s are ignored. The output format keeps its original SPS and
+PPS. Each key frame whose sets differ from that format carries them, so a receiver can start at any key
+frame. A change back to the original sets carries them once too, for receivers already decoding the stream.
 Distinct VBR changes are not batched across pictures: each takes effect on the next picture and costs a key
 frame. In a 30 fps stress test changing every picture, all 120 were key frames. A change took 18 to 22 ms at
 360p and 33 to 34 ms at 1080p. Avoid per-frame adjustments. A session using `ConstantBitRate` and the real-time
@@ -261,9 +262,12 @@ Recording and synchronisation (issue 940):
   any requested track lacks samples. The writer still closes the movie with a `moov` box for the tracks it
   received. The app must delete the unfinished file. MediaMuxer still allows empty tracks.
   Require one AAC block (1024 samples at the actual recording rate) before flushing or generating silence.
-  In instrumented tests `Thread.sleep` can leave the device clock still. Only if the device has not reached
-  that first block does `stop()` also consider elapsed `System.nanoTime`, using the longer duration. Both
-  clocks exclude pauses. This does not change the device clock used to capture pictures or switch inputs.
+  In instrumented tests `Thread.sleep` can leave the device clock still. When it has not reached the first
+  block, or a picture uses `System.nanoTime`, `stop()` takes the longer active duration of the two clocks.
+  Each clock accumulates its own running time over pauses. Combining device time before a pause with
+  `nanoTime` after it used to leave only four of twenty pictures. For a stream mixing both kinds of explicit
+  timestamps, subtract the picture's age on its source clock from the longer active duration. Untimed
+  pictures and microphone switches still use device time.
   No legacy Camera, file rollover or size
   and duration callbacks. `ShadowSimCamcorderProfile` gives both profile APIs the fake cameras' listed
   sizes up to 1080p, 30 fps, H.264 and AAC. No high-speed or time-lapse profiles.

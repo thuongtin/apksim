@@ -8,12 +8,15 @@
   - An empty requested track fails MediaRecorder.stop after the movie box is written. Audio needs one AAC
     block at the effective rate on either the device clock or the monotonic clock, excluding pauses. This
     keeps Thread.sleep working in tests. Release still closes the listener. MediaMuxer is unchanged.
+  - Preserve presentation times across pauses using the same clock before and after each pause. Mixed
+    timestamps share an active timeline; video and audio end together.
   - A live AVC change down and up takes effect without dropping pictures or moving their timestamps.
-    Ignore changes within one kbit/s bucket. Send changed SPS/PPS again on returning to the original level.
+    Ignore changes within one kbit/s bucket. Send SPS/PPS on every key frame differing from the initial
+    format, and once when returning to the original level.
     Distinct VBR changes still cost a new session and a key frame each (see docs/internals/media.md).
 - Touches:
   - Upstream files changed:
-    - `runtime/src/main/java/dev/apksim/video/ShadowSimMediaRecorder.java`: prepare and finish
+    - `runtime/src/main/java/dev/apksim/video/ShadowSimMediaRecorder.java`: prepare, picture timestamps and finish
     - `runtime/src/main/java/dev/apksim/video/SimEncoder.java`, `native/h264enc.m`: AVC session replacement
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/MediaCaptureTest.kt`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/MediaCodecsTest.kt`

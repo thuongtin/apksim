@@ -624,27 +624,45 @@ class MediaCodecsTest {
     assertEquals(listOf(0), out.packets.indices.filter { out.packets[it].key })
   }
 
-  @Test
-  fun returningToTheOriginalLevelRestoresTheParameterSets() {
+  private fun withLevelChange(): Output {
     val codec = encoder(avc(500_000, width = 640, height = 360))
     val out = try {
       codec.start()
       val frame = ByteArray(640 * 360 * 3 / 2) { 100 }
-      run(codec, time(65)) { c, i, n ->
-        if (n == 65) return@run null
-        if (n == 30 || n == 60) c.setParameters(Bundle().apply {
-          putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, if (n == 30) 20_000_000 else 500_000)
+      run(codec, time(140)) { c, i, n ->
+        if (n == 140) return@run null
+        if (n == 45 || n == 135) c.setParameters(Bundle().apply {
+          putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, if (n == 45) 20_000_000 else 500_000)
         })
         c.getInputBuffer(i)!!.put(frame)
         frame.size to time(n)
       }
     } finally { codec.release() }
-    assertEquals(65, out.packets.size)
-    // An in-place encoder need not change level. Once the receiver was given different headers,
-    // the first picture back at the original level must carry the original sets again.
-    if (7 in nalTypes(out.packets[30].bytes)) {
+    assertEquals(140, out.packets.size)
+    return out
+  }
+
+  @Test
+  fun laterKeyFramesCanStartWithTheOriginalOutputFormat() {
+    val packets = withLevelChange().packets
+    // An in-place rate change need not change level. A receiver joining after a change has
+    // the initial format, not the headers sent at the transition.
+    val changed = packets[45].bytes
+    if (7 !in nalTypes(changed)) return
+    val later = packets.subList(46, 135).filter { it.key }
+    assertTrue("no later sync frame", later.isNotEmpty())
+    for (packet in later) {
+      val types = nalTypes(packet.bytes)
+      assertTrue("sync frame at ${packet.timeUs}: $types", 7 in types && 8 in types)
+    }
+  }
+
+  @Test
+  fun returningToTheOriginalLevelRestoresTheParameterSets() {
+    val out = withLevelChange()
+    if (7 in nalTypes(out.packets[45].bytes)) {
       val original = out.all.first { it.config }.bytes
-      val back = out.packets[60].bytes
+      val back = out.packets[135].bytes
       assertArrayEquals("restored SPS and PPS", original, back.copyOf(original.size))
     }
   }
@@ -1197,6 +1215,70 @@ class MediaCodecsTest {
       assertTrue(codec.dequeueInputBuffer(1_000_000) >= 0)
     } finally {
       codec.release()
+    }
+  }
+
+  @Test fun pausedNanoTimePictures() = pausedPictures("nano", wall = true) { true }
+  @Test fun pausedDevicePictures() = pausedPictures("device", wall = false) { false }
+  @Test fun pausedMixedPictures() = pausedPictures("mixed", wall = false) { it % 2 == 0 }
+  @Test fun pausedMixedPicturesOnAStillClock() = pausedPictures("mixed-wall", wall = true) { it % 2 == 0 }
+
+  @Suppress("DEPRECATION")
+  private fun pausedPictures(name: String, wall: Boolean, nanos: (Int) -> Boolean) {
+    assumeTrue(Build.FINGERPRINT == "robolectric")
+    surfaceEncoder().release()
+    val file = File(context.cacheDir, "$name.mp4")
+    val recorder = MediaRecorder()
+    try {
+      recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+      recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+      recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+      recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+      recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+      recorder.setVideoSize(w, h)
+      recorder.setVideoFrameRate(30)
+      recorder.setOutputFile(file.path)
+      recorder.prepare()
+      val gl = GlWindow(recorder.surface)
+      try {
+        recorder.start()
+        repeat(5) { segment ->
+          repeat(4) { i ->
+            val n = segment * 4 + i
+            glPicture(n)
+            gl.swap((if (nanos(n)) System.nanoTime() else SystemClock.elapsedRealtimeNanos()) / 1000)
+            if (wall) Thread.sleep(100) else SystemClock.sleep(100)
+          }
+          recorder.pause()
+          if (wall) Thread.sleep(200) else SystemClock.sleep(200)
+          recorder.resume()
+        }
+        recorder.stop()
+      } finally { gl.close() }
+    } finally { recorder.release() }
+    InstrumentationRegistry.getArguments().getString("keepPaused")?.let {
+      file.copyTo(File(it, file.name), overwrite = true)
+    }
+    val e = MediaExtractor()
+    try {
+      e.setDataSource(file.path)
+      assertEquals(2, e.trackCount)
+      val video = (0..1).first { e.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "video/avc" }
+      val audioUs = e.getTrackFormat(1 - video).getLong(MediaFormat.KEY_DURATION)
+      e.selectTrack(video)
+      val endUs = e.sampleTime + e.getTrackFormat(video).getLong(MediaFormat.KEY_DURATION)
+      val pts = buildList {
+        while (e.sampleTime >= 0) {
+          add(e.sampleTime)
+          if (!e.advance()) break
+        }
+      }
+      assertEquals("$name: $pts", 20, pts.size)
+      assertTrue("$name: $pts", pts.zipWithNext().all { (a, b) -> b > a } && pts.last() >= 1_850_000)
+      assertTrue("$name: video $endUs, audio $audioUs", abs(endUs - audioUs) < 50_000)
+    } finally {
+      e.release()
+      file.delete()
     }
   }
 
