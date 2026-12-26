@@ -56,6 +56,55 @@ final class Control {
 
   private Control() {}
 
+  /** For a single file argument take its spelling from the line, including repeated spaces. Do not
+   * reinterpret quotes, escapes or the whitespace of other commands (notably type, pick and diff). */
+  static String[] arguments(String line) {
+    String[] words = line.split("\\s+");
+    int i = words[0].equals("checked") ? 1 : 0;
+    if (words.length <= i + 2) return words;
+    String op = words[i + 1];
+    int file = switch (words[i]) {
+      case "viewtree", "wshot" -> i + 1;
+      case "shot" -> op.equals("--raw") || op.equals("--display") || op.equals("--skin") ? i + 2 : i + 1;
+      case "rec" -> op.equals("save") ? i + (words[i + 2].matches("[0-9]+") ? 3 : 2) : -1;
+      case "record" -> op.equals("start") || op.equals("toggle") ? i + 2 : -1;
+      case "profile" -> op.equals("counts") ? i + 2 : -1;
+      case "camera" -> op.equals("image") ? i + 2 : -1;
+      case "mic" -> op.equals("file") ? i + 2 : -1;
+      case "location" -> op.equals("gpx") ? i + 2 : -1;
+      case "trace" -> op.equals("stop") || op.equals("start") ? i + 2 : -1;
+      case "appicon" -> i + 1;
+      default -> -1;
+    };
+    if (file < 0 || words.length <= file + 1) return words;
+    int end = words.length;
+    // FlightRecorder accepts seconds on either side of the file. With a leading duration the
+    // entire remainder is the path, even if it ends in a number.
+    if ((words[i].equals("appicon") || words[i].equals("rec") && file == i + 2)
+        && words[end - 1].matches("[0-9]+")) end--;
+    if (words[i].equals("trace") && op.equals("start")) {
+      // --samples [MS] may come before or after the file.
+      if (words[file].equals("--samples")) {
+        file++;
+        if (words[file].matches("[0-9]+")) file++;
+      } else if (words[file].startsWith("--samples=")) file++;
+      for (int j = file; j < end; j++) {
+        if (words[j].equals("--samples") || words[j].startsWith("--samples=")) end = j;
+      }
+    }
+    if (end <= file + 1) return words;
+    var tokens = java.util.regex.Pattern.compile("\\S+").matcher(line);
+    int start = 0;
+    for (int j = 0; j < end; j++) {
+      tokens.find();
+      if (j == file) start = tokens.start();
+    }
+    String[] result = java.util.Arrays.copyOf(words, file + 1 + words.length - end);
+    result[file] = line.substring(start, tokens.end());
+    System.arraycopy(words, end, result, file + 1, words.length - end);
+    return result;
+  }
+
   private static void serve(Socket socket) {
     try (Socket s = socket;
         BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
@@ -78,7 +127,7 @@ final class Control {
             continue;
           }
         }
-        String[] args = line.trim().split("\\s+");
+        String[] args = arguments(line.trim());
         // checked COMMAND: the answer after a word that says how it went, `ok ANSWER` or `failed ANSWER` (Answers).
         boolean checked = args[0].equals("checked");
         if (checked) {

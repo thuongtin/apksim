@@ -4,6 +4,16 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## Code notes
+- Instance creation stages each complete ID folder under the APK library lock. Only its rename makes it visible to
+  the listing, including to older versions. The next library sweep can discard unfinished folders. A batch can still
+  be interrupted between two complete instances; it is not one transaction. An edit still syncs and replaces
+  `instance.json` under the folder lock. A retry removes that writer's abandoned temporary files.
+- Only the default process publishes permission changes and retries failed writes. A child filters its own
+  snapshot at attach but must not write that older map back. The control replies to `permission allow` and
+  `permission deny` report when the decision was applied in memory but could not be saved.
+- Slot settings, locales and install times flush and sync a sibling file before replacing the previous one.
+  Only a new launch holding both slot locks sweeps interrupted metadata writes, never an app's files. There is no
+  transaction across files and no guarantee of the latest change if the process dies before publication.
 - `Storage`: per-PID scratch under `work/tmp` (swept on next launch) and persistent app data under
   `work/cache/data/<pkg>/default` (or `instance-N` when several run); `--fresh` empties the slot it takes first.
   Folders the app made read-only go too: nothing can be deleted from one, so whatever deletes an app's data gives it back to

@@ -33,6 +33,9 @@ rec save [SECONDS] [FILE]        save the last SECONDS (default: the window) to 
 rec clear                        forget everything kept (adb's own logcat and a --network record file stay)
 ```
 
+The file name is the rest of the command after the optional seconds. Spaces inside it are literal.
+For example, send `rec save 30 /tmp/two words/run 2.apkrec` as one control line.
+
 `rec save` answers at once with the file name. A worker thread writes the file, and `rec status` reports when it is
 done (`last save: FILE: 107 KB in 32 ms`). Each save writes its own part file and moves it into place when it is
 complete; a default name is reserved at once as an empty file (so two saves in the same second, even from two
