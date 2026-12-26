@@ -39,7 +39,26 @@ public final class SlotLock implements AutoCloseable {
   /** An instance's: the slot is made if need be. Null while another has it. */
   static SlotLock take(Path slot) throws IOException {
     Files.createDirectories(slot);
-    return lock(slot, true);
+    SlotLock held = lock(slot, true);
+    if (held != null) sweep(beside(slot));
+    return held;
+  }
+
+  /** Only the holder of both locks may remove an interrupted writer's files. Never walk app data. */
+  private static void sweep(Path device) {
+    if (Files.isSymbolicLink(device)) return;
+    try (var files = Files.newDirectoryStream(device)) {
+      for (Path f : files) {
+        String name = f.getFileName().toString();
+        if (name.endsWith(".tmp") && name.matches(
+            "(settings\\.properties|app-locales\\.properties|install-time|apksim-permissions\\.properties|health\\.store)"
+            + "\\.[0-9]+-[0-9a-f]{1,16}\\.tmp") && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
+          Files.deleteIfExists(f);
+        }
+      }
+    } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+      System.err.println("[apksim] could not clean up slot files: " + e);
+    }
   }
 
   /** A tool's, of a slot there is. Null while an instance or another tool has it. */

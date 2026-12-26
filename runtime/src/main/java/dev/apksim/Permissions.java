@@ -234,7 +234,7 @@ final class Permissions {
           }
         }
         if (op.equals("revoke")) SystemFeatures.permissionLost();
-        return "ok";
+        return session ? "ok" : PermissionStore.result();
       }
       case "reset" -> {
         shadowOf(app).denyPermissions(granted.toArray(new String[0]));
@@ -246,7 +246,7 @@ final class Permissions {
         if (pending != null) ASKED.addFirst(pending);
         pending = null;
         dismiss();
-        return "ok";
+        return PermissionStore.result();
       }
       case "", "status" -> {
         String waiting = pending == null ? "none" : String.join(", ", shortNames(Arrays.asList(pending.permissions)));

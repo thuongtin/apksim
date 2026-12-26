@@ -224,6 +224,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   issue 768: upgrade, downgrade, refusals, busy, failed downloads, in a HOME of its own with stand-ins for launchd,
   `osascript` and GitHub; with an APK also switches before and after running sessions and their saves, with `--page` the
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
+  `instance-durability-check.py` (kills a create and an edit before publication and retries; no emulator),
+  `check-slot-writes.py` (by hand after a build: limits the child writer's file size, then kills another mid-write;
+  `SlotWriteCheck.java` calls the settings writer under both slot locks),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
   `phone_profile.py` (the fictional phone profile generator/validator shared with the runtime),
   `phone-identity-parity-check.py` (CI quick check: compiles PhoneProfile.java and compares 200+ seeds, edge cases,

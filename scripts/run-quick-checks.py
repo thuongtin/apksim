@@ -100,6 +100,7 @@ CHECKS = [
     ("Temporary files the checks leave", [sys.executable, "scripts/check-temp-files.py"]),
     ("Temporary files the checks leave: self-test", [sys.executable, "scripts/check-temp-files.py", "--self-test"]),
     ("What a check that failed keeps", [sys.executable, "scripts/check-folder-check.py"]),
+    ("Interrupted instance writes", [sys.executable, "-B", "scripts/instance-durability-check.py"]),
     ("apksim instance", [sys.executable, "-B", "scripts/instance-check.py"]),
     ("Simulated phone profile parity", [sys.executable, "scripts/phone-identity-parity-check.py"]),
     ("Android emulator instances", [sys.executable, "-B", "scripts/android-emulator-check.py"]),

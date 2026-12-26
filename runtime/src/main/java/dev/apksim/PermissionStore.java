@@ -2,11 +2,9 @@ package dev.apksim;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -126,24 +124,30 @@ final class PermissionStore {
     if (!java.util.Objects.equals(was, state)) save();
   }
 
+  /** A failed revoke matters as much as a failed grant. Retry the latest map, never an earlier copy. */
+  private static Path pending;
+  private static String failure;
+
+  static synchronized void retry() {
+    if (pending != null && pending.equals(file())) save();
+  }
+
+  static synchronized String result() {
+    if (pending == null || !pending.equals(file())) return "ok";
+    return Answers.failed("error: permissions changed in memory but not saved: " + failure);
+  }
+
   private static void save() {
     Path f = file();
     if (f == null) return;
-    Path tmp = f.resolveSibling(FILE + Storage.tmpTag());
     try {
-      Properties p = new Properties();
-      p.putAll(states);
-      try (Writer out = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
-        p.store(out, null);
-      }
-      Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      SlotDevice.write(f, states, null);
+      pending = null;
+      failure = null;
     } catch (IOException e) {
-      System.err.println("[apksim] permissions: could not save: " + e);
-      try {
-        Files.deleteIfExists(tmp);
-      } catch (IOException ignored) {
-        // The slot's next clearing takes it.
-      }
+      if (!f.equals(pending)) System.err.println("[apksim] permissions: could not save: " + e);
+      pending = f;
+      failure = e.getMessage();
     }
   }
 }
