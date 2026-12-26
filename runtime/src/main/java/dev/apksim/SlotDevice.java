@@ -56,6 +56,10 @@ final class SlotDevice {
   /** Left by a {@code --fresh} launch that may not delete the accounts: the next launch that may, does so first. */
   static final String GOOGLE_ACCOUNTS_CLEARED = GOOGLE_PREFIX + "cleared";
   private static final String INSTALL_TIME = "install-time";
+
+  static boolean previouslyInstalled() {
+    return dir != null && Files.isRegularFile(dir.resolve(INSTALL_TIME));
+  }
   private static final String APP_LOCALES = "app-locales.properties";
   /** Keys that the device controls own. */
   private static final Set<String> NOT_KEPT =
@@ -89,6 +93,7 @@ final class SlotDevice {
     processInstallTimes = null;
     Path d = dirFor(slot);
     if (fresh && Files.isDirectory(d)) Storage.clearDataDir(d);
+    startClock(d);
     Path sd = d.resolve("sdcard");
     Files.createDirectories(sd);
     // What the app is told: /storage/emulated/0, as on a device, while native/devicepaths.c sends file calls on it to sd
@@ -467,14 +472,64 @@ final class SlotDevice {
     long now = System.nanoTime();
     if (now - nextCheck < 0) return;
     nextCheck = now + CHECK_NANOS;
+    if (now - nextClockSave >= 0) {
+      synchronized (SlotDevice.class) { saveClock(); }
+    }
     flushSettings();
   }
 
   /** Writes CookieManager's cookies, once the app has any use for them (ShadowSimCookieManager). */
   static volatile Runnable cookies;
 
+  // A slot survives its process. The Mac monotonic clock includes sleep and ignores wall-clock edits.
+  // Keep a floor too: a backup can be restored on a machine with a younger boot. Do not move the
+  // looper after this setup: alarms, vsync and the three SystemClock readings all use that same clock.
+  private static final String CLOCK = "boot.properties";
+  private static long nextClockSave;
+
+  private static void startClock(Path d) throws IOException {
+    if (NativeUptime.enabled()) return;  // explicit native input clock has its own catch-up policy
+    long host = DevicePaths.bootMillis();
+    long target = host;
+    Path file = d.resolve(CLOCK);
+    if (Files.isRegularFile(file)) {
+      try {
+        Map<String, String> saved = read(file);
+        long elapsed = Long.parseLong(saved.get("elapsed"));
+        long then = Long.parseLong(saved.get("host"));
+        // Reject corrupt values before converting milliseconds to nanoseconds.
+        long limit = Long.MAX_VALUE / 2_000_000;
+        if (elapsed >= 0 && elapsed < limit && then >= 0 && then < limit) {
+          target = Math.max(host, elapsed + (then == 0 ? 0 : Math.max(0, host - then)));
+        }
+      } catch (IllegalArgumentException bad) {
+        System.err.println("[apksim] invalid slot boot clock");
+      }
+    }
+    long advance = target - android.os.SystemClock.elapsedRealtime();
+    if (advance > 0) {
+      org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(advance));
+      long now = android.os.SystemClock.elapsedRealtime();
+      long up = android.os.SystemClock.uptimeMillis();
+      android.os.Process.setStartTimes(now, up, now, up);
+      DevicePaths.processClockChanged();
+    }
+  }
+
+  private static void saveClock() {
+    if (dir == null || NativeUptime.enabled()) return;
+    try {
+      write(dir.resolve(CLOCK), Map.of("elapsed", Long.toString(android.os.SystemClock.elapsedRealtime()),
+          "host", Long.toString(DevicePaths.bootMillis())), "Slot elapsed and host monotonic times in ms");
+      nextClockSave = System.nanoTime() + 30_000_000_000L;
+    } catch (IOException e) {
+      System.err.println("[apksim] could not save slot boot clock: " + e);
+    }
+  }
+
   /** Every way a running instance ends, and a checkpoint. Cookies only here, not every 250 ms: they are asked of WebKit. */
   static synchronized void flush() {
+    saveClock();
     Runnable write = cookies;
     if (write != null) write.run();
     flushSettings();

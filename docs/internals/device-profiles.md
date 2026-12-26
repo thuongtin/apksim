@@ -145,3 +145,8 @@ shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the ser
 that call the methods above and no other; flinging the test app's list, two interleaved runs, 118 fps on average, as without a
 device. Not checked: a device profile's values through `Runtime.exec("getprop")` from an app (translator-and-caches.md "Commands an app runs"),
 and the figures against a retail device in hand.
+
+## Display changes
+
+On a reshape that changes dpi, `DeviceControls` updates Java's `ro.sf.lcd_density` and the native property
+before notifying the app. The display changes, not the build identity. See `scripts/slot-fidelity-check.py`.

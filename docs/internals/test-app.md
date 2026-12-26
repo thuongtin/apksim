@@ -281,3 +281,9 @@ See the fixture README for commands.
 `WeatherActivity` shows a watch's weather (wear-weather.md).
 `CounterTile`, `ClockTile`, `BrokenTile` and `DeepTile` are its tiles (wear-tiles.md).
 `EagerTile` is one more, which asks for an update of itself in every request.
+
+## Slot probe
+
+`testapks/slot-probe` builds four tiny APKs with two ephemeral test certificates and two target levels.
+`Probe` records clock, alarm, identifier access outcomes, UID and Java/JNI density in the app's own files.
+See `scripts/slot-fidelity-check.py`.

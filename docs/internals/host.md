@@ -482,3 +482,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   engine or a list sized its work for frames twice as long as they were. A cap (`--max-fps`, `maxfps`) skips frames and does not change it, and neither does a
   window on a slower monitor. A test run still says 60, as the emulators do. On a named device the mode says its panel's highest
   rate, no more than `--max-fps`, and xdpi and ydpi are the panel's: device-profiles.md.
+
+## Boot clock across launches
+
+For a running app, `SlotDevice.startClock` advances the paused clock once, under the slot lock, before app code.
+It rebases the process start times and Java's proc start tick. It does not replace reads or reschedule alarms.
+The native monotonic sample is independent of wall time, including `--clock`. The same boot keeps boot count 1.
+The slot saves elapsed and host milliseconds in `boot.properties` at setup, checkpoints, exit and every 30 seconds.
+A restored slot advances by a nonnegative host delta, never below the saved time. A younger host resumes from
+the checkpoint. Erasing the slot drops its floor, not the host clock. There is no separate deep sleep model or
+Mac /proc/uptime file. An abrupt loss of both process and host can lose time since the latest checkpoint.
+Instrumentation, standby warm-up and the opt-in native uptime mode keep their own clocks.

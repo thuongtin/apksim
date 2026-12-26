@@ -34,6 +34,22 @@ public final class PermissionGuards {
     return context.checkPermission(permission, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
   }
 
+  static boolean privilegedPhoneState() {
+    return granted("android.permission.READ_PRIVILEGED_PHONE_STATE");
+  }
+
+  // TelephonyPermissions.reportAccessDeniedToReadIdentifiers (API 37). False is the
+  // pre-Q compatibility result: null for telephony and Build.UNKNOWN for the serial.
+  static boolean readIdentifier(String getter) {
+    if (privilegedPhoneState()) return true;
+    int target = CompatTable.targetSdk();
+    if (target > 0 && target < android.os.Build.VERSION_CODES.Q && granted(Manifest.permission.READ_PHONE_STATE)) {
+      return false;
+    }
+    throw new SecurityException(getter + ": The uid " + Process.myUid()
+        + " does not meet the requirements to access device identifiers.");
+  }
+
   static boolean grantedAny(String... permissions) {
     for (String p : permissions) if (granted(p)) return true;
     return false;

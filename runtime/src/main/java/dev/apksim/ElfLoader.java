@@ -556,6 +556,13 @@ final class ElfLoader {
 
   private static Object told;
 
+  // Serialized with open. Do not load the native library for an app that never asked for it.
+  static synchronized void densityChanged(int dpi) {
+    if (told != null) nativeSetDensity(dpi);
+  }
+
+  private static native void nativeSetDensity(int dpi);
+
   /** Who the device is and what it has, for __system_property_*, sysconf, sched_getaffinity and uname (bionic_common.c). */
   private static void device() {
     java.util.Map<String, String> is = DeviceIdentity.properties();
@@ -566,6 +573,8 @@ final class ElfLoader {
     is.putIfAbsent("ro.build.version.release", android.os.Build.VERSION.RELEASE);
     is.putIfAbsent("ro.build.version.release_or_codename", android.os.Build.VERSION.RELEASE);  // as getprop: Build's reads "unknown" here
     is.putIfAbsent("ro.build.version.security_patch", android.os.Build.VERSION.SECURITY_PATCH);
+    String dpi = is.remove("ro.sf.lcd_density");
+    nativeSetDensity(dpi == null ? 0 : Integer.parseInt(dpi));
     is.values().removeIf(String::isEmpty);  // last: what nobody published of a device is absent, never Build's "unknown"
     DeviceProfile p = DeviceProfile.current();
     String kernel = p == null ? "" : DeviceProfile.kernel();

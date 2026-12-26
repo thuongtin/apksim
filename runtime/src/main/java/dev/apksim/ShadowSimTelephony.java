@@ -196,7 +196,7 @@ public final class ShadowSimTelephony {
 
     @Implementation
     protected String getSimSerialNumber(int subId) {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getSimSerialNumber")) return null;
       PhoneProfile p = phone();
       return p.sim && validSub(subId) ? p.iccid : null;
     }
@@ -209,7 +209,7 @@ public final class ShadowSimTelephony {
 
     @Implementation
     protected String getSubscriberId(int subId) {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getSubscriberId")) return null;
       PhoneProfile p = phone();
       return p.sim && validSub(subId) ? p.imsi : null;
     }
@@ -217,7 +217,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getDeviceId() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getDeviceId")) return null;
       PhoneProfile p = phone();
       return p.phoneType.equals("cdma") ? p.meid : p.imei;
     }
@@ -225,7 +225,7 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getDeviceId(int slotIndex) {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getDeviceId")) return null;
       if (!validSlot(slotIndex)) return null;
       PhoneProfile p = phone();
       return p.phoneType.equals("cdma") ? p.meid : p.imei;
@@ -234,37 +234,36 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getImei() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getImei")) return null;
       return phone().imei;
     }
 
     @Implementation
     @Override
     protected String getImei(int slotIndex) {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getImei")) return null;
       return validSlot(slotIndex) ? phone().imei : null;
     }
 
     @Implementation
     @Override
     protected String getPrimaryImei() {
-      PermissionGuards.need(Manifest.permission.READ_PHONE_STATE);
+      if (!PermissionGuards.readIdentifier("getPrimaryImei")) return null;
       return phone().imei;
     }
 
-    /** Robolectric checks READ_PHONE_STATE here; the API 37 emulator does not (device-difference probe). */
+    // Both getMeid overloads in API 37 return null without contacting the phone service,
+    // even with the simulated CDMA profile.
     @Implementation
     @Override
     protected String getMeid() {
-      PhoneProfile p = phone();
-      return p.phoneType.equals("cdma") ? p.meid : null;
+      return null;
     }
 
     @Implementation
     @Override
     protected String getMeid(int slotIndex) {
-      PhoneProfile p = phone();
-      return validSlot(slotIndex) && p.phoneType.equals("cdma") ? p.meid : null;
+      return null;
     }
 
     @Implementation
@@ -709,12 +708,14 @@ public final class ShadowSimTelephony {
 
     private static List<SubscriptionInfo> profileList() {
       PhoneProfile p = PhoneProfile.current();
-      return new ArrayList<>(PhoneTelephony.subscriptionsForCaller(p, true, PermissionGuards.line1NumberAllowed()));
+      return new ArrayList<>(PhoneTelephony.subscriptionsForCaller(p, PermissionGuards.privilegedPhoneState(),
+          PermissionGuards.line1NumberAllowed()));
     }
 
     private static SubscriptionInfo profileOne() {
       PhoneProfile p = PhoneProfile.current();
-      return PhoneTelephony.subscriptionForCaller(p, true, PermissionGuards.line1NumberAllowed());
+      return PhoneTelephony.subscriptionForCaller(p, PermissionGuards.privilegedPhoneState(),
+          PermissionGuards.line1NumberAllowed());
     }
 
     /** Empty without READ_PHONE_STATE, as the framework filters it; Robolectric's shadow throws instead. */

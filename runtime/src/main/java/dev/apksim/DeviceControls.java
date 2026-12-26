@@ -1761,6 +1761,11 @@ final class DeviceControls {
     if (recording != null) run(new String[] {"record", "stop"});  // a movie keeps one frame size
     float fontScale = app.getResources().getConfiguration().fontScale;
     Device.setCurrent(now);  // first: the display below asks which panel it is
+    if (now.density() != was.density()) {
+      int dpi = Math.round(now.density() * 160);
+      org.robolectric.shadows.ShadowSystemProperties.override("ro.sf.lcd_density", Integer.toString(dpi));
+      ElfLoader.densityChanged(dpi);
+    }
     DisplayPixels.setQualifiers(now.withQualifiers(RuntimeEnvironment.getQualifiers()), now.widthPx(), now.heightPx());
     if (fontScale != 1f) RuntimeEnvironment.setFontScale(fontScale);  // not a qualifier: a full string resets it
     Device.setCurrent(now);

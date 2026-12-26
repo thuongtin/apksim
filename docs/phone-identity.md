@@ -21,9 +21,9 @@ apksim instance set i3f09c1d2ab --phone phoneNumber="202-555-0199"
 | Field | Default and rules |
 |---|---|
 | `sim` | `true`. `false` (or `--no-sim`) gives a phone without a SIM. The SIM fields cannot be set together with `sim=false`. |
-| `imei` | 15 digits with a valid Luhn check digit. Generated from a fictional 35xxxxxx TAC and a deterministic serial. Also returned by `getDeviceId()` on a GSM phone. |
+| `imei` | 15 digits with a valid Luhn check digit. Generated from a fictional 35xxxxxx TAC and a deterministic serial. A privileged caller sees this from `getDeviceId()` on GSM. |
 | `imeiSv` | 2 digits (01-99), the IMEI software version returned by `getDeviceSoftwareVersion()`. |
-| `meid` | 14 hexadecimal digits. Returned by `getMeid()` and (on CDMA) by `getDeviceId()` only when `phoneType=cdma`; on GSM `getMeid()` is null. |
+| `meid` | 14 hexadecimal digits. The CDMA profile keeps this for privileged `getDeviceId()`. API 37 returns null for `getMeid()`. |
 | `phoneType` | `gsm` (default) or `cdma`. |
 | `iccid` | 19 or 20 digits. Generated as `89` + the carrier country's E.164 calling code + deterministic digits + a valid Luhn check digit, for example `8944...` for the UK carrier in the catalogue. Returned by `getSimSerialNumber()` and `SubscriptionInfo.getIccId()`. |
 | `imsi` | 15 digits, beginning with the SIM operator (MCC and MNC). Returned by `getSubscriberId()`. Generated from the seed when not set; an explicit value must start with the effective SIM operator. |
@@ -53,8 +53,7 @@ ICCIDs carry the Luhn check digit.
 With a SIM and the needed permission, `TelephonyManager` and `SubscriptionManager` agree with each other and with the
 profile:
 
-- `getImei()`, `getPrimaryImei()`, `getDeviceId()` (GSM IMEI, CDMA MEID), `getDeviceSoftwareVersion()` and `getMeid()`
-  return the profile's identifiers. `getImei(0)` and `getMeid(0)` answer for slot 0.
+- `getImei()`, `getPrimaryImei()`, `getDeviceId()` (GSM IMEI, CDMA MEID), `getDeviceSoftwareVersion()` answer according to the permissions below. Both `getMeid` overloads return null.
 - `getSubscriberId()`, `getSimSerialNumber()` and `getLine1Number()` return the IMSI, ICCID and phone number.
 - `getSimOperator()`, `getSimOperatorName()`, `getSimCountryIso()`, `getNetworkOperator()`,
   `getNetworkOperatorName()` and `getNetworkCountryIso()` return the SIM and home network fields.
@@ -91,15 +90,16 @@ profile:
 
 ### Permissions
 
-Permission checks throw `SecurityException` rather than returning an empty value when the permission is missing. For
-the device identifiers this follows the simulated phone's device-check behaviour: with `READ_PHONE_STATE` an ordinary
-app may read the fictional IMEI, IMSI, ICCID and device id, unlike a real device where those are privileged identifiers
-(listed as a known difference in `testapks/composeapp/device-probe-known.tsv`). Other getters keep Android's
-permission split below.
+Android 17 (API 37) protects IMEI, device ID, IMSI, ICCID and the build serial even with
+`READ_PHONE_STATE`. An ordinary app targeting 29 or later gets a `SecurityException`. Below 29, an app
+with that grant gets null instead (`Build.UNKNOWN` for the serial); without it, access still throws.
+`SubscriptionInfo.iccId` is empty without privileged access. The simulation models the privileged grant,
+not carrier privileges, device-owner or other role exceptions. The phone profile itself does not change.
 
 | Permission | Getters |
 |---|---|
-| `READ_PHONE_STATE` | IMEI, IMEI SV, primary IMEI, device id, subscriber id, SIM serial number, service state, `SubscriptionManager.isActiveSubscriptionId()` and the subscription count. Cell info (`getAllCellInfo()`, `requestCellInfoUpdate()`, `LISTEN_CELL_INFO`, `TelephonyCallback.CellInfoListener`) also needs `ACCESS_FINE_LOCATION`. `getMeid()` needs no permission, matching the API 37 emulator probe. |
+| `READ_PRIVILEGED_PHONE_STATE` | IMEI, primary IMEI, device ID, subscriber ID, SIM serial number and build serial. |
+| `READ_PHONE_STATE` | IMEI SV, service state, `SubscriptionManager.isActiveSubscriptionId()` and the subscription count. Cell info (`getAllCellInfo()`, `requestCellInfoUpdate()`, `LISTEN_CELL_INFO`, `TelephonyCallback.CellInfoListener`) also needs `ACCESS_FINE_LOCATION`. `getMeid()` needs no permission, matching the API 37 emulator probe. |
 | `READ_PHONE_NUMBERS` (or `READ_SMS`; `READ_PHONE_STATE` below target 30) | `getLine1Number()`, `SubscriptionManager.getPhoneNumber()`, and the `number` of a `SubscriptionInfo` returned to a caller that also holds `READ_PHONE_STATE`. |
 | `READ_PHONE_STATE` or `READ_BASIC_PHONE_STATE` | `getDataNetworkType()`, `getVoiceNetworkType()` and (from target 30) `getNetworkType()`. At target 29 without either, `getNetworkType()` returns `NETWORK_TYPE_UNKNOWN`; at target 28 and below it needs no permission. |
 | No permission | SIM and network operator/name/country, SIM state, phone type and count, signal strength, roaming, `hasIccCard()`, and `SubscriptionManager.getActiveSubscriptionInfoCountMax()`. `getActiveSubscriptionInfoList()` returns an empty list without `READ_PHONE_STATE`, as the framework removes subscriptions the caller cannot see. |
@@ -107,7 +107,7 @@ permission split below.
 ## No SIM
 
 `--no-sim` or `--phone sim=false` keeps the device's IMEI and other non-SIM fields, but removes the SIM: `getSimState()`
-is `ABSENT`, `hasIccCard()` is false, the operator and country getters return empty strings, identifiers and phone
+is `ABSENT`, `hasIccCard()` is false, the operator and country getters return empty strings, permitted SIM identifier reads and the phone
 number return null, `getServiceState()` is out of service, the network types are unknown, `getAllCellInfo()` is empty,
 `getSignalStrength()` is non-null (empty), `SubscriptionManager` has no subscriptions and its default ids are
 `INVALID_SUBSCRIPTION_ID`, and the sticky broadcast and system properties say `ABSENT`. In airplane mode that service
@@ -135,7 +135,7 @@ instead of being the default.
 ## Limits
 
 One SIM and one phone slot only (no dual SIM or eSIM switching), no real carrier provisioning, network registration or
-SMS delivery, and no IMEI change while an instance runs. `phoneType=cdma` changes the phone type, MEID reporting and
+SMS delivery, and no IMEI change while an instance runs. `phoneType=cdma` changes the phone type, privileged device ID and
 system properties; it does not emulate a CDMA radio or CDMA cell identity. Android emulator instances use Android's own
 phone identity. This profile is for apps that read telephony identity and subscriptions, not a way to authenticate to a
 real mobile network.

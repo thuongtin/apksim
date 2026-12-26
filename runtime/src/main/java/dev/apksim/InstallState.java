@@ -566,9 +566,9 @@ final class InstallState {
   /**
    * A device always has Settings.Secure.ANDROID_ID (16 hex digits, one per app signing key since API 26); Robolectric
    * leaves it null. An app that reads it as its device id, into a non-null Kotlin String, threw in every test. In test
-   * runs a fixed value, as one device would have; a test that sets its own keeps it. A running instance's comes from
-   * its data slot, as its serial does (DeviceIdentity): the same each launch of a slot, another for another slot, so
-   * two instances side by side are two devices to a backend.
+   * runs a fixed value, as one device would have; a test that sets its own keeps it. Old settings and --setting
+   * (including a saved instance's explicit ID) win. Even a pre-upgrade slot with an install record but no settings
+   * file gets the value the old runtime gave it. New installs share an ID only for the same user, slot and signers.
    */
   private static void seedAndroidId(android.content.Context context) {
     android.content.ContentResolver cr = context.getContentResolver();
@@ -579,13 +579,44 @@ final class InstallState {
 
   private static String slotAndroidId() {
     String slot = Storage.heldSlot();
+    if (slot == null) slot = "default";
     try {
-      byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(
-          ("apksim-android-id:" + (slot == null ? "default" : slot)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-      return java.util.HexFormat.of().formatHex(h, 0, 8);
+      var digest = java.security.MessageDigest.getInstance("SHA-256");
+      if (SlotDevice.previouslyInstalled()) {
+        digest.update(("apksim-android-id:" + slot).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      } else {
+        // User 0 is the only simulated user. Use the same certificates PackageManager exposes, not
+        // the changing APK content, its path or its package name. A multi-signer set has no order.
+        String scope = "apksim-android-id:v2:0:" + slot + ":";
+        digest.update(scope.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var signers = signingCertificates();
+        if (signers.isEmpty()) {
+          // A local unsigned fixture has no Android equivalent. Do not pool every such app.
+          digest.update(("unsigned:" + System.getProperty("apksim.package")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } else {
+          for (byte[] cert : signers) {
+            digest.update(java.nio.ByteBuffer.allocate(4).putInt(cert.length).array());
+            digest.update(cert);
+          }
+        }
+      }
+      return java.util.HexFormat.of().formatHex(digest.digest(), 0, 8);
     } catch (java.security.NoSuchAlgorithmException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  private static java.util.List<byte[]> signingCertificates() {
+    String apk = System.getProperty("apksim.apk");
+    if (apk != null) {
+      try {
+        var signed = dev.apksim.serve.ApkSigners.certificatesOf(java.nio.file.Path.of(apk));
+        if (signed != null) return signed.certs().stream().sorted(java.util.Arrays::compareUnsigned).toList();
+      } catch (java.io.IOException e) {
+        System.err.println("[apksim] could not read the app's signing certificates: " + e);
+      }
+    }
+    return java.util.List.of();
   }
 
   /**
