@@ -797,13 +797,45 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `NativeLoaderTest.multinetworkDnsQueriesResolveThroughLibandroid` (Mac; skipped under apksim on Linux where
     `libandroid` multinetwork DNS is not shimmed yet). Not done: per-network routing (`net_handle_t` and `flags` are
     ignored), preserving EDNS options/header flags in `android_res_nsend` (rebuilt from name, class and type), and
-    Linux `libandroid` multinetwork DNS. In this fork two more rules hold for `android_res_n*`, which ask the Mac's
-    resolvers from the app's process. A name that `mDNSResponder` would answer with the Mac's own names and services is
-    answered NXDOMAIN without asking anyone: `.local`, the link-local reverse zones, and the reverse name of an address
-    of the Mac's or the app's (`ifaces_own`, as `getnameinfo` refuses those). Under `--no-network` they answer
-    `-ENETUNREACH` (`apksim_loopback_only` of `libloopback.dylib`): a resolver on loopback in `/etc/resolv.conf` would
-    otherwise forward the query off the Mac. Checked by the same `dnsfallback.c`, the second rule by a run with
-    `libloopback.dylib` inserted. An app therefore gets no multicast DNS answer through these calls.
+    Linux `libandroid` multinetwork DNS. In this fork they follow the private-name rule below, and under
+    `--no-network` they answer `-ENETUNREACH` (`apksim_loopback_only` of `libloopback.dylib`): a resolver on loopback in
+    `/etc/resolv.conf` would otherwise forward the query off the Mac.
+  - The Mac's own names (fork, `bionic_names.c`, Mac only; "The Mac's own names"): every lookup runs on the Mac, whose resolver answers with
+    the Mac's LAN address and search domain for names an Android device's network knows nothing of. So one rule, for
+    `getaddrinfo`, `android_getaddrinfofornetwork`, `gethostbyname`, `gethostbyname2`, `gethostbyaddr`, `gethostent`,
+    `res_query`, `res_search`, `android_res_n*` and Java's lookups (`HostNames`, through `apksim_private_name`): no such
+    name (`EAI_NONAME`, `HOST_NOT_FOUND`, rcode 3), asked of nobody, for `.local`; the link-local reverse zones; the
+    reverse name of an address that is the Mac's or the app's own (`getnameinfo` too); and the Mac's host name or Bonjour
+    name, bare, followed by the rest of its host name or a search domain, and in `_service._tcp.` names under those. The
+    device's network has no search domain, so a name of one label is asked with a dot after it (`/etc/hosts` still
+    answers it), and `res_search` asks what `res_query` asks. An app therefore gets no multicast DNS answer through these
+    calls, and a LAN server known by one label needs its whole name. The `res_query` pair also answers as `--no-network`
+    does elsewhere (`TRY_AGAIN`), and `gethostbyname` and `gethostbyaddr` give no name but loopback's there.
+    A native lookup of a name with a byte outside ASCII, as written or as `\DDD`, is refused the same way. The Mac's resolver (macOS 27,
+    measured) reads fullwidth letters as plain ones and drops U+00AD and U+200B, also from `\DDD` escapes, so those
+    spellings of the Mac's names answered; it does not read U+3002, U+FF0E or U+FF61 as dots, decode `xn--` labels back
+    or percent decode. Normalizing as it does would need its tables. Android has no IDNA on this path (libcore hands the
+    name to `android_getaddrinfofornetwork` as written), and DnsResolver's `getaddrinfo` refuses the answer's question
+    name (`dn_expand` escapes those bytes, `res_hnok` rejects the backslash), so a raw Vietnamese or Chinese domain name
+    resolves in neither's native calls. Android's `HttpURLConnection` is OkHttp, which sends `xn--`; here it is the JDK's
+    client, which hands the resolver the name as written. So in Java `NetResolver` takes `IDN.toASCII` of such a name
+    first, then applies the rule to that and looks that up (`HostNames.ascii`): the Mac's resolver gets ASCII only, a
+    spelling of the Mac's names is still refused (one of its host name too, not answered with loopback), and so is a name
+    with no `xn--` form. The JDK does not say who asks, so `InetAddress.getByName` answers for an internationalized name
+    here, as without the rule, where a device's does not. A DNS-SD instance name with such bytes,
+    queried through `res_query` or `android_res_n*`, is refused too, which a device would ask.
+    `res_query` here is libsystem's (`<resolv.h>` renames it to libresolv's `res_9_query`, which answers no `localhost`
+    and skips split DNS).
+    Two things the rule avoids for what they cost later lookups: `res_ninit` (search domains come from
+    `/etc/resolv.conf` instead, so one that only a VPN's supplemental resolver has is not known) and, for any name that
+    could not be the Mac's, `SCDynamicStoreCopyLocalHostName` (otherwise read each time, so a rename is followed; about
+    160 us); after either, every `getaddrinfo` of the process took
+    about 150 us longer on macOS 27. Measured after: the rule about 20 us, `getaddrinfo` of `localhost` and of a name
+    on the Internet as before. Checked by `hostnames.c` (this Mac's real names through the built library),
+    `dnsfallback.c` (a made-up Mac and search domain) and `HostNamesCheck` (Java), in `native-loader-check.sh`; none
+    prints a name or an address. Not closed: a DNS or multicast DNS packet the app makes itself and sends on a socket of
+    its own, WebKit's own lookups for a page, and the `_r` forms of `gethostbyname`, which the Mac has no version of and
+    stay unbound. `android.net.DnsResolver` was not tried.
 - `alooper.c` (Mac and Linux): the NDK's `ALooper_*` (prepare, forThread, acquire, release, addFd, removeFd,
   pollOnce, pollAll, wake), which native SDKs run their event loops on (issue 477: Mapbox's common library ended the
   app at `ALooper_prepare`). Watched fds are polled with poll(2), level-triggered as epoll is, with Android's

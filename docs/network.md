@@ -51,6 +51,24 @@ checked by apksim, not by the app's `network_security_config` ([what a WebView d
 The Chromium that shows pages in a running instance otherwise connects by itself, or through `APKSIM_BROWSER_PROXY`: none of the
 options here reach its requests.
 
+### This Mac's own names
+
+A device's network does not know the computer it is simulated on, so on a Mac an app cannot look it up: its host name,
+its Bonjour name, any `.local` name and the reverse name of its LAN address answer "no such host", in Java and in native
+code (`getaddrinfo`, `gethostbyname`, `res_query` and the rest). Two things follow:
+
+- A name of one label is asked as it is, without the Mac's search domain. Give a server on your LAN by its whole name, or
+  by address.
+- For a server another machine announces as `.local`, map a name to it with `--network-host`. That mapping applies to
+  Java's lookups and connections only: native code gets "no such host" for the `.local` name, so give it an address.
+
+The Mac's resolver reads some spellings outside ASCII (fullwidth letters, a soft hyphen) as its own names, so it is
+never handed such a spelling. Java's lookups, `HttpURLConnection` among them, look an internationalized domain up in its
+`xn--` form; `InetAddress.getByName` therefore answers for one here, where an Android device does not. Native lookups
+answer "no such host" for a name outside ASCII: give them the `xn--` form.
+
+In Java, the Mac's host name itself is loopback, as `InetAddress.getLocalHost()` needs an answer for it.
+
 ### HTTP/2 clients
 
 A client that speaks HTTP/2 alone (gRPC, OkHttp with prior knowledge; over TLS or in the clear) to a host a rule concerns

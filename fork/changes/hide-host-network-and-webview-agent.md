@@ -42,7 +42,7 @@
     - `runtime/src/main/java/dev/apksim/net/NetEngine.java`: so does the engine
     - `scripts/run-quick-checks.py`: the device network check
     - `runtime/src/main/java/dev/apksim/net/NetResolver.java`: no reverse lookup of an own address
-    - `native/bionic_net.c`: `getifaddrs`, netlink and the interface `ioctl`s moved to `bionic_ifaces.c`; the socket calls convert addresses, and `dns_private_name` answers the names above
+    - `native/bionic_net.c`: `getifaddrs`, netlink and the interface `ioctl`s moved to `bionic_ifaces.c`; the socket calls convert addresses, and `names_private` (`bionic_names.c`) answers the names above
     - `testapks/loader-fixture/dnsfallback.c`, `scripts/native-loader-check.sh`: the cases for them
     - `scripts/build-native.sh`: `bionic_ifaces.c`
     - `scripts/native-census.tsv`, `native/native_census.h`: the `if_*` rows

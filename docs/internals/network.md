@@ -330,6 +330,10 @@ home's internet is the carrier's: with one each, nothing in an answer of the Mac
 beamed app's goes nowhere, as the visitor's resolver is not a web site's to know. An app that asks the Mac's name server by its real address sees that address answer,
 and from then on the virtual one's answers come from it too.
 No reverse lookup of the app's own address or the Mac's is made (`DeviceNet.own`, `ifaces_own`): it would tell the Mac's name.
+Nor do the Mac's own names resolve, in Java or native code (native.md, "The Mac's own names"; `HostNames` on Java's side,
+on only in the JVM that runs an app, `-Dapksim.hideHostNames=true`): its `.local` and host names are unknown, but that the
+host name itself is loopback in Java, as `InetAddress.getLocalHost()` looks it up and the JDK caches one answer for both.
+A `--network-host` target and a proxy property's host are the launcher's to name, and are looked up as they are.
 MAC addresses are null, or 02:00:00:00:00:00 for a target below 30, as on a device.
 
 Checks: `DeviceNetTest` (interfaces in Java, native code and netlink compared; sockets, datagrams and channels at the

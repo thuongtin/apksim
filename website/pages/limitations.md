@@ -61,6 +61,8 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 
 To test how your app responds to [mobile data](network.md), run `apksim --wifi off --cellular on app.apk`. The app sees a metered LTE connection. Traffic still uses the host’s network.
 
+On a Mac an app cannot look up the Mac by name: [this Mac’s own names](network.md), `.local` names and names of one label under the Mac’s search domain do not resolve.
+
 ## Commands your app runs
 
 apksim answers `Runtime.exec` and `ProcessBuilder` with a small simulated shell, not with your computer's programs.

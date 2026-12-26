@@ -16,8 +16,8 @@ import java.util.stream.Stream;
  * Name lookups for the whole JVM (META-INF/services), so the JDK's own HttpURLConnection and every library see the
  * network as Net has it: offline, a lookup fails as on a device in airplane mode; replaying, a recorded host needs no
  * DNS (it gets a placeholder address in 198.18.0.0/15, the benchmarking range, which Net.connect maps back); a host
- * --network-host sends elsewhere resolves the same way. Under --no-network this Mac's own name is loopback. Otherwise,
- * inactive, it is the JDK's resolver.
+ * --network-host sends elsewhere resolves the same way. This Mac's own names are not the app's
+ * to look up (HostNames); under --no-network its host name is loopback. Otherwise, inactive, it is the JDK's resolver.
  */
 public final class NetResolver extends InetAddressResolverProvider {
   private static final Map<String, String> hostByAddress = new ConcurrentHashMap<>();
@@ -27,6 +27,11 @@ public final class NetResolver extends InetAddressResolverProvider {
   public InetAddressResolver get(Configuration configuration) {
     InetAddressResolver builtin = configuration.builtinResolver();
     system = builtin;
+    return over(builtin);
+  }
+
+  /** The lookups over a given resolver (HostNamesCheck gives one that only notes what it is asked). */
+  static InetAddressResolver over(InetAddressResolver builtin) {
     return new InetAddressResolver() {
       @Override
       public Stream<InetAddress> lookupByName(String host, LookupPolicy policy) throws UnknownHostException {
@@ -86,7 +91,8 @@ public final class NetResolver extends InetAddressResolverProvider {
           }
         }
         // The Mac's name is not the app's to know, and its virtual addresses are in nobody's DNS.
-        if (dev.apksim.DeviceNet.own(addr)) throw new UnknownHostException(InetAddress.getByAddress(addr).getHostAddress());
+        InetAddress asked = InetAddress.getByAddress(addr);
+        if (dev.apksim.DeviceNet.own(addr) || HostNames.noReverse(asked)) throw new UnknownHostException(asked.getHostAddress());
         return builtin.lookupByAddress(addr);
       }
     };
@@ -101,19 +107,42 @@ public final class NetResolver extends InetAddressResolverProvider {
   private static final boolean LOOPBACK_ONLY = Boolean.getBoolean("apksim.loopbackOnly");
 
   /**
-   * The JDK's answer, except under --no-network for this Mac's own name (InetAddress.getLocalHost()): with no resolver to
-   * ask, the JDK answers with the addresses of the Mac's interfaces, which are refused there. A device's name is
-   * localhost, so the app gets that.
+   * The JDK's answer, except for this Mac's own names. Under --no-network, its own name (InetAddress.getLocalHost()) is
+   * loopback: with no resolver to ask, the JDK answers with the addresses of the Mac's interfaces, which are refused
+   * there. A device's name is localhost, so the app gets that. Otherwise HostNames' names do not exist, but for the host
+   * name itself, which is localhost too: getLocalHost() looks it up, and the JDK and libraries need an answer. It is
+   * decided by the name and not by the caller because the JDK caches one answer for both.
    */
   private static Stream<InetAddress> lookup(InetAddressResolver builtin, String host, InetAddressResolver.LookupPolicy policy)
       throws UnknownHostException {
-    Stream<InetAddress> found = builtin.lookupByName(host, policy);
-    if (!LOOPBACK_ONLY) return found;
-    List<InetAddress> addresses = found.toList();
+    if (!LOOPBACK_ONLY) {
+      String name = HostNames.ascii(host);
+      switch (HostNames.kind(name)) {
+        case HIDDEN -> throw new UnknownHostException(host);
+        case HOST_NAME -> {
+          if (!name.equals(host)) throw new UnknownHostException(host);  // another spelling of the Mac's host name
+          return builtin.lookupByName("localhost", policy);
+        }
+        case OPEN -> { }
+      }
+      String asked = HostNames.asked(name);
+      Stream<InetAddress> found = builtin.lookupByName(asked, policy);
+      return asked.equals(host) ? found : found.map(a -> named(host, a));
+    }
+    List<InetAddress> addresses = builtin.lookupByName(host, policy).toList();
     for (InetAddress a : addresses) {
       if (!a.isLoopbackAddress() && ownAddress(a)) return builtin.lookupByName("localhost", policy);
     }
     return addresses.stream();
+  }
+
+  /** The address under the name the caller gave, not the one HostNames had looked up. */
+  private static InetAddress named(String host, InetAddress a) {
+    try {
+      return InetAddress.getByAddress(host, a.getAddress());
+    } catch (UnknownHostException e) {
+      throw new IllegalStateException(e);  // the length is that of an address
+    }
   }
 
   private static boolean ownAddress(InetAddress a) {
