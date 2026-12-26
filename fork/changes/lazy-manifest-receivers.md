@@ -34,3 +34,5 @@
   e325e7cb's "An explicit broadcast reaches only its component" compared the receiver's own class, so every explicit
   broadcast skipped the manifest's stand-in; it now asks `ManifestReceivers.className`.
 - Depends on: none (stacked on #13 only because #23 needs both).
+  The sync to 7f473e098 adds the same lookup in `AppProcesses.receive` for a broadcast from another process.
+  `scripts/app-processes-check.sh` exercises an explicit broadcast and a PendingIntent across that boundary.

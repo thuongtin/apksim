@@ -1,6 +1,6 @@
 # More libc names: FORTIFY's checked calls and process-shared locks
 
-- PR: #49, on thuongtin/apksim
+- PR: #49, on thuongtin/apksim; additional regression coverage in #58
 - Why: an app's Cronet crashed or failed at its first disk cache write (`__pwrite64_chk` is not supported), and LMDB could not
   open its database without `pthread_mutexattr_setpshared`. Native code built with FORTIFY calls the checked names.
 - Behavior to keep:

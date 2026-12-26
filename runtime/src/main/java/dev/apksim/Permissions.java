@@ -199,6 +199,7 @@ final class Permissions {
     boolean allowed = Arrays.stream(results).allMatch(x -> x == PackageManager.PERMISSION_GRANTED);
     System.err.println("[apksim] permission " + (allowed ? "allowed" : "denied") + ": " + String.join(", ", shortNames(Arrays.asList(perms))));
     pending = null;
+    AppProcesses.permissionsChanged();
     r.deliver(results);
   }
 
@@ -234,6 +235,7 @@ final class Permissions {
           }
         }
         if (op.equals("revoke")) SystemFeatures.permissionLost();
+        AppProcesses.permissionsChanged();
         return "ok";
       }
       case "reset" -> {
@@ -242,6 +244,7 @@ final class Permissions {
         for (String p : PermissionStore.denied()) InstallState.rationale(app, p, false);
         PermissionStore.clear();
         SystemFeatures.permissionLost();
+        AppProcesses.permissionsChanged();
         // One waiting is asked again: what it holds may have changed.
         if (pending != null) ASKED.addFirst(pending);
         pending = null;

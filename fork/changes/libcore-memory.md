@@ -1,6 +1,6 @@
 # libcore.io.Memory reads and writes memory
 
-- PR: #54, on thuongtin/apksim
+- PR: #54, on thuongtin/apksim; additional regression coverage in #58
 - Why: the natives of `libcore.io.Memory` had no shadow: a peek answered 0 and a poke wrote nothing, so code that finds the
   class by reflection (a large video app's) lost what it wrote, without an error.
 - Behavior to keep: `peek*` and `poke*` read and write the process's memory at an address, with the bytes swapped when
