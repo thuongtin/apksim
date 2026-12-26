@@ -10,6 +10,7 @@
 #import <AuthenticationServices/AuthenticationServices.h>
 #include <dlfcn.h>
 #include <jni.h>
+#include <os/lock.h>
 #include <pthread.h>
 #import "canvas.h"
 
@@ -84,9 +85,17 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_SimWindow_nativeWaitInput(JNIEnv *env, j
   return now;
 }
 
-#define SURFACES 3
+// The frames' surfaces. Three are enough while the window server keeps up; the fourth is made the first time none of them
+// is free (writeSurface). A frame waits for the main thread in pendingSurface, one at a time: a newer one takes its place.
+#define SURFACES 4
+#define SURFACES_AT_OPEN 3
+static os_unfair_lock surfaceLock = OS_UNFAIR_LOCK_INIT;  // everything below; held for a few reads, never while copying
 static IOSurfaceRef surfaces[SURFACES];
-static int nextSurface;
+static int lastSurface = -1;     // the newest whole frame
+static int pendingSurface = -1;  // the newest frame, until the main thread shows it
+static int layerSurface = -1;    // the one the layer has
+static int showingSurface = -1;  // the one the main thread is giving the layer
+static long pendingFrames;       // the frames presented since the main thread last showed one
 static int devW, devH;
 static float deviceScale;
 static CALayer *frameLayer;
@@ -940,19 +949,98 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeRestartPlacement(JNIEn
   return at ? (*env)->NewStringUTF(env, at.UTF8String) : NULL;
 }
 
+static IOSurfaceRef makeSurface(int w, int h) {
+  NSDictionary *props = @{
+    (id)kIOSurfaceWidth : @(w),
+    (id)kIOSurfaceHeight : @(h),
+    (id)kIOSurfaceBytesPerElement : @4,
+    (id)kIOSurfacePixelFormat : @((uint32_t)'BGRA'),
+  };
+  return IOSurfaceCreate((__bridge CFDictionaryRef)props);
+}
+
+// The surface to draw the next frame into: the oldest one that is not waiting for the main thread, not the layer's, and
+// that nobody reads (IOSurfaceIsInUse: the window server keeps a surface past the commit that replaced it). Drawing into
+// one of those showed parts of two frames at once.
+static int writeSurface(void) {
+  os_unfair_lock_lock(&surfaceLock);
+  int at = -1, empty = -1;
+  for (int n = 1; n <= SURFACES && at < 0; n++) {
+    int i = (lastSurface + n) % SURFACES;
+    if (!surfaces[i]) empty = i;
+    else if (i != pendingSurface && i != showingSurface && i != layerSurface && !IOSurfaceIsInUse(surfaces[i])) at = i;
+  }
+  if (at < 0 && empty >= 0 && (surfaces[empty] = makeSurface(devW, devH))) at = empty;
+  if (at < 0 && pendingSurface >= 0 && !IOSurfaceIsInUse(surfaces[pendingSurface])) {
+    at = pendingSurface;  // nobody has seen it, and this frame is newer
+    pendingSurface = -1;
+  }
+  for (int n = 1; n <= SURFACES && at < 0; n++) {  // everything is in use: as good as any but the one on screen
+    int i = (lastSurface + n) % SURFACES;
+    if (surfaces[i] && i != showingSurface && i != layerSurface) at = i;
+  }
+  os_unfair_lock_unlock(&surfaceLock);
+  return at;
+}
+
+// The newest whole frame, marked in use so that no new one is drawn into it, or NULL. Give it back to releaseFrame.
+static IOSurfaceRef holdLastFrame(void) {
+  os_unfair_lock_lock(&surfaceLock);
+  IOSurfaceRef s = lastSurface < 0 ? NULL : surfaces[lastSurface];
+  if (s) {
+    CFRetain(s);
+    IOSurfaceIncrementUseCount(s);
+  }
+  os_unfair_lock_unlock(&surfaceLock);
+  return s;
+}
+
+static void releaseFrame(IOSurfaceRef s) {
+  if (!s) return;
+  IOSurfaceDecrementUseCount(s);
+  CFRelease(s);
+}
+
+// Puts the frame that waits, if any, on the window. Main thread.
+static void showPending(void) {
+  os_unfair_lock_lock(&surfaceLock);
+  int at = pendingSurface;
+  IOSurfaceRef s = at < 0 ? NULL : surfaces[at];
+  long frames = pendingFrames;
+  if (s) {
+    pendingSurface = -1;
+    showingSurface = at;  // and the layer's stays the layer's until the commit below
+    pendingFrames = 0;
+  }
+  os_unfair_lock_unlock(&surfaceLock);
+  if (!s) return;  // an earlier block showed it, or a newer frame is being drawn over it and brings its own block
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  frameLayer.contents = (__bridge id)s;
+  // The new size's first frame fills the layer again, once the layer is that frame's size: not while a drag moves
+  // the window on, nor between a drag's end and the resize that follows it (a frame of the last size applied would
+  // be stretched over the size the window was let go at).
+  if (pinnedForResize && !(simWindow.inLiveResize || scriptedLive)) {
+    CGSize b = frameLayer.bounds.size;
+    if (skinOn || lockDisplay || (fabs(b.width * deviceScale - devW) <= 2 && fabs(b.height * deviceScale - devH) <= 2)) {
+      frameLayer.contentsGravity = kCAGravityResize;
+      pinnedForResize = NO;
+    }
+  }
+  [CATransaction commit];
+  [CATransaction flush];
+  os_unfair_lock_lock(&surfaceLock);
+  layerSurface = at;
+  showingSurface = -1;
+  os_unfair_lock_unlock(&surfaceLock);
+  commits += frames;  // those it replaced count too: vsync's "replaced before shown", and the fold waits for two frames
+}
+
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeOpen(JNIEnv *env, jclass c, jint w, jint h, jfloat scale, jstring title, jint xOffset, jint mode) {
   devW = w;
   devH = h;
   deviceScale = openScale = scale;
-  for (int i = 0; i < SURFACES; i++) {
-    NSDictionary *props = @{
-      (id)kIOSurfaceWidth : @(w),
-      (id)kIOSurfaceHeight : @(h),
-      (id)kIOSurfaceBytesPerElement : @4,
-      (id)kIOSurfacePixelFormat : @((uint32_t)'BGRA'),
-    };
-    surfaces[i] = IOSurfaceCreate((__bridge CFDictionaryRef)props);
-  }
+  for (int i = 0; i < SURFACES_AT_OPEN; i++) surfaces[i] = makeSurface(w, h);
   const char *t = (*env)->GetStringUTFChars(env, title, NULL);
   NSString *ns = [NSString stringWithUTF8String:t];
   (*env)->ReleaseStringUTFChars(env, title, t);
@@ -967,8 +1055,9 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jcla
   // The frame's own size, never the window's: a frame smaller than the surface was read past its end (the Galaxy A56's,
   // 1078x2338 in a 1080x2340 window).
   if (!src || w <= 0 || h <= 0 || (*env)->GetDirectBufferCapacity(env, buffer) < (jlong)w * h * 4) return;
-  IOSurfaceRef s = surfaces[nextSurface];
-  nextSurface = (nextSurface + 1) % SURFACES;
+  int at = writeSurface();
+  if (at < 0) return;
+  IOSurfaceRef s = surfaces[at];
   IOSurfaceLock(s, 0, NULL);
   // Android bitmaps here are already BGRA: Skia's native 32-bit format on this platform.
   uint8_t *dst = IOSurfaceGetBaseAddress(s);
@@ -986,29 +1075,17 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jcla
   }
   IOSurfaceUnlock(s, 0, NULL);
   if (recWriter) recordFrame(s);
-  onMain(^{
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    frameLayer.contents = (__bridge id)s;
-    // The new size's first frame fills the layer again, once the layer is that frame's size: not while a drag moves
-    // the window on, nor between a drag's end and the resize that follows it (a frame of the last size applied would
-    // be stretched over the size the window was let go at).
-    if (pinnedForResize && !(simWindow.inLiveResize || scriptedLive)) {
-      CGSize b = frameLayer.bounds.size;
-      if (skinOn || lockDisplay || (fabs(b.width * deviceScale - devW) <= 2 && fabs(b.height * deviceScale - devH) <= 2)) {
-        frameLayer.contentsGravity = kCAGravityResize;
-        pinnedForResize = NO;
-      }
-    }
-    [CATransaction commit];
-    [CATransaction flush];
-    commits++;
-  });
+  os_unfair_lock_lock(&surfaceLock);
+  BOOL asked = pendingSurface >= 0;  // the block that will show the frame this one replaces shows this one
+  lastSurface = pendingSurface = at;
+  pendingFrames++;
+  os_unfair_lock_unlock(&surfaceLock);
+  if (!asked) onMain(^{ showPending(); });
 }
 
 // ---------------------------------------------------------------- screen recording
 
-// Frames are copied out of the IOSurface (it is reused three frames later) into the writer's pool and stamped with
+// Frames are copied out of the IOSurface (it is reused a few frames later) into the writer's pool and stamped with
 // the time they were shown, so the movie keeps real timing even though frames arrive only when something changes.
 static AVAssetWriterInputPixelBufferAdaptor *recAdaptor;
 static CMTime recLast;
@@ -1078,8 +1155,9 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeRecordStart(JNIEnv *en
   }
   pthread_mutex_unlock(&recLock);
   // The first frame: what is on screen now, so a still screen still records.
-  IOSurfaceRef shown = surfaces[(nextSurface + SURFACES - 1) % SURFACES];
+  IOSurfaceRef shown = holdLastFrame();
   if (!err && shown) recordFrame(shown);
+  releaseFrame(shown);
   return err ? (*env)->NewStringUTF(env, err.UTF8String) : NULL;
 }
 
@@ -1087,11 +1165,12 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeRecordStart(JNIEnv *en
 JNIEXPORT jlong JNICALL Java_dev_apksim_SimWindow_nativeRecordStop(JNIEnv *env, jclass c) {
   // What is on screen now is the movie's last picture: recordFrame drops presents under 16 ms after the last one it
   // wrote, so the last frame written may be an earlier state. Ask for one past that limit.
-  IOSurfaceRef shown = surfaces[(nextSurface + SURFACES - 1) % SURFACES];
+  IOSurfaceRef shown = holdLastFrame();
   pthread_mutex_lock(&recLock);
   recLastNanos = 0;
   pthread_mutex_unlock(&recLock);
   if (shown) recordFrame(shown);
+  releaseFrame(shown);
   pthread_mutex_lock(&recLock);
   AVAssetWriter *w = recWriter;
   recWriter = nil;
@@ -1356,20 +1435,22 @@ static void sizeWindow(BOOL actualSize) {
 // New display size: new IOSurfaces (the old ones are released once Core Animation lets go of them), a window of
 // the new shape, and overlays laid out again (the Java side re-sends the system bars).
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeResize(JNIEnv *env, jclass c, jint w, jint h, jboolean actualSize) {
-  IOSurfaceRef old[SURFACES];
-  for (int i = 0; i < SURFACES; i++) {
-    old[i] = surfaces[i];
-    NSDictionary *props = @{
-      (id)kIOSurfaceWidth : @(w),
-      (id)kIOSurfaceHeight : @(h),
-      (id)kIOSurfaceBytesPerElement : @4,
-      (id)kIOSurfacePixelFormat : @((uint32_t)'BGRA'),
-    };
-    surfaces[i] = IOSurfaceCreate((__bridge CFDictionaryRef)props);
-  }
-  nextSurface = 0;
+  dispatch_semaphore_t last = dispatch_semaphore_create(0);
+  onMain(^{  // the last frame of the old size, before its surfaces go
+    showPending();
+    dispatch_semaphore_signal(last);
+  });
+  dispatch_semaphore_wait(last, DISPATCH_TIME_FOREVER);
+  IOSurfaceRef old[SURFACES], made[SURFACES] = {0};
+  for (int i = 0; i < SURFACES_AT_OPEN; i++) made[i] = makeSurface(w, h);
+  os_unfair_lock_lock(&surfaceLock);
+  memcpy(old, surfaces, sizeof old);
+  memcpy(surfaces, made, sizeof made);
+  lastSurface = pendingSurface = showingSurface = layerSurface = -1;
+  pendingFrames = 0;
   devW = w;
   devH = h;
+  os_unfair_lock_unlock(&surfaceLock);
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   onMain(^{
     [CATransaction begin];
