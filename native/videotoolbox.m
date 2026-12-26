@@ -344,48 +344,59 @@ JNIEXPORT jint JNICALL Java_dev_apksim_video_VideoToolbox_nativePictureHeight(JN
 }
 
 static VTPixelTransferSessionRef transfer;
+// The pictures it writes, of the last two sizes asked for. IOSurfaces: into plain memory, macOS 27 draws a picture that is
+// enlarged by a few to about 20 % too dark, and any transfer takes about three times the CPU, the copy below included.
+static CVPixelBufferRef transferred[2];
+static int lastTransferred;
 static pthread_mutex_t transferLock = PTHREAD_MUTEX_INITIALIZER;
 
-// Scales and converts a decoded picture to [w]x[h] RGBA (a Bitmap's byte order) in one hardware pass.
+// The caller holds transferLock.
+static CVPixelBufferRef transferredOf(size_t w, size_t h) {
+  for (int i = 0; i < 2; i++) {
+    CVPixelBufferRef b = transferred[i];
+    if (b && CVPixelBufferGetWidth(b) == w && CVPixelBufferGetHeight(b) == h) {
+      lastTransferred = i;
+      return b;
+    }
+  }
+  CVPixelBufferRef made = NULL;
+  NSDictionary *surface = @{(__bridge id)kCVPixelBufferIOSurfacePropertiesKey : @{}};
+  if (CVPixelBufferCreate(NULL, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)surface, &made) != kCVReturnSuccess) {
+    return NULL;
+  }
+  lastTransferred = 1 - lastTransferred;
+  if (transferred[lastTransferred]) CVPixelBufferRelease(transferred[lastTransferred]);
+  transferred[lastTransferred] = made;
+  return made;
+}
+
+// Scales and converts a decoded picture to [w]x[h] RGBA, or BGRA with [bgra] (whichever a Bitmap's order is), in one
+// hardware pass and a copy.
 JNIEXPORT jboolean JNICALL Java_dev_apksim_video_VideoToolbox_nativePictureToRgba(JNIEnv *env, jclass c, jlong picture,
                                                                                   jint w, jint h, jobject out, jboolean bgra) {
-  if (!picture) return JNI_FALSE;
-  CVPixelBufferRef dst = NULL;
-  void *outAddr = (*env)->GetDirectBufferAddress(env, out);
-  if (bgra) {
-    // The Bitmap's order already: transfer straight into [out], with no buffer of its own and no copy after.
-    if (CVPixelBufferCreateWithBytes(NULL, (size_t)w, (size_t)h, kCVPixelFormatType_32BGRA, outAddr, (size_t)w * 4, NULL, NULL,
-                                     NULL, &dst) != kCVReturnSuccess) {
-      return JNI_FALSE;
-    }
-    pthread_mutex_lock(&transferLock);
-    if (!transfer) {
-      VTPixelTransferSessionCreate(NULL, &transfer);
-      VTSessionSetProperty(transfer, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_Normal);
-    }
-    OSStatus s = VTPixelTransferSessionTransferImage(transfer, (CVPixelBufferRef)(intptr_t)picture, dst);
-    pthread_mutex_unlock(&transferLock);
-    CVPixelBufferRelease(dst);
-    return s == noErr ? JNI_TRUE : JNI_FALSE;
-  }
-  if (CVPixelBufferCreate(NULL, (size_t)w, (size_t)h, kCVPixelFormatType_32BGRA, NULL, &dst) != kCVReturnSuccess) return JNI_FALSE;
+  uint8_t *outAddr = (*env)->GetDirectBufferAddress(env, out);
+  if (!picture || !outAddr || w <= 0 || h <= 0) return JNI_FALSE;
   pthread_mutex_lock(&transferLock);
   if (!transfer) {
     VTPixelTransferSessionCreate(NULL, &transfer);
     VTSessionSetProperty(transfer, kVTPixelTransferPropertyKey_ScalingMode, kVTScalingMode_Normal);
   }
-  OSStatus s = VTPixelTransferSessionTransferImage(transfer, (CVPixelBufferRef)(intptr_t)picture, dst);
-  pthread_mutex_unlock(&transferLock);
-  if (s != noErr) {
-    CVPixelBufferRelease(dst);
-    return JNI_FALSE;
+  CVPixelBufferRef dst = transferredOf((size_t)w, (size_t)h);
+  bool done = dst && VTPixelTransferSessionTransferImage(transfer, (CVPixelBufferRef)(intptr_t)picture, dst) == noErr
+      && CVPixelBufferLockBaseAddress(dst, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess;
+  if (done) {
+    uint8_t *from = CVPixelBufferGetBaseAddress(dst);
+    size_t row = CVPixelBufferGetBytesPerRow(dst), outRow = (size_t)w * 4;
+    if (bgra) {
+      for (size_t y = 0; y < (size_t)h; y++) memcpy(outAddr + y * outRow, from + y * row, outRow);
+    } else {
+      vImage_Buffer src = {from, (vImagePixelCount)h, (vImagePixelCount)w, row};
+      vImage_Buffer to = {outAddr, (vImagePixelCount)h, (vImagePixelCount)w, outRow};
+      const uint8_t bgraToRgba[4] = {2, 1, 0, 3};
+      vImagePermuteChannels_ARGB8888(&src, &to, bgraToRgba, kvImageNoFlags);
+    }
+    CVPixelBufferUnlockBaseAddress(dst, kCVPixelBufferLock_ReadOnly);
   }
-  CVPixelBufferLockBaseAddress(dst, kCVPixelBufferLock_ReadOnly);
-  vImage_Buffer src = {CVPixelBufferGetBaseAddress(dst), (vImagePixelCount)h, (vImagePixelCount)w, CVPixelBufferGetBytesPerRow(dst)};
-  vImage_Buffer to = {outAddr, (vImagePixelCount)h, (vImagePixelCount)w, (size_t)w * 4};
-  const uint8_t bgraToRgba[4] = {2, 1, 0, 3};
-  vImagePermuteChannels_ARGB8888(&src, &to, bgraToRgba, kvImageNoFlags);
-  CVPixelBufferUnlockBaseAddress(dst, kCVPixelBufferLock_ReadOnly);
-  CVPixelBufferRelease(dst);
-  return JNI_TRUE;
+  pthread_mutex_unlock(&transferLock);
+  return done ? JNI_TRUE : JNI_FALSE;
 }
