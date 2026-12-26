@@ -45,6 +45,8 @@
       `scripts/skin-check.py`, `scripts/skin-window-check.py`, `scripts/startup-gate.py`,
       `scripts/still-frame-check.py`, `scripts/stream-bars-check.py`, `scripts/suites-check.py`,
       `scripts/test-window-check.py`, `scripts/window-lock-check.py`
+    - `scripts/check-launch-locale.sh`, `scripts/key-back-check.sh` (upstream 701b4e72 brought a second `EXIT` trap in each,
+      which replaced the one that removes its folder)
     - `docs/internals/scripts-docs-ci.md`
   - New files of the fork: `scripts/check-temp-files.py`, `scripts/java-check.sh`, `scripts/check_folder.py`,
     `scripts/check-folder-check.py`; and two that other entries added, held to the same rules here:

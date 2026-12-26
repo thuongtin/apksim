@@ -271,8 +271,9 @@
                 <data android:scheme="apksim" android:host="edittext" />
             </intent-filter>
         </activity>
-        <!-- apksim://keys: the flags of the last key, and which field took what was typed or pasted. -->
-        <activity android:name=".KeysActivity" android:exported="true">
+        <!-- apksim://keys: the flags of the last key, and which field took what was typed or pasted. Back reaches its
+             views as a key: at targetSdk 36 it would go to the back callback only, as on Android 16. -->
+        <activity android:name=".KeysActivity" android:exported="true" android:enableOnBackInvokedCallback="false">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

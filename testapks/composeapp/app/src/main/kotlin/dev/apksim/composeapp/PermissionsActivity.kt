@@ -16,7 +16,7 @@ import android.widget.TextView
  * apksim://permissions: runtime permissions asked for by a framework android.app.Fragment with no view, as
  * flutter_webrtc and older SDKs do, and by the activity itself. Each line says what its asker's
  * onRequestPermissionsResult heard last, and in which instance of the activity: "fragment: CAMERA granted (request 7,
- * instance 1)". "Ask from both" makes the fragment's request and then the activity's, which wait one behind the other.
+ * instance 1)". "Show rationale" says what shouldShowRequestPermissionRationale answers. "Ask from both" makes the fragment's request and then the activity's, which wait one behind the other.
  */
 class PermissionsActivity : Activity() {
   private val lines = LinkedHashMap<String, TextView>()
@@ -29,7 +29,7 @@ class PermissionsActivity : Activity() {
       orientation = LinearLayout.VERTICAL
       gravity = Gravity.CENTER
     }
-    for (who in listOf("fragment", "activity")) {
+    for (who in listOf("fragment", "activity", "rationale")) {
       lines[who] = TextView(this).apply { textSize = 18f; text = "$who: nothing yet" }
       root.addView(lines[who])
     }
@@ -39,6 +39,10 @@ class PermissionsActivity : Activity() {
     button("Ask from both") {
       asker().ask()
       requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 8)
+    }
+    button("Show rationale") {
+      lines.getValue("rationale").text = "rationale: " + listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        .joinToString { "${it.substringAfterLast('.')} ${shouldShowRequestPermissionRationale(it)}" }
     }
     setContentView(root)
   }

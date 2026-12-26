@@ -8,6 +8,8 @@ struct MainView: View {
     @State private var search = SearchPlace()
     /// The list's column, whose width the toolbar over it shares out.
     @State private var width: CGFloat = 0
+    /// The window's content, which a sheet has to fit in.
+    @State private var room: CGSize?
 
     private var sidebar: Binding<NavigationSplitViewVisibility> {
         Binding { interface.showsSidebar ? .all : .detailOnly } set: { interface.showsSidebar = $0 != .detailOnly }
@@ -47,12 +49,15 @@ struct MainView: View {
                 .inspectorColumnWidth(min: 320, ideal: 340, max: 620)
                 .toolbar { DetailToolbar(interface: interface) }
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .overlay { if interface.showsPalette { PaletteView(store: store, interface: interface) } }
         .sheet(isPresented: $interface.creating) {
             (interface.dropped, interface.picked) = ([], [])
             store.forgetPicks()
         } content: {
-            BatchSheet(store: store, dropped: interface.dropped, picked: interface.picked)
+            var sheet = BatchSheet(store: store, dropped: interface.dropped, picked: interface.picked)
+            if let room { sheet.room = room }
+            return sheet
         }
         .sheet(isPresented: $interface.showsLibrary) {
             if !interface.picked.isEmpty { interface.creating = true }

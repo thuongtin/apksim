@@ -195,6 +195,25 @@ final class Storage {
   }
 
   /**
+   * The slot {@link #dataDir} takes for the app, found without taking it: the one {@code --data-slot} names, the one a
+   * restarted app comes back to, else the first slot no instance holds (one not made yet counts). For reading the app's
+   * locale before the slot is taken (SimRunner's configuration). Null for a bad slot name.
+   */
+  static Path peekDataDir(Path root, String pkg) {
+    String one = System.getProperty("apksim.dataSlot");
+    if (one != null) return slotName(one) ? root.resolve("data").resolve(pkg).resolve(one) : null;
+    String name = System.getProperty("apksim.dataSlots");
+    if (name != null && !name.matches("[a-z][a-z0-9]{0,15}")) return null;
+    String kept = Restarts.slot();
+    if (kept != null) return root.resolve("data").resolve(pkg).resolve(kept);
+    for (int slot = 0; ; slot++) {
+      String slotName = name != null ? name + "-" + slot : slot == 0 ? "default" : "instance-" + slot;
+      Path dir = root.resolve("data").resolve(pkg).resolve(slotName);
+      if (!SlotLock.held(dir)) return dir;
+    }
+  }
+
+  /**
    * The persistent data directory for this instance: the first free of default, instance-1, ... or, with
    * {@code --data-slots NAME} (apksim serve), of NAME-0, NAME-1, ..., which an ordinary launch never takes, so a
    * served session's --fresh never empties the owner's own data. With {@code --data-slot NAME}, that slot and no other:
