@@ -38,7 +38,6 @@ public final class Main {
       MappedClassPath.install(true);
       initTestEnvironmentAhead();
     }
-    LaunchRefs.start();
     try {
       launch(args);
     } catch (Throwable t) {
@@ -264,6 +263,7 @@ public final class Main {
     }
     // A device's default uncaught-exception handler (RuntimeInit's): FATAL EXCEPTION in the log, then the process ends.
     Crashes.install();
+    LaunchRefs.start();  // before any app code; a test run, above, holds nothing: its tests may wait for a collection
     org.junit.runner.Runner hostRunner = null;
     java.util.concurrent.CompletableFuture<org.junit.runner.Runner> pre = prebuiltHostRunner;
     prebuiltHostRunner = null;

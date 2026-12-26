@@ -12,21 +12,25 @@ import java.util.concurrent.atomic.AtomicInteger;
  * to {@link #gc}, which lets go first, so that one clears what it would on a device.
  */
 public final class LaunchRefs {
-  /** Past this many the launch holds no more: a bound on the memory, never reached by the apps measured. */
+  /** Past this many no more are held: a bound on the memory, never reached by the apps measured. Those held stay. */
   private static final int MOST = 1 << 16;
   private static final long AFTER_FIRST_FRAME = 10_000_000_000L, AT_MOST = 60_000_000_000L;
 
-  private static final AtomicInteger next = new AtomicInteger();
-  private static volatile Object[] held;
+  private static final class Held {
+    final Object[] referents = new Object[MOST];
+    final AtomicInteger next = new AtomicInteger();
+  }
+
+  /** Null outside a launch. */
+  private static volatile Held held;
   private static volatile long until;
 
   private LaunchRefs() {}
 
-  /** The app's launch begins (in a warm launch, once the standby has its app). */
-  public static void start() {
-    next.set(0);
+  /** An app's launch begins (in a warm launch, once the standby has its app). Not called for a test run. */
+  public static synchronized void start() {
     until = System.nanoTime() + AT_MOST;
-    held = new Object[MOST];
+    held = new Held();
   }
 
   static void firstFrame() {
@@ -39,23 +43,28 @@ public final class LaunchRefs {
   }
 
   /** The launch is over: from here on the references are as weak as the JVM has them. */
-  static void release() {
+  static synchronized void release() {
     held = null;
   }
 
   public static Object keep(Object referent) {
-    Object[] to = held;
-    if (to != null && referent != null) {
-      int i = next.getAndIncrement();
-      if (i >= 0 && i < MOST) to[i] = referent;
-      else release();
+    Held to = held;
+    // (Read before it is counted up, so that a full launch's counter does not run on to overflow.)
+    if (to != null && referent != null && to.next.get() < MOST) {
+      int i = to.next.getAndIncrement();
+      if (i < MOST) to.referents[i] = referent;
     }
     return referent;
   }
 
-  /** System.gc() and Runtime.gc() of app code. */
+  /**
+   * System.gc() and Runtime.gc() of app code: what was held is let go, so that this collection clears what it would on a
+   * device, and the launch holds what is referred to from here on, as on a device it still avoids collections.
+   */
   public static void gc() {
-    release();
+    synchronized (LaunchRefs.class) {
+      if (held != null) held = new Held();
+    }
     System.gc();
   }
 }

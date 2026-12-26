@@ -65,7 +65,6 @@ ALLOWED = {
     },
     "dev/apksim/dex/TranslatorCheck": {
         "dev/apksim/CompatTable": "the CI harness sets the target its fixture runs as",
-        "dev/apksim/LaunchRefs": "the CI harness starts a launch for the fixture of weak references",
     },
     "dev/apksim/dex/Probes": {
         "dev/apksim/Answers": "run time only: marks what the `deps` control command answers when it fails (Probes.command)",

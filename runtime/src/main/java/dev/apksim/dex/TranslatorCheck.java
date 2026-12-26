@@ -58,7 +58,6 @@ public final class TranslatorCheck {
     };
     // Define the fixture clock before parent delegation can pick up the instrumented framework jar.
     if (index.containsKey("android/os/SystemClock")) loader.findClass("android.os.SystemClock");
-    dev.apksim.LaunchRefs.start();  // the weak references of fixture weak-refs are made while an app launches
     String failures = (String) loader.loadClass("fixture.Checks").getMethod("run").invoke(null);
     for (Map.Entry<String, Integer> e : index.entrySet()) {
       byte[] b = new ClassTranslator(dex, e.getValue(), owner -> isInterface(dex, index, parent, owner)).translate();
