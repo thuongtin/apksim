@@ -539,7 +539,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   is first (not the idle trim: a splash screen that waits for the network is still). A launch of a URL starts those 60 s
   once its download is here. At 65,536 references it holds no more, and keeps those it has. App code's `System.gc()`
   and `Runtime.gc()` let go of them first, so a leak check sees what it would on a device; what is referred to after that
-  call is held again while the launch lasts. A test run (`--instrument`) holds nothing. After the launch the references
+  call is held again while the launch lasts. A test run (`--instrument`) holds nothing, and the mocking libraries' code
+  (`onHotSpot`) gets neither hook: MockK defines its dispatcher, a `WeakReference` subclass among it, on the boot loader,
+  which cannot see apksim's classes (`MockkTest` failed with `NoClassDefFoundError`). After the launch the references
   are the JVM's. Fixture: `weak-refs.dex` (fails without the `keep` hook, and without the `gc` one) and, for the host's part, `scripts/launch-refs-check.sh`. Checked with that
   app: reopened twice, it stayed on the form through 7 and 8 collections; a first launch reached the same dialog as
   before. Not done: a larger young generation (pauses while scrolling, launch.md "Rules"); weak references made by the

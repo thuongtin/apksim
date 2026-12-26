@@ -9,7 +9,8 @@
     whichever is first. The idle trim of a still screen does not end it. At 65,536 references no more are held, and those held stay.
   - App code's own `System.gc()` and `Runtime.gc()` let go of them first, so they clear what they would on a device;
     what is referred to after that is held again while the launch lasts.
-  - A test run (`--instrument`) holds nothing.
+  - A test run (`--instrument`) holds nothing, and mocking libraries' code (`onHotSpot`) is left alone: MockK's
+    dispatcher runs on the boot loader, which cannot see `LaunchRefs`.
 - Not done: weak references made by the framework, `WeakHashMap` or reflection, and soft references.
 - Touches:
   - Upstream files changed:
