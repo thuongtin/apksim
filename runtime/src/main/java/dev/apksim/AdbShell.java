@@ -1929,23 +1929,12 @@ final class AdbShell {
 
   // logcat [-c] [-d] [-t N|TIME] [-T N|TIME] [-s] [-e REGEX] [-v FORMAT]... [-B] [TAG:LEVEL...]: the app's
   // android.util.Log lines (AdbLog), in logcat's text formats or its binary records (LogcatFormat, issue 880).
-  /** logcat's options without the values some of them take: `-e -c` clears nothing. */
-  static List<String> logcatOptions(List<String> a) {
-    List<String> options = new ArrayList<>();
-    for (int i = 0; i < a.size(); i++) {
-      options.add(a.get(i));
-      switch (a.get(i)) {
-        case "-t", "-T", "-e", "--regex", "-v", "--format", "-b", "-m", "--max-count", "-f", "-r", "-n", "-G", "--pid", "--buffer" -> i++;
-        default -> {
-        }
-      }
-    }
-    return options;
-  }
-
   /** Whether `logcat` with these words ends by itself; reads option values as {@link #logcat} does. */
   static boolean logcatEnds(List<String> a) {
-    return logcatOptions(a).stream().anyMatch(o -> List.of("-c", "--clear", "-d", "-g", "-t").contains(o));
+    // What is refused or only says something ends too.
+    // (A letter logcat has no option for is refused: it is none of the ones that go on.)
+    return LogcatOptions.options(a).stream()
+        .anyMatch(o -> o.matches("-[cdgthSfpPGL]|-[^-befmnrTvsBDQ]|--(clear|help|statistics|file|prune|last)"));
   }
 
   private int logcat(List<String> a) throws Exception {
@@ -1961,8 +1950,13 @@ final class AdbShell {
     char fallback = 'V';
     Map<String, Character> levels = new HashMap<>();
     Pattern regex = null;
+    a = LogcatOptions.split(a);
     for (int i = 0; i < a.size(); i++) {
       String o = a.get(i);
+      if (o.matches("-[befGmnPrtTv]") && i + 1 >= a.size()) {
+        print("logcat: option requires an argument -- '" + o.substring(1) + "'\n");
+        return 1;
+      }
       switch (o) {
         case "-c", "--clear" -> clear = true;
         case "-d" -> dump = true;
@@ -1991,19 +1985,29 @@ final class AdbShell {
           print("logcat: --proto is not supported here; use -v long -v epoch or -B\n");
           return 1;
         }
-        case "-b", "-m", "--max-count", "-f", "-r", "-n", "-G", "--pid", "--buffer" -> i++;
+        case "-b", "-m", "--max-count", "-r", "-n", "--pid", "--buffer", "--uid", "--rotate-count", "--rotate-kbytes" -> i++;
+        case "-h", "--help" -> {
+          print("Usage: logcat [-cdsB] [-t COUNT] [-T TIME] [-e REGEX] [-v FORMAT] [-g] [TAG:LEVEL...]\n");
+          return 0;
+        }
+        case "-f", "--file", "-S", "--statistics", "-p", "--prune", "-P" -> {
+          print("logcat: " + o + " is not supported here" + (o.startsWith("-f") || o.equals("--file") ? "; redirect the output instead" : "") + "\n");
+          return 1;
+        }
+        // The buffer's size is not to be set, and there is no log from before a reboot: done, with nothing to say.
+        case "-G", "-L", "--last" -> {
+          return 0;
+        }
         case "-g" -> {
           print("main: ring buffer is " + 20_000 + " lines, " + AdbLog.since(0, 0).lines().size() + " used\n");
           return 0;
         }
         default -> {
-          if (o.startsWith("--regex=")) regex = Pattern.compile(o.substring(8));
-          else if (o.startsWith("--format=")) {
-            if (!addFormats(formats, o.substring(9))) return 1;
-          } else if (o.startsWith("-v") && o.length() > 2 && !o.startsWith("--")) {
-            if (!addFormats(formats, o.substring(2))) return 1;
+          if (o.matches("-[DQs]|--(dividers|print|wrap|id|buffer-size)")) continue;  // printed the same here
+          else if (o.length() > 1 && o.startsWith("-")) {
+            print("logcat: Unknown option '" + o + "'\n");
+            return 1;
           }
-          else if (o.startsWith("-")) continue;  // -D, --pid=...: printed the same here
           else {
             int colon = o.lastIndexOf(':');
             String tag = colon < 0 ? o : o.substring(0, colon);

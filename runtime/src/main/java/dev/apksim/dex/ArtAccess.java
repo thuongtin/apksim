@@ -24,6 +24,11 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ArtAccess {
   private ArtAccess() {}
 
+  /** Whether {@code caller} is of a library whose calls the translator leaves as the JVM's ({@code MethodTranslator}). */
+  public static boolean onHotSpot(Class<?> caller) {
+    return MethodTranslator.onHotSpot(caller.getName().replace('.', '/'));
+  }
+
   /** Accessible copies, by member (equal copies of one member share one); CLOSED for one the JDK will not open. */
   private static final ConcurrentHashMap<Member, Object> OPENED = new ConcurrentHashMap<>();
   private static final Object CLOSED = new Object();

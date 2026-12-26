@@ -3767,7 +3767,7 @@ final class MethodTranslator implements Opcodes {
   private static final Set<String> RUNTIME_FIGURES = Set.of("availableProcessors", "maxMemory", "totalMemory", "freeMemory");
 
   /** Whether System.getProperty, and the loader of a class, are the host JVM's in this class. */
-  private static boolean onHotSpot(String owner) {
+  static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");
   }

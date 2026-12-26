@@ -1,5 +1,8 @@
 package dev.apksim;
 
+import dev.apksim.dex.ArtAccess;
+import java.lang.reflect.Method;
+
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -113,6 +116,35 @@ public final class AppExec {
     }
   }
 
+  /**
+   * The method app code's {@code m.invoke(receiver, args)} runs ({@link JniNames#method}): for one that starts a
+   * program, the one here, which gets {@link #arguments}. An argument list of another length is the JDK's to refuse.
+   */
+  static Method reflected(Method m, Object receiver, Object[] args, Class<?> caller) {
+    Class<?> owner = m.getDeclaringClass();
+    if (owner != Runtime.class && owner != ProcessBuilder.class) return m;
+    if (ArtAccess.onHotSpot(caller)) return m;
+    boolean pipeline = m.getName().equals("startPipeline");
+    boolean runs = pipeline || (owner == Runtime.class ? m.getName().equals("exec") : m.getName().equals("start"));
+    if (!runs || !pipeline && !owner.isInstance(receiver) || (args == null ? 0 : args.length) != m.getParameterCount()) return m;
+    List<Class<?>> parameters = new ArrayList<>(List.of(m.getParameterTypes()));
+    if (!pipeline) parameters.add(0, owner);
+    try {
+      return AppExec.class.getMethod(m.getName(), parameters.toArray(Class<?>[]::new));
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** What {@code m}, from {@link #reflected}, takes: a method of the receiver's takes it first. */
+  static Object[] arguments(Method m, Object receiver, Object[] args) {
+    if (m.getName().equals("startPipeline")) return args;
+    List<Object> all = new ArrayList<>();
+    all.add(receiver);
+    if (args != null) java.util.Collections.addAll(all, args);
+    return all.toArray();
+  }
+
   private static Process start(ProcessBuilder b, InputStream feed) throws IOException {
     List<String> argv = new ArrayList<>(b.command());
     for (String a : argv) java.util.Objects.requireNonNull(a);
@@ -219,8 +251,8 @@ public final class AppExec {
     return switch (name) {
       case "sleep" -> true;
       case "logcat" -> !AdbShell.logcatEnds(args);
-      // Without a file, or with `-` among them, it reads its input.
-      case "cat" -> args.contains("-") || args.stream().allMatch(a -> a.startsWith("-"));
+      // Its input has no end of its own, and a file of any size goes through the pipe as the reader takes it.
+      case "cat" -> true;
       case "sh" -> {
         int c = args.indexOf("-c");
         yield c < 0 || c + 1 >= args.size() || AdbShell.parse(args.get(c + 1)).stream().anyMatch(cmd -> waits(cmd.args));
@@ -332,7 +364,7 @@ public final class AppExec {
         }
         case "logcat" -> {
           // The app's log is the whole of this process's, which adb's logcat reads too: an app's -c leaves it.
-          List<String> options = AdbShell.logcatOptions(args);
+          List<String> options = LogcatOptions.options(args);
           return options.contains("-c") || options.contains("--clear") ? 0 : null;
         }
         case "exit" -> {
@@ -457,6 +489,11 @@ public final class AppExec {
 
     private int getprop(List<String> args) throws IOException {
       Map<String, String> p = new TreeMap<>(AdbShell.props());
+      // What says the device is debuggable is adb shell's. An app reads a retail device's, and what its own Build reads.
+      p.put("ro.debuggable", "0");
+      p.put("ro.secure", "1");
+      p.put("ro.adb.secure", "1");
+      DeviceIdentity.asBuild(p);
       // An app may not read the serial number, and what only adb shell shows of an AVD is not the app's.
       p.keySet().removeIf(k -> k.contains("serialno") || k.contains("qemu") || k.equals("service.adb.root"));
       if ("ranchu".equals(p.get("ro.hardware"))) p.put("ro.hardware", "apksim");
@@ -518,7 +555,7 @@ public final class AppExec {
       this.process = process;
       shell = new AdbShell(out, in, () -> process.killed).forApp(this, start);
       if (script != null) {
-        int status = shell.run(script);
+        int status = script(script);
         return status == AdbShell.EXIT ? exit : status;
       }
       int status = 0;
@@ -533,12 +570,17 @@ public final class AppExec {
         String text = line.toString(StandardCharsets.UTF_8);
         line.reset();
         // A line with no command (the end of the input, a blank one) leaves the last status.
-        if (AdbShell.parse(text).stream().anyMatch(command -> !command.args.isEmpty())) status = shell.run(text);
+        if (AdbShell.parse(text).stream().anyMatch(command -> !command.args.isEmpty())) status = script(text);
         if (status == AdbShell.EXIT) return exit;
         out.flush();
         if (b < 0) break;
       }
       return status;
+    }
+
+    private int script(String text) throws Exception {
+      String no = AppScript.unsupported(text);
+      return no == null ? shell.run(text) : error("/system/bin/sh: " + no + " not supported here", 2);
     }
 
     private int ls(List<String> args) throws IOException {
@@ -567,6 +609,9 @@ public final class AppExec {
         if (folder) {
           try (var s = Files.list(p)) {
             entries = s.sorted().toList();
+          } catch (IOException e) {
+            status = error("ls: " + path + ": " + why(e), 1);
+            continue;
           }
         }
         for (Path e : entries) {
@@ -602,6 +647,7 @@ public final class AppExec {
         String dev = AdbShell.Paths.normalize(f, shell.cwd());
         // The process's own /proc, which DevicePaths answers on a Mac; a Linux host's /proc would be the host's.
         Path p = dev.startsWith("/proc/") && DevicePaths.servesProc() ? Path.of(dev) : file(f, shell.cwd());
+        if (dev.equals("/dev/null")) continue;
         if (p != null && Files.isDirectory(p)) {
           status = error("cat: " + f + ": Is a directory", 1);
           continue;
@@ -613,7 +659,7 @@ public final class AppExec {
         try (InputStream s = new FileInputStream(p.toFile())) {
           s.transferTo(out);
         } catch (java.io.FileNotFoundException e) {
-          status = error("cat: " + f + ": " + missing(f, shell.cwd()), 1);
+          status = error("cat: " + f + ": " + (Files.exists(p) ? "Permission denied" : missing(f, shell.cwd())), 1);
         }
       }
       return status;
@@ -724,7 +770,9 @@ public final class AppExec {
           if (stdout.broken()) {
             s = 141;  // SIGPIPE: nobody reads any more
           } else if (!killed) {
-            byte[] message = ("/system/bin/sh: " + e + "\n").getBytes(StandardCharsets.UTF_8);
+            // Never the exception's own text, which may name a path of the host's.
+            String what = e instanceof IOException io ? why(io) : e.getClass().getSimpleName();
+            byte[] message = ("/system/bin/sh: " + what + "\n").getBytes(StandardCharsets.UTF_8);
             try {
               stderr.writer.write(message);
             } catch (IOException ignored) {

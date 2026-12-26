@@ -63,13 +63,15 @@ To test how your app responds to [mobile data](network.md), run `apksim --wifi o
 
 ## Commands your app runs
 
-`Runtime.exec` and `ProcessBuilder` never start a program on your computer. apksim answers them with a small simulated
-shell that has your app's rights: `cat`, `echo`, `getprop`, `hostname`, `id`, `log`, `logcat`, `ls`, `mkdir`, `pidof`,
-`pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`, `which`, `whoami`. Any other program is the
-`IOException` a phone gives for a program it lacks. There are no pipes or shell variables.
+apksim answers `Runtime.exec` and `ProcessBuilder` with a small simulated shell, not with your computer's programs.
+The shell has your app's rights: `cat`, `echo`, `getprop`, `hostname`, `id`, `log`, `logcat`, `ls`, `mkdir`, `pidof`,
+`pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`, `which`, `whoami`. Any other program throws the
+`IOException` Android throws for a program that is not found, including ones a phone does have, such as `ping`,
+`chmod`, `df`, `date`, `env` and `grep`. There are no pipes, shell variables, command substitution or comments.
 
-Calls made through reflection, `MethodHandles.Lookup` or native code (`fork`, `exec`, `posix_spawn`, `popen`, `system`)
-are not covered, and neither are `java.io.File` on your computer's paths or `System.getenv`.
+These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code
+(`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, `java.io.File`
+on your computer's paths and `System.getenv`.
 
 ## One process per app
 

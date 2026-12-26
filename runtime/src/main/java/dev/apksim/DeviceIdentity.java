@@ -69,8 +69,36 @@ final class DeviceIdentity {
   static void beforeApplication() {
     cpu();
     ReflectionHelpers.setStaticField(Build.class, "TIME", BUILD_TIME);
-    apply(properties());
+    Map<String, String> properties = properties();
+    apply(properties);
+    retailBuild(properties);
     buildFields();
+  }
+
+  /**
+   * With no named device and nothing from --build, Build.TYPE and TAGS read Robolectric's "unknown" and "robolectric",
+   * which no device's do: they are a retail build's, in Build and in the properties it is read from. Its names and
+   * fingerprint stay Robolectric's. adb shell's getprop has its own values ({@code AdbShell.props}).
+   */
+  private static void retailBuild(Map<String, String> properties) {
+    if (DeviceProfile.current() != null) return;
+    for (String[] f : new String[][] {{"TYPE", "ro.build.type", "user"}, {"TAGS", "ro.build.tags", "release-keys"}}) {
+      if (properties.containsKey(f[1])) continue;  // --build's
+      ShadowSystemProperties.override(f[1], f[2]);
+      ReflectionHelpers.setStaticField(Build.class, f[0], f[2]);
+    }
+    ReflectionHelpers.setStaticField(Build.class, "IS_USER", Build.TYPE.equals("user"));
+  }
+
+  /** Over {@code p}, what an app's Build reads, under the property each field is read from: getprop and Build agree. */
+  static void asBuild(Map<String, String> p) {
+    for (String[] f : FIELDS) {
+      boolean version = f[0].startsWith("VERSION.");
+      String v = ReflectionHelpers.getStaticField(version ? Build.VERSION.class : Build.class,
+          version ? f[0].substring("VERSION.".length()) : f[0]);
+      if (v == null || v.equals(Build.UNKNOWN)) p.remove(f[1]);
+      else p.put(f[1], v);
+    }
   }
 
   /**

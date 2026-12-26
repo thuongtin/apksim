@@ -51,6 +51,102 @@ public class MainActivity extends Activity {
     run("passwd", () -> r.exec("cat /etc/passwd"));
     run("escape", () -> r.exec(new String[] {"sh", "-c", "ls " + files + "/../../../../../../../../../../../Users"}));
     run("otherData", () -> r.exec("ls /data/data/com.android.settings"));
+    // getprop and Build are two views of one device: every field has to read the same in both.
+    run("build", () -> {
+      StringBuilder said = new StringBuilder();
+      String[][] fields = {{"ro.build.type", android.os.Build.TYPE}, {"ro.build.tags", android.os.Build.TAGS},
+          {"ro.build.fingerprint", android.os.Build.FINGERPRINT}, {"ro.build.display.id", android.os.Build.DISPLAY},
+          {"ro.build.id", android.os.Build.ID}, {"ro.product.brand", android.os.Build.BRAND},
+          {"ro.product.manufacturer", android.os.Build.MANUFACTURER}, {"ro.product.model", android.os.Build.MODEL},
+          {"ro.product.name", android.os.Build.PRODUCT}, {"ro.product.device", android.os.Build.DEVICE},
+          {"ro.hardware", android.os.Build.HARDWARE}};
+      for (String[] f : fields) {
+        String prop = text(r.exec(new String[] {"getprop", f[0]}).getInputStream()).trim();
+        boolean same = prop.equals(f[1]) || prop.isEmpty() && f[1].equals(android.os.Build.UNKNOWN);
+        if (!same) said.append(f[0]).append(": getprop ").append(prop).append(", Build ").append(f[1]).append("; ");
+      }
+      return r.exec(new String[] {"echo", said.toString()});
+    });
+    run("retail", () -> r.exec(new String[] {"sh", "-c",
+        "getprop ro.debuggable; getprop ro.secure; getprop ro.adb.secure; getprop ro.build.type; getprop ro.build.tags"}));
+    run("systemProperties", () -> {
+      try {
+        java.lang.reflect.Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class);
+        return r.exec(new String[] {"echo", (String) get.invoke(null, "ro.build.type"), (String) get.invoke(null, "ro.build.tags")});
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e);
+      }
+    });
+    // An end that never comes reads as a failure here instead of holding the rest of the script.
+    for (String[] words : new String[][] {{"-dv", "time"}, {"-S"}, {"--help"}, {"-d", "-f", "out.log"}, {"-G1M"}, {"-dz"}}) {
+      run("logcat " + String.join(" ", words), () -> {
+        java.util.List<String> command = new java.util.ArrayList<>(java.util.List.of("logcat"));
+        command.addAll(java.util.List.of(words));
+        Process p = new ProcessBuilder(command).directory(files).start();
+        try {
+          if (!p.waitFor(5, TimeUnit.SECONDS)) {
+            p.destroy();
+            throw new IOException("still runs");
+          }
+        } catch (InterruptedException e) {
+          throw new IOException(e);
+        }
+        return p;
+      });
+    }
+    run("variables", () -> r.exec(new String[] {"sh", "-c", "echo $HOME $?"}));
+    run("substitution", () -> r.exec(new String[] {"sh", "-c", "echo \"$(id)\""}));
+    run("backticks", () -> r.exec(new String[] {"sh", "-c", "echo `id`"}));
+    run("comment", () -> r.exec(new String[] {"sh", "-c", "echo hi # there"}));
+    run("literals", () -> r.exec(new String[] {"sh", "-c", "echo 'a $b `c` #d' e#f g$"}));
+    run("devNull", () -> r.exec("cat /dev/null"));
+    run("bigFile", () -> {
+      java.io.File big = new java.io.File(files, "big");
+      try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(big, "rw")) {
+        f.setLength(32 << 20);
+      }
+      Process p = r.exec(new String[] {"cat", big.getAbsolutePath()});
+      try {
+        // Still writing: the pipe holds a part of the file and waits for its reader.
+        Thread.sleep(500);
+      } catch (InterruptedException e) {
+        throw new IOException(e);
+      }
+      boolean alive = p.isAlive();
+      int held = p.getInputStream().available();
+      long length = p.getInputStream().transferTo(OutputStream.nullOutputStream());
+      big.delete();
+      return r.exec(new String[] {"echo", alive + " " + (held >= 0 && held <= 1 << 20) + " " + (length == 32 << 20)});
+    });
+    java.io.File unreadable = new java.io.File(files, "unreadable");
+    unreadable.mkdirs();
+    unreadable.setReadable(false);
+    run("unreadable", () -> r.exec(new String[] {"ls", "unreadable"}, null, files));
+    unreadable.setReadable(true);
+    unreadable.delete();
+    run("reflectedExec", () -> {
+      try {
+        return (Process) Runtime.class.getMethod("exec", String.class).invoke(r, "id");
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e.getCause() == null ? e : e.getCause());
+      }
+    });
+    run("reflectedStart", () -> {
+      try {
+        return (Process) ProcessBuilder.class.getMethod("start").invoke(new ProcessBuilder("whoami"));
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e.getCause() == null ? e : e.getCause());
+      }
+    });
+    run("reflectedPipeline", () -> {
+      try {
+        java.util.List<?> all = (java.util.List<?>) ProcessBuilder.class.getMethod("startPipeline", java.util.List.class)
+            .invoke(null, java.util.List.of(new ProcessBuilder("hostname"), new ProcessBuilder("cat")));
+        return (Process) all.get(1);
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e.getCause() == null ? e : e.getCause());
+      }
+    });
     run("serial", () -> r.exec(new String[] {"getprop", "ro.serialno"}));
     run("sdk", () -> r.exec("/system/bin/getprop ro.build.version.sdk", null));
     run("sh", () -> r.exec(new String[] {"sh", "-c", "id; uname"}, null, files));
