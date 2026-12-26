@@ -3,17 +3,19 @@
 # from its default process, what a device guarantees across an app's processes, and logs each. Run here with --processes
 # declared and a saved launch option that only the launch itself may take, where all must pass. A permission granted and
 # revoked later and one that --broadcast sends must reach the other process, and no process may be left once the app has quit.
-# Usage: app-processes-check.sh [FIXTURE_APK]     (APKSIM=LAUNCHER, a built checkout's by default)
+# Usage: app-processes-check.sh [FIXTURE_APK [PEER_DIR]]     (APKSIM=LAUNCHER, a built checkout's by default)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 LAUNCHER="${APKSIM:-$ROOT/apksim}"
 APK="${1:-$ROOT/testapks/process-fixture/process-fixture.apk}"
+PEERS="${2:-$ROOT/testapks/legacy-http-fixture}"
 LOG="$(mktemp)"
 CONFIG="$(mktemp -d)"
 trap 'kill "$PID" 2>/dev/null; rm -rf "$LOG" "$CONFIG"' EXIT
 echo "--fresh" > "$CONFIG/defaults.conf"  # emptied again as another process starts, the data would go under the app
 APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless --audio mute --no-sim --processes declared --clock 2024-02-03T04:05:06Z --control auto --data-slots processcheck \
+  --peer "$PEERS/legacy-http-declared.apk" --peer "$PEERS/legacy-http-old.apk" \
   --broadcast "dev.apksim.processes.SHELL;es:text=sent" "$APK" > "$LOG" 2>&1 &
 PID=$!
 for _ in $(seq 1 480); do
@@ -23,6 +25,7 @@ for _ in $(seq 1 480); do
 done
 grep -oE "Processes: (PASS|FAIL|DONE).*" "$LOG" | sed 's/^Processes: //'
 FAILED=0
+grep -q 'Processes: PASS peers at onCreate: 2$' "$LOG" || { FAILED=1; echo "FAIL both processes must see both peers"; }
 grep -qE "Processes: DONE ([0-9]+)/\1$" "$LOG" || { FAILED=1; echo "--- log"; tail -40 "$LOG"; }
 PORT="$(sed -nE 's/^\[apksim\] control port ([0-9]+).*/\1/p' "$LOG" | head -1)"
 reaches() {  # NAME, COMMAND, what the fixture's line must have

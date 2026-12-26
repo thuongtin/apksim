@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
       same("the processes have the same splits", App.fact(this, "splits"), () -> remote.ask("splits"));
       same("the processes share a uid", uid, () -> remote.ask("uid"));
       same("the device, SIM, Android ID and permission at attach", App.atAttach, () -> remote.ask("atAttach"));
+      same("peers at onCreate: " + App.peersAtCreate, String.valueOf(App.peersAtCreate), () -> remote.ask("peers"));
       same("Application.onCreate ran once there", "1", () -> remote.ask("created"));
       same("the caller is this process", pid + " " + uid, () -> remote.ask("caller"));
       same("a call runs on a binder thread", "false", () -> remote.ask("main thread"));

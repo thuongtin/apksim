@@ -1418,8 +1418,9 @@ device_net_cache_crossapp() {
   APKCACHECHECK_PORT=7490 "$ROOT/scripts/apk-cache-check.sh" "$APK" "$OUT/apk-cache" "$IMAGE"
   # An app's own processes (android:process, docs/internals/app-processes.md).
   cp "$ROOT/testapks/process-fixture/process-fixture.apk" "$OUT/process-fixture.apk"
+  cp "$ROOT"/testapks/legacy-http-fixture/legacy-http-{declared,old}.apk "$OUT/"
   docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint bash -e APKSIM=apksim "$IMAGE" \
-    /checks/app-processes-check.sh process-fixture.apk
+    /checks/app-processes-check.sh process-fixture.apk .
   # Cross-app activities and services (docs/multi-app.md phases 3 and 4): the test app and the peer fixture, each in an
   # instance of its own, with crossapp-check.py as their system process: package visibility, a result across apps, a
   # refused activity, a pending result across a task switch that must arrive once; the peer's AIDL service bound and

@@ -112,8 +112,8 @@ final class AppProcesses {
       // In the starting process's scratch folder, which goes with it.
     }
     if (p.containsKey("splits")) System.setProperty("apksim.splits", p.getProperty("splits"));
-    // Warm launches do not inherit the caller's environment. Keep the proxy and phone options off argv.
-    for (String k : p.stringPropertyNames()) if (profileOption(k)) System.setProperty(k, p.getProperty(k));
+    // Warm launches do not inherit the caller's environment. Keep the proxy, peer paths and phone options off argv.
+    for (String k : p.stringPropertyNames()) if (privateOption(k)) System.setProperty(k, p.getProperty(k));
     System.setProperty("apksim.clockOffset", p.getProperty("clock"));
     String permissions = p.getProperty("permissions");
     Storage.inheritSlot(Path.of(p.getProperty("data")), p.getProperty("slot"));
@@ -293,8 +293,8 @@ final class AppProcesses {
       "firstInstallTime", "systemLimits", "experimental.gmsLocation", "gles", "gles.dir", "gles.sdk", "gles.installed");
   private static final List<String> SHARED_GROUPS = List.of("apksim.build.", "apksim.setting.", "apksim.ble.", "apksim.sysfs.");
 
-  private static boolean profileOption(String key) {
-    return key.startsWith("apksim.phone.") || key.equals("apksim.browser.proxy");
+  private static boolean privateOption(String key) {
+    return key.startsWith("apksim.phone.") || key.startsWith("apksim.peer.") || key.equals("apksim.browser.proxy");
   }
 
   private static void start(Other o) throws IOException {
@@ -302,7 +302,7 @@ final class AppProcesses {
     Application app = app();
     Properties p = new Properties();
     for (String k : System.getProperties().stringPropertyNames()) {
-      if (profileOption(k)) p.setProperty(k, System.getProperty(k));
+      if (privateOption(k)) p.setProperty(k, System.getProperty(k));
     }
     p.setProperty("name", o.name);
     p.setProperty("data", Host.dataDir().toString());

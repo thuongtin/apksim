@@ -3,6 +3,10 @@
     android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
   <uses-permission android:name="android.permission.CAMERA" />
+  <queries>
+    <package android:name="dev.apksim.legacyhttp.declared" />
+    <package android:name="dev.apksim.legacyhttp.old" />
+  </queries>
   <application android:name=".App" android:label="Processes">
     <activity android:name=".MainActivity" android:exported="true">
       <intent-filter>

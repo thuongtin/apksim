@@ -14,6 +14,7 @@ public class App extends Application {
   static volatile String mark = "unset";
   static volatile int created;
   static String atAttach;
+  static int peersAtCreate;
   static volatile String remoteAtStart = "not asked";
 
   @Override
@@ -31,6 +32,14 @@ public class App extends Application {
   public void onCreate() {
     super.onCreate();
     created++;
+    for (String name : new String[]{"dev.apksim.legacyhttp.declared", "dev.apksim.legacyhttp.old"}) {
+      try {
+        getPackageManager().getPackageInfo(name, 0);
+        peersAtCreate++;
+      } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+        // A standalone launch has no companions. The check script expects both in each process.
+      }
+    }
     // The other process's provider answers before this process has started: that process starts for it.
     if (getProcessName().equals(getPackageName())) remoteAtStart = ask(this, "remote", "process");
   }
@@ -49,6 +58,7 @@ public class App extends Application {
       case "uid": return String.valueOf(Process.myUid());
       case "mark": return mark;
       case "atAttach": return atAttach;
+      case "peers": return String.valueOf(peersAtCreate);
       case "splits": return java.util.Arrays.toString(c.getApplicationInfo().splitNames);
       case "created": return String.valueOf(created);
       default: return "?";

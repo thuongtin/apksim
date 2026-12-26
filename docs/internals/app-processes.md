@@ -28,7 +28,9 @@ named slot. The child passes that slot to `Storage.inheritSlot` before locale se
 not load Android binder classes on the plain JVM of `scripts/check-slot-lock.sh`. Only the parent locks or wipes it. Its slot name seeds the serial, ANDROID_ID and phone profile.
 The parent's permission snapshot applies before attach, including changes made since launch; live changes still
 travel over the binder. The process fixture compares the Android ID, model, SIM state and camera permission seen
-at attach and checks the live grant and revoke separately.
+at attach and checks the live grant and revoke separately. Repeated `--peer` paths travel in the same private
+file, before `InstallState` registers the packages. Each process checks that both queried peers are visible in
+`Application.onCreate`; the script also checks the count so two empty lists cannot pass.
 
 **Calls.** Each process hands out one binder (`Node`, over `RemoteBinders`): bind, start and stop a service, a provider's
 binder, a broadcast. The default process also keeps the list of processes, routes broadcasts and starts activities.
