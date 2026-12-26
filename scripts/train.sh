@@ -93,7 +93,7 @@ unwritable() { echo "train.sh: cannot write in $STATE; the startup cache is not 
 # SIGKILL skips the exit trap. Reclaim the partial cache before even writing train.pid: it may
 # itself be why the disk is full. Another install may still be training in the same state folder.
 for partial in "$STATE"/app.aot.new.*; do
-  owner="${partial##*.}"
+  owner="${partial#"$STATE"/app.aot.new.}"
   if [[ "$owner" =~ ^[1-9][0-9]{0,6}$ && -f "$partial" && -O "$partial" && ! -L "$partial" ]] &&
       ! kill -0 "$owner" 2>/dev/null; then
     rm -f "$partial" || true

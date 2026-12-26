@@ -235,6 +235,7 @@ installed() {
     echo partial > "$H/app.aot.new.$INTERRUPTED"
     echo busy > "$H/app.aot.new.$$"
     echo other > "$H/app.aot.new.mine"
+    echo other > "$H/app.aot.new.mine.$INTERRUPTED"
   fi
   run "$what" "$want" "$text" env APKSIM_HOME="$H" APKSIM_APK_AOT=0 "$FROM/scripts/train.sh" --headless "$@"
   if [[ -s "$H/app.aot" ]]; then for f in right wrong app; do if cmp -s "$FROM/trained" "$T/$f.apk"; then got=$f; fi; done; fi
@@ -334,7 +335,7 @@ done
 touch -t 202001010000 "$H/train.failed" "$P/work/apksim.jar"
 INTERRUPTED="$dead" installed "a training after the hour" 0 "app.aot" right --background
 gone "app.aot.new.$dead"
-kept "app.aot.new.$$" app.aot.new.mine
+kept "app.aot.new.$$" app.aot.new.mine "app.aot.new.mine.$dead"
 reason ""
 
 # What is in the state folder: only what a training downloaded is removed, once no install is at that release.
