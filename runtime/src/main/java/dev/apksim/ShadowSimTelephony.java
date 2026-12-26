@@ -248,7 +248,8 @@ public final class ShadowSimTelephony {
     @Implementation
     @Override
     protected String getPrimaryImei() {
-      if (!PermissionGuards.readIdentifier("getPrimaryImei")) return null;
+      // PhoneInterfaceManager throws even for the pre-Q compatibility result.
+      if (!PermissionGuards.readIdentifier("getPrimaryImei")) throw new SecurityException("Caller does not have permission");
       return phone().imei;
     }
 

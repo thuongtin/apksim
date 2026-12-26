@@ -54,6 +54,7 @@ cells instead of reading subscription 1's values, while subscription 1 and the d
 - `PermissionGuards.readIdentifier` follows the API 37 framework jar's
   `TelephonyPermissions.reportAccessDeniedToReadIdentifiers` and `DeviceIdentifiersPolicyService`: privileged
   reads get profile values; below target 29 with READ_PHONE_STATE, return null (UNKNOWN for the serial);
+  `PhoneInterfaceManager.getPrimaryImei` throws even on that legacy denial;
   otherwise throw. The two `TelephonyManager.getMeid` bodies return null even on a CDMA profile.
 - `READ_PHONE_STATE`: `getDeviceSoftwareVersion`, `getServiceState`, `getAllCellInfo` (with `ACCESS_FINE_LOCATION`)
   and the existing guarded getters.

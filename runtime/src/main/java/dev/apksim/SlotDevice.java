@@ -5,10 +5,13 @@ import apksim.relocated.com.google.common.collect.Table;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -57,9 +60,6 @@ final class SlotDevice {
   static final String GOOGLE_ACCOUNTS_CLEARED = GOOGLE_PREFIX + "cleared";
   private static final String INSTALL_TIME = "install-time";
 
-  static boolean previouslyInstalled() {
-    return dir != null && Files.isRegularFile(dir.resolve(INSTALL_TIME));
-  }
   private static final String APP_LOCALES = "app-locales.properties";
   /** Keys that the device controls own. */
   private static final Set<String> NOT_KEPT =
@@ -108,10 +108,6 @@ final class SlotDevice {
     // The launch's seeds set the device up once: an app that restarted its process (Restarts) finds /sdcard and the
     // settings as it left them.
     boolean restarted = Restarts.restarted();
-    if (!restarted) seedFiles(sd);
-    // --data-file is written at every launch, a restarted app's too (issue 752): it says how this app starts.
-    // (a task restore, an update adb installed and `am force-stop` keep the app’s latest writes)
-    if (Restarts.restoreId() == null && !Updates.justInstalled() && !Restarts.stopped()) seedDataFiles(slot);
     defaults = snapshot();
     restoreAppLocales(d, System.getProperty("apksim.package"));
     Map<String, String> stored = read(d.resolve(SETTINGS));
@@ -120,12 +116,63 @@ final class SlotDevice {
     });
     // A restarted app has its --setting values in the slot, but for the LIVE ones, which no slot keeps.
     applySeeds(restarted);
+    installIdentity(slot, d);
+    if (!restarted) seedFiles(sd);
+    // --data-file is written at every launch, a restarted app's too (issue 752): it says how this app starts.
+    // (a task restore, an update adb installed and `am force-stop` keep the app’s latest writes)
+    if (Restarts.restoreId() == null && !Updates.justInstalled() && !Restarts.stopped()) seedDataFiles(slot);
     dir = d;
     saved = stored;
     flush();
     // Ctrl-C or SIGTERM on a cold launch, or the app's System.exit, end the JVM past every other flush: a value set
     // within the last 250 ms would be lost. A no-op once close() has run, so never the reset's defaults.
     Runtime.getRuntime().addShutdownHook(new Thread(SlotDevice::close, "apksim-slot-settings"));
+  }
+
+  // SlotLock has made both directories and .lock files. Nothing else may populate the app folder
+  // before this decision (even --data-file). A crash before the rename must still look uninstalled.
+  private static void installIdentity(Path slot, Path d) throws IOException {
+    Path file = d.resolve("android-id.properties");
+    Map<String, String> record = read(file);
+    String id = secure().getOrDefault("android_id", Optional.empty()).orElse(null);
+    String source = "saved";
+    if (id == null) {
+      id = record.get("id");
+      if (id == null) {
+        boolean legacy = Files.isRegularFile(d.resolve(INSTALL_TIME));
+        if (!legacy) {
+          try (var entries = Files.newDirectoryStream(slot)) {
+            for (Path entry : entries) {
+              if (!entry.getFileName().toString().equals(".lock")) {
+                legacy = true;
+                break;
+              }
+            }
+          }
+        }
+        source = legacy ? "slot-v1" : "signer-v2";
+        id = InstallState.slotAndroidId(legacy);
+      }
+      apply("secure/android_id", id);
+    }
+    if (id.equals(record.get("id"))) return;
+    Properties identity = new Properties();
+    identity.setProperty("source", source);
+    identity.setProperty("id", id);
+    Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
+    try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+      Writer writer = java.nio.channels.Channels.newWriter(out, StandardCharsets.UTF_8);
+      identity.store(writer, "Install identity");
+      writer.flush();
+      out.force(true);
+    }
+    Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    // Persist both the publication and the new .device directory entry. Do not continue to
+    // install-time or app data if the identity could not be committed.
+    try (FileChannel device = FileChannel.open(d); FileChannel parent = FileChannel.open(d.getParent())) {
+      device.force(true);
+      parent.force(true);
+    }
   }
 
   /** What of {@link #take} needs the app's Application: from just before its onCreate and its providers'. */
@@ -497,12 +544,14 @@ final class SlotDevice {
         Map<String, String> saved = read(file);
         long elapsed = Long.parseLong(saved.get("elapsed"));
         long then = Long.parseLong(saved.get("host"));
-        // Reject corrupt values before converting milliseconds to nanoseconds.
+        // Bound the offset rather than rejecting an absolute time as soon as it crosses
+        // a threshold. For a running host, adding its delta keeps that offset unchanged.
         long limit = Long.MAX_VALUE / 2_000_000;
-        if (elapsed >= 0 && elapsed < limit && then >= 0 && then < limit) {
-          target = Math.max(host, elapsed + (then == 0 ? 0 : Math.max(0, host - then)));
+        if (elapsed >= 0 && then >= 0 && then < limit && elapsed - then < limit) {
+          long delta = then == 0 ? 0 : Math.max(0, host - then);
+          if (elapsed - host + delta < limit) target = Math.max(host, elapsed + delta);
         }
-      } catch (IllegalArgumentException bad) {
+      } catch (IllegalArgumentException | CharacterCodingException bad) {
         System.err.println("[apksim] invalid slot boot clock");
       }
     }

@@ -286,4 +286,7 @@ See the fixture README for commands.
 
 `testapks/slot-probe` builds four tiny APKs with two ephemeral test certificates and two target levels.
 `Probe` records clock, alarm, identifier access outcomes, UID and Java/JNI density in the app's own files.
-See `scripts/slot-fidelity-check.py`.
+`scripts/slot-fidelity-check.py` uses the JDK debugger to suspend an actual cold launch before publication,
+with a forced temporary file, after the rename and after install-time. It kills only that launch and reopens
+the slot. The six migration cases recreate the two older layouts with files and preferences, with or without
+settings or the whole device directory.

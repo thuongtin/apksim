@@ -573,16 +573,16 @@ final class InstallState {
   private static void seedAndroidId(android.content.Context context) {
     android.content.ContentResolver cr = context.getContentResolver();
     if (cr != null && Settings.Secure.getString(cr, Settings.Secure.ANDROID_ID) == null) {
-      Settings.Secure.putString(cr, Settings.Secure.ANDROID_ID, TestActivities.testRun() ? "a75e5101d0c0ffee" : slotAndroidId());
+      Settings.Secure.putString(cr, Settings.Secure.ANDROID_ID, TestActivities.testRun() ? "a75e5101d0c0ffee" : slotAndroidId(false));
     }
   }
 
-  private static String slotAndroidId() {
+  static String slotAndroidId(boolean legacy) {
     String slot = Storage.heldSlot();
     if (slot == null) slot = "default";
     try {
       var digest = java.security.MessageDigest.getInstance("SHA-256");
-      if (SlotDevice.previouslyInstalled()) {
+      if (legacy) {
         digest.update(("apksim-android-id:" + slot).getBytes(java.nio.charset.StandardCharsets.UTF_8));
       } else {
         // User 0 is the only simulated user. Use the same certificates PackageManager exposes, not

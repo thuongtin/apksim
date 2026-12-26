@@ -93,6 +93,7 @@ profile:
 Android 17 (API 37) protects IMEI, device ID, IMSI, ICCID and the build serial even with
 `READ_PHONE_STATE`. An ordinary app targeting 29 or later gets a `SecurityException`. Below 29, an app
 with that grant gets null instead (`Build.UNKNOWN` for the serial); without it, access still throws.
+`getPrimaryImei()` throws even with that legacy grant, as in the Android 17 phone service.
 `SubscriptionInfo.iccId` is empty without privileged access. The simulation models the privileged grant,
 not carrier privileges, device-owner or other role exceptions. The phone profile itself does not change.
 

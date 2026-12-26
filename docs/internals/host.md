@@ -492,4 +492,9 @@ The slot saves elapsed and host milliseconds in `boot.properties` at setup, chec
 A restored slot advances by a nonnegative host delta, never below the saved time. A younger host resumes from
 the checkpoint. Erasing the slot drops its floor, not the host clock. There is no separate deep sleep model or
 Mac /proc/uptime file. An abrupt loss of both process and host can lose time since the latest checkpoint.
+The checkpoint belongs to one package and slot, not all packages using the same slot name.
+After restoring a backup or rebooting the Mac, the Java clock can therefore lead another package's clock
+and native CLOCK_MONOTONIC/CLOCK_BOOTTIME. The native shim still uses host clocks: moving only its reads
+would break absolute deadlines such as timerfd and clock_nanosleep. Invalid UTF-8 is a damaged checkpoint;
+the overflow guard bounds the offset so ordinary passage of time does not invalidate a saved floor.
 Instrumentation, standby warm-up and the opt-in native uptime mode keep their own clocks.

@@ -50,7 +50,7 @@ public final class Probe extends Activity {
       TelephonyManager t = getSystemService(TelephonyManager.class);
       values.setProperty("ids", String.join(",", read(t::getImei), read(() -> t.getImei(0)),
           read(t::getDeviceId), read(() -> t.getDeviceId(0)), read(t::getSubscriberId),
-          read(t::getSimSerialNumber), read(Build::getSerial), read(t::getMeid), read(() -> t.getMeid(0))));
+          read(t::getSimSerialNumber), read(Build::getSerial), read(t::getPrimaryImei), read(t::getMeid), read(() -> t.getMeid(0))));
       String java = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class)
           .invoke(null, "ro.sf.lcd_density");
       values.setProperty("dpi", getResources().getDisplayMetrics().densityDpi + "," + java + "," + density());

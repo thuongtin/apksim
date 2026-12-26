@@ -417,8 +417,13 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
 
 ## Install identity
 
-`InstallState.seedAndroidId` keeps saved and explicit secure settings, including an instance's ID. An existing
-`install-time` without a saved ID retains the old slot-only derivation. New installations use the slot name,
+`SlotDevice.installIdentity` keeps saved and explicit secure settings, including an instance's ID. Before
+seeding app files, publishing install times or starting app code, it commits the ID and its source together
+in `<slot>.device/android-id.properties` (force the file, atomic rename, force both directories). A launch
+interrupted before publication leaves no install evidence; one interrupted after it can use the record even
+without settings. A missing record and missing settings with either an install time or app entries other
+than .lock mean a pre-upgrade slot. This preserves the old slot-only derivation even for older releases
+without install times. New installations use the slot name,
 user 0 and the sorted, length-prefixed signing certificates from the package reader. Unsigned fixtures use
 their package name instead. This scopes a simulated setting, not a signature verification or access decision.
 Test runs keep their fixed value. Restore the .device folder with the app's data, not just the app directory.
