@@ -184,7 +184,7 @@ modes_uiautomator() {
     --xml tests/junit-start.xml -e startActivities true \
     -e class dev.apksim.composeapp.StartActivityTest,dev.apksim.composeapp.StackWindowsTest,dev.apksim.composeapp.LeftOpenActivityTest,dev.apksim.composeapp.ActivityMonitorWaitTest \
     -- --start-activities
-  python3 scripts/ci-no-skips.py tests/junit-start.xml 33
+  python3 scripts/ci-no-skips.py tests/junit-start.xml 34
   up=dev.apksim.composeapp.upgrade
   python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
     --xml tests/junit-upgrade-start.xml -e startActivities true \
@@ -307,6 +307,28 @@ cases = list(ET.parse(sys.argv[1]).iter("testcase"))
 bad = [c.get("name") for c in cases if c.find("skipped") is not None or c.find("failure") is not None]
 assert len(cases) == 2 and not bad, f"tests: {[c.get('name') for c in cases]}, skipped or failed {bad}"
 print(f"{len(cases)} animation scale tests")
+EOF
+  # WebView pages on Linux (WebKitGTK): lifecycle, JS, @JavascriptInterface, cookies, navigation, input, tree, files, intercept, localhost
+  local wvp=dev.apksim.composeapp
+  python3 scripts/instrument.py --apksim "docker run --rm --init -v $PWD/tests:/work $IMAGE" app.apk test.apk \
+    --xml tests/junit-webview.xml -e webview true \
+    -e class $wvp.WebViewPageTest,$wvp.WebViewProviderTest,$wvp.WebViewNavigationTest,$wvp.WebViewInputTest,$wvp.WebViewTreeTest \
+    -- --no-network
+  python3 scripts/instrument.py --apksim "docker run --rm --init -v $PWD/tests:/work $IMAGE" app.apk test.apk \
+    --xml tests/junit-webview-web.xml -e webview true \
+    -e class $wvp.WebViewFilesTest,$wvp.WebViewInterceptTest,$wvp.WebViewLocalhostTest \
+    -e notClass $wvp.WebViewFilesTest#aProvidersVideoPlays,$wvp.WebViewInterceptTest#aVideoIsTheAppsToo,$wvp.WebViewInterceptTest#aPartTheAppSaysItself,$wvp.WebViewLocalhostTest#aVideoSeeks
+  python3 - tests/junit-webview.xml tests/junit-webview-web.xml <<'EOF'
+import sys, xml.etree.ElementTree as ET
+total_ran = total_all = 0
+for f, min_ran in zip(sys.argv[1:], (101, 39)):
+    cases = list(ET.parse(f).iter("testcase"))
+    ran = [c for c in cases if c.find("skipped") is None]
+    failed = [c.get("name") for c in cases if c.find("failure") is not None]
+    assert not failed and len(ran) >= min_ran, f"{f}: ran {len(ran)} of {len(cases)}, failed {failed}"
+    total_ran += len(ran)
+    total_all += len(cases)
+print(f"{total_ran} webview tests passed ({total_all} total)")
 EOF
 }
 

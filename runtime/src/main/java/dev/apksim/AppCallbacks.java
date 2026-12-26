@@ -253,6 +253,22 @@ final class AppCallbacks {
     @RealObject private Application self;
 
     /**
+     * What a device has fixed before the process attaches and needs a Context: Build.SERIAL and
+     * PackageInfo.firstInstallTime/lastUpdateTime. The data slot and the ANDROID_ID are there earlier still, before the
+     * app has any object (AppDataSlot).
+     */
+    private static void prepareBeforeAttach(Context context) {
+      if (TestActivities.testRun() || System.getProperty("apksim.package") == null) return;
+      if (Boolean.getBoolean("apksim.logcat")) org.robolectric.shadows.ShadowLog.stream = System.err;
+      try {
+        DeviceIdentity.seedBuildSerial();
+      } catch (RuntimeException e) {
+        System.err.println("[apksim] device identity: " + e);
+      }
+      InstallState.stampInstallTimeAndStorage(context);
+    }
+
+    /**
      * The process is the one the application names ({@code <application android:process>}) and by default the package:
      * Robolectric always binds the package's name, which Application.getProcessName() then answers, and leaves
      * Process.myProcessName() empty.
@@ -263,6 +279,7 @@ final class AppCallbacks {
       if (process != null && !"android".equals(context.getPackageName())) {
         ShadowApplication.setProcessName(process);
         org.robolectric.shadows.ShadowProcess.setProcessName(process);
+        prepareBeforeAttach(context);
         DevicePaths.processIs(process, context.getApplicationInfo());
       } else if ("android".equals(context.getPackageName())) {
         DevicePaths.foldersAreMade();

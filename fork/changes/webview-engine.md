@@ -11,9 +11,12 @@
   - The engine starts with the first page and not before. An app without a page has no engine process.
   - One engine a process, chosen in `WebViews.webKit`. A running instance's is this Chromium, and nothing goes over to the Mac's
     WebKit by itself. An `--instrument` run, which has no slot, uses upstream's WebKit (`dev.apksim.webview`, 1245), and so
-    does `-Dapksim.webview=webkit`. With `APKSIM_BROWSER_PROXY` WebKit never starts: its processes are outside the
+    does `-Dapksim.webview=webkit`. On Linux, which has no Chromium of the instance's, a running instance uses
+    upstream's WebKitGTK where `libwebview.so` was built.
+  - `WebView.getWebViewClassLoader` and `getSafeBrowsingPrivacyPolicyUrl` are not null with either engine, so also in a test
+    run and a Linux running instance, where upstream's WebKit provider answers null (`webview/WebViewShadows`). With `APKSIM_BROWSER_PROXY` WebKit never starts: its processes are outside the
     launcher's sandbox, and its WebRTC went past a proxy (docs/internals/browser.md).
-  - Without an engine (not installed, Linux, `--no-network`, a test run with a proxy) the view says why and the app gets
+  - Without an engine (not installed, a Linux without `libwebview.so`, `--no-network`, a test run with a proxy) the view says why and the app gets
     `onReceivedError`. No callback claims a page that did not load.
   - With `--no-network` no engine starts, from a standby either, and the app cannot start one that gets out: not to
     loopback, not by DNS and not by WebRTC. The error names the option.
@@ -95,7 +98,8 @@
   this side. A new way for the process to end needs `WebViews.exit()`. Drop this change when upstream's engine
   keeps the statements above. At 6a49ce03 it does not: it has `shouldInterceptRequest` now (`net/PageProxy.java`
   reads the requests), but still no `APKSIM_BROWSER_PROXY`, no dialogs of pages, web storage gone with the process, and
-  WebKit's processes outside the sandbox.
+  WebKit's processes outside the sandbox. At e325e7cb upstream added a Linux engine (WebKitGTK, 1428): taken, through
+  `WebViews.webKit` (`hasWebKit`).
 - Depends on: `instance-browser.md`, whose files it changes further: the `webview` command in `native/browser.m`, either
   engine in `InstanceBrowser.java`, the second engine in `scripts/browser.sh` and `scripts/browser-engine.tsv`, and
   "WebView" in `docs/internals/browser.md`

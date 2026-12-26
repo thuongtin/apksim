@@ -5,7 +5,7 @@ one file for each change of behavior the fork carries, so that whoever brings in
 still be true afterwards, and how to prove it. Git shows which lines differ; it does not say why, or what a conflict
 must not lose.
 
-- Last upstream commit synced: `e03403dbf485f7d711d14b1382e8adc905f6b4cd` (2026-12-25, 46 commits after upstream 0.106.0)
+- Last upstream commit synced: `e325e7cbcd4a7c3dbb7eba8b02c4b0a80c7a56d8` (2026-12-26, upstream 0.107.0, 29 commits after e03403db)
 
 That is `git merge-base origin/main upstream/main`, with `upstream` a remote for aglose/apksim.
 
@@ -90,3 +90,6 @@ One line each: the change, its pull request, the sync that dropped it, and why.
 - The errno of a failed `pread` and `pwrite` (part of #49), and of `preadv`, `pwritev` and their 64 names (part of #78):
   dropped in the sync to e03403db, upstream has it (`native/bionic.c`). The rest of both entries stays: `getcwd`'s errno,
   and `epoll_pwait64` and the Linux `nativeLoad` argument.
+- The exit line's own sentence about the APK's ABIs (part of #95): dropped in the sync to e325e7cb, upstream's `ElfLoader`
+  refuses a library built for another CPU, and the exit line of a crash over it says which it has (its 1429). The fork's
+  sentence also blamed the ABI for crashes over other libraries. The rest of the entry stays.

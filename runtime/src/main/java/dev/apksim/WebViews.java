@@ -19,8 +19,8 @@ public final class WebViews {
   /**
    * Which engine draws the pages of this process's WebViews, as SimRunner registers its shadows. False: the instance's own Chromium
    * ({@code dev.apksim.web}), which has the slot's profile, its proxy and its sandbox, or says why there is none. True: the
-   * system's WebKit ({@code dev.apksim.webview}), for a test run, which has no slot, and where {@code -Dapksim.webview=webkit}
-   * asks for it. WebKit's processes run outside the launcher's sandbox and do not know the proxy, so with a proxy it is never
+   * system's WebKit ({@code dev.apksim.webview}; {@link #hasWebKit}), for a test run, which has no slot, where {@code -Dapksim.webview=webkit}
+   * asks for it, and on Linux, which has no Chromium of the instance's. WebKit's processes run outside the launcher's sandbox and do not know the proxy, so with a proxy it is never
    * WebKit ({@link #proxy}; {@code webview.Mac.start} asks again, for a standby made before there was one), nor in a beamed
    * app. Nor in the sandbox of {@code --no-network}: WebKit's network process ends at once in an app that may not look
    * {@code com.apple.nsurlsessiond} up, and that sandbox keeps the app from it (network.md "What --no-network holds").
@@ -28,8 +28,14 @@ public final class WebViews {
    */
   static boolean webKit() {
     String wanted = System.getProperty("apksim.webview", "");
-    return HostOs.MAC && !Boolean.getBoolean("apksim.beamSandbox") && !wanted.equals("false") && proxy() == null && !NO_NETWORK
-        && (wanted.equals("webkit") || System.getProperty("apksim.instrument") != null);
+    return hasWebKit() && !Boolean.getBoolean("apksim.beamSandbox") && !wanted.equals("false") && proxy() == null && !NO_NETWORK
+        && (wanted.equals("webkit") || System.getProperty("apksim.instrument") != null || !HostOs.MAC);
+  }
+
+  /** WKWebView on macOS; on Linux WebKitGTK, where libwebview.so was built. */
+  private static boolean hasWebKit() {
+    return HostOs.MAC
+        || System.getProperty("apksim.runtime") != null && java.nio.file.Files.isRegularFile(HostOs.runtimeLib("libwebview"));
   }
 
   /** Set while an engine runs: keeps its cookies and ends it. At most a couple of seconds. */

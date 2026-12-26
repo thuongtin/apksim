@@ -53,6 +53,26 @@ open class ComposeApp : Application() {
     dataAtAttach = SlotStateActivity.describeData(base)
     installAtAttach = SlotStateActivity.describeInstall(base)
     androidIdAtAttach = Settings.Secure.getString(base.contentResolver, Settings.Secure.ANDROID_ID)
+    val attachProbe = java.io.File(base.filesDir, "apksim-attach-probe.txt")
+    try { attachProbe.writeText("written-in-attach") } catch (_: Exception) {}
+    val serial = Build.SERIAL
+    val androidId = Settings.Secure.getString(base.contentResolver, Settings.Secure.ANDROID_ID)
+    val pkgInfo = try { base.packageManager.getPackageInfo(base.packageName, 0) } catch (_: Exception) { null }
+    val installTime = pkgInfo?.firstInstallTime ?: 0L
+    val updateTime = pkgInfo?.lastUpdateTime ?: 0L
+    val curId = "$serial $androidId $installTime"
+    val saved = java.io.File(base.filesDir, "apksim-attach-id.txt").takeIf { it.exists() }?.readText()
+    val savedState = when {
+      saved == null -> "missing"
+      saved == curId -> "same"
+      else -> "changed"
+    }
+    // Build.SERIAL is "unknown" for an app that targets 28 or more, as on a device; it is there all the same.
+    val idOk = serial == "unknown"
+        && androidId != null && androidId.matches(Regex("[0-9a-f]{16}"))
+        && installTime > 0 && updateTime >= installTime
+    attachIdSnapshot = curId
+    attachAtStart = "id=${if (idOk) "set" else "unset"} saved=$savedState updated=${if (updateTime > installTime) "yes" else "no"}"
     if (System.getProperty(CRASH_IN_ATTACH).toBoolean()) throw IllegalStateException("thrown in attachBaseContext")
   }
 
@@ -87,6 +107,9 @@ open class ComposeApp : Application() {
     Log.i("ComposeApp", "ui: $uiAtCreate")
     slotAtCreate = SlotStateActivity.describe(this)
     dataAtCreate = SlotStateActivity.describeData(this)
+    val attachProbe = java.io.File(filesDir, "apksim-attach-probe.txt")
+    attachFileAtCreate = if (attachProbe.takeIf { it.exists() }?.readText() == "written-in-attach") "ok" else "missing"
+    attachProbe.delete()
     if (packageManager.hasSystemFeature(LAUNCH_OVERLAY)) addLaunchOverlay()
     if (packageManager.hasSystemFeature(FRAME_MONITOR)) monitorFrames()
     listenForTheNetwork()
@@ -271,6 +294,10 @@ open class ComposeApp : Application() {
     /** The flags the package manager gave of VIBRATE before Application.attachBaseContext (InstallPermissionsTest). */
     @Volatile var vibrateBeforeAttach: Int? = null
     @Volatile var startsAtAttach = 0
+    /** What attachBaseContext saw of the persistent slot and device identity, and whether onCreate still saw the file it wrote. */
+    @Volatile var attachIdSnapshot: String? = null
+    @Volatile var attachAtStart: String? = null
+    @Volatile var attachFileAtCreate: String? = null
     /** BluetoothAdapter.isEnabled() in onCreate (null: no adapter, or the device refused: "unknown"). */
     @Volatile var bluetoothOnAtCreate: Boolean? = null
   }

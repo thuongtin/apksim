@@ -4,9 +4,9 @@
 # layout) is repacked with a bundletool table of contents of several variants, as an .xapk (APKPure's: the APKs at the top with a manifest.json), an .apkm (APKMirror's:
 # base.apk and split_*.apk with an info.json) and a folder of APKs, and each is launched headless, --locale de-DE on
 # the phone (xhdpi), to its first frame: a split not seen fails the fixture (exit 10). The base APK alone must fail,
-# so the check cannot pass without the splits, and the set without this machine's ABI split must say whose libraries it
-# has. With adb on the PATH (not in the image), `adb install-multiple` of the running set succeeds and another build of
-# it replaces it. docs/internals/translator-and-caches.md "Split APKs".
+# so the check cannot pass without the splits, and a set with another CPU's ABI split only must say whose libraries it
+# has, at the launch and in the exit line. With adb on the PATH (not in the image), `adb install-multiple` of the running
+# set succeeds and another build of it replaces it. docs/internals/translator-and-caches.md "Split APKs".
 #   scripts/split-fixture-check.sh                     the Mac (a built checkout)
 #   APKSIM="docker run ... -v DIR:/work IMAGE" OUTDIR=DIR scripts/split-fixture-check.sh   the Linux image
 set -euo pipefail
@@ -102,16 +102,16 @@ elif ! grep -q -E "UnsatisfiedLinkError|splitfixture:" "$OUT/base-only.log"; the
 else
   echo "ok   the base APK alone fails (exit $code), as it must without its splits"
 fi
-# The set without this machine's ABI split: the launch must say whose libraries the app has (ElfLoader.noteOtherAbis).
+# The set as a store made it for another CPU: the only ABI split is one left out here, and the crash says so.
 other="$(sed -n 's/.*left out for another ABI: config\.\([a-z0-9_]*\).*/\1/p' "$OUT/split-fixture.apks.log" | head -1)"
-case "$other" in x86_64) own=arm64_v8a other_abi=x86_64 ;; *) own=x86_64 other_abi=arm64-v8a ;; esac
-cp -R "$OUT/split-dir" "$OUT/split-other-abi" && rm "$OUT/split-other-abi/split_config.$own.apk"
-code=0; launch other-abi split-other-abi || code=$?
-if [[ "$code" == 10 ]] && grep -q "\[apksim\] this app's native libraries are for $other_abi only and " "$OUT/other-abi.log" \
-    && grep -q "\[apksim\] exit 10: .*its native libraries are for $other_abi only" "$OUT/other-abi.log"; then
-  echo "ok   a set with only the $other_abi libraries says so (exit $code)"
+mkdir -p "$OUT/split-other"
+cp "$OUT/split-unpacked/"{base-master,base-de,base-xhdpi,"base-$other",feature-master}.apk "$OUT/split-other/"
+code=0; launch split-other split-other || code=$?
+if [[ "$code" == 10 ]] && grep -q "^\[apksim\] this app's native libraries are for ${other/arm64_v8a/arm64-v8a} only and " "$OUT/split-other.log" \
+    && grep -q "^\[apksim\] exit 10: .*libsplitfixture.so is not in the APK, which has it for ${other/arm64_v8a/arm64-v8a} only: this computer runs " "$OUT/split-other.log"; then
+  echo "ok   a set for another CPU only ($other) fails and says so"
 else
-  echo "FAIL a set with only the $other_abi libraries (exit $code) did not say so:"; show_failure "$OUT/other-abi.log"; fail=1
+  echo "FAIL a set for another CPU only ($other) does not say so (exit $code):"; tail -5 "$OUT/split-other.log"; fail=1
 fi
 if [[ -z "${APKSIM:-}" ]] && command -v adb > /dev/null; then
   port=$((7700 + RANDOM % 200)); ctl=$((port + 200))

@@ -60,8 +60,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `pluginfixture.c`.
 - **An app for another ABI** (`ElfLoader.noteOtherAbis`): an app without a library for this machine's ABI may have some for
   others (the ABI splits `Splits` left out count). Its first launch reads that from the APKs into `lib/.other-abis`; each
-  launch says that none of them loads and which build to use, and the exit line of a crash says it again; a crash over a
-  library comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
+  launch says that none of them loads and which build to use, and the exit line of a crash over one says it again
+  (`ElfLoader.refusal`), and such a crash comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
   install such an app (INSTALL_FAILED_NO_MATCHING_ABIS), and one with the app's ABI too runs it; here it starts, since some get far without them. Checked by `check-exit-statuses.sh` and `split-fixture-check.sh`.
 - **`FindClass` and `NewObjectArray` are ART's, not HotSpot's** (`jniclasses.h`, in both bridges): HotSpot's initialize
   the class, ART's leave it as it is. `FindClass` (`s_find_class`, `ElfLoader.findFromNative`) asks the loader of the
@@ -542,7 +542,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - *Without a GLES library* `elf_load` refuses `libflutter.so`, if it has a DT_NEEDED on `libEGL.so`, before its constructors run (issue
     845), as Impeller goes on with a NULL config after EGL failed (SIGSEGV). One line says what is missing (`nativegl_problem`: none on this Mac and `apksim gles install`, `--gles off`, or the folder and dyld's
     reason, without its list of paths) and is the UnsatisfiedLinkError's text too: Flutter's ReLinker catches that and blames the ABI ("Could not find
-    'libflutter.so'. Looked for: [armeabi-v7a]"), an uncaught exception, exit 10. The exit line, the log's last, says the real reason again (`ElfLoader.refusal`, for any library an uncaught exception names that did not load earlier), and the other engine is not suggested then (`ElfLoader.lacksGles`). Any other library that lacks it gets the same
+    'libflutter.so'. Looked for: [armeabi-v7a]"), an uncaught exception, exit 10. The exit line, the log's last, says the real reason again (`ElfLoader.refusal`, for any library an uncaught exception names that did not load earlier), and the other engine is not suggested then (`ElfLoader.notApksims`). Any other library that lacks it gets the same
     line as it loads, before its missing imports, and again at its end if it crashes or aborts after a call that failed for it (host.md "Fatal signals"). One that imports none and asks `dlsym` (SDL) gets NULL, and the line then (`gles_symbol`). `scripts/gles-check.py --launch` has the cases.
   - *Start-up* ("ANGLE's shaders" below; an M4 Pro under a load of about 10 from other work and, for the warm ones, 7; medians of 5 interleaved headless launches, 3 for the warm
     ones, in ms from the command to the first frame native code posted, `native-frame` in the log; "before" is `-Dapksim.shaderCache=false`; a build without the change
@@ -769,6 +769,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     non-zero timeout, `net_poll` retries the remaining descriptors with those entries masked to `-1`. Normal socket/pipe
     polls take no `fstat` overhead. Checked by `hostfixture.c` `charDevices` /
     `NativeLoaderTest.characterDevicesPollAsOnLinux` on Mac and Linux arm64.
+  - `AF_UNIX` `SCM_RIGHTS` (`bionic_net.c`, Mac only): `net_sendmsg` and `net_recvmsg` translate Android
+    `SOL_SOCKET`/`SCM_RIGHTS` control messages (up to `A_SCM_MAX_FD = 253` descriptors, applying `MSG_CMSG_CLOEXEC`,
+    closing truncated or unrequested descriptors on non-`MSG_PEEK` `recvmsg` even when `msg_control` is `NULL`/0, and
+    setting `MSG_CTRUNC`). Checked by `hostfixture.c` `unixRights` / `NativeLoaderTest.unixRightsTransferDescriptors`
+    on Mac and Linux arm64. Not done: `recvmsg(MSG_PEEK)` cannot materialize descriptors on macOS (macOS zeroes them,
+    so the shim reports `MSG_CTRUNC` without returning or closing descriptors while keeping them queued for the real
+    `recvmsg`); `recv`/`recvfrom`/`read` on a Unix socket with pending `SCM_RIGHTS` do not close discarded descriptors
+    on macOS as Linux does; and other ancillary control types besides `SCM_RIGHTS` and `SO_TIMESTAMP` are ignored.
 - `alooper.c` (Mac and Linux): the NDK's `ALooper_*` (prepare, forThread, acquire, release, addFd, removeFd,
   pollOnce, pollAll, wake), which native SDKs run their event loops on (issue 477: Mapbox's common library ended the
   app at `ALooper_prepare`). Watched fds are polled with poll(2), level-triggered as epoll is, with Android's
@@ -854,6 +862,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - `mmap` asks `sharedmem_limit` for every map of a descriptor (one `fstat`; none for anonymous memory). On Linux `mmap`
     was the host's own and is a shim now. What a later `mprotect` may do: on the Mac the map's maximum protection
     (`mach_vm_protect`), on Linux a map of a region that lost PROT_WRITE is made from a descriptor open for reading only.
+  - `fcntl(F_GET_SEALS)` (1034; `sharedmem_seals`, `s_fcntl` on both hosts, `linux_syscall` on the Mac and `s_syscall` on
+    Linux, and Java's `OsFiles.fcntl` through `ShadowSimSharedMemory.seals`) answers `F_SEAL_SHRINK | F_SEAL_GROW` (0x06)
+    for a region and adds `F_SEAL_FUTURE_WRITE` (0x16) once PROT_WRITE is gone, as Android's memfd-backed regions do
+    (Chromium's `PlatformSharedMemoryRegion` checks the seals of every handle it creates or receives). On Linux `fcntl` was
+    `host-same` and is a shim now so regular-file regions answer before glibc's `fcntl` reaches the kernel (which still
+    answers for real memfds and fails with EINVAL/EBADF for other files); on the Mac another open descriptor fails with
+    EINVAL and a closed one with EBADF. Not done: `F_ADD_SEALS` on a region (callers use `ASharedMemory_setProt` or
+    `SharedMemory.setProtect`), and a raw `fcntl` system call (`svc`) on Linux.
   - The Mac's `mprotect` and `access` got shims for their errno alone: code built against bionic may ask `__errno` for its
     address before a call and read there after it (as "socketErrno" checks), which a host's own function does not write to.
     The same goes for `mkdir`, `rmdir`, `unlink`, `rename`, `link`, `symlink` and `readlink`. Their plain names now
@@ -1144,7 +1160,24 @@ GLES alike) has them on `GL_TEXTURE_2D`, on both hosts, and `native/hwbuffer.c` 
   `glGetActiveUniformsiv`; `AHardwareBuffer_sendHandleToUnixSocket`;
   `AndroidBitmap_getHardwareBuffer`.
 
+## An APK for another CPU
+
+An arm64-only APK on x86_64 Linux (or the reverse) starts, and fails at its first `System.loadLibrary`. That error used to say only that
+the library "is not in the APK", helpers hid it, and the last line suggested droidsim. `ElfLoader.otherAbiOnly` now
+adds which ABIs the APK has the library for, and what to use instead. It opens the APK (its splits, and the ABI splits `Splits` left out) at the first library that is in no folder of this ABI (so also for an app that probes for an optional one as it starts), and
+takes no lock: `refusal` asks on the crashing thread while another may hold the class's in a JNI_OnLoad.
+- Said when it happens, once a run (`KnownGaps.note`, so the lines after the exit and a native crash's summary have it too), as the app may catch the error.
+- On the exit line (`refusal`) when the crash names such a library, even one the app never asked for (SoLoader finds no file and throws), or is HotSpot's
+  error for a native method of the app's (not the framework's) without a body after such a failure. A library refused for another reason keeps its own (`refused` and `absent` are apart). Any other crash, another library that does not load too, is not blamed on it.
+- `EngineHint` is silent, by the message (`OTHER_ABI`): Main and Host have a copy of the classes each. Not checked: whether droidsim translates ARM code on x86_64.
+- Checked by `check-exit-statuses.sh` 9 (Mac), `split-fixture-check.sh` and ci-smoke's `crash-abi` (an arm64-only APK in the amd64 image).
+  Not done: a library that native code itself `dlopen`s, whose `dlerror` is the plain one.
+
 ## Checking an APK before launch
+
+`--json` has `schema`, a `verdict` (the worst finding's status) and `fallbacks` codes on each likely blocker (`compat.py` `FALLBACKS`: a new
+level-2 check needs a row); `--check` exits 3 on one. The verdict is no more than the findings: the test app is a "likely blocker" on a Mac
+for one fixture library it never needs to start.
 
 On a Mac `scripts/compat.py` asks `gles.sh` for the OpenGL ES library a launch would use and says so for Flutter and any library that imports `egl*` (`glesLibrary` in `--json`);
 `vk*` imports are a finding of their own. It estimates HostOs.apkAbi from Python's machine architecture (a translated Python may

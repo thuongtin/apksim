@@ -22,7 +22,9 @@ final class EngineHintCheck {
     Throwable loop = new RuntimeException("a");
     loop.initCause(new RuntimeException("b", loop));
     Throwable[] apps = {new IllegalStateException("x"), new NullPointerException(), new OutOfMemoryError(), again, loop,
-        new ExceptionInInitializerError(new IllegalStateException("the app's")), new NoSuchMethodException("reflection")};
+        new ExceptionInInitializerError(new IllegalStateException("the app's")), new NoSuchMethodException("reflection"),
+        new RuntimeException("x", new UnsatisfiedLinkError("lib/x86_64/liba.so is not in the APK, which has it for arm64-v8a"
+            + ElfLoader.OTHER_ABI + "x86_64 native code"))};
     for (Throwable t : apps) check("not named after " + t.getClass().getName() + ": " + t.getMessage(), !EngineHint.enginesOwn(t));
     check("a library in a cause", EngineHint.overLibrary(new RuntimeException("x", new UnsatisfiedLinkError("libx.so"))));
     for (Throwable t : new Throwable[] {null, loop, new ClassNotFoundException("a.B")}) check("no library in " + t, !EngineHint.overLibrary(t));

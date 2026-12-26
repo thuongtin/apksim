@@ -124,7 +124,7 @@ first real load or `evaluateJavascript` and ends with the app; an app that only 
 folder, the state folder and other disks but for its own profile. The app keeps the two callbacks that decide things
 (`shouldOverrideUrlLoading`, `shouldInterceptRequest`) and `file:` addresses, which it reads itself (`Fetch`): the engine cannot.
 
-**No engine** (not installed, Linux, `--no-network`): the view shows a notice with the reason,
+**No engine** (not installed, a Linux without `libwebview.so`, `--no-network`): the view shows a notice with the reason,
 `onReceivedError` is called and nothing else (no `onPageFinished` for a page that never was), and stderr has the known-gap
 line. When the page's process ends the app hears `onRenderProcessGone`, as on a device.
 

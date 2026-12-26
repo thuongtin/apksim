@@ -307,6 +307,35 @@ gap="$(sed -n 's/^wait until text=Offset 256 .* -> ok \([0-9]*\).*/\1/p' <<<"$ro
 [[ "$(drive 'rotary 1 1000 60000')" == *'-> error: rotary: '* ]] || { echo "a rotary that takes hours was not refused" >&2; exit 1; }
 (( gap >= 400 )) || { echo "two crown turns 700 ms apart came within $gap ms: $rotary" >&2; exit 1; }
 drive 'back' 'wait 800' >/dev/null
+# WebView pages on Linux (WebKitGTK + private Xvfb): apksim://webview renders its page, runs JS and @JavascriptInterface,
+# and draws the expected corner and centre colours into screenshots after settle.
+wv_settled="$(drive 'open apksim://webview' 'settle 20000' 'shot /work/webview.png')"
+wv_nodes="$(drive nodes)"
+drive 'back' 'wait 500' >/dev/null
+python3 - "$ROOT" "$OUT/webview.png" "$wv_settled" "$wv_nodes" <<'EOF'
+import re, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / "scripts"))
+from png_pixels import read_png
+shot, settled, nodes = Path(sys.argv[2]), sys.argv[3], sys.argv[4]
+assert "settled in" in settled, f"webview did not settle: {settled}"
+lines = [t for t in re.findall(r'text="((?:[^"\\]|\\.)*)"', nodes) if re.match(r'(?:page|title|bridge|evaluate): ', t)]
+want = ["page: started finished", "title: apksim WebView, progress 100", 'bridge: \\"answered 3\\"']
+assert lines[:3] == want, f"webview callbacks: {lines}"
+m = re.search(r"evaluate: \[(\d+),(\d+),(\d+)", lines[3] if len(lines) > 3 else "")
+assert m, f"webview evaluate: {lines}"
+pw, ph, density = map(int, m.groups())
+top = max(int(b) for b, _ in re.findall(r"\[\d+,\d+,\d+,(\d+)\][^;]*?text=\"([a-z]+):", nodes))
+w, h, px = read_png(shot)
+inset, bottom = 20 * density, top + ph * density
+assert bottom <= h, f"webview bounds {(top, bottom, h)}"
+points = {"tl": (inset, top + inset), "tr": (w - inset, top + inset), "bl": (inset, bottom - inset),
+          "br": (w - inset, bottom - inset), "mid": (w // 2, (top + bottom) // 2)}
+colours = {"tl": (255, 0, 0), "tr": (0, 0, 255), "bl": (255, 255, 0), "br": (255, 0, 255), "mid": (0, 204, 0)}
+seen = {k: px(*p)[:3] for k, p in points.items()}
+assert all(max(abs(a - b) for a, b in zip(seen[k], c)) <= 16 for k, c in colours.items()), f"webview pixels: {seen}"
+print(f"WebView screen: ok ({pw}x{ph} CSS px)")
+EOF
 session_gaps
 }
 
@@ -1025,7 +1054,7 @@ trap 'docker rm -f "$CRASH_NAME" >/dev/null 2>&1 || true' EXIT
 crash_run() {  # crash_run LOG APKSIM_ARGS...: the exit status in $code
   local log="$1"; shift
   code=0
-  limit 300 docker run --rm --name "$CRASH_NAME" --platform "$PLATFORM" -v "$OUT:/work" "$IMAGE" --headless "$@" app.apk \
+  limit 300 docker run --rm --name "$CRASH_NAME" --platform "$PLATFORM" -v "$OUT:/work" "$IMAGE" --headless "$@" "${CRASH_APK:-app.apk}" \
     > "$OUT/$log" 2>&1 || code=$?
   docker rm -f "$CRASH_NAME" >/dev/null 2>&1 || true
 }
@@ -1046,6 +1075,21 @@ crash_run crash-library.log --activity .CrashActivity --skip-library loaderfixtu
 echo "Crash over a library that did not load: exit $code, $(grep '^\[apksim\] exit ' "$OUT/crash-library.log" || true)"
 [[ "$code" == 10 ]] && grep -q '^\[apksim\] exit 10: .*); earlier, lib/.*/libloaderfixture.so is skipped (--skip-library)$' "$OUT/crash-library.log" \
   || { echo "the exit line does not say why the library did not load" >&2; tail -40 "$OUT/crash-library.log" >&2; exit 1; }
+# The same crash of an APK whose libraries are for the other CPU only (an arm64-only build on x86_64): the exit line names the
+# ABI, and no other engine is suggested.
+case "$PLATFORM" in *amd64*) OWN_ABI=x86_64 OTHER_ABI=arm64-v8a;; *) OWN_ABI=arm64-v8a OTHER_ABI=x86_64;; esac
+python3 -I - "$APK" "$OUT/other-abi.apk" "$OTHER_ABI" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2], "w") as b:
+    for i in a.infolist():
+        if not i.filename.startswith("lib/") or i.filename.startswith(f"lib/{sys.argv[3]}/"):
+            b.writestr(i, a.read(i), compress_type=i.compress_type)
+PY
+CRASH_APK=other-abi.apk crash_run crash-abi.log --activity .CrashActivity --jvm -Ddev.apksim.testapp.crash_kind=library
+echo "Crash of an APK for $OTHER_ABI only: exit $code, $(grep '^\[apksim\] exit ' "$OUT/crash-abi.log" || true)"
+[[ "$code" == 10 ]] && grep -q "^\[apksim\] exit 10: .*lib/$OWN_ABI/libloaderfixture.so is not in the APK, which has it for $OTHER_ABI only: this computer runs $OWN_ABI " "$OUT/crash-abi.log" \
+  && ! grep -q 'another engine may run this app' "$OUT/crash-abi.log" \
+  || { echo "the exit line does not say that the APK is for another CPU" >&2; tail -40 "$OUT/crash-abi.log" >&2; exit 1; }
 # With the heap full while the handler runs: a class it needs may not load, and the process ends all the same. That takes
 # up to 20 s, a collection at each step.
 crash_run crash-memory.log --activity .CrashActivity --timeout 120 --jvm -Xmx256m --jvm -Ddev.apksim.testapp.crash_kind=memory

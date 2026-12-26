@@ -215,10 +215,15 @@ final class DeviceIdentity {
     ShadowVMRuntime.setCurrentInstructionSet(VMRuntime.getInstructionSet(abi));  // null after each reset
   }
 
+  /** Build.SERIAL, which an app that targets 28 or more reads as "unknown" (idempotent, safe before attachBaseContext). */
+  static void seedBuildSerial() {
+    boolean before28 = CompatTable.targetSdk() > 0 && CompatTable.targetSdk() < Build.VERSION_CODES.P;
+    ReflectionHelpers.setStaticField(Build.class, "SERIAL", before28 ? serial() : Build.UNKNOWN);
+  }
+
   static void beforeApplicationOnCreate(Application app) {
     try {
-      boolean before28 = CompatTable.targetSdk() > 0 && CompatTable.targetSdk() < Build.VERSION_CODES.P;
-      ReflectionHelpers.setStaticField(Build.class, "SERIAL", before28 ? serial() : Build.UNKNOWN);
+      seedBuildSerial();
       try {
         Sensors.beforeApplicationOnCreate(app);  // before SystemFeatures, which lists its features; a failure here skips only the sensors
       } catch (RuntimeException e) {

@@ -8,7 +8,7 @@ so a script or a CI job can tell a finished run from a crashed one from a hung o
 | 0 | The run finished: the last activity finished, the window closed, `quit`, `--exit-after-first-frame`, or the app called `System.exit(0)` | `[apksim] exit 0: ...` names which |
 | 1 | The main loop ended with an error (an exception outside the app's code, printed above the line) | |
 | 2 | A bad command line, a bad `--sysfs` or `--health` value, an APK that cannot be read, or a replay that could not start | the launcher or `Main`, before the app runs |
-| 10 | The app crashed: an uncaught exception, `FATAL EXCEPTION` above the line, as on a device. When it names a library that did not load earlier, the line ends with why | `Crashes` |
+| 10 | The app crashed: an uncaught exception, `FATAL EXCEPTION` above the line, as on a device. When it names a library that did not load earlier, or one the APK has for another CPU only, the line ends with why | `Crashes` |
 | **11** | **The main thread stopped answering** (`--anr-timeout`, below) | the watchdog; every thread's stack is under the line |
 | 12 | The data slot `--data-slot NAME` names is in use by a running instance: the app did not start, and nothing in the slot was touched | `Storage` |
 | **124** | **The run lasted longer than `--timeout SEC`** (the status `timeout(1)` gives) | the watchdog; the main thread's stack is under the line |
@@ -39,8 +39,8 @@ manifest declarations it ignores, and SMS, recordings, or WebView pages without 
 
 An app whose native libraries are all for another ABI (a 32-bit-only one: `armeabi-v7a`) installs on a device that has that
 ABI too, and one that runs 64-bit apps alone, as apksim does, refuses it (`INSTALL_FAILED_NO_MATCHING_ABIS`). apksim starts it
-and says at launch which ABIs it has and which build to use; when it crashes, the exit line ends with
-`; its native libraries are for armeabi-v7a only, and arm64-v8a runs here`.
+and says at launch which ABIs it has and which build to use; when it crashes over one of those libraries, the exit line says
+which ABI that library has and which build to use, as for any library built for another CPU.
 
 When an app ends before its first frame for a reason that is likely apksim's (a missing class or method, or a native crash
 after a missing function), one more line suggests trying it with Google's simulator, `--engine droidsim`. A run with that

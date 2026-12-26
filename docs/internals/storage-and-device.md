@@ -34,7 +34,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `work/` is a checkout's state folder; an installed release's is `~/Library/Application Support/apksim` (a space in
   the path; launch.md "State folders"), and data slots and their `.device/` folders are under its `cache/data` the same way.
   `SlotDevice`: what a device keeps outside the app's data, beside the slot in `<slot>.device/`, taken with the slot
-  before the app's Application is made (warm or cold; `AppDataSlot`, below): `sdcard/` is external storage (`/sdcard`, its public folders such as
+  before the app's Application is made (warm or cold; `AppDataSlot`, below; `Build.SERIAL` and
+  `PackageInfo.firstInstallTime`/`lastUpdateTime` are stamped before `Application.attachBaseContext`
+  (`ShadowSimApplication.callAttach`): the times are kept in `<slot>.device/install-time` keyed by the APK's content key
+  (from `apksim.cache`, computed once per process), so restarts of the same build see one install identity, and changing
+  the APK's content advances `lastUpdateTime` without changing `firstInstallTime`): `sdcard/` is external storage (`/sdcard`, its public folders such as
   Download inside it, mounted; Robolectric's was two temp folders per process, "removed"; the File overloads too:
   `getExternalStorageState(File)` for anything under it, emulated for it and the app's external folder; it is also the framework's first external folder, `UserEnvironment.getExternalDirs`, whose empty list made `Environment.isExternalStorageManager()` throw, and all-files access is its op's default, so that answers false as on a device: `apksim://slot`'s storage line; `SlotDevice.mount` does all of it for a test run too), and `settings.properties`
   the Settings.Global/Secure/System values that differ from the defaults (by the app or `adb shell settings put`;

@@ -13,6 +13,8 @@
   - Upstream files changed:
     - `scripts/relocate-libs.java`: `patchAndroidTestEnvironment` and the new `patchShadowInstrumentation`
     - `runtime/src/main/java/dev/apksim/RemoteBroadcasts.java`: asks for the class a receiver stands for
+    - `runtime/src/main/java/dev/apksim/ShadowSimBroadcastReceiver.java`: the same, where upstream keeps an explicit
+      broadcast to its component
     - `testapks/composeapp/app/src/main/AndroidManifest.xml`: the test's two receivers
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeAppComponentFactory.kt`: notes the receivers it is asked for
     - `docs/internals/instrumentation-tests.md`: the entry about it
@@ -29,4 +31,6 @@
     -e class dev.apksim.composeapp.ManifestReceiverTest testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
   ```
 - On upstream sync: drop this change when upstream passes the proof without it (the test and its receivers stay).
+  e325e7cb's "An explicit broadcast reaches only its component" compared the receiver's own class, so every explicit
+  broadcast skipped the manifest's stand-in; it now asks `ManifestReceivers.className`.
 - Depends on: none (stacked on #13 only because #23 needs both).

@@ -64,6 +64,19 @@ public final class Mac {
   private static final AtomicLong ids = new AtomicLong(1);
   /** Pages on their way to the screen, for `settle` ({@link Host#drawingElsewhere}). */
   private static final Map<Long, String> busy = new ConcurrentHashMap<>();
+  /** Linux form/postUrl bodies kept per view until armed for an actual resubmission or postUrl load. */
+  private record SavedPost(long viewId, String url, byte[] body) {}
+  private static final Map<Long, SavedPost> savedPosts = new ConcurrentHashMap<>();
+
+  static void savePost(long viewId, long formId, String url, byte[] body) {
+    if (url == null) return;
+    savedPosts.put(formId, new SavedPost(viewId, url, body == null ? new byte[0] : body.clone()));
+  }
+
+  static void armPost(long viewId, long formId) {
+    SavedPost sp = savedPosts.get(formId);
+    if (sp != null && sp.viewId() == viewId) PageProxy.registerPost(formId, sp.url(), sp.body());
+  }
 
   /** Loads the library and starts its threads, once. False where no page can be shown. */
   static synchronized boolean start() {
@@ -76,10 +89,17 @@ public final class Mac {
     try {
       System.load(HostOs.runtimeLib("libwebview").toString());
       String scratch = System.getenv("APKSIM_SCRATCH");
-      if (scratch == null || scratch.isEmpty()) scratch = System.getProperty("java.io.tmpdir");
-      Path rules = Files.createDirectories(Path.of(scratch, "webview-rules"));
+      Path rules;
+      if (scratch == null || scratch.isEmpty()) {
+        rules = Files.createTempDirectory(Path.of(System.getProperty("java.io.tmpdir")), "apksim-webview-rules-");
+        rules.toFile().deleteOnExit();
+      } else {
+        rules = Files.createDirectories(Path.of(scratch, "webview-rules-" + ProcessHandle.current().pid()));
+      }
       if (!nativeInit(BRIDGE, rules.toString(), PageScripts.KEY, PageScripts.PAGE, PageScripts.WATCH, TEST_PAGES)) {
-        System.err.println("[apksim] webview: no page can be shown without a login session on this Mac");
+        System.err.println(HostOs.MAC
+            ? "[apksim] webview: no page can be shown without a login session on this Mac"
+            : "[apksim] webview: no page can be shown (no display or WebKit runtime available)");
         return false;
       }
     } catch (Exception | LinkageError e) {
@@ -262,7 +282,9 @@ public final class Mac {
     views.remove(id);
     MARKED.remove(id);
     busy(id, null);
+    telling(id, false);
     evaluations.values().removeIf(e -> e.id() == id);  // unanswered, as on a device
+    savedPosts.values().removeIf(sp -> sp.viewId() == id);
     nativeDestroy(id);
   }
 
@@ -277,6 +299,13 @@ public final class Mac {
   static void busy(long id, String why) {
     if (java.util.Objects.equals(why == null ? busy.remove(id) : busy.put(id, why), why)) return;
     Host.drawingElsewhere = busy.values().stream().findAny().orElse(null);
+  }
+
+  private static final java.util.Set<Long> telling = ConcurrentHashMap.newKeySet();
+
+  /** Whether page `id` is making its tree ({@link PageTree}). */
+  static void telling(long id, boolean is) {
+    if (is ? telling.add(id) : telling.remove(id)) Host.tellingElsewhere = !telling.isEmpty();
   }
 
   private static SimWebView of(View webView) {
@@ -303,6 +332,12 @@ public final class Mac {
     return v != null && v.passwordFocused(unknown);
   }
 
+  /** Whether a query of the screen has to wait for what a WebView's page shows ({@link PageTree#awaited}). Main thread. */
+  public static boolean treeAwaited(View webView) {
+    SimWebView v = of(webView);
+    return v != null && v.treeAwaited();
+  }
+
   static long next() {
     return ids.getAndIncrement();
   }
@@ -311,9 +346,14 @@ public final class Mac {
   private record Evaluation(long id, ValueCallback<String> callback) {}
 
   static void evaluate(long id, String script, ValueCallback<String> callback) {
+    evaluate(id, script, false, callback);
+  }
+
+  /** `watch`: in PageScripts.WATCH's world, by a script that changes nothing the page shows. */
+  static void evaluate(long id, String script, boolean watch, ValueCallback<String> callback) {
     long key = 0;
     if (callback != null) evaluations.put(key = ids.getAndIncrement(), new Evaluation(id, callback));
-    nativeEvaluate(id, script, key);
+    nativeEvaluate(id, script, key, watch);
   }
 
   static void onMain(Runnable r) {
@@ -330,6 +370,8 @@ public final class Mac {
       if (v != null) v.end();
     }
     evaluations.clear();
+    savedPosts.clear();
+    PageProxy.clearPosts();
     synchronized (Mac.class) {
       asking = false;
       if (proxy != null) proxy.ask(null);
@@ -393,6 +435,12 @@ public final class Mac {
               nativeAnswer(key, result);
             }
           });
+          case EV_POLICY -> {
+            if (!dev.apksim.HostOs.MAC && s.length > 3) {
+              savePost(id, n[2], s[0], s[3].isEmpty() ? new byte[0] : java.util.Base64.getDecoder().decode(s[3]));
+            }
+            if (v != null) onMain(() -> v.event(type, n, s));
+          }
           default -> {
             if (v != null) onMain(() -> v.event(type, n, s));
           }
@@ -467,7 +515,7 @@ public final class Mac {
   /** WebKit holds a navigation of the page's until this answers its EV_POLICY. Once is enough: a second answer, or one for a page that is gone, does nothing. */
   static native void nativeDecide(long id, long decision, boolean allow);
 
-  private static native void nativeEvaluate(long id, String script, long callback);
+  private static native void nativeEvaluate(long id, String script, long callback, boolean watch);
 
   // Input. Each of these is done once the one before it has been, and answered with EV_INPUT and its token.
 
