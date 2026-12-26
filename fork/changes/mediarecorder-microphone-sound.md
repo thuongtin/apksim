@@ -1,6 +1,6 @@
 # MediaRecorder records the simulated microphone
 
-- PR: branch thuongtin/apksim-mediarecorder-audio, on thuongtin/apksim
+- PR: #129, on thuongtin/apksim
 - Why: every recording with sound was silent (max -91 dB), with `--mic` too: the recorder wrote silent AAC packets at stop.
 - Behavior to keep:
   - With `--mic`, the AAC track holds what the simulated microphone hears, read through `Microphone.Capture`, as many
