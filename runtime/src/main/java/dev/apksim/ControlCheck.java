@@ -81,6 +81,27 @@ final class ControlCheck {
   }
 
   public static void main(String[] args) throws Exception {
+    String path = "/a folder/two  spaces/part 23 name";
+    for (String prefix : java.util.List.of("rec save", "checked rec save 5", "shot", "shot --raw", "shot --skin",
+        "viewtree", "wshot", "record start", "record toggle", "profile counts", "camera image", "mic file",
+        "location gpx", "trace stop", "trace start --samples 5", "appicon")) {
+      String[] a = Control.arguments(prefix + " " + path);
+      expect(prefix + ": one file", a.length == prefix.split(" ").length + 1 && a[a.length - 1].equals(path));
+    }
+    expect("tabs as separators and inside a path", java.util.Arrays.equals(
+        Control.arguments("checked\trec save\t/a\tb c"), new String[] {"checked", "rec", "save", "/a\tb c"}));
+    expect("seconds after the recording path", java.util.Arrays.equals(Control.arguments("rec save a.apkrec 30"),
+        new String[] {"rec", "save", "a.apkrec", "30"}));
+    expect("seconds after a path with spaces", java.util.Arrays.equals(Control.arguments("checked rec save " + path + " 30"),
+        new String[] {"checked", "rec", "save", path, "30"}));
+    expect("appicon size", java.util.Arrays.equals(Control.arguments("appicon " + path + " 128"),
+        new String[] {"appicon", path, "128"}));
+    expect("trace samples", java.util.Arrays.equals(Control.arguments("trace start " + path + " --samples 2"),
+        new String[] {"trace", "start", path, "--samples", "2"}));
+    for (String line : java.util.List.of("rec save", "rec save 15", "checked rec save 1 /path", "rec on input db",
+        "shot --display /a", "trace start --samples 2", "diff a b c 2", "type a  b", "pick a b")) {
+      expect("unchanged: " + line, java.util.Arrays.equals(Control.arguments(line), line.split("\\s+")));
+    }
     log();
     answers();
     expect("an HTTP request line is recognised", Control.looksLikeHttp("POST / HTTP/1.1") && Control.looksLikeHttp("GET /x?y HTTP/1.0"));

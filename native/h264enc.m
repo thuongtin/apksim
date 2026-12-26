@@ -175,6 +175,9 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_video_H264Encoder_nativeOpen(JNIEnv *env
 JNIEXPORT jboolean JNICALL Java_dev_apksim_video_H264Encoder_nativeSetBitrate(JNIEnv *env, jclass c, jlong h, jint kbps) {
   Encoder *e = (Encoder *)h;
   if (!e || !e->session || kbps < 100 || kbps > 100000) return JNI_FALSE;
+  // Non-real-time VideoToolbox accepts a new AverageBitRate but keeps encoding at the old rate. Ask
+  // SimEncoder to switch sessions at a key frame. The real-time screen stream still changes in place.
+  if (e->media && !e->constant) return JNI_FALSE;
   int bps = kbps * 1000;
   CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &bps);
   if (!n) return JNI_FALSE;
