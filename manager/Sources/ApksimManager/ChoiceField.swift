@@ -45,7 +45,10 @@ struct ChoiceField: View {
             rows.insert(rows.remove(at: at), at: 0)
         }
         // Another accent is another name ("Ma", "Mã"): Return straight after typing must not take it for what was typed.
-        let accented = key != .app && rows.first.map { $0.title.folded == typed.folded && typed(in: [$0.title]) == nil } == true
+        // "Chưa xếp" is no name but the choice of having none.
+        let accented = key != .app && rows.first.map {
+            $0.id != Catalog.none && $0.title.folded == typed.folded && typed(in: [$0.title]) == nil
+        } == true
         // Words that find apps are no file: under the best match, the arrows would take that row for the second app.
         let canBeNew = key != .app || rows.isEmpty || AppFiles.canBePath(typed)
         if typed(in: selection) != nil {

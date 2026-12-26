@@ -32,7 +32,8 @@ import Testing
         } else {
             // What the window has, which may be a little more than what was asked of it.
             let room = window.contentLayoutRect.size
-            #expect(sheet.frame.width <= room.width && sheet.frame.height <= room.height, "\(sheet.frame.size) in \(room)")
+            #expect(sheet.frame.width == room.width && sheet.frame.height <= room.height, "\(sheet.frame.size) in \(room)")
+            #expect(sheet.frame.height >= size.height - 60, "\(sheet.frame.size) in \(room)")
             #expect(room.width <= size.width && room.height < 780)
         }
         window.endSheet(sheet)

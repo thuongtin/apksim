@@ -154,6 +154,14 @@ import Testing
         #expect(form.chosen == ["Mã"])
     }
 
+    @Test func returnTakesNoneTypedWithoutAccents() async throws {
+        let offered = [Choice(id: Catalog.none, title: "Chưa xếp"), Choice(id: "Beta", title: "Beta")]
+        try await show(Fields(store: store, form: form, key: .category, multiple: false, offered: offered))
+        try await type("chua xep")
+        try await press(enter)
+        #expect(form.chosen == [Catalog.none])
+    }
+
     @Test func theArrowsGoFromAppToApp() async throws {
         let apps = ["Shop 2", "Shop 1", "Chat"].map { Choice(id: "/library/\($0).apk", title: $0) }
         try await show(Fields(store: store, form: form, key: .app, multiple: true, offered: apps))
