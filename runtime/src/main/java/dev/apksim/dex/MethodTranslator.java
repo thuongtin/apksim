@@ -3744,6 +3744,12 @@ final class MethodTranslator implements Opcodes {
           "(Ljava/lang/Runtime;Ljava/lang/String;)V", false);
       return;
     }
+    if (!onHotSpot(owner) && runsProgram(opcode == INVOKESTATIC, ownerName, m)) {
+      // The simulated shell answers a program an app runs; the host's would tell it of the Mac (AppExec).
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppExec", m.name(),
+          opcode == INVOKESTATIC ? m.descriptor() : "(L" + ownerName + ";" + m.descriptor().substring(1), false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName) && RUNTIME_FIGURES.contains(m.name())) {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppRuntime", m.name(), "(Ljava/lang/Runtime;" + m.descriptor().substring(1), false);
       return;
@@ -3751,11 +3757,17 @@ final class MethodTranslator implements Opcodes {
     mv.visitMethodInsn(opcode, ownerName, m.name(), m.descriptor(), itf);
   }
 
+  /** Runtime.exec and ProcessBuilder's start and startPipeline. */
+  private static boolean runsProgram(boolean isStatic, String ownerName, DexFile.MethodRef m) {
+    if ("java/lang/Runtime".equals(ownerName)) return !isStatic && "exec".equals(m.name());
+    return "java/lang/ProcessBuilder".equals(ownerName) && (isStatic ? "startPipeline" : "start").equals(m.name());
+  }
+
   /** Runtime's methods that tell of the machine, all without parameters (AppRuntime). */
   private static final Set<String> RUNTIME_FIGURES = Set.of("availableProcessors", "maxMemory", "totalMemory", "freeMemory");
 
   /** Whether System.getProperty, and the loader of a class, are the host JVM's in this class. */
-  private static boolean onHotSpot(String owner) {
+  static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");
   }
@@ -3898,6 +3910,11 @@ final class MethodTranslator implements Opcodes {
         return new Handle(H_INVOKESTATIC, "dev/apksim/Exits", "exit".equals(m.name()) ? "runtimeExit" : "runtimeHalt",
             "(Ljava/lang/Runtime;I)V", false);
       }
+    }
+    // A program the app runs, as for a call (AppExec): a virtual method's handle takes the receiver first.
+    if ((kind == 4 || kind == 5) && !onHotSpot(owner) && runsProgram(kind == 4, o, m)) {
+      return new Handle(H_INVOKESTATIC, "dev/apksim/AppExec", m.name(),
+          kind == 4 ? m.descriptor() : "(L" + o + ";" + m.descriptor().substring(1), false);
     }
     // How a class is nested, as for a call.
     if (kind == 5 && "java/lang/Class".equals(o) && ART_CLASSES.contains(m.name())) {

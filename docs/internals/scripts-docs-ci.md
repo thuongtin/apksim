@@ -261,6 +261,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check_folder.py` (the folder a Python check keeps its log and pictures in: gone when it passed, `check_folder.leave(0)`;
   when it did not, kept and named on the last line, without the copies of what it was given) and `check-folder-check.py` (CI
   quick check: the six checks that use it, each made to fail with stand-ins, keep their log or picture and name the folder),
+  `app-exec-check.py STATE_DIR [APKSIM]` (by hand, not in CI: a launch of `testapks/shell-fixture` with STATE_DIR as
+  `APKSIM_HOME`; the programs an app runs are the simulated shell's, translator-and-caches.md "Commands an app runs"),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
   launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in
   the runtime and `native/`),

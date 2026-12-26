@@ -61,6 +61,18 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 
 To test how your app responds to [mobile data](network.md), run `apksim --wifi off --cellular on app.apk`. The app sees a metered LTE connection. Traffic still uses the host’s network.
 
+## Commands your app runs
+
+apksim answers `Runtime.exec` and `ProcessBuilder` with a small simulated shell, not with your computer's programs.
+The shell has your app's rights: `cat`, `echo`, `getprop`, `hostname`, `id`, `log`, `logcat`, `ls`, `mkdir`, `pidof`,
+`pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`, `which`, `whoami`. Any other program throws the
+`IOException` Android throws for a program that is not found, including ones a phone does have, such as `ping`,
+`chmod`, `df`, `date`, `env` and `grep`. There are no pipes, shell variables or command substitution.
+
+These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code
+(`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, `java.io.File`
+on your computer's paths and `System.getenv`.
+
 ## One process per app
 
 An app runs in one process in apksim, whatever its manifest declares. Activities, services and receivers declared with `android:process` (for example `android:process=":remote"`) run in that process too, on the same main thread:

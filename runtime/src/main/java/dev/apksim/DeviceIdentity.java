@@ -69,8 +69,44 @@ final class DeviceIdentity {
   static void beforeApplication() {
     cpu();
     ReflectionHelpers.setStaticField(Build.class, "TIME", BUILD_TIME);
-    apply(properties());
+    Map<String, String> properties = properties();
+    apply(properties);
+    retailBuild(properties);
     buildFields();
+    typeFlags();
+  }
+
+  /** Build.IS_USER and its siblings, from whatever TYPE ended up as: a device's, a retail build's or --build's. */
+  private static void typeFlags() {
+    Map<String, String> given = buildOptions();
+    for (String[] f : new String[][] {{"IS_USER", "user"}, {"IS_USERDEBUG", "userdebug"}, {"IS_ENG", "eng"}}) {
+      if (!given.containsKey(f[0])) ReflectionHelpers.setStaticField(Build.class, f[0], f[1].equals(Build.TYPE));
+    }
+  }
+
+  /**
+   * With no named device and nothing from --build, Build.TYPE and TAGS read Robolectric's "unknown" and "robolectric",
+   * which no device's do: they are a retail build's, in Build and in the properties it is read from. Its names and
+   * fingerprint stay Robolectric's. adb shell's getprop has its own values ({@code AdbShell.props}).
+   */
+  private static void retailBuild(Map<String, String> properties) {
+    if (DeviceProfile.current() != null) return;
+    for (String[] f : new String[][] {{"TYPE", "ro.build.type", "user"}, {"TAGS", "ro.build.tags", "release-keys"}}) {
+      if (properties.containsKey(f[1])) continue;  // --build's
+      ShadowSystemProperties.override(f[1], f[2]);
+      ReflectionHelpers.setStaticField(Build.class, f[0], f[2]);
+    }
+  }
+
+  /** Over {@code p}, what an app's Build reads, under the property each field is read from: getprop and Build agree. */
+  static void asBuild(Map<String, String> p) {
+    for (String[] f : FIELDS) {
+      boolean version = f[0].startsWith("VERSION.");
+      String v = ReflectionHelpers.getStaticField(version ? Build.VERSION.class : Build.class,
+          version ? f[0].substring("VERSION.".length()) : f[0]);
+      if (v == null || v.equals(Build.UNKNOWN)) p.remove(f[1]);
+      else p.put(f[1], v);
+    }
   }
 
   /**
@@ -155,10 +191,6 @@ final class DeviceIdentity {
     }
     String date = properties.get("ro.build.date.utc");
     if (date != null && !date.isEmpty()) ReflectionHelpers.setStaticField(Build.class, "TIME", Long.parseLong(date) * 1000);
-    String type = properties.getOrDefault("ro.build.type", "");
-    ReflectionHelpers.setStaticField(Build.class, "IS_USER", type.equals("user"));
-    ReflectionHelpers.setStaticField(Build.class, "IS_USERDEBUG", type.equals("userdebug"));
-    ReflectionHelpers.setStaticField(Build.class, "IS_ENG", type.equals("eng"));
   }
 
   /**

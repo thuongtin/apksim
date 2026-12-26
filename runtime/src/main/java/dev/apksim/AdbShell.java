@@ -77,6 +77,9 @@ final class AdbShell {
   /** The file the command's output goes to, or null. */
   private java.nio.channels.FileChannel file;
   private Path filePath;
+  /** Set for app code's own shell (AppExec), which decides what each command may do; null for adb's. */
+  private AppExec.Shell app;
+  private int last;
   /** Set for a `logcat` the last instance began (Updates): only what is logged from this process's start on. */
   private boolean goingOn;
 
@@ -91,6 +94,37 @@ final class AdbShell {
   }
 
   // ---------------------------------------------------------------- entry points
+
+  /** A shell for app code's own commands (AppExec), with an app's rights, in [cwd]. */
+  AdbShell forApp(AppExec.Shell app, String cwd) {
+    this.app = app;
+    this.cwd = cwd;
+    inProcess = false;
+    return this;
+  }
+
+  String cwd() {
+    return cwd;
+  }
+
+  void cd(String to) {
+    cwd = to;
+  }
+
+  /** One command whose words are given, as ProcessBuilder gives them. */
+  int command(List<String> args) throws Exception {
+    return exec(args);
+  }
+
+  /** The status of the last command run, which `exit` without one leaves with. */
+  int lastStatus() {
+    return last;
+  }
+
+  /** Where the command being run writes: a redirection's file while there is one. */
+  OutputStream output() {
+    return out;
+  }
 
   AdbShell on(AdbServer.Stream stream) {
     this.stream = stream;
@@ -123,18 +157,19 @@ final class AdbShell {
       if (c.after.equals("&&") && status != 0 || c.after.equals("||") && status == 0) continue;
       if (c.args.isEmpty()) continue;
       if (c.piped) {
-        print("apksim shell: pipes are not supported; pipe on the Mac instead (adb shell CMD | grep ...)\n");
-        status = 1;
+        if (app != null) app.complain("/system/bin/sh: pipes are not supported");
+        else print("apksim shell: pipes are not supported; pipe on the Mac instead (adb shell CMD | grep ...)\n");
+        status = last = 1;
         continue;
       }
       OutputStream saved = out;
-      if (c.redirect != null) {
+      if (app == null && c.redirect != null) {
         Path p = Paths.host(c.redirect, cwd);
         if (c.redirect.equals("/dev/null")) {
           out = OutputStream.nullOutputStream();
         } else if (p == null) {
           print("sh: " + c.redirect + ": Read-only file system\n");
-          status = 1;
+          status = last = 1;
           continue;
         } else {
           filePath = p;
@@ -143,18 +178,74 @@ final class AdbShell {
           out = java.nio.channels.Channels.newOutputStream(file);
         }
       }
-      try {
-        status = exec(c.args);
-      } finally {
-        if (out != saved) {
-          out.close();
-          out = saved;
+      if (app != null) {
+        status = appExec(c);
+      } else {
+        try {
+          status = exec(c.args);
+        } finally {
+          if (out != saved) {
+            out.close();
+            out = saved;
+          }
         }
       }
       out.flush();
       if (status == EXIT) return status;
+      last = status;
     }
     return status;
+  }
+
+  /**
+   * One command of the app's sh, which has two streams: its redirections apply left to right, and one that cannot be
+   * opened, like a file the command itself cannot read, fails this command alone.
+   */
+  private int appExec(Command c) throws Exception {
+    OutputStream output = out, errors = app.errors();
+    InputStream input = app.input();
+    List<AutoCloseable> opened = new ArrayList<>();
+    String path = null;
+    try {
+      for (Redirect r : c.redirects) {
+        OutputStream to;
+        path = r.path();
+        if (r.fd() == 0) {
+          Path p = path.equals("/dev/null") ? null : app.file(path);
+          if (p == null && !path.equals("/dev/null")) throw new java.nio.file.AccessDeniedException(path);
+          // A directory opens for a shell and fails at the first read, which would end the whole script here.
+          if (p != null && Files.isDirectory(p)) throw new java.nio.file.FileSystemException(path, null, "Is a directory");
+          InputStream from = p == null ? InputStream.nullInputStream() : Files.newInputStream(p);
+          opened.add(from);
+          app.input(from);
+          continue;
+        }
+        if (r.copy() != 0) {
+          to = r.copy() == 1 ? out : app.errors();
+        } else if (path.equals("/dev/null")) {
+          to = OutputStream.nullOutputStream();
+        } else {
+          Path p = app.file(path);
+          if (p == null) throw new java.nio.file.AccessDeniedException(path);
+          to = Files.newOutputStream(p, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+              r.append() ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+          opened.add(to);
+        }
+        if (r.fd() == 1) out = to;
+        else app.errors(to);
+      }
+      path = null;
+      return exec(c.args);
+    } catch (java.nio.file.FileSystemException | java.io.FileNotFoundException e) {
+      app.complain("/system/bin/sh: " + (path != null ? path : c.args.get(0)) + ": " + AppExec.why(e));
+      return 1;
+    } finally {
+      out.flush();
+      out = output;
+      app.errors(errors);
+      app.input(input);
+      for (AutoCloseable o : opened) o.close();
+    }
   }
 
   /**
@@ -324,13 +415,17 @@ final class AdbShell {
 
   // ---------------------------------------------------------------- parsing
 
-  private static final class Command {
+  static final class Command {
     final List<String> args = new ArrayList<>();
     String after = ";";  // the operator before this command
     String redirect;
     boolean append;
+    final List<Redirect> redirects = new ArrayList<>();  // all of them, in order: the app's sh applies each
     boolean piped;  // an unquoted | is among the words
   }
+
+  /** `< PATH` (fd 0), `N>PATH`, `N>>PATH`, or `N>&M` with `copy` M, for N and M 1 or 2. */
+  record Redirect(int fd, String path, boolean append, int copy) {}
 
   /** Splits a line into commands at unquoted ; & && ||, with '' "" and \ quoting, and > / >> redirections. */
   static List<Command> parse(String line) {
@@ -339,7 +434,10 @@ final class AdbShell {
     StringBuilder word = null;
     boolean quoted = false;  // some of the word was: a quoted | is an argument
     boolean redirectNext = false;
-    boolean discardNext = false;  // the target of 2>
+    boolean discardNext = false;  // the target of another descriptor's redirection
+    boolean inputNext = false;  // the target of <
+    boolean errorsNext = false;  // the target of 2>
+    boolean errorsAppend = false;
     for (int i = 0; i <= line.length(); i++) {
       char ch = i < line.length() ? line.charAt(i) : '\n';
       // An unquoted lone `&` (`am instrument -w ... &`) ends a command as `;` does: it runs here, and its output
@@ -348,29 +446,46 @@ final class AdbShell {
           || ch == '|' && i + 1 < line.length() && line.charAt(i + 1) == '|';
       if (Character.isWhitespace(ch) || end || ch == '>' || ch == '<') {
         String fd = null;
-        if (ch == '>' && word != null && word.toString().matches("[0-9]")) {
+        if ((ch == '>' && word != null && word.toString().matches("[0-9]")) || ch == '<' && "0".contentEquals(word == null ? "" : word)) {
           fd = word.toString();
           word = null;
         }
         if (word != null) {
           String w = word.toString();
           if (discardNext) discardNext = false;
-          else if (redirectNext) c.redirect = w;
+          else if (inputNext) c.redirects.add(new Redirect(0, w, false, 0));
+          else if (errorsNext) c.redirects.add(new Redirect(2, w, errorsAppend, 0));
+          else if (redirectNext) {
+            c.redirect = w;
+            c.redirects.add(new Redirect(1, w, c.append, 0));
+          }
           else c.args.add(w);
           if (!quoted && w.equals("|")) c.piped = true;
           quoted = false;
           redirectNext = false;
+          errorsNext = false;
+          inputNext = false;
           word = null;
         }
-        // `< FILE`: standard input from a file; adb's own commands only ever give </dev/null.
-        if (ch == '<') discardNext = true;
+        // `< FILE`: the app's sh reads it; adb's own commands only ever give </dev/null, and there it is ignored.
+        if (ch == '<') inputNext = true;
         if (ch == '>') {
           boolean twice = i + 1 < line.length() && line.charAt(i + 1) == '>';
           if (twice) i++;
-          if (fd != null && !fd.equals("1")) {
-            // 2>/dev/null and 2>&1: there is only one output stream here.
-            if (i + 1 < line.length() && line.charAt(i + 1) == '&') i += 2;
-            else discardNext = true;
+          // >&N and 2>&N. adb's shell has one output stream, so there these change nothing.
+          char to = i + 2 < line.length() && line.charAt(i + 1) == '&' ? line.charAt(i + 2) : 0;
+          if (to == '1' || to == '2') i += 2;
+          if (fd != null && fd.equals("2")) {
+            if (to != 0) {
+              c.redirects.add(new Redirect(2, null, false, to - '0'));
+            } else {
+              errorsNext = true;
+              errorsAppend = twice;
+            }
+          } else if (fd != null && !fd.equals("1")) {
+            if (to == 0) discardNext = true;
+          } else if (to != 0) {
+            c.redirects.add(new Redirect(1, null, false, to - '0'));
           } else {
             c.append = twice;
             redirectNext = true;
@@ -412,12 +527,23 @@ final class AdbShell {
 
   // ---------------------------------------------------------------- commands
 
-  private static final int EXIT = Integer.MIN_VALUE;
+  static final int EXIT = Integer.MIN_VALUE;
+
+  /** The command of a line's words: leading NAME=VALUE assignments and `exec` change nothing here. */
+  static List<String> command(List<String> a, int from) {
+    int i = from;
+    while (i < a.size() && (a.get(i).matches("[A-Za-z_][A-Za-z0-9_]*=.*") || a.get(i).equals("exec"))) i++;
+    return a.subList(i, a.size());
+  }
 
   private int exec(List<String> a) throws Exception {
-    // Leading NAME=VALUE assignments and `exec` change nothing here.
-    while (!a.isEmpty() && (a.get(0).matches("[A-Za-z_][A-Za-z0-9_]*=.*") || a.get(0).equals("exec"))) a = a.subList(1, a.size());
+    a = command(a, 0);
     if (a.isEmpty()) return 0;
+    if (app != null) {
+      a = AppExec.bare(a);
+      Integer status = app.command(a);
+      if (status != null) return status;
+    }
     String cmd = a.get(0);
     List<String> args = a.subList(1, a.size());
     switch (cmd) {
@@ -636,7 +762,7 @@ final class AdbShell {
   static Map<String, String> props() {
     Map<String, String> p = new TreeMap<>();
     Device d = Device.current();
-    boolean booted = app() != null;
+    boolean booted = RuntimeEnvironment.application != null;  // app() would make one, inside its constructor again
     if (booted) {
       int api = RuntimeEnvironment.getApiLevel();
       p.put("ro.build.version.sdk", String.valueOf(api));
@@ -1325,7 +1451,7 @@ final class AdbShell {
         }
         if (what.equals("features")) {
           // What hasSystemFeature answers true for (SystemFeatures: the device's defaults and --feature), as pm prints it.
-          for (String f : onMain(SystemFeatures::present)) print("feature:" + f + "\n");
+          for (String f : app != null ? SystemFeatures.present() : onMain(SystemFeatures::present)) print("feature:" + f + "\n");
           return 0;
         }
         if (what.equals("libraries") || what.equals("permissions") || what.equals("instrumentation")) return 0;
@@ -1592,7 +1718,8 @@ final class AdbShell {
     }
     switch (op) {
       case "get" -> {
-        String v = onMain(() -> get(ns, key));
+        // The app may be reading the answer on its main thread: its own shell reads from here.
+        String v = app != null ? get(ns, key) : onMain(() -> get(ns, key));
         print((v == null ? "null" : v) + "\n");
         return 0;
       }
@@ -1802,6 +1929,14 @@ final class AdbShell {
 
   // logcat [-c] [-d] [-t N|TIME] [-T N|TIME] [-s] [-e REGEX] [-v FORMAT]... [-B] [TAG:LEVEL...]: the app's
   // android.util.Log lines (AdbLog), in logcat's text formats or its binary records (LogcatFormat, issue 880).
+  /** Whether `logcat` with these words ends by itself; reads option values as {@link #logcat} does. */
+  static boolean logcatEnds(List<String> a) {
+    // What is refused or only says something ends too.
+    // (A letter logcat has no option for is refused: it is none of the ones that go on.)
+    return LogcatOptions.options(a).stream()
+        .anyMatch(o -> o.matches("-[cdgthSfpPGL]|-[^-befmnrTvsBDQ]|--(clear|help|statistics|file|prune|last)"));
+  }
+
   private int logcat(List<String> a) throws Exception {
     AdbLog.install();
     boolean dump = false;
@@ -1815,8 +1950,13 @@ final class AdbShell {
     char fallback = 'V';
     Map<String, Character> levels = new HashMap<>();
     Pattern regex = null;
+    a = LogcatOptions.split(a);
     for (int i = 0; i < a.size(); i++) {
       String o = a.get(i);
+      if (o.matches("-[befGmnPrtTv]") && i + 1 >= a.size()) {
+        print("logcat: option requires an argument -- '" + o.substring(1) + "'\n");
+        return 1;
+      }
       switch (o) {
         case "-c", "--clear" -> clear = true;
         case "-d" -> dump = true;
@@ -1845,19 +1985,29 @@ final class AdbShell {
           print("logcat: --proto is not supported here; use -v long -v epoch or -B\n");
           return 1;
         }
-        case "-b", "-m", "--max-count", "-f", "-r", "-n", "-G", "--pid", "--buffer" -> i++;
+        case "-b", "-m", "--max-count", "-r", "-n", "--pid", "--buffer", "--uid", "--rotate-count", "--rotate-kbytes" -> i++;
+        case "-h", "--help" -> {
+          print("Usage: logcat [-cdsB] [-t COUNT] [-T TIME] [-e REGEX] [-v FORMAT] [-g] [TAG:LEVEL...]\n");
+          return 0;
+        }
+        case "-f", "--file", "-S", "--statistics", "-p", "--prune", "-P" -> {
+          print("logcat: " + o + " is not supported here" + (o.startsWith("-f") || o.equals("--file") ? "; redirect the output instead" : "") + "\n");
+          return 1;
+        }
+        // The buffer's size is not to be set, and there is no log from before a reboot: done, with nothing to say.
+        case "-G", "-L", "--last" -> {
+          return 0;
+        }
         case "-g" -> {
           print("main: ring buffer is " + 20_000 + " lines, " + AdbLog.since(0, 0).lines().size() + " used\n");
           return 0;
         }
         default -> {
-          if (o.startsWith("--regex=")) regex = Pattern.compile(o.substring(8));
-          else if (o.startsWith("--format=")) {
-            if (!addFormats(formats, o.substring(9))) return 1;
-          } else if (o.startsWith("-v") && o.length() > 2 && !o.startsWith("--")) {
-            if (!addFormats(formats, o.substring(2))) return 1;
+          if (o.matches("-[DQs]|--(dividers|print|wrap|id)")) continue;  // printed the same here
+          else if (o.length() > 1 && o.startsWith("-")) {
+            print("logcat: Unknown option '" + o + "'\n");
+            return 1;
           }
-          else if (o.startsWith("-")) continue;  // -D, --pid=...: printed the same here
           else {
             int colon = o.lastIndexOf(':');
             String tag = colon < 0 ? o : o.substring(0, colon);
@@ -1946,6 +2096,7 @@ final class AdbShell {
 
   /** The app's uid, as logcat's `uid` and binary records show it (10000, the first app uid, when unknown). */
   private static int appUid() {
+    if (RuntimeEnvironment.application == null) return 10000;
     try {
       return app().getApplicationInfo().uid;
     } catch (RuntimeException e) {

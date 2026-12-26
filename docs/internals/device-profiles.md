@@ -127,6 +127,9 @@ calls through reflection also give the JVM's.
 - A Galaxy's `FINGERPRINT`, `ID`, `DISPLAY`, `HOST`, `PRODUCT` and `BOOTLOADER` read "unknown", which some apps' emulator checks look for.
   Samsung publishes a build's incremental and patch level only. Its kernel's name is not published for Android 17 either: `6.6.0-apksim`.
 - `getprop`: `ro.debuggable`, `ro.secure`, `ro.adb.secure`, `service.adb.root` and the serial are apksim's, because its adb is a debuggable device's (the app does not see the serial).
+  An app's own `getprop` reads a retail device's three and what its `Build` reads (translator-and-caches.md "Commands an
+  app runs"). With no named device `Build.TYPE` is `user` and `Build.TAGS` `release-keys` (`DeviceIdentity.retailBuild`).
+  `Build.IS_USER`, `IS_USERDEBUG` and `IS_ENG` follow whatever `TYPE` ends up as, `--build`'s too (`typeFlags`).
   `ro.product.<partition>.*` and `ro.opengles.version` are absent.
 - `pixel-10-pro-fold`: the processors' parts were not found, so `/proc/cpuinfo` does not name them; its kernel's name ends in
   `-4k`, and pages here are 16 KB.
@@ -140,4 +143,5 @@ shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the ser
 `Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes
 that call the methods above and no other; flinging the test app's list, two interleaved runs, 118 fps on average, as without a
-device. Not checked: `Runtime.exec("getprop")` from an app, and the figures against a retail device in hand.
+device. Not checked: a device profile's values through `Runtime.exec("getprop")` from an app (translator-and-caches.md "Commands an app runs"),
+and the figures against a retail device in hand.

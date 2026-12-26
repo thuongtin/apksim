@@ -755,6 +755,43 @@ with several APKs.
   name, `ApkDownloader.fileNameFromUrl`), a cap on what an archive unpacks to (only the number of APKs, 256), and
   an encrypted `.apkm` (APKMirror's newer ones need its installer).
 
+## Commands an app runs
+`AppExec`: `Runtime.exec` (every overload), `ProcessBuilder.start` and `startPipeline` in app code are answered by the
+simulated shell (`AdbShell.forApp`) instead of the host (the exceptions are under "Not covered"). They went to the JVM before, so an app ran the Mac's
+`id`, `uname`, `hostname` and `ls /Users` and read the user's and the machine's names. The translator sends direct calls
+and method-handle constants (Kotlin and Java method references) there, and `Method.invoke` of them goes there too
+(`JniNames.method`, `AppExec.reflected`), as does a reflected `Method.invoke` of `Method.invoke` for them
+(`AppExec.invoke`). apksim's own code and the runtime's libraries still start real processes.
+- The rights are an app's, not adb's: `id` is the app's uid in `untrusted_app`, `hostname` is `localhost`, `getprop` has
+  no serial number and reads a retail device's (`ro.debuggable` 0, `ro.secure` and `ro.adb.secure` 1) and, for every
+  property a `Build` field is read from, what the app's `Build` reads (`DeviceIdentity.asBuild`; adb shell's `getprop`
+  is unchanged), `pm`, `settings` and `logcat` only read, and `cat`, `ls`, `rm`, `mkdir`, `touch` and redirects reach
+  the app's data folder and `/sdcard` (a symlink out of them is refused). A data path is printed as the device's.
+- A program the shell lacks (`su`, `ping`, `grep`) is `IOException: Cannot run program "su": error=2, No such file or
+  directory`; `which su` finds nothing. A change of behaviour: `ping`, `chmod`, `df`, `date`, `env` and `grep`, which a
+  phone has, used to run as the Mac's programs and now are that `IOException`. One a device has but an app may not use (`am`, `input`, `screencap`...) exits 255
+  with a `SecurityException` on stderr.
+- A command that ends runs on the thread that started it, before `start` returns. `logcat` that goes on, `sleep`, `cat`
+  (a file of any size then goes through a 64 KiB pipe as it is read) and `sh`
+  reading their input run on an `apksim-app-exec` thread until they end or are destroyed (exit 143, or 137 forcibly).
+  The log is kept from an app's first `logcat` on, as with adb's.
+- The app's `sh` keeps two streams: `2>&1`, `>&2` and `2>` a file or `/dev/null` move them, and `<` gives the input, left to right; a command that cannot open its file or read its path fails alone, and no
+  message carries a host path. A `startPipeline` process
+  that ends closes its input, and the one before it then exits 141, as of SIGPIPE, at its next write. `settings get` and
+  `pm list features` answer on the reading thread, so a main thread blocked on the output gets it.
+- The app's `sh` skips comments as a shell does (`#` at the start of a word, outside quotes, so a `#!` line too).
+- Not done: pipes, variables, command substitution, globs and most programs. The app's `sh` refuses a script or line
+  with a variable, `$(...)` or backticks outside a comment (status 2, `AppScript`); single quotes keep them as text.
+  The environment an app sets is ignored.
+- `logcat`'s words are split as getopt splits them (`-dv time`, `-t5`; `LogcatOptions`, adb shell's too). `-f`, `-S`,
+  `-p`, `-P` and an unknown option are refused with status 1; `-h` prints a usage line; `-G` and `-L` do nothing, and
+  `--buffer-size` without a value prints the size as `-g` does.
+- Not covered: `MethodHandles.Lookup` finding these methods (`findVirtual`, `unreflect`), code of the libraries the
+  translator leaves as the JVM's (packages `org/objenesis`, `net/bytebuddy`, `org/mockito`, `io/mockk`), and native code (`fork`, `exec*`,
+  `posix_spawn*`, `popen`, `system` bind to the host's, under the same `sandbox-exec` as the app). Java code also reads
+  the host outside this: `java.io.File` on host paths, `System.getenv` and `ProcessBuilder.environment()`.
+- Checked by `scripts/app-exec-check.py` with `testapks/shell-fixture`.
+
 ## Code loaded at run time
 `DexLoading`: DEX code an app hands a class loader while it runs, through `DexClassLoader`, `PathClassLoader`,
 `DelegateLastClassLoader` or `InMemoryDexClassLoader`, from an APK or jar, a bare `.dex` file, a path of several, or
