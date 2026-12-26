@@ -105,6 +105,18 @@ public class MainActivity extends Activity {
     locked.setWritable(true);
     kept.delete();
     locked.delete();
+    run("inputFile", () -> r.exec(
+        new String[] {"sh", "-c", "echo from a file >input.txt; cat <input.txt; cat </dev/null"}, null, files));
+    run("startFails", () -> {
+      try {
+        new ProcessBuilder("true").directory(files).redirectOutput(new java.io.File(files, "opened.txt"))
+            .redirectError(new java.io.File(files, "missing/errors")).start();
+      } catch (IOException e) {
+        boolean clean = e.getMessage().equals(new java.io.File(files, "missing/errors") + " (No such file or directory)");
+        return r.exec(new String[] {"echo", String.valueOf(clean)});
+      }
+      throw new IOException("it started");
+    });
     run("brokenPipe", () -> {
       java.util.List<Process> both = ProcessBuilder.startPipeline(java.util.List.of(
           new ProcessBuilder("logcat"), new ProcessBuilder("true")));

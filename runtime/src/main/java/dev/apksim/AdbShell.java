@@ -203,12 +203,21 @@ final class AdbShell {
    */
   private int appExec(Command c) throws Exception {
     OutputStream output = out, errors = app.errors();
-    List<OutputStream> opened = new ArrayList<>();
+    InputStream input = app.input();
+    List<AutoCloseable> opened = new ArrayList<>();
     String path = null;
     try {
       for (Redirect r : c.redirects) {
         OutputStream to;
         path = r.path();
+        if (r.fd() == 0) {
+          Path p = path.equals("/dev/null") ? null : app.file(path);
+          if (p == null && !path.equals("/dev/null")) throw new java.nio.file.AccessDeniedException(path);
+          InputStream from = p == null ? InputStream.nullInputStream() : Files.newInputStream(p);
+          opened.add(from);
+          app.input(from);
+          continue;
+        }
         if (r.copy() != 0) {
           to = r.copy() == 1 ? out : app.errors();
         } else if (path.equals("/dev/null")) {
@@ -232,7 +241,8 @@ final class AdbShell {
       out.flush();
       out = output;
       app.errors(errors);
-      for (OutputStream o : opened) o.close();
+      app.input(input);
+      for (AutoCloseable o : opened) o.close();
     }
   }
 
@@ -412,7 +422,7 @@ final class AdbShell {
     boolean piped;  // an unquoted | is among the words
   }
 
-  /** `N>PATH`, `N>>PATH`, or `N>&M` with `copy` M, for N and M 1 or 2. */
+  /** `< PATH` (fd 0), `N>PATH`, `N>>PATH`, or `N>&M` with `copy` M, for N and M 1 or 2. */
   record Redirect(int fd, String path, boolean append, int copy) {}
 
   /** Splits a line into commands at unquoted ; & && ||, with '' "" and \ quoting, and > / >> redirections. */
@@ -422,7 +432,8 @@ final class AdbShell {
     StringBuilder word = null;
     boolean quoted = false;  // some of the word was: a quoted | is an argument
     boolean redirectNext = false;
-    boolean discardNext = false;  // the target of <
+    boolean discardNext = false;  // the target of another descriptor's redirection
+    boolean inputNext = false;  // the target of <
     boolean errorsNext = false;  // the target of 2>
     boolean errorsAppend = false;
     for (int i = 0; i <= line.length(); i++) {
@@ -433,13 +444,14 @@ final class AdbShell {
           || ch == '|' && i + 1 < line.length() && line.charAt(i + 1) == '|';
       if (Character.isWhitespace(ch) || end || ch == '>' || ch == '<') {
         String fd = null;
-        if (ch == '>' && word != null && word.toString().matches("[0-9]")) {
+        if ((ch == '>' && word != null && word.toString().matches("[0-9]")) || ch == '<' && "0".contentEquals(word == null ? "" : word)) {
           fd = word.toString();
           word = null;
         }
         if (word != null) {
           String w = word.toString();
           if (discardNext) discardNext = false;
+          else if (inputNext) c.redirects.add(new Redirect(0, w, false, 0));
           else if (errorsNext) c.redirects.add(new Redirect(2, w, errorsAppend, 0));
           else if (redirectNext) {
             c.redirect = w;
@@ -450,10 +462,11 @@ final class AdbShell {
           quoted = false;
           redirectNext = false;
           errorsNext = false;
+          inputNext = false;
           word = null;
         }
-        // `< FILE`: standard input from a file; adb's own commands only ever give </dev/null.
-        if (ch == '<') discardNext = true;
+        // `< FILE`: the app's sh reads it; adb's own commands only ever give </dev/null, and there it is ignored.
+        if (ch == '<') inputNext = true;
         if (ch == '>') {
           boolean twice = i + 1 < line.length() && line.charAt(i + 1) == '>';
           if (twice) i++;

@@ -131,19 +131,28 @@ public final class AppExec {
     AppProcess p = new AppProcess(waits(argv));
 
     ProcessBuilder.Redirect from = b.redirectInput(), to = b.redirectOutput(), errors = b.redirectError();
-    InputStream in = feed != null ? feed : from.file() != null ? new FileInputStream(redirected(shell, from.file()))
+    InputStream in = feed != null ? feed : from.file() != null ? source(shell, from.file())
         : from == ProcessBuilder.Redirect.INHERIT ? InputStream.nullInputStream() : p.stdin.reader;
-    OutputStream out = target(shell, to, p.stdout.writer, System.out);
-    OutputStream err = b.redirectErrorStream() ? out : target(shell, errors, p.stderr.writer, System.err);
+    OutputStream out = null, err;
+    try {
+      out = target(shell, to, p.stdout.writer, System.out);
+      err = b.redirectErrorStream() ? out : target(shell, errors, p.stderr.writer, System.err);
+    } catch (IOException e) {
+      // Nothing runs, so nothing else closes what did open.
+      if (from.file() != null) in.close();
+      if (to.file() != null && out != null) out.close();
+      throw e;
+    }
+    OutputStream output = out;
     // A stream the command does not write to is at its end from the start, and input from elsewhere takes none.
     if (in != p.stdin.reader) p.stdin.discard();
-    if (out != p.stdout.writer) p.stdout.close();
+    if (output != p.stdout.writer) p.stdout.close();
     if (err != p.stderr.writer) p.stderr.close();
     p.run(() -> {
       try {
-        return shell.run(argv, in, out, err, p);
+        return shell.run(argv, in, output, err, p);
       } finally {
-        if (to.file() != null) out.close();
+        if (to.file() != null) output.close();
         if (!b.redirectErrorStream() && errors.file() != null) err.close();
         if (from.file() != null || feed != null) in.close();  // the writer before sees no reader
       }
@@ -154,7 +163,26 @@ public final class AppExec {
   private static OutputStream target(Shell shell, ProcessBuilder.Redirect r, OutputStream pipe, OutputStream inherited) throws IOException {
     if (r == ProcessBuilder.Redirect.INHERIT) return inherited;
     if (r.file() == null) return pipe;
-    return new FileOutputStream(redirected(shell, r.file()), r.type() == ProcessBuilder.Redirect.Type.APPEND);
+    File file = redirected(shell, r.file());
+    try {
+      return new FileOutputStream(file, r.type() == ProcessBuilder.Redirect.Type.APPEND);
+    } catch (java.io.FileNotFoundException e) {
+      throw cannotOpen(r.file(), e);
+    }
+  }
+
+  private static InputStream source(Shell shell, File f) throws IOException {
+    File file = redirected(shell, f);
+    try {
+      return new FileInputStream(file);
+    } catch (java.io.FileNotFoundException e) {
+      throw cannotOpen(f, e);
+    }
+  }
+
+  /** Java's message would name the host's path. */
+  private static IOException cannotOpen(File asked, IOException e) {
+    return new java.io.FileNotFoundException(asked + " (" + why(e) + ")");
   }
 
   private static File redirected(Shell shell, File f) throws IOException {
@@ -374,6 +402,14 @@ public final class AppExec {
     private int error(String s, int status) throws IOException {
       err.write((s + "\n").getBytes(StandardCharsets.UTF_8));
       return status;
+    }
+
+    InputStream input() {
+      return in;
+    }
+
+    void input(InputStream from) {
+      in = from;
     }
 
     OutputStream errors() {
