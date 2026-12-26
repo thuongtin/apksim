@@ -1,6 +1,6 @@
 # One device and data slot for an app's declared processes
 
-- PR: #106, #110 and #117 on thuongtin/apksim, extended to declared processes in the sync to 7f473e098
+- PR: #130 on thuongtin/apksim, extending #106, #110 and #117 to declared processes
 - Why: a second JVM must not reserve the next free slot, reset live data or start with a different phone.
 - Behavior to keep:
   - The default process owns both locks. Children read its locale, use its data and device folders and never wipe them.
