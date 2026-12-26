@@ -118,18 +118,20 @@ and the profiles the library makes (constrained baseline, baseline, main and hig
 high with x264). AAC profiles other than LC are refused. An H.264 profile the library lacks is not: the simplest it makes is
 used instead, with a line on stderr, and the output format says which, as AOSP's encoder does (C2SoftAvcEnc's ProfileLevelSetter). Bit rates outside what the
 converter takes for a rate are moved to the nearest it takes. Key frames come by
-KEY_I_FRAME_INTERVAL and `request-sync`, `video-bitrate` changes the rate while it runs (on the Mac it barely does, see the end of this
-paragraph), and the parameter sets leave the
+KEY_I_FRAME_INTERVAL and `request-sync`, `video-bitrate` changes the rate while it runs, and the parameter sets leave the
 key frames for `csd-0` and `csd-1` unless KEY_PREPEND_HEADER_TO_SYNC_FRAMES asks, or an encoder made again for a bit rate
 has others (OpenH264 is opened with CONSTANT_ID: by default every key frame's sets have new ids).
 The stream names its colours only when the format does. `getCodecInfo` gives a codec's own entry
 (it was the list's first, the H.264 decoder's, for every codec). Both are listed as software: libwebrtc and the like ask Surface input of a hardware encoder. The buffers
 are the garbage collector's after release, as an app may still hold views of them.
-Not done, the Mac's `video-bitrate`: the encoder for byte buffers is not `RealTime` (a real-time one may drop frames), and
-such a VideoToolbox session accepts a new `AverageBitRate` and goes on at the old rate. `DataRateLimits` set with it
-changed no byte of the output; `RealTime` switched on with the change converged too slowly; `RealTime` from the start
-passed `MediaCodecsTest#anH264EncoderKeepsToItsBitRate`, which fails here. That was one run of one test: what it does to
-dropped frames and the other encoder tests was not measured.
+On the Mac a non-real-time VideoToolbox session accepts a new `AverageBitRate` but keeps the old rate.
+`nativeSetBitrate` reports that this session needs replacing. `SimEncoder.Avc` opens the next one before closing
+the old one, keeps the timestamps and asks for a key frame. There is no queue to drain: each call waits for
+its picture. This costs a key frame per change, but does not put the encoder in real-time mode, which can drop
+pictures. A session using `ConstantBitRate` and the real-time screen stream still change in place.
+Measured with ffprobe on `MediaCodecsTest#anH264EncoderKeepsToItsBitRate` (320x240, 30 fps, 180 pictures;
+4 to 0.4 Mbit/s at 1 s, back up at 4 s), the six seconds gave 8.50, 1.37, 0.54, 0.38, 8.43 and 3.68 Mbit/s.
+Before: 8.50, 3.53, 4.56, 4.21, 4.01 and 3.96. The first second of a session can overshoot.
 An input Surface (`createInputSurface`, `createPersistentInputSurface` with `setInputSurface`, MediaRecorder's): `InputSurface`,
 a SurfaceTexture's Surface with no view, of the encoder's size. Every producer ends in `VideoSurfaces.publish` already (EGL by
 `EglWindow`'s readback at the swap, a Canvas, a decoder's `releaseOutputBuffer`, the simulated camera, native code's EGL and
@@ -251,7 +253,10 @@ Recording and synchronisation (issue 940):
   whichever it is nearer to, and one from before `start` is dropped with a line on stderr (MediaCodecSource's `skip-frames-before`). Pause time is taken out. With
   `--mic` the audio track is what the simulated microphone hears ("Microphone sound" below). Without it, it is AAC-LC
   silence (mono or stereo), generated at stop from the elapsed recording time, and the recording says so through
-  `KnownGaps`. No legacy Camera, file rollover or size
+  `KnownGaps`. As in MPEG4Writer with `kKeyEmptyTrackMalFormed`, `stop()` throws a RuntimeException when
+  any requested track lacks samples. The app removes the unfinished file. A flush of the encoder or the silent
+  track cannot supply the first sample when no recording time has passed. MediaMuxer still allows empty tracks.
+  No legacy Camera, file rollover or size
   and duration callbacks. `ShadowSimCamcorderProfile` gives both profile APIs the fake cameras' listed
   sizes up to 1080p, 30 fps, H.264 and AAC. No high-speed or time-lapse profiles.
 - Microphone sound (`RecorderSound`; before it, every recording was silent): `prepare` opens an AAC encoder
@@ -269,8 +274,10 @@ Recording and synchronisation (issue 940):
   REMOTE_SUBMIX or the FM tuner: RuntimeException), only when there is a microphone. `getMaxAmplitude` is the loudest
   sample since the last call, 0 on the first. A switched-off microphone (`mic off`) records silence.
   The track is silence too, with a line on stderr, when there is no AAC encoder: `--audio off`, though `AudioRecord` still
-  hears the microphone then, and possibly a sample rate above 48000 Hz (not tried). A recorder a test leaves running stops
-  listening when the next test's device is set up.
+  hears the microphone then. Like StagefrightRecorder's `clipAudioSampleRate`, the recorder limits the high AAC
+  rates (64000, 88200, 96000) to the encoder's maximum, 48000 Hz here. Capture resamples to the track's actual
+  rate; the AAC header, priming and timestamps use it too. MediaCodec itself still takes only the nine rates
+  of AOSP's C2SoftAacEnc. A recorder a test leaves running stops listening when the next test's device is set up.
   The default is 48000 Hz mono at 12200 bit/s (AOSP's default rate is 8000 Hz; kept as it was here).
   `MediaRecorderSoundTest`. Not done: the Linux image's encoder delay is written but was not run.
 - `ShadowSimMediaSync` leaves the audio queue, writes and callbacks to the framework. Its clock follows

@@ -23,6 +23,25 @@ import org.junit.runner.RunWith
 class MediaCaptureTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+  @Test fun noElapsedTimeDoesNotMakeASilentPacket() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")
+    val file = File(context.cacheDir, "empty.m4a")
+    val recorder = MediaRecorder()
+    try {
+      recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+      recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+      recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+      recorder.setOutputFile(file)
+      recorder.prepare()
+      recorder.start()
+      val error = assertThrows(RuntimeException::class.java) { recorder.stop() }
+      assertTrue(error.toString(), error.message.orEmpty().contains("stop failed"))
+    } finally {
+      recorder.release()
+      file.delete()
+    }
+  }
+
   @Test fun microphoneWritesTimedAacToAnMp4() {
     val file = File(context.cacheDir, "sound.m4a")
     val recorder = MediaRecorder()

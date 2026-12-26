@@ -101,9 +101,10 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
       if (sound) {
         int rate = getAudioSamplingRate() <= 0 ? 48000 : getAudioSamplingRate();
         int channels = getAudioChannels() <= 0 ? 1 : getAudioChannels();
-        int index = java.util.List.of(96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000).indexOf(rate);
-        if (index < 0 || channels > 2) throw new IllegalArgumentException("AAC sample rate or channel count");
-        int config = 2 << 11 | index << 7 | channels << 3;
+        // StagefrightRecorder clips to the encoder's range. Do it before both Capture and the track get their clock.
+        if (rate == 64000 || rate == 88200 || rate == 96000) rate = SimEncoder.Aac.RATES.getFirst();
+        if (!SimEncoder.Aac.RATES.contains(rate) || channels > 2) throw new IllegalArgumentException("AAC sample rate or channel count");
+        int config = SimEncoder.Aac.lcConfig(rate, channels);
         audio = new Mp4Writer.Track("audio/mp4a-latm", 0, 0, rate, channels,
             new byte[][]{{(byte) (config >> 8), (byte) config}});
         writer.tracks.add(audio);
@@ -283,13 +284,17 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     if (getState() != STATE_RECORDING) throw new IllegalStateException("not recording");
     try {
       if (failure != null) throw failure;
-      long us = Math.max(1, timeUs());
+      long us = timeUs();
+      // MPEG4Writer rejects each empty track for MediaRecorder, not MediaMuxer. Neither encoder priming nor
+      // a generated packet of silence counts as input when not even one sample has elapsed.
+      if (audio != null && us * audio.rate < 1_000_000L) throw new IOException("no audio samples");
       if (pictures != null) {
         if (pictures.count == 0) throw new IOException("no video frames");
         pictures.endUs = Math.max(us, pictures.pts[pictures.count - 1] + 1);
       }
       if (heard != null) {
         heard.finish(us);
+        if (audio.count == 0) throw new IOException("no AAC packets");
       } else if (audio != null) {
         // One AAC-LC raw_data_block of silence, 1024 samples, one single or channel-pair element.
         byte[] silence = audio.channels == 1 ? new byte[]{1, 24, 32, 7} : new byte[]{33, 16, 4, 96, -116, 28};
@@ -299,7 +304,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
       }
       writer.stop();
     } catch (IOException e) {
-      throw new RuntimeException("MediaRecorder.stop failed", e);
+      throw new RuntimeException("stop failed.", e);
     } finally {
       clear();
       super.stop();

@@ -618,14 +618,15 @@ class MediaCodecsTest {
 
   @Test
   fun anH264EncoderKeepsToItsBitRate() {
-    fun size(bitrate: Int, change: Int = 0): List<Int> {
+    fun size(bitrate: Int, change: Int = 0, frames: Int = 60): List<Int> {
       val random = Random(7)
       val codec = encoder(avc(bitrate))
       try {
         codec.start()
-        return run(codec, time(60)) { c, i, n ->
-          if (n == 60) return@run null
+        val output = run(codec, time(frames)) { c, i, n ->
+          if (n == frames) return@run null
           if (n == 30 && change > 0) c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, change) })
+          if (n == 120) c.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrate) })
           val image = c.getInputImage(i)!!
           image.planes.forEachIndexed { p, plane ->
             for (y in 0 until if (p == 0) h else h / 2) for (x in 0 until if (p == 0) w else w / 2) {
@@ -633,7 +634,12 @@ class MediaCodecsTest {
             }
           }
           w * h * 3 / 2 to time(n)
-        }.packets.map { it.bytes.size }
+        }
+        assertEquals((0 until frames).map { time(it) }, output.packets.map { it.timeUs })
+        if (frames > 60) InstrumentationRegistry.getArguments().getString("keepAvc")?.let {
+          mp4(output).copyTo(File(it), overwrite = true)
+        }
+        return output.packets.map { it.bytes.size }
       } finally {
         codec.release()
       }
@@ -642,8 +648,10 @@ class MediaCodecsTest {
     val high = size(4_000_000).sum() * 4
     assertTrue("$low and $high bits a second for 400,000 and 4,000,000", high > low * 5 / 2)
     assertTrue("$high bits a second for 4,000,000", high < 6_500_000)
-    val changed = size(4_000_000, 400_000)
-    assertTrue("a lower rate from the middle on: $changed", changed.takeLast(15).sum() * 2 < changed.subList(12, 27).sum())
+    val changed = size(4_000_000, 400_000, 180)
+    assertTrue("a lower rate from the middle on: $changed", changed.subList(45, 60).sum() * 2 < changed.subList(12, 27).sum())
+    val seconds = changed.chunked(30).map { it.sum() * 8 }
+    assertTrue("down then up: $seconds", seconds[3] * 2 < seconds[0] && seconds[3] * 2 < seconds[5])
   }
 
   // ------------------------------------------------------------------------------------------------ an input Surface

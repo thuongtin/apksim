@@ -625,7 +625,7 @@ abstract class SimEncoder implements InputSurface.Taker {
       constant = integer(format, MediaFormat.KEY_BITRATE_MODE, 1) == MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
       prependHeaders = integer(format, MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 0) == 1;
       colours(format);
-      encoder = openEncoder();
+      encoder = openEncoder(bitrate);
       if (encoder == null) throw new IllegalArgumentException(name + " cannot be opened for " + format);
       keyWanted = suspended = false;
       told = null;
@@ -713,7 +713,7 @@ abstract class SimEncoder implements InputSurface.Taker {
           : t == MediaFormat.COLOR_TRANSFER_ST2084 ? 16 : t == MediaFormat.COLOR_TRANSFER_HLG ? 18 : 0;
     }
 
-    private H264Encoder openEncoder() {
+    private H264Encoder openEncoder(int bitrate) {
       return H264Encoder.openYuv(width, height, bitrate, fps, profile, constant, fullRange, primaries, transfer, matrix);
     }
 
@@ -794,11 +794,15 @@ abstract class SimEncoder implements InputSurface.Taker {
       } else if (key.equals(MediaCodec.PARAMETER_KEY_SUSPEND)) {
         suspended = n.intValue() != 0;
       } else if (key.equals(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE) && n.intValue() > 0 && n.intValue() != bitrate) {
-        bitrate = n.intValue();
-        if (encoder.setBitrate(Math.max(1, bitrate / 1000))) return;
-        // Out of what an open encoder can be changed to: a new one, which starts at a key frame.
-        H264Encoder next = openEncoder();
+        int requested = n.intValue();
+        if (encoder.setBitrate(Math.max(1, requested / 1000))) {
+          bitrate = requested;
+          return;
+        }
+        // Keep the old session and its rate until the replacement is ready: a failed change can be retried.
+        H264Encoder next = openEncoder(requested);
         if (next == null) return;
+        bitrate = requested;
         encoder.close();
         encoder = next;
         keyWanted = true;
