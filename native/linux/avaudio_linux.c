@@ -332,6 +332,11 @@ JNIEXPORT jint JNICALL SA(nativeEncode)(JNIEnv *env, jclass c, jlong h, jobject 
   return aue_encode(e, src ? src + offset : NULL, frames, end, dst, capacity);
 }
 
+JNIEXPORT jint JNICALL SA(nativeEncoderDelay)(JNIEnv *env, jclass c, jlong h) {
+  AuEnc *e = (AuEnc *)(intptr_t)h;
+  return e && e->ctx ? e->ctx->initial_padding : 0;
+}
+
 JNIEXPORT void JNICALL SA(nativeEncoderReset)(JNIEnv *env, jclass c, jlong h) { aue_reset((AuEnc *)(intptr_t)h); }
 
 JNIEXPORT void JNICALL SA(nativeEncoderRelease)(JNIEnv *env, jclass c, jlong h) { aue_release((AuEnc *)(intptr_t)h); }

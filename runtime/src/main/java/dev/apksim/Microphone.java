@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * test can compute, or a WAV file. Off (the default) changes nothing. The `mic` command switches the input while the
  * app runs. The host's microphone is never opened.
  */
-final class Microphone {
+public final class Microphone {
   private Microphone() {}
 
   static final String FEATURE = "android.hardware.microphone";
@@ -34,14 +34,28 @@ final class Microphone {
   }
 
   /** The launch's choice: whether the device has a microphone at all. */
-  static boolean present() {
+  public static boolean present() {
     String v = System.getProperty("apksim.mic");
     return v != null && !v.isEmpty() && !v.equals("off");
+  }
+
+  /** Whether the app may record: what AudioRecord and MediaRecorder ask before they open the microphone. */
+  public static boolean permitted() {
+    return PermissionGuards.granted(android.Manifest.permission.RECORD_AUDIO);
+  }
+
+  private static volatile int installs;
+
+  /** How many times the device's microphone was set up: once, or once before each test of a run. */
+  public static int installs() {
+    return installs;
   }
 
   /** Puts the launch's input in front of the microphone, also before each test of a run. */
   static void install() {
     if (!present()) return;
+    installs++;
+    BEFORE_SWITCH.clear();  // a recorder an earlier test left behind
     String v = System.getProperty("apksim.mic");
     String error = null;
     if (v.equals("synthetic")) set(Now.SYNTHETIC, "synthetic");
@@ -72,7 +86,19 @@ final class Microphone {
     return "mic: " + Now.name;
   }
 
+  private static final java.util.Set<Runnable> BEFORE_SWITCH = new java.util.concurrent.CopyOnWriteArraySet<>();
+
+  /** [run] is called before the input changes, for a recorder to take what it has not yet of the old one. */
+  public static void beforeSwitch(Runnable run) {
+    BEFORE_SWITCH.add(run);
+  }
+
+  public static void forget(Runnable run) {
+    BEFORE_SWITCH.remove(run);
+  }
+
   private static void set(Input in, String as) {
+    BEFORE_SWITCH.forEach(Runnable::run);
     Now.input = in;
     Now.name = as;
   }
@@ -152,7 +178,7 @@ final class Microphone {
    * time, and none is lost: an app that reads late gets everything, where a device's buffer would have run over. Each
    * startRecording() hears the input from its beginning, and so does a recording during which the input is switched.
    */
-  static final class Capture {
+  public static final class Capture {
     private final int rate;
     private final int channels;
     private final boolean floats;
@@ -164,7 +190,7 @@ final class Microphone {
     private Input heard;
     private long heardFrom;  // the frame at which [heard] began
 
-    Capture(int rate, int channels, int encoding) {
+    public Capture(int rate, int channels, int encoding) {
       this.rate = rate;
       this.channels = channels;
       floats = encoding == AudioFormat.ENCODING_PCM_FLOAT;
@@ -189,13 +215,15 @@ final class Microphone {
 
     /** Fills [out] from its first byte with whole frames: how many bytes it got. */
     synchronized int read(ByteBuffer out, int bytes, boolean blocking) {
-      int frameBytes = channels * (floats ? 4 : 2);
-      int n = await(bytes / frameBytes, blocking);
-      Input now = Now.input;
-      if (now != heard) {
-        heard = now;
-        heardFrom = frames;
-      }
+      return take(out, await(bytes / (channels * (floats ? 4 : 2)), blocking));
+    }
+
+    /**
+     * {@link #read} of the next [n] frames whenever they were heard: for MediaRecorder, whose sound keeps its own
+     * clock with the pictures (in a test run the app's clock runs ahead of real time).
+     */
+    public synchronized int take(ByteBuffer out, int n) {
+      Input now = latest();
       for (int i = 0, at = 0; i < n; i++, frames++) {
         short s = now.at(frames - heardFrom, rate);
         for (int c = 0; c < channels; c++, at += floats ? 4 : 2) {
@@ -203,7 +231,23 @@ final class Microphone {
           else out.putShort(at, s);
         }
       }
-      return n * frameBytes;
+      return n * channels * (floats ? 4 : 2);
+    }
+
+    /** Lets [n] frames go by unheard: a paused MediaRecorder's microphone goes on hearing. */
+    public synchronized void pass(long n) {
+      latest();  // an input switched to before these frames began before them
+      frames += n;
+    }
+
+    /** The input now in front of the microphone, heard from its beginning when it is new here. */
+    private Input latest() {
+      Input now = Now.input;
+      if (now != heard) {
+        heard = now;
+        heardFrom = frames;
+      }
+      return now;
     }
 
     private long ready() {

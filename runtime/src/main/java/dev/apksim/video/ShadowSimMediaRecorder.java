@@ -5,6 +5,7 @@ import android.media.MediaRecorder;
 import android.os.SystemClock;
 import android.view.Surface;
 import dev.apksim.Descriptors;
+import dev.apksim.Microphone;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -13,7 +14,10 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowMediaRecorder;
 
-/** MP4 recording on the simulated device. The microphone supplies silence, never host microphone data. */
+/**
+ * MP4 recording on the simulated device. The sound is the simulated microphone's ({@link dev.apksim.Microphone}, --mic),
+ * with Android's permission and source rules; without one it is silence, and never host microphone data.
+ */
 @Implements(MediaRecorder.class)
 public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   private boolean sound, video, paused;
@@ -21,9 +25,11 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   private Boolean privacy;
   private FileDescriptor fd;
   private String path;
-  private long started, elapsed;
+  private long started, elapsed, pausedAt;
   private Mp4Writer writer;
   private Mp4Writer.Track pictures, audio;
+  private RecorderSound heard;  // null: the audio track is silence, written at stop()
+  private Runnable catchUp;  // while recording: takes the sound so far before the microphone's input changes
   private H264Encoder encoder;
   private InputSurface surface, persistent;
   /** The app's monotonic clock at start(), and at the last resume(): see {@link #timeUs(long)}. */
@@ -37,14 +43,30 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   @Implementation protected void setOutputFile(File file) { setOutputFile(file.getPath()); }
   @Implementation protected void setOutputFile(String name) { super.setOutputFile(name); path = name; fd = null; }
   @Implementation protected void setOutputFile(FileDescriptor f) { super.setOutputFile(f); fd = f; path = null; }
-  @Implementation protected void setAudioSource(int source) { super.setAudioSource(source); sound = true; }
+  @Implementation
+  protected void setAudioSource(int source) {
+    // Android's checks: the JNI's range (AUDIO_SOURCE_CNT and the FM tuner), then what the media server refuses an app.
+    final int fmTuner = 1998;
+    if (source < 0 || source > MediaRecorder.AudioSource.VOICE_PERFORMANCE && source != fmTuner)
+      throw new IllegalArgumentException("Invalid audio source");
+    if (Microphone.present()
+        && (source == fmTuner || source == MediaRecorder.AudioSource.REMOTE_SUBMIX || !Microphone.permitted()))
+      throw new RuntimeException("setAudioSource failed.");
+    super.setAudioSource(source);
+    sound = true;
+  }
   @Implementation protected void setVideoSource(int source) { super.setVideoSource(source); video = true; }
   @Implementation protected void setPrivacySensitive(boolean value) { privacy = value; }
   @Implementation protected boolean isPrivacySensitive() {
     return privacy != null ? privacy : getAudioSource() == MediaRecorder.AudioSource.CAMCORDER
         || getAudioSource() == MediaRecorder.AudioSource.VOICE_COMMUNICATION;
   }
-  @Implementation protected int getMaxAmplitude() { return 0; }
+  @Implementation
+  protected synchronized int getMaxAmplitude() {
+    if (heard == null || getState() != STATE_RECORDING) return 0;
+    hear();
+    return heard.maxAmplitude();
+  }
 
   @Implementation
   protected void setOrientationHint(int degrees) {
@@ -85,6 +107,13 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
         audio = new Mp4Writer.Track("audio/mp4a-latm", 0, 0, rate, channels,
             new byte[][]{{(byte) (config >> 8), (byte) config}});
         writer.tracks.add(audio);
+        if (Microphone.present()) {
+          // 12200 is StagefrightRecorder's bit rate when the app sets none; the encoder takes its nearest.
+          int bitrate = getAudioEncodingBitRate() <= 0 ? 12200 : getAudioEncodingBitRate();
+          heard = RecorderSound.open(writer, audio, bitrate);
+          if (heard == null) System.err.println("[apksim] MediaRecorder: no AAC encoder for " + rate
+              + " Hz (--audio off, or none for this rate or build), so the sound is silence");
+        }
       }
       writer.start();
       super.prepare();
@@ -118,6 +147,56 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     started = SystemClock.elapsedRealtimeNanos();
     startedNanos = System.nanoTime();
     super.start();
+    if (heard != null) {
+      RecorderSound mine = heard;
+      catchUp = () -> {
+        synchronized (this) {
+          if (heard != mine) return;
+          if (paused) passPaused();  // the old input's part of the pause, so that the new one begins here
+          else hear();
+        }
+      };
+      Microphone.beforeSwitch(catchUp);
+      int installed = Microphone.installs();
+      Thread listener = new Thread(() -> listen(mine, installed), "apksim-recorder-audio");
+      listener.setDaemon(true);
+      listener.start();
+    }
+  }
+
+  /**
+   * Takes the sound as time passes, until clear(), or until
+   * the next test's device is set up: a test may leave its recorder behind.
+   */
+  private void listen(RecorderSound mine, int installed) {
+    while (true) {
+      try {
+        Thread.sleep(20);
+      } catch (InterruptedException e) {
+        return;
+      }
+      synchronized (this) {
+        if (heard != mine || Microphone.installs() != installed) return;
+        if (!paused) hear();
+      }
+    }
+  }
+
+  /** Under this object's lock. A failure to write is reported by stop(), as a picture's is. */
+  private void hear() {
+    if (paused || failure != null) return;
+    try {
+      heard.hear(timeUs());
+    } catch (IOException e) {
+      failure = e;
+    }
+  }
+
+  /** Under this object's lock, while paused: the microphone's sound up to now is left out. */
+  private void passPaused() {
+    long now = SystemClock.elapsedRealtimeNanos();
+    heard.skip((now - pausedAt) / 1000);
+    pausedAt = now;
   }
 
   private long timeUs() {
@@ -126,13 +205,18 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
 
   @Implementation protected synchronized void pause() {
     if (getState() != STATE_RECORDING) throw new IllegalStateException("not recording");
-    if (!paused) elapsed += SystemClock.elapsedRealtimeNanos() - started;
+    if (heard != null) hear();  // up to here; resume() drops the rest
+    if (!paused) {
+      pausedAt = SystemClock.elapsedRealtimeNanos();
+      elapsed += pausedAt - started;
+    }
     paused = true;
   }
 
   @Implementation protected synchronized void resume() {
     if (getState() != STATE_RECORDING) throw new IllegalStateException("not recording");
     if (paused) {
+      if (heard != null) passPaused();
       started = SystemClock.elapsedRealtimeNanos();
       startedNanos = System.nanoTime();
     }
@@ -204,7 +288,9 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
         if (pictures.count == 0) throw new IOException("no video frames");
         pictures.endUs = Math.max(us, pictures.pts[pictures.count - 1] + 1);
       }
-      if (audio != null) {
+      if (heard != null) {
+        heard.finish(us);
+      } else if (audio != null) {
         // One AAC-LC raw_data_block of silence, 1024 samples, one single or channel-pair element.
         byte[] silence = audio.channels == 1 ? new byte[]{1, 24, 32, 7} : new byte[]{33, 16, 4, 96, -116, 28};
         for (long i = 0; i * 1024000000L / audio.rate < us; i++)
@@ -254,6 +340,10 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     if (surface != null && surface == persistent) surface.leave(taker);
     else if (surface != null) surface.close();
     if (encoder != null) encoder.close();
+    if (catchUp != null) Microphone.forget(catchUp);
+    catchUp = null;
+    if (heard != null) heard.close();
+    heard = null;
     if (writer != null) try { writer.close(); } catch (IOException ignored) {}
     surface = persistent = null;
     encoder = null;
