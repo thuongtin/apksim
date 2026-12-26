@@ -142,7 +142,7 @@ public final class AppExec {
       } finally {
         if (to.file() != null) out.close();
         if (!b.redirectErrorStream() && errors.file() != null) err.close();
-        if (from.file() != null) in.close();
+        if (from.file() != null || feed != null) in.close();  // the writer before sees no reader
       }
     });
     return p;
@@ -371,6 +371,14 @@ public final class AppExec {
     private int error(String s, int status) throws IOException {
       err.write((s + "\n").getBytes(StandardCharsets.UTF_8));
       return status;
+    }
+
+    OutputStream errors() {
+      return err;
+    }
+
+    void errors(OutputStream to) {
+      err = to;
     }
 
     /** A message of the shell itself (AdbShell), on the error stream. */
@@ -647,7 +655,9 @@ public final class AppExec {
         } catch (Crashes.AppCrash crash) {
           throw crash;
         } catch (Exception e) {
-          if (!killed) {
+          if (stdout.broken()) {
+            s = 141;  // SIGPIPE: nobody reads any more
+          } else if (!killed) {
             byte[] message = ("/system/bin/sh: " + e + "\n").getBytes(StandardCharsets.UTF_8);
             try {
               stderr.writer.write(message);
@@ -733,9 +743,14 @@ public final class AppExec {
     private int held;
     private boolean closed;  // no more will be written
     private boolean dropped;  // what is written goes nowhere
+    private boolean broken;  // the reader closed it
 
     Pipe(int size) {
       this.size = size;
+    }
+
+    synchronized boolean broken() {
+      return broken;
     }
 
     synchronized void close() {
@@ -835,6 +850,7 @@ public final class AppExec {
       @Override
       public void close() {
         synchronized (Pipe.this) {
+          broken = !closed;
           closed = true;
           chunks.clear();
           held = head = 0;

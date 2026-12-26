@@ -26,6 +26,11 @@ public class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    // Read on the main thread while the script runs: nothing in it may wait for this thread.
+    long from = android.os.SystemClock.elapsedRealtime();
+    run("mainThread", () -> Runtime.getRuntime().exec(
+        new String[] {"sh", "-c", "sleep 0; settings get secure android_id >/dev/null && pm list features"}));
+    say("mainThreadTime", "0", String.valueOf(android.os.SystemClock.elapsedRealtime() - from < 10_000), "");
     new Thread(this::commands, "shell-fixture").start();
   }
 
@@ -84,6 +89,21 @@ public class MainActivity extends Activity {
       p.destroy();
       System.out.println("SHELL errMergedState|0|" + end + " " + alive + "|");
       return p;
+    });
+    run("errorsToOutput", () -> r.exec(new String[] {"sh", "-c", "ls /nope 2>&1"}));
+    run("errorsDropped", () -> r.exec(new String[] {"sh", "-c", "ls /nope 2>/dev/null"}));
+    run("errorsToFile", () -> r.exec(
+        new String[] {"sh", "-c", "ls /nope >both.txt 2>&1; cat both.txt; echo to >&2"}, null, files));
+    run("brokenPipe", () -> {
+      java.util.List<Process> both = ProcessBuilder.startPipeline(java.util.List.of(
+          new ProcessBuilder("logcat"), new ProcessBuilder("true")));
+      Log.i("ShellFixture", "for the broken pipe");
+      try {
+        if (!both.get(0).waitFor(5, TimeUnit.SECONDS)) throw new IOException("the writer still runs");
+      } catch (InterruptedException e) {
+        throw new IOException(e);
+      }
+      return both.get(0);
     });
     stdin(r, "stdin", "echo first\nwhoami\nexit 0\n");
     stdin(r, "stdinStatus", "false\n\n");

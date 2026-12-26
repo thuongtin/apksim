@@ -179,11 +179,37 @@ final class AdbShell {
           out = java.nio.channels.Channels.newOutputStream(file);
         }
       }
+      // The app's shell has two streams: where this command's errors go.
+      OutputStream errors = app == null ? null : app.errors(), errorsFile = null;
+      boolean borrowed = false;
+      if (app != null) {
+        if (c.outputToErrors && c.redirect == null) {
+          out = errors;
+          borrowed = true;
+        }
+        if (c.errorsToOutput) {
+          app.errors(c.errorsFirst ? saved : out);
+        } else if (c.errors != null) {
+          Path p = c.errors.equals("/dev/null") ? null : app.file(c.errors);
+          if (p == null && !c.errors.equals("/dev/null")) {
+            app.complain("/system/bin/sh: " + c.errors + ": Permission denied");
+            if (out != saved && !borrowed) out.close();
+            out = saved;
+            status = last = 1;
+            continue;
+          }
+          errorsFile = p == null ? OutputStream.nullOutputStream() : Files.newOutputStream(p, StandardOpenOption.CREATE,
+              StandardOpenOption.WRITE, c.errorsAppend ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING);
+          app.errors(errorsFile);
+        }
+      }
       try {
         status = exec(c.args);
       } finally {
+        if (app != null) app.errors(errors);
+        if (errorsFile != null) errorsFile.close();
         if (out != saved) {
-          out.close();
+          if (!borrowed) out.close();
           out = saved;
         }
       }
@@ -366,6 +392,11 @@ final class AdbShell {
     String after = ";";  // the operator before this command
     String redirect;
     boolean append;
+    String errors;  // 2>'s file
+    boolean errorsAppend;
+    boolean errorsToOutput;  // 2>&1
+    boolean errorsFirst;  // ... said before the > that moves the output
+    boolean outputToErrors;  // >&2
     boolean piped;  // an unquoted | is among the words
   }
 
@@ -376,7 +407,8 @@ final class AdbShell {
     StringBuilder word = null;
     boolean quoted = false;  // some of the word was: a quoted | is an argument
     boolean redirectNext = false;
-    boolean discardNext = false;  // the target of 2>
+    boolean discardNext = false;  // the target of <
+    boolean errorsNext = false;  // the target of 2>
     for (int i = 0; i <= line.length(); i++) {
       char ch = i < line.length() ? line.charAt(i) : '\n';
       // An unquoted lone `&` (`am instrument -w ... &`) ends a command as `;` does: it runs here, and its output
@@ -392,11 +424,13 @@ final class AdbShell {
         if (word != null) {
           String w = word.toString();
           if (discardNext) discardNext = false;
+          else if (errorsNext) c.errors = w;
           else if (redirectNext) c.redirect = w;
           else c.args.add(w);
           if (!quoted && w.equals("|")) c.piped = true;
           quoted = false;
           redirectNext = false;
+          errorsNext = false;
           word = null;
         }
         // `< FILE`: standard input from a file; adb's own commands only ever give </dev/null.
@@ -404,11 +438,22 @@ final class AdbShell {
         if (ch == '>') {
           boolean twice = i + 1 < line.length() && line.charAt(i + 1) == '>';
           if (twice) i++;
-          if (fd != null && !fd.equals("1")) {
-            // 2>/dev/null and 2>&1: there is only one output stream here.
-            if (i + 1 < line.length() && line.charAt(i + 1) == '&') i += 2;
-            else discardNext = true;
-          } else {
+          // >&N and 2>&N. adb's shell has one output stream, so there these change nothing.
+          char to = i + 2 < line.length() && line.charAt(i + 1) == '&' ? line.charAt(i + 2) : 0;
+          if (to == '1' || to == '2') i += 2;
+          if (fd != null && fd.equals("2")) {
+            if (to == '1') {
+              c.errorsToOutput = true;
+              c.errorsFirst = c.redirect == null;
+            } else if (to == 0) {
+              errorsNext = true;
+              c.errorsAppend = twice;
+            }
+          } else if (fd != null && !fd.equals("1")) {
+            if (to == 0) discardNext = true;
+          } else if (to == '2') {
+            c.outputToErrors = true;
+          } else if (to == 0) {
             c.append = twice;
             redirectNext = true;
           }
@@ -1373,7 +1418,7 @@ final class AdbShell {
         }
         if (what.equals("features")) {
           // What hasSystemFeature answers true for (SystemFeatures: the device's defaults and --feature), as pm prints it.
-          for (String f : onMain(SystemFeatures::present)) print("feature:" + f + "\n");
+          for (String f : app != null ? SystemFeatures.present() : onMain(SystemFeatures::present)) print("feature:" + f + "\n");
           return 0;
         }
         if (what.equals("libraries") || what.equals("permissions") || what.equals("instrumentation")) return 0;
@@ -1640,7 +1685,8 @@ final class AdbShell {
     }
     switch (op) {
       case "get" -> {
-        String v = onMain(() -> get(ns, key));
+        // The app may be reading the answer on its main thread: its own shell reads from here.
+        String v = app != null ? get(ns, key) : onMain(() -> get(ns, key));
         print((v == null ? "null" : v) + "\n");
         return 0;
       }

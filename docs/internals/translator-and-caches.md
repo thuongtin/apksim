@@ -770,6 +770,9 @@ still start real processes.
 - A command that ends runs on the thread that started it, before `start` returns. `logcat`, `sleep`, `cat` and `sh`
   reading their input run on an `apksim-app-exec` thread until they end or are destroyed (exit 143, or 137 forcibly).
   The log is kept from an app's first `logcat` on, as with adb's.
+- The app's `sh` keeps two streams: `2>&1`, `>&2` and `2>` a file or `/dev/null` move them. A `startPipeline` process
+  that ends closes its input, and the one before it then exits 141, as of SIGPIPE, at its next write. `settings get` and
+  `pm list features` answer on the reading thread, so a main thread blocked on the output gets it.
 - Not done: pipes, variables, globs and most programs. The environment an app sets is ignored.
 - Not covered: `Method.invoke` of these methods, `MethodHandles.Lookup` finding them, and native code (`fork`, `exec*`,
   `posix_spawn*`, `popen`, `system` bind to the host's, under the same `sandbox-exec` as the app). Java code also reads
