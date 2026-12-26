@@ -70,7 +70,7 @@ def run(name, slot="shared", *, warm=False, grant=True, switch=False, reader=Fal
             until(lambda: "alarm" in read() or p.poll() is not None)
             first = read()
             if reader:
-                shared_slot(folder, first, int(shell("pidof " + pkg).strip()))
+                shared_slot(folder, first, int(shell("pidof " + pkg).strip()), shell)
             if warm:
                 check("standby handoff", int(shell("pidof " + pkg).strip()) == standby, standby)
             if switch:
@@ -110,22 +110,25 @@ def until(condition):
         time.sleep(.05)
 
 
-def shared_slot(folder, first, pid):
+def shared_slot(folder, first, pid, shell):
     device = folder.with_name(folder.name + ".device")
     record = device / "android-id.properties"
     seed = folder / "files/seed"
     check("seed after identity", seed.read_text() == "initial" and
           {"source=signer-v2", "id=" + first["id"]} <= set(record.read_text().splitlines()), first["id"])
-    # A stale settings snapshot must not override the identity in a second process.
-    settings = device / "settings.properties"
-    settings.write_text("secure/android_id=123456789abcdef0\n")
+    # An ID the settings saved after the launch wins over the record, in a second process too.
+    changed = "feedfacefeedface"
+    # (echo: tabshell answers a command without output with no payload to decode)
+    shell("settings put secure android_id " + changed + "; echo put")
+    until(lambda: "secure/android_id=" + changed in (device / "settings.properties").read_text())
     seed.write_text("in use")
     before = {f: f.read_bytes() for f in (seed, device / "boot.properties", record)}
     (folder / "files/start-reader").touch()
     reply = folder / "files/reader"
     until(lambda: reply.exists())
     child, identity = reply.read_text().split(":")
-    check("reader PID and ID", int(child) != pid and identity == first["id"], (pid, child, identity))
+    main = shell("settings get secure android_id").strip()
+    check("reader PID and ID", int(child) != pid and identity == main == changed, (pid, child, main, identity))
     for f, original in before.items():
         check("reader preserves " + f.name, f.read_bytes() == original, len(original))
 
@@ -160,10 +163,28 @@ def launch_records():
         log = launch(label, "--data-slot", "broken")
         check(label + " recovery", "invalid android-id.properties" in log and
               identity.encode() in record.read_bytes().splitlines(), identity)
+    damaged = (("empty", b""), ("no id", b"source=signer-v2\n"), ("blank id", b"source=saved\nid=\n"),
+               ("short id", b"source=signer-v2\nid=1234\n"), ("not hex", b"source=slot-v1\nid=zzzzzzzzzzzzzzzz\n"))
+    for label, damage in damaged:
+        record.write_bytes(damage)
+        log = launch(label, "--data-slot", "broken")
+        check(label + " recovery", "invalid android-id.properties" in log and
+              identity.encode() in record.read_bytes().splitlines(), identity)
+    # A seed need not look like a device's ID: its record is not damaged.
+    launch("odd seed", "--data-slot", "odd", "--setting", "secure:android_id=my-test-id")
+    log = launch("odd seed reopen", "--data-slot", "odd")
+    check("odd seed kept", "invalid android-id.properties" not in log and
+          b"id=my-test-id" in (package / "odd.device/android-id.properties").read_bytes().splitlines(), "my-test-id")
+    legacy = hashlib.sha256(b"apksim-android-id:broken").hexdigest()[:16]
+    for label, damage in damaged:
+        (record.parent / "settings.properties").unlink(missing_ok=True)
+        record.write_bytes(damage)
+        log = launch(label + ", no settings", "--data-slot", "broken")
+        check(label + " fallback", "legacy slot ID" in log and
+              ("id=" + legacy).encode() in record.read_bytes().splitlines(), legacy)
     (record.parent / "settings.properties").unlink(missing_ok=True)
     record.write_bytes(b"\xff")
     log = launch("no settings", "--data-slot", "broken")
-    legacy = hashlib.sha256(b"apksim-android-id:broken").hexdigest()[:16]
     check("legacy fallback", "legacy slot ID" in log and
           ("id=" + legacy).encode() in record.read_bytes().splitlines(), legacy)
 

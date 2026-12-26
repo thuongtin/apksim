@@ -140,17 +140,17 @@ final class SlotDevice {
     Map<String, String> record;
     try {
       record = read(file);
+      if (Files.exists(file) && !usable(record)) record = invalidRecord();
     } catch (CharacterCodingException | IllegalArgumentException bad) {
-      System.err.println("[apksim] invalid android-id.properties; using saved settings if available."
-          + " Without a saved ID, existing app data falls back to the legacy slot ID.");
-      record = Map.of();
+      record = invalidRecord();
     }
+    // Every process asks in the same order: the ID the slot's settings saved, then the record.
+    String id = secure().getOrDefault("android_id", Optional.empty()).orElse(null);
     if (AppProcesses.other()) {
-      // A secondary process shares the install, not the right to republish a settings snapshot.
-      if (record.containsKey("id")) apply("secure/android_id", record.get("id"));
+      // A secondary process shares the install, not the right to publish its record.
+      if (id == null && record.containsKey("id")) apply("secure/android_id", record.get("id"));
       return;
     }
-    String id = secure().getOrDefault("android_id", Optional.empty()).orElse(null);
     String source = "saved";
     if (id == null) {
       id = record.get("id");
@@ -193,6 +193,21 @@ final class SlotDevice {
     try (parent) {
       parent.force(true);
     }
+  }
+
+  /**
+   * A derived ID is 16 hex digits, as a device's. One the settings saved may be anything a --setting or `settings put`
+   * gave, so the record that copies it only has to have it.
+   */
+  private static boolean usable(Map<String, String> record) {
+    String id = record.getOrDefault("id", "");
+    return id.matches("[0-9a-fA-F]{16}") || "saved".equals(record.get("source")) && !id.isEmpty();
+  }
+
+  private static Map<String, String> invalidRecord() {
+    System.err.println("[apksim] invalid android-id.properties; using saved settings if available."
+        + " Without a saved ID, existing app data falls back to the legacy slot ID.");
+    return Map.of();
   }
 
   /** What of {@link #take} needs the app's Application: from just before its onCreate and its providers'. */

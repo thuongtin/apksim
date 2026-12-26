@@ -434,8 +434,11 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
 seeding app files, publishing install times or starting app code, it commits the ID and its source together
 in `<slot>.device/android-id.properties` (force the file, atomic rename, force both directories). Beam
 can deny opening the parent of the device directory; only that permission failure is optional, not forcing
-the device directory or the file. Invalid UTF-8 and malformed property escapes are logged and treated as
-a missing identity record. Without a saved setting either, a populated slot then falls back to the legacy
+the device directory or the file. Invalid UTF-8, malformed property escapes and a record with no usable ID
+are logged and treated as a missing identity record. A usable ID is 16 hex digits; with `source=saved` any
+non-empty one, because a `--setting` or `settings put` value need not look like a device's. A secondary
+process uses the saved setting first and the record second, like the default process, and publishes
+nothing. Without a saved setting either, a populated slot then falls back to the legacy
 ID, which can change a new install's ID. A read-only device directory is not supported. A launch
 interrupted before publication leaves no install evidence; one interrupted after it can use the record even
 without settings. A missing record and missing settings with either an install time or app entries other

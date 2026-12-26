@@ -8,7 +8,8 @@
     After a restore or any Mac reboot, Java can lead native CLOCK_MONOTONIC and CLOCK_BOOTTIME.
     Moving just the native reads would break absolute timer deadlines.
   - Only the default process publishes the install identity, checkpoints time and seeds app data. A child
-    uses the record even when the settings snapshot disagrees. The boot clock is written without a sync. In beam, force the record and device folder
+    takes the ID in the same order, the saved setting first and the record second. A record with a missing
+    or non-hex derived ID is logged and ignored. The boot clock is written without a sync. In beam, force the record and device folder
     even though opening their parent directory can be denied. A malformed record without saved settings
     has the same ambiguity as a lost device folder.
   - API 37 denies ordinary persistent identifier reads; a pre-Q phone-state grant gets redacted values except for primary IMEI, which still throws.
