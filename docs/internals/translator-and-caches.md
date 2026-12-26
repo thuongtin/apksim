@@ -527,6 +527,44 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     app, not run on a device. `translate-all.java`: one of the test app's 34,904 classes changes, CameraX's
     `CameraExecutor`, which makes such a call.
 
+- **Weak references while an app launches** (`dev.apksim.LaunchRefs`): ART raises the heap's limit after the fork "to avoid
+  GC during app launch" (`Heap::PostForkChildAction`: the growth limit for 2 s, a quarter of it for 8 s more), so an object
+  that only a `WeakReference` reaches normally lives through a launch on a device. Here the 24 MB young generation is
+  collected about every 16 MB allocated, dozens of times in a launch. A large video app keeps the callback of its age form
+  only in a static map of `WeakReference`s, looks it up when the form's view is made about a second later, and closes its
+  activity when it is gone: it closed itself every time it was reopened (3 of 3 with the default heap; with `-Xmn2g` it
+  did not, and a debugger showed the reference's `referent` null). So
+  `MethodTranslator.emitInvoke` passes the referent of app code's `new WeakReference` (and a subclass's super call)
+  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, a rise in the Mac's memory pressure
+  after the first frame (from normal or from the warning level; a level that was already there is no rise) or 60 s,
+  whichever is first (not the idle trim: a splash screen that waits for the network is still). A launch of a URL starts
+  those 60 s once its download is here. What was held is in the old generation by then, which young collections do not
+  clear, so the host runs one more full idle collection at the first still screen 30 s after the hold's time ran out,
+  about 40 s after the first frame: ART 13 and later forces the first collection of an app that had none 18-38 s after the
+  fork (`PostForkChildAction`, `TriggerPostForkCCGcTask`: 2 + 8 + 8 s and up to 20 s by uid; checked in `main`,
+  `android13-release` and `android15-release`), and a collection 11 s after the first frame lost a weakly registered
+  callback pressed at 30 s. A rise in memory pressure does not wait. Without the extra collection 200 weakly held 4 MB
+  bitmaps stayed for 100 s and 903 MB; with it all were still there at 20 s and gone by 75 s: about 890 MB until 42 s
+  after the launch, 81 MB a second later. Android 10 and 12 collect about 2 s after the fork, and an app that collected
+  during its launch is not forced again on a device: neither is modelled. Other full collections are not held back: a
+  first still screen that only comes after the hold ended, or one after the footprint grew, collects then. A screen that
+  never stands still keeps them until some other full collection, as does `-Dapksim.idleTrimMs=0` or
+  `-Dapksim.idleFullTrim=false`. The 60 s are checked by the host's loop on the main thread: an app that blocks it,
+  waiting in `onCreate` for a reference to clear, keeps what is held (the ANR watchdog does not watch the launch: it
+  starts with the host's loop, after the `Application` and the first activity). At 65,536 references it holds no more, and
+  keeps those it has: that bounds their number, not their bytes, so large referents can run a small heap out (`--jvm
+  -Xmx512m`, an 8 GB Mac's ~2 GB) where a device would have collected them. App code's `System.gc()`
+  and `Runtime.gc()` let go of them first, so a leak check sees what it would on a device; what is referred to after that
+  call is held again while the launch lasts. A test run (`--instrument`) holds nothing, and the mocking libraries' code
+  (`onHotSpot`) gets neither hook: MockK defines its dispatcher, a `WeakReference` subclass among it, on the boot loader,
+  which cannot see apksim's classes (`MockkTest` failed with `NoClassDefFoundError`). After the launch the references
+  are the JVM's. Fixture: `weak-refs.dex` (fails without the `keep` hook, and without the `gc` one) and, for the host's part, `scripts/launch-refs-check.sh`. Checked with that
+  app: reopened twice, it stayed on the form through 7 and 8 collections; a first launch reached the same dialog as
+  before. Not done: a larger young generation (pauses while scrolling, launch.md "Rules"); weak references made by the
+  framework, by `WeakHashMap` or through reflection; soft references, which `-XX:SoftRefLRUPolicyMSPerMB=0` also clears
+  sooner than ART would. Cost (2026-12-26, cold headless
+  launches, 3 alternating pairs on a busy Mac, load 14-26): median first frame 1347 -> 1173 ms (test app), 1662 -> 1699 ms
+  (Telegram), 1121 -> 1151 ms (Facebook Lite, 6 pairs); footprint 30 s later 75 -> 75, 518 -> 518 and 149 -> 148 MB.
 - What the caches leave of a launch (2026-12-12, launch.md "Apps the cache was not trained on"): with a class cache
   and load hints, three corpus apps' warm launches translate nothing on the main thread and define their 2,000-2,600
   classes mostly on the load-ahead threads (4-7% of the main thread's samples are class loading); without the cache

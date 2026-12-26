@@ -24,6 +24,11 @@ public final class AppDataSlot {
     return dir;
   }
 
+  /** Only the default process may replace a shared device file from its in-memory snapshot. */
+  public static boolean ownsDeviceState() {
+    return dir != null && !AppProcesses.other();
+  }
+
   /** From Robolectric, before the app's Application is made: nothing in a test run or a standby's warm-up (no APK). */
   public static void beforeApplication() {
     if (dir != null || TestActivities.testRun() || System.getProperty("apksim.package") == null) return;
@@ -54,6 +59,7 @@ public final class AppDataSlot {
     // id; a slot whose record is another id still has the data from before the wipe.
     Path wiped = Host.avdWipeMarker(pkg, data);
     if (Host.avdWipeDue(wiped)) fresh = true;
+    if (AppProcesses.other()) fresh = false;  // the default process owns this live slot
     if (fresh) Storage.clearDataDir(data);
     // The slot's /sdcard and Settings values, as a device has them at app start.
     SlotDevice.take(data, fresh);

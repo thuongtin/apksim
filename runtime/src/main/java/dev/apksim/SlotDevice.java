@@ -107,7 +107,7 @@ final class SlotDevice {
 
     // The launch's seeds set the device up once: an app that restarted its process (Restarts) finds /sdcard and the
     // settings as it left them.
-    boolean restarted = Restarts.restarted();
+    boolean restarted = Restarts.restarted() || AppProcesses.other();
     defaults = snapshot();
     restoreAppLocales(d, System.getProperty("apksim.package"));
     Map<String, String> stored = read(d.resolve(SETTINGS));
@@ -120,7 +120,7 @@ final class SlotDevice {
     if (!restarted) seedFiles(sd);
     // --data-file is written at every launch, a restarted app's too (issue 752): it says how this app starts.
     // (a task restore, an update adb installed and `am force-stop` keep the app’s latest writes)
-    if (Restarts.restoreId() == null && !Updates.justInstalled() && !Restarts.stopped()) seedDataFiles(slot);
+    if (!AppProcesses.other() && Restarts.restoreId() == null && !Updates.justInstalled() && !Restarts.stopped()) seedDataFiles(slot);
     dir = d;
     saved = stored;
     flush();
@@ -134,6 +134,11 @@ final class SlotDevice {
   private static void installIdentity(Path slot, Path d) throws IOException {
     Path file = d.resolve("android-id.properties");
     Map<String, String> record = read(file);
+    if (AppProcesses.other()) {
+      // A secondary process shares the install, not the right to republish a settings snapshot.
+      if (record.containsKey("id")) apply("secure/android_id", record.get("id"));
+      return;
+    }
     String id = secure().getOrDefault("android_id", Optional.empty()).orElse(null);
     String source = "saved";
     if (id == null) {
@@ -566,7 +571,7 @@ final class SlotDevice {
   }
 
   private static void saveClock() {
-    if (dir == null || NativeUptime.enabled()) return;
+    if (dir == null || AppProcesses.other() || NativeUptime.enabled()) return;
     try {
       write(dir.resolve(CLOCK), Map.of("elapsed", Long.toString(android.os.SystemClock.elapsedRealtime()),
           "host", Long.toString(DevicePaths.bootMillis())), "Slot elapsed and host monotonic times in ms");
@@ -578,6 +583,7 @@ final class SlotDevice {
 
   /** Every way a running instance ends, and a checkpoint. Cookies only here, not every 250 ms: they are asked of WebKit. */
   static synchronized void flush() {
+    if (AppProcesses.other()) return;  // only the default process owns the shared slot
     saveClock();
     Runnable write = cookies;
     if (write != null) write.run();
@@ -617,6 +623,7 @@ final class SlotDevice {
    * close() has run (before Robolectric's reset after Host.run, which puts the defaults back).
    */
   private static synchronized void flushSettings() {
+    if (AppProcesses.other()) return;
     if (LazyBinderServices.healthInitialized()) dev.apksim.health.Health.flush();  // Health Connect's records, kept beside these (health.store)
     if (dir == null) return;
     Map<String, String> now;

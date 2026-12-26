@@ -13,6 +13,7 @@ java_check --add-opens java.net.http/jdk.internal.net.http.hpack=ALL-UNNAMED -Da
 for how in record fetch; do
   java_check -cp "$ROOT/work/apksim.jar" dev.apksim.net.TapCheck early-handshake $how
 done
+java_check -cp "$ROOT/work/apksim.jar" dev.apksim.net.HarSnapshotCheck
 # Issue 440: a loopback port the beam agent's owner opened (allow-loopback) is read like any other host; run as a beamed
 # instance is, without netCheckLoopback.
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')

@@ -319,7 +319,9 @@ backup carries them.
 
 ## A proxy is kept but not used yet
 A description given to `create --json` can hold a `proxy` (`scheme` `socks5` or `http`, `host`, `port`, and `secret`,
-the name of a Keychain item as `keychain:NAME`; a password is refused). apksim has no `--proxy` yet, so `start`
+the name of a Keychain item as `keychain:NAME`; a password is refused). Give a host name, a full dotted decimal
+IPv4 address or an IPv6 address. An older instance with a misspelled proxy stays in the list, still blocked.
+apksim has no `--proxy` yet, so `start`
 **refuses** such an instance: it would use the Mac's own connection. (`apksim --data-slot ID app.apk`, typed by hand, is
 an ordinary launch: it knows nothing of `instance.json`.)
 
@@ -336,7 +338,8 @@ a new build is installed with adb; the next `start` without the variable has non
 
 `start` never leaves the variable out without a word. It refuses:
 
-- a value that is not `SCHEME://HOST:PORT`, or has a user name or password in it. The message does not repeat the value.
+- a value that is not `SCHEME://HOST:PORT`, or has a user name or password in it. Use a host name, all four decimal
+  numbers of an IPv4 address without leading zeros, or an IPv6 address in square brackets. The message does not repeat the value.
 - [an Android emulator](#android-emulator-instances), whose browser and WebViews are Android's own.
 - an instance with a proxy of its own, as above.
 

@@ -3756,6 +3756,20 @@ final class MethodTranslator implements Opcodes {
           opcode == INVOKESTATIC ? m.descriptor() : "(L" + ownerName + ";" + m.descriptor().substring(1), false);
       return;
     }
+    if (opcode == INVOKESPECIAL && "java/lang/ref/WeakReference".equals(ownerName) && "<init>".equals(m.name()) && !onHotSpot(owner)) {
+      // While the app launches, what it refers to weakly stays (dev.apksim.LaunchRefs). A queue is above the referent.
+      // Not in a mocking library: MockK puts its dispatcher's WeakReference on the boot loader, which has no apksim.
+      boolean queue = m.descriptor().equals("(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V");
+      if (queue) mv.visitInsn(SWAP);
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/LaunchRefs", "keep", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+      if (queue) mv.visitInsn(SWAP);
+    }
+    if (!onHotSpot(owner) && "gc".equals(m.name()) && "()V".equals(m.descriptor()) && (opcode == INVOKESTATIC && "java/lang/System".equals(ownerName)
+        || opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName))) {
+      if (opcode == INVOKEVIRTUAL) mv.visitInsn(POP);
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/LaunchRefs", "gc", "()V", false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName) && RUNTIME_FIGURES.contains(m.name())) {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppRuntime", m.name(), "(Ljava/lang/Runtime;" + m.descriptor().substring(1), false);
       return;
@@ -3772,7 +3786,7 @@ final class MethodTranslator implements Opcodes {
   /** Runtime's methods that tell of the machine, all without parameters (AppRuntime). */
   private static final Set<String> RUNTIME_FIGURES = Set.of("availableProcessors", "maxMemory", "totalMemory", "freeMemory");
 
-  /** Whether System.getProperty, and the loader of a class, are the host JVM's in this class. */
+  /** Whether System.getProperty, the loader of a class, weak references and gc() are the host JVM's in this class. */
   static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");
