@@ -327,7 +327,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   replay and idle expiry after handoff),
   `replay-adb.py` (a flight recording replayed on a device over adb, shipped in
   releases; `replay-adb-check.py` checks the plan, consent, backup, restore and capture including cleanup
-  failures with synthetic bundles and a stand-in adb, no device, CI quick checks), `device-profile-json-check.py` (JSON device profiles, the default profile, the `wear` and `auto` presets), `beam-device-check.py` (`apksim beam
+  failures with synthetic bundles and a stand-in adb, no device, CI quick checks), `device-profile-json-check.py` (JSON device profiles, the default profile, the `wear` and `auto` presets),
   `check-device-identity.py` (a quick check, about 10 s: `devices.tsv`'s lines, then each named device launched with the test app's
   `DeviceProbe`, every property and figure compared between Java, native code, /proc and `getprop`; device-profiles.md), `beam-device-check.py` (`apksim beam
   to-device` against a stand-in `adb` and a temporary state folder), `check-device-proxy.sh [APK[=yes|no]...]` (a device
