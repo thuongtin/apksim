@@ -7,7 +7,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `scripts/check-activity-results.py` (by hand, built runtime and Android SDK 36) builds a small APK and checks
   nested result delivery, window focus and finish-time snapshots in a headless instance. See test-app.md, “Test APKs”.
 - `scripts/aaudio-output-check.sh` (Mac, default output device) checks PCM16 and float callback output, mono and stereo
-  channel masks, mute, pause, flush and restart. `scripts/aaudio-launch-check.sh` (Mac, built runtime, Android SDK 35,
+  channel masks, mute, pause, flush and restart. Before starting audio it counts interrupt wakeups during a state
+  wait and checks that a callback returning STOP wakes both waiting threads. `scripts/aaudio-launch-check.sh` (Mac, built runtime, Android SDK 35,
   build-tools 36 and NDK r27) builds a small JNI APK and checks the SDK property, `dlopen` and `dlsym` on cold and
   warm launches with opposite `APKSIM_AAUDIO` settings in a private standby pool.
 - `scripts/mixed-egl-check.sh` builds a small JNI APK that passes a Java window to a native render thread. It checks

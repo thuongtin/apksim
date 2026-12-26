@@ -662,6 +662,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   needs an output device. Recording, blocking writes and OpenSL ES are unsupported. The launcher sends
   `apksim.aaudio` on every Mac launch. ElfLoader sets the native flag before loading a library so the app gets
   its own setting even when the standby process inherited a different environment.
+  `AAudioStream_waitForStateChange` sleeps on the stream's atomic state, not a 1 ms timer. A control call or
+  a callback returning STOP publishes the state and wakes every waiter. The kernel compares the expected state
+  before sleeping, and an early wake does not renew the timeout. As in the NDK, finish waiting before closing
+  the stream. On a Mac with one thread waiting for 2 s, 1,564-1,596 interrupt wakeups became one (four runs
+  each, interleaved). This is a wait on an open stream, not a saving for apps without an AAudio waiter.
 - Structs and numbers that differ on the Mac, reached by name before (`bionic_sys.c`, `bionic_wchar.c`; `libcfixture.c`
   has guard bytes after each struct): `uname` (1280 bytes there, 390 here: Luanti 5.18.1 of the corpus ended with "stack
   corruption detected"; it gets further now and stops at EGL) answers as `adb shell uname -a`; `statfs`/`statvfs` and
