@@ -45,7 +45,7 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 | **WebView** | In a running instance on a Mac, pages load once you run `apksim browser install`, in a Chromium of the instance's own. Without that engine, and with `--no-network`, the view says why and `WebViewClient` gets `onReceivedError`. In an `--instrument` run on an Apple Silicon Mac the Mac's WebKit shows them, and in the Linux image WebKitGTK shows them; neither needs installing. See [WebView pages](#webview-pages). |
 | **Indirect relocations** | Local ELF IRELATIVE resolvers run before constructors. On a Mac, rebuild for 16 KB pages if the result slot shares a page with code. |
 | **SMS** | `SmsManager` sends nothing and calls no sent or delivered intent back. |
-| **Microphone** | Simulated for `AudioRecord` (`--mic FILE.wav`), never the Mac's own. `MediaRecorder` writes silent AAC audio. |
+| **Microphone** | Simulated for `AudioRecord` and `MediaRecorder` (`--mic FILE.wav`), never the Mac's own. Without `--mic`, `MediaRecorder` writes silent AAC audio. |
 | **Processes (`android:process`)** | One process per app: activities, services and receivers declared in another process run in the app's one process; a content provider declared in another process is not created. See [One process per app](#one-process-per-app). |
 | **File watches** | `FileObserver` skips missing watch directories. A watch on another directory in the same list can still deliver events. On a Mac, file events can take several seconds to arrive. |
 | **Drawing into a Surface yourself** | `lockCanvas`, `lockHardwareCanvas` and `HardwareRenderer` work on the Surface of a SurfaceView, a TextureView, an `ImageReader` and a `SurfaceTexture`. On a Mac, the bytes of an `ImageReader` image that `lockHardwareCanvas`, `HardwareRenderer`, native code's OpenGL or a video decoder drew have blue first: `Bitmap.copyPixelsFromBuffer` reads them correctly, code that reads the bytes itself sees red and blue swapped. Frames that Java or Kotlin code draws with `EGL14` into an `ImageReader`'s or a `SurfaceTexture`'s Surface do not arrive. A producer does not wait for a free buffer, a frame is dropped instead; only one that draws into a video encoder's Surface waits, and native code's OpenGL that is ahead of a view's display. |
@@ -213,7 +213,7 @@ In `apksim beam`, and in a Linux image built with `--build-arg ENABLE_WEBVIEW=0`
 When an app meets one of these limits, apksim says so on stderr instead of leaving a blank screen to explain:
 
 - At launch, one line when the manifest declares something apksim ignores (`android:process`, `isolatedProcess`, `sharedUserId`).
-- One line the first time in a run that the app loads a WebView page with no engine for it or meets a missing part of WebView, sends an SMS or starts a `MediaRecorder` with audio. An app that only contains such code gets no line.
+- One line the first time in a run that the app loads a WebView page with no engine for it or meets a missing part of WebView, sends an SMS or starts a `MediaRecorder` with audio and no `--mic`. An app that only contains such code gets no line.
 - The `gaps` command lists both, and they follow the `[apksim] exit N: ...` line. A native crash also names the functions the library called that apksim does not implement, and a library that makes Linux system calls itself is named as the cause when macOS ends the process for it.
 
 ## Key technical constraints

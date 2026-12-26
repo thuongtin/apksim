@@ -196,7 +196,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     where there is no engine for it (browser.md "WebView"; `loadUrl`, `loadData`, `loadDataWithBaseURL`, `postUrl`,
     `evaluateJavascript`; not a first `about:blank`, nor creating the view); with the Mac's WebKit, `webview-network`,
     `webview-input` and `webview-dialogs` instead (webview.md),
-    `SmsManager.sendTextMessage`/`sendMultipartTextMessage`, `MediaRecorder.start` with audio (now writes silence, issue 940). Each was first seen to do nothing
+    `SmsManager.sendTextMessage`/`sendMultipartTextMessage`, `MediaRecorder.start` with audio and no `--mic` (writes silence, issue 940). Each was first seen to do nothing
     and say nothing on `testapks/gaps-fixture`. Left out, not tried there: `AudioRecord`
     without `--mic`, `SpeechRecognizer`, classic Bluetooth sockets, the legacy
     camera, data and multimedia messages. A new entry needs a `missing` row (`partial` where only a part is) in `subsystem-audit.py`'s STATUS.

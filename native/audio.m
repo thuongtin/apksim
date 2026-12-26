@@ -342,6 +342,15 @@ JNIEXPORT jint JNICALL Java_dev_apksim_video_SimAudio_nativeEncode(JNIEnv *env, 
   return packets ? (jint)description.mDataByteSize : 0;
 }
 
+// The frames of priming the encoder puts before the sound it was given (2112 for AAC-LC).
+JNIEXPORT jint JNICALL Java_dev_apksim_video_SimAudio_nativeEncoderDelay(JNIEnv *env, jclass c, jlong h) {
+  AudioEncoder *e = (AudioEncoder *)(intptr_t)h;
+  AudioConverterPrimeInfo info = {0};
+  UInt32 size = sizeof info;
+  if (!e || AudioConverterGetProperty(e->converter, kAudioConverterPrimeInfo, &size, &info) != noErr) return 0;
+  return (jint)info.leadingFrames;
+}
+
 JNIEXPORT void JNICALL Java_dev_apksim_video_SimAudio_nativeEncoderReset(JNIEnv *env, jclass c, jlong h) {
   AudioConverterReset(((AudioEncoder *)(intptr_t)h)->converter);
 }

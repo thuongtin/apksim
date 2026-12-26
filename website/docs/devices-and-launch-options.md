@@ -398,13 +398,13 @@ a front one (`1`) in `CameraManager`.
     `off` gives black frames, as Android's camera privacy toggle does.
 
 **`--mic`** declares `android.hardware.microphone`, lists a built-in microphone in `AudioManager`, and gives `AudioRecord`
-its input. Your Mac's microphone is never used.
+and `MediaRecorder` their input. Your Mac's microphone is never used.
 
 - **Input:** a 16-bit PCM WAV file, heard once from each `startRecording()` and followed by silence, or `synthetic`, a
     fixed pattern for tests. Reads take as long as the sound they return. On a Mac, keep the file out of `~/Desktop` and
     `~/Documents`: the sandbox apksim runs in cannot read them.
-- **Recording** needs the `RECORD_AUDIO` permission. 16-bit and float PCM work, at any rate. `MediaRecorder` still
-    writes silence.
+- **Recording** needs the `RECORD_AUDIO` permission. 16-bit and float PCM work, at any rate. `MediaRecorder` writes the
+    same input into its AAC track (also for AMR settings), and `getMaxAmplitude` follows it.
 - **While the app runs:** the `mic synthetic|file PATH|off` command switches the input. `off` is silence, as with Android's
     microphone privacy toggle.
 

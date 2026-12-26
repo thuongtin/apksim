@@ -118,12 +118,18 @@ and the profiles the library makes (constrained baseline, baseline, main and hig
 high with x264). AAC profiles other than LC are refused. An H.264 profile the library lacks is not: the simplest it makes is
 used instead, with a line on stderr, and the output format says which, as AOSP's encoder does (C2SoftAvcEnc's ProfileLevelSetter). Bit rates outside what the
 converter takes for a rate are moved to the nearest it takes. Key frames come by
-KEY_I_FRAME_INTERVAL and `request-sync`, `video-bitrate` changes the rate while it runs, and the parameter sets leave the
+KEY_I_FRAME_INTERVAL and `request-sync`, `video-bitrate` changes the rate while it runs (on the Mac it barely does, see the end of this
+paragraph), and the parameter sets leave the
 key frames for `csd-0` and `csd-1` unless KEY_PREPEND_HEADER_TO_SYNC_FRAMES asks, or an encoder made again for a bit rate
 has others (OpenH264 is opened with CONSTANT_ID: by default every key frame's sets have new ids).
 The stream names its colours only when the format does. `getCodecInfo` gives a codec's own entry
 (it was the list's first, the H.264 decoder's, for every codec). Both are listed as software: libwebrtc and the like ask Surface input of a hardware encoder. The buffers
 are the garbage collector's after release, as an app may still hold views of them.
+Not done, the Mac's `video-bitrate`: the encoder for byte buffers is not `RealTime` (a real-time one may drop frames), and
+such a VideoToolbox session accepts a new `AverageBitRate` and goes on at the old rate. `DataRateLimits` set with it
+changed no byte of the output; `RealTime` switched on with the change converged too slowly; `RealTime` from the start
+passed `MediaCodecsTest#anH264EncoderKeepsToItsBitRate`, which fails here. That was one run of one test: what it does to
+dropped frames and the other encoder tests was not measured.
 An input Surface (`createInputSurface`, `createPersistentInputSurface` with `setInputSurface`, MediaRecorder's): `InputSurface`,
 a SurfaceTexture's Surface with no view, of the encoder's size. Every producer ends in `VideoSurfaces.publish` already (EGL by
 `EglWindow`'s readback at the swap, a Canvas, a decoder's `releaseOutputBuffer`, the simulated camera, native code's EGL and
@@ -242,11 +248,27 @@ Recording and synchronisation (issue 940):
   The recorder's input Surface, its own or a persistent one (`setInputSurface`), is an `InputSurface` ("Encoders" above): it takes
   what OpenGL and a Canvas draw, Camera2 frames from `FakeCamera`, and pictures a decoder
   releases to it. `H264Encoder` encodes them, timed from `start`: a picture's time counts on `System.nanoTime`'s clock or `SystemClock`'s,
-  whichever it is nearer to, and one from before `start` is dropped with a line on stderr (MediaCodecSource's `skip-frames-before`). Pause time is taken out. The
-  simulated microphone does not reach MediaRecorder ("Microphone" below), so an audio track is AAC-LC silence (mono or stereo), generated at stop from the elapsed recording time.
-  An audio recording still says so through `KnownGaps`. No legacy Camera, file rollover or size
+  whichever it is nearer to, and one from before `start` is dropped with a line on stderr (MediaCodecSource's `skip-frames-before`). Pause time is taken out. With
+  `--mic` the audio track is what the simulated microphone hears ("Microphone sound" below). Without it, it is AAC-LC
+  silence (mono or stereo), generated at stop from the elapsed recording time, and the recording says so through
+  `KnownGaps`. No legacy Camera, file rollover or size
   and duration callbacks. `ShadowSimCamcorderProfile` gives both profile APIs the fake cameras' listed
   sizes up to 1080p, 30 fps, H.264 and AAC. No high-speed or time-lapse profiles.
+- Microphone sound (`RecorderSound`; before it, every recording was silent): `prepare` opens an AAC encoder
+  (`SimAudio`) and a `Microphone.Capture`, the reader `AudioRecord` has. A daemon thread (`apksim-recorder-audio`) takes,
+  every 20 ms, as many samples as the recorder's own clock says are due (`Capture.take`): the pictures are timed by that
+  clock, and in a test run it runs ahead of real time (about 4 times, seen), so reading at the pace of
+  `System.nanoTime` kept a quarter of the sound. What a pause covers is read and left out (`Capture.pass`). The encoder's
+  priming (2112 samples from AudioToolbox, `SimAudio.nativeEncoderDelay`) is written as an edit list, so a player
+  puts the sound where the pictures are: measured with ffmpeg on a recording of the test app, a tone starting 500 ms
+  into the input starts at 500.1 ms and the first picture drawn at that moment at 500.0 ms (before: max -91 dB).
+  apksim's own `MediaExtractor` keeps an audio track's priming samples (`Mp4.finish`), so it hears the tone about
+  44 ms late. AOSP's MPEG4Writer writes no edit list for this priming; a device's offset was not measured.
+  `setAudioSource` refuses what a device refuses (a source out of range: IllegalArgumentException; no RECORD_AUDIO,
+  REMOTE_SUBMIX or the FM tuner: RuntimeException), only when there is a microphone. `getMaxAmplitude` is the loudest
+  sample since the last call, 0 on the first. A switched-off microphone (`mic off`) records silence.
+  The default is 48000 Hz mono at 12200 bit/s (AOSP's default rate is 8000 Hz; kept as it was here).
+  `MediaRecorderSoundTest`. Not done: the Linux image's encoder delay is written but was not run.
 - `ShadowSimMediaSync` leaves the audio queue, writes and callbacks to the framework. Its clock follows
   AudioTrack's playback head, or elapsed time from the first picture for video alone. A codec releases
   pictures to its input Surface with presentation timestamps in ns. Four pictures can wait for the output
@@ -410,7 +432,8 @@ adds through Robolectric's shadow are still told from inside its call, not on th
 
 ## Microphone
 `--mic off|synthetic|FILE.wav` (`Microphone`, `ShadowSimAudioRecord`; -Dapksim.mic, warm launches too) declares
-android.hardware.microphone and lists a built-in microphone in `getDevices`. AudioRecord then hears `synthetic`, a pattern
+android.hardware.microphone and lists a built-in microphone in `getDevices`. AudioRecord and MediaRecorder ("Video",
+"Microphone sound") then hear `synthetic`, a pattern
 of whole numbers a test computes for itself, or a 16-bit PCM WAV file: its channels mixed into one, resampled by linear
 interpolation to the recorder's rate, heard once and followed by silence. The Mac sandbox keeps the runtime from reading
 `~/Desktop` and `~/Documents`, so a file there is refused. The host's microphone is never opened. `mic
@@ -426,7 +449,7 @@ startRecording() begins the input again. Robolectric's `ShadowAudioRecord` is fi
 place and asks it for its source: one set with `setSource` wins, and without `--mic` everything is as below.
 
 Checked: `AudioRecordProbeTest#syntheticMicrophoneEndToEndAcceptance` and `MicrophoneTest` (`-e mic synthetic -- --mic
-synthetic`; ci-tests.sh). Not done: `MediaRecorder` (its AAC track is still silence, getMaxAmplitude 0) and AAudio or
+synthetic`; ci-tests.sh, with `MediaRecorderSoundTest`). Not done: AAudio or
 OpenSL ES input, `SpeechRecognizer`, `getTimestamp`, marker and period callbacks, `getRoutedDevice`, `getMicrophones`, a
 permission revoked while recording.
 

@@ -88,6 +88,9 @@ public final class SimAudio {
    */
   static native int nativeEncode(long encoder, ByteBuffer pcm, int offset, int frames, boolean end, ByteBuffer out, int capacity);
 
+  /** The samples a channel of priming the packets begin with, before the first sample given. */
+  static native int nativeEncoderDelay(long encoder);
+
   static native void nativeEncoderReset(long encoder);
 
   static native void nativeEncoderRelease(long encoder);
