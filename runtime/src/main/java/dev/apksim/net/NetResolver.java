@@ -27,6 +27,11 @@ public final class NetResolver extends InetAddressResolverProvider {
   public InetAddressResolver get(Configuration configuration) {
     InetAddressResolver builtin = configuration.builtinResolver();
     system = builtin;
+    return over(builtin);
+  }
+
+  /** The lookups over a given resolver (HostNamesCheck gives one that only notes what it is asked). */
+  static InetAddressResolver over(InetAddressResolver builtin) {
     return new InetAddressResolver() {
       @Override
       public Stream<InetAddress> lookupByName(String host, LookupPolicy policy) throws UnknownHostException {
@@ -111,12 +116,16 @@ public final class NetResolver extends InetAddressResolverProvider {
   private static Stream<InetAddress> lookup(InetAddressResolver builtin, String host, InetAddressResolver.LookupPolicy policy)
       throws UnknownHostException {
     if (!LOOPBACK_ONLY) {
-      switch (HostNames.kind(host)) {
+      String name = HostNames.ascii(host);
+      switch (HostNames.kind(name)) {
         case HIDDEN -> throw new UnknownHostException(host);
-        case HOST_NAME -> { return builtin.lookupByName("localhost", policy); }
+        case HOST_NAME -> {
+          if (!name.equals(host)) throw new UnknownHostException(host);  // another spelling of the Mac's host name
+          return builtin.lookupByName("localhost", policy);
+        }
         case OPEN -> { }
       }
-      String asked = HostNames.asked(host);
+      String asked = HostNames.asked(name);
       Stream<InetAddress> found = builtin.lookupByName(asked, policy);
       return asked.equals(host) ? found : found.map(a -> named(host, a));
     }
@@ -127,7 +136,7 @@ public final class NetResolver extends InetAddressResolverProvider {
     return addresses.stream();
   }
 
-  /** The address under the name the caller gave, without the dot HostNames.asked added. */
+  /** The address under the name the caller gave, not the one HostNames had looked up. */
   private static InetAddress named(String host, InetAddress a) {
     try {
       return InetAddress.getByAddress(host, a.getAddress());

@@ -11,10 +11,13 @@
     `_service._tcp.` names under those), `.local`, the link-local reverse zones and the reverse name of an address of the
     Mac's or the app's are "no such name": `EAI_NONAME`, `HOST_NOT_FOUND`, rcode 3. Nothing is asked of anybody.
   - In Java the host name itself is loopback, so that `InetAddress.getLocalHost()` works, asked in either order.
-  - A name with a byte outside ASCII, written as it is or as `\DDD`, is "no such name" for every call and in Java: the
-    Mac's resolver reads fullwidth letters as the plain ones and drops a soft hyphen or a zero width space, so such a
-    spelling reached the Mac's own names. Android resolves no such name either (bionic's resolver refuses it:
-    `res_hnok` on the answer's question in DnsResolver), so it is refused rather than normalized.
+  - The Mac's resolver reads fullwidth letters as the plain ones and drops a soft hyphen or a zero width space, so such
+    a spelling reached the Mac's own names: it is never handed a name outside ASCII.
+    - A native lookup of one, written as it is or as `\DDD`, is "no such name". A device's `getaddrinfo` and
+      `gethostbyname` answer nothing for it either (`res_hnok` in DnsResolver); its `res_query` calls would send it.
+    - Java converts it with `IDN.toASCII` first, then applies the rule and looks up the result, so the JDK's
+      `HttpURLConnection` reaches an internationalized domain as Android's (OkHttp) does. `InetAddress.getByName` answers
+      for one too, which a device's does not: the JDK does not say who asks.
   - The Bonjour name is read at each lookup it could matter to, so renaming the Mac while an app runs is followed.
   - `res_query` and `res_search` call libsystem's `res_query`, not libresolv's `res_9_query` that `<resolv.h>` renames
     it to, which fails for `localhost` and passes over mDNSResponder's split DNS.

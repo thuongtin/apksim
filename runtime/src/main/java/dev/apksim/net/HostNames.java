@@ -7,7 +7,9 @@ import java.lang.foreign.Linker;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.net.IDN;
 import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
 import java.util.Locale;
 
 /**
@@ -20,6 +22,20 @@ final class HostNames {
   private static final boolean ON = Boolean.getBoolean("apksim.hideHostNames") && HostOs.MAC;
 
   enum Kind { OPEN, HIDDEN, HOST_NAME }
+
+  /**
+   * The name to classify and then look up. One written outside ASCII goes in its xn-- form, as Android's
+   * HttpURLConnection (OkHttp) sends it, where the JDK's client hands it on as written: so the Mac's resolver never sees
+   * the spelling, which it might read as one of its own names. A name with no such form does not exist.
+   */
+  static String ascii(String host) throws UnknownHostException {
+    if (!ON || configured(host) || host.chars().allMatch(c -> c < 128)) return host;
+    try {
+      return IDN.toASCII(host);
+    } catch (IllegalArgumentException e) {
+      throw new UnknownHostException(host);
+    }
+  }
 
   /** HOST_NAME is the one InetAddress.getLocalHost() looks up, which has to be answered (NetResolver). */
   static Kind kind(String host) {
