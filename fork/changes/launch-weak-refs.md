@@ -5,8 +5,8 @@
   video app registers a callback only through a `WeakReference`, finds it gone a second later and closes itself each
   time it is reopened.
 - Behavior to keep:
-  - What app code's `WeakReference`s refer to stays alive until 10 s after the first frame, the idle trim, memory
-    pressure or 60 s, whichever is first. At 65,536 references no more are held, and those held stay.
+  - What app code's `WeakReference`s refer to stays alive until 10 s after the first frame, memory pressure or 60 s,
+    whichever is first. The idle trim of a still screen does not end it. At 65,536 references no more are held, and those held stay.
   - App code's own `System.gc()` and `Runtime.gc()` let go of them first, so they clear what they would on a device;
     what is referred to after that is held again while the launch lasts.
   - A test run (`--instrument`) holds nothing.
@@ -14,17 +14,20 @@
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/Main.java`: `launch`
-    - `runtime/src/main/java/dev/apksim/Host.java`: the first frame, the idle trim, the memory-pressure trim, the
-      once-a-second check
+    - `runtime/src/main/java/dev/apksim/Host.java`: the first frame, the memory-pressure trim, the once-a-second check,
+      a comment at the idle trim
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `emitInvoke`
     - `testapks/translator-fixture/build.sh`
+    - `scripts/run-quick-checks.py`: `CHECKS`
     - `docs/internals/translator-and-caches.md`
   - New files of the fork: `runtime/src/main/java/dev/apksim/LaunchRefs.java`,
-    `testapks/translator-fixture/weak-refs/Checks.java`, `testapks/translator-fixture/weak-refs.dex`
+    `testapks/translator-fixture/weak-refs/Checks.java`, `testapks/translator-fixture/weak-refs.dex`,
+    `scripts/launch-refs-check.sh`, `testapks/launch-refs-fixture/`
 - Proof:
 
   ```bash
   scripts/check-translator.sh
+  scripts/launch-refs-check.sh
   ```
 - On upstream sync: drop this change when upstream passes the proof without it.
 - Depends on: none.

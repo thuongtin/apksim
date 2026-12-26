@@ -535,11 +535,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   activity when it is gone: it closed itself every time it was reopened (3 of 3 with the default heap; with `-Xmn2g` it
   did not, and a debugger showed the reference's `referent` null). So
   `MethodTranslator.emitInvoke` passes the referent of app code's `new WeakReference` (and a subclass's super call)
-  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, the idle trim, memory pressure
-  or 60 s, whichever is first. At 65,536 references it holds no more, and keeps those it has. App code's `System.gc()`
+  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, memory pressure or 60 s, whichever
+  is first (not the idle trim: a splash screen that waits for the network is still). A launch of a URL starts those 60 s
+  once its download is here. At 65,536 references it holds no more, and keeps those it has. App code's `System.gc()`
   and `Runtime.gc()` let go of them first, so a leak check sees what it would on a device; what is referred to after that
   call is held again while the launch lasts. A test run (`--instrument`) holds nothing. After the launch the references
-  are the JVM's. Fixture: `weak-refs.dex` (fails without the `keep` hook, and without the `gc` one). Checked with that
+  are the JVM's. Fixture: `weak-refs.dex` (fails without the `keep` hook, and without the `gc` one) and, for the host's part, `scripts/launch-refs-check.sh`. Checked with that
   app: reopened twice, it stayed on the form through 7 and 8 collections; a first launch reached the same dialog as
   before. Not done: a larger young generation (pauses while scrolling, launch.md "Rules"); weak references made by the
   framework, by `WeakHashMap` or through reflection; soft references, which `-XX:SoftRefLRUPolicyMSPerMB=0` also clears

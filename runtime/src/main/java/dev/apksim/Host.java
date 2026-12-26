@@ -1317,8 +1317,7 @@ public class Host {
           lastFullTrimAt = now;
           pendingFullFloor = true;
         }
-        LaunchRefs.release();
-        HeapTrim.idle(full);
+        HeapTrim.idle(full);  // (a launch's weak references stay held: a still screen is not the launch's end)
       } else if (trimmed && IDLE_GPU_TRIM && hw != null && !hw.isSurfaceTrimmed()
           && TRIM_AFTER_NANOS > 0 && now - busySince > TRIM_AFTER_NANOS) {
         hw.trimIdleSurface();
@@ -1366,7 +1365,7 @@ public class Host {
       }
       long t0 = System.nanoTime();
       // A full collection whose end gives the heap's unused pages back to the system.
-      LaunchRefs.release();
+      if (pressed) LaunchRefs.release();
       HeapTrim.trim(true);
       if (!trimmed) HeapTrim.busy();  // in use (memory pressure mid-scroll): later collections leave the heap alone
       long after = Footprint.bytes();

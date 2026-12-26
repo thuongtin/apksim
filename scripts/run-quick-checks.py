@@ -44,6 +44,7 @@ CHECKS = [
     ("Library fixture check", ["scripts/library-fixture-check.sh"]),
     # Its launches on a Mac only; the image's are in ci-smoke's app leg.
     ("Legacy HTTP library check", ["scripts/legacy-http-check.sh"] + (["--launch"] if sys.platform == "darwin" else [])),
+    *([("Launch references check", ["scripts/launch-refs-check.sh"])] if sys.platform == "darwin" else []),
     ("JVM client check", ["scripts/client-check.sh", "--no-launch"]),
     ("Call-site check", ["scripts/check-call-sites.sh"]),
     ("Compat-table check", ["scripts/check-compat-table.sh"]),

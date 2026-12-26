@@ -209,6 +209,7 @@ public final class Main {
           Path apk = awaitDownload(dlFut, displayName);
           ApkCache.Taking t = ApkCache.start(apkCacheRoot, apk);
           classesHolder[0] = prepareApk(apk, t);
+          LaunchRefs.start();  // the launch's time starts over: the download is not part of it
           Path cache = Path.of(System.getProperty("apksim.cache"));
           String pkg = System.getProperty("apksim.package");
           return new org.robolectric.manifest.AndroidManifest(cache.resolve("AndroidManifest.xml"), null, null,

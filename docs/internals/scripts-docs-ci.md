@@ -138,6 +138,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `second-touch-check.sh` (manual: SDK 35 and build-tools 36, headless pointer order and ignored contacts),
   `check-translator.sh` (runs `FrameTimerClockCheck.java` for busy and idle projections, EnumLookupCheck.java for sibling and installed enum lookup, then
   translates and runs `testapks/translator-fixture`, the `monitors-*` ones again with line numbers and D8's debug one with `--coverage`'s counters, see "Instrumentation tests"),
+  `launch-refs-check.sh` (quick check on the Mac: launches `testapks/launch-refs-fixture` and reads what its weak references
+  held 1 s in, after the idle trim and after the launch; translator-and-caches.md "Weak references"),
   `native-uptime-check.sh` (manual, macOS with Android SDK 35 and build-tools 36, checks Android process
   start times against the native clock, an Application.onCreate deadline and recovery after a 750 ms main-thread stall with the switch off and on),
   `worker-timer-check.sh` (manual, Android SDK 35 and build-tools 36: starts an APK headless and checks

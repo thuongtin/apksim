@@ -27,7 +27,10 @@ public final class LaunchRefs {
 
   private LaunchRefs() {}
 
-  /** An app's launch begins (in a warm launch, once the standby has its app). Not called for a test run. */
+  /**
+   * An app's launch begins (in a warm launch, once the standby has its app). Not called for a test run. Called again,
+   * its time starts over: a launch of a URL does, once the download that overlapped the boot is here.
+   */
   public static synchronized void start() {
     until = System.nanoTime() + AT_MOST;
     held = new Held();
