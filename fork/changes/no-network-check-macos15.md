@@ -1,6 +1,6 @@
 # The --no-network check holds on macOS 15
 
-- PR: #122, on thuongtin/apksim
+- PR: #123, on thuongtin/apksim
 - Why: on GitHub's macOS 15 runners `check-no-network.sh` failed with the Mac's own name resolving under
   `--no-network`. `/etc/hosts` there lists that name, so the answer never left the Mac: with the network denied
   macOS 15.8.3 sent no packet. A way of starting that answered nothing also left no trace of why.
