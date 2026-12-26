@@ -204,26 +204,10 @@ typedef struct {  // as bionic_ifaces.c's Row, which VirtualNetwork.rows writes
 
 void ifaces_set(const void *rows, size_t size, const unsigned char name_server[16]);
 
-static int private_names(void) {
-  TestRow wlan = {.name = "wlan0", .host = "none", .index = 20, .kind = 1, .prefix = 24, .primary = 1, .up = 1};
-  inet_pton(AF_INET6, "::ffff:192.0.2.20", wlan.address);
-  inet_pton(AF_INET6, "::ffff:192.0.2.1", wlan.dns);
-  inet_pton(AF_INET6, "2001:db8::20", wlan.global);
-  ifaces_set(&wlan, sizeof wlan, wlan.dns);
+// Every address the Mac has now is its own, however the app came by it, and also when no snapshot holds it yet (the
+// Mac's address changed since the last one).
+static int mac_addresses(void) {
   char name[128];
-
-  CHECK(kept("20.2.0.192.in-addr.arpa", ns_t_ptr));   // the app's own address
-  CHECK(kept("1.2.0.192.in-addr.arpa.", ns_t_ptr));   // the virtual name server
-  uint8_t six[16];
-  inet_pton(AF_INET6, "2001:db8::20", six);
-  reverse_name(six, 1, name, sizeof name);
-  CHECK(kept(name, ns_t_ptr));
-  CHECK(kept("some-mac.local", ns_t_a));
-  CHECK(kept("_ssh._tcp.LOCAL.", ns_t_ptr));
-  CHECK(kept("lb._dns-sd._udp.local", ns_t_srv));
-  CHECK(kept("1.1.254.169.in-addr.arpa", ns_t_ptr));  // link-local reverse names are multicast's
-  CHECK(kept("1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.ip6.arpa", ns_t_ptr));
-
   // Every address the Mac has now: its own, however the app came by it.
   struct ifaddrs *list = NULL;
   CHECK(getifaddrs(&list) == 0);
@@ -244,6 +228,41 @@ static int private_names(void) {
     CHECK(kept(name, ns_t_ptr));
   }
   freeifaddrs(list);
+
+  return 0;
+}
+
+static int private_names(void) {
+  CHECK(mac_addresses() == 0);  // before ifaces_set: no snapshot
+  TestRow wlan = {.name = "wlan0", .host = "none", .index = 20, .kind = 1, .prefix = 24, .primary = 1, .up = 1};
+  inet_pton(AF_INET6, "::ffff:192.0.2.20", wlan.address);
+  inet_pton(AF_INET6, "::ffff:192.0.2.1", wlan.dns);
+  inet_pton(AF_INET6, "2001:db8::20", wlan.global);
+  ifaces_set(&wlan, sizeof wlan, wlan.dns);
+  char name[128];
+
+  CHECK(kept("20.2.0.192.in-addr.arpa", ns_t_ptr));   // the app's own address
+  CHECK(kept("1.2.0.192.in-addr.arpa.", ns_t_ptr));   // the virtual name server
+  uint8_t six[16];
+  inet_pton(AF_INET6, "2001:db8::20", six);
+  reverse_name(six, 1, name, sizeof name);
+  CHECK(kept(name, ns_t_ptr));
+  CHECK(kept("some-mac.local", ns_t_a));
+  CHECK(kept("_ssh._tcp.LOCAL.", ns_t_ptr));
+  CHECK(kept("lb._dns-sd._udp.local", ns_t_srv));
+  CHECK(kept("1.1.254.169.in-addr.arpa", ns_t_ptr));  // link-local reverse names are multicast's
+  CHECK(kept("1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.e.f.ip6.arpa", ns_t_ptr));
+
+  // A label with a space and one with a dot come back in the question as they were sent.
+  static const uint8_t spaced[] = {0, 7, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 10, 'M', 'y', ' ', 'P', 'r', 'i', 'n', 't', 'e', 'r',
+                                   3, 'a', '.', 'b', 5, 'l', 'o', 'c', 'a', 'l', 0, 0, 16, 0, 1};
+  uint8_t ans[512];
+  int rcode = -1;
+  memset(&fake, 0, sizeof fake);
+  int fd = net_android_res_nsend(0, spaced, sizeof spaced, 0);
+  CHECK(fd >= 0);
+  CHECK(wait_and_read(fd, &rcode, ans, sizeof ans) == (int)sizeof spaced && rcode == 3);
+  CHECK(!memcmp(ans + 12, spaced + 12, sizeof spaced - 12) && !fake.res_nsend_calls);
 
   // Anything else is asked as before.
   static const char *const asked[] = {"99.2.0.192.in-addr.arpa", "1.0.0.127.in-addr.arpa", "local.example.test", "notlocal"};

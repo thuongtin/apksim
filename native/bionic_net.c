@@ -899,24 +899,10 @@ static int build_negative_dns_reply(unsigned char *packet, size_t cap, const Dns
   packet[2] = 0x81;  // QR=1, RD=1
   packet[3] = (unsigned char)(0x80 | (rcode & 0x0f));  // RA=1, RCODE
   packet[5] = 1;     // QDCOUNT=1
-  size_t pos = 12;
-  const char *p = q->name;
-  while (*p) {
-    const char *dot = strchr(p, '.');
-    size_t llen = dot ? (size_t)(dot - p) : strlen(p);
-    if (llen == 0) {
-      if (!dot) break;
-      p = dot + 1;
-      continue;
-    }
-    if (llen > 63 || pos + 1 + llen + 5 > cap) return -1;
-    packet[pos++] = (unsigned char)llen;
-    memcpy(packet + pos, p, llen);
-    pos += llen;
-    p = dot ? dot + 1 : p + llen;
-  }
-  if (pos + 5 > cap) return -1;
-  packet[pos++] = 0;
+  // dn_comp reads the escapes dn_expand writes (a space or a dot inside a DNS-SD label).
+  int name = dn_comp(q->name, packet + 12, (int)(cap - 12 - 4), NULL, NULL);
+  if (name < 0) return -1;
+  size_t pos = 12 + (size_t)name;
   packet[pos++] = (unsigned char)((q->type >> 8) & 0xff);
   packet[pos++] = (unsigned char)(q->type & 0xff);
   packet[pos++] = (unsigned char)((q->cls >> 8) & 0xff);
@@ -940,6 +926,23 @@ static int addrinfo_has_query_family(const struct addrinfo *ai, int cls, int typ
 // getnameinfo refuses too (ifaces_own). All of these are answered "no such name" without asking anyone.
 static int label_is(const uint8_t *label, const char *word) {
   return label[0] == strlen(word) && !strncasecmp((const char *)label + 1, word, label[0]);
+}
+
+// Whether the Mac has this address now: ifaces_own knows the ones of its last snapshot only.
+static int mac_has(const struct sockaddr_storage *m) {
+  struct ifaddrs *list = NULL;
+  if (getifaddrs(&list)) return 0;
+  int found = 0;
+  for (struct ifaddrs *i = list; i && !found; i = i->ifa_next) {
+    if (!i->ifa_addr || i->ifa_addr->sa_family != m->ss_family) continue;
+    if (m->ss_family == AF_INET) {
+      found = !memcmp(&((struct sockaddr_in *)i->ifa_addr)->sin_addr, &((const struct sockaddr_in *)m)->sin_addr, 4);
+    } else {
+      found = !memcmp(&((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr, &((const struct sockaddr_in6 *)m)->sin6_addr, 16);
+    }
+  }
+  freeifaddrs(list);
+  return found;
 }
 
 static int dns_private_name(const char *name) {
@@ -976,7 +979,9 @@ static int dns_private_name(const char *name) {
     if (v6) at[15 - i / 2] |= (uint8_t)(v << (i % 2 ? 4 : 0));
     else at[3 - i] = (uint8_t)v;
   }
-  return ifaces_own(&m);
+  // Loopback is not the Mac's in this sense (ifaces_own says so too); link-local ones are answered above.
+  if (v6 ? IN6_IS_ADDR_LOOPBACK(&((struct sockaddr_in6 *)&m)->sin6_addr) : at[0] == 127) return 0;
+  return ifaces_own(&m) || mac_has(&m);
 }
 
 // --no-network: nothing may reach a resolver, which the sandbox does not ensure when /etc/resolv.conf names one on
