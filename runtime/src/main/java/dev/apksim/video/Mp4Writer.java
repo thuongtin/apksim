@@ -27,6 +27,8 @@ final class Mp4Writer implements Closeable {
     boolean[] sync = new boolean[256];
     /** The time an empty end-of-stream buffer gave: where the last sample ends. */
     long endUs = -1;
+    /** An audio encoder's priming, in samples: the edit list has players skip it, so sound and pictures start together. */
+    int delay;
 
     Track(String mime, int width, int height, int rate, int channels, byte[][] csd) {
       this.mime = mime;
@@ -205,7 +207,7 @@ final class Mp4Writer implements Closeable {
     for (Track t : tracks) {
       Times x = new Times(t, start);
       times.add(x);
-      movie = Math.max(movie, x.emptyMs + Math.ceilDiv(x.duration * 1000, t.timescale()));
+      movie = Math.max(movie, x.emptyMs + Math.ceilDiv((x.duration - t.delay) * 1000, t.timescale()));
     }
     Out b = new Out();
     int moov = b.open("moov");
@@ -256,18 +258,18 @@ final class Mp4Writer implements Closeable {
 
   private void trak(Out b, int id, Track t, Times x, long now) {
     int scale = t.timescale();
-    long ms = Math.ceilDiv(x.duration * 1000, scale);
+    long ms = Math.ceilDiv((x.duration - t.delay) * 1000, scale);  // as played: without the priming
     int trak = b.open("trak");
     int tkhd = b.full("tkhd", 0, 7);
     b.u32(now).u32(now).u32(id).u32(0).u32(x.emptyMs + ms).zero(8).u16(0).u16(0).u16(t.video() ? 0 : 0x100).u16(0);
     for (int m : t.video() ? matrix(rotation) : IDENTITY) b.u32(m);
     b.u32((long) t.width << 16).u32((long) t.height << 16);
     b.close(tkhd);
-    if (x.emptyMs > 0 || x.shift > 0) {
+    if (x.emptyMs > 0 || x.shift > 0 || t.delay > 0) {
       int edts = b.open("edts"), elst = b.full("elst", 0, 0);
       b.u32(x.emptyMs > 0 ? 2 : 1);
       if (x.emptyMs > 0) b.u32(x.emptyMs).u32(-1).u32(0x10000);
-      b.u32(ms).u32(x.shift).u32(0x10000);
+      b.u32(ms).u32(x.shift + t.delay).u32(0x10000);
       b.close(elst);
       b.close(edts);
     }
