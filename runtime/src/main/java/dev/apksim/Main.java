@@ -209,6 +209,7 @@ public final class Main {
           Path apk = awaitDownload(dlFut, displayName);
           ApkCache.Taking t = ApkCache.start(apkCacheRoot, apk);
           classesHolder[0] = prepareApk(apk, t);
+          LaunchRefs.start();  // the launch's time starts over: the download is not part of it
           Path cache = Path.of(System.getProperty("apksim.cache"));
           String pkg = System.getProperty("apksim.package");
           return new org.robolectric.manifest.AndroidManifest(cache.resolve("AndroidManifest.xml"), null, null,
@@ -263,6 +264,7 @@ public final class Main {
     }
     // A device's default uncaught-exception handler (RuntimeInit's): FATAL EXCEPTION in the log, then the process ends.
     Crashes.install();
+    LaunchRefs.start();  // before any app code; a test run, above, holds nothing: its tests may wait for a collection
     org.junit.runner.Runner hostRunner = null;
     java.util.concurrent.CompletableFuture<org.junit.runner.Runner> pre = prebuiltHostRunner;
     prebuiltHostRunner = null;

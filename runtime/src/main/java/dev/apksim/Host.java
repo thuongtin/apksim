@@ -589,6 +589,7 @@ public class Host {
             EngineHint.firstFrame();
             Standby.spawnNextSoon();
             NativeMemory.start();
+            LaunchRefs.firstFrame();
             String shot = System.getProperty("apksim.screenshot");
             if (shot != null) saveFrame(shot, false, false);
             if (Boolean.getBoolean("apksim.exitAfterFirstFrame")) {
@@ -1282,6 +1283,14 @@ public class Host {
     /** Whether the one-time post-startup full idle trim has run (compacts Tenured startup garbage and SoftRefs). */
     private boolean firstIdleDone;
     private long trimAt;
+    /**
+     * A collection owed for what a launch held, once its time ran out, and when. Not at once: ART 13 and later forces
+     * the first collection of an app that had none 18-38 s after the fork (art/runtime/gc/heap.cc, PostForkChildAction:
+     * 2 + 8 + 8 s and up to 20 s by uid, TriggerPostForkCCGcTask), so what is only weakly held is still there until then.
+     */
+    private boolean collectOwed;
+    private long collectDue;
+    private static final long COLLECT_AFTER_LAUNCH_NANOS = 30_000_000_000L;
     /** The footprint the last trim left (read a second after it), -1 until then. */
     private long trimFloor = -1;
     /** The footprint left after the last full idle trim, and when it ran. */
@@ -1316,18 +1325,34 @@ public class Host {
           lastFullTrimAt = now;
           pendingFullFloor = true;
         }
-        HeapTrim.idle(full);
+        HeapTrim.idle(full);  // (a launch's weak references stay held: a still screen is not the launch's end)
       } else if (trimmed && IDLE_GPU_TRIM && hw != null && !hw.isSurfaceTrimmed()
           && TRIM_AFTER_NANOS > 0 && now - busySince > TRIM_AFTER_NANOS) {
         hw.trimIdleSurface();
       }
       if (now - nextCheck < 0) return;
       nextCheck = now + 1_000_000_000L;
+      if (LaunchRefs.tick(now)) {
+        collectOwed = true;
+        collectDue = now + COLLECT_AFTER_LAUNCH_NANOS;
+      }
+      if (collectOwed && now - collectDue >= 0) {
+        collectOwed = false;
+        collectAtNextStill();
+      }
       if (launching && lastPressure >= 0) return;
       int pressure = Footprint.pressure();
       boolean pressed = pressure > 1 && lastPressure == 1;
+      // Any rise lets the launch's references go (also from the warning level to critical), not only one from normal.
+      boolean rose = pressure > 1 && lastPressure > 0 && pressure > lastPressure;
       lastPressure = pressure;
       if (launching) return;
+      // Short of memory, nothing waits: what is still held, or still owed a collection, goes now. A rise from normal
+      // collects below; one from a higher level leaves that to the next still screen.
+      if (rose && (LaunchRefs.release() | collectOwed)) {
+        collectOwed = false;
+        if (!pressed) collectAtNextStill();
+      }
       long fp = Footprint.bytes();
       if (fp < 0) return;
       if (baseline < 0) baseline = fp;
@@ -1374,6 +1399,18 @@ public class Host {
       baseline = -1;
       lastFullTrimAt = now;
       if (after > 0) lastFullTrimFp = lastFullTrimFp > 0 ? Math.min(lastFullTrimFp, after) : after;
+    }
+
+    /**
+     * Has the next still screen run a full collection, as the first one did (a screen already still: the next tick).
+     * Never one while the app is in use; a screen that never stands still keeps what was held until some other one.
+     */
+    private void collectAtNextStill() {
+      if (trimmed) {
+        trimmed = false;
+        HeapTrim.busy();
+      }
+      firstIdleDone = false;
     }
 
     /**

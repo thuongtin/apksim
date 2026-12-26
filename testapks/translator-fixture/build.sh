@@ -429,3 +429,10 @@ java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --debug --min-api 26 --lib "$A
 java "$HERE/inner-public/StripPublic.java" "$OUT/innerpub/dex/classes.dex" \
   'Lfixture/other/Outer$InnerAnnot;' 'Lfixture/other/Outer$PublicNested;' 'Lfixture/other/Outer$ProtectedNested;'
 cp "$OUT/innerpub/dex/classes.dex" "$HERE/inner-public.dex"
+
+# Weak references made while the app launches, and the app's own calls for a collection (dev.apksim.LaunchRefs).
+mkdir -p "$OUT/weak/classes" "$OUT/weak/dex"
+javac --release 11 -nowarn -d "$OUT/weak/classes" "$HERE/weak-refs/Checks.java"
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" \
+  --output "$OUT/weak/dex" "$OUT/weak/classes"/fixture/*.class
+cp "$OUT/weak/dex/classes.dex" "$HERE/weak-refs.dex"
