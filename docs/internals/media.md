@@ -258,7 +258,8 @@ Recording and synchronisation (issue 940):
   (`SimAudio`) and a `Microphone.Capture`, the reader `AudioRecord` has. A daemon thread (`apksim-recorder-audio`) takes,
   every 20 ms, as many samples as the recorder's own clock says are due (`Capture.take`): the pictures are timed by that
   clock, and in a test run it runs ahead of real time (about 4 times, seen), so reading at the pace of
-  `System.nanoTime` kept a quarter of the sound. What a pause covers is read and left out (`Capture.pass`). The encoder's
+  `System.nanoTime` kept a quarter of the sound. Before a `mic` command changes the input, each recording takes what
+  it has not yet of the old one (`Microphone.beforeSwitch`). What a pause covers is read and left out (`Capture.pass`). The encoder's
   priming (2112 samples from AudioToolbox, `SimAudio.nativeEncoderDelay`) is written as an edit list, so a player
   puts the sound where the pictures are: measured with ffmpeg on a recording of the test app, a tone starting 500 ms
   into the input starts at 500.1 ms and the first picture drawn at that moment at 500.0 ms (before: max -91 dB).
@@ -267,6 +268,9 @@ Recording and synchronisation (issue 940):
   `setAudioSource` refuses what a device refuses (a source out of range: IllegalArgumentException; no RECORD_AUDIO,
   REMOTE_SUBMIX or the FM tuner: RuntimeException), only when there is a microphone. `getMaxAmplitude` is the loudest
   sample since the last call, 0 on the first. A switched-off microphone (`mic off`) records silence.
+  The track is silence too, with a line on stderr, when there is no AAC encoder: `--audio off`, though `AudioRecord` still
+  hears the microphone then, and possibly a sample rate above 48000 Hz (not tried). A recorder a test leaves running stops
+  listening when the next test's device is set up.
   The default is 48000 Hz mono at 12200 bit/s (AOSP's default rate is 8000 Hz; kept as it was here).
   `MediaRecorderSoundTest`. Not done: the Linux image's encoder delay is written but was not run.
 - `ShadowSimMediaSync` leaves the audio queue, writes and callbacks to the framework. Its clock follows

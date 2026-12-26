@@ -22,6 +22,6 @@
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/video/RecorderSound.java`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/MediaRecorderSoundTest.kt`
-- Proof: `MediaRecorderSoundTest` with `--mic synthetic` (`scripts/ci-tests.sh`): 4 of its 5 tests failed before the change.
+- Proof: `MediaRecorderSoundTest` with `--mic synthetic` (`scripts/ci-tests.sh`): 4 of its first 5 tests failed before the change.
 - On upstream sync: if upstream feeds MediaRecorder from the microphone itself, keep the clock-paced reading and the
   edit list unless its recordings pass `MediaRecorderSoundTest`.

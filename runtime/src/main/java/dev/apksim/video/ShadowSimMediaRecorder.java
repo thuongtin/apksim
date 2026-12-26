@@ -29,6 +29,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   private Mp4Writer writer;
   private Mp4Writer.Track pictures, audio;
   private RecorderSound heard;  // null: the audio track is silence, written at stop()
+  private Runnable catchUp;  // while recording: takes the sound so far before the microphone's input changes
   private H264Encoder encoder;
   private InputSurface surface, persistent;
   /** The app's monotonic clock at start(), and at the last resume(): see {@link #timeUs(long)}. */
@@ -110,7 +111,8 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
           // 12200 is StagefrightRecorder's bit rate when the app sets none; the encoder takes its nearest.
           int bitrate = getAudioEncodingBitRate() <= 0 ? 12200 : getAudioEncodingBitRate();
           heard = RecorderSound.open(writer, audio, bitrate);
-          if (heard == null) System.err.println("[apksim] MediaRecorder: no AAC encoder, so the sound is silence");
+          if (heard == null) System.err.println("[apksim] MediaRecorder: no AAC encoder for " + rate
+              + " Hz (--audio off, or none for this rate or build), so the sound is silence");
         }
       }
       writer.start();
@@ -147,14 +149,24 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     super.start();
     if (heard != null) {
       RecorderSound mine = heard;
-      Thread listener = new Thread(() -> listen(mine), "apksim-recorder-audio");
+      catchUp = () -> {
+        synchronized (this) {
+          if (heard == mine) hear();
+        }
+      };
+      Microphone.beforeSwitch(catchUp);
+      int installed = Microphone.installs();
+      Thread listener = new Thread(() -> listen(mine, installed), "apksim-recorder-audio");
       listener.setDaemon(true);
       listener.start();
     }
   }
 
-  /** Takes the sound as time passes, so that a `mic` command changes it from when it was given, until clear(). */
-  private void listen(RecorderSound mine) {
+  /**
+   * Takes the sound as time passes, until clear(), or until
+   * the next test's device is set up: a test may leave its recorder behind.
+   */
+  private void listen(RecorderSound mine, int installed) {
     while (true) {
       try {
         Thread.sleep(20);
@@ -162,7 +174,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
         return;
       }
       synchronized (this) {
-        if (heard != mine) return;
+        if (heard != mine || Microphone.installs() != installed) return;
         if (!paused) hear();
       }
     }
@@ -319,6 +331,8 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     if (surface != null && surface == persistent) surface.leave(taker);
     else if (surface != null) surface.close();
     if (encoder != null) encoder.close();
+    if (catchUp != null) Microphone.forget(catchUp);
+    catchUp = null;
     if (heard != null) heard.close();
     heard = null;
     if (writer != null) try { writer.close(); } catch (IOException ignored) {}

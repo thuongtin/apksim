@@ -108,7 +108,7 @@ The option has no effect on Linux or in instrumentation runs.
 
 With `--camera fake`, use Camera2 and `MediaRecorder.VideoSource.SURFACE` to record the simulated
 camera. Both camcorder profile APIs report sizes up to 1080p. The recorder writes H.264 video and
-silent AAC audio in MP4 or 3GP files. It also accepts Canvas frames, and with
+AAC audio in MP4 or 3GP files: the simulated microphone's sound with `--mic`, silence without it. It also accepts Canvas frames, and with
 [`--gles on`](devices-and-launch-options.md) what the app draws with OpenGL. CameraX VideoCapture, the
 legacy camera API, and recording limits and file rollover are unsupported.
 

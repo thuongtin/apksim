@@ -44,9 +44,18 @@ public final class Microphone {
     return PermissionGuards.granted(android.Manifest.permission.RECORD_AUDIO);
   }
 
+  private static volatile int installs;
+
+  /** How many times the device's microphone was set up: once, or once before each test of a run. */
+  public static int installs() {
+    return installs;
+  }
+
   /** Puts the launch's input in front of the microphone, also before each test of a run. */
   static void install() {
     if (!present()) return;
+    installs++;
+    BEFORE_SWITCH.clear();  // a recorder an earlier test left behind
     String v = System.getProperty("apksim.mic");
     String error = null;
     if (v.equals("synthetic")) set(Now.SYNTHETIC, "synthetic");
@@ -77,7 +86,19 @@ public final class Microphone {
     return "mic: " + Now.name;
   }
 
+  private static final java.util.Set<Runnable> BEFORE_SWITCH = new java.util.concurrent.CopyOnWriteArraySet<>();
+
+  /** [run] is called before the input changes, for a recorder to take what it has not yet of the old one. */
+  public static void beforeSwitch(Runnable run) {
+    BEFORE_SWITCH.add(run);
+  }
+
+  public static void forget(Runnable run) {
+    BEFORE_SWITCH.remove(run);
+  }
+
   private static void set(Input in, String as) {
+    BEFORE_SWITCH.forEach(Runnable::run);
     Now.input = in;
     Now.name = as;
   }
