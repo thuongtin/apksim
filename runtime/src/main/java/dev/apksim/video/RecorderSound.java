@@ -11,7 +11,8 @@ import java.nio.ByteOrder;
  * the recorder calls it under its own lock.
  */
 final class RecorderSound {
-  private static final int BLOCK = 1024, PACKET = 8192;
+  static final int BLOCK = 1024;
+  private static final int PACKET = 8192;
 
   final Mp4Writer.Track track;
   private final Mp4Writer writer;

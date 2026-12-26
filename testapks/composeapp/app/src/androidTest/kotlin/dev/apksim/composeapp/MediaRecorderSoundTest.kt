@@ -89,6 +89,25 @@ class MediaRecorderSoundTest {
     assertTrue("$rate: $crossings cycles in half a second", crossings in 490..510)
   }
 
+  @Test fun realTimeOnEitherSideOfAPauseCountsWhenTheTestClockStandsStill() {
+    val file = File(context.cacheDir, "sleep.m4a")
+    val recorder = prepared(file, video = false)
+    try {
+      recorder.start()
+      Thread.sleep(350)
+      recorder.pause()
+      Thread.sleep(400)
+      recorder.resume()
+      Thread.sleep(350)
+      recorder.stop()
+    } finally {
+      recorder.release()
+    }
+    val (pcm, us) = sound(file)
+    assertTrue("$us us without the pause", us in 670_000..990_000)
+    assertTrue("not an empty AAC flush", pcm.any { it > 3000 })
+  }
+
   @Test fun stoppingBeforeAnyAudioFails() = incomplete(video = false)
   @Test fun stoppingBeforeEitherTrackFails() = incomplete(video = true)
   @Test fun audioWithoutAPictureFails() = incomplete(video = true, waitForSound = true)
@@ -96,7 +115,7 @@ class MediaRecorderSoundTest {
 
   private fun incomplete(video: Boolean, waitForSound: Boolean = false, draw: Boolean = false) {
     val file = File(context.cacheDir, "unfinished.mp4")
-    val recorder = prepared(file, video)
+    val recorder = prepared(file, video, rate = 8000)
     val listeners = Thread.getAllStackTraces().keys
     try {
       val surface = if (draw) recorder.surface else null
@@ -112,6 +131,7 @@ class MediaRecorderSoundTest {
     } finally {
       recorder.release()
     }
+    assertTrue("movie box after failed stop", file.readBytes().decodeToString().contains("moov"))
     assertTrue("the app removes the unfinished file", file.delete())
     for (thread in Thread.getAllStackTraces().keys) {
       if (thread.name != "apksim-recorder-audio" || thread in listeners) continue

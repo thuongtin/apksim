@@ -405,7 +405,8 @@ and `MediaRecorder` their input. Your Mac's microphone is never used.
     `~/Documents`: the sandbox apksim runs in cannot read them.
 - **Recording** needs the `RECORD_AUDIO` permission. 16-bit and float PCM work, at any rate. `MediaRecorder` writes the
     same input into its AAC track, and `getMaxAmplitude` follows it. Requests for 64, 88.2 or 96 kHz record
-    at 48 kHz. If a requested track has no samples, `stop()` throws as on Android; delete the unfinished file.
+    at 48 kHz. Allow at least one AAC frame (1024 samples at the recording rate) for sound. If a requested
+    track has no samples, `stop()` throws as on Android; delete the unfinished file.
 - **While the app runs:** the `mic synthetic|file PATH|off` command switches the input. `off` is silence, as with Android's
     microphone privacy toggle.
 

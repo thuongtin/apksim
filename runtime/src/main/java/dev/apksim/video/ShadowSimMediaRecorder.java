@@ -33,7 +33,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   private H264Encoder encoder;
   private InputSurface surface, persistent;
   /** The app's monotonic clock at start(), and at the last resume(): see {@link #timeUs(long)}. */
-  private long startedNanos;
+  private long startedNanos, elapsedNanos;
   private boolean toldEarly;
   private final InputSurface.Taker taker = this::frame;
   private IOException failure;
@@ -210,6 +210,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     if (!paused) {
       pausedAt = SystemClock.elapsedRealtimeNanos();
       elapsed += pausedAt - started;
+      elapsedNanos += System.nanoTime() - startedNanos;
     }
     paused = true;
   }
@@ -285,24 +286,28 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     try {
       if (failure != null) throw failure;
       long us = timeUs();
-      // MPEG4Writer rejects each empty track for MediaRecorder, not MediaMuxer. Neither encoder priming nor
-      // a generated packet of silence counts as input when not even one sample has elapsed.
-      if (audio != null && us * audio.rate < 1_000_000L) throw new IOException("no audio samples");
-      if (pictures != null) {
-        if (pictures.count == 0) throw new IOException("no video frames");
-        pictures.endUs = Math.max(us, pictures.pts[pictures.count - 1] + 1);
+      // Thread.sleep in an instrumented test need not advance the device clock. Prefer device time
+      // once it accounts for a full AAC block; neither clock includes time spent paused.
+      long block = RecorderSound.BLOCK * 1_000_000L;
+      long frameUs = audio == null ? 0 : Math.ceilDiv(block, audio.rate);
+      if (us < frameUs) {
+        long realUs = (elapsedNanos + (paused ? 0 : System.nanoTime() - startedNanos)) / 1000;
+        us = Math.max(us, realUs);
       }
-      if (heard != null) {
+      if (pictures != null && pictures.count > 0) pictures.endUs = Math.max(us, pictures.pts[pictures.count - 1] + 1);
+      // Do not manufacture the first packet from encoder priming or a fraction of a block of silence.
+      if (heard != null && us >= frameUs) {
         heard.finish(us);
-        if (audio.count == 0) throw new IOException("no AAC packets");
-      } else if (audio != null) {
+      } else if (audio != null && us >= frameUs) {
         // One AAC-LC raw_data_block of silence, 1024 samples, one single or channel-pair element.
         byte[] silence = audio.channels == 1 ? new byte[]{1, 24, 32, 7} : new byte[]{33, 16, 4, 96, -116, 28};
-        for (long i = 0; i * 1024000000L / audio.rate < us; i++)
-          writer.write(audio, silence, i * 1024000000L / audio.rate, true);
+        for (long i = 0; i * block / audio.rate < us; i++) writer.write(audio, silence, i * block / audio.rate, true);
         audio.endUs = us;
       }
+      // Finalize the movie even on an empty track. Only MediaRecorder rejects missing tracks, not MediaMuxer.
       writer.stop();
+      if (audio != null && (us < frameUs || audio.count == 0)) throw new IOException("no AAC packets");
+      if (pictures != null && pictures.count == 0) throw new IOException("no video frames");
     } catch (IOException e) {
       throw new RuntimeException("stop failed.", e);
     } finally {
@@ -358,7 +363,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     path = null;
     failure = null;
     privacy = null;
-    elapsed = rotation = 0;
+    elapsedNanos = elapsed = rotation = 0;
     paused = sound = video = toldEarly = false;
   }
 }

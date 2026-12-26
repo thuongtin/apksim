@@ -127,8 +127,12 @@ are the garbage collector's after release, as an app may still hold views of the
 On the Mac a non-real-time VideoToolbox session accepts a new `AverageBitRate` but keeps the old rate.
 `nativeSetBitrate` reports that this session needs replacing. `SimEncoder.Avc` opens the next one before closing
 the old one, keeps the timestamps and asks for a key frame. There is no queue to drain: each call waits for
-its picture. This costs a key frame per change, but does not put the encoder in real-time mode, which can drop
-pictures. A session using `ConstantBitRate` and the real-time screen stream still change in place.
+its picture. Changes within the same whole kbit/s are ignored. Compare SPS and PPS with the last sets sent,
+not just the initial format: going back to a previous level must restore its sets too.
+Distinct VBR changes are not batched across pictures: each takes effect on the next picture and costs a key
+frame. In a 30 fps stress test changing every picture, all 120 were key frames. A change took 18 to 22 ms at
+360p and 33 to 34 ms at 1080p. Avoid per-frame adjustments. A session using `ConstantBitRate` and the real-time
+screen stream still change in place.
 Measured with ffprobe on `MediaCodecsTest#anH264EncoderKeepsToItsBitRate` (320x240, 30 fps, 180 pictures;
 4 to 0.4 Mbit/s at 1 s, back up at 4 s), the six seconds gave 8.50, 1.37, 0.54, 0.38, 8.43 and 3.68 Mbit/s.
 Before: 8.50, 3.53, 4.56, 4.21, 4.01 and 3.96. The first second of a session can overshoot.
@@ -254,8 +258,12 @@ Recording and synchronisation (issue 940):
   `--mic` the audio track is what the simulated microphone hears ("Microphone sound" below). Without it, it is AAC-LC
   silence (mono or stereo), generated at stop from the elapsed recording time, and the recording says so through
   `KnownGaps`. As in MPEG4Writer with `kKeyEmptyTrackMalFormed`, `stop()` throws a RuntimeException when
-  any requested track lacks samples. The app removes the unfinished file. A flush of the encoder or the silent
-  track cannot supply the first sample when no recording time has passed. MediaMuxer still allows empty tracks.
+  any requested track lacks samples. The writer still closes the movie with a `moov` box for the tracks it
+  received. The app must delete the unfinished file. MediaMuxer still allows empty tracks.
+  Require one AAC block (1024 samples at the actual recording rate) before flushing or generating silence.
+  In instrumented tests `Thread.sleep` can leave the device clock still. Only if the device has not reached
+  that first block does `stop()` also consider elapsed `System.nanoTime`, using the longer duration. Both
+  clocks exclude pauses. This does not change the device clock used to capture pictures or switch inputs.
   No legacy Camera, file rollover or size
   and duration callbacks. `ShadowSimCamcorderProfile` gives both profile APIs the fake cameras' listed
   sizes up to 1080p, 30 fps, H.264 and AAC. No high-speed or time-lapse profiles.

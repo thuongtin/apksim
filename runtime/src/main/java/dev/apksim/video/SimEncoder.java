@@ -575,7 +575,7 @@ abstract class SimEncoder implements InputSurface.Taker {
     private long sinceKey, lastUs;
     private boolean keyWanted, suspended;
     private H264Encoder encoder;
-    /** The parameter sets the output format has. */
+    /** The last parameter sets sent in the output format or in a key frame. */
     private byte[] told;
 
     Avc(String name, Events events) {
@@ -769,13 +769,13 @@ abstract class SimEncoder implements InputSurface.Taker {
       }
       byte[] headers = Arrays.copyOf(sps, sps.length + pps.length);
       System.arraycopy(pps, 0, headers, sps.length, pps.length);
-      if (told == null) told = headers;
       describe(sps, pps);
-      if (prependHeaders || !Arrays.equals(told, headers)) {  // others than the format's: an encoder made again for a bit rate
+      if (prependHeaders || (told != null && !Arrays.equals(told, headers))) {
         byte[] both = Arrays.copyOf(headers, headers.length + slices.length);
         System.arraycopy(slices, 0, both, headers.length, slices.length);
         slices = both;
       }
+      told = headers;
       emit(slices, timeUs, true);
     }
 
@@ -793,9 +793,11 @@ abstract class SimEncoder implements InputSurface.Taker {
         keyWanted = true;
       } else if (key.equals(MediaCodec.PARAMETER_KEY_SUSPEND)) {
         suspended = n.intValue() != 0;
-      } else if (key.equals(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE) && n.intValue() > 0 && n.intValue() != bitrate) {
+      } else if (key.equals(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE) && n.intValue() > 0) {
         int requested = n.intValue();
-        if (encoder.setBitrate(Math.max(1, requested / 1000))) {
+        int kbps = Math.max(1, requested / 1000);
+        if (kbps == Math.max(1, bitrate / 1000)) return;
+        if (encoder.setBitrate(kbps)) {
           bitrate = requested;
           return;
         }

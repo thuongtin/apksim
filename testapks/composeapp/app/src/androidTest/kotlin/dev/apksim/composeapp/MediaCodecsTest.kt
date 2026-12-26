@@ -617,6 +617,39 @@ class MediaCodecsTest {
   private fun nalTypes(b: ByteArray) = (0 until b.size - 3).filter { b[it].toInt() == 0 && b[it + 1].toInt() == 0 && b[it + 2].toInt() == 1 }.map { b[it + 3].toInt() and 31 }
 
   @Test
+  fun subKilobitChangesDoNotForceKeyFrames() {
+    val out = encodePictures(avc(4_000_000), 15) { codec, n ->
+      codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, 4_000_000 + n) })
+    }
+    assertEquals(listOf(0), out.packets.indices.filter { out.packets[it].key })
+  }
+
+  @Test
+  fun returningToTheOriginalLevelRestoresTheParameterSets() {
+    val codec = encoder(avc(500_000, width = 640, height = 360))
+    val out = try {
+      codec.start()
+      val frame = ByteArray(640 * 360 * 3 / 2) { 100 }
+      run(codec, time(65)) { c, i, n ->
+        if (n == 65) return@run null
+        if (n == 30 || n == 60) c.setParameters(Bundle().apply {
+          putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, if (n == 30) 20_000_000 else 500_000)
+        })
+        c.getInputBuffer(i)!!.put(frame)
+        frame.size to time(n)
+      }
+    } finally { codec.release() }
+    assertEquals(65, out.packets.size)
+    // An in-place encoder need not change level. Once the receiver was given different headers,
+    // the first picture back at the original level must carry the original sets again.
+    if (7 in nalTypes(out.packets[30].bytes)) {
+      val original = out.all.first { it.config }.bytes
+      val back = out.packets[60].bytes
+      assertArrayEquals("restored SPS and PPS", original, back.copyOf(original.size))
+    }
+  }
+
+  @Test
   fun anH264EncoderKeepsToItsBitRate() {
     fun size(bitrate: Int, change: Int = 0, frames: Int = 60): List<Int> {
       val random = Random(7)
