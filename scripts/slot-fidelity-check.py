@@ -174,7 +174,7 @@ def interrupted(expected):
     debugger = str(jdb) if jdb.exists() else shutil.which("jdb")
     source = ROOT / "runtime/src/main/java/dev/apksim/SlotDevice.java"
     move = next(n for n, line in enumerate(source.read_text().splitlines(), 1)
-                if "Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE," in line)
+                if "Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING," in line)
     stops = (("before", "in dev.apksim.SlotDevice.installIdentity"),
              ("temporary", f"at dev.apksim.SlotDevice:{move}"),
              ("published", "in dev.apksim.SlotDevice.seedDataFiles"),
@@ -230,7 +230,7 @@ def interrupted(expected):
               phase == "installed", phase == "installed") and (not committed or
               {"source=signer-v2", "id=" + expected} <= set(record.read_text().splitlines())), state)
         result, _ = run("one", slot.name)
-        check("recover " + phase, result["id"] == expected, result["id"])
+        check("recover " + phase, result["id"] == expected and not list(device.glob("*.tmp")), result["id"])
 
 
 def migrations(saved):

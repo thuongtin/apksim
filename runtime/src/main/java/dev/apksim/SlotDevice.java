@@ -2,9 +2,11 @@ package dev.apksim;
 
 import android.os.Environment;
 import apksim.relocated.com.google.common.collect.Table;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.io.OutputStreamWriter;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -173,14 +175,7 @@ final class SlotDevice {
     Properties identity = new Properties();
     identity.setProperty("source", source);
     identity.setProperty("id", id);
-    Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
-    try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-      Writer writer = java.nio.channels.Channels.newWriter(out, StandardCharsets.UTF_8);
-      identity.store(writer, "Install identity");
-      writer.flush();
-      out.force(true);
-    }
-    Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    publish(file, true, out -> identity.store(out, "Install identity"));
     // Persist both the publication and the new .device directory entry. Do not continue to
     // install-time or app data if the identity could not be committed.
     try (FileChannel device = FileChannel.open(d)) {
@@ -296,11 +291,9 @@ final class SlotDevice {
     }
     if (changed) {
       try {
-        Path tmp = d.resolve(INSTALL_TIME + Storage.tmpTag());
         String body = "first=" + first + "\nupdate=" + update
             + (apkIdentity == null ? "" : "\napk=" + apkIdentity) + "\n";
-        Files.writeString(tmp, body, StandardCharsets.UTF_8);
-        Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        publish(f, true, out -> out.write(body));
       } catch (Exception e) {
         System.err.println("[apksim] install-time: " + e);
       }
@@ -593,12 +586,21 @@ final class SlotDevice {
   private static void saveClock() {
     if (dir == null || AppProcesses.other() || NativeUptime.enabled()) return;
     try {
-      write(dir.resolve(CLOCK), Map.of("elapsed", Long.toString(android.os.SystemClock.elapsedRealtime()),
-          "host", Long.toString(DevicePaths.bootMillis())), "Slot elapsed and host monotonic times in ms");
+      writeClock(dir.resolve(CLOCK), android.os.SystemClock.elapsedRealtime(), DevicePaths.bootMillis());
       nextClockSave = System.nanoTime() + 30_000_000_000L;
     } catch (IOException e) {
       System.err.println("[apksim] could not save slot boot clock: " + e);
     }
+  }
+
+  /**
+   * Replaced by rename but not synced: it is written from Host's frame loop, where a sync can take longer than a frame,
+   * and startClock reports and replaces a file it cannot read.
+   */
+  private static void writeClock(Path file, long elapsed, long host) throws IOException {
+    Properties p = new Properties();
+    p.putAll(Map.of("elapsed", Long.toString(elapsed), "host", Long.toString(host)));
+    publish(file, false, out -> p.store(out, "Slot elapsed and host monotonic times in ms"));
   }
 
   /** Every way a running instance ends, and a checkpoint. Cookies only here, not every 250 ms: they are asked of WebKit. */
@@ -646,6 +648,7 @@ final class SlotDevice {
     if (AppProcesses.other()) return;
     if (LazyBinderServices.healthInitialized()) dev.apksim.health.Health.flush();  // Health Connect's records, kept beside these (health.store)
     if (dir == null) return;
+    PermissionStore.retry();
     Map<String, String> now;
     try {
       now = changed(snapshot());
@@ -745,13 +748,34 @@ final class SlotDevice {
     return m;
   }
 
-  private static void write(Path file, Map<String, String> m, String comment) throws IOException {
+  static void write(Path file, Map<String, String> m, String comment) throws IOException {
     Properties p = new Properties();
     p.putAll(m);
+    publish(file, true, out -> p.store(out, comment));
+  }
+
+  private interface Contents {
+    void to(BufferedWriter out) throws IOException;
+  }
+
+  /** Flush the encoded text before syncing. Never lose the original ENOSPC to a cleanup failure. */
+  private static void publish(Path file, boolean sync, Contents write) throws IOException {
     Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
-    try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
-      p.store(w, comment);
+    FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    try {
+      try (channel; var out = new BufferedWriter(new OutputStreamWriter(Channels.newOutputStream(channel), StandardCharsets.UTF_8))) {
+        write.to(out);
+        out.flush();
+        if (sync) channel.force(true);
+      }
+      Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (IOException e) {
+      try {
+        Files.deleteIfExists(tmp);
+      } catch (IOException left) {
+        e.addSuppressed(left);
+      }
+      throw e;
     }
-    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
   }
 }

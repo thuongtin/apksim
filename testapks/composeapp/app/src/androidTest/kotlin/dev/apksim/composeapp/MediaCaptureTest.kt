@@ -23,6 +23,51 @@ import org.junit.runner.RunWith
 class MediaCaptureTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+  @Test fun noElapsedTimeDoesNotMakeASilentPacket() = silentRecorder(fails = true) {}
+
+  @Test fun aPauseDoesNotCompleteTheFirstAacFrame() = silentRecorder(fails = true) {
+    android.os.SystemClock.sleep(5)
+    it.pause()
+    Thread.sleep(180)
+    it.resume()
+    android.os.SystemClock.sleep(5)
+  }
+
+  @Test fun sleepingWithoutAdvancingTheTestClockRecordsSoundTime() = silentRecorder(fails = false) {
+    Thread.sleep(200)
+  }
+
+  private fun silentRecorder(fails: Boolean, wait: (MediaRecorder) -> Unit) {
+    assumeTrue(Build.FINGERPRINT == "robolectric")
+    val file = File(context.cacheDir, "short.m4a")
+    val recorder = MediaRecorder()
+    try {
+      recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+      recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+      recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+      recorder.setAudioSamplingRate(8000)  // 128 ms per AAC frame, including on the real-time clock
+      recorder.setOutputFile(file)
+      recorder.prepare()
+      recorder.start()
+      wait(recorder)
+      if (fails) {
+        val error = assertThrows(RuntimeException::class.java) { recorder.stop() }
+        assertEquals("stop failed.", error.message)
+        assertTrue("movie box even after an empty track", file.readBytes().decodeToString().contains("moov"))
+      } else {
+        recorder.stop()
+        val extractor = MediaExtractor()
+        try {
+          extractor.setDataSource(file.path)
+          assertTrue(extractor.getTrackFormat(0).getLong(MediaFormat.KEY_DURATION) >= 180_000)
+        } finally { extractor.release() }
+      }
+    } finally {
+      recorder.release()
+      file.delete()
+    }
+  }
+
   @Test fun microphoneWritesTimedAacToAnMp4() {
     val file = File(context.cacheDir, "sound.m4a")
     val recorder = MediaRecorder()

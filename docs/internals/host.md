@@ -508,6 +508,8 @@ For a running app, `SlotDevice.startClock` advances the paused clock once, under
 It rebases the process start times and Java's proc start tick. It does not replace reads or reschedule alarms.
 The native monotonic sample is independent of wall time, including `--clock`. The same boot keeps boot count 1.
 The slot saves elapsed and host milliseconds in `boot.properties` at setup, checkpoints, exit and every 30 seconds.
+It is renamed into place without a sync: the write runs on the frame loop (a sync was measured at 4.3 ms median,
+11.8 ms maximum, of an 8.3 ms frame), and a lost or damaged file is reported and replaced.
 A restored slot advances by a nonnegative host delta, never below the saved time. A younger host resumes from
 the checkpoint. Erasing the slot drops its floor, not the host clock. There is no separate deep sleep model or
 Mac /proc/uptime file. An abrupt loss of both process and host can lose time since the latest checkpoint.

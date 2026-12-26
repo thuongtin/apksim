@@ -110,7 +110,7 @@ def find_sdk():
 
 # The virtual device ---------------------------------------------------------------------------------------------------
 
-def make(d, name):
+def make(d, name, destination=None):
     """The virtual device's description. Its disks are made by the emulator, at the first start."""
     avd = d / "avd" / f"{avd_name(d)}.avd"
     avd.mkdir(mode=0o700, parents=True)
@@ -124,7 +124,7 @@ def make(d, name):
         "hw.accelerometer": "yes", "hw.gyroscope": "yes", "hw.gps": "yes", "showDeviceFrame": "no",
         "fastboot.forceColdBoot": "yes", "runtime.network.latency": "none", "runtime.network.speed": "full"}
     (avd / "config.ini").write_text("".join(f"{k}={v}\n" for k, v in config.items()))
-    describe(d, name)
+    describe(d, name, destination)
 
 
 def is_device(d, top):
@@ -155,11 +155,12 @@ def need_device(d):
     raise Unusable("its virtual device is missing or damaged, and its backup cannot be put back: create a new instance")
 
 
-def describe(d, name):
+def describe(d, name, destination=None):
     """What changes between starts: where the folder is now, and the window's title, which is the instance's name."""
     need_device(d)
     top, avd = d / "avd", d / "avd" / f"{avd_name(d)}.avd"
-    (top / f"{avd_name(d)}.ini").write_text(f"avd.ini.encoding=UTF-8\npath={avd}\npath.rel=avd/{avd.name}\ntarget={PLATFORM}\n")
+    published = (destination or d) / "avd" / avd.name
+    (top / f"{avd_name(d)}.ini").write_text(f"avd.ini.encoding=UTF-8\npath={published}\npath.rel=avd/{avd.name}\ntarget={PLATFORM}\n")
     config = avd / "config.ini"
     lines = [l for l in config.read_text().splitlines() if not l.startswith("avd.ini.displayname=")]
     title = " ".join(name.split())

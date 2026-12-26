@@ -148,9 +148,13 @@ public final class Main extends Activity {
     } catch (java.io.IOException e) {
       throw new IllegalStateException(e);
     }
-    r.start();
-    r.stop();
-    r.release();
+    try {
+      r.start();
+      android.os.SystemClock.sleep(200);
+      r.stop();
+    } finally {
+      r.release();
+    }
     say("recorded " + (f.exists() ? f.length() + " bytes" : "no file"));
   }
 

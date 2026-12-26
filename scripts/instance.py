@@ -50,6 +50,7 @@ import string
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 import android_emulator
@@ -754,13 +755,23 @@ def create(specs, launcher):
                 if apk not in copies:
                     copies[apk], called[apk] = own_copy(apk, app["package"]), file_name(apk)
                 app.update(apk=copies[apk], file=called[apk])
-            for m in new:
-                d = root() / m["id"]
-                d.mkdir(mode=0o700)
-                made.append(d)
-                if "kind" in m:
-                    android_emulator.make(d, m["name"])
-                save(d, m)
+            # ids() must never see the folder before its description. Keep the same basename for the
+            # emulator. The library lock excludes a sweep until publication; after a kill its next sweep
+            # takes the staging folder just as it does an interrupted APK copy.
+            with tempfile.TemporaryDirectory(dir=root() / kept_apks.FOLDER, prefix=".new-") as staging:
+                for m in new:
+                    d = Path(staging) / m["id"]
+                    dest = root() / m["id"]
+                    if os.path.lexists(dest):
+                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dest))
+                    d.mkdir(mode=0o700)
+                    if "kind" in m:
+                        android_emulator.make(d, m["name"], dest)
+                    save(d, m)
+                for m in new:
+                    dest = root() / m["id"]
+                    os.rename(Path(staging) / m["id"], dest)
+                    made.append(dest)
         except (OSError, Refused) as e:
             for d in made:
                 shutil.rmtree(d, ignore_errors=True)
@@ -950,6 +961,11 @@ def edit(iid, changes, phone=None):
         if phone is not None:
             changes = {**changes, "phone": changed_phone(iid, m, phone)}
         m.update(changes)
+        # The folder lock covers every edit, including a change of APK. Only a killed writer
+        # can have left one of write_file's unpublished files behind.
+        for left in d.glob(".instance.json.*"):
+            if re.fullmatch(r"\.instance\.json\.[0-9]+\.[0-9a-f]{8}", left.name) and not left.is_dir():
+                left.unlink(missing_ok=True)
         save(d, labels(m))
     finally:
         os.close(fd)
