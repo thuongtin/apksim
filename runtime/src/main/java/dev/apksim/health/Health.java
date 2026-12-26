@@ -317,6 +317,7 @@ public final class Health {
   }
 
   void setGranted(String permission, boolean on) {
+    dev.apksim.HealthPermissions.remember(permission, on);
     Application app = org.robolectric.RuntimeEnvironment.getApplication();
     if (on) {
       org.robolectric.Shadows.shadowOf(app).grantPermissions(permission);

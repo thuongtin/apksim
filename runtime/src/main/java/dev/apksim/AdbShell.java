@@ -1007,7 +1007,7 @@ final class AdbShell {
       return all;
     });
     if (names.isEmpty()) return;
-    List<String> c = new ArrayList<>(List.of("permission", "grant"));
+    List<String> c = new ArrayList<>(List.of("permission", "grant", "--session"));
     c.addAll(names);
     control(c.toArray(new String[0]));
   }

@@ -22,7 +22,8 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 /**
  * Runtime permission requests. Robolectric records them and never answers, so an app waiting on one waits forever.
  * Here a request is answered the way a device would: a prompt on the Mac window, the `permission allow|deny` command,
- * or a launch policy (--permissions grant|deny). The answer reaches the app through onRequestPermissionsResult, which
+ * or a launch policy (--permissions grant|deny). What a person or a command decides is remembered for the data slot's
+ * next launches ({@link PermissionStore}). The answer reaches the app through onRequestPermissionsResult, which
  * androidx's ActivityResult APIs (RequestPermission, RequestMultiplePermissions) receive too.
  *
  * <p>An activity's request and a framework Fragment's both start the system's permission screen for a result, under a
@@ -38,6 +39,8 @@ final class Permissions {
   private static final Deque<Request> ASKED = new ConcurrentLinkedDeque<>();  // not looked at yet
 
   private Request pending;
+  /** Of the pending request, what a dialog is about: not granted yet, and not denied for good. */
+  private List<String> needed = List.of();
   private int ticket = -1;
 
   /** One request, by its activity's controller: a recreated activity (or its recreated fragment) gets the answer. */
@@ -102,6 +105,12 @@ final class Permissions {
       granted.removeAll(InstallState.granted(app, false));
       granted.removeIf(p -> app.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED);
     }
+    // Remembered from earlier launches, and granted by InstallState unless an option said otherwise.
+    for (String p : InstallState.runtimeRequested(app, app.getPackageName())) {
+      if (PermissionStore.GRANTED.equals(PermissionStore.state(p)) && app.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) {
+        granted.add(p);
+      }
+    }
   }
 
   /** Whether a request waits to be looked at, or one on screen for its answer. */
@@ -117,7 +126,7 @@ final class Permissions {
       int answer = SimWindow.askAnswer(ticket);
       if (answer >= 0 || answer == -2) {
         ticket = -1;
-        if (answer >= 0) answer(answer == 0);
+        if (answer >= 0) answer(answer == 0, true);
       }
     }
   }
@@ -141,15 +150,18 @@ final class Permissions {
   }
 
   private void request(Request r) {
-    List<String> needed = new ArrayList<>();
+    needed = new ArrayList<>();
     for (String p : r.permissions) {
-      if (r.activity().checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) needed.add(p);
+      if (r.activity().checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED
+          && (policy.equals("grant") || !PermissionStore.FIXED.equals(PermissionStore.state(p)))) {
+        needed.add(p);
+      }
     }
     pending = r;
     if (needed.isEmpty() || policy.equals("grant")) {
-      answer(true);
+      answer(true, false);  // no dialog: nothing anybody decided now
     } else if (policy.equals("deny")) {
-      answer(false);
+      answer(false, false);
     } else {
       AgentEvents.note("permission", String.join(", ", needed));
       if (!SimWindow.isHeadless()) {
@@ -162,14 +174,20 @@ final class Permissions {
     }
   }
 
-  private void answer(boolean allow) {
+  /** [byPerson]: a person or a command answered, so it is remembered; a launch option's answer is not. */
+  private void answer(boolean allow, boolean byPerson) {
     if (pending == null) return;
     Request r = pending;
     String[] perms = r.permissions;
     int[] results = new int[perms.length];
     for (int i = 0; i < perms.length; i++) {
       boolean already = r.activity().checkSelfPermission(perms[i]) == PackageManager.PERMISSION_GRANTED;
-      boolean grant = already || allow;
+      boolean grant = already || allow && needed.contains(perms[i]);  // not one denied for good
+      if (byPerson && !already && needed.contains(perms[i])) {
+        if (allow) PermissionStore.granted(perms[i]);
+        else PermissionStore.deniedByUser(perms[i]);
+        InstallState.rationale(app, perms[i], PermissionStore.DENIED.equals(PermissionStore.state(perms[i])));
+      }
       if (grant) {
         shadowOf(app).grantPermissions(perms[i]);
         granted.add(perms[i]);
@@ -178,31 +196,41 @@ final class Permissions {
       }
       results[i] = grant ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
     }
-    System.err.println("[apksim] permission " + (allow ? "allowed" : "denied") + ": " + String.join(", ", shortNames(Arrays.asList(perms))));
+    boolean allowed = Arrays.stream(results).allMatch(x -> x == PackageManager.PERMISSION_GRANTED);
+    System.err.println("[apksim] permission " + (allowed ? "allowed" : "denied") + ": " + String.join(", ", shortNames(Arrays.asList(perms))));
     pending = null;
     r.deliver(results);
   }
 
-  /** permission [allow|deny | grant NAME... | revoke NAME... | reset]: answers or changes permissions. */
+  /**
+   * permission [allow|deny | grant NAME... | revoke NAME... | reset]: answers or changes permissions. `grant --session`
+   * is `adb install -g`'s: a launch option's grant, not remembered.
+   */
   String run(String[] a) {
     String op = a.length > 1 ? a[1] : "";
     switch (op) {
       case "allow", "deny" -> {
         if (pending == null) return Answers.failed("no permission request is waiting");
         dismiss();
-        answer(op.equals("allow"));
+        answer(op.equals("allow"), true);
         return "ok";
       }
       case "grant", "revoke" -> {
-        if (a.length < 3) return Answers.failed("usage: permission " + op + " NAME...");
-        for (int i = 2; i < a.length; i++) {
+        boolean session = a.length > 2 && a[2].equals("--session");
+        if (a.length < (session ? 4 : 3)) return Answers.failed("usage: permission " + op + " NAME...");
+        for (int i = session ? 3 : 2; i < a.length; i++) {
           String p = fullName(a[i]);
           if (op.equals("grant")) {
             shadowOf(app).grantPermissions(p);
             granted.add(p);
+            if (!session) {
+              PermissionStore.granted(p);
+              InstallState.rationale(app, p, false);
+            }
           } else {
             shadowOf(app).denyPermissions(p);
             granted.remove(p);
+            PermissionStore.revoked(p);
           }
         }
         if (op.equals("revoke")) SystemFeatures.permissionLost();
@@ -211,6 +239,8 @@ final class Permissions {
       case "reset" -> {
         shadowOf(app).denyPermissions(granted.toArray(new String[0]));
         granted.clear();
+        for (String p : PermissionStore.denied()) InstallState.rationale(app, p, false);
+        PermissionStore.clear();
         SystemFeatures.permissionLost();
         // One waiting is asked again: what it holds may have changed.
         if (pending != null) ASKED.addFirst(pending);
@@ -220,7 +250,10 @@ final class Permissions {
       }
       case "", "status" -> {
         String waiting = pending == null ? "none" : String.join(", ", shortNames(Arrays.asList(pending.permissions)));
-        return "waiting: " + waiting + "; granted: " + (granted.isEmpty() ? "none" : String.join(", ", shortNames(granted)));
+        List<String> denied = PermissionStore.denied(), fixed = PermissionStore.deniedForGood();
+        return "waiting: " + waiting + "; granted: " + (granted.isEmpty() ? "none" : String.join(", ", shortNames(granted)))
+            + (denied.isEmpty() ? "" : "; denied: " + String.join(", ", shortNames(denied)))
+            + (fixed.isEmpty() ? "" : "; not asked again: " + String.join(", ", shortNames(fixed)));
       }
       default -> {
         return Answers.failed("usage: permission [status | allow | deny | grant NAME... | revoke NAME... | reset]");
