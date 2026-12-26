@@ -87,6 +87,13 @@ final class PermissionStore {
     return out;
   }
 
+  /** Of those, the ones not asked again. */
+  static synchronized List<String> deniedForGood() {
+    List<String> out = denied();
+    out.removeIf(p -> !FIXED.equals(state(p)));
+    return out;
+  }
+
   /** A person allowed it, or `pm grant`. */
   static synchronized void granted(String permission) {
     put(permission, GRANTED);

@@ -170,7 +170,8 @@ Not written: what a launch option answered or granted (`--permissions`, `apksim.
 which sends `permission grant --session`). `--permissions deny` leaves a kept grant ungranted for that launch and
 keeps it. `InstallState.grantInstallPermissions` reads it before the Application is made, and drops lines for
 permissions the manifest no longer asks for. A test run has no slot and reads and writes none. A file that cannot be
-read is taken as empty and the app starts. `permission` adds `; denied: ...` when something is denied. It goes where
+read is taken as empty and the app starts. `permission` adds `; denied: ...` when something is denied, and `; not asked again: ...` for those denied for good, so
+`crawl --keep-data` sees a second denial as a change. It goes where
 the slot goes: `--fresh`, `ctl.py erase`, an instance's delete and Maestro's `pm clear` remove it, and serve's and
 beam's state (`SlotPack`) and `crawl --keep-data`'s copies carry it. An emulator instance's backup copies the whole
 device, permissions with it; there is no clone of an instance. Not done: "Only this time", permission groups (each

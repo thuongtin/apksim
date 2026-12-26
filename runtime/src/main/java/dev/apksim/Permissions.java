@@ -250,9 +250,10 @@ final class Permissions {
       }
       case "", "status" -> {
         String waiting = pending == null ? "none" : String.join(", ", shortNames(Arrays.asList(pending.permissions)));
-        List<String> denied = PermissionStore.denied();
+        List<String> denied = PermissionStore.denied(), fixed = PermissionStore.deniedForGood();
         return "waiting: " + waiting + "; granted: " + (granted.isEmpty() ? "none" : String.join(", ", shortNames(granted)))
-            + (denied.isEmpty() ? "" : "; denied: " + String.join(", ", shortNames(denied)));
+            + (denied.isEmpty() ? "" : "; denied: " + String.join(", ", shortNames(denied)))
+            + (fixed.isEmpty() ? "" : "; not asked again: " + String.join(", ", shortNames(fixed)));
       }
       default -> {
         return Answers.failed("usage: permission [status | allow | deny | grant NAME... | revoke NAME... | reset]");

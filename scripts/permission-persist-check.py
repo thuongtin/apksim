@@ -161,8 +161,11 @@ try:
     down()
 
     up()
+    check("denied once", lambda: say("permission"), lambda s: s.endswith("; denied: CAMERA"))
     ask()  # once denied, the dialog comes again
     answered("deny")
+    check("the status tells a second denial apart", lambda: say("permission"),
+          lambda s: s.endswith("; denied: CAMERA; not asked again: CAMERA"))
     down()
 
     up()
