@@ -77,6 +77,8 @@ final class AdbShell {
   /** The file the command's output goes to, or null. */
   private java.nio.channels.FileChannel file;
   private Path filePath;
+  /** Set for app code's own shell (AppExec), which decides what each command may do; null for adb's. */
+  private AppExec.Shell app;
   /** Set for a `logcat` the last instance began (Updates): only what is logged from this process's start on. */
   private boolean goingOn;
 
@@ -91,6 +93,27 @@ final class AdbShell {
   }
 
   // ---------------------------------------------------------------- entry points
+
+  /** A shell for app code's own commands (AppExec), with an app's rights, in [cwd]. */
+  AdbShell forApp(AppExec.Shell app, String cwd) {
+    this.app = app;
+    this.cwd = cwd;
+    inProcess = false;
+    return this;
+  }
+
+  String cwd() {
+    return cwd;
+  }
+
+  void cd(String to) {
+    cwd = to;
+  }
+
+  /** One command whose words are given, as ProcessBuilder gives them. */
+  int command(List<String> args) throws Exception {
+    return exec(args);
+  }
 
   AdbShell on(AdbServer.Stream stream) {
     this.stream = stream;
@@ -123,17 +146,19 @@ final class AdbShell {
       if (c.after.equals("&&") && status != 0 || c.after.equals("||") && status == 0) continue;
       if (c.args.isEmpty()) continue;
       if (c.piped) {
-        print("apksim shell: pipes are not supported; pipe on the Mac instead (adb shell CMD | grep ...)\n");
+        if (app != null) app.complain("/system/bin/sh: pipes are not supported");
+        else print("apksim shell: pipes are not supported; pipe on the Mac instead (adb shell CMD | grep ...)\n");
         status = 1;
         continue;
       }
       OutputStream saved = out;
       if (c.redirect != null) {
-        Path p = Paths.host(c.redirect, cwd);
+        Path p = app == null ? Paths.host(c.redirect, cwd) : app.file(c.redirect);
         if (c.redirect.equals("/dev/null")) {
           out = OutputStream.nullOutputStream();
         } else if (p == null) {
-          print("sh: " + c.redirect + ": Read-only file system\n");
+          if (app != null) app.complain("/system/bin/sh: " + c.redirect + ": Permission denied");
+          else print("sh: " + c.redirect + ": Read-only file system\n");
           status = 1;
           continue;
         } else {
@@ -324,7 +349,7 @@ final class AdbShell {
 
   // ---------------------------------------------------------------- parsing
 
-  private static final class Command {
+  static final class Command {
     final List<String> args = new ArrayList<>();
     String after = ";";  // the operator before this command
     String redirect;
@@ -412,12 +437,16 @@ final class AdbShell {
 
   // ---------------------------------------------------------------- commands
 
-  private static final int EXIT = Integer.MIN_VALUE;
+  static final int EXIT = Integer.MIN_VALUE;
 
   private int exec(List<String> a) throws Exception {
     // Leading NAME=VALUE assignments and `exec` change nothing here.
     while (!a.isEmpty() && (a.get(0).matches("[A-Za-z_][A-Za-z0-9_]*=.*") || a.get(0).equals("exec"))) a = a.subList(1, a.size());
     if (a.isEmpty()) return 0;
+    if (app != null) {
+      Integer status = app.command(a);
+      if (status != null) return status;
+    }
     String cmd = a.get(0);
     List<String> args = a.subList(1, a.size());
     switch (cmd) {
@@ -636,7 +665,7 @@ final class AdbShell {
   static Map<String, String> props() {
     Map<String, String> p = new TreeMap<>();
     Device d = Device.current();
-    boolean booted = app() != null;
+    boolean booted = RuntimeEnvironment.application != null;  // app() would make one, inside its constructor again
     if (booted) {
       int api = RuntimeEnvironment.getApiLevel();
       p.put("ro.build.version.sdk", String.valueOf(api));
@@ -1946,6 +1975,7 @@ final class AdbShell {
 
   /** The app's uid, as logcat's `uid` and binary records show it (10000, the first app uid, when unknown). */
   private static int appUid() {
+    if (RuntimeEnvironment.application == null) return 10000;
     try {
       return app().getApplicationInfo().uid;
     } catch (RuntimeException e) {

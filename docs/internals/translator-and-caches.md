@@ -755,6 +755,27 @@ with several APKs.
   name, `ApkDownloader.fileNameFromUrl`), a cap on what an archive unpacks to (only the number of APKs, 256), and
   an encrypted `.apkm` (APKMirror's newer ones need its installer).
 
+## Commands an app runs
+`AppExec`: `Runtime.exec` (every overload), `ProcessBuilder.start` and `startPipeline` in app code are answered by the
+simulated shell (`AdbShell.forApp`) and start nothing on the host. They went to the JVM before, so an app ran the Mac's
+`id`, `uname`, `hostname` and `ls /Users` and read the user's and the machine's names. The translator sends direct calls
+and method-handle constants (Kotlin and Java method references) there; apksim's own code and the runtime's libraries
+still start real processes.
+- The rights are an app's, not adb's: `id` is the app's uid in `untrusted_app`, `hostname` is `localhost`, `getprop` has
+  no serial number, `pm`, `settings` and `logcat` only read, and `cat`, `ls`, `rm`, `mkdir`, `touch` and redirects reach
+  the app's data folder and `/sdcard` (a symlink out of them is refused). A data path is printed as the device's.
+- A program the shell lacks (`su`, `ping`, `grep`) is `IOException: Cannot run program "su": error=2, No such file or
+  directory`; `which su` finds nothing. One a device has but an app may not use (`am`, `input`, `screencap`...) exits 255
+  with a `SecurityException` on stderr.
+- A command that ends runs on the thread that started it, before `start` returns. `logcat`, `sleep`, `cat` and `sh`
+  reading their input run on an `apksim-app-exec` thread until they end or are destroyed (exit 143, or 137 forcibly).
+  The log is kept from an app's first `logcat` on, as with adb's.
+- Not done: pipes, variables, globs and most programs. The environment an app sets is ignored.
+- Not covered: `Method.invoke` of these methods, `MethodHandles.Lookup` finding them, and native code (`fork`, `exec*`,
+  `posix_spawn*`, `popen`, `system` bind to the host's, under the same `sandbox-exec` as the app). Java code also reads
+  the host outside this: `java.io.File` on host paths, `System.getenv` and `ProcessBuilder.environment()`.
+- Checked by `scripts/app-exec-check.py` with `testapks/shell-fixture`.
+
 ## Code loaded at run time
 `DexLoading`: DEX code an app hands a class loader while it runs, through `DexClassLoader`, `PathClassLoader`,
 `DelegateLastClassLoader` or `InMemoryDexClassLoader`, from an APK or jar, a bare `.dex` file, a path of several, or

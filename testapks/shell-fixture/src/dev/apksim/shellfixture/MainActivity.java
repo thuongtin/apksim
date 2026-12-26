@@ -1,0 +1,125 @@
+package dev.apksim.shellfixture;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.util.Log;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+
+/**
+ * Runs programs the ways an app can and prints one line for each on stdout:
+ * {@code SHELL name|exit|stdout|stderr}, or {@code SHELL name|IOException|message|}, newlines written as {@code \n}.
+ */
+public class MainActivity extends Activity {
+  private interface Start {
+    Process start() throws IOException;
+  }
+
+  @Override
+  protected void onCreate(Bundle state) {
+    super.onCreate(state);
+    new Thread(this::commands, "shell-fixture").start();
+  }
+
+  private void commands() {
+    Runtime r = Runtime.getRuntime();
+    File files = getFilesDir();
+    try {
+      Files.write(new File(files, "note.txt").toPath(), "own file\n".getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      Log.e("ShellFixture", "note", e);
+    }
+    run("id", () -> r.exec("id"));
+    run("whoami", () -> new ProcessBuilder("whoami").start());
+    run("uname", () -> r.exec("uname -a"));
+    run("hostname", () -> r.exec(new String[] {"hostname"}));
+    run("users", () -> r.exec(new String[] {"ls", "/Users"}));
+    run("root", () -> r.exec("ls /"));
+    run("passwd", () -> r.exec("cat /etc/passwd"));
+    run("escape", () -> r.exec(new String[] {"sh", "-c", "ls " + files + "/../../../../../../../../../../../Users"}));
+    run("otherData", () -> r.exec("ls /data/data/com.android.settings"));
+    run("serial", () -> r.exec(new String[] {"getprop", "ro.serialno"}));
+    run("sdk", () -> r.exec("/system/bin/getprop ro.build.version.sdk", null));
+    run("sh", () -> r.exec(new String[] {"sh", "-c", "id; uname"}, null, files));
+    run("shPath", () -> new ProcessBuilder("/system/bin/sh", "-c", "echo ok && exit 3").start());
+    run("own", () -> r.exec(new String[] {"cat", new File(files, "note.txt").getAbsolutePath()}));
+    run("cwd", () -> new ProcessBuilder("cat", "note.txt").directory(files).start());
+    run("su", () -> r.exec("su"));
+    run("whichSu", () -> r.exec("which su"));
+    run("grant", () -> r.exec("pm grant " + getPackageName() + " android.permission.CAMERA"));
+    run("control", () -> r.exec("apksim quit"));
+    run("merged", () -> new ProcessBuilder("ls", "/nope").redirectErrorStream(true).start());
+    Function<ProcessBuilder, Process> reference = b -> {
+      try {
+        return b.start();
+      } catch (IOException e) {
+        throw new IllegalStateException(e);
+      }
+    };
+    run("lambda", () -> reference.apply(new ProcessBuilder("hostname")));
+    stdin(r);
+    logcat(r);
+    System.out.println("SHELL done|0||");
+  }
+
+  private void run(String name, Start start) {
+    try {
+      Process p = start.start();
+      p.getOutputStream().close();
+      String out = text(p.getInputStream());
+      String err = text(p.getErrorStream());
+      say(name, String.valueOf(p.waitFor()), out, err);
+    } catch (IOException e) {
+      say(name, "IOException", e.getMessage(), "");
+    } catch (Exception e) {
+      say(name, e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+    }
+  }
+
+  /** A shell fed its commands through its stdin, as apps that keep one open do. */
+  private void stdin(Runtime r) {
+    run("stdin", () -> {
+      Process p = r.exec("sh");
+      OutputStream in = p.getOutputStream();
+      in.write("echo first\nwhoami\nexit 0\n".getBytes(StandardCharsets.UTF_8));
+      in.close();
+      return p;
+    });
+  }
+
+  /** A command that never ends by itself: a line is read, then destroy() has to end it and its stream. */
+  private void logcat(Runtime r) {
+    try {
+      Process p = r.exec(new String[] {"logcat", "-s", "ShellFixture"});
+      Log.i("ShellFixture", "marker line");
+      BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+      String line = lines.readLine();
+      while (line != null && !line.contains("marker line")) line = lines.readLine();
+      boolean alive = p.isAlive();
+      boolean early = p.waitFor(100, TimeUnit.MILLISECONDS);
+      p.destroy();
+      boolean ended = p.waitFor(5, TimeUnit.SECONDS);
+      boolean after = p.isAlive();
+      say("logcat", ended ? String.valueOf(p.exitValue()) : "running",
+          "read=" + (line != null) + " alive=" + alive + " early=" + early + " ended=" + ended + " after=" + after, "");
+    } catch (Exception e) {
+      say("logcat", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+    }
+  }
+
+  private static String text(InputStream in) throws IOException {
+    return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+  }
+
+  private static void say(String name, String exit, String out, String err) {
+    System.out.println("SHELL " + name + "|" + exit + "|" + out.replace("\n", "\\n") + "|" + err.replace("\n", "\\n"));
+  }
+}

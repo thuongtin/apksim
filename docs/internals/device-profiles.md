@@ -140,4 +140,5 @@ shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the ser
 `Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes
 that call the methods above and no other; flinging the test app's list, two interleaved runs, 118 fps on average, as without a
-device. Not checked: `Runtime.exec("getprop")` from an app, and the figures against a retail device in hand.
+device. Not checked: a device profile's values through `Runtime.exec("getprop")` from an app (translator-and-caches.md "Commands an app runs"),
+and the figures against a retail device in hand.

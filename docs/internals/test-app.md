@@ -105,6 +105,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   bars, and fail with `--status-bar on --nav-bar gesture`.
 
 ## Test APKs
+- `testapks/shell-fixture` (`build.sh`, the APK is committed) runs programs the ways an app can (`Runtime.exec`,
+  `ProcessBuilder`, a method reference, a lambda, `sh -c`, `sh` fed on stdin, `logcat` then `destroy`) and prints
+  `SHELL name|exit|stdout|stderr` lines, for `scripts/app-exec-check.py`.
 - `testapks/result-fixture` runs the host activity stack through an opaque return, cancellation, a dialog, a
   finish in onCreate, a nested return where the caller finishes in its callback, and a child that finishes while
   an `AlertDialog` still holds window focus. It changes the result and its extras after finish. Run `scripts/check-activity-results.py`

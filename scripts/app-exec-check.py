@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""The programs an app runs are answered by the simulated shell, not started on the host (dev.apksim.AppExec).
+
+    scripts/app-exec-check.py STATE_DIR [APKSIM]
+
+testapks/shell-fixture runs programs the ways an app can and prints what each said; this launches it headless with
+STATE_DIR as APKSIM_HOME and checks every line. APP_EXEC_PORT moves the control port (default 7460).
+"""
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APK = ROOT / "testapks/shell-fixture/shell-fixture.apk"
+PACKAGE = "dev.apksim.shellfixture"
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    state = Path(sys.argv[1]).resolve()
+    state.mkdir(parents=True, exist_ok=True)
+    apksim = sys.argv[2] if len(sys.argv) > 2 else str(ROOT / "apksim")
+    port = int(os.environ.get("APP_EXEC_PORT", "7460"))
+    log = state / "app-exec.log"
+    env = dict(os.environ, APKSIM_HOME=str(state), APKSIM_STANDBY="0")
+    with log.open("w") as out:
+        run = subprocess.Popen([apksim, "--headless", "--control", str(port), str(APK)], env=env, stdout=out,
+                               stderr=subprocess.STDOUT)
+    try:
+        end = time.time() + 90
+        while time.time() < end and "SHELL done|" not in log.read_text(errors="replace") and run.poll() is None:
+            time.sleep(0.3)
+    finally:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as control:
+                control.sendall(b"quit\n")
+                control.recv(100)
+        except OSError:
+            run.terminate()
+        run.wait(timeout=30)
+
+    said = {}
+    for line in log.read_text(errors="replace").splitlines():
+        if line.startswith("SHELL "):
+            name, status, stdout, stderr = line[6:].split("|", 3)
+            said[name] = (status, stdout.replace("\\n", "\n"), stderr.replace("\\n", "\n"))
+
+    failures = []
+
+    def check(name, status, out=None, err=None):
+        got = said.get(name)
+        ok = got is not None and got[0] == status and all(
+            want is None or re.fullmatch(want, text, re.S) for want, text in ((out, got[1]), (err, got[2])))
+        print("ok  " if ok else "FAIL", name)
+        if not ok:
+            failures.append(name)
+
+    uid = r"uid=1\d{4}\(u0_a\d+\) gid=1\d{4}\(u0_a\d+\) groups=.*context=u:r:untrusted_app:s0\n"
+    check("id", "0", uid, "")
+    check("whoami", "0", r"u0_a\d+\n", "")
+    check("uname", "0", r"Linux localhost .* Toybox\n", "")
+    check("hostname", "0", "localhost\n", "")
+    check("users", "1", "", "ls: /Users: No such file or directory\n")
+    check("root", "1", "", "ls: /: Permission denied\n")
+    check("passwd", "1", "", "cat: /etc/passwd: No such file or directory\n")
+    check("escape", "1", "", ".*(No such file or directory|Permission denied)\n")
+    check("otherData", "1", "", "ls: /data/data/com.android.settings: Permission denied\n")
+    check("serial", "0", "\n", "")
+    check("sdk", "0", r"\d\d\n", "")
+    check("sh", "0", uid + "Linux\n", "")
+    check("shPath", "3", "ok\n", "")
+    check("own", "0", "own file\n", "")
+    check("cwd", "0", "own file\n", "")
+    check("su", "IOException", r'Cannot run program "su": error=2, No such file or directory')
+    check("whichSu", "1", "", "")
+    check("grant", "255", "", r"java.lang.SecurityException: Permission Denial: .*\n")
+    check("control", "IOException", r'Cannot run program "apksim": error=2, No such file or directory')
+    check("merged", "1", "ls: /nope: No such file or directory\n", "")
+    check("lambda", "0", "localhost\n", "")
+    check("stdin", "0", r"first\nu0_a\d+\n", "")
+    check("logcat", "143", "read=true alive=true early=false ended=true after=false", "")
+    check("done", "0")
+    if failures:
+        print(f"{len(failures)} failed; the app's output is in {log}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
