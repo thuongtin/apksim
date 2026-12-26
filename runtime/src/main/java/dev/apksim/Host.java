@@ -589,6 +589,7 @@ public class Host {
             EngineHint.firstFrame();
             Standby.spawnNextSoon();
             NativeMemory.start();
+            LaunchRefs.firstFrame();
             String shot = System.getProperty("apksim.screenshot");
             if (shot != null) saveFrame(shot, false, false);
             if (Boolean.getBoolean("apksim.exitAfterFirstFrame")) {
@@ -1316,6 +1317,7 @@ public class Host {
           lastFullTrimAt = now;
           pendingFullFloor = true;
         }
+        LaunchRefs.release();
         HeapTrim.idle(full);
       } else if (trimmed && IDLE_GPU_TRIM && hw != null && !hw.isSurfaceTrimmed()
           && TRIM_AFTER_NANOS > 0 && now - busySince > TRIM_AFTER_NANOS) {
@@ -1323,6 +1325,7 @@ public class Host {
       }
       if (now - nextCheck < 0) return;
       nextCheck = now + 1_000_000_000L;
+      LaunchRefs.tick(now);
       if (launching && lastPressure >= 0) return;
       int pressure = Footprint.pressure();
       boolean pressed = pressure > 1 && lastPressure == 1;
@@ -1363,6 +1366,7 @@ public class Host {
       }
       long t0 = System.nanoTime();
       // A full collection whose end gives the heap's unused pages back to the system.
+      LaunchRefs.release();
       HeapTrim.trim(true);
       if (!trimmed) HeapTrim.busy();  // in use (memory pressure mid-scroll): later collections leave the heap alone
       long after = Footprint.bytes();

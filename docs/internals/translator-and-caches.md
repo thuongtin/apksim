@@ -527,6 +527,21 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     app, not run on a device. `translate-all.java`: one of the test app's 34,904 classes changes, CameraX's
     `CameraExecutor`, which makes such a call.
 
+- **Weak references while an app launches** (`dev.apksim.LaunchRefs`): ART raises the heap's limit after the fork "to avoid
+  GC during app launch" (`Heap::PostForkChildAction`: the growth limit for 2 s, a quarter of it for 8 s more), so an object
+  that only a `WeakReference` reaches normally lives through a launch on a device. Here the 24 MB young generation is
+  collected about every 16 MB allocated, dozens of times in a launch. A large video app keeps the callback of its age form
+  only in a static map of `WeakReference`s, looks it up when the form's view is made about a second later, and closes its
+  activity when it is gone: it closed itself every time it was reopened (3 of 3 with the default heap; with `-Xmn2g` it
+  did not, and a debugger showed the reference's `referent` null). So
+  `MethodTranslator.emitInvoke` passes the referent of app code's `new WeakReference` (and a subclass's super call)
+  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, the idle trim, memory pressure,
+  65,536 references or 60 s, whichever is first. App code's `System.gc()` and `Runtime.gc()` let go first, so a leak check sees
+  what it would on a device. After that the references are the JVM's. Fixture: `weak-refs.dex` (fails without
+  this). Checked with that app: reopened twice, it stayed on the form through 7 and 8 collections; a first launch reached
+  the same dialog as before. Not done: a larger young generation (pauses while scrolling, launch.md "Rules"); weak references
+  made by the framework or by `WeakHashMap`; soft references, which `-XX:SoftRefLRUPolicyMSPerMB=0` also clears sooner than
+  ART would; the cost in launch time and memory was not measured.
 - What the caches leave of a launch (2026-12-12, launch.md "Apps the cache was not trained on"): with a class cache
   and load hints, three corpus apps' warm launches translate nothing on the main thread and define their 2,000-2,600
   classes mostly on the load-ahead threads (4-7% of the main thread's samples are class loading); without the cache

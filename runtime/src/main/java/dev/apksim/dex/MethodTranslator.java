@@ -3756,6 +3756,19 @@ final class MethodTranslator implements Opcodes {
           opcode == INVOKESTATIC ? m.descriptor() : "(L" + ownerName + ";" + m.descriptor().substring(1), false);
       return;
     }
+    if (opcode == INVOKESPECIAL && "java/lang/ref/WeakReference".equals(ownerName) && "<init>".equals(m.name())) {
+      // While the app launches, what it refers to weakly stays (dev.apksim.LaunchRefs). A queue is above the referent.
+      boolean queue = m.descriptor().equals("(Ljava/lang/Object;Ljava/lang/ref/ReferenceQueue;)V");
+      if (queue) mv.visitInsn(SWAP);
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/LaunchRefs", "keep", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
+      if (queue) mv.visitInsn(SWAP);
+    }
+    if ("gc".equals(m.name()) && "()V".equals(m.descriptor()) && (opcode == INVOKESTATIC && "java/lang/System".equals(ownerName)
+        || opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName))) {
+      if (opcode == INVOKEVIRTUAL) mv.visitInsn(POP);
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/LaunchRefs", "gc", "()V", false);
+      return;
+    }
     if (opcode == INVOKEVIRTUAL && "java/lang/Runtime".equals(ownerName) && RUNTIME_FIGURES.contains(m.name())) {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppRuntime", m.name(), "(Ljava/lang/Runtime;" + m.descriptor().substring(1), false);
       return;

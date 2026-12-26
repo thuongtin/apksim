@@ -38,6 +38,7 @@ public final class Main {
       MappedClassPath.install(true);
       initTestEnvironmentAhead();
     }
+    LaunchRefs.start();
     try {
       launch(args);
     } catch (Throwable t) {
