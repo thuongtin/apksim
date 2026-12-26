@@ -87,6 +87,10 @@ def main() -> int:
     check("redirect", "0", r"\d\d\n", "")
     check("shSystem", "0", "Linux\nhi\n", "")
     check("stdinStatus", "1", "", "")
+    check("exitLast", "1", "", "")
+    check("idNames", "0", r"u0_a\d+\n", "")
+    check("catDash", "0", "own file\ntyped\n", "")
+    check("errMergedState", "0", "-1 true", "")
     for name in ("logcat", "shLogcat"):
         check(name, "143", "read=true alive=true early=false ended=true after=false", "")
     check("pipeline", "IOException", r'Cannot run program "su": error=2, No such file or directory')

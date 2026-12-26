@@ -68,6 +68,23 @@ public class MainActivity extends Activity {
     run("redirect", () -> r.exec(
         new String[] {"sh", "-c", "getprop ro.build.version.sdk > sdk.txt; cat sdk.txt; id -u > /dev/null"}, null, files));
     run("shSystem", () -> r.exec(new String[] {"sh", "-c", "/system/bin/uname; /system/bin/echo hi"}));
+    run("exitLast", () -> r.exec(new String[] {"sh", "-c", "false; exit"}));
+    run("idNames", () -> r.exec("id -un"));
+    run("catDash", () -> {
+      Process p = new ProcessBuilder("cat", "note.txt", "-").directory(files).start();
+      p.getOutputStream().write("typed\n".getBytes(StandardCharsets.UTF_8));
+      p.getOutputStream().close();
+      return p;
+    });
+    run("errMerged", () -> {
+      Process p = new ProcessBuilder("logcat", "-e", "-d").redirectErrorStream(true).start();
+      // Returned at all: it streams. Its error stream ends while it runs.
+      int end = p.getErrorStream().read();
+      boolean alive = p.isAlive();
+      p.destroy();
+      System.out.println("SHELL errMergedState|0|" + end + " " + alive + "|");
+      return p;
+    });
     stdin(r, "stdin", "echo first\nwhoami\nexit 0\n");
     stdin(r, "stdinStatus", "false\n\n");
     logcat(r, "logcat", "logcat", "-s", "ShellFixture");

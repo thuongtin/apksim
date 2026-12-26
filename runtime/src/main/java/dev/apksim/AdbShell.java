@@ -79,6 +79,7 @@ final class AdbShell {
   private Path filePath;
   /** Set for app code's own shell (AppExec), which decides what each command may do; null for adb's. */
   private AppExec.Shell app;
+  private int last;
   /** Set for a `logcat` the last instance began (Updates): only what is logged from this process's start on. */
   private boolean goingOn;
 
@@ -113,6 +114,11 @@ final class AdbShell {
   /** One command whose words are given, as ProcessBuilder gives them. */
   int command(List<String> args) throws Exception {
     return exec(args);
+  }
+
+  /** The status of the last command run, which `exit` without one leaves with. */
+  int lastStatus() {
+    return last;
   }
 
   /** Where the command being run writes: a redirection's file while there is one. */
@@ -153,7 +159,7 @@ final class AdbShell {
       if (c.piped) {
         if (app != null) app.complain("/system/bin/sh: pipes are not supported");
         else print("apksim shell: pipes are not supported; pipe on the Mac instead (adb shell CMD | grep ...)\n");
-        status = 1;
+        status = last = 1;
         continue;
       }
       OutputStream saved = out;
@@ -164,7 +170,7 @@ final class AdbShell {
         } else if (p == null) {
           if (app != null) app.complain("/system/bin/sh: " + c.redirect + ": Permission denied");
           else print("sh: " + c.redirect + ": Read-only file system\n");
-          status = 1;
+          status = last = 1;
           continue;
         } else {
           filePath = p;
@@ -183,6 +189,7 @@ final class AdbShell {
       }
       out.flush();
       if (status == EXIT) return status;
+      last = status;
     }
     return status;
   }
@@ -1843,6 +1850,21 @@ final class AdbShell {
 
   // logcat [-c] [-d] [-t N|TIME] [-T N|TIME] [-s] [-e REGEX] [-v FORMAT]... [-B] [TAG:LEVEL...]: the app's
   // android.util.Log lines (AdbLog), in logcat's text formats or its binary records (LogcatFormat, issue 880).
+  /** Whether `logcat` with these words ends by itself; reads option values as {@link #logcat} does. */
+  static boolean logcatEnds(List<String> a) {
+    for (int i = 0; i < a.size(); i++) {
+      switch (a.get(i)) {
+        case "-c", "--clear", "-d", "-g", "-t" -> {
+          return true;
+        }
+        case "-T", "-e", "--regex", "-v", "--format", "-b", "-m", "--max-count", "-f", "-r", "-n", "-G", "--pid", "--buffer" -> i++;
+        default -> {
+        }
+      }
+    }
+    return false;
+  }
+
   private int logcat(List<String> a) throws Exception {
     AdbLog.install();
     boolean dump = false;

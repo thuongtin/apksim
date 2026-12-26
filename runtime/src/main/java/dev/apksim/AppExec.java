@@ -132,6 +132,10 @@ public final class AppExec {
         : from == ProcessBuilder.Redirect.INHERIT ? InputStream.nullInputStream() : p.stdin.reader;
     OutputStream out = target(shell, to, p.stdout.writer, System.out);
     OutputStream err = b.redirectErrorStream() ? out : target(shell, errors, p.stderr.writer, System.err);
+    // A stream the command does not write to is at its end from the start, and input from elsewhere takes none.
+    if (in != p.stdin.reader) p.stdin.discard();
+    if (out != p.stdout.writer) p.stdout.close();
+    if (err != p.stderr.writer) p.stderr.close();
     p.run(() -> {
       try {
         return shell.run(argv, in, out, err, p);
@@ -183,8 +187,9 @@ public final class AppExec {
     if (name == null) return false;
     return switch (name) {
       case "sleep" -> true;
-      case "logcat" -> args.stream().noneMatch(a -> a.equals("-d") || a.equals("-t") || a.equals("-c") || a.equals("-g"));
-      case "cat" -> args.stream().allMatch(a -> a.startsWith("-"));
+      case "logcat" -> !AdbShell.logcatEnds(args);
+      // Without a file, or with `-` among them, it reads its input.
+      case "cat" -> args.contains("-") || args.stream().allMatch(a -> a.startsWith("-"));
       case "sh" -> {
         int c = args.indexOf("-c");
         yield c < 0 || c + 1 >= args.size() || AdbShell.parse(args.get(c + 1)).stream().anyMatch(cmd -> waits(cmd.args));
@@ -299,7 +304,7 @@ public final class AppExec {
           return args.contains("-c") || args.contains("--clear") ? 0 : null;
         }
         case "exit" -> {
-          exit = args.isEmpty() ? 0 : number(args.get(0));
+          exit = args.isEmpty() ? shell.lastStatus() : number(args.get(0));
           return AdbShell.EXIT;
         }
         case "id" -> {
@@ -387,10 +392,16 @@ public final class AppExec {
     }
 
     private int id(List<String> args) throws IOException {
-      int uid = android.os.Process.myUid();
+      int uid = android.os.Process.myUid(), n = uid % 100000 - 10000;
       String user = user();
-      if (args.contains("-u") || args.contains("-g")) return print((args.contains("-n") ? user : String.valueOf(uid)) + "\n");
-      int n = uid % 100000 - 10000;
+      // Short options come one by one or bundled (`id -un`).
+      String flags = args.stream().filter(a -> a.startsWith("-")).map(a -> a.substring(1)).reduce("", String::concat);
+      boolean names = flags.contains("n");
+      if (flags.contains("G")) {
+        return print((names ? user + " inet everybody " + user + "_cache all_a" + n
+            : uid + " 3003 9997 " + (20000 + n) + " " + (50000 + n)) + "\n");
+      }
+      if (flags.contains("u") || flags.contains("g")) return print((names ? user : String.valueOf(uid)) + "\n");
       String self = uid + "(" + user + ")";
       return print("uid=" + self + " gid=" + self + " groups=" + self + ",3003(inet),9997(everybody),"
           + (20000 + n) + "(" + user + "_cache)," + (50000 + n) + "(all_a" + n + ") context=u:r:untrusted_app:s0\n");
