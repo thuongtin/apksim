@@ -7,6 +7,10 @@ struct CoreWordsTests {
 
     @Test func whatApksimSaysIsShownInVietnamese() {
         for (theirs, ours) in [
+            ("not opened: APKSIM_BROWSER_PROXY is not a valid proxy address: use http, https or socks5://HOST:PORT with a host name, full IPv4 or bracketed IPv6, without credentials",
+             "Không mở: APKSIM_BROWSER_PROXY không hợp lệ. Dùng http, https hoặc socks5://HOST:PORT với tên máy chủ, IPv4 đủ bốn số hoặc IPv6 trong ngoặc vuông, không kèm tên đăng nhập hay mật khẩu"),
+            ("bad proxy host: use a host name, full IPv4 or IPv6",
+             "Máy chủ proxy không hợp lệ. Dùng tên máy chủ, IPv4 đủ bốn số hoặc IPv6"),
             ("name is empty", "Tên trống"),
             ("tag is longer than 40 characters", "Tag dài quá 40 ký tự"),
             ("i6e93b9331c is open: stop it first", "i6e93b9331c: Đang mở, hãy dừng trước"),

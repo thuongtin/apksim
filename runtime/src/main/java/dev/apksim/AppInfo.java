@@ -20,7 +20,7 @@ final class AppInfo {
   private static volatile ParsedManifest parsed;
   private static volatile boolean legacyHttp;
 
-  private record ReceiverSpec(String name, String exportedAttr, List<String> actions) {
+  private record ReceiverSpec(String name, String exportedAttr, String process, List<String> actions) {
     boolean isExported() {
       return exportedAttr != null && !exportedAttr.isEmpty() ? Boolean.parseBoolean(exportedAttr) : !actions.isEmpty();
     }
@@ -138,6 +138,11 @@ final class AppInfo {
       return pm.process != null ? pm.process : pm.pkg;
     }
 
+    private String fullProcess() {
+      String p = getProcessName();
+      return p.startsWith(":") ? pm.pkg + p : p;
+    }
+
     @Override
     public String getAppComponentFactory() {
       return pm.appComponentFactory;
@@ -163,6 +168,7 @@ final class AppInfo {
       if (receivers == null) {
         List<org.robolectric.manifest.BroadcastReceiverData> list = new ArrayList<>(pm.receivers.size());
         for (ReceiverSpec r : pm.receivers) {
+          if (AppProcesses.on && !AppProcesses.receivesHere(r.process, pm.pkg, fullProcess())) continue;
           Map<String, String> attrs = new LinkedHashMap<>();
           attrs.put("android:name", r.name);
           attrs.put("android:exported", Boolean.toString(r.isExported()));
@@ -284,7 +290,8 @@ final class AppInfo {
             if (!"false".equals(attrs.get(NS + "enabled"))) {
               String n = attrs.getOrDefault(NS + "name", "");
               if (!n.isEmpty()) {
-                curRec = new ReceiverSpec(fullName(pkgRef[0], n), attrs.get(NS + "exported"), new ArrayList<>());
+                curRec = new ReceiverSpec(fullName(pkgRef[0], n), attrs.get(NS + "exported"),
+                    attrs.get(NS + "process"), new ArrayList<>());
                 receivers.add(curRec);
               }
             }

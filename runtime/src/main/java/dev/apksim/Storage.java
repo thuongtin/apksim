@@ -26,6 +26,15 @@ final class Storage {
   private static SlotLock held; // Kept for the life of the process.
   private static volatile String heldSlot;
 
+  // Set once in a child before it reads the locale. Keep the slot code usable without Android on the class path:
+  // loading AppProcesses here would also load the binder types on the plain JVM of SlotLockCheck.
+  private record InheritedSlot(Path dir, String name) {}
+  private static volatile InheritedSlot inherited;
+
+  static void inheritSlot(Path dir, String name) {
+    inherited = new InheritedSlot(dir, name);
+  }
+
   /** The name of the data slot this process holds (default, instance-1, serve-0...), or null before one is taken. */
   static String heldSlot() {
     return heldSlot;
@@ -200,6 +209,8 @@ final class Storage {
    * locale before the slot is taken (SimRunner's configuration). Null for a bad slot name.
    */
   static Path peekDataDir(Path root, String pkg) {
+    InheritedSlot parent = inherited;
+    if (parent != null) return parent.dir;
     String one = System.getProperty("apksim.dataSlot");
     if (one != null) return slotName(one) ? root.resolve("data").resolve(pkg).resolve(one) : null;
     String name = System.getProperty("apksim.dataSlots");
@@ -220,6 +231,11 @@ final class Storage {
    * a launch that finds it held ends (status {@link Exits#SLOT_HELD}) rather than run on another's data.
    */
   static Path dataDir(Path root, String pkg) throws IOException {
+    InheritedSlot parent = inherited;
+    if (parent != null) {  // the default process holds the lock for as long as this one runs
+      heldSlot = parent.name;
+      return parent.dir;
+    }
     String one = System.getProperty("apksim.dataSlot");
     if (one != null) return namedSlot(root, pkg, one);
     String name = System.getProperty("apksim.dataSlots");

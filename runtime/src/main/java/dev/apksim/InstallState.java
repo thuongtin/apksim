@@ -44,7 +44,9 @@ final class InstallState {
     standInWebView(app);  // and for the WebView's version (crash reporters, device info)
     MediaStoreProvider.install(app);  // a system provider: there before the app's own start
     DeviceDocuments.register(app);
+    if (AppProcesses.on) AppProcesses.slotTaken();
     installProviders(app);
+    if (AppProcesses.on) AppProcesses.ready();
   }
 
   /**
@@ -53,6 +55,7 @@ final class InstallState {
    */
   private static void nameRunningProcess(Application app) {
     String process = app.getApplicationInfo().processName;
+    if (AppProcesses.on) process = AppProcesses.name(process == null ? app.getPackageName() : process);
     if (process == null || process.equals(app.getPackageName())) return;
     app.getSystemService(android.app.ActivityManager.class);  // its shadow makes the entry
     ShadowSimActivityManager.nameProcess(process);
@@ -388,6 +391,11 @@ final class InstallState {
         else if (change.startsWith("-")) permissions.remove(change.substring(1));
       }
     }
+    // A child may start after a grant or revoke, including one not persisted. Match the parent already at attach.
+    if (AppProcesses.other()) {
+      permissions.removeAll(runtimeRequested(system, pkg));
+      permissions.addAll(AppProcesses.initialPermissions());
+    }
     // (Kept by process and user, so it does not matter which Context's shadow is told.)
     org.robolectric.Shadows.shadowOf(new android.content.ContextWrapper(system)).grantPermissions(permissions.toArray(new String[0]));
     // Robolectric resets the telephony flags to granted between tests. Re-apply once a shadow has loaded; a no-op
@@ -641,9 +649,18 @@ final class InstallState {
     String process = named != null ? named : app.getPackageName();
     java.util.List<android.content.pm.ProviderInfo> ordered = new java.util.ArrayList<>(java.util.Arrays.asList(providers));
     ordered.sort((a, b) -> Integer.compare(b.initOrder, a.initOrder));
+    if (AppProcesses.on) {
+      // First, as one made here may ask for one of another process in its onCreate. (An android:multiprocess one is made
+      // in each process that asks for it, on first use: Robolectric does that.)
+      ordered.removeIf(info -> {
+        if (AppProcesses.providedHere(info, process)) return false;
+        if (info.authority != null && !info.multiprocess) RemoteProviders.ownElsewhere(app, info);
+        return true;
+      });
+    }
     for (android.content.pm.ProviderInfo info : ordered) {
       if (info.authority == null) continue;
-      if (info.processName != null && !info.processName.equals(process)) {
+      if (!AppProcesses.on && info.processName != null && !info.processName.equals(process)) {
         // Reserve each authority with null so Robolectric's ShadowContentResolver.getProvider does not lazily
         // instantiate and run this other-process provider in the app's main process on first use (issue 799).
         for (String authority : info.authority.split(";")) {

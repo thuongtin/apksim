@@ -245,14 +245,18 @@ Limits, all without a silent success where there is something to answer:
 `APKSIM_BROWSER_PROXY=http://HOST:PORT` (or `https`, `socks5`) for one launch becomes `-Dapksim.browser.proxy`: one endpoint for
 the instance's browser and its WebViews, not kept for the next launch (a standby starts without it). It covers those only, not the
 app's own connections (there is no `--proxy` yet; that option can set the
-same property). A value that is not a proxy fails the page instead of opening it without one. No user name or
+same property). On an ordinary APK launch the helper refuses an invalid endpoint rather than opening the page
+without the proxy. For a saved instance, the CLI and manager refuse it before launch. No user name or
 password in it: an argument is visible to every process.
 
 `apksim instance start` drops the shell's other `APKSIM_` options and once dropped this one too: the instance opened with its
 browser and WebViews on the Mac's own connection, and nothing said so. Now `browser_proxy` in `scripts/instance.py` hands
 it to that launch, says that the app's own connections are not covered, and refuses what it cannot apply: a value that is no
-proxy (`PROXY_ADDRESS`, which takes no more than `proxyFlags`; looser would only mean pages that fail), and an Android emulator
-instance, whose browser is Android's. Neither the messages, `instance.json` nor the log have the value. A cold launch that starts
+proxy, and an Android emulator instance, whose browser is Android's. `PROXY_ADDRESS` splits the URL;
+`proxy_host` accepts a host name, dotted decimal IPv4 with all four numbers, or IPv6 (bracketed in the URL).
+Brackets alone do not make an IPv6 address. A short IPv4 address could instead be expanded by Chromium and no
+longer match the resolver rule. Creation checks a separate proxy host with the same function, without resolving
+it. Reading a saved manifest still accepts the old spellings: its proxy stays visible and blocks start. Neither the messages, `instance.json` nor the log have the value. A cold launch that starts
 itself over is an `exec` of the same command line, and one that came from a standby has the launcher's client run it
 again with the same environment, so both keep it. The manager passes its own environment on (`Launcher.environment`); it reads no stderr of a `start` that went well, so
 the answer of `--json` has `browserProxy`, for its notice.
