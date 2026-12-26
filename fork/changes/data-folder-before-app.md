@@ -75,4 +75,8 @@
   `AppCallbacks.prepareBeforeAttach`). The merge takes its persistent install times and the stamping at attach; the slot
   itself stays `AppDataSlot`'s, and app-ops stay where the fork has them, as upstream's way does not cover what
   "Behavior to keep" lists.
+  Upstream 701b4e72 reads the app's own locale from the slot before the Application (`SlotDevice.launchAppLocale`): its
+  `Host.usePersistentDataDir` is not taken (`AppDataSlot` does that work, with upstream's AVD wipe marker), and its
+  `Storage.peekDataDir` finds a slot by name (`--data-slot`) and asks `SlotLock.held` instead of opening a lock in the
+  slot. `scripts/check-launch-locale.sh` passes.
 - Depends on: #13 and #17, for changes in the same places (`ShadowSimPackageManager.java`, `scripts/relocate-libs.java`).

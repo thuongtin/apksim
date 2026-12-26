@@ -163,6 +163,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   whose application names its process and a test APK (one class, on the runtime's JUnit); all three are committed.
   `expected.txt` has what a device gives, from the platform's documentation: not compared with an emulator yet.
   `scripts/manifest-fixture-check.sh`.
+- `testapks/back-fixture`: an app not opted in to platform back (targetSdk 28), its launcher activity with an
+  AutoCompleteTextView's dropdown open (its onKeyPreIme logs the Back it gets), and a `Second` activity opted in by its own
+  attribute, with an onBackPressed override. Its `build.sh` makes `back-fixture.apk`, committed. `scripts/back-fixture-check.sh`.
 - `testapks/replaced-class-fixture`: an activity each for GLSurfaceView, VideoView, ActivityGroup and TabActivity, one
   with its own EGL code on a SurfaceView, one that checks what TextureViews and SurfaceViews show of it, one that notes what a SurfaceView's callbacks hear, one whose idle handlers throw,that plays a movie with each rotation into both kinds of view, and a test APK that uses three of them in a test run and waits for idle while a thread draws into a TextureView; both APKs are committed.
   `scripts/replaced-class-check.sh` (robolectric-overrides.md "Replaced shadows").

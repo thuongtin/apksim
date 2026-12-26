@@ -60,4 +60,10 @@
   stages do here, and there is one way for a key.
 - On upstream sync: a new caller of `dispatchKeyEvent` in `Host` goes through `KeyDelivery.deliver`. Drop this change when
   upstream passes the proof without it.
+  Upstream's `Host.backInvoked` (701b4e72, shared with `TestActivities`) asks the callback; the fork's
+  `dispatchPredictiveBack` keeps its own test that passes over ViewRootImpl's callback before calling it, and `key BACK`
+  is taken for a Back there (`Host.isBack`). `scripts/key-back-check.sh APK` and `scripts/back-fixture-check.sh` pass too.
+  Since upstream 1448 (f2bc7af08) an app that targets SDK 36 is opted in to platform back unless its manifest says
+  otherwise, and then gets Back through its callback, not as a key, as on Android 16. The test app targets 36, so
+  `KeysActivity` opts out (`android:enableOnBackInvokedCallback="false"`) to go on seeing each Back's flags.
 - Depends on: none.
