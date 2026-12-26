@@ -2718,7 +2718,7 @@ statfs	c	shim	host-same
 statfs64	c	shim	host-same
 statvfs	c	shim	host-same	arm64: statvfs.__f_reserved (24 bytes at 88 against f_type, 4 at 88); x86_64: statvfs.__f_reserved (24 bytes at 88 against f_type, 4 at 88)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
 statvfs64	c	shim	host-same	arm64: statvfs64.__f_reserved (24 bytes at 88 against f_type, 4 at 88); x86_64: statvfs64.__f_reserved (24 bytes at 88 against f_type, 4 at 88)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
-statx	c	missing	host-same	arm64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160); x86_64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
+statx	c	shim	host-same	arm64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160); x86_64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
 stderr	c	shim	host-same
 stdin	c	shim	host-same
 stdout	c	shim	host-same
@@ -2919,10 +2919,10 @@ vwarn	c	shim	host-same
 vwarnx	c	shim	host-same
 vwprintf	c	shim	host-same
 vwscanf	c	shim	shim
-wait	c	host-same	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: the status and WNOHANG, WUNTRACED are the same; a signal's number in the status is macOS's
-wait4	c	host-differs	host-same	mac: timeval.tv_usec (8 bytes at 8 against tv_usec, 4 at 8), SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: rusage or siginfo_t, P_* and W* differ
-waitid	c	host-differs	host-same	mac: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, __siginfo*, int), WCONTINUED 8/16, WEOF 4294967295/-1, WNOWAIT 16777216/32, WSTOPPED 2/8; arm64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int); x86_64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int)	Mac: rusage or siginfo_t, P_* and W* differ; Linux: an int for an enum or a long, the same numbers
-waitpid	c	host-same	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: the status and WNOHANG, WUNTRACED are the same; a signal's number in the status is macOS's
+wait	c	shim	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more
+wait4	c	shim	host-same	mac: timeval.tv_usec (8 bytes at 8 against tv_usec, 4 at 8), SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more
+waitid	c	shim	host-same	mac: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, __siginfo*, int), WCONTINUED 8/16, WEOF 4294967295/-1, WNOWAIT 16777216/32, WSTOPPED 2/8; arm64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int); x86_64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int)	Linux: an int for an enum or a long, the same numbers
+waitpid	c	shim	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more
 warn	c	shim	host-same
 warnx	c	shim	host-same
 wcpcpy	c	host-same	host-same

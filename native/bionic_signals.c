@@ -85,6 +85,15 @@ static int signal_a2d(int s) {
   }
 #endif
 }
+// The other way, for what a child's status says. macOS's own two (SIGEMT, SIGINFO) keep their numbers.
+int bionic_signal_to_android(int s) {
+#ifdef __APPLE__
+  for (int a = 1; a < 32; a++) {
+    if (signal_a2d(a) == s) return a;
+  }
+#endif
+  return s;
+}
 // A signal sent to this process that the app has a handler for would meet the default action here, which ends the
 // process for most: it is dropped. One that ends the process on purpose still does.
 #define FATAL (BIT(4) | BIT(5) | BIT(6) | BIT(7) | BIT(8) | BIT(9) | BIT(11) | BIT(15))  // ILL TRAP ABRT BUS FPE KILL SEGV TERM

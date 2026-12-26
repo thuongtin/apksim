@@ -360,6 +360,11 @@ static int proc_cpus;                // DeviceProfile.processors()
 enum { CPU_IMPLEMENTER, CPU_PART, CPU_VARIANT, CPU_REVISION, CPU_MIN_KHZ, CPU_MAX_KHZ, CPU_FIELDS };
 static long long (*proc_cpu)[CPU_FIELDS];  // DeviceProfile.processorTable(), or NULL: the host's
 static volatile uint64_t main_thread;  // macOS's id of the Android main thread, whose Linux id is the process's
+static void forked_thread(void) {      // as a forked child's only thread's is
+  uint64_t me = 0;
+  pthread_threadid_np(NULL, &me);
+  main_thread = me;
+}
 #endif
 #define PROC_MAX 32768
 static char proc_buf[PROC_MAX];  // under proc_lock: on the stack it would be in the frame of every open
@@ -2126,6 +2131,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
       proc_start_native = now.tv_sec * 100LL + now.tv_nsec / 10000000;
       uint64_t me = 0;  // the calling thread is the Android main thread
       pthread_threadid_np(NULL, &me);
+      if (!main_thread) pthread_atfork(NULL, NULL, forked_thread);
       main_thread = me;
     }
     mem_available_kb = available >> 10, mem_free_kb = mfree >> 10, mem_total_kb = total >> 10;

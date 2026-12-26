@@ -1047,7 +1047,28 @@ How it works:
 - `exit_group` (Go's `os.Exit(N)`) on the Mac prints `[apksim] exit N: native code ended the process ...` and ends at
   once, without the JVM's shutdown.
 
-Checked by `rawfixture.c` / `NativeLoaderTest` (`setresuid...`, `aSystemCall...`, `everyThread...`, `raw...`, `loggingGoesOn...`,
+- *Slot 1 of the block* (TLS_SLOT_THREAD_ID, both hosts) points at 2 KB of zeros with the thread's id and the process's at the places
+  `pthread_internal_t` has them (16 and 20). A bionic linked into the library itself looks there: its `vfork` clears the
+  process's id before the call, and crashed on the null pointer (fault address 0x14) in an app whose library runs `popen`
+  after the sign-in. The rest of the struct is not filled in (a static `pthread_getattr_np` would read zeros).
+- *Child processes* (Mac): `clone` with SIGCHLD and no stack of its own is `fork` (`clone_child`): also with CLONE_VM and CLONE_VFORK
+  (vfork, posix_spawn, Go's os/exec), where the memory is a copy and the parent does not wait for the exec. With a stack,
+  CLONE_THREAD, CLONE_PIDFD or a namespace it stays ENOSYS. `execve` is the host's: there is no `/system/bin/sh`, so a
+  library's own `popen` reads nothing and its child ends with 127. `exit` ends a child and is ENOSYS in this process.
+  In a child (`bionic_in_child`) `dup3` over 1 and 2 is done, and `gettid` is the child's `getpid`.
+- `wait`, `waitpid`, `wait4` and `waitid`, imported or raw (Mac, `bionic_sys.c`): a signal in the status has Linux's number (a child
+  stopped by SIGSTOP said 17, which is SIGCHLD there), one that goes on is 0xffff, `rusage` is Linux's, and an unknown option is EINVAL.
+  `waitpid(-1)` also takes the end of a child Java or apksim started.
+- `statx` (`bionic_sys.c`; Rust's std asks for it first, then does without), `inotify_*`, `times`, `setpgid`, `setsid` and
+  `sched_getparam` are answered too.
+- *Still ENOSYS on the Mac*, of what Android's seccomp list lets an app call: `io_setup` and its kind, `pselect6`, `splice`, `vmsplice`,
+  `tee`, `sync_file_range`, `timerfd_gettime`, `capget`, `capset`, `personality`, `unshare`, `getitimer`, `setitimer`, POSIX timers
+  (107 to 111), `ptrace`, `sched_setparam`, `sched_setscheduler`, `sched_rr_get_interval`, `rt_sigsuspend`, `readahead`, `brk`, `mlockall`, `munlockall`,
+  `syncfs`, `sched_setattr`, `sched_getattr`, `execveat`, `membarrier`, `mlock2`, `copy_file_range`, `preadv2`, `pwritev2`, `pidfd_open`,
+  `clone3`, `close_range` (it would close the JVM's files), and `memfd_create`, which the shim refuses on purpose ("The native census").
+
+Checked by `rawfixture.c` / `NativeLoaderTest` (`rawChildrenAreMadeAndWaitedFor`, `aLibrarysOwnVforkAndExecRunAProgram` and
+`rawStatxInotifyAndOthers`, on the Mac only, also with the library translated; and `setresuid...`, `aSystemCall...`, `everyThread...`, `raw...`, `loggingGoesOn...`,
 `aFault...`): the first eight failed on 94dcb265's library, all nine (and `rawTimerfd` and `rawSchedulingPolicies`, later) pass on the Mac; in the arm64 and amd64 images all but the fault one, skipped there. Not compared with a device or an emulator yet.
 WireGuard draws its first frame and names its Go backend's version in Settings, on the Mac and in the arm64 image; syncup runs its
 daemon on the Mac. In the image its screen shows an error: a raw `openat("/storage/emulated/0/...")` reaches the kernel without
@@ -1055,11 +1076,11 @@ daemon on the Mac. In the image its screen shows an error: a raw `openat("/stora
 memory, and loading read all of it before too (for `mrs`).
 
 Not done: a WireGuard tunnel was not brought up (`VpnService`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
-calls is not interrupted) and its profiler's timers; child processes (`clone` is ENOSYS) and a raw thread `exit`; futex
+calls is not interrupted) and its profiler's timers; a thread made by `clone` and a raw thread `exit`; futex
 operations other than WAIT, WAKE, their BITSET forms (Rust's thread parking, whose deadline is absolute: answered with ENOSYS, each idle
 tokio worker kept a core busy; the bits a thread waits for are not kept, so a wake for some of them reaches every waiter; `libcfixture.c` and
 `rawfixture.c` `futex`. macOS's wait does not count the time the Mac sleeps, so a deadline's clock is read again before 6 s of a wait have passed: `futexFar`) and the PI locks (next section), so
-REQUEUE, CMP_REQUEUE and WAKE_OP; inotify, netlink (Go lists no network interfaces, as on Android 11 and
+REQUEUE, CMP_REQUEUE and WAKE_OP; netlink (Go lists no network interfaces, as on Android 11 and
 later); a bad pointer is a crash where the kernel says EFAULT. `svc` with another number than 0, or in code made at run time, still ends with
 SIGSYS (host.md "Fatal signals"; `gaps-fixture`). A 4 KB-aligned library of this kind under `--move-shared-data` was not tried.
 Any arm64 library that hashes its own code sees the replaced `mrs` and `svc` sites; hiding them would be working around an app's own check, so they are
