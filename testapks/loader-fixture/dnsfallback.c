@@ -2,6 +2,7 @@
 // res_nsend and getaddrinfo faked (no network), and of the names it answers without asking anyone. Run with
 // "loopback-only" and libloopback inserted, it checks that --no-network closes the two DNS calls.
 #define __APPLE_USE_RFC_3542 1
+#include <SystemConfiguration/SystemConfiguration.h>
 #include <arpa/inet.h>
 #include <arpa/nameser.h>
 #include <dns.h>
@@ -44,10 +45,12 @@ static void fake_dns_free(dns_handle_t dns) {
   (void)dns;
 }
 
+static char queried[256];
+
 static int32_t fake_dns_query(dns_handle_t dns, const char *name, uint32_t dnsclass, uint32_t dnstype,
                               char *buf, uint32_t len, struct sockaddr *from, uint32_t *fromlen) {
   (void)dns;
-  (void)name;
+  snprintf(queried, sizeof queried, "%s", name);
   (void)dnsclass;
   (void)dnstype;
   (void)from;
@@ -129,6 +132,17 @@ static void fake_freeaddrinfo(struct addrinfo *res) {
   }
 }
 
+// The Mac of bionic_names.c's rule, made up, so that host and search domain cases run on any machine.
+static int fake_gethostname(char *name, size_t size) {
+  snprintf(name, size, "MyMac.home.test");
+  return 0;
+}
+
+static CFStringRef fake_local_host_name(SCDynamicStoreRef store) {
+  (void)store;
+  return CFStringCreateWithCString(NULL, "My-Mac", kCFStringEncodingUTF8);
+}
+
 int bionic_errno_to_android(int host) { return host; }
 void bionic_set_errno(int host) { errno = host; }
 void timerfd_closing(int fd) { (void)fd; }
@@ -143,6 +157,8 @@ void events_closing(int fd) { (void)fd; }
 #undef res_ndestroy
 #undef getaddrinfo
 #undef freeaddrinfo
+#define gethostname fake_gethostname
+#define SCDynamicStoreCopyLocalHostName fake_local_host_name
 #define dns_open fake_dns_open
 #define dns_query fake_dns_query
 #define dns_free fake_dns_free
@@ -153,6 +169,9 @@ void events_closing(int fd) { (void)fd; }
 #define getaddrinfo fake_getaddrinfo
 #define freeaddrinfo fake_freeaddrinfo
 
+static char resolv_conf[] = "/tmp/apksim-dnsfallback.XXXXXX";
+#define RESOLV_CONF resolv_conf
+#include "../../native/bionic_names.c"
 #include "../../native/bionic_net.c"
 
 static int make_reply(uint8_t *buf, int qr, int rcode, int ancount, int total_len) {
@@ -269,6 +288,26 @@ static int private_names(void) {
   for (size_t i = 0; i < sizeof asked / sizeof asked[0]; i++) {
     CHECK(!kept(asked[i], ns_t_ptr) && fake.dns_query_calls == 1);
   }
+  return 0;
+}
+
+// The Mac's host name bare or under a search domain is nobody's to resolve; its neighbours there are somebody's.
+static int host_names(void) {
+  static const char conf[] = "# made up\nnameserver 192.0.2.1\nsearch first.test\tcorp.test\n";
+  int file = mkstemp(resolv_conf);
+  CHECK(file >= 0 && write(file, conf, sizeof conf - 1) == (ssize_t)sizeof conf - 1 && !close(file));
+  static const char *const hidden[] = {"mymac", "MYMAC.home.test", "mymac.home.test.", "mymac.corp.test",
+                                       "_ssh._tcp.mymac.home.test", "my-mac", "My-Mac.corp.test"};
+  for (size_t i = 0; i < sizeof hidden / sizeof hidden[0]; i++) CHECK(kept(hidden[i], ns_t_a));
+  static const char *const asked[] = {"other.corp.test", "mymac.example.org", "home.test", "corp.test", "example.mymac",
+                                      "mymac2", "localhost"};
+  for (size_t i = 0; i < sizeof asked / sizeof asked[0]; i++) CHECK(!kept(asked[i], ns_t_a) && fake.dns_query_calls == 1);
+  // A name of one label is asked as it is, so that the Mac adds none of its search domains.
+  CHECK(!kept("intranet", ns_t_a) && !strcmp(queried, "intranet."));
+  CHECK(!kept("example.test", ns_t_a) && !strcmp(queried, "example.test"));
+  CHECK(!kept("localhost", ns_t_a) && !strcmp(queried, "localhost"));
+  CHECK(apksim_private_name("mymac.home.test") == 2 && apksim_private_name("mymac") == 1 && !apksim_private_name("intranet"));
+  CHECK(!unlink(resolv_conf));
   return 0;
 }
 
@@ -453,6 +492,7 @@ int main(int argc, char **argv) {
   net_offline = 0;
 
   CHECK(private_names() == 0);
+  CHECK(host_names() == 0);
 
   puts("dnsfallback: ok");
   return 0;

@@ -1226,13 +1226,13 @@ getgrnam	c	shim	shim
 getgrnam_r	c	shim	shim
 getgrouplist	c	shim	shim
 getgroups	c	host-same	host-same
-gethostbyaddr	c	host-differs	host-same	mac: AF_APPLETALK 5/16, AF_INET6 10/30, AF_IPX 4/23, AF_ISDN 34/28 and 2 more	Mac: addresses and AF_* numbers as macOS has them
+gethostbyaddr	c	shim	host-same		Mac: the same private-name rule as getaddrinfo (bionic_names.c)
 gethostbyaddr_r	c	missing	host-same
-gethostbyname	c	host-same	host-same
-gethostbyname2	c	host-differs	host-same	mac: AF_APPLETALK 5/16, AF_INET6 10/30, AF_IPX 4/23, AF_ISDN 34/28 and 2 more	Mac: addresses and AF_* numbers as macOS has them
+gethostbyname	c	shim	host-same		Mac: the same private-name rule as getaddrinfo (bionic_names.c)
+gethostbyname2	c	shim	host-same		Mac: the same private-name rule as getaddrinfo (bionic_names.c)
 gethostbyname2_r	c	missing	host-same
 gethostbyname_r	c	missing	host-same
-gethostent	c	host-same	host-same
+gethostent	c	shim	host-same		Mac: /etc/hosts without the entries that name the Mac (bionic_names.c)
 gethostname	c	shim	host-same
 getifaddrs	c	shim	host-same
 getitimer	c	host-differs	host-differs	mac: timeval.tv_usec (8 bytes at 8 against tv_usec, 4 at 8)	the timer's signal would end the process: the app's handler is never installed
@@ -2539,8 +2539,8 @@ renameat	c	shim	host-same
 renameat2	c	shim	host-same
 res_init	c	host-same	missing
 res_mkquery	c	missing	host-same
-res_query	c	host-same	host-same
-res_search	c	host-same	host-same
+res_query	c	shim	host-same		Mac: the same private-name rule as getaddrinfo (bionic_names.c); the name as it is, no search domain
+res_search	c	shim	host-same		Mac: as res_query: the device has no search domain
 rewind	c	shim	shim
 rewinddir	c	host-same	host-same
 rint	m	host-same	host-same

@@ -35,6 +35,7 @@
 #include <unistd.h>
 
 #include "bionic_ifaces.h"
+#include "bionic_names.h"
 
 int bionic_errno_to_android(int host);
 void timerfd_closing(int fd);  // bionic.c: a timer fd being closed releases its thread
@@ -780,11 +781,18 @@ static const char *net_inet_ntop(int af, const void *src, char *dst, socklen_t s
   return inet_ntop(af_a2m(af), src, dst, size);
 }
 
+// The dot names_asked added, off a name in an answer.
+static void undot(char *name) {
+  size_t n = strlen(name);
+  if (n && name[n - 1] == '.') name[n - 1] = 0;
+}
+
 // Android's addrinfo has the BSD field order, so only the family and the address inside need converting.
 static int net_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
   struct addrinfo h, *list = NULL;
-  char numbered[NI_MAXHOST];
+  char numbered[NI_MAXHOST], dotted[NI_MAXHOST];
   node = ifaces_numbered(node, numbered, sizeof numbered);
+  if (names_private(node)) return EAI_NONAME;
   if (net_offline && node && strcmp(node, "localhost") != 0) {
     unsigned char buf[sizeof(struct in6_addr)];
     if (inet_pton(AF_INET, node, buf) != 1 && inet_pton(AF_INET6, node, buf) != 1) return EAI_NONAME;
@@ -793,7 +801,8 @@ static int net_getaddrinfo(const char *node, const char *service, const struct a
     h = *hints;
     h.ai_family = af_a2m(hints->ai_family);
   }
-  int r = getaddrinfo(node, service, hints ? &h : NULL, &list);
+  const char *asked = names_asked(node, dotted, sizeof dotted);
+  int r = getaddrinfo(asked, service, hints ? &h : NULL, &list);
   if (r != 0) return r;
   struct addrinfo *head = NULL, **tail = &head;
   for (struct addrinfo *i = list; i; i = i->ai_next) {
@@ -802,6 +811,7 @@ static int net_getaddrinfo(const char *node, const char *service, const struct a
     c->ai_next = NULL;
     c->ai_family = af_m2a(i->ai_family);
     c->ai_canonname = i->ai_canonname ? strdup(i->ai_canonname) : NULL;
+    if (asked != node && c->ai_canonname) undot(c->ai_canonname);
     c->ai_addr = (struct sockaddr *)(c + 1);
     socklen_t alen = sizeof(struct sockaddr_storage);
     struct sockaddr_storage m;
@@ -830,7 +840,7 @@ static int net_getnameinfo(const void *a, socklen_t alen, char *host, socklen_t 
   struct sockaddr_storage m;
   socklen_t mlen = 0;
   if (!a || addr_a2m(a, alen, &m, &mlen)) return EAI_FAMILY;
-  if ((net_offline && !loopback_m(&m)) || ifaces_own(&m)) {  // no name server to ask, or it would tell the Mac's name
+  if ((net_offline && !loopback_m(&m)) || names_private_address(&m)) {  // no name server to ask, or it would tell the Mac's name
     if (flags & NI_NAMEREQD) return EAI_NONAME;
     flags |= NI_NUMERICHOST;
   }
@@ -920,70 +930,6 @@ static int addrinfo_has_query_family(const struct addrinfo *ai, int cls, int typ
   return 0;
 }
 
-// These two ask the Mac's own resolver (mDNSResponder), which answers more than the simulated device's network may
-// tell. A .local name, or a link-local reverse one, goes to multicast DNS, where the Mac and its own services answer
-// with its name and addresses; so does the reverse name of an address that is the Mac's or the app's own, which
-// getnameinfo refuses too (ifaces_own). All of these are answered "no such name" without asking anyone.
-static int label_is(const uint8_t *label, const char *word) {
-  return label[0] == strlen(word) && !strncasecmp((const char *)label + 1, word, label[0]);
-}
-
-// Whether the Mac has this address now: ifaces_own knows the ones of its last snapshot only.
-static int mac_has(const struct sockaddr_storage *m) {
-  struct ifaddrs *list = NULL;
-  if (getifaddrs(&list)) return 0;
-  int found = 0;
-  for (struct ifaddrs *i = list; i && !found; i = i->ifa_next) {
-    if (!i->ifa_addr || i->ifa_addr->sa_family != m->ss_family) continue;
-    if (m->ss_family == AF_INET) {
-      found = !memcmp(&((struct sockaddr_in *)i->ifa_addr)->sin_addr, &((const struct sockaddr_in *)m)->sin_addr, 4);
-    } else {
-      found = !memcmp(&((struct sockaddr_in6 *)i->ifa_addr)->sin6_addr, &((const struct sockaddr_in6 *)m)->sin6_addr, 16);
-    }
-  }
-  freeifaddrs(list);
-  return found;
-}
-
-static int dns_private_name(const char *name) {
-  uint8_t wire[NS_MAXCDNAME];
-  const uint8_t *l[128];
-  int n = 0;
-  if (dn_comp(name, wire, sizeof wire, NULL, NULL) < 0) return 0;  // no resolver can send it either
-  for (const uint8_t *p = wire; *p && n < 128; p += *p + 1) l[n++] = p;
-  if (n && label_is(l[n - 1], "local")) return 1;
-  if (n < 3 || !label_is(l[n - 1], "arpa")) return 0;
-  int v6 = label_is(l[n - 2], "ip6");
-  if (!v6 && !label_is(l[n - 2], "in-addr")) return 0;
-  if (!v6 && n >= 4 && label_is(l[n - 3], "169") && label_is(l[n - 4], "254")) return 1;
-  if (v6 && n >= 5 && label_is(l[n - 3], "f") && label_is(l[n - 4], "e") && l[n - 5][0] == 1 &&
-      strchr("89abAB", l[n - 5][1])) {
-    return 1;
-  }
-  if (n != (v6 ? 34 : 6)) return 0;
-  struct sockaddr_storage m = {0};
-  uint8_t *at;
-  if (v6) {
-    m.ss_family = AF_INET6;
-    at = (uint8_t *)&((struct sockaddr_in6 *)&m)->sin6_addr;
-  } else {
-    m.ss_family = AF_INET;
-    at = (uint8_t *)&((struct sockaddr_in *)&m)->sin_addr;
-  }
-  for (int i = 0; i < n - 2; i++) {  // least significant first: bytes (IPv4) or nibbles (IPv6)
-    char digits[4] = "", *end;
-    if (l[i][0] > (v6 ? 1 : 3)) return 0;
-    memcpy(digits, l[i] + 1, l[i][0]);
-    long v = strtol(digits, &end, v6 ? 16 : 10);
-    if (*end || end == digits || v < 0 || v > (v6 ? 15 : 255)) return 0;
-    if (v6) at[15 - i / 2] |= (uint8_t)(v << (i % 2 ? 4 : 0));
-    else at[3 - i] = (uint8_t)v;
-  }
-  // Loopback is not the Mac's in this sense (ifaces_own says so too); link-local ones are answered above.
-  if (v6 ? IN6_IS_ADDR_LOOPBACK(&((struct sockaddr_in6 *)&m)->sin6_addr) : at[0] == 127) return 0;
-  return ifaces_own(&m) || mac_has(&m);
-}
-
 // --no-network: nothing may reach a resolver, which the sandbox does not ensure when /etc/resolv.conf names one on
 // loopback (res_nsend would hand it the name to send on). libloopback is loaded then and only then (loopback.c).
 int net_loopback_only = -1;  // not static: dnsfallback.c
@@ -993,6 +939,83 @@ static int dns_closed(void) {
   return net_offline || net_loopback_only;
 }
 
+// <netdb.h>'s and <resolv.h>'s older calls, which asked the Mac's resolver directly: the same names are refused.
+// Android's h_errno and hostent are the BSD ones, but for AF_INET6's number.
+static struct hostent *no_host(void) {
+  h_errno = HOST_NOT_FOUND;
+  return NULL;
+}
+
+// The answer as Android reads it, without the dot names_asked added: a copy, the Mac's own is the C library's.
+static struct hostent *android_hostent(struct hostent *found) {
+  static __thread struct hostent copy;
+  static __thread char name[NS_MAXCDNAME];
+  if (!found) return NULL;
+  copy = *found;
+  strlcpy(name, found->h_name, sizeof name);
+  undot(name);
+  copy.h_name = name;
+  copy.h_addrtype = af_m2a(found->h_addrtype);
+  return &copy;
+}
+
+static struct hostent *net_gethostbyname2(const char *name, int family) {
+  char numbered[NI_MAXHOST], dotted[NI_MAXHOST];
+  name = ifaces_numbered(name, numbered, sizeof numbered);
+  if (names_private(name)) return no_host();
+  if (net_offline && name && strcasecmp(name, "localhost") && !names_literal(name)) return no_host();
+  return android_hostent(gethostbyname2(names_asked(name, dotted, sizeof dotted), af_a2m(family)));
+}
+static struct hostent *net_gethostbyname(const char *name) { return net_gethostbyname2(name, AF_INET); }
+
+static struct hostent *net_gethostbyaddr(const void *address, socklen_t size, int family) {
+  struct sockaddr_storage m = {0};
+  m.ss_family = (sa_family_t)af_a2m(family);
+  if (address && m.ss_family == AF_INET && size == 4) {
+    memcpy(&((struct sockaddr_in *)&m)->sin_addr, address, 4);
+  } else if (address && m.ss_family == AF_INET6 && size == 16) {
+    memcpy(&((struct sockaddr_in6 *)&m)->sin6_addr, address, 16);
+  } else {
+    h_errno = NETDB_INTERNAL;
+    errno = EINVAL;
+    bionic_set_errno(errno);
+    return NULL;
+  }
+  if (names_private_address(&m) || (net_offline && !loopback_m(&m))) return no_host();
+  return android_hostent(gethostbyaddr(address, size, m.ss_family));
+}
+
+// /etc/hosts entry by entry, without the Mac's own.
+static struct hostent *net_gethostent(void) {
+  struct hostent *h;
+  while ((h = gethostent())) {
+    int hidden = names_private(h->h_name);
+    for (char **a = h->h_aliases; *a && !hidden; a++) hidden = names_private(*a);
+    struct sockaddr_storage m = {0};
+    m.ss_family = (sa_family_t)h->h_addrtype;
+    if (h->h_addrtype == AF_INET) memcpy(&((struct sockaddr_in *)&m)->sin_addr, h->h_addr_list[0], 4);
+    if (h->h_addrtype == AF_INET6) memcpy(&((struct sockaddr_in6 *)&m)->sin6_addr, h->h_addr_list[0], 16);
+    if (!hidden && !names_private_address(&m)) return android_hostent(h);
+  }
+  return NULL;
+}
+
+// The device's network has no search domain: res_search asks what res_query asks, the name as it is.
+static int net_res_query(const char *name, int cls, int type, unsigned char *answer, int size) {
+  if (names_private(name)) {
+    h_errno = HOST_NOT_FOUND;
+    return -1;
+  }
+  if (dns_closed() || !name) {
+    h_errno = TRY_AGAIN;
+    return -1;
+  }
+  char exact[NS_MAXCDNAME + 2];
+  size_t n = strlen(name);
+  if (n && name[n - 1] != '.' && (size_t)snprintf(exact, sizeof exact, "%s.", name) < sizeof exact) name = exact;
+  return res_query(name, cls, type, answer, size);
+}
+
 static void *dns_worker(void *arg) {
   pthread_setname_np("apksim-dns");
   DnsRequest *q = arg;
@@ -1000,9 +1023,11 @@ static void *dns_worker(void *arg) {
   if (packet) {
     struct sockaddr_storage from = {0};
     uint32_t len = sizeof from;
-    int hidden = dns_private_name(q->name);
+    int hidden = names_private(q->name);
+    char dotted[258];
+    const char *asked = names_asked(q->name, dotted, sizeof dotted);
     dns_handle_t resolver = net_offline || hidden ? NULL : dns_open(NULL);
-    int n = resolver ? dns_query(resolver, q->name, q->cls, q->type, (char *)packet, 65536, (struct sockaddr *)&from, &len) : -1;
+    int n = resolver ? dns_query(resolver, asked, q->cls, q->type, (char *)packet, 65536, (struct sockaddr *)&from, &len) : -1;
     if (resolver) dns_free(resolver);
     if (hidden) n = build_negative_dns_reply(packet, 65536, q, 3);
     // macOS's dns_query returns -1 with h_errno=NO_DATA for NXDOMAIN, empty answers (NODATA), and SERVFAIL alike.
@@ -1029,7 +1054,7 @@ static void *dns_worker(void *arg) {
         n = rn;
       } else if (rn >= 12) {
         struct addrinfo hints = {0}, *ai = NULL;
-        int gr = getaddrinfo(q->name, NULL, &hints, &ai);
+        int gr = getaddrinfo(asked, NULL, &hints, &ai);
         int has_addr = gr == 0 && addrinfo_has_query_family(ai, q->cls, q->type);
         if (ai) freeaddrinfo(ai);
         if (gr == 0) {
@@ -1226,6 +1251,8 @@ static const NetEntry net_table[] = {
     {"android_getaddrinfofornetwork", net_android_getaddrinfofornetwork}, {"android_res_nquery", net_android_res_nquery},
     {"android_res_nsend", net_android_res_nsend}, {"android_res_nresult", net_android_res_nresult},
     {"android_res_cancel", net_android_res_cancel},
+    {"gethostbyname", net_gethostbyname}, {"gethostbyname2", net_gethostbyname2}, {"gethostbyaddr", net_gethostbyaddr},
+    {"gethostent", net_gethostent}, {"res_query", net_res_query}, {"res_search", net_res_query},
 };
 
 void *net_lookup(const char *name) {

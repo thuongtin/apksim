@@ -797,13 +797,29 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `NativeLoaderTest.multinetworkDnsQueriesResolveThroughLibandroid` (Mac; skipped under apksim on Linux where
     `libandroid` multinetwork DNS is not shimmed yet). Not done: per-network routing (`net_handle_t` and `flags` are
     ignored), preserving EDNS options/header flags in `android_res_nsend` (rebuilt from name, class and type), and
-    Linux `libandroid` multinetwork DNS. In this fork two more rules hold for `android_res_n*`, which ask the Mac's
-    resolvers from the app's process. A name that `mDNSResponder` would answer with the Mac's own names and services is
-    answered NXDOMAIN without asking anyone: `.local`, the link-local reverse zones, and the reverse name of an address
-    of the Mac's or the app's (`ifaces_own`, as `getnameinfo` refuses those). Under `--no-network` they answer
-    `-ENETUNREACH` (`apksim_loopback_only` of `libloopback.dylib`): a resolver on loopback in `/etc/resolv.conf` would
-    otherwise forward the query off the Mac. Checked by the same `dnsfallback.c`, the second rule by a run with
-    `libloopback.dylib` inserted. An app therefore gets no multicast DNS answer through these calls.
+    Linux `libandroid` multinetwork DNS. In this fork they follow the private-name rule below, and under
+    `--no-network` they answer `-ENETUNREACH` (`apksim_loopback_only` of `libloopback.dylib`): a resolver on loopback in
+    `/etc/resolv.conf` would otherwise forward the query off the Mac.
+  - The Mac's own names (fork, `bionic_names.c`, Mac only; "The Mac's own names"): every lookup runs on the Mac, whose resolver answers with
+    the Mac's LAN address and search domain for names an Android device's network knows nothing of. So one rule, for
+    `getaddrinfo`, `android_getaddrinfofornetwork`, `gethostbyname`, `gethostbyname2`, `gethostbyaddr`, `gethostent`,
+    `res_query`, `res_search`, `android_res_n*` and Java's lookups (`HostNames`, through `apksim_private_name`): no such
+    name (`EAI_NONAME`, `HOST_NOT_FOUND`, rcode 3), asked of nobody, for `.local`; the link-local reverse zones; the
+    reverse name of an address that is the Mac's or the app's own (`getnameinfo` too); and the Mac's host name or Bonjour
+    name, bare, followed by the rest of its host name or a search domain, and in `_service._tcp.` names under those. The
+    device's network has no search domain, so a name of one label is asked with a dot after it (`/etc/hosts` still
+    answers it), and `res_search` asks what `res_query` asks. An app therefore gets no multicast DNS answer through these
+    calls, and a LAN server known by one label needs its whole name. The `res_query` pair also answers as `--no-network`
+    does elsewhere (`TRY_AGAIN`), and `gethostbyname` and `gethostbyaddr` give no name but loopback's there.
+    Two things the rule avoids for what they cost later lookups: `res_ninit` (search domains come from
+    `/etc/resolv.conf` instead, so one that only a VPN's supplemental resolver has is not known) and, for any name that
+    could not be the Mac's, `SCDynamicStoreCopyLocalHostName`; after either, every `getaddrinfo` of the process took
+    about 150 us longer on macOS 27. Measured after: the rule about 20 us, `getaddrinfo` of `localhost` and of a name
+    on the Internet as before. Checked by `hostnames.c` (this Mac's real names through the built library),
+    `dnsfallback.c` (a made-up Mac and search domain) and `HostNamesCheck` (Java), in `native-loader-check.sh`; none
+    prints a name or an address. Not closed: a DNS or multicast DNS packet the app makes itself and sends on a socket of
+    its own, WebKit's own lookups for a page, and the `_r` forms of `gethostbyname`, which the Mac has no version of and
+    stay unbound. `android.net.DnsResolver` was not tried.
 - `alooper.c` (Mac and Linux): the NDK's `ALooper_*` (prepare, forThread, acquire, release, addFd, removeFd,
   pollOnce, pollAll, wake), which native SDKs run their event loops on (issue 477: Mapbox's common library ended the
   app at `ALooper_prepare`). Watched fds are polled with poll(2), level-triggered as epoll is, with Android's

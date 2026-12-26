@@ -8,7 +8,7 @@
 # which they need for the rest, two of them in French, one with another locale and time zone, three in beam's sandbox,
 # NativeEglTest and one of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
 # (gl-cache-check.sh), and native code that overflows its stack (native-overflow-check.sh); first the stubs
-# (native-stubs-check.py). Between the runs every test must have run: one that is skipped in all of them fails the check,
+# (native-stubs-check.py), and the rule that keeps this Mac's own names from native code and from Java. Between the runs every test must have run: one that is skipped in all of them fails the check,
 # but for NativeEglTest's with no GLES library. The Linux image runs the same classes in ci.yml's `suites` leg, on Linux's
 # shim; this is ci.yml's `mac-native` job.
 #   scripts/native-loader-check.sh [APP.apk TEST.apk]   (default: the test app's debug build and its androidTest APK)
@@ -31,9 +31,15 @@ echo "== receive source addresses"
 clang -O2 "$ROOT/testapks/loader-fixture/recvaddr.c" -o "$OUT/recvaddr"
 "$OUT/recvaddr" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
 echo "== multinetwork DNS fallback"
-clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/dnsfallback.c" "$ROOT/native/bionic_ifaces.c" -lresolv -o "$OUT/dnsfallback"
+clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/dnsfallback.c" "$ROOT/native/bionic_ifaces.c" -lresolv \
+  -framework SystemConfiguration -framework CoreFoundation -o "$OUT/dnsfallback"
 "$OUT/dnsfallback" || fail=1
 DYLD_INSERT_LIBRARIES="$ROOT/work/runtime/libloopback.dylib" "$OUT/dnsfallback" loopback-only || fail=1
+echo "== this Mac's own names and addresses"
+clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/hostnames.c" -lresolv -o "$OUT/hostnames"
+"$OUT/hostnames" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
+(source "$ROOT/scripts/jdk.sh" && "$JDK/bin/java" --enable-native-access=ALL-UNNAMED -Dapksim.hideHostNames=true \
+  -Dapksim.runtime="$ROOT/work/runtime" -cp "$ROOT/work/apksim.jar" dev.apksim.net.HostNamesCheck) || fail=1
 echo "== tmpfile and thread signal masks"
 clang -O2 "$ROOT/scripts/native-tmpfile-check.c" -o "$OUT/tmpfile-check"
 APKSIM_TMPFILE_DIR="$OUT" DYLD_INSERT_LIBRARIES="$ROOT/work/runtime/libdevicepaths.dylib" "$OUT/tmpfile-check" || fail=1
