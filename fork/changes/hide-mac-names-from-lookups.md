@@ -1,6 +1,6 @@
 # Name lookups no longer give an app the Mac's LAN address or search domain
 
-- PR: #NNN
+- PR: #126
 - Why: what #113 hid from the network APIs, name lookups still told. Native `gethostbyname`, `res_query` and
   `res_search` went to the Mac's resolver unchanged, and so did `getaddrinfo`, `android_res_nquery` and Java's
   `InetAddress` for the Mac's own names: an app that knew or guessed them got the Mac's LAN address, and from the native
