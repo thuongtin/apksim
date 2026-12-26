@@ -8,6 +8,9 @@
     accents. Typing without accents still finds it, part of a name still takes the suggestion, case alone does not count.
   - The batch form is 1320x780 where there is room and fits the window's smallest size (1100x640), with every button in
     sight.
+  - In the batch form at that size, a field's suggestions are whole or scroll, the highlighted row is in sight and the
+    "Tạo" row can be clicked; opening them moves nothing else.
+  - No category is made named "Chưa xếp", with or without accents; the "Đã chọn" row names what is chosen.
   - `shouldShowRequestPermissionRationale` is false while the app has the permission; nothing is stored for it.
 - Touches:
   - Upstream files changed:

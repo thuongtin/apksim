@@ -133,6 +133,7 @@ struct BatchSheet: View {
             Text("Tạo instance").font(.panelTitle).frame(height: Size.control).padding([.horizontal, .top], Space.margin).padding(.bottom, Space.near)
             // Many apps and devices take several rows of chips each, which is more than the sheet's height.
             MarginScroll { fields.padding(.top, Space.tight) }.scrollBounceBehavior(.basedOnSize)
+                .environment(\.listsStayInView, true)
         }
     }
 
@@ -146,7 +147,7 @@ struct BatchSheet: View {
                     Button("Chọn APK...") { read(Interface.chooseApps()) }
                 }
             }
-            .zIndex(9)
+            .fieldOrder(9)
             field("Loại") {
                 Tabs(label: "Loại", selection: $spec.emulator, values: [(false, "App trong apksim"), (true, DeviceProfile.emulator.name)])
             }
@@ -158,7 +159,7 @@ struct BatchSheet: View {
                 field("Thiết bị") {
                     deviceField
                 }
-                .zIndex(8)
+                .fieldOrder(8)
             }
             field("Số lượng") {
                 HStack(spacing: Space.near) {
@@ -199,11 +200,11 @@ struct BatchSheet: View {
                 }
             }
             field("Category") { ChoiceField(store: store, key: .category, selection: $category, multiple: false, allowsNew: true, visibleRows: 4) }
-                .zIndex(6)
+                .fieldOrder(6)
             field("Tag") {
                 ChoiceField(store: store, key: .tag, selection: $spec.tags, allowsNew: true, visibleRows: 2)
             }
-            .zIndex(5)
+            .fieldOrder(5)
             if !spec.emulator {
                 Toggle("Cho Android CLI/adb điều khiển", isOn: $spec.adb)
                     .help("Mọi tiến trình trên máy này điều khiển được instance khi nó đang mở")

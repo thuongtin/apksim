@@ -162,6 +162,24 @@ import Testing
         #expect(form.chosen == [Catalog.none])
     }
 
+    /// "Chưa xếp" is never made a category, also by a field that does not offer it.
+    @Test(arguments: ["Chưa xếp", "chua xep"]) func noCategoryIsNamedForNone(_ name: String) async throws {
+        try await show(Fields(store: store, form: form, key: .category, multiple: false, offered: [Choice(id: "Beta", title: "Beta")]))
+        try await type(name)
+        try await press(enter)
+        #expect(form.chosen == [])
+        try await type(name)
+        try await press(tab)
+        #expect(form.chosen == [])
+    }
+
+    /// The row that says what is chosen names it, not what was typed.
+    @Test func theChosenRowNamesWhatIsChosen() {
+        let names = ["Mã", "Ma"].map { Choice(id: $0, title: $0) }
+        let field = ChoiceField(store: store, key: .tag, selection: .constant(["Ma"]), allowsNew: true, offered: names)
+        #expect(field.rows("ma").first?.title == "Đã chọn \"Ma\"")
+    }
+
     @Test func theArrowsGoFromAppToApp() async throws {
         let apps = ["Shop 2", "Shop 1", "Chat"].map { Choice(id: "/library/\($0).apk", title: $0) }
         try await show(Fields(store: store, form: form, key: .app, multiple: true, offered: apps))

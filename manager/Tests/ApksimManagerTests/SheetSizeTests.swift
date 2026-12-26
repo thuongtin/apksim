@@ -39,6 +39,51 @@ import Testing
         window.endSheet(sheet)
     }
 
+    /// What hangs out of the form's scroll view is cut off: the list of a field low in the form stays inside it, over the
+    /// field when there is no room under it, so that its last row ("Tạo ...") can be seen and clicked.
+    @Test func theListsStayInTheForm() async throws {
+        // Names for each list to have rows of, more than the two it shows of tags.
+        let ids = ["i00000011aa", "i00000022bb", "i00000033cc"], backend = try Refusing(ids)
+        for (id, name) in zip(ids, ["Hai", "Hiệu năng", "Họ"]) {
+            (backend.rows[id]!.details!.category, backend.rows[id]!.details!.tags) = (name, [name])
+        }
+        let store = Store(backend, NoSettings())
+        let interface = Interface()
+        let size = CGSize(width: 1100, height: 640)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: interface))
+        window.setContentSize(size)
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+        try await settle(window)
+        interface.creating = true
+        try await settle(window)
+        let sheet = try #require(window.attachedSheet)
+        defer { window.endSheet(sheet) }
+        for label in ["Category", "Tag"] {
+            let field = try #require(all(CommandTextField.Field.self, in: sheet.contentView!).first { $0.accessibilityLabel() == label })
+            let form = try #require(field.enclosingScrollView)
+            // The form at its top: what is low in it is at the bottom edge or past it.
+            field.scrollToVisible(field.bounds)
+            sheet.makeFirstResponder(field)
+            try await settle(window)
+            try #require(sheet.firstResponder as? NSTextView).insertText("h", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try await settle(window)
+            let list = try #require(all(NSScrollView.self, in: form.documentView!).first, "\(label): no list")
+            let seen = form.contentView.convert(form.contentView.bounds, to: nil), shown = list.convert(list.bounds, to: nil)
+            #expect(seen.insetBy(dx: -1, dy: -1).contains(shown), "\(label): \(shown) in \(seen)")
+            #expect(shown.height >= 2 * Size.row, "\(label): \(shown)")
+            sheet.makeFirstResponder(nil)
+            try await settle(window)
+        }
+    }
+
+    private func all<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
+        ((view as? V).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
+    }
+
     /// The list of devices has this much at the smallest window: its filters go to a second line, not past the edge.
     @Test func theFiltersFitBesideTheForm() throws {
         let width: CGFloat = 1100 - 430 - 1 - 2 * Space.margin
