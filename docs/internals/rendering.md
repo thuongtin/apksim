@@ -25,6 +25,17 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   records), and HWUI draws it with the rest. Test app: `apksim://software` (`SoftwareWindowActivity`,
   `scripts/software-window-check.py`, in `ci-smoke.sh`). Dimming is one layer, drawn just under the top-most drawn window with `FLAG_DIM_BEHIND` at its `dimAmount`, as the window manager's Dimmer keeps it (issue 507). `syncAndDraw` runs on its own thread; the main thread
   waits only for HWUI's sync (the `FrameDrawingCallback`), so recording overlaps raster.
+- The window's surfaces (`nativePresent`, `native/simwindow.m`): the raster thread copies each frame into an IOSurface and
+  the main thread makes it the layer's contents. `writeSurface` picks the oldest of three surfaces that does not wait for the
+  main thread, is not the layer's and is not in use (`IOSurfaceIsInUse`: the window server keeps one past the commit that
+  replaced it); a fourth is made the first time none is free. One frame waits for the main thread at a time and a newer one takes its
+  place, so a busy main thread commits the newest frame once afterwards. The three surfaces used to be taken in turn, with a block for
+  each frame: on the test app in a window at 60 Hz (macOS 27, M5 Ultra, load average 33-49), 20 of 3,087 frames were
+  copied into a surface still in use, which can show parts of two frames, and a main thread that stalled for 1.6 s left six blocks and had seven frames
+  copied into surfaces still waiting. After: 0 of 1,010 in a window and 0 of 1,059 hidden, with no fourth surface made, and CPU, frame times and copies (one a frame) the same
+  within the noise. `presentLock` makes choosing, copying and handing over one step, because a lock screen is presented
+  from another thread than the app's frames. `scripts/window-surfaces-check.sh` checks it without a window. A hidden window's frames are still
+  copied and committed (about 0.3 ms of CPU a frame): the canvas's preview and a window shown again read them.
 - `SharedSurface` (`surfacewatch NAME`, `native/sharedsurface.m`): after `SimWindow.present`, the frame is copied into a free surface of a ring of four IOSurfaces whose Mach rights went to a host on the same Mac; the host's client is `native/surfaceclient.m`. The raster thread only copies and queues: a writer thread sends. A surface is reused only after the host's `r SEQ` and while no process has it in use; otherwise the frame is dropped and the writer asks for the screen again after 8 ms, backing off to 250 ms, until a surface is free. A watch the instance ends (host not reading, ring refused) closes its connection. docs/shared-surfaces.md.
 - `gpu/`: AGSL → Metal. `AgslTranslator` puts uniforms and functions in one MSL struct. `TrackedRuntimeShader`
   renders on the GPU one frame ahead (`submit`/`collect`) and is drawn as a BitmapShader; a shader not drawn for a
