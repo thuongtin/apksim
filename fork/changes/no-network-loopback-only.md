@@ -11,6 +11,8 @@
     `sendto` and `sendmsg` asks, and so is a datagram with a mislabelled address.
   - No name reaches the Mac's resolver: a lookup fails with `UnknownHostException`. `localhost`, `--network-host` and
     replay still work.
+  - `libandroid`'s `android_res_nquery` and `android_res_nsend` answer `-ENETUNREACH`, so that a resolver on loopback
+    forwards nothing.
   - A program the app starts (`curl`, `nc`) has no network, not loopback either, except the ports that the owner of a
     beam agent opened (`apksim beam config allow-loopback`); an APK from a URL on loopback is downloaded by the JVM.
   - `InetAddress.getLocalHost()` is loopback.
@@ -24,7 +26,9 @@
     - `apksim`: the `NO_NET` rules of the sandbox profile (`RJAVA`, `network-outbound`), the resolver's rules after
       beam's, and the block that preloads `libloopback.dylib` and sets `apksim.noCurl` and `apksim.loopbackOnly`
     - `native/loopback.c`: `outside`, `loopback_connectx`, `loopback_sendto`, `loopback_sendmsg`, the first line of
-      `loopback_connect`, and `interposers`
+      `loopback_connect`, and `interposers`, `apksim_loopback_only`
+    - `native/bionic_net.c`: `dns_closed`, which reads it
+    - `testapks/loader-fixture/dnsfallback.c`, `scripts/native-loader-check.sh`: the loopback-only run
     - `runtime/src/main/java/dev/apksim/net/NetResolver.java`: `LOOPBACK_ONLY`, `lookup`, `ownAddress`
     - `scripts/build-native.sh`: the comment on `libloopback`
     - `scripts/run-quick-checks.py`: the check's line
@@ -44,6 +48,7 @@
   and `(cd testapks/composeapp && ./gradlew :app:assembleDebug)`; the first must not say `skip java`:
 
   ```bash
+  scripts/native-loader-check.sh
   scripts/check-no-network.sh
   scripts/check-sandbox-writes.sh
   python3 scripts/beam-check.py --only loopback testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk

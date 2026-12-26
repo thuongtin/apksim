@@ -123,6 +123,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-shipped-scripts.py` (CI quick check, by reading: every script the launcher runs is in the release, and in the Linux
   image or, at each place that runs it, behind `has_script`, which refuses; the image's list is
   `docker/scripts.list`; issue 1130),
+  `notices.py` (CI quick check and the `changes` job: what the packages redistribute is in `licenses/`, with its text;
+  releases-and-linux.md "Notices"),
   `check-launch-options.py` (CI quick check: every option the launcher parses has a row in `launch-options.tsv`, yes /
   server-only (the server adds it itself; a page cannot name it) / `no: REASON` for serve, beam (a surface of its own:
   its few `serve.beam` branches are named in the script) and mcp, matched by line against `Catalog.LAUNCH_OPTIONS`, what Session/Serve add and
@@ -460,6 +462,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `known-gaps-check.py` (`--static` a CI quick check, the launches in ci-smoke's app leg and on the Mac: `testapks/gaps-fixture`'s
   ignored manifest declarations, first WebView page without an engine (`--no-network` on the Mac), SMS and recording, and native crashes say so, word for word as
   `apksim compat` does, and an app that meets none says nothing; a startup that ends on one suggests `--engine droidsim`; robolectric-overrides.md "Known gaps"),
+  `xvfb-check.sh` (Linux, mounted as Xvfb only in the app leg's inspect container: one incomplete display
+  number, then the real server's reply split before its newline. Check the diagnostic, stdout isolation and
+  delivery of the newline, then the WebView callbacks and screenshot pixels as usual. The androidTest suites use Xvfb directly),
   `webview-check.py` (on a Mac only, not in CI: a page from memory and from an address in a WebView (`webview-fixture.py`: the servers, on this machine), its callbacks, script, bridge and pixels,
   cold and warm, its memory, where a page goes and what the app is asked and answers itself, loads that hang or replace each other,
   touches, scrolling, keys and typing in it by control commands, with the Mac's clipboard and

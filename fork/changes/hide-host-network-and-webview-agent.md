@@ -22,6 +22,8 @@
   - The text of a socket, a server socket and a `SocketChannel`, and the message of a connection that failed under `network offline`,
     `network latency` or a change of either, name the virtual address.
   - `getLocalHost()` is `localhost/127.0.0.1`, and a reverse lookup of an address of the Mac's or the app's gives no name.
+  - `libandroid`'s `android_res_n*` answer "no such name", asking nobody, for `.local`, the link-local reverse zones and
+    the reverse name of an address of the Mac's or the app's.
   - MAC addresses are null, or `02:00:00:00:00:00` for a target below 30. SSID and BSSID need the location permission.
   - The interfaces go and come with `network offline`, `network wifi` and `network cellular`, for native code too.
   - On Linux the app sees the container's interfaces, each once, as its native code asks the kernel. The access point and `getLocalHost()` are made up there too.
@@ -40,7 +42,8 @@
     - `runtime/src/main/java/dev/apksim/net/NetEngine.java`: so does the engine
     - `scripts/run-quick-checks.py`: the device network check
     - `runtime/src/main/java/dev/apksim/net/NetResolver.java`: no reverse lookup of an own address
-    - `native/bionic_net.c`: `getifaddrs`, netlink and the interface `ioctl`s moved to `bionic_ifaces.c`; the socket calls convert addresses
+    - `native/bionic_net.c`: `getifaddrs`, netlink and the interface `ioctl`s moved to `bionic_ifaces.c`; the socket calls convert addresses, and `dns_private_name` answers the names above
+    - `testapks/loader-fixture/dnsfallback.c`, `scripts/native-loader-check.sh`: the cases for them
     - `scripts/build-native.sh`: `bionic_ifaces.c`
     - `scripts/native-census.tsv`, `native/native_census.h`: the `if_*` rows
     - `scripts/native-loader-check.sh`: `DeviceNetTest`

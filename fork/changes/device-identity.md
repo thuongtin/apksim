@@ -35,7 +35,7 @@
     - `native/bionic.c`, `native/bionic_common.c`, `native/bionic_sys.c`, `native/devicepaths.c`, `native/elfloader.h`,
       `native/linux/bionic_linux.c`: `bionic_device`, `sysconf`, `uname`, `cpufreq`
     - `scripts/run-quick-checks.py`, `docs/stub-census.tsv`, `scripts/native-census.tsv`,
-      `native/native_census.h` (made from it), `THIRD-PARTY-NOTICES.md`
+      `native/native_census.h` (made from it), `THIRD-PARTY-NOTICES.md`, `licenses/components.tsv`
     - `testapks/loader-fixture/loaderfixture.c`, `testapks/loader-fixture/processorfixture.c` and the two
       `libloaderfixture.so` built from the first
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`, `LoaderFixture.kt`: the probe's calls

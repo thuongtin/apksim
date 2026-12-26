@@ -52,7 +52,7 @@
     - `scripts/ctl.py`: `erase` takes the browser's profile too
     - `packaging/homebrew/apksim.rb`: `zap` removes `~/.apksim-browsers`
     - `AGENTS.md`: the line for `browser.md`
-    - `THIRD-PARTY-NOTICES.md`: the engine's licence
+    - `THIRD-PARTY-NOTICES.md`, `licenses/components.tsv`: the engine's licence
     - `docs/internals/host.md`: the exit with no activity left
     - `docs/internals/launch.md`: `APKSIM_BROWSER_PROXY`
     - `docs/internals/mac-window.md`: links

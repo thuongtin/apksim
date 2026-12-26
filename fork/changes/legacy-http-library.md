@@ -25,7 +25,7 @@
     - `scripts/docker-build.sh`: the jar in the image
     - `docker/Dockerfile`: the jar in the image
     - `scripts/package-release.sh`: a release needs the jar
-    - `THIRD-PARTY-NOTICES.md`: its row
+    - `licenses/components.tsv`: its row, from which `scripts/notices.py --write` makes `THIRD-PARTY-NOTICES.md`
     - `docs/internals/translator-and-caches.md`: "Shared libraries"
     - `docs/internals/launch.md`: the per-APK AOT cache
     - `docs/internals/test-app.md`: the fixture
