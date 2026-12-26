@@ -668,8 +668,12 @@ final class Store {
         offer(edit, "Đã thêm \(what) cho \(called(edit.change.ids))")
     }
 
-    func addCategory(_ wanted: String) -> String {
+    func addCategory(_ wanted: String) -> String? {
         let base = wanted.label(Labels.longestCategory), names = library.categories.map(\.name)
+        if base.namesNoCategory {
+            tell(Failure(title: "Không tạo được category \(base)", why: Self.noneIsNoName))
+            return nil
+        }
         var name = base, n = 2
         while name.name(in: names) != nil { (name, n) = ("\(base) \(n)", n + 1) }
         categories.append(name)
@@ -677,9 +681,15 @@ final class Store {
         return name
     }
 
+    private static let noneIsNoName = "\"Chưa xếp\" là chỗ của instance chưa có category, không đặt làm tên được."
+
     func renameCategory(_ old: String, _ wanted: String) {
         let name = wanted.label(Labels.longestCategory)
         guard !name.isEmpty, name != old else { return }
+        if name.namesNoCategory {
+            tell(Failure(title: "Không đổi được tên category \(old)", why: Self.noneIsNoName))
+            return
+        }
         if let other = name.name(in: library.categories.map(\.name).filter { $0 != old }) {
             tell(Failure(title: "Không đổi được tên category \(old)", why: "Đã có category \(other)."))
             return

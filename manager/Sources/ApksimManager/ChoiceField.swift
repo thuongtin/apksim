@@ -38,8 +38,7 @@ struct ChoiceField: View {
         key == .app ? names.first { $0 == typed } : typed.name(in: names)
     }
 
-    /// "Chưa xếp", with its accents or without, is no name but the choice of having no category.
-    private func isNone(_ typed: String) -> Bool { key == .category && typed.folded == "Chưa xếp".folded }
+    private func isNone(_ typed: String) -> Bool { key == .category && typed.namesNoCategory }
 
     /// The list's rows with `text` in the field.
     func rows(_ text: String) -> [TokenField.Row] {

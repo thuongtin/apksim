@@ -125,6 +125,41 @@ import Testing
         }
     }
 
+    private struct Form: View {
+        @Bindable var search: Search
+
+        var body: some View {
+            TokenField(label: "Category", chips: [], text: $search.text, rows: search.rows, visibleRows: 4,
+                       accept: { search.text = $0 }, remove: { _ in })
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    /// Escape keeps the highlighted row, and the list that comes back shows it: Return would else take a row unseen.
+    @Test func theListOpensAtTheHighlightedRow() async throws {
+        search.rows = (0..<7).map { .init(id: "\($0)", title: "Row \($0)") }
+        window.contentView = NSHostingView(rootView: Form(search: search))
+        window.setContentSize(NSSize(width: 400, height: 300))
+        try await settle()
+        window.makeFirstResponder(try field())
+        func press(_ key: Selector, _ times: Int = 1) async throws {
+            for _ in 0..<times {
+                (window.firstResponder as? NSTextView)?.doCommand(by: key)
+                try await settle()
+            }
+        }
+        // The first opens the list at its first row.
+        try await press(#selector(NSResponder.moveDown(_:)), 6)
+        try await press(#selector(NSResponder.cancelOperation(_:)))
+        #expect(all(NSScrollView.self).isEmpty)
+        try await press(#selector(NSResponder.moveDown(_:)))
+        let clip = try #require(all(NSScrollView.self).first).contentView.bounds
+        let row = Space.tight + 5 * Size.row
+        #expect(clip.minY <= row && clip.maxY >= row + Size.row, "row at \(row), seen \(clip)")
+        try await press(#selector(NSResponder.insertNewline(_:)))
+        #expect(search.text == "5")
+    }
+
     @Test func anotherFieldDoesNotTakeTheKeyboard() async throws {
         search.focus = 1
         try await settle()

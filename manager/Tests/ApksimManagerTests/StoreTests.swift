@@ -151,6 +151,18 @@ import Testing
         try await wait { !store.isSaving }
     }
 
+    /// "Chưa xếp" is the choice of no category: a category of that name would be a second one beside it.
+    @Test(arguments: ["Chưa xếp", "chua xep", "CHƯA XẾP", "  Chưa Xếp  "]) func noCategoryIsRenamedOrAddedAsNone(_ name: String) async throws {
+        let backend = try Refusing(ids)
+        backend.rows[ids[0]]!.details!.category = "Bản thử"
+        let store = store(backend)
+        store.renameCategory("Bản thử", name)
+        #expect(category(store, 0) == "Bản thử" && store.library.categories.map(\.name) == ["Bản thử"])
+        #expect(store.failures.map(\.why) == ["\"Chưa xếp\" là chỗ của instance chưa có category, không đặt làm tên được."])
+        #expect(store.addCategory(name) == nil)
+        #expect(store.library.categories.map(\.name) == ["Bản thử"] && store.failures.count == 2)
+    }
+
     @Test func aTagIsTheOneThereIs() async throws {
         let backend = try Refusing(ids)
         backend.rows[ids[0]]!.details!.tags = ["Smoke", "smoke"]  // kept as they are: nothing here joins what there is

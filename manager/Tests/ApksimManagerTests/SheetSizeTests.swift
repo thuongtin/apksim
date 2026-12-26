@@ -80,6 +80,41 @@ import Testing
         }
     }
 
+    /// The details scroll too, and the Category field is low in them at the smallest window.
+    @Test func theListsStayInTheDetails() async throws {
+        let ids = ["i00000011aa", "i00000022bb", "i00000033cc"], backend = try Refusing(ids)
+        for (id, name) in zip(ids, ["Hai", "Hiệu năng", "Họ"]) {
+            (backend.rows[id]!.details!.category, backend.rows[id]!.details!.tags) = (name, [name])
+        }
+        let store = Store(backend, NoSettings())
+        let size = CGSize(width: 1100, height: 640)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: Interface()))
+        window.setContentSize(size)
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+        try await settle(window)
+        store.selection = [ids[0]]
+        try await settle(window)
+        for label in ["Category", "Tag"] {
+            let field = try #require(all(CommandTextField.Field.self, in: window.contentView!).first { $0.accessibilityLabel() == label })
+            let panel = try #require(field.enclosingScrollView)
+            field.scrollToVisible(field.bounds)
+            window.makeFirstResponder(field)
+            try await settle(window)
+            try #require(window.firstResponder as? NSTextView).doCommand(by: #selector(NSResponder.moveDown(_:)))
+            try await settle(window)
+            let list = try #require(all(NSScrollView.self, in: panel.documentView!).first, "\(label): no list")
+            let seen = panel.contentView.convert(panel.contentView.bounds, to: nil), shown = list.convert(list.bounds, to: nil)
+            #expect(seen.insetBy(dx: -1, dy: -1).contains(shown), "\(label): \(shown) in \(seen)")
+            #expect(shown.height >= 2 * Size.row, "\(label): \(shown)")
+            window.makeFirstResponder(nil)
+            try await settle(window)
+        }
+    }
+
     private func all<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
         ((view as? V).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
     }
