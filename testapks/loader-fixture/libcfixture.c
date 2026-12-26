@@ -1238,6 +1238,7 @@ static const char *check_memory_calls(void) {
 
 const char *check_char_devices(void);
 const char *check_unix_rights(void);
+const char *check_multinetwork_dns(void);
 // processorfixture.c
 const char *check_processors(void);
 const char *check_kernel_files(void);
@@ -1322,6 +1323,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "charDevices")  ? check_char_devices()
                   : !strcmp(name, "systemLibPath") ? check_system_lib_path(dir)
                   : !strcmp(name, "unixRights")   ? check_unix_rights()
+                  : !strcmp(name, "multinetworkDns") ? check_multinetwork_dns()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
