@@ -97,6 +97,8 @@ An app runs in one process in apksim, whatever its manifest declares. Activities
 
 If a process ends, its bindings are disconnected, those with `BIND_AUTO_CREATE` are then connected to a new one, and its binders are dead. `ActivityManager.getRunningAppProcesses()` lists the processes that run.
 
+Cookies and Health Connect records written by a secondary process are lost when that process ends. Only the app's default process saves them for the next launch.
+
 What does not work yet: activities always run in the app's default process, whichever one they declare. Notifications, alarms and jobs of another process stay in that process and are not shown. Changes to the network, the battery and settings after a process has started do not reach it, nor does `ContentResolver.notifyChange`. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`) and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
 
 `android:isolatedProcess` services run in that process too, and `Process.isIsolated()` is false. `android:sharedUserId` is ignored: no other app shares this one's user id or files.
@@ -213,6 +215,7 @@ What does not work yet there:
 - **Very long pages.** A `WebView` as high as its page, in a `ScrollView` for example, is drawn for its first 16,384 pixels at most.
 - **Drawing a page that is in no window** (to make an image of it) works a moment after `onPageFinished`, not within it.
 - **`alert`, `confirm` and `prompt`** are dismissed at once.
+- **Algorithmic darkening, service worker settings and tracing.** `WebSettingsCompat.setAlgorithmicDarkeningAllowed`, `ServiceWorkerController` and `TracingController` can be called and keep what they are given, but a page without a dark theme of its own stays light, service workers do not follow their settings, and a trace has no events.
 
 In an `--instrument` run, pages require a WebKit version on which apksim can turn off DNS prefetching or verify that the proxy prevents it. This includes macOS 15.7.7.
 

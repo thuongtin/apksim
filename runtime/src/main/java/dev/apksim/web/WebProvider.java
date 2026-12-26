@@ -55,12 +55,12 @@ final class WebProvider implements WebViewFactoryProvider, WebViewFactoryProvide
 
   @Override
   public TracingController getTracingController() {
-    return WebServices.Tracing.INSTANCE;
+    return dev.apksim.webview.WebViewShadows.tracing();
   }
 
   @Override
   public ServiceWorkerController getServiceWorkerController() {
-    return WebServices.Workers.INSTANCE;
+    return dev.apksim.webview.WebViewShadows.workers();
   }
 
   @Override
@@ -79,10 +79,10 @@ final class WebProvider implements WebViewFactoryProvider, WebViewFactoryProvide
     return WebViewDatabase.getInstance(context);
   }
 
-  /** The WebView package's code, where androidx.webkit looks for its glue: it has none, and offers no extra feature. */
+  /** Use the same settings bridge as WebKit, without changing the engine or its network policy. */
   @Override
   public ClassLoader getWebViewClassLoader() {
-    return Context.class.getClassLoader();
+    return dev.apksim.webview.SupportLibGlue.LOADER;
   }
 
   @Override

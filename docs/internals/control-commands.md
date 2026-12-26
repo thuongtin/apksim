@@ -122,7 +122,10 @@ consumes the file once and runs Replay.restoreStack in place of the launcher act
 on success. MCP reconnects and requires the same ID from `kill-restore status` before reporting success.
 A failed save or relaunch returns a previously visible task to the foreground. An exec can keep the PID. A failed launch before Host starts can leave the file until the slot is cleared.
 Other controls include `debug layout on|off|toggle` (Show layout bounds, Views and Compose; minified
-Compose apps need a `recreate`), `a11y [show]` (unlabeled controls, touch targets under 48 dp), `pick FILE...|cancel`
+Compose apps need a `recreate`), `debug taps [on|off|toggle]` (Show taps, `TapSpots`: writes Settings.System
+`show_touches` as the option does, and the instance follows that setting whoever writes it, checked in DeviceControls'
+300 ms tick; a LIVE key, never kept in a slot; spots per finger (pointer ids up to 9) on a layer of the Mac window, above the cursor, which
+yields to them; `shot`, recordings and dispatch unchanged; nothing headless; `apksim://taps` in the test app), `a11y [show]` (unlabeled controls, touch targets under 48 dp), `pick FILE...|cancel`
 (answers a document/photo picker). Activities started for a result now get one (`ActivityResults`): an in-app
 activity's setResult when it finishes (to the one that asked, also when either was recreated meanwhile: a request is kept by `ActivityController`, not by instance); OPEN_DOCUMENT/GET_CONTENT/PICK/PICK_IMAGES open the Mac file panel (sheet;
 headless: `pick`, or with `-Dapksim.picker=screen` a full-screen picker of the matching photos and files, `PickerScreen`:
@@ -481,7 +484,11 @@ The Android Keystore (`SimKeyStore`, provider "AndroidKeyStore": KeyStore includ
 `getEntry`/`setEntry`/`entryInstanceOf` without entry passwords, AES/HMAC KeyGenerator, EC/RSA
 KeyPairGenerator with KeyGenParameterSpec) is a test keystore: keys, their certificate chains and trusted certificates
 persist in the app's data folder in the clear and no use restriction is enforced (`scripts/check-simkeystore.sh`,
-`SimKeyStoreCheck`). A generated pair's certificate is a stand-in with only its public key. Its keys are ordinary
+`SimKeyStoreCheck`). Only a missing file starts a new store. A failed read or even one skipped entry leaves the
+store read-only for this process. Readable aliases still work, but saving the cached subset would replace the
+whole file. The plain JVM check covers failed reads, bad properties, damaged and unknown entries, deletion and
+explicit saves, then writes and reloads a healthy legacy store.
+A generated pair's certificate is a stand-in with only its public key. Its keys are ordinary
 JDK keys, so its second provider, "AndroidKeyStoreBCWorkaround" (`KeyStoreCiphers`: the ciphers, MACs and signatures that work on the store's
 keys, which some libraries name in `Cipher.getInstance`), passes each to the first of the other providers that takes the key
 (Bouncy Castle's AES takes a key that does not call itself AES, the JDK's does not). It serves only who names it: a request that names no provider
@@ -563,6 +570,9 @@ replaced`). Not in `--instrument` runs (no Host loop). `drive.py`/`ctl.py` sleep
 beside a spinning ProgressBar, a node after 1.5 s and a label going away (`apksim://faults?load=MS`), a timeout.
 `ctl.py apps|container PKG|erase PKG` lists, locates and deletes app data (erase refuses while an instance holds it),
 erase with each slot's `<slot>.device/` (its /sdcard and Settings values, `SlotDevice`).
+Before probing any slot lock, erase checks the package syntax and exact directory entry under `cache/data`
+(including case on a Mac) and refuses links along the path to the locks. `scripts/ctl-erase-check.py` (CI quick
+check) uses temporary slots and holds a lock across processes in checkout, installed and `APKSIM_HOME` layouts.
 `scripts/ctl.py list` / `ctl.py [@PID|@PORT|@APKNAME] CMD [ARGS] [';' CMD...]` finds running instances by themselves
 (each writes `work/tmp/<pid>/control.port`, and `launch.info` with APK, device and launch owner); `--control auto` takes a free port.
 `ctl.py` (for a chain of commands) and `drive.py` print the length instead of the text of `type`, `type64`, `paste64`, `autofill fill`,

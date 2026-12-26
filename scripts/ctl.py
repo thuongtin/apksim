@@ -11,7 +11,7 @@
 App data, like simctl's listapps / get_app_container / erase (no instance needed):
   ctl.py apps                      packages with data, and their data folders (default, instance-N)
   ctl.py container PKG             a package's data folder(s)
-  ctl.py erase PKG                 deletes a package's data, as uninstalling would (refused while in use), with what
+  ctl.py erase PKG                 deletes data for one exact package from 'apps' (refused while in use), with what
                                    each slot keeps of the device beside it (SLOT.device: /sdcard, Settings values),
                                    and its own browser's cookies
 
@@ -19,7 +19,7 @@ A command that gets no answer ends it with 1 and a line on stderr; only `quit` m
 Instances need --control PORT or --control auto. Commands are those of the control channel
 (see docs/internals/control-commands.md).
 """
-import errno, fcntl, glob, os, shutil, socket, stat, subprocess, sys, time
+import errno, fcntl, glob, os, re, shutil, socket, stat, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
@@ -142,15 +142,31 @@ def remove_tree(path):
     shutil.rmtree(path)
 
 
+def is_erase_target(pkg):
+    """Match ApkCache.manifestPackage and check the stored spelling even on a case-insensitive volume."""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", pkg):
+        return False
+    if os.path.islink(os.path.dirname(DATA)) or os.path.islink(DATA):
+        return False
+    try:
+        with os.scandir(DATA) as entries:
+            return any(e.name == pkg and e.is_dir(follow_symlinks=False) for e in entries)
+    except OSError:
+        return False
+
+
 def data_command(argv):
     if argv[0] == "apps":
         for pkg in sorted(os.listdir(DATA)) if os.path.isdir(DATA) else []:
             slots = slot_names(os.path.join(DATA, pkg))
             print(f"{pkg:48} {', '.join(slots)}")
         return 0
-    if len(argv) < 2:
+    if len(argv) < 2 or (argv[0] == "erase" and len(argv) != 2):
         print(f"usage: ctl.py {argv[0]} PKG", file=sys.stderr)
         return 2
+    if argv[0] == "erase" and not is_erase_target(argv[1]):
+        print("erase requires an exact package name from 'ctl.py apps' and refuses symbolic links", file=sys.stderr)
+        return 1
     pkg_dir = os.path.join(DATA, argv[1])
     if not os.path.isdir(pkg_dir):
         print(f"no data for {argv[1]}", file=sys.stderr)
@@ -159,7 +175,13 @@ def data_command(argv):
     if argv[0] == "container":
         print("\n".join(slots))
         return 0
-    busy = [s for s in slots if in_use(s)]
+    # Check both halves before probing either lock, including a device folder left without its slot.
+    if any(os.path.islink(entry.path) or os.path.islink(os.path.join(entry.path, ".lock"))
+           for entry in os.scandir(pkg_dir)):
+        print("refusing to erase through a linked slot or lock", file=sys.stderr)
+        return 1
+    companions = {os.path.join(pkg_dir, n[:-7]) for n in os.listdir(pkg_dir) if n.endswith(".device") and n != ".device"}
+    busy = [s for s in sorted(set(slots) | companions) if in_use(s)]
     if busy:
         print(f"in use by a running instance: {', '.join(busy)}; quit it first", file=sys.stderr)
         return 1
