@@ -16,8 +16,6 @@ build.MODEL	all	robolectric	(b) by design: Robolectric's Build values, and FINGE
 build.PRODUCT	all	robolectric	(b) by design: Robolectric's Build values, and FINGERPRINT stays `robolectric` in test runs (Compose keys on it); `--build FIELD=VALUE` changes the others
 build.RADIO	all	null	(b) Build.getRadioVersion() is null (a device without a modem would also give null or empty)
 build.SOC_MODEL	all	unknown	(b) Build field is `unknown`: not set by Robolectric; `--build FIELD=VALUE`
-build.TAGS	all	robolectric	(b) by design: Robolectric's Build values, and FINGERPRINT stays `robolectric` in test runs (Compose keys on it); `--build FIELD=VALUE` changes the others
-build.TYPE	all	unknown	(b) Build field is `unknown`: not set by Robolectric; `--build FIELD=VALUE`
 build.USER	all	unknown	(b) Build field is `unknown`: not set by Robolectric; `--build FIELD=VALUE`
 build.version.INCREMENTAL	all	unknown	(b) Build field is `unknown`: not set by Robolectric; `--build FIELD=VALUE`
 codec.hevc.decoder	all	false	linux: (a) HEVC decoder is not simulated on Linux (macOS lists it via VideoToolbox) (#958)

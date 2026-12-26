@@ -88,6 +88,13 @@ public final class AppExec {
     return start(b, null);
   }
 
+  /** {@code target.invoke(receiver, args)} where the app reflected on that call itself, {@code target} starting a program. */
+  public static Object invoke(Method target, Object receiver, Object[] args)
+      throws IllegalAccessException, java.lang.reflect.InvocationTargetException {
+    Method m = replaced(target, receiver, args);
+    return m.invoke(receiver, arguments(m, receiver, args));
+  }
+
   /** Each command's output is the next one's input. */
   public static List<Process> startPipeline(List<ProcessBuilder> builders) throws IOException {
     List<Process> all = new ArrayList<>();
@@ -122,8 +129,25 @@ public final class AppExec {
    */
   static Method reflected(Method m, Object receiver, Object[] args, Class<?> caller) {
     Class<?> owner = m.getDeclaringClass();
+    // invoke of invoke: looked through, or the inner one would start the program.
+    if (owner == Method.class && m.getName().equals("invoke") && receiver instanceof Method inner && args != null
+        && args.length == 2 && (args[1] == null || args[1] instanceof Object[])
+        && (inner.getDeclaringClass() == Runtime.class || inner.getDeclaringClass() == ProcessBuilder.class
+            || inner.getDeclaringClass() == Method.class)
+        && replaced(inner, args[0], (Object[]) args[1]) != inner && !ArtAccess.onHotSpot(caller)) {
+      try {
+        return AppExec.class.getMethod("invoke", Method.class, Object.class, Object[].class);
+      } catch (NoSuchMethodException e) {
+        throw new IllegalStateException(e);
+      }
+    }
     if (owner != Runtime.class && owner != ProcessBuilder.class) return m;
-    if (ArtAccess.onHotSpot(caller)) return m;
+    return ArtAccess.onHotSpot(caller) ? m : replaced(m, receiver, args);
+  }
+
+  /** {@link #reflected} once the caller is known to be the app's. */
+  private static Method replaced(Method m, Object receiver, Object[] args) {
+    Class<?> owner = m.getDeclaringClass();
     boolean pipeline = m.getName().equals("startPipeline");
     boolean runs = pipeline || (owner == Runtime.class ? m.getName().equals("exec") : m.getName().equals("start"));
     if (!runs || !pipeline && !owner.isInstance(receiver) || (args == null ? 0 : args.length) != m.getParameterCount()) return m;
@@ -139,6 +163,7 @@ public final class AppExec {
   /** What {@code m}, from {@link #reflected}, takes: a method of the receiver's takes it first. */
   static Object[] arguments(Method m, Object receiver, Object[] args) {
     if (m.getName().equals("startPipeline")) return args;
+    if (m.getName().equals("invoke")) return new Object[] {receiver, args[0], args[1]};
     List<Object> all = new ArrayList<>();
     all.add(receiver);
     if (args != null) java.util.Collections.addAll(all, args);
@@ -255,7 +280,7 @@ public final class AppExec {
       case "cat" -> true;
       case "sh" -> {
         int c = args.indexOf("-c");
-        yield c < 0 || c + 1 >= args.size() || AdbShell.parse(args.get(c + 1)).stream().anyMatch(cmd -> waits(cmd.args));
+        yield c < 0 || c + 1 >= args.size() || AdbShell.parse(AppScript.uncommented(args.get(c + 1))).stream().anyMatch(cmd -> waits(cmd.args));
       }
       default -> false;
     };
@@ -570,7 +595,7 @@ public final class AppExec {
         String text = line.toString(StandardCharsets.UTF_8);
         line.reset();
         // A line with no command (the end of the input, a blank one) leaves the last status.
-        if (AdbShell.parse(text).stream().anyMatch(command -> !command.args.isEmpty())) status = script(text);
+        if (AdbShell.parse(AppScript.uncommented(text)).stream().anyMatch(command -> !command.args.isEmpty())) status = script(text);
         if (status == AdbShell.EXIT) return exit;
         out.flush();
         if (b < 0) break;
@@ -579,8 +604,9 @@ public final class AppExec {
     }
 
     private int script(String text) throws Exception {
-      String no = AppScript.unsupported(text);
-      return no == null ? shell.run(text) : error("/system/bin/sh: " + no + " not supported here", 2);
+      String code = AppScript.uncommented(text);
+      String no = AppScript.unsupported(code);
+      return no == null ? shell.run(code) : error("/system/bin/sh: " + no + " not supported here", 2);
     }
 
     private int ls(List<String> args) throws IOException {

@@ -9,6 +9,7 @@
     serial number, no grants or settings writes, its own files only. An unknown program is Android's IOException.
   - An app's `getprop` reads a retail device's values and what its `Build` reads; adb shell's is unchanged. With no named
     device `Build.TYPE` is `user` and `Build.TAGS` `release-keys`.
+  - `Build.IS_USER`, `IS_USERDEBUG` and `IS_ENG` follow the final `Build.TYPE`, `--build`'s too.
   - apksim's own code and the runtime's libraries still start real processes.
 - Touches:
   - New files of the fork: `runtime/src/main/java/dev/apksim/AppExec.java`, `AppScript.java`,
@@ -19,7 +20,8 @@
       `props` and `appUid` before the Application exists; `logcat` reads its words through `LogcatOptions`
     - `runtime/src/main/java/dev/apksim/JniNames.java`: `method` and `arguments` send a reflected start to AppExec
     - `runtime/src/main/java/dev/apksim/dex/ArtAccess.java`: `onHotSpot`
-    - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`: `retailBuild`, `asBuild`
+    - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`: `retailBuild`, `asBuild`, `typeFlags`
+    - `testapks/composeapp/device-probe-known.tsv`: no `build.TAGS` and `build.TYPE` lines
     - `docs/internals/translator-and-caches.md`, `docs/internals/test-app.md`, `docs/internals/scripts-docs-ci.md`,
       `docs/internals/device-profiles.md`, `website/pages/limitations.md`
 - Proof: `scripts/app-exec-check.py DIR`.

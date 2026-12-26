@@ -73,6 +73,15 @@ final class DeviceIdentity {
     apply(properties);
     retailBuild(properties);
     buildFields();
+    typeFlags();
+  }
+
+  /** Build.IS_USER and its siblings, from whatever TYPE ended up as: a device's, a retail build's or --build's. */
+  private static void typeFlags() {
+    Map<String, String> given = buildOptions();
+    for (String[] f : new String[][] {{"IS_USER", "user"}, {"IS_USERDEBUG", "userdebug"}, {"IS_ENG", "eng"}}) {
+      if (!given.containsKey(f[0])) ReflectionHelpers.setStaticField(Build.class, f[0], f[1].equals(Build.TYPE));
+    }
   }
 
   /**
@@ -87,7 +96,6 @@ final class DeviceIdentity {
       ShadowSystemProperties.override(f[1], f[2]);
       ReflectionHelpers.setStaticField(Build.class, f[0], f[2]);
     }
-    ReflectionHelpers.setStaticField(Build.class, "IS_USER", Build.TYPE.equals("user"));
   }
 
   /** Over {@code p}, what an app's Build reads, under the property each field is read from: getprop and Build agree. */
@@ -183,10 +191,6 @@ final class DeviceIdentity {
     }
     String date = properties.get("ro.build.date.utc");
     if (date != null && !date.isEmpty()) ReflectionHelpers.setStaticField(Build.class, "TIME", Long.parseLong(date) * 1000);
-    String type = properties.getOrDefault("ro.build.type", "");
-    ReflectionHelpers.setStaticField(Build.class, "IS_USER", type.equals("user"));
-    ReflectionHelpers.setStaticField(Build.class, "IS_USERDEBUG", type.equals("userdebug"));
-    ReflectionHelpers.setStaticField(Build.class, "IS_ENG", type.equals("eng"));
   }
 
   /**

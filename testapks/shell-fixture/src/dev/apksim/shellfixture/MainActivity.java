@@ -42,6 +42,17 @@ public class MainActivity extends Activity {
     } catch (IOException e) {
       Log.e("ShellFixture", "note", e);
     }
+    run("flags", () -> {
+      try {
+        StringBuilder flags = new StringBuilder(android.os.Build.TYPE);
+        for (String name : new String[] {"IS_USER", "IS_USERDEBUG", "IS_ENG"}) {
+          flags.append(' ').append(android.os.Build.class.getField(name).getBoolean(null));
+        }
+        return r.exec(new String[] {"echo", flags.toString()});
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e);
+      }
+    });
     run("id", () -> r.exec("id"));
     run("whoami", () -> new ProcessBuilder("whoami").start());
     run("uname", () -> r.exec("uname -a"));
@@ -98,6 +109,24 @@ public class MainActivity extends Activity {
     run("substitution", () -> r.exec(new String[] {"sh", "-c", "echo \"$(id)\""}));
     run("backticks", () -> r.exec(new String[] {"sh", "-c", "echo `id`"}));
     run("comment", () -> r.exec(new String[] {"sh", "-c", "echo hi # there"}));
+    run("scriptComments", () -> {
+      Files.write(new File(files, "comments.sh").toPath(),
+          "#!/system/bin/sh\n# it's `not` run: $HOME\necho hi # $(id)\n\n# end".getBytes(StandardCharsets.UTF_8));
+      return new ProcessBuilder("sh", "comments.sh").directory(files).start();
+    });
+    run("commentThenVariable", () -> r.exec(new String[] {"sh", "-c", "# home\necho $HOME"}));
+    run("logcat --buffer-size", () -> {
+      Process p = r.exec("logcat --buffer-size");
+      try {
+        if (!p.waitFor(5, TimeUnit.SECONDS)) {
+          p.destroy();
+          throw new IOException("still runs");
+        }
+      } catch (InterruptedException e) {
+        throw new IOException(e);
+      }
+      return p;
+    });
     run("literals", () -> r.exec(new String[] {"sh", "-c", "echo 'a $b `c` #d' e#f g$"}));
     run("devNull", () -> r.exec("cat /dev/null"));
     run("bigFile", () -> {
@@ -145,6 +174,14 @@ public class MainActivity extends Activity {
         return (Process) all.get(1);
       } catch (ReflectiveOperationException e) {
         throw new IOException(e.getCause() == null ? e : e.getCause());
+      }
+    });
+    run("reflectedInvoke", () -> {
+      try {
+        java.lang.reflect.Method invoke = java.lang.reflect.Method.class.getMethod("invoke", Object.class, Object[].class);
+        return (Process) invoke.invoke(Runtime.class.getMethod("exec", String.class), r, new Object[] {"id -un"});
+      } catch (ReflectiveOperationException e) {
+        throw new IOException(e);
       }
     });
     run("serial", () -> r.exec(new String[] {"getprop", "ro.serialno"}));

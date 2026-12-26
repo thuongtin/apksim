@@ -67,7 +67,7 @@ apksim answers `Runtime.exec` and `ProcessBuilder` with a small simulated shell,
 The shell has your app's rights: `cat`, `echo`, `getprop`, `hostname`, `id`, `log`, `logcat`, `ls`, `mkdir`, `pidof`,
 `pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`, `which`, `whoami`. Any other program throws the
 `IOException` Android throws for a program that is not found, including ones a phone does have, such as `ping`,
-`chmod`, `df`, `date`, `env` and `grep`. There are no pipes, shell variables, command substitution or comments.
+`chmod`, `df`, `date`, `env` and `grep`. There are no pipes, shell variables or command substitution.
 
 These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code
 (`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, `java.io.File`

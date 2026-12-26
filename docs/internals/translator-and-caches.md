@@ -760,7 +760,8 @@ with several APKs.
 simulated shell (`AdbShell.forApp`) instead of the host (the exceptions are under "Not covered"). They went to the JVM before, so an app ran the Mac's
 `id`, `uname`, `hostname` and `ls /Users` and read the user's and the machine's names. The translator sends direct calls
 and method-handle constants (Kotlin and Java method references) there, and `Method.invoke` of them goes there too
-(`JniNames.method`, `AppExec.reflected`). apksim's own code and the runtime's libraries still start real processes.
+(`JniNames.method`, `AppExec.reflected`), as does a reflected `Method.invoke` of `Method.invoke` for them
+(`AppExec.invoke`). apksim's own code and the runtime's libraries still start real processes.
 - The rights are an app's, not adb's: `id` is the app's uid in `untrusted_app`, `hostname` is `localhost`, `getprop` has
   no serial number and reads a retail device's (`ro.debuggable` 0, `ro.secure` and `ro.adb.secure` 1) and, for every
   property a `Build` field is read from, what the app's `Build` reads (`DeviceIdentity.asBuild`; adb shell's `getprop`
@@ -778,11 +779,13 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
   message carries a host path. A `startPipeline` process
   that ends closes its input, and the one before it then exits 141, as of SIGPIPE, at its next write. `settings get` and
   `pm list features` answer on the reading thread, so a main thread blocked on the output gets it.
-- Not done: pipes, variables, command substitution, comments, globs and most programs. The app's `sh` refuses a script
-  or line with a variable, `$(...)`, backticks or a `#` comment (status 2, `AppScript`); single quotes keep them as
-  text. The environment an app sets is ignored.
+- The app's `sh` skips comments as a shell does (`#` at the start of a word, outside quotes, so a `#!` line too).
+- Not done: pipes, variables, command substitution, globs and most programs. The app's `sh` refuses a script or line
+  with a variable, `$(...)` or backticks outside a comment (status 2, `AppScript`); single quotes keep them as text.
+  The environment an app sets is ignored.
 - `logcat`'s words are split as getopt splits them (`-dv time`, `-t5`; `LogcatOptions`, adb shell's too). `-f`, `-S`,
-  `-p`, `-P` and an unknown option are refused with status 1; `-h` prints a usage line; `-G` and `-L` do nothing.
+  `-p`, `-P` and an unknown option are refused with status 1; `-h` prints a usage line; `-G` and `-L` do nothing, and
+  `--buffer-size` without a value prints the size as `-g` does.
 - Not covered: `MethodHandles.Lookup` finding these methods (`findVirtual`, `unreflect`), code of the libraries the
   translator leaves as the JVM's (packages `org/objenesis`, `net/bytebuddy`, `org/mockito`, `io/mockk`), and native code (`fork`, `exec*`,
   `posix_spawn*`, `popen`, `system` bind to the host's, under the same `sandbox-exec` as the app). Java code also reads

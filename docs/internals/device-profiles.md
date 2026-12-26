@@ -129,6 +129,7 @@ calls through reflection also give the JVM's.
 - `getprop`: `ro.debuggable`, `ro.secure`, `ro.adb.secure`, `service.adb.root` and the serial are apksim's, because its adb is a debuggable device's (the app does not see the serial).
   An app's own `getprop` reads a retail device's three and what its `Build` reads (translator-and-caches.md "Commands an
   app runs"). With no named device `Build.TYPE` is `user` and `Build.TAGS` `release-keys` (`DeviceIdentity.retailBuild`).
+  `Build.IS_USER`, `IS_USERDEBUG` and `IS_ENG` follow whatever `TYPE` ends up as, `--build`'s too (`typeFlags`).
   `ro.product.<partition>.*` and `ro.opengles.version` are absent.
 - `pixel-10-pro-fold`: the processors' parts were not found, so `/proc/cpuinfo` does not name them; its kernel's name ends in
   `-4k`, and pages here are 16 KB.

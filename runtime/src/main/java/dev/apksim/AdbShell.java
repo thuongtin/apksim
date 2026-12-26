@@ -2003,7 +2003,7 @@ final class AdbShell {
           return 0;
         }
         default -> {
-          if (o.matches("-[DQs]|--(dividers|print|wrap|id|buffer-size)")) continue;  // printed the same here
+          if (o.matches("-[DQs]|--(dividers|print|wrap|id)")) continue;  // printed the same here
           else if (o.length() > 1 && o.startsWith("-")) {
             print("logcat: Unknown option '" + o + "'\n");
             return 1;

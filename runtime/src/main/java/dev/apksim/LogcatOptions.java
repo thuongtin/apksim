@@ -29,7 +29,8 @@ final class LogcatOptions {
           out.add(name.equals("--buffer-size") ? "-G" : name.equals("--prune") ? "-P" : name);
           out.add(w.substring(equals + 1));
         } else {
-          out.add(w);
+          // Without its value --buffer-size prints the sizes, as -g does.
+          out.add(w.equals("--buffer-size") ? "-g" : w);
           if (LONG_VALUED.contains(w) && i + 1 < words.size()) out.add(words.get(++i));
         }
         continue;

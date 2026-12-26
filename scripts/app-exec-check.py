@@ -4,7 +4,8 @@
     scripts/app-exec-check.py STATE_DIR [APKSIM]
 
 testapks/shell-fixture runs programs the ways an app can and prints what each said; this launches it headless with
-STATE_DIR as APKSIM_HOME and checks every line. APP_EXEC_PORT moves the control port (default 7460).
+STATE_DIR as APKSIM_HOME and checks every line, then once more with --build TYPE=userdebug for Build's flags.
+APP_EXEC_PORT moves the control port (default 7460).
 """
 import os
 import re
@@ -19,22 +20,15 @@ APK = ROOT / "testapks/shell-fixture/shell-fixture.apk"
 PACKAGE = "dev.apksim.shellfixture"
 
 
-def main() -> int:
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 2
-    state = Path(sys.argv[1]).resolve()
-    state.mkdir(parents=True, exist_ok=True)
-    apksim = sys.argv[2] if len(sys.argv) > 2 else str(ROOT / "apksim")
-    port = int(os.environ.get("APP_EXEC_PORT", "7460"))
-    log = state / "app-exec.log"
+def launch(apksim, port, state, log, last, *options):
+    """What the fixture said, by name, waiting until it has said [last]."""
     env = dict(os.environ, APKSIM_HOME=str(state), APKSIM_STANDBY="0")
     with log.open("w") as out:
-        run = subprocess.Popen([apksim, "--headless", "--control", str(port), str(APK)], env=env, stdout=out,
+        run = subprocess.Popen([apksim, "--headless", "--control", str(port), *options, str(APK)], env=env, stdout=out,
                                stderr=subprocess.STDOUT)
     try:
         end = time.time() + 90
-        while time.time() < end and "SHELL done|" not in log.read_text(errors="replace") and run.poll() is None:
+        while time.time() < end and f"SHELL {last}|" not in log.read_text(errors="replace") and run.poll() is None:
             time.sleep(0.3)
     finally:
         try:
@@ -50,6 +44,20 @@ def main() -> int:
         if line.startswith("SHELL "):
             name, status, stdout, stderr = line[6:].split("|", 3)
             said[name] = (status, stdout.replace("\\n", "\n"), stderr.replace("\\n", "\n"))
+    return said
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    state = Path(sys.argv[1]).resolve()
+    state.mkdir(parents=True, exist_ok=True)
+    apksim = sys.argv[2] if len(sys.argv) > 2 else str(ROOT / "apksim")
+    port = int(os.environ.get("APP_EXEC_PORT", "7460"))
+    log = state / "app-exec.log"
+    said = launch(apksim, port, state, log, "done")
+    built = launch(apksim, port, state, state / "app-exec-build.log", "flags", "--build", "TYPE=userdebug")
 
     failures = []
 
@@ -62,6 +70,11 @@ def main() -> int:
             failures.append(name)
 
     uid = r"uid=1\d{4}\(u0_a\d+\) gid=1\d{4}\(u0_a\d+\) groups=.*context=u:r:untrusted_app:s0\n"
+    check("flags", "0", "user true false false\n", "")
+    flags = built.get("flags", ("", ""))[:2]
+    print("ok  " if flags == ("0", "userdebug false true false\n") else "FAIL", "flags of --build TYPE")
+    if flags != ("0", "userdebug false true false\n"):
+        failures.append("flags of --build TYPE")
     check("id", "0", uid, "")
     check("whoami", "0", r"u0_a\d+\n", "")
     check("uname", "0", r"Linux localhost .* Toybox\n", "")
@@ -81,8 +94,11 @@ def main() -> int:
     check("logcat -G1M", "0", "", "")
     check("logcat -dz", "1", "logcat: Unknown option '-z'\n", "")
     for name, what in (("variables", "variables"), ("substitution", "command substitution"),
-                       ("backticks", "command substitution"), ("comment", "comments")):
+                       ("backticks", "command substitution"), ("commentThenVariable", "variables")):
         check(name, "2", "", f"/system/bin/sh: {what} not supported here\n")
+    check("comment", "0", "hi\n", "")
+    check("scriptComments", "0", "hi\n", "")
+    check("logcat --buffer-size", "0", r"main: ring buffer is .*\n", "")
     check("literals", "0", re.escape("a $b `c` #d e#f g$\n"), "")
     check("devNull", "0", "", "")
     check("bigFile", "0", "true true true\n", "")
@@ -90,6 +106,7 @@ def main() -> int:
     check("reflectedExec", "0", uid, "")
     check("reflectedStart", "0", r"u0_a\d+\n", "")
     check("reflectedPipeline", "0", "localhost\n", "")
+    check("reflectedInvoke", "0", r"u0_a\d+\n", "")
     check("serial", "0", "\n", "")
     check("sdk", "0", r"\d\d\n", "")
     check("sh", "0", uid + "Linux\n", "")
