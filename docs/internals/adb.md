@@ -96,7 +96,14 @@ ground truth (no emulator image was at hand).
 `adb push/pull` (and `ls`) see `/data/data/PKG` = `/data/user/0/PKG` (the app's persistent data folder),
 `/sdcard` = `/storage/emulated/0` (the data slot's external storage, kept across launches: `SlotDevice`; per test in
 test runs) and `/data/local/tmp` (this
-instance's scratch); anything else is refused. `pm clear PKG` fails with a pointer to `--fresh` / `ctl.py erase`
+instance's scratch); anything else is refused. Each sync SEND creates a unique hidden sibling with `CREATE_NEW`
+and the `.adbpush` suffix MediaStore skips. A fixed name could truncate an unrelated file or leave another writer
+on a file already published. On DONE, close, mark as pushed and set the unsigned timestamp before the atomic rename.
+On failure or disconnect, try to close and remove only this transfer's staging file. Cleanup errors must leave
+the original FAIL or EOF intact. For file system errors the reply gives the device path and reason, omitting
+host paths. A hard kill or failed cleanup can leave a hidden partial file. Nothing sweeps these files because
+another push may still be writing one. The sender's mode is still ignored.
+`pm clear PKG` fails with a pointer to `--fresh` / `ctl.py erase`
 (here the instance is both the app's process and the device, and the app's open databases would outlive a delete).
 Tools with an on-device server work (checked with the Android CLI: `android layout`, `input tap|text|scroll|key`,
 `screen capture`): `adb install` (push + `pm install`, or `pm install-create/-write/-commit` as adblib streams it)
@@ -341,6 +348,20 @@ emulator's own lock after a crash. `avd status`, `list` and `uninstall` call the
 alive and its command line names this AVD, so a pid the system has handed to another process (another apksim
 instance included) blocks neither `uninstall` nor a start. `install` and `uninstall` refuse a folder that another
 `NAME.ini` names too (by `path=` or `path.rel=`), and `uninstall` a `NAME.ini` with no `path=`.
+
+**Uninstall.** Removing just `apksim-app-data` while leaving the ownership marker and `config.ini` looks
+like Studio's Wipe Data, even after repair. Under the Start lock, reserve a private sibling of the registered
+folder, unlink the registration, then rename the folder into that sibling in one step. Never copy or delete
+in place. Check the open registration, folder and lock by device and inode before removal, and the folder
+and lock again after the move. Refuse a symlink for the folder itself or a folder containing the AVD home.
+Only the detached tree gets recursive cleanup. On rename failure, report whether this attempt unlinked
+`NAME.ini` and check the folder identity again. A retry by name without registration finds only the default
+`NAME.avd`, so a surviving folder elsewhere needs manual recovery. If the folder itself is a symlink,
+leave the link and target alone. Removing the registration alone takes the AVD off the list.
+A cleanup error reports the private path. A hard stop can leave a hidden `.apksim-uninstall.*` folder.
+There is no sweep or serialization with concurrent installs. `scripts/check-avd.sh` swaps the registration,
+folder and lock separately before detach, injects rename and cleanup failures and checks the next Start
+with a stand-in launcher, including pending and issued wipes.
 
 **Measured** (`scripts/avd-check.py`, Android Studio 2026.2.2 with SDK emulator 37.1.11, on clones in a scratch HOME,
 with a private adb server): sdklib's `AvdManager.getAllAvds()` gives the AVD status OK, API 37 and the shim as

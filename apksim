@@ -41,7 +41,8 @@ elif [[ -f "$ROOT/work/release" ]]; then
   SKINS_DEFAULT="$STATE/skins"
   [[ -n "${APKSIM_SKINS_DIR:-}" ]] || export APKSIM_SKINS_DIR="$SKINS_DEFAULT"
   if [[ -d "$HOME/.apksim" && ! -e "$STATE/.migrated" && -z "${APKSIM_SANDBOXED:-}" && -x "$ROOT/scripts/migrate-state.sh" ]]; then
-    "$ROOT/scripts/migrate-state.sh" "$HOME/.apksim" "$STATE" >&2 || true
+    # Starting the app after a failed move could create a new slot over the missing data.
+    "$ROOT/scripts/migrate-state.sh" "$HOME/.apksim" "$STATE" >&2 || exit 1
   fi
 else STATE="$ROOT/work"; fi
 # has_script COMMAND SCRIPT, in front of a Mac-only command's script: the Linux image has only the scripts of commands that
@@ -169,7 +170,7 @@ app_env_ok() {
     APKSIM_HOME|APKSIM_JAVA|APKSIM_CONFIG_DIR|APKSIM_NO_PIN|APKSIM_NO_DEFAULTS|APKSIM_NOCACHE|APKSIM_NO_CORE) ;;
     APKSIM_STANDBY|APKSIM_STANDBYS|APKSIM_STANDBY_REFILL|APKSIM_STANDBY_SLOT|APKSIM_STANDBY_SPAWN_DELAY_MS) ;;
     APKSIM_STANDBY_C2|APKSIM_STANDBY_POOL|APKSIM_CRAWL_MEM|APKSIM_AOT_RELOCATE|APKSIM_FLAT_FRAMEWORK) ;;
-    APKSIM_APK_AOT|APKSIM_APK_AOT_AUTO|APKSIM_APK_AOT_JAR|APKSIM_TEST_AOT|APKSIM_SKINS|APKSIM_SKINS_DIR) ;;
+    APKSIM_APK_AOT|APKSIM_APK_AOT_SLOTS|APKSIM_APK_AOT_AUTO|APKSIM_APK_AOT_JAR|APKSIM_TEST_AOT|APKSIM_SKINS|APKSIM_SKINS_DIR) ;;
     # apksim's: the runtime's and its native libraries'.
     APKSIM_SANDBOXED|APKSIM_BEAM_SANDBOX|APKSIM_BEAM_LOOPBACK|APKSIM_SCRATCH|APKSIM_PRELOADED|APKSIM_DEVICE_PATHS) ;;
     APKSIM_STANDBY_TIGHT|APKSIM_MAPPED_RESOURCES|APKSIM_MAPPED_CLASS_PATH|APKSIM_HEAP_TRIM|APKSIM_AOT_BASE) ;;
@@ -1106,7 +1107,10 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --no-autofill) EXTRA+=("-Dapksim.noAutofill=true"); shift ;;
     --no-relaunch-on-exit) NO_RELAUNCH=1; shift ;;
     # App data in slots NAME-0, NAME-1... instead of default, instance-N (apksim serve: never the owner's own data).
-    --data-slots) EXTRA+=("-Dapksim.dataSlots=$2"); DATA_SLOTS=1; shift 2 ;;
+    --data-slots)
+      [[ "$2" != instance ]] || { echo "--data-slots: instance is reserved for ordinary launches" >&2; exit 2; }
+      [[ "$2" =~ ^[a-z][a-z0-9]{0,15}$ ]] || { echo "bad --data-slots name: $2" >&2; exit 2; }
+      EXTRA+=("-Dapksim.dataSlots=$2"); DATA_SLOTS=1; shift 2 ;;
     # App data in this slot and no other: a launch that finds it in use ends with 12 (Storage.namedSlot).
     --data-slot) [[ "$2" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#2} -le 40 ]] \
         || { echo "--data-slot takes a name of lower-case letters, digits and single dashes (at most 40), not '$2'" >&2; exit 2; }

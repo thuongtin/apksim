@@ -6,6 +6,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 ## Code notes
 - `Storage`: per-PID scratch under `work/tmp` (swept on next launch) and persistent app data under
   `work/cache/data/<pkg>/default` (or `instance-N` when several run); `--fresh` empties the slot it takes first.
+  `--data-slots NAME` takes `NAME-0`, `NAME-1`, ... instead. The launcher and `Storage.slotError` reserve
+  `instance`: with `instance-0` held, a second named launch could clear an ordinary launch's `instance-1` and
+  `instance-1.device`. Both `peekDataDir` (the early locale read) and `dataDir` check the name and the exact slot
+  a restart hands back. Ordinary restarts take `default` or `instance-N` from 1 up, never an old `instance-0`.
+  No folders move. `scripts/check-data-slots.py` holds the first slots from another process (CI quick checks).
   Folders the app made read-only go too: nothing can be deleted from one, so whatever deletes an app's data gives it back to
   its owner first (`Storage.openFolders`, `SlotPack.clear`, `ctl.py` `remove_tree`). On a device `installd` does it as root.
   Facebook Lite keeps `lib-compressed` read-only, and its second `--fresh` launch ended with 10. `ctl.py`
@@ -33,6 +38,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`check-sandbox-writes.sh`): an app that could edit its `instance.json` could take its proxy out.
   `work/` is a checkout's state folder; an installed release's is `~/Library/Application Support/apksim` (a space in
   the path; launch.md "State folders"), and data slots and their `.device/` folders are under its `cache/data` the same way.
+  For per-APK training only, `Storage.slotParent` takes a stage directory under `STATE/tmp` from the builder
+  (launch.md "Per-APK AOT cache"). A missing or linked stage fails the launch before it can take a saved slot.
   `SlotDevice`: what a device keeps outside the app's data, beside the slot in `<slot>.device/`, taken with the slot
   before the app's Application is made (warm or cold; `AppDataSlot`, below; `Build.SERIAL` and
   `PackageInfo.firstInstallTime`/`lastUpdateTime` are stamped before `Application.attachBaseContext`
@@ -92,7 +99,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (networks are published for other reasons too, and what a test, the app or `--setting` wrote stays); `ui_night_mode` from `--appearance` and
   `appearance`; `zen_mode` from `setInterruptionFilter`; `adb_enabled` from `--adb`; `device_name` from `--build MODEL`. Those but the last are `LIVE`:
   never kept in a slot nor read from one (last launch's airplane mode would come back), though `--setting` of one applies
-  until its state changes, again after an app restarts its own process (`Restarts`; `scripts/slot-check.sh`). The default sounds are Uris of the emulator's files, which MediaStore here does not have: `getRingtone` and
+  until its state changes, again after an app restarts its own process (`Restarts`; `scripts/slot-check.sh`). Settings.System `show_touches` is LIVE
+  the other way round: Show taps (`TapSpots`) follows the setting, which has no value until something writes it, as on a device,
+  and is off again at the next launch. The default sounds are Uris of the emulator's files, which MediaStore here does not have: `getRingtone` and
   `MediaPlayer.create` of one are null as before, opening one is a FileNotFoundException. Writing a key does not move what it
   stands for (`settings put global airplane_mode_on 1` leaves the network up, as on a device). `DeviceDefaultsTest`; by hand, the options and that a relaunch
   starts from its own state.
@@ -247,6 +256,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `.trashed-...` and out of every listing unless asked for (`QUERY_ARG_MATCH_PENDING`, `setIncludePending`, an item's
     own Uri); read-only columns ignored; a strict projection, and a strict grammar for selections and sort orders (a
     `LIMIT` in one throws); query Bundles (SQL and column sorts, limit, offset) and `?limit=`; GENERATION_ADDED/MODIFIED.
+  - An item needs a decimal ID that fits in a nonnegative `long`. A collection with a trailing slash still works
+    for queries, inserts and `getType`. For updates and deletes that slash could mean an empty ID, which
+    `getPathSegments` drops, so `mutationTarget` refuses it before selecting rows. An external file can have the
+    same ID as a system sound. For `internal`, `openFile` refuses the open and `matching` skips the external
+    ownership check. `MediaStoreTargetTest` checks these cases in fresh test storage.
   - Who sees what: an app its own rows; others' images, videos and sounds with `READ_MEDIA_*` (`READ_EXTERNAL_STORAGE`
     below a targetSdk of 33); everything with all-files access. Writing to another's throws RecoverableSecurityException
     where the app may read it, SecurityException else. Others' means put there from outside the app (`adb push`,

@@ -5,13 +5,27 @@ title: "adb device: use adb tools without an emulator"
 
 # adb device
 
+Start the simulator in one terminal and wait for the line that says `adb device on localhost:PORT`.
+
 ```bash
-apksim --adb 5600 app.apk &
-adb connect localhost:5600
-adb shell input tap 733 1533
-adb exec-out screencap -p > shot.png
-adb exec-out uiautomator dump /dev/tty
-adb logcat -s MyTag
+apksim --adb auto app.apk
+```
+
+In another terminal, replace `PORT` with the number from that launch. Keep `-s` on each device
+command even if you have only one phone attached. A failed connection can leave the phone as the
+default target. For a script that also taps the screen and saves a screenshot, see the
+[quick start](quickstart.md).
+
+```bash
+serial=localhost:PORT
+if [[ $serial =~ ^localhost:[0-9]+$ ]] && reply=$(adb connect "$serial") &&
+   [[ $reply = "connected to $serial" || $reply = "already connected to $serial" ]] &&
+   state=$(adb -s "$serial" get-state) && [[ $state = device ]]; then
+  adb -s "$serial" exec-out uiautomator dump /dev/tty
+  adb -s "$serial" logcat -s MyTag
+else
+  echo "Check the simulator port and try again." >&2
+fi
 ```
 
 The instance appears in `adb devices` as `apksim_phone`. It speaks adb's transport and sync protocols, so standard
@@ -25,7 +39,7 @@ tools work against it.
 - **Packages and settings:** `pm list packages|features|instrumentation`, `pm path|grant|revoke`, `pm set-app-links` and `pm get-app-links` (and `set-app-links-user-selection`, `set-app-links-allowed`, `reset-app-links`; nothing is verified against `assetlinks.json`), `pm install` and `adb install` of another build of the running app (below) or of an instrumentation-only APK (with `-g` the app's runtime permissions are granted), `wm size|density`, `settings get|put`, `cmd uimode night`, `getprop`.
 - **Bluetooth:** `svc bluetooth enable|disable`, `cmd bluetooth_manager enable|disable|wait-for-state:STATE_ON`, `settings put global bluetooth_on 0|1`, `dumpsys bluetooth_manager`; the app gets `ACTION_STATE_CHANGED` as on a device.
 - **`dumpsys`:** `activity activities|top` (the stack's `ActivityRecord`s and their states, `mResumedActivity`), `window windows` (`Window #N` with `mFrame`, `mCurrentFocus`), `package PKG` (version, SDK levels, permissions and whether they are granted), `alarm`, `jobscheduler` (what the app scheduled) and `notification` (`NotificationRecord`s with their titles and texts), in the layout a device prints, so scripts that grep a device's dump work here. Only what the simulator holds is in them; `dumpsys -l` lists the services.
-- **Files:** `ls/cat/rm/mkdir`, `run-as`, and `adb push/pull` of the app's data folder, `/sdcard` and `/data/local/tmp`. `/sdcard` and what `settings put` sets are kept with the app's data slot across launches, as a device keeps them across app restarts. MediaStore lists a pushed image, video or sound to an app that [may read other apps' media](devices-and-launch-options.md).
+- **Files:** `ls/cat/rm/mkdir`, `run-as`, and `adb push/pull` of the app's data folder, `/sdcard` and `/data/local/tmp`. A push replaces the file only after all the data arrives. If two pushes target the same path, the last successful rename wins. `/sdcard` and what `settings put` sets are kept with the app's data slot across launches, as a device keeps them across app restarts. MediaStore lists a pushed image, video or sound to an app that [may read other apps' media](devices-and-launch-options.md).
 - **Logs and forwarding:** `logcat` (with filters, `-v` formats such as `long`, `epoch`, `uid` and `UTC`, and binary `-B`), so Android Studio's Logcat window shows the app's log; `log -t TAG MESSAGE` to write a line; `adb forward` to a `LocalServerSocket`.
 - **Anything else:** `adb shell apksim CMD` runs any [control command](automation.md).
 
@@ -34,13 +48,15 @@ The log holds the latest 20,000 lines. Use `adb logcat -t 16` to print the last 
 
 ## As an emulator: `adb emu`
 
+Run `apksim --adb emulator app.apk` in one terminal. In another, replace `emulator-N` with the
+serial printed by that launch. The first emulator listed by `adb devices` may belong to another app.
+
 ```bash
-apksim --adb emulator app.apk &
-adb devices                     # emulator-5554   device
-adb -s emulator-5554 shell getprop sys.boot_completed
-adb emu status                  # the package, its top activity, the uptime
-adb emu kill                    # quits the instance: [apksim] exit 0: adb emu kill
+adb -s emulator-N shell getprop sys.boot_completed
+adb -s emulator-N emu status
 ```
+
+To quit that instance, use `adb -s emulator-N emu kill` with the same serial.
 
 `adb emu` does not go through the adb device at all: adb's client sends it to an emulator's console, on port N for
 the serial `emulator-N` (or for the only emulator `adb devices` lists), so it cannot reach an instance added with
@@ -117,6 +133,18 @@ What does not work, or works differently:
 - **Other tools** see the AVD too (`emulator -list-avds`, Flutter): the emulator itself cannot start it.
 - **Edit in the Device Manager** may drop the setting that runs apksim. `apksim avd status` says so, and `apksim avd
   install` again repairs it. `install` again also takes a moved APK or launcher.
+
+**If uninstall fails.** `apksim avd uninstall` removes the registration, then moves the AVD folder aside
+before deleting its contents. If the move fails, the error tells you whether uninstall removed `NAME.ini`
+and where the folder remains. Without the registration, retrying by name looks only for the default
+`NAME.avd`. If the folder is elsewhere, recover it manually at the reported path. Retrying could remove
+a different AVD at the default location.
+
+If the AVD folder is a symlink, uninstall refuses to follow it. Verify that `NAME.ini` belongs to the
+AVD you want to unregister, then remove only that file by hand. Leave the link and its target intact.
+
+If cleanup fails after a successful move, the error names the private folder left behind. Do not move
+those files back into place. A partially deleted AVD can look like a Wipe Data request at the next Start.
 
 Checked with Android Studio 2026.2.2: Start and Stop clicked in its Device Manager, and Studio's own classes run
 against the AVD (`scripts/avd-check.py`).

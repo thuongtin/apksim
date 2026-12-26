@@ -255,7 +255,7 @@ with tempfile.TemporaryDirectory(prefix="crawl-data-check-") as d:
     assert changed() == ["databases/app.db#user_items"], changed()
     # --keep-data's copy of the prepared slot leaves --google-sign-in's accounts in the slot they are in.
     kept = object.__new__(crawl.KeptSlot)
-    kept.data, kept.token, kept.lock, kept.made = os.path.join(d, "pkg"), "0" * 8, threading.Lock(), set()
+    kept.data, kept.token, kept.lock, kept.made = os.path.join(d, "pkg"), "0" * 8, threading.Lock(), {}
     kept.source = os.path.join(kept.data, "default")
     for path in ("default/files/a", "default.device/settings.properties", "default.device/apksim-google-accounts.json",
                  "default.device/apksim-google-accounts.json1.tmp", "default.device/apksim-google-accounts.cleared"):
@@ -263,7 +263,9 @@ with tempfile.TemporaryDirectory(prefix="crawl-data-check-") as d:
         open(os.path.join(kept.data, path), "w").write("x")
     kept.restore(0)
     assert os.listdir(kept.slot(0) + "/files") == ["a"], os.listdir(kept.slot(0))
-    assert os.listdir(kept.slot(0) + ".device") == ["settings.properties"], os.listdir(kept.slot(0) + ".device")
+    device = kept.slot(0) + ".device"
+    marker = crawl.slot_marker(kept.slot(0))
+    assert marker and set(os.listdir(device)) == {"settings.properties", os.path.basename(marker)}, os.listdir(device)
     assert len(os.listdir(kept.source + ".device")) == 4, "the prepared slot was changed"
     # A folder the app made read-only in its copy goes with the copy.
     os.chmod(kept.slot(0) + "/files", 0o500)

@@ -1,9 +1,9 @@
 package dev.apksim.web;
 
-import org.robolectric.fakes.RoboWebSettings;
+import dev.apksim.webview.KeptWebSettings;
 
 /** A WebView's settings: Robolectric's fields with a device's defaults. The page reads them; CHANGED says when to. */
-final class WebPageSettings extends RoboWebSettings {
+final class WebPageSettings extends KeptWebSettings {
   /** What a WebView says without a word of the app's (WebViewAgent), not the engine's own. */
   private final String defaultUserAgent;
   /** Null while the constructor below runs. */

@@ -9,7 +9,6 @@ import android.webkit.IWebViewUpdateService;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewFactoryProvider;
-import android.webkit.WebViewProvider;
 import java.lang.reflect.Proxy;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
@@ -22,7 +21,7 @@ import org.robolectric.util.ReflectionHelpers;
  * runs, not Robolectric's stand-in for it, and the provider it asks WebViewFactory for makes {@link SimWebView}s.
  * Named in SimRunner as strings: an app that never makes a WebView loads none of this package.
  */
-final class WebViewShadows {
+public final class WebViewShadows {
   private WebViewShadows() {}
 
   @Implements(WebSettings.class)
@@ -46,26 +45,11 @@ final class WebViewShadows {
 
   @Implements(className = "android.webkit.WebViewFactory", isInAndroidSdk = false)
   public static class ShadowSimWebViewFactory {
-    private static WebViewFactoryProvider provider;
+    private static final WebViewFactoryProvider PROVIDER = factory();
 
-    /**
-     * Makes the WebViews and answers the class loader and the Safe Browsing privacy address, never null on a device;
-     * the rest (cookies, storage, the other statics) goes on being Robolectric's, or an empty answer.
-     */
     @Implementation
-    protected static synchronized WebViewFactoryProvider getProvider() {
-      if (provider == null) {
-        WebViewFactoryProvider empty = ReflectionHelpers.createDeepProxy(WebViewFactoryProvider.class);
-        WebViewFactoryProvider.Statics statics = statics(empty.getStatics());
-        provider = (WebViewFactoryProvider) Proxy.newProxyInstance(WebViewShadows.class.getClassLoader(),
-            new Class<?>[] {WebViewFactoryProvider.class}, (self, method, args) -> switch (method.getName()) {
-              case "createWebView" -> SimWebView.provider((WebView) args[0], (WebView.PrivateAccess) args[1]);
-              case "getStatics" -> statics;
-              case "getWebViewClassLoader" -> Context.class.getClassLoader();
-              default -> method.invoke(empty, args);
-            });
-      }
-      return provider;
+    protected static WebViewFactoryProvider getProvider() {
+      return PROVIDER;
     }
 
     private static WebViewFactoryProvider.Statics statics(WebViewFactoryProvider.Statics empty) {
@@ -75,5 +59,35 @@ final class WebViewShadows {
             default -> method.invoke(empty, args);
           });
     }
+  }
+
+  /** Makes the WebViews, with the settings bridge; the rest (cookies, storage) goes on being Robolectric's, or an empty answer. */
+  private static WebViewFactoryProvider factory() {
+    WebViewFactoryProvider empty = ReflectionHelpers.createDeepProxy(WebViewFactoryProvider.class);
+    WebViewFactoryProvider.Statics statics = ShadowSimWebViewFactory.statics(empty.getStatics());
+    return (WebViewFactoryProvider) Proxy.newProxyInstance(WebViewShadows.class.getClassLoader(),
+        new Class<?>[] {WebViewFactoryProvider.class}, (self, method, args) -> switch (method.getName()) {
+          case "createWebView" -> SimWebView.provider((WebView) args[0], (WebView.PrivateAccess) args[1]);
+          case "getStatics" -> statics;
+          case "getWebViewClassLoader" -> SupportLibGlue.LOADER;
+          case "getServiceWorkerController" -> SimServiceWorkers.get();
+          case "getTracingController" -> SimTracing.get();
+          default -> method.invoke(empty, args);
+        });
+  }
+
+  // Process-wide controllers do not load a page or choose an engine.
+  public static android.webkit.TracingController tracing() {
+    return SimTracing.get();
+  }
+
+  public static android.webkit.ServiceWorkerController workers() {
+    return SimServiceWorkers.get();
+  }
+
+  /** What an app set for the whole process goes with its test (SimRunner's resetState). */
+  public static void reset() {
+    SimServiceWorkers.reset();
+    SimTracing.reset();
   }
 }
