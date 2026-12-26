@@ -7,6 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/jdk.sh"
 source "$ROOT/scripts/java-check.sh"
+java_check -cp "$ROOT/work/apksim.jar" dev.apksim.net.TapCheck websocket-save
 java_check --add-opens java.net.http/jdk.internal.net.http.hpack=ALL-UNNAMED -Dapksim.netCheckLoopback=true \
   -cp "$ROOT/work/apksim.jar" dev.apksim.net.TapCheck
 # An app's TLS factory that shakes hands itself: the server's name is checked all the same, recording and fetching.
