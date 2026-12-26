@@ -67,7 +67,7 @@ public class Checks {
     collect();
     if (!state(refs).equals("+++-")) return "before the launch's time is up: " + state(refs) + ", expected +++-\n";
     launch("tick", System.nanoTime() + (seconds + 2) * 1_000_000_000L);
-    WeakReference<?> later = new WeakReference<>(new Object());
+    WeakReference<?> later = make(null)[0]; // Made in its own frame, so no register here keeps it alive.
     collect();
     if (!state(refs).equals("----")) return "after the launch: " + state(refs) + ", expected ----\n";
     return later.get() == null ? "" : "a reference made after the launch was held\n";
@@ -76,10 +76,10 @@ public class Checks {
   /** Past its bound a launch holds no more, and keeps what it has. */
   static String full() throws Exception {
     launch("start");
-    WeakReference<?> first = new WeakReference<>(new Object());
+    WeakReference<?> first = make(null)[0];
     Object same = new Object();
     for (int i = 0; i < 1 << 16; i++) new WeakReference<>(same);
-    WeakReference<?> past = new WeakReference<>(new Object());
+    WeakReference<?> past = make(null)[0];
     collect();
     launch("release");
     if (first.get() == null) return "the first reference went with a launch that was full\n";
