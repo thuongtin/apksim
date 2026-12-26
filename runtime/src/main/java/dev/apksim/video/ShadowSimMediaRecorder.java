@@ -33,8 +33,8 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   private H264Encoder encoder;
   private InputSurface surface, persistent;
   /** The app's monotonic clock at start(), and at the last resume(): see {@link #timeUs(long)}. */
-  private long startedNanos;
-  private boolean toldEarly;
+  private long startedNanos, elapsedNanos;
+  private boolean toldEarly, nanoPictures, devicePictures;
   private final InputSurface.Taker taker = this::frame;
   private IOException failure;
 
@@ -101,9 +101,10 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
       if (sound) {
         int rate = getAudioSamplingRate() <= 0 ? 48000 : getAudioSamplingRate();
         int channels = getAudioChannels() <= 0 ? 1 : getAudioChannels();
-        int index = java.util.List.of(96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000).indexOf(rate);
-        if (index < 0 || channels > 2) throw new IllegalArgumentException("AAC sample rate or channel count");
-        int config = 2 << 11 | index << 7 | channels << 3;
+        // StagefrightRecorder clips to the encoder's range. Do it before both Capture and the track get their clock.
+        if (rate == 64000 || rate == 88200 || rate == 96000) rate = SimEncoder.Aac.RATES.getFirst();
+        if (!SimEncoder.Aac.RATES.contains(rate) || channels > 2) throw new IllegalArgumentException("AAC sample rate or channel count");
+        int config = SimEncoder.Aac.lcConfig(rate, channels);
         audio = new Mp4Writer.Track("audio/mp4a-latm", 0, 0, rate, channels,
             new byte[][]{{(byte) (config >> 8), (byte) config}});
         writer.tracks.add(audio);
@@ -209,6 +210,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     if (!paused) {
       pausedAt = SystemClock.elapsedRealtimeNanos();
       elapsed += pausedAt - started;
+      elapsedNanos += System.nanoTime() - startedNanos;
     }
     paused = true;
   }
@@ -236,9 +238,19 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
    */
   private long timeUs(long ns) {
     if (ns == InputSurface.NOW) return timeUs();
-    boolean nanos = Math.abs(ns - System.nanoTime()) < Math.abs(ns - SystemClock.elapsedRealtimeNanos());
+    long real = System.nanoTime(), device = SystemClock.elapsedRealtimeNanos();
+    boolean nanos = Math.abs(ns - real) < Math.abs(ns - device);
     long since = ns - (nanos ? startedNanos : started);
-    return since < 0 ? -1 : (elapsed + since) / 1000;
+    if (since < 0) return -1;
+    if (nanos) nanoPictures = true;
+    else devicePictures = true;
+    if (nanoPictures && devicePictures) {
+      // The two test clocks can advance at different speeds, or one can stand still. Put both
+      // sources on the longer active timeline, keeping the picture's age on its own clock.
+      long active = Math.max(elapsedNanos + (real - startedNanos), elapsed + (device - started));
+      return (active - ((nanos ? real : device) - ns)) / 1000;
+    }
+    return ((nanos ? elapsedNanos : elapsed) + since) / 1000;
   }
 
   private synchronized void frame(Bitmap b, long timeNs) {
@@ -283,23 +295,31 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     if (getState() != STATE_RECORDING) throw new IllegalStateException("not recording");
     try {
       if (failure != null) throw failure;
-      long us = Math.max(1, timeUs());
-      if (pictures != null) {
-        if (pictures.count == 0) throw new IOException("no video frames");
-        pictures.endUs = Math.max(us, pictures.pts[pictures.count - 1] + 1);
+      long us = timeUs();
+      // Thread.sleep need not advance the device clock. Also cover the active time of pictures
+      // stamped with nanoTime even when the device clock has already advanced one AAC block.
+      long block = RecorderSound.BLOCK * 1_000_000L;
+      long frameUs = audio == null ? 0 : Math.ceilDiv(block, audio.rate);
+      if (us < frameUs || nanoPictures) {
+        long realUs = (elapsedNanos + (paused ? 0 : System.nanoTime() - startedNanos)) / 1000;
+        us = Math.max(us, realUs);
       }
-      if (heard != null) {
+      if (pictures != null && pictures.count > 0) pictures.endUs = Math.max(us, pictures.pts[pictures.count - 1] + 1);
+      // Do not manufacture the first packet from encoder priming or a fraction of a block of silence.
+      if (heard != null && us >= frameUs) {
         heard.finish(us);
-      } else if (audio != null) {
+      } else if (audio != null && us >= frameUs) {
         // One AAC-LC raw_data_block of silence, 1024 samples, one single or channel-pair element.
         byte[] silence = audio.channels == 1 ? new byte[]{1, 24, 32, 7} : new byte[]{33, 16, 4, 96, -116, 28};
-        for (long i = 0; i * 1024000000L / audio.rate < us; i++)
-          writer.write(audio, silence, i * 1024000000L / audio.rate, true);
+        for (long i = 0; i * block / audio.rate < us; i++) writer.write(audio, silence, i * block / audio.rate, true);
         audio.endUs = us;
       }
+      // Finalize the movie even on an empty track. Only MediaRecorder rejects missing tracks, not MediaMuxer.
       writer.stop();
+      if (audio != null && (us < frameUs || audio.count == 0)) throw new IOException("no AAC packets");
+      if (pictures != null && pictures.count == 0) throw new IOException("no video frames");
     } catch (IOException e) {
-      throw new RuntimeException("MediaRecorder.stop failed", e);
+      throw new RuntimeException("stop failed.", e);
     } finally {
       clear();
       super.stop();
@@ -353,7 +373,8 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     path = null;
     failure = null;
     privacy = null;
-    elapsed = rotation = 0;
+    elapsedNanos = elapsed = rotation = 0;
     paused = sound = video = toldEarly = false;
+    nanoPictures = devicePictures = false;
   }
 }

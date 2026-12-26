@@ -72,6 +72,98 @@ class MediaRecorderSoundTest {
     assertTrue("$crossings cycles in half a second", crossings in 490..510)
   }
 
+  @Test fun a64kRequestKeepsTheTone() = checkRate(64_000)
+  @Test fun an88kRequestKeepsTheTone() = checkRate(88_200)
+  @Test fun a96kRequestKeepsTheTone() = checkRate(96_000)
+
+  private fun checkRate(rate: Int) {
+    val file = File(context.cacheDir, "sound-$rate.mp4")
+    record(file, video = true, millis = 1500, rate = rate)
+    InstrumentationRegistry.getArguments().getString("keepRates")?.let { file.copyTo(File(it, file.name), overwrite = true) }
+    val (pcm, us) = sound(file)
+    assertTrue("$rate: $us us", us in 1_450_000..1_650_000)
+    val onset = pcm.indexOfFirst { abs(it.toInt()) > 3000 }
+    assertTrue("$rate: first loud sample $onset", onset in 22_560..28_800)
+    val tone = pcm.copyOfRange(33_600, 57_600)
+    val crossings = (1 until tone.size).count { tone[it - 1] < 0 && tone[it] >= 0 }
+    assertTrue("$rate: $crossings cycles in half a second", crossings in 490..510)
+  }
+
+  @Test fun realTimeOnEitherSideOfAPauseCountsWhenTheTestClockStandsStill() {
+    val file = File(context.cacheDir, "sleep.m4a")
+    val recorder = prepared(file, video = false)
+    try {
+      recorder.start()
+      Thread.sleep(350)
+      recorder.pause()
+      Thread.sleep(400)
+      recorder.resume()
+      Thread.sleep(350)
+      recorder.stop()
+    } finally {
+      recorder.release()
+    }
+    val (pcm, us) = sound(file)
+    assertTrue("$us us without the pause", us in 670_000..990_000)
+    assertTrue("not an empty AAC flush", pcm.any { it > 3000 })
+  }
+
+  @Test fun stoppingBeforeAnyAudioFails() = incomplete(video = false)
+  @Test fun stoppingBeforeEitherTrackFails() = incomplete(video = true)
+  @Test fun audioWithoutAPictureFails() = incomplete(video = true, waitForSound = true)
+  @Test fun aPictureWithoutAudioFails() = incomplete(video = true, draw = true)
+
+  private fun incomplete(video: Boolean, waitForSound: Boolean = false, draw: Boolean = false) {
+    val file = File(context.cacheDir, "unfinished.mp4")
+    val recorder = prepared(file, video, rate = 8000)
+    val listeners = Thread.getAllStackTraces().keys
+    try {
+      val surface = if (draw) recorder.surface else null
+      recorder.start()
+      if (waitForSound) SystemClock.sleep(300)
+      if (surface != null) {
+        val canvas = surface.lockCanvas(null)
+        canvas.drawColor(Color.RED)
+        surface.unlockCanvasAndPost(canvas)
+      }
+      val error = assertThrows(RuntimeException::class.java) { recorder.stop() }
+      assertTrue(error.toString(), error.message.orEmpty().contains("stop failed"))
+    } finally {
+      recorder.release()
+    }
+    assertTrue("movie box after failed stop", file.readBytes().decodeToString().contains("moov"))
+    assertTrue("the app removes the unfinished file", file.delete())
+    for (thread in Thread.getAllStackTraces().keys) {
+      if (thread.name != "apksim-recorder-audio" || thread in listeners) continue
+      thread.join(1000)
+      assertTrue("listener still running after release", !thread.isAlive)
+    }
+  }
+
+  @Test
+  fun aLateSwitchDuringPauseSkipsOnlyTheRestOfThePause() {
+    val file = File(context.cacheDir, "late-switch.m4a")
+    val recorder = prepared(file, video = false)
+    try {
+      recorder.start()
+      SystemClock.sleep(100)
+      recorder.pause()
+      SystemClock.sleep(700)
+      assertTrue(shell("apksim mic file ${wav.path}").contains("mic: file"))
+      SystemClock.sleep(200)
+      recorder.resume()
+      SystemClock.sleep(800)
+      recorder.stop()
+    } finally {
+      recorder.release()
+    }
+    val (pcm, us) = sound(file)
+    assertTrue("$us us of sound", us in 870_000..1_050_000)
+    // 100 ms recorded before the pause, then 500 - 200 ms of the new input's silence.
+    val onset = pcm.indexOfFirst { abs(it.toInt()) > 3000 }
+    assertTrue("the tone at ${onset / 48} ms", onset / 48 in 370..490)
+  }
+
   @Test
   fun pausedSoundIsLeftOut() {
     val file = File(context.cacheDir, "paused.m4a")
@@ -166,13 +258,13 @@ class MediaRecorderSoundTest {
     }
   }
 
-  private fun prepared(file: File, video: Boolean): MediaRecorder {
+  private fun prepared(file: File, video: Boolean, rate: Int = 48_000): MediaRecorder {
     val recorder = MediaRecorder()
     recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
     if (video) recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
     recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
     recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-    recorder.setAudioSamplingRate(48_000)
+    recorder.setAudioSamplingRate(rate)
     recorder.setAudioChannels(1)
     recorder.setAudioEncodingBitRate(128_000)
     if (video) {
@@ -186,8 +278,8 @@ class MediaRecorderSoundTest {
   }
 
   /** Records [millis] of the movie, with a [pause] after the first 300. Pictures are red, then green from 500 ms on. */
-  private fun record(file: File, video: Boolean, millis: Long, pause: Long = 0) {
-    val recorder = prepared(file, video)
+  private fun record(file: File, video: Boolean, millis: Long, pause: Long = 0, rate: Int = 48_000) {
+    val recorder = prepared(file, video, rate)
     try {
       val surface = if (video) recorder.surface else null
       recorder.start()
@@ -222,6 +314,7 @@ class MediaRecorderSoundTest {
       extractor.setDataSource(file.path)
       val track = (0 until extractor.trackCount).first { mime(extractor.getTrackFormat(it)) == MediaFormat.MIMETYPE_AUDIO_AAC }
       val format = extractor.getTrackFormat(track)
+      assertEquals(48_000, format.getInteger(MediaFormat.KEY_SAMPLE_RATE))
       extractor.selectTrack(track)
       val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
       try {

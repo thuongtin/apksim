@@ -575,8 +575,8 @@ abstract class SimEncoder implements InputSurface.Taker {
     private long sinceKey, lastUs;
     private boolean keyWanted, suspended;
     private H264Encoder encoder;
-    /** The parameter sets the output format has. */
-    private byte[] told;
+    /** Parameter sets available to a new receiver, and the last ones sent to a continuing receiver. */
+    private byte[] formatHeaders, told;
 
     Avc(String name, Events events) {
       super(name, events);
@@ -625,10 +625,10 @@ abstract class SimEncoder implements InputSurface.Taker {
       constant = integer(format, MediaFormat.KEY_BITRATE_MODE, 1) == MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
       prependHeaders = integer(format, MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 0) == 1;
       colours(format);
-      encoder = openEncoder();
+      encoder = openEncoder(bitrate);
       if (encoder == null) throw new IllegalArgumentException(name + " cannot be opened for " + format);
       keyWanted = suspended = false;
-      told = null;
+      formatHeaders = told = null;
       sinceKey = 0;
       lastUs = Long.MIN_VALUE;
       input.put(MediaFormat.KEY_COLOR_FORMAT, colour);
@@ -713,7 +713,7 @@ abstract class SimEncoder implements InputSurface.Taker {
           : t == MediaFormat.COLOR_TRANSFER_ST2084 ? 16 : t == MediaFormat.COLOR_TRANSFER_HLG ? 18 : 0;
     }
 
-    private H264Encoder openEncoder() {
+    private H264Encoder openEncoder(int bitrate) {
       return H264Encoder.openYuv(width, height, bitrate, fps, profile, constant, fullRange, primaries, transfer, matrix);
     }
 
@@ -769,13 +769,14 @@ abstract class SimEncoder implements InputSurface.Taker {
       }
       byte[] headers = Arrays.copyOf(sps, sps.length + pps.length);
       System.arraycopy(pps, 0, headers, sps.length, pps.length);
-      if (told == null) told = headers;
       describe(sps, pps);
-      if (prependHeaders || !Arrays.equals(told, headers)) {  // others than the format's: an encoder made again for a bit rate
+      if (formatHeaders == null) formatHeaders = told = headers;
+      if (prependHeaders || !Arrays.equals(formatHeaders, headers) || !Arrays.equals(told, headers)) {
         byte[] both = Arrays.copyOf(headers, headers.length + slices.length);
         System.arraycopy(slices, 0, both, headers.length, slices.length);
         slices = both;
       }
+      told = headers;
       emit(slices, timeUs, true);
     }
 
@@ -793,12 +794,18 @@ abstract class SimEncoder implements InputSurface.Taker {
         keyWanted = true;
       } else if (key.equals(MediaCodec.PARAMETER_KEY_SUSPEND)) {
         suspended = n.intValue() != 0;
-      } else if (key.equals(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE) && n.intValue() > 0 && n.intValue() != bitrate) {
-        bitrate = n.intValue();
-        if (encoder.setBitrate(Math.max(1, bitrate / 1000))) return;
-        // Out of what an open encoder can be changed to: a new one, which starts at a key frame.
-        H264Encoder next = openEncoder();
+      } else if (key.equals(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE) && n.intValue() > 0) {
+        int requested = n.intValue();
+        int kbps = Math.max(1, requested / 1000);
+        if (kbps == Math.max(1, bitrate / 1000)) return;
+        if (encoder.setBitrate(kbps)) {
+          bitrate = requested;
+          return;
+        }
+        // Keep the old session and its rate until the replacement is ready: a failed change can be retried.
+        H264Encoder next = openEncoder(requested);
         if (next == null) return;
+        bitrate = requested;
         encoder.close();
         encoder = next;
         keyWanted = true;
