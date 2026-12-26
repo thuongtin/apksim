@@ -895,6 +895,8 @@ jobs:
         run: scripts/service-plugin-check.sh
       - name: Native loader check
         run: scripts/native-loader-check.sh
+      - name: The window's surfaces
+        run: scripts/window-surfaces-check.sh
       - name: NativeActivity fixture
         env:
           APKSIM_STANDBY: '0'

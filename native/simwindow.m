@@ -90,6 +90,10 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_SimWindow_nativeWaitInput(JNIEnv *env, j
 #define SURFACES 4
 #define SURFACES_AT_OPEN 3
 static os_unfair_lock surfaceLock = OS_UNFAIR_LOCK_INIT;  // everything below; held for a few reads, never while copying
+// Held from choosing a surface to handing its frame over: the drawing thread and the one that puts up a lock screen
+// (DeviceControls.hide) can present at once, and would choose the same one. Taken before surfaceLock, never by the main
+// thread, which a resize waits for.
+static os_unfair_lock presentLock = OS_UNFAIR_LOCK_INIT;
 static IOSurfaceRef surfaces[SURFACES];
 static int lastSurface = -1;     // the newest whole frame
 static int pendingSurface = -1;  // the newest frame, until the main thread shows it
@@ -984,7 +988,9 @@ static int writeSurface(void) {
 }
 
 // The newest whole frame, marked in use so that no new one is drawn into it, or NULL. Give it back to releaseFrame.
+// Waits for a frame that is being drawn, so that a movie's last picture is not older than the one before it.
 static IOSurfaceRef holdLastFrame(void) {
+  os_unfair_lock_lock(&presentLock);
   os_unfair_lock_lock(&surfaceLock);
   IOSurfaceRef s = lastSurface < 0 ? NULL : surfaces[lastSurface];
   if (s) {
@@ -992,6 +998,7 @@ static IOSurfaceRef holdLastFrame(void) {
     IOSurfaceIncrementUseCount(s);
   }
   os_unfair_lock_unlock(&surfaceLock);
+  os_unfair_lock_unlock(&presentLock);
   return s;
 }
 
@@ -1055,8 +1062,12 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jcla
   // The frame's own size, never the window's: a frame smaller than the surface was read past its end (the Galaxy A56's,
   // 1078x2338 in a 1080x2340 window).
   if (!src || w <= 0 || h <= 0 || (*env)->GetDirectBufferCapacity(env, buffer) < (jlong)w * h * 4) return;
+  os_unfair_lock_lock(&presentLock);
   int at = writeSurface();
-  if (at < 0) return;
+  if (at < 0) {
+    os_unfair_lock_unlock(&presentLock);
+    return;
+  }
   IOSurfaceRef s = surfaces[at];
   IOSurfaceLock(s, 0, NULL);
   // Android bitmaps here are already BGRA: Skia's native 32-bit format on this platform.
@@ -1080,6 +1091,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePresent(JNIEnv *env, jcla
   lastSurface = pendingSurface = at;
   pendingFrames++;
   os_unfair_lock_unlock(&surfaceLock);
+  os_unfair_lock_unlock(&presentLock);
   if (!asked) onMain(^{ showPending(); });
 }
 
@@ -1443,6 +1455,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeResize(JNIEnv *env, jclas
   dispatch_semaphore_wait(last, DISPATCH_TIME_FOREVER);
   IOSurfaceRef old[SURFACES], made[SURFACES] = {0};
   for (int i = 0; i < SURFACES_AT_OPEN; i++) made[i] = makeSurface(w, h);
+  os_unfair_lock_lock(&presentLock);  // no frame is being copied into the old ones
   os_unfair_lock_lock(&surfaceLock);
   memcpy(old, surfaces, sizeof old);
   memcpy(surfaces, made, sizeof made);
@@ -1451,6 +1464,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeResize(JNIEnv *env, jclas
   devW = w;
   devH = h;
   os_unfair_lock_unlock(&surfaceLock);
+  os_unfair_lock_unlock(&presentLock);
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   onMain(^{
     [CATransaction begin];
@@ -2868,7 +2882,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeDisplayInfo(JNIEnv *en
   });
   dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
   char out[128];
-  snprintf(out, sizeof out, "screen maximumFramesPerSecond=%ld, frames committed to Core Animation=%ld", maxFps, committed);
+  snprintf(out, sizeof out, "screen maximumFramesPerSecond=%ld, frames presented to the window=%ld", maxFps, committed);
   return (*env)->NewStringUTF(env, out);
 }
 

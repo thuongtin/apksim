@@ -1,7 +1,7 @@
 #!/bin/bash
 # The window's surfaces (nativePresent in native/simwindow.m), without a window: no frame is drawn into a surface the
 # screen still reads or the layer still shows, frames presented while the main thread is busy are one commit of the
-# newest. Mac only.
+# newest, and two threads that present at once get a surface each. Mac only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -13,9 +13,10 @@ cat >"$tmp/probe.m" <<'PROBE'
 
 enum { W = 64, H = 48 };
 static uint32_t frame[W * H];
+static _Thread_local uint32_t *own;  // a presenting thread's frame, of the big size
 static int size = W * H * 4, failed;
-static void *address(JNIEnv *e, jobject b) { return frame; }
-static jlong capacity(JNIEnv *e, jobject b) { return size; }
+static void *address(JNIEnv *e, jobject b) { return own ? own : frame; }
+static jlong capacity(JNIEnv *e, jobject b) { return own ? (jlong)devW * devH * 4 : size; }
 static struct JNINativeInterface_ table = {.GetDirectBufferAddress = address, .GetDirectBufferCapacity = capacity};
 static JNIEnv env = &table;
 
@@ -84,7 +85,62 @@ int main(void) {
     check(first(on) == 40, "the layer's surface is never drawn into");
     turn();
     check(first(shown()) == 41, "a frame is shown when all are in use");
+
+    // And the fourth one, made for frame 41, too: with a frame waiting, and with none.
+    for (int i = 0; i < SURFACES; i++) if (surfaces[i]) IOSurfaceIncrementUseCount(held[n++] = surfaces[i]);
+    on = shown();
+    present(42);
+    present(43);
+    check(first(on) == 41, "nor when the fourth is in use as well");
+    turn();
+    check(first(shown()) == 43, "the newest is shown then");
     while (n) IOSurfaceDecrementUseCount(held[--n]);
+
+    // The frame that waits is replaced in place when it is the only surface nobody reads.
+    present(44);
+    IOSurfaceRef waiting = surfaces[pendingSurface];
+    for (int i = 0; i < SURFACES; i++) if (surfaces[i] && surfaces[i] != waiting) IOSurfaceIncrementUseCount(held[n++] = surfaces[i]);
+    present(45);
+    turn();
+    check(shown() == waiting && first(waiting) == 45, "a waiting frame gives its surface to a newer one");
+    while (n) IOSurfaceDecrementUseCount(held[--n]);
+
+    // The drawing thread and a lock screen's present at once: each frame on the layer is one frame.
+    frameLayer.contents = nil;
+    devW = 1080;
+    devH = 2340;
+    for (int i = 0; i < SURFACES; i++) {
+      if (surfaces[i]) CFRelease(surfaces[i]);
+      surfaces[i] = i < SURFACES_AT_OPEN ? makeSurface(devW, devH) : NULL;
+    }
+    lastSurface = pendingSurface = showingSurface = layerSurface = -1;
+    dispatch_group_t both = dispatch_group_create();
+    for (uint32_t t = 1; t <= 2; t++) {
+      dispatch_group_async(both, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        JNIEnv e = &table;
+        own = malloc((size_t)devW * devH * 4);
+        for (uint32_t v = 1; v <= 300; v++) {
+          uint32_t value = t << 16 | v;
+          memset_pattern4(own, &value, (size_t)devW * devH * 4);
+          Java_dev_apksim_SimWindow_nativePresent(&e, NULL, NULL, devW, devH);
+        }
+        free(own);
+        own = NULL;
+      });
+    }
+    int mixed = 0, seen = 0;
+    BOOL done;
+    do {
+      done = !dispatch_group_wait(both, DISPATCH_TIME_NOW);
+      turn();
+      IOSurfaceRef s = shown();
+      if (!s) continue;
+      uint32_t *px = IOSurfaceGetBaseAddress(s);
+      size_t stride = IOSurfaceGetBytesPerRow(s) / 4;
+      seen++;
+      for (int y = 0; y < devH; y += 13) if (px[y * stride] != px[0]) { mixed++; break; }
+    } while (!done);
+    check(seen && !mixed, "two threads presenting at once never mix their frames");
   }
   return failed != 0;
 }
