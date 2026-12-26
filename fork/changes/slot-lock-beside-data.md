@@ -44,4 +44,5 @@
   ```
 - On upstream sync: drop this change when upstream passes the proof without it. A new caller that opens a slot's `.lock` by
   itself must use `SlotLock` or `ctl.py` instead.
+  A new reader of a slot that only looks (upstream's `Storage.peekDataDir`, 701b4e72) asks `SlotLock.held`.
 - Depends on: none.

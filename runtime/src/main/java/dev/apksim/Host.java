@@ -25,6 +25,7 @@ import android.window.OnBackInvokedCallback;
 import dev.apksim.gpu.GpuFallbacks;
 import dev.apksim.gpu.TrackedRuntimeShader;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -346,7 +347,7 @@ public class Host {
             } else if (e.type() == SimWindow.RESIZE) {
               FlightRecorder.input(e);
               controls.windowResized((int) e.x(), (int) e.y(), e.value() != 0);
-            } else if (e.type() == SimWindow.BACK && controls.backClosesKeyboard()) {
+            } else if (isBack(e) && controls.backClosesKeyboard()) {
               // Back put the software keyboard away; the app does not see it, but its IME insets change, so a replay
               // presses it too.
               FlightRecorder.input(e);
@@ -560,6 +561,7 @@ public class Host {
         emptySince = 0;
         lastFinished = null;  // only the exit line needs it, once nothing is left
         List<View> roots = rootViews();
+        hideLateWindows(roots);  // before anything draws or takes input this turn
         syncWindowPositions(roots);
         // A frame is drawn at a vsync (the Choreographer's, which this turn ran) or when none is pending (a window dirtied
         // outside a traversal: a TextureView's picture). Not on a turn between: input dispatched at a turn's start
@@ -1798,6 +1800,18 @@ public class Host {
     return AppDataSlot.dir();
   }
 
+  /** The marker of a slot's --avd-wipe (the id of the last wipe it saw), or null without --avd-wipe. */
+  static Path avdWipeMarker(String pkg, Path slot) {
+    if (System.getProperty("apksim.avdWipe") == null) return null;
+    return Path.of(System.getProperty("apksim.cacheRoot"), "avd-wipes", pkg,
+        System.getProperty("apksim.avdName", "avd") + "@" + slot.getFileName());
+  }
+
+  /** True when this start wipes the slot: its marker is absent or holds another id than the one asked for now. */
+  static boolean avdWipeDue(Path wiped) throws IOException {
+    return wiped != null && (!Files.exists(wiped) || !Files.readString(wiped).equals(System.getProperty("apksim.avdWipe")));
+  }
+
   private static void exit(int code, String reason) {
     Exits.log(code, reason);
     WebViews.exit();
@@ -1867,18 +1881,61 @@ public class Host {
     // Only those hidden here are shown again: a dialog the app hid (Dialog.hide) stays hidden.
     for (View r : rootViews()) {
       if (r == decor || TestActivities.activityOf(r) != a) continue;
-      // A secondary window can have its own looper. Queue both hide and restore there, in order,
-      // and ignore delayed work if the view has since detached or acquired a different root.
-      // Before the first traversal View.getHandler() can still be null despite an assigned parent.
-      if (!(r.getParent() instanceof ViewRootImpl root)) continue;
-      android.os.Handler owner = org.robolectric.util.ReflectionHelpers.getField(root, "mHandler");
-      if (owner != null && owner.getLooper() != Looper.myLooper()) {
-        owner.post(() -> {
-          if (r.getParent() == root) setChildWindowVisible(r, visible);
-        });
-      } else {
-        setChildWindowVisible(r, visible);
-      }
+      setSecondaryWindowVisible(r, visible);
+    }
+  }
+
+  /**
+   * A secondary window (a dialog, a popup) shown or hidden on the looper that owns it: it can have its own looper, so
+   * the change is queued there, in order, and ignored if the view has since detached or acquired a different root.
+   * Before the first traversal View.getHandler() can still be null despite an assigned parent.
+   */
+  private static void setSecondaryWindowVisible(View r, boolean visible) {
+    setSecondaryWindowVisible(r, visible, false);
+  }
+
+  /**
+   * As above; with refocus, the topmost visible window then gets the focus (see hideLateWindows). On another looper the
+   * hide is posted asynchronously, so a sync barrier on that queue (a traversal in progress) cannot hold it back, and the
+   * focus is posted to the main looper after it: the focus is taken from a window that is still shown otherwise.
+   */
+  private static void setSecondaryWindowVisible(View r, boolean visible, boolean refocus) {
+    if (!(r.getParent() instanceof ViewRootImpl root)) return;
+    android.os.Handler owner = org.robolectric.util.ReflectionHelpers.getField(root, "mHandler");
+    if (owner != null && owner.getLooper() != Looper.myLooper()) {
+      android.os.Handler hide = refocus ? android.os.Handler.createAsync(owner.getLooper()) : owner;
+      hide.post(() -> {
+        if (r.getParent() == root) setChildWindowVisible(r, visible);
+        if (refocus) new android.os.Handler(Looper.getMainLooper()).post(ShadowSimWindowManagerImpl::focusTop);
+      });
+    } else {
+      setChildWindowVisible(r, visible);
+      if (refocus) ShadowSimWindowManagerImpl.focusTop();
+    }
+  }
+
+  /** The window list of the last loop turn, which hideLateWindows compares with the next. */
+  private static List<View> lastRoots = List.of();
+
+  /**
+   * A dialog or popup an app adds after its activity stopped (an answer that arrives late opens one) is hidden as the
+   * others were: setWindowVisible hides a stopped activity's windows only at the stop, so this one would show, take the
+   * focus and the touches over the activity in front. Looked at only when the window list changed. Not a toast, not a
+   * window of an application context (no activity), and not the activity's own decor, which arrange sets.
+   */
+  private static void hideLateWindows(List<View> roots) {
+    if (roots.equals(lastRoots)) return;
+    List<View> before = lastRoots;
+    lastRoots = new ArrayList<>(roots);
+    for (View r : roots) {
+      if (before.contains(r)) continue;
+      Activity a = TestActivities.activityOf(r);
+      if (a == null || !isStopped(a) || a.getWindow() == null || a.getWindow().peekDecorView() == r) continue;
+      if (r.getLayoutParams() instanceof WindowManager.LayoutParams lp && lp.type == 2005) continue;  // TYPE_TOAST (deprecated name)
+      // A hidden window keeps the focus it took when it was added, and no window is then focused (the activity in front
+      // stays without it): the topmost visible window gets it, as windowsInOrder gives it after an arrangement. That is
+      // after the hide, which a dialog on another looper does itself, later.
+      setSecondaryWindowVisible(r, false, true);
     }
   }
 
@@ -2474,7 +2531,10 @@ public class Host {
         if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
       }
       case SimWindow.KEY -> {
-        if (!controls.systemKey((int) e.value())) {
+        // An unmodified Back goes the way the BACK case sends it, so a predictive-back app's callback gets it.
+        if (isBack(e) && dispatchPredictiveBack()) {
+          // Taken by the app's own callback.
+        } else if (!controls.systemKey((int) e.value())) {
           sendKey((int) e.value(), (int) e.x(), now, e.y() == SimWindow.TYPED ? KeyEvent.FLAG_FROM_SYSTEM : e.flags());
         }
         if (gridHz() < 120) postInputFrames = 4;
@@ -2490,16 +2550,40 @@ public class Host {
     return false;
   }
 
+  /** Back as the window sends it: the BACK event, or an unmodified KEY of KEYCODE_BACK (`key BACK`). */
+  private static boolean isBack(SimWindow.Event e) {
+    return e.type() == SimWindow.BACK || e.type() == SimWindow.KEY && (int) e.value() == KeyEvent.KEYCODE_BACK && e.x() == 0;
+  }
+
   /**
-   * Apps with predictive back never see the key: ViewRootImpl hands it to their top callback. In an app without it the
-   * top one is ViewRootImpl's own, which sends the window the key with the navigation bar's flags, whoever pressed it:
-   * false then, for the key with its own.
+   * Back (the BACK case and an unmodified KEY of KEYCODE_BACK) goes to the window's top callback. Apps with predictive
+   * back never see the key. In an app without it the top one is ViewRootImpl's own, which sends the window the key with
+   * the navigation bar's flags, whoever pressed it: false then, for the key with its own, which goes through
+   * ViewRootImpl's input stages (KeyDelivery), so onKeyPreIme runs (scripts/back-fixture-check.sh).
    */
   private boolean dispatchPredictiveBack() {
     OnBackInvokedCallback top = topBackCallback();
     if (top == null || top.getClass().getName().startsWith("android.view.ViewRootImpl")) return false;
-    top.onBackInvoked();
+    backInvoked(top);
     return true;
+  }
+
+  /**
+   * Back to a callback as the framework gives it: an OnBackAnimationCallback gets onBackStarted (EDGE_NONE, the key's
+   * start) before onBackInvoked, except the IME's. Test runs use it too (TestActivities's key path).
+   */
+  static void backInvoked(OnBackInvokedCallback top) {
+    if (top instanceof android.window.OnBackAnimationCallback c && !imeBackCallback(top)) {
+      android.window.BackEvent start = new android.window.BackEvent(0, 0, 0, android.window.BackEvent.EDGE_NONE);
+      Crashes.app(() -> c.onBackStarted(start));
+    }
+    top.onBackInvoked();
+  }
+
+  /** The IME's back callbacks (android.view.ImeBackAnimationController, android.window.ImeBackCallbackProxy). */
+  private static boolean imeBackCallback(OnBackInvokedCallback c) {
+    String n = c.getClass().getName();
+    return n.equals("android.view.ImeBackAnimationController") || n.startsWith("android.window.ImeBackCallbackProxy");
   }
 
   /**
@@ -2533,6 +2617,9 @@ public class Host {
    *       methods, as androidx does for the platform's events;
    *   <li>anything else gets a plain Back on commit.
    * </ul>
+   * An opted-in app's Back goes to its default callback, which does not call its onBackPressed override, so that
+   * override does not make {@code target=app} there. Without an opt-in, Back calls the override (or the window's
+   * dialog takes it).
    * Start answers where Back would go, for the system's own preview: {@code target=home} (no callback of the app's
    * takes it and the activity is the task's last: the task moves back), {@code activity} (an activity under it
    * appears), or {@code app} (the app handles it), with {@code animated=1} when the app gets the gesture's progress.
@@ -2565,7 +2652,8 @@ public class Host {
           // last activity back (or finishes an activity under which another one waits), unless the app overrides it
           // (a confirm-to-exit) or a window over the activity (a dialog) takes Back.
           appTakes = top != null && top != fallback && androidx == null && !isCompatBackCallback(top);
-          appTakes |= act != null && (overridesBack(act) || !isActivityWindowOnTop(act));
+          // An opted-in app's Back goes to the activity's default callback, which does not call onBackPressed.
+          appTakes |= act != null && (fallback == null && overridesBack(act) || !isActivityWindowOnTop(act));
         }
         if (backGestureCallback != null || backGestureDispatcher != null) postInputFrames = Math.max(postInputFrames, 4);
         String target = appTakes ? "app" : stack.size() <= 1 ? "home" : "activity";

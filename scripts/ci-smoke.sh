@@ -81,13 +81,14 @@ wait_health() {  # wait_health PORT TOKEN_FILE [MAX_TRIES=240]
   return 1
 }
 
-start_session() {  # start_session LABEL PORT [DOCKER_OPTIONS...]: this lane's instance (NAME, PORT, ADB_PORT for the checks below)
+start_session() {  # start_session LABEL PORT [DOCKER_OPTIONS...]: this lane's instance (NAME, PORT, ADB_PORT for the checks below); SESSION_APK names the APK in $OUT (default app.apk), SESSION_JVM one -D
   NAME="$NAME-$1" PORT="$2" ADB_PORT="$(($2 + 1))"
   SESSION_LOG="$OUT/run-$1.log"
   shift 2
   docker run -d --name "$NAME" --platform "$PLATFORM" -p "127.0.0.1:$PORT:$PORT" -p "127.0.0.1:$ADB_PORT:$ADB_PORT" \
     "$@" -v "$OUT:/work" "$IMAGE" --control "$PORT" --adb "$ADB_PORT" --control-bind 0.0.0.0 \
-    --timezone America/New_York --sensor light=75 --jvm -Dapksim.caretBlink=true app.apk >/dev/null
+    --timezone America/New_York --sensor light=75 --jvm -Dapksim.caretBlink=true ${SESSION_JVM:+--jvm "$SESSION_JVM"} \
+    "${SESSION_APK:-app.apk}" >/dev/null
   trap 'docker logs "$NAME" > "$SESSION_LOG" 2>&1 || true; docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
   # Docker's port proxy accepts before the app listens, so wait for an answer rather than a connection.
   wait_ping "$PORT" || { echo "the app never answered on the control channel" >&2; exit 1; }
@@ -218,8 +219,12 @@ app_split_and_overlay() {
 app_manifest_and_late() {
   # What installing gives an app with everything in its manifest (testapks/manifest-fixture).
   APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -v $OUT:/work $IMAGE" OUTDIR="$OUT" "$ROOT/scripts/manifest-fixture-check.sh"
-  # --locale and -Dapksim.locale are in effect in the Application's onCreate (testapks/locale-fixture).
-  APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -v $OUT:/work $IMAGE" OUTDIR="$OUT" "$ROOT/scripts/check-launch-locale.sh"
+  # --locale and -Dapksim.locale are in effect in the Application's onCreate (testapks/locale-fixture). The app's own locale
+  # lives in its data slot, which must outlive each --rm container: the data folder is mounted from OUT for these cases only.
+  mkdir -p "$OUT/locale-data"
+  APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -v $OUT:/work -v $OUT/locale-data:/opt/apksim/work/cache/data $IMAGE" OUTDIR="$OUT" "$ROOT/scripts/check-launch-locale.sh"
+  # Activities' results and the focus of a window under a dialog that a stopped activity posted (testapks/result-fixture).
+  APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -v $OUT:/work $IMAGE" OUTDIR="$OUT" "$ROOT/scripts/check-activity-results.py"
   # A minified app's enum has its primary constructor for kotlin-reflect (testapks/kotlin-reflect-fixture; issue 1162).
   APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -v $OUT:/work $IMAGE" OUTDIR="$OUT" "$ROOT/scripts/kotlin-reflect-check.sh"
   # A main thread slow to name the APK (here held on the APK cache's lock) must not leave the app without its manifest:
@@ -240,7 +245,15 @@ app_native_activity() {
   APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -e APKSIM_STANDBY=0 -v $OUT:/work $IMAGE" OUTDIR="$OUT" \
     python3 "$ROOT/scripts/nativeactivity-check.py"
 }
-run_lanes "first::app_first_checks" "splits::app_split_and_overlay" "manifest::app_manifest_and_late" "replaced::app_replaced_class" "nativeactivity::app_native_activity"
+app_key_back() {
+  # `key BACK` closes a place's page in the test app, which takes Back through predictive back (scripts/key-back-check.sh);
+  # the back fixture checks Back with an open dropdown, an opted-in preview and the soft keyboard (scripts/back-fixture-check.sh).
+  APKSIM="docker run --rm --platform $PLATFORM -p 127.0.0.1:7490:7490 -v $OUT:/work $IMAGE" OUTDIR="$OUT" \
+    "$ROOT/scripts/key-back-check.sh" "$APK" 7490
+  APKSIM="docker run --rm --platform $PLATFORM -e APKSIM_LOGCAT=1 -p 127.0.0.1:7491:7491 -v $OUT:/work $IMAGE" OUTDIR="$OUT" \
+    "$ROOT/scripts/back-fixture-check.sh" 7491
+}
+run_lanes "first::app_first_checks" "splits::app_split_and_overlay" "manifest::app_manifest_and_late" "replaced::app_replaced_class" "nativeactivity::app_native_activity" "back::app_key_back"
 
 # The checks of a running instance, in sessions side by side: each a lane with an instance of its own, driven over its
 # control channel. They mostly wait (for an animation, a timeout, a second of sensor events), so one after another they
@@ -730,7 +743,7 @@ session_gaps
 }
 
 app_session_settle() {
-start_session settle 7430
+SESSION_JVM=-Dapksim.picker=screen start_session settle 7430  # the picker's on-screen form, for the picker checks below
 # A task that posts itself again with no delay until some time has passed ends, with frames and taps meanwhile: the
 # clock stands still while the loop runs messages, so the first such task (a wheel picker's) hung the app (exit 11).
 "$ROOT/scripts/self-post-check.sh" "$PORT" || exit 1
@@ -845,6 +858,41 @@ drive 'tap-text Open doc' 'wait 500' 'pick cancel' 'wait 800' nodes \
 drive 'tap-text Open doc' 'wait 500' recreate 'wait 800' 'pick /work/sample-doc.txt' 'wait 800' nodes \
   | grep -q 'text="doc: #1 sample-doc.txt (19 bytes) = apksim-doc-bytes-42"' \
   || { echo "a picker's answer did not reach the activity that was recreated while it waited" >&2; exit 1; }
+# The on-screen picker (-Dapksim.picker=screen, this session's): it stays up over the activity recreated while it waits
+# (ActivityResults.tick moves it), and a cancel closes it and answers the request.
+drive 'tap-text Open doc' 'wait 800' >/dev/null
+drive nodes | grep -qE 'text="(Photos|Fotos)"' \
+  || { echo "the on-screen picker did not open for ACTION_OPEN_DOCUMENT" >&2; exit 1; }
+drive recreate 'wait 1200' >/dev/null
+drive nodes | grep -qE 'text="(Photos|Fotos)"' \
+  || { echo "the on-screen picker did not follow the activity recreated while it waited" >&2; exit 1; }
+drive 'pick cancel' 'wait 1000' >/dev/null
+if drive nodes | grep -qE 'text="(Photos|Fotos)"'; then echo "pick cancel did not close the on-screen picker" >&2; exit 1; fi
+drive nodes | grep -qE 'text="doc: #[0-9]+ cancelled"' \
+  || { echo "a cancelled on-screen picker did not answer its request" >&2; exit 1; }
+# The on-screen picker over an activity that goes away: a process death, then a restart. The picker's window goes with the
+# activity, and dismissing a window that is gone threw (PickerScreen.take, found in issue 1 of the review). The app lives
+# on, the picker is gone, and the next picker opens.
+on_picker_open() { drive 'tap 515 1690' 'wait 800' 'tap-text Open doc' 'wait 800' nodes | grep -qE 'text="(Photos|Fotos)"'; }
+on_picker_open || { echo "the on-screen picker did not open before process-death" >&2; exit 1; }
+drive 'process-death' 'wait 1500' >/dev/null
+drive ping | grep -q 'pong' || { echo "process-death with the on-screen picker open ended the app" >&2; exit 1; }
+if drive nodes | grep -qE 'text="(Photos|Fotos)"'; then echo "the on-screen picker stayed up after process-death" >&2; exit 1; fi
+on_picker_open || { echo "no on-screen picker after process-death" >&2; exit 1; }
+drive 'restart' 'wait 1500' >/dev/null
+drive ping | grep -q 'pong' || { echo "restart with the on-screen picker open ended the app" >&2; exit 1; }
+if drive nodes | grep -qE 'text="(Photos|Fotos)"'; then echo "the on-screen picker stayed up after restart" >&2; exit 1; fi
+on_picker_open || { echo "no on-screen picker after restart" >&2; exit 1; }
+# Home with the on-screen picker open, a cancel while away, then resume: the cancelled dialog's window must not come back on
+# top (DocumentChooser.close removes the window of a dialog that no longer reports itself shown, found in the review).
+on_picker_open || { echo "the on-screen picker did not open before home" >&2; exit 1; }
+drive 'home' 'wait 800' 'pick cancel' 'wait 800' resume 'wait 1500' >/dev/null
+if drive nodes | grep -qE 'text="(Photos|Fotos)"'; then echo "a picker cancelled while the app was away came back on top at resume" >&2; exit 1; fi
+drive nodes | grep -qE 'text="doc: #[0-9]+ cancelled"' \
+  || { echo "a picker cancelled while the app was away did not answer its request" >&2; exit 1; }
+drive 'pick cancel' 'wait 800' >/dev/null
+# Back on the on-screen picker closes it and answers its request, and its thumbnails are released (PickerScreen.release).
+python3 "$ROOT/scripts/check-picker-back.py" "$PORT" || { echo "Back on the on-screen picker failed its check" >&2; exit 1; }
 rm -f "$PICK_DOC"
 # So does the answer of one of the app's own activities, recreated with the one that asked it.
 drive 'tap-text Choose trip' 'wait 1000' recreate 'wait 1000' 'tap-text Alps ski trip' 'wait 1000' nodes \
@@ -908,6 +956,22 @@ drive back 'wait 1000' >/dev/null
 session_gaps
 }
 
+# The fixtures that are not the test app: each its own session (the keyboard and the locale checks need their own APK).
+app_session_fixtures() {
+  # The soft keyboard (testapks/keyboard-fixture): an explicit `keyboard show` raises it, and the app's own hide takes it
+  # down for good (SoftKeyboard.tick; the show is held only until the keyboard is up).
+  cp "$ROOT/testapks/keyboard-fixture/keyboard-fixture.apk" "$OUT/keyboard-fixture.apk"
+  SESSION_APK=keyboard-fixture.apk start_session keyboard 7460
+  python3 "$ROOT/scripts/check-soft-keyboard.py" "$PORT" || { echo "the soft keyboard check failed" >&2; exit 1; }
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  # The app's own locale across a live `locale` change (DeviceControls.setAppLocale): the fixture keeps its activity up,
+  # with pt-BR set for itself (-Dlocalefixture.live=pt-BR+clear), and falls back to the device's locale once it clears it.
+  cp "$ROOT/testapks/locale-fixture/locale-fixture.apk" "$OUT/locale-fixture.apk"
+  SESSION_APK=locale-fixture.apk SESSION_JVM=-Dlocalefixture.live=pt-BR+clear start_session live-locale 7462
+  python3 "$ROOT/scripts/check-live-locale.py" "$PORT" || { echo "the live locale check failed" >&2; exit 1; }
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+}
+
 app_session_adb() {
 start_session adb 7432
 if [[ -n "$UISERVER" ]]; then
@@ -916,6 +980,29 @@ if [[ -n "$UISERVER" ]]; then
   python3 "$ROOT/scripts/adb-check.py" --log "$OUT/adb-check.log"
   adb disconnect "localhost:$ADB_PORT" >/dev/null 2>&1 || true
 fi
+# cmd connectivity airplane-mode (AdbShell, the path Maestro's airplane steps take): enable takes the network offline and
+# disable brings it back. Through adb when the leg has it, else through the control channel (`network offline|airplane-off`).
+airplane_check() {  # airplane_check PATH: PATH is "adb" or "control"
+  local state
+  if [[ "$1" == adb ]]; then
+    [[ "$(adb -s "localhost:$ADB_PORT" shell cmd connectivity airplane-mode)" == disabled ]] \
+      || { echo "cmd connectivity airplane-mode did not report disabled at start" >&2; exit 1; }
+    adb -s "localhost:$ADB_PORT" shell cmd connectivity airplane-mode enable >/dev/null
+    state="$(drive network)"
+    adb -s "localhost:$ADB_PORT" shell cmd connectivity airplane-mode disable >/dev/null
+  else
+    drive 'network offline' >/dev/null
+    state="$(drive network)"
+    drive 'network airplane-off' >/dev/null
+  fi
+  grep -q ', offline; ' <<< "$state" || { echo "$1: airplane mode enable did not take the network offline: $state" >&2; exit 1; }
+  state="$(drive network)"
+  grep -q ', offline; ' <<< "$state" && { echo "$1: airplane mode disable left the network offline: $state" >&2; exit 1; }
+  echo "airplane mode through $1: enable offline, disable back"
+}
+if command -v adb >/dev/null && adb connect "localhost:$ADB_PORT" 2>/dev/null | grep -q connected; then airplane_check adb
+else airplane_check control; fi
+adb disconnect "localhost:$ADB_PORT" >/dev/null 2>&1 || true
 python3 "$ROOT/scripts/perfetto-check.py" --port "$PORT" --adb-port "$ADB_PORT" --traces /work "$OUT"
 session_gaps
 # `adb install -r` of another build restarts the instance with it (issue 1143). After the gaps: the new process has
@@ -1159,7 +1246,7 @@ done
 
 run_lanes "inspect::app_session_inspect" "windows::app_session_windows" "activities::app_session_activities" \
   "system::app_session_system" "devices::app_session_devices" "settle::app_session_settle" "adb::app_session_adb" \
-  "aux::app_aux_containers" "camera::app_camera_and_webrtc" "crashes::app_crashes_and_exits"
+  "aux::app_aux_containers" "camera::app_camera_and_webrtc" "crashes::app_crashes_and_exits" "fixtures::app_session_fixtures"
 fi  # app
 
 if part minified; then

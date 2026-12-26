@@ -4,8 +4,9 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## Layout notes
-- `scripts/check-activity-results.py` (by hand, built runtime and Android SDK 36) builds a small APK and checks
-  nested result delivery, window focus and finish-time snapshots in a headless instance. See test-app.md, “Test APKs”.
+- `scripts/check-activity-results.py` (the app part of ci-smoke, on the committed `testapks/result-fixture/result-fixture.apk`;
+  `build.sh` there rebuilds it with Android SDK 36) checks nested result delivery, window focus (a late dialog's window
+  hidden under a stopped activity) and finish-time snapshots in a headless instance. See test-app.md, “Test APKs”.
 - `scripts/aaudio-output-check.sh` (Mac, default output device) checks PCM16 and float callback output, mono and stereo
   channel masks, mute, pause, flush and restart. Before starting audio it counts interrupt wakeups during a state
   wait and checks that a callback returning STOP wakes both waiting threads. `scripts/aaudio-launch-check.sh` (Mac, built runtime, Android SDK 35,
@@ -313,6 +314,19 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   sessions on a running `apksim serve --keep-max N`),
   `crawl.py` (explores an APK's screens breadth-first over the control channel: graph, replayable paths, a capture per
   screen per matrix combination, crashes, `--base` comparison of two builds, `--seed`/`--only` walks, `--record-deps` per-screen classes, sources and resources; each replay from the data the app had at its launch: an instance whose app wrote since is launched again on an emptied slot, `relaunches` in crawl.json, `--keep-app-state` for the old way; `--keep-data` with `-j N`, each instance on a clone of the prepared slot; `--autofill` signs each launch in with the app's saved sign-in and a start screen with a password field otherwise warns that the walk stays signed out (`signin` in crawl.json, which also records `timezone`: UTC); SIGTERM/SIGINT write what is known, `stopped`, exit 143; every crawl.json names `unexplored`, `partly_explored` and `cut_by`, and `--seed RUN --only-file IDS` goes on from there; docs/crawl.md; `crawl-select.py` picks the screens a PR's changed files can affect from a seed's per-screen deps (`crawl-select-check.py`; `crawl-diff-seed-check.py`: gone screens, `edge_changes` and unstable screens on a synthetic graph) and `--diff-seed SEED` walks only those, reusing the seed's other screens and writing a semantic `ui_diff` (docs/crawl.md; `--json` says why per screen (`screens`), `ignored`, `unplaced` (changed sources no screen ran), `full` (file and rule) and `diff_controls`; a constants-only file selects the screens of the files that mention its constants, a screen never explored is selected by any non-ignored change, so a baseline with one never answers `none`; a changed handler is only a `diff_controls: all` suggestion, and runtime `.txt`/`.md` content selects nothing); `crawl-check.py` checks it; a screen whose content changed when read again `--stable-ms` later, or that was reached while the app's requests failed (`network failures`), is `unstable` in crawl.json, and `--diff-seed`/`--base` list such pairs apart as `unstable`, not changed/new/gone (docs/crawl.md "Unstable screens", `apksim://unstable?mode=tick|fail`, `--no-stability-check`, `--fail-on-unstable`); a screen whose path no longer replays (live data) is `flaky` and its controls are still tried where the path leads now, docs/crawl.md "Screens whose replay is not exact", `crawl-replay-check.py` on a stand-in app; `--freeze-network` (one shared `OUT/network.har` via `--network-unmatched fetch:FILE`, clock pinned to start, `crawl-freeze-check.py`) and `--deterministic` (stop walking past routes that do not replay); screen ids ignore label length changes (`crawl-ids-check.py`); plain walks (no `--base`/`--sweep`) run on the GPU with `--max-fps 30 --audio off --anim-scale 0`, `-Dapksim.lazyRaster=true`, `-Dapksim.fastTransitions=true`, combined `ui-tree`, in-process `wait-tree`, `fast-drag`, `Settle.check` tree-quiet fast-exit, shared standby pool (`APKSIM_STANDBY_POOL=2`, 400 ms stagger), capped crawl JVM memory (`APKSIM_CRAWL_MEM=1`, `-Xms128m -Xmx512m`), async worker retirement on per-generation slots, WAL-incremental SQLite hashing, navigation-constant learning, screen-variant / sibling-template deduplication (`--no-dedup-variants`, `variant_aliases`, multi-window overlay guard, `--diff-seed` carried-destination protection), action-level work stealing, in-place / warm-`restart` reuse, and inline capture of the default combination: a ~169-screen app with `-j 6` and light captures, 8,762 s → 966 s, issue 623),
+  `crawl.py`'s `sqlite_tables` caches a path's result by device, inode, size, mtime and ctime of the main file,
+  WAL and rollback journal. It streams SHA-256 for reuse across workers when it first sees a main file generation.
+  Copies can differ on the last page alone, as can a checkpoint with no change to page one. A changed generation
+  during a read discards the result and page map and retries through SQLite without caching. File metadata checks
+  cannot freeze a live writer. A failed stat or ambiguous journal bypasses both caches. An empty TRUNCATE journal
+  or a PERSIST journal of at least 512 bytes with all 28 header bytes zero permits path hits only, with no WAL
+  alongside it. The first 12 bytes alone can still be zero during a write.
+  `_sqlite_build_base` maps table and index B-tree pages to their owning tables via `sqlite_master`, including
+  known bookkeeping trees such as `sqlite_sequence` whose rows are excluded. A WAL read error, page one or any
+  unmapped page (including overflow) forces a full scan and cannot seed a shared base. `crawl-data-check.py`
+  checks the scan counts for leftover journals and indexed and autoincrement inserts, diverging slots, a true
+  copy, replacement before and during a read, stat and WAL failures and a BLOB edit before and after checkpoint.
+  Checking a new clone costs a full main file read. The existing shared cache still clears in bulk over 64 entries.
   In a plain walk, `Instance.observe` confirms new destinations with `screen_sig` and the structural id even after
   a tree-quiet early exit. A visible progress bar keeps the bounded four-read loop going. For a known intermediate
   step `reach` uses `wait_waypoint(exact=True)` so a quiet loading screen does not immediately trigger the next tap.
@@ -481,11 +495,18 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `.apkm` and a folder, each launched `--locale de-DE` to its first frame, the base alone refused, the set without this
   machine's ABI split saying so, and with adb on the PATH `adb install-multiple` of the running set and of another build; a launch that fails prints the fixture's lines
   and the crash with its first stack lines; translator-and-caches.md "Split APKs"),
-  `manifest-fixture-check.sh` (ci-smoke's app leg, and the Mac: 52 install, process, component and `<property>` facts of
+  `manifest-fixture-check.sh` (ci-smoke's app leg, and the Mac: 57 install, process, component, `<property>` and back-callback facts of
   `testapks/manifest-fixture` against its `expected.txt`, for two processes' names, four in a test run, and a
   provider's constructor that fails the second time failing the run),
   `check-launch-locale.sh` (the Mac and the image: `testapks/locale-fixture`, which logs its locale and a string in its
-  Application's onCreate, launched with `--locale pt-BR`, `--locale pt` and `-Dapksim.locale`; the locale is in effect there),
+  Application's onCreate, launched with `--locale pt-BR`, `--locale pt` and `-Dapksim.locale`; the locale is in effect there; then the app's own
+  locale, set by a launch (`-Dlocalefixture.setLocale`) and kept by the slot for the next, which wins over `--locale`),
+  `check-live-locale.py` (ci-smoke's `fixtures` lane: the same fixture with `-Dlocalefixture.live=pt-BR+clear`, kept up, a live
+  `locale fr-FR` keeps the app's own pt-BR and the app falls back to fr-FR when it clears it),
+  `check-soft-keyboard.py` (ci-smoke's `fixtures` lane: `testapks/keyboard-fixture`, `keyboard show` raises the keyboard, the
+  app's own hide takes it down for good),
+  `check-picker-back.py` (ci-smoke's settle session: Back on the on-screen picker closes it, answers cancelled and releases
+  its thumbnails, a `picker` event),
   `replaced-class-check.sh` (the same places: `testapks/replaced-class-fixture`, the framework's subclasses of classes whose
   shadow apksim replaces, GLSurfaceView with and without `--gles on`, an app's own EGL code at
   `--max-fps 10`, what a SurfaceView's callbacks hear and when, idle handlers that throw, what views show of EGL's frames where there is a real GLES, a movie
@@ -496,6 +517,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `@kotlin.Metadata` in a minified app, as built, in copies without what tells that the app reads it, and in two of those
   with a class of kotlin-metadata-jvm's name;
   translator-and-caches.md "Kotlin's metadata"),
+  `key-back-check.sh` (ci-smoke's app leg, `app_key_back`, on the Linux image and on the Mac: `key BACK` closes the test app's place page through its predictive-back callback; host.md),
+  `back-fixture-check.sh` (the same leg: `testapks/back-fixture`, an app not opted in with an AutoCompleteTextView's dropdown open: `back` and `key BACK` close the dropdown in onKeyPreIme and keep the activity, the second leaves it; an opted-in activity's back preview answers `target=activity`; the soft keyboard goes away on either key; host.md),
   `nativeactivity-check.py` (ci-smoke's app leg, and the Mac: `testapks/nativeactivity-fixture`'s no-DEX NativeActivity
   loads through the ELF loader, `ANativeActivity_onCreate` runs, callbacks arrive in order (including focus,
   content-rect, configuration, low-memory and saved state across a recreate), and `--skip-library` reports
@@ -530,7 +553,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `libvp9enc.so` with `vp9enc_check.c`; `libaudioenc.so` with `native/linux/opusenc_check.c`: a tone per channel decoded
   back with libopus within 0.5% of its pitch, 1 dB of its level and 30 dB SINAD, each packet's TOC, the rate on noise,
   `OPUSENC_MIN_SNR=99` failing, only JNI exports and no libopus linked; serve-and-beam.md "Opus"), `network-check.sh` and
-  `network-fixture.py` (record, replay and conditions against the test app, see "Network"), `package-release.sh`,
+  `network-fixture.py` (record, replay and conditions against the test app, see "Network"; with airplane mode: `network airplane-off` leaves the conditions when airplane mode is not on, and gives back the ones `offline` replaced), `package-release.sh`,
   `sign-macos-check.py` (offline tests for ticket retries, header detection, submission failures, entitlements and what signing may take away),
   `sign-macos.py` and `notarize-release.sh` (Developer ID signing, notarization and verification, releases-and-linux.md),
   `release-local.sh` (a release's signing, draft and Homebrew cask on the owner's Mac; the same file, "Signing on the owner's Mac";
@@ -569,6 +592,34 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   in-process; a prototype), `corpus.md` (the offline app corpus: what it checks, how to add an app, the findings and
   which are real), `stub-census.tsv` and `stub-census-registered.txt` (generated: every framework native and what
   covers it; `scripts/stub-census.sh`).
+- `apksim.ps1`, `scripts/windows-check.ps1`, `.github/workflows/windows-wrapper.yml`: Windows (docs/windows.md). `apksim.ps1`
+  runs the Linux image in Docker Desktop and translates paths. It has no `param` block: PowerShell would match `-e`,
+  `-v` and `-d` to its common parameters and drop `--`, so `-Port` and `-Apps` are read from `$args` and the rest goes
+  to apksim as it came. Both operands of `-e` are passed as typed (a key named like a folder in the current folder is
+  still a key), and so is the one operand of the options in `$LiteralOptions` (`--bundles-redact`, `--isolate-classes`,
+  `--device` and the other word, number and pattern options of the launcher and `instrument.py`), also after a `--`:
+  an operand that names a folder here (`tablet`) would be a mount, and one with a backslash (`id=\d+`) was rewritten as
+  a path (`/work/id=/d+`), which left the text it should redact in the failure bundles (checked with this repository's
+  `instrument.py` in the image: the old arguments left `tablet` and `id=123` visible, the new ones redact both). An
+  option that is not listed has its operand read as a path when it names a file or folder here or has a backslash; list
+  the launcher's value options with `grep -E "^\s+--[a-z-]+\).*shift 2" apksim` and `instrument.py`'s with `grep
+  add_argument`. One port: `-Port N`, `serve --port N` and `control --control N` are the same setting, two different
+  ports (also `-Port` twice) are refused, and `--bind`, `--token` (serve) and `--control-bind` (control) are set by the
+  script and refused; `-Apps` is given once (more catalogs are `--apps`). `/work` is the current folder: read-only for
+  `serve`, and in a writable run the script, when it is inside that folder, is mounted read-only over itself
+  (`-v SCRIPT:/work/REL:ro`), so an app cannot change the host script.
+  `windows-check.ps1` runs it as a child process (a command line is parsed differently from a call with an array),
+  from `-File` and from `-Command` (a prompt's `& .\apksim.ps1 ...`, where an unquoted `a.B,c.D` is a list and a bare
+  `--` is dropped, so those cases quote them), against a stand-in for docker (`APKSIM_DOCKER`) that records its
+  arguments, and compares them: `-e`, `-v` and `--` arrive unchanged and `instrument` has `--entrypoint instrument.py`,
+  the literal operands arrive unchanged beside a folder named `tablet`, `--shot`/`--xml` values that do not exist yet
+  are translated and their folder created (`--shot=PATH` becomes two arguments: the launcher's parser has no `=` form),
+  an output outside the current folder is refused, a folder outside it is mounted `:ro`, and only the current folder
+  is read-write. Run against the script before the redaction change, 10 of its 39 cases failed. `windows-wrapper` runs
+  it on `windows-latest` under Windows PowerShell 5.1 and PowerShell 7 when one of the three files changes (a step for
+  each shell: `shell:` takes no `matrix` value, which actionlint rejects; not required; it needs no Docker, image or
+  secret). A real engine was run for the headless `--shot`, `serve` and `control` only; `instrument` and `pull` were
+  not.
 - `website/`, `scripts/docs-site.py`, `.github/workflows/docs.yml`: the documentation site
   (https://apksim.dev, Zensical with the Material theme, on Firebase Hosting in the Google Cloud project
   `apksim`: `website/firebase.json`). `README.md` is a concise summary pointing to the site; the site's pages come
