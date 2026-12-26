@@ -85,6 +85,7 @@
 - On upstream sync: a new way upstream opens a web address (`grep -rn 'usr/bin/open\|ASWebAuthenticationSession'
   runtime/src native`) has to go through `DeviceControls.openOnHost`. In the launcher keep both sides: the options that
   allow a warm launch are one list, and the `(deny ... browser ...)` rules stand after the rule that allows the state
-  folder, and those for the temp folder after every rule that allows Unix sockets. Drop this change when upstream gives each instance a browser profile and a proxy of its own and the proof passes.
+  folder and after the one that allows a Maestro run's translated classes (`MAESTRO_REAL`, upstream abd97256), and those
+  for the temp folder after every rule that allows Unix sockets. Drop this change when upstream gives each instance a browser profile and a proxy of its own and the proof passes.
 - Depends on: `no-network-loopback-only.md`: the helper runs outside the app's sandbox, so its rule must stay off there;
   `instance-command.md`: its `instance.py` deletes the browser's folder with the slot
