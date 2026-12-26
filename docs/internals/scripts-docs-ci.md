@@ -240,7 +240,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `instance-durability-check.py` (kills a create and an edit, retries, and fails a batch at its second rename; no emulator),
   `check-slot-writes.py` (CI quick check: limits the child writer's file size, then kills another mid-write;
-  `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry and child-process ownership),
+  `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry, child-process ownership and,
+  by JFR's file-sync events, that the boot clock is written without one),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
   `phone_profile.py` (the fictional phone profile generator/validator shared with the runtime),
   `phone-identity-parity-check.py` (CI quick check: compiles PhoneProfile.java and compares 200+ seeds, edge cases,
@@ -1224,3 +1225,9 @@ fixture's tiles with it, the last check of part `wear`; `wear-tile-pixels.py` re
 APK with the fixture and puts it in the same cache entry and `wearapp` artifact, as the image does not ship it, and
 `ci-smoke.sh` names it with `WEAR_TILE_HOST`. It has a `gradle.properties` of its own too: in CI, R8 ran out of Metaspace
 with Gradle's default, and the build hung until the job's time was up.
+
+## Slot regression probe
+
+`scripts/slot-fidelity-check.py DIR` (Mac, after `testapks/slot-probe/build.sh DIR` in an empty directory)
+runs signed probes headless with muted audio, including a standby handoff, a restored slot and a display change
+with native code already loaded. It neither connects to an Android device nor requires a running adb server.

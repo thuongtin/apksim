@@ -2152,6 +2152,14 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
   if (f) (*env)->ReleaseStringUTFChars(env, folder, f);
 }
 
+// Unlike the JVM's nanoTime origin, this is the same in cold launches and standby processes.
+JNIEXPORT jlong JNICALL Java_dev_apksim_DevicePaths_nativeBootMillis(JNIEnv *env, jclass c) {
+  (void)env, (void)c;
+  struct timespec now;
+  if (clock_gettime(CLOCK_MONOTONIC, &now)) return 0;
+  return now.tv_sec * 1000LL + now.tv_nsec / 1000000;
+}
+
 JNIEXPORT jint JNICALL Java_dev_apksim_DevicePaths_nativeThreadId(JNIEnv *env, jclass c) {
   (void)env, (void)c;
   return (jint)apksim_thread_id();

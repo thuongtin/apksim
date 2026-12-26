@@ -82,6 +82,9 @@ class PhoneIdentityTest {
     return sum % 10 == 0
   }
 
+  // Only for the Robolectric profile-content tests. Ordinary app behavior is checked without
+  // this synthetic test grant below and by the signed APKs in slot-fidelity-check.py.
+  private val privileged = "android.permission.READ_PRIVILEGED_PHONE_STATE"
   private val tm get() = context.getSystemService(TelephonyManager::class.java)
 
   @Test
@@ -91,6 +94,7 @@ class PhoneIdentityTest {
     assumeTrue("the default SIM profile", !noSim)
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(privileged)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
       ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
@@ -99,13 +103,13 @@ class PhoneIdentityTest {
       assertEquals(imei, tm.getImei(0))
       assertEquals(imei, tm.primaryImei)
       assertTrue("IMEI SV 2 digits: ${tm.deviceSoftwareVersion}", tm.deviceSoftwareVersion!!.matches(Regex("[0-9]{2}")))
+      assertNull(tm.meid)
+      assertNull(tm.getMeid(0))
       if (tm.phoneType == TelephonyManager.PHONE_TYPE_CDMA) {
-        assertTrue("MEID 14 hex digits: ${tm.meid}", tm.meid!!.matches(Regex("[0-9A-Fa-f]{14}")))
-        assertEquals(tm.meid, tm.deviceId)
+        assertTrue("CDMA device id", tm.deviceId!!.matches(Regex("[0-9A-Fa-f]{14}")))
       } else {
         assertEquals(TelephonyManager.PHONE_TYPE_GSM, tm.phoneType)
         assertEquals(imei, tm.deviceId)
-        assertNull("GSM meid is null", tm.meid)
       }
 
       val operator = tm.simOperator
@@ -233,6 +237,7 @@ class PhoneIdentityTest {
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(privileged)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
   }
@@ -299,16 +304,17 @@ class PhoneIdentityTest {
       assertFalse(tm.isNetworkRoaming)
       assertTrue(tm.hasIccCard())
 
-      // READ_PHONE_STATE opens identity, service and the subscription, whose number still waits for
+      // READ_PHONE_STATE opens service and the subscription, whose number still waits for
       // READ_PHONE_NUMBERS (READ_SMS or target < 30 READ_PHONE_STATE), as getLine1Number does. Cell callbacks and
       // requestCellInfoUpdate still wait for ACCESS_FINE_LOCATION (Android's cell callback contract).
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
-      assertNotNull(tm.imei)
-      assertNotNull(tm.deviceId)
+      for (read in listOf<() -> Unit>(
+        { tm.imei }, { tm.getImei(0) }, { tm.primaryImei }, { tm.deviceId }, { tm.getDeviceId(0) },
+        { tm.subscriberId }, { tm.simSerialNumber }, { Build.getSerial() },
+      )) assertThrows(SecurityException::class.java, read)
+      assertNull(tm.meid)
+      assertNull(tm.getMeid(0))
       assertNotNull(tm.deviceSoftwareVersion)
-      assertNotNull(tm.subscriberId)
-      val iccid = tm.simSerialNumber
-      assertNotNull(iccid)
       assertNotNull(tm.serviceState)
       assertThrows(SecurityException::class.java) { tm.allCellInfo }
       assertTrue(tm.dataNetworkType != TelephonyManager.NETWORK_TYPE_UNKNOWN)
@@ -317,11 +323,11 @@ class PhoneIdentityTest {
       assertEquals(1, sm.activeSubscriptionInfoCount)
       val subs = requireNotNull(sm.activeSubscriptionInfoList)
       assertEquals(1, subs.size)
-      assertEquals(iccid, subs[0].iccId)
+      assertEquals("", subs[0].iccId)
       assertEquals(tm.simOperatorName, subs[0].carrierName.toString())
       assertTrue("number is redacted without READ_PHONE_NUMBERS", subs[0].number.isNullOrEmpty())
       val one = requireNotNull(sm.getActiveSubscriptionInfoForSimSlotIndex(0))
-      assertEquals(iccid, one.iccId)
+      assertEquals("", one.iccId)
       assertTrue("number is redacted without READ_PHONE_NUMBERS", one.number.isNullOrEmpty())
       assertThrows(SecurityException::class.java) { tm.line1Number }
       assertThrows(SecurityException::class.java) { sm.getPhoneNumber(1) }
@@ -368,6 +374,7 @@ class PhoneIdentityTest {
     assumeTrue("the default SIM profile", args.getString("noSim") != "true")
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(privileged)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
       ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
@@ -501,6 +508,7 @@ class PhoneIdentityTest {
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(privileged)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
   }
@@ -623,6 +631,7 @@ class PhoneIdentityTest {
     assumeTrue("run with -e expectedImei and --phone imei=...", expectedImei != null)
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(privileged)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
       ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
@@ -639,6 +648,7 @@ class PhoneIdentityTest {
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(privileged)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
   }
@@ -649,6 +659,7 @@ class PhoneIdentityTest {
     assumeTrue("run with -e noSim true and --no-sim", args.getString("noSim") == "true")
     try {
       ensureGranted(Manifest.permission.READ_PHONE_STATE)
+      ensureGranted(privileged)
       ensureGranted(Manifest.permission.READ_PHONE_NUMBERS)
       ensureGranted(Manifest.permission.ACCESS_FINE_LOCATION)
       val tm = tm
@@ -705,6 +716,7 @@ class PhoneIdentityTest {
     } finally {
       ensureRevoked(Manifest.permission.ACCESS_FINE_LOCATION)
       ensureRevoked(Manifest.permission.READ_PHONE_NUMBERS)
+      ensureRevoked(privileged)
       ensureRevoked(Manifest.permission.READ_PHONE_STATE)
     }
   }

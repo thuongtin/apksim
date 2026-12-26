@@ -5,6 +5,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordingFile;
 
 /** A separate writer for check-slot-writes.py: the same lock and settings writer as a launch. */
 final class SlotWriteCheck {
@@ -46,6 +48,29 @@ final class SlotWriteCheck {
     try (SlotLock held = SlotLock.take(slot)) {
       if (held == null) System.exit(12);
       if (args[1].equals("lock")) return;
+      if (args[1].equals("sync")) {
+        // The boot clock is written from the frame loop: no sync there. Settings are synced, which shows the events work.
+        Path dir = device(slot);
+        var clock = SlotDevice.class.getDeclaredMethod("writeClock", Path.class, long.class, long.class);
+        clock.setAccessible(true);
+        var write = SlotDevice.class.getDeclaredMethod("write", Path.class, Map.class, String.class);
+        write.setAccessible(true);
+        Path record = slot.resolve("forces.jfr");
+        try (var recording = new Recording()) {
+          recording.enable("jdk.FileForce").withoutThreshold();
+          recording.start();
+          write.invoke(null, dir.resolve("settings.properties"), Map.of("key", "value"), "test");
+          clock.invoke(null, dir.resolve("boot.properties"), 2L, 1L);
+          recording.stop();
+          recording.dump(record);
+        }
+        List<String> forced = RecordingFile.readAllEvents(record).stream()
+            .filter(e -> e.getEventType().getName().equals("jdk.FileForce")).map(e -> e.getString("path")).toList();
+        if (forced.stream().noneMatch(p -> p.contains("settings.properties"))) throw new AssertionError(forced);
+        if (forced.stream().anyMatch(p -> p.contains("boot.properties"))) throw new AssertionError(forced);
+        if (!Files.readString(dir.resolve("boot.properties")).contains("elapsed=2")) throw new AssertionError();
+        return;
+      }
       if (args[1].equals("permissions")) {
         // A directory cannot be replaced by a file. Remove it after the failed write, as when space returns.
         Path target = device(slot).resolve(PermissionStore.FILE);
@@ -59,7 +84,10 @@ final class SlotWriteCheck {
         String result = PermissionStore.result();
         if (!Answers.isFailed(result) || !result.contains("not saved")) throw new AssertionError(result);
         Files.delete(target);
-        SlotDevice.flush();
+        // The retry is in the settings flush; flush() also saves the boot clock, which needs a running framework.
+        var flush = SlotDevice.class.getDeclaredMethod("flushSettings");
+        flush.setAccessible(true);
+        flush.invoke(null);
         if (!PermissionStore.result().equals("ok")) throw new AssertionError("still pending");
         if (!Files.readString(target).contains("example=granted")) throw new AssertionError();
         return;

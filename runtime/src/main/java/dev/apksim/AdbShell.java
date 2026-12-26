@@ -672,7 +672,8 @@ final class AdbShell {
         print("USER            PID   PPID     VSZ    RSS WCHAN            ADDR S NAME\n");
         if (stopped()) return 0;
         long rss = Runtime.getRuntime().totalMemory() >> 10;
-        print(String.format("u0_a100      %6d      1       0 %6d 0                   0 S %s%n", ProcessHandle.current().pid(), rss, pkg()));
+        String user = "u0_a" + (android.os.Process.myUid() - android.os.Process.FIRST_APPLICATION_UID);
+        print(String.format("%-13s%6d      1       0 %6d 0                   0 S %s%n", user, ProcessHandle.current().pid(), rss, pkg()));
         return 0;
       }
       case "ls" -> {

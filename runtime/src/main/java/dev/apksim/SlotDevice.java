@@ -8,7 +8,10 @@ import java.io.Reader;
 import java.io.OutputStreamWriter;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -60,6 +63,7 @@ final class SlotDevice {
   /** Left by a {@code --fresh} launch that may not delete the accounts: the next launch that may, does so first. */
   static final String GOOGLE_ACCOUNTS_CLEARED = GOOGLE_PREFIX + "cleared";
   private static final String INSTALL_TIME = "install-time";
+
   private static final String APP_LOCALES = "app-locales.properties";
   /** Keys that the device controls own. */
   private static final Set<String> NOT_KEPT =
@@ -93,6 +97,7 @@ final class SlotDevice {
     processInstallTimes = null;
     Path d = dirFor(slot);
     if (fresh && Files.isDirectory(d)) Storage.clearDataDir(d);
+    startClock(d);
     Path sd = d.resolve("sdcard");
     Files.createDirectories(sd);
     // What the app is told: /storage/emulated/0, as on a device, while native/devicepaths.c sends file calls on it to sd
@@ -106,11 +111,7 @@ final class SlotDevice {
 
     // The launch's seeds set the device up once: an app that restarted its process (Restarts) finds /sdcard and the
     // settings as it left them.
-    boolean restarted = Restarts.restarted() || AppProcesses.other();  // (another process of the app: they are there)
-    if (!restarted) seedFiles(sd);
-    // --data-file is written at every launch, a restarted app's too (issue 752): it says how this app starts.
-    // (a task restore, an update adb installed and `am force-stop` keep the app’s latest writes)
-    if (!AppProcesses.other() && Restarts.restoreId() == null && !Updates.justInstalled() && !Restarts.stopped()) seedDataFiles(slot);
+    boolean restarted = Restarts.restarted() || AppProcesses.other();
     defaults = snapshot();
     restoreAppLocales(d, System.getProperty("apksim.package"));
     Map<String, String> stored = read(d.resolve(SETTINGS));
@@ -119,12 +120,94 @@ final class SlotDevice {
     });
     // A restarted app has its --setting values in the slot, but for the LIVE ones, which no slot keeps.
     applySeeds(restarted);
+    installIdentity(slot, d);
+    if (!restarted) seedFiles(sd);
+    // --data-file is written at every launch, a restarted app's too (issue 752): it says how this app starts.
+    // (a task restore, an update adb installed and `am force-stop` keep the app’s latest writes)
+    if (!AppProcesses.other() && Restarts.restoreId() == null && !Updates.justInstalled() && !Restarts.stopped()) seedDataFiles(slot);
     dir = d;
     saved = stored;
     flush();
     // Ctrl-C or SIGTERM on a cold launch, or the app's System.exit, end the JVM past every other flush: a value set
     // within the last 250 ms would be lost. A no-op once close() has run, so never the reset's defaults.
     Runtime.getRuntime().addShutdownHook(new Thread(SlotDevice::close, "apksim-slot-settings"));
+  }
+
+  // SlotLock has made both directories and .lock files. Nothing else may populate the app folder
+  // before this decision (even --data-file). A crash before the rename must still look uninstalled.
+  private static void installIdentity(Path slot, Path d) throws IOException {
+    Path file = d.resolve("android-id.properties");
+    Map<String, String> record;
+    try {
+      record = read(file);
+      if (Files.exists(file) && !usable(record)) record = invalidRecord();
+    } catch (CharacterCodingException | IllegalArgumentException bad) {
+      record = invalidRecord();
+    }
+    // Every process asks in the same order: the ID the slot's settings saved, then the record.
+    String id = secure().getOrDefault("android_id", Optional.empty()).orElse(null);
+    if (AppProcesses.other()) {
+      // A secondary process shares the install, not the right to publish its record.
+      if (id == null && record.containsKey("id")) apply("secure/android_id", record.get("id"));
+      return;
+    }
+    String source = "saved";
+    if (id == null) {
+      id = record.get("id");
+      if (id == null) {
+        boolean legacy = Files.isRegularFile(d.resolve(INSTALL_TIME));
+        if (!legacy) {
+          try (var entries = Files.newDirectoryStream(slot)) {
+            for (Path entry : entries) {
+              if (!entry.getFileName().toString().equals(".lock")) {
+                legacy = true;
+                break;
+              }
+            }
+          }
+        }
+        source = legacy ? "slot-v1" : "signer-v2";
+        id = InstallState.slotAndroidId(legacy);
+      }
+      apply("secure/android_id", id);
+    }
+    if (id.equals(record.get("id"))) return;
+    Properties identity = new Properties();
+    identity.setProperty("source", source);
+    identity.setProperty("id", id);
+    publish(file, true, out -> identity.store(out, "Install identity"));
+    // Persist both the publication and the new .device directory entry. Do not continue to
+    // install-time or app data if the identity could not be committed.
+    try (FileChannel device = FileChannel.open(d)) {
+      device.force(true);
+    }
+    // Beam can read the slot and its .device directory but not their parent. macOS reports
+    // sandbox EPERM as FileSystemException, not AccessDeniedException. Never hide a sync error.
+    FileChannel parent;
+    try {
+      parent = FileChannel.open(d.getParent());
+    } catch (FileSystemException e) {
+      if (BeamSandbox.ON && (e instanceof AccessDeniedException || "Operation not permitted".equals(e.getReason()))) return;
+      throw e;
+    }
+    try (parent) {
+      parent.force(true);
+    }
+  }
+
+  /**
+   * A derived ID is 16 hex digits, as a device's. One the settings saved may be anything a --setting or `settings put`
+   * gave, so the record that copies it only has to have it.
+   */
+  private static boolean usable(Map<String, String> record) {
+    String id = record.getOrDefault("id", "");
+    return id.matches("[0-9a-fA-F]{16}") || "saved".equals(record.get("source")) && !id.isEmpty();
+  }
+
+  private static Map<String, String> invalidRecord() {
+    System.err.println("[apksim] invalid android-id.properties; using saved settings if available."
+        + " Without a saved ID, existing app data falls back to the legacy slot ID.");
+    return Map.of();
   }
 
   /** What of {@link #take} needs the app's Application: from just before its onCreate and its providers'. */
@@ -225,7 +308,7 @@ final class SlotDevice {
       try {
         String body = "first=" + first + "\nupdate=" + update
             + (apkIdentity == null ? "" : "\napk=" + apkIdentity) + "\n";
-        publish(f, out -> out.write(body));
+        publish(f, true, out -> out.write(body));
       } catch (Exception e) {
         System.err.println("[apksim] install-time: " + e);
       }
@@ -469,15 +552,76 @@ final class SlotDevice {
     long now = System.nanoTime();
     if (now - nextCheck < 0) return;
     nextCheck = now + CHECK_NANOS;
+    if (now - nextClockSave >= 0) {
+      synchronized (SlotDevice.class) { saveClock(); }
+    }
     flushSettings();
   }
 
   /** Writes CookieManager's cookies, once the app has any use for them (ShadowSimCookieManager). */
   static volatile Runnable cookies;
 
+  // A slot survives its process. The Mac monotonic clock includes sleep and ignores wall-clock edits.
+  // Keep a floor too: a backup can be restored on a machine with a younger boot. Do not move the
+  // looper after this setup: alarms, vsync and the three SystemClock readings all use that same clock.
+  private static final String CLOCK = "boot.properties";
+  private static long nextClockSave;
+
+  private static void startClock(Path d) throws IOException {
+    if (NativeUptime.enabled()) return;  // explicit native input clock has its own catch-up policy
+    long host = DevicePaths.bootMillis();
+    long target = host;
+    Path file = d.resolve(CLOCK);
+    if (Files.isRegularFile(file)) {
+      try {
+        Map<String, String> saved = read(file);
+        long elapsed = Long.parseLong(saved.get("elapsed"));
+        long then = Long.parseLong(saved.get("host"));
+        // Bound the offset rather than rejecting an absolute time as soon as it crosses
+        // a threshold. For a running host, adding its delta keeps that offset unchanged.
+        long limit = Long.MAX_VALUE / 2_000_000;
+        if (elapsed >= 0 && then >= 0 && then < limit && elapsed - then < limit) {
+          long delta = then == 0 ? 0 : Math.max(0, host - then);
+          if (elapsed - host + delta < limit) target = Math.max(host, elapsed + delta);
+        }
+      } catch (IllegalArgumentException | CharacterCodingException bad) {
+        System.err.println("[apksim] invalid slot boot clock");
+      }
+    }
+    long advance = target - android.os.SystemClock.elapsedRealtime();
+    if (advance > 0) {
+      org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(advance));
+      long now = android.os.SystemClock.elapsedRealtime();
+      long up = android.os.SystemClock.uptimeMillis();
+      android.os.Process.setStartTimes(now, up, now, up);
+      DevicePaths.processClockChanged();
+    }
+  }
+
+  private static void saveClock() {
+    if (dir == null || AppProcesses.other() || NativeUptime.enabled()) return;
+    try {
+      writeClock(dir.resolve(CLOCK), android.os.SystemClock.elapsedRealtime(), DevicePaths.bootMillis());
+      nextClockSave = System.nanoTime() + 30_000_000_000L;
+    } catch (IOException e) {
+      System.err.println("[apksim] could not save slot boot clock: " + e);
+    }
+  }
+
+  /**
+   * Replaced by rename but not synced: it is written from Host's frame loop, where a sync can take longer than a frame,
+   * and startClock reports and replaces a file it cannot read.
+   */
+  private static void writeClock(Path file, long elapsed, long host) throws IOException {
+    Properties p = new Properties();
+    p.putAll(Map.of("elapsed", Long.toString(elapsed), "host", Long.toString(host)));
+    publish(file, false, out -> p.store(out, "Slot elapsed and host monotonic times in ms"));
+  }
+
   /** Every way a running instance ends, and a checkpoint. Cookies only here, not every 250 ms: they are asked of WebKit. */
   static synchronized void flush() {
-    if (AppProcesses.other()) return;  // the app's default process keeps the slot, and this one's copy of it is older
+    if (AppProcesses.other()) return;  // only the default process owns the shared slot
+    saveClock();
     Runnable write = cookies;
     if (write != null) write.run();
     flushSettings();
@@ -622,7 +766,7 @@ final class SlotDevice {
   static void write(Path file, Map<String, String> m, String comment) throws IOException {
     Properties p = new Properties();
     p.putAll(m);
-    publish(file, out -> p.store(out, comment));
+    publish(file, true, out -> p.store(out, comment));
   }
 
   private interface Contents {
@@ -630,14 +774,14 @@ final class SlotDevice {
   }
 
   /** Flush the encoded text before syncing. Never lose the original ENOSPC to a cleanup failure. */
-  private static void publish(Path file, Contents write) throws IOException {
+  private static void publish(Path file, boolean sync, Contents write) throws IOException {
     Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
     FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
     try {
       try (channel; var out = new BufferedWriter(new OutputStreamWriter(Channels.newOutputStream(channel), StandardCharsets.UTF_8))) {
         write.to(out);
         out.flush();
-        channel.force(true);
+        if (sync) channel.force(true);
       }
       Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     } catch (IOException e) {

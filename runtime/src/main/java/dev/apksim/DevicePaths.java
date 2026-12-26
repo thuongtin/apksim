@@ -29,6 +29,15 @@ public final class DevicePaths {
   private static native void nativeProcess(String folder, String name, int uid, boolean starts, long startMs, long memTotal, long memAvailable, long memFree, int cpus, long[] processors);
 
   private static native int nativeThreadId();
+  private static native long nativeBootMillis();
+
+  static long bootMillis() {
+    return threadIds ? nativeBootMillis() : 0;
+  }
+
+  static void processClockChanged() {
+    if (process != null) process(process, false);
+  }
 
   private static native void nativeFolders(String data, String made, String tmp, String[] apks);
 

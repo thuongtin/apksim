@@ -1318,3 +1318,9 @@ rewriting a particular reference will succeed or whether a missing import will b
   any thread in `vsnprintf` (a JIT compiler thread crashed in `localeconv_l` while a standby booted, under load). The
   launcher sets `LC_NUMERIC=en_US.UTF-8` on macOS, the value libandroid_runtime's `JNI_OnLoad` sets, so its
   `setlocale` changes nothing. Check new native libraries for `setlocale` imports (`nm -u`).
+
+## Changing displays
+
+`ElfLoader` publishes density separately from the device property table. A stable property handle reads an
+atomic integer, so an already loaded library and a newly loaded one agree after a display change, without
+retaining another table each time. `DevicePaths.nativeBootMillis` samples CLOCK_MONOTONIC for the slot clock.

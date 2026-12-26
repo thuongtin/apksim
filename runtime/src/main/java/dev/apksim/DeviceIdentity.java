@@ -124,7 +124,9 @@ final class DeviceIdentity {
       // On a release build these two are the release; Robolectric's build.prop has neither, so they read "unknown".
       for (String k : new String[] {"release", "release_or_codename", "release_or_preview_display"}) out.put("ro.build.version." + k, release);
       out.put("ro.build.characteristics", d.characteristics());
-      out.put("ro.sf.lcd_density", String.valueOf(Math.round(d.density() * 160)));
+    }
+    if (!TestActivities.testRun() || profile != null) {
+      out.put("ro.sf.lcd_density", String.valueOf(Math.round(Device.peek().density() * 160)));
     }
     Map<String, String> given = buildOptions();
     if (given.isEmpty()) {

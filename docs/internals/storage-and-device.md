@@ -220,8 +220,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - On Linux the kernel's `stat`, `status` and `comm`, with the app's name, uid and start put in, and only for the JDK's opens: native code and the
     JVM (`ProcessHandle` uses `fopen`) go on reading the kernel's.
   - Field 22 of `stat`, the start, is in ticks of 1/100 s (`Os.sysconf(_SC_CLK_TCK)`, which answered -1, as the page size and the processor
-    counts did: `LocalSockets.ShadowSimOs`) on the clock the reader has: `Process.getStartElapsedRealtime` for Java, whose SystemClock starts with the
-    instance, and the host's monotonic clock for native code. The library tells them apart by who called `open` (`from_java`).
+    counts did: `LocalSockets.ShadowSimOs`) on the clock the reader has: `Process.getStartElapsedRealtime` for Java, whose SystemClock follows the
+    slot (host.md), and the host's monotonic clock for native code. The library tells them apart by who called `open` (`from_java`).
   - The process is named at the top of `setUpApplicationState` (`ShadowSimProcess.starting`, from the manifest's package and `android:process`), before the
     Application class and the AppComponentFactory run any code: an app that read `/proc/self/stat` in a companion object got none when it was named at
     `callAttach`, which now only corrects it (`processIs`). In a test run the runner's probe has named it before, so only `slot-check.sh` sees a fault there.
@@ -441,3 +441,23 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   `scripts/credentials-check.py`. Not done: an app's own `CredentialProviderService` is not asked, and
   `isEnabledCredentialProviderService` is false. `--google-sign-in` answers Google requests (external-binders.md).
 - `ViewConfiguration.hasPermanentMenuKey()` is false (`ShadowSimViewConfiguration`), as on every device with a navigation bar.
+
+## Install identity
+
+`SlotDevice.installIdentity` keeps saved and explicit secure settings, including an instance's ID. Before
+seeding app files, publishing install times or starting app code, it commits the ID and its source together
+in `<slot>.device/android-id.properties` (force the file, atomic rename, force both directories). Beam
+can deny opening the parent of the device directory; only that permission failure is optional, not forcing
+the device directory or the file. Invalid UTF-8, malformed property escapes and a record with no usable ID
+are logged and treated as a missing identity record. A usable ID is 16 hex digits; with `source=saved` any
+non-empty one, because a `--setting` or `settings put` value need not look like a device's. A secondary
+process uses the saved setting first and the record second, like the default process, and publishes
+nothing. Without a saved setting either, a populated slot then falls back to the legacy
+ID, which can change a new install's ID. A read-only device directory is not supported. A launch
+interrupted before publication leaves no install evidence; one interrupted after it can use the record even
+without settings. A missing record and missing settings with either an install time or app entries other
+than .lock mean a pre-upgrade slot. This preserves the old slot-only derivation even for older releases
+without install times. New installations use the slot name,
+user 0 and the sorted, length-prefixed signing certificates from the package reader. Unsigned fixtures use
+their package name instead. This scopes a simulated setting, not a signature verification or access decision.
+Test runs keep their fixed value. Restore the .device folder with the app's data, not just the app directory.

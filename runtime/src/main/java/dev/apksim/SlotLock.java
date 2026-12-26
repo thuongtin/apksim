@@ -51,8 +51,8 @@ public final class SlotLock implements AutoCloseable {
       for (Path f : files) {
         String name = f.getFileName().toString();
         if (name.endsWith(".tmp") && name.matches(
-            "(settings\\.properties|app-locales\\.properties|install-time|apksim-permissions\\.properties|health\\.store)"
-            + "\\.[0-9]+-[0-9a-f]{1,16}\\.tmp") && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
+            "(settings\\.properties|app-locales\\.properties|install-time|apksim-permissions\\.properties|health\\.store"
+            + "|android-id\\.properties|boot\\.properties)\\.[0-9]+-[0-9a-f]{1,16}\\.tmp") && Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
           Files.deleteIfExists(f);
         }
       }

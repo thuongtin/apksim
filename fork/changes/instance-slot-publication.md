@@ -6,7 +6,8 @@
 - Behavior to keep:
   - Publish only complete ID folders. A killed edit leaves the last description and a retry cleans up the temporary file.
   - Keep old file formats and both locks. Clean only recognized temporary metadata files under both locks.
-  - Sync the new settings, locales, install times and permissions before replacement. Report unsaved permission
+  - Sync the new settings, locales, install identity, install times and permissions before replacement (not the
+    boot clock, which is written from the frame loop). Report unsaved permission
     changes (including allow and deny) and retry the latest state after a failure. Only the default process writes
     permissions: a child's snapshot may predate a grant.
   - Before training, reclaim a dead trainer's partial framework cache without touching a live writer.

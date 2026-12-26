@@ -52,6 +52,12 @@ def check(root):
     assert "key=aaaaa" in settings.read_text() and keep.read_bytes() == b"keep"
     assert not left and temps() == [keep], (left, temps())
     subprocess.run([*cmd, "permissions"], check=True)
+    identity = [device / (name + ".123-abcd.tmp") for name in ("android-id.properties", "boot.properties")]
+    for p in identity:
+        p.write_bytes(b"partial")
+    subprocess.run([*cmd, "lock"], check=True)
+    assert not [p for p in identity if p.exists()], identity
+    subprocess.run([*cmd, "sync"], check=True)
     for mode in ("child", "child-blocked"):
         subprocess.run([*cmd, mode], check=True)
     # A slot must not sweep the target of a link, even if it looks like interrupted metadata.
