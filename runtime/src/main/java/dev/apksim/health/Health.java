@@ -268,7 +268,9 @@ public final class Health {
    */
   void changed() {
     // An empty batch (including a binder insert or update) may never have called store().
-    if (file == null || load != Load.READY) return;
+    // A secondary process can read the slot but its private snapshot may already be stale. The async writer
+    // runs independently of SlotDevice.flush, so suppress it here, at the only place that marks the file dirty.
+    if (file == null || load != Load.READY || !dev.apksim.AppDataSlot.ownsDeviceState()) return;
     dirty = true;
     if (writeQueued) return;
     writeQueued = true;

@@ -15,7 +15,8 @@ browser proxy in the same file, not the environment (a standby's is its own). Th
 there is one. Its output is printed with the process's name in front (`[:remote] ...`).
 
 **What differs in it.** `Storage.dataDir` answers the default process's slot without taking its lock, and `SlotDevice` reads
-the slot's settings but never writes them, the cookies or Health Connect's records. `SimKeyStore` reads the keys again
+the slot's settings but never writes them, the cookies or Health Connect's records. The same ownership check
+in `Health.changed` keeps a child's stale copy out of the asynchronous writer, which runs without a slot flush. `SimKeyStore` reads the keys again
 when another process has saved some, and changes them under a file lock. The uid and the process name are set in `ShadowSimProcess.starting`, before any
 code of the app's. `AppInfo` lists only the manifest receivers of this process, and `InstallState.installProviders` makes only
 its providers, after the others' are registered as remote: one's onCreate may ask for another process's. Once they are up, before `Application.onCreate`, it calls the default process (`ready`), as a device
