@@ -73,6 +73,9 @@ with the first are counted in both.
 - A JobService another process declares runs in the process that scheduled the job.
 - A provider of another process that is asked for in `attachBaseContext`, before any is registered, is made in the asking one.
 - Cookies and Health Connect records a process other than the default one writes are lost when it ends.
+  `scripts/health-store-check.py` gives only the fixture's children a control port through a temporary launcher.
+  A stale child changes its snapshot after the parent has saved a second weight. The file must stay byte-identical
+  both while the child runs and after quit.
 - `--network replay` works in each, but answers repeated requests in order per process. `--network record` and
   `--network-unmatched fetch:` are refused, as each would write the file.
 - The data folder's path differs between the processes (each has a link to the slot in its own scratch folder). Either

@@ -35,7 +35,7 @@
 - Proof:
 
   ```bash
-  ./apksim --instrument TEST.apk -e startActivities true -e class dev.apksim.composeapp.StartActivityTest APP.apk -- --start-activities
+  python3 scripts/instrument.py APP.apk TEST.apk -e startActivities true -e class dev.apksim.composeapp.StartActivityTest -- --start-activities
   ```
 - On upstream sync: a new `Robolectric.buildActivity(` in `runtime/src/main/java/dev/apksim` goes through
   `ActivityController.launch`. Drop this change when upstream passes the proof without it.
