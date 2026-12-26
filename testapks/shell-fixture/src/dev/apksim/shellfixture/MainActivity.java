@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
     kept.delete();
     locked.delete();
     run("inputFile", () -> r.exec(
-        new String[] {"sh", "-c", "echo from a file >input.txt; cat <input.txt; cat </dev/null"}, null, files));
+        new String[] {"sh", "-c", "echo from a file >input.txt; cat <input.txt; cat </dev/null; cat <. || echo recovered"}, null, files));
     run("startFails", () -> {
       try {
         new ProcessBuilder("true").directory(files).redirectOutput(new java.io.File(files, "opened.txt"))

@@ -99,7 +99,7 @@ def main() -> int:
     check("errorsOrder", "0", "", "moved\n")
     check("noRedirect", "0", "recovered\n", "/system/bin/sh: missing/errors: No such file or directory\n")
     check("rmFails", "1", "", "rm: locked/kept: Permission denied\n")
-    check("inputFile", "0", "from a file\n", "")
+    check("inputFile", "0", "from a file\nrecovered\n", "/system/bin/sh: .: Is a directory\n")
     check("startFails", "0", "true\n", "")
     check("brokenPipe", "141", "", "")
     for name in ("logcat", "shLogcat"):

@@ -213,6 +213,8 @@ final class AdbShell {
         if (r.fd() == 0) {
           Path p = path.equals("/dev/null") ? null : app.file(path);
           if (p == null && !path.equals("/dev/null")) throw new java.nio.file.AccessDeniedException(path);
+          // A directory opens for a shell and fails at the first read, which would end the whole script here.
+          if (p != null && Files.isDirectory(p)) throw new java.nio.file.FileSystemException(path, null, "Is a directory");
           InputStream from = p == null ? InputStream.nullInputStream() : Files.newInputStream(p);
           opened.add(from);
           app.input(from);
