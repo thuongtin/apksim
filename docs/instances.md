@@ -299,6 +299,13 @@ An instance is opened with these options alone. Saved defaults (`apksim config`)
 (`~/.config/apksim/device.json`) and `APKSIM_` variables of the shell do not apply to it, but for `APKSIM_BROWSER_PROXY`, which is [used or
 refused](#a-proxy-for-the-browser-and-webviews-of-one-launch).
 
+## Runtime permissions
+
+As on a phone, what you allow or deny stays with the instance's data: after a stop and a start the app has the same
+permissions, and one denied twice is not asked for again. Delete (or `permission reset`) forgets them. What a launch
+option grants (`--permissions grant`) lasts only for that launch. An Android emulator instance keeps its own, and its
+backup carries them.
+
 ## Stop and delete touch one instance
 - The process to stop is the one that holds the instance's data slot, as the kernel says it, not a number kept in a
   file. It is asked to quit only after its control port has answered with that process id and that slot. `stop --force`

@@ -366,13 +366,21 @@ final class InstallState {
    * framework's permissions, so their levels come from the framework's own manifest (frameworkProtection).
    */
   private static void grantInstallPermissions(android.content.Context system, String pkg) {
-    var permissions = granted(system, pkg, "grant".equals(System.getProperty("apksim.permissions")));
+    String policy = System.getProperty("apksim.permissions");
+    var permissions = granted(system, pkg, "grant".equals(policy));
+    // What the device remembers from the slot's earlier launches. --permissions deny wins over a remembered grant.
+    PermissionStore.load(runtimeRequested(system, pkg)).forEach((permission, state) -> {
+      if (state.equals(PermissionStore.GRANTED)) {
+        if (!"deny".equals(policy) && !permissions.contains(permission)) permissions.add(permission);
+      } else if (state.equals(PermissionStore.DENIED)) {
+        rationale(system, permission, true);
+      }
+    });
     // The Maestro device survives its worker. Apply pm grant/revoke to requested runtime
     // permissions before Application.onCreate, keeping normal and signature permissions intact.
     String changes = System.getProperty("apksim.maestroPermissions", "");
     if (!changes.isEmpty()) {
-      var runtime = granted(system, pkg, true);
-      runtime.removeAll(granted(system, pkg, false));
+      var runtime = runtimeRequested(system, pkg);
       for (String change : changes.split(",")) {
         if (change.equals("+*")) permissions.addAll(runtime);  // an update's `adb install -g` (Updates)
         if (change.length() < 2 || !runtime.contains(change.substring(1))) continue;
@@ -385,6 +393,19 @@ final class InstallState {
     // Robolectric resets the telephony flags to granted between tests. Re-apply once a shadow has loaded; a no-op
     // before that, so an app that never touches telephony does not initialize those classes.
     PermissionGuards.syncTelephony();
+  }
+
+  /** The runtime permissions the app's manifest asks for. */
+  static java.util.List<String> runtimeRequested(android.content.Context context, String pkg) {
+    var runtime = granted(context, pkg, true);
+    runtime.removeAll(granted(context, pkg, false));
+    return runtime;
+  }
+
+  /** What shouldShowRequestPermissionRationale answers: true after one "Don't allow". */
+  static void rationale(android.content.Context context, String permission, boolean show) {
+    ((org.robolectric.shadows.ShadowApplicationPackageManager) org.robolectric.shadow.api.Shadow.extract(context.getPackageManager()))
+        .setShouldShowRequestPermissionRationale(permission, show);
   }
 
   /** The permissions the app asks for that an install grants: the normal ones, and with [runtime] (`adb install -g`) the runtime ones. */
