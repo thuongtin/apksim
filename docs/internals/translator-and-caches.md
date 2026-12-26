@@ -535,13 +535,17 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   activity when it is gone: it closed itself every time it was reopened (3 of 3 with the default heap; with `-Xmn2g` it
   did not, and a debugger showed the reference's `referent` null). So
   `MethodTranslator.emitInvoke` passes the referent of app code's `new WeakReference` (and a subclass's super call)
-  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, the idle trim, memory pressure,
-  65,536 references or 60 s, whichever is first. App code's `System.gc()` and `Runtime.gc()` let go first, so a leak check sees
-  what it would on a device. After that the references are the JVM's. Fixture: `weak-refs.dex` (fails without
-  this). Checked with that app: reopened twice, it stayed on the form through 7 and 8 collections; a first launch reached
-  the same dialog as before. Not done: a larger young generation (pauses while scrolling, launch.md "Rules"); weak references
-  made by the framework or by `WeakHashMap`; soft references, which `-XX:SoftRefLRUPolicyMSPerMB=0` also clears sooner than
-  ART would; the cost in launch time and memory was not measured.
+  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, the idle trim, memory pressure
+  or 60 s, whichever is first. At 65,536 references it holds no more, and keeps those it has. App code's `System.gc()`
+  and `Runtime.gc()` let go of them first, so a leak check sees what it would on a device; what is referred to after that
+  call is held again while the launch lasts. A test run (`--instrument`) holds nothing. After the launch the references
+  are the JVM's. Fixture: `weak-refs.dex` (fails without the `keep` hook, and without the `gc` one). Checked with that
+  app: reopened twice, it stayed on the form through 7 and 8 collections; a first launch reached the same dialog as
+  before. Not done: a larger young generation (pauses while scrolling, launch.md "Rules"); weak references made by the
+  framework, by `WeakHashMap` or through reflection; soft references, which `-XX:SoftRefLRUPolicyMSPerMB=0` also clears
+  sooner than ART would. Cost (2026-12-26, cold headless
+  launches, 3 alternating pairs on a busy Mac, load 14-26): median first frame 1347 -> 1173 ms (test app), 1662 -> 1699 ms
+  (Telegram), 1121 -> 1151 ms (Facebook Lite, 6 pairs); footprint 30 s later 75 -> 75, 518 -> 518 and 149 -> 148 MB.
 - What the caches leave of a launch (2026-12-12, launch.md "Apps the cache was not trained on"): with a class cache
   and load hints, three corpus apps' warm launches translate nothing on the main thread and define their 2,000-2,600
   classes mostly on the load-ahead threads (4-7% of the main thread's samples are class loading); without the cache
