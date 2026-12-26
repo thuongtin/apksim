@@ -13,6 +13,7 @@
     even though opening their parent directory can be denied. A malformed record without saved settings
     has the same ambiguity as a lost device folder.
   - API 37 denies ordinary persistent identifier reads; a pre-Q phone-state grant gets redacted values except for primary IMEI, which still throws.
+  - The target in that rule is the APK's `ApplicationInfo`, so `-Dapksim.compatTable=false` does not change it.
   - Keep installed IDs and explicit seeds. Only new, unseeded installs derive a signer-scoped ID.
   - Publish the ID and its source before app seeds and install-time. Old data lacking settings and the
     device folder uses the slot-only ID. If a new backup loses the whole device folder, it cannot be

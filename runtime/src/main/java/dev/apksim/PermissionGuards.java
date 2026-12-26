@@ -42,8 +42,9 @@ public final class PermissionGuards {
   // pre-Q compatibility result: null for telephony and Build.UNKNOWN for the serial.
   static boolean readIdentifier(String getter) {
     if (privilegedPhoneState()) return true;
-    int target = CompatTable.targetSdk();
-    if (target > 0 && target < android.os.Build.VERSION_CODES.Q && granted(Manifest.permission.READ_PHONE_STATE)) {
+    // The APK's own target, not CompatTable's, which is -1 with -Dapksim.compatTable=false. ApplicationInfo is there
+    // before any app code (AppBinding.bound); with none, targetSdk() answers 37 and the read is denied.
+    if (targetSdk() < android.os.Build.VERSION_CODES.Q && granted(Manifest.permission.READ_PHONE_STATE)) {
       return false;
     }
     throw new SecurityException(getter + ": The uid " + Process.myUid()

@@ -332,6 +332,14 @@ def verify():
             result, _ = run(name, grant=granted, extra=("--phone", "phoneType=cdma"))
         expect = ["null"] * 6 + ["unknown"] if name == "legacy" and granted else ["denied"] * 7
         check(f"{name} grant={granted}", result["ids"].split(",") == expect + ["denied", "null", "null"], result["ids"])
+    # The identifier rule follows the APK's target with the compat table off too, before a Context exists as well.
+    for name, granted in (("legacy", True), ("legacy", False), ("one", True)):
+        result, _ = run(name, grant=granted, extra=("--phone", "phoneType=cdma", "--jvm", "-Dapksim.compatTable=false"))
+        legacy = name == "legacy" and granted
+        expect = ["null"] * 6 + ["unknown"] if legacy else ["denied"] * 7
+        check(f"{name} grant={granted} compatTable=false",
+              result["ids"].split(",") == expect + ["denied", "null", "null"] and
+              result["early"] == ("unknown" if legacy else "denied"), (result["ids"], result["early"]))
 
 
 with tempfile.TemporaryDirectory(prefix="slot-probe-", dir=os.environ.get("APKSIM_HOME")) as d:

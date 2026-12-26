@@ -2,6 +2,7 @@ package dev.apksim.slotprobe;
 
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.Application;
 import android.app.Service;
 import android.content.Intent;
 import android.os.Build;
@@ -32,6 +33,11 @@ public final class Probe extends Activity {
     }
   }
 
+  /** The serial as app code reads it before there is a Context. */
+  public static final class App extends Application {
+    static final String EARLY = read(Build::getSerial);
+  }
+
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
     System.loadLibrary("density");
@@ -56,6 +62,7 @@ public final class Probe extends Activity {
       values.setProperty("ids", String.join(",", read(t::getImei), read(() -> t.getImei(0)),
           read(t::getDeviceId), read(() -> t.getDeviceId(0)), read(t::getSubscriberId),
           read(t::getSimSerialNumber), read(Build::getSerial), read(t::getPrimaryImei), read(t::getMeid), read(() -> t.getMeid(0))));
+      values.setProperty("early", App.EARLY);
       String java = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class)
           .invoke(null, "ro.sf.lcd_density");
       values.setProperty("dpi", getResources().getDisplayMetrics().densityDpi + "," + java + "," + density());

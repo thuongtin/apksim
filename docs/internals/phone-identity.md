@@ -55,7 +55,9 @@ cells instead of reading subscription 1's values, while subscription 1 and the d
   `TelephonyPermissions.reportAccessDeniedToReadIdentifiers` and `DeviceIdentifiersPolicyService`: privileged
   reads get profile values; below target 29 with READ_PHONE_STATE, return null (UNKNOWN for the serial);
   `PhoneInterfaceManager.getPrimaryImei` throws even on that legacy denial;
-  otherwise throw. The two `TelephonyManager.getMeid` bodies return null even on a CDMA profile.
+  otherwise throw. The target is the APK's `ApplicationInfo` (`PermissionGuards.targetSdk`), there before any app
+  code: not `CompatTable`'s, which `-Dapksim.compatTable=false` sets to -1. `slot-fidelity-check.py` checks it with
+  the table off. The two `TelephonyManager.getMeid` bodies return null even on a CDMA profile.
 - `READ_PHONE_STATE`: `getDeviceSoftwareVersion`, `getServiceState`, `getAllCellInfo` (with `ACCESS_FINE_LOCATION`)
   and the existing guarded getters.
 - `getLine1Number` remains `PermissionGuards.needLine1Number()`.
