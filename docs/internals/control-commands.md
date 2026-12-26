@@ -167,7 +167,9 @@ again) or `fixed` (two: answered denied with no dialog, as Android 11 and later)
 `permission allow|deny|grant|revoke|reset`, `pm grant`/`pm revoke`, Health Connect's grants and a live instance's
 UiAutomation; temporary file, then rename. `grant` lifts a denial, `revoke` takes only the grant, `reset` empties it.
 Not written: what a launch option answered or granted (`--permissions`, `apksim.maestroPermissions`, `adb install -g`,
-which sends `permission grant --session`). `--permissions deny` leaves a kept grant ungranted for that launch and
+which sends `permission grant --session`).
+While the app has a permission, however it got it, its rationale answers false (`ShadowSimPackageManager`); the kept
+denial is untouched, so a launch without the option says true again (`scripts/permission-persist-check.py`). `--permissions deny` leaves a kept grant ungranted for that launch and
 keeps it. `InstallState.grantInstallPermissions` reads it before the Application is made, and drops lines for
 permissions the manifest no longer asks for. A test run has no slot and reads and writes none. A file that cannot be
 read is taken as empty and the app starts. `permission` adds `; denied: ...` when something is denied, and `; not asked again: ...` for those denied for good, so

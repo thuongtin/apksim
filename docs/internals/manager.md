@@ -167,7 +167,14 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   (`String.name(in:)`): typing "hồi quy" gives the "Hồi quy" that is there, and offers no "Tạo". Accents do count, "Ma" and
   "Mã" are two names, so it is not `String.folded`, which is for searching. The spelling that is there wins; renaming a
   category may still change its case. Two that differed only so before stay two, and each is found by its exact name.
+- **Return never swaps what was typed for a name with other accents** (`ChoiceField`, only where a new name may be made).
+  The search folds accents, so "Ma" finds "Mã"; when the first row would be such a name, the "Tạo" row goes above it (or,
+  for a value already chosen, a row that says so and only clears the field). Part of a name still takes the suggestion,
+  and a name that differs only in case is the one that is there (`ReturnKeyTests`).
 
+- **The batch form is 1320x780 where there is room, and as large as the window otherwise** (`BatchSheet.room`, measured
+  in `MainView`); at 1100 wide the device filters put "Chỉ máy chạy được" on a second line (`EndOrUnder`,
+  `SheetSizeTests`).
 - **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
   are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",
   and a search of 230. From 640 on there are the two-part switch and "Tạo" in words, and the search gets 250, 320 and 420.

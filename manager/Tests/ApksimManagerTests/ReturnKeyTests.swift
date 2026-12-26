@@ -115,6 +115,45 @@ import Testing
         #expect(form.chosen == ["Alpha"] && form.submitted == 0)
     }
 
+    /// "Ma" and "Mã" are two names: typing one without its accent finds it, but Return keeps what was typed.
+    @Test(arguments: [false, true]) func returnKeepsTheAccentsAsTyped(_ multiple: Bool) async throws {
+        let names = ["Mã", "Điện thoại"].map { Choice(id: $0, title: $0) }
+        try await show(Fields(store: store, form: form, key: .tag, multiple: multiple, offered: names))
+        try await type("Ma")
+        try await press(enter)
+        #expect(form.chosen == ["Ma"])
+        // Chosen already: Return again does not take the other one in its place.
+        try await type("Ma")
+        try await press(enter)
+        #expect(form.chosen == ["Ma"])
+        // The other one is in the list still, under what was typed.
+        form.chosen = []
+        try await settle()
+        try await type("Ma")
+        try await press(down, enter)
+        #expect(form.chosen == ["Mã"])
+        // The start of a name takes the suggestion, and so does its own name in another case.
+        form.chosen = []
+        try await settle()
+        try await type("dien")
+        try await press(enter)
+        #expect(form.chosen == ["Điện thoại"])
+        form.chosen = []
+        try await settle()
+        try await type("mã")
+        try await press(enter)
+        #expect(form.chosen == ["Mã"])
+    }
+
+    /// Its own name is taken, not the one without the accent that ranks the same.
+    @Test func returnTakesTheNameWithTheAccentsTyped() async throws {
+        let names = ["Ma", "Mã"].map { Choice(id: $0, title: $0) }
+        try await show(Fields(store: store, form: form, key: .category, multiple: false, offered: names))
+        try await type("Mã")
+        try await press(enter)
+        #expect(form.chosen == ["Mã"])
+    }
+
     @Test func theArrowsGoFromAppToApp() async throws {
         let apps = ["Shop 2", "Shop 1", "Chat"].map { Choice(id: "/library/\($0).apk", title: $0) }
         try await show(Fields(store: store, form: form, key: .app, multiple: true, offered: apps))

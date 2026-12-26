@@ -8,6 +8,9 @@ struct BatchSheet: View {
     let dropped: [URL]
     /// And of the library, by path.
     let picked: [String]
+    /// What the window under it has: the sheet is no larger, and what is longer than that scrolls.
+    var room = Self.size
+    private static let size = CGSize(width: 1320, height: 780)
     @Environment(\.dismiss) private var dismiss
     @State private var spec = BatchSpec()
     @State private var category: [String] = []
@@ -70,7 +73,7 @@ struct BatchSheet: View {
             .padding(.vertical, Space.item)
         }
         .font(.main)
-        .frame(width: 1320, height: 780)
+        .frame(width: min(Self.size.width, room.width), height: min(Self.size.height, room.height))
         .modifier(AppDrop(take: read))
         .onChange(of: spec.appIDs) {
             // A build of the library that is not the newest instance's, or else a file somebody typed instead of choosing.

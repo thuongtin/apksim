@@ -1,0 +1,54 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import ApksimManager
+@testable import ManagerCore
+
+/// The sheet that creates instances in the app's smallest window.
+@MainActor @Suite(.serialized) struct SheetSizeTests {
+    private let store: Store
+
+    init() throws {
+        store = Store(try Refusing(["i00000011aa"]), NoSettings())
+    }
+
+    @Test(arguments: [(CGSize(width: 1100, height: 640), false), (CGSize(width: 1600, height: 960), true)])
+    func theSheetFitsTheWindow(_ size: CGSize, _ isWide: Bool) async throws {
+        let interface = Interface()
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: interface))
+        window.setContentSize(size)
+        // A sheet is only attached to a window that is in the window list: unseen, behind the rest, and not active.
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+        try await settle(window)
+        interface.creating = true
+        try await settle(window)
+        let sheet = try #require(window.attachedSheet)
+        if isWide {
+            #expect(sheet.frame.size == CGSize(width: 1320, height: 780))
+        } else {
+            // What the window has, which may be a little more than what was asked of it.
+            let room = window.contentLayoutRect.size
+            #expect(sheet.frame.width <= room.width && sheet.frame.height <= room.height, "\(sheet.frame.size) in \(room)")
+            #expect(room.width <= size.width && room.height < 780)
+        }
+        window.endSheet(sheet)
+    }
+
+    /// The list of devices has this much at the smallest window: its filters go to a second line, not past the edge.
+    @Test func theFiltersFitBesideTheForm() throws {
+        let width: CGFloat = 1100 - 430 - 1 - 2 * Space.margin
+        let host = NSHostingController(rootView: DevicePicker(store: store, browser: store.browser, chosen: .constant([]), highlighted: nil))
+        #expect(host.sizeThatFits(in: CGSize(width: width, height: 500)).width <= width)
+    }
+
+    private func settle(_ window: NSWindow) async throws {
+        for _ in 0..<10 {
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+}

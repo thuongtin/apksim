@@ -18,8 +18,8 @@ struct DevicePicker: View {
     }
 
     private var filters: some View {
-        HStack(alignment: .top, spacing: Space.near) {
-            Group {
+        EndOrUnder {
+            HStack(alignment: .top, spacing: Space.near) {
                 BrandField(brands: browser.brands, brand: $browser.search.brand).frame(width: 220)
                 Picker("Loại máy", selection: $browser.search.form) {
                     Text("Mọi loại máy").tag(String?.none)
@@ -33,11 +33,12 @@ struct DevicePicker: View {
                 .frame(width: 200)
             }
             .labelsHidden()
-            Spacer(minLength: 0)
+            .frame(height: Size.control, alignment: .top)
+            // The brands open over what is below.
+            .zIndex(1)
             Toggle("Chỉ máy chạy được", isOn: $browser.search.runnable).frame(height: Size.control)
         }
         .controlSize(.large)
-        .frame(height: Size.control, alignment: .top)
     }
 
     private var list: some View {
@@ -112,6 +113,27 @@ struct DevicePicker: View {
         guard item.refusal == nil, let profile = item.profile(id) else { return }
         store.know([profile])
         chosen = item.toggled(id, in: chosen)
+    }
+}
+
+/// The second view at the far end of the first one's line, or under it when the line has no room for both.
+private struct EndOrUnder: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (first, second) = sizes(subviews), line = first.width + Space.near + second.width
+        let width = proposal.width ?? line
+        if width >= line { return CGSize(width: width, height: max(first.height, second.height)) }
+        return CGSize(width: max(width, first.width, second.width), height: first.height + Space.near + second.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (first, second) = sizes(subviews), fits = bounds.width >= first.width + Space.near + second.width
+        subviews[0].place(at: bounds.origin, proposal: .unspecified)
+        let end = fits ? CGPoint(x: bounds.maxX - second.width, y: bounds.minY) : CGPoint(x: bounds.minX, y: bounds.minY + first.height + Space.near)
+        subviews[1].place(at: end, proposal: .unspecified)
+    }
+
+    private func sizes(_ subviews: Subviews) -> (CGSize, CGSize) {
+        (subviews[0].sizeThatFits(.unspecified), subviews[1].sizeThatFits(.unspecified))
     }
 }
 

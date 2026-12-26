@@ -7,7 +7,8 @@ struct ChoiceField: View {
     let key: Key
     @Binding var selection: [String]
     var multiple = true
-    /// What is typed can be taken as it is: Return does when nothing matches it, and else its own row under the best match.
+    /// What is typed can be taken as it is: Return does when nothing matches it, and else its own row under the best match,
+    /// or above a best match that differs from it only in accents.
     var allowsNew = false
     /// Offers "Chưa xếp".
     var allowsNone = false
@@ -23,8 +24,8 @@ struct ChoiceField: View {
 
     @State private var text = ""
 
-    /// The id of the row that takes what is typed.
-    private static let new = "\u{0}new"
+    /// The id of the row that takes what is typed, and of the one that says it is chosen already.
+    private static let new = "\u{0}new", kept = "\u{0}kept"
 
     private var typed: String { text.trimmingCharacters(in: .whitespaces) }
 
@@ -38,11 +39,20 @@ struct ChoiceField: View {
     private var rows: [TokenField.Row] {
         let open = choices.filter { (allowsNone || $0.id != Catalog.none) && !selection.contains($0.id) }
         var rows = Completion.rank(open, text).map { TokenField.Row(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol) }
+        guard allowsNew, !typed.isEmpty else { return rows }
+        // Its own name before one that differs only in accents, which ranks the same.
+        if let own = typed(in: open.map(\.title)), let at = rows.firstIndex(where: { $0.title == own }) {
+            rows.insert(rows.remove(at: at), at: 0)
+        }
+        // Another accent is another name ("Ma", "Mã"): Return straight after typing must not take it for what was typed.
+        let accented = key != .app && rows.first.map { $0.title.folded == typed.folded && typed(in: [$0.title]) == nil } == true
         // Words that find apps are no file: under the best match, the arrows would take that row for the second app.
         let canBeNew = key != .app || rows.isEmpty || AppFiles.canBePath(typed)
-        if allowsNew, canBeNew, !typed.isEmpty, typed(in: selection) == nil, typed(in: choices.map(\.title)) == nil {
+        if typed(in: selection) != nil {
+            if accented { rows.insert(TokenField.Row(id: Self.kept, title: "Đã chọn \"\(typed)\"", symbol: "checkmark"), at: 0) }
+        } else if canBeNew, typed(in: choices.map(\.title)) == nil {
             let title = key == .app ? "Dùng file \(typed)" : "Tạo \"\(typed)\""
-            rows.insert(TokenField.Row(id: Self.new, title: title, symbol: "plus"), at: min(rows.count, 1))
+            rows.insert(TokenField.Row(id: Self.new, title: title, symbol: "plus"), at: accented ? 0 : min(rows.count, 1))
         }
         return rows
     }
@@ -53,7 +63,7 @@ struct ChoiceField: View {
             chips: selection.map { id in .init(id: id, title: choices.first { $0.id == id }?.title ?? id) },
             text: $text, rows: rows, visibleRows: visibleRows, listWidth: listWidth, focus: focus,
             accept: { id in
-                add(id == Self.new ? typed : id)
+                if id == Self.kept { text = "" } else { add(id == Self.new ? typed : id) }
             },
             remove: { id in selection.removeAll { $0 == id } },
             submit: {

@@ -95,6 +95,11 @@ chạy, Esc để đóng. Lệnh không áp dụng được thì mờ và không
 máy và mức dữ liệu. Mặc định chỉ hiện máy chạy được; máy không chạy được thì mờ, ghi lý do và không chọn được. Bấm một dòng
 để chọn hoặc bỏ, menu cuối dòng để chọn đúng một mã model. Bàn phím: gõ trong ô Thiết bị, mũi tên, Return.
 
+**Cỡ form tạo.** 1320x780 khi cửa sổ đủ chỗ; cửa sổ nhỏ hơn thì form co theo cửa sổ, phần dài thì cuộn.
+
+**Ô category và tag.** Gõ không dấu vẫn tìm ra tên có dấu, nhưng Return không đổi chữ vừa gõ thành một tên khác dấu: lúc
+đó dòng "Tạo" đứng đầu.
+
 | Mức dữ liệu | Nghĩa |
 |---|---|
 | Đủ nhất | Máy apksim dựng sẵn |

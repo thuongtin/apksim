@@ -8,6 +8,7 @@
   - "Don't allow" once is asked again with a rationale; twice is answered denied with no dialog; revoke, `permission
     reset`, `--fresh`, erasing or deleting the data and Maestro's `pm clear` forget
   - what `--permissions grant|deny`, `apksim.maestroPermissions` or `adb install -g` gives is not kept, and they still win
+  - the rationale of a permission the app has is false, whatever gave it; the kept denial stays
   - permissions the manifest no longer asks for are dropped; a damaged file grants nothing and does not stop the launch
   - a test run reads and writes nothing
 - Touches:
