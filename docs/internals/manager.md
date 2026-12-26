@@ -173,8 +173,10 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   takes the suggestion, and a name that differs only in case is the one that is there (`ReturnKeyTests`).
 - **No category can be named "Chưa xếp"**, with or without its accents: that is the choice of none, and the field offers
   no "Tạo" for it even where it does not offer that choice (the batch form). The sidebar refuses it too, renaming a
-  category or adding one, and says why (`String.namesNoCategory`, `StoreTests`). The command line does not check it:
-  `apksim instance create --category` takes any name.
+  category or adding one, and says why (`String.namesNoCategory`, `StoreTests`). The field reads what is typed as it
+  would be written (`label()`), so a no-break space or a zero width space in it does not make another name
+  (`ReturnKeyTests`). `setCategory` does not check it, so that instances can still be put in a category of that name made
+  earlier, and nor does the command line: `apksim instance create --category` takes any name.
 
 - **The batch form is 1320x780 where there is room, and as large as the window otherwise** (`BatchSheet.room`, measured
   in `MainView`); at 1100 wide the device filters put "Chỉ máy chạy được" on a second line (`EndOrUnder`,

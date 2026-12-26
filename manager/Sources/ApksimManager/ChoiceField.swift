@@ -38,7 +38,8 @@ struct ChoiceField: View {
         key == .app ? names.first { $0 == typed } : typed.name(in: names)
     }
 
-    private func isNone(_ typed: String) -> Bool { key == .category && typed.namesNoCategory }
+    /// As it would be written: a no-break space is a space by then, and a zero width space is gone.
+    private func isNone(_ typed: String) -> Bool { key == .category && typed.label(Labels.longestCategory).namesNoCategory }
 
     /// The list's rows with `text` in the field.
     func rows(_ text: String) -> [TokenField.Row] {

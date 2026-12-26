@@ -87,8 +87,9 @@ import Testing
 
     /// The details scroll too, and the Category field is low in them at the smallest window.
     @Test func theListsStayInTheDetails() async throws {
-        let ids = ["i00000011aa", "i00000022bb", "i00000033cc"], backend = try Refusing(ids)
-        for (id, name) in zip(ids, ["Hai", "Hiệu năng", "Họ"]) {
+        // As many rows as a list shows: fewer fit under the Category field as it is.
+        let ids = (1...7).map { "i000000\($0)\($0)aa" }, backend = try Refusing(ids)
+        for (id, name) in zip(ids, ["Hai", "Hiệu năng", "Họ", "Hằng ngày", "Hồi quy", "Hộp cát", "Hỗ trợ"]) {
             (backend.rows[id]!.details!.category, backend.rows[id]!.details!.tags) = (name, [name])
         }
         let store = Store(backend, NoSettings())
