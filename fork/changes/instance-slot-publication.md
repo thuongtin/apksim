@@ -8,16 +8,18 @@
   - Keep old file formats and both locks. Clean only recognized temporary metadata files under both locks.
   - Sync the new settings, locales, install times and permissions before replacement. Report unsaved permission
     changes and retry the latest state after a failure.
+  - Before training, reclaim a dead trainer's partial framework cache without touching a live writer.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/SlotDevice.java`, `PermissionStore.java`, `Permissions.java`: publish and retry
     - `runtime/src/main/java/dev/apksim/SlotLock.java`: reclaim interrupted writes
     - `scripts/instance.py`, `android_emulator.py`: staging, final device path, edit cleanup
+    - `scripts/train.sh`, `scripts/check-train-status.sh`, `docs/internals/launch.md`: partial cache cleanup
     - `scripts/run-quick-checks.py`: check publication
     - `docs/instances.md`, `docs/internals/storage-and-device.md`, `docs/internals/scripts-docs-ci.md`
   - New files of the fork:
     - `scripts/instance-durability-check.py`, `scripts/check-slot-writes.py`, `scripts/SlotWriteCheck.java`
-- Proof: `python3 scripts/instance-durability-check.py`, `python3 scripts/check-slot-writes.py`, `scripts/check-slot-lock.sh`,
+- Proof: `scripts/check-train-status.sh`, `python3 scripts/instance-durability-check.py`, `python3 scripts/check-slot-writes.py`, `scripts/check-slot-lock.sh`,
   `python3 scripts/instance-check.py`, `python3 scripts/android-emulator-check.py`
 - On upstream sync: preserve the lock order and the library sweep's staging namespace. Drop only once the same
   interruption and retry checks pass without the change.

@@ -90,6 +90,15 @@ fi
 # or writes may be a file an app could have put there: a link planted in STATE is removed before it is written through.
 for f in "$STATE/train.pid" "$STATE"/train-{prewarm,record,create}.log; do [[ -L "$f" ]] && rm -f "$f"; done
 unwritable() { echo "train.sh: cannot write in $STATE; the startup cache is not built" >&2; exit 1; }
+# SIGKILL skips the exit trap. Reclaim the partial cache before even writing train.pid: it may
+# itself be why the disk is full. Another install may still be training in the same state folder.
+for partial in "$STATE"/app.aot.new.*; do
+  owner="${partial##*.}"
+  if [[ "$owner" =~ ^[1-9][0-9]{0,6}$ && -f "$partial" && -O "$partial" && ! -L "$partial" ]] &&
+      ! kill -0 "$owner" 2>/dev/null; then
+    rm -f "$partial" || true
+  fi
+done
 # One training at a time per state folder: the launcher reads train.pid before starting one.
 if ! (set -C; echo $$ > "$STATE/train.pid") 2>/dev/null; then
   if training; then echo "train.sh: already training (pid $(cat "$STATE/train.pid" 2>/dev/null || true))" >&2; exit 1; fi

@@ -369,6 +369,10 @@ up to 4.6 s for a larger app the cache was not trained on, against 0.3 s and 0.7
   app's own threads (its executors, coroutine dispatchers, OkHttp) stay at 31 where Android would have them in the
   foreground group; nothing on Linux.
 
+A trainer killed while copying its new cache can leave a large `app.aot.new.PID`. Before writing
+`train.pid`, the next training removes such a file only for a dead PID and only if it is a regular file
+owned by the current user, not a link. This does not replace the published cache (`scripts/check-train-status.sh`).
+
 ## Apps the cache was not trained on
 The AOT cache is trained on the test app; `scripts/corpus.json`'s apps are what "another app" was measured on
 (2026-12-12, plan task A2). Seven of the ten reach a first frame (not localsend, jitsi or wireguard).

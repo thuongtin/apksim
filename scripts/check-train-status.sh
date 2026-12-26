@@ -230,6 +230,12 @@ FROM="$P"
 installed() {
   local what="$1" want="$2" text="$3" on="$4" got="" f; shift 4
   rm -f "$FROM/trained" "$H"/app.aot*
+  if [[ -n "${INTERRUPTED:-}" ]]; then
+    # A partial cache could leave the next training too little space. Keep other writers' files.
+    echo partial > "$H/app.aot.new.$INTERRUPTED"
+    echo busy > "$H/app.aot.new.$$"
+    echo other > "$H/app.aot.new.mine"
+  fi
   run "$what" "$want" "$text" env APKSIM_HOME="$H" APKSIM_APK_AOT=0 "$FROM/scripts/train.sh" --headless "$@"
   if [[ -s "$H/app.aot" ]]; then for f in right wrong app; do if cmp -s "$FROM/trained" "$T/$f.apk"; then got=$f; fi; done; fi
   if [[ "$got" == "$on" ]]; then ok "  trained on: ${on:-nothing}"; else bad "  trained on '$got', not '$on'"; fi
@@ -319,13 +325,16 @@ for sig in TERM KILL; do
   for _ in {1..100}; do [[ ! -e "$T/hanging" ]] || break; sleep 0.1; done
   launch "a launch during a training" ""
   installed "another training during it" 1 "already training" "" --background
+  if [[ "$sig" == KILL ]]; then dead=$TRAINER; fi
   { kill -"$sig" -- "-$TRAINER"; wait "$TRAINER" || true; } 2>/dev/null; TRAINER=""
   reason "did not finish"
   launch "a launch after a training ended by SIG$sig" "did not finish"
   installed "a training within the hour" 0 "did not finish" "" --background
 done
 touch -t 202001010000 "$H/train.failed" "$P/work/apksim.jar"
-installed "a training after the hour" 0 "app.aot" right --background
+INTERRUPTED="$dead" installed "a training after the hour" 0 "app.aot" right --background
+gone "app.aot.new.$dead"
+kept "app.aot.new.$$" app.aot.new.mine
 reason ""
 
 # What is in the state folder: only what a training downloaded is removed, once no install is at that release.
