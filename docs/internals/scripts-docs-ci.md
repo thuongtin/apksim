@@ -185,7 +185,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `external-binders-check.sh [APK] [APKSIM_ROOT]` (runs `selftest external-binders` and `dev.apksim.ExternalBindersIsolationTest` in one JVM under `SimRunner`: lazy allocation, synthetic package merge, multi-service & rebind tokens, and instrumentation teardown isolation; in `ci-smoke.sh` app leg),
   `fused-location-pilot-check.sh [APK] [TEST_APK]` (manual source-checkout check for `--experimental-gms-location` #1011; not in `ci-smoke.sh` since the Docker image does not stage `work/experimental/`: out-of-JAR check, disabled baseline, fine/coarse-only/date-line/revoked/cleared/fresh-launch fixes, and `FusedLocationInstrumentTest` under `--instrument`),
   `google-sign-in-check.py [--keep DIR]` (by hand, about 20 s: `--google-sign-in` with Google's own client libraries in `testapks/google-signin-fixture` against its local provider `idp/TestIdp.java`; five instances at once: two accounts that stay apart, cancel, denial, another audience, bad tokens, refresh after a restart, known accounts only, auto-select before and after sign-out, a file picker answered while a sign-in waits, `restart` as one waits, `--fresh` with and without the option, a checkpoint without the accounts, a Maps build, a launch without the option, file modes, and no token in any log; the leg through the instance's browser is skipped without its engine),
-  `permission-persist-check.py STATE_DIR APK [APKSIM]` (test app: quits and launches again, and what was allowed, denied, revoked or reset is as it was left; by hand),
+  `permission-persist-check.py STATE_DIR APK [APKSIM]` (test app: quits and launches again, and what was allowed, denied, revoked or reset is as it was left; also checks both answers on a failed write and retry; by hand),
   `permission-request-check.py PORT` (runtime permission requests of a framework Fragment and of an activity on `apksim://permissions`: noticed, asked in order, answered once, and across `recreate`, `process-death` and `restart`; ci-smoke's app leg),
   `mcp-check.py` (both MCP protocol eras, a test-app journey, the agent controls across an app restart, process death with an unsaved draft and a saved back stack, errors and timeouts),
   `webrtc-check.py PORT` (H.264 over a peer connection into the test app's `webrtc` module: frames decoded, the four
@@ -227,6 +227,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   issue 768: upgrade, downgrade, refusals, busy, failed downloads, in a HOME of its own with stand-ins for launchd,
   `osascript` and GitHub; with an APK also switches before and after running sessions and their saves, with `--page` the
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
+  `instance-durability-check.py` (kills a create and an edit, retries, and fails a batch at its second rename; no emulator),
+  `check-slot-writes.py` (CI quick check: limits the child writer's file size, then kills another mid-write;
+  `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry and child-process ownership),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
   `phone_profile.py` (the fictional phone profile generator/validator shared with the runtime),
   `phone-identity-parity-check.py` (CI quick check: compiles PhoneProfile.java and compares 200+ seeds, edge cases,

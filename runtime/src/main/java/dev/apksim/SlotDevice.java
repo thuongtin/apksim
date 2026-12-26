@@ -2,13 +2,17 @@ package dev.apksim;
 
 import android.os.Environment;
 import apksim.relocated.com.google.common.collect.Table;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
+import java.io.OutputStreamWriter;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -219,11 +223,9 @@ final class SlotDevice {
     }
     if (changed) {
       try {
-        Path tmp = d.resolve(INSTALL_TIME + Storage.tmpTag());
         String body = "first=" + first + "\nupdate=" + update
             + (apkIdentity == null ? "" : "\napk=" + apkIdentity) + "\n";
-        Files.writeString(tmp, body, StandardCharsets.UTF_8);
-        Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        publish(f, out -> out.write(body));
       } catch (Exception e) {
         System.err.println("[apksim] install-time: " + e);
       }
@@ -517,6 +519,7 @@ final class SlotDevice {
     if (AppProcesses.other()) return;
     if (LazyBinderServices.healthInitialized()) dev.apksim.health.Health.flush();  // Health Connect's records, kept beside these (health.store)
     if (dir == null) return;
+    PermissionStore.retry();
     Map<String, String> now;
     try {
       now = changed(snapshot());
@@ -616,13 +619,34 @@ final class SlotDevice {
     return m;
   }
 
-  private static void write(Path file, Map<String, String> m, String comment) throws IOException {
+  static void write(Path file, Map<String, String> m, String comment) throws IOException {
     Properties p = new Properties();
     p.putAll(m);
+    publish(file, out -> p.store(out, comment));
+  }
+
+  private interface Contents {
+    void to(BufferedWriter out) throws IOException;
+  }
+
+  /** Flush the encoded text before syncing. Never lose the original ENOSPC to a cleanup failure. */
+  private static void publish(Path file, Contents write) throws IOException {
     Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
-    try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
-      p.store(w, comment);
+    FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+    try {
+      try (channel; var out = new BufferedWriter(new OutputStreamWriter(Channels.newOutputStream(channel), StandardCharsets.UTF_8))) {
+        write.to(out);
+        out.flush();
+        channel.force(true);
+      }
+      Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    } catch (IOException e) {
+      try {
+        Files.deleteIfExists(tmp);
+      } catch (IOException left) {
+        e.addSuppressed(left);
+      }
+      throw e;
     }
-    Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
   }
 }

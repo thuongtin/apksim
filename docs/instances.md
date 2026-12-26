@@ -196,6 +196,9 @@ the emulator at once, without turning Android off.
 app that Google Play in the emulator updates (the instance goes on with its own copy of the APK).
 
 ## The APK
+An instance becomes visible to `list` only once its description is complete. If creation stops midway through
+a batch, some complete instances may already be listed. Check the list before retrying the batch.
+
 `create` copies the APK into the state folder, and the instance runs from that copy: the file it was made from can be moved
 or deleted. On APFS the copy is a clone, which takes no space until the original changes; from another disk it is an
 ordinary copy. A set of splits is copied as it is, neither merged nor signed again; of a folder, the APKs in it are, and
