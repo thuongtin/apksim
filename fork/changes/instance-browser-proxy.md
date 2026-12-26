@@ -26,6 +26,6 @@
   scripts/webview-engine-check.sh
   ```
 - On upstream sync: a new way to open a saved instance has to go through `browser_proxy` in `scripts/instance.py`. When
-  `proxyFlags` in `native/browser.m` takes less than it did, `PROXY_ADDRESS` follows. Droppable when an instance's own proxy
+  `proxyFlags` in `native/browser.m` takes less than it did, `PROXY_ADDRESS` and `proxy_host` follow. Droppable when an instance's own proxy
   covers its browser and WebViews, and the variable is gone.
 - Depends on: `instance-command.md`, `instance-browser.md`, `webview-engine.md`, `instance-android-emulator.md`
