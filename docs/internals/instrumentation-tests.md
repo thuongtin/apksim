@@ -163,7 +163,8 @@ new process that adds no result (a crash at startup) ends the run, the rest repo
 starting or ending (stuck in teardown, or out of the watchdog's sight) gets a SIGQUIT (the JVM's thread dump: the
 stacks of the threads in JUnit code go in the failure) and then SIGKILL to its process group (each process gets a
 session of its own, so instrument.py forwards Ctrl-C/SIGTERM itself: a process starts and is noted for that under one
-lock, and none starts once a stop has begun), and with `--apksim "docker|podman run ..."` a `docker rm -f` (by a
+lock, and none starts once a stop has begun; `repeat_signals` sends a signal to the main thread again until its
+handler has run, as Python leaves one that comes just before a blocking wait until that wait ends, issue 1284), and with `--apksim "docker|podman run ..."` a `docker rm -f` (by a
 `--cidfile` instrument.py adds: SIGKILL to the client leaves the container running; the ID is read before the client is
 killed and the client killed before `rm -f`, and a client that dies of any signal has its container removed too; each
 process gets a cidfile of its own, as docker refuses one that exists, so a `--cidfile` in `--apksim` is taken out and
@@ -312,7 +313,7 @@ properties, CPU affinity; libandroid's asset calls, `assets`; native.md), ioctl'
 argument, bionic-only fortify calls, h_errno and ATrace (`ioctl`, `bionicExtras`), overloads bound by their long JNI
 names with a nested class in the signature (`overloaded`), bionic's structs (guard bytes after each), flags, signal and
 resource numbers, multibyte and variadic functions and dlopen's failures (`libcfixture.c`, `LoaderFixture.checkLibc`), the processors' files and the kernel's others,
-`process_vm_readv` and `nftw` (`processorfixture.c`), `<fts.h>` (`ftsfixture.c`), which library's `JNI_OnLoad` runs when the loaded one has none (`onloaddepsfixture.c`),
+`process_vm_readv` and `nftw` (`processorfixture.c`), `<fts.h>` (`ftsfixture.c`), which library's `JNI_OnLoad` runs when the loaded one has none (`onloaddepsfixture.c`), what a `JNI_OnLoad` that fails does to the load (`onloadresultfixture.c`),
 imports nothing implements and GL in Java's context (`missingfixture.c`, `glesfixture.c`, a library of their own), inotify (`inotifyfixture.c`, its own library, run by `InotifyTest`), the interfaces and socket addresses (`netfixture.c`, its own library, run by `DeviceNetTest`), native EGL and windows (`eglfixture.c`, its own library, run by `NativeEglTest`: skipped
 on a Mac without a GLES library, never in the Linux images), JNI `IsAssignableFrom`'s argument order (`assignable`), a library that replaces the thread's JNI function table
 (`hookedjnifixture.c`, its own library), NDK calls with an exception of the app's pending (`pendingfixture.c`, its own library), native methods of a class in a `java` package, by export and by `RegisterNatives` (`javapackagefixture.c`, its own library, run by `JavaPackageTest`), the device's ICU (`icufixture.c`, its own library; Mac only) and a plugin's own under those names (`ownicufixture.c`, `DexLoadingTest`), and `onloadfixture.c`'s pair (a library loaded

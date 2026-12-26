@@ -958,10 +958,13 @@ public class Host {
     if (v instanceof android.widget.ProgressBar p && p.isIndeterminate()
         && p.getIndeterminateDrawable() instanceof android.graphics.drawable.Animatable a && a.isRunning()) {
       String id = "";
-      try {
-        if (p.getId() != View.NO_ID) id = "#" + p.getResources().getResourceEntryName(p.getId());
-      } catch (RuntimeException e) {
-        // an id with no name
+      int viewId = p.getId();
+      if (Nodes.isResourceId(viewId)) {
+        try {
+          id = "#" + p.getResources().getResourceEntryName(viewId);
+        } catch (RuntimeException e) {
+          // an id with no name
+        }
       }
       int[] at = new int[2];
       p.getLocationOnScreen(at);
@@ -1046,6 +1049,7 @@ public class Host {
     if (dev.apksim.dex.Probes.ON) dev.apksim.dex.Probes.command(new String[] {"deps", "reset"});
     settledTreeRev = -1;
     start(name, intent);
+    controls.startedAnew();  // after start, which leaves a tile that is shown as if the tile had started it
     if (gridHz() < 120) postInputFrames = 4;
     if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
     return "ok, " + AppInfo.activityClass(name);
@@ -1412,24 +1416,38 @@ public class Host {
     // ExoPlayer schedules work on its own looper. A still UI between pictures must not stall its clock.
     if (dev.apksim.video.VideoSurfaces.videoPlaying()) maxSleepMs = Math.min(maxSleepMs, 8L);
     long sleepMs = maxSleepMs - Math.max(0, elapsedMs);
+    ShadowLooperTimers.begin();  // before the next message is read: one posted after that is not in sleepMs
     Duration next = ((org.robolectric.shadows.ShadowPausedLooper) shadowOf(Looper.getMainLooper())).getNextScheduledTaskTime();
     if (!next.isZero()) sleepMs = Math.min(sleepMs, next.toMillis() - nowMs - elapsedMs);
     // A sensor listener on another looper runs when the clock reaches its tick, which only this loop moves.
     sleepMs = Math.min(sleepMs, Sensors.nextOtherLooperMs());
     if (waitUntil != null) sleepMs = Math.min(sleepMs, waitUntil.nextCheckMs());
     if (sleepMs < 3) return false;
+    // So does any other delayed message of another looper (ShadowLooperTimers); one posted from here on shortens the sleep.
+    long pollStart = System.nanoTime(), longestMs = sleepMs, latest = pollStart + sleepMs * 1_000_000L;
+    sleepMs = ShadowLooperTimers.sleepMs(latest);
+    if (sleepMs < 3) {
+      ShadowLooperTimers.awake();
+      return false;
+    }
     parked.set(true);
     // A wake that came after the loop's checks but before parked was set posted nothing: do not sleep through it.
-    if (wakeCount.get() != turnWakes) {
+    if (wakeCount.get() != turnWakes || ShadowLooperTimers.mainPosted()) {
       parked.set(false);
+      ShadowLooperTimers.awake();
       return true;
     }
-    FrameTimerClock.idle(sleepMs);
-    long pollStart = System.nanoTime();
+    FrameTimerClock.idle(longestMs);
     try {
-      ((org.robolectric.shadows.ShadowPausedLooper) shadowOf(Looper.getMainLooper())).poll(sleepMs);
+      var main = (org.robolectric.shadows.ShadowPausedLooper) shadowOf(Looper.getMainLooper());
+      // Shortened, it sleeps on rather than taking a turn: a turn moves the clock past the time of the message just posted.
+      // Not when anything else came too: a message for this queue, due or not, or a wake.
+      do main.poll(sleepMs);
+      while (ShadowLooperTimers.shortened() && !ShadowLooperTimers.mainPosted() && wakeCount.get() == turnWakes
+          && (sleepMs = ShadowLooperTimers.sleepMs(latest)) > 0);
     } finally {
       parked.set(false);
+      ShadowLooperTimers.awake();
       lastIdleSleepMs = Math.max(0L, (System.nanoTime() - pollStart) / 1_000_000L);
     }
     return true;
@@ -1439,7 +1457,10 @@ public class Host {
   static void wake() {
     wakeCount.incrementAndGet();
     android.os.Handler h = wakeHandler;
-    if (h != null && parked.compareAndSet(true, false)) h.post(NOTHING);
+    if (h != null && parked.compareAndSet(true, false)) {
+      h.post(NOTHING);
+      ShadowLooperTimers.endSleep();  // a sync barrier would hide NOTHING
+    }
     Thread t = mainThread;
     if (t != null) LockSupport.unpark(t);
   }
@@ -1929,6 +1950,13 @@ public class Host {
     lastRoots = new ArrayList<>(roots);
     for (View r : roots) {
       if (before.contains(r)) continue;
+      // Another looper is still adding it: ViewRootImpl.setView asks for a frame, which wakes this loop, before the view
+      // has its parent. Nothing could be hidden yet, so it stays new, and this loop comes back for it soon.
+      if (r.getParent() == null) {
+        lastRoots.remove(r);
+        new android.os.Handler(Looper.getMainLooper()).postDelayed(() -> {}, 1);
+        continue;
+      }
       Activity a = TestActivities.activityOf(r);
       if (a == null || !isStopped(a) || a.getWindow() == null || a.getWindow().peekDecorView() == r) continue;
       if (r.getLayoutParams() instanceof WindowManager.LayoutParams lp && lp.type == 2005) continue;  // TYPE_TOAST (deprecated name)
@@ -2200,7 +2228,9 @@ public class Host {
   private void updateActivityStack() throws Exception {
     ShadowActivity.IntentForResult start;
     ActivityResults results = controls.results();
-    while ((start = nextStart()) != null) {
+    boolean forwards = AppProcesses.other();  // whose activities the app's default process starts
+    if (forwards) AppProcesses.forwardActivities();
+    while (!forwards && (start = nextStart()) != null) {
       Intent next = start.intent;
       ActivityController<? extends Activity> asking = stack.isEmpty() ? null : stack.peek();
       Activity requester = asking == null ? null : asking.get();

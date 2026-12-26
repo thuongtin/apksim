@@ -54,6 +54,7 @@ public final class AppDataSlot {
     // id; a slot whose record is another id still has the data from before the wipe.
     Path wiped = Host.avdWipeMarker(pkg, data);
     if (Host.avdWipeDue(wiped)) fresh = true;
+    if (AppProcesses.other()) fresh = false;  // the default process owns this live slot
     if (fresh) Storage.clearDataDir(data);
     // The slot's /sdcard and Settings values, as a device has them at app start.
     SlotDevice.take(data, fresh);

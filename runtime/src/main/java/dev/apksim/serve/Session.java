@@ -3537,7 +3537,7 @@ final class Session {
 
   /**
    * `shell ID LINE` from the tab: an `adb shell` command line run in the session's instance without an adb device, and
-   * answered `a {"id", "status", "out"}` (what it printed, at most 256 KB) or `a {"id", "error"}`. The line goes to the
+   * answered `a {"id", "status", "out"}` (what it printed, at most 256 KB, and `"truncated": true` when there was more) or `a {"id", "error"}`. The line goes to the
    * instance as base64 (`tabshell`), which decides what a limited one may be; at most four run at once, each on a
    * control connection of its own so that one that waits holds up no input.
    */
@@ -3572,9 +3572,10 @@ final class Session {
         w.flush();
         String r = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8)).readLine();
         String[] f = r == null ? new String[0] : r.split(" ", -1);
-        if (f.length == 3 && f[0].equals("ok") && f[1].matches("-?[0-9]{1,10}")) {
+        boolean cut = f.length == 4 && f[3].equals("truncated");
+        if ((f.length == 3 || cut) && f[0].equals("ok") && f[1].matches("-?[0-9]{1,10}")) {
           String out = new String(java.util.Base64.getDecoder().decode(f[2]), StandardCharsets.UTF_8);
-          answer = head + ",\"status\":" + f[1] + ",\"out\":" + Http.q(out) + "}";
+          answer = head + ",\"status\":" + f[1] + ",\"out\":" + Http.q(out) + (cut ? ",\"truncated\":true}" : "}");
         } else {
           answer = head + ",\"error\":" + Http.q(r == null ? "the app ended" : r.startsWith("error: ") ? r.substring(7) : r) + "}";
         }
@@ -4211,7 +4212,7 @@ final class Session {
    * into it ("reopened": the same build; "copied": another build signed by the same key, as Android keeps an update's
    * data), else a new empty one ("new"). Another signer, or data that cannot be unpacked, starts it empty and keeps
    * nothing ("refused", "failed"), so what was kept stays as it was. Data restored from a hand-off (`restore=`) wins
-   * over what was kept, and is kept when it ends ("restored").
+   * over what was kept ("restored"). It still runs on that seed if the previous record cannot be read, but keeps nothing.
    */
   private void prepareKept(Path apk) {
     if (keepId == null) {
@@ -4234,7 +4235,8 @@ final class Session {
       } catch (IOException e) {
         launchSigners = List.of();  // only this build reopens it then
       }
-      KeptStore.Found f = seedSlot != null ? null : serve.kept.find(keepId, keepPkg);
+      // A restore already has its seed, but its save still needs a readable destination record.
+      KeptStore.Found f = serve.kept.find(keepId, keepPkg);
       if (seedSlot != null) state = "restored";
       else if (f == null) state = "new";
       else {
@@ -4254,7 +4256,9 @@ final class Session {
       }
     } catch (IOException | RuntimeException e) {
       state = "failed";
-      why = "its kept data could not be opened (" + e.getMessage() + "): it starts without it, and keeps nothing";
+      why = seedSlot != null
+          ? "it starts with the restored data, but changes will not be kept because the kept data could not be opened"
+          : "its kept data could not be opened (" + e.getMessage() + "): it starts without it, and keeps nothing";
       keepPkg = null;
     }
     if (keepPkg != null && seedSlot == null) {

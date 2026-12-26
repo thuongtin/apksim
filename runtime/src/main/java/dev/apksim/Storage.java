@@ -200,6 +200,7 @@ final class Storage {
    * locale before the slot is taken (SimRunner's configuration). Null for a bad slot name.
    */
   static Path peekDataDir(Path root, String pkg) {
+    if (AppProcesses.other()) return AppProcesses.data();
     String one = System.getProperty("apksim.dataSlot");
     if (one != null) return slotName(one) ? root.resolve("data").resolve(pkg).resolve(one) : null;
     String name = System.getProperty("apksim.dataSlots");
@@ -220,6 +221,10 @@ final class Storage {
    * a launch that finds it held ends (status {@link Exits#SLOT_HELD}) rather than run on another's data.
    */
   static Path dataDir(Path root, String pkg) throws IOException {
+    if (AppProcesses.data() != null) {  // the app's default process holds the slot, for as long as this one runs
+      heldSlot = AppProcesses.slot();
+      return AppProcesses.data();
+    }
     String one = System.getProperty("apksim.dataSlot");
     if (one != null) return namedSlot(root, pkg, one);
     String name = System.getProperty("apksim.dataSlots");

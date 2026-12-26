@@ -1,6 +1,6 @@
 # Futex waits for some bits, and deadlines across a sleeping Mac
 
-- PR: #53, on thuongtin/apksim
+- PR: #53, on thuongtin/apksim; additional regression coverage in #58
 - Why: upstream's `FUTEX_WAIT_BITSET` and `FUTEX_WAKE_BITSET` (absl's locks, Rust's) ignore the bits, so a wake of one
   thread for one bit could go to a thread that waits for another, and the thread it was for slept on. A deadline that
   passed while the Mac slept was noticed late by as long as it slept.
