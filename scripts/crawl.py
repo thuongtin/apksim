@@ -256,7 +256,7 @@ class ReplayFailed(Exception):
 
 # Files in a data slot that no screen shows, left out of Instance.data_state (paths relative to the slot).
 BOOKKEEPING = re.compile(r"(^|/)(cache|code_cache)/|^files/profileInstalled$|^no_backup/androidx\.work\.workdb|-shm$|"
-                         r"(^|/)\.lock$")
+                         r"(^|/)\.lock$|^apksim-permissions\.properties$")  # the last: `permission` says it (data_state)
 
 # Tables a SQLite database keeps for its framework, not for a screen (Room's bookkeeping, SQLite's own).
 SQLITE_BOOKKEEPING = {"room_master_table", "android_metadata", "sqlite_sequence", "room_table_modification_log"}
