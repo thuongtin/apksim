@@ -422,7 +422,11 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
 
 `SlotDevice.installIdentity` keeps saved and explicit secure settings, including an instance's ID. Before
 seeding app files, publishing install times or starting app code, it commits the ID and its source together
-in `<slot>.device/android-id.properties` (force the file, atomic rename, force both directories). A launch
+in `<slot>.device/android-id.properties` (force the file, atomic rename, force both directories). Beam
+can deny opening the parent of the device directory; only that permission failure is optional, not forcing
+the device directory or the file. Invalid UTF-8 and malformed property escapes are logged and treated as
+a missing identity record. Without a saved setting either, a populated slot then falls back to the legacy
+ID, which can change a new install's ID. A read-only device directory is not supported. A launch
 interrupted before publication leaves no install evidence; one interrupted after it can use the record even
 without settings. A missing record and missing settings with either an install time or app entries other
 than .lock mean a pre-upgrade slot. This preserves the old slot-only derivation even for older releases

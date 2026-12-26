@@ -2,9 +2,12 @@ package dev.apksim.slotprobe;
 
 import android.app.Activity;
 import android.app.AlarmManager;
+import android.app.Service;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
@@ -39,7 +42,8 @@ public final class Probe extends Activity {
     values.setProperty("id", Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID));
     values.setProperty("uid", "" + android.os.Process.myUid());
     values.setProperty("appUid", "" + getApplicationInfo().uid);
-    due = now + 150;
+    // The shared-slot case deliberately outlasts a fixed 600 ms sampling delay.
+    due = now + (new File(getFilesDir(), "seed").isFile() ? 1000 : 150);
     getSystemService(AlarmManager.class).setExact(AlarmManager.ELAPSED_REALTIME, due, "slot",
         () -> values.setProperty("alarm", "" + (SystemClock.elapsedRealtime() - due)), loop);
     sample();
@@ -47,6 +51,7 @@ public final class Probe extends Activity {
 
   private void sample() {
     try {
+      if (new File(getFilesDir(), "start-reader").delete()) startService(new Intent(this, Reader.class));
       TelephonyManager t = getSystemService(TelephonyManager.class);
       values.setProperty("ids", String.join(",", read(t::getImei), read(() -> t.getImei(0)),
           read(t::getDeviceId), read(() -> t.getDeviceId(0)), read(t::getSubscriberId),
@@ -62,6 +67,26 @@ public final class Probe extends Activity {
       loop.postDelayed(this::sample, 100);
     } catch (Exception e) {
       throw new IllegalStateException(e);
+    }
+  }
+
+  /** Report from the declared service after its own host loop has had time to checkpoint. */
+  public static final class Reader extends Service {
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onCreate() {
+      super.onCreate();
+      new Handler().postDelayed(() -> {
+        String id = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+        String result = android.os.Process.myPid() + ":" + id;
+        File tmp = new File(getFilesDir(), "reader.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+          out.write(result.getBytes("UTF-8"));
+        } catch (java.io.IOException e) {
+          throw new IllegalStateException(e);
+        }
+        if (!tmp.renameTo(new File(getFilesDir(), "reader"))) throw new IllegalStateException("rename");
+      }, 750);
     }
   }
 

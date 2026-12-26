@@ -26,7 +26,7 @@ def check(label, ok, detail):
         FAILED.append(label)
 
 
-def run(name, slot="shared", *, warm=False, grant=True, switch=False, extra=()):
+def run(name, slot="shared", *, warm=False, grant=True, switch=False, reader=False, extra=()):
     pkg = "dev.apksim.slotprobe." + name
     folder = home / "cache/data" / pkg / slot
     sample = folder / "files/probe"
@@ -36,6 +36,10 @@ def run(name, slot="shared", *, warm=False, grant=True, switch=False, extra=()):
         port = s.getsockname()[1]
     env = dict(os.environ, APKSIM_HOME=str(home), APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="",
                APKSIM_STANDBY=str(int(warm)), APKSIM_STANDBY_REFILL="0", APKSIM_APK_AOT="0")
+    if reader:
+        # The launcher normally omits data-file when starting a child. Exercise the guard
+        # even if a JVM option inherited from the environment supplies the same seed.
+        env["JAVA_TOOL_OPTIONS"] = "-Dapksim.dataFile.0=files/seed=text:initial"
     if warm:
         client = ROOT / "work/runtime/apksim-client"
         sock = subprocess.check_output([client, "sock", f"{ROOT}:{home}", "n"], text=True).strip()
@@ -63,8 +67,10 @@ def run(name, slot="shared", *, warm=False, grant=True, switch=False, extra=()):
             until(lambda: read() or p.poll() is not None)
             if not read():
                 raise RuntimeError("probe did not write")
-            time.sleep(.6)
+            until(lambda: "alarm" in read() or p.poll() is not None)
             first = read()
+            if reader:
+                shared_slot(folder, first, int(shell("pidof " + pkg).strip()))
             if warm:
                 check("standby handoff", int(shell("pidof " + pkg).strip()) == standby, standby)
             if switch:
@@ -102,6 +108,64 @@ def until(condition):
         if time.monotonic() > deadline:
             raise TimeoutError(condition)
         time.sleep(.05)
+
+
+def shared_slot(folder, first, pid):
+    device = folder.with_name(folder.name + ".device")
+    record = device / "android-id.properties"
+    seed = folder / "files/seed"
+    check("seed after identity", seed.read_text() == "initial" and
+          {"source=signer-v2", "id=" + first["id"]} <= set(record.read_text().splitlines()), first["id"])
+    # A stale settings snapshot must not override the identity in a second process.
+    settings = device / "settings.properties"
+    settings.write_text("secure/android_id=123456789abcdef0\n")
+    seed.write_text("in use")
+    before = {f: f.read_bytes() for f in (seed, device / "boot.properties", record)}
+    (folder / "files/start-reader").touch()
+    reply = folder / "files/reader"
+    until(lambda: reply.exists())
+    child, identity = reply.read_text().split(":")
+    check("reader PID and ID", int(child) != pid and identity == first["id"], (pid, child, identity))
+    for f, original in before.items():
+        check("reader preserves " + f.name, f.read_bytes() == original, len(original))
+
+
+def launch_records():
+    # Only the launcher sandbox is needed here, not a browser or a beam server.
+    env = dict(os.environ, APKSIM_HOME=str(home), APKSIM_NO_DEFAULTS="1", APKSIM_STANDBY="0",
+               APKSIM_STANDBY_REFILL="0", APKSIM_APK_AOT="0", APKSIM_DEVICE_PROFILE="")
+
+    def launch(label, *args, beam=False):
+        opts = dict(env, APKSIM_BEAM_SANDBOX="1") if beam else env
+        p = subprocess.run([LAUNCH, "--headless", "--audio", "mute", "--no-autofill", "--no-network",
+                            "--exit-after-first-frame", *args, str(APK / "one.apk")],
+                           env=opts, capture_output=True, text=True, timeout=120)
+        check(label, p.returncode == 0 and "first-frame" in p.stderr, p.returncode)
+        if p.returncode:
+            print(p.stderr[-1200:], file=sys.stderr)
+        return p.stderr
+
+    package = home / "cache/data/dev.apksim.slotprobe.one"
+    launch("beam fresh", "--fresh", "--data-slots", "beam", beam=True)
+    beam_id = package / "beam-0.device/android-id.properties"
+    initial = beam_id.read_bytes()
+    launch("beam reopen", "--data-slots", "beam", beam=True)
+    check("beam keeps identity", b"source=signer-v2" in initial and beam_id.read_bytes() == initial, len(initial))
+
+    launch("identity seed", "--data-slot", "broken")
+    record = package / "broken.device/android-id.properties"
+    identity = next(line for line in record.read_text().splitlines() if line.startswith("id="))
+    for label, damage in (("invalid UTF-8", b"\xff"), ("bad escape", b"id=\\uZZZZ")):
+        record.write_bytes(damage)
+        log = launch(label, "--data-slot", "broken")
+        check(label + " recovery", "invalid android-id.properties" in log and
+              identity.encode() in record.read_bytes().splitlines(), identity)
+    (record.parent / "settings.properties").unlink(missing_ok=True)
+    record.write_bytes(b"\xff")
+    log = launch("no settings", "--data-slot", "broken")
+    legacy = hashlib.sha256(b"apksim-android-id:broken").hexdigest()[:16]
+    check("legacy fallback", "legacy slot ID" in log and
+          ("id=" + legacy).encode() in record.read_bytes().splitlines(), legacy)
 
 
 def interrupted(expected):
@@ -195,6 +259,8 @@ def migrations(saved):
 
 
 def verify():
+    launch_records()
+    run("one", "multiprocess", reader=True, extra=("--processes", "declared", "--data-file", "files/seed=text:initial"))
     a, last = run("one", switch=True)
     second, later = run("one")
     check("relaunch", int(second["start"]) >= last, (last, second["start"]))

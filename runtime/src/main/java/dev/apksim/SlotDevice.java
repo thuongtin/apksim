@@ -8,6 +8,8 @@ import java.io.Writer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -133,7 +135,14 @@ final class SlotDevice {
   // before this decision (even --data-file). A crash before the rename must still look uninstalled.
   private static void installIdentity(Path slot, Path d) throws IOException {
     Path file = d.resolve("android-id.properties");
-    Map<String, String> record = read(file);
+    Map<String, String> record;
+    try {
+      record = read(file);
+    } catch (CharacterCodingException | IllegalArgumentException bad) {
+      System.err.println("[apksim] invalid android-id.properties; using saved settings if available."
+          + " Without a saved ID, existing app data falls back to the legacy slot ID.");
+      record = Map.of();
+    }
     if (AppProcesses.other()) {
       // A secondary process shares the install, not the right to republish a settings snapshot.
       if (record.containsKey("id")) apply("secure/android_id", record.get("id"));
@@ -174,8 +183,19 @@ final class SlotDevice {
     Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     // Persist both the publication and the new .device directory entry. Do not continue to
     // install-time or app data if the identity could not be committed.
-    try (FileChannel device = FileChannel.open(d); FileChannel parent = FileChannel.open(d.getParent())) {
+    try (FileChannel device = FileChannel.open(d)) {
       device.force(true);
+    }
+    // Beam can read the slot and its .device directory but not their parent. macOS reports
+    // sandbox EPERM as FileSystemException, not AccessDeniedException. Never hide a sync error.
+    FileChannel parent;
+    try {
+      parent = FileChannel.open(d.getParent());
+    } catch (FileSystemException e) {
+      if (BeamSandbox.ON && (e instanceof AccessDeniedException || "Operation not permitted".equals(e.getReason()))) return;
+      throw e;
+    }
+    try (parent) {
       parent.force(true);
     }
   }

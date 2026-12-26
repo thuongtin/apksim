@@ -289,4 +289,7 @@ See the fixture README for commands.
 `scripts/slot-fidelity-check.py` uses the JDK debugger to suspend an actual cold launch before publication,
 with a forced temporary file, after the rename and after install-time. It kills only that launch and reopens
 the slot. The six migration cases recreate the two older layouts with files and preferences, with or without
-settings or the whole device directory.
+settings or the whole device directory. A declared service in a separate process reports its PID and ID
+after a host turn; the check compares the boot and identity records and an in-use seed byte for byte.
+The probe also covers malformed records and launches in the beam sandbox with and without a fresh slot.
+Wait for the alarm sample, not a fixed sleep: the seeded case deliberately schedules it a second out.

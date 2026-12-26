@@ -25,6 +25,7 @@ for spec in one:a:37 two:b:37 three:a:37 legacy:a:28; do
   <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="$target"/>
   <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
   <application android:theme="@android:style/Theme.Material.Light">
+    <service android:name="dev.apksim.slotprobe.Probe\$Reader" android:process=":reader" android:exported="false"/>
     <activity android:name="dev.apksim.slotprobe.Probe" android:exported="true"
         android:configChanges="screenSize|smallestScreenSize|orientation|density|screenLayout|uiMode">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
