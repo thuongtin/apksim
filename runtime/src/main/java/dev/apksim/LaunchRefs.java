@@ -12,7 +12,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * to {@link #gc}, which lets go first, so that one clears what it would on a device.
  */
 public final class LaunchRefs {
-  /** Past this many no more are held: a bound on the memory, never reached by the apps measured. Those held stay. */
+  /**
+   * Past this many no more are held, and those held stay. A bound on how many, not on their bytes: each referent may be
+   * of any size, so a small heap can run out here where a device would not.
+   */
   private static final int MOST = 1 << 16;
   private static final long AFTER_FIRST_FRAME = 10_000_000_000L, AT_MOST = 60_000_000_000L;
 
@@ -41,13 +44,18 @@ public final class LaunchRefs {
   }
 
   /** From the host's check, every second or so. */
-  static void tick(long now) {
-    if (held != null && now - until > 0) release();
+  static boolean tick(long now) {
+    return held != null && now - until > 0 && release();
   }
 
-  /** The launch is over: from here on the references are as weak as the JVM has them. */
-  static synchronized void release() {
+  /**
+   * The launch is over: from here on the references are as weak as the JVM has them. True when something was held: by
+   * now it is in the old generation, which young collections do not clear, so the host owes it a full one.
+   */
+  static synchronized boolean release() {
+    Held was = held;
     held = null;
+    return was != null && was.next.get() > 0;
   }
 
   public static Object keep(Object referent) {

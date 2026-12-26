@@ -535,9 +535,17 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   activity when it is gone: it closed itself every time it was reopened (3 of 3 with the default heap; with `-Xmn2g` it
   did not, and a debugger showed the reference's `referent` null). So
   `MethodTranslator.emitInvoke` passes the referent of app code's `new WeakReference` (and a subclass's super call)
-  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, memory pressure or 60 s, whichever
-  is first (not the idle trim: a splash screen that waits for the network is still). A launch of a URL starts those 60 s
-  once its download is here. At 65,536 references it holds no more, and keeps those it has. App code's `System.gc()`
+  through `LaunchRefs.keep`, which holds it strongly until 10 s after the first frame, a rise in the Mac's memory pressure
+  after the first frame (from normal or from the warning level; a level that was already there is no rise) or 60 s,
+  whichever is first (not the idle trim: a splash screen that waits for the network is still). A launch of a URL starts
+  those 60 s once its download is here. What was held is in the old generation by then, which young collections do not
+  clear, so the host runs one more full idle collection at the next still screen (200 weakly held 4 MB bitmaps stayed for
+  100 s and 903 MB without it; with it they were gone by 20 s, 93 MB); a screen that never stands still keeps them until
+  some other full collection, as does `-Dapksim.idleTrimMs=0` or `-Dapksim.idleFullTrim=false`. The 60 s are checked by
+  the host's loop on the main thread: an app that blocks it, waiting in `onCreate` for a reference to clear, keeps what is
+  held (the ANR watchdog ends such a run before 60 s unless `--anr-timeout` is raised or off). At 65,536 references it
+  holds no more, and keeps those it has: that bounds their number, not their bytes, so large referents can run a small heap
+  out (`--jvm -Xmx512m`, an 8 GB Mac's ~2 GB) where a device would have collected them. App code's `System.gc()`
   and `Runtime.gc()` let go of them first, so a leak check sees what it would on a device; what is referred to after that
   call is held again while the launch lasts. A test run (`--instrument`) holds nothing, and the mocking libraries' code
   (`onHotSpot`) gets neither hook: MockK defines its dispatcher, a `WeakReference` subclass among it, on the boot loader,

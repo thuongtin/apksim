@@ -1324,12 +1324,16 @@ public class Host {
       }
       if (now - nextCheck < 0) return;
       nextCheck = now + 1_000_000_000L;
-      LaunchRefs.tick(now);
+      if (LaunchRefs.tick(now)) collectAtNextStill();
       if (launching && lastPressure >= 0) return;
       int pressure = Footprint.pressure();
       boolean pressed = pressure > 1 && lastPressure == 1;
+      // Any rise lets the launch's references go (also from the warning level to critical), not only one from normal.
+      boolean rose = pressure > 1 && lastPressure > 0 && pressure > lastPressure;
       lastPressure = pressure;
       if (launching) return;
+      // A rise from normal collects below; one from a higher level leaves that to the next still screen.
+      if (rose && LaunchRefs.release() && !pressed) collectAtNextStill();
       long fp = Footprint.bytes();
       if (fp < 0) return;
       if (baseline < 0) baseline = fp;
@@ -1365,7 +1369,6 @@ public class Host {
       }
       long t0 = System.nanoTime();
       // A full collection whose end gives the heap's unused pages back to the system.
-      if (pressed) LaunchRefs.release();
       HeapTrim.trim(true);
       if (!trimmed) HeapTrim.busy();  // in use (memory pressure mid-scroll): later collections leave the heap alone
       long after = Footprint.bytes();
@@ -1377,6 +1380,18 @@ public class Host {
       baseline = -1;
       lastFullTrimAt = now;
       if (after > 0) lastFullTrimFp = lastFullTrimFp > 0 ? Math.min(lastFullTrimFp, after) : after;
+    }
+
+    /**
+     * Has the next still screen run a full collection, as the first one did (a screen already still: the next tick).
+     * Never one while the app is in use; a screen that never stands still keeps what was held until some other one.
+     */
+    private void collectAtNextStill() {
+      if (trimmed) {
+        trimmed = false;
+        HeapTrim.busy();
+      }
+      firstIdleDone = false;
     }
 
     /**

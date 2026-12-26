@@ -5,18 +5,22 @@
   video app registers a callback only through a `WeakReference`, finds it gone a second later and closes itself each
   time it is reopened.
 - Behavior to keep:
-  - What app code's `WeakReference`s refer to stays alive until 10 s after the first frame, memory pressure or 60 s,
-    whichever is first. The idle trim of a still screen does not end it. At 65,536 references no more are held, and those held stay.
+  - What app code's `WeakReference`s refer to stays alive until 10 s after the first frame, a rise in memory pressure
+    after it (from normal or the warning level) or 60 s, whichever is first. The idle trim of a still screen does not end
+    it. At 65,536 references no more are held, and those held stay.
+  - Once let go, the next still screen runs a full collection: what was held is in the old generation by then.
   - App code's own `System.gc()` and `Runtime.gc()` let go of them first, so they clear what they would on a device;
     what is referred to after that is held again while the launch lasts.
   - A test run (`--instrument`) holds nothing, and mocking libraries' code (`onHotSpot`) is left alone: MockK's
     dispatcher runs on the boot loader, which cannot see `LaunchRefs`.
-- Not done: weak references made by the framework, `WeakHashMap` or reflection, and soft references.
+- Not done: weak references made by the framework, `WeakHashMap` or reflection, and soft references; a cap by bytes;
+  the 60 s while the app blocks the main thread; a full collection for a screen that never stands still.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/Main.java`: `launch`
     - `runtime/src/main/java/dev/apksim/Host.java`: the first frame, the memory-pressure trim, the once-a-second check,
-      a comment at the idle trim
+      a comment at the idle trim,
+      `Memory.collectAtNextStill`
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `emitInvoke`
     - `testapks/translator-fixture/build.sh`
     - `scripts/run-quick-checks.py`: `CHECKS`
