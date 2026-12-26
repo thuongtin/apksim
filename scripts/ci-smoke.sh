@@ -267,6 +267,8 @@ python3 "$ROOT/scripts/agent-controls-check.py" "$PORT"
 # The `ui` inspection (docs/ui-inspection.md): the tree of views and Compose layout nodes, XML provenance, ids, `since`,
 # the hit test, node details, composables' names and call sites, recomposition counts, on apksim://inspect.
 python3 "$ROOT/scripts/ui-inspect-check.py" "$PORT" --file /work/ui-tree.json "$OUT/ui-tree.json"
+bad_ids="$(docker logs "$NAME" 2>&1 | grep -E 'Invalid ID 0x|No package ID ff' | grep -v 'Invalid ID 0x00000000\.' || true)"
+[[ -z "$bad_ids" ]] || { echo "non-resource view ids logged resource lookup errors:" >&2; echo "$bad_ids" | head -10 >&2; exit 1; }
 drive 'settle 10000 100' >/dev/null
 
 trip() { drive nodes | grep -oE 'text="(Italian|Roman) vacation"' | head -1; }
@@ -758,6 +760,9 @@ f0="$(blinkframes)"; drive 'wait 2000' >/dev/null; f1="$(blinkframes)"
 echo "Caret blink: $((f1 - f0)) frames in 2 s"
 (( f1 - f0 >= 2 )) || { echo "a focused EditText's caret did not blink under -Dapksim.caretBlink=true" >&2; exit 1; }
 drive 'back' >/dev/null  # leave the screen: the checks below expect the one under it
+# A HandlerThread's 5 ms timer keeps its pace while the screen is still: Host's idle sleep looked at the main queue only.
+python3 "$ROOT/scripts/timer-check.py" "$PORT" --looper-only
+drive 'back' >/dev/null
 # An indeterminate ProgressBar turns for as long as it is shown (ShadowUiThreadVectorAnimations): settle must not
 # answer, and must name it. Its render-thread animator stopped after ~250 ms, and settle said settled.
 drive 'open apksim://idle-zoo?on=progress' 'wait 1500' 'settle 1500 300' | tail -1 | grep -q 'not settled.*spinning ProgressBar' \
@@ -1306,6 +1311,7 @@ if [[ -f "$wear" || "${SMOKE_WEAR:-}" == required ]]; then  # CI: a lost artifac
   [[ -f "$tiles" ]] || tiles="$ROOT/work/runtime/wear-tile-host.apk"
   if [[ -f "$tiles" || "${SMOKE_WEAR:-}" == required ]]; then
     WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-tile-check.sh" "$wear" "$OUT/wear-tile" "$IMAGE"
+    WEAR_TILES=1 WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-home-check.sh" "$wear" "$OUT/wear-home-tiles" "$IMAGE"
   else
     echo "wear-tile-check: skipped (no $tiles: scripts/build-tile-host.sh builds it)"
   fi
@@ -1410,6 +1416,11 @@ device_net_cache_crossapp() {
   # The app's network recorded against a fixture server, replayed without it, offline and slow (docs/network.md).
   NETCHECK_PORT=7470 "$ROOT/scripts/network-check.sh" "$APK" "$OUT/network" "$IMAGE"
   APKCACHECHECK_PORT=7490 "$ROOT/scripts/apk-cache-check.sh" "$APK" "$OUT/apk-cache" "$IMAGE"
+  # An app's own processes (android:process, docs/internals/app-processes.md).
+  cp "$ROOT/testapks/process-fixture/process-fixture.apk" "$OUT/process-fixture.apk"
+  cp "$ROOT"/testapks/legacy-http-fixture/legacy-http-{declared,old}.apk "$OUT/"
+  docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint bash -e APKSIM=apksim "$IMAGE" \
+    /checks/app-processes-check.sh process-fixture.apk .
   # Cross-app activities and services (docs/multi-app.md phases 3 and 4): the test app and the peer fixture, each in an
   # instance of its own, with crossapp-check.py as their system process: package visibility, a result across apps, a
   # refused activity, a pending result across a task switch that must arrive once; the peer's AIDL service bound and

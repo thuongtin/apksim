@@ -36,6 +36,7 @@ import concurrent.futures
 import contextlib
 import errno
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -80,8 +81,8 @@ EMULATORS = range(5584, 5552, -2)
 MAX_BATCH = 200
 NO_PROXY = "it has a proxy and apksim has no --proxy yet: opening it would use this Mac's own connection"
 BROWSER_PROXY = "APKSIM_BROWSER_PROXY"
-# What native/browser.m's proxyFlags takes, or less: what it does not take fails every page.
-PROXY_ADDRESS = re.compile(r"(?:http|https|socks5)://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})")
+# Split the URL only. proxy_host checks the literal itself, as bareHost in native/browser.m does for IPv6.
+PROXY_ADDRESS = re.compile(r"(?:http|https|socks5)://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})")
 
 
 class Refused(Exception):
@@ -276,7 +277,28 @@ def check_region(locale, timezone):
         raise Refused(f"bad time zone {printable(timezone)!r} (as Europe/Berlin)")
 
 
-def check_proxy(p):
+def proxy_host(host):
+    """No DNS lookup. A URL must bracket IPv6; the separate host field may also give it bare."""
+    if not isinstance(host, str) or not 0 < len(host) <= 253:
+        return False
+    try:
+        if ":" in host or host.startswith("["):
+            literal = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+            if "%" in literal:  # zone IDs are not accepted by the browser
+                return False
+            ipaddress.IPv6Address(literal)
+            return True
+        labels = (host[:-1] if host.endswith(".") else host).split(".")
+        # Chromium treats a numeric last label as IPv4, even single numbers and hex. Require dotted
+        # decimal without leading zeros so the resolver exclusion names the same host.
+        if re.fullmatch(r"[0-9]+|0[xX][0-9a-fA-F]*", labels[-1]):
+            return str(ipaddress.IPv4Address(host)) == host
+        return all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) for label in labels)
+    except ValueError:
+        return False
+
+
+def check_proxy(p, *, saved=False):
     """A proxy is kept but not used yet. Its password is never here: `secret` names a Keychain item."""
     if p is None:
         return
@@ -284,8 +306,14 @@ def check_proxy(p):
         raise Refused("proxy takes scheme, host, port and secret (the name of a Keychain item, never a password)")
     if p.get("scheme") not in ("socks5", "http"):
         raise Refused("proxy scheme must be socks5 or http")
-    if not (isinstance(p.get("host"), str) and re.fullmatch(r"[A-Za-z0-9.:_-]{1,253}", p["host"])):
-        raise Refused("bad proxy host")
+    host = p.get("host")
+    if saved:
+        # Retain the old manifest alphabet, plus bracketed literals. A saved proxy always blocks start,
+        # even when its address would be refused for a new instance.
+        if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9.:_-]{1,253}|\[[0-9A-Fa-f:.]{1,251}\]", host):
+            raise Refused("bad proxy host")
+    elif not proxy_host(host):
+        raise Refused("bad proxy host: use a host name, full IPv4 or IPv6")
     if type(p.get("port")) is not int or not 0 < p["port"] < 65536:
         raise Refused("bad proxy port")
     secret = p.get("secret")
@@ -324,7 +352,7 @@ def load(iid):
                 raise Refused("bad identity")
         check_region(who["locale"], who["timezone"])
         check_device(m["device"])
-        check_proxy(m["proxy"])
+        check_proxy(m["proxy"], saved=True)
         if "phone" in m:
             if "kind" in m:
                 raise Refused("an Android emulator instance has no simulated phone profile")
@@ -1016,10 +1044,10 @@ def browser_proxy(iid, m):
     if "kind" in m:
         raise Refused(f"{iid}: not opened: APKSIM_BROWSER_PROXY does not reach an Android emulator instance: its browser and "
                       "WebViews are Android's own and would use this Mac's own connection")
-    port = PROXY_ADDRESS.fullmatch(proxy)
-    if not port or not 0 < int(port[1]) < 65536:
-        raise Refused(f"{iid}: not opened: APKSIM_BROWSER_PROXY is not a proxy's address (http, https or socks5://HOST:PORT, "
-                      "without a user name or password)")
+    address = PROXY_ADDRESS.fullmatch(proxy)
+    if not address or not proxy_host(address[1]) or not 0 < int(address[2]) < 65536:
+        raise Refused(f"{iid}: not opened: APKSIM_BROWSER_PROXY is not a valid proxy address: use http, https or socks5://HOST:PORT "
+                      "with a host name, full IPv4 or bracketed IPv6, without credentials")
     return proxy
 
 

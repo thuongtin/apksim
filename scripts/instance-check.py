@@ -446,13 +446,30 @@ def stand_in(tmp):
     check("an instance with a proxy is not opened", r.returncode == 1 and "proxy" in r.stderr and t.row(p)["blocked"] == "proxy", r.stderr)
     check("the launcher was not called", len((state / "launches").read_text().splitlines()) == n)
 
+    # Keep reading old manifests without allowing their host spelling on new instances.
+    ipv4 = socket.inet_ntoa(struct.pack("!I", socket.INADDR_LOOPBACK))
+    short = ipv4.split(".")[0] + ".1"
+    invalid = (f"[{ipv4}]", "[::::]", "[abcd]", short, "12345678", "0x7f.1", "0" + ipv4, "999." + ipv4.split(".", 1)[1],
+               "bad..example", "-bad.example", "a" * 64 + ".example")
+    manifest_file = home / p / "instance.json"
+    saved = json.loads(manifest_file.read_text())
+    for host in invalid:
+        refused({"apk": apk, "proxy": {"scheme": "http", "host": host, "port": 8080}}, "proxy host " + host)
+        saved["proxy"]["host"] = host
+        manifest_file.write_text(json.dumps(saved))
+        row = t.row(p)
+        check("an old proxy stays listed and blocked: " + host,
+              row.get("blocked") == "proxy" and row["proxy"]["host"] == host and t.run("start", p).returncode == 1, row)
+    check("no direct launch of a saved proxy", len((state / "launches").read_text().splitlines()) == n)
+
     # The shell's proxy for the browser and WebViews: used for that launch, or the instance is not opened.
     def through(proxy):
         return Tool(t.cmd, {**env, "APKSIM_BROWSER_PROXY": proxy})
     r = through("http://127.0.0.1:9").run("start", p)
     check("nor does the shell's browser proxy open that one", r.returncode == 1 and "no --proxy yet" in r.stderr, r.stderr)
     web = new(name="browses")
-    for bad in ("direct://", "proxy.example:8080", "HTTP://proxy.example:8080", "socks4://proxy.example:1080", "http://proxy.example", "http://proxy.example:0",
+    for bad in (*(f"http://{host}:8080" for host in invalid),
+                "direct://", "proxy.example:8080", "HTTP://proxy.example:8080", "socks4://proxy.example:1080", "http://proxy.example", "http://proxy.example:0",
                 "http://proxy.example:65536", "http://proxy.example:8080/", "http://u:hunter2@proxy.example:8080", "http://a b:1", "http://:80",
                 "http://proxy.example:80\n", " http://proxy.example:80", "http://proxy.example:\u0661", "http://pr\u00f6xy.example:80", " "):
         r = through(bad).run("start", web, "--json")

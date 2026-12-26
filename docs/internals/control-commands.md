@@ -226,7 +226,7 @@ instance startService runs the instance that is bound (`BoundServices.start`): i
 stopSelf or stopService it lives until the last BIND_AUTO_CREATE one goes (`apksim://started-service`). Starts and stops
 are posted to the main looper as binds are, so all four take effect in the order the app called them. Not done: `stopSelf(id)`
 stops whatever the id, and the messaging service `push` binds is an instance of its own. An
-`android:process` service gets its local binder, not a proxy.
+`android:process` service gets its local binder, not a proxy, unless `--processes declared` (app-processes.md).
 `push key=value...` or `push {"data":{..},"notification":{..}}` delivers an FCM message as Play Services would: the
 c2dm RECEIVE broadcast to the app's FCM receiver, with the messaging service pre-bound (Robolectric connects a binding
 only to a registered binder). Checked with the owner's app: its messaging service posts the alert.
@@ -256,6 +256,12 @@ Health permissions are runtime permissions (InstallState, `permission grant heal
 keeps the app's PackageInfo GRANTED flags for them in step with its grants, which AndroidX's getGrantedPermissions
 reads. `HealthConnectTest` (18; all but three apksim-only ones pass on an API 36 emulator), `apksim://health`
 (`HealthActivity`, ci-smoke.sh, with the week preset's stability across clocks).
+Only a ready store can queue a save. An empty `health add` does nothing, even before the first read. A failed
+read clears partial records and blocks access until `Health.reset`, so neither seed reconciliation nor a later
+write can replace the slot's file. A missing file or an incompatible version or framework still starts empty.
+`scripts/health-store-check.py` checks these cases, including a short change log and a relaunch after read access
+returns.
+
 `camera [pattern|image PATH|off]` (`Cameras`, see "Camera": what the simulated cameras see; alone, their state: source,
 open and streaming devices, frames, images, drops, outputs, then `manager: idLists N availabilityCallbacks N (registered N) announced N opens N open [...]`: what the app asked CameraManager, also logged as `[apksim] camera: ...` lines on stderr outside test runs).
 
@@ -444,8 +450,8 @@ already covers the SDK classes outside `dev/apksim`. `--device watch|watch-small
 streamed frames and default `shot` / first-frame `--shot` captures (unless `shot --raw`). Not done: a round mask in the Mac window, complications.
 `tile [status|list|show COMPONENT|refresh|remove]` (`WearTiles`): a Wear OS tile of the app's, bound and drawn as a watch does; see wear-tiles.md. `show` takes a
 component as `--activity` does and answers at once; `tile` then says `loading`, `shown requests=N renders=N` or `error: WHY`.
-`launcher [status|face|apps]` (`WearHome`, on a watch started with `--launcher`): the watch face or the list of apps, in front of the
-stopped app; `launcher` answers `app`, `face` or `apps`. See wear-home.md.
+`launcher [status|face|apps|tiles]` (`WearHome`, on a watch started with `--launcher`): the watch face, the list of apps or the tiles, in front of the
+stopped app; `launcher` answers `app` or one of them. See wear-home.md.
 `watch [step-goal N]` (`dev.apksim.wear.WatchState`): on a watch, whether it is worn, the heart rate, the steps of the
 step goal, and ambient or interactive. `sensor` and `ambient` set those; the step goal, which nothing else has, is set here
 (10000 at launch and in each test). `WatchState` is for what the system draws from them, a watch face or a complication; the
@@ -507,7 +513,8 @@ one answered later calls `Pending.fail` (`settle`, `wait until`). Input has succ
 `info` (`DeviceControls`) is the device and what is on it for a program, KEY=VALUE words: `width=822 height=1782 density=2.0 rotation=0 round=false
 night=false fontScale=1.0 locales=en-US api=37 package=PKG activity=CLASS|none behind=none|home|lock kind=phone name=phone`; new keys go before
 `name`, which comes last as it may have spaces (`ApksimInfo` in the client skips keys it does not know). The client's `shell()` is
-`tabshell full BASE64` with each argument quoted, so it is the adb device's shell without `--adb`.
+`tabshell full BASE64` with each argument quoted, so it is the adb device's shell without `--adb`. The answer, `ok STATUS BASE64`, ends in
+` truncated` when the command printed more than the 256 KB it has (`TabShell.answer`), which the client's result and a tab's `a` message pass on.
 A sub-command nobody knows is a `usage: ` answer in `permission`, `notifications`, `keyboard`, `biometrics`, `jobs`,
 `memory`, `logcat` and `debug layout`, which took it for a status question or for their default, and `location` refuses
 a point outside -90 to 90 and -180 to 180.
@@ -528,7 +535,11 @@ holds that an app without a view that answers null is not told. *Not done*: `apk
 `nodes` gives each node `role="..."` (`Nodes.Node.role`: the role description Compose sets for a Tab or Switch, else the
 class's simple name, so a Compose node without a role is `View`) and, when it has any, `actions="click,long-click,set-text,scroll"`
 (from its accessibility actions; any scroll direction is `scroll`), after the attributes it had (none renamed: readers
-that list the keys they know, as `mcp.py` did, add these two).
+that list the keys they know, as `mcp.py` did, add these two). Resource-name lookups (`Nodes`, `PageTree`, `ViewTree`,
+`InspectTree`, `Host.spinners`, `ResourceHits`) guard ids with `Nodes.isResourceId` (package byte `0x01..0xfe` and
+non-zero type byte) so dynamic non-resource view ids (`View.generateViewId()`, React Native Fabric view tags, `0`, `-1`,
+small negative ints) do not reach `CppAssetManager2.FindEntry` and spam stderr with `Invalid ID 0x...`
+(`scripts/check-resource-ids.sh`, `ui-inspect-check.py`).
 `ui find SELECTOR [limit=N]` (`Selector`, issue 836): the accessibility nodes of the windows `nodes` reads that meet every
 `KEY=VALUE` word, as `{"count":N,"nodes":[...]}`, the first N (20) in `nodes` order, each with its `ui tree` id (as
 `nodes tree ids`), `bounds`, `text`/`desc`/`hint`/`resId`/`testTag` when set, `role`, `actions`, `clickable`, `enabled`,
@@ -655,6 +666,11 @@ of a view), `InspectCompose` (layout nodes by reflection, the accessibility stan
   request waiting. `rev` is frames drawn plus `Inspect.bump()`s (a window or activity change is a frame; counts and
   switches bump). Not a push channel: a poll of a still screen never reaches the main thread, a changed tree is
   cheaper to send whole than to diff (1 ms for 140 KB), and a client cannot miss an update.
+- **File exports.** `Inspect.Tree.reply` runs outside the JSON cache lock, on a connection or the main thread.
+  Each writer opens its own sibling with `CREATE_NEW` and `Storage.tmpTag()`, keeping ordinary file permissions.
+  A fixed `FILE.part` could truncate a neighbour or a link target even when the rename failed. Close before the
+  atomic move, fall back to replacement only when atomic moves are unsupported, and clean up on failure only
+  after the open succeeded. `ui-inspect-check.py --file` checks the sibling, a refused rename and four clients.
 - **Views** come from `Host.rootViews()` bottom to top, bounds from `getBoundsOnScreen`, ids from `WeakIds` (not the
   accessibility view id: every window's root has `ROOT_ITEM_ID`). A window that is not shown is listed without its
   views unless `all` (a stopped activity under the top one cost as much as the screen). The XML a view came from is

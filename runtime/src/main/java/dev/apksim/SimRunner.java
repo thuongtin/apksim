@@ -525,6 +525,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.SimServices")) SimServices.reset();
       if (isLoaded(loader, "dev.apksim.PhoneProfile")) PhoneProfile.launching();
       if (isLoaded(loader, "dev.apksim.PhoneTelephonyListeners")) PhoneTelephonyListeners.reset();
+      if (isLoaded(loader, "dev.apksim.AppWidgets")) AppWidgets.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimJobScheduler")) ShadowSimJobScheduler.reset();
       if (isLoaded(loader, "dev.apksim.web.WebEngine")) dev.apksim.web.WebShadows.resetEngine();
       if (isLoaded(loader, "dev.apksim.ShadowSimCookieManager")) ShadowSimCookieManager.reset();
@@ -653,6 +654,9 @@ public class SimRunner extends RobolectricTestRunner {
       // running instances: SystemClock.sleep takes real time, not simulated
       org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.os.SystemClock",
           "dev.apksim.ShadowRealSleep", false);
+      // running instances: other loopers' timers bound the loop's idle sleep
+      org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.os.MessageQueue",
+          "dev.apksim.ShadowLooperTimers", false);
       // running instances: killing the app's own process ends it
       org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.os.Process",
           "dev.apksim.Exits$ShadowKillableProcess", false);
@@ -789,10 +793,14 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.media.AudioManager", "dev.apksim.SystemBroadcasts$ShadowSimAudioManager", "0"},
       {"android.media.session.MediaSessionManager", "dev.apksim.VolumeKeys$ShadowSimMediaSessionManager", "0"},
       {"android.net.wifi.WifiManager", "dev.apksim.SimWifi$ShadowSimWifiManager", "0"},
+      {"android.appwidget.AppWidgetManager", "dev.apksim.AppWidgets$ShadowSimAppWidgetManager", "0"},
+      {"android.appwidget.AppWidgetHost", "dev.apksim.AppWidgets$ShadowSimAppWidgetHost", "0"},
+      {"android.appwidget.AppWidgetHostView", "dev.apksim.AppWidgets$ShadowSimAppWidgetHostView", "0"},
       {"android.app.JobSchedulerImpl", "dev.apksim.ShadowSimJobScheduler", "0"},
       {"android.app.job.JobService", "dev.apksim.ShadowSimJobScheduler$ShadowSimJobService", "0"},
       {"android.os.Process", "dev.apksim.ShadowSimProcess", "0"},
       {"android.app.NotificationManager", "dev.apksim.ShadowSimNotificationManager", "0"},
+      {"android.app.PendingIntent", "dev.apksim.AppProcesses$ShadowSimPendingIntent", "0"},
       {"android.app.AlarmManager", "dev.apksim.TimeZones$ShadowSimAlarmManager", "0"},
       {"android.os.PowerManager", "dev.apksim.Thermal$ShadowSimPowerManager", "0"},
       {"android.compat.Compatibility", "dev.apksim.CompatShadows$ShadowSimCompatibility", "0"},
