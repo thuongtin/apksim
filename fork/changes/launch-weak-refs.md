@@ -1,6 +1,6 @@
 # Weak references last through an app's launch
 
-- PR: none yet
+- PR: #128
 - Why: ART avoids collections while an app launches; apksim's small young generation is collected dozens of times. A large
   video app registers a callback only through a `WeakReference`, finds it gone a second later and closes itself each
   time it is reopened.
