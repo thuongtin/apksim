@@ -216,7 +216,7 @@ class KeepRun:
         else:
             print(f"crawl-check: shutdown uncertain, kept state at {self.state}", file=sys.stderr)
         if exc or not self.safe or len(failures) != self.failures_before:
-            with tempfile.NamedTemporaryFile(mode="w", prefix="crawl-keep-", suffix=".log", delete=False) as f:
+            with tempfile.NamedTemporaryFile(mode="w", prefix="crawl-keep-", suffix=".log", delete=False) as f:  # temp: stays, the next line names it
                 print(*self.notes, sep="\n", file=f)
             print(f"crawl-check: private diagnostics in {f.name}", file=sys.stderr)
 

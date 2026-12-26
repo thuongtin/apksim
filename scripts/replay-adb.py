@@ -432,7 +432,7 @@ def back_up(adb, pkg, how, args, report):
         os.makedirs(d, mode=0o700)
     except FileExistsError:
         # An existing --backup-dir can hold other backups and have permissions of its own.
-        d = tempfile.mkdtemp(prefix="replay-", dir=d)
+        d = tempfile.mkdtemp(prefix="replay-", dir=d)  # temp: stays, it is the backup
     if how != "run-as":
         src = "/data/data/" + pkg
         adb.transfer("pull", src, d)

@@ -2,8 +2,9 @@
 # Exercise migration in disposable homes, directly and through a stand-in launcher (no JVM).
 set -euo pipefail
 cd "$(dirname "$0")"
-root="$(cd "$(mktemp -d)" && pwd -P)"
+root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
+root="$(cd "$root" && pwd -P)"
 export HOME="$root/home" XDG_STATE_HOME="$root/new state" TMPDIR="$root"
 unset APKSIM_HOME APKSIM_SANDBOXED APKSIM_BEAM_SANDBOX APKSIM_NOCACHE
 old="$HOME/.apksim"
@@ -112,7 +113,7 @@ echo 9.9.9 > "$inst/work/release"
 launch() {
   # shellcheck disable=SC2016  # The probe expands SLOT inside the sandbox.
   APKSIM_STANDBY=0 APKSIM_NO_TRAIN=1 APKSIM_SANDBOX_TEST='mkdir -p "$SLOT" && echo ran > "$SLOT/ran"' \
-    "$inst/apksim" --headless "$root/app.apk"
+    "$inst/apksim" --headless --env "SLOT=$SLOT" "$root/app.apk"
 }
 for mode in retry other partial; do
   export HOME="$root/$mode-home" XDG_STATE_HOME="$root/$mode-state"

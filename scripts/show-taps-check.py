@@ -26,8 +26,9 @@ import shlex
 import socket
 import subprocess
 import sys
-import tempfile
 import time
+
+import check_folder
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 failures = []
@@ -366,13 +367,13 @@ def main():
     if "--apksim" in sys.argv[2:-1]:
         apksim[:] = shlex.split(sys.argv[sys.argv.index("--apksim") + 1])
     apk = os.path.abspath(sys.argv[1])
-    out = tempfile.mkdtemp(prefix="show-taps-")
+    out = check_folder.make("show-taps-")
     headless(apk, out)
     if "--window" in sys.argv[2:]:
         window(apk, out)
     print("PASS" if not failures else f"FAIL: {len(failures)} check(s), logs in {out}")
-    return 0 if not failures else 1
+    check_folder.leave(0 if not failures else 1)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

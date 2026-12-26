@@ -13,6 +13,9 @@
     - `apksim`, `runtime/src/main/java/dev/apksim/Storage.java`: environment, peek, take and restart
     - `scripts/ctl.py`, `scripts/crawl.py`: both locks, marked copies and companion data
     - `scripts/check-apk-training.py`, `scripts/check-app-environment.sh`, `scripts/check-data-slots.py`, `scripts/check-migrate-state.sh`, `scripts/crawl-cleanup-check.py`, `scripts/ctl-erase-check.py`: regression cases
+    - `scripts/check-apk-training.py`: also passes `apksim.runtime`, as the launcher does, which the fork's ApkAot reads for the legacy HTTP library
+    - `scripts/check-migrate-state.sh`: gives its probe `SLOT` with `--env`, since the fork's launcher drops the shell's variables
+    - `scripts/check-migrate-state.sh`, `scripts/crawl-check.py`, `scripts/replay-adb.py`, `scripts/show-taps-check.py`: the fork's rules for temporary files (checks-temp-files)
     - `runtime/src/main/java/dev/apksim/Host.java`, `runtime/src/main/java/dev/apksim/webview/WebViewShadows.java`, `SupportLibGlue.java`: hidden input and shared provider answers
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/web/WebProvider.java`, `WebPageSettings.java`, `WebServices.java`: use the shared settings and controllers in place of inert stand-ins
@@ -23,4 +26,4 @@
   `python3 scripts/instrument.py APP.apk TEST.apk -e class dev.apksim.composeapp.WebViewProviderTest`
   and the same test with `-- --jvm -Dapksim.webview=false`.
 - On upstream sync: keep the slot and environment adaptations until both named and automatic slots have the same isolation. The old worker and tracing stubs are superseded by the controllers from 463207465, not by a different page engine.
-- Depends on: declared-process-slot, slot-lock-beside-data, webview-engine, app-environment.
+- Depends on: declared-process-slot, slot-lock-beside-data, webview-engine, app-environment, checks-temp-files.

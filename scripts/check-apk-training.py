@@ -107,7 +107,7 @@ def train(state, key):
     cds = state / "cache/cds"
     apk = os.environ["FIXTURE"]
     args = [os.environ["JVM"], "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx1g",
-            "-Dapksim.cacheRoot=" + str(state / "cache"), "-cp", CP,
+            "-Dapksim.cacheRoot=" + str(state / "cache"), "-Dapksim.runtime=work/runtime", "-cp", CP,
             "dev.apksim.ApkAot", apk, cds, key, root, state, "stat", "cp"]
     if key == "pair":
         lists = state / "cache/test-classes/pair"
