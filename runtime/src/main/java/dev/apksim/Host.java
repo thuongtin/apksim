@@ -1283,6 +1283,14 @@ public class Host {
     /** Whether the one-time post-startup full idle trim has run (compacts Tenured startup garbage and SoftRefs). */
     private boolean firstIdleDone;
     private long trimAt;
+    /**
+     * A collection owed for what a launch held, once its time ran out, and when. Not at once: ART 13 and later forces
+     * the first collection of an app that had none 18-38 s after the fork (art/runtime/gc/heap.cc, PostForkChildAction:
+     * 2 + 8 + 8 s and up to 20 s by uid, TriggerPostForkCCGcTask), so what is only weakly held is still there until then.
+     */
+    private boolean collectOwed;
+    private long collectDue;
+    private static final long COLLECT_AFTER_LAUNCH_NANOS = 30_000_000_000L;
     /** The footprint the last trim left (read a second after it), -1 until then. */
     private long trimFloor = -1;
     /** The footprint left after the last full idle trim, and when it ran. */
@@ -1324,7 +1332,14 @@ public class Host {
       }
       if (now - nextCheck < 0) return;
       nextCheck = now + 1_000_000_000L;
-      if (LaunchRefs.tick(now)) collectAtNextStill();
+      if (LaunchRefs.tick(now)) {
+        collectOwed = true;
+        collectDue = now + COLLECT_AFTER_LAUNCH_NANOS;
+      }
+      if (collectOwed && now - collectDue >= 0) {
+        collectOwed = false;
+        collectAtNextStill();
+      }
       if (launching && lastPressure >= 0) return;
       int pressure = Footprint.pressure();
       boolean pressed = pressure > 1 && lastPressure == 1;
@@ -1332,8 +1347,12 @@ public class Host {
       boolean rose = pressure > 1 && lastPressure > 0 && pressure > lastPressure;
       lastPressure = pressure;
       if (launching) return;
-      // A rise from normal collects below; one from a higher level leaves that to the next still screen.
-      if (rose && LaunchRefs.release() && !pressed) collectAtNextStill();
+      // Short of memory, nothing waits: what is still held, or still owed a collection, goes now. A rise from normal
+      // collects below; one from a higher level leaves that to the next still screen.
+      if (rose && (LaunchRefs.release() | collectOwed)) {
+        collectOwed = false;
+        if (!pressed) collectAtNextStill();
+      }
       long fp = Footprint.bytes();
       if (fp < 0) return;
       if (baseline < 0) baseline = fp;

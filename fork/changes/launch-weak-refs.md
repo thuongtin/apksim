@@ -8,7 +8,9 @@
   - What app code's `WeakReference`s refer to stays alive until 10 s after the first frame, a rise in memory pressure
     after it (from normal or the warning level) or 60 s, whichever is first. The idle trim of a still screen does not end
     it. At 65,536 references no more are held, and those held stay.
-  - Once let go, the next still screen runs a full collection: what was held is in the old generation by then.
+  - What was held is in the old generation by then, so a full collection follows: at the first still screen 30 s after
+    the time ran out (a device's forced post-fork collection is 18-38 s after the fork), at once on a rise in memory
+    pressure, which also ends that wait.
   - App code's own `System.gc()` and `Runtime.gc()` let go of them first, so they clear what they would on a device;
     what is referred to after that is held again while the launch lasts.
   - A test run (`--instrument`) holds nothing, and mocking libraries' code (`onHotSpot`) is left alone: MockK's
@@ -20,7 +22,7 @@
     - `runtime/src/main/java/dev/apksim/Main.java`: `launch`
     - `runtime/src/main/java/dev/apksim/Host.java`: the first frame, the memory-pressure trim, the once-a-second check,
       a comment at the idle trim,
-      `Memory.collectAtNextStill`
+      `Memory.collectAtNextStill`, `Memory.collectDue`
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `emitInvoke`
     - `testapks/translator-fixture/build.sh`
     - `scripts/run-quick-checks.py`: `CHECKS`

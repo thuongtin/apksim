@@ -539,13 +539,21 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   after the first frame (from normal or from the warning level; a level that was already there is no rise) or 60 s,
   whichever is first (not the idle trim: a splash screen that waits for the network is still). A launch of a URL starts
   those 60 s once its download is here. What was held is in the old generation by then, which young collections do not
-  clear, so the host runs one more full idle collection at the next still screen (200 weakly held 4 MB bitmaps stayed for
-  100 s and 903 MB without it; with it they were gone by 20 s, 93 MB); a screen that never stands still keeps them until
-  some other full collection, as does `-Dapksim.idleTrimMs=0` or `-Dapksim.idleFullTrim=false`. The 60 s are checked by
-  the host's loop on the main thread: an app that blocks it, waiting in `onCreate` for a reference to clear, keeps what is
-  held (the ANR watchdog ends such a run before 60 s unless `--anr-timeout` is raised or off). At 65,536 references it
-  holds no more, and keeps those it has: that bounds their number, not their bytes, so large referents can run a small heap
-  out (`--jvm -Xmx512m`, an 8 GB Mac's ~2 GB) where a device would have collected them. App code's `System.gc()`
+  clear, so the host runs one more full idle collection at the first still screen 30 s after the hold's time ran out,
+  about 40 s after the first frame: ART 13 and later forces the first collection of an app that had none 18-38 s after the
+  fork (`PostForkChildAction`, `TriggerPostForkCCGcTask`: 2 + 8 + 8 s and up to 20 s by uid; checked in `main`,
+  `android13-release` and `android15-release`), and a collection 11 s after the first frame lost a weakly registered
+  callback pressed at 30 s. A rise in memory pressure does not wait. Without the extra collection 200 weakly held 4 MB
+  bitmaps stayed for 100 s and 903 MB; with it all were still there at 20 s and gone by 75 s: about 890 MB until 42 s
+  after the launch, 81 MB a second later. Android 10 and 12 collect about 2 s after the fork, and an app that collected
+  during its launch is not forced again on a device: neither is modelled. Other full collections are not held back: a
+  first still screen that only comes after the hold ended, or one after the footprint grew, collects then. A screen that
+  never stands still keeps them until some other full collection, as does `-Dapksim.idleTrimMs=0` or
+  `-Dapksim.idleFullTrim=false`. The 60 s are checked by the host's loop on the main thread: an app that blocks it,
+  waiting in `onCreate` for a reference to clear, keeps what is held (the ANR watchdog does not watch the launch: it
+  starts with the host's loop, after the `Application` and the first activity). At 65,536 references it holds no more, and
+  keeps those it has: that bounds their number, not their bytes, so large referents can run a small heap out (`--jvm
+  -Xmx512m`, an 8 GB Mac's ~2 GB) where a device would have collected them. App code's `System.gc()`
   and `Runtime.gc()` let go of them first, so a leak check sees what it would on a device; what is referred to after that
   call is held again while the launch lasts. A test run (`--instrument`) holds nothing, and the mocking libraries' code
   (`onHotSpot`) gets neither hook: MockK defines its dispatcher, a `WeakReference` subclass among it, on the boot loader,
