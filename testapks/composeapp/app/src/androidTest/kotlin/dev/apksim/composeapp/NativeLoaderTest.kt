@@ -1391,6 +1391,14 @@ class NativeLoaderTest {
   /** A crash reporter that could not name the page it had mapped gave it back, and had no memory to work with. */
   @Test fun prctlNamesMemory() = raw("memoryNames")
 
+  /** clone, wait4, waitid and exit by the calls themselves: all four were ENOSYS on the Mac. */
+  @Test fun rawChildrenAreMadeAndWaitedFor() = raw("children")
+
+  /** popen of a library with bionic linked in crashed: its vfork writes to the thread it finds in the thread block. */
+  @Test fun aLibrarysOwnVforkAndExecRunAProgram() = raw("ownPopen")
+
+  @Test fun rawStatxInotifyAndOthers() = raw("moreCalls")
+
   // gomobile points 1 and 2 at a pipe whose reader logs: the app hung once the pipe was full.
   @Test fun loggingGoesOnWithStderrSentToAPipe() = raw("output")
 

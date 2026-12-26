@@ -17,10 +17,15 @@
 #include <sys/epoll.h>
 #include <sys/fsuid.h>
 #include <sys/mman.h>
+#include <sys/inotify.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
+#include <sys/times.h>
 #include <sys/timerfd.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -460,6 +465,158 @@ static const char *output(void) {
   return "ok";
 }
 
+// Processes, as a library with bionic linked into it makes them and waits for them.
+// A child made by the call itself that ends with `code` once it has read a byte of `gate`.
+static long child(int gate, int code) {
+  long pid = RAW(__NR_clone, SIGCHLD);
+  if (pid) return pid;
+  char c;
+  RAW(__NR_read, gate, &c, 1);
+  for (;;) RAW(__NR_exit, code);  // bionic's _exit in such a library is this call or exit_group
+}
+static const char *children(void) {
+  int gate[2], status = 0x5a5a5a5a, before;
+  struct rusage use;
+  long pid, me = RAW(__NR_getpid);
+  // No such child. Not asked about any child (-1): the process may have others.
+  CHECK(RAW(__NR_wait4, me, &status, 0, 0) == -ECHILD && RAW(__NR_wait4, me, &status, WNOHANG, 0) == -ECHILD && status == 0x5a5a5a5a);
+  CHECK(RAW(__NR_wait4, me, &status, 0x100, 0) == -EINVAL);
+  CHECK(pipe(gate) == 0);
+  // One that still runs, and one that has ended.
+  pid = child(gate[0], 7);
+  if (pid < 0) FAIL("clone gave %ld", pid);
+  CHECK(RAW(__NR_wait4, pid, &status, WNOHANG, 0) == 0 && status == 0x5a5a5a5a);
+  siginfo_t info;
+  memset(&info, 0x55, sizeof info);
+  CHECK(RAW(__NR_waitid, P_PID, pid, &info, WEXITED | WNOHANG, 0) == 0 && info.si_pid == 0 && info.si_signo == 0);
+  CHECK(RAW(__NR_waitid, P_PID, pid, &info, WNOHANG, 0) == -EINVAL);
+  CHECK(write(gate[1], "x", 1) == 1);
+  CHECK(RAW(__NR_waitid, P_PID, pid, &info, WEXITED | WNOWAIT, 0) == 0);  // Go waits so, and reaps it afterwards
+  if (info.si_signo != SIGCHLD || info.si_code != CLD_EXITED || info.si_status != 7 || info.si_pid != pid || info.si_uid != getuid())
+    FAIL("waitid: signal %d, code %d, status %d", info.si_signo, info.si_code, info.si_status);
+  memset(&use, 0xff, sizeof use);
+  CHECK(RAW(__NR_wait4, pid, &status, 0, &use) == pid);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 7) FAIL("status %#x of a child that ended with 7", status);
+  CHECK(use.ru_utime.tv_sec >= 0 && use.ru_utime.tv_sec < 60 && use.ru_utime.tv_usec >= 0 && use.ru_utime.tv_usec < 1000000);
+  CHECK(use.ru_stime.tv_sec >= 0 && use.ru_stime.tv_usec >= 0 && use.ru_stime.tv_usec < 1000000);
+  if (use.ru_maxrss <= 0 || use.ru_maxrss > 64l << 20) FAIL("ru_maxrss %ld is not in kB", use.ru_maxrss);
+  CHECK(RAW(__NR_wait4, pid, &status, 0, 0) == -ECHILD);  // reaped
+  // Stopped, going on, and ended by a signal: the numbers in the status are Linux's (SIGSTOP 19), by the call and by the function.
+  pid = child(gate[0], 7);
+  CHECK(pid > 0 && kill((pid_t)pid, SIGSTOP) == 0 && RAW(__NR_wait4, pid, &status, WUNTRACED, 0) == pid);
+  if (!WIFSTOPPED(status) || WSTOPSIG(status) != SIGSTOP) FAIL("status %#x of a stopped child", status);
+  CHECK(kill((pid_t)pid, SIGCONT) == 0 && waitpid((pid_t)pid, &status, WCONTINUED) == pid);
+  if (!WIFCONTINUED(status)) FAIL("status %#x of a continued child", status);
+  CHECK(kill((pid_t)pid, SIGSTOP) == 0 && waitid(P_PID, (id_t)pid, &info, WSTOPPED) == 0);
+  if (info.si_code != CLD_STOPPED || info.si_status != SIGSTOP) FAIL("waitid of a stopped child: code %d, status %d", info.si_code, info.si_status);
+  CHECK(kill((pid_t)pid, SIGUSR1) == 0 && kill((pid_t)pid, SIGCONT) == 0);  // 10, 30 on macOS
+  CHECK(waitid(P_PID, (id_t)pid, &info, WEXITED | WNOWAIT) == 0);
+  if (info.si_code != CLD_KILLED || info.si_status != SIGUSR1) FAIL("waitid of a killed child: code %d, status %d", info.si_code, info.si_status);
+  CHECK(wait4((pid_t)pid, &status, 0, &use) == pid && WIFSIGNALED(status));
+  if (WTERMSIG(status) != SIGUSR1) FAIL("status %#x of a child killed by signal 10", status);
+  pid = child(gate[0], 7);
+  CHECK(pid > 0 && kill((pid_t)pid, SIGKILL) == 0 && wait4((pid_t)pid, &status, 0, &use) == pid);
+  if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGKILL) FAIL("status %#x of a killed child", status);
+  errno = 0;
+  CHECK(waitpid((pid_t)pid, &status, 0) == -1 && errno == ECHILD);
+  // What a child is: its own numbers, its parent's child.
+  before = (int)me;
+  int its = 0, told = 0;
+#ifdef __aarch64__
+  pid = RAW(__NR_clone, SIGCHLD | CLONE_CHILD_SETTID | CLONE_PARENT_SETTID, 0, &told, 0, &its);
+#else
+  pid = RAW(__NR_clone, SIGCHLD | CLONE_CHILD_SETTID | CLONE_PARENT_SETTID, 0, &told, &its, 0);
+#endif
+  if (!pid) {
+    long id = RAW(__NR_getpid);
+    int code = id == before || id != getpid() ? 1 : RAW(__NR_gettid) != id || gettid() != id ? 2 : RAW(__NR_getppid) != before ? 3
+             : its != id ? 4 : RAW(__NR_setsid) != id ? 5 : 0;
+    for (;;) RAW(__NR_exit_group, code);
+  }
+  CHECK(pid > 0 && told == pid && its == 0 && RAW(__NR_wait4, pid, &status, 0, 0) == pid);
+  if (status) FAIL("status %#x: what a child knows of itself", status);
+  CHECK(close(gate[0]) == 0 && close(gate[1]) == 0);
+  return "ok";
+}
+
+#ifdef __aarch64__
+// bionic's vfork, as it is in a library that has it linked in: it looks for the thread's pthread_internal_t in the thread
+// block and forgets the process's id kept there. Its popen is made with this.
+int own_vfork(void) __attribute__((returns_twice));
+__asm__(".text\n.p2align 2\n.globl own_vfork\n.hidden own_vfork\n.type own_vfork, %function\nown_vfork:\n"
+    "  mrs x0, tpidr_el0\n  ldr x0, [x0, #8]\n  str wzr, [x0, #20]\n"
+    "  mov x0, #0x4111\n  mov x1, xzr\n  mov x2, xzr\n  mov x3, xzr\n  mov x4, xzr\n  mov x8, #220\n  svc #0\n  ret\n"
+    ".size own_vfork, .-own_vfork\n");
+#else
+#define own_vfork vfork
+#endif
+static const char *own_popen(const char *program, char *const argv[], char *out, size_t room, int *status) {
+  int fds[2];
+  CHECK(RAW(__NR_pipe2, fds, O_CLOEXEC) == 0);
+  extern char **environ;
+  int pid = own_vfork();
+  if (!pid) {
+    RAW(__NR_dup3, fds[1], 1, 0);
+    RAW(__NR_write, 1, "+", 1);
+    RAW(__NR_execve, program, argv, environ);
+    for (;;) RAW(__NR_exit, 127);
+  }
+  CHECK(pid > 0 && close(fds[1]) == 0);
+  size_t n = 0;
+  for (ssize_t r; n < room - 1 && (r = read(fds[0], out + n, room - 1 - n)) > 0;) n += (size_t)r;
+  out[n] = 0;
+  CHECK(close(fds[0]) == 0 && RAW(__NR_wait4, pid, status, 0, 0) == pid);
+  return NULL;
+}
+static const char *ownPopen(void) {
+#ifdef __aarch64__
+  uintptr_t *tp;
+  __asm__("mrs %0, tpidr_el0" : "=r"(tp));
+  if (!tp[1]) FAIL("the thread block has no thread");
+  if (((int *)tp[1])[4] != gettid()) FAIL("the thread's id is %d, gettid says %d", ((int *)tp[1])[4], gettid());
+#endif
+  char out[64];
+  int status = -1;
+  const char *bad = own_popen("/bin/echo", (char *[]){"echo", "said", NULL}, out, sizeof out, &status);
+  if (bad) return bad;
+  if (strcmp(out, "+said\n") || status) FAIL("echo: \"%s\", status %#x", out, status);
+  bad = own_popen("/system/bin/no-such-program", (char *[]){"no", NULL}, out, sizeof out, &status);
+  if (bad) return bad;
+  if (strcmp(out, "+") || !WIFEXITED(status) || WEXITSTATUS(status) != 127) FAIL("no program: \"%s\", status %#x", out, status);
+  return "ok";
+}
+
+// Calls that answered ENOSYS although the function of the same name was there, and statx, which Rust's std asks first.
+static const char *moreCalls(const char *dir) {
+  char path[600];
+  snprintf(path, sizeof path, "%s/statx-check", dir);
+  int fd = open(path, O_CREAT | O_TRUNC | O_RDWR, 0600);
+  CHECK(fd >= 0 && write(fd, "12345", 5) == 5);
+  struct stat s;
+  struct statx x;
+  memset(&x, 0x55, sizeof x);
+  CHECK(fstat(fd, &s) == 0);
+  long r = RAW(__NR_statx, AT_FDCWD, path, AT_STATX_SYNC_AS_STAT, STATX_BASIC_STATS, &x);
+  if (r) FAIL("statx gave %ld", r);
+  CHECK((x.stx_mask & STATX_BASIC_STATS) == STATX_BASIC_STATS && x.stx_size == 5 && x.stx_mode == s.st_mode && x.stx_ino == s.st_ino);
+  CHECK(x.stx_nlink == 1 && x.stx_uid == s.st_uid && x.stx_mtime.tv_sec == s.st_mtim.tv_sec && x.stx_mtime.tv_nsec == (unsigned)s.st_mtim.tv_nsec);
+  CHECK(x.stx_blocks == (uint64_t)s.st_blocks && makedev(x.stx_dev_major, x.stx_dev_minor) == s.st_dev);
+  memset(&x, 0, sizeof x);
+  CHECK(RAW(__NR_statx, fd, "", AT_EMPTY_PATH, STATX_SIZE, &x) == 0 && x.stx_size == 5);
+  CHECK(RAW(__NR_statx, fd, "", 0, STATX_SIZE, &x) == -ENOENT);
+  CHECK(RAW(__NR_statx, AT_FDCWD, path, 0x8, STATX_SIZE, &x) == -EINVAL && RAW(__NR_statx, AT_FDCWD, path, AT_STATX_SYNC_TYPE, STATX_SIZE, &x) == -EINVAL);
+  long watch = RAW(__NR_inotify_init1, IN_CLOEXEC | IN_NONBLOCK), id = RAW(__NR_inotify_add_watch, watch, dir, IN_DELETE);
+  CHECK(watch >= 0 && id > 0 && RAW(__NR_inotify_rm_watch, watch, id) == 0 && close((int)watch) == 0);
+  CHECK(close(fd) == 0 && unlink(path) == 0);
+  CHECK(RAW(__NR_statx, AT_FDCWD, path, 0, STATX_SIZE, &x) == -ENOENT);
+  struct tms t = {-1, -1, -1, -1};
+  CHECK(RAW(__NR_times, &t) != -ENOSYS && t.tms_utime > 0 && t.tms_cutime >= 0);
+  CHECK(RAW(__NR_statx, 0, 0, 0, STATX_BASIC_STATS, 0) == -EFAULT);  // Rust's std: whether there is one
+  int priority = -1;
+  CHECK(RAW(__NR_sched_getparam, 0, &priority) == 0 && priority == 0);
+  return "ok";
+}
+
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *env, jobject self, jstring jname, jstring jdir) {
   (void)self;
   const char *name = (*env)->GetStringUTFChars(env, jname, NULL), *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
@@ -478,6 +635,9 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *en
   if (!strcmp(name, "policies")) r = policies();
   if (!strcmp(name, "memoryNames")) r = memoryNames();
   if (!strcmp(name, "output")) r = output();
+  if (!strcmp(name, "children")) r = children();
+  if (!strcmp(name, "ownPopen")) r = ownPopen();
+  if (!strcmp(name, "moreCalls")) r = moreCalls(dir);
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
   return (*env)->NewStringUTF(env, r);

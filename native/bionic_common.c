@@ -414,8 +414,11 @@ static const char *s_dlerror(void) {
 // and logs what a thread reads from it. On a device the two are /dev/null and the log is elsewhere; here they are
 // apksim's and the JVM's own, and the log is written to 2: every line went into the pipe it had come from, and once that
 // was full, whoever printed next (the main thread) waited for ever. So they stay where they are, and what the library
-// prints shows there without the detour.
-int bionic_keeps_output(int oldfd, int newfd) { return (newfd == 1 || newfd == 2) && oldfd != newfd && fcntl(oldfd, F_GETFD) >= 0; }
+// prints shows there without the detour. A child process is not apksim: what it puts there is for the program it becomes.
+static pid_t own_pid;
+__attribute__((constructor)) static void find_own_pid(void) { own_pid = getpid(); }
+int bionic_in_child(void) { return getpid() != own_pid; }
+int bionic_keeps_output(int oldfd, int newfd) { return !bionic_in_child() && (newfd == 1 || newfd == 2) && oldfd != newfd && fcntl(oldfd, F_GETFD) >= 0; }
 
 // ---------------------------------------------------------------- system properties
 // The CPU's names, as Java's Build has them (DeviceIdentity.cpu): the ABI of the libraries this loader runs, and no 32-bit
