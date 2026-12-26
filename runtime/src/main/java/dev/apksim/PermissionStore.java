@@ -138,6 +138,9 @@ final class PermissionStore {
   }
 
   private static void save() {
+    // Only the default process owns the slot and answers permission requests. A child also filters
+    // its snapshot against the manifest at attach; publishing that older map can undo a later grant.
+    if (AppProcesses.other()) return;
     Path f = file();
     if (f == null) return;
     try {

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -40,6 +41,27 @@ def check(home):
     iid, = instance.create([spec], "apksim")
     folder = instance.folder(iid)
     saved = (folder / "instance.json").read_bytes()
+    # Interrupt a batch with a recoverable error, after the first instance reached the listing.
+    rename = os.rename
+    published = []
+
+    def fail_second(src, dest, *args, **kwargs):
+        if Path(dest).parent == instance.root() and Path(src).is_dir():
+            if published:
+                assert published[0].is_dir()
+                raise OSError("second publication failed")
+            published.append(Path(dest))
+        return rename(src, dest, *args, **kwargs)
+
+    with patch("os.rename", fail_second):
+        try:
+            instance.create([spec, spec], "apksim")
+        except instance.Refused as error:
+            assert str(error).startswith("cannot save: second publication failed"), error
+        else:
+            raise AssertionError("second rename did not fail")
+    assert len(published) == 1 and not published[0].exists()
+    assert instance.ids() == [iid] and (folder / "instance.json").read_bytes() == saved
     problems = []
     for action, value in [("create", str(apk)), ("edit", iid)]:
         p = subprocess.run([sys.executable, "-B", __file__, action, value], timeout=30)

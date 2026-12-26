@@ -101,6 +101,7 @@ CHECKS = [
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
     ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("A data slot stays its instance's", ["scripts/check-slot-lock.sh"]),
+    ("Interrupted slot writes", [sys.executable, "-B", "scripts/check-slot-writes.py"]),
     ("Names the Python scripts use", [sys.executable, "scripts/python-names-check.py"]),
     ("Temporary files the checks leave", [sys.executable, "scripts/check-temp-files.py"]),
     ("Temporary files the checks leave: self-test", [sys.executable, "scripts/check-temp-files.py", "--self-test"]),

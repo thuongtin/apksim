@@ -7,7 +7,8 @@
   - Publish only complete ID folders. A killed edit leaves the last description and a retry cleans up the temporary file.
   - Keep old file formats and both locks. Clean only recognized temporary metadata files under both locks.
   - Sync the new settings, locales, install times and permissions before replacement. Report unsaved permission
-    changes and retry the latest state after a failure.
+    changes (including allow and deny) and retry the latest state after a failure. Only the default process writes
+    permissions: a child's snapshot may predate a grant.
   - Before training, reclaim a dead trainer's partial framework cache without touching a live writer.
 - Touches:
   - Upstream files changed:
@@ -15,7 +16,7 @@
     - `runtime/src/main/java/dev/apksim/SlotLock.java`: reclaim interrupted writes
     - `scripts/instance.py`, `android_emulator.py`: staging, final device path, edit cleanup
     - `scripts/train.sh`, `scripts/check-train-status.sh`, `docs/internals/launch.md`: partial cache cleanup
-    - `scripts/run-quick-checks.py`: check publication
+    - `scripts/run-quick-checks.py`, `scripts/permission-persist-check.py`: check publication and command results
     - `docs/instances.md`, `docs/internals/storage-and-device.md`, `docs/internals/scripts-docs-ci.md`
   - New files of the fork:
     - `scripts/instance-durability-check.py`, `scripts/check-slot-writes.py`, `scripts/SlotWriteCheck.java`

@@ -78,7 +78,10 @@ final class Control {
     };
     if (file < 0 || words.length <= file + 1) return words;
     int end = words.length;
-    if (words[i].equals("appicon") && words[end - 1].matches("[0-9]+")) end--;
+    // FlightRecorder accepts seconds on either side of the file. With a leading duration the
+    // entire remainder is the path, even if it ends in a number.
+    if ((words[i].equals("appicon") || words[i].equals("rec") && file == i + 2)
+        && words[end - 1].matches("[0-9]+")) end--;
     if (words[i].equals("trace") && op.equals("start")) {
       // --samples [MS] may come before or after the file.
       if (words[file].equals("--samples")) {

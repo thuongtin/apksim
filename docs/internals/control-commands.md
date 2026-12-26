@@ -3,7 +3,8 @@
 On the control socket, `Control.arguments` preserves spaces within a single path: `rec save [SECONDS] FILE`,
 `shot [OPTION] FILE`, `wshot`, `viewtree`, `record start`, `profile counts`, `appicon FILE [SIZE]`, `trace start|stop`,
 `camera image`, `mic file` and `location gpx`. Send the whole line as one argument to the client, without literal
-quotes around the path. Numeric size and sampling options still have their usual meaning. Commands taking lists
+quotes around the path. Numeric size and sampling options still have their usual meaning. For `rec save FILE SECONDS`
+the last number is still a duration; put the seconds first for a file name ending in a space and a number. Commands taking lists
 of files (`pick`, `diff`) still require names without whitespace.
 
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a

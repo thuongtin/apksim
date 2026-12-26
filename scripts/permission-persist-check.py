@@ -87,7 +87,7 @@ def rationale(want, what):
 def up(*options):
     global proc, f
     out = open(log, "a")
-    proc = subprocess.Popen([apksim, "--headless", "--control", str(port), "--data-slot", slot, "--adb", str(port + 1),
+    proc = subprocess.Popen([apksim, "--headless", "--audio", "mute", "--control", str(port), "--data-slot", slot, "--adb", str(port + 1),
                              *options, apk],
                             env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out)
     end = time.monotonic() + 180
@@ -229,6 +229,18 @@ try:
 
     up("--fresh")
     check("--fresh forgets", granted, lambda g: not g)
+    # A directory at the target makes publication fail even for a privileged runner.
+    kept.mkdir()
+    try:
+        for how in ("deny", "allow"):
+            ask()
+            check("the dialog waits", waiting, lambda w: w == "CAMERA")
+            reply = say("checked permission " + how)
+            check(f"{how} reports the unsaved decision", lambda: reply,
+                  lambda r: r.startswith("failed error: permissions changed in memory but not saved:"), 0)
+    finally:
+        kept.rmdir()
+    check("the last answer reaches disk on retry", lambda: kept.is_file() and "CAMERA=granted" in kept.read_text(), bool)
     down()
 finally:
     if proc:

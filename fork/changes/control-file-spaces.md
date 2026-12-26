@@ -3,7 +3,7 @@
 - PR: #134, on thuongtin/apksim
 - Why: Saving a recording could write just the last word of the requested path.
 - Behavior to keep: use the exact path from the control line, also after checked and optional arguments.
-  List commands keep their existing grammar.
+  Keep the duration before or after the recording path. List commands keep their existing grammar.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/Control.java`, `ControlCheck.java`: argument boundaries and checks

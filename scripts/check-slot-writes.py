@@ -52,6 +52,16 @@ def check(root):
     assert "key=aaaaa" in settings.read_text() and keep.read_bytes() == b"keep"
     assert not left and temps() == [keep], (left, temps())
     subprocess.run([*cmd, "permissions"], check=True)
+    for mode in ("child", "child-blocked"):
+        subprocess.run([*cmd, mode], check=True)
+    # A slot must not sweep the target of a link, even if it looks like interrupted metadata.
+    outside = root / "outside"
+    outside.mkdir()
+    marker = outside / "settings.properties.123-abcd.tmp"
+    marker.write_text("keep")
+    (root / "linked.device").symlink_to(outside, target_is_directory=True)
+    subprocess.run([*cmd[:-1], root / "linked", "lock"], check=True)
+    assert marker.read_text() == "keep"
     print("slot write failure, kill and retry: ok")
 
 

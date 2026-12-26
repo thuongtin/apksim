@@ -8,6 +8,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   the listing, including to older versions. The next library sweep can discard unfinished folders. A batch can still
   be interrupted between two complete instances; it is not one transaction. An edit still syncs and replaces
   `instance.json` under the folder lock. A retry removes that writer's abandoned temporary files.
+- Only the default process publishes permission changes and retries failed writes. A child filters its own
+  snapshot at attach but must not write that older map back. The control replies to `permission allow` and
+  `permission deny` report when the decision was applied in memory but could not be saved.
 - Slot settings, locales and install times flush and sync a sibling file before replacing the previous one.
   Only a new launch holding both slot locks sweeps interrupted metadata writes, never an app's files. There is no
   transaction across files and no guarantee of the latest change if the process dies before publication.

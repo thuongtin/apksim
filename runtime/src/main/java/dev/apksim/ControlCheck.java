@@ -90,6 +90,10 @@ final class ControlCheck {
     }
     expect("tabs as separators and inside a path", java.util.Arrays.equals(
         Control.arguments("checked\trec save\t/a\tb c"), new String[] {"checked", "rec", "save", "/a\tb c"}));
+    expect("seconds after the recording path", java.util.Arrays.equals(Control.arguments("rec save a.apkrec 30"),
+        new String[] {"rec", "save", "a.apkrec", "30"}));
+    expect("seconds after a path with spaces", java.util.Arrays.equals(Control.arguments("checked rec save " + path + " 30"),
+        new String[] {"checked", "rec", "save", path, "30"}));
     expect("appicon size", java.util.Arrays.equals(Control.arguments("appicon " + path + " 128"),
         new String[] {"appicon", path, "128"}));
     expect("trace samples", java.util.Arrays.equals(Control.arguments("trace start " + path + " --samples 2"),

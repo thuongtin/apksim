@@ -214,7 +214,7 @@ final class Permissions {
         if (pending == null) return Answers.failed("no permission request is waiting");
         dismiss();
         answer(op.equals("allow"), true);
-        return "ok";
+        return PermissionStore.result();
       }
       case "grant", "revoke" -> {
         boolean session = a.length > 2 && a[2].equals("--session");
