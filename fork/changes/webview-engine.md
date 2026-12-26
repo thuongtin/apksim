@@ -14,7 +14,9 @@
     does `-Dapksim.webview=webkit`. On Linux, which has no Chromium of the instance's, a running instance uses
     upstream's WebKitGTK where `libwebview.so` was built.
   - `WebView.getWebViewClassLoader` and `getSafeBrowsingPrivacyPolicyUrl` are not null with either engine, so also in a test
-    run and a Linux running instance, where upstream's WebKit provider answers null (`webview/WebViewShadows`). With `APKSIM_BROWSER_PROXY` WebKit never starts: its processes are outside the
+    run and a Linux running instance, with the same androidx.webkit settings bridge in each. The sync to ee445fba9 replaces the old
+    inert tracing and worker settings classes with upstream's per-test controllers. They do not start a page or change routing.
+    With `APKSIM_BROWSER_PROXY` WebKit never starts: its processes are outside the
     launcher's sandbox, and its WebRTC went past a proxy (docs/internals/browser.md).
   - Without an engine (not installed, a Linux without `libwebview.so`, `--no-network`, a test run with a proxy) the view says why and the app gets
     `onReceivedError`. No callback claims a page that did not load.

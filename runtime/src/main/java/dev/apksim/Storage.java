@@ -1,5 +1,6 @@
 package dev.apksim;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.AccessDeniedException;
@@ -203,23 +204,69 @@ final class Storage {
     if (kept) Files.createFile(dir.resolve(SlotDevice.GOOGLE_ACCOUNTS_CLEARED));
   }
 
+  static final String TRAINING_SLOTS = "APKSIM_APK_AOT_SLOTS";
+
+  private static Path slotParent(Path root, String pkg, String name) throws IOException {
+    Path stage = trainingStage(name);
+    return stage == null ? root.resolve("data").resolve(pkg) : stage;
+  }
+
+  // ApkAot runs one app per stage, always cold. A restart (exec) inherits the same directory.
+  // Accept only the builder's two directory names under STATE/tmp, never an arbitrary path.
+  // A missing or linked directory must never fall back to persistent slots or test reports.
+  static Path trainingStage(String name) throws FileNotFoundException {
+    String stage = System.getenv(TRAINING_SLOTS);
+    if (stage == null) return null;
+    String state = System.getenv("APKSIM_HOME");
+    if (!"apkaot".equals(name) || !"0".equals(System.getenv("APKSIM_STANDBY"))
+        || state == null || state.isEmpty() || !stage.matches("apkaot-[0-9]+/slots-[0-9]+")) {
+      throw new FileNotFoundException("invalid APK training slot directory");
+    }
+    Path tmp = Path.of(state, "tmp");
+    Path slots = tmp.resolve(stage);
+    if (!Files.isDirectory(tmp, LinkOption.NOFOLLOW_LINKS)
+        || !Files.isDirectory(slots.getParent(), LinkOption.NOFOLLOW_LINKS)
+        || !Files.isDirectory(slots, LinkOption.NOFOLLOW_LINKS)) {
+      throw new FileNotFoundException("missing or linked APK training slot directory");
+    }
+    return slots;
+  }
+
+  // Check before even reading a slot's locale. Ordinary launches use instance-1 and up, never instance-0
+  // (which an older --data-slots instance launch could have left behind).
+  private static String slotError(String name, String kept) {
+    if ("instance".equals(name)) return "--data-slots: instance is reserved for ordinary launches";
+    if (name != null && !name.matches("[a-z][a-z0-9]{0,15}")) return "bad --data-slots name: " + name;
+    if (kept != null) {
+      boolean ours = name == null ? kept.matches("default|instance-[1-9][0-9]{0,5}")
+          : kept.matches(name + "-(0|[1-9][0-9]{0,5})");
+      if (!ours) return "the restarted app's data slot " + kept + " is not one of this launch's";
+    }
+    return null;
+  }
+
   /**
    * The slot {@link #dataDir} takes for the app, found without taking it: the one {@code --data-slot} names, the one a
    * restarted app comes back to, else the first slot no instance holds (one not made yet counts). For reading the app's
    * locale before the slot is taken (SimRunner's configuration). Null for a bad slot name.
    */
-  static Path peekDataDir(Path root, String pkg) {
-    InheritedSlot parent = inherited;
-    if (parent != null) return parent.dir;
+  static Path peekDataDir(Path root, String pkg) throws IOException {
+    InheritedSlot childSlot = inherited;
+    if (childSlot != null) return childSlot.dir;
     String one = System.getProperty("apksim.dataSlot");
-    if (one != null) return slotName(one) ? root.resolve("data").resolve(pkg).resolve(one) : null;
+    if (one != null) {
+      Path parent = slotParent(root, pkg, null);
+      String kept = Restarts.handed("slot");
+      return slotName(one) && (kept == null || kept.equals(one)) ? parent.resolve(one) : null;
+    }
     String name = System.getProperty("apksim.dataSlots");
-    if (name != null && !name.matches("[a-z][a-z0-9]{0,15}")) return null;
-    String kept = Restarts.slot();
-    if (kept != null) return root.resolve("data").resolve(pkg).resolve(kept);
+    String kept = Restarts.handed("slot");
+    if (slotError(name, kept) != null) return null;
+    Path parent = slotParent(root, pkg, name);
+    if (kept != null) return parent.resolve(kept);
     for (int slot = 0; ; slot++) {
       String slotName = name != null ? name + "-" + slot : slot == 0 ? "default" : "instance-" + slot;
-      Path dir = root.resolve("data").resolve(pkg).resolve(slotName);
+      Path dir = parent.resolve(slotName);
       if (!SlotLock.held(dir)) return dir;
     }
   }
@@ -231,26 +278,26 @@ final class Storage {
    * a launch that finds it held ends (status {@link Exits#SLOT_HELD}) rather than run on another's data.
    */
   static Path dataDir(Path root, String pkg) throws IOException {
-    InheritedSlot parent = inherited;
-    if (parent != null) {  // the default process holds the lock for as long as this one runs
-      heldSlot = parent.name;
-      return parent.dir;
+    InheritedSlot childSlot = inherited;
+    if (childSlot != null) {  // the default process holds the lock for as long as this one runs
+      heldSlot = childSlot.name;
+      return childSlot.dir;
     }
     String one = System.getProperty("apksim.dataSlot");
-    if (one != null) return namedSlot(root, pkg, one);
+    if (one != null) return namedSlot(slotParent(root, pkg, null), pkg, one);
     String name = System.getProperty("apksim.dataSlots");
-    if (name != null && !name.matches("[a-z][a-z0-9]{0,15}")) throw new IOException("bad --data-slots name: " + name);
+    String kept = Restarts.handed("slot");
+    String error = slotError(name, kept);
+    if (error != null) throw new IOException(error);
     // An app that restarted its process comes back in the slot it left (Restarts), and in no other: the instance that
     // held it is ending (a session starts the next one as soon as the launcher's client has gone), so it is waited for.
-    String kept = Restarts.slot();
+    Path parent = slotParent(root, pkg, name);
     if (kept != null) {
-      boolean ours = name != null ? kept.startsWith(name + "-") : kept.equals("default") || kept.startsWith("instance-");
-      if (!ours) throw new IOException("the restarted app's data slot " + kept + " is not one of this launch's");
-      return awaitSlot(root, pkg, kept);
+      return awaitSlot(parent, kept);
     }
     for (int slot = 0; ; slot++) {
       String slotName = name != null ? name + "-" + slot : slot == 0 ? "default" : "instance-" + slot;
-      Path dir = takeSlot(root, pkg, slotName);
+      Path dir = takeSlot(parent, slotName);
       if (dir != null) return dir;
     }
   }
@@ -261,14 +308,14 @@ final class Storage {
   }
 
   /** The slot --data-slot names: at once, or when the app restarted its process, once the instance that held it ended. */
-  private static Path namedSlot(Path root, String pkg, String name) throws IOException {
+  private static Path namedSlot(Path parent, String pkg, String name) throws IOException {
     if (!slotName(name)) throw new IOException("bad --data-slot name: " + name);  // the launcher has checked it
-    String kept = Restarts.slot();
+    String kept = Restarts.handed("slot");
     if (kept != null) {
       if (!kept.equals(name)) throw new IOException("the restarted app's data slot " + kept + " is not this launch's (" + name + ")");
-      return awaitSlot(root, pkg, name);
+      return awaitSlot(parent, name);
     }
-    Path dir = takeSlot(root, pkg, name);
+    Path dir = takeSlot(parent, name);
     if (dir != null) return dir;
     Exits.log(Exits.SLOT_HELD, "the data slot " + name + " of " + pkg + " is in use by a running instance (--data-slot)");
     deleteScratch();
@@ -277,9 +324,9 @@ final class Storage {
   }
 
   /** Waits up to 10 s for a slot the instance that restarts is letting go of. */
-  private static Path awaitSlot(Path root, String pkg, String name) throws IOException {
+  private static Path awaitSlot(Path parent, String name) throws IOException {
     for (long until = System.nanoTime() + 10_000_000_000L; ; ) {
-      Path dir = takeSlot(root, pkg, name);
+      Path dir = takeSlot(parent, name);
       if (dir != null) return dir;
       if (System.nanoTime() > until) throw new IOException("the restarted app's data slot " + name + " is still held");
       try {
@@ -291,8 +338,8 @@ final class Storage {
   }
 
   /** Takes a data slot, made if need be, or null while another instance holds it. */
-  private static Path takeSlot(Path root, String pkg, String name) throws IOException {
-    Path dir = root.resolve("data").resolve(pkg).resolve(name);
+  private static Path takeSlot(Path parent, String name) throws IOException {
+    Path dir = parent.resolve(name);
     SlotLock l = SlotLock.take(dir);
     if (l == null) return null;
     held = l;

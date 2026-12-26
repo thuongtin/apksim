@@ -75,6 +75,10 @@ for W in $WAYS; do
   [[ "$W" == beam ]] && has "beam: whatever their names" "$out" "SERVE=1"
 done
 
+# Storage reads this by constant, not by a literal getenv the census below can see.
+out="$(launch APKSIM_APK_AOT_SLOTS=apkaot-1/slots-2 -- --data-slots apkaot "$T/app.apk")"
+has "a training launch receives its private slot directory" "$out" "APKSIM_APK_AOT_SLOTS=apkaot-1/slots-2"
+
 # Variables a launch passes on purpose.
 out="$(launch BASE=mine -- --env LEAK_TOKEN --env 'GIVEN=a b=c' --env GIVEN2=x --env GIVEN2=y "$T/app.apk")"
 has "--env NAME passes the shell's value" "$out" "LEAK_TOKEN=canary0-plain"

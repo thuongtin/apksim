@@ -15,18 +15,12 @@ import android.util.Log;
 import android.webkit.GeolocationPermissions;
 import android.webkit.HttpAuthHandler;
 import android.webkit.RenderProcessGoneDetail;
-import android.webkit.ServiceWorkerClient;
-import android.webkit.ServiceWorkerController;
-import android.webkit.ServiceWorkerWebSettings;
 import android.webkit.SslErrorHandler;
-import android.webkit.TracingConfig;
-import android.webkit.TracingController;
 import android.webkit.ValueCallback;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
 import android.webkit.WebHistoryItem;
 import android.webkit.WebIconDatabase;
-import android.webkit.WebSettings;
 import android.webkit.WebStorage;
 import dev.apksim.WebViews;
 import java.io.FileOutputStream;
@@ -45,7 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.json.JSONArray;
@@ -601,95 +594,6 @@ final class WebServices {
     @Override
     public synchronized void clearAll() {
       allowed.clear();
-    }
-  }
-
-  static final class Workers extends ServiceWorkerController {
-    public Object $$robo$getData() {
-      return WebShadows.data(ServiceWorkerController.class, this);
-    }
-
-    static final Workers INSTANCE = new Workers();
-    private final ServiceWorkerWebSettings settings = new WorkerSettings();
-
-    @Override
-    public ServiceWorkerWebSettings getServiceWorkerWebSettings() {
-      return settings;
-    }
-
-    @Override
-    public void setServiceWorkerClient(ServiceWorkerClient client) {
-      if (client != null) Log.w("WebView", "apksim: the requests of service workers do not reach a ServiceWorkerClient");
-    }
-  }
-
-  private static final class WorkerSettings extends ServiceWorkerWebSettings {
-    public Object $$robo$getData() {
-      return WebShadows.data(ServiceWorkerWebSettings.class, this);
-    }
-
-    private int cacheMode = WebSettings.LOAD_DEFAULT;
-    private boolean content = true, file, block;
-
-    @Override
-    public void setCacheMode(int mode) {
-      cacheMode = mode;
-    }
-
-    @Override
-    public int getCacheMode() {
-      return cacheMode;
-    }
-
-    @Override
-    public void setAllowContentAccess(boolean on) {
-      content = on;
-    }
-
-    @Override
-    public boolean getAllowContentAccess() {
-      return content;
-    }
-
-    @Override
-    public void setAllowFileAccess(boolean on) {
-      file = on;
-    }
-
-    @Override
-    public boolean getAllowFileAccess() {
-      return file;
-    }
-
-    @Override
-    public void setBlockNetworkLoads(boolean on) {
-      block = on;
-    }
-
-    @Override
-    public boolean getBlockNetworkLoads() {
-      return block;
-    }
-  }
-
-  static final class Tracing extends TracingController {
-    public Object $$robo$getData() {
-      return WebShadows.data(TracingController.class, this);
-    }
-
-    static final Tracing INSTANCE = new Tracing();
-
-    @Override
-    public void start(TracingConfig config) {}
-
-    @Override
-    public boolean stop(OutputStream out, Executor executor) {
-      return false;
-    }
-
-    @Override
-    public boolean isTracing() {
-      return false;
     }
   }
 

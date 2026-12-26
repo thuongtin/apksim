@@ -5,6 +5,9 @@ Reopen a private slot across headless launches. A normal quit flushes pending He
 """
 import os
 from pathlib import Path
+import re
+import shlex
+import socket
 import struct
 import subprocess
 import sys
@@ -22,13 +25,13 @@ LIST = "health list weight"
 
 
 @contextmanager
-def launch(home, *options):
+def launch(home, *options, apk=None):
     log = home / "launch.log"
     env = dict(os.environ, HOME=str(home), APKSIM_HOME=str(home), APKSIM_NO_PIN="1",
                APKSIM_STANDBY="0", APKSIM_APK_AOT="0", APKSIM_CANVAS_PREVIEW="0")
     with log.open("w") as out:
-        proc = subprocess.Popen([ROOT / "apksim", "--headless", "--no-defaults", "--no-network",
-                                 "--no-autofill", "--control", "auto", *options, APK],
+        proc = subprocess.Popen([ROOT / "apksim", "--headless", "--audio", "mute", "--no-defaults", "--no-network",
+                                 "--no-autofill", "--control", "auto", *options, apk or APK],
                                 env=env, stdout=out, stderr=subprocess.STDOUT)
         app = Instance(0, proc, log)
         try:
@@ -46,6 +49,58 @@ def launch(home, *options):
                 app.sock.close()
             if proc.poll() is None:
                 end(proc)
+
+
+class DeclaredProcess(unittest.TestCase):
+    def test_stale_writer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            # Only this launch's child commands go through the shim. The runtime and
+            # the APK stay unmodified, and no control port is added to normal apps.
+            launcher = home / "apksim"
+            launcher.write_text("#!/bin/sh\nexec " + shlex.quote(str(ROOT / "apksim")) +
+                                ' --audio mute --control auto "$@"\n')
+            launcher.chmod(0o700)
+            fixture = ROOT / "testapks/process-fixture/process-fixture.apk"
+            with launch(home, "--processes", "declared", "--jvm", f"-Dapksim.root={home}", apk=fixture) as parent:
+                def wait_for(read):
+                    end_at = time.monotonic() + 30
+                    while time.monotonic() < end_at:
+                        value = read()
+                        if value:
+                            return value
+                        time.sleep(0.05)
+                    self.fail("timed out waiting for " + read.__name__)
+
+                def remote_port():
+                    text = (home / "launch.log").read_text(errors="replace")
+                    match = re.search(r"^\[:remote\] \[apksim\] control port (\d+)", text, re.M)
+                    return match and int(match[1])
+
+                store = home / "cache/data/dev.apksim.processes/default.device/health.store"
+                self.assertEqual(parent("health add " + FIRST), "ok (1 records)")
+                wait_for(store.exists)
+                first = store.read_bytes()
+                with socket.create_connection(("127.0.0.1", wait_for(remote_port)), timeout=30) as sock, sock.makefile("rw") as stream:
+                    def child(command):
+                        stream.write(command + "\n")
+                        stream.flush()
+                        return stream.readline().strip()
+
+                    self.assertEqual(child(LIST), parent(LIST))
+                    self.assertTrue(child(LIST).startswith("1 records; "))
+                    self.assertEqual(parent("health add " + SECOND), "ok (1 records)")
+                    wait_for(lambda: store.read_bytes() != first)
+                    saved = store.read_bytes()
+                    self.assertTrue(parent(LIST).startswith("2 records; "))
+                    self.assertTrue(child(LIST).startswith("1 records; "))
+                    third = '{"type":"weight","time":"2026-01-03T12:00:00Z","kg":72}'
+                    self.assertEqual(child("health add " + third), "ok (1 records)")
+                    self.assertTrue(child(LIST).startswith("2 records; "))
+                    # Allow the async writer to run before the parent stops the child.
+                    time.sleep(1)
+                    self.assertEqual(store.read_bytes(), saved, "secondary process replaced the parent store")
+            self.assertEqual(store.read_bytes(), saved, "store changed on quit")
 
 
 class HealthStore(unittest.TestCase):
