@@ -63,6 +63,7 @@ out-oddmsg oddmsg 192.0.2.1 9
 lan-tool tool lan4 $P
 loopback-tool tool 127.0.0.1 $P
 own-name name own
+outside-name name example.com
 resolver-socket unix /private/var/run/mDNSResponder
 resolver-service mach com.apple.dnssd.service
 download-service mach com.apple.nsurlsessiond
@@ -99,9 +100,16 @@ OUTSIDE="resolver-socket resolver-service download-service signin-service open-e
 out="$(run -- "$T/app.apk")"
 for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-oddto lan-oddmsg lan-tool loopback-tool $OUTSIDE; do expect "no option" "$out" "$L" ok; done
 expect "no option" "$out" browser-socket refused  # another instance's browser: nobody's
-# Whether this Mac's own .local name resolves at all depends on the network it is on.
+# A name only the network can answer (example.com: it needs one) shows a lookup that got out. This Mac's own .local
+# name shows it too, unless /etc/hosts names it, as on GitHub's Mac runners: that file answers under the option as well
+# (seen on macOS 15, with no packet sent). Neither says anything where it does not resolve without the option.
 OWN="$(sed -n 's/^own-name: //p' <<< "$out")"
-[[ "$OWN" == ok ]] || echo "skip own-name (it does not resolve here without the option either)"
+OUTNAME="$(sed -n 's/^outside-name: //p' <<< "$out")"
+[[ "$OUTNAME" == ok ]] || echo "skip outside-name (it does not resolve here without the option either: no network)"
+H="$(hostname)"
+if [[ "$OWN" != ok ]]; then echo "skip own-name (it does not resolve here without the option either)"
+elif awk -v n="${H%%.*}.local" '{ sub(/#.*/, "") } { for (i = 2; i <= NF; i++) if (tolower($i) == tolower(n)) f = 1 }
+    END { exit !f }' /etc/hosts; then OWN=file; echo "skip own-name (/etc/hosts answers it)"; fi
 
 expect "no option" "$out" no-curl missing
 expect "no option" "$out" loopback-only missing
@@ -117,6 +125,10 @@ for W in cold standby refill link beam; do
     link) out="$(run APKSIM_JAVA="$T/links/java" -- --no-network "$T/app.apk")" ;;
     beam) out="$(run APKSIM_BEAM_SANDBOX=1 -- --no-network "$T/app.apk")" ;;
   esac
+  # A way that answers nothing never reached the probe: its error says why. The log is public: no name, no address.
+  [[ "$out" == *"loopback-tcp: "* ]] || { echo "$W said nothing (${out:-no output}):"
+    sed -E "s/${H%%.*}/HOST/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/ADDR/g; s/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,7}/ADDR6/g" \
+      "$T/err" | tail -20; }
   # A beamed instance has no loopback and no socket but the resolver's of its own (docs/beam.md "The beam sandbox").
   if [[ "$W" == beam ]]; then for L in loopback-tcp loopback-tcp6 unix-socket; do expect "$W" "$out" "$L" refused; done
   else for L in $LOOPBACK; do expect "$W" "$out" "$L" ok; done; fi
@@ -125,6 +137,7 @@ for W in cold standby refill link beam; do
   expect "$W" "$out" no-curl ok
   expect "$W" "$out" loopback-only ok
   [[ "$OWN" != ok ]] || expect "$W" "$out" own-name refused
+  [[ "$OUTNAME" != ok ]] || expect "$W" "$out" outside-name refused
 done
 
 # InetAddress.getLocalHost() in the JVM: the JDK looks this Mac's name up, and without the resolver answers with the
