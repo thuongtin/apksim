@@ -12,7 +12,9 @@
   - One engine a process, chosen in `WebViews.webKit`. A running instance's is this Chromium, and nothing goes over to the Mac's
     WebKit by itself. An `--instrument` run, which has no slot, uses upstream's WebKit (`dev.apksim.webview`, 1245), and so
     does `-Dapksim.webview=webkit`. On Linux, which has no Chromium of the instance's, a running instance uses
-    upstream's WebKitGTK where `libwebview.so` was built. With `APKSIM_BROWSER_PROXY` WebKit never starts: its processes are outside the
+    upstream's WebKitGTK where `libwebview.so` was built.
+  - `WebView.getWebViewClassLoader` and `getSafeBrowsingPrivacyPolicyUrl` are not null with either engine, so also in a test
+    run and a Linux running instance, where upstream's WebKit provider answers null (`webview/WebViewShadows`). With `APKSIM_BROWSER_PROXY` WebKit never starts: its processes are outside the
     launcher's sandbox, and its WebRTC went past a proxy (docs/internals/browser.md).
   - Without an engine (not installed, a Linux without `libwebview.so`, `--no-network`, a test run with a proxy) the view says why and the app gets
     `onReceivedError`. No callback claims a page that did not load.

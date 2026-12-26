@@ -2,6 +2,7 @@ package dev.apksim.webview;
 
 import android.content.Context;
 import android.content.pm.PackageInfo;
+import android.net.Uri;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.webkit.IWebViewUpdateService;
@@ -47,17 +48,32 @@ final class WebViewShadows {
   public static class ShadowSimWebViewFactory {
     private static WebViewFactoryProvider provider;
 
-    /** Makes the WebViews; the rest (cookies, storage, statics) goes on being Robolectric's, or an empty answer. */
+    /**
+     * Makes the WebViews and answers the class loader and the Safe Browsing privacy address, never null on a device;
+     * the rest (cookies, storage, the other statics) goes on being Robolectric's, or an empty answer.
+     */
     @Implementation
     protected static synchronized WebViewFactoryProvider getProvider() {
       if (provider == null) {
         WebViewFactoryProvider empty = ReflectionHelpers.createDeepProxy(WebViewFactoryProvider.class);
+        WebViewFactoryProvider.Statics statics = statics(empty.getStatics());
         provider = (WebViewFactoryProvider) Proxy.newProxyInstance(WebViewShadows.class.getClassLoader(),
-            new Class<?>[] {WebViewFactoryProvider.class}, (self, method, args) -> method.getName().equals("createWebView")
-                ? SimWebView.provider((WebView) args[0], (WebView.PrivateAccess) args[1])
-                : method.invoke(empty, args));
+            new Class<?>[] {WebViewFactoryProvider.class}, (self, method, args) -> switch (method.getName()) {
+              case "createWebView" -> SimWebView.provider((WebView) args[0], (WebView.PrivateAccess) args[1]);
+              case "getStatics" -> statics;
+              case "getWebViewClassLoader" -> Context.class.getClassLoader();
+              default -> method.invoke(empty, args);
+            });
       }
       return provider;
+    }
+
+    private static WebViewFactoryProvider.Statics statics(WebViewFactoryProvider.Statics empty) {
+      return (WebViewFactoryProvider.Statics) Proxy.newProxyInstance(WebViewShadows.class.getClassLoader(),
+          new Class<?>[] {WebViewFactoryProvider.Statics.class}, (self, method, args) -> switch (method.getName()) {
+            case "getSafeBrowsingPrivacyPolicyUrl" -> Uri.EMPTY;
+            default -> method.invoke(empty, args);
+          });
     }
   }
 }

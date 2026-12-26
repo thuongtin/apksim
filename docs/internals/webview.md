@@ -22,7 +22,8 @@ Message ports are missing without a word ("Not done" below).
 ## The parts
 - `SimRunner.addLazyShadows` replaces three shadows, named as strings: `WebViewShadows$ShadowSimWebSettings` (the user agent), `$ShadowSimWebView` (no methods of its
   own but the package query, so the framework's own `WebView` class runs) and `$ShadowSimWebViewFactory`, whose
-  `getProvider` makes the providers. The rest of the factory (storage, statics) answers as before; `CookieManager` is `ShadowSimCookieManager` (Cookies, below).
+  `getProvider` makes the providers. Its class loader and the statics'
+  Safe Browsing privacy address answer (never null on a device; the device-difference probe compares them), and the rest of the factory (storage, the other statics) answers as before; `CookieManager` is `ShadowSimCookieManager` (Cookies, below).
 - `SimWebView`: the `WebViewProvider`, `ViewDelegate` and `ScrollDelegate` of one WebView, a `java.lang.reflect.Proxy` that
   looks for a method of its own by name, then for the framework's `PrivateAccess.super_NAME`, and else answers a default. A
   call in `NOT_YET` is said once on stderr (`[apksim] webview: WebView.X does nothing yet`).
