@@ -332,7 +332,8 @@ public final class AppExec {
         }
         case "logcat" -> {
           // The app's log is the whole of this process's, which adb's logcat reads too: an app's -c leaves it.
-          return args.contains("-c") || args.contains("--clear") ? 0 : null;
+          List<String> options = AdbShell.logcatOptions(args);
+          return options.contains("-c") || options.contains("--clear") ? 0 : null;
         }
         case "exit" -> {
           exit = args.isEmpty() ? shell.lastStatus() : number(args.get(0));

@@ -1929,19 +1929,23 @@ final class AdbShell {
 
   // logcat [-c] [-d] [-t N|TIME] [-T N|TIME] [-s] [-e REGEX] [-v FORMAT]... [-B] [TAG:LEVEL...]: the app's
   // android.util.Log lines (AdbLog), in logcat's text formats or its binary records (LogcatFormat, issue 880).
-  /** Whether `logcat` with these words ends by itself; reads option values as {@link #logcat} does. */
-  static boolean logcatEnds(List<String> a) {
+  /** logcat's options without the values some of them take: `-e -c` clears nothing. */
+  static List<String> logcatOptions(List<String> a) {
+    List<String> options = new ArrayList<>();
     for (int i = 0; i < a.size(); i++) {
+      options.add(a.get(i));
       switch (a.get(i)) {
-        case "-c", "--clear", "-d", "-g", "-t" -> {
-          return true;
-        }
-        case "-T", "-e", "--regex", "-v", "--format", "-b", "-m", "--max-count", "-f", "-r", "-n", "-G", "--pid", "--buffer" -> i++;
+        case "-t", "-T", "-e", "--regex", "-v", "--format", "-b", "-m", "--max-count", "-f", "-r", "-n", "-G", "--pid", "--buffer" -> i++;
         default -> {
         }
       }
     }
-    return false;
+    return options;
+  }
+
+  /** Whether `logcat` with these words ends by itself; reads option values as {@link #logcat} does. */
+  static boolean logcatEnds(List<String> a) {
+    return logcatOptions(a).stream().anyMatch(o -> List.of("-c", "--clear", "-d", "-g", "-t").contains(o));
   }
 
   private int logcat(List<String> a) throws Exception {

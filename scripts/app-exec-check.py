@@ -101,6 +101,7 @@ def main() -> int:
     check("rmFails", "1", "", "rm: locked/kept: Permission denied\n")
     check("inputFile", "0", "from a file\nrecovered\n", "/system/bin/sh: .: Is a directory\n")
     check("startFails", "0", "true\n", "")
+    check("logcatPattern", "0", r"(?s).*for the -c pattern\n.*", "")
     check("brokenPipe", "141", "", "")
     for name in ("logcat", "shLogcat"):
         check(name, "143", "read=true alive=true early=false ended=true after=false", "")

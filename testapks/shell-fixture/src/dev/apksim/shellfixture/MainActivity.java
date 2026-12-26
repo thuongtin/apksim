@@ -117,6 +117,9 @@ public class MainActivity extends Activity {
       }
       throw new IOException("it started");
     });
+    Log.i("ShellFixture", "for the -c pattern");
+    run("logcatPattern", () -> r.exec(new String[] {"sh", "-c", "logcat -d -e -c >found.txt; cat found.txt"},
+        null, files));
     run("brokenPipe", () -> {
       java.util.List<Process> both = ProcessBuilder.startPipeline(java.util.List.of(
           new ProcessBuilder("logcat"), new ProcessBuilder("true")));
