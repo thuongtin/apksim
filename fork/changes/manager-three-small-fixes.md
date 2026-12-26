@@ -1,6 +1,6 @@
 # Accents kept on Return, the batch form in a small window, no rationale for a granted permission
 
-- PR: #PRNUM, on thuongtin/apksim
+- PR: #121, on thuongtin/apksim
 - Why: typing "Ma" and Return chose the existing "Mã"; the batch form was 1320x780 even in a smaller window, which cut off
   its edges and buttons; a permission denied once and then granted by a launch option still asked for a rationale.
 - Behavior to keep:
