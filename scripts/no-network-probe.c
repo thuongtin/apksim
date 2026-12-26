@@ -197,7 +197,23 @@ int main(int argc, char **argv) {
   uint32_t size = sizeof self;
   if (argc == 3 && !strcmp(argv[1], "serve")) return serve(argv[2]);
   if (_NSGetExecutablePath(self, &size) != 0 || !realpath(self, real)) return 2;
-  snprintf(file, sizeof file, "%s/tries", dirname(real));
+  char *dir = dirname(real);
+  // A file `refill` beside it, taken once: start the next standby as an instance's JVM does (Standby.spawnNext), by
+  // running the launcher it names from in here. Its two lines are the launcher and the standby's socket.
+  snprintf(file, sizeof file, "%s/refill", dir);
+  FILE *r = fopen(file, "r");
+  if (r) {
+    char launcher[PATH_MAX], sock[PATH_MAX];
+    int read_both = fgets(launcher, sizeof launcher, r) && fgets(sock, sizeof sock, r);
+    fclose(r);
+    if (!read_both || unlink(file) != 0) return 2;
+    launcher[strcspn(launcher, "\n")] = sock[strcspn(sock, "\n")] = 0;
+    char *next[] = {launcher, "--standby", sock, "--no-network", NULL};
+    execv(launcher, next);
+    perror("no-network-probe: exec of the launcher");
+    return 2;
+  }
+  snprintf(file, sizeof file, "%s/tries", dir);
   FILE *f = fopen(file, "r");
   if (!f) return 2;
   while (fgets(line, sizeof line, f)) {
