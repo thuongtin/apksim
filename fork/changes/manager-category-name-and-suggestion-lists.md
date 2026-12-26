@@ -1,6 +1,6 @@
 # The name of no category is refused everywhere in the manager; suggestion lists keep their rows in sight
 
-- PR: #0, on thuongtin/apksim
+- PR: #127, on thuongtin/apksim
 - Why: the sidebar renamed a category to "Chưa xếp", the choice of none; a list of suggestions opened again after Escape
   could have the row Return takes out of sight; the Category list in the details panel was cut off at its bottom.
 - Behavior to keep:
