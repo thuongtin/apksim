@@ -159,6 +159,24 @@ Requests are asked one at a time, in order. One is kept by its activity's contro
 under way, could never ask again. `restart` drops what waits. An activity or fragment gone for good hears nothing, but
 the permission is granted or denied, as on a device. `scripts/permission-request-check.py` on the test app's
 `apksim://permissions`; a request in a test run: instrumentation-tests.md.
+
+**Kept across launches** (`PermissionStore`; before, the grants were only in memory and a quit lost them): the data
+slot's device folder holds `apksim-permissions.properties`, a line per runtime permission the manifest asks for:
+`granted`, `denied` (one "Don't allow": the app's `shouldShowRequestPermissionRationale` says true and it may ask
+again) or `fixed` (two: answered denied with no dialog, as Android 11 and later). Written by the dialog's answer,
+`permission allow|deny|grant|revoke|reset`, `pm grant`/`pm revoke`, Health Connect's grants and a live instance's
+UiAutomation; temporary file, then rename. `grant` lifts a denial, `revoke` takes only the grant, `reset` empties it.
+Not written: what a launch option answered or granted (`--permissions`, `apksim.maestroPermissions`, `adb install -g`,
+which sends `permission grant --session`). `--permissions deny` leaves a kept grant ungranted for that launch and
+keeps it. `InstallState.grantInstallPermissions` reads it before the Application is made, and drops lines for
+permissions the manifest no longer asks for. A test run has no slot and reads and writes none. A file that cannot be
+read is taken as empty and the app starts. `permission` adds `; denied: ...` when something is denied. It goes where
+the slot goes: `--fresh`, `ctl.py erase`, an instance's delete and Maestro's `pm clear` remove it, and serve's and
+beam's state (`SlotPack`) and `crawl --keep-data`'s copies carry it. An emulator instance's backup copies the whole
+device, permissions with it; there is no clone of an instance. Not done: "Only this time", permission groups (each
+permission is answered by itself), a phone's Settings page for them. The app's own code could write the file, as it
+could `settings.properties`. Checked: `scripts/permission-persist-check.py STATE_DIR APK` (quits and relaunches;
+8 of its checks fail on 32b5f9b61).
 Background work (`BackgroundWork`): started services run (and stop on stopSelf), JobScheduler jobs run once their
 delay passes (charging/idle ones wait for `jobs run ID`; WorkManager rides on this), in a JobService or in any service
 whose onBind answers with a JobServiceEngine's binder (JobIntentService), and take the work enqueued for them with

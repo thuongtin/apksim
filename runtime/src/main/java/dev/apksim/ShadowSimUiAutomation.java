@@ -602,6 +602,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
   protected void grantRuntimePermission(String packageName, String permission) {
     super.grantRuntimePermission(packageName, permission);
     PermissionGuards.syncTelephony(permission);
+    PermissionStore.granted(permission);  // a live instance's `am instrument`: as `pm grant`
   }
 
   /**
@@ -612,6 +613,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
   @Implementation
   protected void revokeRuntimePermission(String packageName, String permission) {
     org.robolectric.Shadows.shadowOf(new android.content.ContextWrapper(RuntimeEnvironment.systemContext)).denyPermissions(permission);
+    PermissionStore.revoked(permission);
     SystemFeatures.permissionLost();
   }
 

@@ -275,6 +275,8 @@ class Device(grpc.GenericRpcHandler if grpc else object):
     def clear(self):
         root = self.home / "cache" / "data" / self.package
         sd = root / "default.device" / "sdcard" / "Android"
+        # As on a device, `pm clear` takes the runtime permissions too (PermissionStore.FILE).
+        (root / "default.device" / "apksim-permissions.properties").unlink(missing_ok=True)
         for path in (root / "default", sd / "data" / self.package, sd / "media" / self.package):
             # No worker is alive. Never traverse links left by app code, even in a parent.
             if path.resolve() != path:
