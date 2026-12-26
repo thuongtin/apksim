@@ -19,7 +19,7 @@
     - `runtime/src/main/java/dev/apksim/Device.java`: `named`
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`: `device` takes a name with spaces
     - `runtime/src/main/java/dev/apksim/Main.java`: the note on stderr
-    - `scripts/run-quick-checks.py`, `THIRD-PARTY-NOTICES.md`, `AGENTS.md`
+    - `scripts/run-quick-checks.py`, `THIRD-PARTY-NOTICES.md`, `licenses/components.tsv`, `AGENTS.md`
     - `docs/internals/scripts-docs-ci.md`, `control-commands.md`, `launch.md`
     - `website/docs/devices-and-launch-options.md`, `website/pages/automation.md`
   - New files of the fork:

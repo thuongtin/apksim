@@ -10,6 +10,8 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/ApksimManager" "$app/Contents/MacOS/"
 swift scripts/make-icon.swift "$app/Contents/Resources/AppIcon.icns"
+# The app holds apksim's own code only; a copy of it still carries the licence.
+cp ../LICENSE ../NOTICE "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

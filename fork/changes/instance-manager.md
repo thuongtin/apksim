@@ -15,6 +15,7 @@
   - What apksim would not delete, back up, restore or save is told in a box that stays until it is closed, with the
     instances and each reason once. A reason that differs only by each instance's id is one reason, shown as the first
     one's.
+  - The built app carries apksim's `LICENSE` and `NOTICE` in its `Resources`. It holds no code of anybody else's.
   - Reasons are in Vietnamese. One the manager does not know is shown as it came.
   - At every width the window allows (from 1100), the sidebar, the list and the details are whole: the toolbar over the
     list gives way, and the window does not get a larger minimum.

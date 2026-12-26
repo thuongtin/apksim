@@ -27,6 +27,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+// Tells the DNS calls in libelfloader (bionic_net.c) that the process runs under --no-network.
+__attribute__((used, visibility("default"))) int apksim_loopback_only = 1;
+
 // Children must not inherit the preload (devicepaths.c take_preload_variable, which does this when both are loaded and
 // needs to read the variable first; this is for APKSIM_DEVICE_PATHS=0).
 __attribute__((constructor)) static void take_preload_variable(void) {

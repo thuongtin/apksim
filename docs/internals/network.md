@@ -385,7 +385,8 @@ machine it runs on).
     resolved and the connect failed. `--network-host` and replay name hosts without the resolver, so both still work.
     `InetAddress.getLocalHost()` is loopback, as on a device (`NetResolver`, `-Dapksim.loopbackOnly=true`): the JDK
     looks the Mac's own name up, and with no resolver answers with the addresses of its interfaces, which are refused.
-    The script runs `OwnNameCheck` in the real JVM for it, where `work/apksim.jar` is built.
+    The script runs `OwnNameCheck` in the real JVM for it, where `work/apksim.jar` is built. `libandroid`'s
+    `android_res_n*`, which would send a DNS packet to a resolver on loopback, answer `-ENETUNREACH` (native.md).
   - *What fetches for the app outside the sandbox*: `(deny lsopen)`, since `open URL` hands the address to the Mac's browser and
     `open -a` starts any program without the sandbox (AppleScript's `open location` too); the sign-in sheet's service
     (`com.apple.SafariLaunchAgent`); `com.apple.nsurlsessiond`, which does an `NSURLSession`'s background downloads itself. All three
