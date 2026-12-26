@@ -16,8 +16,8 @@
     by its name every half a second. The watch's caller waits for the first 512 files alone.
   - `scandir`, `scandirat`, `alphasort`, `readdir_r` and the `64` names give native code Android's `struct dirent`.
     `alphasort` goes by the bytes of the names, on Linux too, where glibc's goes by the locale.
-  - An app whose libraries are all for other ABIs still starts. The launch and a crash's exit line name its ABIs and the one
-    that runs here, and after a crash over a library no other engine is suggested. An app without libraries, or with one for
+  - An app whose libraries are all for other ABIs still starts. The launch, and the exit line of a crash over one of its
+    libraries, say which ABIs they are for and which runs here, and after a crash over a library no other engine is suggested. An app without libraries, or with one for
     this machine, hears nothing.
 - Not done: OPEN, ACCESS and CLOSE_NOWRITE never come on a Mac (kqueue does not tell of them); a new name in a large folder
   is compared with all of its names; `mallinfo` is not confirmed on macOS 15; `StorageStatsManager`.
@@ -60,7 +60,7 @@
   there; the fork's stays, as it has every mask and no delay. Of upstream's two tests, the second expected a watch of a
   file that does not exist to work on a later start, which inotify does not give a device either: it watches the folder
   itself now.
-  Upstream e325e7cb refuses a library built for another CPU in `ElfLoader` and names it (its 1429). `Crashes` puts that
-  refusal on the exit line when there is one and the fork's sentence about the ABIs when there is not; `overLibrary` still
-  keeps an engine from being suggested.
+  Upstream e325e7cb refuses a library built for another CPU in `ElfLoader` and names it, on the exit line too (its 1429):
+  the exit line is upstream's. `Crashes` still suggests no engine after a crash over a library of an app for other ABIs
+  (`overLibrary`).
 - Depends on: none.

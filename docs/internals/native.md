@@ -60,8 +60,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `pluginfixture.c`.
 - **An app for another ABI** (`ElfLoader.noteOtherAbis`): an app without a library for this machine's ABI may have some for
   others (the ABI splits `Splits` left out count). Its first launch reads that from the APKs into `lib/.other-abis`; each
-  launch says that none of them loads and which build to use, and the exit line of a crash says it again; a crash over a
-  library comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
+  launch says that none of them loads and which build to use, and the exit line of a crash over one says it again
+  (`ElfLoader.refusal`), and such a crash comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
   install such an app (INSTALL_FAILED_NO_MATCHING_ABIS), and one with the app's ABI too runs it; here it starts, since some get far without them. Checked by `check-exit-statuses.sh` and `split-fixture-check.sh`.
 - **`FindClass` and `NewObjectArray` are ART's, not HotSpot's** (`jniclasses.h`, in both bridges): HotSpot's initialize
   the class, ART's leave it as it is. `FindClass` (`s_find_class`, `ElfLoader.findFromNative`) asks the loader of the

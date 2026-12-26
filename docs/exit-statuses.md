@@ -39,8 +39,8 @@ manifest declarations it ignores, and SMS, recordings, or WebView pages without 
 
 An app whose native libraries are all for another ABI (a 32-bit-only one: `armeabi-v7a`) installs on a device that has that
 ABI too, and one that runs 64-bit apps alone, as apksim does, refuses it (`INSTALL_FAILED_NO_MATCHING_ABIS`). apksim starts it
-and says at launch which ABIs it has and which build to use; when it crashes, the exit line ends with
-`; its native libraries are for armeabi-v7a only, and arm64-v8a runs here`.
+and says at launch which ABIs it has and which build to use; when it crashes over one of those libraries, the exit line says
+which ABI that library has and which build to use, as for any library built for another CPU.
 
 When an app ends before its first frame for a reason that is likely apksim's (a missing class or method, or a native crash
 after a missing function), one more line suggests trying it with Google's simulator, `--engine droidsim`. A run with that

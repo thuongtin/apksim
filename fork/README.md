@@ -90,7 +90,6 @@ One line each: the change, its pull request, the sync that dropped it, and why.
 - The errno of a failed `pread` and `pwrite` (part of #49), and of `preadv`, `pwritev` and their 64 names (part of #78):
   dropped in the sync to e03403db, upstream has it (`native/bionic.c`). The rest of both entries stays: `getcwd`'s errno,
   and `epoll_pwait64` and the Linux `nativeLoad` argument.
-- After a crash over a library of another ABI, the exit line names the APK's ABIs after upstream's refusal (part of #95):
-  narrowed in the sync to e325e7cb. Upstream's `ElfLoader` refuses such a library itself and says so (its 1429), so the
-  exit line carries that, as "; earlier, <refusal>", and the ABIs only when there was no refusal. The rest of the entry
-  stays.
+- The exit line's own sentence about the APK's ABIs (part of #95): dropped in the sync to e325e7cb, upstream's `ElfLoader`
+  refuses a library built for another CPU, and the exit line of a crash over it says which it has (its 1429). The fork's
+  sentence also blamed the ABI for crashes over other libraries. The rest of the entry stays.

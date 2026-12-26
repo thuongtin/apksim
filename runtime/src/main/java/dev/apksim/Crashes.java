@@ -159,11 +159,8 @@ final class Crashes {
       } catch (Throwable ignored) {
         // It may open the APK (out of memory): the exit line is said without it.
       }
-      String abis = ElfLoader.otherAbis;
-      boolean overOtherAbi = lastCrash != null && !abis.isEmpty() && EngineHint.overLibrary(lastCrash);
-      // Where the refusal does not name the library's ABIs, a crash over a library of an app for other ABIs says them.
-      Exits.log(10, "the app crashed (FATAL EXCEPTION above)" + (refusal != null ? "; earlier, " + refusal
-          : overOtherAbi ? "; its native libraries are for " + abis + " only, and " + HostOs.apkAbi() + " runs here" : ""));
+      boolean overOtherAbi = lastCrash != null && !ElfLoader.otherAbis.isEmpty() && EngineHint.overLibrary(lastCrash);
+      Exits.log(10, "the app crashed (FATAL EXCEPTION above)" + (refusal != null ? "; earlier, " + refusal : ""));
       // Another engine for this machine has no use for another ABI's libraries either, nor does it lack this Mac's GLES.
       boolean noUse = overOtherAbi || lastCrash != null && ElfLoader.notApksims(lastCrash);
       String hint = noUse ? null : EngineHint.of(lastCrash);
