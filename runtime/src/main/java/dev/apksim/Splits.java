@@ -35,9 +35,10 @@ import java.util.zip.ZipFile;
 final class Splits {
   /**
    * The base and the splits a launch runs. Names are the manifests' split names ("config.de", "feature"), leftOut those of
-   * the ABI splits that are not this machine's.
+   * the ABI splits that are not this machine's. {@code others} are those splits' files, only to say why a library is
+   * missing (ElfLoader).
    */
-  record Apks(Path base, List<Path> splits, List<String> names, List<String> leftOut) {}
+  record Apks(Path base, List<Path> splits, List<String> names, List<String> leftOut, List<Path> others) {}
 
   /** At most this many APKs in an archive or folder (bundletool's largest sets have a few dozen). */
   private static final int MAX_APKS = 256;
@@ -45,6 +46,8 @@ final class Splits {
   private static final int MAX_MANIFEST = 1 << 20;
   private static final java.util.Set<String> ABIS = java.util.Set.of("armeabi", "armeabi_v7a", "arm64_v8a", "x86", "x86_64",
       "mips", "mips64", "riscv64");
+
+  private static final String OTHERS = "apksim.splits.otherAbi";
 
   private static volatile Apks current;
   /**
@@ -79,7 +82,8 @@ final class Splits {
       paths.add(Path.of(part.substring(eq + 1)));
     }
     String left = System.getProperty("apksim.splits.leftOut", "");
-    return current = new Apks(Path.of(apk), List.copyOf(paths), List.copyOf(names), left.isEmpty() ? List.of() : List.of(left.split(",")));
+    return current = new Apks(Path.of(apk), List.copyOf(paths), List.copyOf(names), left.isEmpty() ? List.of() : List.of(left.split(",")),
+        System.getProperty(OTHERS, "").lines().map(Path::of).toList());
   }
 
   /** Publishes the set for the rest of the launch (the sandbox's code reads it as a system property). */
@@ -92,6 +96,7 @@ final class Splits {
     }
     System.setProperty("apksim.splits", b.toString());
     System.setProperty("apksim.splits.leftOut", String.join(",", s.leftOut));
+    System.setProperty(OTHERS, String.join("\n", s.others.stream().map(Path::toString).toList()));
   }
 
   /** The split APKs after the base, in the set's order (empty for a single APK). */
@@ -258,6 +263,7 @@ final class Splits {
     List<Path> splits = new ArrayList<>();
     List<String> names = new ArrayList<>();
     List<String> dropped = new ArrayList<>();
+    List<Path> others = new ArrayList<>();
     java.util.Set<String> seen = new java.util.HashSet<>();
     for (Map.Entry<Path, Info> e : infos.entrySet()) {
       Info i = e.getValue();
@@ -266,6 +272,7 @@ final class Splits {
       if (!seen.add(i.split)) throw new IOException("two splits named " + i.split + " in " + target.getFileName());
       if (isOtherAbi(i.split, abi)) {
         dropped.add(i.split);
+        others.add(e.getKey());
         continue;
       }
       splits.add(e.getKey());
@@ -278,7 +285,7 @@ final class Splits {
               + (names.size() > 8 ? " and " + (names.size() - 8) + " more" : "") + ")")
           + (dropped.isEmpty() ? "" : "; left out for another ABI: " + String.join(", ", dropped)));
     }
-    return new Apks(base, List.copyOf(splits), List.copyOf(names), List.copyOf(dropped));
+    return new Apks(base, List.copyOf(splits), List.copyOf(names), List.copyOf(dropped), List.copyOf(others));
   }
 
   /** A configuration split for an ABI other than this machine's ("config.x86_64" on a Mac). */

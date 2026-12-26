@@ -77,6 +77,7 @@ final class SimWebView {
   final Handler handler = new Handler(Looper.getMainLooper());
   private final PageInput input;
   private final PageField field;
+  private final PageTree tree;
 
   private volatile WebViewClient client;  // shouldInterceptRequest is on other threads
   private WebChromeClient chrome;
@@ -165,6 +166,7 @@ final class SimWebView {
     RoboWebSettings.setDefaultUserAgentOverride(WebViewAgent.of(webView.getContext()));
     input = new PageInput(this, webView, view, density);
     field = new PageField(this, webView);
+    tree = new PageTree(this, webView, density);
   }
 
   // ---------------------------------------------------------------- the provider
@@ -285,6 +287,7 @@ final class SimWebView {
     forgetInput();
     input.reset();
     field.reset();
+    tree.reset();
   }
 
   /** What was sent to a page that is gone. */
@@ -336,6 +339,7 @@ final class SimWebView {
    * goes to by itself, and back and forward to it, stay in the view there is: a sign-in elsewhere finds its way back.
    */
   private Set<String> handles(boolean text, boolean own, String to) {
+    if (!dev.apksim.HostOs.MAC) return Set.of();  // Linux SOCKS5 routes localhost through PageProxy directly
     String scheme = scheme(to);
     if (!text && asks() && internet() && !Mac.NO_NETWORK && PageHandled.itself(to)) {
       if (handled.contains(scheme)) return handled;
@@ -344,6 +348,10 @@ final class SimWebView {
       return more;
     }
     return own || !text && scheme.equals("about") ? handled : Set.of();
+  }
+
+  boolean openHeight() {
+    return openHeight;
   }
 
   public void destroy() {
@@ -587,8 +595,13 @@ final class SimWebView {
       return;
     }
     byte[] url = to.trim().getBytes(StandardCharsets.UTF_8);
+    byte[] copy = body == null ? new byte[0] : body.clone();
     long form = 0;
-    if (page("postUrl") != null) Mac.nativePost(page.id(), form = ++posts, url, body == null ? new byte[0] : body.clone());
+    if (page("postUrl") != null) {
+      form = ++posts;
+      if (!dev.apksim.HostOs.MAC) Mac.savePost(page.id(), form, to.trim(), copy);
+      Mac.nativePost(page.id(), form, url, copy);
+    }
     load("postUrl", url, null, null, to.trim(), null, true, form);  // from here on it is a page's form
   }
 
@@ -680,6 +693,7 @@ final class SimWebView {
     comingAs = 0;
     served = base == null && (web(scheme(shownUrl)) || testPage(scheme(shownUrl)));
     busy();
+    if (!dev.apksim.HostOs.MAC && form != 0) Mac.armPost(loader().id(), form);
     Mac.nativeLoad(loader().id(), loads, data, mime, base, settings.getUserAgentString(), script(), settings.getJavaScriptEnabled(), dark(), form, item, gone != null, sent,
         settings.getDefaultTextEncodingName());
   }
@@ -811,6 +825,9 @@ final class SimWebView {
     boolean goesOn = loads(scheme) && !closed;
     if (goesOn && fetched(scheme)) openWeb();
     if (goesOn && main) {
+      if (redirect && !dev.apksim.HostOs.MAC && Mac.proxy != null) {
+        Mac.proxy.leads(new dev.apksim.net.PageProxy.Ask("GET", pageAt != null ? pageAt : "", Mac.mark(of, true), java.util.Map.of()), to);
+      }
       loading = undrawn = started = true;  // `settle` waits from here on
       coming = to;
       served = web(scheme) || testPage(scheme);
@@ -1005,6 +1022,7 @@ final class SimWebView {
       case Mac.EV_COMMITTED -> {
         input.reset();
         field.reset();
+        tree.reset();
         view.super_scrollTo(0, 0);
         if (!started) return;  // the app has asked for another since, and hears of that one
         coming = null;
@@ -1150,6 +1168,7 @@ final class SimWebView {
         switch (m.optString("k")) {
           case "field" -> field.report(m, answers.isEmpty());
           case "scroll" -> input.scrolled(m);
+          case "tree" -> tree.changed();
           case "select" -> SelectDialog.show(webView.getContext(), m, i -> watch("window.apksimChoose?apksimChoose(" + i + "):''", r -> {}));
           default -> {}
         }
@@ -1450,6 +1469,11 @@ final class SimWebView {
     return answers.isEmpty() ? 0 : System.nanoTime() - answers.values().iterator().next().at();
   }
 
+  /** When the page was last sent an input (System.nanoTime). */
+  long sentAt() {
+    return sentAt;
+  }
+
   /** `unknown`: the answer while the page has not answered all input, or cannot tell. */
   boolean passwordFocused(boolean unknown) {
     return answers.isEmpty() ? field.password(unknown) : unknown;
@@ -1483,6 +1507,31 @@ final class SimWebView {
   /** In the world of PageScripts.WATCH. */
   void watch(String script, java.util.function.Consumer<String> then) {
     if (page != null) Mac.nativeCall(page.id(), sent(then), script, true, false);
+  }
+
+  /** In that world, with user activation only for an accessibility click. */
+  void act(String script, boolean click) {
+    if (page != null) Mac.nativeCall(page.id(), sent(r -> {}), script, true, click);
+  }
+
+  /** In that world, and no input: nothing waits for it. */
+  void look(String script, ValueCallback<String> then) {
+    if (page == null) return;
+    long id = page.id();
+    Mac.telling(id, true);
+    Mac.evaluate(id, script, true, r -> {
+      Mac.telling(id, false);
+      then.onReceiveValue(r);
+    });
+  }
+
+  boolean treeAwaited() {
+    return page != null && shown && tree.awaited();
+  }
+
+  /** What the page shows; without one, the view has its own node alone. */
+  public android.view.accessibility.AccessibilityNodeProvider getAccessibilityNodeProvider() {
+    return page == null ? null : tree;
   }
 
   /** The end of a touch that may be a tap: a click there unless the page took the touch. */

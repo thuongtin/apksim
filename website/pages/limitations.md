@@ -42,7 +42,7 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 | **Enum annotations** | A renamed enum constant in a runtime annotation is resolved when the enum's code gives its name in straight-line code, through the constructors it calls (in any DEX file), including constants with their own class or extra constructor arguments. Where the code does not tell the name (it depends on a branch, or comes from a method's result), and for the platform's enums, the field's name is used, so reflection can fail if that name changed. |
 | **Code loaded at run time** | `DexClassLoader`, `PathClassLoader`, `DelegateLastClassLoader` and `InMemoryDexClassLoader` load APKs, jars, `.dex` files and buffers. Their classes are kept translated between launches, their native libraries are loaded (for the device's 64-bit ABI), and files a library adds to the app's class path by reflection on `Context.getClassLoader()` (Play Core's SplitCompat, hot-fix frameworks) are found. A hot fix cannot replace a class the app has already used, and a library that looks for `pathList` in `SomeClass.class.getClassLoader()` instead does not find it. Native libraries are never unloaded. |
 | **Flutter, React Native and other toolkits** | Flutter release builds run on an Apple Silicon Mac and in the Linux image as an early version: they draw with the engine in the APK (plugins' textures and embedded Android views too) and take touches and typed text. `nodes`, `tap-text` and `ui` see their screens, at a price: the first of them turns accessibility on in the app, which then builds its semantics tree with every frame, until it ends. On a Mac they need an OpenGL ES library, ANGLE, which apksim does not include: [`apksim gles install`](installation.md#flutter-apps-on-a-mac) gets it, or apksim uses the Android SDK emulator's. Without one the app stops with a line that says so. The Linux image has one, Mesa, which draws on the CPU: the first frames of a new screen can take several tenths of a second, and curves have jagged edges. Debug builds run too, with `flutter run`, `flutter attach`, hot reload and hot restart ([The adb device](adb-device.md)) on a Mac (in the Linux image only their start was checked); checked with Flutter 3.50.4, and the engines of 13 versions from 3.13 on have what apksim changes for them. All three React Native apps in the test corpus reach a first frame. For apps that wait on `setTimeout` or `requestAnimationFrame`, apksim aligns timer deadlines with Android frame time when it can identify `JavaTimerManager.createTimer`, including copies relocated under a different package prefix. Renaming or inlining that method can prevent the fix from applying. Worker timer starts include elapsed time within a frame and during an idle sleep, up to the time the main loop can replay. A Swift app made with Skip (HowdySkip 1.8.13) runs on an Apple Silicon Mac: its screens draw, and what it saves is there after a restart. Go libraries (WireGuard, gomobile) run on arm64: their own Linux system calls are answered on a Mac, though they cannot start child processes there. |
-| **WebView** | In a running instance on a Mac, pages load once you run `apksim browser install`, in a Chromium of the instance's own. Without that engine, and on Linux or with `--no-network`, the view says why and `WebViewClient` gets `onReceivedError`. In an `--instrument` run on an Apple Silicon Mac, the Mac's WebKit shows them and nothing needs installing. See [WebView pages](#webview-pages). |
+| **WebView** | In a running instance on a Mac, pages load once you run `apksim browser install`, in a Chromium of the instance's own. Without that engine, and with `--no-network`, the view says why and `WebViewClient` gets `onReceivedError`. In an `--instrument` run on an Apple Silicon Mac the Mac's WebKit shows them, and in the Linux image WebKitGTK shows them; neither needs installing. See [WebView pages](#webview-pages). |
 | **Indirect relocations** | Local ELF IRELATIVE resolvers run before constructors. On a Mac, rebuild for 16 KB pages if the result slot shares a page with code. |
 | **SMS** | `SmsManager` sends nothing and calls no sent or delivered intent back. |
 | **Microphone** | Simulated for `AudioRecord` (`--mic FILE.wav`), never the Mac's own. `MediaRecorder` writes silent AAC audio. |
@@ -144,13 +144,13 @@ These do not work:
 - Sending a form again: reload and back ask for a `postUrl` page with GET.
 - Pages from an expired cache: `LOAD_CACHE_ONLY` and `LOAD_CACHE_ELSE_NETWORK` use only what is still fresh.
 - Recording, replaying or inspecting a page's network traffic.
-- WebViews with `--no-network` and on Linux. The view shows the reason, and `onReceivedError` is called.
+- WebViews with `--no-network`. The view shows the reason, and `onReceivedError` is called.
 
 A page sees the User-Agent of an Android WebView (`; wv`) with the simulated device's version and model. Some sites, Google's sign-in among them, refuse embedded browsers, as they do on a phone. Apps should open sign-in pages in [the browser window](simulator-window.md#links-and-sign-ins), as on a phone.
 
-### WebView pages in test runs
+### WebView pages in test runs and on Linux
 
-An `--instrument` run on an Apple Silicon Mac with macOS 14 or later shows pages with the Mac's own WebKit, so a CI machine needs no download. `--jvm -Dapksim.webview=webkit` uses it in a running instance too, and `--jvm -Dapksim.webview=false` turns pages off. It is another engine with other limits. Its web storage lasts only for the run, and it is never used in an instance with a [proxy](simulator-window.md#links-and-sign-ins), because its helper processes cannot be held to one. It shows web addresses (`loadUrl`) and pages that the app gives it as text, with `loadData` or `loadDataWithBaseURL`:
+An `--instrument` run on an Apple Silicon Mac with macOS 14 or later shows pages with the Mac's own WebKit, so a CI machine needs no download. The Linux Docker image shows them with WebKitGTK 4.1 on a private Xvfb, in test runs and running instances alike. `--jvm -Dapksim.webview=webkit` uses it in a running instance too, and `--jvm -Dapksim.webview=false` turns pages off. It is another engine with other limits. Its web storage lasts only for the run, and it is never used in an instance with a [proxy](simulator-window.md#links-and-sign-ins), because its helper processes cannot be held to one. It shows web addresses (`loadUrl`) and pages that the app gives it as text, with `loadData` or `loadDataWithBaseURL`:
 
 - The page's JavaScript runs, `evaluateJavascript` answers, and methods added with `addJavascriptInterface` return their values.
 - `WebViewClient` and `WebChromeClient` hear the page start, finish, its title and its progress, are asked about links and redirects (`shouldOverrideUrlLoading`), and hear of errors with Android's codes.
@@ -164,13 +164,18 @@ An `--instrument` run on an Apple Silicon Mac with macOS 14 or later shows pages
 - Pages from the app load with their parts: `file:///android_asset/`, `file:///android_res/`, the app's files if `setAllowFileAccess` is on, and `content:` addresses.
 - `shouldInterceptRequest` is asked about a page, its parts, `fetch`, frames and workers, so pages an app answers itself (`WebViewAssetLoader`) load, without the `INTERNET` permission too.
 - Copy and paste in a page use the simulated device's clipboard.
+- The page's elements are in `nodes`, `tap-text`, `ui tree`, `uiautomator dump` and UiAutomator, with their HTML ids as resource ids.
+  Password fields show bullets even when the page gives them another ARIA role. The app's sign-in (`autofill`) ignores the page
+  and can fill native fields the app adds inside the `WebView`.
+  The accessibility tree carries up to 65,536 UTF-16 code units per string and 1,048,576 across the page. Longer text is cut short.
+  An HTML id or link address that does not fit is left out.
 
 What does not work yet there:
 
 - **`shouldInterceptRequest` for some servers.** It is called for an app's own pages at `https://localhost` and `http://localhost` (Capacitor, Cordova), but not for `localhost` with a port, under `--no-network`, for `127.0.0.1`, this Mac's own addresses, IPv6 addresses and `https` names with an underscore, nor for sites that browsers know as https-only from a built-in list (`github.com`, every `.dev` name and many more). The log says so once. A site on that list sees one more header from such an app, `X-Apksim-View`. `data:` addresses, WebSockets and a service worker's `ServiceWorkerClient` are not asked about either.
 - **Pages at `localhost`.** Requests handled for these pages send and store no cookies yet and omit the CORS preflight a device makes first. These pages have no service worker. An HTTPS request handled this way fails if its host name contains an underscore and the app leaves it to the server.
 - **`Set-Cookie` in an answer of the app's** is ignored: use `CookieManager`.
-- **Video and audio by a `file:` address** (`<video src="file:///android_asset/...">`) do not play, except in a page that is itself one of the app's files.
+- **Video and audio by a `file:` address** (`<video src="file:///android_asset/...">`) do not play, except in a page that is itself one of the app's files. In the published Linux image, `<video>` with H.264 inside a WebView does not play because Ubuntu's GStreamer H.264 plugins pull in GPL/HEVC packages that the image leaves out.
 - **CORS for pages from files.** A script of a page from assets can read any server's answer, and what is in its frames. A device refuses both; stderr says so for an answer without `Access-Control-Allow-Origin`.
 - **A page's first request, sometimes.** A page given as text gets its network when it, or a script the app runs in it, is seen to need one. A script that puts an address together out of parts is not: its first request fails, stderr says so, and the next ones work.
 - **Cookies of other sites.** Pages do not get them, whatever `setAcceptThirdPartyCookies` says.
@@ -178,7 +183,7 @@ What does not work yet there:
 - **Certificates and passwords.** `onReceivedSslError` and `onReceivedHttpAuthRequest` are not called: a bad certificate is an `onReceivedError`.
 - **Pickers.** Date, time and colour fields take typed text instead of opening a picker, and a file field opens nothing.
 - **Pinch to zoom, and selecting text** with a long press. A double tap is two clicks.
-- **The page in `nodes`.** Text in a page cannot be found with `tap-text` or by UiAutomator: tap by coordinates.
+- **Frames from other sites** are empty in `nodes` and for UiAutomator: tap in them by coordinates.
 - **Very long pages.** A `WebView` as high as its page, in a `ScrollView` for example, is drawn for its first 16,384 pixels at most.
 - **Drawing a page that is in no window** (to make an image of it) works a moment after `onPageFinished`, not within it.
 - **`alert`, `confirm` and `prompt`** are dismissed at once.
@@ -187,7 +192,7 @@ In an `--instrument` run, pages require a WebKit version on which apksim can tur
 
 Pages are then drawn by WebKit, not by Chromium, so they can look slightly different from a device.
 
-On Linux and in `apksim beam` no page loads. Test those cases on an emulator or a device.
+In `apksim beam`, and in a Linux image built with `--build-arg ENABLE_WEBVIEW=0`, no page loads. Test those cases on an emulator or a device ([#916](https://github.com/aglose/apksim/issues/916)).
 
 ## What apksim says about it
 
@@ -210,13 +215,7 @@ Apps targeting any `targetSdk` run on Android 17, with `targetSdk`-gated compati
 <div class="sim-card-label">Native code</div>
 **ABI &amp; 16 KB page alignment on macOS**
 
-Libraries must match the host CPU (`arm64-v8a` on Apple Silicon & arm64 Linux; `x86_64` on x86_64 Linux). An app with 32-bit libraries only (`armeabi-v7a`) starts, but none of them loads: the launch says so, and most such apps then crash. Use the app's 64-bit or universal build. On macOS, 4 KB-aligned libraries (pre-NDK r27) fail with a catchable `UnsatisfiedLinkError` if writable `.data`/`.bss` shares a 16 KB page with executable code. Rebuild for 16 KB pages, or use `--skip-library NAME` / experimental `--move-shared-data`.
-</div>
-<div class="sim-card" markdown>
-<div class="sim-card-label">Native self-checks</div>
-**Libraries that check their own code**
-
-An arm64 library may not have the bytes of its file in memory. As the loader loads it, it replaces each read of the thread pointer (`mrs xN, tpidr_el0`, which the stack protector uses) and, in a library that makes Linux system calls itself, each `svc #0`. One large app was seen to stop there: about 1.5 seconds after launch, before its first screen, a native library hashed its own code, got another value than it expected, and the process ended with SIGSEGV. That the replaced instructions are why the value differs is likely, not shown. apksim does not hide the change from such a check or work around it, so use a device for an app that has one.
+Libraries must match the host CPU (`arm64-v8a` on Apple Silicon & arm64 Linux; `x86_64` on x86_64 Linux). When an APK has a library for another CPU only, the log names the ABIs it has, and so does the exit line of a crash over such a library. On macOS, 4 KB-aligned libraries (pre-NDK r27) fail with a catchable `UnsatisfiedLinkError` if writable `.data`/`.bss` shares a 16 KB page with executable code. Rebuild for 16 KB pages, or use `--skip-library NAME` / experimental `--move-shared-data`.
 </div>
 <div class="sim-card" markdown>
 <div class="sim-card-label">Native graphics &amp; C shim</div>
@@ -250,4 +249,4 @@ AGSL shaders and layer effects run on Metal compute (with scaled bitmaps cached 
 
 An APK executes native and translated bytecode inside the apksim process. On macOS, `sandbox-exec` confines writes inside your home directory to apksim's state folder, denies them to apksim's own install, Homebrew's prefix, `/usr/local` and `/Applications`, and blocks reads of `~/.ssh`, `~/Documents`, `~/Desktop`, keychains, and browser profiles.
 
-Treat the sandbox as a guardrail for your own builds — not a security boundary for untrusted or hostile APKs. In Linux Docker containers there is no `sandbox-exec`, so pass `docker run --network none` when you want network isolation.
+Treat the sandbox as a guardrail for your own builds — not a security boundary for untrusted or hostile APKs. In Linux Docker containers there is no `sandbox-exec`, and WebKitGTK runs web content with its inner bubblewrap sandbox disabled (`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`), so rely on container isolation and pass `docker run --network none` when you want network isolation.

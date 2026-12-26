@@ -244,7 +244,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   default subscription. `PermissionGuards` keeps the per-getter checks (READ_PHONE_STATE, READ_PHONE_NUMBERS or
   READ_BASIC_PHONE_STATE), never by flipping the shared flag.
 - `org.robolectric.android.controller.ActivityController` (apksim's copy of Robolectric 4.18.1's, ahead of it on the
-  class path), four changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
+  class path), five changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
   Robolectric collects there after destroying the old activity (its activities share one base context, and
   it wants AppCompat's weak per-context caches flushed so tests do not depend on when a collection last ran): a full
   stop-the-world collection inside every rotation, appearance, locale or font-scale change, for each activity of the
@@ -293,7 +293,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   system's side of a finish, recreate or start now when none is in progress, else posts it once the outermost one
   ends: a main-thread park inside onStop ran apksim's posted finish between `ActivityScenario.close`'s stop and
   destroy (instrumentation-tests.md, `FinishLifecycleTest`). Sixth, `pause`, `stop` and `destroy` do nothing to an
-  activity that is destroyed already. At an upgrade: re-apply all six (the comment at the top of the file lists them).
+  activity that is destroyed already. Seventh,
+  `windowFocusChanged` leaves the focus with a dialog the activity showed in onCreate or onResume, before its own window
+  was added: that dialog is above the window (`Host.stackSubWindows`, `DialogFocusTest`). At an upgrade: re-apply all seven (the comment at the top of the file lists them).
   The four places where it ran the main looper until nothing was due call
   `ApksimLooper.idleStarting`, which stops after 100 ms in a running instance (a test run keeps Robolectric's idle).
 - `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:

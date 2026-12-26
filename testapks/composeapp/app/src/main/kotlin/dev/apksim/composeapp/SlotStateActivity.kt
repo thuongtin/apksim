@@ -48,7 +48,7 @@ class SlotStateActivity : ComponentActivity() {
     var sysfs by remember { mutableStateOf(sysfs()) }
     var own by remember { mutableStateOf(describeData(this)) }
     var media by remember { mutableStateOf(downloads(this)) }
-    Column(Modifier.fillMaxSize().padding(24.dp)) {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
       Text("Slot state", style = MaterialTheme.typography.titleLarge)
       Text("at app start: ${ComposeApp.slotAtCreate}")
       Text("own data at app start: ${ComposeApp.dataAtCreate}")
@@ -59,6 +59,7 @@ class SlotStateActivity : ComponentActivity() {
       Text("bound, at class init: ${ComposeApp.boundAtClassInit}")
       Text("bound, at factory init: ${ComposeAppComponentFactory.boundAtClassInit}")
       Text("starts: ${ComposeApp.startsAtAttach} at attach, ${starts(this@SlotStateActivity)} now")
+      Text("identity at attach: ${ComposeApp.attachAtStart} createFile=${ComposeApp.attachFileAtCreate}")
       Text("now: $now")
       Text("typed: $typed")
       Text("storage: ${storage()}")
@@ -87,12 +88,13 @@ class SlotStateActivity : ComponentActivity() {
         typed = typed(this@SlotStateActivity)
         try {
           File(Environment.getExternalStorageDirectory(), FILE).writeText("written")
+          ComposeApp.attachIdSnapshot?.let { File(filesDir, "apksim-attach-id.txt").writeText(it) }
         } catch (e: Exception) {
           // same
         }
         now = describe(this@SlotStateActivity)
         media = saveDownload(this@SlotStateActivity)
-      }, Modifier.padding(top = 24.dp).testTag("write")) { Text("Write") }
+      }, Modifier.padding(top = 8.dp).testTag("write")) { Text("Write") }
       // The app changing what --data-file seeded, and leaving the backup an interrupted preferences write would.
       Button(onClick = {
         getSharedPreferences("apksim-seed", MODE_PRIVATE).edit().putString("source", "by-app").commit()

@@ -60,4 +60,7 @@
   there; the fork's stays, as it has every mask and no delay. Of upstream's two tests, the second expected a watch of a
   file that does not exist to work on a later start, which inotify does not give a device either: it watches the folder
   itself now.
+  Upstream e325e7cb refuses a library built for another CPU in `ElfLoader` and names it (its 1429). `Crashes` puts that
+  refusal on the exit line when there is one and the fork's sentence about the ABIs when there is not; `overLibrary` still
+  keeps an engine from being suggested.
 - Depends on: none.

@@ -382,7 +382,7 @@ public class Host {
         Control.Pending cmd;
         while ((cmd = heldQuery != null ? heldQuery : Control.QUEUE.poll()) != null) {
           // A query of a screen that builds its accessibility tree only once asked (Flutter's) waits for it, and what came after with it.
-          heldQuery = LateTrees.reads(cmd.args) && !controls.hidden() && LateTrees.waking(rootViews()) ? cmd : null;
+          heldQuery = LateTrees.reads(cmd.args) && !controls.hidden() && LateTrees.waking(rootViews(), !cmd.args[0].equals("autofill")) ? cmd : null;
           if (heldQuery != null) break;
           // Logged so a scripted session can be followed afterwards. Not each move of a drag (a browser sends one per
           // frame) or the redraws a stream asks for, nor the stats a program reads every second, and not what is typed (CommandLog).
@@ -873,6 +873,14 @@ public class Host {
 
   /** Something no message or vsync shows yet but whose picture is coming (a WebView's page, webview/Mac), or null. */
   public static volatile String drawingElsewhere;
+
+  /** A view has been asked what it shows and has not answered (a WebView's page): UiAutomator's waits give it real time. */
+  public static volatile boolean tellingElsewhere;
+
+  /** What a view says of itself has changed, with no frame to show for it (a WebView's page, webview/PageTree). */
+  public static void treeChanged() {
+    Inspect.bump();
+  }
 
   /** What keeps the UI from being quiet for a screenshot, or null. */
   private String busy(ShadowLooper looper, List<View> roots) {
@@ -2310,13 +2318,32 @@ public class Host {
     };
   }
 
+  /** ActivityRecord.isFirstChildWindowGreaterThanSecond: of one activity's windows, the TYPE_BASE_APPLICATION one is the lowest. */
+  private static List<View> baseWindowsFirst(List<View> added) {
+    List<View> out = added;
+    for (int i = 1; i < out.size(); i++) {
+      if (!(out.get(i).getLayoutParams() instanceof WindowManager.LayoutParams base)
+          || base.type != WindowManager.LayoutParams.TYPE_BASE_APPLICATION || base.token == null) continue;
+      for (int j = 0; j < i; j++) {
+        if (!(out.get(j).getLayoutParams() instanceof WindowManager.LayoutParams p)
+            || p.type != WindowManager.LayoutParams.TYPE_APPLICATION || p.token != base.token) continue;
+        if (out == added) out = new ArrayList<>(added);
+        out.add(j, out.remove(i));
+        break;
+      }
+    }
+    return out;
+  }
+
   /**
    * Windows in the order they were added, except that the window manager stacks a sub-window (a PopupWindow, an
    * attached dialog) on its parent window: just above it (below it for the media types), under whatever was
    * added on top of the parent later, and by sublayer among its siblings (issue 613). The parent is the window
-   * whose token the sub-window carries. A list with no sub-window is returned as it is.
+   * whose token the sub-window carries. An activity's own window is below its dialogs whichever came first: one shown in
+   * onCreate or onResume is added before the activity's window is. A list in order already is returned as it is.
    */
   static List<View> stackSubWindows(List<View> added) {
+    added = baseWindowsFirst(added);
     int n = added.size();
     boolean any = false;
     for (int i = 0; i < n && !any; i++) any = sublayer(added.get(i)) != 0;

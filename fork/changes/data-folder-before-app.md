@@ -71,4 +71,8 @@
     -e class dev.apksim.composeapp.BluetoothTest,dev.apksim.composeapp.BeforeApplicationTest
   ```
 - On upstream sync: drop this change when upstream passes the proof without it (the test app's part of it stays).
+  Upstream e325e7cb attaches its slot and device identity before `attachBaseContext` too (`b36860d6d`, its
+  `AppCallbacks.prepareBeforeAttach`). The merge takes its persistent install times and the stamping at attach; the slot
+  itself stays `AppDataSlot`'s, and app-ops stay where the fork has them, as upstream's way does not cover what
+  "Behavior to keep" lists.
 - Depends on: #13 and #17, for changes in the same places (`ShadowSimPackageManager.java`, `scripts/relocate-libs.java`).

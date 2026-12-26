@@ -52,6 +52,7 @@ final class SlotDevice {
   static final String GOOGLE_ACCOUNTS = GOOGLE_PREFIX + "json";
   /** Left by a {@code --fresh} launch that may not delete the accounts: the next launch that may, does so first. */
   static final String GOOGLE_ACCOUNTS_CLEARED = GOOGLE_PREFIX + "cleared";
+  private static final String INSTALL_TIME = "install-time";
   /** Keys that the device controls own. */
   private static final Set<String> NOT_KEPT =
       Set.of("global/animator_duration_scale", "system/font_scale", "global/bluetooth_on");
@@ -80,6 +81,8 @@ final class SlotDevice {
 
   /** Before the app's Application is made (AppDataSlot): external storage and settings from the slot. */
   static synchronized void take(Path slot, boolean fresh) throws IOException {
+    processInstallDir = null;
+    processInstallTimes = null;
     Path d = dirFor(slot);
     if (fresh && Files.isDirectory(d)) Storage.clearDataDir(d);
     Path sd = d.resolve("sdcard");
@@ -141,6 +144,57 @@ final class SlotDevice {
       ShadowEnvironment.setExternalStorageEmulated(p.toFile(), true);
       ShadowEnvironment.setExternalStorageRemovable(p.toFile(), false);
     }
+  }
+
+  private static Path processInstallDir;
+  private static long[] processInstallTimes;
+
+  /**
+   * The slot's {@code firstInstallTime} and {@code lastUpdateTime}, computed once per process and kept atomically in
+   * {@code <slot>.device/install-time} together with the APK's content key so restarts of the same build see one pair
+   * of times across Mac and Linux (even when {@code stampInstallTimeAndStorage} runs twice during startup after
+   * {@code adb install}), changing the APK's content advances {@code lastUpdateTime} without moving
+   * {@code firstInstallTime}, and {@code --fresh} starts anew.
+   */
+  static synchronized long[] installTimes(long now, String apkIdentity, boolean forceUpdate) {
+    Path d = dir;
+    if (d == null) return new long[] {now, now};
+    if (processInstallTimes != null && d.equals(processInstallDir)) return processInstallTimes;
+    Path f = d.resolve(INSTALL_TIME);
+    long first = 0, update = 0;
+    String savedApk = null;
+    if (Files.isRegularFile(f)) {
+      Properties p = new Properties();
+      try (Reader r = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+        p.load(r);
+        first = Long.parseLong(p.getProperty("first", "0").trim());
+        update = Long.parseLong(p.getProperty("update", "0").trim());
+        savedApk = p.getProperty("apk");
+      } catch (Exception ignored) {
+      }
+    }
+    boolean changed = false;
+    if (first <= 0) {
+      first = now;
+      update = now;
+      changed = true;
+    } else if (update <= 0 || forceUpdate || (apkIdentity != null && !apkIdentity.equals(savedApk))) {
+      update = Math.max(now, first);
+      changed = true;
+    }
+    if (changed) {
+      try {
+        Path tmp = d.resolve(INSTALL_TIME + Storage.tmpTag());
+        String body = "first=" + first + "\nupdate=" + update
+            + (apkIdentity == null ? "" : "\napk=" + apkIdentity) + "\n";
+        Files.writeString(tmp, body, StandardCharsets.UTF_8);
+        Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (Exception e) {
+        System.err.println("[apksim] install-time: " + e);
+      }
+    }
+    processInstallDir = d;
+    return processInstallTimes = new long[] {first, update};
   }
 
   /**
@@ -290,7 +344,7 @@ final class SlotDevice {
    * setting the value alone would leave ValueAnimator's scale or the configuration's font scale as they were. Not kept
    * in the file; given again at the next launch, it applies again.
    */
-  private static void deviceControl(android.app.Application app, String seed, String key, String value) {
+  private static void deviceControl(android.content.Context app, String seed, String key, String value) {
     float f = number(seed, key, value);
     if (key.equals("global/animator_duration_scale")) {
       // = `animscale F`; the last seed wins, and --anim-scale (applied after it in a launch, before it in a test's

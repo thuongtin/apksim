@@ -32,13 +32,9 @@ final class InstallState {
   static void beforeApplicationOnCreate(Application app) {
     SimKeyStore.install();
     if (TestActivities.testRun()) SlotDevice.applyControlSeeds(app);
-    // The install time apps show (PackageInfo.firstInstallTime/lastUpdateTime): the launch (the app's clock, so --clock moves it), as apksim installs at launch.
-    try {
-      dev.apksim.health.ShadowSimPackageManager.stampInstallTime(app, SimClock.currentTimeMillis());
-      dev.apksim.health.ShadowSimPackageManager.shareStorage(app);
-    } catch (Exception | Error e) {
-      System.err.println("[apksim] install time: " + e);
-    }
+    // The install time apps show (PackageInfo.firstInstallTime/lastUpdateTime): persistent for the data slot unless
+    // --clock overrides the clock.
+    stampInstallTimeAndStorage(app);
     nameRunningProcess(app);
     launchPeers(app);
     if (TestActivities.testRun() || dev.apksim.net.Net.offline() || Radios.custom()) hostNetworks(app);
@@ -517,6 +513,35 @@ final class InstallState {
       "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_ADVERTISE",
       "android.permission.UWB_RANGING", "android.permission.NEARBY_WIFI_DEVICES", "android.permission.POST_NOTIFICATIONS");
 
+  /** The APK's content key, from the cache entry's name; null without one. */
+  private static String apkIdentity() {
+    String cache = System.getProperty("apksim.cache");
+    if (cache == null || cache.isEmpty()) return null;
+    String entry = java.nio.file.Path.of(cache).getFileName().toString();
+    int dash = entry.lastIndexOf('-');
+    return dash >= 0 && entry.length() - dash - 1 == 16 ? entry.substring(dash + 1) : entry;
+  }
+
+  /**
+   * PackageInfo.firstInstallTime/lastUpdateTime: kept with the data slot, unless --clock overrides the clock. Before
+   * attachBaseContext (AppCallbacks) and again before onCreate; the second time changes nothing.
+   */
+  static void stampInstallTimeAndStorage(android.content.Context app) {
+    try {
+      long now = SimClock.currentTimeMillis();
+      long firstMillis = now, updateMillis = now;
+      if (Host.dataDir() != null && System.getProperty("apksim.clock") == null) {
+        long[] times = SlotDevice.installTimes(now, apkIdentity(), Updates.justInstalled());
+        firstMillis = times[0];
+        updateMillis = times[1];
+      }
+      dev.apksim.health.ShadowSimPackageManager.stampInstallTime(app, firstMillis, updateMillis);
+      dev.apksim.health.ShadowSimPackageManager.shareStorage(app);
+    } catch (Exception | Error e) {
+      System.err.println("[apksim] install time: " + e);
+    }
+  }
+
   /**
    * A device always has Settings.Secure.ANDROID_ID (16 hex digits, one per app signing key since API 26); Robolectric
    * leaves it null. An app that reads it as its device id, into a non-null Kotlin String, threw in every test. In test
@@ -526,7 +551,7 @@ final class InstallState {
    */
   private static void seedAndroidId(android.content.Context context) {
     android.content.ContentResolver cr = context.getContentResolver();
-    if (Settings.Secure.getString(cr, Settings.Secure.ANDROID_ID) == null) {
+    if (cr != null && Settings.Secure.getString(cr, Settings.Secure.ANDROID_ID) == null) {
       Settings.Secure.putString(cr, Settings.Secure.ANDROID_ID, TestActivities.testRun() ? "a75e5101d0c0ffee" : slotAndroidId());
     }
   }

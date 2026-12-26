@@ -32,7 +32,7 @@ project forward. The linked issues track current work and discussion.
 
 | Area | Milestone | A first test |
 |---|---|---|
-| WebView | On a Mac, embedded pages render, take input, run JavaScript and share cookies with the app ([what works](https://apksim.dev/latest/limitations/#webview-pages)). Test runs show them with the Mac's WebKit, where the app can also answer their requests and an app's own pages at `localhost` (Capacitor, Cordova) load. Next: the page's content in the accessibility tree. | Open a page with a button, and find that button with `nodes` and by its text in a UiAutomator test. |
+| WebView | On a Mac, embedded pages render, take input, run JavaScript and share cookies with the app ([what works](https://apksim.dev/latest/limitations/#webview-pages)). Test runs and the Linux image show them with WebKit, where the app can also answer their requests and an app's own pages at `localhost` (Capacitor, Cordova) load. Test runs and Linux have the page's content in the accessibility tree; the Chromium pages do not yet. | Open a page with a button, and find that button with `nodes` and by its text in a UiAutomator test. |
 | Flutter | A [LocalSend](https://apksim.dev/compatibility/#localsend) user can open Send and see its offline choices. | Release builds start on a Mac with ANGLE and in the Linux image and take typed text, and the [Send tab](../scripts/journeys/localsend/send.json) can be read and tapped by its labels ([what is missing](internals/native.md)). Next, scroll and compare its frames with a device. |
 | Native graphics | Show [Java and native GLES frames](#visible-gles-and-native-egl) in the app and in headless captures. | [Post a known pattern to a SurfaceView](https://github.com/aglose/apksim/issues/899) and check the pixels. |
 | Android framework | Apps can trust file operations, permissions and text entry. | [Compare notification permissions on API 32 and 33 (#1016)](https://github.com/aglose/apksim/issues/1016) on Android and apksim. |
@@ -73,10 +73,10 @@ See the [graphics implementation plan](internals/rendering.md#visible-gles-and-n
   scrolling list, text fields and an animation, on a Mac by hand and in the Linux image in CI. Next, set
   a memory budget for the fixture.
 - **WebView pages.** A Mac runs them in a headless Chromium of the instance's own
-  ([how](internals/browser.md#webview)), and in `--instrument` runs with its own WebKit
-  ([how](internals/webview.md)). Still open: web content in the accessibility tree, WebGL,
-  dialogs with WebKit, pages with `--no-network`, Chromium's requests in the
-  network tap, and a Linux provider.
+  ([how](internals/browser.md#webview)); `--instrument` runs on a Mac and the Linux image use WebKit (WKWebView, WebKitGTK 4.1)
+  ([how](internals/webview.md)), with the page's elements in the accessibility tree. Still open: that tree for
+  Chromium's pages, WebGL, dialogs with WebKit, pages with `--no-network`, and Chromium's requests in the
+  network tap.
 
 ## Next — cover more of Android
 
@@ -111,7 +111,7 @@ current assignee and how to verify the result. There are no promised release dat
 | Performance — faster warm launches, steadier frame pacing at 120 fps and lower memory per instance | [Break down a warm launch before app code runs (#1018)](https://github.com/aglose/apksim/issues/1018). Can a sample app reach its first frame in under 100 ms? Use [interleaved measurements](startup-gate.md) and report frame time and idle memory alongside startup. |
 | Developer experience — faster edit and debug cycles in Android Studio and Gradle | [Rebuild a sample app with one text change (#1019)](https://github.com/aglose/apksim/issues/1019). Document the shortest [redeploy and debug](https://apksim.dev/latest/debugging/) loop and where state or breakpoints are lost. |
 | Testing and CI — repeatable parallel tests and instant state restoration | Use the [CI guide](ci-quickstart.md) to [compare worker counts (#1020)](https://github.com/aglose/apksim/issues/1020) on a public suite. |
-| Device and OS simulation — reproducible device conditions | [Check for duplicate results (#1023)](https://github.com/aglose/apksim/issues/1023) after switching apps in [apksim os](multi-app.md). |
+| Device and OS simulation — reproducible device conditions and multi-app sessions | [Check for duplicate results (#1023)](https://github.com/aglose/apksim/issues/1023) after switching apps in [apksim os](multi-app.md), and explore headless multi-app support on Linux (a shared cross-app coordinator and foreground switcher for CI and agents, reusing the existing cross-app IPC and [#877](https://github.com/aglose/apksim/issues/877) multi-process plumbing). |
 | [Simulated eSIM](#simulated-esim) | Switch between two test profiles and check how the app handles a failed activation. |
 | AI and automation — agents that can explore several paths from one saved state | Drive a sample flow through [MCP](mcp.md), using [UI details](ui-inspection.md) after the screen changes. |
 | Distribution and collaboration — instant previews and shared debugging sessions | Try the [same recorded task on two builds](bug-to-pr.md). [Show the first visible difference (#1025)](https://github.com/aglose/apksim/issues/1025) a reviewer can use to verify a fix. |
@@ -130,6 +130,10 @@ service remain outside the scope of this experiment.
 
 ### More experiments
 
+- **Headless multi-app on Linux.** Run two or more APKs together in the Linux image with a
+  shared cross-app coordinator (activities, results, bound services, broadcasts, content
+  providers and URI grants, which already cross processes on Linux) and a foreground switcher
+  for `apksim serve` and agent workflows, without porting the Mac `apksim os` graphical shell.
 - **Run Maestro YAML directly.** Drive a test-app flow over `--control` with `nodes` and
   `settle`. Cover launch, taps, text, visibility assertions, scrolling, swipes, back,
   waits, nested flows and environment variables. Report unsupported steps before launch.
