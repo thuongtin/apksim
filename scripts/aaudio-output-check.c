@@ -2,7 +2,55 @@
 // AudioUnit gain before starting output and to test irregular render sizes directly.
 #include "../native/aaudio.c"
 #include <assert.h>
+#include <libproc.h>
+#include <pthread.h>
 #include <unistd.h>
+
+static uint64_t interrupts(void) {
+  struct rusage_info_v0 r;
+  assert(proc_pid_rusage(getpid(), RUSAGE_INFO_V0, (rusage_info_t *)&r) == 0);
+  return r.ri_interrupt_wkups;
+}
+
+static int stopNow(Stream *s, void *user, void *data, int frames) { return 1; }
+
+static void *waitForStop(void *arg) {
+  int next;
+  assert(waitForStateChange(arg, STARTED, &next, 5000000000LL) == 0 && next == STOPPED);
+  return NULL;
+}
+
+static void stateChanges(void) {
+  Stream s = {.state = OPEN};
+  int next;
+  assert(waitForStateChange(&s, OPEN, NULL, 0) == BAD_ARGUMENT);
+  assert(waitForStateChange(&s, STARTED, &next, 0) == 0 && next == OPEN);
+  assert(waitForStateChange(&s, OPEN, &next, 0) == TIMEOUT && next == OPEN);
+  // Before any audio or dispatch work starts, only this thread can wake the process.
+  uint64_t before = interrupts();
+  uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  assert(waitForStateChange(&s, OPEN, &next, 250000000) == TIMEOUT && next == OPEN);
+  assert(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start >= 250000000);
+  uint64_t wakes = interrupts() - before;
+  fprintf(stderr, "AAudio idle state wait: %llu interrupt wakeups in 250 ms\n", wakes);
+  assert(wakes < 50);  // about 200 when polling every millisecond
+
+  // A callback returning STOP must wake all waiters, not just a control-thread pause.
+  int16_t sample, output;
+  s.state = STARTED;
+  s.b = (Builder){.channels = 1, .format = 1, .callbackFrames = 1, .data = stopNow};
+  s.bytes = sizeof sample;
+  s.samples = (unsigned char *)&sample;
+  AudioBufferList list = {.mNumberBuffers = 1, .mBuffers = {{1, sizeof output, &output}}};
+  pthread_t a, b;
+  assert(!pthread_create(&a, NULL, waitForStop, &s));
+  assert(!pthread_create(&b, NULL, waitForStop, &s));
+  usleep(30000);
+  start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  assert(render(&s, NULL, NULL, 0, 1, &list) == noErr);
+  assert(!pthread_join(a, NULL) && !pthread_join(b, NULL));
+  assert(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start < 2000000000);
+}
 
 static int fill(Stream *stream, void *user, void *data, int frames) {
   assert(frames == 128);
@@ -43,6 +91,7 @@ static void waitForFrames(Stream *s, int64_t previous) {
 
 int main(void) {
   alarm(20);
+  stateChanges();
   aaudio_set_enabled(0);
   assert(!aaudio_lookup("AAudio_createStreamBuilder"));
   aaudio_set_enabled(1);

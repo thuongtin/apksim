@@ -3,6 +3,7 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <dispatch/dispatch.h>
 #include <math.h>
+#include <os/os_sync_wait_on_address.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -30,7 +31,7 @@ struct Stream {
   AudioUnit unit;
   int bytes, available;
   unsigned char *samples;
-  _Atomic int state;
+  _Atomic int state, waiters;
   _Atomic int64_t written, read;
   _Atomic int signal;
 };
@@ -59,6 +60,12 @@ static void reportSignal(void *unused) {
   fprintf(stderr, "[apksim] AAudio rendered non-silent PCM (muted output)\n");
 }
 
+// Also called from render when the app asks to stop. No lock, and no wake syscall without a waiter.
+static void publishState(Stream *s, int state) {
+  s->state = state;
+  if (s->waiters) os_sync_wake_by_address_all(&s->state, sizeof s->state, OS_SYNC_WAKE_BY_ADDRESS_NONE);
+}
+
 // CoreAudio can ask for a different quantum than the app. Keep leftover samples across callbacks.
 static OSStatus render(void *ctx, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts, UInt32 bus,
                        UInt32 frames, AudioBufferList *list) {
@@ -72,7 +79,7 @@ static OSStatus render(void *ctx, AudioUnitRenderActionFlags *flags, const Audio
       int count = s->b.callbackFrames;
       memset(s->samples, 0, count * s->bytes);
       if (s->b.data(s, s->b.user, s->samples, count)) {
-        s->state = STOPPED;
+        publishState(s, STOPPED);
         break;
       }
       s->written += count;
@@ -101,7 +108,7 @@ static OSStatus render(void *ctx, AudioUnitRenderActionFlags *flags, const Audio
 
 static int closeStream(Stream *s) {
   if (!s) return BAD_ARGUMENT;
-  s->state = CLOSING;
+  publishState(s, CLOSING);
   if (s->unit) {
     AudioOutputUnitStop(s->unit);
     AudioUnitUninitialize(s->unit);
@@ -167,14 +174,14 @@ static int openStream(Builder *builder, Stream **out) {
 
 static int requestStart(Stream *s) {
   if (s->state == CLOSING) return BAD_STATE;
-  s->state = STARTED;
+  publishState(s, STARTED);
   if (AudioOutputUnitStart(s->unit) == noErr) return 0;
-  s->state = STOPPED;
+  publishState(s, STOPPED);
   return UNAVAILABLE;
 }
 static int halt(Stream *s, int state) {
   if (s->state == CLOSING) return BAD_STATE;
-  s->state = state;
+  publishState(s, state);
   if (AudioOutputUnitStop(s->unit) != noErr) return INTERNAL;
   if (state != PAUSED) s->available = 0;
   return 0;
@@ -188,10 +195,16 @@ static int64_t getFramesRead(Stream *s) { return s->read; }
 static int64_t getFramesWritten(Stream *s) { return s->written; }
 static int waitForStateChange(Stream *s, int current, int *next, int64_t timeout) {
   if (!next) return BAD_ARGUMENT;
-  uint64_t start = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+  uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
   while ((*next = s->state) == current) {
-    if (timeout <= 0 || clock_gettime_nsec_np(CLOCK_MONOTONIC) - start >= (uint64_t)timeout) return TIMEOUT;
-    nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+    uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start;
+    if (timeout <= 0 || elapsed >= (uint64_t)timeout) return TIMEOUT;
+    // Either the publisher sees this waiter, or the kernel sees the new state before sleeping.
+    // After a spurious wake, spend only what remains of the original timeout.
+    s->waiters++;
+    os_sync_wait_on_address_with_timeout(&s->state, current, sizeof s->state, OS_SYNC_WAIT_ON_ADDRESS_NONE,
+                                         OS_CLOCK_MACH_ABSOLUTE_TIME, (uint64_t)timeout - elapsed);
+    s->waiters--;
   }
   return 0;
 }
