@@ -65,8 +65,17 @@ public class MainActivity extends Activity {
       }
     };
     run("lambda", () -> reference.apply(new ProcessBuilder("hostname")));
-    stdin(r);
-    logcat(r);
+    run("redirect", () -> r.exec(
+        new String[] {"sh", "-c", "getprop ro.build.version.sdk > sdk.txt; cat sdk.txt; id -u > /dev/null"}, null, files));
+    run("shSystem", () -> r.exec(new String[] {"sh", "-c", "/system/bin/uname; /system/bin/echo hi"}));
+    stdin(r, "stdin", "echo first\nwhoami\nexit 0\n");
+    stdin(r, "stdinStatus", "false\n\n");
+    logcat(r, "logcat", "logcat", "-s", "ShellFixture");
+    logcat(r, "shLogcat", "sh", "-c", "X=1 exec logcat -s ShellFixture");
+    run("pipeline", () -> ProcessBuilder.startPipeline(java.util.List.of(
+        new ProcessBuilder("logcat"), new ProcessBuilder("su"))).get(0));
+    long left = Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("apksim-app-exec")).count();
+    say("threads", "0", String.valueOf(left), "");
     System.out.println("SHELL done|0||");
   }
 
@@ -85,20 +94,20 @@ public class MainActivity extends Activity {
   }
 
   /** A shell fed its commands through its stdin, as apps that keep one open do. */
-  private void stdin(Runtime r) {
-    run("stdin", () -> {
+  private void stdin(Runtime r, String name, String script) {
+    run(name, () -> {
       Process p = r.exec("sh");
       OutputStream in = p.getOutputStream();
-      in.write("echo first\nwhoami\nexit 0\n".getBytes(StandardCharsets.UTF_8));
+      in.write(script.getBytes(StandardCharsets.UTF_8));
       in.close();
       return p;
     });
   }
 
   /** A command that never ends by itself: a line is read, then destroy() has to end it and its stream. */
-  private void logcat(Runtime r) {
+  private void logcat(Runtime r, String name, String... command) {
     try {
-      Process p = r.exec(new String[] {"logcat", "-s", "ShellFixture"});
+      Process p = r.exec(command);
       Log.i("ShellFixture", "marker line");
       BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
       String line = lines.readLine();
@@ -108,10 +117,10 @@ public class MainActivity extends Activity {
       p.destroy();
       boolean ended = p.waitFor(5, TimeUnit.SECONDS);
       boolean after = p.isAlive();
-      say("logcat", ended ? String.valueOf(p.exitValue()) : "running",
+      say(name, ended ? String.valueOf(p.exitValue()) : "running",
           "read=" + (line != null) + " alive=" + alive + " early=" + early + " ended=" + ended + " after=" + after, "");
     } catch (Exception e) {
-      say("logcat", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+      say(name, e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
     }
   }
 

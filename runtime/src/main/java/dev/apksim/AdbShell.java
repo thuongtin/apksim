@@ -115,6 +115,11 @@ final class AdbShell {
     return exec(args);
   }
 
+  /** Where the command being run writes: a redirection's file while there is one. */
+  OutputStream output() {
+    return out;
+  }
+
   AdbShell on(AdbServer.Stream stream) {
     this.stream = stream;
     return this;
@@ -439,11 +444,18 @@ final class AdbShell {
 
   static final int EXIT = Integer.MIN_VALUE;
 
+  /** The command of a line's words: leading NAME=VALUE assignments and `exec` change nothing here. */
+  static List<String> command(List<String> a, int from) {
+    int i = from;
+    while (i < a.size() && (a.get(i).matches("[A-Za-z_][A-Za-z0-9_]*=.*") || a.get(i).equals("exec"))) i++;
+    return a.subList(i, a.size());
+  }
+
   private int exec(List<String> a) throws Exception {
-    // Leading NAME=VALUE assignments and `exec` change nothing here.
-    while (!a.isEmpty() && (a.get(0).matches("[A-Za-z_][A-Za-z0-9_]*=.*") || a.get(0).equals("exec"))) a = a.subList(1, a.size());
+    a = command(a, 0);
     if (a.isEmpty()) return 0;
     if (app != null) {
+      a = AppExec.bare(a);
       Integer status = app.command(a);
       if (status != null) return status;
     }

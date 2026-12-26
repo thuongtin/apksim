@@ -84,7 +84,13 @@ def main() -> int:
     check("merged", "1", "ls: /nope: No such file or directory\n", "")
     check("lambda", "0", "localhost\n", "")
     check("stdin", "0", r"first\nu0_a\d+\n", "")
-    check("logcat", "143", "read=true alive=true early=false ended=true after=false", "")
+    check("redirect", "0", r"\d\d\n", "")
+    check("shSystem", "0", "Linux\nhi\n", "")
+    check("stdinStatus", "1", "", "")
+    for name in ("logcat", "shLogcat"):
+        check(name, "143", "read=true alive=true early=false ended=true after=false", "")
+    check("pipeline", "IOException", r'Cannot run program "su": error=2, No such file or directory')
+    check("threads", "0", "0", "")
     check("done", "0")
     if failures:
         print(f"{len(failures)} failed; the app's output is in {log}")

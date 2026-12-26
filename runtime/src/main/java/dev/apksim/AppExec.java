@@ -86,12 +86,28 @@ public final class AppExec {
   public static List<Process> startPipeline(List<ProcessBuilder> builders) throws IOException {
     List<Process> all = new ArrayList<>();
     InputStream feed = null;
-    for (ProcessBuilder b : builders) {
-      Process p = start(b, feed);
-      feed = p.getInputStream();
-      all.add(p);
+    boolean started = false;
+    try {
+      for (ProcessBuilder b : builders) {
+        Process p = start(b, feed);
+        feed = p.getInputStream();
+        all.add(p);
+      }
+      started = true;
+    } finally {
+      // The caller gets the exception and no handle: what already runs is ended here.
+      if (!started) all.forEach(AppExec::end);
     }
     return all;
+  }
+
+  private static void end(Process p) {
+    p.destroyForcibly();
+    try {
+      p.waitFor(1, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   private static Process start(ProcessBuilder b, InputStream feed) throws IOException {
@@ -141,6 +157,15 @@ public final class AppExec {
     return p.toFile();
   }
 
+  /** The words with a system folder's program named bare, as AdbShell's commands are. */
+  static List<String> bare(List<String> words) {
+    String name = name(words.get(0));
+    if (name == null || name.equals(words.get(0))) return words;
+    List<String> out = new ArrayList<>(words);
+    out.set(0, name);
+    return out;
+  }
+
   /** The program's name: a bare one, or one in the system's folders; null for any other path. */
   private static String name(String program) {
     for (String dir : new String[] {"/system/bin/", "/system/xbin/"}) {
@@ -150,7 +175,8 @@ public final class AppExec {
   }
 
   /** Whether the command may not end by itself. */
-  private static boolean waits(List<String> argv) {
+  private static boolean waits(List<String> words) {
+    List<String> argv = AdbShell.command(words, 0);  // `exec logcat` waits as `logcat` does
     if (argv.isEmpty()) return false;
     List<String> args = argv.subList(1, argv.size());
     String name = name(argv.get(0));
@@ -258,6 +284,7 @@ public final class AppExec {
     /** The command's status, or null for AdbShell to run it as it does adb's. */
     Integer command(List<String> a) throws Exception {
       if (process.killed) return AdbShell.EXIT;
+      out = shell.output();  // the command's redirection
       String cmd = name(a.get(0));
       List<String> args = a.subList(1, a.size());
       if (cmd != null && REFUSED.contains(cmd)) {
@@ -444,8 +471,10 @@ public final class AppExec {
           line.write(b);
           continue;
         }
-        status = shell.run(line.toString(StandardCharsets.UTF_8));
+        String text = line.toString(StandardCharsets.UTF_8);
         line.reset();
+        // A line with no command (the end of the input, a blank one) leaves the last status.
+        if (AdbShell.parse(text).stream().anyMatch(command -> !command.args.isEmpty())) status = shell.run(text);
         if (status == AdbShell.EXIT) return exit;
         out.flush();
         if (b < 0) break;
