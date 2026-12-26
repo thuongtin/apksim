@@ -105,7 +105,11 @@ expect "no option" "$out" browser-socket refused  # another instance's browser: 
 # (seen on macOS 15, with no packet sent). Neither says anything where it does not resolve without the option.
 OWN="$(sed -n 's/^own-name: //p' <<< "$out")"
 OUTNAME="$(sed -n 's/^outside-name: //p' <<< "$out")"
-[[ "$OUTNAME" == ok ]] || echo "skip outside-name (it does not resolve here without the option either: no network)"
+# A CI runner has a network, and without this name the check could pass having asked no resolver for one.
+if [[ "$OUTNAME" != ok ]]; then
+  if [[ -n "${CI:-}" ]]; then bad "no option: outside-name is '${OUTNAME:-no answer}', wanted 'ok' (CI has a network)"
+  else echo "skip outside-name (it does not resolve here without the option either: no network)"; fi
+fi
 H="$(hostname)"
 if [[ "$OWN" != ok ]]; then echo "skip own-name (it does not resolve here without the option either)"
 elif awk -v n="${H%%.*}.local" '{ sub(/#.*/, "") } { for (i = 2; i <= NF; i++) if (tolower($i) == tolower(n)) f = 1 }
@@ -114,21 +118,28 @@ elif awk -v n="${H%%.*}.local" '{ sub(/#.*/, "") } { for (i = 2; i <= NF; i++) i
 expect "no option" "$out" no-curl missing
 expect "no option" "$out" loopback-only missing
 
+# The log of a CI run is public: no host name and no address in an error it prints.
+scrub() {
+  HN="${H%%.*}" perl -pe 's/\Q$ENV{HN}\E(\.[A-Za-z0-9-]+)*/HOST/gi; s/([0-9]{1,3}\.){3}[0-9]{1,3}/ADDR/g;
+    s/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){2,7}(%\w+)?/ADDR6/g' "$1"
+}
+
 # refill: an instance starts the next standby from inside its own sandbox (Standby.spawnNext), so that launcher builds no
-# profile and must still give its JVM the rest.
+# profile and must still give its JVM the rest. The probe, as the first JVM, runs it: by then libloopback has taken the
+# preload out of its environment. Not through /bin/sh with the preload still there: where DYLD_* variables reach a system
+# command (no System Integrity Protection, as on GitHub's Mac runners), dyld aborts an arm64e one on an arm64 library.
 for W in cold standby refill link beam; do
   case "$W" in
     cold) out="$(run -- --no-network "$T/app.apk")" ;;
     standby) out="$(run -- --standby "$T/s.sock" --no-network)" ;;
-    refill) out="$(run APKSIM_SANDBOX_TEST="unset APKSIM_SANDBOX_TEST; exec '$INST/apksim' --standby '$T/s.sock' --no-network" \
-      -- --no-network "$T/app.apk")" ;;
+    refill) printf '%s\n' "$INST/apksim" "$T/s.sock" > "$T/jdk/bin/refill"
+      out="$(run -- --no-network "$T/app.apk")"
+      [[ ! -e "$T/jdk/bin/refill" ]] || { bad "refill: the first JVM never ran"; rm "$T/jdk/bin/refill"; } ;;
     link) out="$(run APKSIM_JAVA="$T/links/java" -- --no-network "$T/app.apk")" ;;
     beam) out="$(run APKSIM_BEAM_SANDBOX=1 -- --no-network "$T/app.apk")" ;;
   esac
   # A way that answers nothing never reached the probe: its error says why. The log is public: no name, no address.
-  [[ "$out" == *"loopback-tcp: "* ]] || { echo "$W said nothing (${out:-no output}):"
-    sed -E "s/${H%%.*}/HOST/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/ADDR/g; s/[0-9a-fA-F]{0,4}(:[0-9a-fA-F]{0,4}){3,7}/ADDR6/g" \
-      "$T/err" | tail -20; }
+  [[ "$out" == *"loopback-tcp: "* ]] || { echo "$W said nothing (${out:-no output}):"; scrub "$T/err" | tail -20; }
   # A beamed instance has no loopback and no socket but the resolver's of its own (docs/beam.md "The beam sandbox").
   if [[ "$W" == beam ]]; then for L in loopback-tcp loopback-tcp6 unix-socket; do expect "$W" "$out" "$L" refused; done
   else for L in $LOOPBACK; do expect "$W" "$out" "$L" ok; done; fi
@@ -157,7 +168,7 @@ STUB
   chmod +x "$T/bin/sandbox-exec"
   out="$(run PATH="$T/bin:$PATH" APKSIM_JAVA="$JAVA/bin/java" -- --no-network "$T/app.apk")"
   sed -E 's/^(ok  |FAIL) /&java: /' <<< "$out"
-  [[ "$(grep -c '^ok ' <<< "$out")" == 2 && "$out" != *FAIL* ]] || { fails=1; cat "$T/err"; }
+  [[ "$(grep -c '^ok ' <<< "$out")" == 2 && "$out" != *FAIL* ]] || { fails=1; scrub "$T/err"; }
 else
   echo "skip java: getLocalHost (no JDK or work/apksim.jar here: scripts/build.sh)"
 fi

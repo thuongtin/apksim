@@ -384,8 +384,8 @@ machine it runs on).
     carries data out. `localhost` comes from `/etc/hosts`. An app sees `UnknownHostException`, where before a name
     resolved and the connect failed. `--network-host` and replay name hosts without the resolver, so both still work.
     A name `/etc/hosts` has still resolves, this Mac's own where the file names it (GitHub's Mac runners do). On macOS
-    15.8.3 that lookup, and one of a name nothing local knows, sent no packet with the network denied (tcpdump,
-    2026-12-26). So the script asks for `example.com`, which needs a network, and for the Mac's own `.local` name only
+    15.8.3 (an Intel runner, 2026-12-26) a name nothing local knows was refused with the network denied, and a tcpdump
+    beside the run saw no packet carrying it; packets for the Mac's own name were not looked for. So the script asks for `example.com`, which needs a network, and for the Mac's own `.local` name only
     where the file does not answer it.
     `InetAddress.getLocalHost()` is loopback, as on a device (`NetResolver`, `-Dapksim.loopbackOnly=true`): the JDK
     looks the Mac's own name up, and with no resolver answers with the addresses of its interfaces, which are refused.
