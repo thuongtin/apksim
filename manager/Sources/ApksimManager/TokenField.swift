@@ -50,6 +50,7 @@ struct TokenField: View {
 
     @State private var isOpen = false
     @State private var highlighted: Int?
+    @Environment(\.listsStayInView) private var listsStayInView
 
     private var isTyped: Bool { text.contains { !$0.isWhitespace } }
 
@@ -86,9 +87,13 @@ struct TokenField: View {
         .modifier(ControlBox(isShown: !isBare))
         .overlay(alignment: .topLeading) {
             GeometryReader { box in
-                if isOpen && !rows.isEmpty && elsewhere == nil { list.offset(y: box.size.height + Space.tight).frame(width: max(box.size.width, listWidth)) }
+                if isOpen && !rows.isEmpty && elsewhere == nil {
+                    let place = place(box.size.height, listsStayInView ? box.bounds(of: .scrollView) : nil)
+                    list(place.rows).offset(y: place.y).frame(width: max(box.size.width, listWidth))
+                }
             }
         }
+        .preference(key: ListIsOpen.self, value: isOpen && !rows.isEmpty)
         .onChange(of: text) { highlighted = nil }
         .onChange(of: isOpen) {
             typing?.isOpen = isOpen
@@ -135,7 +140,19 @@ struct TokenField: View {
             .frame(height: Self.chipHeight)
     }
 
-    private var list: some View {
+    /// Where the list goes and how many rows it shows: under the field, or over it when what is `seen` of the scroll
+    /// view has too little under and more over. On the roomier side it shows as many rows as fit, and scrolls the rest.
+    private func place(_ height: CGFloat, _ seen: CGRect?) -> (y: CGFloat, rows: Int) {
+        let under = height + Space.tight
+        guard let seen else { return (under, visibleRows) }
+        func tall(_ n: Int) -> CGFloat { CGFloat(n) * Size.row + 2 * Space.tight }
+        let wanted = min(rows.count, visibleRows), below = seen.maxY - under, above = -seen.minY - Space.tight
+        let isOver = tall(wanted) > below && above > below
+        let fits = max(1, min(wanted, Int(((isOver ? above : below) - tall(0)) / Size.row)))
+        return (isOver ? -Space.tight - tall(fits) : under, fits)
+    }
+
+    private func list(_ visibleRows: Int) -> some View {
         SuggestionList(label: label, rows: rows, current: current, visibleRows: visibleRows, take: take)
     }
 
@@ -174,6 +191,31 @@ struct TokenField: View {
         }
         return true
     }
+}
+
+extension EnvironmentValues {
+    /// A field in a scroll view keeps its list where it can be seen: what hangs out of one is cut off, and a list does
+    /// not make it any longer.
+    @Entry var listsStayInView = false
+}
+
+private struct ListIsOpen: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// Over the fields after it, and over those before it too while its list is open: the list may go either way.
+private struct OpenListOnTop: ViewModifier {
+    let order: Double
+    @State private var isOpen = false
+
+    func body(content: Content) -> some View {
+        content.onPreferenceChange(ListIsOpen.self) { isOpen = $0 }.zIndex(isOpen ? 100 : order)
+    }
+}
+
+extension View {
+    func fieldOrder(_ order: Double) -> some View { modifier(OpenListOnTop(order: order)) }
 }
 
 /// The rows under a field, wherever they are drawn.

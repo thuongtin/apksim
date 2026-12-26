@@ -75,6 +75,15 @@ def heard():
     return next(iter(re.findall(r'text="fragment: ([^"]*)"', say("nodes"))), None)
 
 
+def rationale(want, what):
+    """What shouldShowRequestPermissionRationale answers the app about CAMERA."""
+    say("open apksim://permissions")
+    check("the screen that asks is up", heard, lambda h: h == "nothing yet")
+    check("asked about the rationale", lambda: say("tap-text Show rationale"), lambda a: a.startswith("tapped"))
+    check(what, lambda: next(iter(re.findall(r'text="rationale: CAMERA (\w+)', say("nodes"))), None),
+          lambda r: r == want)
+
+
 def up(*options):
     global proc, f
     out = open(log, "a")
@@ -162,6 +171,17 @@ try:
 
     up()
     check("denied once", lambda: say("permission"), lambda s: s.endswith("; denied: CAMERA"))
+    rationale("true", "denied once: a rationale is called for")
+    say("permission grant --session CAMERA")
+    rationale("false", "none while `grant --session` holds it")
+    down()
+
+    up("--permissions", "grant")
+    rationale("false", "none while --permissions grant holds it")
+    down()
+
+    up()
+    rationale("true", "without the option the denial and its rationale are back")
     ask()  # once denied, the dialog comes again
     answered("deny")
     check("the status tells a second denial apart", lambda: say("permission"),

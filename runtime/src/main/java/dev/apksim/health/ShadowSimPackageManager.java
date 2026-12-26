@@ -73,6 +73,17 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     return super.checkPermission(permission, packageName);
   }
 
+  /**
+   * As on a device: no rationale for a permission the app has, whatever gave it. The denial stays kept, so a grant that
+   * lasts one session (`--permissions grant`, `grant --session`, an `install -g`) leaves the answer as it was after it.
+   */
+  @Implementation
+  @Override
+  protected boolean shouldShowRequestPermissionRationale(String permission) {
+    return granted(permission) != PackageManager.PERMISSION_GRANTED
+        && super.shouldShowRequestPermissionRationale(permission);
+  }
+
   @Implementation(minSdk = 33)
   @Override
   protected PackageInfo getPackageInfo(
