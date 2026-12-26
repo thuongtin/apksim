@@ -103,6 +103,27 @@ class MediaRecorderSoundTest {
   }
 
   @Test
+  fun anInputSwitchedWhilePausedHasGoneOnSinceTheSwitch() {
+    val file = File(context.cacheDir, "switched-paused.m4a")
+    val recorder = prepared(file, video = false)
+    try {
+      recorder.start()
+      SystemClock.sleep(100)
+      recorder.pause()
+      assertTrue(shell("apksim mic file ${wav.path}").contains("mic: file"))  // from its beginning, as a new input
+      SystemClock.sleep(700)  // past its half second of silence
+      recorder.resume()
+      SystemClock.sleep(400)
+      recorder.stop()
+    } finally {
+      recorder.release()
+    }
+    val (pcm, _) = sound(file)
+    val onset = pcm.indexOfFirst { abs(it.toInt()) > 3000 }
+    assertTrue("the tone at ${onset / 48} ms", onset / 48 in 70..220)
+  }
+
+  @Test
   fun maxAmplitudeFollowsTheInput() {
     val file = File(context.cacheDir, "amplitude.m4a")
     val recorder = prepared(file, video = false)

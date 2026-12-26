@@ -151,7 +151,9 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
       RecorderSound mine = heard;
       catchUp = () -> {
         synchronized (this) {
-          if (heard == mine) hear();
+          if (heard != mine) return;
+          if (paused) passPaused();  // the old input's part of the pause, so that the new one begins here
+          else hear();
         }
       };
       Microphone.beforeSwitch(catchUp);
@@ -190,6 +192,13 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
     }
   }
 
+  /** Under this object's lock, while paused: the microphone's sound up to now is left out. */
+  private void passPaused() {
+    long now = SystemClock.elapsedRealtimeNanos();
+    heard.skip((now - pausedAt) / 1000);
+    pausedAt = now;
+  }
+
   private long timeUs() {
     return (elapsed + (paused ? 0 : SystemClock.elapsedRealtimeNanos() - started)) / 1000;
   }
@@ -207,7 +216,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   @Implementation protected synchronized void resume() {
     if (getState() != STATE_RECORDING) throw new IllegalStateException("not recording");
     if (paused) {
-      if (heard != null) heard.skip((SystemClock.elapsedRealtimeNanos() - pausedAt) / 1000);
+      if (heard != null) passPaused();
       started = SystemClock.elapsedRealtimeNanos();
       startedNanos = System.nanoTime();
     }

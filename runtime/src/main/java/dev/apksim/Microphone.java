@@ -223,11 +223,7 @@ public final class Microphone {
      * clock with the pictures (in a test run the app's clock runs ahead of real time).
      */
     public synchronized int take(ByteBuffer out, int n) {
-      Input now = Now.input;
-      if (now != heard) {
-        heard = now;
-        heardFrom = frames;
-      }
+      Input now = latest();
       for (int i = 0, at = 0; i < n; i++, frames++) {
         short s = now.at(frames - heardFrom, rate);
         for (int c = 0; c < channels; c++, at += floats ? 4 : 2) {
@@ -240,7 +236,18 @@ public final class Microphone {
 
     /** Lets [n] frames go by unheard: a paused MediaRecorder's microphone goes on hearing. */
     public synchronized void pass(long n) {
+      latest();  // an input switched to before these frames began before them
       frames += n;
+    }
+
+    /** The input now in front of the microphone, heard from its beginning when it is new here. */
+    private Input latest() {
+      Input now = Now.input;
+      if (now != heard) {
+        heard = now;
+        heardFrom = frames;
+      }
+      return now;
     }
 
     private long ready() {
