@@ -32,7 +32,7 @@ import org.robolectric.shadows.ShadowAlarmManager;
  */
 final class Dumpsys {
   private static final String[] ALARM_TYPES = {"RTC_WAKEUP", "RTC", "ELAPSED_REALTIME_WAKEUP", "ELAPSED_REALTIME"};
-  private static final int UID = 10100;
+
 
   private Dumpsys() {}
 
@@ -105,7 +105,7 @@ final class Dumpsys {
       b.append("ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)\n");
       b.append("Display #0 (activities from top to bottom):\n");
       if (!st.isEmpty()) {
-        b.append("  * Task{").append(Integer.toHexString(pkg.hashCode())).append(" #").append(AppTasks.id()).append(" type=standard A=").append(UID).append(':').append(pkg)
+        b.append("  * Task{").append(Integer.toHexString(pkg.hashCode())).append(" #").append(AppTasks.id()).append(" type=standard A=").append(android.os.Process.myUid()).append(':').append(pkg)
             .append(" U=0 visible=" + visible + " mode=fullscreen translucent=false sz=").append(st.size()).append("}\n");
         for (int i = 0; i < st.size(); i++) {
           String[] e = st.get(i);
@@ -149,8 +149,8 @@ final class Dumpsys {
       String win = "Window{" + Integer.toHexString(title.hashCode()) + " u0 " + title + "}";
       b.append("  Window #").append(n++).append(' ').append(win).append(":\n");
       b.append("    mDisplayId=0 rootTaskId=1 mSession=Session{").append(hash(title)).append(" ").append(ProcessHandle.current().pid()).append(":u0a")
-          .append(UID - 10000).append("} mClient=android.view.ViewRootImpl$W@").append(hash(title + w)).append('\n');
-      b.append("    mOwnerUid=").append(UID).append(" mShowToOwnerOnly=true package=").append(pkg).append(" appop=NONE\n");
+          .append(android.os.Process.myUid() - 10000).append("} mClient=android.view.ViewRootImpl$W@").append(hash(title + w)).append('\n');
+      b.append("    mOwnerUid=").append(android.os.Process.myUid()).append(" mShowToOwnerOnly=true package=").append(pkg).append(" appop=NONE\n");
       b.append("    mAttrs=WM.LayoutParams{(0,0)(fillxfill) sim={adjust=pan} ty=BASE_APPLICATION fmt=TRANSLUCENT wanim=0x1030001}\n");
       b.append("    Requested w=").append(wd).append(" h=").append(ht).append(" mLayoutSeq=1\n");
       b.append("    mHasSurface=").append(visible).append(" isReadyForDisplay()=").append(visible).append(" mWindowRemovalAllowed=false\n");
@@ -182,7 +182,7 @@ final class Dumpsys {
     StringBuilder b = new StringBuilder();
     if (name == null) b.append("Packages:\n");
     b.append("  Package [").append(pkg).append("] (").append(hash(pkg)).append("):\n");
-    b.append("    userId=").append(UID).append('\n');
+    b.append("    userId=").append(android.os.Process.myUid()).append('\n');
     b.append("    pkg=Package{").append(hash(pkg)).append(' ').append(pkg).append("}\n");
     b.append("    codePath=").append(ai == null ? "" : String.valueOf(ai.sourceDir)).append('\n');
     b.append("    versionCode=").append(pi.getLongVersionCode()).append(" minSdk=").append(ai == null ? 0 : ai.minSdkVersion)
@@ -260,9 +260,9 @@ final class Dumpsys {
     b.append("Registered jobs:\n");
     for (JobInfo j : pending) {
       String svc = component(pkg, j.getService().getClassName());
-      b.append("  JOB #u0a").append(UID - 10000).append('/').append(j.getId()).append(": ").append(hash("job" + j.getId())).append(' ').append(svc).append('\n');
-      b.append("    u0a").append(UID - 10000).append(" tag=*job*/").append(svc).append('\n');
-      b.append("    Source: uid=u0a").append(UID - 10000).append(" user=0 pkg=").append(pkg).append('\n');
+      b.append("  JOB #u0a").append(android.os.Process.myUid() - 10000).append('/').append(j.getId()).append(": ").append(hash("job" + j.getId())).append(' ').append(svc).append('\n');
+      b.append("    u0a").append(android.os.Process.myUid() - 10000).append(" tag=*job*/").append(svc).append('\n');
+      b.append("    Source: uid=u0a").append(android.os.Process.myUid() - 10000).append(" user=0 pkg=").append(pkg).append('\n');
       b.append("    JobInfo:\n");
       b.append("      Service: ").append(svc).append('\n');
       if (j.isPeriodic()) b.append("      PERIODIC: interval=").append(j.getIntervalMillis()).append("ms flex=").append(j.getFlexMillis()).append("ms\n");
@@ -280,7 +280,7 @@ final class Dumpsys {
     b.append('\n').append("Active jobs:\n");
     for (JobInfo j : pending) {
       if (running.contains(j.getId())) {
-        b.append("  JOB #u0a").append(UID - 10000).append('/').append(j.getId()).append(": ").append(hash("job" + j.getId())).append(' ')
+        b.append("  JOB #u0a").append(android.os.Process.myUid() - 10000).append('/').append(j.getId()).append(": ").append(hash("job" + j.getId())).append(' ')
             .append(component(pkg, j.getService().getClassName())).append('\n');
       }
     }

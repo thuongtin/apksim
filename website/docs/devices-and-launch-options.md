@@ -355,6 +355,12 @@ is allowed in `serve` catalog lines and URL adds, and in beam.
 
 ### Device identity
 
+An app reopened in the same data slot keeps its boot clock. Back up and restore the slot and its
+`.device` folder together. Clearing the slot discards its saved clock and settings. Changing wall time
+does not reset elapsed time. New apps get an Android ID scoped to the slot, user and signing key;
+existing saved IDs and explicit settings win. Window and package dumps report the app's current UID.
+Changing the display updates density in Java and native properties as well as the shell.
+
 | Option | Effect |
 |---|---|
 | `--serial VALUE` | The serial number: `ro.serialno` in `adb shell getprop`, and `Build.SERIAL` for an app that targets Android 8.1 or older. Other apps are refused it, as on a device. By default 16 letters and digits, the same every launch of one data slot (and in test runs) |
@@ -373,7 +379,8 @@ ICCID, IMSI, carrier, phone number, LTE or NR network, signal and one subscripti
 name and the same on every launch. `--phone` overrides any field (for example `networkType=nr` or
 `simOperator=310990`); `--no-sim` gives the old phone-without-SIM answers. `TelephonyManager`, `SubscriptionManager`,
 sticky SIM state and `getprop gsm.*` agree, and permission checks follow READ_PHONE_STATE, READ_PHONE_NUMBERS and
-READ_BASIC_PHONE_STATE. The values are fictional and deterministic, never real subscriber data. Every field,
+READ_BASIC_PHONE_STATE. Reading persistent identifiers needs privileged access: a phone-state grant alone
+does not expose an IMEI, IMSI or SIM serial. The values are fictional and deterministic, never real subscriber data. Every field,
 validation rule and permission is in
 [Simulated phone identity](https://github.com/thuongtin/apksim/blob/main/docs/phone-identity.md); instances save
 their profile in `instance.json` and take `--phone`/`--no-sim` on `create` and `set`.

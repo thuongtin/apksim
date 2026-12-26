@@ -1183,3 +1183,9 @@ fixture's tiles with it, the last check of part `wear`; `wear-tile-pixels.py` re
 APK with the fixture and puts it in the same cache entry and `wearapp` artifact, as the image does not ship it, and
 `ci-smoke.sh` names it with `WEAR_TILE_HOST`. It has a `gradle.properties` of its own too: in CI, R8 ran out of Metaspace
 with Gradle's default, and the build hung until the job's time was up.
+
+## Slot regression probe
+
+`scripts/slot-fidelity-check.py DIR` (Mac, after `testapks/slot-probe/build.sh DIR` in an empty directory)
+runs signed probes headless with muted audio, including a standby handoff, a restored slot and a display change
+with native code already loaded. It neither connects to an Android device nor requires a running adb server.

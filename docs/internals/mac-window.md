@@ -164,8 +164,8 @@ runs set at each test's setup: `SlotStateTest`). `global:bluetooth_on` is refuse
 before the Application is made: storage-and-device.md), so what the app writes from its first line on is kept, it finds the slot's /sdcard and Settings
 values (`SlotDevice`, with the --setting seeds over them), and `APKSIM_LOGCAT` shows its log.
 Then, as in test runs, what installing gives the app (`InstallState`, see "Instrumentation tests"): normal permissions
-granted (one app's onCreate threw "Need BLUETOOTH permission" before), an ANDROID_ID (from the data slot, as the
-serial; only if the slot's settings or a seed did not already give one, so the slot keeps it, and an
+granted (one app's onCreate threw "Need BLUETOOTH permission" before), an ANDROID_ID (from the signing certificates, user and
+slot; only if the slot's settings or a seed did not already give one, so the slot keeps it, and an
 `android_id` set with `settings put` or `--setting secure:android_id=...` wins), the host's networks, and the app's content providers created (AndroidX Startup's initializers ran never
 before, providers being made only when first queried); a provider that fails is logged and skipped
 (`-Dapksim.providerFailures=fail` crashes the launch as a device would: FATAL EXCEPTION, exit 10, see `Crashes`; log

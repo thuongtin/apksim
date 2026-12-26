@@ -182,6 +182,10 @@ def main():
     def revoke(port, permission):
         adb_shell(port, f"pm revoke {PACKAGE} {permission}")
 
+    def private_ids_denied(fields):
+        return all(fields[key] == "EX:SecurityException" for key in
+                   ("imei", "imeiSlot0", "primaryImei", "deviceId", "subscriberId", "simSerialNumber"))
+
     def check_sim_probe(fields, profile, where):
         def luhn(digits):
             total, dbl = 0, False
@@ -195,13 +199,10 @@ def main():
                 dbl = not dbl
             return total % 10 == 0
 
-        check(f"{where}: IMEI/IMEI SV/MEID and device IDs agree", fields["imei"] == profile["imei"]
-              and fields["imeiSlot0"] == profile["imei"] and fields["primaryImei"] == profile["imei"]
-              and fields["deviceSoftwareVersion"] == profile["imeiSv"]
-              and fields["deviceId"] == (profile["meid"] if profile["phoneType"] == "cdma" else profile["imei"])
-              and fields["meid"] == (profile["meid"] if profile["phoneType"] == "cdma" else "null"), fields)
-        check(f"{where}: subscriber, SIM serial and phone number agree", fields["subscriberId"] == profile["imsi"]
-              and fields["simSerialNumber"] == profile["iccid"] and fields["line1Number"] == profile["phoneNumber"]
+        check(f"{where}: persistent identifiers remain protected", private_ids_denied(fields)
+              and fields["deviceSoftwareVersion"] == profile["imeiSv"] and fields["meid"] == "null", fields)
+        check(f"{where}: SIM profile and phone number agree", fields["line1Number"] == profile["phoneNumber"]
+              and luhn(profile["imei"]) and profile["imsi"].startswith(profile["simOperator"])
               and luhn(profile["iccid"]) and profile["iccid"].startswith(phone_profile.iccid_prefix(profile["simCountryIso"])), fields)
         check(f"{where}: SIM and network carrier fields agree", fields["simOperator"] == profile["simOperator"]
               and fields["simOperatorName"] == profile["simOperatorName"] and fields["simCountryIso"] == profile["simCountryIso"]
@@ -222,7 +223,7 @@ def main():
               and f"id={profile['simOperator'][:3]},{profile['simOperator'][3:]},{profile['networkOperatorName']}" in fields["cellInfo"]
               and "registered=true" in fields["cellInfo"], (fields["signal"], fields["cellInfo"]))
         check(f"{where}: SubscriptionManager answers one matching subscription", "list=1,max=1,id=1,slot=0" in fields["subscription"]
-              and f"iccid={profile['iccid']}" in fields["subscription"]
+              and "iccid=," in fields["subscription"]
               and f"carrier={profile['simOperatorName']}" in fields["subscription"]
               and f"display={profile['simOperatorName']}" in fields["subscription"]
               and f"number={profile['phoneNumber']}" in fields["subscription"]
@@ -269,9 +270,7 @@ def main():
         check(f"{where}: no SIM answers empty/absent and unknown network", fields["simState"] == "1"
               and fields["hasIccCard"] == "false" and fields["simOperator"] == "" and fields["simOperatorName"] == ""
               and fields["simCountryIso"] == "" and fields["networkOperator"] == "" and fields["networkOperatorName"] == ""
-              and fields["networkCountryIso"] == "" and fields["subscriberId"] == "null"
-              and fields["simSerialNumber"] == "null" and fields["line1Number"] == "null" and fields["meid"] == "null"
-              and fields["imei"] == profile["imei"] and fields["deviceId"] == profile["imei"]
+              and fields["networkCountryIso"] == "" and private_ids_denied(fields) and fields["line1Number"] == "null" and fields["meid"] == "null"
               and fields["networkType"] == "0" and fields["dataNetworkType"] == "0" and fields["voiceNetworkType"] == "0",
               fields)
         check(f"{where}: service state is out of service and there is no cell", fields["serviceState"].startswith("state=1,voice=1,data=1,roaming=false")
@@ -337,11 +336,10 @@ def main():
             check_no_permission(fields, pa, "instance A without permissions")
             grant(port, "android.permission.READ_PHONE_STATE")
             fields = get_probe(port)
-            check("instance A with READ_PHONE_STATE alone refuses line1Number and cell info and redacts the subscription number", fields["imei"] == pa["imei"]
-                  and fields["subscriberId"] == pa["imsi"] and fields["line1Number"] == "EX:SecurityException"
+            check("instance A with READ_PHONE_STATE alone refuses line1Number and cell info and redacts the subscription number", private_ids_denied(fields) and fields["line1Number"] == "EX:SecurityException"
                   and fields["cellInfo"] == "EX:SecurityException"
                   and fields["subscriptionCount"] == "1" and "list=1,max=1,id=1,slot=0" in fields["subscription"]
-                  and f"iccid={pa['iccid']}" in fields["subscription"] and "number=,operator=" in fields["subscription"], fields)
+                  and "iccid=," in fields["subscription"] and "number=,operator=" in fields["subscription"], fields)
             grant(port, "android.permission.READ_PHONE_NUMBERS")
             grant(port, "android.permission.ACCESS_FINE_LOCATION")
             full = get_probe(port)
@@ -397,8 +395,8 @@ def main():
             port = adb_port(got)
             grant(port, "android.permission.READ_PHONE_STATE")
             fields = get_probe(port)
-            check("instance B reads its own IMEI/IMSI and not A's", fields["imei"] == pb["imei"] and fields["imei"] != pa["imei"]
-                  and fields["subscriberId"] == pb["imsi"] and fields["subscriberId"] != pa["imsi"], fields)
+            check("instance B keeps private identifiers and exposes its own operator", private_ids_denied(fields)
+                  and fields["simOperator"] == pb["simOperator"], fields)
             stop(b)
 
         c = new_instance("phone-old")
@@ -418,8 +416,7 @@ def main():
             grant(port, "android.permission.READ_PHONE_STATE")
             grant(port, "android.permission.READ_PHONE_NUMBERS")
             fields = get_probe(port)
-            check("an older instance derives the same deterministic profile from its id", fields["imei"] == expected_c["imei"]
-                  and fields["subscriberId"] == expected_c["imsi"] and fields["simSerialNumber"] == expected_c["iccid"]
+            check("an older instance derives the same deterministic profile from its id", private_ids_denied(fields)
                   and fields["simOperator"] == expected_c["simOperator"]
                   and fields["line1Number"] == expected_c["phoneNumber"], (fields, expected_c))
             check("the older instance keeps its data and file unchanged", (marker / "kept.txt").read_text() == "kept"

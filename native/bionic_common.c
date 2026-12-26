@@ -462,7 +462,18 @@ JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetDevice(JNIEnv *env, jc
   free(r);
 }
 
+// A caller may cache the handle from __system_property_find. Keep it stable, and publish only
+// the changing integer, not a new property table for every fold or density change.
+static const Property density = {"ro.sf.lcd_density", NULL};
+static _Atomic int display_dpi;
+
+JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetDensity(JNIEnv *env, jclass c, jint dpi) {
+  (void)env, (void)c;
+  atomic_store(&display_dpi, dpi);
+}
+
 const void *bionic_property_find(const char *name) {
+  if (name && !strcmp(name, density.name) && atomic_load(&display_dpi)) return &density;
   const Property *own = atomic_load(&device_properties);
   for (; name && own && own->name; own++) {
     if (!strcmp(name, own->name)) return own;
@@ -476,6 +487,7 @@ const void *bionic_property_find(const char *name) {
 int bionic_property_read(const void *pi, char *name, char *value) {
   const Property *p = pi;
   if (name) strcpy(name, p ? p->name : "");
+  if (p == &density) return snprintf(value, value ? PROPERTY_MAX + 1 : 0, "%d", atomic_load(&display_dpi));
   if (value) strcpy(value, p ? p->value : "");
   return p ? (int)strlen(p->value) : 0;
 }
@@ -488,6 +500,12 @@ int bionic_api_level(void) {
 }
 void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie) {
   const Property *p = pi;
+  if (p == &density && cb) {
+    char value[PROPERTY_MAX + 1];
+    int length = bionic_property_read(p, NULL, value);
+    cb(cookie, p->name, value, (uint32_t)length << 24);
+    return;
+  }
   if (p && cb) cb(cookie, p->name, p->value, (uint32_t)strlen(p->value) << 24);  // bionic keeps the length in the serial's top byte
 }
 

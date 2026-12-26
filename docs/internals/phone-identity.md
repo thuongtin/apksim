@@ -51,8 +51,13 @@ No-argument subscription-scoped getters resolve the manager's `mSubId` (or the p
 is not usable) before answering: a manager from `createForSubscriptionId(99)` returns null, empty, unknown or no
 cells instead of reading subscription 1's values, while subscription 1 and the default manager answer the profile.
 
-- `READ_PHONE_STATE`: `getImei`, `getPrimaryImei`, `getDeviceId`, `getDeviceSoftwareVersion`, `getSubscriberId`,
-  `getSimSerialNumber`, `getServiceState`, `getAllCellInfo` (with `ACCESS_FINE_LOCATION`) and the existing guarded getters.
+- `PermissionGuards.readIdentifier` follows the API 37 framework jar's
+  `TelephonyPermissions.reportAccessDeniedToReadIdentifiers` and `DeviceIdentifiersPolicyService`: privileged
+  reads get profile values; below target 29 with READ_PHONE_STATE, return null (UNKNOWN for the serial);
+  `PhoneInterfaceManager.getPrimaryImei` throws even on that legacy denial;
+  otherwise throw. The two `TelephonyManager.getMeid` bodies return null even on a CDMA profile.
+- `READ_PHONE_STATE`: `getDeviceSoftwareVersion`, `getServiceState`, `getAllCellInfo` (with `ACCESS_FINE_LOCATION`)
+  and the existing guarded getters.
 - `getLine1Number` remains `PermissionGuards.needLine1Number()`.
 - Cell info callbacks (`LISTEN_CELL_INFO`, `TelephonyCallback.CellInfoListener`) and `requestCellInfoUpdate` also
   require `ACCESS_FINE_LOCATION`, as Android's cell callback contract does.
@@ -84,7 +89,7 @@ no subscription 1 state), and only `RejectedExecutionException` from an executor
 `getActiveSubscriptionInfoList()` returns an empty list without `READ_PHONE_STATE` (the framework filters out
 subscriptions the caller cannot see) and with it returns a permission-filtered copy: `getPhoneNumber()` and a
 subscription's `number` need `READ_PHONE_NUMBERS` (or `READ_SMS`, or `READ_PHONE_STATE` below target 30), while the
-ICCID follows `READ_PHONE_STATE`. `getActiveSubscriptionInfoCountMax()` keeps the API 37 no-permission answer; counts
+ICCID follows `READ_PRIVILEGED_PHONE_STATE`. `getActiveSubscriptionInfoCountMax()` keeps the API 37 no-permission answer; counts
 and per-subscription getters use `READ_PHONE_STATE` as a device does. `PhoneTelephony` guards its lazy subscription,
 cell and signal caches with one lock so a profile change cannot race another thread building them.
 `ShadowAnnouncedSmsManager` returns subscription 1 when a SIM profile has a default subscription, and invalid when no
