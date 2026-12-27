@@ -58,7 +58,7 @@ try:
         ap.error(f"output must be outside {fixture}")
     out.mkdir(parents=True, exist_ok=True)
     if args.out is None:
-        out = Path(tempfile.mkdtemp(prefix="run-", dir=out))
+        out = Path(tempfile.mkdtemp(prefix="run-", dir=out))  # temp: the run's logs and pictures, kept
     elif any(out.iterdir()):
         ap.error(f"output directory is not empty: {out}")
     print(f"logs and pictures in {out}", flush=True)

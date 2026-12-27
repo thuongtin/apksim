@@ -271,7 +271,7 @@ install() {
   # config.ini and NAME.ini (both survive Studio's Wipe Data).
   local final="$dir"
   if [[ -n "$new" ]]; then
-    STAGE="$(mktemp -d "$home/.apksim-avd.XXXXXX")"
+    STAGE="$(mktemp -d "$home/.apksim-avd.XXXXXX")"  # temp: rmdir takes it below; the trap is for a failed install
     trap 'rm -rf "$STAGE"' EXIT
     dir="$STAGE/$name.avd"
   fi

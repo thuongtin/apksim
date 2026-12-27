@@ -78,6 +78,9 @@ if grep "^I/replacedversion: OpenGL ES" "$OUT/replaced-GLSurfaceView-es1-gles-on
     grep -q "^I/replacedtexture: true$" "$OUT/replaced-GLSurfaceView-es1-gles-on.log" ||
     { echo "FAIL GLSurfaceView-es1-gles-on: its GL10 did not reach the ES 1 context"; fail=1; }
   echo "     on $(sed -n 's/^I\/replacedversion: //p' "$OUT/replaced-GLSurfaceView-es1-gles-on.log" | head -1)"
+  # Nothing shows the screen here, so a swap may keep its frame on the GPU instead of reading it: in ES 1 too, without a
+  # GL error.
+  check "GLSurfaceView-es1-unseen" Gl1Activity "$GL" --gles on --jvm -Dapksim.lazyRaster=true
 fi
 EGL="config draws into windows true, with ES 2 true, has an id true, its sizes add up true
 room for no config: true, 0

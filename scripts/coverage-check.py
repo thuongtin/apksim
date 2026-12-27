@@ -135,7 +135,7 @@ def prepare_paths(a):
 
     parent = root / out
     parent.mkdir(parents=True, exist_ok=True)
-    a.here = tempfile.mkdtemp(prefix="run-", dir=parent.resolve(strict=True))
+    a.here = tempfile.mkdtemp(prefix="run-", dir=parent.resolve(strict=True))  # temp: the run's output, kept
     a.out = os.path.join(out, os.path.basename(a.here)) if a.apksim else a.here
 
 

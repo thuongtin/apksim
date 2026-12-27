@@ -297,7 +297,8 @@ public final class EglWindow {
     boolean es3 = keptEs3;
     if (fresh || context != keptContext) {
       String version = Gl.string(Gl.call("glGetString", "PI", 0x1F02 /* GL_VERSION */));
-      if (version == null || version.startsWith("OpenGL ES-")) {
+      // ANGLE names an ES 1 context "OpenGL ES 1.1.0": the calls below would leave errors in it.
+      if (version == null || version.startsWith("OpenGL ES-") || version.startsWith("OpenGL ES 1")) {
         readEach = true;
         return false;
       }

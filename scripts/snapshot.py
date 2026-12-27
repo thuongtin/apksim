@@ -620,7 +620,7 @@ def main():
         try:
             os.makedirs(out)
         except FileExistsError:
-            out = tempfile.mkdtemp(prefix=os.path.basename(out) + "-", dir=os.path.dirname(out))
+            out = tempfile.mkdtemp(prefix=os.path.basename(out) + "-", dir=os.path.dirname(out))  # temp: the report, kept
     os.makedirs(os.path.join(out, "logs"), exist_ok=True)
     jobs = opts["jobs"] or max(1, min(4, (os.cpu_count() or 2) // 2))
     jobs = min(jobs, len(combos))
@@ -645,11 +645,11 @@ def main():
     if re.search(r'["\\\r\n]', state):
         fail("the state path cannot contain quotes, backslashes or newlines in the sandbox profile")
     os.makedirs(state, exist_ok=True)
-    home = tempfile.mkdtemp(prefix="apksim-snapshot-", dir=state)
+    home = tempfile.mkdtemp(prefix="apksim-snapshot-", dir=state)  # temp: remove_owned takes it; left while an instance still runs
     created = os.lstat(home)
     try:
         seed_framework(state, home)
-        stage = tempfile.mkdtemp(prefix="apksim-shots-", dir=tmp)
+        stage = tempfile.mkdtemp(prefix="apksim-shots-", dir=tmp)  # temp: remove_owned takes it; left while an instance still runs
     except OSError as e:
         remove_owned(home, created)
         fail(f"could not prepare snapshot state: {e}")

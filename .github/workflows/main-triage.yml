@@ -13,7 +13,9 @@ permissions:
 
 jobs:
   triage:
+    # The upstream repository only: in a fork, naming the environment below would create it, with nothing to notify.
     if: >-
+      github.repository == 'aglose/apksim' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       contains(fromJSON('["failure","timed_out","startup_failure","action_required"]'), github.event.workflow_run.conclusion)
