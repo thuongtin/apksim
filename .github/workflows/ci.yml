@@ -926,6 +926,9 @@ jobs:
         run: scripts/service-plugin-check.sh
       - name: Native loader check
         run: scripts/native-loader-check.sh
+      - name: App shells of a signed apksim-app
+        if: ${{ !cancelled() }}
+        run: python3 scripts/app-shell-check.py
       - name: The window's surfaces
         run: scripts/window-surfaces-check.sh
       - name: NativeActivity fixture

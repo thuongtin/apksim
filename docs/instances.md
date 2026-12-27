@@ -68,7 +68,8 @@ permission and API behavior.
 
 ## The window
 On a Mac the Dock, the menu bar and Cmd+Tab show the app's own icon and name, followed by the instance's name. An app
-seen for the first time gets its icon after its first frame.
+seen for the first time gets its icon after its first frame. A downloaded release that still carries macOS's quarantine
+mark (the Homebrew cask keeps it) shows as `java` instead, with one line that says so.
 
 `start` opens the device's window on a Mac, in front of the others but without taking the keyboard (`--window nofocus`);
 another [`--window` mode](../website/docs/devices-and-launch-options.md) can be named: `canvas` waits in the menu bar.

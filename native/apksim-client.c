@@ -147,8 +147,11 @@ static int read_answer(int fd, unsigned char x[5], int *fds, int *n) {
 #include <dirent.h>
 #include <libgen.h>
 #include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <removefile.h>
+#include <spawn.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <utime.h>
 
 // `shell DIR JAVA CMD...`: CMD (which is, or starts with sandbox-exec and env and reaches, `JAVA ARG...`) with JAVA run
@@ -270,6 +273,125 @@ static void find_app(const char *folder, char *out, size_t size) {
     }
   }
   closedir(d);
+}
+
+// Why signed_stub failed, when errno does not say.
+static const char *stub_error;
+
+// Whether the Mach-O file in DATA has the signature the linker leaves, as a local build's does (CS_LINKER_SIGNED, in its
+// code directory's flags). Anything else, or anything that cannot be read, is taken for a signature of somebody's.
+static int linker_signed(const unsigned char *data, size_t len) {
+  struct mach_header_64 head;
+  if (len < sizeof head) return 0;
+  memcpy(&head, data, sizeof head);
+  if (head.magic != MH_MAGIC_64) return 0;
+  size_t at = sizeof head;
+  for (uint32_t i = 0; i < head.ncmds && at + sizeof(struct load_command) <= len; i++) {
+    struct linkedit_data_command cmd = {0};
+    memcpy(&cmd, data + at, sizeof(struct load_command));
+    if (cmd.cmd == LC_CODE_SIGNATURE && at + sizeof cmd <= len) {
+      memcpy(&cmd, data + at, sizeof cmd);
+      // The signature is big-endian: a magic, its length, a count, then (type, offset) pairs; type 0 is the code
+      // directory, whose flags are its fourth word.
+      const unsigned char *sig = data + cmd.dataoff;
+      if (cmd.dataoff > len || cmd.datasize > len - cmd.dataoff || cmd.datasize < 12) return 0;
+#define BE(p) ((uint32_t)(p)[0] << 24 | (uint32_t)(p)[1] << 16 | (uint32_t)(p)[2] << 8 | (uint32_t)(p)[3])
+      for (uint32_t j = 0; j < BE(sig + 8) && 12 + (size_t)j * 8 + 8 <= cmd.datasize; j++) {
+        uint32_t type = BE(sig + 12 + j * 8), off = BE(sig + 16 + j * 8);
+        if (type == 0 && (size_t)off + 16 <= cmd.datasize) return (BE(sig + off + 12) & 0x20000) != 0;
+      }
+#undef BE
+      return 0;
+    }
+    if (cmd.cmdsize < sizeof(struct load_command)) return 0;
+    at += cmd.cmdsize;
+  }
+  return 0;
+}
+
+// Signs PATH anew by nobody (ad hoc), with the hardened runtime and the entitlements it had. 0 when codesign did.
+static int sign_ad_hoc(char *path) {
+  char *const argv[] = {"codesign", "--force", "--sign", "-", "--identifier", "dev.apksim.shell",
+                        "--preserve-metadata=entitlements,flags,runtime", path, NULL};
+  char *const env[] = {NULL};
+  posix_spawn_file_actions_t files;
+  posix_spawn_file_actions_init(&files);
+  posix_spawn_file_actions_addopen(&files, 0, "/dev/null", O_RDONLY, 0);
+  posix_spawn_file_actions_addopen(&files, 1, "/dev/null", O_WRONLY, 0);
+  posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0);
+  // An ignored SIGCHLD, inherited, would lose the status. The JVM gets back what was there.
+  struct sigaction dfl = {.sa_handler = SIG_DFL}, old;
+  sigaction(SIGCHLD, &dfl, &old);
+  pid_t pid;
+  int status = -1, done = 0;
+  if (posix_spawn(&pid, "/usr/bin/codesign", &files, NULL, argv, env) == 0) {
+    // It takes tens of milliseconds. A launch must not hang on it.
+    for (int i = 0; i < 2000 && !done; i++) {
+      done = waitpid(pid, &status, WNOHANG) == pid;
+      if (!done) usleep(5000);
+    }
+    if (!done) {
+      kill(pid, SIGKILL);
+      waitpid(pid, NULL, 0);
+    }
+  }
+  sigaction(SIGCHLD, &old, NULL);
+  posix_spawn_file_actions_destroy(&files);
+  return done && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+}
+
+// The file the shells of DIR are to hold, into OUT: STUB itself for a local build. A release's STUB is signed by a
+// certificate over a lone file, and macOS calls a bundle around such a file damaged: its Info.plist is not in the
+// signature. It gets a copy signed by nobody instead, DIR/java-HASH, named by STUB's content, so that codesign runs
+// once for each build of apksim-app, and every shell that holds anything else is made anew.
+static int signed_stub(const char *dir, const char *stub, char *out, size_t size) {
+  static unsigned char data[4 << 20];
+  FILE *f = fopen(stub, "r");
+  if (!f) return -1;
+  size_t len = fread(data, 1, sizeof data, f);
+  int bad = ferror(f) || !feof(f) || !len;
+  fclose(f);
+  if (bad) return errno = EIO, -1;
+  if (linker_signed(data, len)) return snprintf(out, size, "%s", stub) < (int)size ? 0 : (errno = ENAMETOOLONG, -1);
+  // A new signature would not make a downloaded file less downloaded: Gatekeeper takes no ad hoc one there.
+  if (getxattr(stub, "com.apple.quarantine", NULL, 0, 0, 0) >= 0) {
+    stub_error = "apksim-app is quarantined";
+    return -1;
+  }
+  unsigned long long hash = 14695981039346656037ULL;  // FNV-1a
+  for (size_t i = 0; i < len; i++) hash = (hash ^ data[i]) * 1099511628211ULL;
+  if (snprintf(out, size, "%s/java-%016llx", dir, hash) >= (int)size) return errno = ENAMETOOLONG, -1;
+  struct stat st;
+  if (lstat(out, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) return 0;
+  // Signed outside any bundle, or codesign would seal the bundle, and renamed into place only when whole.
+  char tmp[PATH_MAX + 32];
+  snprintf(tmp, sizeof tmp, "%s.%d", out, (int)getpid());
+  unlink(tmp);
+  if (copyfile(stub, tmp, NULL, COPYFILE_CLONE) != 0 || chmod(tmp, 0755) != 0) {
+    int why = errno;
+    unlink(tmp);
+    return errno = why, -1;
+  }
+  if (sign_ad_hoc(tmp) != 0 || rename(tmp, out) != 0) {
+    unlink(tmp);
+    strlcat(tmp, ".cstemp", sizeof tmp);  // codesign's own, left when it is killed
+    unlink(tmp);
+    stub_error = "codesign could not sign apksim-app";
+    return -1;
+  }
+  // Earlier builds' copies, and what a client that was killed while signing left (java-HASH.PID, .cstemp).
+  DIR *d = opendir(dir);
+  if (!d) return 0;
+  const char *own = strrchr(out, '/') + 1;
+  for (struct dirent *e; (e = readdir(d));) {
+    if (strncmp(e->d_name, "java-", 5) || !strcmp(e->d_name, own)) continue;
+    const char *dot = strchr(e->d_name, '.');
+    // Not the unfinished one of a process that is still there.
+    if (dot && (atoi(dot + 1) <= 0 || kill(atoi(dot + 1), 0) == 0 || errno != ESRCH)) continue;
+    unlinkat(dirfd(d), e->d_name, 0);
+  }
+  closedir(d);
+  return 0;
 }
 
 // Makes DIR/N's app run TARGET (a JDK's java) with STUB, writing only what differs. The app's path goes into APP.
@@ -512,6 +634,10 @@ static int take_shell(const char *dir, int held, const char *java, char *app, si
   if (_NSGetExecutablePath(self, &len) != 0) return -1;
   snprintf(folder, sizeof folder, "%s", self);
   snprintf(stub, sizeof stub, "%s/apksim-app", dirname(folder));
+  // What the shells are to hold: the stub, or for a release its copy signed by nobody.
+  char source[sizeof stub], made[PATH_MAX];
+  strlcpy(source, stub, sizeof source);
+  if (signed_stub(dir, source, made, sizeof made) != 0) return -1;
   int n = -1, failed = 0;
   for (int i = held >= 0 ? -1 : 0; i < SHELL_MAX; i++) {
     int m = i < 0 ? held : i;
@@ -520,7 +646,7 @@ static int take_shell(const char *dir, int held, const char *java, char *app, si
       if (errno != EAGAIN) failed = errno;
       continue;
     }
-    if (fill_shell(dir, m, stub, target, app, size) == 0) {
+    if (fill_shell(dir, m, made, target, app, size) == 0) {
       n = m;
       break;
     }
@@ -532,7 +658,7 @@ static int take_shell(const char *dir, int held, const char *java, char *app, si
   for (int m = 0; m < SHELL_POOL; m++) {
     int fd = m == n ? -1 : lock_shell(dir, m);
     if (fd < 0) continue;
-    fill_shell(dir, m, stub, target, spare, sizeof spare);
+    fill_shell(dir, m, made, target, spare, sizeof spare);
     close(fd);
   }
   return n;
@@ -587,7 +713,7 @@ static int shell_exec(int argc, char **argv) {
   }
   if (!argfile) {
     fprintf(stderr, "[apksim] macOS shows this app as java: no app shell under %s (%s)\n", dir,
-            shell < 0 && errno == 0 ? "every one is in use" : strerror(errno));
+            stub_error ? stub_error : shell < 0 && errno == 0 ? "every one is in use" : strerror(errno));
   }
   execvp(argv[4], argv + 4);
   fprintf(stderr, "apksim: cannot run %s: %s\n", argv[4], strerror(errno));

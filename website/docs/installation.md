@@ -13,7 +13,7 @@ title: "Install apksim on an Apple Silicon Mac"
 brew install aglose/apksim/apksim
 ```
 
-The Mac release is signed and notarized. The cask leaves macOS quarantine in place. The full name adds the `aglose/apksim` tap and trusts this one cask: Homebrew asks you to confirm that once, so no separate `brew tap` or `brew trust` is needed.
+The Mac release is signed and notarized. The cask leaves macOS quarantine in place, so an app's window shows in the Dock as `java`, without the app's name and icon. The full name adds the `aglose/apksim` tap and trusts this one cask: Homebrew asks you to confirm that once, so no separate `brew tap` or `brew trust` is needed.
 
 `brew upgrade apksim` updates it, and `brew uninstall --zap apksim` removes it along with its data.
 

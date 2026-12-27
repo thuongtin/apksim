@@ -285,6 +285,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-slot-writes.py` (CI quick check: limits the child writer's file size, then kills another mid-write;
   `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry, child-process ownership and,
   by JFR's file-sync events, that the boot clock is written without one),
+  `app-shell-check.py` (quick check on the Mac, `mac-native` and the release's `package`: what `apksim-client shell` puts in
+  a shell when `apksim-app` is signed as a release is, ad hoc, with a stand-in JDK; mac-window.md),
   `mac-identity-check.py` (by hand on a Mac with the Android SDK: the name, folder, bundle and icon an instance has in macOS,
   its Dock label and what a sandboxed app can do to the shells, with APKs it builds; mac-window.md),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
