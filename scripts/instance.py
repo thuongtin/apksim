@@ -4,12 +4,15 @@
   apksim instance create APK [--device D] [--name N] [--locale xx-YY] [--timezone ZONE]
                              [--category C] [--tag T]... [--note TEXT] [--no-adb]
                              [--phone KEY=VALUE]... [--no-sim]
+                             [--translate-library NAME]... [--proc-maps on|off]
   apksim instance create APK --emulator [--name N] ...   runs in the Android SDK's emulator, not in apksim
   apksim instance create --json        one description, or a list of them (all or none), on stdin
   apksim instance inspect APK...       the app's package and label; with --json its icon too
   apksim instance set ID [--name N] [--category C] [--tag T]... [--no-tags] [--note TEXT]
                              [--adb on|off] [--phone KEY=VALUE]... [--no-sim]
                                               whether adb and the Android CLI see it, and its simulated phone
+                             [--translate-library NAME|none|default]... [--proc-maps on|off|default]
+                                              how its native libraries run, for an app that needs it (KNOWN_APPS)
   apksim instance set ID --apk APK     another version of its app, or the same file chosen again; its data stays
   apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
                              APKSIM_BROWSER_PROXY=http://HOST:PORT before it: this launch's browser window and WebView
@@ -17,7 +20,10 @@
   apksim instance stop ID... [--force] [--wait SEC]
   apksim instance list [--json] [ID...]
   apksim instance delete ID... --yes
-  apksim instance backup ID...         an Android emulator instance's whole device, while it is closed
+  apksim instance import FOLDER --apk APK [--slot SLOT] [--name N] ...
+                             a new instance with a copy of the app's data in FOLDER, a state folder (APKSIM_HOME) that
+                             apksim ran the app in, as the same phone; FOLDER is only read
+  apksim instance backup ID...         its app's data (an Android emulator's whole device), while it is closed
   apksim instance restore ID... --yes  puts that backup back, in the same instance
   apksim instance apks                 the library: every APK apksim keeps, what it is, and the instances that use it
   apksim instance add-apk APK...       puts APKs there without an instance
@@ -36,6 +42,7 @@ import concurrent.futures
 import contextlib
 import errno
 import fcntl
+import hashlib
 import ipaddress
 import json
 import os
@@ -55,6 +62,7 @@ import time
 
 import android_emulator
 import apk_info
+import app_data
 import ctl
 import kept_apks
 import phone_profile
@@ -73,12 +81,27 @@ DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "wat
 # As `apksim --window` has them. nofocus: in front of the other windows, the keyboard left where it is.
 WINDOWS = ("front", "nofocus", "background", "minimized", "hidden", "canvas")
 FIELDS = {"schema", "id", "name", "app", "device", "identity", "slot", "proxy", "category", "tags", "note", "created"}
-SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb", "kind", "phone"}
+SPEC = {"name", "apk", "device", "locale", "timezone", "proxy", "category", "tags", "note", "adb", "kind", "phone", "native"}
+OPTIONAL = {"adb", "kind", "phone", "native", "identitySeed"}
 EMULATOR = "emulator"  # the `kind` of an instance that android_emulator.py runs; one that apksim runs has none
 # The console ports of adb's emulator range, one per device it can list as emulator-N. From the top, because a real
 # emulator takes the lowest that is free: the first one stays emulator-5554.
 EMULATORS = range(5584, 5552, -2)
 MAX_BATCH = 200
+LIBRARY = re.compile(r"[A-Za-z0-9_.+-]{1,120}\.so")
+SLOT = re.compile(r"(?!.*\.device$)[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}")
+# Apps that need more than the defaults for their native libraries, by package. It goes for that package alone, is read at
+# each start and saved nowhere, so a correction here reaches the instances there are; an instance's own `native` comes
+# before it. docs/instances.md "Apps with settings of their own" says what each is for.
+KNOWN_APPS = {
+    "com.ss.android.tt.creator": {
+        # The first reads its own code and compares it, the second keeps a value in x18, which macOS clears. The others
+        # are by the same maker and use x18 too.
+        "translate": ["libmetasec_ov.so", "libttffmpeg.so", "libEncryptor.so", "libttmverifylite.so", "libttmplayer.so",
+                      "libbytenn.so"],
+        "procMaps": True,
+    },
+}
 NO_PROXY = "it has a proxy and apksim has no --proxy yet: opening it would use this Mac's own connection"
 BROWSER_PROXY = "APKSIM_BROWSER_PROXY"
 # Split the URL only. proxy_host checks the literal itself, as bareHost in native/browser.m does for IPv6.
@@ -193,11 +216,37 @@ def labels(m):
     m["note"] = text(m["note"], "note", 4000, lines=True)
     if m.get("kind") == EMULATOR and m.get("adb", True) is not True:
         raise Refused("adb always sees an Android emulator: it cannot be turned off")
+    if not m.get("native", True):
+        m.pop("native")  # nothing of its own: the app's
+    if "native" in m:
+        check_native(m)
     if m.get("adb", True) is True:
         m.pop("adb", None)  # saved only when off: a file from before the switch means on, and older versions read this one
     elif m["adb"] is not False:
         raise Refused("adb must be true or false")
     return m
+
+
+def check_native(m):
+    """An instance's own settings for its app's native libraries: `translate`, a list of file names, and `procMaps`."""
+    n = m["native"]
+    if m.get("kind") == EMULATOR:
+        raise Refused("an Android emulator runs native libraries as they are: it has no settings for them")
+    if not isinstance(n, dict) or set(n) - {"translate", "procMaps"} or not isinstance(n.get("procMaps", True), bool):
+        raise Refused("native takes translate (a list of library names) and procMaps (true or false)")
+    names = n.get("translate", [])
+    if not isinstance(names, list) or len(names) > 64 or not all(isinstance(x, str) and LIBRARY.fullmatch(x) for x in names):
+        raise Refused("translate must be a list of at most 64 library names, as libfoo.so")
+    if "translate" in n:
+        n["translate"] = list(dict.fromkeys(names))
+
+
+def native(m):
+    """What a launch is told: the app's known settings, and before them the instance's own."""
+    if "kind" in m:
+        return {}
+    said = {**KNOWN_APPS.get(m["app"]["package"], {}), **m.get("native", {})}
+    return {k: v for k, v in said.items() if v}
 
 
 def check_device(name):
@@ -328,7 +377,7 @@ def load(iid):
         fd = os.open(d / "instance.json", os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd) as f:
             m = json.load(f)
-        if not isinstance(m, dict) or set(m) - {"adb", "kind", "phone"} != FIELDS or m.get("kind", EMULATOR) != EMULATOR:
+        if not isinstance(m, dict) or set(m) - OPTIONAL != FIELDS or m.get("kind", EMULATOR) != EMULATOR:
             raise Refused("its fields are not those of this version")
         if m["schema"] != SCHEMA:
             raise Refused(f"schema {printable(m['schema'])} is not {SCHEMA}")
@@ -360,6 +409,8 @@ def load(iid):
                 m["phone"] = phone_profile.validate_saved(m["phone"])
             except phone_profile.Invalid as e:
                 raise Refused(f"bad phone: {e}") from None
+        if "identitySeed" in m and ("kind" in m or not isinstance(m["identitySeed"], str) or not SLOT.fullmatch(m["identitySeed"])):
+            raise Refused("bad identitySeed")
         if type(m["created"]) is not int or not 0 <= m["created"] < 1 << 53:
             raise Refused("bad creation time")
         return labels(m)
@@ -413,7 +464,8 @@ def closed_lock(d, otherwise):
     """run.lock, for what needs the instance closed. Refused with `otherwise` while it is open."""
     iid, lock = d.name, run_lock(d)
     if lock is None:
-        raise Refused(f"{iid}: its APK is being copied: wait for that", "copying") if copying(d) else otherwise
+        raise Refused(f"{iid}: its APK is being copied: wait for that" if not backing_up(d) else
+                      f"{iid} is being backed up or restored: wait for that", "copying") if copying(d) else otherwise
     return lock
 
 
@@ -423,6 +475,11 @@ def copy_lock(d):
     fd = os.open(d / "copy.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
     return fd
+
+
+def backing_up(d):
+    """With copy_lock held by somebody: whether that is for a backup or a restore."""
+    return (d / "backup.new").exists() or (d / "restore.new").exists()
 
 
 def run_locked(d):
@@ -594,7 +651,10 @@ def view(iid):
     row = {k: m[k] for k in FIELDS - {"schema"}}
     if "phone" in m:
         row["phone"] = m["phone"]
-    row.update(app={"file": None, **m["app"]}, adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]))
+    if native(m):
+        row["native"] = native(m)
+    row.update(app={"file": None, **m["app"]}, adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]),
+               backup=android_emulator.backed_up(d))
     pid, has_launch = slot_holder(slot), launched(d)
     port = control_port(pid) if pid else None
     frame = first_frame(d) if has_launch else None
@@ -726,13 +786,14 @@ def describe(spec, apps, devices):
                      "locale": spec.get("locale"), "timezone": spec.get("timezone")},
         "proxy": spec.get("proxy"), "category": spec.get("category"), "tags": spec.get("tags") or [],
         "note": spec.get("note") or "", "adb": spec.get("adb", True), "created": int(time.time()),
+        **({"native": spec["native"]} if spec.get("native") is not None else {}),
         **({"kind": EMULATOR} if emulated else {"phone": phone})})
     if emulated:
         made["identity"].update(serial=None, androidID=None)  # Android's own, inside the emulator: not known here
     return made
 
 
-def create(specs, launcher):
+def create(specs, launcher, fill=None):
     if not specs or len(specs) > MAX_BATCH:
         raise Refused(f"1 to {MAX_BATCH} instances at a time")
     apps, devices, made = {}, Devices(launcher), []
@@ -767,21 +828,130 @@ def create(specs, launcher):
                     d.mkdir(mode=0o700)
                     if "kind" in m:
                         android_emulator.make(d, m["name"], dest)
+                    if fill:
+                        fill(m, d, Path(staging), made)
                     save(d, m)
                 for m in new:
                     dest = root() / m["id"]
                     os.rename(Path(staging) / m["id"], dest)
                     made.append(dest)
-        except (OSError, Refused) as e:
+        except BaseException as e:
             for d in made:
-                shutil.rmtree(d, ignore_errors=True)
+                with contextlib.suppress(OSError):
+                    ctl.remove_tree(d)
             kept_apks.undo(root(), had)
-            if isinstance(e, Refused):
+            if not isinstance(e, OSError):
                 raise
             raise Refused(f"cannot save: {printable(e)}") from None
         finally:
             kept_apks.sweep(root())
     return [m["id"] for m in new]
+
+
+# Data that comes from somewhere else --------------------------------------------------------------------------------
+
+def slot_serial(slot):
+    """DeviceIdentity.defaultSerial: the serial number a launch without --serial has in this slot."""
+    h, letters = hashlib.sha256(f"apksim-serial:{slot}".encode()).digest(), string.digits + string.ascii_uppercase
+    return chr(ord("A") + h[16] % 26) + chr(ord("0") + h[17] % 10) + "".join(letters[b % 36] for b in h[2:16])
+
+
+def properties(file):
+    """A java.util.Properties file as far as these keys and values go, which need no escapes but of ":" and "="."""
+    try:
+        lines = file.read_text("latin-1").splitlines()
+    except FileNotFoundError:
+        return {}
+    pairs = (re.split(r"(?<!\\)[=:]", l, maxsplit=1) for l in lines if l.strip() and l.lstrip()[0] not in "#!")
+    return {p[0].strip().replace("\\", ""): p[1].strip() for p in pairs if len(p) == 2}
+
+
+def slot_android_id(device, slot):
+    """The ANDROID_ID the app has in this slot, in the order SlotDevice.installIdentity looks for it."""
+    found = (properties(device / "settings.properties").get("secure/android_id") or properties(device / "android-id.properties").get("id")
+             or hashlib.sha256(f"apksim-android-id:{slot}".encode()).hexdigest()[:16])
+    if not re.fullmatch(r"[0-9a-f]{16}", found):
+        raise Refused("the ANDROID_ID saved there is not 16 hexadecimal digits: an instance cannot have it")
+    return found
+
+
+def bring_in(folder, slot, spec, launcher, keep_damaged=False):
+    """`import`: a new instance with a copy of the data that an app has in another state folder, which is only read. Its
+    locks are held from before the copying until the instance is there, so the app cannot be opened meanwhile, and none
+    of it is there after a failure. The answer: the new id, and what was copied."""
+    if not SLOT.fullmatch(slot):
+        raise Refused(f"not a data slot's name: {printable(slot)!r}")
+    given = os.path.abspath(folder)
+    state = Path(os.path.realpath(given))
+    package = inspect(os.path.abspath(spec["apk"]), package_only)["package"]
+    if os.path.lexists(state / "instances" / slot):
+        raise Refused("that slot is a saved instance's, whose serial and phone are in its instance.json: only a slot that was "
+                      "opened without one can be brought in")
+    data = state / "cache" / "data" / package
+    parts = {"slot": data / slot, "slot.device": data / f"{slot}.device", "browser": state / "browser" / package / slot}
+    if not parts["slot"].is_dir() or not parts["slot.device"].is_dir():
+        there = ", ".join(ctl.slot_names(data)) if data.is_dir() else ""
+        raise Refused(f"no data of {package} in {printable(state)}, slot {slot}" + (f" (there are: {printable(there)})" if there else ""))
+    for p in parts.values():
+        if os.path.realpath(p) != str(p):
+            raise Refused(f"{printable(p)} is a link to somewhere else")
+    held, browser, report = [], [], {}
+    try:
+        try:
+            held = ctl.hold(str(parts["slot"]))
+        except (BlockingIOError, PermissionError):
+            raise Refused("the app is open there: quit it first", "open") from None
+        if not held:
+            raise Refused("that slot has no lock file, so whether the app is open there cannot be told")
+        browser = browser_locks(parts["browser"])
+        parts = {n: p for n, p in parts.items() if p.is_dir()}
+        android_id = slot_android_id(parts["slot.device"], slot)
+
+        def fill(m, d, staging, made):
+            m["identity"].update(serial=slot_serial(slot), androidID=android_id)
+            m["phone"], m["identitySeed"] = phone_profile.generate(slot), slot
+            own = dict(zip(app_data.PARTS, places(m)))
+            for p in own.values():
+                if os.path.lexists(p):
+                    raise Refused(f"{printable(p)} is there already")
+            starts = list(dict.fromkeys((given, str(state))))
+            links = [(str(Path(at) / p.relative_to(state)), str(own[n])) for n, p in parts.items() for at in starts]
+            into = staging / "data"
+            into.mkdir(mode=0o700)
+            said, naming = app_data.copy(parts, into, links, [s.encode(c) for s in starts for c in ("utf-8", "utf-16-le")])
+            naming += [f"{n}/{rel}" for n, files in said.items() for rel, v in files.items()
+                       if v[0] == "link" and any(v[1] == s or v[1].startswith(s + "/") for s in starts)]
+            whole, damaged, unknown = 0, [], []
+            for n in parts:
+                w, bad, no = app_data.databases(into / n, staging)
+                whole, damaged, unknown = whole + w, damaged + [f"{n}/{x}" for x in bad], unknown + [f"{n}/{x}" for x in no]
+            if damaged and not keep_damaged:
+                raise Refused(f"{len(damaged)} of the app's databases are damaged there already, the first {app_data.shown(damaged[0])}: "
+                              "nothing was brought in (--keep-damaged brings them in as they are)")
+            files = [v for part in said.values() for v in part.values() if v[0] == "file"]
+            report.update(files=len(files), bytes=sum(v[3] for v in files), databases=whole, damagedDatabases=len(damaged),
+                          uncheckedDatabases=len(unknown), sourcePaths=len(naming))
+            write_file(d / "imported.json", json.dumps({**report, "from": str(state), "slot": slot, "names": {
+                "damaged": damaged, "unchecked": unknown, "sourcePaths": naming}}, indent=2) + "\n")
+            os.sync()
+            for n in parts:
+                own[n].parent.mkdir(parents=True, exist_ok=True)
+                app_data.move(into / n, own[n])
+                made.append(own[n])
+
+        try:
+            return create([{"adb": False, **spec}], launcher, fill)[0], report
+        except app_data.Bad as e:
+            raise Refused(str(e)) from None
+    finally:
+        for fd in (*held, *browser):
+            os.close(fd)
+
+
+def places(m):
+    """The folders of an instance's data, in the order of app_data.PARTS."""
+    slot = slot_folder(m)
+    return slot, slot.with_name(slot.name + ".device"), browser_folder(m)
 
 
 def own_copy(apk, package):
@@ -952,7 +1122,23 @@ def megabytes(size):
     return f"{size / 1e6:.1f} MB"
 
 
-def edit(iid, changes, phone=None):
+def changed_native(m, translate, maps):
+    """An instance's own `native` after `--translate-library` and `--proc-maps`: `default` gives a setting back to the app."""
+    n = dict(m.get("native", {}))
+    if translate == ["default"]:
+        n.pop("translate", None)
+    elif translate is not None:
+        if set(translate) & {"none", "default"} and len(translate) > 1:
+            raise Refused("--translate-library takes library names, or none or default alone")
+        n["translate"] = [] if translate == ["none"] else translate
+    if maps == "default":
+        n.pop("procMaps", None)
+    elif maps is not None:
+        n["procMaps"] = maps == "on"
+    return n
+
+
+def edit(iid, changes, phone=None, own=None):
     d = folder(iid)
     fd = os.open(d, os.O_RDONLY)  # one writer at a time: a lock on the folder itself
     try:
@@ -960,6 +1146,8 @@ def edit(iid, changes, phone=None):
         m = load(iid)
         if phone is not None:
             changes = {**changes, "phone": changed_phone(iid, m, phone)}
+        if own is not None:
+            changes = {**changes, "native": changed_native(m, *own)}
         m.update(changes)
         # The folder lock covers every edit, including a change of APK. Only a killed writer
         # can have left one of write_file's unpublished files behind.
@@ -1070,6 +1258,8 @@ def start(iid, launcher, window="nofocus"):
         if slot_holder(slot):
             raise Refused(f"{iid}: its data is in use by process {slot_holder(slot)}")
         usable_apk(iid, m["app"])
+        if (d / "restore.old").exists():
+            app_data.recover(d, dict(zip(app_data.PARTS, places(m))), ctl.remove_tree)
         # What is left of the last launch goes before the APK is copied: that can take long, and this is opening by now.
         for old in ("exit", "stopping", "wrapper", "opened", "place"):
             (d / old).unlink(missing_ok=True)
@@ -1088,6 +1278,13 @@ def start(iid, launcher, window="nofocus"):
             cmd += ["--timezone", who["timezone"]]
         if "phone" in m:
             cmd += phone_profile.args(m["phone"])
+        if "identitySeed" in m:
+            cmd += ["--identity-seed", m["identitySeed"]]
+        own = native(m)
+        for name in own.get("translate", ()):
+            cmd += ["--translate-library", name]
+        if own.get("procMaps"):
+            cmd += ["--proc-maps"]
         if m.get("adb", True):
             cmd += ["--adb", f"emulator:{adb_place(iid)}"]
         if window is None or sys.platform != "darwin":
@@ -1156,16 +1353,37 @@ def start_emulator(d, m, window):
             os.close(every)
 
 
-def keep(iid, do):
+def keep(iid, what):
     """`backup` and `restore`, with the lock of a launch held: nothing can open it meanwhile."""
     d = folder(iid)
-    if "kind" not in load(iid):
-        raise Refused(f"{iid}: only an Android emulator instance can be backed up and restored")
+    m = load(iid)
     lock = closed_lock(d, Refused(f"{iid} is open: stop it first", "open"))
+    held = [lock]
     try:
-        unusable(iid, do, d)
+        if "kind" in m:
+            return unusable(iid, getattr(android_emulator, what), d)
+        held.append(copy_lock(d))  # or `list` would call the instance opening
+        live = dict(zip(app_data.PARTS, places(m)))
+        try:
+            held += ctl.hold(str(live["slot"]))
+        except (BlockingIOError, PermissionError):
+            raise Refused(f"{iid}: its data is in use: stop it first", "open") from None
+        held += browser_locks(live["browser"])
+        if what == "backup":
+            if not live["slot"].is_dir() and not (d / "restore.old").exists():
+                raise Refused(f"{iid}: it was never opened, so there is no data to back up")
+            app_data.backup(d, live, int(time.time()), ctl.remove_tree)
+        else:
+            if android_emulator.backed_up(d) is None and not (d / "backup.old").exists():
+                raise Refused(f"{iid}: it has no backup of its own", "no-backup")
+            app_data.restore(d, live, ctl.remove_tree)
+    except app_data.Bad as e:
+        raise Refused(f"{iid}: {e}") from None
+    except ValueError:
+        raise Refused(f"{iid}: its backup is damaged: the instance's data stays as it is") from None
     finally:
-        os.close(lock)
+        for fd in held:
+            os.close(fd)
 
 
 def command_line(pid):
@@ -1319,7 +1537,7 @@ def delete(iid):
                 p.parent.rmdir()  # the package's folder, when this was its last slot
             except OSError:
                 pass
-        shutil.rmtree(d)
+        ctl.remove_tree(d)  # with its backup, where a folder can be read-only as the app made it
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:
@@ -1390,6 +1608,11 @@ def phone_spec(a):
     return out
 
 
+def native_spec(a):
+    """`create`'s --translate-library and --proc-maps as a description has them, or None."""
+    return changed_native({}, a.translate_library, a.proc_maps) or None
+
+
 def changed_phone(iid, m, spec):
     """The profile `set --phone`/`--no-sim` gives an instance from its loaded metadata, keeping what it did not name.
     Called with the instance folder lock held so concurrent edits merge against the latest saved profile."""
@@ -1449,6 +1672,10 @@ def main(argv):
         c.add_argument("--tag", action="append")
         c.add_argument("--note")
 
+    def natives(c, more):
+        c.add_argument("--translate-library", action="append", metavar="NAME", help="run this library of the app, as libfoo.so, through the translator (macOS; repeatable" + (", or none, or default" if more else "") + ")")
+        c.add_argument("--proc-maps", choices=("on", "off", *more.split()), help="whether /proc/self/maps is there (macOS)")
+
     c = command("create", help="save a new instance")
     c.add_argument("apk", nargs="?")
     c.add_argument("--device", help=", ".join(DEVICES) + ", a size, or a real device by its name in `apksim devices`")
@@ -1458,8 +1685,18 @@ def main(argv):
     c.add_argument("--no-adb", action="store_true", help="adb and the Android CLI do not see it")
     c.add_argument("--phone", action="append", metavar="KEY=VALUE", help="simulated phone identity (imei, imeiSv, meid, phoneType, iccid, imsi, simOperator, simOperatorName, simCountryIso, networkOperator, networkOperatorName, networkCountryIso, phoneNumber, networkType; repeatable)")
     c.add_argument("--no-sim", action="store_true", help="no SIM in the simulated phone")
+    natives(c, "")
     c.add_argument("--emulator", action="store_true",
                    help="run the APK in the Android SDK's emulator, for an app that will not run in apksim (about 4.5 GB of memory each, two at a time)")
+    c = command("import", help="make an instance of the data an app has in another state folder, by copying it")
+    c.add_argument("folder", help="the state folder (APKSIM_HOME) it ran in; it is only read")
+    c.add_argument("--apk", required=True)
+    c.add_argument("--slot", default="default", help="its data slot there (default)")
+    c.add_argument("--device", help="the device it ran as there, when that was not the default")
+    c.add_argument("--locale")
+    c.add_argument("--timezone")
+    c.add_argument("--keep-damaged", action="store_true", help="also when a database of the app is damaged there")
+    about(c)
     c = command("inspect", help="what an APK or a set of splits says of its app")
     c.add_argument("apk", nargs="+")
     c = command("set", help="change an instance's name, category, tags or note, and whether adb sees it")
@@ -1470,6 +1707,7 @@ def main(argv):
     c.add_argument("--phone", action="append", metavar="KEY=VALUE", help="change the simulated phone identity (repeatable)")
     c.add_argument("--no-sim", action="store_true", help="take the SIM out of the simulated phone")
     c.add_argument("--no-tags", action="store_true")
+    natives(c, "default")
     c = command("start", help="open instances")
     c.add_argument("id", nargs="+")
     how = c.add_mutually_exclusive_group()
@@ -1485,11 +1723,11 @@ def main(argv):
     c = command("delete", help="delete instances and their apps' data")
     c.add_argument("id", nargs="+")
     c.add_argument("--yes", action="store_true", help="needed: the data cannot be brought back")
-    c = command("backup", help="save an Android emulator instance's whole device, in place of its last backup")
+    c = command("backup", help="save an instance's data (an Android emulator's whole device), in place of its last backup")
     c.add_argument("id", nargs="+")
-    c = command("restore", help="put an Android emulator instance's backup back")
+    c = command("restore", help="put an instance's backup back")
     c.add_argument("id", nargs="+")
-    c.add_argument("--yes", action="store_true", help="needed: what the device holds now is lost")
+    c.add_argument("--yes", action="store_true", help="needed: what the instance holds now is lost")
     command("apks", help="the library: the APKs apksim keeps, and which instances use them")
     c = command("add-apk", help="put APKs into the library without making an instance")
     c.add_argument("apk", nargs="+")
@@ -1519,8 +1757,21 @@ def main(argv):
                 made = create([{k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
                                 timezone=a.timezone, category=a.category, tags=a.tag, note=a.note,
                                 adb=False if a.no_adb else None, phone=phone_spec(a),
+                                native=native_spec(a),
                                 kind=EMULATOR if a.emulator else None).items() if v is not None}], launcher)
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
+            return 0
+        if a.cmd == "import":
+            iid, copied = bring_in(a.folder, a.slot, {k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
+                                   timezone=a.timezone, category=a.category, tags=a.tag, note=a.note).items() if v is not None},
+                                   launcher, a.keep_damaged)
+            print(json.dumps({**view(iid), "import": copied}, ensure_ascii=False) if a.json else iid)
+            print(f"apksim instance import: {copied['files']} files, {megabytes(copied['bytes'])}, compared with the source; "
+                  f"{copied['databases']} databases open"
+                  + (f", {copied['damagedDatabases']} damaged there too" if copied["damagedDatabases"] else "")
+                  + (f", {copied['uncheckedDatabases']} not checked, as they need the app's own code" if copied["uncheckedDatabases"] else "")
+                  + (f". Files that name the source folder: {copied['sourcePaths']}, listed in the instance's imported.json" if copied["sourcePaths"] else ""),
+                  file=sys.stderr)
             return 0
         if a.cmd == "inspect":
             return report(a.apk, a.json)
@@ -1530,9 +1781,12 @@ def main(argv):
             changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note, adb=a.adb and a.adb == "on",
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}
             phone = phone_spec(a)
+            own = None if a.translate_library is None and a.proc_maps is None else (a.translate_library, a.proc_maps)
             if a.apk is None:
-                edit(a.id, changes, phone)
+                edit(a.id, changes, phone, own)
             else:
+                if own:
+                    changes["native"] = changed_native(load(a.id), *own)
                 replace_apk(a.id, a.apk, changes, phone)
             print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
             return 0
@@ -1568,7 +1822,7 @@ def main(argv):
         print("apksim instance delete: deletes the apps' data for good; add --yes", file=sys.stderr)
         return 2
     if a.cmd == "restore" and not a.yes:
-        print("apksim instance restore: what the devices hold now is lost; add --yes", file=sys.stderr)
+        print("apksim instance restore: what the instances hold now is lost; add --yes", file=sys.stderr)
         return 2
 
     if a.cmd == "delete-apk" and not a.yes:
@@ -1588,7 +1842,7 @@ def main(argv):
             elif a.cmd == "delete-apk":
                 said[iid] = {"id": delete_apk(iid)}
             elif a.cmd in ("backup", "restore"):
-                keep(iid, getattr(android_emulator, a.cmd))
+                keep(iid, a.cmd)
             elif not stop(iid, None if a.wait is None else max(0.0, a.wait), a.force):
                 raise Refused(f"{iid} is still open: " + ("its process did not end" if a.force else "its app did not quit (--force ends its process)"))
             return None

@@ -399,8 +399,8 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var canDelete: Bool { !broken && !state.isOpen && !isCopying }
     /// It gets another file of the same app, or its lost one again. Its data stays.
     public var canChangeAPK: Bool { kept != nil && canDelete }
-    /// Its whole device is copied, so it has to be closed.
-    public var canBackUp: Bool { isEmulator && canDelete }
+    /// All its data is copied (an Android emulator's whole device), so it has to be closed.
+    public var canBackUp: Bool { canDelete }
     public var canRestore: Bool { canBackUp && backup != nil }
     /// It is an ordinary network device, which another adb server finds only after `adb connect`.
     public var needsConnect: Bool { adbSerial.map { !$0.hasPrefix("emulator-") } ?? false }

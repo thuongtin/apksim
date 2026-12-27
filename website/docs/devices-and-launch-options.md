@@ -313,6 +313,7 @@ at all. The app runs and renders the same in each; click the Dock icon to bring 
 | `--fresh` | Erase the app's data first, with the data slot's `/sdcard` and Settings values: a new device with the app just installed |
 | `--data-slot NAME` | Use the app's data slot of that name and no other (lower-case letters, digits and single dashes, 40 at most). Without it a launch takes `default`, or the next free slot when an instance is running on that one. When a running instance has the slot, the launch ends with status 12 before the app starts |
 | `--data-slots NAME` | Use the first free slot in a separate group (`NAME-0`, `NAME-1`, …). Use 1 to 16 lowercase ASCII letters or digits, starting with a letter. The name `instance` is reserved. |
+| `--identity-seed NAME` | The serial number and the simulated phone that a launch in the slot `NAME` has, in another slot. For data that moved: [`apksim instance import`](https://github.com/thuongtin/apksim/blob/main/docs/instances.md#bringing-in-data) uses it |
 | `--setting NS:KEY=VALUE` | A `Settings.Global`, `Secure` or `System` value (`global:my_flag=1`) set before `Application.onCreate`, as `adb shell settings put` before a first launch would. Repeatable |
 | `--sdcard-file PATH=VALUE` | A file written to `/sdcard/PATH` in the data slot before the app starts. Repeatable |
 | `--data-file PATH=VALUE` | A file written into the app's own data folder (`files/`, `cache/`, `shared_prefs/`, `databases/`) before the app starts. Repeatable |

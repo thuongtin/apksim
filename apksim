@@ -366,6 +366,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --translate-library NAME      macOS: run the app's NAME (libfoo.so) through a translator, its code unchanged in memory
                                 (experimental, repeatable)
   --proc-maps                   macOS: /proc/self/maps is there, with this process's real memory (experimental)
+  --identity-seed NAME          the values made up from the data slot's name (serial, phone, network) as in the slot NAME
   --plugin FILE.jar             load a trusted local service plugin (experimental, repeatable, cold launch)
   --experimental-gms-location   opt-in source-checkout GMS Fused Location pilot (getLastLocation(), getCurrentLocation(),
                                 requestLocationUpdates() with a listener or callback; #1011)
@@ -953,6 +954,11 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
       TRANSLATE_LIBS="${TRANSLATE_LIBS:+$TRANSLATE_LIBS,}$2"; shift 2 ;;
     # macOS: /proc/self/maps, a snapshot of the process's real memory (experimental; native/devicepaths.c "The memory map").
     --proc-maps) EXTRA+=("-Dapksim.procMaps=true"); shift ;;
+    # What is made up from the data slot's name (PhoneProfile.seed, DeviceIdentity.defaultSerial) is made up from this one: an instance whose data came
+    # from another slot stays the device it was (scripts/instance.py import).
+    --identity-seed)
+      [[ "${2:-}" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || { echo "--identity-seed takes a data slot's name" >&2; exit 2; }
+      EXTRA+=("-Dapksim.identitySeed=$2"); shift 2 ;;
     # A Settings value set before the app starts (repeatable), as `adb shell settings put` would (SlotDevice.java).
     --setting)
       [[ "$2" =~ ^(global|secure|system):[^=]+= ]] || { echo "--setting takes global|secure|system:KEY=VALUE" >&2; exit 2; }
@@ -1458,7 +1464,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
     case "$e" in
       -Dapksim.activity=*|-Dapksim.noActivity=*|-Dapksim.processes=*|-Dapksim.process=*|-Dapksim.wearHome=*|-Dapksim.peer.*|-Dapksim.screenshot=*|-Dapksim.exitAfterFirstFrame=*|-Dapksim.control=*|-Dapksim.controlBind=*|-Dapksim.controlTokenFile=*|-Dapksim.adb=*|-Dapksim.adbServerPort=*|-Dapksim.consoleTokenFile=*|-Dapksim.avdName=*|-Dapksim.avdPath=*|-Dapksim.avdWipe=*) ;;
       -Dapksim.device=*|-Dapksim.fold=*|-Dapksim.deviceKind=*|-Dapksim.skinShape=*|-Dapksim.skin=*|-Dapksim.skinsDir=*|-Dapksim.skinsShared=*|-Dapksim.appearance=*|-Dapksim.locale=*|-Dapksim.timezone=*|-Dapksim.fontScale=*|-Dapksim.permissions=*|-Dapksim.clock=*) ;;
-      -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.translateLibraries=*|-Dapksim.procMaps=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.phone.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
+      -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.translateLibraries=*|-Dapksim.procMaps=*|-Dapksim.identitySeed=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.phone.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
       # Seeds and broadcasts travel twice in the hand-off's argv (macOS limits it): large ones launch cold.
       -Dapksim.sdcard.*|-Dapksim.dataFile.*|-Dapksim.broadcast.*) SDCARD_BYTES=$((${SDCARD_BYTES:-0} + ${#e})); ((SDCARD_BYTES <= 49152)) || { WARM_OK=""; COLD_OPT="seeds and broadcasts over 48 KB"; } ;;
       -Dapksim.timeout=*|-Dapksim.anrTimeout=*|-Dapksim.maxFps=*|-Dapksim.video=*|-Dapksim.audio=*|-Dapksim.animScale=*|-Dapksim.tabRelay=*|-Dapksim.linksToTab=*|-Dapksim.forwardLink=*|-Dapksim.browser.proxy=*) ;;

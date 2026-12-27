@@ -13,6 +13,8 @@ from the profile.
 - `SimRunner` calls `PhoneProfile.launching()` before `DeviceIdentity.beforeApplication()` on every launch and every
   test setup, and in `resetState` when the class is loaded. A warm standby therefore re-reads the options of each launch;
   `-Dapksim.phone.*` is in the standby's allowed property list in `apksim`.
+- `--identity-seed NAME` (`-Dapksim.identitySeed`) comes before all of these: an instance whose data was brought in from another slot
+  has that slot's name, for this and for `DeviceIdentity.defaultSerial`.
 - The seed is `-Dapksim.dataSlot` (instance id for instances, slot name for direct launches), else `"default"` in test
   runs, else `Storage.heldSlot()` when the slot is taken, else `"default"`. `AppDataSlot.beforeApplication()` calls
   `PhoneProfile.slotTaken()` after taking a slot and re-applies the properties if the seed changed.

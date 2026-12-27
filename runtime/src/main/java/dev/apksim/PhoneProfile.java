@@ -171,8 +171,13 @@ final class PhoneProfile {
         && phoneNumber.equals(o.phoneNumber) && networkType.equals(o.networkType);
   }
 
-  /** The seed of an instance: its data slot name (the instance id for an instance), or "default". */
+  /**
+   * The seed of an instance: its data slot name (the instance id for an instance), or "default". `--identity-seed` names
+   * another slot, the one the data came from.
+   */
   static String seed() {
+    String of = System.getProperty("apksim.identitySeed");
+    if (of != null && !of.isEmpty()) return of;
     String named = System.getProperty("apksim.dataSlot");
     if (named != null && !named.isEmpty()) return named;
     if (System.getProperty("apksim.instrument") != null) return "default";

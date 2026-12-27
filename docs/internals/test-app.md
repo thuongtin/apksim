@@ -294,6 +294,11 @@ See the fixture README for commands.
 `CounterTile`, `ClockTile`, `BrokenTile` and `DeepTile` are its tiles (wear-tiles.md).
 `EagerTile` is one more, which asks for an update of itself in every request. All of it is one button.
 
+## Data fixture
+
+`testapks/data-fixture` keeps one random word in SharedPreferences, in SQLite and behind an AndroidKeyStore key, and writes
+to `files/report.json` what each start reads and which phone it is on. `scripts/instance-import-check.py` builds and runs it.
+
 ## Slot probe
 
 `testapks/slot-probe` builds four tiny APKs with two ephemeral test certificates and two target levels.

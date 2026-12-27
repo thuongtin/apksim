@@ -4,6 +4,7 @@ accounting.py
 affected.py
 android_emulator.py
 apk_info.py
+app_data.py
 appmap-font-OFL.txt
 appmap.html
 appmap.py

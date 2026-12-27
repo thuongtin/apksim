@@ -96,7 +96,11 @@ import Testing
         #expect((i.fault?.title, i.fault?.detail) == ("Máy ảo Android dừng vì lỗi", "no disk"))
         // The others are as they were.
         i = Instance(try row(Self.row("stopped")))
-        #expect(!i.isEmulator && !i.canBackUp && i.deviceID == "galaxy-a56")
+        #expect(!i.isEmulator && i.canBackUp && !i.canRestore && i.deviceID == "galaxy-a56")
+        // An app's data in apksim is backed up as well.
+        i = Instance(try row(Self.row("stopped", #", "backup": 1797919600"#)))
+        #expect(!i.isEmulator && i.canBackUp && i.canRestore && i.backup == Date(timeIntervalSince1970: 1_797_919_600))
+        #expect(!Instance(try row(Self.row("running"))).canBackUp)
     }
 
     @Test func aRefusalWithANameHasItsOwnWords() throws {

@@ -279,6 +279,8 @@ final class DeviceIdentity {
    * first and a digit second so the string has both, as most devices' serials do.
    */
   static String defaultSerial(String slot) {
+    String of = System.getProperty("apksim.identitySeed");  // --identity-seed
+    if (of != null && !of.isEmpty()) slot = of;
     byte[] h;
     try {
       h = MessageDigest.getInstance("SHA-256").digest(("apksim-serial:" + (slot == null ? "default" : slot))
