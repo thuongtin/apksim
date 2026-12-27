@@ -71,6 +71,10 @@ tap is trusted, so a local test does not show it).
 A cask, not a formula: Homebrew installs a bottle-less formula
 only with current Command Line Tools ("CLT does not support macOS 26" stopped it here). The cask leaves quarantine in place. On publication the tap job downloads
 the Mac tarball and checks its checksum and tickets before pushing the new cask.
+A snapshot run's state folder is inside the real one (`scripts/snapshot.py`, `-Dapksim.cacheRoot`): the app writes only
+the inner folder, wherever the real one is, and no option reopens `instances`, `app.aot`, `testapp-*`, training's files,
+`cache/cds` or `cache/maestro-classes` there. So the flight recorder's `secrets` and the screenshots folder, both found
+beside the outer `cache/`, cannot be written from such a run.
 
 ### Local Developer ID signing and notarization
 
