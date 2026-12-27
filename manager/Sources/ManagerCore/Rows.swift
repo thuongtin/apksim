@@ -42,7 +42,8 @@ public struct Row: Codable, Hashable, Identifiable, Sendable {
         public var kept: Bool?
         /// When its backup was made.
         public var backup: Double?
-        /// `emulator` for an Android emulator; the others have none. What follows is only in an emulator's row.
+        /// `emulator` for an Android emulator; the others have none. What follows is only in an emulator's row, but `stage`
+        /// while an instance of apksim's is backed up or restored.
         public var kind: String?
         /// What it is doing: `booting`, `installing`, `starting`, `backup`, `restore`; nil once its app is open.
         /// `refused` and `unopened`: Android is on without it.
@@ -113,9 +114,11 @@ extension Instance {
                   firstFrameMs: d.firstFrameMs, log: d.log, data: d.data)
         blocked = blocked || d.blocked != nil
         backup = d.backup.map(Date.init(timeIntervalSince1970:))
+        // An Android emulator's at any time, an apksim instance's only while its data is backed up or restored.
+        stage = d.stage.map { Stage(rawValue: $0) ?? .starting }
         (adb, adbSerial, kept, apkFile) = (d.adb, d.adbSerial, d.kept, d.app.file)
         if emulated {
-            (isEmulator, stage, windowed) = (true, d.stage.map { Stage(rawValue: $0) ?? .starting }, d.windowed ?? true)
+            (isEmulator, windowed) = (true, d.windowed ?? true)
             if stage == .refused { fault = .notInstalled(d.refusal) }
         }
     }

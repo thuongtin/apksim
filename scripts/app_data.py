@@ -241,7 +241,8 @@ def remove(path, remove_tree):
 
 
 # A restore exchanges what is in a part's folder and leaves the folder and the lock files at its top where they are: moved
-# away, or gone for a moment, they would let a launch of the same slot (`--data-slot`) in halfway.
+# away, or gone for a moment, they would let a launch of the same slot (`--data-slot`) in halfway. One lock file does go:
+# where the data has a folder of its name (`shift`), and the lock of the folder beside it still holds that launch out.
 
 def entries(top):
     return [n for n in os.listdir(top) if not is_lock(n, os.lstat(os.path.join(top, n)))]

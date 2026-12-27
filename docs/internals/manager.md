@@ -186,6 +186,10 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - A backup is for every closed instance of either kind (`Instance.canBackUp`), except one with a proxy, which apksim does
   not open. One that was never opened has no data, which `instance.py` says. The words say "máy ảo" only of an Android
   emulator (`Instance.noun`, `backupNote`, `Question.restoreLoses`).
+- While an apksim instance's data is copied, `keep` holds the slot's lock, which `view` would read as the app running.
+  `keep` writes `backup` or `restore` into `copy.lock`; `view` answers `stopped` with that `stage` and no `pid` while the
+  lock is held (`moving`), and `stop` refuses. `Rows.swift` reads `stage` for both kinds. A killed copy lets the lock go,
+  so nothing has to be cleared.
 - **What can be done is in two lists**: `BatchAction` for the selected instances and `AppCommand` for the rest. The menu
   bar, the palette (Command-K), the details and the context menu are all made from them, so with the details hidden
   nothing is out of reach. A line of the menu bar is never disabled: SwiftUI brings a menu up to date when it opens, so the

@@ -292,7 +292,8 @@ public struct Identity: Hashable, Codable, Sendable {
     }
 }
 
-/// What an Android emulator is doing when its app is not open yet, or while its device is copied.
+/// What an Android emulator is doing when its app is not open yet, or while its device is copied; `backup` and `restore`
+/// also while an apksim instance's data is.
 public enum Stage: String, Sendable {
     case copying, booting, installing, starting, refused, unopened, backup, restore
 
@@ -403,7 +404,6 @@ public struct Instance: Identifiable, Hashable, Sendable {
     /// open as it is has nothing new to copy, but a backup it has can still be put back.
     public var canBackUp: Bool { canDelete && !blocked }
     public var canRestore: Bool { canDelete && backup != nil }
-    /// What to call these in a sentence: "máy ảo" only when each of them is an Android emulator.
     /// The line under the buttons of the backup tab.
     public var backupNote: String {
         if broken { return "Không đọc được instance này nên chưa sao lưu hay khôi phục được." }
@@ -413,6 +413,7 @@ public struct Instance: Identifiable, Hashable, Sendable {
             ? "Mỗi máy giữ một bản sao lưu, bản mới thay bản cũ. Chỉ khôi phục được vào chính máy ảo này."
             : "Mỗi instance giữ một bản sao lưu dữ liệu app, bản mới thay bản cũ. Chỉ khôi phục được vào chính instance này."
     }
+    /// What to call these in a sentence: "máy ảo" only when each of them is an Android emulator.
     public static func noun(_ list: [Instance]) -> String {
         !list.isEmpty && list.allSatisfy(\.isEmulator) ? "máy ảo Android" : "instance"
     }

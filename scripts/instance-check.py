@@ -1417,6 +1417,9 @@ def backups(t, home, state, new):
           (d / "backup/slot/.lockdir/a").read_text() == "a" and (d / "backup/slot.device/.lockdir/a").is_file()
           and (d / "backup/slot/.lockfile").read_text() == "mine" and not (d / "backup/slot/.lock").exists(), os.listdir(d / "backup/slot"))
 
+    while_copied(t, iid, state.parent)
+    check("a copy that ran to its end, or was killed, leaves the data as it was", now() == first)
+
     def spoil():
         shutil.rmtree(live["slot"] / ".lockdir")
         (live["slot"] / ".lockfile").unlink()
@@ -1514,6 +1517,67 @@ sys.exit(instance.main(sys.argv[1:]))
           and (live["slot"] / ".lock/a").read_text() == "a", (r.stderr, again.stderr))
     r = t.run("delete", iid, "--yes")
     check("delete takes the backup too, read-only folders in it", r.returncode == 0 and not d.exists() and not live["slot"].exists(), r.stderr)
+
+
+def while_copied(t, iid, tmp):
+    """What `list`, `events` and `stop` say while a backup or a restore is copying, and after it, or after it was killed."""
+    began, may_go = tmp / "data copy began", tmp / "data copy may go on"
+    code = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance
+def held(real):
+    def wait(*given):
+        open({str(began)!r}, "w").close()
+        while not os.path.exists({str(may_go)!r}):
+            time.sleep(0.02)
+        return real(*given)
+    return wait
+app_data.backup, app_data.restore = held(app_data.backup), held(app_data.restore)
+sys.exit(instance.main(sys.argv[1:]))
+"""
+    ev = subprocess.Popen([*t.cmd, "events"], env=t.env, stdout=subprocess.PIPE, text=True)
+    ev.stdout.readline()
+
+    def told(stage):
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            row = json.loads(ev.stdout.readline()).get("instance")
+            if row and row["id"] == iid:
+                return (row["state"], row.get("stage"), row["pid"]) == ("stopped", stage, None) or row
+        return None
+
+    for args, killed in ((["backup", iid], False), (["restore", iid, "--yes"], False),
+                         (["backup", iid], True), (["restore", iid, "--yes"], True)):
+        what = args[0]
+        for f in (began, may_go):
+            f.unlink(missing_ok=True)
+        p = subprocess.Popen([sys.executable, "-B", "-c", code, *t.cmd[3:], *args], env=t.env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        try:
+            until(began.exists)
+            row = t.row(iid)
+            check(f"while a {what} copies, the row is stopped and says so, with no process",
+                  (row["state"], row.get("stage"), row["pid"]) == ("stopped", what, None), row)
+            got = told(what)
+            check("and `events` says it", got is True, got)
+            said = [t.run("stop", iid, *more) for more in ([], ["--force"])]
+            check("and `stop` refuses, forced or not", p.poll() is None
+                  and all(r.returncode == 1 and "being backed up or restored" in r.stderr for r in said),
+                  [(r.returncode, r.stderr) for r in said])
+        finally:
+            if killed:
+                p.kill()
+            else:
+                may_go.write_text("")
+            err = p.communicate(timeout=60)[1]
+        row = t.row(iid)
+        check(f"a {what} that was {'killed' if killed else 'done'} leaves the instance stopped",
+              (p.returncode == 0) != killed and (row["state"], row.get("stage")) == ("stopped", None), (row, err))
+        got = told(None)
+        check("and `events` says that too", got is True, got)
+    ev.stdout.close()
+    ev.kill()
+    ev.wait(10)
 
 
 def brought_in(t, tmp, home, state, apk):

@@ -105,6 +105,13 @@ import Testing
         #expect(!Instance(try row(Self.row("running"))).canBackUp)
         #expect(i.backupNote.contains("instance") && !i.backupNote.contains("máy ảo"))
         #expect(Instance(try row(Self.row("running"))).backupNote == "Dừng instance trước khi sao lưu hoặc khôi phục.")
+        // While its data is copied the row says so, and nothing may be done with it.
+        for (word, title) in [("backup", "Đang sao lưu"), ("restore", "Đang khôi phục")] {
+            var copy = Instance(try row(Self.row("stopped", #", "backup": 1797919600, "stage": "\#(word)""#)))
+            copy.blocked = false
+            #expect(!copy.isEmulator && copy.state == .stopped && copy.stage?.title == title)
+            #expect(!copy.canOpen && !copy.canStop && !copy.canDelete && !copy.canBackUp && !copy.canRestore)
+        }
         // One with a proxy is not opened or backed up, and a backup it has can be put back.
         i.blocked = true
         #expect(!i.canBackUp && i.canRestore && i.backupNote.contains("proxy"))

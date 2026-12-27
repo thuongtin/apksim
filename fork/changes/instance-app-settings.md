@@ -25,6 +25,11 @@
     name, or another name starting `.lock`, is the app's data.
   - The manager offers backup and restore for both kinds of instance, not backup for one with a proxy, and says "máy ảo"
     only of an Android emulator.
+  - While an apksim instance is backed up or restored its row is `stopped` with `stage` `backup` or `restore` and no
+    `pid` (the copy holds the slot's lock, not the app), and `stop` refuses. `copy.lock` says which, and counts only while
+    held, so a killed copy leaves no stage behind.
+  - Not handled: a restore cut short by the code of d67e9bac8 and taken back by later code can drop a file of the app's
+    named `.lock*`. That commit was never installed anywhere.
 - Touches:
   - Upstream files changed:
     - `apksim`, `scripts/launch-options.tsv`: `--identity-seed`

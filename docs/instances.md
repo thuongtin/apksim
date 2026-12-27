@@ -480,7 +480,7 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `native` | [how the app's libraries run](#apps-with-settings-of-their-own): `translate` and `procMaps`, only when there is one |
 | `backup` | when it was backed up, or null |
 | `kind` | `emulator`, only for an Android emulator, whose row also has the next three. Its `port` is null |
-| `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
+| `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`; also in an apksim instance's row, only then, with `state` `stopped` and no `pid`, and `stop` refuses it), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
 | `refusal` | why Android did not install the APK, while `stage` is `refused`, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
 
