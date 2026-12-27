@@ -483,6 +483,7 @@ class SurfaceCanvasTest {
 
   // AOSP's getTextureLayer sets the view's size on the texture it takes, over what the app had set.
   @Test fun aTextureOfTheAppsTakesTheViewsSizeAsItsBufferSize() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")  // the software draw below, as in withSurface
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
       scenario.onActivity { activity ->
         val view = TextureView(activity)
