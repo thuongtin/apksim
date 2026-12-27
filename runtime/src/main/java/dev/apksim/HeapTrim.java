@@ -132,14 +132,17 @@ public final class HeapTrim {
 
   /**
    * One full collection of an app that is in use and has never been idle, after dropping what its launch read of the
-   * DEX files. The collections after it leave the heap alone ({@link #idle} was not asked for).
+   * DEX files. The collections after it leave the heap alone ({@link #idle} was not asked for). The collecting thread,
+   * null when trims are off.
    */
-  static void collectBusy() {
-    if (!ON) return;
+  static Thread collectBusy() {
+    if (!ON) return null;
     Thread t = new Thread(() -> {
       long before = Footprint.bytes();
       ClassCache.saveBeforeTrim();
       AppClasses.trimDexCaches();
+      // The callback that gives the old generation's freed pages back is registered on first use: before the collection.
+      ready();
       long t0 = System.nanoTime();
       System.gc();
       long ms = (System.nanoTime() - t0) / 1_000_000;
@@ -150,6 +153,7 @@ public final class HeapTrim {
     }, "apksim-heap-trim");
     t.setDaemon(true);
     t.start();
+    return t;
   }
 
   /** Whether the heap's spaces were found, so trims do something (the check's first question). */
