@@ -86,9 +86,18 @@ def to_storage(sdcard, file):
             except FileExistsError:
                 continue
             except OSError as e:
-                if e.errno not in (errno.ENOTSUP, errno.EPERM) or os.path.lexists(folder / candidate):
+                if e.errno not in (errno.ENOTSUP, errno.EPERM):
                     raise
-                os.rename(part, folder / candidate)  # a file system without hard links
+                # A file system without hard links: the name is taken first, so that the rename replaces only that.
+                try:
+                    open(folder / candidate, "xb").close()
+                except FileExistsError:
+                    continue
+                try:
+                    os.rename(part, folder / candidate)
+                except OSError:
+                    (folder / candidate).unlink()
+                    raise
             return f"/sdcard/{where}/{candidate}"
     finally:
         part.unlink(missing_ok=True)

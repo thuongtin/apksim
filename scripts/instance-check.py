@@ -7,6 +7,7 @@
 
 Both work in a state folder or in instances of their own, which they remove.
 """
+import errno
 import base64
 import concurrent.futures
 import fcntl
@@ -1542,6 +1543,22 @@ def pushed_files(t, tmp):
     scan = (ROOT / "runtime/src/main/java/dev/apksim/MediaStoreProvider.java").read_text()
     check("push: a copy under way has a name MediaStore leaves out", arriving and arriving[0].startswith(".")
           and arriving[0].endswith(".adbpush") and 'name.endsWith(".adbpush")' in scan, arriving)
+
+    def no_links(part, to):  # a file system without them, where another copy takes the first name just then
+        if not Path(to).parent.joinpath("theirs").exists():
+            Path(to).write_bytes(b"theirs")
+            Path(to).parent.joinpath("theirs").touch()
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    os.link = no_links
+    try:
+        (tmp / "unlinked").mkdir()
+        to = media_push.to_storage(tmp / "unlinked", photo)
+    finally:
+        os.link = link
+    there = tmp / "unlinked/Pictures"
+    check("push: without hard links, a name taken meanwhile is not replaced", to.endswith("(1).JPG")
+          and (there / photo.name).read_bytes() == b"theirs" and (there / Path(to).name).read_bytes() == b"photo", (to, list(there.iterdir())))
     check("push: running too", t.run("start", iid).returncode == 0 and until(lambda: t.state(iid) == "running")
           and push(photo)[1][0]["to"] == "/sdcard/Pictures/ảnh của tôi (1).JPG", t.row(iid))
     t.run("stop", iid, "--force")
