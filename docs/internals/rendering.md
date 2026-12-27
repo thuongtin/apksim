@@ -406,7 +406,11 @@ way to swap (a library's own `eglSwapBuffers`) can end there too. Windows native
   is there, a player kept over a screen made again). It was never registered with `VideoSurfaces`, so the view stayed
   empty for good, whoever drew. It is now the view's from the next draw on (`VideoSurfaces.attachGiven`), with the last frame it has;
   one the listener keeps (`onSurfaceTextureDestroyed` false) holds the last picture for its next view. The view hears of
-  its frames through the texture's own listener, as on a device, so a subclass that listens too still does. Checked by
+  its frames through the texture's own listener, as on a device, so a subclass that listens too still does. Taking it,
+  the view sets its own size as the buffer size, over what the app had set (AOSP's `getTextureLayer`, also for one from
+  `setSurfaceTexture`). Hiding the view takes the listener away (`TextureView.onVisibilityChanged`), and AOSP gives it
+  back only to a view with a layer, which none has here, so `ShadowSimTextureView` gives it back itself. Frames posted
+  while the view was hidden are shown when it is back, without an `onSurfaceTextureUpdated` of their own. Checked by
   `SurfaceCanvasTest`.
 
 ### Visible GLES and native EGL plan

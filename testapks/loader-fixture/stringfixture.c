@@ -45,6 +45,14 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_StringFixture_make(JNIEnv *
   return s;
 }
 
+// ThrowNew with the bytes GetStringUTFChars gave, as code that passes a message on does.
+JNIEXPORT void JNICALL Java_dev_apksim_composeapp_StringFixture_raise(JNIEnv *env, jclass c, jstring message) {
+  const char *u = (*env)->GetStringUTFChars(env, message, NULL);
+  if (!u) return;
+  (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), u);
+  (*env)->ReleaseStringUTFChars(env, message, u);
+}
+
 // U+10437 (a letter outside the BMP), exported under its UTF-16 name, so apksim binds it by name and signature.
 JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_StringFixture__0d801_0dc37(JNIEnv *env, jclass c) {
   return 7;

@@ -13,6 +13,7 @@
     - `docs/stub-census.tsv`: the four methods
     - `docs/internals/robolectric-overrides.md`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DeviceAbiTest.kt`
+    - `testapks/composeapp/device-probe-known.tsv`: two rows gone
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/ShadowSimVMDebug.java`
 - Proof: `DeviceAbiTest.theRuntimesCountersAreNumbers` and `aThreadKnowsItsProcessorTime`.

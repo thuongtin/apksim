@@ -1482,6 +1482,10 @@ class NativeLoaderTest {
     }
     assertEquals("a pair cut in two", "78 ed a0 bd 00", hex(StringFixture.region("x😀y", 0, 2, 5)))
     val long = "é😀".repeat(3000)
+    assertEquals("counted across pieces", long.toByteArray().size, StringFixture.length(long))
+    for (message in listOf("a😀b", "é😀😀 한", "plain")) {
+      assertEquals(message, assertThrows(IllegalStateException::class.java) { StringFixture.raise(message) }.message)
+    }
     assertEquals(hex(long.toByteArray()) + " 00 55", hex(StringFixture.region(long, 0, long.length, 6 * 3000 + 2)))
     assertEquals("a pair of 3 bytes each", "x😀", StringFixture.make(byteArrayOf(0x78, -0x13, -0x60, -0x43, -0x13, -0x48, -0x80)))
     assertThrows(StringIndexOutOfBoundsException::class.java) { StringFixture.region("x😀y", 2, 3, 1) }
