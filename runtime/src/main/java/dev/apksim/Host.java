@@ -386,7 +386,7 @@ public class Host {
           if (heldQuery != null) break;
           // Logged so a scripted session can be followed afterwards. Not each move of a drag (a browser sends one per
           // frame) or the redraws a stream asks for, nor the stats a program reads every second, and not what is typed (CommandLog).
-          if (!(cmd.args[0].equals("touch") && cmd.args.length > 1 && cmd.args[1].equals("move")) && !cmd.args[0].equals("redraw") && !cmd.args[0].equals("vsync") && !cmd.args[0].equals("stats")) System.err.printf("[apksim] control %tT %s%n", System.currentTimeMillis(), CommandLog.shown(cmd.args));
+          if (!(cmd.args[0].equals("touch") && cmd.args.length > 1 && cmd.args[1].equals("move")) && !cmd.args[0].equals("redraw") && !cmd.args[0].equals("vsync") && !cmd.args[0].equals("stats") && !cmd.args[0].equals("thumb")) System.err.printf("[apksim] control %tT %s%n", System.currentTimeMillis(), CommandLog.shown(cmd.args));
           if (cmd.args[0].equals("settle")) {
             // Answered later, from the loop, once the UI is quiet (or it gives up).
             Settle next;
@@ -3859,6 +3859,19 @@ public class Host {
     }
   }
 
+  /** `thumb MAXPX [HASH]` (Thumbnail). Asked every second by a viewer, so it draws as little as it can. */
+  private String thumbnail(String[] a) {
+    if (a.length != 2 && a.length != 3 || !a[1].matches("[1-9][0-9]{1,3}")) return Answers.failed("error: usage: thumb MAXPX [HASH]");
+    String shown = a.length == 3 ? a[2] : null;
+    // A surface let go while idle is not brought back for a viewer that has the picture already.
+    if (hw.isSurfaceTrimmed() && shown != null) return "same";
+    if (!controls.hidden()) flushRaster();
+    int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1]));
+    byte[][] small = new byte[1][];
+    hw.withLatestFrame(pixels -> small[0] = Thumbnail.shrink(pixels, w, h, factor));
+    return small[0] == null ? "none" : Thumbnail.answer(small[0], w / factor, h / factor, shown);
+  }
+
   // ---------------------------------------------------------------- control channel
 
   /** A Mac menu item (Device, Features, Debug...): the same as its control command. */
@@ -4159,6 +4172,9 @@ public class Host {
       case "paste64" -> {
         // paste64 BASE64: `paste` of this UTF-8 text, the Mac's clipboard left alone (checks; a Mac without a window has none).
         return paste(new String(java.util.Base64.getDecoder().decode(a.length > 1 ? a[1] : ""), java.nio.charset.StandardCharsets.UTF_8));
+      }
+      case "thumb" -> {
+        return thumbnail(a);
       }
       case "shot" -> {
         // Plain shots follow the watch display. --raw keeps the entire app framebuffer.

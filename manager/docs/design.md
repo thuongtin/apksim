@@ -46,7 +46,9 @@ Cửa sổ có hai chế độ, lần sau mở lại đúng chế độ đang d�
 
 - App đang chạy, đang mở, đang dừng và app lỗi là những màn hình đứng cạnh nhau, đúng tỷ lệ máy của từng instance, cao
   tối đa 640 điểm, nhiều thì cuộn ngang. Mỗi màn hình có icon, tên, trạng thái bằng chữ và hai nút: "Hiện cửa sổ" và
-  Dừng, hoặc "Thử lại" và "Xem lỗi". Chỗ hình của app hiện đang là icon lớn. Máy nằm ngang (`WxH` hoặc `WxH@d` rộng hơn
+  Dừng, hoặc "Thử lại" và "Xem lỗi". App đang chạy hiện hình thu nhỏ, cập nhật khoảng 1 hình mỗi giây, chỉ khi cửa sổ
+  quản lý nhìn thấy được và màn hình đó đang trong vùng cuộn; chỉ để xem, bấm vào là hiện cửa sổ thật. Hình chỉ nằm trong
+  bộ nhớ. Chưa có hình (và máy ảo Android) thì hiện icon lớn. Máy nằm ngang (`WxH` hoặc `WxH@d` rộng hơn
   cao) được vẽ nằm ngang.
 - Màn hình app lỗi có thêm "Bỏ qua" (menu chuột phải: "Bỏ qua lỗi"): app xuống dải dưới, vẫn giữ dấu lỗi và được nhớ qua
   lần mở sau. App lỗi lần nữa thì màn hình hiện lại.

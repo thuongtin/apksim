@@ -24,8 +24,15 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   click opens. What it is laid out from, the arrow keys' moves, and the names shown without their " 001" (only the one
   instance of an app, only the name the form gave) are `ManagerCore/Desk.swift`. The other view is the sidebar with the
   table or grid, unchanged; anything that picks one of the sidebar's lists goes there (`Interface.show`). The desk clears
-  the filters first, as a filtered-out instance drops out of the selection. A screen shows the app's icon: there is no
-  picture of the running app yet.
+  the filters first, as a filtered-out instance drops out of the selection.
+  - **A running app's picture** (`LiveScreen`) is asked for once a second with `thumb MAXPX [HASH]` on its control port
+    (`ManagerCore/Thumb.swift`, `Thumbnail.java`), only while the window's occlusion state says it can be seen and the
+    screen is scrolled into view. One line answers it: the latest frame divided by a whole factor to 900 pixels a side or
+    less (a phone at 2x), BGRA in base64, or `same` when it still has the hash that was sent. Nothing is compressed or
+    written to disk, and the command is not logged (the log would grow a line a second). Until the first answer, and for
+    an Android emulator or an instance started by an apksim without the command, the icon stands there.
+  - Not `surfacewatch` (docs/shared-surfaces.md), which sends every presented frame at full size, copies each one, and
+    takes one watcher: the desk wants one small picture a second from many instances.
   - A screen's shape comes from `Desk.size(of:)`, which reads `WxH`, `WxH@d` and `WxHpx@Ndpi` as `Device.java` does; a
     named device is drawn upright until `devices show` has answered.
   - "Bỏ qua" on a failed screen puts its instance on the shelf (`Desk.Dismissals`, saved as `dismissedFailures`). The

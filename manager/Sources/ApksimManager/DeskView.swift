@@ -9,6 +9,8 @@ struct DeskView: View {
     @FocusState private var focused: String?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var size = CGSize(width: 760, height: 700)
+    @State private var isWindowVisible = false
+    @Environment(\.displayScale) private var displayScale
 
     private static let edge: CGFloat = Space.margin
 
@@ -31,6 +33,7 @@ struct DeskView: View {
         .animation(reducesMotion ? nil : .snappy(duration: 0.25), value: desk.screens.map(\.id))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .background(WindowVisibility { isWindowVisible = $0 }.accessibilityHidden(true))
         // What has the insertion point is what the menus and the panel are about.
         .onChange(of: focused) {
             if let focused, !store.selection.contains(focused) { store.selection = [focused] }
@@ -67,6 +70,9 @@ struct DeskView: View {
                                 model: .init(i, name: store.shownName(i), detail: store.stateDetail(i), symbol: app?.symbol ?? "app",
                                              isSelected: store.selection.contains(i.id), push: store.pushes[i.id]),
                                 screen: CGSize(width: shape.width, height: shape.height),
+                                // The demo's ports are made up, and an Android emulator has none of this kind.
+                                port: i.state == .running && !i.isEmulator && !Options.demo ? i.controlPort : nil,
+                                pixels: Int(max(shape.width, shape.height) * displayScale), isWindowVisible: isWindowVisible,
                                 tap: { tap(i) }, run: { if !isRepeatedClick { $0.run([i.id], store, interface) } },
                                 dismiss: Dismissals.offers(i) ? { if !isRepeatedClick { interface.dismissed.dismiss(i) } } : nil)
                                 .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
@@ -240,6 +246,10 @@ struct DeskModel: Equatable {
 private struct ScreenCard: View {
     let model: DeskModel
     let screen: CGSize
+    /// Where a running app is asked for its picture; nil when there is none to ask.
+    let port: Int?
+    let pixels: Int
+    let isWindowVisible: Bool
     let tap: () -> Void
     let run: (BatchAction) -> Void
     /// Puts a failed one away; nil for any other.
@@ -261,7 +271,7 @@ private struct ScreenCard: View {
                 }
                 .help(model.status)
             }
-            // The picture of the app comes here; until there is one, its icon says whose screen this is.
+            // The picture of a running app lies over this; without one, its icon says whose screen this is.
             shape.fill(Color(nsColor: .underPageBackgroundColor))
                 .overlay {
                     VStack(spacing: Space.item) {
@@ -272,6 +282,14 @@ private struct ScreenCard: View {
                         } else if model.state != .running {
                             ProgressView().controlSize(.small)
                         }
+                    }
+                }
+                .overlay {
+                    if let port {
+                        // A restarted app listens elsewhere, and what the last run showed is not this one's.
+                        LiveScreen(port: port, pixels: pixels, isWindowVisible: isWindowVisible)
+                            .id(port)
+                            .clipShape(shape)
                     }
                 }
                 .overlay(shape.strokeBorder(Color(nsColor: isFailed ? .systemRed : model.state == .running ? .systemGreen : .separatorColor),
