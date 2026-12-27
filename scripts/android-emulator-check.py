@@ -252,9 +252,9 @@ def stand_in(tmp, sdk, strangers):
           and "hw.lcd.height=2340\n" in config and "hw.lcd.density=450\n" in config and "hw.device" not in config, config)
     plain = t.create({"apk": apk})[0]
     saved = json.loads((home / plain["id"] / "instance.json").read_text())
-    check("the other kind is saved and shown as before", "kind" not in saved and not {"kind", "backup", "stage", "windowed"} & set(plain)
+    check("the other kind is saved and shown as before", "kind" not in saved and not {"kind", "stage", "windowed"} & set(plain)
           and saved["identity"]["serial"] and "kind" in json.loads((home / a / "instance.json").read_text()), saved)
-    refused("the other kind has no backup", ("backup", plain["id"]), "only an Android emulator")
+    refused("the other kind has a backup of its own, of its data", ("backup", plain["id"]), "never opened")
     p = new(proxy={"scheme": "socks5", "host": "h", "port": 1})
     refused("one with a proxy is not opened", ("start", p), "proxy")
     r = base.Tool(t.cmd, {**env, "APKSIM_BROWSER_PROXY": "http://proxy.example:8080"}).run("start", a)

@@ -209,6 +209,9 @@ __asm__(
     "  adrp x9, _jt_return@PAGE\n  add x9, x9, _jt_return@PAGEOFF\n  cmp lr, x9\n  b.eq 2f\n"
     "  adrp x9, _elf_arena_lo@PAGE\n  ldr x9, [x9, _elf_arena_lo@PAGEOFF]\n"
     "  adrp x10, _elf_arena_hi@PAGE\n  ldr x10, [x10, _elf_arena_hi@PAGEOFF]\n"
+    "  cmp lr, x9\n  b.lo 3f\n  cmp lr, x10\n  b.lo 2f\n"
+    "3:\n  adrp x9, _dbt_lo@PAGE\n  ldr x9, [x9, _dbt_lo@PAGEOFF]\n"
+    "  adrp x10, _dbt_hi@PAGE\n  ldr x10, [x10, _dbt_hi@PAGEOFF]\n"
     "  cmp lr, x9\n  b.lo 1f\n  cmp lr, x10\n  b.hs 1f\n"
     "2:\n  sub sp, sp, #208\n  stp x29, x30, [sp, #192]\n  add x29, sp, #192\n"
     "  stp x0, x1, [sp, #0]\n  stp x2, x3, [sp, #16]\n  stp x4, x5, [sp, #32]\n  stp x6, x7, [sp, #48]\n"
@@ -417,7 +420,7 @@ static jint s_register_natives(JNIEnv *env, jclass c, const JNINativeMethod *met
     copy[i] = methods[i];
     uintptr_t f = (uintptr_t)methods[i].fnPtr;
     if (f >= elf_arena_lo && f < elf_arena_hi) {
-      copy[i].fnPtr = native_entry(methods[i].signature, methods[i].fnPtr, critical && critical[i]);
+      copy[i].fnPtr = native_entry(methods[i].signature, DBT_ENTRY(methods[i].fnPtr), critical && critical[i]);
       if (!copy[i].fnPtr) {
         free(copy);
         free(critical);
@@ -501,6 +504,15 @@ JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetInterfaces(JNIEnv *env
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetMoveSharedData(JNIEnv *env, jclass c, jboolean on) {
   elf_set_move_shared_data(on);
 }
+
+#ifdef DBT
+JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetTranslated(JNIEnv *env, jclass c, jstring list) {
+  const char *s = (*env)->GetStringUTFChars(env, list, NULL);
+  if (!s) return;
+  raw_set_translated(s);
+  (*env)->ReleaseStringUTFChars(env, list, s);
+}
+#endif
 
 #ifdef __APPLE__
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetAAudio(JNIEnv *env, jclass c, jboolean on) {

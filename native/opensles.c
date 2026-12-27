@@ -222,14 +222,14 @@ static void event(Object *o, uint32_t what) {
   void *context = o->on_event_context;
   if (!fn || !(o->events & what) || o->dead) return;
   Self self = &o->itf[o->kind == PLAYER ? PLAY : RECORD];
-  CALLBACK(o, fn(self, context, what));
+  CALLBACK(o, ((EventCallback)DBT_ENTRY(fn))(self, context, what));
 }
 
 static void queue_callback(Object *o) {
   o->pending = 0;
   QueueCallback fn = o->on_queue;
   void *context = o->on_queue_context;
-  if (fn && !o->dead) CALLBACK(o, fn(&o->itf[QUEUE], context));
+  if (fn && !o->dead) CALLBACK(o, ((QueueCallback)DBT_ENTRY(fn))(&o->itf[QUEUE], context));
 }
 
 static uint32_t to_ms(const Object *o, uint64_t frames) { return (uint32_t)(frames * 1000 / o->rate); }
@@ -513,7 +513,7 @@ static void *tell_realized(void *arg) {
   lock(o);
   ObjectCallback fn = o->on_object;
   void *context = o->on_object_context;
-  if (fn && !o->dead) CALLBACK(o, fn(&o->itf[OBJECT], context, ASYNC_TERMINATION, OK, REALIZED, NULL));
+  if (fn && !o->dead) CALLBACK(o, ((ObjectCallback)DBT_ENTRY(fn))(&o->itf[OBJECT], context, ASYNC_TERMINATION, OK, REALIZED, NULL));
   unlock(o);
   unref(o);
   thread_done();
@@ -544,7 +544,7 @@ static Result object_realize(Self self, uint32_t async) {
   }
   uint32_t state = o->state;
   unlock(o);
-  if (fn) fn(self, context, ASYNC_TERMINATION, r, state, NULL);
+  if (fn) ((ObjectCallback)DBT_ENTRY(fn))(self, context, ASYNC_TERMINATION, r, state, NULL);
   return async ? OK : r;
 }
 static Result object_resume(Self self, uint32_t async) { (void)self; (void)async; return PRECONDITIONS; }  // never suspended

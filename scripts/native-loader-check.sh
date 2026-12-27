@@ -59,18 +59,25 @@ mkdir "$OUT/patherrno-dir"
 echo "== stubs and the census"
 python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^ok: ' "$OUT/stubs.txt" || true; fail=1; }
 run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest"
+# The process's memory map, which only a launch that asks for it has.
+run maps dev.apksim.composeapp.ProcMapsTest -- --proc-maps
 "$ROOT/scripts/native-far-check.sh" || fail=1
 echo "== resource limit buffers"
 clang -O2 "$ROOT/testapks/loader-fixture/limits.c" -o "$OUT/limits"
 "$OUT/limits" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
 run moved "$LOADER" -- --move-shared-data
+# Through the same-instructions translator, whose calls out must keep whole vector registers.
+run translated "$LOADER#longDoubleFunctionsHaveAll128Bits,$LOADER#theFloatingPointEnvironmentIsAndroids,$LOADER#longDoublesAreReadAndPrintedExactly" -- --translate-library libquadfixture.so
 # OpenSL ES, whose callbacks come back from a thread of apksim's.
 SLES=dev.apksim.composeapp.OpenSlesTest
 run sles "$SLES"
 run sles-mic "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic synthetic
+run sles-translated "$SLES" -- --translate-library libslesfixture.so
+run sles-mic-translated "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic synthetic --translate-library libslesfixture.so
 # libandroid's sensors, whose events come through the thread's looper.
 SENSORS=dev.apksim.composeapp.SensorsTest#nativeCodeHasTheSensors
 run sensors "$SENSORS"
+run sensors-translated "$SENSORS" -- --translate-library libsensorfixture.so
 "$ROOT/scripts/native-irelative-check.sh" || fail=1
 # In the sandbox of `apksim beam`, where a region's file can be made in the scratch folder alone. What the test app's
 # listener writes goes to a folder named as a beamed app's data slot, which may be written too.

@@ -44,6 +44,7 @@
 #include <sys/xattr.h>
 #include <libproc.h>
 #include <mach/mach.h>
+#include <mach/mach_vm.h>
 #include <sys/resource.h>
 #include <time.h>
 #else
@@ -355,8 +356,8 @@ static char *const *fts_paths(char *const *argv, char **store, char (*bufs)[PATH
 // ("Threads" and "Open files" below). Asking about a file (stat, access, opendir)
 // reaches an empty one, as long as a device says they are. Nothing there can be written, made, renamed or deleted
 // (proc_refuses). Everything else under /proc is not found on a Mac, among it what a device refuses an app (/proc/stat,
-// uptime, loadavg: SELinux), and /proc/self/maps, which native hooking libraries would patch code by
-// (storage-and-device.md says why there is no true one).
+// uptime, loadavg: SELinux), and /proc/self/maps, which native hooking libraries would patch code by, unless
+// --proc-maps asks for it ("The memory map" below; storage-and-device.md says why it is not there by itself).
 //
 // Two clocks: Java's SystemClock is Robolectric's, the app's native code reads the host's. The start is on the clock of
 // whoever opens the file, the JDK's file calls or anybody else (from_java). So on Linux only the JDK's opens are served:
@@ -463,9 +464,12 @@ __attribute__((visibility("default"))) long apksim_thread_id_of(pthread_t t) {
 #endif
 
 // P_OWN_STAT: /proc/TID/stat, which has the thread's id, name and state with the process's times, as /proc/self/task/TID/stat has not.
-enum { P_NONE, P_STAT, P_OWN_STAT, P_STATUS, P_COMM, P_STATM, P_CMDLINE, P_MEMINFO, P_CPUINFO, P_LIMITS, P_IO, P_SMAPS };
+enum { P_NONE, P_STAT, P_OWN_STAT, P_STATUS, P_COMM, P_STATM, P_CMDLINE, P_MEMINFO, P_CPUINFO, P_LIMITS, P_IO, P_SMAPS, P_MAPS };
 
 #ifdef __APPLE__
+/** Whether the launch asked for /proc/self/maps (--proc-maps): said before nativeProcess, so before the app's code. */
+static _Atomic int maps_asked;
+static int maps_on(void) { return maps_asked; }
 /** [s] as a number written the way the kernel names a folder by it, up to its end or a '/' ([rest]); -1 when it is none. */
 static long long folder_number(const char *s, const char **rest) {
   if (*s < '0' || *s > '9' || (*s == '0' && s[1] >= '0' && s[1] <= '9')) return -1;
@@ -568,6 +572,7 @@ static int proc_file(const char *p, long long *tid) {
     if (!strcmp(r, "limits")) return P_LIMITS;
     if (!strcmp(r, "io")) return P_IO;
     if (!strcmp(r, "smaps")) return P_SMAPS;
+    if (!strcmp(r, "maps")) return maps_on() ? P_MAPS : P_NONE;
     if (!strncmp(r, "task/", 5) && (*tid = folder_number(r + 5, &r)) > 0) {
       return !strcmp(r, "/stat") ? P_STAT : !strcmp(r, "/status") ? P_STATUS : !strcmp(r, "/comm") ? P_COMM : P_NONE;
     }
@@ -778,7 +783,7 @@ static int proc_folder(void) {
   static int made;
   pthread_mutex_lock(&proc_lock);
   if (!made) {
-    static const char *const OWN[] = {"task", "fd", "stat", "status", "comm", "statm", "cmdline", "limits", "io", "smaps"};
+    static const char *const OWN[] = {"task", "fd", "stat", "status", "comm", "statm", "cmdline", "limits", "io", "smaps", "maps"};
     char d[PATH_MAX + 64], f[PATH_MAX + 96], me[16];
     snprintf(me, sizeof me, "%d", (int)getpid());
     mkdir(proc_root, 0700);
@@ -793,6 +798,7 @@ static int proc_folder(void) {
     snprintf(d, sizeof d, "%s/proc/%s", proc_root, me);
     mkdir(d, 0755);
     for (size_t i = 0; i < sizeof OWN / sizeof OWN[0]; i++) {
+      if (!strcmp(OWN[i], "maps") && !maps_on()) continue;
       snprintf(f, sizeof f, "%s/%s", d, OWN[i]);
       if (i > 1) close(open(f, O_CREAT | O_WRONLY, 0444));
       else if (mkdir(f, 0755) && errno == EEXIST) empty_folder(f, 1);
@@ -1231,11 +1237,113 @@ static int proc_unwritable(int at, const char *p) {
   return fd >= 0 && !rest[0] && fd_writable(fd) ? 0 : proc_refuses_at(at, p);
 }
 
+// The memory map (--proc-maps). /proc/self/maps as this process's memory is when the file is opened: every region
+// macOS has, the JVM's, macOS's own and generated code among them, with the protection it has now. A region is said to be
+// a file's where it is one: mapped from it, or holding the copy the ELF loader made of an app's library, which only the
+// loader can tell (maps_namer). Nothing is left out, and nothing gets a name of Android's. An app's library has the name
+// dladdr and dl_iterate_phdr give it; an app's file, the path the app knows; macOS's own files, theirs; any other file of
+// the host's only its last part, as its folders name the Mac's user.
+
+typedef struct { const char *name; uint64_t offset, dev, ino; } MapsFile;
+/** What the loader says of [at]: 1 with a library's file in [f], 0 for none; true up to [end]. */
+typedef int (*MapsNamer)(uintptr_t at, uintptr_t *end, MapsFile *f);
+static _Atomic(MapsNamer) maps_namer;
+__attribute__((visibility("default"))) void apksim_maps_namer(MapsNamer f) { maps_namer = f; }
+
+typedef struct { uint64_t lo, hi, offset, ino; uint32_t dev; char prot[5], name[PATH_MAX]; } MapsLine;
+typedef struct { char *text; size_t n, size; int failed; MapsLine line; } MapsText;
+
+static void maps_flush(MapsText *t) {
+  MapsLine *l = &t->line;
+  if (l->hi == l->lo) return;
+  if (t->size - t->n < PATH_MAX + 128) {
+    size_t size = t->size ? t->size * 2 : 1 << 18;
+    char *more = realloc(t->text, size);
+    if (!more) { t->failed = 1; return; }
+    t->text = more, t->size = size;
+  }
+  int n = snprintf(t->text + t->n, 128, "%08llx-%08llx %s %08llx %02x:%02x %llu ", l->lo, l->hi, l->prot, l->offset,
+                   (unsigned)major(l->dev), (unsigned)minor(l->dev), l->ino);
+  t->n += (size_t)n;
+  if (l->name[0]) t->n += (size_t)snprintf(t->text + t->n, PATH_MAX + 64, "%*s%s", n < 73 ? 73 - n : 0, "", l->name);
+  t->text[t->n++] = '\n';
+}
+/** One more piece: part of the last line where it goes on with it, as the kernel joins its mappings. */
+static void maps_add(MapsText *t, uint64_t lo, uint64_t hi, const char *prot, const MapsFile *f) {
+  MapsLine *l = &t->line;
+  const char *name = f ? f->name : "";
+  if (l->hi == lo && l->lo != l->hi && !strcmp(l->prot, prot) && !strcmp(l->name, name) &&
+      (!f || (l->offset + (lo - l->lo) == f->offset && l->ino == f->ino && l->dev == (uint32_t)f->dev))) {
+    l->hi = hi;
+    return;
+  }
+  maps_flush(t);
+  l->lo = lo, l->hi = hi;
+  l->offset = f ? f->offset : 0, l->ino = f ? f->ino : 0, l->dev = f ? (uint32_t)f->dev : 0;
+  snprintf(l->prot, sizeof l->prot, "%s", prot);
+  snprintf(l->name, sizeof l->name, "%s", name);
+}
+/** The file macOS has mapped at [at], named in [name] (PATH_MAX); 0 for none. */
+static int maps_file(const Folders *w, uint64_t at, char *name, MapsFile *f) {
+  struct proc_regionwithpathinfo r;
+  if (proc_pidinfo(getpid(), PROC_PIDREGIONPATHINFO, at, &r, sizeof r) != sizeof r) return 0;
+  const char *path = r.prp_vip.vip_path;
+  if (!path[0] || at < r.prp_prinfo.pri_address || at >= r.prp_prinfo.pri_address + r.prp_prinfo.pri_size) return 0;
+  if (!w || !fd_shown(w, path, name)) {
+    const char *last = strrchr(path, '/');
+    snprintf(name, PATH_MAX, "%s", !last || under(path, "/System") || under(path, "/usr") ? path : last + 1);
+  }
+  *f = (MapsFile){name, r.prp_prinfo.pri_offset + (at - r.prp_prinfo.pri_address), r.prp_vip.vip_vi.vi_stat.vst_dev, r.prp_vip.vip_vi.vi_stat.vst_ino};
+  return 1;
+}
+/** The whole text, malloc'ed, its length in [n]; NULL without the memory for it. */
+static char *maps_text(size_t *n) {
+  MapsText *t = calloc(1, sizeof *t);
+  char *name = malloc(PATH_MAX);
+  Folders *w = own_folders();
+  MapsNamer namer = maps_namer;
+  natural_t depth = 0;
+  for (mach_vm_address_t at = 0; t && name;) {
+    mach_vm_size_t size = 0;
+    vm_region_submap_info_data_64_t i;
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    if (mach_vm_region_recurse(mach_task_self(), &at, &size, &depth, (vm_region_recurse_info_t)&i, &count) != KERN_SUCCESS) break;
+    if (i.is_submap) { depth++; continue; }
+    const char prot[5] = {i.protection & VM_PROT_READ ? 'r' : '-', i.protection & VM_PROT_WRITE ? 'w' : '-', i.protection & VM_PROT_EXECUTE ? 'x' : '-',
+                          i.share_mode == SM_SHARED || i.share_mode == SM_TRUESHARED ? 's' : 'p'};
+    for (uint64_t lo = at, end = at + size; lo < end;) {
+      uintptr_t hi = end;
+      MapsFile f;
+      int named = namer && namer(lo, &hi, &f);
+      if (hi > end || hi <= lo) hi = end;
+      if (!named) named = maps_file(w, lo, name, &f);
+      maps_add(t, lo, hi, prot, named ? &f : NULL);
+      lo = hi;
+    }
+    at += size;
+  }
+  char *text = NULL;
+  if (t && name) {
+    maps_flush(t);
+    if (t->failed) free(t->text);
+    else text = t->text, *n = t->n;
+  }
+  free(w), free(name), free(t);
+  return text;
+}
+
 /** A descriptor on the text of [p] if it is a served file opened to be read; -1 for the call to go on. */
 static int proc_open(const char *p, int flags, const void *caller) {
   long long tid;
   int file = proc_file(p, &tid);
   if (!file || (flags & O_ACCMODE) != O_RDONLY || (flags & O_DIRECTORY) || !proc_folder()) return -1;
+  if (file == P_MAPS) {
+    size_t length = 0;
+    char *text = maps_text(&length);
+    int fd = text ? text_fd(text, length, flags) : -1;
+    free(text);
+    return fd;
+  }
   int java = from_java(caller);
   pthread_mutex_lock(&proc_lock);
   size_t n = proc_text(file, tid, java, proc_buf);
@@ -2141,6 +2249,10 @@ JNIEXPORT jboolean JNICALL Java_dev_apksim_DevicePaths_nativeMap(JNIEnv *env, jc
   (*env)->ReleaseStringUTFChars(env, folder, f);
   return ok;
 }
+
+#ifdef __APPLE__
+JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcMaps(JNIEnv *env, jclass c) { maps_asked = 1; }
+#endif
 
 /**
  * The app's process, for /proc: its name, uid and start ([startMs] on SystemClock.elapsedRealtime), and on a Mac (for

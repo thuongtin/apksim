@@ -10,6 +10,7 @@ apksim instance create app.apk --device galaxy-a56 --name "Test A"    # prints t
 apksim instance start i3f09c1d2ab        # its window opens; --headless for none
 apksim instance list
 apksim instance stop i3f09c1d2ab         # asks the app to quit and waits (--wait SEC, 15)
+apksim instance backup i3f09c1d2ab       # a copy of its data, while it is closed; `restore ID --yes` puts it back
 apksim instance delete i3f09c1d2ab --yes # the instance and the app's data, for good
 ```
 
@@ -22,7 +23,8 @@ An app that will not run in apksim can have [an Android emulator](#android-emula
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each), `--note` and
 [`--phone KEY=VALUE` / `--no-sim`](#the-simulated-phone). `set ID` changes the name, category, tags (`--no-tags` clears
 them), note, [adb](#adb-and-the-android-cli) (`--adb on|off`), [the simulated phone](#the-simulated-phone)
-(`--phone KEY=VALUE`, `--no-sim`) and [the APK](#the-apk) (`--apk APK`). `apks`, `add-apk` and `delete-apk` are for [the library](#the-library) of APKs. `start`, `stop` and `delete` take several ids. Every command
+(`--phone KEY=VALUE`, `--no-sim`), [how the app's libraries run](#apps-with-settings-of-their-own) and [the APK](#the-apk) (`--apk APK`).
+`import` makes an instance of [data from another state folder](#bringing-in-data). `apks`, `add-apk` and `delete-apk` are for [the library](#the-library) of APKs. `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
 ## The device
@@ -264,8 +266,76 @@ removed by the next `create`, `set --apk`, `add-apk` or `delete-apk`.
 copy's own path does not always have it: instances with the same content share one copy, which has the first file's name. An
 instance made before apksim kept the name has none until the next `set --apk`.
 
-**A [backup](#android-emulator-instances)** of an Android emulator has the app installed in it and needs no APK. After a
+**A [backup](#backup)** has no APK in it. An Android emulator's does, as the app is installed in it. After a
 restore, the next start installs the instance's present APK when it is not the one in the backup.
+
+## Apps with settings of their own
+Some apps do not open with the defaults, because one of their native libraries checks its own code in memory or keeps
+values where macOS does not. Two settings are for them, both [launch options](../website/docs/devices-and-launch-options.md)
+of the Mac: `--translate-library NAME` runs that library through a translator, its own code unchanged in memory, and
+`--proc-maps` gives the app a `/proc/self/maps` with the process's real memory. Both are experimental, and slower.
+
+apksim knows the few apps that need them by their package (`KNOWN_APPS` in `scripts/instance.py`), and an instance of one is
+opened with what it needs without being told. Nothing of it is saved in the instance, so a later apksim can correct it,
+and no other app ever gets it. An instance can have its own instead:
+
+```bash
+apksim instance set ID --translate-library libone.so --translate-library libtwo.so --proc-maps on
+apksim instance set ID --translate-library none      # none, also when apksim knows the app
+apksim instance set ID --translate-library default --proc-maps default   # what apksim knows of the app again
+```
+
+`create` takes them too. `list --json` has what a start will use as `native` (`translate`, `procMaps`). A plain
+`apksim app.apk` looks nothing up: give it the options. An Android emulator has no use for them and refuses them.
+
+## Backup
+```bash
+apksim instance backup ID           # its data as it is now, in place of the backup before
+apksim instance restore ID --yes    # that backup back, in the same instance; what it holds now is lost
+```
+
+The instance has to be closed. A backup is the app's data slot, what the slot keeps of the device (`/sdcard`, Settings,
+permissions, the `ANDROID_ID`, accounts) and the cookies of the instance's browser. The files keep their mode, time and
+links, and every one is compared with the original. On APFS the copies share their blocks with the originals until one of
+the two changes. The name, the labels, the phone and the APK are not in it: `restore` leaves them as they are.
+
+- There is one backup for each instance, in its folder. It goes with the instance when that is deleted, and is not for
+  another instance or another Mac.
+- A failure leaves the backup there was. A backup whose files were changed is not put back.
+- A `restore` exchanges what is in the data folders and holds the slot's locks where they are, so that
+  `apksim --data-slot ID`, typed by hand, cannot open the data halfway.
+- A `restore` that is cut short is taken back at the next `start`, `backup` or `restore`: the instance then has the data from
+  before it.
+- An instance that was never opened has nothing to back up, and one without a backup nothing to restore (code `no-backup`).
+
+[An Android emulator's backup](#android-emulator-instances) is its whole device.
+
+## Bringing in data
+An app that you ran with plain `apksim` has its data in the state folder of that launch, `work/` or the folder that
+`APKSIM_HOME` named. `import` makes a new instance with a copy of it, which goes on as the same phone:
+
+```bash
+apksim instance import FOLDER --apk app.apk --name "Shop"     # FOLDER: the state folder; --slot NAME when not `default`
+```
+
+- **The source is only read.** Its files, times and rights stay as they are, and the app opens there as before. Do not use both
+  from then on: a server sees one phone in two places.
+- The app has to be closed there. `import` holds the slot's locks while it copies, so it cannot be opened meanwhile either.
+- **It is the same phone**: the `ANDROID_ID`, the serial number, the simulated SIM and network and the app's keystore are the ones
+  it had. They came from the slot's name there, which the instance keeps as `identitySeed`. The device is `phone`, as for a
+  plain launch: say `--device`, `--locale` and `--timezone` when it was opened with those. The other options it was
+  opened with, and saved defaults, are not known to `import` and are not taken over. It is [no adb device](#adb-and-the-android-cli)
+  at first, as it was not one there.
+- All files are compared with the source, and each SQLite database is opened, from a copy. A damaged one stops the import;
+  `--keep-damaged` brings the data in as it is.
+- A failure leaves no instance and no part of one, and nor does Ctrl-C, SIGTERM or SIGHUP. A process that was killed
+  (SIGKILL) or a Mac that lost power while it copied can leave part of the data behind: the next `create`, `import`,
+  `set --apk`, `add-apk` or `delete-apk` removes it. What cannot be removed is named on stderr, and tried again the time after.
+- Importing the same data a second time works, with a warning (`sameDataAs` with `--json`): the two instances are one
+  phone, so use only one of them.
+- An app may have written the folder's own path into a file. Such files are brought in unchanged and counted, and `imported.json`
+  in the instance's folder names them. When there are any, move the source elsewhere before you rely on the instance.
+- A slot of a saved instance is refused, as its serial and phone are in its own `instance.json`.
 
 ## The library
 The copies are the library: every APK an instance was made of, those of the instances you have now among them, to make
@@ -302,15 +372,17 @@ only you can read:
 
 - `instance.json`: `id`, `name`, `app` (`package`, the path of the `apk`'s copy, and `file`, [what its own file was called](#the-apk)), `device`, `identity`, `slot`, `proxy`,
   `category`, `tags`, `note`, `created`, `schema` (1); optional `phone` ([the simulated phone](#the-simulated-phone), absent on instances made before it); and `adb`, only when it is `false`; `kind` (`emulator`), only for an Android emulator. An apksim from before `kind`, or
-  from before `file`, lists an instance that has it as `broken` and does nothing with it. An apksim from before `phone`
+  from before `file`, lists an instance that has it as `broken` and does nothing with it. `native` ([its own settings for the app's
+  libraries](#apps-with-settings-of-their-own)) and `identitySeed` (of [one that was brought in](#bringing-in-data)) are there only on instances that have them,
+  and an older apksim lists those as `broken` too. An apksim from before `phone`
   lists an instance whose `instance.json` has `phone` as `broken` and does nothing with it; to downgrade, close the
   instance and remove `phone` from its `instance.json`.
 - `adb`: the emulator place it asks for ([above](#adb-and-the-android-cli)).
 - `log` and `log.1`: what the last launch and the one before it printed. `exit`: the last launch's status
   ([exit statuses](exit-statuses.md)). `run.lock` and `copy.lock`: held by the process that opens it or copies its APK;
   the kernel lets go of them when that process ends, however it ends.
-- `avd`, `backup` and `port`, for an [Android emulator](#android-emulator-instances) only: its virtual device, the copy of
-  it, and the port it asks for.
+- `backup`: its [backup](#backup). `imported.json`: what `import` copied, and from where.
+- `avd` and `port`, for an [Android emulator](#android-emulator-instances) only: its virtual device, and the port it asks for.
 
 `instances/.apks/` has the [copies of the APKs](#the-apk): `CONTENT/NAME`, where `CONTENT` is the SHA-256 of what is in the
 APK and `NAME` what the first file with that content was called.
@@ -403,11 +475,12 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `app` | `package`, `apk` (the path it runs from) and `file`, [what its own file was called](#the-apk); `null` for one made before apksim kept that |
 | `phone` | the simulated phone profile (the same fields as `instance.json`'s `phone`), absent on an old instance without one and on an Android emulator |
 | `kept` | whether it runs from [its own copy of the APK](#the-apk); `false` for one from an older apksim until it gets one |
-| `kind` | `emulator`, only for an Android emulator, whose row also has the next four. Its `port` is null |
+| `native` | [how the app's libraries run](#apps-with-settings-of-their-own): `translate` and `procMaps`, only when there is one |
+| `backup` | when it was backed up, or null |
+| `kind` | `emulator`, only for an Android emulator, whose row also has the next three. Its `port` is null |
 | `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
 | `refusal` | why Android did not install the APK, while `stage` is `refused`, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
-| `backup` | when it was backed up, or null |
 
 `inspect APK... --json` says what is in APKs or sets without creating anything: `[{"apk", "package", "label", "icon",
 "error"}]`, in the order given. `icon` is `{"type", "data"}` (a media type such as `image/png` or `image/svg+xml`, and
@@ -422,10 +495,10 @@ when that is not null, the APK cannot be read and what it says of itself is miss
 `start`, `stop`, `delete`, `backup` and `restore` answer `[{"id", "ok", "error"}]`. A `start` that gave the browser and WebViews the proxy of
 `APKSIM_BROWSER_PROXY` has `"browserProxy": true` too. A refusal that a program may want to
 explain in its own words has a `code` too: `no-apk` (the file is gone), `other-app` (the APK is of another package),
-`no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`), and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open), `no-port`
-and `no-backup`. `add-apk` and `delete-apk` answer `[{"apk", "ok", "error"}]`, with the `id` when it went well (and `new` of what was
+`no-space` (for the APK's copy), `open`, `copying` (its APK, for a `set --apk`, or a backup or restore), `no-backup`, and of an Android emulator `no-sdk`, `no-image`, `limit` (two are open) and
+`no-port`. `add-apk` and `delete-apk` answer `[{"apk", "ok", "error"}]`, with the `id` when it went well (and `new` of what was
 added), and the codes `no-apk` (none with that id), `in-use` and `unknown-use`. `create --json` and `set --json` then print `{"error", "code"}`. In a description, `"kind": "emulator"` is
-`--emulator` and `"phone": {...}` is the simulated phone profile (refused for an emulator, and with unknown or invalid
+`--emulator`, `"native": {"translate": ["libone.so"], "procMaps": true}` is `--translate-library` and `--proc-maps`, and `"phone": {...}` is the simulated phone profile (refused for an emulator, and with unknown or invalid
 fields).
 
 `events` prints one JSON object a line until its reader goes away: first `snapshot` (`instances`, all of them), then

@@ -104,6 +104,15 @@ Module *elf_modules(void);
 Module *elf_loaded(const char *basename);  // of the app's own libraries (bare name: filename or DT_SONAME)
 Module *elf_loaded_in(uint64_t space, const char *name);
 Module *elf_loaded_file(uint64_t space, const char *path);  // already loaded in `space` for the file at `path` (dev/ino)
+#if defined(__APPLE__) && defined(__aarch64__)
+#define DBT 1
+#include "dbt.h"
+void raw_set_translated(const char *list);  // --translate-library
+int raw_translates(const char *name);  // rawsyscalls.c
+#define DBT_ENTRY(fn) dbt_entry((const void *)(fn))
+#else
+#define DBT_ENTRY(fn) ((void *)(fn))
+#endif
 Module *elf_module_for(const void *addr);
 int elf_in_runpath(const Module *m, const char *name, char *path, size_t len);  // whether m's DT_RUNPATH has it: PATH
 void *elf_find(Module *m, const char *name);

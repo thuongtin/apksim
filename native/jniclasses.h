@@ -52,7 +52,7 @@ static void run_onload(JNIEnv *env, JavaVM *vm, Module *m, jobject loader) {
     if (!onload) return;
     jobject outer = onload_loader;
     onload_loader = loader;
-    jint version = onload(vm, NULL);
+    jint version = ((jint (*)(JavaVM *, void *))DBT_ENTRY(onload))(vm, NULL);
     onload_loader = outer;
     if (version == JNI_VERSION_1_2 || version == JNI_VERSION_1_4 || version == JNI_VERSION_1_6) return;
     m->jni_onload = ONLOAD_FAILED;

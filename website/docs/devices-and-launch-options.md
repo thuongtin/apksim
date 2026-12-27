@@ -316,6 +316,7 @@ at all. The app runs and renders the same in each; click the Dock icon to bring 
 | `--fresh` | Erase the app's data first, with the data slot's `/sdcard` and Settings values: a new device with the app just installed |
 | `--data-slot NAME` | Use the app's data slot of that name and no other (lower-case letters, digits and single dashes, 40 at most). Without it a launch takes `default`, or the next free slot when an instance is running on that one. When a running instance has the slot, the launch ends with status 12 before the app starts |
 | `--data-slots NAME` | Use the first free slot in a separate group (`NAME-0`, `NAME-1`, …). Use 1 to 16 lowercase ASCII letters or digits, starting with a letter. The name `instance` is reserved. |
+| `--identity-seed NAME` | The serial number and the simulated phone that a launch in the slot `NAME` has, in another slot. For data that moved: [`apksim instance import`](https://github.com/thuongtin/apksim/blob/main/docs/instances.md#bringing-in-data) uses it |
 | `--setting NS:KEY=VALUE` | A `Settings.Global`, `Secure` or `System` value (`global:my_flag=1`) set before `Application.onCreate`, as `adb shell settings put` before a first launch would. Repeatable |
 | `--sdcard-file PATH=VALUE` | A file written to `/sdcard/PATH` in the data slot before the app starts. Repeatable |
 | `--data-file PATH=VALUE` | A file written into the app's own data folder (`files/`, `cache/`, `shared_prefs/`, `databases/`) before the app starts. Repeatable |
@@ -485,6 +486,8 @@ rate (a [named device](#devices)'s is at most N). It is the biggest saving for m
 |---|---|
 | `--skip-library NAME` | The app's `System.loadLibrary(NAME)` throws `UnsatisfiedLinkError`, as for a library the APK lacks, for an SDK whose native part is optional and that catches it. Repeatable |
 | `--move-shared-data` | macOS: load a 4 KB-aligned native library whose writable data shares a 16 KB page with its code by moving that data (experimental). Without it such a library fails with a catchable `UnsatisfiedLinkError` |
+| `--translate-library NAME` | macOS: run the app's library `NAME` (its file name, `libfoo.so`) through a translator, so that its code in memory stays as its file has it (experimental). For a library that checks its own code, or that keeps values in the register x18. Slower than running it as it is. Repeatable |
+| `--proc-maps` | macOS: `/proc/self/maps` exists and lists this process's real memory at each open (experimental). Without it there is no such file |
 
 ### Network and safety
 
