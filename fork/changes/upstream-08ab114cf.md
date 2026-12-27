@@ -12,6 +12,10 @@
   - `main-triage.yml` runs only in aglose/apksim. A run in a fork would create its `main-triage` environment, and its
     script names upstream.
   - A view's GL frame stays on the GPU only for a context from ES 2 up (gl10-interface).
+  - A run of `snapshot.py`, whose `APKSIM_HOME` is a folder inside the real state folder, still cannot read the
+    real folder's `browser/` (instance-browser): the launcher closes the `browser/` above an overriding
+    `-Dapksim.cacheRoot`. Not done: the instance's own browser and `--google-sign-in` do not work inside a snapshot
+    run.
   - Upstream's new output folders are kept or removed as before, and say so to `check-temp-files.py`.
 - Touches:
   - Upstream files changed:
@@ -22,12 +26,13 @@
     - `scripts/avd.sh`, `scripts/coverage-check.py`, `scripts/flutter-run-check.py`, `scripts/snapshot.py`: `# temp:` notes
     - `testapks/process-fixture/AndroidManifest.xml`, `process-fixture.apk`: both sides' manifest, rebuilt from the merged source
     - `.github/workflows/main-triage.yml`: the repository condition
+    - `apksim`: the `browser/` above an overriding `-Dapksim.cacheRoot`; `scripts/check-sandbox-writes.sh`: its case
     - `docs/internals/adb.md`, `app-processes.md`, `scripts-docs-ci.md`, `website/pages/automation.md`, `limitations.md`
   - New files of the fork: none
 - Proof:
   `python3 scripts/run-quick-checks.py -j 4`, `scripts/replaced-class-check.sh`, `scripts/app-processes-check.sh`,
-  `python3 scripts/check-temp-files.py`, `python3 scripts/main-triage-check.py`.
+  `python3 scripts/check-temp-files.py`, `scripts/check-sandbox-writes.sh`, `python3 scripts/main-triage-check.py`.
 - On upstream sync: keep the `main-triage` condition while the fork has no triage hook. Drop the ES 1 test in `keep` when
   upstream passes `replaced-class-check.sh`'s `GLSurfaceView-es1-unseen` without it.
 - Depends on: gl10-interface, data-folder-before-app, device-pixels-and-named-slot, keys-through-input-stages,
-  declared-process-slot, checks-temp-files.
+  declared-process-slot, checks-temp-files, instance-browser.
