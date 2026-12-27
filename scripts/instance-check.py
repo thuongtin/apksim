@@ -1526,6 +1526,22 @@ def pushed_files(t, tmp):
     check("push: what cannot go is said file by file, and the rest still goes", code == 1 and [r["ok"] for r in rows] == [False, False, False, True]
           and rows[0]["error"] == "not a picture or a video" and rows[1]["error"] == "no such file", rows)
     check("push: no half-made file is left", not [p for p in card.rglob(".*")], list(card.rglob("*")))
+    mark = [os.getxattr(card / "Movies/video.mp4", "user.apksim.pushed")] if hasattr(os, "getxattr") else [bytes.fromhex(
+        subprocess.check_output(["xattr", "-px", "user.apksim.pushed", card / "Movies/video.mp4"], text=True))]
+    check("push: marked as from outside the app, as adb push marks it", mark == [b"\x01"], mark)
+    # What a scan of MediaStore meets while a copy is under way: the name it leaves out (MediaStoreProvider).
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import media_push
+    arriving, link = [], os.link
+    os.link = lambda part, to: (arriving.append(Path(part).name), link(part, to))
+    try:
+        (tmp / "scanned").mkdir()
+        media_push.to_storage(tmp / "scanned", photo)
+    finally:
+        os.link = link
+    scan = (ROOT / "runtime/src/main/java/dev/apksim/MediaStoreProvider.java").read_text()
+    check("push: a copy under way has a name MediaStore leaves out", arriving and arriving[0].startswith(".")
+          and arriving[0].endswith(".adbpush") and 'name.endsWith(".adbpush")' in scan, arriving)
     check("push: running too", t.run("start", iid).returncode == 0 and until(lambda: t.state(iid) == "running")
           and push(photo)[1][0]["to"] == "/sdcard/Pictures/ảnh của tôi (1).JPG", t.row(iid))
     t.run("stop", iid, "--force")

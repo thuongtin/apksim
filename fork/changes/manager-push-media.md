@@ -4,7 +4,8 @@
 - Why: trying an app that picks or plays media meant copying files into its storage by hand, or `adb push`.
 - Behavior to keep:
   - `apksim instance push ID FILE...` puts videos in the instance's `/sdcard/Movies` and pictures in `/sdcard/Pictures`,
-    never over a file that is there, under a hidden name until the file is whole.
+    never over a file that is there, under a name MediaStore leaves out (`.apksim-push-*.adbpush`) until the file is whole.
+  - The file carries the `user.apksim.pushed` mark, so it is not the importing app's own.
   - An instance apksim runs takes them open or closed once it was opened; an Android emulator only while it is on.
   - In the manager, media dropped on an instance's screen or icon, or chosen in its details, goes to that instance; an
     app dropped there is added.

@@ -1,5 +1,6 @@
 """Copies pictures and videos into an instance's storage (`apksim instance push`, docs/instances.md): Movies or Pictures,
 never over a file that is there, and under a hidden name until whole, so no app lists half a video."""
+import ctypes
 import errno
 import os
 from pathlib import Path
@@ -11,6 +12,10 @@ import stat
 MOVIES = ("mp4", "mov", "m4v", "webm", "mkv", "3gp")
 PICTURES = ("jpg", "jpeg", "png", "webp", "heic", "heif", "gif")
 HIDDEN = ".apksim-push-"
+# A dot before and this after is a file on its way in, which MediaStoreProvider's scan leaves out.
+ARRIVING = ".adbpush"
+# MediaStoreProvider's attribute of a file that came from outside the app, which is not the app's own.
+PUSHED = "user.apksim.pushed"
 
 
 class Unfit(Exception):
@@ -52,14 +57,29 @@ def folder_in(sdcard, where):
     return sdcard / where
 
 
+def mark_pushed(file):
+    """As `adb push` does (MediaStoreProvider.markPushed): MediaStore lists it only to an app allowed to read media."""
+    try:
+        if hasattr(os, "setxattr"):
+            os.setxattr(file, PUSHED, b"\x01")
+            return
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.setxattr(os.fsencode(file), PUSHED.encode(), b"\x01", ctypes.c_size_t(1), ctypes.c_uint32(0), 0):
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+    except OSError as e:
+        if e.errno not in (errno.ENOTSUP, errno.EPERM):  # a file system without attributes keeps none, as for adb push
+            raise
+
+
 def to_storage(sdcard, file):
     """Copies one file into the storage folder of an instance that apksim runs. The path on the device."""
     where, name = kind(file)
     folder = folder_in(sdcard, where)
-    part = folder / f"{HIDDEN}{secrets.token_hex(6)}"
+    part = folder / f"{HIDDEN}{secrets.token_hex(6)}{ARRIVING}"
     try:
         with open(file, "rb") as source, open(part, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as out:
             shutil.copyfileobj(source, out, 1 << 20)
+        mark_pushed(part)  # before it has its name, so that no scan sees it unmarked
         for candidate in names(name, os.listdir(folder)):
             try:
                 os.link(part, folder / candidate)  # fails when another copy took the name meanwhile
