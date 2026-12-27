@@ -654,6 +654,11 @@ is reported to the caller and never reclaimed automatically (`mcp-check.py`, `ap
 A fatal app exception closes the socket, so `events` with an explicit
 instance id reports exit 10 from the child process after it ends.
 `apksim mcp --apps DIR [--out DIR]` (`scripts/mcp.py`, stdlib Python, protocol 2026-07-28 and the handshake revisions): tools to launch and drive instances over `--control`; each action answers with the node changes since the last answer. Allow-listed launch options, output folder only, `--no-autofill`. With both the server's `--window` and the tool's `window: true`, the launch follows the normal Mac window default (canvas, overridable with `APKSIM_WINDOW`). Otherwise it is headless. docs/mcp.md; `scripts/mcp-check.py` checks it.
+`Tree.update` and `Server.resolve` (#1419 A2) keep the ids of both the label and its folded tap box.
+Between answers, `resolve` requires the exact label and kind. It checks repeated matches against their
+previous centres and refuses new clickable or editable nodes at the tap point. The flat dump has no
+z-order, so this can refuse a tap even if the new control is underneath. `mcp-check.py` swaps two
+Rename icons, drops a row and adds an overlapping button between the two reads.
 `Server.finish_action` (#838) sends `wait until` in place of the final settle when asked, then updates refs and
 runs an optional `ui find` for `read`. `t_steps` calls only the five input tools, keeps the same instance and
 deadline and stops on the first error. The check counts taps across a timeout and stalls a fake instance in a wait.
@@ -663,6 +668,10 @@ leave the reference tree intact for the final diff. `tap` answers when its event
 `text` after the first tap `drawn` sends `settle 500 32 50 tree 100`: without it the lookup read the old screen, and a label
 that moves was tapped at its old place. `tree` ends the wait on a screen that keeps animating. A failed tap stops the
 loop and reports how many were confirmed.
+`t_type` (#1419 A3) checks all the text before tapping. Each LF sends `key ENTER` and each nonempty line
+uses `type64` as in `journey.py`, preserving spaces and Unicode in one command without reading the host clipboard
+(`paste`). The reply reports the character count. Errors omit the rejected line's payload.
+`mcp-check.py` reads a multiline note back on Trips and checks an error from a stand-in that echoes its input.
 
 ## Code notes
 - **An app's restart in a session** (issue 658, docs/restart.md "In a browser tab"; the instance's side is host.md
