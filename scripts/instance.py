@@ -1084,7 +1084,7 @@ def bring_apk(d, m):
         return m
 
 
-def take_apk(d, m, apk, changes=None, phone=None):
+def take_apk(d, m, apk, changes=None, phone=None, own=None):
     """Has an instance run from its own copy of `apk`; its data stays. Called with its run.lock held: an open instance
     goes on reading the copy it was opened with, which nothing would keep from being deleted then."""
     old = m["app"]["apk"]
@@ -1096,7 +1096,7 @@ def take_apk(d, m, apk, changes=None, phone=None):
                 app["file"] = file_name(apk)
             if "kind" in m and apk == old:
                 android_emulator.same_apk(d, old, app["apk"])
-            edit(m["id"], {**(changes or {}), "app": app}, phone)
+            edit(m["id"], {**(changes or {}), "app": app}, phone, own)
         except BaseException:
             kept_apks.undo(root(), had)
             raise
@@ -1105,7 +1105,7 @@ def take_apk(d, m, apk, changes=None, phone=None):
     return load(m["id"])
 
 
-def replace_apk(iid, apk, changes, phone=None):
+def replace_apk(iid, apk, changes, phone=None, own=None):
     """`set --apk`: another version of the app, or its file when that was lost."""
     d, apk = folder(iid), os.path.abspath(apk)
     if not os.path.exists(apk):
@@ -1117,13 +1117,15 @@ def replace_apk(iid, apk, changes, phone=None):
         m = load(iid)
         if phone is not None:
             changed_phone(iid, m, phone)
+        if own is not None:
+            changed_native(m, *own)  # refused before the copy; made again from what is saved then
         labels({**m, **changes})
         if "kind" not in m and slot_holder(slot_folder(m)):  # the app outlived its launcher, and still reads the copy
             raise Refused(f"{iid} is open: stop it first", "open")
         package = inspect(apk, package_only)["package"]
         if package != m["app"]["package"]:
             raise Refused(f"{iid}: that APK is another app: {package}, not {m['app']['package']}", "other-app")
-        take_apk(d, m, apk, changes, phone)
+        take_apk(d, m, apk, changes, phone, own)
     finally:
         os.close(lock)
         if sign is not None:
@@ -1899,9 +1901,7 @@ def main(argv):
             if a.apk is None:
                 edit(a.id, changes, phone, own)
             else:
-                if own:
-                    changes["native"] = changed_native(load(a.id), *own)
-                replace_apk(a.id, a.apk, changes, phone)
+                replace_apk(a.id, a.apk, changes, phone, own)
             print(json.dumps(view(a.id), ensure_ascii=False) if a.json else a.id)
             return 0
         if a.cmd == "list":

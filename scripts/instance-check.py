@@ -1322,6 +1322,17 @@ def native_settings(t, tmp, home, state, new, refused):
           and saved(a)["native"] == {"translate": []}, (r.stderr, saved(a)))
     t.run("set", a, "--proc-maps", "off", "--translate-library", "libone.so", "--translate-library", "libtwo.so")
     check("or others", launched(a) == (["libone.so", "libtwo.so"], False), launched(a))
+    r = t.run("set", a, "--proc-maps", "off", "--apk", apk)
+    check("they are given with a new APK too", r.returncode == 0 and saved(a)["native"] == {"translate": ["libone.so", "libtwo.so"], "procMaps": False},
+          (r.stderr, saved(a)))
+    # another command saves the other setting after the new APK was taken in hand and before it is recorded
+    was, instance.ctl.STATE = instance.ctl.STATE, str(home.parent)
+    take, instance.take_apk = instance.take_apk, lambda d, m, *x, **k: (instance.edit(a, {}, None, (["libother.so"], None)), take(d, m, *x, **k))[1]
+    try:
+        instance.replace_apk(a, apk, {}, None, (None, "on"))
+    finally:
+        instance.take_apk, instance.ctl.STATE = take, was
+    check("and take nothing back that another command saved meanwhile", saved(a)["native"] == {"translate": ["libother.so"], "procMaps": True}, saved(a))
     t.run("set", a, "--proc-maps", "default", "--translate-library", "default")
     check("and the app's again", launched(a) == (settings["translate"], True) and "native" not in saved(a), saved(a))
     t.run("set", plain, "--translate-library", "libone.so")
