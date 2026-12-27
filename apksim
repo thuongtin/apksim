@@ -343,6 +343,7 @@ Common options (each is listed with its values in the README, "Devices and launc
                                 canvas (Mac default) waits in the menu bar. APKSIM_OWNER labels the launch.
                                 APKSIM_CANVAS_PREVIEW=local (default), 1 to share this preview, 0 for none.
                                 With --instrument, type --window MODE to watch the tests.
+  --uia classic|engine|adaptive  UiAutomator waits for --instrument (default classic)
   --float-on-top                keep the Mac window above other apps' windows (Window > Float on Top)
   --lock-display                the display keeps the device's size and shape: resizing the window scales the picture
   --window-cascade N            open the window at the Nth place (from 0) of a row of overlapping windows
@@ -1155,7 +1156,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --bundles-max) EXTRA+=("-Dapksim.bundles.max=$2"); shift 2 ;;
     --bundles-redact) EXTRA+=("-Dapksim.bundles.redact.${REDACT_N:-0}=$2"); REDACT_N=$((${REDACT_N:-0} + 1)); shift 2 ;;
     # Test runs: UiAutomator's waits decided by the engine (dev.apksim.Uia) or as before (classic, the default).
-    --uia) case "$2" in engine|classic) EXTRA+=("-Dapksim.uia=$2") ;; *) echo "--uia engine|classic" >&2; exit 2 ;; esac
+    --uia) case "$2" in adaptive|engine|classic) EXTRA+=("-Dapksim.uia=$2") ;; *) echo "--uia adaptive|engine|classic" >&2; exit 2 ;; esac
       shift 2 ;;
     --start-activities) EXTRA+=("-Dapksim.startActivities=true"); shift ;;
     --no-network) NO_NET=1; shift ;;
@@ -2234,6 +2235,10 @@ fi
 # In a folder the sandbox denies, getcwd fails with EPERM and the JVM ends up in its own hsperfdata_USER: the app starts
 # in /, its directory on a device, as on a warm launch (nativeChdir, native/standby.c). user.dir stays the launch's.
 if [[ -n "$CWD_DENIED" ]]; then EXTRA+=("-Duser.dir=$LAUNCH_DIR"); cd /; fi
+# LinuxVpn needs the underlying socket of a layered JDK SSLSocket for SO_MARK.
+if [[ "$OS" == Linux && -e /dev/net/tun && ( -e /.dockerenv || -e /run/.containerenv ) ]]; then
+  EXTRA+=(--add-opens=java.base/sun.security.ssl=ALL-UNNAMED)
+fi
 # The Mac's Dock, menu bar and application switcher name a process by the bundle it runs from: a JVM that may open a window
 # (a standby cannot know yet) runs from a small .app of its own (apksim-client shell; docs/internals/mac-window.md).
 JAVA_PRE=() JAVA_RUN="$JAVA"

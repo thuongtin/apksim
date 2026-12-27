@@ -22,8 +22,9 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 /**
  * Runtime permission requests. Robolectric records them and never answers, so an app waiting on one waits forever.
  * Here a request is answered the way a device would: a prompt on the Mac window, the `permission allow|deny` command,
- * or a launch policy (--permissions grant|deny). What a person or a command decides is remembered for the data slot's
- * next launches ({@link PermissionStore}). The answer reaches the app through onRequestPermissionsResult, which
+ * an on-screen dialog (--permissions screen), or a launch policy (--permissions grant|deny). What a person or a command
+ * decides is remembered for the data slot's next launches ({@link PermissionStore}). The answer reaches the app through
+ * onRequestPermissionsResult, which
  * androidx's ActivityResult APIs (RequestPermission, RequestMultiplePermissions) receive too.
  *
  * <p>An activity's request and a framework Fragment's both start the system's permission screen for a result, under a
@@ -42,6 +43,8 @@ final class Permissions {
   /** Of the pending request, what a dialog is about: not granted yet, and not denied for good. */
   private List<String> needed = List.of();
   private int ticket = -1;
+  private android.app.AlertDialog screen;
+  private String question;
 
   /** One request, by its activity's controller: a recreated activity (or its recreated fragment) gets the answer. */
   private static final class Request {
@@ -122,6 +125,8 @@ final class Permissions {
     if (pending == null) {
       Request r = ASKED.poll();
       if (r != null) request(r);
+    } else if (question != null) {
+      showPrompt();
     } else if (ticket >= 0) {
       int answer = SimWindow.askAnswer(ticket);
       if (answer >= 0 || answer == -2) {
@@ -144,7 +149,36 @@ final class Permissions {
     dismiss();
   }
 
+  /** A recreated requester needs a new window. A queued click on the old one must not answer another request. */
+  private void showPrompt() {
+    Activity owner = pending.activity();
+    // Back dismisses the window before its queued OnCancel runs. Keep that dialog as the answerer.
+    if (screen != null && screen.getOwnerActivity() == owner && !owner.isDestroyed() && !owner.isFinishing()) return;
+    DocumentChooser.close(screen);
+    screen = null;
+    if (owner.isDestroyed() || owner.isFinishing()) {
+      // The request belongs to the package even after its callback target goes away.
+      // A control command can still decide it. Leave the queue free to present later requests after that.
+      question = null;
+      return;
+    }
+    if (!owner.isResumed()) return;
+    boolean dark = owner.getResources().getConfiguration().isNightModeActive();
+    screen = new android.app.AlertDialog.Builder(owner,
+        dark ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
+        .setTitle(question)
+        .setPositiveButton("Allow", (dialog, which) -> { if (dialog == screen) answer(true, true); })
+        .setNegativeButton("Don’t allow", (dialog, which) -> { if (dialog == screen) answer(false, true); })
+        .setOnCancelListener(dialog -> { if (dialog == screen) answer(false, true); })
+        .create();
+    screen.setOwnerActivity(owner);
+    DocumentChooser.open(screen);
+  }
+
   private void dismiss() {
+    question = null;
+    DocumentChooser.close(screen);
+    screen = null;
     if (ticket >= 0) SimWindow.dismissAsk();
     ticket = -1;
   }
@@ -164,7 +198,10 @@ final class Permissions {
       answer(false, false);
     } else {
       AgentEvents.note("permission", String.join(", ", needed));
-      if (!SimWindow.isHeadless()) {
+      if (policy.equals("screen")) {
+        question = "Allow " + label() + " to " + describe(needed) + "?";
+        showPrompt();
+      } else if (!SimWindow.isHeadless()) {
         ticket = SimWindow.ask("Allow " + label() + " to " + describe(needed) + "?", String.join(", ", shortNames(needed)),
             new String[] {"Allow", "Don't allow"});
       } else {
@@ -177,6 +214,7 @@ final class Permissions {
   /** [byPerson]: a person or a command answered, so it is remembered; a launch option's answer is not. */
   private void answer(boolean allow, boolean byPerson) {
     if (pending == null) return;
+    dismiss();
     Request r = pending;
     String[] perms = r.permissions;
     int[] results = new int[perms.length];
@@ -212,7 +250,6 @@ final class Permissions {
     switch (op) {
       case "allow", "deny" -> {
         if (pending == null) return Answers.failed("no permission request is waiting");
-        dismiss();
         answer(op.equals("allow"), true);
         return PermissionStore.result();
       }
@@ -280,6 +317,8 @@ final class Permissions {
       } catch (PackageManager.NameNotFoundException | RuntimeException e) {
         // Not a framework permission: use its name.
       }
+      if (text == null && p.equals(android.Manifest.permission.CAMERA)) text = "use the camera";
+      if (text == null && p.equals(android.Manifest.permission.RECORD_AUDIO)) text = "record audio";
       String part = text != null ? text : "use " + shortName(p).toLowerCase(Locale.ROOT).replace('_', ' ');
       if (!parts.contains(part)) parts.add(part);
     }

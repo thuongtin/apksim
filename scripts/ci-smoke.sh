@@ -963,6 +963,18 @@ session_gaps
 
 # The fixtures that are not the test app: each its own session (the keyboard and the locale checks need their own APK).
 app_session_fixtures() {
+  cp "$ROOT/testapks/access-fixture/access-fixture.apk" "$OUT/access-fixture.apk"
+  local access_data
+  access_data="$(mktemp -d "$OUT/access-data.XXXXXX")"
+  SESSION_APK=access-fixture.apk SESSION_JVM=-Dapksim.permissions=screen start_session special-access 7464 \
+    -v "$access_data:/opt/apksim/work/cache/data"
+  python3 "$ROOT/scripts/special-access-check.py" "$PORT"
+  drive quit >/dev/null
+  docker wait "$NAME" >/dev/null
+  docker rm "$NAME" >/dev/null
+  SESSION_APK=access-fixture.apk start_session restored 7464 -v "$access_data:/opt/apksim/work/cache/data"
+  python3 "$ROOT/scripts/special-access-check.py" "$PORT" --restored
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
   # The soft keyboard (testapks/keyboard-fixture): an explicit `keyboard show` raises it, and the app's own hide takes it
   # down for good (SoftKeyboard.tick; the show is held only until the keyboard is up).
   cp "$ROOT/testapks/keyboard-fixture/keyboard-fixture.apk" "$OUT/keyboard-fixture.apk"
@@ -1306,6 +1318,14 @@ if [[ -f "$wear" || "${SMOKE_WEAR:-}" == required ]]; then  # CI: a lost artifac
   "$ROOT/scripts/wear-home-check.sh" "$wear" "$OUT/wear-home" "$IMAGE"
   "$ROOT/scripts/health-services-check.sh" "$wear" "$OUT/health-services" "$IMAGE"
   "$ROOT/scripts/wear-weather-check.sh" "$wear" "$OUT/wear-weather" "$IMAGE"
+  # CI's minified job puts this one beside the fixture too; in a checkout it is where Gradle left it.
+  face="$ROOT/testapks/wearapp/build/outputs/apk/watchface-debug.apk"
+  [[ -f "$face" ]] || face="$ROOT/testapks/wearapp/watchface/build/outputs/apk/debug/watchface-debug.apk"
+  if [[ -f "$face" || "${SMOKE_WEAR:-}" == required ]]; then
+    "$ROOT/scripts/wear-complication-check.sh" "$face" "$OUT/wear-complication" "$IMAGE"
+  else
+    echo "wear-complication-check: skipped (no $face: ../composeapp/gradlew assembleDebug in testapks/wearapp builds it)"
+  fi
   # CI's minified job puts the tile host beside the fixture; in a checkout it is where build-tile-host.sh left it.
   tiles="$ROOT/testapks/wearapp/build/outputs/apk/wear-tile-host.apk"
   [[ -f "$tiles" ]] || tiles="$ROOT/work/runtime/wear-tile-host.apk"
@@ -1473,7 +1493,22 @@ device_standby_and_pressure() {
   docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint bash "$IMAGE" \
     /checks/check-memory-pressure.sh app.apk apksim
 }
-run_lanes "slot::device_slot" "net-cache-crossapp::device_net_cache_crossapp" "standby-pressure::device_standby_and_pressure" "notices-taps::device_notices_then_taps"
+device_vpn() {
+  # Live Linux TUN VpnService: ToyVpn-style packet loop, protect() bypass, foreign-rule refusal, restart/quit cleanup,
+  # and addDisallowedApplication(ownPackage) uidrange exclusion.
+  if [[ -e /dev/net/tun ]]; then
+    docker run --rm --init --cap-add=NET_ADMIN --device /dev/net/tun --platform "$PLATFORM" \
+      -v "$ROOT/testapks/vpn-fixture/vpn-fixture.apk:/work/vpn-fixture.apk:ro" \
+      -v "$ROOT/scripts:/checks:ro" --entrypoint bash "$IMAGE" \
+      /checks/vpn-live-check.sh /work/vpn-fixture.apk apksim
+  elif [[ -n "${CI:-}" ]]; then
+    echo "ci-smoke: /dev/net/tun is absent on this CI runner; cannot run live VPN check" >&2
+    exit 1
+  else
+    echo "ci-smoke: /dev/net/tun is absent on this host; live VPN check skipped" >&2
+  fi
+}
+run_lanes "slot::device_slot" "net-cache-crossapp::device_net_cache_crossapp" "standby-pressure::device_standby_and_pressure" "notices-taps::device_notices_then_taps" "vpn::device_vpn"
 fi  # device
 
 if part replay; then
@@ -1513,7 +1548,7 @@ fi  # replay
 
 if part bisect; then
 bisect_snapshots() {
-  BISECTCHECK_PORT=7496 python3 "$ROOT/scripts/bisect-rec-check.py" "$APK" "$OUT/bisect" --image "$IMAGE"  # docs/replay.md
+  BISECTCHECK_PORT=7496 python3 "$ROOT/scripts/bisect-rec-check.py" "$APK" --out-parent "$OUT/bisect" --image "$IMAGE"  # docs/replay.md
   # Screenshot tests in the image (scripts/snapshot.py, docs/snapshots.md), on a small matrix: record goldens, run again
   # against them (the image must give the same pixels), then a spec whose home screen shows something else (one FAB tap)
   # must fail on exactly those captures. Reports in OUT/snapshots/*/report.html.
@@ -1608,6 +1643,12 @@ crawl_lane_evidence() {
   # through --network-host, replayed on a base and a "fixed" launch, the one screen the change reaches walked against a map
   # of the base, and the Markdown with its pictures.
   python3 "$ROOT/scripts/pr-evidence-check.py" "$APK" "$OUT/pr-evidence" --image "$IMAGE" | tee "$OUT/pr-evidence-check.log"
+  # Two separately built APKs signed with the same key (issue 1025): offline recording on base, repeated verify on base
+  # and fixed, and full run/diff/comment on the changed Activity.
+  python3 "$ROOT/scripts/pr-evidence-two-apks-check.py" \
+    "$ROOT/testapks/replay-fix-fixture/replay-fix-base.apk" \
+    "$ROOT/testapks/replay-fix-fixture/replay-fix-fixed.apk" \
+    "$OUT/pr-evidence-two-apks" --image "$IMAGE" | tee "$OUT/pr-evidence-two-apks-check.log"
 }
 CRAWL_LANES=()
 if part crawl || part sweep; then CRAWL_LANES+=("crawl::crawl_lane_main"); fi

@@ -144,6 +144,19 @@ public class Host {
 
   /** The running Host, for UiAutomation's synchronous injection (see {@link #inputQueued}). */
   private static volatile Host current;
+  private Activity pendingGuide;
+
+  static boolean requestGuide(Activity activity) {
+    Host h = current;
+    if (h == null || h.stack.isEmpty() || h.stack.peek().get() != activity) return false;
+    h.pendingGuide = activity;
+    return true;
+  }
+
+  static boolean requestedGuide(Activity activity) {
+    Host h = current;
+    return h != null && h.pendingGuide == activity;
+  }
 
   /**
    * Activity.recreate() of one activity in a running instance (TestActivities.runRecreate): as the `recreate`
@@ -511,6 +524,7 @@ public class Host {
         NativeVsync.clock(last, SystemClock.uptimeMillis());
         looperNanos += System.nanoTime() - looperStart - (hw.recordNanos - recordedBefore);  // recordIfRunning's part
         updateActivityStack();
+        pendingGuide = null;  // an unmatched PiP request (e.g. on Home) cannot pin a later Settings visit
         // Something started the app (perhaps an activity that is gone already): from here on it is as any launch.
         if (background && !AppInfo.noActivity() && (!stack.isEmpty() || lastFinished != null)) {
           background = false;
@@ -650,7 +664,7 @@ public class Host {
     if (hostOwned) Watchdog.hold();
     if (startsActivity(cmd.args) || cmd.args[0].equals("restart")) Updates.stopAsked = false;
     try {
-      reply = runCommand(cmd.args);
+      reply = cmd instanceof RawScreencap shot && copyDisplay(shot) ? "ok" : runCommand(cmd.args);
     } catch (Crashes.AppCrash crash) {
       // App code threw in a transition the command ran: a crash, as on a device (below). Answered first, so the
       // client sees why (and, with -Dapksim.crashes=log, is not left waiting).
@@ -1526,7 +1540,7 @@ public class Host {
 
   private static boolean startsActivity(String[] a) {
     return a[0].equals("open") || a.length > 1 && (a[0].equals("system") && a[1].equals("deliver")
-        || a[0].equals("tile") && a[1].equals("show")
+        || a[0].equals("tile") && a[1].equals("show") || a[0].equals("complication") && a[1].equals("tap")
         || a[0].equals("notifications") && (a[1].equals("open") || a[1].equals("action")));
   }
 
@@ -1908,7 +1922,12 @@ public class Host {
     boolean stopped = controls.leaveWearHome();
     Crashes.app(() -> {
       ActivityController<? extends Activity> top = stack.peek();
-      if (top != null && !stopped) top.pause();
+      if (top != null && !stopped) {
+        if (className.equals(SpecialAccessActivity.class.getName()) && (intent.getFlags() & Intent.FLAG_ACTIVITY_NO_USER_ACTION) == 0) {
+          top.userLeaving();
+        }
+        top.pause();
+      }
       ActivityController<? extends Activity> c = AppTasks.start(intent, () -> ActivityController.launch(className, started));
       stack.push(c);
       Restarts.beforeCreate(className, started);
@@ -2081,8 +2100,11 @@ public class Host {
     for (ActivityController<?> c : topFirst) {
       Activity a = c.get();
       if (a.isFinishing() || a.isDestroyed()) continue;  // finish() ends those
-      order.add(0, a);
-      int target = !shown ? 0 : first ? 2 : 1;
+      boolean guide = shadowOf(a) instanceof TestActivities.ShadowSimActivity sim
+          && sim.guide(order.size() == 1 && order.get(0) instanceof SpecialAccessActivity);
+      order.add(guide ? order.size() : 0, a);
+      boolean visible = shown || (guide && !backgrounded);
+      int target = !visible ? 0 : first ? 2 : 1;
       first = false;
       int now = state(a);
       if (onlyUp && target <= now) {
@@ -2090,11 +2112,11 @@ public class Host {
         continue;
       }
       moveTo(c, target);
-      if (shown) {
+      if (visible) {
         View decor = a.getWindow().peekDecorView();
         if (decor == null || decor.getViewRootImpl() == null) c.visible();
         setWindowVisible(a, true);
-        shown = seeThrough(a);
+        if (shown) shown = seeThrough(a);
       } else {
         setWindowVisible(a, false);
       }
@@ -2304,6 +2326,12 @@ public class Host {
           }
           continue;
         }
+      }
+      if (SpecialAccess.handles(c, next.getAction())) {
+        Intent page = SpecialAccess.local(app, next);
+        start(page.getComponent().getClassName(), page);
+        if (forResult) results.started(stack.peek(), request);
+        continue;
       }
       if (!c.getPackageName().equals(System.getProperty("apksim.package"))) {
         if (SystemLink.startable(c)) {
@@ -3824,6 +3852,16 @@ public class Host {
     }
     if (!corners.toString().equals("0,0,0,0")) b.append(" corners=").append(corners);
     return b.toString();
+  }
+
+  /** Keep adb's shot in queue order. A window can add system UI, so leave it to shot --display. */
+  private boolean copyDisplay(RawScreencap shot) {
+    if (SimWindow.displayAvailable()) return false;
+    flushRaster();
+    hw.withLatestFrame(pixels -> shot.copy(pixels, w, h, NativeBitmaps.bgra()));
+    if (shot.bytes == null) return false;
+    if (Boolean.getBoolean("apksim.verbose")) System.err.println("[apksim] screencap: direct RGBA " + w + "x" + h);
+    return true;
   }
 
   private void saveFrame(String path, boolean display, boolean raw) throws Exception {

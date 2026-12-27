@@ -98,6 +98,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   initializers read the data folder and the APK through the bound process, and ask for the package) and
   `InstallPermissionsTest`. Not done: the other fields of `AppBindData` (`providers`, `config`,
   `compatInfo`).
+- Special access (host.md) in running instances. `SpecialAccess.install` restores the slot's Secure values before
+  Application.onCreate. The private apksim_overlay_allowed_PACKAGE value feeds ShadowSettings and the overlay app
+  op. Accessibility uses enabled_accessibility_services (colon-separated components) and accessibility_enabled.
+  A service needs the AccessibilityService intent filter and BIND_ACCESSIBILITY_SERVICE on the service. Its metadata
+  feeds AccessibilityServiceInfo. Changing one keeps other entries and the simulated screen reader, and the manager
+  stays enabled for UiAutomation and LateTrees too. No binding, event dispatch to the APK or live sync from shell
+  settings writes. `--fresh` clears the values with the slot.
 - `DeviceSettings`: the 37 settings of the probe's list that every device has and Robolectric lacks (the brightness, the
   rotation lock, `accessibility_enabled`, `default_input_method`, `device_name`...), so `getInt` without a default no
   longer throws SettingNotFoundException. `seed` puts them straight into the shadows' maps where nothing is there yet:
