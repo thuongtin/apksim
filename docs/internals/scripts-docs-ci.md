@@ -51,6 +51,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   with a synthetic local APK and cached URL. It checks failed unpack, busy starts, retry, one-use restore and cleanup.
   `node scripts/handoff-retry-check.cjs` (CI quick check) runs the page's fallback handlers with simulated sockets
   and time. A busy refusal offers a retry until expiry. Admission, cancellation and a different app drop the offer.
+- `scripts/check-beam-restart-recordings.sh` (CI quick check, `BeamRestartRecordingsCheck`) drives a beam `Session`
+  against a fake instance process in temp directories to verify undownloaded recordings survive app restarts before
+  `beamCaches()` discards the old PID tree, symlinks are refused, and concurrent `copyOut` callers coordinate safely.
 - `scripts/check-window-times.sh` (CI, `run-quick-checks.py`) checks the times those touches get (`WindowTimes`) on a
   simulated clock, with random gestures and stalls.
 - `scripts/`: `setup.sh` (one-time; fetches Temurin 24 with `fetch-jdk.sh` and the released test app with
@@ -361,7 +364,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `device-figures.py fetch DIR | make DIR | check [N]` (by hand, needs the network: `device-figures.tsv`, the battery, refresh rate and panel size of catalogue
   devices with the file and commit of each; device-catalogue.md "Battery and panel"),
   `watch-round-check.py` (the device sensor loop in `ci-smoke.sh` compares default and raw watch screenshots pixel by pixel and checks identical phone PNGs),
-  `skin-check.py` (`apksim skin` against a frame drawn with a known hole), `share-check.py` and `share-swarm.java` (a
+  `skin-check.py` (`apksim skin` against a frame drawn with a known hole),
+  `check-skins.sh` (CI quick check, `dev.apksim.skin.SkinsCheck`: `--force` backup/restore replacement under fault-injected moves and staged PNG/cover validation in a disposable store), `share-check.py` and `share-swarm.java` (a
   shared serve session's view-only link and many viewers at once, see "apksim serve"), `rec-check.py` (the flight recorder against the test app and the network fixture: every channel, a checkpoint read
   back, the saved bundle, a crash bundle), `crash-capture-check.py` (CI quick check in disposable JVMs, no APK or
   sockets, checks the last response in startup and running crash bundles and a standalone HAR, an earlier save
@@ -514,6 +518,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   skill a user's repository copies),
   `playout-check.cjs` (Node, CI quick-checks job via `run-quick-checks.py`, serve.html's decoded queue under simulated network jitter,
   startup and idle feedback, a slower display, delayed stills, a hidden tab, clock changes, resizing and teardown),
+  `report-isolation-check.cjs` (Node, CI quick-checks job via `run-quick-checks.py`, serve.html + report.html session switch
+  isolation: canvas clearing and per-session frame ownership before screenshot capture, draft note and inspector detail reset,
+  in-flight capture cancellation, and hosted vs Beam agent recording download routing),
   `serve-check.py` (a running `apksim serve` driven as a browser tab, see
   "apksim serve"; `check_still`: still frames, docs/serve.md "Stream"), `netem-check.py` (measures `apksim serve` VP9 and
   H.264 streams, adaptive vs pinned bitrate, across `tc netem` RTT/loss/bandwidth grids in two Docker containers on a
@@ -683,7 +690,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `index`, `tag`, `check-image`), `promote-release-check.py` (CI quick check: it on a fake registry that wants a
   token and redirects blob reads, made-up runs and a made-up tarball, and `INERT` against release.yml's `paths-ignore`
   on every file in the repository; no network, under a second) `ci-leg.sh`, `ci-tests.sh`, `ci-lanes.sh`,
-  `ci-changes.sh`, `ci-builder.sh`, `ci-class-apks.sh`, `ci-load-image.sh`, `ci-fetch-artifact.py`, `ci-flutter-apk.sh` and `ci-visual-diff.sh` (what `ci.yml`'s jobs
+  `ci-changes.sh`, `ci-builder.sh`, `ci-class-apks.sh`, `ci-load-image.sh` (and its offline quick check `ci-load-image-check.py`: `--testapp` overlap, early-exit/SIGTERM reaping, container cleanup, and `linux-minified` download ordering), `ci-fetch-artifact.py`, `ci-flutter-apk.sh` and `ci-visual-diff.sh` (what `ci.yml`'s jobs
   run, "How long a pull request waits"; `ci-changes.sh --files < LIST` says what a list of files starts;
   see "Releases" and "Releases from candidates"),
   `gen-device-skins.java` (every built-in skin, see `Fold`), `fold-frames.m` (the fold animation rendered
@@ -1267,6 +1274,45 @@ median and for some jobs never.
 
 Not done: Macs and runners are the account's. With 40 jobs at once (GitHub Pro) the same replay gives 7.5 on average;
 with no limit it would be under 7, which is `changes`, `build` and one leg.
+
+## Agent review and PR workflow
+
+Local tool-use rules for agents reviewing diffs, tracking pull requests and running local scripts (without changing
+launcher defaults or adding runtime dependencies):
+
+- **Batching known review reads** (`.claude/agents/pr-reviewer.md`). Resolve the review head commit once
+  (`headRefOid` from the PR snapshot, or `git rev-parse HEAD` in a worktree); do not cache mutable branch refs across
+  sessions or pushes. Run independent context reads in parallel where the host supports it. When shell reads run one at
+  a time, group known short ranges at that pinned commit into one bounded call rather than repeated single-range calls:
+  read each tracked file once for multiple ranges, and prefer a simple bounded batch (such as `git cat-file --batch`
+  over pinned object specs) across multiple files before adding a dedicated tool. Label every path and range, check
+  each read for failure (`pipefail` when piping `git show` to `sed`; `git cat-file --batch` exits 0 for a missing path
+  and prints `<spec> missing`), distinguish missing files from empty ranges, bound output size and fall back to smaller
+  batches on truncation. Keep the full diff, mandatory `AGENTS.md` / `.claude/rules/*.md` / `docs/internals/*.md`
+  reads, privacy checks (`scripts/hooks/check-private`) and follow-up reads for missing context. (On a Mac, synthetic
+  3-line slices compared against separate sequential tool calls dropped from 702.5 ms to 230 ms median when chained in
+  one call and to 44 ms when read from one blob for 16 ranges of one pinned file, and from 750 ms to 130 ms for 12
+  distinct files via one `git cat-file --batch` call.)
+- **PR metadata, checks and completion notifications.** Take one initial PR snapshot with
+  `gh pr view N --json title,body,files,headRefName,headRefOid,baseRefName,state,statusCheckRollup` instead of separate
+  metadata and check-status calls. Keep `pr-reviewer` strictly read-only and non-polling. In the owning session, when
+  blocked waiting for CI checks or review, prefer the host's completion notifications or PR watch over repeated polling
+  (`sleep` loops or repeated `gh pr checks` calls); exempt skills that explicitly require a foreground watch (such as
+  `.claude/skills/release/SKILL.md`), and allow one `gh pr checks N --required --watch` call when the host has no PR
+  watch. Preserve every required gate (`linux-smoke`, `startup-gate`, `release-checks`, `outside-approval`, and the
+  `pr-reviewer` pass). Do not reuse a cross-session status cache and do not enable GitHub auto-merge
+  (`.claude/hooks/guard-command.py` blocks `--auto` because it squashes with the account email instead of the noreply
+  address). On completion, take one fresh read of the PR
+  (`gh pr view N --json headRefOid,state,mergeStateStatus,statusCheckRollup`) to verify `headRefOid` still matches the
+  reviewed/pushed commit and that all four required check names (`linux-smoke`, `startup-gate`, `release-checks`,
+  `outside-approval`) are present on that head and have passed or been skipped by CI (some required checks appear late).
+- **Local jobs: fewer empty continuation turns.** Keep host-specific wait defaults outside the `apksim` launcher and
+  shared runtime. For local builds, checks and scripts (`build.sh`, `train.sh`, `run-quick-checks.py`, `*-check.*`),
+  request a longer bounded first wait (for example 10–15 s) only when no independent work or interactive input is
+  pending, instead of repeated 1 s continuation loops. Preserve streamed progress output, cancellation and the final
+  exit status so immediate failures, early actionable output and interactive prompts still surface promptly. Do not use
+  this pattern for PR or CI monitoring; use host completion notifications / PR watch there instead (or a single
+  `gh pr checks N --required --watch` when a skill requires a foreground watch or the host has no PR watch).
 
 ## Flutter in CI
 

@@ -31,7 +31,7 @@
       `scripts/check-h2-tunnel.sh`, `scripts/check-journey.sh`, `scripts/check-media-probe.sh`,
       `scripts/check-net-fetch.sh`, `scripts/check-net-tap.sh`, `scripts/check-no-network.sh`,
       `scripts/check-range-reuse.sh`, `scripts/check-replay-match.sh`, `scripts/check-sandbox-writes.sh`,
-      `scripts/check-secrets.sh`, `scripts/check-simkeystore.sh`,
+      `scripts/check-secrets.sh`, `scripts/check-simkeystore.sh`, `scripts/check-skins.sh`,
       `scripts/check-state-folders.sh`, `scripts/check-train-status.sh`, `scripts/check-ttl.sh`,
       `scripts/check-use.sh`, `scripts/ci-load-image.sh`, `scripts/data-slot-check.sh`, `scripts/finder.sh`,
       `scripts/job-check.sh`, `scripts/multiapp-check.sh`, `scripts/standin-adb.sh`, `scripts/surfacewatch-check.sh`,

@@ -11,6 +11,8 @@
 - Touches:
   - Upstream files changed:
     - `native/jnibridge.c`, `native/linux/jnibridge_linux.c`: the include and one call in `install_table`
+    - `native/jnibind.h`: `nativeBind` reads the method's name and signature through `jni_orig`, for HotSpot's
+      `RegisterNatives` (upstream moved this code out of both bridges)
     - `testapks/loader-fixture/build.sh`, `scripts/ci-changes.sh` (the loader job for the fixture)
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`: one test
     - `docs/internals/native.md`, `docs/internals/instrumentation-tests.md`
