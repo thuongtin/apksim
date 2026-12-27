@@ -1,4 +1,4 @@
-// Standalone macOS runner for faultfixture.c: "fault" 0 or 1, one to a run, and "span". A handler entered wrongly faults
+// Standalone macOS runner for faultfixture.c: "fault" 0 or 1, one to a run, "x18" and "span". A handler entered wrongly faults
 // for ever with its signal blocked, so a thread of its own ends the process (no fork: the translator's two mappings are
 // the parent's).
 #include "elfloader.h"
@@ -49,6 +49,12 @@ int main(int argc, char **argv) {
     int below = executable(start), code = executable(found);
     if (below != 1 || code != 0) fprintf(stderr, "executable below the code: %d (want 1), the code: %d (want 0)\n", below, code);
     return below != 1 || code != 0;
+  }
+  if (!strcmp(argv[3], "x18")) {
+    int (*x18)(void) = (int (*)(void))entry(find(m, "x18"));
+    int wrong = x18();
+    if (wrong) fprintf(stderr, "a fault under an instruction that names x18: wrong 0x%x (sp, x18, x8/x9, x18 after, sp after)\n", wrong);
+    return wrong != 0;
   }
   int (*fault)(int) = (int (*)(int))entry(found);
   int write = argv[3][0] == '1', want = write ? 7 : 11;  // Linux's SIGBUS and SIGSEGV

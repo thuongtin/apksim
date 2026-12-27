@@ -627,6 +627,23 @@ const void *dbt_guest(const void *pc) {
   uintptr_t p = (uintptr_t)pc;
   return p >= dbt_lo && p < dbt_hi ? (const void *)guest_of[(p - dbt_lo) / 4] : pc;
 }
+// A fault inside an instruction's expansion finds the registers it borrowed still holding its own values and sp moved.
+// Told by the words before the faulting one, as x18_begin wrote them: [stp; [str, add;]] mrs; and; ldr.
+void dbt_unexpand(void *context) {
+  _STRUCT_ARM_THREAD_STATE64 *s = &((ucontext_t *)context)->uc_mcontext->__ss;
+  uintptr_t pc = (uintptr_t)arm_thread_state64_get_pc(*s);
+  if (pc < dbt_lo || pc >= dbt_hi) return;
+  const uint32_t *at = (const uint32_t *)pc;
+  s->__x[18] = (uint64_t)pthread_getspecific(x18_key);
+  if (pc < dbt_lo + 16 || (at[-1] & 0xfffffc00u) != (0xf9400000u | (uint32_t)x18_key << 10)) return;
+  uint32_t S = at[-1] & 31, T = at[-1] >> 5 & 31;
+  if (at[-3] != (0xd53bd060u | T) || at[-2] != (0x927df000u | T << 5 | T)) return;
+  const uint64_t *saved = (const uint64_t *)arm_thread_state64_get_sp(*s);
+  s->__x[S] = saved[0], s->__x[T] = saved[1];
+  if ((at[-4] & ~31u) == 0x910083e0u) s->__x[at[-4] & 31] = saved[2];
+  arm_thread_state64_set_sp(*s, (uintptr_t)saved + 32);
+}
+void dbt_set_x18(uint64_t value) { pthread_setspecific(x18_key, (const void *)value); }
 int dbt_fault(void *context) {
   _STRUCT_ARM_THREAD_STATE64 *s = &((ucontext_t *)context)->uc_mcontext->__ss;
   uintptr_t pc = (uintptr_t)arm_thread_state64_get_pc(*s);

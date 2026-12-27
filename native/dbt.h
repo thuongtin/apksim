@@ -24,4 +24,8 @@ int dbt_next_guest(uintptr_t lo, uintptr_t hi, uintptr_t *from, uintptr_t *to);
 void dbt_room_left(size_t bytes);
 void *dbt_entry(const void *fn);           // what the host calls fn by: fn itself when it is not a guest's
 const void *dbt_guest(const void *pc);     // the guest pc of one in the translated code; others unchanged
+// For a handler the library set: a fault's registers in translated code made those of the guest instruction, x18 and
+// all (other pcs: unchanged), and what the handler leaves in x18 taken back.
+void dbt_unexpand(void *ucontext);
+void dbt_set_x18(uint64_t value);
 int dbt_fault(void *ucontext);             // 1: the host had jumped to guest code, and goes on in its translation

@@ -392,6 +392,8 @@ static void on_fault(int sig, siginfo_t *info, void *context) {
   *i = (ASiginfo){.signo = bus ? 7 : 11, .code = info->si_code, .addr = info->si_addr};
   a->stack.sp = stack, a->stack.size = size;
   a->fault_address = (uint64_t)info->si_addr;
+  int translated = dbt_on && pc != (uintptr_t)arm_thread_state64_get_pc(*s);
+  if (translated) dbt_unexpand(context);
   for (int r = 0; r < 29; r++) a->regs[r] = s->__x[r];
   a->regs[29] = arm_thread_state64_get_fp(*s), a->regs[30] = arm_thread_state64_get_lr(*s);
   a->sp = arm_thread_state64_get_sp(*s), a->pc = pc, a->pstate = s->__cpsr;
@@ -404,6 +406,7 @@ static void on_fault(int sig, siginfo_t *info, void *context) {
   arm_thread_state64_set_sp(*s, a->sp);
   arm_thread_state64_set_pc_fptr(*s, (void *)a->pc);
   s->__cpsr = (uint32_t)a->pstate;
+  if (translated) dbt_set_x18(a->regs[18]);
   errno = saved;
 }
 
