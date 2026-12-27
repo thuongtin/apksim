@@ -1564,7 +1564,7 @@ public class CppAssetManager2 {
     // Called by AssetManager2.
     //  private explicit Theme(AssetManager2* asset_manager) : asset_manager_(asset_manager) {}
 
-    private final CppAssetManager2 asset_manager_;
+    private CppAssetManager2 asset_manager_;  // apksim: not final, Rebase moves the theme to another
     private int type_spec_flags_ = 0;
     //  std.array<std.unique_ptr<Package>, kPackageCount> packages_;
     private final ThemePackage[] packages_ = new ThemePackage[kPackageCount];
@@ -1806,6 +1806,16 @@ public class CppAssetManager2 {
       for (int i = 0; i < packages_.length; i++) {
         //        package_.reset();
         packages_[i] = null;
+      }
+    }
+
+    // apksim: Theme::Rebase, which Robolectric leaves out: the theme's styles, looked up again in `am` (another asset
+    // manager, or the same one with another configuration).
+    public void Rebase(CppAssetManager2 am, int[] style_ids, boolean[] force, int style_count) {
+      Clear();
+      asset_manager_ = am;
+      for (int i = 0; i < style_count; i++) {
+        ApplyStyle(style_ids[i], force[i]);
       }
     }
 

@@ -6,7 +6,8 @@ import java.util.Map;
 /**
  * Check for a beamed instance's content lookup across builds (issue 578, scripts/check-class-cache-siblings.sh): one
  * process per step, as the agent runs instances. {@code write} saves a class under a DEX key, {@code read} opens a cache
- * for another key and must find it by content (when the sibling is named) or not at all (when it is not).
+ * for another key and must find it by content (when the sibling is named, also on an interrupted thread) or not at all
+ * (when it is not).
  */
 public final class ClassCacheSiblingsCheck {
   private static final byte[] HASH = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -42,7 +43,11 @@ public final class ClassCacheSiblingsCheck {
     // A new build has no load hints of its own: it takes the newest sibling's (issue 583), and none without one.
     if (expect != c.hints().contains("p/A")) fail("hints " + c.hints() + " with" + (expect ? "" : "out") + " a sibling");
     if (expect) c.loaded("p/A");  // a class the sibling's hints already name: the new build must still save hints of its own
+    // The thread that first needs a pack may be one the app interrupted: the pack is read all the same, and the
+    // thread still has its interrupt.
+    if (expect) Thread.currentThread().interrupt();
     byte[] got = c.get(0, "p/A", n -> 0, () -> HASH);
+    if (expect && !Thread.interrupted()) fail("looking a class up took the thread's interrupt");
     if (expect && !Arrays.equals(got, CODE)) fail("the class was not found by content in a sibling's pack: " + Arrays.toString(got));
     if (!expect && got != null) fail("a class was found with no sibling named");
     if (expect && c.contentHits != 1) fail("contentHits " + c.contentHits);

@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
@@ -20,7 +21,8 @@ import org.robolectric.util.reflector.ForType;
 /**
  * A TextureView that works without GL texture layers. On a device the view gets its SurfaceTexture when its
  * layer is first made, during draw; here the same happens, but the SurfaceTexture is only a name for
- * {@link VideoSurfaces}, and the view draws the latest picture published under it, stretched to its bounds.
+ * {@link VideoSurfaces}, and the view draws the latest picture published under it, stretched to its bounds. One the app
+ * gives it (setSurfaceTexture) becomes such a name at the same moment, with the last frame it has.
  */
 @Implements(TextureView.class)
 public class ShadowSimTextureView extends ShadowTextureView {
@@ -34,13 +36,36 @@ public class ShadowSimTextureView extends ShadowTextureView {
 
   private SurfaceTexture ensureSurface() {
     SurfaceTexture s = surface();
-    if (s != null || real.getWidth() <= 0 || real.getHeight() <= 0) return s;
+    if (real.getWidth() <= 0 || real.getHeight() <= 0) return s;
+    if (s != null) {
+      if (VideoSurfaces.viewOf(s) != real && ShadowSimSurfaceTexture.open(s)) VideoSurfaces.attachGiven(s, real);
+      return s;
+    }
     s = new SurfaceTexture(false);
     VideoSurfaces.attach(s, real);  // before a thread that draws can see it
     ReflectionHelpers.setField(real, "mSurface", s);
     TextureView.SurfaceTextureListener l = ReflectionHelpers.getField(real, "mListener");
     if (l != null) l.onSurfaceTextureAvailable(s, real.getWidth(), real.getHeight());
     return s;
+  }
+
+  /** The view's from its next draw on, as on a device: until then its frames are the app's to read. */
+  @Implementation
+  protected void setSurfaceTexture(SurfaceTexture texture) {
+    SurfaceTexture old = surface();
+    reflector(TextureViewReflector.class, real).setSurfaceTexture(texture);
+    if (old != null) VideoSurfaces.detach(old, real);
+    real.invalidate();
+  }
+
+  /**
+   * The real one takes the texture's listener away while the view is hidden, and gives it back only to a view with a
+   * layer, which none has here: the app's own texture ({@link VideoSurfaces#attachGiven}) would stay silent for good.
+   */
+  @Implementation
+  protected void onVisibilityChanged(View changedView, int visibility) {
+    reflector(TextureViewReflector.class, real).onVisibilityChanged(changedView, visibility);
+    if (visibility == View.VISIBLE) VideoSurfaces.listenAgain(surface(), real);
   }
 
   @Implementation
@@ -102,7 +127,12 @@ public class ShadowSimTextureView extends ShadowTextureView {
     SurfaceTexture s = surface();
     reflector(TextureViewReflector.class, real).releaseSurfaceTexture();
     synchronized (canvasLock) {  // not around the listener, which may wait for the thread that draws
-      if (s != null) VideoSurfaces.detach(s);
+      if (s != null && VideoSurfaces.viewOf(s) == real) {
+        if (ShadowSimSurfaceTexture.open(s)) {  // the listener keeps it, for another view as a rule: with its last picture
+          VideoSurfaces.withPicture(s, null, picture -> ShadowSimSurfaceTexture.hold(s, picture));
+        }
+        VideoSurfaces.detach(s, real);
+      }
       if (canvasSurface != null && locked == null) {
         canvasSurface.release();
         canvasSurface = null;
@@ -115,5 +145,11 @@ public class ShadowSimTextureView extends ShadowTextureView {
   interface TextureViewReflector {
     @Direct
     void releaseSurfaceTexture();
+
+    @Direct
+    void setSurfaceTexture(SurfaceTexture texture);
+
+    @Direct
+    void onVisibilityChanged(View changedView, int visibility);
   }
 }

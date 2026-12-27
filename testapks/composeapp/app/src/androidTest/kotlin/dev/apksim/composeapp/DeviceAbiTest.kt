@@ -3,11 +3,13 @@ package dev.apksim.composeapp
 import android.annotation.SuppressLint
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import android.os.Debug
 import android.os.Process
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -71,5 +73,32 @@ class DeviceAbiTest {
     assertEquals(System.getProperty("java.vm.version"), name("vmVersion"))
     assertEquals("libart.so", name("vmLibrary"))
     assertEquals(".", name("classPath"))
+  }
+
+  /** A device has a number for each of these; a memory monitor that reads them failed at every turn on a null. */
+  @Test
+  fun theRuntimesCountersAreNumbers() {
+    val names = listOf("gc-count", "gc-time", "bytes-allocated", "bytes-freed", "blocking-gc-count", "blocking-gc-time")
+    for (name in names) assertTrue(name, Debug.getRuntimeStat("art.gc.$name").toLong() >= 0)
+    assertNull(Debug.getRuntimeStat("art.gc.no-such-thing"))
+    val all = Debug.getRuntimeStats()
+    for (name in names) assertTrue("$name in $all", all.getValue("art.gc.$name").toLong() >= 0)
+    val count = Debug.getRuntimeStat("art.gc.gc-count").toLong()
+    val allocated = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+    val kept = ByteArray(4 shl 20)
+    Runtime.getRuntime().gc()
+    val counted = Debug.getRuntimeStat("art.gc.gc-count").toLong()
+    assertTrue("collections: $count, then $counted", counted > count)
+    val now = Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+    assertTrue("bytes: $allocated, then $now", now >= allocated + kept.size)
+  }
+
+  @Test
+  fun aThreadKnowsItsProcessorTime() {
+    val before = Debug.threadCpuTimeNanos()
+    var x = 1L
+    val until = System.nanoTime() + 50_000_000
+    while (System.nanoTime() < until) x = x * 31 + 7
+    assertTrue("$x", Debug.threadCpuTimeNanos() - before > 1_000_000)
   }
 }
