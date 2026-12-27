@@ -55,6 +55,9 @@ Processes then call each other directly.
   process, which shows them, and from there to the others; a process that starts is given those there are before `Application.onCreate`.
   When two change the same one at once, the default process's order counts: a process keeps its own change until that is acknowledged. The foreground
   services' notifications of a process that ends go with it.
+  A change that arrives before its process has attached (posted from a provider's `onCreate`) is acknowledged in the
+  reply to the attach, ahead of what there is: without that the process ignored every later change of that
+  notification. `app-processes-check.sh` has the case.
 - A PendingIntent in a Parcel takes its intents, kind, code and flags along, and the process that reads it makes it again
   (`ShadowSimPendingIntent`). Robolectric writes only its number in a list of the writing process's.
 - What a process asked of the others before it ends itself goes out first (`sendPending`).

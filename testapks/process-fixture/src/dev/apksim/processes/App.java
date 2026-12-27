@@ -71,6 +71,7 @@ public class App extends Application {
       case "peers": return String.valueOf(peersAtCreate);
       case "splits": return java.util.Arrays.toString(c.getApplicationInfo().splitNames);
       case "created": return String.valueOf(created);
+      case "notifications": return RemoteService.notifications(c);
       default: return "?";
     }
   }

@@ -265,6 +265,16 @@ public class MainActivity extends Activity {
       unbindService(link);
       Process.killProcess(newPid);
       becomes("killProcess ends another process of the app", false, () -> names().contains(pkg + ":remote"));
+
+      // The next :remote posts from its provider, before it has attached, while this process's main thread is free.
+      java.io.File early = new java.io.File(getFilesDir(), "early-post");
+      early.createNewFile();
+      App.ask(this, "remote", "pid");
+      early.delete();
+      NotificationManager last = getSystemService(NotificationManager.class);
+      becomes("a notification posted before the process attached", true, () -> RemoteService.notifications(this).contains("30 Early"));
+      last.cancel(30);
+      becomes("and cancelled here, is gone there", false, () -> App.ask(this, "remote", "notifications").contains("30 Early"));
     } catch (Throwable e) {
       total++;
       Log.i(TAG, "FAIL the checks ended", e);

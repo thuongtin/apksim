@@ -240,6 +240,8 @@ final class AppProcesses {
     final CompletableFuture<IBinder> node = new CompletableFuture<>();
     volatile int pid;
     volatile Process jvm;
+    /** Its notification changes taken before it attached, to acknowledge as it does; under ProcessNotifications.ORDER. */
+    final List<ProcessNotifications.Change> acks = new ArrayList<>();
 
     Other(String name) {
       this.name = name;
@@ -1238,8 +1240,7 @@ final class AppProcesses {
               ProcessNotifications.apply(change, from);
               if (other()) return;
               passOn(change, from);
-              IBinder source = running(null).get(from);
-              if (source != null) tellNotifications(from, source, ProcessNotifications.ack(change), self());
+              acknowledge(from, ProcessNotifications.ack(change));
             }
           });
           reply.writeNoException();
@@ -1277,6 +1278,20 @@ final class AppProcesses {
     }
   }
 
+  /**
+   * Tells process FROM that the default one has its change. One that has not attached yet (a provider's onCreate posted)
+   * is told with what it is given as it attaches, ahead of it: what there is then already has the change.
+   */
+  private static void acknowledge(String from, ProcessNotifications.Change ack) {
+    Other o;
+    synchronized (OTHERS) {
+      o = OTHERS.get(from);
+    }
+    if (o == null || o.node.isCompletedExceptionally()) return;
+    if (o.node.isDone()) tellNotifications(from, o.node.join(), ack, self());
+    else o.acks.add(ack);
+  }
+
   private static List<ProcessNotifications.Change> attach(String name, int pid, IBinder theirs) throws RemoteException {
     Other o;
     synchronized (OTHERS) {
@@ -1287,7 +1302,9 @@ final class AppProcesses {
     theirs.linkToDeath(() -> gone(o), 0);
     List<ProcessNotifications.Change> notifications;
     synchronized (ProcessNotifications.ORDER) {  // a change from here on is sent to it, one before is in these
-      notifications = ProcessNotifications.all();
+      notifications = new ArrayList<>(o.acks);
+      o.acks.clear();
+      notifications.addAll(ProcessNotifications.all());
       o.node.complete(theirs);
     }
     tellPermissions(name, theirs);  // it began with those of when it was started, and one may have changed since
