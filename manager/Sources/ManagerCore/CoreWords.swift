@@ -211,6 +211,7 @@ public enum CoreWords {
         ("* in the app's storage leads out of it", "$1 trong bộ nhớ của app là liên kết nên không chép vào"),
         ("the emulator did not answer", "Máy ảo không trả lời"),
         ("adb could not copy it", "adb không chép được"),
+        ("the emulator could not name it in *", "Máy ảo không đặt được tên cho tệp trong $1"),
         ("Android did not install the app: it took more than 10 minutes", "Cài app quá 10 phút chưa xong"),
         ("Android did not install the app: no answer", "Android không trả lời khi cài app"),
         ("Android did not install the app: *", "Android báo: @1"),
