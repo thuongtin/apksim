@@ -1,6 +1,6 @@
 # A legacy camera that is not there does not open
 
-- PR: none yet, on thuongtin/apksim
+- PR: #138 on thuongtin/apksim
 - Why: `android.hardware.Camera.getNumberOfCameras` said 0 and `Camera.open` still gave a camera, which never has a
   picture. A large app's video recorder showed an empty viewfinder and wrote files without a frame, where a device
   without a camera makes it report an error.

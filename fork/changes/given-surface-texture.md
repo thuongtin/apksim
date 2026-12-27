@@ -1,6 +1,6 @@
 # A TextureView shows the SurfaceTexture an app gives it
 
-- PR: none yet, on thuongtin/apksim
+- PR: #138 on thuongtin/apksim
 - Why: only the SurfaceTexture a TextureView makes itself was registered as the view's. With one the app made or kept
   (`setSurfaceTexture`) the view stayed empty, whatever drew into it.
 - Behavior to keep:

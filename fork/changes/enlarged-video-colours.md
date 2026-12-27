@@ -1,6 +1,6 @@
 # A video enlarged a little keeps its colours
 
-- PR: none yet, on thuongtin/apksim
+- PR: #138 on thuongtin/apksim
 - Why: a video shown 2 to 22 % larger than its own size was much too dark: red 254 became 75. VideoToolbox's pixel transfer does
   that on macOS 27 when it writes into plain memory.
 - Behavior to keep:
