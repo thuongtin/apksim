@@ -401,8 +401,13 @@ way to swap (a library's own `eglSwapBuffers`) can end there too. Windows native
   `aPictureBeingReadIsNotDrawnInto`).
 - An encoder's Surface (MediaCodec's, MediaRecorder's) has its frames read the same way, opaque and with the time `eglPresentationTimeANDROID` gave
   (media.md "Encoders"). Its swaps wait for the encoder, not for the display.
-- Not done: frames that Java's EGL draws into an ImageReader's Surface, or that of a SurfaceTexture read with `updateTexImage` (issue 1146; native EGL's arrive, and so do a Canvas's and a decoder's);
-  surfaces of a `TextureView.setSurfaceTexture`.
+- Not done: frames that Java's EGL draws into an ImageReader's Surface, or that of a SurfaceTexture read with `updateTexImage` (issue 1146; native EGL's arrive, and so do a Canvas's and a decoder's).
+- *A SurfaceTexture the app gives the view* (`TextureView.setSurfaceTexture`: a canvas library that draws before the view
+  is there, a player kept over a screen made again). It was never registered with `VideoSurfaces`, so the view stayed
+  empty for good, whoever drew. It is now the view's from the next draw on (`VideoSurfaces.attachGiven`), with the last frame it has;
+  one the listener keeps (`onSurfaceTextureDestroyed` false) holds the last picture for its next view. The view hears of
+  its frames through the texture's own listener, as on a device, so a subclass that listens too still does. Checked by
+  `SurfaceCanvasTest`.
 
 ### Visible GLES and native EGL plan
 
