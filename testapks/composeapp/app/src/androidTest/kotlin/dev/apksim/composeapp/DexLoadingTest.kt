@@ -113,6 +113,24 @@ class DexLoadingTest {
     assertEquals(GREETING, greet(DexClassLoader(files.joinToString(File.pathSeparator) { it.path }, null, null, host)))
   }
 
+  /** ART maps a file with no regard to the thread's interrupt, and leaves it set. */
+  @Test
+  fun anInterruptedThreadLoadsABareDexFile() {
+    val files = pluginDex().mapIndexed { i, bytes ->
+      File(dir, "plugin$i.dex").apply {
+        writeBytes(bytes)
+        assertTrue(setReadOnly())
+      }
+    }
+    Thread.currentThread().interrupt()
+    val loaded = try {
+      runCatching { greet(DexClassLoader(files.joinToString(File.pathSeparator) { it.path }, null, null, host)) }
+    } finally {
+      assertTrue("the thread is still interrupted", Thread.interrupted())
+    }
+    assertEquals(GREETING, loaded.getOrThrow())
+  }
+
   @Test(timeout = 30_000)
   fun filesOfOnePathNeedEachOther() {
     // Ping (the plugin module's) and Pong (a module it depends on) are in two DEX files and call each other.

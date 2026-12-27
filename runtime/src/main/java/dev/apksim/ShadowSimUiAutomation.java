@@ -947,7 +947,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
       DisplayPixels.setQualifiers("+w" + Math.round(w / d) + "dp-h" + Math.round(h / d) + "dp-" + (w > h ? "land" : "port"), w, h);
       shadowOf(display).setRotation(rotation);
       Configuration config = new Configuration(app.getResources().getConfiguration());
-      int changed = before.diff(config);
+      int changed = DeviceControls.displayDiff(before, config, false);
       if (changed != 0) {
         for (java.util.Map.Entry<ActivityController<?>, Activity> e : was.entrySet()) {
           ActivityController<?> c = e.getKey();

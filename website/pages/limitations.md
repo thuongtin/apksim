@@ -123,7 +123,8 @@ With `--camera fake`, use Camera2 and `MediaRecorder.VideoSource.SURFACE` to rec
 camera. Both camcorder profile APIs report sizes up to 1080p. The recorder writes H.264 video and
 AAC audio in MP4 or 3GP files: the simulated microphone's sound with `--mic`, silence without it. It also accepts Canvas frames, and with
 [`--gles on`](devices-and-launch-options.md) what the app draws with OpenGL. CameraX VideoCapture, the
-legacy camera API, and recording limits and file rollover are unsupported.
+legacy camera API (`android.hardware.Camera` reports no camera, and opening one fails), and recording
+limits and file rollover are unsupported.
 
 `MediaCodec`'s H.264 encoder takes an input Surface (`createInputSurface`, `COLOR_FormatSurface`) where
 the app's OpenGL draws: in test runs with an OpenGL ES library, and in a running instance with

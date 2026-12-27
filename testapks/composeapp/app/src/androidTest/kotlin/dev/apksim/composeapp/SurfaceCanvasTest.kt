@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
@@ -417,5 +418,144 @@ class SurfaceCanvasTest {
     assertTrue("the others", frames.keys.all { it.isRecycled || it === last || it === red })
     (view.parent as ViewGroup).removeView(view)
     assertTrue(frames.keys.all { it.isRecycled })
+  }
+
+  private fun TextureView.shownColor(): Int {
+    val output = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888)
+    draw(Canvas(output))
+    return output.getPixel(24, 16)
+  }
+
+  private class Listener(val release: Boolean) : TextureView.SurfaceTextureListener {
+    var available = 0
+    var updates = 0
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) { available++ }
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture) = release
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) { updates++ }
+  }
+
+  // The app makes the texture, draws into it and only then gives it to a view, once and for all.
+  @Test fun aViewShowsWhatATextureOfTheAppsAlreadyHas() = withSurface { _, view ->
+    val old = checkNotNull(view.surfaceTexture)
+    val texture = SurfaceTexture(false)
+    texture.setDefaultBufferSize(48, 32)
+    val surface = Surface(texture)
+    surface.postColor(Color.BLUE)
+    surface.postColor(Color.RED)
+    val listener = Listener(true)
+    view.surfaceTextureListener = listener
+    view.setSurfaceTexture(texture)
+    assertTrue("the view's own is let go", old.isReleased)
+    assertEquals(Color.RED, view.shownColor())
+    surface.postColor(Color.GREEN)
+    assertEquals(Color.GREEN, view.shownColor())
+    assertEquals("onSurfaceTextureAvailable is for the view's own", 0, listener.available)
+    surface.release()
+  }
+
+  // A player that goes on while its screen is made again: the listener keeps the texture, the next view is given it.
+  @Test fun aTextureMovesToAnotherViewWithItsPicture() = withSurface { surface, view ->
+    val texture = checkNotNull(view.surfaceTexture)
+    view.surfaceTextureListener = Listener(false)
+    surface.postColor(Color.RED)
+    assertEquals(Color.RED, view.shownColor())
+    val parent = view.parent as ViewGroup
+    parent.removeView(view)
+    assertFalse(texture.isReleased)
+    val next = TextureView(view.context)
+    next.setSurfaceTexture(texture)
+    parent.addView(next)
+    next.layout(0, 0, 48, 32)
+    assertEquals("the last picture", Color.RED, next.shownColor())
+    surface.postColor(Color.BLUE)
+    assertEquals(Color.BLUE, next.shownColor())
+    parent.removeView(next)
+    assertTrue(texture.isReleased)
+  }
+
+  /** Hears of its frames whoever else listens, as a canvas library's does. */
+  private class Watched : SurfaceTexture(false) {
+    var frames = 0
+    init { super.setOnFrameAvailableListener({ frames++ }, Handler(android.os.Looper.getMainLooper())) }
+    override fun setOnFrameAvailableListener(listener: OnFrameAvailableListener?, handler: Handler?) {}
+  }
+
+  // AOSP's getTextureLayer sets the view's size on the texture it takes, over what the app had set.
+  @Test fun aTextureOfTheAppsTakesTheViewsSizeAsItsBufferSize() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")  // the software draw below, as in withSurface
+    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = TextureView(activity)
+        activity.setContentView(view)
+        view.layout(0, 0, 48, 32)  // already laid out: no size change is to come
+        val texture = SurfaceTexture(false).apply { setDefaultBufferSize(24, 16) }
+        view.setSurfaceTexture(texture)
+        view.draw(Canvas())  // the view takes the texture
+        val surface = Surface(texture)
+        val canvas = surface.lockCanvas(null)
+        assertEquals(48, canvas.width)
+        assertEquals(32, canvas.height)
+        canvas.drawColor(Color.RED)
+        surface.unlockCanvasAndPost(canvas)
+        assertEquals("the view has the texture", Color.RED, view.shownColor())
+        surface.release()
+      }
+    }
+  }
+
+  // Hiding a TextureView takes its texture's listener away (TextureView.onVisibilityChanged).
+  @Test fun aTextureOfTheAppsGoesOnAfterItsViewWasHidden() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")
+    for (hidden in listOf(View.INVISIBLE, View.GONE)) {
+      ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        lateinit var view: TextureView
+        lateinit var surface: Surface
+        val listener = Listener(true)
+        scenario.onActivity { activity ->
+          val texture = SurfaceTexture(false)
+          surface = Surface(texture)
+          view = TextureView(activity)
+          view.surfaceTextureListener = listener
+          view.setSurfaceTexture(texture)
+          activity.setContentView(view)
+          view.layout(0, 0, 48, 32)
+          view.draw(Canvas())
+          surface.postColor(Color.RED)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(1, listener.updates)
+        scenario.onActivity {
+          view.visibility = hidden
+          view.visibility = View.VISIBLE
+          surface.postColor(Color.GREEN)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals("hidden as $hidden", 2, listener.updates)
+        surface.release()
+      }
+    }
+  }
+
+  @Test fun aTextureOfTheAppsStillTellsTheAppOfItsFrames() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")
+    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+      lateinit var surface: Surface
+      lateinit var texture: Watched
+      scenario.onActivity { activity ->
+        texture = Watched()
+        surface = Surface(texture)
+        val view = TextureView(activity)
+        view.setSurfaceTexture(texture)
+        activity.setContentView(view)
+        view.layout(0, 0, 48, 32)
+        view.draw(Canvas())
+        surface.postColor(Color.RED)
+        assertEquals(Color.RED, view.shownColor())
+      }
+      InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+      assertEquals(1, texture.frames)
+      surface.release()
+    }
   }
 }

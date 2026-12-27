@@ -99,6 +99,9 @@ object LoaderFixture {
   external fun loadA(loader: ClassLoader, name: String): Class<*>
   external fun load(loader: ClassLoader, name: String): Class<*>
 
+  /** The loader's own `findClass`, by ClassLoader's method id when [base], else by that of the loader's class. */
+  external fun find(loader: ClassLoader, name: String, base: Boolean): Class<*>
+
   /**
    * `loadClass` through CallObjectMethod ([virtual]) or CallNonvirtualObjectMethod, the protected overload when
    * [resolve]; [form] 0 is the variadic function, 1 the V one, 2 the A one, and 3 to 5 the same with ClassLoader's

@@ -406,7 +406,17 @@ way to swap (a library's own `eglSwapBuffers`) can end there too. Windows native
 - An encoder's Surface (MediaCodec's, MediaRecorder's) has its frames read the same way, opaque and with the time `eglPresentationTimeANDROID` gave
   (media.md "Encoders"). Its swaps wait for the encoder, not for the display.
 - An `ImageReader`'s Surface and a standalone `SurfaceTexture`'s (passed directly or via `new Surface(st)`, EGL14 or EGL10; issue 1146) resolve through `SurfaceTarget`: their pbuffers take the consumer's buffer size (or 1x1 when unset on a `SurfaceTexture`, resizing after the next swap on `setDefaultBufferSize`), do not pace to the display, and deliver flipped/converted `GraphicFrame`s outside `EglWindow`'s monitor with `eglPresentationTimeANDROID` timestamps and listener callbacks (`GlesTest.javaEglDrawsIntoAnImageReader`, `javaEglDrawsIntoAStandaloneSurfaceTexture`).
-- Not done: surfaces of a `TextureView.setSurfaceTexture`.
+- Not checked: Java's EGL drawing into a SurfaceTexture the app gave a view (`TextureView.setSurfaceTexture`, below).
+- *A SurfaceTexture the app gives the view* (`TextureView.setSurfaceTexture`: a canvas library that draws before the view
+  is there, a player kept over a screen made again). It was never registered with `VideoSurfaces`, so the view stayed
+  empty for good, whoever drew. It is now the view's from the next draw on (`VideoSurfaces.attachGiven`), with the last frame it has;
+  one the listener keeps (`onSurfaceTextureDestroyed` false) holds the last picture for its next view. The view hears of
+  its frames through the texture's own listener, as on a device, so a subclass that listens too still does. Taking it,
+  the view sets its own size as the buffer size, over what the app had set (AOSP's `getTextureLayer`, also for one from
+  `setSurfaceTexture`). Hiding the view takes the listener away (`TextureView.onVisibilityChanged`), and AOSP gives it
+  back only to a view with a layer, which none has here, so `ShadowSimTextureView` gives it back itself. Frames posted
+  while the view was hidden are shown when it is back, without an `onSurfaceTextureUpdated` of their own. Checked by
+  `SurfaceCanvasTest`.
 
 ### Visible GLES and native EGL plan
 

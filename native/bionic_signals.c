@@ -85,6 +85,15 @@ static int signal_a2d(int s) {
   }
 #endif
 }
+// The other way, for what a child's status says. macOS's own two (SIGEMT, SIGINFO) keep their numbers.
+int bionic_signal_to_android(int s) {
+#ifdef __APPLE__
+  for (int a = 1; a < 32; a++) {
+    if (signal_a2d(a) == s) return a;
+  }
+#endif
+  return s;
+}
 // A signal sent to this process that the app has a handler for would meet the default action here, which ends the
 // process for most: it is dropped. One that ends the process on purpose still does.
 #define FATAL (BIT(4) | BIT(5) | BIT(6) | BIT(7) | BIT(8) | BIT(9) | BIT(11) | BIT(15))  // ILL TRAP ABRT BUS FPE KILL SEGV TERM
@@ -637,6 +646,14 @@ static char *s_strsignal(int s) {
   return text;
 }
 
+// A watchdog of a child native code forked (a crash reporter's): the signal ends the child, as there. In the app's own
+// process, or with a handler, which would not run, it would end what a device's does not: said and not done.
+static unsigned s_alarm(unsigned seconds) {
+  if (bionic_in_child() && !handled[SIGALRM]) return alarm(seconds);
+  if (seconds) dprintf(bionic_log_fd(), "[apksim] native code called unsupported function: alarm\n");
+  return 0;
+}
+
 typedef struct { const char *name; void *fn; } Entry;
 #define E(a, b) {a, (void *)b}
 void *signals_lookup(const char *name) {
@@ -649,7 +666,7 @@ void *signals_lookup(const char *name) {
       E("sigtimedwait", s_sigtimedwait), E("sigtimedwait64", s_sigtimedwait), E("sigwaitinfo", s_sigwaitinfo), E("sigwaitinfo64", s_sigwaitinfo),
       E("sigwait", s_sigwait), E("sigwait64", s_sigwait), E("signalfd", s_signalfd), E("signalfd64", s_signalfd),
       E("sigqueue", s_sigqueue), E("pthread_sigqueue", s_pthread_sigqueue),
-      E("kill", s_kill), E("raise", s_raise), E("pthread_kill", s_pthread_kill), E("tgkill", s_tgkill), E("strsignal", s_strsignal),
+      E("kill", s_kill), E("raise", s_raise), E("pthread_kill", s_pthread_kill), E("tgkill", s_tgkill), E("strsignal", s_strsignal), E("alarm", s_alarm),
       E("__libc_current_sigrtmin", s_sigrtmin), E("__libc_current_sigrtmax", s_sigrtmax),
       E("sys_siglist", signal_texts), E("sys_signame", signal_names),
   };

@@ -183,7 +183,10 @@ by VideoToolbox at the view's size, up or down (3 pooled Bitmaps of that size pe
 1:1 (a new view size is taken once it has held for 10 pictures, so a window drag does not replace the pool on
 every picture): a 640x360 clip in a 1600x900 view had Skia's upscale at ~40% of raster time (raster 9.4 → 5.9 ms on average,
 `apksim://bitmaps?video=1` on `--device tablet`; `-Dapksim.videoAtViewSize=false` keeps the picture's size when
-smaller; the format's rotation: "Rotation" below); audio ones
+smaller; the format's rotation: "Rotation" below). The transfer writes into an IOSurface kept for the last two sizes, copied
+out from there: into plain memory macOS 27 made a picture enlarged by 2 to 22 % dark (red 254 became 75), as a 640x360 clip in a
+phone's 678 px wide view is, and took about three times the CPU (`selftest clip.h264` checks 100 to 130 %; no report of the fault
+was found elsewhere). Audio ones
 carry 16-bit PCM. `ShadowSimAudioTrack` plays AudioTrack PCM (16-bit, 8-bit, float) on the Mac's default output
 through a CoreAudio AudioUnit (on Linux a `VirtualOut` clock, nothing played), and its playback head moves only as frames are played: Robolectric's counts everything
 written as played at once, which would let ExoPlayer's audio clock race. Stream volume (issue 755): each track plays at its own gain
@@ -284,7 +287,7 @@ Recording and synchronisation (issue 940):
   `nanoTime` after it used to leave only four of twenty pictures. For a stream mixing both kinds of explicit
   timestamps, subtract the picture's age on its source clock from the longer active duration. Untimed
   pictures and microphone switches still use device time.
-  No legacy Camera, file rollover or size
+  No legacy Camera ("Camera" below), file rollover or size
   and duration callbacks. `ShadowSimCamcorderProfile` gives both profile APIs the fake cameras' listed
   sizes up to 1080p, 30 fps, H.264 and AAC. No high-speed or time-lapse profiles.
 - Microphone sound (`RecorderSound`; before it, every recording was silent): `prepare` opens an AAC encoder
@@ -409,7 +412,8 @@ MediaCodecList lists (`listed`), and each live
 codec's output: a view size, or `untracked` when the player moved it to its own placeholder surface, i.e. it has no
 view to draw to; once a video codec has been configured, a laid-out view still with neither after 3 s gets one stderr
 line, once per view, from the daemon thread `apksim-video-watch`), `webrtclog [info|verbose]`,
-`selftest [file]` (native scaler, colour order; with a `.h264`/`.h265` file MediaCodec onto a Surface, with an ADTS
+`selftest [file]` (native scaler, colour order; with a `.h264`/`.h265` file MediaCodec onto a Surface and, on the Mac, its
+first picture enlarged to 16 sizes, with an ADTS
 `.aac` or `.mp3` file MediaCodec into AudioTrack, checking the sound took real time and that releasing a track while
 another thread is blocked writing to it returns the write (`ShadowSimAudioTrack` frees the stream only once no native
 call on it is in progress: before, the writer read the freed stream); `scripts/make-media.sh` writes 2 s
@@ -507,7 +511,10 @@ FALLBACK_RULE_NONE throw before any openCamera, which an app may retry for ever:
 `--camera-sizes WxH[,WxH...]` names (`-Dapksim.cameraSizes`, warm launches too; the sensor array is their bounding box).
 A preview Surface's pictures have its buffer size when the camera lists it (a TextureView's setDefaultBufferSize, kept by
 `video.ShadowSimSurfaceTexture`; a SurfaceView's fixed or own size: CameraX's PreviewView lays it out at the resolution),
-else 1280x720. `camera` lists the sizes. CameraX counts a size larger than the display (1440x1080 on the phone's
+else 1280x720. `camera` lists the sizes. The legacy `android.hardware.Camera` has no camera, `--camera fake` or not: it
+counts 0, and `ShadowSimLegacyCamera` answers as a device without one (`open()` null, `open(id)` "Fail to connect to
+camera service", `getCameraInfo` "Fail to get camera info"), where Robolectric's opened any number and never gave a
+picture: a video editor's recorder went on to write files without a frame (`LegacyCameraTest`). CameraX counts a size larger than the display (1440x1080 on the phone's
 822x1782) as a RECORD stream, so two such use cases are no LIMITED combination, as on a device with that display. A front
 camera alone with android.hardware.camera declared (it means a back camera) made CameraX refuse to start ("Expected
 camera missing from device"). `ShadowSimCameraManager`: openCamera throws SecurityException without CAMERA (Robolectric

@@ -18,6 +18,7 @@ want "docs/linux-docker.md runtime/src/main/java/dev/apksim/serve/Serve.java" "c
 want "runtime/src/main/java/dev/apksim/dex/ClassTranslator.java" "code startup affected cpu"
 want "native/elfloader.c" "code startup arm64 loader flutter"
 want "scripts/native-tmpfile-check.c" "code loader"
+want "scripts/native-devicepaths-check.c" "code loader"
 want "native/linux/bionic_linux.c" "code arm64 loader flutter"  # native-stubs-check.py reads both
 want "runtime/src/main/java/dev/apksim/Libc.java" "code startup arm64 loader flutter"
 want "runtime/src/main/java/dev/apksim/LinuxVpn.java" "code startup arm64"

@@ -1020,9 +1020,7 @@ static int on_java_pipe(int fd, int events, void *data) {
   if (!pthread_equal(pthread_self(), java_owner)) java_wrong_thread = 1;
   return 1;
 }
-static const char *looper_java_add(void) {
-  ALooper *l = ALooper_forThread();
-  if (!l) FAIL("no ALooper for a thread with a Java Looper");
+static const char *looper_add_pipe(ALooper *l) {
   if (pipe(java_pipe)) FAIL("pipe");
   fcntl(java_pipe[0], F_SETFL, O_NONBLOCK);
   java_hits = 0;
@@ -1030,6 +1028,18 @@ static const char *looper_java_add(void) {
   java_owner = pthread_self();
   if (ALooper_addFd(l, java_pipe[0], ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, on_java_pipe, NULL) != 1) FAIL("addFd failed");
   return "ok";
+}
+static const char *looper_java_add(void) {
+  ALooper *l = ALooper_forThread();
+  if (!l) FAIL("no ALooper for a thread with a Java Looper");
+  return looper_add_pipe(l);
+}
+// A thread that makes its ALooper first and its Java Looper afterwards, as an engine's message loop does.
+static const char *looper_prepare_add(void) {
+  if (ALooper_forThread()) FAIL("a thread without a Looper has an ALooper");
+  ALooper *l = ALooper_prepare(0);
+  if (!l) FAIL("ALooper_prepare gave no looper");
+  return looper_add_pipe(l);
 }
 static const char *looper_java_write(void) {
   if (write(java_pipe[1], "x", 1) != 1) FAIL("write");
@@ -2120,6 +2130,14 @@ JNIEXPORT jclass JNICALL Java_dev_apksim_composeapp_LoaderFixture_load(JNIEnv *e
   return (jclass)(*env)->CallObjectMethod(env, loader, load, name);
 }
 
+// The loader's findClass, protected in Java, which JNI does not look at. By ClassLoader's method id when [base].
+JNIEXPORT jclass JNICALL Java_dev_apksim_composeapp_LoaderFixture_find(JNIEnv *env, jobject self, jobject loader, jstring name, jboolean base) {
+  (void)self;
+  jclass cls = base ? (*env)->FindClass(env, "java/lang/ClassLoader") : (*env)->GetObjectClass(env, loader);
+  jmethodID find = (*env)->GetMethodID(env, cls, "findClass", "(Ljava/lang/String;)Ljava/lang/Class;");
+  return (jclass)(*env)->CallObjectMethod(env, loader, find, name);
+}
+
 const char *device_fact(const char *name, char *out, size_t size);  // processorfixture.c
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_deviceFact(JNIEnv *env, jobject self, jstring jname) {
   (void)self;
@@ -2204,6 +2222,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_check(JNIEnv 
                   : !strcmp(name, "choreographerPeriod") ? choreographer_period()
                   : !strcmp(name, "choreographerStop") ? choreographer_java_stop()
                   : !strcmp(name, "looperJavaAdd") ? looper_java_add()
+                  : !strcmp(name, "looperPrepareAdd") ? looper_prepare_add()
                   : !strcmp(name, "looperJavaWrite") ? looper_java_write()
                   : !strcmp(name, "looperJavaHits") ? looper_java_hits()
                   : !strcmp(name, "looperJavaRemove") ? looper_java_remove()

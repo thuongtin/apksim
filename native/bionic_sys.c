@@ -21,6 +21,7 @@
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
@@ -184,13 +185,60 @@ static int s_gettimeofday(ATimeval *t, void *zone) {
   return result(r);
 }
 typedef struct { ATimeval utime, stime; int64_t rest[14]; } ARusage;
+static void rusage_d2a(const struct rusage *h, ARusage *a) {
+  a->utime = (ATimeval){h->ru_utime.tv_sec, h->ru_utime.tv_usec};
+  a->stime = (ATimeval){h->ru_stime.tv_sec, h->ru_stime.tv_usec};
+  memcpy(a->rest, &h->ru_maxrss, sizeof a->rest);  // the same fourteen longs in the same order
+  a->rest[0] /= 1024;                              // ru_maxrss: bytes on macOS, kB on Linux
+}
 static int s_getrusage(int who, ARusage *a) {
   struct rusage h;
   if (getrusage(who == 1 /* RUSAGE_THREAD */ ? RUSAGE_SELF : who, &h)) return result(-1);
-  a->utime = (ATimeval){h.ru_utime.tv_sec, h.ru_utime.tv_usec};
-  a->stime = (ATimeval){h.ru_stime.tv_sec, h.ru_stime.tv_usec};
-  memcpy(a->rest, &h.ru_maxrss, sizeof a->rest);  // the same fourteen longs in the same order
-  a->rest[0] /= 1024;                             // ru_maxrss: bytes on macOS, kB on Linux
+  rusage_d2a(&h, a);
+  return 0;
+}
+
+// ---------------------------------------------------------------- waiting for child processes
+// The status is laid out alike but for a child that goes on; the signals in it have the host's numbers. waitpid(-1) also
+// takes the end of a child that Java or apksim has started, as in an app's process.
+enum { A_WNOHANG = 1, A_WUNTRACED = 2, A_WEXITED = 4, A_WCONTINUED = 8, A_WNOWAIT = 0x1000000 };
+enum { A_WNOTHREAD = 0x20000000, A_WALL = 0x40000000 };  // and __WCLONE, the sign bit
+static int wait_status(int s) {
+  if (WIFCONTINUED(s)) return 0xffff;
+  if (WIFSTOPPED(s)) return bionic_signal_to_android(WSTOPSIG(s)) << 8 | 0x7f;
+  if (WIFSIGNALED(s)) return bionic_signal_to_android(WTERMSIG(s)) | (WCOREDUMP(s) ? 0x80 : 0);
+  return s;
+}
+static int s_wait4(int pid, int *status, int options, ARusage *use) {
+  if (options & ~(A_WNOHANG | A_WUNTRACED | A_WCONTINUED | A_WNOTHREAD | A_WALL | INT_MIN)) return fail(EINVAL);
+  if (pid == INT_MIN) return fail(ESRCH);
+  if (options & INT_MIN && !(options & A_WALL)) return fail(ECHILD);  // __WCLONE: only children that end without SIGCHLD
+  int h = 0;
+  struct rusage u;
+  pid_t got = wait4(pid, &h, (options & A_WNOHANG ? WNOHANG : 0) | (options & A_WUNTRACED ? WUNTRACED : 0) | (options & A_WCONTINUED ? WCONTINUED : 0), &u);
+  if (got > 0 && status) *status = wait_status(h);
+  if (got > 0 && use) rusage_d2a(&u, use);
+  return result(got);
+}
+static int s_waitpid(int pid, int *status, int options) { return s_wait4(pid, status, options, NULL); }
+static int s_wait(int *status) { return s_wait4(-1, status, 0, NULL); }
+typedef struct { int signo, error, code, pad, pid; unsigned uid; int status, rest[25]; } AChildInfo;  // siginfo_t's for SIGCHLD
+_Static_assert(sizeof(AChildInfo) == 128, "Android's siginfo_t");
+static int s_waitid(int type, int id, AChildInfo *info, int options) {
+  int what = options & (A_WEXITED | A_WUNTRACED | A_WCONTINUED);  // WSTOPPED is WUNTRACED there
+  if (!what || type < 0 || type > 2 || options & ~(what | A_WNOHANG | A_WNOWAIT | A_WNOTHREAD | A_WALL | INT_MIN)) return fail(EINVAL);
+  if (options & INT_MIN && !(options & A_WALL)) return fail(ECHILD);
+  siginfo_t h;
+  memset(&h, 0, sizeof h);
+  int flags = (what & A_WEXITED ? WEXITED : 0) | (what & A_WUNTRACED ? WSTOPPED : 0) | (what & A_WCONTINUED ? WCONTINUED : 0)
+            | (options & A_WNOHANG ? WNOHANG : 0) | (options & A_WNOWAIT ? WNOWAIT : 0);
+  if (waitid(type == 0 ? P_ALL : type == 1 ? P_PID : P_PGID, (id_t)id, &h, flags)) return result(-1);
+  if (!info) return 0;
+  memset(info, 0, sizeof *info);
+  if (!h.si_pid) return 0;  // WNOHANG, and none has anything to say
+  // macOS leaves the uid 0. A child has its parent's, as this process may not take another.
+  *info = (AChildInfo){.signo = 17, .code = h.si_code, .pid = h.si_pid, .uid = getuid(),
+                       .status = h.si_code == CLD_EXITED ? h.si_status & 255 : bionic_signal_to_android(h.si_status)};
   return 0;
 }
 
@@ -279,6 +327,21 @@ static int s_unlinkat(int fd, const char *p, int flags) {
   return result(unlinkat(at_fd(fd), p, flags ? AT_REMOVEDIR : 0));
 }
 static int s_mkdirat(int fd, const char *p, mode_t mode) { return result(mkdirat(at_fd(fd), p, mode)); }
+// Android's mode_t and dev_t are wider and its dev_t is laid out another way. An app may make a file or a FIFO: a
+// device's file is the kernel's CAP_MKNOD, which it lacks. A socket's name comes from bind here, not from this.
+static int s_mkfifoat(int fd, const char *p, unsigned mode) { return result(mkfifoat(at_fd(fd), p, (mode_t)(mode & 07777))); }
+static int s_mknodat(int fd, const char *p, unsigned mode, uint64_t dev) {
+  switch (mode & S_IFMT) {
+    case 0: case S_IFREG: {
+      int f = openat(at_fd(fd), p, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, (mode_t)(mode & 07777));
+      return f < 0 ? fail(errno) : close(f);
+    }
+    case S_IFIFO: return s_mkfifoat(fd, p, mode);
+    case S_IFCHR: case S_IFBLK: case S_IFSOCK: case S_IFDIR: return fail(EPERM);
+    default: return fail(EINVAL);
+  }
+}
+static int s_mknod(const char *p, unsigned mode, uint64_t dev) { return s_mknodat(-100, p, mode, dev); }
 static int s_faccessat(int fd, const char *p, int mode, int flags) {
   return result(faccessat(at_fd(fd), p, mode, at_flags(flags) | (flags & 0x200 ? AT_EACCESS : 0)));
 }
@@ -498,6 +561,41 @@ static int s_posix_fallocate(int fd, off_t at, off_t n) {
   errno = was;
   return bionic_errno_to_android(e);
 }
+
+// ---------------------------------------------------------------- statx
+typedef struct { int64_t sec; uint32_t nsec; int32_t pad; } AStatxTime;
+typedef struct {
+  uint32_t mask, blksize;
+  uint64_t attributes;
+  uint32_t nlink, uid, gid;
+  uint16_t mode, pad;
+  uint64_t ino, size, blocks, attributes_mask;
+  AStatxTime atime, btime, ctime, mtime;
+  uint32_t rdev_major, rdev_minor, dev_major, dev_minor;
+  uint64_t rest[14];
+} AStatx;
+_Static_assert(sizeof(AStatx) == 256 && offsetof(AStatx, atime) == 64 && offsetof(AStatx, dev_major) == 136, "Linux's struct statx");
+enum { A_NOFOLLOW = 0x100, A_NO_AUTOMOUNT = 0x800, A_EMPTY_PATH = 0x1000, A_STATX_SYNC = 0x6000, A_STATX_BASIC = 0x7ff, A_STATX_BTIME = 0x800 };
+// The numbers makedev puts together to the device stat has for the same file.
+static uint32_t dev_major(dev_t d) { return (uint32_t)d >> 8 & 0xfff; }
+static uint32_t dev_minor(dev_t d) { return ((uint32_t)d & 0xff) | ((uint32_t)d >> 12 & 0xfff00); }
+#define STATX_TIME(t) ((AStatxTime){(t).tv_sec, (uint32_t)(t).tv_nsec, 0})
+// Rust's std asks with no path and no buffer whether the kernel has it: EFAULT says so.
+static int s_statx(int d, const char *path, int flags, unsigned mask, AStatx *x) {
+  if (flags & ~(A_NOFOLLOW | A_NO_AUTOMOUNT | A_EMPTY_PATH | A_STATX_SYNC) || (flags & A_STATX_SYNC) == A_STATX_SYNC || mask >> 31) return fail(EINVAL);
+  if (!path || !x) return fail(EFAULT);
+  int here = !*path;
+  if (here && !(flags & A_EMPTY_PATH)) return fail(ENOENT);
+  struct stat s;
+  if (d == -100) d = AT_FDCWD;
+  if (here && d != AT_FDCWD ? fstat(d, &s) : fstatat(d, here ? "." : path, &s, flags & A_NOFOLLOW ? AT_SYMLINK_NOFOLLOW : 0)) return result(-1);
+  *x = (AStatx){.mask = A_STATX_BASIC | A_STATX_BTIME, .blksize = (uint32_t)s.st_blksize, .nlink = s.st_nlink, .uid = s.st_uid, .gid = s.st_gid, .mode = s.st_mode,
+                .ino = s.st_ino, .size = (uint64_t)s.st_size, .blocks = (uint64_t)s.st_blocks, .atime = STATX_TIME(s.st_atimespec), .btime = STATX_TIME(s.st_birthtimespec),
+                .ctime = STATX_TIME(s.st_ctimespec), .mtime = STATX_TIME(s.st_mtimespec), .rdev_major = dev_major(s.st_rdev), .rdev_minor = dev_minor(s.st_rdev),
+                .dev_major = dev_major(s.st_dev), .dev_minor = dev_minor(s.st_dev)};
+  return 0;
+}
+
 void *sys_lookup(const char *name) {
   static const Entry table[] = {
       E("uname", s_uname), E("statfs", s_statfs), E("statfs64", s_statfs), E("fstatfs", s_fstatfs), E("fstatfs64", s_fstatfs),
@@ -506,11 +604,12 @@ void *sys_lookup(const char *name) {
       E("lsetxattr", s_lsetxattr), E("fsetxattr", s_fsetxattr), E("removexattr", s_removexattr), E("lremovexattr", s_lremovexattr),
       E("fremovexattr", s_fremovexattr), E("listxattr", s_listxattr), E("llistxattr", s_llistxattr), E("flistxattr", s_flistxattr),
       E("gettimeofday", s_gettimeofday), E("getrusage", s_getrusage),
+      E("wait", s_wait), E("waitpid", s_waitpid), E("wait4", s_wait4), E("waitid", s_waitid), E("statx", s_statx),
       E("getrlimit", s_getrlimit), E("getrlimit64", s_getrlimit), E("setrlimit", s_setrlimit), E("setrlimit64", s_setrlimit),
       E("prlimit", s_prlimit), E("prlimit64", s_prlimit),
       E("mkdir", s_mkdir), E("rmdir", s_rmdir), E("unlink", s_unlink), E("rename", s_rename),
       E("link", s_link), E("symlink", s_symlink), E("readlink", s_readlink),
-      E("unlinkat", s_unlinkat), E("mkdirat", s_mkdirat), E("faccessat", s_faccessat), E("fchmodat", s_fchmodat),
+      E("unlinkat", s_unlinkat), E("mkdirat", s_mkdirat), E("mknod", s_mknod), E("mknodat", s_mknodat), E("mkfifoat", s_mkfifoat), E("faccessat", s_faccessat), E("fchmodat", s_fchmodat),
       E("fchownat", s_fchownat), E("linkat", s_linkat), E("symlinkat", s_symlinkat), E("renameat", s_renameat),
       E("readlinkat", s_readlinkat), E("utimensat", s_utimensat), E("futimens", s_futimens), E("msync", s_msync),
       E("sendfile", s_sendfile), E("sendfile64", s_sendfile), E("fallocate", s_fallocate), E("fallocate64", s_fallocate),

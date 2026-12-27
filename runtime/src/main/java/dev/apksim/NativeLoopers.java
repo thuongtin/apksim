@@ -8,10 +8,22 @@ import android.os.Looper;
  * Looper and its native ALooper are one object, so fd callbacks a library adds with ALooper_addFd on the main thread
  * (or a HandlerThread) run there while the Java Looper loops. Here the native side's watcher thread polls those fds and,
  * when one is ready, {@link #post}s an asynchronous message (as a device's native events are not held by sync barriers)
- * that runs the ready callbacks on that thread through {@link #pump}. Only called from native code.
+ * that runs the ready callbacks on that thread through {@link #pump}. Called from native code, but for {@link #made}.
  */
-final class NativeLoopers {
+public final class NativeLoopers {
   private NativeLoopers() {}
+
+  /** Set by alooper_init: before it no library is loaded, so no thread has an ALooper. */
+  private static volatile boolean ready;
+
+  /**
+   * The calling thread's Java Looper has been made (its constructor, patched by scripts/relocate-libs.java
+   * patchShadowPausedLooper, calls this). An ALooper the thread prepared before is the same looper from here on, as on a
+   * device: Lynx's engine adds a timerfd to one, then calls Looper.prepare() and loop(), and runs its tasks from that fd.
+   */
+  public static void made(Looper looper) {
+    if (ready) adopt(looper);
+  }
 
   /** The calling thread's Java Looper, or null. */
   static Object myLooper() {
@@ -57,6 +69,9 @@ final class NativeLoopers {
 
   /** Runs the main thread's native frame callbacks, for the vsync at [nanoTime] of System.nanoTime(); as pump. */
   static native void frame(long choreographer, long nanoTime);
+
+  /** Backs the ALooper this thread has, if any, with its Java Looper; registered by alooper_init. */
+  private static native void adopt(Object looper);
 
   /** Runs the callbacks of the ready fds on this (the looper's) thread; registered by alooper_init. */
   private static native void pump(long nativeLooper, int token);
