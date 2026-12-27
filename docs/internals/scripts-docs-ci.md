@@ -29,6 +29,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   of the flick must end where it did.
 - `scripts/check-adb-push.sh` (CI quick check) runs `AdbPushCheck.java` on in-memory sync streams. It checks an
   unrelated sibling, interrupted and malformed packets, failed rename, retry and overlapping pushes (adb.md).
+- `scripts/check-handoff-restore.sh` (CI quick check, `HandoffRestoreCheck`) runs serve's WebSocket admission in memory
+  with a synthetic local APK and cached URL. It checks failed unpack, busy starts, retry, one-use restore and cleanup.
+  `node scripts/handoff-retry-check.cjs` (CI quick check) runs the page's fallback handlers with simulated sockets
+  and time. A busy refusal offers a retry until expiry. Admission, cancellation and a different app drop the offer.
 - `scripts/check-window-times.sh` (CI, `run-quick-checks.py`) checks the times those touches get (`WindowTimes`) on a
   simulated clock, with random gestures and stalls.
 - `scripts/`: `setup.sh` (one-time; fetches Temurin 24 with `fetch-jdk.sh` and the released test app with
@@ -65,6 +69,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   and the runner options).
   `docs/examples/parallel-tests.yml` shows a multi-suite job on a hosted Mac, a persistent Mac or a Linux runner
   (docs/parallel.md "Runner recipes"). The experiment and the remaining measurements are in docs/throughput-plan.md.
+  `snapshot-state-check.py` (quick checks) intercepts `snapshot.py` launches with synthetic slots, sign-in
+  settings, startup caches and crashes. A direct run makes a private child of STATE its workers' `APKSIM_HOME`
+  and `-Dapksim.cacheRoot`. `--fresh` clears slots under that child, while `Autofill.load` still uses the
+  parent. Only the framework AOT files and framework cache entries are copied in. Background training is off.
+  Shot/diff staging stays in a space-free temporary folder. Workers write straight to fresh report logs, even
+  on failure (#952). The driver reads the port with `pread` on that file without moving the writer's offset.
+  After shutdown, ordinary failures release the private cache too. A native dump or crash recording keeps it.
+  The default report and crawl.py's shared Worker still use the caller's state.
   Other scripts include `scene.py` (a scene: roles with their own APK, device and options driven step by step,
   waiting on one another, against one shared fixture; `scene-check.sh` in CI; docs/scenes.md), `snapshot.py` (ci-smoke.sh keeps the instance logs from each pass as snapshot-*.log, #952; screenshot tests: screens × device/appearance/locale/fontscale matrix against
   goldens, HTML report, `--update`; see docs/snapshots.md), `visual-diff.py` (the pull request's visual diff against the default branch: `report`, `default-branch`, `guard`;
@@ -109,6 +121,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   The Mac release check
   passes its installed launcher for the extra APK cases. On a Mac the 55 MB Home Assistant APK in corpus.json took 0.58–0.79 s
   for a scan including process startup, the 123 MB mpv APK 0.11–0.17 s (three runs each).
+  `coverage-check.py` (ci-smoke's replay leg, docs/coverage.md) gives each invocation a fresh directory under OUT
+  so a rerun keeps previous reports. With `--local` the image gets its mount-relative path and `instrument.py` also
+  gets its host path. Only the intentional repeat of the one-process suite reuses a report directory.
   `coverage-diff.py` / `coverage-diff-check.py` (changed lines of a PR against merged coverage; CI quick check on made-up
   files; docs/coverage.md "Changed lines"),
   `check-native-libs.sh` (CI quick check, `NativeLibsCheck`: which entries of an APK are put in the app's library folder; native.md),
@@ -204,7 +219,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `flutter-engine-strings.py VERSION|FILE...` (whether a Flutter version's debug engine has the strings the loader changes for Dart's JIT, native.md "Flutter": downloads the engine, 12 to 190 MB; by hand, for a new Flutter release),
   `flutter-check.py [APK] [--launcher PATH] [--only CASE,...] [--list]` (Flutter apps with the APK's own engine, on `testapks/flutter-fixture`: a case per feature, each from the app's own lines, `shot`'s pixels and `nodes`; logs and pictures in `work/flutter-check`; by hand, about two minutes, on a Mac with ANGLE or in the Linux image with the checkout mounted, `--launcher /opt/apksim/apksim`, where the frame times are not judged and `text_pasted` is skipped; needs the APK from the fixture's `build.sh`; CI runs it in the image, `ci-smoke.sh`'s part `flutter`, "Flutter in CI" below),
   `self-post-check.sh PORT` (a task that posts itself again with no delay until a Scroller ends does end, with frames and taps meanwhile, from a tap and from `onCreate`, and with 6 ms of work a run no frame is drawn before its `doFrame`, on `apksim://self-post`; ci-smoke's app leg),
-  `flutter-run-check.py [APP.apk]` (`flutter run` twice and `flutter attach` with the pinned SDK on the Flutter fixture: reload keeps the count, restart does not, by pixels; Mac, by hand, about two minutes),
+  `flutter-run-check.py [APP.apk] [--out DIR]` (`flutter run` twice and `flutter attach` with the pinned SDK on the Flutter fixture: reload keeps the count, restart does not, by pixels; Mac, by hand, about two minutes).
+  Each run prints and keeps its own `work/flutter-run-check/run-*` directory. An explicit DIR must be new or empty,
+  outside the fixture and free of symlinks along its path. The check never clears earlier runs. It refuses links
+  in the files it copies from the fixture. `flutter-run-output-check.py` exercises output handling with a fake
+  build failure (CI quick check, no SDK or simulator).
   `test-window-check.py` (Mac, by hand: `--window` with `--instrument` shows each test's screen, issue 881), `maestro.py`, `maestro-lifecycle.yaml`, `maestro-text.yaml`, `maestro-link.yaml`, `maestro-launch.yaml`, `maestro-screenshot.yaml` (with `maestro-screenshot-check.py`, by hand), `maestro-containers.yaml` (with `maestro-containers-check.py`, by hand: layouts with `importantForAccessibility=no` stay visible to Maestro) and `maestro-check.yaml` (local Maestro lifecycle, typing, links after stopApp, one activity after launchApp, screenshots and direct adb tests, see adb.md), `maestro-link-check.py` (CI quick check: how maestro.py starts the app, and maestro.py with the app stopped, against a stand-in worker, no Maestro or adb), `maestro-launcher-check.py` (CI quick check: the arguments `apksim maestro` passes, `--startup-cache` only with the install's own AOT cache, against a fake python3), `maestro-classes-check.py` (CI quick check: a maestro run leaves the launcher's cache/classes unchanged, keeps its APK's own folder between runs and gives another APK none of its packs, against a stand-in launcher, with the split-folder, unwritable-state and 14-day pruning cases; `check-class-cache-hints.sh` (CI quick check) has the launcher's `-D` options with a fake JVM, `ClassCacheMaestroCheck`'s folders, and `ClassCacheSeedCheck` (a seed read by a real ClassCache changes no file or time, and a SIGTERM stop saves); `check-sandbox-writes.sh` has the sandbox's side, on a Mac), `adb-check.py` (the adb device as a tool's on-device server uses it, and `logcat -v long -v epoch` and `-B` as Android Studio and liblog read them, see "adb device"; `--update APK UISERVER_APK [SERIAL]`: `adb install` of another build of the running app, in ci-smoke's app leg, and without SERIAL, by hand, on cold, warm and `--adb emulator` launches of its own with what is refused, a build that crashes as it starts and a restart that fails), `perfetto-check.py` (Perfetto tracing: `--trace`/`--trace-samples`, control `trace start`/`stop`, `adb shell perfetto` and `atrace`, validating emitted `.perfetto-trace` protobuf packets, slices, counters and callstack samples; in `ci-smoke.sh` app leg), `adb-emu-check.py` (`--adb emulator`: listed as `emulator-N`, `adb emu ping|avd|status|kill`, a wrong console token refused, the exit line; Mac, by hand; issue 879), `avd-check.py` (`apksim avd`, issue 878: install's files, Android Studio's own sdklib and EmulatorCommandBuilder and adblib console run against the AVD through `avd-studio-probe.java`, Start's command lines run as Studio runs them, Stop by `adb emu kill` and by SIGTERM, a second AVD, FATAL lines, a stale lock, Studio's Wipe Data, uninstall; all in a scratch HOME and SDK clone with a private adb server, and it fails if the real SDK or `~/.android/avd` changed; Mac, by hand), `video-check.py` (recorded
   video over `--control`: selftest on the H.264 fixture clip, `apksim://video`, no HEVC decoder listed; `--hevc` for an
   image built with it: the HEVC clip and the Settings clip; CI runs it in both Linux
@@ -388,6 +407,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `changed_files`, and `force_fresh`); a structure read before it was whole (`hold`, `early`); unlabeled bar buttons that
   made any two screens of an activity pass for one (`alike`); a stored path that stopped on an explored screen and had
   its transitions dropped (`reattach`, `cut_off`).
+  In a seed diff, `explore_seeded` keeps the view from another selected path when the screen's own path
+  failed or was never selected. `unread_seed` marks copied text and `unread_controls` marks missing control
+  reads separately. `SeedCompare` still checks available text and pixels before reporting `unknown`.
+  `crawl-diff-seed-check.py` covers both path orders and a crash between reading text and collecting controls.
+  `pr-evidence.py` omits the no-change sentence for a walked unknown (`walk_comment_ok`).
   A walk with no failed control still had wrong transitions, found by trying a random sample again slowly from launch data: a tab
   that was left takes taps for 100-300 ms after it is gone from the tree (`layered`, `uncover`: a full settle, ~1 s in an app whose
   tab names pop up, so only after a move inside one activity); the replay that proves a new screen lost its own tap and
@@ -527,7 +551,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `navbar-check.py` (on a Mac only, by hand, starts its own instances: the scrim behind the navigation bar with buttons and none with
   gestures, also changed while the app runs, on `testapks/navbar-fixture`; control-commands.md, `bars`),
   `credentials-check.py` (by hand, starts its own instances, or `--serial` for a device: what Credential Manager answers without a provider, through the
-  framework and through androidx, on `testapks/credentials-fixture`; storage-and-device.md, "Credential Manager"),
+  framework and through androidx, on `testapks/credentials-fixture`; storage-and-device.md, "Credential Manager". Use a disposable
+  device with no other installer running. Each run checks for the package across users, refuses replacement and reads
+  logcat from the device time before launch without clearing it. Uninstall requires a confirmed install and an unchanged
+  APK path. Checking and removing are separate commands. `credentials-device-check.py` exercises these guards with fake adb replies in CI quick checks),
   `known-gaps-check.py` (`--static` a CI quick check, the launches in ci-smoke's app leg and on the Mac: `testapks/gaps-fixture`'s
   ignored manifest declarations, first WebView page without an engine (`--no-network` on the Mac), SMS and recording, and native crashes say so, word for word as
   `apksim compat` does, and an app that meets none says nothing; a startup that ends on one suggests `--engine droidsim`; robolectric-overrides.md "Known gaps"),
@@ -602,7 +629,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `shadow-check.py` (on a Mac only, by hand, starts its own two instances: a blurred path shadow and a hardware layer that did not
   change are not drawn again, and look as stock HWUI draws them, on `testapks/shadow-fixture`; rendering.md "What HWUI's CPU pipeline drew again"),
   `picture-check.py` (the same way: after each step on `testapks/picture-fixture` the screen is what stock HWUI draws, and a
-  TextureView's new picture was repainted alone where nothing else shows it),
+  TextureView's new picture was repainted alone where nothing else shows it), `kept-frame-check.py` (the same way, one instance of `testapks/glframe-fixture`, a TextureView
+  drawn with EGL: headless with `-Dapksim.lazyRaster=true` its frames are kept and not read, and `shot`, `adb screencap`, a frame stream, `record` and
+  `adb screenrecord` each get the current frame and leave the screen undrawn again; after a resize, a rotation, from the
+  background, with `EGL_BUFFER_PRESERVED`, after the surface or the context was destroyed, and with OpenGL ES 1, which
+  reads each frame),
   `hwui-patch-check.py` (CI quick check: the HWUI in `work/lib` is the build `native/hwuipatch.c` was checked against),
   `make-media.sh` (test clips), `make-signing-fixtures.sh` (the signed APKs of `VerifiedSigningInfoTest`, by apksigner; it prints the certificate digests the test needs), `docker-build.sh` and `ci-smoke.sh` (Linux image, CI; the image's build stage itself checks `libvtdecoder.so` on a clip per codec, media.md, and `libh264enc.so` with `native/linux/h264enc_bench.c --selftest`: keyframes only when asked, every frame decoding at once, the PSNR floor, the conversion against its reference, opening at 20000 and 100000 kbps, only JNI exports and no OpenH264 or FFmpeg linked; serve-and-beam.md "Linux encoder";
   `libvp9enc.so` with `vp9enc_check.c`; `libaudioenc.so` with `native/linux/opusenc_check.c`: a tone per channel decoded
@@ -1060,6 +1091,43 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   cache, `throughput.py` in one container beside `instrument.py`) and `mac` (`macos-15`, built and cached as `mac-native`,
   then trained) measure the test app's suite. The table is each job's summary, the JSON, logs and JUnit XML its artifact.
   Not run yet: GitHub starts a dispatched workflow only once the file is on `main` (checked with actionlint).
+
+## Main failure triage
+
+`main-triage.yml` listens to failed main pushes, checks out only main's `scripts/main-triage.py` and has read access.
+The optional webhook is the `MAIN_TRIAGE_URL` secret in an environment named `main-triage`, restricted to the main
+branch. It receives only the workflow name and run id. The receiver must independently check the current failures
+before doing anything. A run that went green, an old attempt, a PR and a cancellation replaced by the next push
+need no repair. Deduplicate deliveries by run id at the receiver. Consecutive failures of the same step
+can be different regressions. Advisory-only failures wait for the periodic sweep. Run the script without arguments
+with authenticated gh for a periodic second look, including repeated failures and scheduled checks.
+
+The script distinguishes an unavailable hosted runner by its annotation, leaves retries to retry-hosted-runner.yml
+and reports a real failure alongside a cancellation. It leaves out aggregate gates when their dependencies failed.
+A category directs investigation, never a reason to change code or retry by itself. No model reads the logs for
+routing. `scripts/main-triage-check.py` checks the selection and payload with fake Actions responses.
+
+## Targeted Linux PR checks
+
+`scripts/ci-pr.py plan` in the build selects a subset of the nine Linux legs for narrow changes, taking the union
+over paths (including both sides of a rename). Every other job stays, including privacy, quick checks, the minified
+app, startup and release checks. All subsets keep app smoke, the observer, replay and the whole device suite. Unknown paths,
+mixed changes outside the list, native, translator, sandbox and startup internals keep all nine. A bad diff fails the
+build. `scripts/ci-leg.sh --check` gets the complete list from the selector.
+
+Set the repository variable `FAST_PR_MODE=enabled` to allow a smaller set on the first attempt of a same-repository
+PR. The build checks the last completed, non-cancelled push for ci, main-commits, startup-gate and release on main.
+Failure or no evidence keeps all legs. A reduced run checks again at linux-smoke and blocks if health has changed.
+Re-run **all** jobs to restore the full matrix. Unset the variable to turn off selection for new runs. Forks, main,
+tags and manual runs always select all legs. The release gate checks the full list independently.
+
+When all legs run on an eligible diff, linux-smoke compares the completion times of the proposed and full sets of
+dependencies and flags a missed failure. This estimates Linux time only, without predicting runner contention.
+Before widening the list, replay the paths against recent PR runs and check failed jobs across **all** attempts,
+including cancelled runs. Compare timings only for matching job layouts. The Dec 19–26, 2026 replay found 32
+eligible runs out of 674 internal runs. One failed sign-in replay on a change to crossapp-check.py passed on retry,
+so every subset keeps replay. The 12 completed runs with the current layout showed a median finish advantage of
+zero seconds. Fewer jobs can free runners even when the same job finishes last. Offline tests in `scripts/ci-pr-check.py`.
 
 ## How long a pull request waits
 

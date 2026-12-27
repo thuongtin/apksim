@@ -259,7 +259,7 @@ final class AppCallbacks {
      */
     private static void prepareBeforeAttach(Context context) {
       if (TestActivities.testRun() || System.getProperty("apksim.package") == null) return;
-      if (Boolean.getBoolean("apksim.logcat")) org.robolectric.shadows.ShadowLog.stream = System.err;
+      if (Boolean.getBoolean("apksim.logcat")) AdbLog.showOn(System.err);
       try {
         DeviceIdentity.seedBuildSerial();
       } catch (RuntimeException e) {
