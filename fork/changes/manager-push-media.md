@@ -6,6 +6,8 @@
   - `apksim instance push ID FILE...` puts videos in the instance's `/sdcard/Movies` and pictures in `/sdcard/Pictures`,
     never over a file that is there, under a name MediaStore leaves out (`.apksim-push-*.adbpush`) until the file is whole.
   - The file carries the `user.apksim.pushed` mark, so it is not the importing app's own.
+  - `push` runs outside the app's sandbox on storage the app may change: it holds each folder under the state folder by
+    descriptor, opened without following a link, and checks that the final name is the file it wrote.
   - An instance apksim runs takes them open or closed once it was opened; an Android emulator only while it is on.
   - In the manager, media dropped on an instance's screen or icon, or chosen in its details, goes to that instance; an
     app dropped there is added.
@@ -19,6 +21,6 @@
   - New files of the fork: `scripts/media_push.py`, `manager/Sources/ManagerCore/Push.swift`,
     `manager/Tests/ManagerCoreTests/PushTests.swift`
 - Proof: `scripts/instance-check.py` and `scripts/android-emulator-check.py` ("push:" checks); `swift test` in `manager/`
-  (`PushTests`).
+  (`PushTests`). The swaps of folder and file between two steps of `push`: `scripts/instance-check.py`.
 - On upstream sync: if upstream adds its own way to copy files into an instance, keep one command and the drop on an
   instance's screen.

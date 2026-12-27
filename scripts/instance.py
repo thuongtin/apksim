@@ -635,7 +635,9 @@ def push(iid, files):
         device = slot.with_name(slot.name + ".device")
         if not device.is_dir():
             raise Refused(f"{iid}: open it once first: its storage is not there yet")
-        copy = lambda file: media_push.to_storage(device / "sdcard", file)
+        # From the state folder, which the app cannot replace, down: it may write what is below.
+        state, below = os.path.realpath(ctl.STATE), ("cache", "data", m["app"]["package"], device.name, "sdcard")
+        copy = lambda file: media_push.to_storage(state, file, below)
     rows = []
     for file in files:
         try:

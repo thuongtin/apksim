@@ -212,7 +212,11 @@ answers one row for each file: `file`, `ok`, `to`, `error`.
 
 An instance that apksim runs takes them open or closed, once it has been opened at least once. An open app sees a new
 file at its next look at MediaStore, though a list it has drawn already may wait until the screen is opened again. An
-Android emulator takes them only while it is on. In the manager, drag the files onto the instance's screen
+Android emulator takes them only while it is on.
+
+The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
+`Pictures` or `Movies` that is a link or a file is refused, and so is a state folder whose `cache` or `cache/data` is a
+link (move the whole folder with `APKSIM_HOME` instead). In the manager, drag the files onto the instance's screen
 or icon, or use "Chọn file…" in its details.
 
 ## The APK
