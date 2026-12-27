@@ -1,6 +1,6 @@
 # The manager opens on a desk of the apps' screens
 
-- PR: #TBD, on thuongtin/apksim
+- PR: #139, on thuongtin/apksim
 - Why: the table with a sidebar is for looking after many instances; opening and watching a few apps needed a simpler
   first view.
 - Behavior to keep:
