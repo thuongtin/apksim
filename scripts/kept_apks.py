@@ -30,7 +30,10 @@ import shutil
 import stat
 import sys
 
+import ctl
+
 FOLDER = ".apks"
+MOVES = "moves-"  # a record of will_move's
 CONTENT = re.compile(r"[0-9a-f]{64}")
 INFO = ".info"
 READER = 1  # what info() keeps; a new number has everything read again
@@ -178,11 +181,44 @@ def uses(top):
     return out, unknown
 
 
+def will_move(staging, iid, places):
+    """Writes down, in a folder of `staging` work, where an instance's data is about to be moved, before its instance is
+    there: `sweep` deletes it from there when the command was cut off before it could."""
+    file = Path(staging) / f"{MOVES}{iid}.json"
+    with open(file.with_name(file.name + ".part"), "x") as f:
+        json.dump([str(p) for p in places], f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(f.name, file)
+
+
+def moved_for_nothing(top, staging):
+    """The data in place for an instance that `staging` work never made: what `will_move` wrote down there."""
+    out = []
+    for file in staging.glob(f"{MOVES}*.json"):
+        iid = file.name[len(MOVES):-len(".json")]
+        if os.path.lexists(top / iid):
+            continue  # it was made: the data is its own
+        # A whole path to a folder named for that instance, as instance.places has them: nothing else is deleted.
+        out += [p for p in map(Path, json.loads(file.read_text())) if p.is_absolute() and p.name in (iid, f"{iid}.device")]
+    return out
+
+
 def sweep(top):
-    """Deletes what a copying that was cut short left. With the lock held, so none is going on."""
+    """Deletes what a copying that was cut short left. With the lock held, so none is going on. What cannot be deleted is
+    said, and stays with what was written down about it, for the next sweep."""
     for entry in (top / FOLDER).iterdir():
-        if entry.name.startswith((".new-", ".old-")):
-            shutil.rmtree(entry, ignore_errors=True)
+        if not entry.name.startswith((".new-", ".old-")):
+            continue
+        try:
+            left = [p for p in moved_for_nothing(top, entry) if os.path.lexists(p)]
+            for p in left:
+                ctl.remove_tree(p)
+            ctl.remove_tree(entry)
+        except (OSError, ValueError, TypeError) as e:
+            why = getattr(e, "strerror", None) or type(e).__name__
+            with contextlib.suppress(OSError):  # the terminal may have gone
+                print(f"apksim instance: could not delete what a copying left in {top / FOLDER / entry.name}: {why}", file=sys.stderr)
 
 
 def entries(top):

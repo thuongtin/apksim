@@ -18,6 +18,8 @@ int dbt_init(const DbtHost *host);
 int dbt_add(uintptr_t lo, uintptr_t hi);   // guest code: the caller has made it readable and not executable
 void dbt_invalidate(uintptr_t lo, uintptr_t hi);
 int dbt_is_guest(uintptr_t pc);
+// The first part of [lo, hi) that is guest code, in [*from, *to); 0 when none of it is.
+int dbt_next_guest(uintptr_t lo, uintptr_t hi, uintptr_t *from, uintptr_t *to);
 // For the check of a full cache: as if only this much were left.
 void dbt_room_left(size_t bytes);
 void *dbt_entry(const void *fn);           // what the host calls fn by: fn itself when it is not a guest's

@@ -16,8 +16,10 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import sqlite3
+import stat
 import struct
 import subprocess
 import sys
@@ -1442,7 +1444,8 @@ def brought_in(t, tmp, home, state, apk):
     every = lambda: {str(p.relative_to(source)): (p.lstat().st_ino, p.lstat().st_mode, p.lstat().st_size, p.lstat().st_mtime_ns, p.lstat().st_ctime_ns)
                      for p in source.rglob("*")}
     before, count = every(), len(t.rows())
-    there = lambda: (len(t.rows()), sorted(os.listdir(state / "cache/data/p.app")), sorted(os.listdir(home)), sorted(os.listdir(home / ".apks")),
+    data_of = lambda: sorted(os.listdir(state / "cache/data/p.app")) if (state / "cache/data/p.app").exists() else []
+    there = lambda: (len(t.rows()), data_of(), sorted(os.listdir(home)), sorted(os.listdir(home / ".apks")),
                      sorted(os.listdir(state / "browser/p.app")) if (state / "browser/p.app").exists() else [])
     nothing = there()
 
@@ -1498,6 +1501,146 @@ def brought_in(t, tmp, home, state, apk):
     check("a saved instance's own slot is not brought in", r.returncode == 1 and "saved instance's" in r.stderr, r.stderr)
     t.run("delete", iid, "--yes")
     check("and the source still is as it was", every() == before)
+    cut_short(t, tmp, state, apk, source, there)
+    check("after all that the source is as it was", every() == before)
+    said_of_import(t, tmp, home, source, apk, refuses, there, nothing)
+
+
+class Cut:
+    """`import` that waits at one point of its way, for a signal: `patch` is code that calls wait() there."""
+
+    def __init__(self, t, tmp, patch, *args):
+        began = tmp / "import waits"
+        began.unlink(missing_ok=True)
+        code = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance, kept_apks
+def wait():
+    open({str(began)!r}, "w").close()
+    time.sleep(60)
+{patch}
+sys.exit(instance.main(sys.argv[1:]))
+"""
+        self.p = subprocess.Popen([sys.executable, "-B", "-c", code, *t.cmd[3:], "import", *args], env=t.env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.waits = until(began.exists)
+
+    def send(self, signum):
+        self.p.send_signal(signum)
+        out, err = self.p.communicate(timeout=60)
+        return self.p.returncode, out + err
+
+
+# Where an import can be cut off: all copied, but nothing in place; one folder of the data in place; all of them; and
+# the instance published, with nothing tidied yet.
+CUTS = {"copied": """real = app_data.databases
+def databases(top, scratch):
+    out = real(top, scratch)
+    if str(top).endswith("browser"):
+        wait()
+    return out
+app_data.databases = databases""",
+        "moving": """real = app_data.move
+def move(source, to):
+    real(source, to)
+    wait()
+app_data.move = move""",
+        "moved": """real = instance.save
+def save(folder, m):
+    wait()
+    real(folder, m)
+instance.save = save""",
+        "published": """real = os.rename
+def rename(source, to, *a, **k):
+    real(source, to, *a, **k)
+    if os.path.basename(os.path.dirname(str(to))) == "instances":
+        wait()
+os.rename = rename"""}
+
+
+def cut_short(t, tmp, state, apk, source, there):
+    """An import that is ended from outside leaves no copy of the data, and takes no other's with it."""
+    home = state / "instances"
+    given = (str(source), "--apk", apk)
+    keeper = json.loads(t.run("import", *given, "--name", "keeper", "--json").stdout)["id"]
+    def kept(i):
+        """An instance's data, but for its link to itself, which differs from one instance to the next."""
+        all = [tree(p) for p in (state / "cache/data/p.app" / i, state / "cache/data/p.app" / f"{i}.device",
+                                 state / "browser/p.app" / i)]
+        (all[0] or {}).pop("files/link", None)
+        return all
+    whole, nothing = kept(keeper), there()
+
+    def later():
+        """A later command that sweeps what a copying left."""
+        made = t.run("create", apk)
+        t.run("delete", made.stdout.strip(), "--yes")
+        return made
+
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        for where in ("copied", "moving", "moved"):
+            c = Cut(t, tmp, CUTS[where], *given)
+            code, said = c.send(signum)
+            check(f"an import ended by {signum.name} when {where} leaves nothing", c.waits and code != 0 and there() == nothing,
+                  (code, said, there(), nothing))
+            later()
+    for where in ("copied", "moving", "moved"):
+        c = Cut(t, tmp, CUTS[where], *given)
+        c.send(signal.SIGKILL)
+        r = later()
+        check(f"what an import killed when {where} left is deleted by the next command", c.waits and r.returncode == 0
+              and there() == nothing, (r.stderr, there(), nothing))
+    ids = {r["id"] for r in t.rows()}
+    c = Cut(t, tmp, CUTS["published"], *given)
+    c.send(signal.SIGKILL)
+    later()
+    new = [r["id"] for r in t.rows() if r["id"] not in ids]
+    check("one killed once its instance is there leaves it, with its data", c.waits and len(new) == 1 and kept(new[0]) == whole
+          and not list((home / ".apks").glob(".new-*")), (new, there()))
+    for i in new:
+        t.run("delete", i, "--yes")
+    check("and no other instance's data was touched", kept(keeper) == whole and there() == nothing, (there(), nothing))
+    if sys.platform == "darwin":  # a folder that cannot be deleted
+        stuck = home / ".apks/.new-stuck"
+        stuck.mkdir()
+        (stuck / "locked").write_text("")
+        os.chflags(stuck / "locked", stat.UF_IMMUTABLE)
+        r = later()
+        check("what cannot be deleted is said, and the command goes on", r.returncode == 0 and ".new-stuck" in r.stderr, r.stderr)
+        os.chflags(stuck / "locked", 0)
+        later()
+        check("and it is tried again", not stuck.exists())
+    t.run("delete", keeper, "--yes")
+
+
+def said_of_import(t, tmp, home, source, apk, refuses, there, nothing):
+    """What `import` says when it cannot, and when it brings the same data in twice."""
+    given = (str(source), "--apk", apk)
+    slot = source / "cache/data/p.app/default"
+    lock = slot / ".lock"
+    os.chmod(lock, 0o400)
+    refuses("a lock file that cannot be opened, and says that", "cannot open its lock file", *given)
+    os.chmod(lock, 0o600)
+    number = "123456789012"
+    (slot / "files" / number).mkdir(mode=0)
+    r = t.run("import", *given)
+    check("a folder that cannot be read is named without its account number", r.returncode == 1 and number not in r.stderr
+          and "files/#" in r.stderr and "Traceback" not in r.stderr and there() == nothing, r.stderr)
+    (slot / "files" / number).rmdir()
+    full = f"""def copy_file(source, to):
+    raise OSError(28, os.strerror(28), "/x/{number}/key")
+app_data.copy_file = copy_file
+open({str(tmp / "import waits")!r}, "w").close()"""
+    c = Cut(t, tmp, full, *given)
+    out, err = c.p.communicate(timeout=60)
+    check("and so is one of any other error", c.p.returncode == 1 and number not in err and "No space left" in err and "/x/#/key" in err
+          and there() == nothing, err)
+    first, second = (t.run("import", *given, "--json") for _ in range(2))
+    ids = [json.loads(r.stdout)["id"] for r in (first, second) if r.returncode == 0]
+    check("the same data brought in twice is warned of", len(ids) == 2 and "same phone" not in first.stderr
+          and "same phone" in second.stderr and ids[0] in second.stderr, (first.stderr, second.stderr))
+    if ids:
+        t.run("delete", *ids, "--yes")
 
 
 def adb_switch(t, home, state, new, refused, apk):

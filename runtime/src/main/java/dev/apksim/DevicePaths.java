@@ -40,7 +40,7 @@ public final class DevicePaths {
     if (process != null) process(process, false);
   }
 
-  private static native void nativeFolders(String data, String made, String tmp, String[] apks);
+  private static native void nativeFolders(String data, String made, String tmp, String[] apks, String pkg);
 
   /** The process as the library knows it, or null. */
   private static volatile String process;
@@ -61,7 +61,7 @@ public final class DevicePaths {
    * test's or instance's folder): what the app opens from its static initializer on is in there or in java.io.tmpdir.
    */
   static void foldersAreMade() {
-    if (servesProc()) folders(null, java.util.List.of());
+    if (servesProc()) folders(null, java.util.List.of(), null);
   }
 
   /** The Application is about to be attached: puts right what its manifest did not say at the start, and names its folders. */
@@ -71,13 +71,13 @@ public final class DevicePaths {
     java.util.ArrayList<String> apks = new java.util.ArrayList<>();
     if (app.sourceDir != null) apks.add(app.sourceDir);
     if (app.splitSourceDirs != null) apks.addAll(java.util.Arrays.asList(app.splitSourceDirs));
-    folders(app.dataDir, apks);
+    folders(app.dataDir, apks, app.packageName);
   }
 
-  private static void folders(String data, java.util.List<String> apks) {
+  private static void folders(String data, java.util.List<String> apks, String pkg) {
     try {
       nativeFolders(data, org.robolectric.RuntimeEnvironment.getTempDirectory().getBasePath().toString(),
-          System.getProperty("java.io.tmpdir"), apks.toArray(new String[0]));
+          System.getProperty("java.io.tmpdir"), apks.toArray(new String[0]), pkg);
     } catch (UnsatisfiedLinkError e) {
       // a library from before this: /proc has no fd
     }

@@ -817,24 +817,25 @@ def create(specs, launcher, fill=None):
                     copies[apk], called[apk] = own_copy(apk, app["package"]), file_name(apk)
                 app.update(apk=copies[apk], file=called[apk])
             # ids() must never see the folder before its description. Keep the same basename for the
-            # emulator. The library lock excludes a sweep until publication; after a kill its next sweep
-            # takes the staging folder just as it does an interrupted APK copy.
-            with tempfile.TemporaryDirectory(dir=root() / kept_apks.FOLDER, prefix=".new-") as staging:
-                for m in new:
-                    d = Path(staging) / m["id"]
-                    dest = root() / m["id"]
-                    if os.path.lexists(dest):
-                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dest))
-                    d.mkdir(mode=0o700)
-                    if "kind" in m:
-                        android_emulator.make(d, m["name"], dest)
-                    if fill:
-                        fill(m, d, Path(staging), made)
-                    save(d, m)
-                for m in new:
-                    dest = root() / m["id"]
-                    os.rename(Path(staging) / m["id"], dest)
-                    made.append(dest)
+            # emulator. The library lock excludes a sweep until publication; the sweep below takes the
+            # staging folder, and after a kill the next one, just as it does an interrupted APK copy. Not
+            # sooner: an import writes down there what it moves into place (kept_apks.will_move).
+            staging = tempfile.mkdtemp(dir=root() / kept_apks.FOLDER, prefix=".new-")
+            for m in new:
+                d = Path(staging) / m["id"]
+                dest = root() / m["id"]
+                if os.path.lexists(dest):
+                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(dest))
+                d.mkdir(mode=0o700)
+                if "kind" in m:
+                    android_emulator.make(d, m["name"], dest)
+                if fill:
+                    fill(m, d, Path(staging), made)
+                save(d, m)
+            for m in new:
+                dest = root() / m["id"]
+                os.rename(Path(staging) / m["id"], dest)
+                made.append(dest)
         except BaseException as e:
             for d in made:
                 with contextlib.suppress(OSError):
@@ -842,13 +843,44 @@ def create(specs, launcher, fill=None):
             kept_apks.undo(root(), had)
             if not isinstance(e, OSError):
                 raise
-            raise Refused(f"cannot save: {printable(e)}") from None
+            raise Refused(f"cannot save: {masked(e) if fill else printable(e)}") from None
         finally:
             kept_apks.sweep(root())
     return [m["id"] for m in new]
 
 
 # Data that comes from somewhere else --------------------------------------------------------------------------------
+
+def masked(e):
+    """An OSError of `import` for a message: a file's name in it may hold an account's number, whatever went wrong."""
+    said = e.strerror or app_data.shown(str(e))
+    return said if e.filename is None else f"{said}: {app_data.shown(os.fsdecode(e.filename))}"
+
+
+def brought_before(state, slot):
+    """The instances that already have a copy of the data in this slot of this folder, as their imported.json says."""
+    out = []
+    for iid in ids():
+        try:
+            said = json.loads((root() / iid / "imported.json").read_text())
+            if (said["from"], said["slot"]) == (str(state), slot):
+                out.append(iid)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            pass  # not brought in, or deleted just now
+    return out
+
+
+def stoppable():
+    """From now on SIGTERM and SIGHUP end this process as Ctrl-C does, by an exception, so that what was copied is
+    deleted on the way out. A signal that is ignored, as under nohup, stays so."""
+    def stop(signum, frame):
+        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(s, signal.SIG_IGN)  # a second one would cut the deleting short
+        raise KeyboardInterrupt
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(s) != signal.SIG_IGN:
+            signal.signal(s, stop)
 
 def slot_serial(slot):
     """DeviceIdentity.defaultSerial: the serial number a launch without --serial has in this slot."""
@@ -899,8 +931,10 @@ def bring_in(folder, slot, spec, launcher, keep_damaged=False):
     try:
         try:
             held = ctl.hold(str(parts["slot"]))
-        except (BlockingIOError, PermissionError):
+        except BlockingIOError:
             raise Refused("the app is open there: quit it first", "open") from None
+        except PermissionError as e:
+            raise Refused(f"cannot open its lock file, so whether the app is open there cannot be told: {masked(e)}") from None
         if not held:
             raise Refused("that slot has no lock file, so whether the app is open there cannot be told")
         browser = browser_locks(parts["browser"])
@@ -934,15 +968,22 @@ def bring_in(folder, slot, spec, launcher, keep_damaged=False):
             write_file(d / "imported.json", json.dumps({**report, "from": str(state), "slot": slot, "names": {
                 "damaged": damaged, "unchecked": unknown, "sourcePaths": naming}}, indent=2) + "\n")
             os.sync()
+            kept_apks.will_move(staging, m["id"], [own[n] for n in parts])
             for n in parts:
                 own[n].parent.mkdir(parents=True, exist_ok=True)
+                made.append(own[n])  # first: a signal can come between the move and the next line
                 app_data.move(into / n, own[n])
-                made.append(own[n])
 
+        before = brought_before(state, slot)
         try:
-            return create([{"adb": False, **spec}], launcher, fill)[0], report
+            iid = create([{"adb": False, **spec}], launcher, fill)[0]
         except app_data.Bad as e:
             raise Refused(str(e)) from None
+        if before:
+            report["sameDataAs"] = before
+        return iid, report
+    except OSError as e:
+        raise Refused(f"cannot copy: {masked(e)}") from None
     finally:
         for fd in (*held, *browser):
             os.close(fd)
@@ -1762,6 +1803,7 @@ def main(argv):
             print(json.dumps([view(i) for i in made], ensure_ascii=False) if a.json else "\n".join(made))
             return 0
         if a.cmd == "import":
+            stoppable()
             iid, copied = bring_in(a.folder, a.slot, {k: v for k, v in dict(apk=a.apk, name=a.name, device=a.device, locale=a.locale,
                                    timezone=a.timezone, category=a.category, tags=a.tag, note=a.note).items() if v is not None},
                                    launcher, a.keep_damaged)
@@ -1772,6 +1814,9 @@ def main(argv):
                   + (f", {copied['uncheckedDatabases']} not checked, as they need the app's own code" if copied["uncheckedDatabases"] else "")
                   + (f". Files that name the source folder: {copied['sourcePaths']}, listed in the instance's imported.json" if copied["sourcePaths"] else ""),
                   file=sys.stderr)
+            if "sameDataAs" in copied:
+                print(f"apksim instance import: warning: {', '.join(copied['sameDataAs'])} already has this slot's data: they are the "
+                      "same phone to the app (serial number, ANDROID_ID, sign-in), so do not use them side by side", file=sys.stderr)
             return 0
         if a.cmd == "inspect":
             return report(a.apk, a.json)

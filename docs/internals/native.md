@@ -1101,6 +1101,9 @@ How it works:
   From 128 MiB the first half uses space before the image and the second half uses space after it. Both
   branches must still fit. Counting and patching use the same split inside a section. Nothing is written once
   executable. `scripts/native-far-check.sh` calls sites more than 128 MiB apart and checks early signal registration and reset.
+  It also runs `faultfixture.c` translated (`faultcheck.c`): its SIGSEGV and SIGBUS handlers are entered through
+  `DBT_ENTRY` (entered at the guest's address, the handler faulted for ever with its own signal blocked), and an
+  `mprotect` that starts below the translated code leaves that code not executable.
   `elf_module_for` includes the front bank so a raw call through it can recover its owner. `mrs` gives this thread's block, made at its first use (`raw_first_use`), with the stack guard in
   its slot; the module's TLSDESC offsets count from it. The block is found through a pthread key on the Mac (its value is at
   the thread pointer; asked at start, not assumed) and through `librawslot.so` on Linux (`native/linux/rawslot.c`: one

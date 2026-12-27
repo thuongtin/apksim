@@ -261,7 +261,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-slot-writes.py` (CI quick check: limits the child writer's file size, then kills another mid-write;
   `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry, child-process ownership and,
   by JFR's file-sync events, that the boot clock is written without one),
-  `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
+  `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher, an `import` cut short by each
+  signal among the cases; `--real APK` by hand on a Mac),
   `app_data.py` (used by `instance.py` for `backup`, `restore` and `import`: copies of a slot that are compared with it, SQLite
   files opened from a throwaway copy, and the exchange of folders that an interrupted restore can take back; it never
   opens the lock files, as closing one would let go of the lock that keeps the app from being opened),

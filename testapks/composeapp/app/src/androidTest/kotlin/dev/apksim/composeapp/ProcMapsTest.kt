@@ -1,8 +1,11 @@
 package dev.apksim.composeapp
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.FileInputStream
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -45,10 +48,19 @@ class ProcMapsTest {
       assertTrue("the library's lines", lines.count { it.endsWith(" libmapsfixture.so") } >= 2)
     }
     if (mac) {
+      // The app's own files under the names a device gives them; its APK is mapped by the runtime already.
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      val own = File(context.filesDir, "mapped.bin").apply { writeBytes(ByteArray(16384) { 1 }) }
+      RandomAccessFile(own, "r").use { f ->
+        f.channel.map(FileChannel.MapMode.READ_ONLY, 0, 16384).load()
+        val names = maps.readLines().map { it.substringAfterLast(' ') }.toSet()
+        assertTrue(names.toString(), "/data/data/${context.packageName}/files/mapped.bin" in names)
+        assertTrue(names.toString(), "/data/app/${context.packageName}/base.apk" in names)
+      }
       // What runs the app is in it as it is, under its own name, and no folder of the Mac's user.
       val text = maps.readText()
       assertTrue("the JVM", text.contains(" libjvm.dylib\n"))
-      assertEquals(emptyList<String>(), text.lines().filter { it.contains(" /Users/") || it.contains(" /Volumes/") }.filter { "libjvm" in it || ".jar" in it })
+      assertEquals(emptyList<String>(), text.lines().filter { it.contains(" /Users/") || it.contains(" /Volumes/") })
     }
   }
 }

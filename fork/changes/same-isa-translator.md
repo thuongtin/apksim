@@ -10,11 +10,14 @@
   - No environment variable turns it on: a launch names the libraries, and an instance gets them from its own settings or
     from `KNOWN_APPS` in `scripts/instance.py`, for that package alone (`instance-app-settings.md`).
   - A full code cache ends the process with a message that says so.
+  - A translated library's signal handler is entered through `DBT_ENTRY`, never by a fault in the handler's signal.
+  - `mprotect` over a range that holds translated code, wherever it starts, never makes that code executable.
 - Touches:
   - Upstream files changed:
     - `native/elfloader.c`, `native/elfloader.h`: `load_in`'s `translated` branches
     - `native/rawsyscalls.c`: `dbt_svc`, `on_fault`
     - `native/jnibridge.c`, `native/bionic.c`: `DBT_ENTRY` where app code is called; `mprotect`, `mmap` and threads
+    - `native/aaudio.c`: `DBT_ENTRY` for the data callback
     - `native/opensles.c`, `native/jniclasses.h`: `DBT_ENTRY` for callbacks and for calls of the app's code
     - `runtime/src/main/java/dev/apksim/ElfLoader.java`: `nativeSetTranslated` before each load; `runtime/src/main/java/dev/apksim/AppProcesses.java`: `SHARED`
     - `scripts/build-native.sh`, `apksim`, `scripts/launch-options.tsv`: the source file and the option
@@ -23,6 +26,7 @@
   - New files of the fork:
     - `native/dbt.c`, `native/dbt.h`
     - `experimental/dbt/build.sh`, `experimental/dbt/guest.c`, `experimental/dbt/host.c`
+    - `testapks/loader-fixture/faultfixture.c`, `testapks/loader-fixture/faultcheck.c` (`scripts/native-far-check.sh`)
 - Proof: `experimental/dbt/build.sh DIR && DIR/host DIR/guest.so` on a Mac with the NDK, then `scripts/native-loader-check.sh`.
 - On upstream sync: a new place that calls or patches app code needs its `DBT_ENTRY` or its `translated` check. Drop it when
   upstream runs unmodified library code without a hypervisor.

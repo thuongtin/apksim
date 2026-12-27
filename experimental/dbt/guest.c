@@ -160,6 +160,8 @@ EXPORT uint64_t g_self_hash(size_t from, size_t n) { return g_mix((const uint8_t
 EXPORT int g_patched(void) { return 1; }
 EXPORT void g_flush(void *p) { __asm__ volatile("dc cvau, %0\n dsb ish\n ic ivau, %0\n dsb ish\n isb" :: "r"(p) : "memory"); }
 EXPORT int g_crash(int *p) { return *p + 1; }
+// LDR (literal, SIMD&FP) with opc 11, which the architecture does not allocate.
+EXPORT void g_no_literal(void) { __asm__ volatile(".inst 0xdc000000"); }
 
 // A system call and a call through a register with 128 bytes of stack left, as a goroutine may
 // have: what is below stays as it was. On a thread of its own, for its first time too.

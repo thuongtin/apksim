@@ -8,7 +8,10 @@
     instance's own `native` comes before it, field by field. Another package never gets any of it.
   - An `instance.json` without `native` or `identitySeed` is as before, so an older apksim reads it.
   - `import` only reads its source, refuses while the app is open there, holds the source's locks until the instance is
-    there, and leaves nothing after a failure.
+    there, and leaves nothing after a failure or SIGTERM, SIGHUP or Ctrl-C.
+  - Before data is moved out of the `.new-*` folder, `moves-<id>.json` there names where it goes, and the next sweep
+    (`kept_apks.sweep`) deletes those places unless an instance of that id was published. So a killed import leaves no copy.
+  - A second import of the same data says so (`sameDataAs`) and goes on.
   - The instance it makes has the source's `ANDROID_ID`, and by `--identity-seed` the serial and phone made from the name of
     the source's slot. The keystore is in the copied data.
   - `backup` and `restore` are for both kinds of instance. A restore that was cut short is taken back at the next start.
@@ -20,6 +23,7 @@
     - `runtime/src/main/java/dev/apksim/PhoneProfile.java`: `seed`
     - `runtime/src/main/java/dev/apksim/AppProcesses.java`: `SHARED`
     - `docker/scripts.list`, `scripts/package-release.sh`: `app_data.py` beside `instance.py`
+    - `scripts/kept_apks.py` (the fork's own since `instance-kept-apks.md`): `will_move`, the sweep
     - `docs/internals/scripts-docs-ci.md`, `docs/internals/test-app.md`, `website/docs/devices-and-launch-options.md`
   - New files of the fork:
     - `scripts/app_data.py`, `scripts/instance-import-check.py`

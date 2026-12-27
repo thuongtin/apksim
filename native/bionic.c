@@ -1552,15 +1552,33 @@ static void *s_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t o
   if (p != MAP_FAILED && may != all) mach_vm_protect(mach_task_self(), (mach_vm_address_t)p, len, TRUE, may);
   return p;
 }
+#ifdef DBT
+// To the host a translated library's code is data, whatever the guest may do with it: each part of the range that is
+// such code is changed without PROT_EXEC, the rest as asked.
+static int protect_guest(uintptr_t lo, size_t len, int prot) {
+  uintptr_t hi = (lo + len + 16383) & ~16383ull, from, to;
+  if (lo & 16383 || hi < lo) return mprotect((void *)lo, len, prot);  // the kernel's refusal
+  while (lo < hi) {
+    int code = dbt_next_guest(lo, hi, &from, &to);
+    if (!code) from = to = hi;
+    if (from > lo && mprotect((void *)lo, from - lo, prot)) return -1;
+    if (code && mprotect((void *)from, to - from, prot & ~PROT_EXEC)) return -1;
+    lo = to;
+  }
+  return 0;
+}
+#endif
 static int s_mprotect(void *addr, size_t len, int prot) {
 #ifdef DBT
-  int code = dbt_is_guest((uintptr_t)addr);  // to the host its code is data, whatever the guest may do with it
+  uintptr_t from, to;
+  int code = dbt_next_guest((uintptr_t)addr, (uintptr_t)addr + (len ? len : 1), &from, &to);
   if (dbt_on && prot & PROT_EXEC && !code && dbt_guest(__builtin_return_address(0)) != __builtin_return_address(0))
     dprintf(2, "[dbt] a translated library makes %p+0x%zx executable: it runs as it is\n", addr, len);
-  if (code) prot &= ~PROT_EXEC;
-  if (code && dbt_on) dprintf(2, "[dbt] mprotect of translated code %p+0x%zx: %d\n", addr, len, prot);
-#endif
+  if (code) dprintf(2, "[dbt] mprotect of translated code %p+0x%zx: %d\n", addr, len, prot);
+  int r = code ? protect_guest((uintptr_t)addr, len, prot) : mprotect(addr, len, prot);
+#else
   int r = mprotect(addr, len, prot);
+#endif
   if (r) {
     int err = errno;
     if ((prot & PROT_WRITE) && (prot & PROT_EXEC) && (err == EACCES || err == EINVAL || err == ENOTSUP)) {

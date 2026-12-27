@@ -5,8 +5,9 @@
   checking it. A Mac has no such file, so the app ended about 10 seconds after a launch with the network on.
 - Behavior to keep:
   - Off by default: without `--proc-maps` the file is not there, as before.
-  - The listing is true: every region macOS lists, with its protection at the open. Nothing is hidden, and nothing gets a name of
-    Android's. A host file outside the app's folders is named by its last part only.
+  - The listing is true: every region macOS lists, with its protection at the open. Nothing is hidden or added.
+  - No folder of the Mac's is told: the app's data files and APKs have the paths they would have on a device
+    (`/data/data/<package>/...`, `/data/app/<package>/base.apk`), any other host file but macOS's own its last part only.
   - An app's library has the name `dl_iterate_phdr` gives it, at its real addresses.
   - Nothing changes on Linux, where the kernel's file is read.
 - Touches:

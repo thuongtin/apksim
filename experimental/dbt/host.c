@@ -168,6 +168,11 @@ int main(int argc, char **argv) {
   crash_fn = (uintptr_t)crash;
   if (!sigsetjmp(after, 1)) { crash((int *)16); CHECK("a fault's guest pc", 0); }
   else CHECK("a fault's guest pc", crash_pc == (uintptr_t)crash);
+  sigaction(SIGILL, &sa, NULL);
+  void (*no_literal)(void) = (void (*)(void))find(&g, "g_no_literal");
+  crash_fn = (uintptr_t)no_literal;
+  if (!sigsetjmp(after, 1)) { ((void (*)(void))dbt_entry((void *)no_literal))(); CHECK("an unallocated literal load faults", 0); }
+  else CHECK("an unallocated literal load faults", crash_pc == (uintptr_t)no_literal);
   long (*openat_)(const char *, long *) = (long (*)(const char *, long *))find(&g, "g_openat");
   long got[3];
   CHECK("openat of no file: -2, errno 2, -1", openat_("/no/such/file", got) == -1 && got[0] == -ENOENT && got[1] == ENOENT && !got[2]);

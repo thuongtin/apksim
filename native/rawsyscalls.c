@@ -394,7 +394,9 @@ static void on_fault(int sig, siginfo_t *info, void *context) {
   for (int r = 0; r < 29; r++) a->regs[r] = s->__x[r];
   a->regs[29] = arm_thread_state64_get_fp(*s), a->regs[30] = arm_thread_state64_get_lr(*s);
   a->sp = arm_thread_state64_get_sp(*s), a->pc = pc, a->pstate = s->__cpsr;
-  call_on(i, handler, i->signo, i, a);
+  // A translated library's handler is entered through its translation here: left to fault its way there, with this
+  // signal blocked, it faults for ever.
+  call_on(i, DBT_ENTRY(handler), i->signo, i, a);
   for (int r = 0; r < 29; r++) s->__x[r] = a->regs[r];
   arm_thread_state64_set_fp(*s, a->regs[29]);
   arm_thread_state64_set_lr_fptr(*s, (void *)a->regs[30]);

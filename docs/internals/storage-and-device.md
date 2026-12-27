@@ -238,11 +238,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     loader's own memory, whose code was rewritten as it loaded and whose data may have moved (native.md; `dl_iterate_phdr` tells of that), and macOS refuses to make its code writable. `dl_iterate_phdr` answers for the loaded libraries. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
   - With `--proc-maps` (`-Dapksim.procMaps=true`; an experiment, off by default; Mac only) `/proc/self/maps` is there: the process's regions as macOS lists them at the open
     (`mach_vm_region_recurse`), in Linux's format, with the protection each has then. Some apps' native code reads the file and does not
-    check that it could be opened, which ends the process. Nothing is left out or renamed: the JVM, macOS's libraries, the JVM's `rwx` code
+    check that it could be opened, which ends the process. Nothing is left out: the JVM, macOS's libraries, the JVM's `rwx` code
     cache and the translator's code are in it. An app's library has the name `dladdr` and `dl_iterate_phdr` give, at the offsets, device and
     inode of the file it was copied from (`maps_name` in `bionic.c`); its code is `r-x`, or `r--` where it is translated (`--translate-library`), and its first pages may be
-    `rw-`, as the loader leaves them. Its `.bss`, and what the loader put beside it, have no name. Of a host file outside the app's folders only the last part is told, as the folders
-    name the Mac's user. Memory macOS names no file for, such as parts of its shared cache, has none here. One open is one moment. An open took about
+    `rw-`, as the loader leaves them. Its `.bss`, and what the loader put beside it, have no name. An app's data file and its APKs have the paths of a device
+    (`/data/data/<package>/...`, `/data/app/<package>/base.apk`), as their folders name the Mac's user; of any other host file but macOS's
+    own only the last part is told. The app cannot open the `/data/app` path, and `getFilesDir` says the Mac's path, so code that looks for
+    either in `maps` by what Java told it does not find it. Memory macOS names no file for, such as parts of its shared cache, has none here. One open is one moment. An open took about
     50 ms in the test app's process (393 lines, busy M-series Mac). A hooking library that patches by it still finds code it cannot make writable.
     (`ProcMapsTest`, `mapsfixture.c`: by a system call of its own in 7-byte reads, stdio and Java; `native-loader-check.sh` runs it with the option.)
   - `/proc/self/smaps` has one entry on a Mac, for the whole process, named `[rollup]` as the kernel names such a sum in `smaps_rollup`: the page size

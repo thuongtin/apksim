@@ -115,6 +115,14 @@ static Range *range_of(uint64_t pc) {
   return NULL;
 }
 int dbt_is_guest(uintptr_t pc) { return dbt_on && range_of(pc) != NULL; }
+int dbt_next_guest(uintptr_t lo, uintptr_t hi, uintptr_t *from, uintptr_t *to) {
+  int n = dbt_on ? atomic_load_explicit(&range_count, memory_order_acquire) : 0, found = 0;
+  for (int i = 0; i < n; i++) {
+    uintptr_t a = ranges[i].lo > lo ? ranges[i].lo : lo, b = ranges[i].hi < hi ? ranges[i].hi : hi;
+    if (a < b && (!found || a < *from)) *from = a, *to = b, found = 1;
+  }
+  return found;
+}
 
 static void later(uint32_t *site, uint64_t arg, uint64_t kind, uint32_t *back, int reg) {
   if (colds == MAX_COLD) abort();
@@ -290,7 +298,9 @@ static void translate(Range *r, uint64_t pc) {
     if ((i & 0x3b000000) == 0x18000000) {                 // a literal, read where it is
       uint64_t from = pc + (uint64_t)sext((uint64_t)(i >> 5 & 0x7ffff) << 2, 21);
       int opc = i >> 30, t = i & 31;
-      if (i & 1u << 26) {
+      if (i & 1u << 26 && opc == 3) {
+        put(i);                                           // unallocated: it faults here as it would there
+      } else if (i & 1u << 26) {
         static const uint32_t load[] = {0xbd400000u, 0xfd400000u, 0x3dc00000u};
         put(0xf81f0ff0u);                                 // str x16, [sp, #-16]!
         put_mov(16, from);
