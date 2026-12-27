@@ -67,7 +67,7 @@ def folder_in(root, *below):
             except OSError as e:
                 if e.errno not in (errno.ELOOP, errno.ENOTDIR):
                     raise
-                raise Unfit(f"the app's {name} folder cannot be used: it is a link or not a folder") from None
+                raise Unfit(f"the instance's {name} folder cannot be used: it is a link or not a folder") from None
             os.close(fd)
             fd = inner
         yield fd

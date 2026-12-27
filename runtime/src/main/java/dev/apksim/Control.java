@@ -52,6 +52,8 @@ final class Control {
     Host.wake();
   }
 
+  private static final java.util.concurrent.atomic.AtomicBoolean thumbWaiting = new java.util.concurrent.atomic.AtomicBoolean();
+
   private static final WriteLease leases = new WriteLease();
 
   private Control() {}
@@ -242,9 +244,21 @@ final class Control {
             continue;
           }
         }
+        // A viewer asks for the screen every second and gives up in two: while the main thread is stuck, one `thumb`
+        // waits for it and the rest are told so, rather than a thread and a queued command more each second.
+        boolean thumb = args[0].equals("thumb");
+        if (thumb && !thumbWaiting.compareAndSet(false, true)) {
+          out.println(answer("busy", false, checked));
+          continue;
+        }
         Pending p = new Pending(args);
-        submit(p);
-        String reply = p.await();
+        String reply;
+        try {
+          submit(p);
+          reply = p.await();
+        } finally {
+          if (thumb) thumbWaiting.set(false);
+        }
         out.println(answer(reply, p.failed, checked));
       }
     } catch (IOException | InterruptedException | RuntimeException e) {

@@ -9,8 +9,12 @@ struct DeskView: View {
     @FocusState private var focused: String?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var size = CGSize(width: 760, height: 700)
+    @State private var isWindowVisible = false
+    @Environment(\.displayScale) private var displayScale
     /// When a click last did something here, by the events' clock.
     @State private var actedAt: TimeInterval?
+    /// What the last click that did something was on.
+    @State private var actedOn: String?
 
     private static let edge: CGFloat = Space.margin
 
@@ -33,10 +37,24 @@ struct DeskView: View {
         .animation(reducesMotion ? nil : .snappy(duration: 0.25), value: desk.screens.map(\.id))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .background(WindowVisibility { isWindowVisible = $0 }.accessibilityHidden(true))
         // What has the insertion point is what the menus and the panel are about. A Command-click gives it that too, and
         // adds to what is selected: `tap` sees to it.
         .onChange(of: focused) {
-            if let focused, !store.selection.contains(focused), !isCommandDown { store.selection = [focused] }
+            guard let focused else { return }
+            // A later click of a double-click gave it to what slid under the pointer: back to the one the first was on,
+            // which Return and the panel are about.
+            if let actedOn, focused != actedOn, let click, repeats(click) {
+                self.focused = actedOn
+                return
+            }
+            // With nothing pressed, the icon that had it went up to the screens and its neighbour was given it: it goes
+            // back to the one selected, which Return and the panel are about.
+            if !isFromInput {
+                if store.selection.count == 1, let chosen = store.selection.first, chosen != focused { self.focused = chosen }
+                return
+            }
+            if !store.selection.contains(focused), !isCommandDown { store.selection = [focused] }
         }
     }
 
@@ -70,6 +88,9 @@ struct DeskView: View {
                                 model: .init(i, name: store.shownName(i), detail: store.stateDetail(i), symbol: app?.symbol ?? "app",
                                              isSelected: store.selection.contains(i.id), push: store.pushes[i.id]),
                                 screen: CGSize(width: shape.width, height: shape.height),
+                                // The demo's ports are made up, and an Android emulator has none of this kind.
+                                port: i.state == .running && !i.isEmulator && !Options.demo ? i.controlPort : nil,
+                                pixels: Int(max(shape.width, shape.height) * displayScale), isWindowVisible: isWindowVisible,
                                 tap: { tap(i) }, run: { action in act { action.run([i.id], store, interface) } },
                                 dismiss: Dismissals.offers(i) ? { act { interface.dismissed.dismiss(i) } } : nil)
                                 .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
@@ -81,7 +102,7 @@ struct DeskView: View {
                     // Centred while they all fit, scrolled once they do not.
                     .frame(minWidth: box.size.width, minHeight: box.size.height)
                 }
-                .onChange(of: focused) { if let focused { reader.scrollTo(focused) } }
+                .onChange(of: focused) { if let focused, !isPressing { reader.scrollTo(focused) } }
                 .onChange(of: store.selection) { show(reader) }
             }
         }
@@ -126,7 +147,7 @@ struct DeskView: View {
                         .padding(.horizontal, Self.edge)
                     }
                     .frame(height: fills ? nil : height)
-                    .onChange(of: focused) { if let focused { reader.scrollTo(focused) } }
+                    .onChange(of: focused) { if let focused, !isPressing { reader.scrollTo(focused) } }
                     .onChange(of: store.selection) { show(reader) }
                 }
             }
@@ -141,8 +162,12 @@ struct DeskView: View {
 
     /// The one selected, wherever it was selected from. The ids in the scroll views are not optionals.
     private func show(_ reader: ScrollViewProxy) {
-        if store.selection.count == 1, let id = store.selection.first { reader.scrollTo(id) }
+        if store.selection.count == 1, let id = store.selection.first, !(isPressing && id == focused) { reader.scrollTo(id) }
     }
+
+    /// A button of the mouse went down on something and is not up yet. What it went down on must stay under the pointer, or
+    /// a card that shows only in part would slide away and never get the click.
+    private var isPressing: Bool { [.leftMouseDown, .rightMouseDown].contains(NSApp.currentEvent?.type) }
 
     /// A click opens a closed one and shows the window of an open one; with Command it only selects, for more than one.
     private func tap(_ i: Instance) {
@@ -151,20 +176,29 @@ struct DeskView: View {
             return
         }
         act {
+            actedOn = i.id
             store.selection = [i.id]
             focused = i.id
             if i.state == .running { store.showWindow(i.id) } else if i.canOpen || i.blocked { store.start([i.id]) }
         }
     }
 
+    /// Whether a press of the mouse or of a key is being handled.
+    private var isFromInput: Bool { isPressing || NSApp.currentEvent?.type == .keyDown }
+
     /// Of the event being handled.
     private var isCommandDown: Bool { (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.command) }
 
+    private var click: NSEvent? { NSApp.currentEvent.flatMap { [.leftMouseDown, .leftMouseUp].contains($0.type) ? $0 : nil } }
+
+    private func repeats(_ click: NSEvent) -> Bool {
+        Desk.repeats(clickCount: click.clickCount, at: click.timestamp, actedAt: actedAt, interval: NSEvent.doubleClickInterval)
+    }
+
     /// Does what a click asked for, unless it repeats one that did. A key or VoiceOver has no count of clicks.
     private func act(_ action: () -> Void) {
-        let click = NSApp.currentEvent.flatMap { [.leftMouseDown, .leftMouseUp].contains($0.type) ? $0 : nil }
-        if let click, Desk.repeats(clickCount: click.clickCount, at: click.timestamp, actedAt: actedAt,
-                                   interval: NSEvent.doubleClickInterval) { return }
+        let click = click
+        if let click, repeats(click) { return }
         action()
         if let click { actedAt = click.timestamp }
     }
@@ -250,6 +284,10 @@ struct DeskModel: Equatable {
 private struct ScreenCard: View {
     let model: DeskModel
     let screen: CGSize
+    /// Where a running app is asked for its picture; nil when there is none to ask.
+    let port: Int?
+    let pixels: Int
+    let isWindowVisible: Bool
     let tap: () -> Void
     let run: (BatchAction) -> Void
     /// Puts a failed one away; nil for any other.
@@ -271,7 +309,7 @@ private struct ScreenCard: View {
                 }
                 .help(model.status)
             }
-            // The picture of the app comes here; until there is one, its icon says whose screen this is.
+            // The picture of a running app lies over this; without one, its icon says whose screen this is.
             // A button and not a tap gesture: it takes the first click in a window that is not active.
             Button(action: tap) {
                 shape.fill(Color(nsColor: .underPageBackgroundColor))
@@ -286,6 +324,14 @@ private struct ScreenCard: View {
                             }
                         }
                     }
+                    .overlay {
+                        if let port {
+                            // A restarted app listens elsewhere, and what the last run showed is not this one's.
+                            LiveScreen(port: port, pixels: pixels, isWindowVisible: isWindowVisible)
+                                .id(port)
+                                .clipShape(shape)
+                        }
+                    }
                     .overlay(shape.strokeBorder(Color(nsColor: isFailed ? .systemRed : model.state == .running ? .systemGreen : .separatorColor),
                                                 lineWidth: 1.5))
                     .frame(width: screen.width, height: screen.height)
@@ -294,11 +340,11 @@ private struct ScreenCard: View {
             .buttonStyle(AsDrawn())
             // The card is what the keyboard goes to.
             .focusable(false)
-                .help(model.state == .running ? "Hiện cửa sổ của \(model.name)" : model.status)
-                .overlay(alignment: .bottom) {
-                    if let push = model.push { PushLine(state: push).padding(Space.near) }
-                }
-                .accessibilityLabel("Màn hình \(model.name), \(model.status)")
+            .help(model.state == .running ? "Hiện cửa sổ của \(model.name)" : model.status)
+            .overlay(alignment: .bottom) {
+                if let push = model.push { PushLine(state: push).padding(Space.near) }
+            }
+            .accessibilityLabel("Màn hình \(model.name), \(model.status)")
             HStack(spacing: Space.near) {
                 ForEach(Array(model.first.enumerated()), id: \.element) { n, action in button(action, isMain: n == 0) }
                 if let dismiss {

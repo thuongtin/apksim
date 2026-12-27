@@ -24,8 +24,26 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   click opens. What it is laid out from, the arrow keys' moves, and the names shown without their " 001" (only the one
   instance of an app, only the name the form gave) are `ManagerCore/Desk.swift`. The other view is the sidebar with the
   table or grid, unchanged; anything that picks one of the sidebar's lists goes there (`Interface.show`). The desk clears
-  the filters first, as a filtered-out instance drops out of the selection. A screen shows the app's icon: there is no
-  picture of the running app yet.
+  the filters first, as a filtered-out instance drops out of the selection.
+  - **A running app's picture** (`LiveScreen`) is asked for once a second with `thumb MAXPX [HASH]` on its control port
+    (`ManagerCore/Thumb.swift`, `Thumbnail.java`), only while the window's occlusion state says it can be seen and the
+    screen is scrolled into view. One line answers it: the latest frame divided by a whole factor to 900 pixels a side or
+    less (a phone at 2x), BGRA in base64, or `same` when it still has the hash that was sent. Nothing is compressed or
+    written to disk, and the command is not logged (the log would grow a line a second). Until the first answer, and for
+    an Android emulator or an instance started by an apksim without the command, the icon stands there, and again after a
+    `none`: the last picture is taken down. `none` is a window with `FLAG_SECURE`, as a device's overview blanks it, and an
+    app behind the home or lock screen or a browser page, whose renderer still holds what its windows showed, secure ones
+    too. `shot` and the window are as before.
+  - Measured on a Mac at load 17 to 48, the test `Animator` app and a still list, pictures of 411x891 (an answer of
+    1.95 MB), four interleaved 20 s windows: the app's process used 1.4% of a core more while animating (7.7% to 9.1%)
+    and 0.6% more while still; it drew 120 fps with and without, and a round trip took 13 ms (median). The manager with
+    both running used 1.2% of a core against 0.4% covered, about 0.4% per app. Reading the answer as a `String` had cost
+    it 2.8% per app, so the line stays bytes. Not measured: many apps in view at once, tablet-sized screens, a Mac
+    on battery.
+  - A covered window asks nothing (the probe's `--behind` window reports not visible), and a screen scrolled out of
+    view stops being asked: checked with four running apps at 1100x800, where two were in view.
+  - Not `surfacewatch` (docs/shared-surfaces.md), which sends every presented frame at full size, copies each one, and
+    takes one watcher: the desk wants one small picture a second from many instances.
   - A screen's shape comes from `Desk.size(of:)`, which reads `WxH`, `WxH@d` and `WxHpx@Ndpi` as `Device.java` does; a
     named device is drawn upright until `devices show` has answered.
   - "Bỏ qua" on a failed screen puts its instance on the shelf (`Desk.Dismissals`, saved as `dismissedFailures`). The
@@ -34,6 +52,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     that is not active. A repeat of a click that did something does nothing (`Desk.repeats`): the first click moves the
     cards, so the second would open whatever slid under the pointer. Command-click adds to the selection; the focus it
     moves does not replace it. Checked with posted mouse events in a window that was not active, not with a real mouse.
+  - An icon that leaves the shelf with the focus on it hands the focus to its neighbour, which would move the selection
+    to an app nobody chose. A focus that moves with no press of the mouse or of a key goes back to the one selected.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
   25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
   search waits 250 ms for the typing to stop and ends the command of the one before; until its answer is there, Return

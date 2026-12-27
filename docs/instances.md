@@ -210,6 +210,9 @@ an app never lists half a video. It is marked as copied in from outside the app,
 the media permission does not see it, as on a device. Other files are refused; the rest of a list is still copied, and the status is then 1. `--json`
 answers one row for each file: `file`, `ok`, `to`, `error`.
 
+In the manager, pictures and videos dropped on an instance's screen or icon go to that instance. Dropped together with an
+app, only the app is added and the form says that the pictures and videos were not copied: drop them by themselves.
+
 An instance that apksim runs takes them open or closed, once it has been opened at least once. An open app sees a new
 file at its next look at MediaStore, though a list it has drawn already may wait until the screen is opened again. An
 Android emulator takes them only while it is on.

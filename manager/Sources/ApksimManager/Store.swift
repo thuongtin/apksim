@@ -1115,12 +1115,12 @@ final class Store {
                 let rows = try await backend.push(id, files.map(\.path))
                 state = PushState(rows)
                 for row in rows where !row.ok {
-                    say("\(name): \(URL(filePath: row.file).lastPathComponent): \(CoreWords.said(row.error ?? "", of: id))")
+                    notices.say("\(name): \(URL(filePath: row.file).lastPathComponent): \(CoreWords.said(row.error ?? "", of: id))", .error)
                 }
             } catch {
                 let why = CoreWords.said((error as? Refused)?.why ?? error.localizedDescription, of: id)
                 state = .failed(why)
-                say("\(name): \(why)")
+                notices.say("\(name): \(why)", .error)
             }
             AccessibilityNotification.Announcement("\(name): \(state.text)").post()
             guard pushTurns[id] == turn else { return }
