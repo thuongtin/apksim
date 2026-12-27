@@ -182,6 +182,8 @@ public final class VideoSurfaces {
   }
 
   private static void attach(SurfaceTexture surface, Entry e) {
+    int[] size = ShadowSimSurfaceTexture.defaultSize(surface);  // set before a view had it
+    if (size != null) e.bufferSize = (long) size[0] << 32 | size[1];
     synchronized (readers) {
       forget(ENTRIES.put(surface, e));
     }

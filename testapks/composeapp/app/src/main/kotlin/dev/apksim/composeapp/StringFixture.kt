@@ -15,4 +15,7 @@ object StringFixture {
 
   /** NewStringUTF. */
   @JvmStatic external fun make(utf: ByteArray): String
+
+  /** Exported by the library, under a name outside the BMP. */
+  @JvmStatic external fun `𐐷`(): Int
 }

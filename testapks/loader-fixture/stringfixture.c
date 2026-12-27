@@ -44,3 +44,8 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_StringFixture_make(JNIEnv *
   free(u);
   return s;
 }
+
+// U+10437 (a letter outside the BMP), exported under its UTF-16 name, so apksim binds it by name and signature.
+JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_StringFixture__0d801_0dc37(JNIEnv *env, jclass c) {
+  return 7;
+}

@@ -96,10 +96,8 @@ static.Debug.getBinderLocalObjectCount	all	0	(b) ART and native-heap statistics 
 static.Debug.getBinderProxyObjectCount	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Debug.getBinderReceivedTransactions	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Debug.getBinderSentTransactions	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
-static.Debug.getLoadedClassCount	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Debug.getPss	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Debug.getRss	all	0	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
-static.Debug.getRuntimeStats	all	empty	(b) ART and native-heap statistics are 0 or empty (an app's memory report shows 0)
 static.Process.getExclusiveCores	all	null	(b) null where a device has an array (no exclusive cores either way)
 static.TrafficStats.getMobileRxBytes	all	0	(b) no cellular traffic has flowed on this fresh instance; the emulator had boot traffic
 static.TrafficStats.getMobileRxPackets	all	0	(b) no cellular traffic has flowed on this fresh instance; the emulator had boot traffic

@@ -64,44 +64,46 @@ static jsize JNICALL s_get_string_utf_length(JNIEnv *env, jstring s) {
   return n;
 }
 
-// Not HotSpot's and then made shorter: buf may be of the size s_get_string_utf_length says.
+// Never HotSpot's and then made shorter: buf may be of the size s_get_string_utf_length says. A stack's worth of the
+// string at a time, so nothing is allocated that could fail.
 static void JNICALL s_get_string_utf_region(JNIEnv *env, jstring s, jsize start, jsize length, char *buf) {
-  jchar small[256], *chars = small;
-  if (length > 256 && !(length <= jni_strings.jvm->GetStringLength(env, s) && (chars = malloc((size_t)length * sizeof *chars)))) chars = NULL;
-  int pairs = 0;
-  if (chars && length > 0) {
-    jni_strings.jvm->GetStringRegion(env, s, start, length, chars);
-    if (!jni_strings.jvm->ExceptionCheck(env)) {
-      for (jsize i = 0; i + 1 < length && !pairs; i++) pairs = (chars[i] & 0xfc00) == 0xd800 && (chars[i + 1] & 0xfc00) == 0xdc00;
-    } else {
-      goto done;
-    }
+  const void *caller = __builtin_return_address(0);
+  // A range outside the string is HotSpot's to throw for.
+  if (start < 0 || length < 0 || length > jni_strings.jvm->GetStringLength(env, s) - start) {
+    jni_strings.jvm->GetStringUTFRegion(env, s, start, length, buf);
+    return;
   }
-  if (pairs && !jni_strings_jdk(__builtin_return_address(0))) {
-    for (jsize i = 0; i < length; i++) {
+  jchar chars[256];
+  char *to = buf;
+  int asked = 0;  // whether the caller is the JDK's: at the first pair
+  for (jsize done = 0, n; done < length; done += n) {
+    n = length - done < 256 ? length - done : 256;
+    jni_strings.jvm->GetStringRegion(env, s, start + done, n, chars);
+    if (done + n < length && (chars[n - 1] & 0xfc00) == 0xd800) n--;  // a pair stays in one piece
+    for (jsize i = 0; i < n; i++) {
       uint32_t c = chars[i];
-      if ((c & 0xfc00) == 0xd800 && i + 1 < length && (chars[i + 1] & 0xfc00) == 0xdc00) {
+      if ((c & 0xfc00) == 0xd800 && i + 1 < n && (chars[i + 1] & 0xfc00) == 0xdc00) {
+        if (!asked++ && jni_strings_jdk(caller)) {
+          jni_strings.jvm->GetStringUTFRegion(env, s, start, length, buf);
+          return;
+        }
         c = 0x10000 + ((c & 0x3ff) << 10 | (chars[++i] & 0x3ffu));
-        *buf++ = (char)(0xf0 | c >> 18);
-        *buf++ = (char)(0x80 | (c >> 12 & 0x3f));
-        *buf++ = (char)(0x80 | (c >> 6 & 0x3f));
+        *to++ = (char)(0xf0 | c >> 18);
+        *to++ = (char)(0x80 | (c >> 12 & 0x3f));
+        *to++ = (char)(0x80 | (c >> 6 & 0x3f));
       } else if (c >= 0x800) {
-        *buf++ = (char)(0xe0 | c >> 12);
-        *buf++ = (char)(0x80 | (c >> 6 & 0x3f));
+        *to++ = (char)(0xe0 | c >> 12);
+        *to++ = (char)(0x80 | (c >> 6 & 0x3f));
       } else if (c >= 0x80 || !c) {
-        *buf++ = (char)(0xc0 | c >> 6);
+        *to++ = (char)(0xc0 | c >> 6);
       } else {
-        *buf++ = (char)c;
+        *to++ = (char)c;
         continue;
       }
-      *buf++ = (char)(0x80 | (c & 0x3f));
+      *to++ = (char)(0x80 | (c & 0x3f));
     }
-    *buf = 0;
-  } else {
-    jni_strings.jvm->GetStringUTFRegion(env, s, start, length, buf);
   }
-done:
-  if (chars != small) free(chars);
+  *to = 0;
 }
 
 // The bytes as ART reads them where one starts a 4-byte sequence, which no text of HotSpot's form has.

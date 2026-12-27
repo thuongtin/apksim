@@ -480,6 +480,25 @@ class SurfaceCanvasTest {
     override fun setOnFrameAvailableListener(listener: OnFrameAvailableListener?, handler: Handler?) {}
   }
 
+  @Test fun aTextureOfTheAppsKeepsItsBufferSizeInAView() {
+    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = TextureView(activity)
+        activity.setContentView(view)
+        view.layout(0, 0, 48, 32)  // already laid out: the view does not resize the texture it is given
+        val texture = SurfaceTexture(false).apply { setDefaultBufferSize(24, 16) }
+        view.setSurfaceTexture(texture)
+        view.draw(Canvas())  // the view takes the texture
+        val surface = Surface(texture)
+        val canvas = surface.lockCanvas(null)
+        assertEquals(24, canvas.width)
+        assertEquals(16, canvas.height)
+        surface.unlockCanvasAndPost(canvas)
+        surface.release()
+      }
+    }
+  }
+
   @Test fun aTextureOfTheAppsStillTellsTheAppOfItsFrames() {
     assumeTrue(Build.FINGERPRINT == "robolectric")
     ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
