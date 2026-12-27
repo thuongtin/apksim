@@ -2,6 +2,7 @@
 // functions native/msun has for it, and the text conversions of strtold and printf's %L, which are exact.
 #include <errno.h>
 #include <fenv.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -195,10 +196,23 @@ static Quad q_wcstold(const wchar_t *s, wchar_t **end) {
 static Quad q_wcstold_l(const wchar_t *s, wchar_t **end, locale_t l) { return q_wcstold(s, end); }
 
 // ---------------------------------------------------------------- printf's %Lf, %Le, %Lg and %La
-typedef struct { char *s; size_t n, cap; } Text;
+// failed: no memory, or more text than printf can count (a width or precision of the app's).
+typedef struct { char *s; size_t n, cap; int failed; } Text;
 static void put(Text *t, char c, long times) {
-  if (times <= 0) return;
-  if (t->n + (size_t)times + 1 > t->cap) t->s = realloc(t->s, t->cap = (t->n + (size_t)times) * 2 + 64);
+  if (times <= 0 || t->failed) return;
+  if (t->n + (size_t)times > INT_MAX) {
+    t->failed = 1;
+    return;
+  }
+  if (t->n + (size_t)times + 1 > t->cap) {
+    size_t cap = (t->n + (size_t)times) * 2 + 64;
+    char *s = realloc(t->s, cap);
+    if (!s) {
+      t->failed = 1;
+      return;
+    }
+    t->s = s, t->cap = cap;
+  }
   memset(t->s + t->n, c, (size_t)times);
   t->n += (size_t)times;
 }
@@ -213,6 +227,10 @@ static char *digits_of(u128 m, int exp2, int *count, int *exp) {
   else big_times_pow5(&b, -exp2);
   int size = b.n * 10 + 10, at = size;
   char *s = malloc((size_t)size);
+  if (!s) {
+    free(b.w);
+    return NULL;
+  }
   while (b.n) {
     uint64_t rest = 0;
     for (int i = b.n - 1; i >= 0; i--) rest = rest << 32 | b.w[i], b.w[i] = (uint32_t)(rest / 1000000000), rest %= 1000000000;
@@ -251,7 +269,8 @@ static void put_exponent(Text *t, char letter, int exp, int least) {
   put_text(t, s, snprintf(s, sizeof s, "%c%c%0*d", letter, exp < 0 ? '-' : '+', least, abs(exp)));
 }
 
-/** What printf writes for the quad at q with this conversion (in memory to free; *len its length). prec < 0: none given. */
+/** What printf writes for the quad at q with this conversion (in memory to free; *len its length; NULL when it cannot be
+ *  made). prec < 0: none given. */
 char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, char conv, int *len) {
   int negative = q[1] >> 63, biased = (int)(q[1] >> 48 & 0x7fff), upper = conv < 'a';
   int left = strchr(flags, '-') != NULL, zero = strchr(flags, '0') != NULL && !left, alt = strchr(flags, '#') != NULL;
@@ -288,6 +307,7 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
     if (biased) m |= (u128)1 << 112;
     int count = 0, exp = 0;
     char *s = m ? digits_of(m, (biased ? biased : 1) - 16383 - 112, &count, &exp) : NULL;
+    t.failed = m && !s;
     int strip = conv == 'g' && !alt;
     if (prec < 0) prec = 6;
     if (conv == 'g') {
@@ -304,7 +324,8 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
     if (!count) exp = 0;
     // Digit i counts from the first; those outside [0, count) are zeros.
     long first = conv == 'e' ? 0 : exp < 0 ? exp : 0, whole = conv == 'e' ? 1 : exp < 0 ? 1 : exp + 1;
-    for (long i = first, n = 0; n < whole + prec; i++, n++) {
+    if (whole + prec > INT_MAX) t.failed = 1;  // said before writing 2 GB of it
+    for (long i = first, n = 0; !t.failed && n < whole + prec; i++, n++) {
       if (n == whole) put(&t, '.', 1);
       put(&t, i >= 0 && i < count ? s[i] : '0', 1);
     }
@@ -322,6 +343,10 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
   put_text(&out, t.s, (long)t.n);
   if (left) put(&out, ' ', pad);
   free(t.s);
+  if (t.failed || out.failed) {
+    free(out.s);
+    return NULL;
+  }
   *len = (int)out.n;
   return out.s;
 }

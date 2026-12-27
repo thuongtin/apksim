@@ -224,6 +224,11 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
           strcpy(flags + n_flags, left ? "-" : "");
           int len;
           char *text = quad_print(q, flags, text_width, text_prec, conv, &len);
+          if (!text) {
+            if (out && cap) out[n < cap ? n : cap - 1] = 0;
+            bionic_set_errno(ENOMEM);
+            return -1;
+          }
           EMIT(text, len);
           free(text);
           break;
@@ -270,6 +275,7 @@ static int a_vsnprintf(char *out, size_t cap, const char *fmt, AVaList *v) { ret
 static char *a_text(const char *fmt, AVaList *v, int wide, int *len) {
   AVaList count = *v;
   *len = a_format(NULL, 0, fmt, &count, wide);
+  if (*len < 0) return NULL;
   char *text = malloc((size_t)*len + 1);
   if (text) a_format(text, (size_t)*len + 1, fmt, v, wide);
   return text;
@@ -371,7 +377,7 @@ static int s_log_vprint(int prio, const char *tag, const char *f, AVaList *v) {
 static int s_log_write(int prio, const char *tag, const char *msg) { return bionic_log(prio, tag, msg); }
 // How many pointers a call with the scanf format [f] has: one for each conversion but %% and %*. A Mac also takes a position
 // (%2$d), and what has none goes on after the last one given: the highest, and one for each without a position, is enough.
-// -1 for a position past 99. *longs: which of the first 64 are for a long double (%Lf and its like, without a position).
+// -1 for a position past 99. *longs: which of the first 64 are for a long double (%Lf and its like).
 static int scan_pointers(const char *f, uint64_t *longs) {
   int n = 0, most = 0;
   *longs = 0;
@@ -393,7 +399,8 @@ static int scan_pointers(const char *f, uint64_t *longs) {
     }
     if (position > 99) return -1;
     if (position > most) most = position;
-    if (large && !skipped && !position && n < 64 && strchr("fFeEgGaA", *f)) *longs |= 1ull << n;
+    int slot = position ? position - 1 : n;  // the pointer this conversion stores through
+    if (large && !skipped && slot < 64 && strchr("fFeEgGaA", *f)) *longs |= 1ull << slot;
     if (!skipped && !position) n++;
     if (*f) f++;
   }

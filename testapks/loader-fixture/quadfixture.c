@@ -134,6 +134,11 @@ static const char *texts(void) {
   TRUE(strtold("1e-6000", NULL) == 0 && errno == ERANGE);
   long double read = 0;
   volatile long double beside[3] = {0, 7, 7};  // 16 bytes are written, and none after
+  long double second = 0;
+  int first = 0;
+  TRUE(sscanf("4 2.5", "%2$d %1$Lf", &second, &first) == 2 && first == 4 && second == 2.5L);
+  errno = 0;
+  TRUE(snprintf(NULL, 0, "%.2147483647Lf", 1.5L) == -1 && errno == ENOMEM);
   TRUE(sscanf("x 0.125 5", "x %Lf %Lg %Lg", (long double *)&beside[0], &read, (long double *)&beside[1]) == 2 && beside[0] == 0.125L && read == 5 && beside[1] == 7);
 
   static const struct { const char *format; long double x; const char *want; } PRINTED[] = {
