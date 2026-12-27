@@ -111,6 +111,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   bars, and fail with `--status-bar on --nav-bar gesture`.
 
 ## Test APKs
+`testapks/thumb-fixture/` (`build.sh` makes `thumb-fixture.apk`) is a screen with a button that changes it and one that
+sets FLAG_SECURE, for `scripts/check-thumb.py`.
+
 - `testapks/shell-fixture` (`build.sh`, the APK is committed) runs programs the ways an app can (`Runtime.exec`,
   `ProcessBuilder`, a method reference, a lambda, `sh -c`, `sh` fed on stdin, `logcat` then `destroy`) and prints
   `SHELL name|exit|stdout|stderr` lines, for `scripts/app-exec-check.py`.

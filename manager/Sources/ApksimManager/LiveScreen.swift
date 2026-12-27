@@ -48,6 +48,7 @@ struct LiveScreen: View {
             switch answer {
             case .new(let thumb): if let image = Self.image(thumb) { picture = Picture(image: image, hash: thumb.hash) }
             case .same: break
+            case .withheld: picture = nil
             case .unsupported: return
             }
             try? await Task.sleep(for: .seconds(1))

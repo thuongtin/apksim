@@ -969,6 +969,12 @@ app_session_fixtures() {
   SESSION_APK=keyboard-fixture.apk start_session keyboard 7460
   python3 "$ROOT/scripts/check-soft-keyboard.py" "$PORT" || { echo "the soft keyboard check failed" >&2; exit 1; }
   docker rm -f "$NAME" >/dev/null 2>&1 || true
+  # What `thumb` answers over time (testapks/thumb-fixture): a new picture after the screen changed and went idle, `same`
+  # for an idle one without bringing its surface back, `none` for a secure window.
+  cp "$ROOT/testapks/thumb-fixture/thumb-fixture.apk" "$OUT/thumb-fixture.apk"
+  SESSION_APK=thumb-fixture.apk start_session thumb 7464
+  python3 "$ROOT/scripts/check-thumb.py" "$PORT" || { echo "the thumb check failed" >&2; exit 1; }
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
   # The app's own locale across a live `locale` change (DeviceControls.setAppLocale): the fixture keeps its activity up,
   # with pt-BR set for itself (-Dlocalefixture.live=pt-BR+clear), and falls back to the device's locale once it clears it.
   cp "$ROOT/testapks/locale-fixture/locale-fixture.apk" "$OUT/locale-fixture.apk"

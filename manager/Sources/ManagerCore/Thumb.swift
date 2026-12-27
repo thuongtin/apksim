@@ -13,6 +13,8 @@ public struct Thumb: Equatable, Sendable {
         case new(Thumb)
         /// Nothing new to show: the same screen, none yet, or no answer this time.
         case same
+        /// There is no picture to show of it now (a secure window, no frame yet): the last one is not to stay up.
+        case withheld
         /// An instance started by an apksim without the command, which would answer the next question the same way.
         case unsupported
     }
@@ -22,6 +24,7 @@ public struct Thumb: Equatable, Sendable {
     public static func parse(_ line: Data) -> Answer {
         let head = String(decoding: line.prefix(128), as: UTF8.self)
         if head.contains("unknown command") { return .unsupported }
+        if line == Data("none".utf8) { return .withheld }
         let words = head.split(separator: " ", maxSplits: 4)
         guard words.count == 5, words[0] == "thumb", let width = Int(words[1]), let height = Int(words[2]),
               width > 0, height > 0, width <= 4096, height <= 4096 else { return .same }

@@ -43,11 +43,16 @@ final class Thumbnail {
     return out;
   }
 
-  /** The answer for these pixels to a caller that shows `shown` (null: nothing yet). */
-  static String answer(byte[] small, int w, int h, String shown) {
+  /** What names these pixels in an answer. */
+  static String hash(byte[] small, int w, int h) {
     CRC32C crc = new CRC32C();
     crc.update(small);
-    String hash = Long.toHexString(crc.getValue()) + '-' + w + 'x' + h;
+    return Long.toHexString(crc.getValue()) + '-' + w + 'x' + h;
+  }
+
+  /** The answer for these pixels to a caller that shows `shown` (null: nothing yet). */
+  static String answer(byte[] small, int w, int h, String shown) {
+    String hash = hash(small, w, h);
     if (hash.equals(shown)) return "same";
     return "thumb " + w + ' ' + h + ' ' + hash + ' ' + Base64.getEncoder().encodeToString(small);
   }

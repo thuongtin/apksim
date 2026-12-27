@@ -110,7 +110,7 @@ struct BatchSheet: View {
     /// Adds the apps in these files to the form.
     private func read(_ urls: [URL]) {
         let files = AppFiles(urls)
-        refusal = files.refused.isEmpty ? "" : "Không có, hoặc không phải file app: \(files.refused.joined(separator: ", "))"
+        refusal = files.leftOut
         guard files.count > 0 else { return }
         reading += files.count
         Task {

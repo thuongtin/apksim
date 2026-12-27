@@ -19,6 +19,19 @@ public struct AppFiles: Hashable, Sendable {
         typed.contains("/") || extensions.contains(URL(filePath: typed).pathExtension.lowercased())
     }
 
+    /// Why some of what was given is not taken as an app, or "" when all of it is. Pictures and videos are not called
+    /// "not apps": they are for one instance, dropped on it by themselves.
+    public var leftOut: String {
+        let media = refused.filter { Self.media.contains(URL(filePath: $0).pathExtension.lowercased()) }
+        let other = refused.filter { !media.contains($0) }
+        return [media.isEmpty ? "" : "Chưa chép ảnh, video: \(media.joined(separator: ", ")). Thả riêng lên một app để chép.",
+                other.isEmpty ? "" : "Không có, hoặc không phải file app: \(other.joined(separator: ", "))"]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// What `apksim instance push` takes (scripts/media_push.py).
+    static let media: Set<String> = ["mp4", "mov", "m4v", "webm", "mkv", "3gp", "jpg", "jpeg", "png", "webp", "heic", "heif", "gif"]
+
     public init(_ files: [URL]) {
         for file in files {
             var folder: ObjCBool = false

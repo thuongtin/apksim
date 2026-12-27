@@ -259,6 +259,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   built-in page's button in Chrome; run by hand on a Mac, CI has only `check-use.sh`),
   `instance-durability-check.py` (kills a create and an edit, retries, and fails a batch at its second rename; no emulator),
   `check-thumbnail.sh` (CI quick check: `thumb`'s downscaling and answers, no device),
+  `check-thumb.py` (ci-smoke's `fixtures` lane: `testapks/thumb-fixture`, `thumb` on a running instance: a new picture after
+  the screen changed and its idle surface was let go, `same` without bringing it back, `none` for a `FLAG_SECURE` window),
   `check-slot-writes.py` (CI quick check: limits the child writer's file size, then kills another mid-write;
   `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry, child-process ownership and,
   by JFR's file-sync events, that the boot clock is written without one),

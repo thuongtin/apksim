@@ -122,6 +122,9 @@ public class Host {
   private long fastTransitionMs;
   /** True when -Dapksim.lazyRaster=true skipped HWUI rasterization on the latest frame; flushed on demand by `shot`. */
   private boolean rasterDirty;
+  /** The hashes `thumb` answered for the screen as it was after `thumbFrames` frames: what `same` may answer. */
+  private final java.util.Set<String> thumbGiven = new java.util.HashSet<>();
+  private long thumbFrames;
   /** Inspect's revision of the last fast tree computed (Settle.check, `wait-tree`, `ui-tree fast`), reused by an immediate `ui-tree fast`. */
   private long settledTreeRev = -1;
   private String settledTreeAct;
@@ -3896,14 +3899,31 @@ public class Host {
   private String thumbnail(String[] a) {
     if (a.length != 2 && a.length != 3 || !a[1].matches("[1-9][0-9]{1,3}")) return Answers.failed("error: usage: thumb MAXPX [HASH]");
     String shown = a.length == 3 ? a[2] : null;
-    // A surface let go while idle is not brought back for a viewer that has the picture already, unless a frame was
-    // recorded and not drawn since (lazyRaster): the screen may have changed.
-    if (hw.isSurfaceTrimmed() && shown != null && (!rasterDirty || controls.hidden())) return "same";
+    // As a device's overview does: a screen with a secure window is not pictured.
+    if (secureWindow()) return "none";
+    // A surface let go while idle is not brought back for a viewer that has the picture of this very screen already.
+    if (hw.isSurfaceTrimmed() && frames == thumbFrames && thumbGiven.contains(shown)) return "same";
     if (!controls.hidden()) flushRaster();
-    int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1]));
+    int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1])), tw = w / factor, th = h / factor;
     byte[][] small = new byte[1][];
     hw.withLatestFrame(pixels -> small[0] = Thumbnail.shrink(pixels, w, h, factor));
-    return small[0] == null ? "none" : Thumbnail.answer(small[0], w / factor, h / factor, shown);
+    if (small[0] == null) return "none";
+    if (Device.current().watch() && app.getResources().getConfiguration().isScreenRound()) FrameStream.roundMask(small[0], tw, th);
+    // A frame recorded and not drawn (lazyRaster, behind the home screen) is not in these pixels: they are not its picture.
+    if (!rasterDirty) {
+      if (frames != thumbFrames || thumbGiven.size() >= 8) thumbGiven.clear();
+      thumbFrames = frames;
+      thumbGiven.add(Thumbnail.hash(small[0], tw, th));
+    }
+    return Thumbnail.answer(small[0], tw, th, shown);
+  }
+
+  private boolean secureWindow() {
+    for (View r : rootViews()) {
+      if (HwRenderer.drawn(r) && r.getLayoutParams() instanceof WindowManager.LayoutParams lp
+          && (windowAttributes(r, lp).flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- control channel
@@ -4441,10 +4461,10 @@ public class Host {
         long ahead = SystemClock.uptimeMillis() - clockBaseMs - (System.nanoTime() - clockBaseNanos) / 1_000_000L;
         // footprintMb: the process as the system counts it (Footprint), which Java's heap figure is a fraction of.
         long fp = Footprint.bytes();
-        return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d drawn=%d glFrames=%s", frames,
+        return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d drawn=%d glFrames=%s surface=%s", frames,
             (rt.totalMemory() - rt.freeMemory()) >> 20, fp < 0 ? -1 : fp >> 20, Footprint.cpuMs(),
             ProcessHandle.current().pid(), dataDir(), ahead, lastDown, inputMerged, GpuFallbacks.total(), hw.presented,
-            dev.apksim.video.EglWindow.counts());
+            dev.apksim.video.EglWindow.counts(), hw.isSurfaceTrimmed() ? "released" : "held");
       }
       case "redraw" -> {
         // Draws a frame now even if nothing changed (a frame stream that just started needs the current screen).

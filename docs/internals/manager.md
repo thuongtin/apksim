@@ -30,7 +30,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     screen is scrolled into view. One line answers it: the latest frame divided by a whole factor to 900 pixels a side or
     less (a phone at 2x), BGRA in base64, or `same` when it still has the hash that was sent. Nothing is compressed or
     written to disk, and the command is not logged (the log would grow a line a second). Until the first answer, and for
-    an Android emulator or an instance started by an apksim without the command, the icon stands there.
+    an Android emulator or an instance started by an apksim without the command, the icon stands there, and again after a
+    `none` (a window with `FLAG_SECURE`, as a device's overview blanks it): the last picture is taken down. `shot` and the
+    window still show such a screen.
   - Measured on a Mac at load 17 to 48, the test `Animator` app and a still list, pictures of 411x891 (an answer of
     1.95 MB), four interleaved 20 s windows: the app's process used 1.4% of a core more while animating (7.7% to 9.1%)
     and 0.6% more while still; it drew 120 fps with and without, and a round trip took 13 ms (median). The manager with
@@ -49,6 +51,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     that is not active. A repeat of a click that did something does nothing (`Desk.repeats`): the first click moves the
     cards, so the second would open whatever slid under the pointer. Command-click adds to the selection; the focus it
     moves does not replace it. Checked with posted mouse events in a window that was not active, not with a real mouse.
+  - An icon that leaves the shelf with the focus on it hands the focus to its neighbour, which would move the selection
+    to an app nobody chose. A focus that moves with no press of the mouse or of a key goes back to the one selected.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
   25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
   search waits 250 ms for the typing to stop and ends the command of the one before; until its answer is there, Return
