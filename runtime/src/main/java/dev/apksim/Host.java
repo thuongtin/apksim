@@ -553,7 +553,7 @@ public class Host {
           if (waitUntil != null && waitUntil.check(List.of(), frames, controls.hidden())) waitUntil = null;
           boolean nothing = drag == null && pendingScript.isEmpty() && !SimWindow.holdsEvent() && Control.QUEUE.isEmpty() && heldQuery == null && !Inspect.wanted()
               && System.nanoTime() - lastInput > IDLE_AFTER_INPUT_NANOS;
-          memory.tick(nothing, false, hw);
+          memory.tick(nothing, false, hw, lastInput);
           pace(last, idleSleep && nothing);
           continue;
         }
@@ -631,7 +631,7 @@ public class Host {
         boolean quiet = idleSleep && still && exitAfterSettleAt == 0L && (replay == null || replay.done());  // -Dapksim.idleSleep=false: the 2 ms poll, but Host.Memory still sees stillness
         // Not a turn that drew or has a frame coming: render() has cleared the dirty flags quiet reads, so a screen that
         // animates without input would otherwise count as still.
-        memory.tick(still && frames == framesAtTurnStart && !vsyncWanted(), firstFrame, hw);
+        memory.tick(still && frames == framesAtTurnStart && !vsyncWanted(), firstFrame, hw, lastInput);
         if (!firstFrame || ShadowChoreographer.getNextVsyncTimeNanos() == 0) pace(last, quiet);
       } catch (Throwable crash) {
         // App code (a posted Runnable, input, a lifecycle callback, a draw) threw out of the main looper: on a
@@ -1301,13 +1301,26 @@ public class Host {
     private long lastFullTrimFp = -1;
     private long lastFullTrimAt;
     private boolean pendingFullFloor;
+    /**
+     * An app that never stops drawing (a video, an endless animation) has no idle moment, so what its launch left in
+     * the heap would stay for good. One this large is collected once, this long after its first frame and with no
+     * input for {@link #BUSY_TRIM_NO_INPUT}. 0: never.
+     */
+    private static final long BUSY_TRIM_AFTER = Long.getLong("apksim.busyTrimMs", 60_000) * 1_000_000L;
+    private static final long BUSY_TRIM_NO_INPUT = 5_000_000_000L;
+    /** The heap a busy app must hold for that: the collection drops frames, which a small one is not worth. */
+    private static final long BUSY_TRIM_HEAP = Long.getLong("apksim.busyTrimMB", 512) << 20;
+    private long firstFrameAt;
+    private boolean busyTrimDone;
+    /** Whether the screen was ever still long enough to be trimmed; {@link #collectAtNextStill} leaves this set. */
+    private boolean everIdle;
 
     /**
      * @param launching before the first frame: nothing is collected then (a full collection is 50-150 ms of the time
      *     to the first frame, and ran in nearly every launch on a Mac already at the warning level, which the first
      *     reading took for a rise). The level is read once, so a rise during the launch is answered after it.
      */
-    void tick(boolean quiet, boolean launching, HwRenderer hw) {
+    void tick(boolean quiet, boolean launching, HwRenderer hw, long lastInput) {
       long now = System.nanoTime();
       if (!quiet) {
         busySince = now;
@@ -1325,6 +1338,7 @@ public class Host {
         boolean grew = idleFp > 0 && idleFp - lastFullTrimFp > FULL_RETRIM_GROWTH;
         boolean full = (!firstIdleDone || grew) && !"false".equals(System.getProperty("apksim.idleFullTrim"));
         firstIdleDone = true;
+        everIdle = true;
         if (full) {
           lastFullTrimAt = now;
           pendingFullFloor = true;
@@ -1356,6 +1370,18 @@ public class Host {
       if (rose && (LaunchRefs.release() | collectOwed)) {
         collectOwed = false;
         if (!pressed) collectAtNextStill();
+      }
+      if (firstFrameAt == 0) firstFrameAt = now;
+      // Not on a tick that collects for memory pressure below: two full collections back to back.
+      if (!pressed && !busyTrimDone && BUSY_TRIM_AFTER > 0 && now - firstFrameAt > BUSY_TRIM_AFTER
+          && now - lastInput > BUSY_TRIM_NO_INPUT) {
+        Runtime rt = Runtime.getRuntime();
+        if (everIdle) {
+          busyTrimDone = true;
+        } else if (rt.totalMemory() - rt.freeMemory() > BUSY_TRIM_HEAP) {
+          busyTrimDone = true;
+          HeapTrim.collectBusy();
+        }
       }
       long fp = Footprint.bytes();
       if (fp < 0) return;
@@ -1391,6 +1417,12 @@ public class Host {
             : android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, hw);
       }
       long t0 = System.nanoTime();
+      // Collected while in use once the busy trim is due, this is that trim: a second one soon after would stall the app
+      // for little. Before then it is not: what the launch leaves in the heap afterwards would stay for good.
+      if (!trimmed) {
+        if (now - firstFrameAt > BUSY_TRIM_AFTER) busyTrimDone = true;
+        AppClasses.trimDexCaches();
+      }
       // A full collection whose end gives the heap's unused pages back to the system.
       HeapTrim.trim(true);
       if (!trimmed) HeapTrim.busy();  // in use (memory pressure mid-scroll): later collections leave the heap alone

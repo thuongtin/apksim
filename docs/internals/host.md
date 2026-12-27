@@ -83,7 +83,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   standby quits (`Footprint.pressure`); not during a launch, and not for a level that was already there when the
   instance started (launch.md "Launches on a busy machine"). Once the screen has been still for 3 s (`-Dapksim.idleTrimMs`, 0 for never) idle GPU/HWUI caches (`TRIM_MEMORY_UI_HIDDEN`; cold `-Dapksim.idleGpuTrim=false` disables) and the heap's
   unused pages go back to the system (`HeapTrim`, launch.md), again whenever the footprint has grown 16 MB past what
-  the last trim left, at most every 10 s; the next frame or input ends it. Before (2026-11-07), slow drags drew ~170 frames a second at 120 Hz, a third never shown
+  the last trim left, at most every 10 s; the next frame or input ends it. An app that never stops drawing has no such moment: one that, any time from a minute after its first frame (`-Dapksim.busyTrimMs`, 0 for never), holds more than 512 MB of heap (`-Dapksim.busyTrimMB`) and has had no input for 5 s is collected, once (`HeapTrim.collectBusy`, which also drops the decoded DEX strings of the launch; a collection for memory pressure while in use counts as that one from that minute on, not before: the launch may still be filling the heap). Before (2026-11-07), slow drags drew ~170 frames a second at 120 Hz, a third never shown
   (`-Dapksim.offVsyncFrames=true` restores it). Without a window, `vsync PERIOD_US SHIFT_US` (sent by serve's page
   twice a second) makes a viewer's display the vsync to follow (`SimWindow.remoteVsync`) until 1.5 s pass without
   one. The first frame waits for the bottom window that is

@@ -367,6 +367,16 @@ final class AppClasses {
     }
   }
 
+  /**
+   * Drops the decoded DEX string/member caches alone, which readers copy to a local first: safe while the app runs. Not
+   * {@link #trimIdle}, which closes the APK's ZipFiles, and with them the streams the app's threads are reading.
+   */
+  static void trimDexCaches() {
+    AppClasses a = activeApp;
+    if (a == null || a.ready.getCount() != 0) return;
+    for (DexFile dex : a.dexes) dex.clearCaches();
+  }
+
   /** Drops decoded DEX string/member caches, open APK ZipFiles, and parsed class-pack indices on idle trim. */
   static void trimIdle() {
     AppClasses a = activeApp;
