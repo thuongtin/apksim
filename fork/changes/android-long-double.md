@@ -1,6 +1,6 @@
 # Android's 128-bit long double on the Mac
 
-- PR: none yet, on thuongtin/apksim
+- PR: #146 on thuongtin/apksim
 - Why: Android's long double on arm64 is an IEEE quad in one vector register, macOS's is a double. Every `*l` function of libm and
   most of `fenv.h` was a missing import, whose stub answers 0.0; `strtold` kept 53 bits of 113 and `printf`'s `%Lf` wrote the low half of the number. A large video
   app's libraries import 63 of these names.
