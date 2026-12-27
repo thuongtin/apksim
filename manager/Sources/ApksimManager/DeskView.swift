@@ -13,7 +13,7 @@ struct DeskView: View {
     private static let edge: CGFloat = Space.margin
 
     var body: some View {
-        let desk = Desk(store.library.instances, name: store.shownName)
+        let desk = Desk(store.library.instances, dismissed: interface.dismissed, name: store.shownName)
         let hasScreens = !desk.screens.isEmpty
         let cell: CGFloat = hasScreens ? 100 : 132
         let columns = max(Int((size.width - 2 * Self.edge) / cell), 1)
@@ -61,13 +61,14 @@ struct DeskView: View {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .center, spacing: Space.group) {
                         ForEach(desk.screens) { i in
-                            let device = store.catalog.devices[i.deviceID], app = store.catalog.apps[i.appID]
-                            let shape = Desk.screen(width: device?.width ?? 0, height: device?.height ?? 0, within: room)
+                            let size = store.screenSize(i.deviceID), app = store.catalog.apps[i.appID]
+                            let shape = Desk.screen(width: size?.width ?? 0, height: size?.height ?? 0, within: room)
                             ScreenCard(
                                 model: .init(i, name: store.shownName(i), detail: store.stateDetail(i), symbol: app?.symbol ?? "app",
                                              isSelected: store.selection.contains(i.id), push: store.pushes[i.id]),
                                 screen: CGSize(width: shape.width, height: shape.height),
-                                tap: { tap(i) }, run: { $0.run([i.id], store, interface) })
+                                tap: { tap(i) }, run: { if !isRepeatedClick { $0.run([i.id], store, interface) } },
+                                dismiss: Dismissals.offers(i) ? { if !isRepeatedClick { interface.dismissed.dismiss(i) } } : nil)
                                 .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
                                                    move: { move(desk, i.id, $0, columns) }))
                                 .id(i.id)
@@ -88,7 +89,8 @@ struct DeskView: View {
     // MARK: Shelf
 
     private func shelf(_ desk: Desk, columns: Int, fills: Bool) -> some View {
-        let icon: CGFloat = fills ? 80 : 52, row = icon + 34
+        // Room for a name of two lines.
+        let icon: CGFloat = fills ? 80 : 52, row = icon + 50
         let rows = (desk.shelf.count + columns - 1) / columns
         // Two lines and the top of the next, which says that there is more.
         let height = min(CGFloat(rows), 2.3) * (row + Space.item)
@@ -145,9 +147,16 @@ struct DeskView: View {
             if store.selection.remove(i.id) == nil { store.selection.insert(i.id) }
             return
         }
+        if isRepeatedClick { return }
         store.selection = [i.id]
         focused = i.id
         if i.state == .running { store.showWindow(i.id) } else if i.canOpen || i.blocked { store.start([i.id]) }
+    }
+
+    /// Asked while a click is handled; a key or VoiceOver has no count of clicks.
+    private var isRepeatedClick: Bool {
+        guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type) else { return false }
+        return Desk.repeats(clickCount: event.clickCount)
     }
 
     private func move(_ desk: Desk, _ id: String, _ direction: MoveCommandDirection, _ columns: Int) {
@@ -185,6 +194,15 @@ private struct DeskItem: ViewModifier {
                 return .handled
             }
             .contextMenu {
+                // A closed one has no other way to show its details without opening.
+                Button("Chi tiết", systemImage: "info.circle") {
+                    store.selection = [instance.id]
+                    interface.showsDetail = true
+                }
+                if Dismissals.offers(instance) && !interface.dismissed.covers(instance) {
+                    Button("Bỏ qua lỗi", systemImage: "eye.slash") { interface.dismissed.dismiss(instance) }
+                }
+                Divider()
                 let ids = store.selection.contains(instance.id) ? store.selection : [instance.id]
                 let list = store.library.instances.filter { ids.contains($0.id) }
                 ForEach(BatchAction.allCases.filter { $0.applies(to: list) }) { action in
@@ -224,6 +242,8 @@ private struct ScreenCard: View {
     let screen: CGSize
     let tap: () -> Void
     let run: (BatchAction) -> Void
+    /// Puts a failed one away; nil for any other.
+    let dismiss: (() -> Void)?
 
     var body: some View {
         let isFailed = model.state == .failed
@@ -269,12 +289,17 @@ private struct ScreenCard: View {
                 .accessibilityAction { tap() }
             HStack(spacing: Space.near) {
                 ForEach(Array(model.first.enumerated()), id: \.element) { n, action in button(action, isMain: n == 0) }
+                if let dismiss {
+                    Button("Bỏ qua", action: dismiss)
+                        .help("Đưa \(model.name) xuống dải dưới, vẫn đánh dấu lỗi")
+                }
             }
             .controlSize(.large)
         }
-        .frame(width: max(screen.width, 210))
+        // Three buttons need more than two.
+        .frame(width: max(screen.width, dismiss == nil ? 210 : 290))
         .padding(Space.item)
-        .background(Color.primary.opacity(model.isSelected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Size.sheetRadius))
+        .selection(model.isSelected, fill: 0.09, radius: Size.sheetRadius)
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(model.name), \(model.status)")
@@ -317,13 +342,15 @@ private struct ShelfIcon: View {
                             .foregroundStyle(.white, Color(nsColor: .systemOrange))
                     }
                 }
-            // In place of the name for a moment, so nothing moves.
-            Text(model.push?.text ?? model.name).font(.detail).lineLimit(1).truncationMode(.middle)
+            // What a drop did takes the name's place for a moment, at the name's height, so nothing moves.
+            Text(model.name).lineLimit(2).opacity(model.push == nil ? 1 : 0)
+                .overlay(alignment: .top) { if let push = model.push { Text(push.text).lineLimit(2) } }
+                .font(.detail).multilineTextAlignment(.center).truncationMode(.middle)
         }
         .padding(.vertical, Space.tight)
         .padding(.horizontal, Space.tight)
         .frame(maxWidth: .infinity)
-        .background(Color.primary.opacity(model.isSelected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: Size.cardRadius))
+        .selection(model.isSelected, fill: 0.12, radius: Size.cardRadius)
         .contentShape(Rectangle())
         .onTapGesture(perform: tap)
         .help(model.push?.text ?? (model.status.isEmpty ? "Mở \(model.name)" : "\(model.name): \(model.status)"))
@@ -361,6 +388,15 @@ private struct PushLine: View {
     }
 }
 
+private extension View {
+    /// A tint alone is too faint to say where the arrow keys are.
+    func selection(_ isSelected: Bool, fill: Double, radius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius)
+        return background(Color.primary.opacity(isSelected ? fill : 0), in: shape)
+            .overlay(shape.strokeBorder(Color.accentColor, lineWidth: 2).opacity(isSelected ? 1 : 0).allowsHitTesting(false))
+    }
+}
+
 /// The desk's panel: the details of what is selected, and another copy of it on another device.
 struct DeskPanel: View {
     let store: Store
@@ -393,7 +429,10 @@ struct DeskToolbar: ToolbarContent {
             Button { interface.openForm() } label: { Label("Thêm app", systemImage: "plus").labelStyle(.titleAndIcon) }
                 .help("Thêm app (⌘N)")
         }
-        ToolbarSpacerIfAny()
+        // Older SDKs, CI's among them, do not have the type, and a builder of it alone would be empty there.
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+        #endif
         ToolbarItem {
             Button { interface.openPalette() } label: {
                 Label("Tìm và mở app (⌘K)", systemImage: "magnifyingglass").labelStyle(.titleAndIcon)
@@ -401,15 +440,5 @@ struct DeskToolbar: ToolbarContent {
             }
             .help("Tìm app theo tên và mở (⌘K)")
         }
-    }
-}
-
-/// The spacer between items, which macOS 26 added.
-private struct ToolbarSpacerIfAny: ToolbarContent {
-    var body: some ToolbarContent {
-        // Older SDKs, CI's among them, do not have the type.
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-        #endif
     }
 }

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ManagerCore
 
@@ -38,6 +39,50 @@ struct DeskTests {
         // Two of one app keep their numbers; a name somebody chose and a later number stay.
         #expect(Desk.shortNames([instance("1", "Clipbox 001"), instance("2", "Clipbox 002")], apps).isEmpty)
         #expect(Desk.shortNames([instance("1", "Việc 001"), instance("2", "Shop 002", "b")], apps).isEmpty)
+    }
+
+    @Test func theSecondClickOfADoubleClickDoesNothing() {
+        #expect(!Desk.repeats(clickCount: 1))
+        #expect(Desk.repeats(clickCount: 2))
+        #expect(Desk.repeats(clickCount: 3))
+    }
+
+    @Test func aSizeSaysItsShape() {
+        for device in ["2560x1600", "2560x1600@1.5", "2560x1600px@240dpi"] {
+            #expect(Desk.size(of: device).map { [$0.width, $0.height] } == [2560, 1600], "\(device)")
+        }
+        for other in ["phone", "galaxy-s25", "samsung/a16", "0x100", "10x", "1080x2400dpi", ""] {
+            #expect(Desk.size(of: other) == nil, "\(other)")
+        }
+    }
+
+    @Test func aDismissedFailureWaitsOnTheShelfUntilSomethingElseHappens() {
+        var failed = instance("1", "A", state: .failed)
+        (failed.fault, failed.lastOpened) = (Fault(exitCode: 137, reason: nil), Date(timeIntervalSince1970: 100))
+        var dismissed = Dismissals()
+        dismissed.dismiss(failed)
+        var desk = Desk([failed], dismissed: dismissed, name: \.name)
+        #expect(desk.screens.isEmpty && desk.shelf.map(\.mark) == [.failed])
+        dismissed.forget([failed])
+        #expect(dismissed.covers(failed))
+        // A later run that ended alike while nothing watched.
+        var later = failed
+        later.lastOpened = Date(timeIntervalSince1970: 200)
+        desk = Desk([later], dismissed: dismissed, name: \.name)
+        #expect(desk.screens.map(\.id) == ["1"])
+        // Opened again and refused, which reads the same as before: the start in between has let go of the first.
+        var starting = failed
+        (starting.state, starting.fault) = (.queued, nil)
+        dismissed.forget([starting])
+        #expect(!dismissed.covers(failed) && dismissed.marks.isEmpty)
+    }
+
+    @Test func onlyAClosedOneThatFailedCanBeDismissed() {
+        var unopened = instance("1", "A", state: .running)
+        unopened.stage = .unopened
+        #expect(!Dismissals.offers(unopened))
+        #expect(!Dismissals.offers(instance("2", "B")))
+        #expect(Dismissals.offers(instance("3", "C", state: .failed)))
     }
 
     @Test func aScreenKeepsItsShapeInTheRoom() {

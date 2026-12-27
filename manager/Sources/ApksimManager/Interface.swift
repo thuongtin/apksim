@@ -49,6 +49,7 @@ final class Interface {
     var showsDetail: Bool { didSet { defaults.set(showsDetail, forKey: "showsDetail") } }
     var showsSidebar: Bool { didSet { defaults.set(showsSidebar, forKey: "showsSidebar") } }
     var closed: Set<String> { didSet { defaults.set(closed.sorted(), forKey: "closedSections") } }
+    var dismissed: Dismissals { didSet { defaults.set(dismissed.marks, forKey: "dismissedFailures") } }
 
     var showsPalette = false
     var creating = false
@@ -90,6 +91,7 @@ final class Interface {
         showsDetail = defaults.object(forKey: "showsDetail") as? Bool ?? true
         showsSidebar = defaults.object(forKey: "showsSidebar") as? Bool ?? true
         closed = Set(defaults.stringArray(forKey: "closedSections") ?? [])
+        dismissed = Dismissals(defaults.dictionary(forKey: "dismissedFailures") as? [String: String] ?? [:])
     }
 
     /// The desk shows every instance, so nothing stays filtered out, which would also drop it from the selection.

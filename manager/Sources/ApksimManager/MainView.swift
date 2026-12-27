@@ -52,6 +52,10 @@ struct MainView: View {
         .modifier(Questions(store: store, interface: interface))
         .onChange(of: interface.hasForm) { if interface.hasForm { interface.showsPalette = false } }
         .onChange(of: undo, initial: true) { store.undo = undo }
+        // In either view: one that was dismissed and is opened again has its next failure shown.
+        .onChange(of: store.library.instances.filter { interface.dismissed.marks[$0.id] != nil }) { _, marked in
+            interface.dismissed.forget(marked)
+        }
     }
 
     private var desk: some View {

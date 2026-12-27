@@ -413,6 +413,11 @@ final class Store {
 
     func shownName(_ i: Instance) -> String { shortNames[i.id] ?? i.name }
 
+    /// The pixels of a device, to draw it in its shape; nil while nothing says.
+    func screenSize(_ id: String) -> (width: Int, height: Int)? {
+        catalog.devices[id].map { ($0.width, $0.height) } ?? Desk.size(of: id)
+    }
+
     func deviceName(_ id: String) -> String {
         catalog.devices[id]?.name ?? (id == DeviceProfile.emulator.id ? DeviceProfile.emulator.name : id)
     }
@@ -600,7 +605,7 @@ final class Store {
 
     /// What a notice calls the instances of a change: the name of one, the number of several.
     private func called(_ ids: Set<String>) -> String {
-        ids.count == 1 ? ids.first.flatMap { byID[$0]?.name } ?? "" : "\(ids.count) instance"
+        ids.count == 1 ? ids.first.flatMap { byID[$0].map(shownName) } ?? "" : "\(ids.count) instance"
     }
 
     /// One `set` at a time for an instance, and another when it was edited again meanwhile.
@@ -920,7 +925,7 @@ final class Store {
     /// Has a closed instance run from another APK of its app, one it lost or a newer one. Its data stays.
     func changeAPK(_ id: String, _ files: AppFiles) {
         guard let backend, let i = byID[id], i.canChangeAPK else { return }
-        let notice = notices.say("Đang đổi APK của \(i.name)", .busy)
+        let notice = notices.say("Đang đổi APK của \(shownName(i))", .busy)
         onAPK(of: id) { [self] in
             do {
                 let found = try await files.targets(in: Self.sets) { try await backend.inspect($0) }
@@ -931,11 +936,11 @@ final class Store {
                 if refusals[id]?.fault.needsAPK == true { refusals[id] = nil }
                 if truth[id] != nil { take([row]) }
                 notices.close(notice)
-                say("Đã đổi APK của \(i.name)")
+                say("Đã đổi APK của \(shownName(i))")
             } catch {
                 notices.close(notice)
                 let why = (error as? Refused).map { CoreWords.said($0.why, of: id) } ?? error.localizedDescription
-                tell(Failure(title: "Không đổi được APK của \(i.name)", why: why))
+                tell(Failure(title: "Không đổi được APK của \(shownName(i))", why: why))
             }
         }
     }
@@ -1158,7 +1163,7 @@ final class Store {
     }
 
     private func noWindow(_ id: String, _ why: String) {
-        tell(Failure(title: "Không hiện được cửa sổ của \(byID[id]?.name ?? id)", why: why))
+        tell(Failure(title: "Không hiện được cửa sổ của \(byID[id].map(shownName) ?? id)", why: why))
     }
 
     /// What a double-click does: the window of an open one, and a closed one opens.
