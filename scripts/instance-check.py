@@ -1534,7 +1534,7 @@ def pushed_files(t, tmp):
     sys.path.insert(0, str(ROOT / "scripts"))
     import media_push
     arriving, link = [], os.link
-    os.link = lambda part, to: (arriving.append(Path(part).name), link(part, to))
+    os.link = lambda part, to, **how: (arriving.append(Path(part).name), link(part, to, **how))
     try:
         (tmp / "scanned").mkdir()
         media_push.to_storage(tmp / "scanned", photo)
@@ -1544,10 +1544,11 @@ def pushed_files(t, tmp):
     check("push: a copy under way has a name MediaStore leaves out", arriving and arriving[0].startswith(".")
           and arriving[0].endswith(".adbpush") and 'name.endsWith(".adbpush")' in scan, arriving)
 
-    def no_links(part, to):  # a file system without them, where another copy takes the first name just then
-        if not Path(to).parent.joinpath("theirs").exists():
-            Path(to).write_bytes(b"theirs")
-            Path(to).parent.joinpath("theirs").touch()
+    def no_links(part, to, **how):  # a file system without them, where another copy takes the first name just then
+        theirs = tmp / "unlinked/Pictures" / to
+        if not theirs.parent.joinpath("theirs").exists():
+            theirs.write_bytes(b"theirs")
+            theirs.parent.joinpath("theirs").touch()
         raise OSError(errno.ENOTSUP, "no hard links")
 
     os.link = no_links
@@ -1562,13 +1563,89 @@ def pushed_files(t, tmp):
     check("push: running too", t.run("start", iid).returncode == 0 and until(lambda: t.state(iid) == "running")
           and push(photo)[1][0]["to"] == "/sdcard/Pictures/ảnh của tôi (1).JPG", t.row(iid))
     t.run("stop", iid, "--force")
+    swapped_in_storage(media_push, tmp, photo)
     elsewhere = tmp / "elsewhere"
     elsewhere.mkdir()
     shutil.rmtree(card / "Pictures")
     (card / "Pictures").symlink_to(elsewhere)
     code, rows = push(photo)
-    check("push: nothing through a link the app made", code == 1 and "leads out of it" in rows[0]["error"] and not os.listdir(elsewhere), rows)
+    check("push: nothing through a link the app made", code == 1 and "it is a link" in rows[0]["error"] and not os.listdir(elsewhere), rows)
+    said = []
+    for spoil in (lambda p: p.symlink_to(tmp / "nowhere"), lambda p: p.write_bytes(b"x")):
+        (card / "Pictures").unlink()
+        spoil(card / "Pictures")
+        said.append(push(photo)[1][0]["error"])
+    check("push: a Pictures that is a broken link or a file is said to be unusable", all("folder cannot be used" in e for e in said)
+          and not (tmp / "nowhere").exists(), said)
     t.run("delete", iid, "--yes")
+
+
+def swapped_in_storage(media_push, tmp, photo):
+    """The app swaps a folder or the file on its way in for a link between two steps of `push`: each swap is made from
+    inside the step, so it is the same every run."""
+    outside = tmp / "push-outside"
+    outside.mkdir()
+    secret = outside / "secret"
+
+    def attempt(label, module, name, swap):
+        root = tmp / label
+        root.mkdir()
+        secret.write_bytes(b"secret")
+        real = getattr(module, name)
+
+        def stepped(*a, **how):
+            setattr(module, name, real)
+            return swap(root / "Pictures", real, a, how)
+
+        setattr(module, name, stepped)
+        try:
+            return root / "Pictures", media_push.to_storage(root, photo), None
+        except (media_push.Unfit, OSError) as e:
+            return root / "Pictures", None, e
+        finally:
+            setattr(module, name, real)
+
+    def kept_out(pictures):
+        marked = b"user.apksim.pushed" in (os.fsencode(" ".join(os.listxattr(secret))) if hasattr(os, "listxattr")
+                                           else subprocess.check_output(["xattr", secret]))
+        inside = [p for p in pictures.iterdir() if p.is_symlink() or p.samefile(secret)]
+        return secret.stat().st_nlink == 1 and secret.read_bytes() == b"secret" and not marked and not inside
+
+    def folder_swapped(pictures, real, a, how):
+        pictures.rename(pictures.parent / "moved")
+        pictures.symlink_to(outside)
+        return real(*a, **how)
+
+    _, to, error = attempt("swapped-folder", media_push.secrets, "token_hex", folder_swapped)
+    check("push: a folder swapped for a link while copying takes nothing out", os.listdir(outside) == ["secret"],
+          (to, error, os.listdir(outside)))
+
+    def part_swapped(pictures):
+        part, = [p for p in pictures.iterdir() if p.name.endswith(".adbpush")]
+        part.unlink()
+        part.symlink_to(secret)
+
+    def after_copy(pictures, real, a, how):
+        real(*a, **how)
+        a[1].flush()
+        part_swapped(pictures)
+
+    def before_name(pictures, real, a, how):
+        part_swapped(pictures)
+        return real(*a, **how)
+
+    def before_rename(pictures, real, a, how):
+        part_swapped(pictures)
+        raise OSError(errno.ENOTSUP, "no hard links")
+
+    for label, module, name, swap in (("before it is marked", media_push.shutil, "copyfileobj", after_copy),
+                                      ("before it is named", os, "link", before_name),
+                                      ("before it is renamed", os, "link", before_rename)):
+        pictures, to, error = attempt(label.replace(" ", "-"), module, name, swap)
+        check(f"push: a copy swapped for a link {label} brings nothing in", to is None and kept_out(pictures),
+              (to, error, list(pictures.iterdir())))
+        for p in pictures.iterdir():
+            p.unlink()
 
 
 def real(apks):

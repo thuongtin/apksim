@@ -1,5 +1,8 @@
 """Copies pictures and videos into an instance's storage (`apksim instance push`, docs/instances.md): Movies or Pictures,
-never over a file that is there, and under a hidden name until whole, so no app lists half a video."""
+never over a file that is there, and under a hidden name until whole, so no app lists half a video. The app may rename
+what is in its storage or swap it for a link at any time, and this runs outside its sandbox: folders are held by
+descriptor and every step goes through one (as `Dir` in mcp.py), never through a path that is resolved again."""
+import contextlib
 import ctypes
 import errno
 import fcntl
@@ -49,59 +52,93 @@ def names(name, taken):
         n += 1
 
 
-def folder_in(sdcard, where):
-    """sdcard/WHERE, made if it is not there. A link in its place could lead anywhere on the Mac."""
-    for p in (sdcard, sdcard / where):
-        p.mkdir(exist_ok=True)
-        if p.is_symlink():
-            raise Unfit(f"{p.name} in the app's storage leads out of it")
-    return sdcard / where
+@contextlib.contextmanager
+def folder_in(root, *below):
+    """root/below..., held by descriptor: each part under root is made if it is not there, and none is reached through a
+    link, which could lead anywhere on the Mac. `root` is a folder the app cannot replace."""
+    flags = os.O_RDONLY | os.O_DIRECTORY
+    fd = os.open(root, flags)
+    try:
+        for name in below:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(name, dir_fd=fd)
+            try:
+                inner = os.open(name, flags | os.O_NOFOLLOW, dir_fd=fd)
+            except OSError as e:
+                if e.errno not in (errno.ELOOP, errno.ENOTDIR):
+                    raise
+                raise Unfit(f"the app's {name} folder cannot be used: it is a link or not a folder") from None
+            os.close(fd)
+            fd = inner
+        yield fd
+    finally:
+        os.close(fd)
 
 
-def mark_pushed(file):
+def mark_pushed(fd):
     """As `adb push` does (MediaStoreProvider.markPushed): MediaStore lists it only to an app allowed to read media."""
     try:
         if hasattr(os, "setxattr"):
-            os.setxattr(file, PUSHED, b"\x01")
+            os.setxattr(fd, PUSHED, b"\x01")
             return
         libc = ctypes.CDLL(None, use_errno=True)
-        if libc.setxattr(os.fsencode(file), PUSHED.encode(), b"\x01", ctypes.c_size_t(1), ctypes.c_uint32(0), 0):
+        if libc.fsetxattr(fd, PUSHED.encode(), b"\x01", ctypes.c_size_t(1), ctypes.c_uint32(0), 0):
             raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
     except OSError as e:
         if e.errno not in (errno.ENOTSUP, errno.EPERM):  # a file system without attributes keeps none, as for adb push
             raise
 
 
-def to_storage(sdcard, file):
-    """Copies one file into the storage folder of an instance that apksim runs. The path on the device."""
-    where, name = kind(file)
-    folder = folder_in(sdcard, where)
-    part = folder / f"{HIDDEN}{secrets.token_hex(6)}{ARRIVING}"
+def publish(folder, part, candidate):
+    """Gives the file at `part` the name `candidate`, both in `folder`. False when the name is taken."""
     try:
-        with open(file, "rb") as source, open(part, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as out:
-            shutil.copyfileobj(source, out, 1 << 20)
-        mark_pushed(part)  # before it has its name, so that no scan sees it unmarked
-        for candidate in names(name, os.listdir(folder)):
+        # linkat without AT_SYMLINK_FOLLOW: a link swapped in at `part` is not followed. It fails on a taken name, and
+        # Python 3.9, the oldest a Mac brings, has it, where RENAME_EXCL would need a call of our own.
+        os.link(part, candidate, src_dir_fd=folder, dst_dir_fd=folder, follow_symlinks=False)
+    except FileExistsError:
+        return False
+    except OSError as e:
+        if e.errno not in (errno.ENOTSUP, errno.EPERM):
+            raise
+        # A file system without hard links: one copy at a time looks and renames, as a rename replaces what is there.
+        # Nothing stands under the name before the file does: MediaStore would list it as the app's own.
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        try:
             try:
-                os.link(part, folder / candidate)  # fails when another copy took the name meanwhile
-            except FileExistsError:
-                continue
-            except OSError as e:
-                if e.errno not in (errno.ENOTSUP, errno.EPERM):
-                    raise
-                # A file system without hard links: one copy at a time looks and renames, as a rename replaces what is
-                # there. Nothing stands under the name before the file does: MediaStore would list it as the app's own.
-                held = os.open(folder, os.O_RDONLY)
-                try:
-                    fcntl.flock(held, fcntl.LOCK_EX)
-                    if os.path.lexists(folder / candidate):
+                os.stat(candidate, dir_fd=folder, follow_symlinks=False)
+                return False
+            except FileNotFoundError:
+                os.rename(part, candidate, src_dir_fd=folder, dst_dir_fd=folder)
+        finally:
+            fcntl.flock(folder, fcntl.LOCK_UN)
+    return True
+
+
+def to_storage(root, file, below=()):
+    """Copies one file into the storage folder root/below of an instance that apksim runs. The path on the device."""
+    where, name = kind(file)
+    with folder_in(root, *below, where) as folder:
+        part = f"{HIDDEN}{secrets.token_hex(6)}{ARRIVING}"
+        with open(file, "rb") as source:
+            fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+            try:
+                with os.fdopen(fd, "wb", closefd=False) as out:
+                    shutil.copyfileobj(source, out, 1 << 20)
+                mark_pushed(fd)  # before it has its name, so that no scan sees it unmarked
+                written = os.fstat(fd)
+                for candidate in names(name, os.listdir(folder)):
+                    if not publish(folder, part, candidate):
                         continue
-                    os.rename(part, folder / candidate)
-                finally:
-                    os.close(held)
-            return f"/sdcard/{where}/{candidate}"
-    finally:
-        part.unlink(missing_ok=True)
+                    named = os.stat(candidate, dir_fd=folder, follow_symlinks=False)
+                    if (named.st_dev, named.st_ino) != (written.st_dev, written.st_ino):
+                        with contextlib.suppress(OSError):
+                            os.unlink(candidate, dir_fd=folder)
+                        raise Unfit("the app changed its storage while the file was copied")
+                    return f"/sdcard/{where}/{candidate}"
+            finally:
+                os.close(fd)
+                with contextlib.suppress(OSError):
+                    os.unlink(part, dir_fd=folder)
 
 
 def to_device(adb, file):
