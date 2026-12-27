@@ -125,6 +125,8 @@ public class Host {
   /** The hashes `thumb` answered for the screen as it was after `thumbFrames` frames: what `same` may answer. */
   private final java.util.Set<String> thumbGiven = new java.util.HashSet<>();
   private long thumbFrames;
+  /** A secure window was up when the pixels were last drawn: they stay in `hw` after it is gone, until the next draw. */
+  private boolean rasterSecure;
   /** Inspect's revision of the last fast tree computed (Settle.check, `wait-tree`, `ui-tree fast`), reused by an immediate `ui-tree fast`. */
   private long settledTreeRev = -1;
   private String settledTreeAct;
@@ -3678,6 +3680,7 @@ public class Host {
     List<View> roots = rootViews();
     // Deliver any commits already captured by a traversal whose recording draw() is about to consume.
     hw.draw(roots, this::position, hw.takeCommits(roots));
+    rasterSecure = secureWindow(roots);
     rasterDirty = false;
   }
 
@@ -3695,6 +3698,7 @@ public class Host {
         rasterDirty = true;
       } else {
         hw.draw(roots, this::position, commits);
+        rasterSecure = secureWindow(roots);
         rasterDirty = false;
       }
       frames++;
@@ -3899,27 +3903,27 @@ public class Host {
   private String thumbnail(String[] a) {
     if (a.length != 2 && a.length != 3 || !a[1].matches("[1-9][0-9]{1,3}")) return Answers.failed("error: usage: thumb MAXPX [HASH]");
     String shown = a.length == 3 ? a[2] : null;
-    // As a device's overview does: a screen with a secure window is not pictured.
-    if (secureWindow()) return "none";
+    // Behind a system screen (`home`, `lock`, a browser page) the app's windows are hidden and `hw` keeps their last pixels,
+    // secure or not: there is no screen of the app to picture. As a device's overview does, a secure window is not either.
+    if (controls.away() || secureWindow(rootViews())) return "none";
     // A surface let go while idle is not brought back for a viewer that has the picture of this very screen already.
     if (hw.isSurfaceTrimmed() && frames == thumbFrames && thumbGiven.contains(shown)) return "same";
-    if (!controls.hidden()) flushRaster();
+    flushRaster();
+    if (rasterSecure) return "none";
     int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1])), tw = w / factor, th = h / factor;
     byte[][] small = new byte[1][];
     hw.withLatestFrame(pixels -> small[0] = Thumbnail.shrink(pixels, w, h, factor));
     if (small[0] == null) return "none";
     if (Device.current().watch() && app.getResources().getConfiguration().isScreenRound()) FrameStream.roundMask(small[0], tw, th);
-    // A frame recorded and not drawn (lazyRaster, behind the home screen) is not in these pixels: they are not its picture.
-    if (!rasterDirty) {
-      if (frames != thumbFrames || thumbGiven.size() >= 8) thumbGiven.clear();
-      thumbFrames = frames;
-      thumbGiven.add(Thumbnail.hash(small[0], tw, th));
-    }
+    if (frames != thumbFrames || thumbGiven.size() >= 8) thumbGiven.clear();
+    thumbFrames = frames;
+    thumbGiven.add(Thumbnail.hash(small[0], tw, th));
     return Thumbnail.answer(small[0], tw, th, shown);
   }
 
-  private boolean secureWindow() {
-    for (View r : rootViews()) {
+  /** Also asked at each draw, of the views being drawn: a field read a window. */
+  private boolean secureWindow(List<View> roots) {
+    for (View r : roots) {
       if (HwRenderer.drawn(r) && r.getLayoutParams() instanceof WindowManager.LayoutParams lp
           && (windowAttributes(r, lp).flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) return true;
     }

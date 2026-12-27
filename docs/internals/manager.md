@@ -31,8 +31,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     less (a phone at 2x), BGRA in base64, or `same` when it still has the hash that was sent. Nothing is compressed or
     written to disk, and the command is not logged (the log would grow a line a second). Until the first answer, and for
     an Android emulator or an instance started by an apksim without the command, the icon stands there, and again after a
-    `none` (a window with `FLAG_SECURE`, as a device's overview blanks it): the last picture is taken down. `shot` and the
-    window still show such a screen.
+    `none`: the last picture is taken down. `none` is a window with `FLAG_SECURE`, as a device's overview blanks it, and an
+    app behind the home or lock screen or a browser page, whose renderer still holds what its windows showed, secure ones
+    too. `shot` and the window are as before.
   - Measured on a Mac at load 17 to 48, the test `Animator` app and a still list, pictures of 411x891 (an answer of
     1.95 MB), four interleaved 20 s windows: the app's process used 1.4% of a core more while animating (7.7% to 9.1%)
     and 0.6% more while still; it drew 120 fps with and without, and a round trip took 13 ms (median). The manager with

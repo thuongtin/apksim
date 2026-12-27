@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks what `thumb` answers over time, with testapks/thumb-fixture: a picture, `same` for it only while it is the
-screen's, without bringing back a surface let go while idle, and `none` for a secure window.
+screen's, without bringing back a surface let go while idle, and `none` for a secure window and behind the home screen.
 Usage: check-thumb.py PORT   (the instance runs thumb-fixture.apk)
 """
 import socket
@@ -63,6 +63,22 @@ def main():
     tap("Secure")
     time.sleep(1)
     picture("thumb 400")
+    for secure in (False, True):
+        if secure:
+            tap("Secure")
+            time.sleep(1)
+        ask("home")
+        time.sleep(1)
+        for when in ("", " once it went idle"):
+            answer = ask("thumb 400")
+            check(f"behind the home screen, {'secure ' if secure else ''}no picture{when}", answer == "none", answer)
+            time.sleep(IDLE)
+        ask("resume")
+        time.sleep(1)
+        if secure:
+            check("a secure window is not pictured after `resume`", ask("thumb 400") == "none")
+        else:
+            picture("thumb 400")
 
 
 if __name__ == "__main__":

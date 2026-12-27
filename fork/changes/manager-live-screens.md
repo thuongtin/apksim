@@ -9,9 +9,10 @@
     picture lives in memory only, is for looking, and a click on it shows the real window.
   - `same` only for the hash of the screen as it is now, also once its idle surface was let go, without bringing that
     surface back for an unchanged one (`scripts/check-thumb.py`).
-  - A drawn window with `FLAG_SECURE` answers `none`, and the manager takes down the picture it showed. `shot` and the
-    window are unchanged.
-  - Without a picture (a secure window, not answered yet, an Android emulator, an older apksim) the app's icon stands there.
+  - A drawn window with `FLAG_SECURE` answers `none`, and the manager takes down the picture it showed. So does an app
+    behind the home or lock screen or a browser page: its hidden windows' pixels, secure ones too, are still in the
+    renderer. `shot` and the window are unchanged.
+  - Without a picture (a secure window, a hidden app, not answered yet, an Android emulator, an older apksim) the app's icon stands there.
 - Touches:
   - Upstream files changed: `runtime/src/main/java/dev/apksim/Host.java`, `runtime/src/main/java/dev/apksim/WriteLease.java`,
     `runtime/src/main/java/dev/apksim/Control.java`, `scripts/run-quick-checks.py`, `scripts/ci-smoke.sh`,
