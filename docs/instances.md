@@ -202,8 +202,9 @@ apksim instance push ID photo.jpg clip.mp4      # prints where each went: /sdcar
 
 Videos (`mp4`, `mov`, `m4v`, `webm`, `mkv`, `3gp`) go to the instance's `/sdcard/Movies`, pictures (`jpg`, `jpeg`, `png`,
 `webp`, `heic`, `heif`, `gif`) to `/sdcard/Pictures`, where the app finds them through MediaStore. A name that is taken
-gets a number (`clip (1).mp4`): nothing is written over. A file is under a hidden name until it is whole, so an app never
-lists half a video. Other files are refused; the rest of a list is still copied, and the status is then 1. `--json`
+gets a number (`clip (1).mp4`): nothing is written over. A file is under a name MediaStore leaves out until it is whole, so
+an app never lists half a video. It is marked as copied in from outside the app, as `adb push` marks one: an app without
+the media permission does not see it, as on a device. Other files are refused; the rest of a list is still copied, and the status is then 1. `--json`
 answers one row for each file: `file`, `ok`, `to`, `error`.
 
 An instance that apksim runs takes them open or closed, once it has been opened at least once. An open app sees a new
