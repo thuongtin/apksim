@@ -1696,6 +1696,16 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     NO_READ="$NO_READ (subpath \"$HOME/$P\")"
     if [[ "$LAUNCH_DIR/" == "$HOME/$P/"* ]]; then CWD_DENIED=1; fi
   done
+  # A later -Dapksim.cacheRoot (scripts/snapshot.py) gives a launch a state folder inside another one, which it names
+  # as APKSIM_HOME: the browsers' cookies of the outer folder, the one above that cacheRoot, stay closed too.
+  OUTER_BROWSER="" CACHE_OVER=""
+  for P in "${EXTRA[@]+"${EXTRA[@]}"}"; do
+    case "$P" in -Dapksim.cacheRoot=*) CACHE_OVER="${P#-Dapksim.cacheRoot=}" ;; esac
+  done
+  if [[ -n "$CACHE_OVER" && "$CACHE_OVER" != *[\"\\]* ]] && P="$(cd "$CACHE_OVER/.." 2>/dev/null && pwd -P)" \
+      && [[ "$P" != *[\"\\]* ]]; then
+    OUTER_BROWSER="(regex #\"^$(printf '%s' "$P" | sed 's/[][\\.*^$()+?{}|]/\\&/g')/browser(/|\$)\")"
+  fi
   PROFILE="(version 1)(allow default)
 (deny file-write* (subpath \"$HOME\") (subpath \"$RH\") (subpath \"$RR\")${KEEP_OUT})
 (allow file-write* (subpath \"$STATE\"))${BUNDLES:+
@@ -1716,7 +1726,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (deny file-read*$NO_READ
   (regex #\"^$RSQ/browser(/|\$)\"))
 (deny file-write* (regex #\"^$RSQ/browser(/|\$)\"))
-(deny file-write-unlink (regex #\"^$RSQ\$\"))"
+(deny file-write-unlink (regex #\"^$RSQ\$\"))${OUTER_BROWSER:+
+(deny file-read* file-write* $OUTER_BROWSER)}"
   # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
   # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
   # browser's cookies in $STATE/browser, which the rules above close to every app. Not under --no-network, which would
