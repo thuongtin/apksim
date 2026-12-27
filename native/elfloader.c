@@ -308,6 +308,9 @@ void *elf_find_next(const void *caller, const char *name) {
 }
 
 Module *elf_module_for(const void *addr) {
+#ifdef DBT
+  addr = dbt_guest(addr);
+#endif
   uintptr_t a = (uintptr_t)addr;
   for (Module *m = modules; m; m = m->next) {
     if (a >= m->base - m->thunk_prefix && a < m->base + m->size) return m;
@@ -1474,8 +1477,11 @@ static Module *load_in(uint64_t space, const char *path, const char *dir, const 
   // when a single executable section spans both halves.
   size_t thunks_at = total;
   size_t split = total >= (128UL << 20) ? (total / 2) & ~(size_t)3 : 0;
-  int calls = 0, reads = 0, early_calls = 0, early_reads = 0, cache_types = 0;
-  {
+  int calls = 0, reads = 0, early_calls = 0, early_reads = 0, cache_types = 0, translated = 0;
+#ifdef DBT
+  translated = !plan && raw_translates(base_name);
+#endif
+  if (!translated) {
     uint64_t from, to;
     for (int i = 0; next_code(file, st.st_size, ph, phnum, &i, &from, &to);) {
       const uint8_t *code = in_file(file, st.st_size, ph, phnum, from, to);
@@ -1575,7 +1581,7 @@ static Module *load_in(uint64_t space, const char *path, const char *dir, const 
 #endif
 #ifdef __aarch64__
   m->tp = base + total;  // after any moved data, before relocations (TLSDESC)
-  m->raw = early_calls || calls;
+  m->raw = early_calls || calls || translated;
   if (map_tp_page(m, page)) {
     munmap(file, st.st_size);
     free_module(m);
@@ -1771,11 +1777,11 @@ static Module *load_in(uint64_t space, const char *path, const char *dir, const 
     }
   }
 #endif
-  patch_clear_cache(m);
+  if (!translated) patch_clear_cache(m);
 #endif
 
 #ifdef __aarch64__
-  if (m->raw) {
+  if (m->raw && !translated) {
     uint32_t *early = (uint32_t *)reservation;
     uint32_t *thunks = (uint32_t *)(base + thunks_at);
     uint64_t from, to;
@@ -1811,6 +1817,13 @@ static Module *load_in(uint64_t space, const char *path, const char *dir, const 
 #endif
 #ifdef __APPLE__
       sys_icache_invalidate((void *)from, to - from);
+#ifdef DBT
+      if (translated) {
+        prot = PROT_READ;
+        if (dbt_add(from, to)) abort();
+        dprintf(2, "[dbt] %s is translated: code at %p-%p\n", base_name, (void *)from, (void *)to);
+      }
+#endif
       // Read+execute for every 16 KB page with code in it. In a 4 KB-aligned library that takes in the neighbouring
       // segments' bytes on the same pages: read-only data before, RELRO after (relocated by now, and read-only on a
       // device too). Other writable data that shared such a page was moved (plan_data_move).
@@ -1857,11 +1870,11 @@ protection_failed:
     apply_relas(m, arela, arelasz, rela, relasz, jmprel, pltsz, resolve_irelative);
     m->pending_irelative = 0;
   }
-  if (init) ((void (*)(int, char **, char **))(base + init))(0, NULL, NULL);
+  if (init) ((void (*)(int, char **, char **))DBT_ENTRY(base + init))(0, NULL, NULL);
   if (inita) {
     void (**fn)(int, char **, char **) = (void *)at(m, base + inita);
     for (size_t i = 0; i < initasz / 8; i++) {
-      if (fn[i] && (uintptr_t)fn[i] != (uintptr_t)-1) fn[i](0, NULL, NULL);
+      if (fn[i] && (uintptr_t)fn[i] != (uintptr_t)-1) ((void (*)(int, char **, char **))DBT_ENTRY(fn[i]))(0, NULL, NULL);
     }
   }
   loading = outer;

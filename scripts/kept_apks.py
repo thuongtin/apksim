@@ -30,7 +30,10 @@ import shutil
 import stat
 import sys
 
+import ctl
+
 FOLDER = ".apks"
+MOVES = "moves-"  # a record of will_move's
 CONTENT = re.compile(r"[0-9a-f]{64}")
 INFO = ".info"
 READER = 1  # what info() keeps; a new number has everything read again
@@ -178,11 +181,80 @@ def uses(top):
     return out, unknown
 
 
+def will_move(staging, iid, places):
+    """Writes down, in a folder of `staging` work, where an instance's data is about to be moved, before its instance is
+    there: `sweep` deletes it from there when the command was cut off before it could. The paths are written from the
+    state folder, which may be elsewhere by then, or a copy."""
+    state = Path(staging).parents[2]  # <state>/instances/.apks/<staging>
+    said = []
+    for p in places:
+        for kind in ("cache/data", "browser"):
+            base = Path(os.path.realpath(state / kind))
+            if Path(p).is_relative_to(base):
+                said.append(str(kind / Path(p).relative_to(base)))
+    file = Path(staging) / f"{MOVES}{iid}.json"
+    with open(file.with_name(file.name + ".part"), "x") as f:
+        json.dump(said, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(f.name, file)
+
+
+def moved_for_nothing(top, staging):
+    """The data in place for an instance that `staging` work never made: what `will_move` wrote down there."""
+    out = []
+    for file in staging.glob(f"{MOVES}*.json"):
+        iid = file.name[len(MOVES):-len(".json")]
+        if os.path.lexists(top / iid):
+            continue  # it was made: the data is its own
+        said = json.loads(file.read_text())
+        if not isinstance(said, list) or not all(isinstance(s, str) for s in said):
+            raise ValueError("not a list of paths")
+        out += [written_place(top.parent, iid, s) for s in said]
+    return out
+
+
+def written_place(state, iid, said):
+    """The folder a record names, which is deleted only if it is one that instance.places gives the instance in this
+    state folder: cache/data/<package>/<iid> or <iid>.device, or browser/<package>/<iid>, with no link below the first
+    part. ValueError for anything else."""
+    p = Path(said)
+    kind, names = (2, (iid, f"{iid}.device")) if p.parts[:2] == ("cache", "data") else (1, (iid,))
+    if p.parts[:kind] not in (("cache", "data"), ("browser",)) or len(p.parts) != kind + 2 or ".." in p.parts or p.name not in names:
+        raise ValueError("a path that is not the instance's")
+    to = Path(os.path.realpath(state.joinpath(*p.parts[:kind]))).joinpath(*p.parts[kind:])
+    if os.path.realpath(to) != str(to):
+        raise ValueError("a link")
+    return to
+
+
+TOLD = set()  # the leftovers a warning was printed for: a command may sweep twice
+
+
 def sweep(top):
-    """Deletes what a copying that was cut short left. With the lock held, so none is going on."""
+    """Deletes what a copying that was cut short left. With the lock held, so none is going on. What cannot be deleted is
+    said, and stays with what was written down about it, for the next sweep."""
     for entry in (top / FOLDER).iterdir():
-        if entry.name.startswith((".new-", ".old-")):
-            shutil.rmtree(entry, ignore_errors=True)
+        if not entry.name.startswith((".new-", ".old-")):
+            continue
+        try:
+            left = [p for p in moved_for_nothing(top, entry) if os.path.lexists(p)]
+            for p in left:
+                ctl.remove_tree(p)
+            ctl.remove_tree(entry)
+            continue
+        except OSError as e:
+            said = f"could not delete what a copying left in {entry}: {e.strerror or type(e).__name__}"
+        except (ValueError, TypeError, RecursionError):
+            # Which data was moved is not known: only that it is of an instance that was never made.
+            never = sorted(f.name[len(MOVES):-len(".json")] for f in entry.glob(f"{MOVES}*.json"))
+            never = ", ".join(i for i in never if not os.path.lexists(top / i))
+            said = (f"a record of what a copying moved cannot be used, so nothing was deleted. Delete by hand {entry}, and in "
+                    f"{top.parent} whatever cache/data/*/ and browser/*/ have under the name of {never} (also with .device)")
+        if entry not in TOLD:
+            TOLD.add(entry)
+            with contextlib.suppress(OSError):  # the terminal may have gone
+                print(f"apksim instance: {said}", file=sys.stderr)
 
 
 def entries(top):

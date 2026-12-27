@@ -1,5 +1,6 @@
 // Opt-in AAudio shared PCM callback output on the macOS default device.
 // Values and calling conventions match the NDK's aaudio/AAudio.h.
+#include "elfloader.h"
 #include <AudioToolbox/AudioToolbox.h>
 #include <dispatch/dispatch.h>
 #include <math.h>
@@ -78,7 +79,7 @@ static OSStatus render(void *ctx, AudioUnitRenderActionFlags *flags, const Audio
     if (!s->available) {
       int count = s->b.callbackFrames;
       memset(s->samples, 0, count * s->bytes);
-      if (s->b.data(s, s->b.user, s->samples, count)) {
+      if (((Data)DBT_ENTRY(s->b.data))(s, s->b.user, s->samples, count)) {
         publishState(s, STOPPED);
         break;
       }

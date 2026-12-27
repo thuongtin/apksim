@@ -59,6 +59,9 @@ option	value	cli	serve	beam	mcp	note
 --mic	value	yes	no: reads a host file	no: reads a host file	no: reads a host file	
 --mock-maker	value	yes	no: test runs only	no: test runs only	no: test runs only	
 --move-shared-data	flag	yes	yes	yes	no: undecided	
+--translate-library	value	yes	no: changes how the app's native code runs, for one app at a time (instances)	no: changes how the app's native code runs, for one app at a time (instances)	no: changes how the app's native code runs, for one app at a time (instances)	
+--proc-maps	flag	yes	no: shows the host process's memory	no: shows the host process's memory	no: shows the host process's memory	
+--identity-seed	value	yes	no: for an instance's moved data	no: for an instance's moved data	no: for an instance's moved data	
 --nav-bar	value	yes	yes	yes	yes	
 --netrc	flag	yes	no: reads a host file	no: reads a host file	no: reads a host file	
 --network	pair	yes	no: names a recording file	no: names a recording file	no: names a recording file	

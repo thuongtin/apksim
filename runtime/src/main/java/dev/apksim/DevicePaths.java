@@ -28,6 +28,7 @@ public final class DevicePaths {
 
   private static native void nativeProcess(String folder, String name, int uid, boolean starts, long startMs, long memTotal, long memAvailable, long memFree, int cpus, long[] processors);
 
+  private static native void nativeProcMaps();
   private static native int nativeThreadId();
   private static native long nativeBootMillis();
 
@@ -101,6 +102,7 @@ public final class DevicePaths {
       if (!nativePreloaded()) return;
       long[] memory = ShadowSimActivityManager.memory();
       int uid = android.os.Process.myUid();
+      if (HostOs.MAC && Boolean.getBoolean("apksim.procMaps")) nativeProcMaps();  // --proc-maps
       nativeProcess(Storage.scratch().toAbsolutePath() + "/device-proc", name, uid, starts,
           android.os.Process.getStartElapsedRealtime(), memory[0], memory[1], memory[2], DeviceProfile.processors(),
           DeviceProfile.processorTable());

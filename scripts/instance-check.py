@@ -10,13 +10,17 @@ Both work in a state folder or in instances of their own, which they remove.
 import errno
 import base64
 import concurrent.futures
+import contextlib
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
+import sqlite3
+import stat
 import struct
 import subprocess
 import sys
@@ -27,6 +31,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import app_data
+import instance
 import phone_profile
 FAILED = []
 
@@ -329,6 +335,9 @@ def stand_in(tmp):
         t.run("delete", *four, "--yes")
 
     adb_switch(t, home, state, new, refused, apk)
+    native_settings(t, tmp, home, state, new, refused)
+    backups(t, home, state, new)
+    brought_in(t, tmp, home, state, apk)
 
     # Stop: that one and no other.
     pid = t.row(b)["pid"]
@@ -1126,6 +1135,16 @@ def holding(lock):
     return p
 
 
+@contextlib.contextmanager
+def held(lock):
+    p = holding(lock)
+    try:
+        yield
+    finally:
+        p.kill()
+        p.communicate()
+
+
 def plain_copy(tmp, t, home, iid):
     import kept_apks
     source, to, was = t.row(iid)["app"]["apk"], tmp / "plain.apk", kept_apks.clone
@@ -1275,6 +1294,473 @@ def phone_instances(t, tmp, home, state, new, refused, apk):
           and p3.get("imei") == pb["imei"], r.stderr or r.stdout)
 
     t.run("delete", a, b, old, "--yes")
+
+
+def native_settings(t, tmp, home, state, new, refused):
+    """Translated libraries and /proc/self/maps: an app's own by its package, an instance's own before them, no other app's."""
+    known, settings = next(iter(instance.KNOWN_APPS.items()))
+    apk = str(tmp / "known.apk")
+    with zipfile.ZipFile(apk, "w") as z:
+        z.writestr("AndroidManifest.xml", manifest(known))
+
+    launches = lambda: [l for l in (json.loads(x)["args"] for x in (state / "launches").read_text().splitlines())]
+
+    def launched(iid):
+        before = len(launches())
+        t.run("start", iid, "--headless")
+        args = until(lambda: launches()[before:])[0]
+        until(lambda: t.state(iid) not in ("opening", "running"))
+        return [args[i + 1] for i, x in enumerate(args) if x == "--translate-library"], "--proc-maps" in args
+
+    saved = lambda i: json.loads((home / i / "instance.json").read_text())
+    a, plain = new(apk=apk, name="refuses"), new(name="refuses")  # "refuses": the launch only says what it was given
+    check("an app that is known gets its settings, saved nowhere", launched(a) == (settings["translate"], True)
+          and "native" not in saved(a) and t.row(a)["native"] == settings, launched(a))
+    check("another app gets none", launched(plain) == ([], False) and "native" not in saved(plain) and "native" not in t.row(plain), launched(plain))
+    r = t.run("set", a, "--translate-library", "none")
+    check("an instance can have none of them, and the other setting still", r.returncode == 0 and launched(a) == ([], True)
+          and saved(a)["native"] == {"translate": []}, (r.stderr, saved(a)))
+    t.run("set", a, "--proc-maps", "off", "--translate-library", "libone.so", "--translate-library", "libtwo.so")
+    check("or others", launched(a) == (["libone.so", "libtwo.so"], False), launched(a))
+    r = t.run("set", a, "--proc-maps", "off", "--apk", apk)
+    check("they are given with a new APK too", r.returncode == 0 and saved(a)["native"] == {"translate": ["libone.so", "libtwo.so"], "procMaps": False},
+          (r.stderr, saved(a)))
+    # another command saves the other setting after the new APK was taken in hand and before it is recorded
+    was, instance.ctl.STATE = instance.ctl.STATE, str(home.parent)
+    take, instance.take_apk = instance.take_apk, lambda d, m, *x, **k: (instance.edit(a, {}, None, (["libother.so"], None)), take(d, m, *x, **k))[1]
+    try:
+        instance.replace_apk(a, apk, {}, None, (None, "on"))
+    finally:
+        instance.take_apk, instance.ctl.STATE = take, was
+    check("and take nothing back that another command saved meanwhile", saved(a)["native"] == {"translate": ["libother.so"], "procMaps": True}, saved(a))
+    t.run("set", a, "--proc-maps", "default", "--translate-library", "default")
+    check("and the app's again", launched(a) == (settings["translate"], True) and "native" not in saved(a), saved(a))
+    t.run("set", plain, "--translate-library", "libone.so")
+    check("one of another app can be given some", launched(plain) == (["libone.so"], False), launched(plain))
+    r = t.run("set", plain, "--apk", apk)
+    check("and does not become the known app", r.returncode == 1 and launched(plain) == (["libone.so"], False), r.stderr)
+    for bad in ({"translate": "libone.so"}, {"translate": ["../libone.so"]}, {"translate": ["a,b.so"]}, {"procMaps": 1}, {"other": 1}, ["x"]):
+        refused({"apk": apk, "native": bad}, f"native {bad}")
+    refused({"apk": apk, "identitySeed": "default"}, "an identity seed from outside")
+    check("--translate-library takes no path", t.run("set", a, "--translate-library", "/x/libone.so").returncode == 1)
+    t.run("delete", a, plain, "--yes")
+
+
+def tree(top):
+    """All there is in a folder, by name, but for its lock files."""
+    return app_data.manifest(top) if top.is_dir() else None
+
+
+def make_data(slot, device, browser):
+    """An app's data with what a plain copy loses."""
+    (slot / "files/closed").mkdir(parents=True)
+    (slot / "databases").mkdir()
+    (slot / "files/closed/key").write_bytes(b"\0key")
+    os.chmod(slot / "files/closed/key", 0o400)
+    os.symlink(str(slot / "files/closed/key"), slot / "files/link")
+    os.symlink("closed", slot / "files/near")
+    with contextlib.closing(sqlite3.connect(slot / "databases/a.db")) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("CREATE TABLE t(x)")
+        db.execute("INSERT INTO t VALUES ('kept')")
+        db.commit()
+        for end in ("", "-wal"):  # as a killed app leaves it: the last commit is in the -wal
+            shutil.copyfile(slot / f"databases/a.db{end}", slot / f"databases/b.db{end}")
+    os.utime(slot / "databases/b.db", (1_600_000_000, 1_600_000_000))
+    os.chmod(slot / "files/closed", 0o500)
+    device.mkdir(exist_ok=True)
+    (device / "settings.properties").write_text("#x\nsecure/android_id=0123456789abcdef\nglobal/a=b\n")
+    (device / "boot.properties").write_text("count=3\n")
+    browser.mkdir(parents=True, exist_ok=True)
+    (browser / "cookies").write_text("cookie")
+
+
+def reads(db):
+    """A database's rows, from a copy: opening one changes it."""
+    with tempfile.TemporaryDirectory() as d:
+        for end in ("", "-wal"):
+            if Path(f"{db}{end}").exists():
+                shutil.copyfile(f"{db}{end}", f"{d}/db{end}")
+        with contextlib.closing(sqlite3.connect(f"{d}/db")) as c:
+            return c.execute("SELECT x FROM t").fetchall()
+
+
+def backups(t, home, state, new):
+    """`backup` and `restore` of an instance's data, and what an interrupted restore leaves."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import app_data
+    iid = new(name="kept")
+    d = home / iid
+    live = {"slot": state / "cache/data/p.app" / iid, "slot.device": state / f"cache/data/p.app/{iid}.device", "browser": state / "browser/p.app" / iid}
+    now = lambda: {n: tree(p) for n, p in live.items()}
+    r = t.run("backup", iid)
+    check("one that was never opened has nothing to back up", r.returncode == 1 and "never opened" in r.stderr and not (d / "backup").exists(), r.stderr)
+    t.run("start", iid, "--headless")
+    until(lambda: t.state(iid) == "running")
+    r = t.run("backup", iid)
+    check("one that is open is not backed up", r.returncode == 1 and "stop it first" in r.stderr, r.stderr)
+    t.run("stop", iid)
+    until(lambda: t.state(iid) == "stopped")
+    make_data(*live.values())
+    r = t.run("restore", iid, "--yes", "--json")
+    check("nothing to restore without a backup, said with a code", r.returncode == 1 and json.loads(r.stdout)[0]["code"] == "no-backup", r.stdout)
+    first = now()
+    r = t.run("backup", iid)
+    check("a backup changes nothing, and the row says when", r.returncode == 0 and now() == first and time.time() - t.row(iid)["backup"] < 60
+          and sorted(os.listdir(d / "backup")) == ["about.json", "browser", "slot", "slot.device"], r.stderr)
+
+    def spoil():
+        (live["slot"] / "files/near").unlink()
+        (live["slot"] / "saved").write_text("later")
+        (live["browser"] / "cookies").unlink()
+        if sys.platform == "linux":
+            os.setxattr(live["slot"], "user.later", b"1")
+        else:
+            subprocess.run(["xattr", "-w", "user.later", "1", str(live["slot"])], check=True)
+
+    spoil()
+    later = now()
+    check("restore wants --yes", t.run("restore", iid).returncode == 2 and now() == later)
+    with held(live["slot"] / ".lock"):
+        r = t.run("restore", iid, "--yes")
+    check("and that nobody uses the data", r.returncode == 1 and now() == later, r.stderr)
+    # Before and after every move of a restore, another process finds the slot taken, as a launch by hand would.
+    script = state.parent / "looking.py"
+    script.write_text(f"""import os, subprocess, sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance
+move = app_data.move
+def look():
+    tried = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ctl; ctl.hold(sys.argv[2])",
+                            {str(ROOT / "scripts")!r}, {str(live["slot"])!r}], capture_output=True)
+    if tried.returncode == 0 or b"BlockingIOError" not in tried.stderr:
+        sys.exit("the slot is free during a restore")
+    if not os.path.isfile({str(live["slot"] / ".lock")!r}):
+        sys.exit("the lock file left its place")
+def looking(source, to):
+    look(); move(source, to); look()
+app_data.move = looking
+sys.exit(instance.main(sys.argv[1:]))
+""")
+    r = Tool([sys.executable, "-B", str(script), *t.cmd[3:]], t.env).run("restore", iid, "--yes")
+    check("and holds the slot's lock where it is all the while", r.returncode == 0 and now() == first, r.stderr)
+    spoil()
+    # The first move fails, with the slot's folder one that its owner cannot write to.
+    failing = state.parent / "failing.py"
+    failing.write_text(f"""import errno, sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance
+move, moves = app_data.move, []
+def fail(source, to):
+    moves.append(source)
+    if len(moves) == 1:
+        raise OSError(errno.EIO, "injected")
+    move(source, to)
+app_data.move = fail
+sys.exit(instance.main(sys.argv[1:]))
+""")
+    os.chmod(live["slot"], 0o500)
+    before = now()
+    r = Tool([sys.executable, "-B", str(failing), *t.cmd[3:]], t.env).run("restore", iid, "--yes")
+    check("one that fails halfway leaves the folders' modes and times too", r.returncode != 0 and now() == before, r.stderr)
+    os.chmod(live["slot"], 0o700)
+    r = t.run("restore", iid, "--yes")
+    check("it brings all of it back: content, mode, time, links", r.returncode == 0 and now() == first, r.stderr)
+    check("and leaves nothing beside the backup", sorted(n for n in os.listdir(d) if n.startswith(("backup", "restore"))) == ["backup"], os.listdir(d))
+    spoil()
+    later = now()
+    key = d / "backup/slot/files/closed/key"
+    os.chmod(key, 0o600)
+    key.write_bytes(b"\0KEY")
+    r = t.run("restore", iid, "--yes")
+    check("a damaged backup is not put back", r.returncode == 1 and "damaged" in r.stderr and now() == later, r.stderr)
+    r = t.run("backup", iid)
+    check("the next backup takes its place", r.returncode == 0 and tree(d / "backup/slot") == later["slot"], r.stderr)
+    # A restore that was killed halfway: one part exchanged, one with its old half moved out, one new.
+    (d / "restore.old").mkdir()
+    (d / "restore.old/about.json").write_text(json.dumps({"had": ["slot", "slot.device"], "roots": {}}))
+    (d / "restore.old/slot").mkdir()
+    app_data.shift(live["slot"], d / "restore.old/slot")
+    (d / "restore.old/slot.out").touch()
+    make_data(live["slot"], live["slot"].with_name("other.device"), live["browser"].with_name("other"))
+    (d / "restore.old/slot.device").mkdir()
+    os.rename(live["slot.device"] / "boot.properties", d / "restore.old/slot.device/boot.properties")
+    r = t.run("start", iid, "--headless")
+    until(lambda: t.state(iid) == "running")
+    t.run("stop", iid)
+    got = now()
+    check("one that was cut short is taken back at the next start", r.returncode == 0 and got["browser"] is None
+          and got["slot"]["files/closed/key"] == later["slot"]["files/closed/key"] and "boot.properties" in got["slot.device"]
+          and "settings.properties" in got["slot.device"] and not (d / "restore.old").exists(), (r.stderr, os.listdir(d)))
+    r = t.run("delete", iid, "--yes")
+    check("delete takes the backup too, read-only folders in it", r.returncode == 0 and not d.exists() and not live["slot"].exists(), r.stderr)
+
+
+def brought_in(t, tmp, home, state, apk):
+    """`import`: a copy of the data in another state folder, which is only read."""
+    source = tmp / "another state"
+    data = source / "cache/data/p.app"
+    slot, device, browser = data / "default", data / "default.device", source / "browser/p.app/default"
+    make_data(slot, device, browser)
+    (slot / "files/where").write_text(f'{{"dir":"{slot}/files"}}')
+    os.symlink("../../default.device/boot.properties", slot / "files/over")  # relative, into another of the folders
+    (slot / ".lock").touch()
+    (device / ".lock").touch()
+    every = lambda: {str(p.relative_to(source)): (p.lstat().st_ino, p.lstat().st_mode, p.lstat().st_size, p.lstat().st_mtime_ns, p.lstat().st_ctime_ns)
+                     for p in source.rglob("*")}
+    before, count = every(), len(t.rows())
+    data_of = lambda: sorted(os.listdir(state / "cache/data/p.app")) if (state / "cache/data/p.app").exists() else []
+    there = lambda: (len(t.rows()), data_of(), sorted(os.listdir(home)), sorted(os.listdir(home / ".apks")),
+                     sorted(os.listdir(state / "browser/p.app")) if (state / "browser/p.app").exists() else [])
+    nothing = there()
+
+    def refuses(what, why, *args):
+        r = t.run("import", *(args or (str(source), "--apk", apk)))
+        check(f"import refuses {what}, and leaves nothing", r.returncode == 1 and why in r.stderr and "Traceback" not in r.stderr
+              and there() == nothing, (r.stderr, there(), nothing))
+
+    for lock in (slot / ".lock", device / ".lock"):
+        with held(lock):
+            refuses(f"while the app is open ({lock.parent.name})", "the app is open there")
+    refuses("a slot that is not there", "there are: default", str(source), "--apk", apk, "--slot", "other")
+    refuses("a slot's name that is a path", "not a data slot's name", str(source), "--apk", apk, "--slot", "../x")
+    good = (device / "settings.properties").read_text()
+    (device / "settings.properties").write_text("secure/android_id=short\n")
+    refuses("an ANDROID_ID that an instance cannot have", "16 hexadecimal")
+    (device / "settings.properties").write_text(good)
+    whole = (slot / "databases/a.db").read_bytes()
+    (slot / "databases/a.db").write_bytes(whole[:4096] + b"\x55" * (len(whole) - 4096))
+    refuses("a damaged database", "damaged there already")
+    (slot / "databases/a.db").write_bytes(whole)
+    os.chmod(slot / "files/closed/key", 0)
+    refuses("a file that cannot be read", "cannot be read")
+    os.chmod(slot / "files/closed/key", 0o400)
+    before = every()
+
+    r = t.run("import", str(source), "--apk", apk, "--name", "brought", "--json")
+    row = json.loads(r.stdout) if r.returncode == 0 else {}
+    check("import makes one instance", r.returncode == 0 and len(t.rows()) == count + 1 and row["name"] == "brought", r.stderr)
+    if not row:
+        return
+    check("the source is as it was: every file, time and mode", every() == before)
+    iid, m = row["id"], json.loads((home / row["id"] / "instance.json").read_text())
+    mine = state / "cache/data/p.app" / iid
+    kept, own = tree(slot), tree(mine)
+    links = kept.pop("files/link"), own.pop("files/link")
+    over = kept.pop("files/over"), own.pop("files/over")
+    check("its data is the source's: content, mode, time", own == kept and tree(mine.with_name(iid + ".device")) == tree(device)
+          and tree(state / "browser/p.app" / iid) == tree(browser))
+    check("a link into the data leads to its own", links[1] == ["link", str(mine / "files/closed/key")], links)
+    check("so does a relative one into another folder of it",
+          over[1] == ["link", str(mine.with_name(iid + ".device") / "boot.properties")], over)
+    check("the last commit is in its database", reads(mine / "databases/b.db") == [("kept",)])
+    check("no lock file came along", not list(mine.glob(".lock*")))
+    check("it is the same phone", m["identity"]["androidID"] == "0123456789abcdef" and m["identity"]["serial"] == instance.slot_serial("default")
+          and m["phone"] == phone_profile.generate("default") and m["identitySeed"] == "default" and m["adb"] is False, m)
+    check("it says what it copied, and that a file names the source", row["import"]["databases"] == 2 and row["import"]["sourcePaths"] == 1
+          and "imported.json" in r.stderr and str(source) not in r.stderr, (row["import"], r.stderr))
+    r = t.run("start", iid, "--headless")
+    until(lambda: t.state(iid) == "running")
+    args = next(l for l in (json.loads(x)["args"] for x in reversed((state / "launches").read_text().splitlines())) if iid in l)
+    check("it opens, as that phone", r.returncode == 0 and args[args.index("--identity-seed") + 1] == "default"
+          and "secure:android_id=0123456789abcdef" in args and "--adb" not in args, args)
+    t.run("stop", iid)
+    r = t.run("import", str(state), "--apk", apk, "--slot", iid)
+    check("a saved instance's own slot is not brought in", r.returncode == 1 and "saved instance's" in r.stderr, r.stderr)
+    t.run("delete", iid, "--yes")
+    check("and the source still is as it was", every() == before)
+    cut_short(t, tmp, state, apk, source, there)
+    check("after all that the source is as it was", every() == before)
+    said_of_import(t, tmp, home, source, apk, refuses, there, nothing)
+
+
+class Cut:
+    """`import` that waits at one point of its way, for a signal: `patch` is code that calls wait() there."""
+
+    def __init__(self, t, tmp, patch, *args):
+        began = tmp / "import waits"
+        began.unlink(missing_ok=True)
+        code = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance, kept_apks
+def wait():
+    open({str(began)!r}, "w").close()
+    time.sleep(60)
+{patch}
+sys.exit(instance.main(sys.argv[1:]))
+"""
+        self.p = subprocess.Popen([sys.executable, "-B", "-c", code, *t.cmd[3:], "import", *args], env=t.env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.waits = until(began.exists)
+
+    def send(self, signum):
+        self.p.send_signal(signum)
+        out, err = self.p.communicate(timeout=60)
+        return self.p.returncode, out + err
+
+
+# Where an import can be cut off: all copied, but nothing in place; one folder of the data in place; all of them; and
+# the instance published, with nothing tidied yet.
+CUTS = {"copied": """real = app_data.databases
+def databases(top, scratch):
+    out = real(top, scratch)
+    if str(top).endswith("browser"):
+        wait()
+    return out
+app_data.databases = databases""",
+        "moving": """real = app_data.move
+def move(source, to):
+    real(source, to)
+    wait()
+app_data.move = move""",
+        "moved": """real = instance.save
+def save(folder, m):
+    wait()
+    real(folder, m)
+instance.save = save""",
+        "published": """real = os.rename
+def rename(source, to, *a, **k):
+    real(source, to, *a, **k)
+    if os.path.basename(os.path.dirname(str(to))) == "instances":
+        wait()
+os.rename = rename"""}
+
+
+def cut_short(t, tmp, state, apk, source, there):
+    """An import that is ended from outside leaves no copy of the data, and takes no other's with it."""
+    home = state / "instances"
+    given = (str(source), "--apk", apk)
+    keeper = json.loads(t.run("import", *given, "--name", "keeper", "--json").stdout)["id"]
+    def kept(i):
+        """An instance's data, but for its links into its own, which differ from one instance to the next."""
+        all = [tree(p) for p in (state / "cache/data/p.app" / i, state / "cache/data/p.app" / f"{i}.device",
+                                 state / "browser/p.app" / i)]
+        for link in ("files/link", "files/over"):
+            (all[0] or {}).pop(link, None)
+        return all
+    whole, nothing = kept(keeper), there()
+
+    def later():
+        """A later command that sweeps what a copying left."""
+        made = t.run("create", apk)
+        t.run("delete", made.stdout.strip(), "--yes")
+        return made
+
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        for where in ("copied", "moving", "moved", "published"):
+            c = Cut(t, tmp, CUTS[where], *given)
+            code, said = c.send(signum)
+            check(f"an import ended by {signum.name} when {where} leaves nothing", c.waits and code != 0 and there() == nothing,
+                  (code, said, there(), nothing))
+            later()
+    for where in ("copied", "moving", "moved"):
+        c = Cut(t, tmp, CUTS[where], *given)
+        c.send(signal.SIGKILL)
+        r = later()
+        check(f"what an import killed when {where} left is deleted by the next command", c.waits and r.returncode == 0
+              and there() == nothing, (r.stderr, there(), nothing))
+    ids = {r["id"] for r in t.rows()}
+    c = Cut(t, tmp, CUTS["published"], *given)
+    c.send(signal.SIGKILL)
+    later()
+    new = [r["id"] for r in t.rows() if r["id"] not in ids]
+    check("one killed once its instance is there leaves it, with its data", c.waits and len(new) == 1 and kept(new[0]) == whole
+          and not list((home / ".apks").glob(".new-*")), (new, there()))
+    for i in new:
+        t.run("delete", i, "--yes")
+    check("and no other instance's data was touched", kept(keeper) == whole and there() == nothing, (there(), nothing))
+    # What was written down holds in whichever folder the state is by then, and nowhere else.
+    other = tmp / "a copy of the state"
+    away = Tool(t.cmd, {**t.env, "APKSIM_HOME": str(other)})
+    data_in = lambda top: {str(p.relative_to(top)) for p in (*top.glob("cache/data/p.app/*"), *top.glob("browser/p.app/*"))}
+    had = data_in(state)
+    c = Cut(t, tmp, CUTS["moved"], *given)
+    moved = data_in(state) - had
+    shutil.copytree(state, other, symlinks=True)
+    r = away.run("create", apk)
+    check("a copy of the state folder deletes its own leftovers, not the first one's", c.waits and r.returncode == 0 and len(moved) == 3
+          and data_in(state) - had == moved and not data_in(other) & moved, (r.stderr, moved, data_in(state) - had, data_in(other) & moved))
+    c.send(signal.SIGKILL)
+    shutil.rmtree(other, onerror=lambda f, path, e: (os.chmod(os.path.dirname(path), 0o700), f(path)))
+    later()
+    had = data_in(state)
+    c = Cut(t, tmp, CUTS["moved"], *given)
+    moved = data_in(state) - had
+    c.send(signal.SIGKILL)
+    os.rename(state, other)
+    r = away.run("create", apk)
+    left = data_in(other) & moved
+    if r.returncode == 0:
+        away.run("delete", r.stdout.strip(), "--yes")
+    os.rename(other, state)
+    check("what a killed import left goes after the state folder was renamed", len(moved) == 3 and r.returncode == 0 and not left
+          and not list((home / ".apks").glob(".new-*")), (r.stderr, left))
+    outside = tmp / "not of the store" / "i0123456789"
+    outside.mkdir(parents=True)
+    (state / "cache/data/p.app/i0123456789").symlink_to(outside)
+    stuck = home / ".apks/.new-broken"
+    for what, said in (("an object", '{"a": 1}'), ("cut short", '["cache/da'), ("a whole path", json.dumps([str(outside)])),
+                       ("a way out", '["cache/data/../../../not of the store/i0123456789"]'), ("a link", '["cache/data/p.app/i0123456789"]')):
+        stuck.mkdir()
+        (stuck / "moves-i0123456789.json").write_text(said)
+        r = t.run("import", *given, "--json")  # sweeps twice: before its copy of the APK and at the end
+        check(f"a record that is {what} deletes nothing, and is said once with what to delete", r.returncode == 0 and outside.is_dir()
+              and stuck.is_dir() and r.stderr.count("by hand") == 1 and str(stuck) in r.stderr and "i0123456789" in r.stderr, r.stderr)
+        if r.returncode == 0:
+            t.run("delete", json.loads(r.stdout)["id"], "--yes")
+        shutil.rmtree(stuck, ignore_errors=True)
+    (state / "cache/data/p.app/i0123456789").unlink()
+    if sys.platform == "darwin":  # a folder that cannot be deleted
+        stuck = home / ".apks/.new-stuck"
+        stuck.mkdir()
+        (stuck / "locked").write_text("")
+        os.chflags(stuck / "locked", stat.UF_IMMUTABLE)
+        r = later()
+        check("what cannot be deleted is said, and the command goes on", r.returncode == 0 and ".new-stuck" in r.stderr, r.stderr)
+        os.chflags(stuck / "locked", 0)
+        later()
+        check("and it is tried again", not stuck.exists())
+    t.run("delete", keeper, "--yes")
+
+
+def said_of_import(t, tmp, home, source, apk, refuses, there, nothing):
+    """What `import` says when it cannot, and when it brings the same data in twice."""
+    given = (str(source), "--apk", apk)
+    slot = source / "cache/data/p.app/default"
+    lock = slot / ".lock"
+    os.chmod(lock, 0o400)
+    refuses("a lock file that cannot be opened, and says that", "cannot open its lock file", *given)
+    os.chmod(lock, 0o600)
+    number = "123456789012"
+    (slot / "files" / number).mkdir(mode=0)
+    r = t.run("import", *given)
+    check("a folder that cannot be read is named without its account number", r.returncode == 1 and number not in r.stderr
+          and "files/#" in r.stderr and "Traceback" not in r.stderr and there() == nothing, r.stderr)
+    (slot / "files" / number).rmdir()
+    full = f"""def copy_file(source, to):
+    raise OSError(28, os.strerror(28), "/x/{number}/key")
+app_data.copy_file = copy_file
+open({str(tmp / "import waits")!r}, "w").close()"""
+    c = Cut(t, tmp, full, *given)
+    out, err = c.p.communicate(timeout=60)
+    check("and so is one of any other error", c.p.returncode == 1 and number not in err and "No space left" in err and "/x/#/key" in err
+          and there() == nothing, err)
+    first, second = (t.run("import", *given, "--json") for _ in range(2))
+    ids = [json.loads(r.stdout)["id"] for r in (first, second) if r.returncode == 0]
+    check("the same data brought in twice is warned of", len(ids) == 2 and "same phone" not in first.stderr
+          and "same phone" in second.stderr and ids[0] in second.stderr, (first.stderr, second.stderr))
+    another = tmp / "another.apk"
+    with zipfile.ZipFile(another, "w") as z:
+        z.writestr("AndroidManifest.xml", manifest("p.other"))
+    for name in ("default", "default.device"):
+        shutil.copytree(slot.with_name(name), source / "cache/data/p.other" / name, symlinks=True)
+    r = t.run("import", str(source), "--apk", str(another), "--json")
+    check("another app's data from the same folder and slot is not", r.returncode == 0 and "same phone" not in r.stderr, r.stderr)
+    if r.returncode == 0:
+        t.run("delete", json.loads(r.stdout)["id"], "--yes")
+    shutil.rmtree(source / "cache/data/p.other", onerror=lambda f, path, e: (os.chmod(os.path.dirname(path), 0o700), f(path)))
+    if ids:
+        t.run("delete", *ids, "--yes")
 
 
 def adb_switch(t, home, state, new, refused, apk):

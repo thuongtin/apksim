@@ -182,8 +182,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   many went back, how many were left because of a newer change, and how many are deleted. When the same field of the same instance is changed again, the older
   notice goes. Undoing in the notice takes that step out of Edit > Undo. Deleting offers none, as it is for good.
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
-- Cloning and assigning a proxy are not shown, as apksim has neither; the batch form says that a proxy is not supported. A
-  backup is for Android emulators only.
+- Cloning and assigning a proxy are not shown, as apksim has neither; the batch form says that a proxy is not supported.
+- A backup is for every closed instance (`Instance.canBackUp`). One that was never opened has no data, which `instance.py` says.
 - **What can be done is in two lists**: `BatchAction` for the selected instances and `AppCommand` for the rest. The menu
   bar, the palette (Command-K), the details and the context menu are all made from them, so with the details hidden
   nothing is out of reach. A line of the menu bar is never disabled: SwiftUI brings a menu up to date when it opens, so the

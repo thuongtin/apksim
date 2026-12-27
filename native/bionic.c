@@ -992,7 +992,7 @@ static int s_once(_Atomic int *once, void (*fn)(void)) {
 // Android pthread_key_t is int; Apple's is unsigned long.
 static int s_key_create(int *k, void (*d)(void *)) {
   pthread_key_t key;
-  int r = pthread_key_create(&key, d);
+  int r = pthread_key_create(&key, (void (*)(void *))DBT_ENTRY(d));  // signals are off in a thread that ends: no fault to go by
   *k = (int)key;
   return r;
 }
@@ -1115,7 +1115,7 @@ static int s_pthread_create(pthread_t *t, const AAttr *a, void *(*fn)(void *), v
   ThreadStart *s = malloc(sizeof *s);
   pthread_mutex_lock(&detached_lock);
   void *signals = signals_new_thread();
-  *s = (ThreadStart){fn, arg, signals};
+  *s = (ThreadStart){(void *(*)(void *))DBT_ENTRY(fn), arg, signals};
   int r = pthread_create(t, &h, thread_start, s);
   signals_made(signals, r ? NULL : *t, r);
   if (r) free(s);
@@ -1551,12 +1551,41 @@ static void *s_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t o
   int all = PROT_READ | PROT_WRITE | PROT_EXEC, may = flags & 0x20 || fd < 0 ? all : sharedmem_limit(fd, len, prot);
   if (may < 0) { set_errno(-may); return MAP_FAILED; }
   void *p = map_file(addr, len, prot, flags, fd, off);
+#ifdef DBT
+  if (dbt_on && prot & PROT_EXEC && dbt_guest(__builtin_return_address(0)) != __builtin_return_address(0))
+    dprintf(2, "[dbt] a translated library maps %p+0x%zx executable: it runs as it is\n", p, len);
+#endif
   // Nor may mprotect give the map what the region has lost: EACCES, as on a device.
   if (p != MAP_FAILED && may != all) mach_vm_protect(mach_task_self(), (mach_vm_address_t)p, len, TRUE, may);
   return p;
 }
+#ifdef DBT
+// To the host a translated library's code is data, whatever the guest may do with it: each part of the range that is
+// such code is changed without PROT_EXEC, the rest as asked.
+static int protect_guest(uintptr_t lo, size_t len, int prot) {
+  uintptr_t hi = (lo + len + 16383) & ~16383ull, from, to;
+  if (lo & 16383 || hi < lo) return mprotect((void *)lo, len, prot);  // the kernel's refusal
+  while (lo < hi) {
+    int code = dbt_next_guest(lo, hi, &from, &to);
+    if (!code) from = to = hi;
+    if (from > lo && mprotect((void *)lo, from - lo, prot)) return -1;
+    if (code && mprotect((void *)from, to - from, prot & ~PROT_EXEC)) return -1;
+    lo = to;
+  }
+  return 0;
+}
+#endif
 static int s_mprotect(void *addr, size_t len, int prot) {
+#ifdef DBT
+  uintptr_t from, to;
+  int code = dbt_next_guest((uintptr_t)addr, (uintptr_t)addr + (len ? len : 1), &from, &to);
+  if (dbt_on && prot & PROT_EXEC && !code && dbt_guest(__builtin_return_address(0)) != __builtin_return_address(0))
+    dprintf(2, "[dbt] a translated library makes %p+0x%zx executable: it runs as it is\n", addr, len);
+  if (code) dprintf(2, "[dbt] mprotect of translated code %p+0x%zx: %d\n", addr, len, prot);
+  int r = code ? protect_guest((uintptr_t)addr, len, prot) : mprotect(addr, len, prot);
+#else
   int r = mprotect(addr, len, prot);
+#endif
   if (r) {
     int err = errno;
     if ((prot & PROT_WRITE) && (prot & PROT_EXEC) && (err == EACCES || err == EINVAL || err == ENOTSUP)) {
@@ -2141,6 +2170,37 @@ static int s_dl_iterate_phdr(int (*cb)(APhdrInfo *, size_t, void *), void *data)
   }
   return 0;
 }
+
+#ifdef __APPLE__
+// For /proc/self/maps (devicepaths.c, "The memory map"): which library's file the memory at [at] is a copy of, by the
+// name above, up to [end]. Not what the loader put beside one (its code's banks, its thread pointer's page), nor .bss.
+typedef struct { const char *name; uint64_t offset, dev, ino; } MapsFile;
+static int maps_name(uintptr_t at, uintptr_t *end, MapsFile *f) {
+  typedef struct { uint32_t type, flags; uint64_t offset, vaddr, paddr, filesz, memsz, align; } Phdr;
+  Module *m = elf_modules();  // (not elf_module_for, which takes the translator's code for the library's)
+  uintptr_t to = UINTPTR_MAX;
+  for (; m && !(at >= m->base && at < m->base + m->size); m = m->next) if (m->base > at && m->base < to) to = m->base;
+  if (!m) return *end = to, 0;
+  to = UINTPTR_MAX;
+  const Phdr *in = NULL;
+  uintptr_t from = 0;
+  for (const Phdr *p = m->phdr, *e = p + m->phnum; p < e; p++) {
+    uintptr_t lo = (m->base + p->vaddr) & ~(uintptr_t)4095, hi = (m->base + p->vaddr + p->filesz + 4095) & ~(uintptr_t)4095;
+    if (p->type != 1 /* PT_LOAD */ || !p->filesz) continue;
+    if (lo > at && lo < to) to = lo;
+    if (at >= lo && at < hi && lo >= from) in = p, from = lo;  // the later one, where two share a page
+  }
+  if (!in) return *end = to < m->base + m->size ? to : m->base + m->size, 0;
+  uintptr_t hi = (m->base + in->vaddr + in->filesz + 4095) & ~(uintptr_t)4095;
+  *end = to < hi ? to : hi;
+  *f = (MapsFile){m->name, (in->offset & ~4095ull) + (at - from), m->file_dev, m->file_ino};
+  return 1;
+}
+__attribute__((constructor)) static void name_maps(void) {
+  void (*set)(int (*)(uintptr_t, uintptr_t *, MapsFile *)) = (void (*)(int (*)(uintptr_t, uintptr_t *, MapsFile *)))dlsym(RTLD_DEFAULT, "apksim_maps_namer");
+  if (set) set(maps_name);
+}
+#endif
 
 // ---------------------------------------------------------------- symbol table
 

@@ -12,6 +12,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include "dbt.h"
 #include "elfloader.h"
 
 #ifdef __aarch64__
@@ -34,6 +35,8 @@
 #include <os/lock.h>
 #include <os/os_sync_wait_on_address.h>
 #endif
+
+int raw_ready(void);
 
 // ---------------------------------------------------------------- a thread's block
 // What the code's thread pointer points at (tp). The offsets are the assembly's too.
@@ -347,6 +350,7 @@ typedef struct {
 _Static_assert(sizeof(ASiginfo) == 128 && offsetof(AContext, fault_address) == 176 && offsetof(AContext, reserved) == 464, "the kernel's layout");
 
 static struct sigaction jvm[2];  // SIGSEGV, SIGBUS
+static pthread_once_t installed = PTHREAD_ONCE_INIT;
 
 __attribute__((noinline)) static void call_on(void *sp, void *handler, long sig, void *info, void *context) {
   register void *stack __asm__("x19") = sp;
@@ -362,9 +366,14 @@ __attribute__((noinline)) static void call_on(void *sp, void *handler, long sig,
 }
 
 static void on_fault(int sig, siginfo_t *info, void *context) {
+  if (dbt_on && dbt_fault(context)) return;
   int bus = sig == SIGBUS, saved = errno;
   _STRUCT_ARM_THREAD_STATE64 *s = &((ucontext_t *)context)->uc_mcontext->__ss;
-  uintptr_t pc = (uintptr_t)arm_thread_state64_get_pc(*s);
+  uintptr_t pc = (uintptr_t)dbt_guest((void *)arm_thread_state64_get_pc(*s));
+  if (dbt_on && pc != (uintptr_t)arm_thread_state64_get_pc(*s)) {
+    Module *t = elf_module_for((void *)pc);
+    dprintf(2, "[dbt] signal %d in %s+0x%lx, address %p\n", sig, t ? t->name : "?", t ? pc - t->base : pc, info->si_addr);
+  }
   Module *m = pc >= elf_arena_lo && pc < elf_arena_hi ? elf_module_for((void *)pc) : NULL;
   void *handler = m && m->raw ? atomic_load(bus ? &m->on_bus : &m->on_segv) : NULL;
   size_t size = 0;
@@ -383,16 +392,21 @@ static void on_fault(int sig, siginfo_t *info, void *context) {
   *i = (ASiginfo){.signo = bus ? 7 : 11, .code = info->si_code, .addr = info->si_addr};
   a->stack.sp = stack, a->stack.size = size;
   a->fault_address = (uint64_t)info->si_addr;
+  int translated = dbt_on && pc != (uintptr_t)arm_thread_state64_get_pc(*s);
+  if (translated) dbt_unexpand(context);
   for (int r = 0; r < 29; r++) a->regs[r] = s->__x[r];
   a->regs[29] = arm_thread_state64_get_fp(*s), a->regs[30] = arm_thread_state64_get_lr(*s);
   a->sp = arm_thread_state64_get_sp(*s), a->pc = pc, a->pstate = s->__cpsr;
-  call_on(i, handler, i->signo, i, a);
+  // A translated library's handler is entered through its translation here: left to fault its way there, with this
+  // signal blocked, it faults for ever.
+  call_on(i, DBT_ENTRY(handler), i->signo, i, a);
   for (int r = 0; r < 29; r++) s->__x[r] = a->regs[r];
   arm_thread_state64_set_fp(*s, a->regs[29]);
   arm_thread_state64_set_lr_fptr(*s, (void *)a->regs[30]);
   arm_thread_state64_set_sp(*s, a->sp);
   arm_thread_state64_set_pc_fptr(*s, (void *)a->pc);
   s->__cpsr = (uint32_t)a->pstate;
+  if (translated) dbt_set_x18(a->regs[18]);
   errno = saved;
 }
 
@@ -410,7 +424,6 @@ static void in_front(void) {
 // caller: the code that asks; in apksim's own library for a system call, whose thunk says where it was made (nothing
 // does for one through bionic's syscall(), which is not taken).
 void raw_handler(int sig, void *handler, const void *caller) {
-  static pthread_once_t installed = PTHREAD_ONCE_INIT;
   Module *m = elf_module_for(caller);
   if (!m && usable) {
     const uint64_t *tp = pthread_getspecific(key);
@@ -419,6 +432,34 @@ void raw_handler(int sig, void *handler, const void *caller) {
   if (!m || !m->raw) return;
   atomic_store(sig == 7 ? &m->on_bus : &m->on_segv, (uintptr_t)handler > 1 ? handler : NULL);  // not SIG_DFL or SIG_IGN
   if ((uintptr_t)handler > 1) pthread_once(&installed, in_front);
+}
+#endif
+
+#ifdef __APPLE__
+// --translate-library, as "libone.so,libtwo.so" (ElfLoader sets it before each load): these run through dbt.c, their bytes as the file has them.
+static void dbt_first_use(void) { raw_thread_pointer(); }
+static void dbt_svc(uint64_t *x, uint64_t next) {
+  uint64_t *tp = (uint64_t *)raw_thread_pointer();
+  memcpy(tp + 256 / 8, x, 9 * 8);
+  tp[424 / 8] = next;
+  raw_syscall(tp);
+  x[0] = tp[256 / 8];
+}
+static _Atomic(char *) translate_list;
+void raw_set_translated(const char *list) {
+  char *was = atomic_load(&translate_list);
+  if (!strcmp(was ? was : "", list)) return;
+  atomic_store(&translate_list, strdup(list));  // the old one stays: another thread may be reading it, and it changes once
+}
+int raw_translates(const char *name) {
+  size_t n = strlen(name);
+  for (const char *p = atomic_load(&translate_list); p && *p; p = strchr(p, ','), p = p ? p + 1 : NULL) {
+    if (strncmp(p, name, n) || (p[n] && p[n] != ',')) continue;
+    if (!raw_ready() || dbt_init(&(DbtHost){tp_slot, dbt_first_use, dbt_svc})) return 0;
+    pthread_once(&installed, in_front);
+    return 1;
+  }
+  return 0;
 }
 #endif
 
