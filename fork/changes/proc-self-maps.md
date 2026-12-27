@@ -1,0 +1,27 @@
+# /proc/self/maps on a Mac, when a launch asks for it
+
+- PR: none yet, on thuongtin/apksim
+- Why: a security library in a large video app opens `/proc/self/maps` with its own system calls and reads through the FILE without
+  checking it. A Mac has no such file, so the app ended about 10 seconds after a launch with the network on.
+- Behavior to keep:
+  - Off by default: without `--proc-maps` the file is not there, as before.
+  - The listing is true: every region macOS lists, with its protection at the open. Nothing is hidden, and nothing gets a name of
+    Android's. A host file outside the app's folders is named by its last part only.
+  - An app's library has the name `dl_iterate_phdr` gives it, at its real addresses.
+  - Nothing changes on Linux, where the kernel's file is read.
+- Touches:
+  - Upstream files changed:
+    - `native/devicepaths.c`: `P_MAPS`, `maps_on`, "The memory map"
+    - `native/bionic.c`: `maps_name`, `name_maps`
+    - `apksim`, `scripts/launch-options.tsv`, `runtime/src/main/java/dev/apksim/DevicePaths.java`, `runtime/src/main/java/dev/apksim/AppProcesses.java`: the option
+    - `testapks/loader-fixture/build.sh`, `scripts/native-loader-check.sh`: the fixture and its run
+    - `scripts/ci-changes.sh`: the fixture and its test make the loader leg run
+    - `docs/internals/storage-and-device.md`
+  - New files of the fork:
+    - `testapks/loader-fixture/mapsfixture.c`
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/MapsFixture.kt`
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/ProcMapsTest.kt`
+    - `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libmapsfixture.so`, `testapks/composeapp/app/src/main/jniLibs/x86_64/libmapsfixture.so`
+- Proof: `ProcMapsTest` with `--proc-maps`; `ProcFilesTest.thereAreNoMadeUpMaps` without it
+- On upstream sync: drop it when upstream serves a true listing and `ProcMapsTest` passes without this change's code.
+- Depends on: `proc-self-smaps.md` (the same table of files).

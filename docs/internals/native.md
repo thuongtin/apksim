@@ -1225,6 +1225,26 @@ realm-java 10.19.0 (issue 1179) opens a database, writes, reads, watches for cha
   F_PREALLOCATE, then lengthen the file (not with `FALLOC_FL_KEEP_SIZE`) by a 0 at its new end, and answer as Linux's `vfs_fallocate` does (EBADF, EINVAL, ESPIPE, ENODEV, EFBIG, ENOSPC). `ftruncate` for that cut off what another thread wrote past the end meanwhile. Not done: filling holes inside a file, and the modes that
   punch or move (EOPNOTSUPP). In the Linux image they are glibc's. `libcfixture.c` `room` / `NativeLoaderTest.roomIsSetAsideForAFile`.
 
+### Running a library through a translator (experimental)
+
+`--translate-library NAME` (repeatable, `-Dapksim.translateLibraries=liba.so,libb.so`; macOS, off by default; warm launches too) maps the named libraries with their file's own bytes, read-only, and runs a
+translated copy of their code (`native/dbt.c`, arm64 to arm64, `raw_translates`), for a library that checks its own code and
+so cannot have its `svc` rewritten. Registers and stack are the thread's own, addresses the library sees are its file's.
+Such a launch uses no per-APK AOT cache. Nothing but the launch's options turns it on: an instance's come from its settings or its app's
+(`KNOWN_APPS` in `scripts/instance.py`, docs/instances.md). It also helps a library that keeps values in x18, which macOS clears when it switches threads. The checks are `experimental/dbt` (a host and a
+guest library without a JVM) and `NativeLoaderTest` with fixtures named in the option (`native-loader-check.sh`, the `*translated` runs).
+
+- The translator's C side (`dbt_c`) runs on a private stack for each thread (`Private`: 256 KB and a guard page, found through a
+  pthread key), so all it takes of the guest's stack is 32 bytes: Go's goroutines leave 128 at a system call. A thread's first entry
+  borrows one static stack under a spin lock to make its own. A handler that is translated too takes the frame below; the
+  frames of one that leaves with `siglongjmp` are taken back when a quarter of the stack is left.
+- Signals from outside are held off while the lock is held (`hold`): a handler that needed a translation waited for its
+  own thread for ever.
+- The cache is 120 MB, within a branch's reach, and a full one ends the process with a line that says so. Nothing is
+  thrown away, so code that is written again and again (`ic ivau`) fills it in the end.
+- Not done: TLSDESC; code the app maps itself runs as it is, untranslated; libraries for 4 KB pages whose data
+  must move are not translated; a signal's handler can read x15 to x18 in passing; Linux.
+
 ## C++ exceptions through a library without an unwinder
 Bionic's libc exports `_Unwind_Resume`, and a library linked without the NDK's unwinder imports it (React Native's `libreanimated.so`): what it runs once it has cleaned up after an exception that passes through it. It was a missing import, whose stub returns into code that is not there.
 The host's libgcc cannot go on with it: `libc++_shared.so`'s `__gxx_personality_v0` reads its own unwinder's frames, and that unwinder is hidden. On x86_64 Linux `bionic_unwind_resume` catches the exception with the functions of the C++ library that this one links and jumps to its `__cxa_rethrow_primary_exception` from the same frame, so the

@@ -236,6 +236,15 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     in the Linux image the host's can be read), the folders of other processes, which a device hides from an app too (its /proc is mounted with `hidepid=2`; it would show the app's own second process), and, though a device has it, `maps`. Native
     hooking libraries take a library's load address and file offsets from `maps` and patch its code by them, and no true listing says here what they rely on: a loaded library is a copy in the
     loader's own memory, whose code was rewritten as it loaded and whose data may have moved (native.md; `dl_iterate_phdr` tells of that), and macOS refuses to make its code writable. `dl_iterate_phdr` answers for the loaded libraries. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
+  - With `--proc-maps` (`-Dapksim.procMaps=true`; an experiment, off by default; Mac only) `/proc/self/maps` is there: the process's regions as macOS lists them at the open
+    (`mach_vm_region_recurse`), in Linux's format, with the protection each has then. Some apps' native code reads the file and does not
+    check that it could be opened, which ends the process. Nothing is left out or renamed: the JVM, macOS's libraries, the JVM's `rwx` code
+    cache and the translator's code are in it. An app's library has the name `dladdr` and `dl_iterate_phdr` give, at the offsets, device and
+    inode of the file it was copied from (`maps_name` in `bionic.c`); its code is `r-x`, or `r--` where it is translated (`--translate-library`), and its first pages may be
+    `rw-`, as the loader leaves them. Its `.bss`, and what the loader put beside it, have no name. Of a host file outside the app's folders only the last part is told, as the folders
+    name the Mac's user. Memory macOS names no file for, such as parts of its shared cache, has none here. One open is one moment. An open took about
+    50 ms in the test app's process (393 lines, busy M-series Mac). A hooking library that patches by it still finds code it cannot make writable.
+    (`ProcMapsTest`, `mapsfixture.c`: by a system call of its own in 7-byte reads, stdio and Java; `native-loader-check.sh` runs it with the option.)
   - `/proc/self/smaps` has one entry on a Mac, for the whole process, named `[rollup]` as the kernel names such a sum in `smaps_rollup`: the page size
     (a large app takes it from the first `KernelPageSize` line and ended without one), and the resident and dirty memory as macOS counts
     them, for what adds up the lines (no swap, as `status` and `meminfo` say; macOS's compressed memory is not in it). It names no library and no library's address, for the reason `maps` is not there. Which pages

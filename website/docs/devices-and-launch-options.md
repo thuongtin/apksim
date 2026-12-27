@@ -454,6 +454,8 @@ rate (a [named device](#devices)'s is at most N). It is the biggest saving for m
 |---|---|
 | `--skip-library NAME` | The app's `System.loadLibrary(NAME)` throws `UnsatisfiedLinkError`, as for a library the APK lacks, for an SDK whose native part is optional and that catches it. Repeatable |
 | `--move-shared-data` | macOS: load a 4 KB-aligned native library whose writable data shares a 16 KB page with its code by moving that data (experimental). Without it such a library fails with a catchable `UnsatisfiedLinkError` |
+| `--translate-library NAME` | macOS: run the app's library `NAME` (its file name, `libfoo.so`) through a translator, so that its code in memory stays as its file has it (experimental). For a library that checks its own code, or that keeps values in the register x18. Slower than running it as it is. Repeatable |
+| `--proc-maps` | macOS: `/proc/self/maps` exists and lists this process's real memory at each open (experimental). Without it there is no such file |
 
 ### Network and safety
 

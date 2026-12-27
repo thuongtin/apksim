@@ -363,6 +363,9 @@ Common options (each is listed with its values in the README, "Devices and launc
   --header "NAME: VALUE", --netrc   HTTP headers or ~/.netrc credentials for URL launches (Artifactory, private releases)
   --skip-library NAME           the app's System.loadLibrary(NAME) throws UnsatisfiedLinkError (repeatable)
   --move-shared-data            macOS: load 4 KB-aligned libraries with data on a code page (experimental)
+  --translate-library NAME      macOS: run the app's NAME (libfoo.so) through a translator, its code unchanged in memory
+                                (experimental, repeatable)
+  --proc-maps                   macOS: /proc/self/maps is there, with this process's real memory (experimental)
   --plugin FILE.jar             load a trusted local service plugin (experimental, repeatable, cold launch)
   --experimental-gms-location   opt-in source-checkout GMS Fused Location pilot (getLastLocation(), getCurrentLocation(),
                                 requestLocationUpdates() with a listener or callback; #1011)
@@ -943,6 +946,13 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     # macOS: load a 4 KB-aligned library whose writable data shares a 16 KB page with its code by moving that data
     # (experimental; refused by default, native/elfloader.c plan_data_move).
     --move-shared-data) EXTRA+=("-Dapksim.moveSharedData=true"); shift ;;
+    # macOS: this library's code stays as its file has it and a translated copy runs (experimental; repeatable;
+    # native/dbt.c). For one that looks at its own code, or that keeps values in x18.
+    --translate-library)
+      [[ "${2:-}" =~ ^[A-Za-z0-9_.+-]+\.so$ ]] || { echo "--translate-library takes a library's file name, like libfoo.so" >&2; exit 2; }
+      TRANSLATE_LIBS="${TRANSLATE_LIBS:+$TRANSLATE_LIBS,}$2"; shift 2 ;;
+    # macOS: /proc/self/maps, a snapshot of the process's real memory (experimental; native/devicepaths.c "The memory map").
+    --proc-maps) EXTRA+=("-Dapksim.procMaps=true"); shift ;;
     # A Settings value set before the app starts (repeatable), as `adb shell settings put` would (SlotDevice.java).
     --setting)
       [[ "$2" =~ ^(global|secure|system):[^=]+= ]] || { echo "--setting takes global|secure|system:KEY=VALUE" >&2; exit 2; }
@@ -1290,6 +1300,7 @@ for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do [[ "$e" == *jdwp* ]] && { EXTRA+=("-Dap
 [[ -n "${FEATURES:-}" ]] && EXTRA+=("-Dapksim.features=$FEATURES")
 [[ -n "${SENSORS:-}" ]] && EXTRA+=("-Dapksim.sensors=$SENSORS")
 [[ -n "${SKIP_LIBS:-}" ]] && EXTRA+=("-Dapksim.skipLibraries=$SKIP_LIBS")
+[[ -n "${TRANSLATE_LIBS:-}" ]] && EXTRA+=("-Dapksim.translateLibraries=$TRANSLATE_LIBS")
 # The skin store's folders (docs/skins.md), for --skin and the `skin` command: an instance from a standby has the
 # standby's environment, not this one's.
 # Always both, empty when unset: empty means the default (no store override, no shared folders), where leaving one
@@ -1447,7 +1458,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
     case "$e" in
       -Dapksim.activity=*|-Dapksim.noActivity=*|-Dapksim.processes=*|-Dapksim.process=*|-Dapksim.wearHome=*|-Dapksim.peer.*|-Dapksim.screenshot=*|-Dapksim.exitAfterFirstFrame=*|-Dapksim.control=*|-Dapksim.controlBind=*|-Dapksim.controlTokenFile=*|-Dapksim.adb=*|-Dapksim.adbServerPort=*|-Dapksim.consoleTokenFile=*|-Dapksim.avdName=*|-Dapksim.avdPath=*|-Dapksim.avdWipe=*) ;;
       -Dapksim.device=*|-Dapksim.fold=*|-Dapksim.deviceKind=*|-Dapksim.skinShape=*|-Dapksim.skin=*|-Dapksim.skinsDir=*|-Dapksim.skinsShared=*|-Dapksim.appearance=*|-Dapksim.locale=*|-Dapksim.timezone=*|-Dapksim.fontScale=*|-Dapksim.permissions=*|-Dapksim.clock=*) ;;
-      -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.phone.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
+      -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.translateLibraries=*|-Dapksim.procMaps=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.phone.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
       # Seeds and broadcasts travel twice in the hand-off's argv (macOS limits it): large ones launch cold.
       -Dapksim.sdcard.*|-Dapksim.dataFile.*|-Dapksim.broadcast.*) SDCARD_BYTES=$((${SDCARD_BYTES:-0} + ${#e})); ((SDCARD_BYTES <= 49152)) || { WARM_OK=""; COLD_OPT="seeds and broadcasts over 48 KB"; } ;;
       -Dapksim.timeout=*|-Dapksim.anrTimeout=*|-Dapksim.maxFps=*|-Dapksim.video=*|-Dapksim.audio=*|-Dapksim.animScale=*|-Dapksim.tabRelay=*|-Dapksim.linksToTab=*|-Dapksim.forwardLink=*|-Dapksim.browser.proxy=*) ;;
@@ -2072,7 +2083,7 @@ elif [[ "$AOT_ROOT" == "$ROOT" ]]; then
     APK_AOT_OK=1 FILL="" WORKER="" LISTING="" CDS_GLES="" CDS_SKIP="${SKIP_LIBS:-}" CDS_MOVE=""
     for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
       case "$e" in
-        -Dapksim.deps=*|-Dapksim.debugInfo=*|-Dapksim.coverage=*|-Dapksim.peephole=*|-Dapksim.stripKotlinMetadata=*|-Dapksim.classCache=false|-Dapksim.debugTypes=*|-Djava.system.class.loader=*)
+        -Dapksim.deps=*|-Dapksim.debugInfo=*|-Dapksim.coverage=*|-Dapksim.peephole=*|-Dapksim.stripKotlinMetadata=*|-Dapksim.classCache=false|-Dapksim.debugTypes=*|-Djava.system.class.loader=*|-Dapksim.translateLibraries=*|-Dapksim.procMaps=*)
           APK_AOT_OK=""; break ;;
         -Dapksim.prepare=true) FILL=1 ;;
         -Dapksim.testWorker=true) WORKER=1 ;;
