@@ -479,7 +479,7 @@ __dn_count_labels	c	missing	missing
 __dn_skipname	c	host-same	missing	mac: declared nowhere	not declared, the same arguments
 __errno	c	shim	shim
 __fbufsize	c	missing	host-same
-__fe_dfl_env	m	missing	missing
+__fe_dfl_env	m	shim	missing
 __fgets_chk	c	shim	shim
 __flbf	c	missing	host-same
 __fp_nquery	c	missing	missing
@@ -507,16 +507,16 @@ __gnu_strerror_r	c	shim	shim
 __hostalias	c	missing	missing
 __isfinite	c	missing	missing
 __isfinitef	c	host-same	missing	mac: declared nowhere	true or false on a float, as bionic's
-__isfinitel	c	host-differs	missing	mac: declared nowhere	Android's long double is IEEE quad; macOS's is a double
+__isfinitel	c	shim	missing	mac: declared nowhere	Android's long double is IEEE quad; macOS's is a double
 __isinf	c	missing	host-same	arm64: not in the NDK's headers; x86_64: not in the NDK's headers	true or false; -1 for minus infinity in glibc, true as well
 __isinff	c	host-same	host-same	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	Mac: true or false on a float, as bionic's; Linux: true or false; -1 for minus infinity in glibc, true as well
-__isinfl	c	host-differs	host-same/host-differs	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	Mac: Android's long double is IEEE quad; macOS's is a double; arm64 Linux: long double is IEEE quad on both; -1 for minus infinity in glibc, true as well; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+__isinfl	c	shim	host-same/host-differs	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	arm64 Linux: long double is IEEE quad on both; -1 for minus infinity in glibc, true as well; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 __isnan	c	missing	host-same	arm64: not in the NDK's headers; x86_64: not in the NDK's headers	true or false; -1 for minus infinity in glibc, true as well
 __isnanf	c	host-same	host-same	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	Mac: true or false on a float, as bionic's; Linux: true or false; -1 for minus infinity in glibc, true as well
-__isnanl	c	host-differs	host-same/host-differs	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	Mac: Android's long double is IEEE quad; macOS's is a double; arm64 Linux: long double is IEEE quad on both; -1 for minus infinity in glibc, true as well; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+__isnanl	c	shim	host-same/host-differs	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	arm64 Linux: long double is IEEE quad on both; -1 for minus infinity in glibc, true as well; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 __isnormal	c	missing	missing
 __isnormalf	c	host-same	missing	mac: declared nowhere	true or false on a float, as bionic's
-__isnormall	c	host-differs	missing	mac: declared nowhere	Android's long double is IEEE quad; macOS's is a double
+__isnormall	c	shim	missing	mac: declared nowhere	Android's long double is IEEE quad; macOS's is a double
 __libc_current_sigrtmax	c	shim	shim
 __libc_current_sigrtmin	c	shim	shim
 __libc_get_static_tls_bounds	c	missing	missing
@@ -604,7 +604,7 @@ __sched_cpufree	c	missing	host-same
 __sendto_chk	c	shim	shim
 __signbit	m	missing	host-same	arm64: not in the NDK's headers; x86_64: not in the NDK's headers	true or false; -1 for minus infinity in glibc, true as well
 __signbitf	m	host-same	host-same	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	Mac: true or false on a float, as bionic's; Linux: true or false; -1 for minus infinity in glibc, true as well
-__signbitl	m	host-differs	host-same/host-differs	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	Mac: Android's long double is IEEE quad; macOS's is a double; arm64 Linux: long double is IEEE quad on both; -1 for minus infinity in glibc, true as well; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+__signbitl	m	shim	host-same/host-differs	mac: declared nowhere; arm64: not in the NDK's headers; x86_64: not in the NDK's headers	arm64 Linux: long double is IEEE quad on both; -1 for minus infinity in glibc, true as well; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 __snprintf_chk	c	shim	host-same	arm64: declared nowhere; x86_64: declared nowhere	FORTIFY's: glibc has the same arguments
 __sprintf_chk	c	shim	host-same	arm64: declared nowhere; x86_64: declared nowhere	FORTIFY's: glibc has the same arguments
 __stack_chk_fail	c	shim	host-same	arm64: declared nowhere; x86_64: declared nowhere	the compiler's stack protector, one ABI
@@ -671,8 +671,8 @@ acos	m	host-same	host-same
 acosf	m	host-same	host-same
 acosh	m	host-same	host-same
 acoshf	m	host-same	host-same
-acoshl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-acosl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+acoshl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+acosl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 adjtimex	c	missing	host-same
 adler32	z	host-same	host-same
 adler32_combine	z	host-same	host-same
@@ -721,19 +721,19 @@ asin	m	host-same	host-same
 asinf	m	host-same	host-same
 asinh	m	host-same	host-same
 asinhf	m	host-same	host-same
-asinhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-asinl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+asinhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+asinl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 asprintf	c	shim	host-same
 at_quick_exit	c	host-same	missing
 atan	m	host-same	host-same
 atan2	m	host-same	host-same
 atan2f	m	host-same	host-same
-atan2l	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+atan2l	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 atanf	m	host-same	host-same
 atanh	m	host-same	host-same
 atanhf	m	host-same	host-same
-atanhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-atanl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+atanhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+atanl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 atof	c	host-same	host-same
 atoi	c	host-same	host-same
 atol	c	host-same	host-same
@@ -752,50 +752,50 @@ c16rtomb	c	shim	shim
 c32rtomb	c	shim	shim
 cabs	m	host-same	host-same
 cabsf	m	host-same	host-same
-cabsl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cabsl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 cacos	m	host-same	host-same
 cacosf	m	host-same	host-same
 cacosh	m	host-same	host-same
 cacoshf	m	host-same	host-same
-cacoshl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-cacosl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cacoshl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cacosl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 call_once	c	missing	host-same	arm64: declared nowhere; x86_64: declared nowhere	undeclared on one side; the same arguments, structs and numbers
 calloc	c	host-same	host-same
 capget	c	missing	host-same	arm64: not in the host's headers; x86_64: not in the host's headers	undeclared on one side; the same arguments, structs and numbers
 capset	c	missing	host-same	arm64: not in the host's headers; x86_64: not in the host's headers	undeclared on one side; the same arguments, structs and numbers
 carg	m	host-same	host-same
 cargf	m	host-same	host-same
-cargl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cargl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 casin	m	host-same	host-same
 casinf	m	host-same	host-same
 casinh	m	host-same	host-same
 casinhf	m	host-same	host-same
-casinhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-casinl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+casinhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+casinl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 catan	m	host-same	host-same
 catanf	m	host-same	host-same
 catanh	m	host-same	host-same
 catanhf	m	host-same	host-same
-catanhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-catanl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+catanhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+catanl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 catclose	c	host-same	host-same
 catgets	c	host-same	host-same
 catopen	c	host-same	host-same
 cbrt	m	host-same	host-same
 cbrtf	m	host-same	host-same
-cbrtl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cbrtl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 ccos	m	host-same	host-same
 ccosf	m	host-same	host-same
 ccosh	m	host-same	host-same
 ccoshf	m	host-same	host-same
-ccoshl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-ccosl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ccoshl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ccosl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 ceil	m	host-same	host-same
 ceilf	m	host-same	host-same
-ceill	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ceill	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 cexp	m	host-same	host-same
 cexpf	m	host-same	host-same
-cexpl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cexpl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 cfgetispeed	c	host-differs	host-differs	mac: unsigned int (termios const*) against unsigned long (termios const*), B9600 13/9600, ICANON 2/256, TCIFLUSH 0/1, TCIOFF 2/3 and 7 more; arm64: termios is 36 bytes against 60; x86_64: termios is 36 bytes against 60	Mac: termios and its constants differ; Linux: termios is 60 bytes in glibc, 36 there
 cfgetospeed	c	host-differs	host-differs	mac: unsigned int (termios const*) against unsigned long (termios const*), B9600 13/9600, ICANON 2/256, TCIFLUSH 0/1, TCIOFF 2/3 and 7 more; arm64: termios is 36 bytes against 60; x86_64: termios is 36 bytes against 60	Mac: termios and its constants differ; Linux: termios is 60 bytes in glibc, 36 there
 cfmakeraw	c	host-differs	host-differs	mac: termios is 36 bytes against 72, B9600 13/9600, ICANON 2/256, TCIFLUSH 0/1, TCIOFF 2/3 and 7 more; arm64: termios is 36 bytes against 60; x86_64: termios is 36 bytes against 60	Mac: termios and its constants differ; Linux: termios is 60 bytes in glibc, 36 there
@@ -808,7 +808,7 @@ chown	c	host-same	host-same
 chroot	c	host-same	host-same
 cimag	m	host-same	host-same
 cimagf	m	host-same	host-same
-cimagl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cimagl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 clearenv	c	missing	host-same
 clearerr	c	shim	shim
 clearerr_unlocked	c	shim	shim
@@ -821,7 +821,7 @@ clock_nanosleep	c	shim	host-same
 clock_settime	c	host-differs	host-same	mac: int (int, timespec const*) against int (clockid_t, timespec const*), CLOCK_MONOTONIC 1/6, CLOCK_PROCESS_CPUTIME_ID 2/12, CLOCK_THREAD_CPUTIME_ID 3/16	Mac: CLOCK_* are other numbers
 clog	m	host-same	host-same
 clogf	m	host-same	host-same
-clogl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+clogl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 clone	c	missing	host-same
 close	c	shim	host-same
 close_range	c	missing	host-same
@@ -838,48 +838,48 @@ compress2	z	host-same	host-same
 compressBound	z	host-same	host-same
 conj	m	host-same	host-same
 conjf	m	host-same	host-same
-conjl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+conjl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 connect	c	shim	host-same
 copy_file_range	c	missing	host-same
 copysign	m	host-same	host-same
 copysignf	m	host-same	host-same
-copysignl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+copysignl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 cos	m	host-same	host-same
 cosf	m	host-same	host-same
 cosh	m	host-same	host-same
 coshf	m	host-same	host-same
-coshl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-cosl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+coshl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cosl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 cpow	m	host-same	host-same
 cpowf	m	host-same	host-same
-cpowl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex, __float128 complex) against long double complex (long double complex, long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cpowl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex, __float128 complex) against long double complex (long double complex, long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 cproj	m	host-same	host-same
 cprojf	m	host-same	host-same
-cprojl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+cprojl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 crc32	z	host-same	host-same
 crc32_combine	z	host-same	host-same
 crc32_combine64	z	missing	host-same	arm64: not in the NDK's headers; x86_64: not in the NDK's headers	undeclared on one side; the same arguments, structs and numbers
 crc32_z	z	host-same	host-same
 creal	m	host-same	host-same
 crealf	m	host-same	host-same
-creall	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+creall	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128 complex) against long double (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 creat	c	host-same	host-same	mac: int (char const*, unsigned int) against int (char const*, unsigned short), O_APPEND 1024/8, O_ASYNC 8192/64, O_CLOEXEC 524288/16777216, O_CREAT 64/512 and 9 more	Mac: mode_t is 16 bits here; the permission bits are the same
 creat64	c	missing	host-same
 csin	m	host-same	host-same
 csinf	m	host-same	host-same
 csinh	m	host-same	host-same
 csinhf	m	host-same	host-same
-csinhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-csinl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+csinhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+csinl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 csqrt	m	host-same	host-same
 csqrtf	m	host-same	host-same
-csqrtl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+csqrtl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 ctan	m	host-same	host-same
 ctanf	m	host-same	host-same
 ctanh	m	host-same	host-same
 ctanhf	m	host-same	host-same
-ctanhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-ctanl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ctanhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ctanl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 complex (__float128 complex) against long double complex (long double complex) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 ctermid	c	host-same	host-same
 ctime	c	host-same	host-same
 ctime_r	c	host-same	host-same
@@ -1018,9 +1018,9 @@ erand48	c	host-same	host-same
 erf	m	host-same	host-same
 erfc	m	host-same	host-same
 erfcf	m	host-same	host-same
-erfcl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+erfcl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 erff	m	host-same	host-same
-erfl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+erfl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 err	c	shim	host-same
 error	c	missing	host-same
 error_at_line	c	missing	host-same
@@ -1046,15 +1046,15 @@ exit	c	host-same	host-same
 exp	m	host-same	host-same
 exp2	m	host-same	host-same
 exp2f	m	host-same	host-same
-exp2l	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+exp2l	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 expf	m	host-same	host-same
-expl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+expl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 expm1	m	host-same	host-same
 expm1f	m	host-same	host-same
-expm1l	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+expm1l	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fabs	m	host-same	host-same
 fabsf	m	host-same	host-same
-fabsl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+fabsl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 faccessat	c	shim	host-same
 fallocate	c	shim	host-same
 fallocate64	c	shim	host-same
@@ -1068,27 +1068,27 @@ fcntl	c	shim	shim
 fdatasync	c	host-same	host-same	mac: not in the host's headers	Mac: not declared: as fsync
 fdim	m	host-same	host-same
 fdimf	m	host-same	host-same
-fdiml	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+fdiml	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fdopen	c	host-same	host-same
 fdopendir	c	host-same	host-same
 feclearexcept	m	host-same	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
-fedisableexcept	m	missing	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
-feenableexcept	m	missing	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
-fegetenv	m	host-differs	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	Mac: fenv_t is 8 bytes there, 16 here: past the end of the app's; x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
-fegetexcept	m	missing	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
-fegetexceptflag	m	host-differs	host-same/host-differs	mac: int (unsigned int*, int) against int (unsigned short*, int); arm64: FE_ALL_EXCEPT 159/31; x86_64: int (unsigned int*, int) against int (unsigned short*, int) noexcept, FE_ALL_EXCEPT 63/61	Mac and x86_64 Linux: fexcept_t is 4 bytes there, 2 here; arm64 Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
+fedisableexcept	m	shim	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
+feenableexcept	m	shim	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
+fegetenv	m	shim	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
+fegetexcept	m	shim	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
+fegetexceptflag	m	shim	host-same/host-differs	mac: int (unsigned int*, int) against int (unsigned short*, int); arm64: FE_ALL_EXCEPT 159/31; x86_64: int (unsigned int*, int) against int (unsigned short*, int) noexcept, FE_ALL_EXCEPT 63/61	x86_64 Linux: fexcept_t is 4 bytes there, 2 here; arm64 Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
 fegetround	m	shim	shim/host-same
-feholdexcept	m	host-differs	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	Mac: fenv_t is 8 bytes there, 16 here: past the end of the app's; x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
+feholdexcept	m	shim	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
 feof	c	shim	shim
 feof_unlocked	c	shim	shim
 feraiseexcept	m	host-same	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
 ferror	c	shim	shim
 ferror_unlocked	c	shim	shim
-fesetenv	m	host-differs	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	Mac: fenv_t is 8 bytes there, 16 here: past the end of the app's; x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
-fesetexceptflag	m	host-differs	host-same/host-differs	mac: int (unsigned int const*, int) against int (unsigned short const*, int); arm64: FE_ALL_EXCEPT 159/31; x86_64: int (unsigned int const*, int) against int (unsigned short const*, int) noexcept, FE_ALL_EXCEPT 63/61	Mac and x86_64 Linux: fexcept_t is 4 bytes there, 2 here; arm64 Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
+fesetenv	m	shim	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
+fesetexceptflag	m	shim	host-same/host-differs	mac: int (unsigned int const*, int) against int (unsigned short const*, int); arm64: FE_ALL_EXCEPT 159/31; x86_64: int (unsigned int const*, int) against int (unsigned short const*, int) noexcept, FE_ALL_EXCEPT 63/61	x86_64 Linux: fexcept_t is 4 bytes there, 2 here; arm64 Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
 fesetround	m	shim	shim/host-same
 fetestexcept	m	host-same	host-same	arm64: FE_ALL_EXCEPT 159/31; x86_64: FE_ALL_EXCEPT 63/61	Linux: FE_ALL_EXCEPT has FE_DENORMAL there too, which glibc leaves alone
-feupdateenv	m	host-differs	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	Mac: fenv_t is 8 bytes there, 16 here: past the end of the app's; x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
+feupdateenv	m	shim	host-same	mac: fenv_t is 8 bytes against 16; x86_64: fenv_t.__x87 (28 bytes at 0 against __control_word, 2 at 0)	x86_64 Linux: one 32-byte layout, the x87's environment and MXCSR
 fexecve	c	missing	host-same
 fflush	c	shim	shim
 fflush_unlocked	c	missing	host-same
@@ -1114,20 +1114,20 @@ flock	c	host-same	host-same
 flockfile	c	shim	shim
 floor	m	host-same	host-same
 floorf	m	host-same	host-same
-floorl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+floorl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fma	m	host-same	host-same
 fmaf	m	host-same	host-same
-fmal	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128, __float128) against long double (long double, long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+fmal	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128, __float128) against long double (long double, long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fmax	m	host-same	host-same
 fmaxf	m	host-same	host-same
-fmaxl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+fmaxl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fmemopen	c	host-same	host-same
 fmin	m	host-same	host-same
 fminf	m	host-same	host-same
-fminl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+fminl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fmod	m	host-same	host-same
 fmodf	m	host-same	host-same
-fmodl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+fmodl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fnmatch	c	host-same	shim
 fopen	c	shim	host-same
 fopen64	c	missing	host-same
@@ -1153,7 +1153,7 @@ freopen	c	shim	shim
 freopen64	c	shim	shim
 frexp	m	host-same	host-same
 frexpf	m	host-same	host-same
-frexpl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int*) against long double (long double, int*) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+frexpl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int*) against long double (long double, int*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 fscanf	c	shim	shim
 fseek	c	shim	shim
 fseeko	c	shim	shim
@@ -1978,7 +1978,7 @@ htonl	c	host-same	host-same	mac: not in the host's headers	Mac: functions by the
 htons	c	host-same	host-same	mac: not in the host's headers	Mac: functions by these names, which the headers have as macros
 hypot	m	host-same	host-same
 hypotf	m	host-same	host-same
-hypotl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+hypotl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 iconv	c	host-same	host-same
 iconv_close	c	host-same	host-same
 iconv_open	c	host-same	host-same
@@ -1988,7 +1988,7 @@ if_nameindex	c	shim	host-same
 if_nametoindex	c	shim	host-same
 ilogb	m	shim	host-same/shim
 ilogbf	m	shim	host-same/shim
-ilogbl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8, FP_ILOGB0 -2147483647/-2147483648, FP_ILOGBNAN 2147483647/-2147483648; x86_64: int (__float128) against int (long double) noexcept, FP_ILOGB0 -2147483647/-2147483648, FP_ILOGBNAN 2147483647/-2147483648	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ilogbl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8, FP_ILOGB0 -2147483647/-2147483648, FP_ILOGBNAN 2147483647/-2147483648; x86_64: int (__float128) against int (long double) noexcept, FP_ILOGB0 -2147483647/-2147483648, FP_ILOGBNAN 2147483647/-2147483648	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 imaxabs	c	host-same	host-same
 imaxdiv	c	host-same	host-same
 in6addr_any	c	host-same	host-same
@@ -2053,12 +2053,12 @@ isgraph	c	shim	shim
 isgraph_l	c	shim	shim
 isinf	c	host-same	host-same	mac: declared nowhere; arm64: declared nowhere; x86_64: declared nowhere	Mac: true or false on a double, as bionic's; Linux: true or false; -1 for minus infinity in glibc, true as well
 isinff	c	missing	host-same
-isinfl	c	missing	host-same/host-differs	x86_64: int (__float128) against int (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+isinfl	c	shim	host-same/host-differs	x86_64: int (__float128) against int (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 islower	c	shim	shim
 islower_l	c	shim	shim
 isnan	c	host-same	host-same	mac: declared nowhere; arm64: declared nowhere; x86_64: declared nowhere	Mac: true or false on a double, as bionic's; Linux: true or false; -1 for minus infinity in glibc, true as well
 isnanf	c	missing	host-same
-isnanl	c	missing	host-same/host-differs	x86_64: int (__float128) against int (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+isnanl	c	shim	host-same/host-differs	x86_64: int (__float128) against int (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 isnormal	c	missing	missing
 isnormalf	c	missing	missing
 isnormall	c	missing	missing
@@ -2113,15 +2113,15 @@ lchown	c	host-same	host-same
 lcong48	c	host-same	host-same
 ldexp	c	host-same	host-same
 ldexpf	m	host-same	host-same
-ldexpl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int) against long double (long double, int) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+ldexpl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int) against long double (long double, int) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 ldiv	c	host-same	host-same
 lfind	c	host-same	host-same
 lgamma	m	host-same	host-same
 lgamma_r	m	host-same	host-same
 lgammaf	m	host-same	host-same
 lgammaf_r	m	host-same	host-same
-lgammal	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-lgammal_r	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int*) against long double (long double, int*) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+lgammal	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+lgammal_r	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int*) against long double (long double, int*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 lgetxattr	c	shim	host-same
 link	c	shim	host-same	mac: AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: takes none of the AT_* constants
 linkat	c	shim	host-same
@@ -2132,7 +2132,7 @@ lldiv	c	host-same	host-same
 llistxattr	c	shim	host-same
 llrint	m	host-same	host-same
 llrintf	m	host-same	host-same
-llrintl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: long long (__float128) against long long (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+llrintl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: long long (__float128) against long long (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 llround	m	host-same	host-same
 llroundf	m	host-same	host-same
 llroundl	m	shim	host-same/shim
@@ -2145,25 +2145,25 @@ lockf64	c	missing	host-same
 log	m	host-same	host-same
 log10	m	host-same	host-same
 log10f	m	host-same	host-same
-log10l	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+log10l	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 log1p	m	host-same	host-same
 log1pf	m	host-same	host-same
-log1pl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+log1pl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 log2	m	host-same	host-same
 log2f	m	host-same	host-same
-log2l	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+log2l	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 logb	m	host-same	host-same
 logbf	m	host-same	host-same
-logbl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+logbl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 logf	m	host-same	host-same
 login_tty	c	host-differs	host-same	mac: not in the host's headers	Mac: termios and its constants differ
-logl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+logl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 longjmp	c	host-same	shim	mac: void (long*, int) against void (int*, int)	macOS's jmp_buf is smaller (192 bytes) than the app's 256
 lrand48	c	host-same	host-same
 lremovexattr	c	shim	host-same
 lrint	m	host-same	host-same
 lrintf	m	host-same	host-same
-lrintl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: long (__float128) against long (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+lrintl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: long (__float128) against long (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 lround	m	host-same	host-same
 lroundf	m	host-same	host-same
 lroundl	m	shim	host-same/shim
@@ -2229,7 +2229,7 @@ mmap	c	shim	shim
 mmap64	c	shim	shim
 modf	m	host-same	host-same
 modff	m	host-same	host-same
-modfl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128*) against long double (long double, long double*) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+modfl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128*) against long double (long double, long double*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 mount	c	host-differs	host-same	mac: int (char const*, char const*, char const*, unsigned long, void const*) against int (char const*, char const*, int, void*), MNT_FORCE 1/524288, MS_SYNC 4/16	Mac: another call under the same name
 mprotect	c	shim	host-same
 mrand48	c	host-same	host-same
@@ -2250,18 +2250,18 @@ munlockall	c	host-same	host-same
 munmap	c	host-same	host-same
 nan	m	host-same	host-same
 nanf	m	host-same	host-same
-nanl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (char const*) against long double (char const*) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+nanl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (char const*) against long double (char const*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 nanosleep	c	host-same	host-same
 nearbyint	m	host-same	host-same
 nearbyintf	m	host-same	host-same
-nearbyintl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+nearbyintl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 newlocale	c	shim	shim
 nextafter	m	host-same	host-same
 nextafterf	m	host-same	host-same
-nextafterl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-nexttoward	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: double (double, __float128) against double (double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-nexttowardf	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: float (float, __float128) against float (float, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-nexttowardl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+nextafterl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+nexttoward	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: double (double, __float128) against double (double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+nexttowardf	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: float (float, __float128) against float (float, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+nexttowardl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 nftw	c	shim	shim
 nftw64	c	shim	shim
 nice	c	host-same	host-same
@@ -2355,7 +2355,7 @@ posix_spawnattr_setsigmask64	c	missing	missing
 posix_spawnp	c	host-same	host-differs	mac: EAGAIN 11/35, EDEADLK 35/11, ENOSYS 38/78; arm64: int (int*, char const*, __posix_spawn_file_actions* const*, __posix_spawnattr* const*, char* const*, char* const*) against int (int*, char const*, posix_spawn_file_actions_t const*, posix_spawnattr_t const*, char* const*, char* const*); x86_64: int (int*, char const*, __posix_spawn_file_actions* const*, __posix_spawnattr* const*, char* const*, char* const*) against int (int*, char const*, posix_spawn_file_actions_t const*, posix_spawnattr_t const*, char* const*, char* const*)	Mac: its attributes and actions are pointers on both; only an error number it returns above 34 is macOS's; Linux: posix_spawn_file_actions_t and posix_spawnattr_t are structs in glibc, pointers there
 pow	m	host-same	host-same
 powf	m	host-same	host-same
-powl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+powl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 ppoll	c	shim	host-same	arm64: int (pollfd*, unsigned int, timespec const*, sigset_t const*) against int (pollfd*, unsigned long, timespec const*, __sigset_t const*); x86_64: int (pollfd*, unsigned int, timespec const*, unsigned long const*) against int (pollfd*, unsigned long, timespec const*, __sigset_t const*)	glibc hands the kernel 8 bytes of its sigset_t, the size of bionic's
 ppoll64	c	shim	shim
 prctl	c	shim	host-same
@@ -2527,13 +2527,13 @@ regexec	c	host-same	shim
 regfree	c	host-same	shim
 remainder	m	host-same	host-same
 remainderf	m	host-same	host-same
-remainderl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+remainderl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128) against long double (long double, long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 remove	c	host-same	host-same
 removexattr	c	shim	host-same	mac: int (char const*, char const*) against int (char const*, char const*, int)	Mac: macOS has more arguments (a position, options)
 remque	c	host-same	host-same
 remquo	m	host-same	host-same
 remquof	m	host-same	host-same
-remquol	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128, int*) against long double (long double, long double, int*) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+remquol	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, __float128, int*) against long double (long double, long double, int*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 rename	c	shim	host-same	mac: AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: takes none of the AT_* constants
 renameat	c	shim	host-same
 renameat2	c	shim	host-same
@@ -2545,20 +2545,20 @@ rewind	c	shim	shim
 rewinddir	c	host-same	host-same
 rint	m	host-same	host-same
 rintf	m	host-same	host-same
-rintl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+rintl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 rmdir	c	shim	host-same
 round	m	host-same	host-same
 roundf	m	host-same	host-same
-roundl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+roundl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 sbrk	c	host-differs	host-same	mac: void* (long) against void* (int)	Mac: macOS has no program break to move: both fail here in their own ways
 scalb	m	host-same	host-same
 scalbf	m	missing	host-same
 scalbln	m	host-same	host-same
 scalblnf	m	host-same	host-same
-scalblnl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, long) against long double (long double, long) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+scalblnl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, long) against long double (long double, long) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 scalbn	m	host-same	host-same
 scalbnf	m	host-same	host-same
-scalbnl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int) against long double (long double, int) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+scalbnl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128, int) against long double (long double, int) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 scandir	c	shim	host-same	mac: dirent is 280 bytes against 1048
 scandir64	c	shim	host-same
 scandirat	c	shim	host-same
@@ -2671,7 +2671,7 @@ signalfd64	c	shim	shim
 signgam	m	host-same	host-same
 significand	m	missing	host-same
 significandf	m	missing	host-same
-significandl	m	missing	host-same/host-differs	x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+significandl	m	shim	host-same/host-differs	x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 sigpause	c	host-differs	host-differs	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGCONT 18/19, SIGIO 29/23 and 6 more	signals and their masks are the JVM's: the shim keeps an app's apart (bionic_signals.c), this would change the JVM's or meet the default action
 sigpending	c	shim	shim
 sigpending64	c	shim	shim
@@ -2693,12 +2693,12 @@ sigwaitinfo64	c	shim	shim
 sin	m	host-same	host-same
 sincos	m	shim	host-same
 sincosf	m	shim	host-same
-sincosl	m	missing	host-same/host-differs	x86_64: void (__float128, __float128*, __float128*) against void (long double, long double*, long double*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+sincosl	m	shim	host-same/host-differs	x86_64: void (__float128, __float128*, __float128*) against void (long double, long double*, long double*) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 sinf	m	host-same	host-same
 sinh	m	host-same	host-same
 sinhf	m	host-same	host-same
-sinhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-sinl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+sinhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+sinl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 sleep	c	host-same	host-same
 snprintf	c	shim	host-same
 socket	c	shim	host-same
@@ -2801,8 +2801,8 @@ tan	m	host-same	host-same
 tanf	m	host-same	host-same
 tanh	m	host-same	host-same
 tanhf	m	host-same	host-same
-tanhl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
-tanl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+tanhl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+tanl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 tcdrain	c	host-differs	host-same	mac: B9600 13/9600, ICANON 2/256, TCIFLUSH 0/1, TCIOFF 2/3 and 7 more	Mac: termios and its constants differ
 tcflow	c	host-differs	host-same	mac: B9600 13/9600, ICANON 2/256, TCIFLUSH 0/1, TCIOFF 2/3 and 7 more	Mac: termios and its constants differ
 tcflush	c	host-differs	host-same	mac: B9600 13/9600, ICANON 2/256, TCIFLUSH 0/1, TCIOFF 2/3 and 7 more	Mac: termios and its constants differ
@@ -2822,7 +2822,7 @@ tempnam	c	host-same	host-same
 tfind	c	host-same	host-same
 tgamma	m	host-same	host-same
 tgammaf	m	host-same	host-same
-tgammal	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+tgammal	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 tgkill	c	shim	shim
 thrd_create	c	missing	shim	arm64: declared nowhere; x86_64: declared nowhere	undeclared on one side; the same arguments, structs and numbers
 thrd_current	c	missing	host-same	arm64: declared nowhere; x86_64: declared nowhere	undeclared on one side; the same arguments, structs and numbers
@@ -2865,7 +2865,7 @@ trunc	m	host-same	host-same
 truncate	c	host-same	host-same
 truncate64	c	shim	host-same
 truncf	m	host-same	host-same
-truncl	m	host-differs	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	Mac: Android's long double is IEEE quad; macOS's is a double; x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
+truncl	m	shim	host-same/host-differs	mac: long double is 16 bytes, IEEE quad, against 8; x86_64: __float128 (__float128) against long double (long double) noexcept	x86_64 Linux: Android's long double is IEEE quad; glibc's is the x87's
 tsearch	c	host-same	host-same
 tss_create	c	missing	host-same	arm64: declared nowhere; x86_64: declared nowhere	undeclared on one side; the same arguments, structs and numbers
 tss_delete	c	missing	host-same	arm64: declared nowhere; x86_64: declared nowhere	undeclared on one side; the same arguments, structs and numbers
