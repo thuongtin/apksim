@@ -28,6 +28,9 @@
   - While an apksim instance is backed up or restored its row is `stopped` with `stage` `backup` or `restore` and no
     `pid` (the copy holds the slot's lock, not the app), and `stop` refuses. `copy.lock` says which, and counts only while
     held, so a killed copy leaves no stage behind.
+  - `push` into an apksim instance holds `push.lock` shared while it writes, and `backup` and `restore` take it whole after
+    `copy.lock`: a push is refused during a copy and after a restore that was cut short, and a copy waits for a push.
+  - The manager measures the data again when a `backup` or `restore` stage ends, and after its own backup or restore.
   - Not handled: a restore cut short by the code of d67e9bac8 and taken back by later code can drop a file of the app's
     named `.lock*`. That commit was never installed anywhere.
 - Touches:

@@ -29,6 +29,8 @@ final class NoSettings: UserDefaults {
     var seemsOpen = false
     /// The same for `backup`.
     var isBackupHeld = false
+    /// What a restore changes on disk.
+    var restoring: () -> Void = {}
     /// The reason that goes with a refusal that has a name.
     var codes: [String: String] = [:]
     /// `start` gave its browser a proxy.
@@ -116,7 +118,10 @@ final class NoSettings: UserDefaults {
         while isBackupHeld { try await Task.sleep(for: .milliseconds(5)) }
         return try answer(ids)
     }
-    func restore(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
+    func restore(_ ids: [String]) async throws -> [Outcome] {
+        restoring()
+        return try answer(ids)
+    }
     func showWindow(port: Int) async throws {}
     func push(_ id: String, _ files: [String]) async throws -> [PushOutcome] { [] }
     func apks() async throws -> KeptAPKs {

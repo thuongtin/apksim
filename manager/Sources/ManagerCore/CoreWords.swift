@@ -230,6 +230,7 @@ public enum CoreWords {
         // Pictures and videos into an instance: scripts/instance.py `push` and scripts/media_push.py.
         ("open the Android emulator first, and wait until it is up", "Hãy mở máy ảo Android và chờ khởi động xong"),
         ("open it once first: its storage is not there yet", "Hãy mở app này một lần trước"),
+        ("a restore of it was cut short: open it once first", "Lần khôi phục trước bị ngắt giữa chừng: hãy mở app này một lần trước"),
         ("not a picture or a video", "Không phải ảnh hay video"),
         ("not a file", "Không phải tệp"),
         ("no such file", "Không còn tệp này"),

@@ -259,17 +259,18 @@ private struct DeskItem: ViewModifier {
 /// What a screen and an icon show of an instance: a card that has not changed is not drawn again.
 struct DeskModel: Equatable {
     let id: String, appID: String, name: String, state: RunState, status: String, symbol: String
-    let isSelected: Bool
+    let isSelected: Bool, isCopying: Bool
     let first: [BatchAction]
     let push: PushState?
 
     @MainActor init(_ i: Instance, name: String, detail: String, symbol: String, isSelected: Bool, push: PushState?) {
         self.push = push
         (id, appID, self.name, state, self.symbol, self.isSelected) = (i.id, i.appID, name, i.mark, symbol, isSelected)
+        isCopying = i.stage?.isCopying == true
         status = switch i.mark {
         case .failed: "Lỗi: \(i.fault?.title ?? (detail.isEmpty ? i.mark.title : detail))"
         case .running: i.stage?.title ?? (detail == "Vừa mở" ? "Đang chạy, vừa mở" : "Đang chạy \(detail)")
-        case .stopped: i.broken ? "Không đọc được" : i.blocked ? detail : ""
+        case .stopped: i.broken ? "Không đọc được" : i.blocked || i.stage?.isCopying == true ? detail : ""
         default: detail.isEmpty || detail == i.state.title ? i.state.title : "\(i.state.title): \(detail)"
         }
         first = if i.mark == .failed {
@@ -396,6 +397,9 @@ private struct ShelfIcon: View {
                     .overlay(alignment: .bottomTrailing) {
                         if let push = model.push {
                             PushBadge(state: push)
+                        } else if model.isCopying {
+                            Image(systemName: "arrow.triangle.2.circlepath.circle.fill").font(.system(size: 14))
+                                .foregroundStyle(.white, Color(nsColor: .systemGray))
                         } else if !model.status.isEmpty {
                             Image(systemName: "exclamationmark.circle.fill").font(.system(size: 14))
                                 .foregroundStyle(.white, Color(nsColor: .systemOrange))

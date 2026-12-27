@@ -219,7 +219,9 @@ final class Store {
             if !new.state.isOpen {
                 memory[row.id] = nil
                 stuck[row.id] = nil
-                if old == nil || old?.state.isOpen == true { measure(new) }
+                // A restore, from here or from the command line, leaves the row closed all along.
+                let copied = old?.stage?.isCopying == true && new.stage?.isCopying != true
+                if old == nil || old?.state.isOpen == true || copied { measure(new) }
             }
         }
         rebuild(changed.union(rows.map(\.id)))
@@ -970,6 +972,7 @@ final class Store {
             let refused = await whyRefused(ids) { try await run(backend, ids) }
             copying.subtract(ids)
             await reload(ids)
+            for id in ids { truth[id].map(measure) }  // one that was over between two readings showed no stage
             notices.close(notice)
             if refused.count < ids.count { say("\(done) \(ids.count - refused.count) \(noun)") }
             tell(failed, refused, of: ids.count, all)
