@@ -1,6 +1,6 @@
 # A Java Looper made after the thread's ALooper runs its callbacks
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: on a device `Looper.prepare()` takes the native looper the thread already has, so fds added with `ALooper_addFd`
   before it are watched while `Looper.loop` runs. Here the two were apart and those callbacks never ran: a
   cross-platform UI engine's JavaScript thread took no task, and a large creator app's pages stayed at their loading mark.

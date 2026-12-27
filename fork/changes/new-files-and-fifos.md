@@ -1,6 +1,6 @@
 # mkstemp64, mknod and mkfifoat
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: the Mac's shim lacked `mkstemp64` and `mkstemps64` and refused `mknod`, `mknodat` and `mkfifoat`. A large video app's archive library
   makes its temporary files with the first and unpacks an archive's special entries with `mknod`.
 - Behavior to keep:

@@ -1,6 +1,6 @@
 # `findClass` from native code takes names with slashes
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: ART's class loaders make a descriptor of the name, so "a/b/C" is found. The JDK's throw NoClassDefFoundError
   ("IllegalName"), which native code that expects ClassNotFoundException does not handle.
 - Behavior to keep:

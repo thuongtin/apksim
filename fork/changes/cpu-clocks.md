@@ -1,6 +1,6 @@
 # CPU clocks of one thread or process
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: `pthread_getcpuclockid` was a stub, and `clock_gettime` answered the number Linux gives such a clock with CLOCK_MONOTONIC. A large
   video app's profiler ignores the first's result and reported a time that was no CPU time at all.
 - Behavior to keep:
