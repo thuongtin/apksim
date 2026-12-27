@@ -813,6 +813,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.hardware.camera2.impl.CameraCaptureSessionImpl", "dev.apksim.camera.ShadowSimCameraCaptureSession", "0"},
       {"android.media.ImageReader", "dev.apksim.camera.ShadowSimImageReader", "1"},
       {"android.hardware.camera2.CameraManager", "dev.apksim.camera.ShadowSimCameraManager", "0"},
+      {"android.hardware.Camera", "dev.apksim.camera.ShadowSimLegacyCamera", "0"},
       {"android.hardware.camera2.impl.CameraDeviceImpl", "dev.apksim.camera.ShadowSimCameraDevice", "0"},
       {"android.view.Surface", "dev.apksim.video.ShadowSimSurface", "1"},
       {"android.graphics.SurfaceTexture", "dev.apksim.video.ShadowSimSurfaceTexture", "0"},

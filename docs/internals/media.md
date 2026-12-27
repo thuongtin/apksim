@@ -271,7 +271,7 @@ Recording and synchronisation (issue 940):
   `nanoTime` after it used to leave only four of twenty pictures. For a stream mixing both kinds of explicit
   timestamps, subtract the picture's age on its source clock from the longer active duration. Untimed
   pictures and microphone switches still use device time.
-  No legacy Camera, file rollover or size
+  No legacy Camera ("Camera" below), file rollover or size
   and duration callbacks. `ShadowSimCamcorderProfile` gives both profile APIs the fake cameras' listed
   sizes up to 1080p, 30 fps, H.264 and AAC. No high-speed or time-lapse profiles.
 - Microphone sound (`RecorderSound`; before it, every recording was silent): `prepare` opens an AAC encoder
@@ -495,7 +495,10 @@ FALLBACK_RULE_NONE throw before any openCamera, which an app may retry for ever:
 `--camera-sizes WxH[,WxH...]` names (`-Dapksim.cameraSizes`, warm launches too; the sensor array is their bounding box).
 A preview Surface's pictures have its buffer size when the camera lists it (a TextureView's setDefaultBufferSize, kept by
 `video.ShadowSimSurfaceTexture`; a SurfaceView's fixed or own size: CameraX's PreviewView lays it out at the resolution),
-else 1280x720. `camera` lists the sizes. CameraX counts a size larger than the display (1440x1080 on the phone's
+else 1280x720. `camera` lists the sizes. The legacy `android.hardware.Camera` has no camera, `--camera fake` or not: it
+counts 0, and `ShadowSimLegacyCamera` answers as a device without one (`open()` null, `open(id)` "Fail to connect to
+camera service", `getCameraInfo` "Fail to get camera info"), where Robolectric's opened any number and never gave a
+picture: a video editor's recorder went on to write files without a frame (`LegacyCameraTest`). CameraX counts a size larger than the display (1440x1080 on the phone's
 822x1782) as a RECORD stream, so two such use cases are no LIMITED combination, as on a device with that display. A front
 camera alone with android.hardware.camera declared (it means a back camera) made CameraX refuse to start ("Expected
 camera missing from device"). `ShadowSimCameraManager`: openCamera throws SecurityException without CAMERA (Robolectric
