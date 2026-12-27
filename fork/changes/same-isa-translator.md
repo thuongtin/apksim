@@ -12,6 +12,7 @@
   - A full code cache ends the process with a message that says so.
   - A translated library's signal handler is entered through `DBT_ENTRY`, never by a fault in the handler's signal.
   - That handler is given the registers, sp and x18 of the guest instruction that faulted, and what it leaves in x18 stays.
+  - x18 that a system instruction reads or writes (`mrs`, `msr`, `dc`, `ic`) is the guest's x18, never the register itself.
   - `mprotect` over a range that holds translated code, wherever it starts, never makes that code executable.
 - Touches:
   - Upstream files changed:

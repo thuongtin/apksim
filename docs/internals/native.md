@@ -1274,6 +1274,8 @@ guest library without a JVM) and `NativeLoaderTest` with fixtures named in the o
   pthread key), so all it takes of the guest's stack is 32 bytes: Go's goroutines leave 128 at a system call. A thread's first entry
   borrows one static stack under a spin lock to make its own. A handler that is translated too takes the frame below; the
   frames of one that leaves with `siglongjmp` are taken back when a quarter of the stack is left.
+- A system instruction with x18 as its register (`mrs`, `msr`, `dc`, `ic`, the three that are rewritten among them) goes
+  through a spare register and the guest's slot, like other x18 uses (`g_x18_system` in `experimental/dbt`).
 - Signals from outside are held off while the lock is held (`hold`): a handler that needed a translation waited for its
   own thread for ever.
 - The cache is 120 MB, within a branch's reach, and a full one ends the process with a line that says so. Nothing is

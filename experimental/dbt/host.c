@@ -158,6 +158,9 @@ int main(int argc, char **argv) {
       for (int k = 0; k < 2; k++) for (int j = 0; j < 16; j++) m[k][j] = (seed + (uint64_t)j) * 0x9e3779b97f4a7c15u;
       wrong += dbt(seed, m[0]) != cpu(seed, m[1]) || memcmp(m[0], m[1], sizeof m[0]) != 0;
     }
+    int system = ((I)dbt_entry(find(&g, "g_x18_system")))();
+    CHECK("x18 in mrs, msr, dc and ic", !system);
+    if (system) printf("  wrong 0x%x (tp, load, ctr, nzcv, x18 after)\n", system);
     CHECK("x18 in every form, 1M seeds", !wrong && !dbt_stats.x18_left);
     if (wrong || dbt_stats.x18_left) printf("  %d differ, %llu left\n", wrong, dbt_stats.x18_left);
   }

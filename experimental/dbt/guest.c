@@ -149,6 +149,23 @@ __attribute__((target("lse"))) EXPORT uint64_t name(uint64_t seed, uint64_t *m) 
 }
 FORMS(g_x18_forms, "18", "x18")
 FORMS(g_x28_forms, "28", "x28")  // the same in a register macOS keeps: what the answer is
+// x18 as the register of a system instruction: what the translator answers itself and what it copies. On a thread of its
+// own, whose first mrs of tpidr_el0 is the one into x18.
+static void *system_x18(void *arg) {
+  uint64_t *out = arg;
+  __asm__ volatile("mrs x18, tpidr_el0\n ldr x9, [x18, #40]\n stp x18, x9, [%0]\n mrs x18, ctr_el0\n str x18, [%0, #16]\n"
+                   " mov x18, #0x60000000\n msr nzcv, x18\n mov x18, #0\n mrs x18, nzcv\n str x18, [%0, #24]\n"
+                   " mov x18, %0\n dc cvau, x18\n dsb ish\n ic ivau, x18\n dsb ish\n isb\n str x18, [%0, #32]\n" ::"r"(out) : "x9", "x18", "memory", "cc");
+  out[5] = out[0] == g_tp();
+  return NULL;
+}
+EXPORT int g_x18_system(void) {
+  uint64_t out[6] = {0};
+  pthread_t t;
+  if (pthread_create(&t, NULL, system_x18, out) || pthread_join(t, NULL)) return -1;
+  return (out[5] != 1) | (out[1] != 0x5afe) << 1 | (out[2] != 0x0004000400040004u) << 2 | (out[3] != 0x60000000) << 3 |
+         (out[4] != (uint64_t)out) << 4;
+}
 EXPORT long g_literals(void) {
   long a, b; double d;
   __asm__ volatile("ldr %0, 1f\n ldrsw %1, 2f\n ldr %d2, 3f\n b 4f\n .p2align 3\n1: .quad 0x1122334455667788\n3: .double 2.5\n2: .word -5\n4:" : "=r"(a), "=r"(b), "=w"(d));

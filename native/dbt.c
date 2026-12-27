@@ -323,20 +323,29 @@ static void translate(Range *r, uint64_t pc) {
       put_unspill();
       continue;
     }
-    if ((i & 0xffc0001f) == 0xd5000012) dbt_stats.x18_left++;  // mrs, msr, dc
-    if ((i & 0xffffffe0) == 0xd53bd040) {                 // mrs xN, tpidr_el0
-      uint32_t *retry = out;
-      put_tsd(i & 31, host.tp_slot);
-      later(out, 0, K_TP, retry, i & 31);
-      put(0);
-      continue;
-    }
-    if ((i & 0xffffffe0) == 0xd53b0020) { put(0xb20e83e0u | (i & 31)); continue; }  // ctr_el0: 64-byte lines, clean both
-    if ((i & 0xffffffe0) == 0xd50b7520) {                 // ic ivau, xN
-      later(out, 0, K_IC, NULL, i & 31);
-      put(0);
-      cold[colds - 1].back = out;
-      put_unspill();
+    if ((i & 0xffc00000) == 0xd5000000) {                 // system: mrs, msr, dc, ic
+      // x18 as their register goes through a spare one, for those rewritten here and those copied alike.
+      Spare r18 = {0, 0, 0};
+      uint32_t j = i;
+      int reads = i >> 21 & 1;  // the L bit: the register is written
+      if ((i & 31) == 18) r18 = x18_begin(i, 0, !reads), j = (i & ~31u) | (uint32_t)r18.s;
+      int reg = j & 31;
+      if ((j & 0xffffffe0) == 0xd53bd040) {                // mrs xN, tpidr_el0
+        uint32_t *retry = out;
+        put_tsd(reg, host.tp_slot);
+        later(out, 0, K_TP, retry, reg);
+        put(0);
+      } else if ((j & 0xffffffe0) == 0xd53b0020) {         // ctr_el0: 64-byte lines, clean both
+        put(0xb20e83e0u | (uint32_t)reg);
+      } else if ((j & 0xffffffe0) == 0xd50b7520) {         // ic ivau, xN
+        later(out, 0, K_IC, NULL, reg);
+        put(0);
+        cold[colds - 1].back = out;
+        put_unspill();
+      } else {
+        put(j);
+      }
+      if (r18.s) x18_end(r18, 0, reads);
       continue;
     }
     if ((i & 0xffe00000) == 0xd4200000 || !(i >> 16)) { put(i); break; }  // brk, udf
