@@ -537,6 +537,12 @@ change every launch and the AOT cache, and open the JDK's internals to app code.
   `vmLibrary` (`libart.so`) and `classPath` (`.`), which were null. A library loader several large apps share makes a path of the
   first and ended one in a NullPointerException. With native allocation counting `NativeMemory`'s shadow of the class
   extends it. `bootClassPath` and `properties` are still null (`DeviceAbiTest.theRuntimeNamesItself`).
+- `ShadowSimVMDebug`: `Debug.getRuntimeStat` was null for every name, `getRuntimeStats` an empty map (Robolectric's
+  `ShadowDebug`, which `ShadowSimDebug` extends), `threadCpuTimeNanos` and `getLoadedClassCount` 0. A large app's memory
+  monitor reads the four collector counts every few seconds and failed each time on the null. The numbers are the JVM's:
+  its collections and their time (all of them "blocking" with the serial collector), the bytes its threads allocated.
+  What it does not count (objects, waiting for a collection) is 0, and the rate histograms are empty
+  (`DeviceAbiTest.theRuntimesCountersAreNumbers`, `aThreadKnowsItsProcessorTime`).
 - `ShadowSimSystemCleaner`: `android.system.SystemCleaner.cleaner()` (API 33) is one shared `java.lang.ref.Cleaner`,
   made on the first call, with an `apksim-system-cleaner` daemon thread set up as the JDK's common cleaner's is (its
   priority, no context class loader, no inherited thread-locals), whichever thread asks first. The framework's body

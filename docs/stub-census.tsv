@@ -5860,10 +5860,10 @@ dalvik.system.VMDebug	dumpLowOverheadTraceImpl	(Ljava/lang/String;)V	unshadowed	
 dalvik.system.VMDebug	dumpReferenceTables	()V	unshadowed	public
 dalvik.system.VMDebug	getAllocCount	(I)I	unshadowed	public
 dalvik.system.VMDebug	getExecutableMethodFileOffsetsNative	(Ljava/lang/reflect/Executable;)Ldalvik/system/VMDebug$ExecutableMethodFileOffsets;	unshadowed	internal
-dalvik.system.VMDebug	getLoadedClassCount	()I	unshadowed	public
+dalvik.system.VMDebug	getLoadedClassCount	()I	shadowed-by dev.apksim.ShadowSimVMDebug	public
 dalvik.system.VMDebug	getMethodTracingMode	()I	unshadowed	public
-dalvik.system.VMDebug	getRuntimeStatInternal	(I)Ljava/lang/String;	unshadowed	internal
-dalvik.system.VMDebug	getRuntimeStatsInternal	()[Ljava/lang/String;	unshadowed	internal
+dalvik.system.VMDebug	getRuntimeStatInternal	(I)Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimVMDebug	internal
+dalvik.system.VMDebug	getRuntimeStatsInternal	()[Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimVMDebug	internal
 dalvik.system.VMDebug	getVmFeatureList	()[Ljava/lang/String;	unshadowed	public
 dalvik.system.VMDebug	isDebuggerConnected	()Z	unshadowed	public
 dalvik.system.VMDebug	isDebuggingEnabled	()Z	unshadowed	public
@@ -5886,7 +5886,7 @@ dalvik.system.VMDebug	stopAllocCounting	()V	unshadowed	public
 dalvik.system.VMDebug	stopLowOverheadTraceImpl	()V	unshadowed	internal
 dalvik.system.VMDebug	stopMethodTracing	()V	unshadowed	public
 dalvik.system.VMDebug	suspendAllAndSendVmStart	()V	unshadowed	public
-dalvik.system.VMDebug	threadCpuTimeNanos	()J	unshadowed	public
+dalvik.system.VMDebug	threadCpuTimeNanos	()J	shadowed-by dev.apksim.ShadowSimVMDebug	public
 dalvik.system.VMRuntime	addressOf	(Ljava/lang/Object;)J	shadowed-by dev.apksim.NativeMemory$ShadowNativeCountingVMRuntime	public
 dalvik.system.VMRuntime	bootClassPath	()Ljava/lang/String;	unshadowed	public
 dalvik.system.VMRuntime	bootCompleted	()V	unshadowed	public
