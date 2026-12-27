@@ -78,7 +78,7 @@ struct DeskView: View {
                     .frame(minWidth: box.size.width, minHeight: box.size.height)
                 }
                 .onChange(of: focused) { if let focused { reader.scrollTo(focused) } }
-                .onChange(of: store.selection) { if store.selection.count == 1 { reader.scrollTo(store.selection.first) } }
+                .onChange(of: store.selection) { show(reader) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -122,6 +122,7 @@ struct DeskView: View {
                     }
                     .frame(height: fills ? nil : height)
                     .onChange(of: focused) { if let focused { reader.scrollTo(focused) } }
+                    .onChange(of: store.selection) { show(reader) }
                 }
             }
         }
@@ -132,6 +133,11 @@ struct DeskView: View {
     }
 
     // MARK: Doing
+
+    /// The one selected, wherever it was selected from. The ids in the scroll views are not optionals.
+    private func show(_ reader: ScrollViewProxy) {
+        if store.selection.count == 1, let id = store.selection.first { reader.scrollTo(id) }
+    }
 
     /// A click opens a closed one and shows the window of an open one; with Command it only selects, for more than one.
     private func tap(_ i: Instance) {
@@ -364,6 +370,9 @@ struct DeskToolbar: ToolbarContent {
 /// The spacer between items, which macOS 26 added.
 private struct ToolbarSpacerIfAny: ToolbarContent {
     var body: some ToolbarContent {
+        // Older SDKs, CI's among them, do not have the type.
+        #if compiler(>=6.2)
         if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+        #endif
     }
 }
