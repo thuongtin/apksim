@@ -1,6 +1,6 @@
 # An app that never stops drawing gives back its launch's heap once
 
-- PR: none yet, on thuongtin/apksim
+- PR: #142 on thuongtin/apksim
 - Why: the heap is trimmed when the screen has been still for 3 seconds. A large video app draws on every frame, so about
   half a gigabyte its launch had left stayed for as long as it was open.
 - Behavior to keep:
