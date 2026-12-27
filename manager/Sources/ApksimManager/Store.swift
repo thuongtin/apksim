@@ -63,6 +63,9 @@ final class Store {
 
     /// nil: no apksim was found.
     private(set) var backend: Backend?
+    /// By instance.
+    private(set) var pushes: [String: PushState] = [:]
+    @ObservationIgnored private var pushTurns: [String: Int] = [:]
 
     @ObservationIgnored private var index = SearchIndex()
     /// The rows, as instances.
@@ -1091,6 +1094,34 @@ final class Store {
             let refused = await whyRefused(now) { try await backend.stop(now, force: force) }
             await reload(now)
             for (id, why) in refused where truth[id]?.state.isOpen == true { stuck[id] = why }
+        }
+    }
+
+    /// Puts pictures and videos in an instance's storage. What goes wrong is also said in a notice, which stays and has
+    /// room for why.
+    func push(_ files: [URL], to id: String) {
+        guard let backend, let i = byID[id], !files.isEmpty else { return }
+        let turn = (pushTurns[id] ?? 0) + 1, name = shownName(i)
+        pushTurns[id] = turn
+        pushes[id] = .sending
+        Task {
+            var state: PushState
+            do {
+                let rows = try await backend.push(id, files.map(\.path))
+                state = PushState(rows)
+                for row in rows where !row.ok {
+                    say("\(name): \(URL(filePath: row.file).lastPathComponent): \(CoreWords.said(row.error ?? "", of: id))")
+                }
+            } catch {
+                let why = CoreWords.said((error as? Refused)?.why ?? error.localizedDescription, of: id)
+                state = .failed(why)
+                say("\(name): \(why)")
+            }
+            AccessibilityNotification.Announcement("\(name): \(state.text)").post()
+            guard pushTurns[id] == turn else { return }
+            pushes[id] = state
+            try? await Task.sleep(for: .seconds(8))
+            if pushTurns[id] == turn { pushes[id] = nil }
         }
     }
 

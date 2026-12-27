@@ -86,6 +86,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   of each folder they come from, they are builds of one app and stay apart. A copy of a file that is there too
   (`app (1).apk`, the same byte for byte, or a link to it) counts once in an app, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
+- **Pictures and videos** dropped on one instance's screen or icon (`MediaDrop`), or chosen in its details, go to
+  `apksim instance push` (`scripts/media_push.py`); apps dropped there are still added. Where the drop was is where the
+  answer is shown (`Store.pushes`, `PushState`), for 8 s, so the layout does not move; why a file was refused is a notice.
 - **An instance runs from apksim's copy of its APK** ([instances.md "The APK"](../instances.md#the-apk)), so its row does not
   say where the file that was chosen lies, only what it was called: `app.file` (`Instance.apkFile`), which the details show. The
   copy's own name is that of the first file with its content, maybe another instance's. `Store.copies` remembers the place, for the files somebody chose, or the form would list the app twice.

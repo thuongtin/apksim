@@ -201,6 +201,16 @@ public enum CoreWords {
         ("the Android emulator was closed", "Máy ảo đã bị đóng"),
         ("Android was not up after * s", "Android chưa khởi động xong sau $1 giây"),
         ("what answers as * is another emulator", "Máy đang trả lời ở $1 là một máy ảo khác"),
+
+        // Pictures and videos into an instance: scripts/instance.py `push` and scripts/media_push.py.
+        ("open the Android emulator first, and wait until it is up", "Hãy mở máy ảo Android và chờ khởi động xong"),
+        ("open it once first: its storage is not there yet", "Hãy mở app này một lần trước"),
+        ("not a picture or a video", "Không phải ảnh hay video"),
+        ("not a file", "Không phải tệp"),
+        ("no such file", "Không còn tệp này"),
+        ("* in the app's storage leads out of it", "$1 trong bộ nhớ của app là liên kết nên không chép vào"),
+        ("the emulator did not answer", "Máy ảo không trả lời"),
+        ("adb could not copy it", "adb không chép được"),
         ("Android did not install the app: it took more than 10 minutes", "Cài app quá 10 phút chưa xong"),
         ("Android did not install the app: no answer", "Android không trả lời khi cài app"),
         ("Android did not install the app: *", "Android báo: @1"),

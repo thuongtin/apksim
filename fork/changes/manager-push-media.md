@@ -1,0 +1,23 @@
+# Pictures and videos can be dropped on an instance
+
+- PR: #TBD, on thuongtin/apksim
+- Why: trying an app that picks or plays media meant copying files into its storage by hand, or `adb push`.
+- Behavior to keep:
+  - `apksim instance push ID FILE...` puts videos in the instance's `/sdcard/Movies` and pictures in `/sdcard/Pictures`,
+    never over a file that is there, under a hidden name until the file is whole.
+  - An instance apksim runs takes them open or closed once it was opened; an Android emulator only while it is on.
+  - In the manager, media dropped on an instance's screen or icon, or chosen in its details, goes to that instance; an
+    app dropped there is added.
+- Touches:
+  - Upstream files changed: `scripts/instance.py`, `scripts/instance-check.py`, `scripts/android-emulator-check.py`,
+    `scripts/package-release.sh`, `docker/scripts.list`, `docs/instances.md`, `manager/Sources/ApksimManager/AppDrop.swift`,
+    `manager/Sources/ApksimManager/Backend.swift`, `manager/Sources/ApksimManager/DemoBackend.swift`,
+    `manager/Sources/ApksimManager/DetailView.swift`, `manager/Sources/ApksimManager/Store.swift`,
+    `manager/Sources/ManagerCore/CoreWords.swift`, `manager/Tests/ManagerCoreTests/CoreWordsTests.swift`,
+    `manager/Tests/ApksimManagerTests/Refusing.swift`
+  - New files of the fork: `scripts/media_push.py`, `manager/Sources/ManagerCore/Push.swift`,
+    `manager/Tests/ManagerCoreTests/PushTests.swift`
+- Proof: `scripts/instance-check.py` and `scripts/android-emulator-check.py` ("push:" checks); `swift test` in `manager/`
+  (`PushTests`).
+- On upstream sync: if upstream adds its own way to copy files into an instance, keep one command and the drop on an
+  instance's screen.

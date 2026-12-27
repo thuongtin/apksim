@@ -195,6 +195,22 @@ the emulator at once, without turning Android off.
 **Not solved.** On the emulator, some videos in one large app were green; why is not known. Not tried: a proxy, and an
 app that Google Play in the emulator updates (the instance goes on with its own copy of the APK).
 
+## Pictures and videos
+```bash
+apksim instance push ID photo.jpg clip.mp4      # prints where each went: /sdcard/Pictures/photo.jpg
+```
+
+Videos (`mp4`, `mov`, `m4v`, `webm`, `mkv`, `3gp`) go to the instance's `/sdcard/Movies`, pictures (`jpg`, `jpeg`, `png`,
+`webp`, `heic`, `heif`, `gif`) to `/sdcard/Pictures`, where the app finds them through MediaStore. A name that is taken
+gets a number (`clip (1).mp4`): nothing is written over. A file is under a hidden name until it is whole, so an app never
+lists half a video. Other files are refused; the rest of a list is still copied, and the status is then 1. `--json`
+answers one row for each file: `file`, `ok`, `to`, `error`.
+
+An instance that apksim runs takes them open or closed, once it has been opened at least once. An open app sees a new
+file at its next look at MediaStore, though a list it has drawn already may wait until the screen is opened again. An
+Android emulator takes them only while it is on. In the manager, drag the files onto the instance's screen
+or icon, or use "Chọn file…" in its details.
+
 ## The APK
 An instance becomes visible to `list` only once its description is complete. If creation stops midway through
 a batch, some complete instances may already be listed. Check the list before retrying the batch.

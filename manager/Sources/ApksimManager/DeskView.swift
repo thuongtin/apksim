@@ -65,7 +65,7 @@ struct DeskView: View {
                             let shape = Desk.screen(width: device?.width ?? 0, height: device?.height ?? 0, within: room)
                             ScreenCard(
                                 model: .init(i, name: store.shownName(i), detail: store.stateDetail(i), symbol: app?.symbol ?? "app",
-                                             isSelected: store.selection.contains(i.id)),
+                                             isSelected: store.selection.contains(i.id), push: store.pushes[i.id]),
                                 screen: CGSize(width: shape.width, height: shape.height),
                                 tap: { tap(i) }, run: { $0.run([i.id], store, interface) })
                                 .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
@@ -111,7 +111,7 @@ struct DeskView: View {
                             ForEach(desk.shelf) { i in
                                 ShelfIcon(model: .init(i, name: store.shownName(i), detail: store.stateDetail(i),
                                                        symbol: store.catalog.apps[i.appID]?.symbol ?? "app",
-                                                       isSelected: store.selection.contains(i.id)),
+                                                       isSelected: store.selection.contains(i.id), push: store.pushes[i.id]),
                                           size: icon, tap: { tap(i) })
                                     .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
                                                        move: { move(desk, i.id, $0, columns) }))
@@ -174,6 +174,8 @@ private struct DeskItem: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(MediaDrop(name: store.shownName(instance), add: interface.create,
+                                push: { store.push($0, to: instance.id) }))
             .focusable()
             .focusEffectDisabled()
             .focused(focused, equals: instance.id)
@@ -197,8 +199,10 @@ struct DeskModel: Equatable {
     let id: String, appID: String, name: String, state: RunState, status: String, symbol: String
     let isSelected: Bool
     let first: [BatchAction]
+    let push: PushState?
 
-    @MainActor init(_ i: Instance, name: String, detail: String, symbol: String, isSelected: Bool) {
+    @MainActor init(_ i: Instance, name: String, detail: String, symbol: String, isSelected: Bool, push: PushState?) {
+        self.push = push
         (id, appID, self.name, state, self.symbol, self.isSelected) = (i.id, i.appID, name, i.mark, symbol, isSelected)
         status = switch i.mark {
         case .failed: "Lỗi: \(i.fault?.title ?? (detail.isEmpty ? i.mark.title : detail))"
@@ -256,6 +260,9 @@ private struct ScreenCard: View {
                 .contentShape(shape)
                 .onTapGesture(perform: tap)
                 .help(model.state == .running ? "Hiện cửa sổ của \(model.name)" : model.status)
+                .overlay(alignment: .bottom) {
+                    if let push = model.push { PushLine(state: push).padding(Space.near) }
+                }
                 .accessibilityElement()
                 .accessibilityLabel("Màn hình \(model.name), \(model.status)")
                 .accessibilityAddTraits(.isButton)
@@ -303,12 +310,15 @@ private struct ShelfIcon: View {
         VStack(spacing: Space.tight + 2) {
             AppIconView(symbol: model.symbol, app: model.appID, size: size)
                 .overlay(alignment: .bottomTrailing) {
-                    if !model.status.isEmpty {
+                    if let push = model.push {
+                        PushBadge(state: push)
+                    } else if !model.status.isEmpty {
                         Image(systemName: "exclamationmark.circle.fill").font(.system(size: 14))
                             .foregroundStyle(.white, Color(nsColor: .systemOrange))
                     }
                 }
-            Text(model.name).font(.detail).lineLimit(1).truncationMode(.middle)
+            // In place of the name for a moment, so nothing moves.
+            Text(model.push?.text ?? model.name).font(.detail).lineLimit(1).truncationMode(.middle)
         }
         .padding(.vertical, Space.tight)
         .padding(.horizontal, Space.tight)
@@ -316,11 +326,38 @@ private struct ShelfIcon: View {
         .background(Color.primary.opacity(model.isSelected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: Size.cardRadius))
         .contentShape(Rectangle())
         .onTapGesture(perform: tap)
-        .help(model.status.isEmpty ? "Mở \(model.name)" : "\(model.name): \(model.status)")
+        .help(model.push?.text ?? (model.status.isEmpty ? "Mở \(model.name)" : "\(model.name): \(model.status)"))
         .accessibilityElement()
         .accessibilityLabel(model.status.isEmpty ? "Mở \(model.name)" : "\(model.name), \(model.status)")
         .accessibilityAddTraits(model.isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { tap() }
+    }
+}
+
+private struct PushBadge: View {
+    let state: PushState
+
+    var body: some View {
+        switch state {
+        case .sending: ProgressView().controlSize(.small)
+        case .done: Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).foregroundStyle(.white, Color(nsColor: .systemGreen))
+        case .failed: Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(.white, Color(nsColor: .systemRed))
+        }
+    }
+}
+
+/// Over the foot of a screen.
+private struct PushLine: View {
+    let state: PushState
+
+    var body: some View {
+        HStack(spacing: Space.tight) {
+            PushBadge(state: state)
+            Text(state.text).font(.detail).lineLimit(3).multilineTextAlignment(.center)
+        }
+        .padding(Space.near)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Size.cardRadius))
+        .help(state.text)
     }
 }
 

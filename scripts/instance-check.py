@@ -204,6 +204,7 @@ def stand_in(tmp):
     refused = lambda given, why: (lambda e: check(f"create refuses {why}", isinstance(e, str) and "Traceback" not in e, e))(t.create(given))
 
     app_files(t, tmp, refused)
+    pushed_files(t, tmp)
     for i in t.rows():
         t.run("delete", i["id"], "--yes")
     kept_copies(t, tmp, env)
@@ -1492,6 +1493,49 @@ def app_files(t, tmp, refused):
     r = t.run("inspect", "--json", str(tmp / "none.apk"), str(source))
     rows = json.loads(r.stdout)
     check("inspect answers for each file", r.returncode == 1 and rows[0]["error"] and rows[1]["label"] == "split fixture", rows)
+
+
+def pushed_files(t, tmp):
+    """`push`: pictures and videos into an instance's storage, stopped or running, over nothing that is there."""
+    iid = t.create({"apk": str(tmp / "app.apk")})[0]["id"]
+
+    def push(*files):
+        r = t.run("push", "--json", iid, *map(str, files))
+        try:
+            return r.returncode, json.loads(r.stdout)
+        except ValueError:
+            return r.returncode, r.stderr
+
+    photo, clip, text = tmp / "ảnh của tôi.JPG", tmp / "video.mp4", tmp / "notes.txt"
+    for f, b in ((photo, b"photo"), (clip, b"clip"), (text, b"text")):
+        f.write_bytes(b)
+    code, said = push(photo)
+    check("push: not before its storage is there", code == 1 and "open it once first" in said, said)
+    slot = Path(t.row(iid)["data"])
+    card = slot.with_name(slot.name + ".device") / "sdcard"
+    card.parent.mkdir(parents=True)
+    code, rows = push(photo, clip)
+    check("push: a picture to Pictures and a video to Movies, accents and spaces kept", code == 0
+          and [r["to"] for r in rows] == ["/sdcard/Pictures/ảnh của tôi.JPG", "/sdcard/Movies/video.mp4"]
+          and (card / "Pictures" / photo.name).read_bytes() == b"photo" and (card / "Movies/video.mp4").read_bytes() == b"clip", rows)
+    clip.write_bytes(b"another")
+    code, rows = push(clip)
+    check("push: a name that is taken gets a number, and the first file stays", code == 0 and rows[0]["to"] == "/sdcard/Movies/video (1).mp4"
+          and (card / "Movies/video.mp4").read_bytes() == b"clip" and (card / "Movies/video (1).mp4").read_bytes() == b"another", rows)
+    code, rows = push(text, tmp / "none.png", tmp, clip)
+    check("push: what cannot go is said file by file, and the rest still goes", code == 1 and [r["ok"] for r in rows] == [False, False, False, True]
+          and rows[0]["error"] == "not a picture or a video" and rows[1]["error"] == "no such file", rows)
+    check("push: no half-made file is left", not [p for p in card.rglob(".*")], list(card.rglob("*")))
+    check("push: running too", t.run("start", iid).returncode == 0 and until(lambda: t.state(iid) == "running")
+          and push(photo)[1][0]["to"] == "/sdcard/Pictures/ảnh của tôi (1).JPG", t.row(iid))
+    t.run("stop", iid, "--force")
+    elsewhere = tmp / "elsewhere"
+    elsewhere.mkdir()
+    shutil.rmtree(card / "Pictures")
+    (card / "Pictures").symlink_to(elsewhere)
+    code, rows = push(photo)
+    check("push: nothing through a link the app made", code == 1 and "leads out of it" in rows[0]["error"] and not os.listdir(elsewhere), rows)
+    t.run("delete", iid, "--yes")
 
 
 def real(apks):
