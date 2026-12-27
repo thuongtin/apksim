@@ -12,7 +12,7 @@ import org.junit.Test
 import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 
-/** /proc/self/maps: on a Mac only there with --proc-maps (scripts/native-loader-check.sh runs it so). */
+/** /proc/self/maps: on a Mac only there with --proc-maps (scripts/native-loader-check.sh runs it so); on a device, its own. */
 @RunWith(AndroidJUnit4::class)
 class ProcMapsTest {
   @get:Rule val timeout: Timeout = Timeout.seconds(60)
@@ -21,7 +21,11 @@ class ProcMapsTest {
 
   private val mac = System.getProperties().getProperty("os.name").orEmpty().startsWith("Mac")
 
-  @Before fun thereIsOne() = assumeTrue("no $maps", maps.exists())
+  @Before fun thereIsOne() {
+    // A Linux host has the kernel's own file, where what apksim's loader mapped has no name.
+    assumeTrue("Linux's own $maps", mac || System.getProperties().stringPropertyNames().none { it.startsWith("apksim.") })
+    assumeTrue("no $maps", maps.exists())
+  }
 
   /** The format, each library's addresses, protections as they change; by system call, open and stdio, in small pieces. */
   @Test

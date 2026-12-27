@@ -24,6 +24,6 @@
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/MapsFixture.kt`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/ProcMapsTest.kt`
     - `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libmapsfixture.so`, `testapks/composeapp/app/src/main/jniLibs/x86_64/libmapsfixture.so`
-- Proof: `ProcMapsTest` with `--proc-maps`; `ProcFilesTest.thereAreNoMadeUpMaps` without it
+- Proof: `ProcMapsTest` with `--proc-maps` (skipped on a Linux host, whose own file it is); `ProcFilesTest.thereAreNoMadeUpMaps` without it
 - On upstream sync: drop it when upstream serves a true listing and `ProcMapsTest` passes without this change's code.
 - Depends on: `proc-self-smaps.md` (the same table of files).
