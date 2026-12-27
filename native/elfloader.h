@@ -170,6 +170,10 @@ int signal_syscall(long n, long a, long b, long c, long d, long *answer);  // 1:
 locale_t bionic_locale(void);          // Android's: Unicode characters, all else as in "C"
 void *libc_lookup(const char *name);   // bionic_libc.c
 void *fts_lookup(const char *name);    // bionic_fts.c
+void *quad_lookup(const char *name);   // bionic_quad.c (macOS), as is this: printf's %L, in memory to free
+typedef uint64_t Quad __attribute__((vector_size(16)));  // Android's long double, in a register as Android has it
+Quad quad_of_double(double x);         // bionic_libc.c
+char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, char conv, int *len);
 extern char bionic_sF[];               // bionic's __sF, and the host's FILE for a place in it
 FILE *bionic_file(FILE *f);
 // Takes every import and dlsym the shim has no function for from the host's libraries again, whatever the census says.

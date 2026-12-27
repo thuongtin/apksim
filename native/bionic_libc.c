@@ -397,8 +397,7 @@ static char *l_strerror(int e) {
   return text;
 }
 // Android's long double is an IEEE quad, returned in q0; macOS has none. A double's value is exact in it.
-typedef uint64_t Quad __attribute__((vector_size(16)));
-static Quad quad(double x) {
+Quad quad_of_double(double x) {
   uint64_t b, hi, lo = 0;
   memcpy(&b, &x, 8);
   uint64_t sign = b & (1ull << 63), exp = b >> 52 & 0x7ff, m = b & ((1ull << 52) - 1);
@@ -488,10 +487,12 @@ static Quad l_sqrtl(Quad q) {
   if (inexact) feraiseexcept(FE_INEXACT);
   return (Quad){(uint64_t)sig, ((uint64_t)out_exp << 48) | ((uint64_t)(sig >> 64) & ((1ull << 48) - 1))};
 }
-static Quad l_strtold(const char *s, char **end) { return quad(strtod(s, end)); }
-static Quad l_strtold_l(const char *s, char **end, locale_t l) { return quad(strtod(s, end)); }
-static Quad l_wcstold(const wchar_t *s, wchar_t **end) { return quad(wcstod(s, end)); }
-static Quad l_wcstold_l(const wchar_t *s, wchar_t **end, locale_t l) { return quad(wcstod(s, end)); }
+#ifdef __x86_64__  // macOS's are exact: bionic_quad.c
+static Quad l_strtold(const char *s, char **end) { return quad_of_double(strtod(s, end)); }
+static Quad l_strtold_l(const char *s, char **end, locale_t l) { return quad_of_double(strtod(s, end)); }
+static Quad l_wcstold(const wchar_t *s, wchar_t **end) { return quad_of_double(wcstod(s, end)); }
+static Quad l_wcstold_l(const wchar_t *s, wchar_t **end, locale_t l) { return quad_of_double(wcstod(s, end)); }
+#endif
 
 // Linux's policies: 0 SCHED_NORMAL, 1 FIFO, 2 RR, 3 BATCH, 5 IDLE, 6 DEADLINE.
 static int priority_limit(int policy, int realtime) {
@@ -654,6 +655,8 @@ void *libc_lookup(const char *name) {
 #endif
 #if defined __APPLE__ || defined __x86_64__
       E("lroundl", l_lroundl), E("llroundl", l_lroundl), E("sqrtl", l_sqrtl), E("ilogb", l_ilogb), E("ilogbf", l_ilogbf),
+#endif
+#ifdef __x86_64__
       E("strtold", l_strtold), E("strtold_l", l_strtold_l), E("wcstold", l_wcstold), E("wcstold_l", l_wcstold_l),
 #endif
 #ifdef __APPLE__

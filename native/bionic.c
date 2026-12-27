@@ -124,6 +124,18 @@ static char *a_string(const void *p, int is_wide, int one, int width, int prec, 
   return text;
 }
 
+/** The next argument as a long double: 16 bytes, from a vector register or an aligned place on the stack. */
+static void va_quad(AVaList *v, uint64_t q[2]) {
+  if (v->vr_offs < 0) {
+    memcpy(q, v->vr_top + v->vr_offs, 16);
+    v->vr_offs += 16;
+  } else {
+    char *at = (char *)(((uintptr_t)v->stack + 15) & ~15ULL);
+    memcpy(q, at, 16);
+    v->stack = at + 16;
+  }
+}
+
 /** Host vsnprintf over an AAPCS argument list: formats one conversion at a time. wide: for a wide format (as UTF-8). */
 static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide) {
   size_t n = 0;
@@ -203,17 +215,23 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
         break;
       }
       case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A': {
-        if (isL) {  // 128-bit long double: no host equivalent, take the slot and print its top half.
-          double x = 0;
-          if (v->vr_offs < 0) {
-            x = *(double *)(v->vr_top + v->vr_offs);
-            v->vr_offs += 16;
-          } else {
-            v->stack = (char *)(((uintptr_t)v->stack + 15) & ~15ULL) + 16;
+        if (isL) {
+          uint64_t q[2];
+          va_quad(v, q);
+          char flags[48];
+          size_t n_flags = strspn(spec + 1, "-+ #0'");
+          memcpy(flags, spec + 1, n_flags);
+          strcpy(flags + n_flags, left ? "-" : "");
+          int len;
+          char *text = quad_print(q, flags, text_width, text_prec, conv, &len);
+          if (!text) {
+            if (out && cap) out[n < cap ? n : cap - 1] = 0;
+            bionic_set_errno(ENOMEM);
+            return -1;
           }
-          spec[si - 2] = conv;
-          spec[si - 1] = 0;
-          w = CALL(x);
+          EMIT(text, len);
+          free(text);
+          break;
         } else {
           w = CALL(va_fp(v));
         }
@@ -257,6 +275,7 @@ static int a_vsnprintf(char *out, size_t cap, const char *fmt, AVaList *v) { ret
 static char *a_text(const char *fmt, AVaList *v, int wide, int *len) {
   AVaList count = *v;
   *len = a_format(NULL, 0, fmt, &count, wide);
+  if (*len < 0) return NULL;
   char *text = malloc((size_t)*len + 1);
   if (text) a_format(text, (size_t)*len + 1, fmt, v, wide);
   return text;
@@ -358,15 +377,17 @@ static int s_log_vprint(int prio, const char *tag, const char *f, AVaList *v) {
 static int s_log_write(int prio, const char *tag, const char *msg) { return bionic_log(prio, tag, msg); }
 // How many pointers a call with the scanf format [f] has: one for each conversion but %% and %*. A Mac also takes a position
 // (%2$d), and what has none goes on after the last one given: the highest, and one for each without a position, is enough.
-// -1 for a position past 99.
-static int scan_pointers(const char *f) {
+// -1 for a position past 99. *longs: which of the first 64 are for a long double (%Lf and its like).
+static int scan_pointers(const char *f, uint64_t *longs) {
   int n = 0, most = 0;
+  *longs = 0;
   while ((f = strchr(f, '%'))) {
-    int number = 0, position = 0, skipped = 0;
+    int number = 0, position = 0, skipped = 0, large = 0;
     for (f++; *f && strchr("0123456789$*'hlLqjtzm", *f); f++) {
       if (*f >= '0' && *f <= '9') number = number > 99 ? number : number * 10 + *f - '0';
       else if (*f == '$') position = number, number = 0;
       else if (*f == '*') skipped = 1;
+      else if (*f == 'L') large = 1;
     }
     if (!*f) break;
     if (*f == '[') {  // up to its ], which as the first of the set is one of it
@@ -378,6 +399,8 @@ static int scan_pointers(const char *f) {
     }
     if (position > 99) return -1;
     if (position > most) most = position;
+    int slot = position ? position - 1 : n;  // the pointer this conversion stores through
+    if (large && !skipped && slot < 64 && strchr("fFeEgGaA", *f)) *longs |= 1ull << slot;
     if (!skipped && !position) n++;
     if (*f) f++;
   }
@@ -385,14 +408,27 @@ static int scan_pointers(const char *f) {
 }
 /** Scans [s], or [in], over an AAPCS argument list: Apple's va_list is the address of the arguments, 8 bytes each. */
 static int a_scan(const char *s, FILE *in, const char *f, AVaList *v) {
-  int n = scan_pointers(f);
+  uint64_t longs;
+  int n = scan_pointers(f, &longs);
   void *few[32], **p = n > 32 ? malloc((size_t)n * sizeof *p) : few;
   if (n < 0 || !p) {
     bionic_set_errno(n < 0 ? EINVAL : ENOMEM);
     return EOF;
   }
   for (int i = 0; i < n; i++) p[i] = (void *)va_gr(v);
+  // macOS's long double is a double: it is read into one, and goes to the app as a quad (of a double's 53 bits: reading all
+  // 113 would take scanning the text here). A NaN no text gives tells the ones it did not get to.
+  uint64_t held[64], none = 0x7ff4a9b1c3d5e7f9;
+  void *asked[64];
+  for (int i = 0; i < n && i < 64; i++) if (longs >> i & 1) asked[i] = p[i], held[i] = none, p[i] = &held[i];
   int r = in ? vfscanf(in, f, (va_list)(void *)p) : vsscanf(s, f, (va_list)(void *)p);
+  for (int i = 0; i < n && i < 64; i++) {
+    if (!(longs >> i & 1) || held[i] == none) continue;
+    double x;
+    memcpy(&x, &held[i], 8);
+    Quad q = quad_of_double(x);
+    memcpy(asked[i], &q, 16);
+  }
   if (p != few) free(p);
   return r;
 }
@@ -2219,6 +2255,8 @@ void *bionic_lookup(const char *name) {
   if (sys) return sys;
   void *wide = wchar_lookup(name);
   if (wide) return wide;
+  void *quad = quad_lookup(name);  // before the functions libc.c has for every host
+  if (quad) return quad;
   void *libc = libc_lookup(name);
   if (libc) return libc;
   void *fts = fts_lookup(name);

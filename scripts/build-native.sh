@@ -10,8 +10,10 @@ cc() { "$@" & pids+=("$!"); }
 cc clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" \
   -framework Cocoa -framework Accelerate -framework QuartzCore -framework Metal -framework SceneKit -framework IOSurface -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework UniformTypeIdentifiers -framework AuthenticationServices \
   -o "$ROOT/work/runtime/libsimwindow.dylib.new" "$ROOT/native/simwindow.m" "$ROOT/native/canvas.m" "$ROOT/native/agentsession.m"
-cc clang -O2 -dynamiclib -Wno-deprecated-declarations -I"$JDK/include" -I"$JDK/include/darwin" \
-  -lresolv -framework AudioToolbox -framework SystemConfiguration -framework CoreFoundation "$ROOT/native/aaudio.c" -o "$ROOT/work/runtime/libelfloader.dylib.new" "$ROOT/native/elfloader.c" "$ROOT/native/bionic.c" "$ROOT/native/bionic_common.c" "$ROOT/native/bionic_signals.c" "$ROOT/native/bionic_libc.c" "$ROOT/native/bionic_fts.c" "$ROOT/native/bionic_sys.c" "$ROOT/native/bionic_wchar.c" "$ROOT/native/bionic_net.c" "$ROOT/native/bionic_ifaces.c" "$ROOT/native/bionic_names.c" "$ROOT/native/bionic_events.c" "$ROOT/native/bionic_inotify.c" "$ROOT/native/fileobserver.c" "$ROOT/native/jnibridge.c" "$ROOT/native/jnigraphics.c" "$ROOT/native/nativegl.c" "$ROOT/native/msaaresolve.c" "$ROOT/native/externaltex.c" "$ROOT/native/hwbuffer.c" "$ROOT/native/opensles.c" "$ROOT/native/sensors.c" "$ROOT/native/assets.c" "$ROOT/native/alooper.c" "$ROOT/native/atrace.c" "$ROOT/native/sharedmem.c" "$ROOT/native/icu.c" "$ROOT/native/crashnotes.c" "$ROOT/native/rawsyscalls.c" "$ROOT/native/nativeactivity.c"
+MSUN="$(mktemp -d)"
+libelfloader() { "$ROOT/scripts/build-msun.sh" "$MSUN/msun.a" && "$@"; }
+cc libelfloader clang -O2 -dynamiclib -Wno-deprecated-declarations -I"$JDK/include" -I"$JDK/include/darwin" "$MSUN/msun.a" \
+  -lresolv -framework AudioToolbox -framework SystemConfiguration -framework CoreFoundation "$ROOT/native/aaudio.c" -o "$ROOT/work/runtime/libelfloader.dylib.new" "$ROOT/native/elfloader.c" "$ROOT/native/bionic.c" "$ROOT/native/bionic_common.c" "$ROOT/native/bionic_signals.c" "$ROOT/native/bionic_libc.c" "$ROOT/native/bionic_quad.c" "$ROOT/native/bionic_fts.c" "$ROOT/native/bionic_sys.c" "$ROOT/native/bionic_wchar.c" "$ROOT/native/bionic_net.c" "$ROOT/native/bionic_ifaces.c" "$ROOT/native/bionic_names.c" "$ROOT/native/bionic_events.c" "$ROOT/native/bionic_inotify.c" "$ROOT/native/fileobserver.c" "$ROOT/native/jnibridge.c" "$ROOT/native/jnigraphics.c" "$ROOT/native/nativegl.c" "$ROOT/native/msaaresolve.c" "$ROOT/native/externaltex.c" "$ROOT/native/hwbuffer.c" "$ROOT/native/opensles.c" "$ROOT/native/sensors.c" "$ROOT/native/assets.c" "$ROOT/native/alooper.c" "$ROOT/native/atrace.c" "$ROOT/native/sharedmem.c" "$ROOT/native/icu.c" "$ROOT/native/crashnotes.c" "$ROOT/native/rawsyscalls.c" "$ROOT/native/nativeactivity.c"
 cc clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -framework Metal -framework Foundation \
   -o "$ROOT/work/runtime/libgpushader.dylib.new" "$ROOT/native/gpushader.m"
 # ANGLE's compiled shaders kept between launches: loaded with ANGLE (nativegl.c).
@@ -59,7 +61,7 @@ cc clang -O2 -fobjc-arc -Wall -framework Cocoa -framework QuartzCore -framework 
   -framework CoreText -framework CoreImage -framework UniformTypeIdentifiers -lbsm -o "$ROOT/work/runtime/apksim-shell.new" "$ROOT/native/shell.m" "$ROOT/native/surfaceclient.m"
 # An instance's own browser (docs/internals/browser.md). It runs outside the app's sandbox: the hardened runtime's
 # signature makes the loader ignore the app's DYLD_INSERT_LIBRARIES. The engine's names come from the pins.
-BROWSER_H="$(mktemp -d)"; trap 'rm -rf "$BROWSER_H"' EXIT
+BROWSER_H="$(mktemp -d)"; trap 'rm -rf "$BROWSER_H" "$MSUN"' EXIT
 awk -F'\t' '!/^#/ { n = toupper($1); printf "#define ENGINE_%s_DIR \"%s-%s\"\n#define ENGINE_%s_EXE \"%s\"\n", n, $1, $2, n, $7 }' \
   "$ROOT/scripts/browser-engine.tsv" > "$BROWSER_H/browser_engine.h"
 cc clang -O2 -fobjc-arc -Wall -I"$BROWSER_H" -framework AppKit -o "$ROOT/work/runtime/apksim-browser.new" "$ROOT/native/browser.m"

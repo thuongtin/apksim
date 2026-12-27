@@ -558,7 +558,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     launcher's list) after that.
   - *Functions added with it* (`bionic_libc.c`, both hosts; `hostfixture.c`): `strerror` and `strerror_r` (error numbers;
     glibc's symbol is the GNU one), `strtold`, `strtold_l`, `wcstold` (Android's long double is an IEEE quad in a vector
-    register, with a double's precision on the Mac), `lroundl`/`llroundl`, `sqrtl` (bit-exact IEEE-754 binary128 in
+    register: "Long double on the Mac" below), `lroundl`/`llroundl`, `sqrtl` (bit-exact IEEE-754 binary128 in
     integer arithmetic on the Mac, `sqrtf128` on x86_64 Linux, host `sqrtl` on arm64 Linux; needed by libraries such as
     ML Kit's `libbarhopper_v3.so`), `ilogb`, `fegetround`/`fesetround`, `pathconf`, `localeconv`, `isatty` (never), regex, `fnmatch`,
     `basename`/`dirname` (Linux), `glob` (above; macOS's `gl_matchc` is an int), `nl_langinfo`
@@ -585,7 +585,20 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `setitimer` (Luanti's Lua profiler: its signal would end the process, no handler being installed) and `__libc_init` (WireGuard's
     command-line programs). Each app's 12 s on the Mac ended as before.
   - *Not done*: `glob` with `GLOB_ALTDIRFUNC` on the Mac (the app's `readdir` gives Android's structs: it fails with ENOSYS); `%Lf` of an x86_64 app prints
-    the x87's number on Linux; the rest of the long double functions on the Mac (`fmodl`, `sinl`, ...) and x86_64 Linux are refused.
+    the x87's number on Linux; the rest of the long double functions (`fmodl`, `sinl`, ...) are refused on x86_64 Linux.
+  - *Long double on the Mac* (`native/msun`, `scripts/build-msun.sh`, `bionic_quad.c`, `quadfixture.c`): Android's is an IEEE quad, passed
+    whole in q0 to q7 and at 16 bytes on the stack; macOS's is a double, and Apple's ABI has no quad. Every `*l` function
+    of libm was refused, and its stub's answer is 0.0 with no more than a line in the log. They are bionic's own files now (tag android-16.0.0_r1: FreeBSD's `ld128`, NetBSD's
+    complex ones), with compiler-rt's quad arithmetic under them, so the answers are a device's to the last bit, slips included
+    (`log1pl` of 1e-30 has 70 good bits). Each file is compiled for aarch64-linux-gnu to LLVM's IR and that for
+    macOS, which keeps the calling convention; `quad_names.h` renames them, so that none is macOS's. `fenv.h`'s functions are bionic's as well: macOS's
+    `fenv_t` has 16 bytes where the app's has 8, and `fegetenv` would write past it.
+    `strtold`, `wcstold` and `printf`'s `%Lf`, `%Le`, `%Lg` and `%La` are exact and round as the thread's mode says (`%Lf` printed the low half of the number, as a double).
+    Of the exceptions, a read raises what bionic's does (measured on Android 16): `FE_INEXACT` for a rounded decimal, also
+    one out of range, never overflow or underflow, and nothing for hexadecimal. `scanf` does not take this path.
+    `scanf`'s `%Lf` stores 16 bytes, of a double's precision (libc++'s streams use `strtold`). `tgammal` has a double's precision on Android too.
+    libelfloader is 160 KB larger. `sqrtl` alone is not bionic's: the one above, which raises `FE_INVALID` where compiler-rt's arithmetic does not.
+    `NativeLoaderTest` runs the fixture (`quadfixture.c`).
 - **Flutter** (on an Apple Silicon Mac and in the Linux image: "On Linux" below; the figures are the Mac's): the engine in the APK runs, and draws with Impeller on GLES ("Native
   EGL" below), a plugin's textures and Android views among its own ("External textures"). The corpus's four (LocalSend, Trudido, TU Expense, Sossoldi) reach their first screen, and a tap changes it
   (screenshots looked at, 2026-12-21).
