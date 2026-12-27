@@ -81,10 +81,8 @@ final class MacIdentity {
       } catch (IOException e) {
         // not seen before
       }
-      // A label and icon are those of one language: the app's own (LocaleManager), else --locale's. A package not yet
-      // cached has no language of its own here; the next launch sees the difference.
-      String own = SlotDevice.launchAppLocale(p.getProperty("package"));
-      String locale = own != null ? own : System.getProperty("apksim.locale", "");
+      // A label and icon are those of one language: --locale's, or the app's own (localeChanged).
+      String locale = System.getProperty("apksim.locale", "");
       if (!locale.isEmpty()) stamp += " " + locale;
       if (stamp.equals(p.getProperty("stamp"))) {
         cached.putAll(p);
@@ -100,6 +98,17 @@ final class MacIdentity {
     } catch (Exception e) {
       System.err.println("[apksim] macOS shows this app as apksim: " + e);
       forget();
+    }
+  }
+
+  /** The app chose another language (LocaleManager): the next launch reads its label and icon again. */
+  static void localeChanged() {
+    if (entry == null) return;
+    try {
+      // Here, not looked up as a launch starts: reading the slot's locales there cost 4-24 ms on a busy Mac.
+      Files.deleteIfExists(file(".properties"));
+    } catch (IOException e) {
+      // the old label stays until the APK changes
     }
   }
 

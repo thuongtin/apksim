@@ -341,7 +341,8 @@ status are the launcher's as before. `MacIdentity` writes `Info.plist` and `app.
 
 - **Name:** the APK's label, read from its manifest and resource table (`Axml`, `Arsc`; no framework yet), control
   characters removed, at most 80 code points. An `apksim instance` adds ` · NAME`, its own name. Cached with the icon in
-  `cacheRoot/identity/` by the APK's path, size, date and language (the app's own, else `--locale`'s).
+  `cacheRoot/identity/` by the APK's path, size, date and `--locale`. An app that changes its own language
+  (`LocaleManager`) drops the entry then, so that no launch pays for reading the slot's locales.
 - **Icon:** drawn by the framework after the first frame, once per build (an adaptive icon's two layers on macOS's
   rounded tile; a letter when it has none), saved as `.icns` and set on the running Dock tile. The first launch of a build
   therefore shows the generic icon until then.
