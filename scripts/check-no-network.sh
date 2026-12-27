@@ -151,6 +151,26 @@ for W in cold standby refill link beam; do
   [[ "$OUTNAME" != ok ]] || expect "$W" "$out" outside-name refused
 done
 
+# A window's JVM runs from its app shell, shells/N/NAME.app, whose path has the app's name in it: the profile allows
+# loopback to a pattern of paths. The real apksim-client makes the shell, and the probe stands in for its program.
+if [[ -x work/runtime/apksim-client ]]; then
+  mkdir -p "$T/jdk/lib" "$T/state/shells/0/apksim.app/Contents/MacOS"
+  : > "$T/jdk/lib/libjli.dylib"
+  cp "$INST/work/runtime/apksim-client" "$T/client.stand-in"
+  cp work/runtime/apksim-client "$INST/work/runtime/"
+  cp "$T/jdk/bin/java" "$INST/work/runtime/apksim-app"
+  # A try that only the shell's copy of the list has: what answers it ran from the shell.
+  { cat "$T/jdk/bin/tries"; echo "from-shell connect 127.0.0.1 $P"; } > "$T/state/shells/0/apksim.app/Contents/MacOS/tries"
+  out="$(run -- --no-network "$T/app.apk")"
+  expect shell "$out" from-shell ok
+  for L in $LOOPBACK; do expect shell "$out" "$L" ok; done
+  for L in $LAN loopback-tool $OUTSIDE browser-socket; do expect shell "$out" "$L" refused; done
+  rm "$INST/work/runtime/apksim-app"
+  cp "$T/client.stand-in" "$INST/work/runtime/apksim-client"
+else
+  echo "skip shell (scripts/build-native.sh)"
+fi
+
 # InetAddress.getLocalHost() in the JVM: the JDK looks this Mac's name up, and without the resolver answers with the
 # addresses of its interfaces, which are refused. The real JVM runs OwnNameCheck where Main would start: a stand-in
 # sandbox-exec takes the launcher's profile, preloads and flag, and leaves the rest of its arguments.

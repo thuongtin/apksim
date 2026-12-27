@@ -36,6 +36,8 @@ cc clang -O2 -fobjc-arc -Wall -dynamiclib -I"$JDK/include" -I"$JDK/include/darwi
 # Warm launches (Standby.java): the standby's socket hand-off and the launcher's client.
 cc clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libstandby.dylib.new" "$ROOT/native/standby.c"
 cc clang -O2 -o "$ROOT/work/runtime/apksim-client.new" "$ROOT/native/apksim-client.c"
+# The executable of an instance's app shell, which names it in the Dock (apksim-client shell).
+cc clang -O2 -Wall -framework Foundation -framework CoreFoundation -lobjc -o "$ROOT/work/runtime/apksim-app.new" "$ROOT/native/apksim-app.c"
 # Unused heap pages given back while idle (HeapTrim.java).
 cc clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libheaptrim.dylib.new" "$ROOT/native/heaptrim.c"
 # The screen as shared IOSurfaces for a host on the same Mac (SharedSurface.java, `surfacewatch`).
@@ -67,6 +69,7 @@ for p in "${pids[@]}"; do wait "$p" || failed=1; done
 codesign -f -s - -o runtime -i dev.apksim.browser "$ROOT/work/runtime/apksim-browser.new" 2>/dev/null
 mv -f "$ROOT/work/runtime/apksim-browser.new" "$ROOT/work/runtime/apksim-browser"
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"
+mv -f "$ROOT/work/runtime/apksim-app.new" "$ROOT/work/runtime/apksim-app"
 mv -f "$ROOT/work/runtime/apksim-shell.new" "$ROOT/work/runtime/apksim-shell"
 # Rename into place, so running instances keep the libraries they mapped.
 for l in libsimwindow libelfloader libgpushader libglcache libvtdecoder libh264enc libsimaudio libaudioenc libstandby libheaptrim libthreadqos libhwuipatch libloopback libdevicepaths libsharedsurface libexpatparser libwebview; do mv -f "$ROOT/work/runtime/$l.dylib.new" "$ROOT/work/runtime/$l.dylib"; done

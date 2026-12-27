@@ -181,6 +181,10 @@ public final class Main {
     System.setProperty("apksim.qualifiers", device.qualifiers());
     String displayName = ApkDownloader.isUrl(targetArg) ? ApkDownloader.fileNameFromUrl(targetArg) : Path.of(targetArg).getFileName().toString();
     System.setProperty("apksim.windowTitle", displayName);
+    // The name and icon macOS shows for this process, before the window registers it (MacIdentity).
+    if (!Boolean.getBoolean("apksim.headless") || System.getProperty("apksim.testWindow") != null) {
+      MacIdentity.prepare(targetArg, update, displayName);
+    }
     SimWindow.open(device.widthPx(), device.heightPx(), device.density(),
         displayName + " - " + device.name() + " " + device.widthDp() + "\u00d7" + device.heightDp() + " dp");
     // `--window MODE` with --instrument (issue 881): a window that only shows the test run's screen; the run stays

@@ -869,6 +869,11 @@ static NSPoint cascadeOrigin(NSSize frame, NSRect visible) {
 
 static void showLocked(NSWindow *win);
 
+/** The bundle's name when this process runs from one (nativeSetIdentity), else apksim. */
+static NSString *appName(void) {
+  return NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"] ?: @"apksim";
+}
+
 static void openWindow(int w, int h, float scale, NSString *title, int xOffset, int mode) {
   [NSApplication sharedApplication];
   launchMode = mode;
@@ -883,7 +888,7 @@ static void openWindow(int w, int h, float scale, NSString *title, int xOffset, 
   NSMenuItem *appItem = [[NSMenuItem alloc] init];
   [menu addItem:appItem];
   NSMenu *appMenu = [[NSMenu alloc] init];
-  [appMenu addItemWithTitle:@"Hide apksim" action:@selector(hide:) keyEquivalent:@"h"];
+  [appMenu addItemWithTitle:[@"Hide " stringByAppendingString:appName()] action:@selector(hide:) keyEquivalent:@"h"];
   NSMenuItem *others = [appMenu addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"];
   others.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
   [appMenu addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
@@ -1095,6 +1100,34 @@ static void showPending(void) {
   showingSurface = -1;
   os_unfair_lock_unlock(&surfaceLock);
   commits += frames;  // those it replaced count too: vsync's "replaced before shown", and the fold waits for two frames
+}
+
+static NSString *fromJava(JNIEnv *env, jstring s) {
+  const jchar *chars = (*env)->GetStringChars(env, s, NULL);
+  NSString *out = [NSString stringWithCharacters:chars length:(NSUInteger)(*env)->GetStringLength(env, s)];
+  (*env)->ReleaseStringChars(env, s, chars);
+  return out;
+}
+
+// A process run from a bundle (MacIdentity, `apksim-client shell`) is registered with macOS under its main bundle's
+// name and identifier as NSApplication starts. The bundle's Info.plist is already on disk; CFBundle may have read it
+// earlier in this process's life (a standby waits under a placeholder), so the dictionary it holds is brought up to date.
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetIdentity(JNIEnv *env, jclass c, jstring name, jstring bundleId) {
+  NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+  if (![info isKindOfClass:NSMutableDictionary.class]) return;
+  NSMutableDictionary *d = (NSMutableDictionary *)info;
+  NSString *n = fromJava(env, name), *b = fromJava(env, bundleId);
+  d[@"CFBundleName"] = n;
+  d[@"CFBundleDisplayName"] = n;
+  d[@"CFBundleIdentifier"] = b;
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetAppIcon(JNIEnv *env, jclass c, jstring path) {
+  NSString *p = fromJava(env, path);
+  onMain(^{
+    NSImage *image = [[NSImage alloc] initWithContentsOfFile:p];
+    if (image) NSApp.applicationIconImage = image;
+  });
 }
 
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeOpen(JNIEnv *env, jclass c, jint w, jint h, jfloat scale, jstring title, jint xOffset, jint mode) {
