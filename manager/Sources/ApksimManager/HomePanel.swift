@@ -39,7 +39,7 @@ struct HomePanel: View {
 
     @ViewBuilder private func rest(of count: Int, _ most: Int, _ scope: Scope) -> some View {
         if count > most {
-            Button("Xem tất cả \(count) instance") { store.show(scope) }
+            Button("Xem tất cả \(count) instance") { interface.show(scope, store) }
                 .buttonStyle(.borderless)
                 .frame(maxWidth: .infinity, minHeight: Size.fact, alignment: .leading)
         }
@@ -87,7 +87,7 @@ private struct BrokenCard: View {
             Button { interface.reveal(instance.id, store) } label: {
                 VStack(alignment: .leading, spacing: Space.tight) {
                     HStack {
-                        Text(instance.name).fontWeight(.medium).truncationMode(.middle)
+                        Text(store.shownName(instance)).fontWeight(.medium).truncationMode(.middle)
                         Spacer(minLength: Space.near)
                         Text(store.deviceName(instance.deviceID)).font(.detail).foregroundStyle(.secondary)
                     }
@@ -97,7 +97,7 @@ private struct BrokenCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Chọn \(instance.name)")
+            .help("Chọn \(store.shownName(instance))")
             HStack(spacing: Space.near) {
                 ForEach(BatchAction.first(for: instance)) {
                     ActionButton(action: $0, list: [instance], isMain: false, store: store, interface: interface)
@@ -120,7 +120,7 @@ private struct OpenLine: View {
                 HStack(spacing: Space.near) {
                     RowSymbol(name: store.catalog.apps[instance.appID]?.symbol ?? "app")
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(instance.name).truncationMode(.middle)
+                        Text(store.shownName(instance)).truncationMode(.middle)
                         Text(store.stateDetail(instance)).font(.note).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
@@ -129,7 +129,7 @@ private struct OpenLine: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Chọn \(instance.name)")
+            .help("Chọn \(store.shownName(instance))")
             icon(.window)
             icon(.stop)
         }
@@ -137,7 +137,7 @@ private struct OpenLine: View {
     }
 
     private func icon(_ action: BatchAction) -> some View {
-        IconButton(title: "\(action.title) \(instance.name)", symbol: action.symbol) { action.run([instance.id], store, interface) }
+        IconButton(title: "\(action.title) \(store.shownName(instance))", symbol: action.symbol) { action.run([instance.id], store, interface) }
             .disabled(!action.applies(to: [instance]))
     }
 }

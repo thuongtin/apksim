@@ -60,9 +60,9 @@ private struct OnePanel: View {
     private var header: some View {
         let i = instance, app = store.catalog.apps[i.appID]
         return HStack(spacing: Space.item) {
-            DeviceDrawing(device: store.catalog.devices[i.deviceID], symbol: app?.symbol ?? "app", isLive: i.mark == .running)
+            DeviceDrawing(screen: store.screenSize(i.deviceID), symbol: app?.symbol ?? "app", isLive: i.mark == .running)
             VStack(alignment: .leading, spacing: Space.tight) {
-                Text(i.name).font(.panelTitle).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(i.name)
+                Text(store.shownName(i)).font(.panelTitle).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(i.name)
                 Text(store.deviceName(i.deviceID)).foregroundStyle(.secondary).lineLimit(1)
                 StateLine(state: i.mark, text: status)
             }
@@ -166,7 +166,7 @@ private struct InstanceLine: View {
         Button { store.selection = [instance.id] } label: {
             HStack(spacing: Space.near) {
                 RowSymbol(name: store.catalog.apps[instance.appID]?.symbol ?? "app")
-                Text(instance.name).lineLimit(1).truncationMode(.middle)
+                Text(store.shownName(instance)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Space.near)
                 Text(store.deviceName(instance.deviceID)).font(.detail).foregroundStyle(.secondary).lineLimit(1)
                 StateIcon(state: instance.mark).font(.system(size: Size.markSymbol)).frame(width: Size.icon)
@@ -174,6 +174,6 @@ private struct InstanceLine: View {
             .frame(height: Size.row)
         }
         .buttonStyle(RowButtonStyle())
-        .help("Chỉ chọn \(instance.name)")
+        .help("Chỉ chọn \(store.shownName(instance))")
     }
 }

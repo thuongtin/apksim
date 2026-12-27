@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What can be done without a selection: one list for the menu bar and the palette, so that neither has one the other lacks.
 enum AppCommand: String, CaseIterable, Identifiable {
-    case create, apks, category, find, saveFilter, clearFilter, table, grid, details, closeNotices, stopAdding, launcher
+    case create, apks, category, find, saveFilter, clearFilter, desk, table, grid, details, closeNotices, stopAdding, launcher
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .find: "Tìm instance"
         case .saveFilter: "Lưu bộ lọc"
         case .clearFilter: "Xóa bộ lọc"
+        case .desk: "Bàn màn hình"
         case .table: "Xem dạng bảng"
         case .grid: "Xem dạng lưới"
         case .details: "Ẩn hoặc hiện chi tiết"
@@ -32,6 +33,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .find: "magnifyingglass"
         case .saveFilter: "bookmark"
         case .clearFilter: "xmark.circle"
+        case .desk: "iphone"
         case .table: "list.bullet"
         case .grid: "square.grid.2x2"
         case .details: "sidebar.trailing"
@@ -49,6 +51,7 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .find: .init("f")
         case .saveFilter: .init("s", modifiers: [.command, .shift])
         case .clearFilter: .init("f", modifiers: [.command, .shift])
+        case .desk: .init("0")
         case .table: .init("1")
         case .grid: .init("2")
         case .details: .init("i", modifiers: [.command, .option])
@@ -67,8 +70,9 @@ enum AppCommand: String, CaseIterable, Identifiable {
         switch self {
         case .saveFilter: store.canSaveFilter
         case .clearFilter: !store.effectiveQuery.isEmpty
-        case .table: interface.viewMode != .table
-        case .grid: interface.viewMode != .grid
+        case .desk: interface.mode != .desk
+        case .table: interface.mode != .manage || interface.viewMode != .table
+        case .grid: interface.mode != .manage || interface.viewMode != .grid
         case .closeNotices: store.notices.all.canClose || store.adder.job?.isOver == true
         case .stopAdding: store.adder.job?.isOver == false && store.adder.job?.isCancelled == false
         default: true
@@ -81,11 +85,13 @@ enum AppCommand: String, CaseIterable, Identifiable {
         case .create: interface.openForm()
         case .apks: interface.openLibrary()
         case .category: interface.newCategory(store)
-        case .find: store.focusSearch += 1
+        // The desk has no search field: the palette finds there.
+        case .find: if interface.mode == .desk { interface.openPalette() } else { store.focusSearch += 1 }
         case .saveFilter: interface.naming = store.effectiveQuery
         case .clearFilter: store.clearFilters()
-        case .table: interface.viewMode = .table
-        case .grid: interface.viewMode = .grid
+        case .desk: interface.showDesk(store)
+        case .table: interface.manage(.table)
+        case .grid: interface.manage(.grid)
         case .details: interface.showsDetail.toggle()
         case .closeNotices:
             store.notices.closeAll()

@@ -4,10 +4,11 @@ import ManagerCore
 /// Times the work the main thread does for each keystroke and each scroll step in the real window, drawing included.
 @MainActor enum Bench {
     static func run(_ store: Store, _ interface: Interface) async {
+        interface.manage()  // the desk is built away before anything is timed
         try? await Task.sleep(for: .seconds(2))
         guard let window = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible }) else { exit(1) }
         for mode in [Interface.ViewMode.table, .grid] {
-            interface.viewMode = mode
+            interface.manage(mode)
             store.clearFilters()
             window.setFrame(NSRect(x: 40, y: 60, width: 2900, height: 1500), display: true)
             try? await Task.sleep(for: .seconds(1))

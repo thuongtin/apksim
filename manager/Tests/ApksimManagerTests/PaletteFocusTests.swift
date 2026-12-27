@@ -35,6 +35,8 @@ import Testing
     init() {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
+        // The search field and the sidebar are of this mode, and a fresh Mac starts on the desk.
+        interface.manage()
         window.contentView = NSHostingView(rootView: Content(store: store, interface: interface, list: list))
     }
 
