@@ -9,6 +9,8 @@ struct DeskView: View {
     @FocusState private var focused: String?
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @State private var size = CGSize(width: 760, height: 700)
+    /// When a click last did something here, by the events' clock.
+    @State private var actedAt: TimeInterval?
 
     private static let edge: CGFloat = Space.margin
 
@@ -31,9 +33,10 @@ struct DeskView: View {
         .animation(reducesMotion ? nil : .snappy(duration: 0.25), value: desk.screens.map(\.id))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-        // What has the insertion point is what the menus and the panel are about.
+        // What has the insertion point is what the menus and the panel are about. A Command-click gives it that too, and
+        // adds to what is selected: `tap` sees to it.
         .onChange(of: focused) {
-            if let focused, !store.selection.contains(focused) { store.selection = [focused] }
+            if let focused, !store.selection.contains(focused), !isCommandDown { store.selection = [focused] }
         }
     }
 
@@ -67,8 +70,8 @@ struct DeskView: View {
                                 model: .init(i, name: store.shownName(i), detail: store.stateDetail(i), symbol: app?.symbol ?? "app",
                                              isSelected: store.selection.contains(i.id), push: store.pushes[i.id]),
                                 screen: CGSize(width: shape.width, height: shape.height),
-                                tap: { tap(i) }, run: { if !isRepeatedClick { $0.run([i.id], store, interface) } },
-                                dismiss: Dismissals.offers(i) ? { if !isRepeatedClick { interface.dismissed.dismiss(i) } } : nil)
+                                tap: { tap(i) }, run: { action in act { action.run([i.id], store, interface) } },
+                                dismiss: Dismissals.offers(i) ? { act { interface.dismissed.dismiss(i) } } : nil)
                                 .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
                                                    move: { move(desk, i.id, $0, columns) }))
                                 .id(i.id)
@@ -143,20 +146,27 @@ struct DeskView: View {
 
     /// A click opens a closed one and shows the window of an open one; with Command it only selects, for more than one.
     private func tap(_ i: Instance) {
-        if NSEvent.modifierFlags.contains(.command) {
+        if isCommandDown {
             if store.selection.remove(i.id) == nil { store.selection.insert(i.id) }
             return
         }
-        if isRepeatedClick { return }
-        store.selection = [i.id]
-        focused = i.id
-        if i.state == .running { store.showWindow(i.id) } else if i.canOpen || i.blocked { store.start([i.id]) }
+        act {
+            store.selection = [i.id]
+            focused = i.id
+            if i.state == .running { store.showWindow(i.id) } else if i.canOpen || i.blocked { store.start([i.id]) }
+        }
     }
 
-    /// Asked while a click is handled; a key or VoiceOver has no count of clicks.
-    private var isRepeatedClick: Bool {
-        guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type) else { return false }
-        return Desk.repeats(clickCount: event.clickCount)
+    /// Of the event being handled.
+    private var isCommandDown: Bool { (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.command) }
+
+    /// Does what a click asked for, unless it repeats one that did. A key or VoiceOver has no count of clicks.
+    private func act(_ action: () -> Void) {
+        let click = NSApp.currentEvent.flatMap { [.leftMouseDown, .leftMouseUp].contains($0.type) ? $0 : nil }
+        if let click, Desk.repeats(clickCount: click.clickCount, at: click.timestamp, actedAt: actedAt,
+                                   interval: NSEvent.doubleClickInterval) { return }
+        action()
+        if let click { actedAt = click.timestamp }
     }
 
     private func move(_ desk: Desk, _ id: String, _ direction: MoveCommandDirection, _ columns: Int) {
@@ -262,31 +272,33 @@ private struct ScreenCard: View {
                 .help(model.status)
             }
             // The picture of the app comes here; until there is one, its icon says whose screen this is.
-            shape.fill(Color(nsColor: .underPageBackgroundColor))
-                .overlay {
-                    VStack(spacing: Space.item) {
-                        AppIconView(symbol: model.symbol, app: model.appID, size: min(screen.width, screen.height) * 0.4)
-                        if isFailed {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 32))
-                                .foregroundStyle(Color(nsColor: .systemRed))
-                        } else if model.state != .running {
-                            ProgressView().controlSize(.small)
+            // A button and not a tap gesture: it takes the first click in a window that is not active.
+            Button(action: tap) {
+                shape.fill(Color(nsColor: .underPageBackgroundColor))
+                    .overlay {
+                        VStack(spacing: Space.item) {
+                            AppIconView(symbol: model.symbol, app: model.appID, size: min(screen.width, screen.height) * 0.4)
+                            if isFailed {
+                                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 32))
+                                    .foregroundStyle(Color(nsColor: .systemRed))
+                            } else if model.state != .running {
+                                ProgressView().controlSize(.small)
+                            }
                         }
                     }
-                }
-                .overlay(shape.strokeBorder(Color(nsColor: isFailed ? .systemRed : model.state == .running ? .systemGreen : .separatorColor),
-                                            lineWidth: 1.5))
-                .frame(width: screen.width, height: screen.height)
-                .contentShape(shape)
-                .onTapGesture(perform: tap)
+                    .overlay(shape.strokeBorder(Color(nsColor: isFailed ? .systemRed : model.state == .running ? .systemGreen : .separatorColor),
+                                                lineWidth: 1.5))
+                    .frame(width: screen.width, height: screen.height)
+                    .contentShape(shape)
+            }
+            .buttonStyle(AsDrawn())
+            // The card is what the keyboard goes to.
+            .focusable(false)
                 .help(model.state == .running ? "Hiện cửa sổ của \(model.name)" : model.status)
                 .overlay(alignment: .bottom) {
                     if let push = model.push { PushLine(state: push).padding(Space.near) }
                 }
-                .accessibilityElement()
                 .accessibilityLabel("Màn hình \(model.name), \(model.status)")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { tap() }
             HStack(spacing: Space.near) {
                 ForEach(Array(model.first.enumerated()), id: \.element) { n, action in button(action, isMain: n == 0) }
                 if let dismiss {
@@ -332,33 +344,39 @@ private struct ShelfIcon: View {
     let tap: () -> Void
 
     var body: some View {
-        VStack(spacing: Space.tight + 2) {
-            AppIconView(symbol: model.symbol, app: model.appID, size: size)
-                .overlay(alignment: .bottomTrailing) {
-                    if let push = model.push {
-                        PushBadge(state: push)
-                    } else if !model.status.isEmpty {
-                        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 14))
-                            .foregroundStyle(.white, Color(nsColor: .systemOrange))
+        Button(action: tap) {
+            VStack(spacing: Space.tight + 2) {
+                AppIconView(symbol: model.symbol, app: model.appID, size: size)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let push = model.push {
+                            PushBadge(state: push)
+                        } else if !model.status.isEmpty {
+                            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 14))
+                                .foregroundStyle(.white, Color(nsColor: .systemOrange))
+                        }
                     }
-                }
-            // What a drop did takes the name's place for a moment, at the name's height, so nothing moves.
-            Text(model.name).lineLimit(2).opacity(model.push == nil ? 1 : 0)
-                .overlay(alignment: .top) { if let push = model.push { Text(push.text).lineLimit(2) } }
-                .font(.detail).multilineTextAlignment(.center).truncationMode(.middle)
+                // What a drop did takes the name's place for a moment, at the name's height, so nothing moves.
+                Text(model.name).lineLimit(2).opacity(model.push == nil ? 1 : 0)
+                    .overlay(alignment: .top) { if let push = model.push { Text(push.text).lineLimit(2) } }
+                    .font(.detail).multilineTextAlignment(.center).truncationMode(.middle)
+            }
+            .padding(.vertical, Space.tight)
+            .padding(.horizontal, Space.tight)
+            .frame(maxWidth: .infinity)
+            .selection(model.isSelected, fill: 0.12, radius: Size.cardRadius)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, Space.tight)
-        .padding(.horizontal, Space.tight)
-        .frame(maxWidth: .infinity)
-        .selection(model.isSelected, fill: 0.12, radius: Size.cardRadius)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: tap)
+        .buttonStyle(AsDrawn())
+        .focusable(false)
         .help(model.push?.text ?? (model.status.isEmpty ? "Mở \(model.name)" : "\(model.name): \(model.status)"))
-        .accessibilityElement()
         .accessibilityLabel(model.status.isEmpty ? "Mở \(model.name)" : "\(model.name), \(model.status)")
-        .accessibilityAddTraits(model.isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { tap() }
+        .accessibilityAddTraits(model.isSelected ? .isSelected : [])
     }
+}
+
+/// A button that looks like its label, pressed or not.
+private struct AsDrawn: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 private struct PushBadge: View {

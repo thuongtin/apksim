@@ -41,10 +41,15 @@ struct DeskTests {
         #expect(Desk.shortNames([instance("1", "Việc 001"), instance("2", "Shop 002", "b")], apps).isEmpty)
     }
 
-    @Test func theSecondClickOfADoubleClickDoesNothing() {
-        #expect(!Desk.repeats(clickCount: 1))
-        #expect(Desk.repeats(clickCount: 2))
-        #expect(Desk.repeats(clickCount: 3))
+    @Test func aLaterClickDoesNothingOnlyAfterOneThatDid() {
+        func repeats(_ count: Int, _ time: Double, _ actedAt: Double?) -> Bool {
+            Desk.repeats(clickCount: count, at: time, actedAt: actedAt, interval: 0.5)
+        }
+        #expect(!repeats(1, 10, 9.9))
+        #expect(repeats(2, 10.3, 10) && repeats(3, 10.6, 10))
+        // The first click never arrived, or what did something was long before.
+        #expect(!repeats(2, 10.3, nil))
+        #expect(!repeats(2, 30, 10))
     }
 
     @Test func aSizeSaysItsShape() {

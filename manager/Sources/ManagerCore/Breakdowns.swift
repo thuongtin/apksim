@@ -30,16 +30,17 @@ public struct Breakdowns: Sendable {
     /// Somebody has read it.
     public mutating func clear() { broken = [:] }
 
-    /// What to say; nil when nothing is broken any more.
-    public func notice(in all: [Instance]) -> (title: String, detail: String?, action: Notice.Action)? {
+    /// What to say; nil when nothing is broken any more. One alone is called what the desk calls it (`Desk.shortNames`).
+    public func notice(in all: [Instance], shortNames: [String: String] = [:]) -> (title: String, detail: String?, action: Notice.Action)? {
         let list = all.filter { broken[$0.id] != nil }
         guard let first = list.first else { return nil }
         if list.count == 1 {
+            let name = shortNames[first.id] ?? first.name
             if first.fault?.needsAPK == true, first.canChangeAPK {
-                return ("\(first.name) cần chọn lại APK", first.fault?.title, .apk(first.id))
+                return ("\(name) cần chọn lại APK", first.fault?.title, .apk(first.id))
             }
             let opened = broken[first.id] == .running
-            return (opened ? "\(first.name) đã dừng" : "Không mở được \(first.name)", first.fault?.title ?? first.stage?.title, .log(first.id))
+            return (opened ? "\(name) đã dừng" : "Không mở được \(name)", first.fault?.title ?? first.stage?.title, .log(first.id))
         }
         let names = Reasons.names(all)
         return (broken.values.contains(.running) ? "\(list.count) instance gặp lỗi" : "Không mở được \(list.count) instance",

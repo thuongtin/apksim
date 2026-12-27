@@ -30,8 +30,10 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     named device is drawn upright until `devices show` has answered.
   - "Bỏ qua" on a failed screen puts its instance on the shelf (`Desk.Dismissals`, saved as `dismissedFailures`). The
     mark is the last opening, exit code and title, so a new failure shows again. The "Cần xử lý" list still has it.
-  - A click whose count is above 1 does nothing (`Desk.repeats`): the first click moves the cards, so the second would
-    open whatever slid under the pointer. Checked by a unit test only, not with a real double click.
+  - A card's screen and a shelf icon are `Button`s, not tap gestures: a tap gesture ignores the first click in a window
+    that is not active. A repeat of a click that did something does nothing (`Desk.repeats`): the first click moves the
+    cards, so the second would open whatever slid under the pointer. Command-click adds to the selection; the focus it
+    moves does not replace it. Checked with posted mouse events in a window that was not active, not with a real mouse.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
   25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
   search waits 250 ms for the typing to stop and ends the command of the one before; until its answer is there, Return

@@ -472,7 +472,7 @@ final class Store {
             counts[scope] = library.instances.count { scope.contains($0, context) }
         }
         scopeCounts = counts
-        notices.look(at: library.instances)
+        notices.look(at: library.instances, shortNames: shortNames)
         adder.look()
         countSaved()
         refresh()
