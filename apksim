@@ -1697,17 +1697,24 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     if [[ "$LAUNCH_DIR/" == "$HOME/$P/"* ]]; then CWD_DENIED=1; fi
   done
   # A later -Dapksim.cacheRoot (scripts/snapshot.py) gives a launch a state folder inside another one, which it names
-  # as APKSIM_HOME: the browsers' cookies of the outer folder, the one above that cacheRoot, stay closed too.
-  OUTER_BROWSER="" CACHE_OVER=""
+  # as APKSIM_HOME: the browsers' cookies of the outer folder, the one above that cacheRoot, stay closed too. When
+  # that cacheRoot is this launch's state folder itself, the app writes nothing else of the outer folder either,
+  # wherever it is (outside the home folder no other rule covers it), and no option reopens what runs unsandboxed
+  # there. Not for a folder above the temp folder, which no state folder is.
+  OUTER_BROWSER="" OUTER_STATE="" OUTER_Q="" CACHE_OVER=""
   for P in "${EXTRA[@]+"${EXTRA[@]}"}"; do
     case "$P" in -Dapksim.cacheRoot=*) CACHE_OVER="${P#-Dapksim.cacheRoot=}" ;; esac
   done
   if [[ -n "$CACHE_OVER" && "$CACHE_OVER" != *[\"\\]* ]] && P="$(cd "$CACHE_OVER/.." 2>/dev/null && pwd -P)" \
       && [[ "$P" != *[\"\\]* ]]; then
-    OUTER_BROWSER="(regex #\"^$(printf '%s' "$P" | sed 's/[][\\.*^$()+?{}|]/\\&/g')/browser(/|\$)\")"
+    OUTER_Q="$(printf '%s' "$P" | sed 's/[][\\.*^$()+?{}|]/\\&/g')"
+    OUTER_BROWSER="(regex #\"^$OUTER_Q/browser(/|\$)\")"
+    if [[ "$(cd "$CACHE_OVER" 2>/dev/null && pwd -P)" == "$RS" && "$P" != / && "$RT/" != "$P"/* ]]; then OUTER_STATE="$P"; fi
   fi
   PROFILE="(version 1)(allow default)
-(deny file-write* (subpath \"$HOME\") (subpath \"$RH\") (subpath \"$RR\")${KEEP_OUT})
+(deny file-write* (subpath \"$HOME\") (subpath \"$RH\") (subpath \"$RR\")${KEEP_OUT})${OUTER_STATE:+
+(deny file-write* (subpath \"$OUTER_STATE\"))
+(allow file-write* (subpath \"$RS\"))}
 (allow file-write* (subpath \"$STATE\"))${BUNDLES:+
 (allow file-write* (subpath \"$BUNDLES\"))}${COVERAGE_DIR:+
 (allow file-write* (subpath \"$COVERAGE_DIR\"))}${RECORD_DIR:+
@@ -1719,7 +1726,7 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (allow file-write* (literal \"$PROFILE_STARTUP_FILE\") (literal \"$PROFILE_STARTUP_FILE.apksim-tmp\"))}${NET_FETCH_FILE:+
 (allow file-write* (literal \"$NET_FETCH_FILE\") (literal \"$NET_FETCH_FILE.apksim-tmp\") (literal \"$NET_FETCH_FILE.secrets\") (literal \"$NET_FETCH_FILE.secrets.apksim-tmp\"))}${TEST_OUTPUTS:+
 (allow file-write* (subpath \"$TEST_OUTPUTS\"))}
-(deny file-write* (regex #\"^$RTQ/apksim-(rt-)?$X12\$\") (regex #\"^$RSQ/(app\\.aot|testapp[-.]|train[-.]|cache/cds(/|\$)|instances(/|\$)|cache/maestro-classes(/|\$))\")
+(deny file-write* (regex #\"^$RTQ/apksim-(rt-)?$X12\$\") (regex #\"^$RSQ/(app\\.aot|testapp[-.]|train[-.]|cache/cds(/|\$)|instances(/|\$)|cache/maestro-classes(/|\$))\")${OUTER_STATE:+ (regex #\"^$OUTER_Q/(app\\.aot|testapp[-.]|train[-.]|cache/cds(/|\$)|instances(/|\$)|cache/maestro-classes(/|\$))\")}
   (regex #\"^$RRQ/work/(apksim\\.jar|lib|runtime|jre|jdk|site-venv|release|testapp|experimental)\")
   (subpath \"$RR/apksim\") (subpath \"$RR/scripts\"))${MAESTRO_REAL:+
 (allow file-write* (subpath \"$MAESTRO_REAL\"))}
