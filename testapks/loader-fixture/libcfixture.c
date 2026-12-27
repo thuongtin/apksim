@@ -1335,6 +1335,28 @@ static const char *check_new_files(const char *dir) {
   return "ok";
 }
 
+// The watchdog a crash reporter sets in the process it forks: SIGALRM ends that process, and never the app's.
+static void on_alarm(int s) { (void)s; }
+static int alarmed_child(int which) {
+  pid_t child = fork();
+  if (!child) {
+    if (which == 1 && (alarm(60) || alarm(0) - 59 > 1)) _exit(9);  // set, then taken back
+    if (which == 2) signal(SIGALRM, on_alarm);
+    if (which != 1) alarm(1);
+    for (int i = 0; i < (which ? 15 : 50); i++) usleep(100000);
+    _exit(5);
+  }
+  int status = -1;
+  return child < 0 || waitpid(child, &status, 0) != child ? -1 : status;
+}
+static const char *check_child_alarm(void) {
+  int status = alarmed_child(0);
+  if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGALRM) FAIL("a child past its alarm ended with %#x", status);
+  if ((status = alarmed_child(1)) != 5 << 8) FAIL("a child that took its alarm back ended with %#x", status);
+  if ((status = alarmed_child(2)) != 5 << 8) FAIL("a child with a handler for it ended with %#x", status);
+  return "ok";
+}
+
 const char *check_char_devices(void);
 const char *check_unix_rights(void);
 const char *check_multinetwork_dns(void);
@@ -1426,6 +1448,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "multinetworkDns") ? check_multinetwork_dns()
                   : !strcmp(name, "cpuClocks")    ? check_cpu_clocks()
                   : !strcmp(name, "newFiles")     ? check_new_files(dir)
+                  : !strcmp(name, "childAlarm")   ? check_child_alarm()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
