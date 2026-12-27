@@ -11,8 +11,10 @@
   - Upstream files changed:
     - `native/bionic_signals.c`: `s_alarm`
     - `scripts/native-census.tsv`, `docs/internals/native.md`
-    - `testapks/loader-fixture/libcfixture.c`, `missingfixture.c`, `libloaderfixture.so` and `libmissingfixture.so` built from them, `NativeLoaderTest.kt`
+    - `testapks/loader-fixture/libcfixture.c`, `missingfixture.c`,
+      `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libloaderfixture.so` and
+      `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libmissingfixture.so` built from them, `NativeLoaderTest.kt`
   - New files of the fork: none
-- Proof: `NativeLoaderTest#aForkedProcessEndsAtItsAlarm`, also with `APKSIM_TRANSLATE=libloaderfixture.so`.
+- Proof: `NativeLoaderTest#aForkedProcessEndsAtItsAlarm`.
 - On upstream sync: rebuild both libraries rather than choosing one side's.
 - Depends on: none.
