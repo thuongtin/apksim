@@ -19,7 +19,9 @@ struct ChoiceField: View {
     var listWidth: CGFloat = 260
     var visibleRows = 7
     var focus = 0
-    /// Each new number closes the list.
+    /// The list closes once a row is taken, as the App field's always does.
+    var closesOnTake = false
+    /// Each new number closes the list and drops what was typed: the value came from somewhere else.
     var close = 0
     /// Return with nothing typed and no row to take.
     var submit: () -> Void = {}
@@ -75,7 +77,7 @@ struct ChoiceField: View {
             label: key.title, placeholder: placeholder,
             chips: selection.map { id in .init(id: id, title: choices.first { $0.id == id }?.title ?? id) },
             text: $text, rows: rows(text), visibleRows: visibleRows, listWidth: listWidth, focus: focus,
-            closesOnTake: key == .app, close: close,
+            closesOnTake: closesOnTake || key == .app, close: close,
             accept: { id in
                 if id == Self.kept { text = "" } else { add(id == Self.new ? typed : id) }
             },
@@ -83,6 +85,8 @@ struct ChoiceField: View {
             submit: {
                 if typed.isEmpty { submit() } else if own(typed, in: selection) != nil || isNone(typed) { text = "" } else if allowsNew { add(typed) }
             })
+        // Left in the field, words that filtered the list would be taken by Return for the path of a file.
+        .onChange(of: close) { text = "" }
     }
 
     private func add(_ value: String) {

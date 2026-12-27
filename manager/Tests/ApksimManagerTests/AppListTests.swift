@@ -15,8 +15,10 @@ import Testing
         let ids = ["i00000011aa", "i00000022bb", "i00000033cc"], backend = try Refusing(ids)
         for (id, name) in zip(ids, ["alpha", "beta", "gamma"]) {
             (backend.rows[id]!.details!.app.apk, backend.rows[id]!.details!.app.package) = ("/\(name).apk", "dev.example.\(name)")
+            backend.rows[id]!.details!.tags = ["blue", "green"]
         }
         store = Store(backend, NoSettings())
+        for name in ["blue", "green"] { _ = store.addCategory(name) }
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 800), styleMask: [.titled, .resizable],
                           backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -162,7 +164,8 @@ import Testing
     @Test func aDropOnTheSheetClosesTheList() async throws {
         let (sheet, field) = try await open()
         defer { close() }
-        try await press(#selector(NSResponder.moveDown(_:)), in: sheet)
+        // Words that filter the list, left in the field when the files come.
+        try await type("alp", in: sheet)
         try #require(list(field) != nil)
         let content = try #require(sheet.contentView)
         let file = URL(filePath: "/nowhere/dropped.apk")
@@ -177,5 +180,26 @@ import Testing
         taker.draggingEnded(drag)
         try await settle(sheet)
         #expect(list(field) == nil)
+        // Return must not take them for the path of a file.
+        #expect(field.stringValue == "")
+        try await press(#selector(NSResponder.insertNewline(_:)), in: sheet)
+        #expect(!chosen(field))
+    }
+
+    /// Category takes one value, so its list closes as the App field's does. Tag takes more, and its list stays.
+    @Test(arguments: [("Category", true), ("Tag", false)])
+    func takingARowOfAnotherField(_ label: String, closes: Bool) async throws {
+        let (sheet, _) = try await open()
+        defer { close() }
+        let field = try #require(all(CommandTextField.Field.self, in: sheet.contentView!).first { $0.accessibilityLabel() == label })
+        sheet.makeFirstResponder(field)
+        try await settle(sheet)
+        try await press(#selector(NSResponder.moveDown(_:)), in: sheet)
+        try #require(list(field) != nil)
+        try await press(#selector(NSResponder.insertNewline(_:)), in: sheet)
+        #expect((list(field) == nil) == closes)
+        // Typing brings a closed one back.
+        try await type("gr", in: sheet)
+        #expect(list(field) != nil)
     }
 }

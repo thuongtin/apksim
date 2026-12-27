@@ -202,7 +202,8 @@ struct BatchSheet: View {
                     }
                 }
             }
-            field("Category") { ChoiceField(store: store, key: .category, selection: $category, multiple: false, allowsNew: true, visibleRows: 4) }
+            field("Category") { ChoiceField(store: store, key: .category, selection: $category, multiple: false, allowsNew: true, visibleRows: 4,
+                                           closesOnTake: true) }
                 .fieldOrder(6)
             field("Tag") {
                 ChoiceField(store: store, key: .tag, selection: $spec.tags, allowsNew: true, visibleRows: 2)

@@ -310,7 +310,7 @@ struct CommandTextField: NSViewRepresentable {
     /// While somebody types, the field editor lies over the field and takes its clicks, so it is one that says so.
     fileprivate final class Editor: NSTextView {
         override func mouseDown(with event: NSEvent) {
-            (delegate as? Field)?.clicked()
+            ((delegate as AnyObject?) as? Field)?.clicked()
             super.mouseDown(with: event)
         }
     }

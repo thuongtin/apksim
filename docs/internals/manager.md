@@ -228,8 +228,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   by hand, the highlighted row can be out of sight until an arrow moves it.
 - **The App list closes once an app is chosen:** a row taken (`closesOnTake`), or files handed over by the file panel, a
   drop or a path (`BatchSheet.handed`, `ChoiceField.close`). `CommandTextField` has a field editor of its own because the
-  editor takes the clicks while somebody types, and a click must open a closed list (`AppListTests`). Not done: the other
-  token fields still keep their list open after a choice.
+  editor takes the clicks while somebody types, and a click must open a closed list (`AppListTests`). Files handed over
+  also drop what was typed, which Return would take for a path. The form's Category takes one value and closes its list
+  too. Not done: the other token fields, Category elsewhere among them, still keep their list open after a choice.
 - **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
   are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",
   and a search of 230. From 640 on there are the two-part switch and "Tạo" in words, and the search gets 250, 320 and 420.
