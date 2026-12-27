@@ -1413,6 +1413,10 @@ def backups(t, home, state, new):
         (live["slot"] / "files/near").unlink()
         (live["slot"] / "saved").write_text("later")
         (live["browser"] / "cookies").unlink()
+        if sys.platform == "linux":
+            os.setxattr(live["slot"], "user.later", b"1")
+        else:
+            subprocess.run(["xattr", "-w", "user.later", "1", str(live["slot"])], check=True)
 
     spoil()
     later = now()
@@ -1441,6 +1445,25 @@ sys.exit(instance.main(sys.argv[1:]))
     r = Tool([sys.executable, "-B", str(script), *t.cmd[3:]], t.env).run("restore", iid, "--yes")
     check("and holds the slot's lock where it is all the while", r.returncode == 0 and now() == first, r.stderr)
     spoil()
+    # The first move fails, with the slot's folder one that its owner cannot write to.
+    failing = state.parent / "failing.py"
+    failing.write_text(f"""import errno, sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance
+move, moves = app_data.move, []
+def fail(source, to):
+    moves.append(source)
+    if len(moves) == 1:
+        raise OSError(errno.EIO, "injected")
+    move(source, to)
+app_data.move = fail
+sys.exit(instance.main(sys.argv[1:]))
+""")
+    os.chmod(live["slot"], 0o500)
+    before = now()
+    r = Tool([sys.executable, "-B", str(failing), *t.cmd[3:]], t.env).run("restore", iid, "--yes")
+    check("one that fails halfway leaves the folders' modes and times too", r.returncode != 0 and now() == before, r.stderr)
+    os.chmod(live["slot"], 0o700)
     r = t.run("restore", iid, "--yes")
     check("it brings all of it back: content, mode, time, links", r.returncode == 0 and now() == first, r.stderr)
     check("and leaves nothing beside the backup", sorted(n for n in os.listdir(d) if n.startswith(("backup", "restore"))) == ["backup"], os.listdir(d))
@@ -1455,7 +1478,7 @@ sys.exit(instance.main(sys.argv[1:]))
     check("the next backup takes its place", r.returncode == 0 and tree(d / "backup/slot") == later["slot"], r.stderr)
     # A restore that was killed halfway: one part exchanged, one with its old half moved out, one new.
     (d / "restore.old").mkdir()
-    (d / "restore.old/about.json").write_text(json.dumps({"had": ["slot", "slot.device"]}))
+    (d / "restore.old/about.json").write_text(json.dumps({"had": ["slot", "slot.device"], "roots": {}}))
     (d / "restore.old/slot").mkdir()
     app_data.shift(live["slot"], d / "restore.old/slot")
     (d / "restore.old/slot.out").touch()

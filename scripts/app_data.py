@@ -137,7 +137,12 @@ def moved(target, places, link, top):
 
 
 def dress(target, source, st):
-    """A folder's extended attributes, times and mode, from `source` as `st` found it."""
+    """A folder's extended attributes, times and mode, from `source` as `st` found it. It loses those `source` has not."""
+    for name in attributes(target).keys() - attributes(source).keys():
+        if sys.platform == "linux":
+            os.removexattr(target, name)
+        elif ctypes.CDLL(None, use_errno=True).removexattr(os.fsencode(target), os.fsencode(name), 1):  # no link followed
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()), str(target))
     if sys.platform == "darwin" and attributes(source):
         flags = 1 << 2 | 3 << 18  # COPYFILE_XATTR, and no link followed
         if ctypes.CDLL(None, use_errno=True).copyfile(os.fsencode(source), os.fsencode(target), None, ctypes.c_uint32(flags)):
@@ -263,25 +268,28 @@ def recover(d, live, remove_tree):
         os.rename(old, now)
     went = d / "restore.old"
     if (went / "about.json").is_file():
-        had = json.loads((went / "about.json").read_text())["had"]
+        about = json.loads((went / "about.json").read_text())
+        had = about["had"]
         for name, place in live.items():
             saved, whole = went / name, went / f"{name}.out"
             if saved.is_dir():
                 place.mkdir(parents=True, exist_ok=True)
                 writable(place)
-                st = os.lstat(saved)
-                writable(saved)
-                out = whole.exists()  # all of the old had left the place: what is there now is the backup's
-                if out:
+                if whole.exists():  # all of the old had left the place: what is there now is the backup's
                     empty(place, remove_tree)
-                    whole.unlink()  # first: cut short again, nothing of the old is taken for the backup's
+                    dress(place, saved, os.lstat(saved))
+                    writable(place)
+                    whole.unlink()  # before the old comes back: cut short again, none of it is taken for the backup's
+                writable(saved)
                 shift(saved, place)
-                if out:
-                    dress(place, saved, st)
             elif name not in had and place.is_dir():
                 empty(place, remove_tree)
                 if not os.listdir(place):
                     place.rmdir()
+        for name, (mode, atime, mtime) in about["roots"].items():  # last: the moves above changed them
+            if live[name].is_dir():
+                os.utime(live[name], ns=(atime, mtime))
+                os.chmod(live[name], mode)
     for left in ("backup.old", "backup.new", "restore.old", "restore.new", "restore.done"):
         remove(d / left, remove_tree)
 
@@ -315,7 +323,9 @@ def restore(d, live, remove_tree):
         os.sync()
         old.mkdir(mode=0o700)
         write = old / "about.new"
-        write.write_text(json.dumps({"had": [n for n, p in live.items() if p.is_dir()]}))
+        roots = {n: os.lstat(p) for n, p in live.items() if p.is_dir()}  # as they were, before anything is touched
+        roots = {n: [stat.S_IMODE(st.st_mode), st.st_atime_ns, st.st_mtime_ns] for n, st in roots.items()}
+        write.write_text(json.dumps({"had": list(roots), "roots": roots}))
         os.rename(write, old / "about.json")
         for name, place in live.items():
             if place.is_dir():
