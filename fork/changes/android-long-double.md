@@ -12,6 +12,7 @@
 - Touches:
   - Upstream files changed:
     - `native/bionic.c`: `a_format`, `a_scan`, `bionic_lookup`
+    - `native/rawsyscalls.c`: `<sys/syscall.h>` for `SYS_gettid`, without which the Linux image does not compile
     - `native/bionic_libc.c`, `native/elfloader.h`, `scripts/build-native.sh`, `scripts/native-loader-check.sh`
     - `scripts/native-census.tsv`, `licenses/components.tsv`, `THIRD-PARTY-NOTICES.md`
     - `docs/internals/native.md`, `scripts-docs-ci.md`; `testapks/loader-fixture/build.sh`
