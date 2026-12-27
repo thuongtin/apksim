@@ -24,6 +24,8 @@ struct BatchSheet: View {
     /// The line of the device list the keyboard is on.
     @State private var highlighted: Int?
     @State private var working = false
+    /// How many times files were handed over by the file panel, a drop or a path: each closes the list of apps.
+    @State private var handed = 0
     /// Files whose apps are still being told apart.
     @State private var reading = 0
     /// Why apksim made none of them, or what of the files is no app.
@@ -111,6 +113,7 @@ struct BatchSheet: View {
     private func read(_ urls: [URL]) {
         let files = AppFiles(urls)
         refusal = files.leftOut
+        if !urls.isEmpty { handed += 1 }
         guard files.count > 0 else { return }
         reading += files.count
         Task {
@@ -143,7 +146,7 @@ struct BatchSheet: View {
                 HStack(alignment: .top, spacing: Space.near) {
                     ChoiceField(store: store, key: .app, selection: $spec.appIDs, allowsNew: true,
                                 placeholder: "Chọn app, dán đường dẫn, thả APK", offered: store.picks, listWidth: 390,
-                                focus: hasApps ? 0 : 1)
+                                focus: hasApps ? 0 : 1, close: handed)
                     Button("Chọn APK...") { read(Interface.chooseApps()) }
                 }
             }

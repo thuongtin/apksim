@@ -19,6 +19,8 @@ struct ChoiceField: View {
     var listWidth: CGFloat = 260
     var visibleRows = 7
     var focus = 0
+    /// Each new number closes the list.
+    var close = 0
     /// Return with nothing typed and no row to take.
     var submit: () -> Void = {}
 
@@ -73,6 +75,7 @@ struct ChoiceField: View {
             label: key.title, placeholder: placeholder,
             chips: selection.map { id in .init(id: id, title: choices.first { $0.id == id }?.title ?? id) },
             text: $text, rows: rows(text), visibleRows: visibleRows, listWidth: listWidth, focus: focus,
+            closesOnTake: key == .app, close: close,
             accept: { id in
                 if id == Self.kept { text = "" } else { add(id == Self.new ? typed : id) }
             },
