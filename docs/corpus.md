@@ -337,7 +337,7 @@ Missing imports, by group (each library listed in the JSON):
   `android_dlopen_ext`, `__system_property_find`/`_read` (Mac shim only). These are plain shim gaps; most of them (`lseek64`
   in 9 libraries) are cheap to add to `native/bionic.c`.
 - The NDK's platform libraries (`ANativeWindow_*`, the assets and EGL since done on the Mac: native.md): `ANativeWindow_*`, `AAssetManager_*`/`AAsset_*`, `eglGetDisplay` and the rest of EGL,
-  `AMediaCodec_*` (libavcodec's Android hardware path), OpenSL ES (`SL_IID_*`, libmpv), `ATrace_*`. Each is a feature
+  `AMediaCodec_*` (libavcodec's Android hardware path), OpenSL ES (`SL_IID_*`, libmpv; its buffer queues work since), `ATrace_*`. Each is a feature
   (a window surface, the asset manager, native media), not a one-line shim.
 - libjsctooling's `JS*` (55 JavaScriptCore symbols, jitsi's React Native engine option; Hermes is the default and needs
   only `lseek64`, `__write_chk`).

@@ -1,0 +1,50 @@
+// Calls into Java from threads that are not Java's: a native library's own, or one apksim made for it.
+//
+// A thread attached to the JVM has to be detached as it ends, or its java.lang.Thread stays for good. On a Mac the
+// destructor of a pthread key is too late: HotSpot finds its thread through thread-local storage, which is gone by then,
+// and DetachCurrentThread does nothing. A thread-local destructor (_tlv_atexit) still has it.
+#ifndef APKSIM_JAVATHREAD_H
+#define APKSIM_JAVATHREAD_H
+
+#include <jni.h>
+#include <pthread.h>
+
+static void java_detach(void *vm) { (*(JavaVM *)vm)->DetachCurrentThread((JavaVM *)vm); }
+#ifdef __APPLE__
+extern void _tlv_atexit(void (*fn)(void *), void *arg);
+static void java_detach_at_end(JavaVM *vm) { _tlv_atexit(java_detach, vm); }
+#else
+static pthread_key_t java_key;
+static pthread_once_t java_once = PTHREAD_ONCE_INIT;
+static void java_make_key(void) { pthread_key_create(&java_key, java_detach); }
+static void java_detach_at_end(JavaVM *vm) {
+  pthread_once(&java_once, java_make_key);
+  pthread_setspecific(java_key, vm);
+}
+#endif
+
+// This thread's env: attached as a daemon if it was not, until it ends.
+static JNIEnv *java_env(JavaVM *vm) {
+  JNIEnv *env = NULL;
+  if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
+  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
+  java_detach_at_end(vm);
+  return env;
+}
+
+// A call of the app's into the NDK leaves its pending exception alone, as on a device where the call never reaches Java:
+// java_hold sets it aside for apksim's own calls, java_throw_again puts it back.
+static jthrowable java_hold(JavaVM *vm) {
+  JNIEnv *env = vm ? java_env(vm) : NULL;
+  jthrowable held = env ? (*env)->ExceptionOccurred(env) : NULL;
+  if (held) (*env)->ExceptionClear(env);
+  return held;
+}
+static void java_throw_again(JavaVM *vm, jthrowable held) {
+  JNIEnv *env = held ? java_env(vm) : NULL;
+  if (!env) return;
+  (*env)->Throw(env, held);
+  (*env)->DeleteLocalRef(env, held);
+}
+
+#endif

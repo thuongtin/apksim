@@ -54,7 +54,7 @@ STATUS = {
                 '(docs/internals/browser.md, "WebView"), a test run\'s in the system\'s WebKit (WKWebView, WebKitGTK in the Linux image; docs/internals/webview.md); no dialogs; not with --no-network; beam and ENABLE_WEBVIEW=0 stay blank'),
     'background-work': ('simulated', 'jobs, services, alarms', 'WorkManager, JobScheduler, AlarmManager and services run on the simulated clock'),
     'native-gles': ('partial', '--gles', 'EGL, GLES and ANativeWindow called from native libraries work on an Apple Silicon Mac with ANGLE (the Android SDK emulator has it, or APKSIM_GLES_DIR) and in the Linux image (Mesa, on the CPU), stubs without either'),
-    'native-audio': ('missing', '', 'OpenSL ES / AAudio missing by default (macOS APKSIM_AAUDIO=1 enables muted PCM callback output)'),
+    'native-audio': ('partial', '--mic', 'OpenSL ES players and recorders of PCM buffer queues work (no decoding, effects or seeking); AAudio is missing by default (macOS APKSIM_AAUDIO=1 enables muted PCM callback output)'),
     'app-widgets': ('partial', '', 'the system\'s widget service, for an AppWidgetHost of the app\'s own; no home screen (docs/internals/app-widgets.md)'),
     'native-activity': ('partial', '', 'NativeActivity lifecycle only: surface/input-queue callbacks, AConfiguration_*, the ANativeActivity_* helpers and Vulkan are missing'),
 }

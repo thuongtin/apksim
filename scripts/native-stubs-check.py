@@ -207,14 +207,13 @@ def checks(path):
     check("glGetUniformLocation is -1", call("glGetUniformLocation", 1, 0), MINUS_ONE)
     check("an undeclared gl function is 0", call("glSomethingNewEXT"), 0)
     check("AMediaFormat_new is NULL", call("AMediaFormat_new"), 0)
-    check("slCreateEngine is not SL_RESULT_SUCCESS", call("slCreateEngine") != 0, True)
     check("inotify_init1 is -1", call("inotify_init1", 0), MINUS_ONE)
     check("pthread_mutexattr_setprotocol is ENOSYS", call("pthread_mutexattr_setprotocol", 0, 0), 38)
     check("sbrk and shmat are (void *)-1", (call("sbrk", 0), call("shmat", 0, 0, 0)), (MINUS_ONE, MINUS_ONE))
     check("pointers of functions no header declares are NULL", [call(n, 0, 0) for n in ("__memrchr_chk", "__getcwd_chk", "gzopen64")], [0] * 3)
     check("a name nobody knows is -1", call("no_such_function"), MINUS_ONE)
     check("a double function is 0.0", call("no_such_double", ret=C.c_double), 0.0)
-    check("a missing variable reads as NULL", C.c_void_p.from_address(lib.missing_stub(b"SL_IID_ENGINE")).value, None)
+    check("a missing variable reads as NULL", C.c_void_p.from_address(lib.missing_stub(b"AMEDIAFORMAT_KEY_MIME")).value, None)
     # Legacy native code dereferences the _ctype_ data symbol before indexing the table.
     ctype = C.POINTER(C.c_uint8).from_address(lib.bionic_lookup(b"_ctype_"))
     check("_ctype_ points to the ASCII class table",

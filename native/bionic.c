@@ -2227,6 +2227,10 @@ void *bionic_lookup(const char *name) {
   if (graphics) return graphics;
   void *assets = assets_lookup(name);
   if (assets) return assets;
+  void *sles = opensles_lookup(name);
+  if (sles) return sles;
+  void *sensor = sensors_lookup(name);
+  if (sensor) return sensor;
   void *looper = alooper_lookup(name);
   if (looper) return looper;
   void *atrace = atrace_lookup(name);
