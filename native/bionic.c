@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 #include <xlocale.h>
@@ -1140,9 +1141,11 @@ static int s_getschedparam(pthread_t t, int *policy, int *param) {
 static int s_atfork(void (*a)(void), void (*b)(void), void (*c)(void), void *d) { return 0; }
 // As Process.myTid and /proc/self/task have it (devicepaths.c): the main thread's is the process's id.
 static long (*thread_number)(void), (*thread_number_of)(pthread_t);
+static int (*thread_cpu)(long, uint64_t *, uint64_t *);
 __attribute__((constructor)) static void find_thread_number(void) {
   thread_number = (long (*)(void))dlsym(RTLD_DEFAULT, "apksim_thread_id");  // that library is in the process from its start
   thread_number_of = (long (*)(pthread_t))dlsym(RTLD_DEFAULT, "apksim_thread_id_of");
+  thread_cpu = (int (*)(long, uint64_t *, uint64_t *))dlsym(RTLD_DEFAULT, "apksim_thread_cpu");
   name_thread = (int (*)(pthread_t, const char *))dlsym(RTLD_DEFAULT, "apksim_name_thread");
   thread_name = (int (*)(pthread_t, char *))dlsym(RTLD_DEFAULT, "apksim_thread_name");
 }
@@ -1569,8 +1572,51 @@ static clockid_t clock_a2d(int id) {
     default: return CLOCK_MONOTONIC;
   }
 }
-static int s_clock_getres(int id, struct timespec *t) { return clock_getres(clock_a2d(id), t); }
+// Linux's CPU-time clocks of a process or thread by its number, which pthread_getcpuclockid and clock_getcpuclockid make
+// and some libraries work out themselves: ~number << 3, 4 for a thread's, and 0 (user and system time), 1 (user time) or
+// 2 (the scheduler's). Number 0 is the caller. Another process's are not known here: there is none, as for an app.
+enum { CPU_THREAD = 4, CPU_USER = 1, CPU_SCHED = 2, CPU_FD = 3 };
+static int cpu_clock(int id, struct timespec *t) {
+  long n = ~(id >> 3);
+  int thread = id & CPU_THREAD, kind = id & 3;
+  uint64_t user = 0, system = 0;
+  if (kind == CPU_FD) goto none;
+  if (!thread) {
+    struct rusage u;
+    if ((n && n != getpid()) || getrusage(RUSAGE_SELF, &u)) goto none;
+    if (kind == CPU_SCHED) return clock_gettime(CLOCK_PROCESS_CPUTIME_ID, t);
+    user = (uint64_t)u.ru_utime.tv_sec * 1000000000 + (uint64_t)u.ru_utime.tv_usec * 1000;
+    system = (uint64_t)u.ru_stime.tv_sec * 1000000000 + (uint64_t)u.ru_stime.tv_usec * 1000;
+  } else {
+    int self = !n || n == bionic_gettid();
+    if (self && kind != CPU_USER) return clock_gettime(CLOCK_THREAD_CPUTIME_ID, t);
+    if (!thread_cpu || !thread_cpu(self ? bionic_gettid() : n, &user, &system)) goto none;
+  }
+  if (kind != CPU_USER) user += system;
+  *t = (struct timespec){(time_t)(user / 1000000000), (long)(user % 1000000000)};
+  return 0;
+none:
+  set_errno(EINVAL);
+  return -1;
+}
+static int s_pthread_getcpuclockid(pthread_t t, int *id) {
+  long n = bionic_gettid_of(t);
+  if (n <= 0 || n >= 1 << 28) return ESRCH;  // past what the clock's number has room for: macOS counts threads up from its start
+  *id = (int)(~(unsigned)n << 3) | CPU_THREAD | CPU_SCHED;
+  return 0;
+}
+static int s_clock_getcpuclockid(int pid, int *id) {
+  if (pid && pid != getpid()) return ESRCH;
+  *id = (int)(~(unsigned)pid << 3) | CPU_SCHED;
+  return 0;
+}
+static int s_clock_getres(int id, struct timespec *t) {
+  struct timespec now;
+  if (id < 0 && cpu_clock(id, &now)) return -1;
+  return clock_getres(id < 0 ? CLOCK_THREAD_CPUTIME_ID : clock_a2d(id), t);
+}
 static int s_clock_gettime(int id, struct timespec *t) {
+  if (id < 0) return cpu_clock(id, t);
   clockid_t c = clock_a2d(id);
   return clock_gettime(c, t);
 }
@@ -2074,7 +2120,7 @@ static const Entry table[] = {
     E("scandir", s_scandir), E("scandir64", s_scandir), E("scandirat", s_scandirat), E("scandirat64", s_scandirat), E("alphasort", s_alphasort), E("alphasort64", s_alphasort),
     E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
     E("mmap", s_mmap), E("mmap64", s_mmap), E("mprotect", s_mprotect), E("mremap", s_mremap), E("madvise", s_madvise), E("mincore", s_mincore), E("sysconf", s_sysconf), E("get_nprocs", s_get_nprocs), E("get_nprocs_conf", s_get_nprocs_conf), E("get_phys_pages", s_get_phys_pages), E("get_avphys_pages", s_get_avphys_pages), E("getauxval", s_getauxval),
-    E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("clock_nanosleep", s_clock_nanosleep), E("renameat2", s_renameat2),
+    E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("clock_getcpuclockid", s_clock_getcpuclockid), E("pthread_getcpuclockid", s_pthread_getcpuclockid), E("clock_nanosleep", s_clock_nanosleep), E("renameat2", s_renameat2),
     E("syscall", s_syscall), E("prctl", s_prctl),
     E("__memcpy_chk", s_memcpy_chk), E("__memmove_chk", s_memmove_chk), E("__memset_chk", s_memset_chk), E("__strlen_chk", s_strlen_chk),
     E("__strchr_chk", s_strchr_chk), E("__strrchr_chk", s_strrchr_chk), E("__strcpy_chk", s_strcpy_chk), E("__strcat_chk", s_strcat_chk),

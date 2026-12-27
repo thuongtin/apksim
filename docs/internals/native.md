@@ -404,6 +404,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   names. The calls were there and the names were not: the stub answered ENOSYS at once, where Rust's `thread::sleep` panics on
   anything but 0 and EINTR (native libraries of two large chat apps), and a wait did not wait. `renameat2` refuses
   any flag (EINVAL), as a file system without them. `libcfixture.c` `sleepAndRename`.
+- CPU clocks of one thread or process (Mac; the host's on Linux): `pthread_getcpuclockid`, `clock_getcpuclockid`, and in `clock_gettime` and
+  `clock_getres` the negative numbers Linux gives those clocks, which some libraries work out themselves. Both functions were
+  missing, and `clock_gettime` read such a number as CLOCK_MONOTONIC: a profiler's "CPU time of the main thread" was the
+  time since the Mac started. Another thread's time is the kernel's for it (`apksim_thread_cpu`, to the microsecond). A thread that ended is EINVAL.
+  Not done: another process's clock (ESRCH), a thread whose number is past 2^28 (ESRCH; macOS counts them from its start), sleeping on such
+  a clock. `libcfixture.c` `cpuClocks`.
 - `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
   offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
