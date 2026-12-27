@@ -107,7 +107,6 @@ public enum CoreWords {
         ("its data folder is a link to somewhere else", "Thư mục dữ liệu là link trỏ sang chỗ khác"),
         ("its browser's folder is a link to somewhere else", "Thư mục trình duyệt là link trỏ sang chỗ khác"),
         ("its browser is still closing: try again", "Trình duyệt của nó đang đóng, hãy thử lại"),
-        ("only an Android emulator instance can be backed up and restored", "Chỉ máy ảo Android sao lưu và khôi phục được"),
         ("it was never opened, so there is no data to back up", "Chưa mở lần nào nên chưa có dữ liệu để sao lưu"),
         ("its backup is damaged: the instance's data stays as it is", "Bản sao lưu bị hỏng, dữ liệu của instance được giữ nguyên"),
         ("something wrote to the data while it was copied", "Dữ liệu bị thay đổi trong lúc chép, hãy thử lại"),

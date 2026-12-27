@@ -299,6 +299,8 @@ permissions, the `ANDROID_ID`, accounts) and the cookies of the instance's brows
 links, and every one is compared with the original. On APFS the copies share their blocks with the originals until one of
 the two changes. The name, the labels, the phone and the APK are not in it: `restore` leaves them as they are.
 
+- apksim's lock files at the top of those folders (`.lock`, `.lock-webview`) are not copied. A folder or a link of such a
+  name is the app's and is, as is any other name.
 - There is one backup for each instance, in its folder. It goes with the instance when that is deleted, and is not for
   another instance or another Mac.
 - A failure leaves the backup there was. A backup whose files were changed is not put back.

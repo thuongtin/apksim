@@ -96,11 +96,20 @@ import Testing
         #expect((i.fault?.title, i.fault?.detail) == ("Máy ảo Android dừng vì lỗi", "no disk"))
         // The others are as they were.
         i = Instance(try row(Self.row("stopped")))
+        i.blocked = false   // the fixture row has a proxy
         #expect(!i.isEmulator && i.canBackUp && !i.canRestore && i.deviceID == "galaxy-a56")
         // An app's data in apksim is backed up as well.
         i = Instance(try row(Self.row("stopped", #", "backup": 1797919600"#)))
+        i.blocked = false
         #expect(!i.isEmulator && i.canBackUp && i.canRestore && i.backup == Date(timeIntervalSince1970: 1_797_919_600))
         #expect(!Instance(try row(Self.row("running"))).canBackUp)
+        #expect(i.backupNote.contains("instance") && !i.backupNote.contains("máy ảo"))
+        #expect(Instance(try row(Self.row("running"))).backupNote == "Dừng instance trước khi sao lưu hoặc khôi phục.")
+        // One with a proxy is not opened or backed up, and a backup it has can be put back.
+        i.blocked = true
+        #expect(!i.canBackUp && i.canRestore && i.backupNote.contains("proxy"))
+        i.broken = true
+        #expect(!i.canBackUp && !i.canRestore && i.backupNote.hasPrefix("Không đọc được"))
     }
 
     @Test func aRefusalWithANameHasItsOwnWords() throws {

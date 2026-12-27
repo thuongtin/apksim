@@ -99,7 +99,7 @@ final class Store {
     @ObservationIgnored private var copies: [String: String] { didSet { if copies != oldValue { save(copies, "copies") } } }
     /// The last change of each instance's APK, which nothing else that needs the instance closed may run beside.
     @ObservationIgnored private var apkWork: [String: Task<Void, Never>] = [:]
-    /// Android emulators that a backup or a restore is waiting for or copying now.
+    /// Those that a backup or a restore is waiting for or copying now.
     @ObservationIgnored private var copying: Set<String> = []
     /// A copy is being made for an instance from before apksim kept any. Each is tried once, whatever its row says
     /// meanwhile, and again only when apksim refused it as open and it has closed since.
@@ -945,14 +945,14 @@ final class Store {
         }
     }
 
-    /// Copies the whole device of each closed Android emulator, in place of the backup it had.
+    /// Copies the data of each closed one (an Android emulator's whole device), in place of the backup it had.
     func backUp(_ ids: Set<String>) {
         copy(ids.filter { byID[$0]?.canBackUp == true }.sorted(), "Đang sao lưu", "Đã sao lưu", "Không sao lưu được") {
             try await $0.backup($1)
         }
     }
 
-    /// Puts an Android emulator's backup in its place. The caller has asked first.
+    /// Puts its backup in its place. The caller has asked first.
     func restore(_ id: String) {
         guard byID[id]?.canRestore == true else { return }
         copy([id], "Đang khôi phục", "Đã khôi phục", "Không khôi phục được") { try await $0.restore($1) }
@@ -962,7 +962,8 @@ final class Store {
                       _ run: @escaping @MainActor (Backend, [String]) async throws -> [Outcome]) {
         guard let backend, !ids.isEmpty else { return }
         let all = library.instances
-        let notice = notices.say("\(now) \(ids.count) máy ảo Android", .busy)
+        let noun = Instance.noun(ids.compactMap { byID[$0] })
+        let notice = notices.say("\(now) \(ids.count) \(noun)", .busy)
         copying.formUnion(ids)
         Task {
             await apksReady(ids)
@@ -970,7 +971,7 @@ final class Store {
             copying.subtract(ids)
             await reload(ids)
             notices.close(notice)
-            if refused.count < ids.count { say("\(done) \(ids.count - refused.count) máy ảo Android") }
+            if refused.count < ids.count { say("\(done) \(ids.count - refused.count) \(noun)") }
             tell(failed, refused, of: ids.count, all)
         }
     }

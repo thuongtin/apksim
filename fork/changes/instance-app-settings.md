@@ -1,6 +1,6 @@
 # Instances: settings by app, backup of the data, and import
 
-- PR: #149, on thuongtin/apksim
+- PR: #149 and the one for the manager's backups, on thuongtin/apksim
 - Why: an app that needs translated libraries opened only from a script full of environment variables, outside the saved
   instances. Moving it into one has to keep its data and its phone, or the app may ask for the sign-in again.
 - Behavior to keep:
@@ -21,6 +21,10 @@
   - A restore, and taking one back, exchange what is in the data folders under the slot's locks: the folders and their
     `.lock` files never leave their places, so a launch of the slot by hand stays out.
   - The lock files at the top of a slot are never opened while a lock is held: closing one drops the lock (fcntl).
+  - Only those (`app_data.LOCKS`, regular files) stay out of a copy and in place in a restore: a folder or link of that
+    name, or another name starting `.lock`, is the app's data.
+  - The manager offers backup and restore for both kinds of instance, not backup for one with a proxy, and says "máy ảo"
+    only of an Android emulator.
 - Touches:
   - Upstream files changed:
     - `apksim`, `scripts/launch-options.tsv`: `--identity-seed`

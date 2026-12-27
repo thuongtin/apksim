@@ -1402,14 +1402,25 @@ def backups(t, home, state, new):
     t.run("stop", iid)
     until(lambda: t.state(iid) == "stopped")
     make_data(*live.values())
+    # Names like a lock's that are the app's own: only apksim's lock files stay out of a copy.
+    for part in ("slot", "slot.device"):
+        (live[part] / ".lockdir").mkdir()
+        (live[part] / ".lockdir/a").write_text("a")
+    (live["slot"] / ".lockfile").write_text("mine")
     r = t.run("restore", iid, "--yes", "--json")
     check("nothing to restore without a backup, said with a code", r.returncode == 1 and json.loads(r.stdout)[0]["code"] == "no-backup", r.stdout)
     first = now()
     r = t.run("backup", iid)
     check("a backup changes nothing, and the row says when", r.returncode == 0 and now() == first and time.time() - t.row(iid)["backup"] < 60
           and sorted(os.listdir(d / "backup")) == ["about.json", "browser", "slot", "slot.device"], r.stderr)
+    check("the app's own names that start like a lock's are in it, apksim's lock files are not",
+          (d / "backup/slot/.lockdir/a").read_text() == "a" and (d / "backup/slot.device/.lockdir/a").is_file()
+          and (d / "backup/slot/.lockfile").read_text() == "mine" and not (d / "backup/slot/.lock").exists(), os.listdir(d / "backup/slot"))
 
     def spoil():
+        shutil.rmtree(live["slot"] / ".lockdir")
+        (live["slot"] / ".lockfile").unlink()
+        (live["slot"] / ".lock-later").write_text("later")
         (live["slot"] / "files/near").unlink()
         (live["slot"] / "saved").write_text("later")
         (live["browser"] / "cookies").unlink()
@@ -1492,6 +1503,15 @@ sys.exit(instance.main(sys.argv[1:]))
     check("one that was cut short is taken back at the next start", r.returncode == 0 and got["browser"] is None
           and got["slot"]["files/closed/key"] == later["slot"]["files/closed/key"] and "boot.properties" in got["slot.device"]
           and "settings.properties" in got["slot.device"] and not (d / "restore.old").exists(), (r.stderr, os.listdir(d)))
+    # The app deleted the slot's lock file and made a folder of that name, and then all of the slot went.
+    (live["slot"] / ".lock").unlink(missing_ok=True)
+    (live["slot"] / ".lock").mkdir()
+    (live["slot"] / ".lock/a").write_text("a")
+    r = t.run("backup", iid)
+    shutil.rmtree(live["slot"] / ".lock")
+    again = t.run("restore", iid, "--yes")
+    check("a folder called .lock is the app's, copied and put back", r.returncode == 0 and again.returncode == 0
+          and (live["slot"] / ".lock/a").read_text() == "a", (r.stderr, again.stderr))
     r = t.run("delete", iid, "--yes")
     check("delete takes the backup too, read-only folders in it", r.returncode == 0 and not d.exists() and not live["slot"].exists(), r.stderr)
 

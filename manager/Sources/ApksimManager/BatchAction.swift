@@ -21,8 +21,8 @@ enum BatchAction: String, CaseIterable, Identifiable {
         case .category: "Đổi category"
         case .tag: "Thêm tag"
         case .apk: "Đổi file APK"
-        case .snapshot: "Sao lưu máy ảo Android"
-        case .restore: "Khôi phục máy ảo Android"
+        case .snapshot: "Sao lưu dữ liệu"
+        case .restore: "Khôi phục từ bản sao lưu"
         case .delete: "Xóa instance"
         }
     }

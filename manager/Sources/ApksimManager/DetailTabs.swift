@@ -176,7 +176,7 @@ struct DeviceTab: View {
     }
 }
 
-/// One backup of the whole device, for an Android emulator. It goes back to the same instance only.
+/// One backup of an instance's data (an Android emulator's whole device). It goes back to the same instance only.
 struct BackupTab: View {
     let store: Store
     let interface: Interface
@@ -184,22 +184,17 @@ struct BackupTab: View {
 
     var body: some View {
         let i = instance
-        if i.isEmulator {
-            VStack(alignment: .leading, spacing: Space.item) {
-                Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
-                HStack(spacing: Space.near) {
-                    Button("Sao lưu") { interface.backUp([i.id], store) }.disabled(!i.canBackUp)
-                    Button("Khôi phục...") { interface.restore(i.id, store) }.disabled(!i.canRestore)
-                }
-                Text(i.state.isOpen ? "Dừng máy ảo trước khi sao lưu hoặc khôi phục."
-                     : "Mỗi máy giữ một bản sao lưu, bản mới thay bản cũ. Chỉ khôi phục được vào chính máy ảo này.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.item) {
+            Field("Bản sao lưu", i.backup.map(Format.date) ?? "Chưa có")
+            HStack(spacing: Space.near) {
+                Button("Sao lưu") { interface.backUp([i.id], store) }.disabled(!i.canBackUp)
+                Button("Khôi phục...") { interface.restore(i.id, store) }.disabled(!i.canRestore)
             }
-            .controlSize(.large)
-        } else {
-            Text("Hiện chỉ máy ảo Android sao lưu được").foregroundStyle(.secondary)
+            Text(i.backupNote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .controlSize(.large)
     }
 }
 
