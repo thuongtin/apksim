@@ -94,6 +94,20 @@ other_registration() {
   return 0
 }
 
+# Serialize registration changes before looking up a name. Lock the directory itself, so aliases
+# share the lock and replacing NAME.avd cannot release it. Keep fd 6 open until the command exits.
+# Uninstall takes this lock first, then the Start lock below. Start takes only the latter.
+lock_avd_home() {
+  [[ -d "$AVD_HOME" ]] || die "no AVD named $1 in $AVD_HOME"
+  exec 6< "$AVD_HOME" || die "cannot open $AVD_HOME"
+  perl -e 'use Fcntl ":flock"; open(F, "<&=6") or exit 1;
+    flock(F, LOCK_EX | LOCK_NB) or exit($!{EWOULDBLOCK} ? 2 : 1);
+    my @a = stat(F); my @b = stat($ARGV[0]); exit(@a && @b && $a[0] == $b[0] && $a[1] == $b[1] ? 0 : 1)' "$AVD_HOME" || {
+    [[ $? != 2 ]] || die "AVD home is busy: $AVD_HOME (retry after the other install or uninstall finishes)"
+    die "cannot lock AVD home: $AVD_HOME"
+  }
+}
+
 # Locks DIR against another start or uninstall, until unlock_avd or this process ends, however it does: the kernel's lock
 # on the file fd 9 has open, which perl (macOS has no flock command) takes on this shell's behalf. 1 after 10 s,
 # or when the file is no longer DIR's (the AVD was removed, and perhaps installed again, while this waited).
@@ -224,9 +238,10 @@ install() {
   [[ "$name" =~ $NAME_RE ]] || die "an AVD name is letters, digits, '.', '_' and '-', and starts with none of '.' and '-': $name"
 
   mkdir -p "$AVD_HOME"
+  lock_avd_home "$name"
   local home; home="$(cd -P "$AVD_HOME" && pwd)"
   # Studio compares the console's `avd path` with this path= exactly, so it is written once, physical, no trailing slash.
-  local dir="$home/$name.avd"
+  local dir="$home/$name.avd" new=""
   read_ini_path "$name"
   if [[ -f "$AVD_HOME/$name.ini" ]]; then
     read_conf "$AVD_PATH"
@@ -235,6 +250,8 @@ install() {
   elif [[ -e "$dir" ]]; then
     read_conf "$dir"
     [[ -n "$C_MARK" ]] || die "$dir exists and is not an apksim AVD: choose another --name"
+  else
+    new=1
   fi
   other_registration "$name" "$dir"
   [[ -z "$OTHER_INI" ]] || die "$dir is the folder of the AVD $OTHER_INI too: choose another --name"
@@ -249,9 +266,19 @@ install() {
   esac
 
   # NAME.ini last, each file through a .tmp (and `|| die`: bash 3.2's set -e misses a failed redirection): an interrupted install leaves no AVD that Studio lists and apksim disowns.
-  local new=""
-  [[ -f "$dir/$SUB/apksim-avd.conf" ]] || new=1
+  # Publish ownership and kept together. Either file alone would leave a retry guessing whether this is our
+  # folder or whether Studio deleted kept. An older interrupted install can have ownership alone, before
+  # config.ini and NAME.ini (both survive Studio's Wipe Data).
+  local final="$dir"
+  if [[ -n "$new" ]]; then
+    STAGE="$(mktemp -d "$home/.apksim-avd.XXXXXX")"
+    trap 'rm -rf "$STAGE"' EXIT
+    dir="$STAGE/$name.avd"
+  fi
   mkdir -p "$dir/$SUB/apksim-image"
+  if [[ -n "$new" || ( ! -e "$AVD_HOME/$name.ini" && ! -e "$dir/config.ini" && ! -e "$dir/$KEPT" ) ]]; then
+    write_kept "$dir" kept || die "cannot write in $dir"
+  fi
   {
     echo "apksim.avd=1"
     echo "apk=$apk"
@@ -261,6 +288,13 @@ install() {
     echo "version=$VERSION"
   } > "$dir/$SUB/apksim-avd.conf.tmp" || die "cannot write in $dir"
   mv -f "$dir/$SUB/apksim-avd.conf.tmp" "$dir/$SUB/apksim-avd.conf"
+  if [[ -n "$new" ]]; then
+    # Unlike mv, rename cannot put the staged files inside a competing install's folder.
+    perl -e 'exit 1 if -e $ARGV[1]; rename($ARGV[0], $ARGV[1]) or exit 1' "$dir" "$final" || die "cannot create $final"
+    rmdir "$STAGE"
+    trap - EXIT
+    dir="$final"
+  fi
   local q="'$LAUNCHER'"
   [[ "$LAUNCHER" == *"'"* ]] && printf -v q '%q' "$LAUNCHER"
   cat > "$dir/$SUB/apksim-emulator.tmp" <<EOF || die "cannot write in $dir"
@@ -274,8 +308,6 @@ EOF
   cat > "$dir/$SUB/apksim-image/README" <<EOF || die "cannot write in $dir"
 apksim runs this AVD (apksim avd install): there is no system image. Android Studio needs this folder to exist.
 EOF
-  # A new AVD starts with the app's data as it is; a repair leaves a pending Wipe Data (no $KEPT) pending.
-  [[ -z "$new" ]] || write_kept "$dir" kept || die "cannot write in $dir"
   lcd_for "$device"
   {
     echo "# Written by apksim avd install. Android Studio starts apksim for this AVD (user-settings.ini)."
@@ -363,6 +395,7 @@ check_uninstall_folder() {  # NAME DIR, before and after waiting for the lock
 uninstall() {
   [[ $# -eq 1 ]] || die "usage: apksim avd uninstall NAME"
   local name="$1"
+  lock_avd_home "$name"
   [[ "$name" =~ $NAME_RE ]] || die "no AVD named $name"
   local ini="$AVD_HOME/$name.ini" dir path=""
   [[ ! -L "$ini" ]] || die "refusing to uninstall through a symlink: $ini"

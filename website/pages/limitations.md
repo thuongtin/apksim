@@ -99,7 +99,7 @@ If a process ends, its bindings are disconnected, those with `BIND_AUTO_CREATE` 
 
 Cookies and Health Connect records written by a secondary process are lost when that process ends. Only the app's default process saves them for the next launch.
 
-What does not work yet: activities always run in the app's default process, whichever one they declare. Notifications, alarms and jobs of another process stay in that process and are not shown. Changes to the network, the battery and settings after a process has started do not reach it, nor does `ContentResolver.notifyChange`. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`) and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
+What does not work yet: activities always run in the app's default process, whichever one they declare. Alarms and jobs of another process stay in that process. Its notifications are shown with the app's others, and a `PendingIntent` can be passed between processes. Changes to the network, the battery and settings after a process has started do not reach it, nor does `ContentResolver.notifyChange`. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`) and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
 
 `android:isolatedProcess` services run in that process too, and `Process.isIsolated()` is false. `android:sharedUserId` is ignored: no other app shares this one's user id or files.
 
