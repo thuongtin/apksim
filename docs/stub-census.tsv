@@ -77,62 +77,62 @@ android.content.res.ApkAssets	nativeLoadEmpty	(ILandroid/content/res/loader/Asse
 android.content.res.ApkAssets	nativeLoadFd	(ILjava/io/FileDescriptor;Ljava/lang/String;ILandroid/content/res/loader/AssetsProvider;)J	unshadowed	internal
 android.content.res.ApkAssets	nativeLoadFdOffsets	(ILjava/io/FileDescriptor;Ljava/lang/String;JJILandroid/content/res/loader/AssetsProvider;)J	unshadowed	internal
 android.content.res.ApkAssets	nativeOpenXml	(JLjava/lang/String;)J	shadowed-by org.robolectric.shadows.ShadowArscApkAssets9	internal
-android.content.res.AssetManager	getAssetAllocations	()Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	public
-android.content.res.AssetManager	getGlobalAssetCount	()I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	public
-android.content.res.AssetManager	getGlobalAssetManagerCount	()I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	public
-android.content.res.AssetManager	nativeApplyStyle	(JJIIJ[IJJ)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
+android.content.res.AssetManager	getAssetAllocations	()Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	public
+android.content.res.AssetManager	getGlobalAssetCount	()I	shadowed-by dev.apksim.ShadowSimAssetManager	public
+android.content.res.AssetManager	getGlobalAssetManagerCount	()I	shadowed-by dev.apksim.ShadowSimAssetManager	public
+android.content.res.AssetManager	nativeApplyStyle	(JJIIJ[IJJ)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeApplyStyleWithArray	(JJIIJ[I[I[I)V	unshadowed	internal
-android.content.res.AssetManager	nativeAssetDestroy	(J)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeAssetGetLength	(J)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeAssetGetRemainingLength	(J)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeAssetRead	(J[BII)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeAssetReadChar	(J)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeAssetSeek	(JJI)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
+android.content.res.AssetManager	nativeAssetDestroy	(J)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeAssetGetLength	(J)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeAssetGetRemainingLength	(J)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeAssetRead	(J[BII)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeAssetReadChar	(J)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeAssetSeek	(JJI)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeAttributeResolutionStack	(JJIII)[I	unshadowed	internal
 android.content.res.AssetManager	nativeContainsAllocatedTable	(J)Z	unshadowed	internal
-android.content.res.AssetManager	nativeCreate	()J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeDestroy	(J)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetAssignedPackageIdentifiers	(JZZ)Landroid/util/SparseArray;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
+android.content.res.AssetManager	nativeCreate	()J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeDestroy	(J)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetAssignedPackageIdentifiers	(JZZ)Landroid/util/SparseArray;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeGetLastResourceResolution	(J)Ljava/lang/String;	unshadowed	internal
-android.content.res.AssetManager	nativeGetLocales	(JZ)[Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
+android.content.res.AssetManager	nativeGetLocales	(JZ)[Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeGetOverlayableMap	(JLjava/lang/String;)Ljava/util/Map;	unshadowed	internal
 android.content.res.AssetManager	nativeGetOverlayablesToString	(JLjava/lang/String;)Ljava/lang/String;	unshadowed	internal
 android.content.res.AssetManager	nativeGetParentThemeIdentifier	(JI)I	unshadowed	internal
-android.content.res.AssetManager	nativeGetResourceArray	(JI[I)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceArraySize	(JI)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceBagValue	(JIILandroid/util/TypedValue;)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceConfigurations	(J)[Landroid/content/res/Configuration;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceEntryName	(JI)Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceIdentifier	(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceIntArray	(JI)[I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceName	(JI)Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourcePackageName	(JI)Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceStringArray	(JI)[Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceStringArrayInfo	(JI)[I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceTypeName	(JI)Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetResourceValue	(JISLandroid/util/TypedValue;Z)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeGetStyleAttributes	(JI)[I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
+android.content.res.AssetManager	nativeGetResourceArray	(JI[I)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceArraySize	(JI)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceBagValue	(JIILandroid/util/TypedValue;)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceConfigurations	(J)[Landroid/content/res/Configuration;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceEntryName	(JI)Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceIdentifier	(JLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceIntArray	(JI)[I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceName	(JI)Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourcePackageName	(JI)Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceStringArray	(JI)[Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceStringArrayInfo	(JI)[I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceTypeName	(JI)Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetResourceValue	(JISLandroid/util/TypedValue;Z)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeGetStyleAttributes	(JI)[I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeGetThemeFreeFunction	()J	unshadowed	internal
-android.content.res.AssetManager	nativeList	(JLjava/lang/String;)[Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeOpenAsset	(JLjava/lang/String;I)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeOpenAssetFd	(JLjava/lang/String;[J)Landroid/os/ParcelFileDescriptor;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeOpenNonAsset	(JILjava/lang/String;I)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeOpenNonAssetFd	(JILjava/lang/String;[J)Landroid/os/ParcelFileDescriptor;	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeOpenXmlAsset	(JILjava/lang/String;)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
+android.content.res.AssetManager	nativeList	(JLjava/lang/String;)[Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeOpenAsset	(JLjava/lang/String;I)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeOpenAssetFd	(JLjava/lang/String;[J)Landroid/os/ParcelFileDescriptor;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeOpenNonAsset	(JILjava/lang/String;I)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeOpenNonAssetFd	(JILjava/lang/String;[J)Landroid/os/ParcelFileDescriptor;	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeOpenXmlAsset	(JILjava/lang/String;)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeOpenXmlAssetFd	(JILjava/io/FileDescriptor;)J	unshadowed	internal
-android.content.res.AssetManager	nativeResolveAttrs	(JJII[I[I[I[I)Z	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeRetrieveAttributes	(JJ[I[I[I)Z	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeSetApkAssets	(J[Landroid/content/res/ApkAssets;ZZ)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager14	internal
-android.content.res.AssetManager	nativeSetConfiguration	(JIILjava/lang/String;[Ljava/lang/String;IIIIIIIIIIIIIIIIIZ)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager14	internal
+android.content.res.AssetManager	nativeResolveAttrs	(JJII[I[I[I[I)Z	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeRetrieveAttributes	(JJ[I[I[I)Z	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeSetApkAssets	(J[Landroid/content/res/ApkAssets;ZZ)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeSetConfiguration	(JIILjava/lang/String;[Ljava/lang/String;IIIIIIIIIIIIIIIIIZ)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.AssetManager	nativeSetOverlayConstraints	(JII)V	unshadowed	internal
 android.content.res.AssetManager	nativeSetResourceResolutionLoggingEnabled	(JZ)V	unshadowed	internal
-android.content.res.AssetManager	nativeThemeApplyStyle	(JJIZ)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeThemeCopy	(JJJJ)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeThemeCreate	(J)J	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeThemeDump	(JJILjava/lang/String;Ljava/lang/String;)V	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeThemeGetAttributeValue	(JJILandroid/util/TypedValue;Z)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeThemeGetChangingConfigurations	(J)I	shadowed-by org.robolectric.shadows.ShadowArscAssetManager10	internal
-android.content.res.AssetManager	nativeThemeRebase	(JJ[I[ZI)V	unshadowed	internal
+android.content.res.AssetManager	nativeThemeApplyStyle	(JJIZ)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeThemeCopy	(JJJJ)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeThemeCreate	(J)J	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeThemeDump	(JJILjava/lang/String;Ljava/lang/String;)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeThemeGetAttributeValue	(JJILandroid/util/TypedValue;Z)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeThemeGetChangingConfigurations	(J)I	shadowed-by dev.apksim.ShadowSimAssetManager	internal
+android.content.res.AssetManager	nativeThemeRebase	(JJ[I[ZI)V	shadowed-by dev.apksim.ShadowSimAssetManager	internal
 android.content.res.ObbScanner	getObbInfo_native	(Ljava/lang/String;Landroid/content/res/ObbInfo;)V	unshadowed	internal
 android.content.res.ResourceTimer	nativeEnableTimers	(Landroid/content/res/ResourceTimer$Config;)I	unshadowed	internal
 android.content.res.ResourceTimer	nativeGetTimers	([Landroid/content/res/ResourceTimer$Timer;Z)I	unshadowed	internal

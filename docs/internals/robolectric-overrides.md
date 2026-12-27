@@ -322,6 +322,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Robolectric 4.18.1 adopted the sparse `Theme.SetTo` and reverse-loop `Theme.ApplyStyle` optimizations upstream;
   apksim's copy keeps clearing absent types (`packages_[p].types[t] = null`) in `Theme.SetTo` and adds `trimIdle()`
   (clearing `cached_bags_` and `cachedResolvedValues` via `ConcurrentHashMap` on standby ready and first idle trim).
+  It also adds `Theme.Rebase` (and `asset_manager_` is not final for it), which Robolectric leaves out. `ShadowSimAssetManager`
+  answers `nativeThemeRebase` with it: `Theme.rebase()`, and the framework's own rebase of every theme when resources get
+  another `ResourcesImpl`, look the styles up again. Without it a DayNight theme stayed light after an activity that
+  handles `uiMode` itself went dark. Checked by `ThemeRebaseTest`.
 - `org.robolectric.res.android.DynamicRefTable` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class path):
   package ids are read as unsigned (`addMapping`, `lookupResourceId`), as AOSP's `uint8_t` is. aapt2 gives a feature
   split any id from 0x7f to 0xff, and one built at 0x80 ended the launch in `AssetManager.nativeSetApkAssets` with
