@@ -629,7 +629,7 @@ before the hand-off and after the first frame (`jcmd` cannot attach inside the s
   idle runs `trim(true)` to clear dead SoftReferences and compact Tenured; `-Dapksim.idleFullTrim=false` disables;
   re-trims within the same idle period are young-only, made by filling eden with garbage as the JVM has no call for
   one, and a later idle period runs a full trim only after more than 32 MB of growth above the last full trim, at most
-  every 30 s) and
+  every 30 s; an app that never stops drawing gets `HeapTrim.collectBusy` instead: host.md, `Host.Memory`) and
   `trim(true)` (a full one: a standby once warmed up, memory pressure; also calls `malloc_zone_pressure_relief` on
   macOS / `malloc_trim` on Linux) arm the
   native side; while armed, JVMTI's GarbageCollectionFinish callback, which runs inside the collection's pause with

@@ -42,7 +42,10 @@ static jboolean JNICALL no_exception(JNIEnv *e) { return JNI_FALSE; }
 static void JNICALL nothing(JNIEnv *e) {}
 static jint JNICALL register_natives(JNIEnv *e, jclass c, const JNINativeMethod *m, jint n) { return 0; }
 static jint JNICALL java_vm(JNIEnv *e, JavaVM **vm);
+static jfieldID JNICALL field(JNIEnv *e, jclass c, const char *n, const char *s) { return (jfieldID)1; }
+static void JNICALL set_boolean(JNIEnv *e, jclass c, jfieldID f, jboolean v) {}
 static const struct JNINativeInterface_ env_table = {
+    .GetStaticFieldID = field, .SetStaticBooleanField = set_boolean,
     .CallStaticLongMethodA = call_long, .CallStaticBooleanMethodA = call_boolean, .GetStaticMethodID = method, .FindClass = find_class,
     .NewGlobalRef = global_ref, .ExceptionCheck = no_exception, .ExceptionClear = nothing, .ExceptionDescribe = nothing,
     .RegisterNatives = register_natives, .GetJavaVM = java_vm};

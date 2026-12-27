@@ -63,6 +63,15 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   launch says that none of them loads and which build to use, and the exit line of a crash over one says it again
   (`ElfLoader.refusal`), and such a crash comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
   install such an app (INSTALL_FAILED_NO_MATCHING_ABIS), and one with the app's ABI too runs it; here it starts, since some get far without them. Checked by `check-exit-statuses.sh` and `split-fixture-check.sh`.
+- **JNI's UTF-8 is ART's, not HotSpot's** (`jnistrings.h`, in both bridges): `GetStringUTFChars`, `GetStringUTFLength`
+  and `GetStringUTFRegion` write a character outside the BMP (an emoji) as one 4-byte sequence, and `NewStringUTF` and
+  `ThrowNew` read one, where HotSpot follows the JNI specification: a surrogate pair of 3 bytes each, and no 4-byte sequence read. App
+  code hands these strings to whatever takes UTF-8 (a JSON writer, a font shaper, a file name), and there an emoji in a
+  video editor's caption came back as six U+FFFD. The rest is alike in both: a NUL is C0 80, half a pair keeps its 3
+  bytes. `GetStringUTFRegion` converts by itself, since the app's buffer may be of the shorter length. The JDK's own
+  libraries, which share the table and hand such strings back to the JVM, get HotSpot's form (told by the caller's
+  address, asked only when there is a pair). Text HotSpot reads otherwise than ART but for a 4-byte sequence (bytes that are
+  no UTF-8 at all) stays HotSpot's. `stringfixture.c` / `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp`.
 - **`FindClass` and `NewObjectArray` are ART's, not HotSpot's** (`jniclasses.h`, in both bridges): HotSpot's initialize
   the class, ART's leave it as it is. `FindClass` (`s_find_class`, `ElfLoader.findFromNative`) asks the loader of the
   class whose native method calls. In `JNI_OnLoad` that is the library's loader, but for a native method `JNI_OnLoad`
@@ -217,7 +226,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   nested class (`Outer$Inner`, `_00024` in the symbol) or any other such character was never bound
   (UnsatisfiedLinkError at its first call; issue 813). `loaderfixture.c` `overloaded` /
   `NativeLoaderTest.overloadedNativesWithANestedClassInTheSignatureAreBound`. JNI's own table is HotSpot's apart from the
-  varargs slots, RegisterNatives (`jnibridge.c`), FindClass and NewObjectArray (`jniclasses.h`), so
+  varargs slots, RegisterNatives (`jnibridge.c`), FindClass and NewObjectArray (`jniclasses.h`) and the UTF-8 functions (`jnistrings.h`), so
   `IsAssignableFrom(clazz1, clazz2)` is HotSpot's, and right: "can clazz1 be cast to clazz2", as ART's `c2->IsAssignableFrom(c1)` (issue 812 read it the other way round);
   `loaderfixture.c` `assignable` / `NativeLoaderTest.isAssignableFromFollowsTheJniSpec` pins it.
 - On the Mac every registered ELF method enters through `jnibridge.c`'s `jt_common`, including those with all
@@ -236,6 +245,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   those six slots of HotSpot's JNI table (libwebrtc asks for `[I` before it calls
   any Java `VideoEncoder`, and aborts without it); the A forms take the arguments from the jvalues, the second only for the overload that has one.
   An ARM64 split APK failed before its first frame when this path sent a slashed class name to HotSpot.
+  The virtual `findClass(String)` goes there too, to `JniNames.find`, for names with
+  slashes or a descriptor's brackets only (a dotted one keeps HotSpot's call): `NativeLoaderTest.findClassFromNativeTakesJniNames`.
+  A `URLClassLoader` the app made is asked for its own files alone, without its parent.
   `NativeLoaderTest.tailCallFromNativeToClassLoader` (the arm64
   fixture ends in `br x4`) and `nativeEntryRebuildsStackArguments` cover both entry paths.
 - `@CriticalNative` methods (static, primitive arguments and result): ART calls the native function with the arguments
@@ -393,6 +405,26 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   names. The calls were there and the names were not: the stub answered ENOSYS at once, where Rust's `thread::sleep` panics on
   anything but 0 and EINTR (native libraries of two large chat apps), and a wait did not wait. `renameat2` refuses
   any flag (EINVAL), as a file system without them. `libcfixture.c` `sleepAndRename`.
+- CPU clocks of one thread or process (Mac; the host's on Linux): `pthread_getcpuclockid`, `clock_getcpuclockid`, and in `clock_gettime` and
+  `clock_getres` the negative numbers Linux gives those clocks, which some libraries work out themselves. Both functions were
+  missing, and `clock_gettime` read such a number as CLOCK_MONOTONIC: a profiler's "CPU time of the main thread" was the
+  time since the Mac started. Another thread's time is the kernel's for it (`apksim_thread_cpu`, to the microsecond). A thread that ended is EINVAL.
+  A clock's number has 28 bits for the thread's id, and macOS counts ids from its start: they pass that after some days up. Such a
+  thread gets a number from a table of 4096 places (`clock_number`), the same each time it is asked. The number is below the id of the
+  thread that loaded the shim, so no thread made since has it, and no live thread has it either. A place is taken again only when
+  its thread ended, and then with another number, so the old clock stays EINVAL (a number comes back after its place was taken
+  once per 4096 numbers of room, thousands of times on a Mac that was up for a while).
+  Checked with ids interposed past 2^28 (`scripts/native-cpuclock-check.c`).
+  Not done: another process's clock (ESRCH), a clock worked out by hand from a `gettid` past 2^28, a thread number read back out of a
+  clock of such a thread (it is the table's), more than 4096 such threads asked about and alive at once (ESRCH), sleeping on such
+  a clock. `libcfixture.c` `cpuClocks`.
+- `mkstemp64`, `mkstemps64`, `mknod`, `mknodat` and `mkfifoat` (Mac; the host's on Linux; `mknodat` also as a system call): the first two were missing though
+  `mkostemp64` was there, the others are the host's by name with a narrower mode, another `dev_t` and another `AT_FDCWD`, so they were refused. An
+  archive library could not make its temporary file, nor unpack a FIFO. `mknod` makes a file or a FIFO; a device's file is EPERM, as for an app.
+  The whole family says why it failed also to code that keeps `errno`'s address over the call (`mkstemp` did not).
+  A FIFO at a device path is made where the machine
+  keeps that path (`devicepaths.c`, `mkfifoat`). Not done: a socket's name by `mknod` (EPERM; Linux makes one); on Linux the
+  call is the host's, so a run as root makes a device's file. `libcfixture.c` `newFiles`.
 - `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
   offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
@@ -473,6 +505,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - *Defaults*: macOS's library starts at `en_US_POSIX` (capitals sort before all small letters) and the Mac's zone.
     `ElfLoader` gives it Java's locale and time zone at each library load, so a change while the app runs is seen at the
     next load. `u_cleanup` does nothing: macOS's frameworks use the same library.
+  - *Its data*: `/system/usr/icu` and the module's `/apex/com.android.i18n/etc/icu`, which the first is a link to on a device
+    (read off the `android-36.1` system image; the module's `apex/Android.bp` and ICU's `stubdata/Android.bp` of
+    `android-17.0.0_r1` put the file there), have the one file `icudt78l.dat`, the framework's own data (`DevicePaths.icu`,
+    `icu_path` in `native/devicepaths.c`; storage-and-device.md). WCDB, a SQLite build of several large apps, lists the folder to learn
+    ICU's version, and without it every database failed to open ("failed to load ICU library").
+    `NativeLoaderTest.theIcuDataIsInItsFolder`; WCDB's own library opened plain and encrypted databases and made an fts4 table
+    with its ICU tokenizer.
   - *A new framework ICU*: change `ICU_SUFFIX` (the test compares it with `VersionInfo`) and go through the headers again.
   - *Checked*: `icufixture.c` / `NativeLoaderTest.theDevicesIcuIsThere` (`native-loader-check.sh` runs it with `--locale
     fr-FR --timezone Asia/Tokyo`); `ownicufixture.c` / `DexLoadingTest.itsOwnIcuComesBeforeTheDevices`, a plugin with
@@ -859,6 +898,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   closed without `removeFd` is forgotten, as epoll forgets it. `ALooper_pollOnce` on a Java-backed looper's own
   thread also works, beside the watcher (unusual on a device). The main thread's message also wakes Host's loop
   (host.md), so it runs at once while the screen animates. Not done: `ALooper_addFd` of an epoll fd, `AInputQueue`.
+  The other order too: `ALooper_prepare`, then `Looper.prepare()` on the same thread. Android's `NativeMessageQueue` takes the
+  thread's native looper when it has one, so the fds added before are watched while `Looper.loop` runs. `ShadowPausedLooper`'s
+  constructor calls `NativeLoopers.made` (robolectric-overrides.md), which puts the Java Looper behind that ALooper (`adopt`);
+  the two were apart before, and a callback added first never ran. A cross-platform UI engine starts its JavaScript thread so:
+  its pages stayed at their loading mark, with no script run and no request made. The watcher leaves fds without a callback alone.
+  `NativeLoaderTest.aJavaLooperMadeAfterTheNativeOneRunsItsFdCallbacks`.
   `NativeLoaderTest`'s looper tests check a native thread (timerfd, idents, wake), the main thread and a HandlerThread;
   `scripts/native-pace-check.py` how soon a callback runs in a running instance (a test run has no frame loop).
   - `AChoreographer` (getInstance; postFrameCallback, 64 and the delayed ones; postVsyncCallback with one frame timeline;
@@ -989,6 +1034,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - System calls: the Mac's `syscall()` and raw `svc` go here too (74, 137, 138, 240 besides those of before). On Linux
     `syscall()` is a shim for these alone, which keeps a library's `rt_sigprocmask` from the JVM's thread; a raw `svc` (Go's) is still the kernel's
     there, and does change the host's mask. A `how` there is none of, by which libunwind asks whether memory can be read, is answered as before.
+  - `alarm`: in a process that native code forked it is the host's, and SIGALRM ends that one: the watchdog of a crash reporter's child (two in a
+    large video app's), which had none and could have stayed for ever. In the app's own process, or where the library installed a handler for it,
+    it is still said (`unsupported function: alarm`) and not done, as the signal would end what a device's does not. `libcfixture.c` `childAlarm`.
   - Not done: handlers do not run; a signal from outside (the kernel's SIGCHLD, a timer's, another process's) is never seen; the masks of `ppoll`,
     `pselect` and `epoll_pwait` (on Linux the kernel's, for the length of the call); EINTR; `sigsuspend` (it returns after a handler, so it is refused, on Linux too now) and
     the old BSD calls (`sigblock`, `sigpause`...); `killpg`.
@@ -1047,7 +1095,28 @@ How it works:
 - `exit_group` (Go's `os.Exit(N)`) on the Mac prints `[apksim] exit N: native code ended the process ...` and ends at
   once, without the JVM's shutdown.
 
-Checked by `rawfixture.c` / `NativeLoaderTest` (`setresuid...`, `aSystemCall...`, `everyThread...`, `raw...`, `loggingGoesOn...`,
+- *Slot 1 of the block* (TLS_SLOT_THREAD_ID, both hosts) points at 2 KB of zeros with the thread's id and the process's at the places
+  `pthread_internal_t` has them (16 and 20). A bionic linked into the library itself looks there: its `vfork` clears the
+  process's id before the call, and crashed on the null pointer (fault address 0x14) in an app whose library runs `popen`
+  after the sign-in. The rest of the struct is not filled in (a static `pthread_getattr_np` would read zeros).
+- *Child processes* (Mac): `clone` with SIGCHLD and no stack of its own is `fork` (`clone_child`): also with CLONE_VM and CLONE_VFORK
+  (vfork, posix_spawn, Go's os/exec), where the memory is a copy and the parent does not wait for the exec. With a stack,
+  CLONE_THREAD, CLONE_PIDFD or a namespace it stays ENOSYS. `execve` is the host's: there is no `/system/bin/sh`, so a
+  library's own `popen` reads nothing and its child ends with 127. `exit` ends a child and is ENOSYS in this process.
+  In a child (`bionic_in_child`) `dup3` over 1 and 2 is done, and `gettid` is the child's `getpid`.
+- `wait`, `waitpid`, `wait4` and `waitid`, imported or raw (Mac, `bionic_sys.c`): a signal in the status has Linux's number (a child
+  stopped by SIGSTOP said 17, which is SIGCHLD there), one that goes on is 0xffff, `rusage` is Linux's, and an unknown option is EINVAL.
+  `waitpid(-1)` also takes the end of a child Java or apksim started.
+- `statx` (`bionic_sys.c`; Rust's std asks for it first, then does without), `inotify_*`, `times`, `setpgid`, `setsid` and
+  `sched_getparam` are answered too.
+- *Still ENOSYS on the Mac*, of what Android's seccomp list lets an app call: `io_setup` and its kind, `pselect6`, `splice`, `vmsplice`,
+  `tee`, `sync_file_range`, `timerfd_gettime`, `capget`, `capset`, `personality`, `unshare`, `getitimer`, `setitimer`, POSIX timers
+  (107 to 111), `ptrace`, `sched_setparam`, `sched_setscheduler`, `sched_rr_get_interval`, `rt_sigsuspend`, `readahead`, `brk`, `mlockall`, `munlockall`,
+  `syncfs`, `sched_setattr`, `sched_getattr`, `execveat`, `membarrier`, `mlock2`, `copy_file_range`, `preadv2`, `pwritev2`, `pidfd_open`,
+  `clone3`, `close_range` (it would close the JVM's files), and `memfd_create`, which the shim refuses on purpose ("The native census").
+
+Checked by `rawfixture.c` / `NativeLoaderTest` (`rawChildrenAreMadeAndWaitedFor`, `aLibrarysOwnVforkAndExecRunAProgram` and
+`rawStatxInotifyAndOthers`, on the Mac only, also with the library translated; and `setresuid...`, `aSystemCall...`, `everyThread...`, `raw...`, `loggingGoesOn...`,
 `aFault...`): the first eight failed on 94dcb265's library, all nine (and `rawTimerfd` and `rawSchedulingPolicies`, later) pass on the Mac; in the arm64 and amd64 images all but the fault one, skipped there. Not compared with a device or an emulator yet.
 WireGuard draws its first frame and names its Go backend's version in Settings, on the Mac and in the arm64 image; syncup runs its
 daemon on the Mac. In the image its screen shows an error: a raw `openat("/storage/emulated/0/...")` reaches the kernel without
@@ -1055,11 +1124,11 @@ daemon on the Mac. In the image its screen shows an error: a raw `openat("/stora
 memory, and loading read all of it before too (for `mrs`).
 
 Not done: a WireGuard tunnel was not brought up (`VpnService`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
-calls is not interrupted) and its profiler's timers; child processes (`clone` is ENOSYS) and a raw thread `exit`; futex
+calls is not interrupted) and its profiler's timers; a thread made by `clone` and a raw thread `exit`; futex
 operations other than WAIT, WAKE, their BITSET forms (Rust's thread parking, whose deadline is absolute: answered with ENOSYS, each idle
 tokio worker kept a core busy; the bits a thread waits for are not kept, so a wake for some of them reaches every waiter; `libcfixture.c` and
 `rawfixture.c` `futex`. macOS's wait does not count the time the Mac sleeps, so a deadline's clock is read again before 6 s of a wait have passed: `futexFar`) and the PI locks (next section), so
-REQUEUE, CMP_REQUEUE and WAKE_OP; inotify, netlink (Go lists no network interfaces, as on Android 11 and
+REQUEUE, CMP_REQUEUE and WAKE_OP; netlink (Go lists no network interfaces, as on Android 11 and
 later); a bad pointer is a crash where the kernel says EFAULT. `svc` with another number than 0, or in code made at run time, still ends with
 SIGSYS (host.md "Fatal signals"; `gaps-fixture`). A 4 KB-aligned library of this kind under `--move-shared-data` was not tried.
 Any arm64 library that hashes its own code sees the replaced `mrs` and `svc` sites; hiding them would be working around an app's own check, so they are

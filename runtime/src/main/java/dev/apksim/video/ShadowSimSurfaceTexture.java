@@ -2,7 +2,9 @@ package dev.apksim.video;
 
 import static org.robolectric.util.reflector.Reflector.reflector;
 
+import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
+import android.hardware.HardwareBuffer;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import org.robolectric.annotation.Implementation;
@@ -80,8 +82,45 @@ public class ShadowSimSurfaceTexture extends ShadowSurfaceTexture {
       if (s.queue.size() >= MAX_QUEUED) s.queue.poll().frame.release();
       s.queue.add(new Queued(frame, timestamp));
     }
-    reflector(Direct_.class).postEventFromNative(s.self);
+    if (VideoSurfaces.viewOf(texture) != null) VideoSurfaces.showWaiting(texture, 0);  // a view was given it meanwhile
+    else tell(texture);
     return true;
+  }
+
+  /** Calls [texture]'s listener, on the thread it asked for. */
+  static void tell(SurfaceTexture texture) {
+    ShadowSimSurfaceTexture s = shadow(texture);
+    if (s != null) reflector(Direct_.class).postEventFromNative(s.self);
+  }
+
+  /** The last frame of [texture], queued or held, as a Bitmap of the caller's, or null. The texture has none after it. */
+  static Bitmap takeLast(SurfaceTexture texture) {
+    ShadowSimSurfaceTexture s = shadow(texture);
+    if (s == null) return null;
+    synchronized (s.lock) {
+      Queued last = s.queue.isEmpty() ? s.shown : s.queue.getLast();
+      Bitmap picture = last == null ? null : last.frame.bitmap();
+      s.letGo();
+      return picture;
+    }
+  }
+
+  /** A copy of [picture], which a view showed, is the frame [texture] holds now that none shows it. */
+  static void hold(SurfaceTexture texture, Bitmap picture) {
+    ShadowSimSurfaceTexture s = shadow(texture);
+    if (s == null) return;
+    synchronized (s.lock) {
+      if (s.released) return;
+      s.letGo();
+      s.shown = new Queued(GraphicFrame.of(picture, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE), System.nanoTime());
+    }
+  }
+
+  private void letGo() {
+    for (Queued q : queue) q.frame.release();
+    queue.clear();
+    if (shown != null) shown.frame.release();
+    shown = null;
   }
 
   @Implementation
@@ -168,10 +207,7 @@ public class ShadowSimSurfaceTexture extends ShadowSurfaceTexture {
     synchronized (lock) {
       released = true;
       attached = false;
-      for (Queued q : queue) q.frame.release();
-      queue.clear();
-      if (shown != null) shown.frame.release();
-      shown = null;
+      letGo();
     }
   }
 

@@ -38,6 +38,8 @@ public final class VideoSurfaces {
     final java.util.concurrent.atomic.AtomicLong pictures = new java.util.concurrent.atomic.AtomicLong();
     /** A codec was configured with this surface, or something published to it (camera, WebRTC). */
     volatile boolean producer;
+    /** The app's own SurfaceTexture (TextureView.setSurfaceTexture): the view hears of its frames from it. */
+    volatile boolean given;
     /** The surface's buffer size (setDefaultBufferSize; a SurfaceView's fixed size or its own), packed, or 0. */
     volatile long bufferSize;
     /** The view is to hear of a picture: one post at a time, however fast they come. */
@@ -152,11 +154,58 @@ public final class VideoSurfaces {
   }
 
   static void attach(SurfaceTexture surface, View view) {
+    attach(surface, new Entry(view));
+  }
+
+  /**
+   * [view] shows a SurfaceTexture the app made, or kept from another view: from the last frame it has on. Its listener is
+   * the view's from now on, as TextureView's is on a device, so an app that wants to hear of the frames too (a subclass
+   * with a listener of its own, one set later) does. Its buffer size is the view's from now on too, whatever the app had
+   * set: AOSP's getTextureLayer calls setDefaultBufferSize(getWidth(), getHeight()) on the texture it takes, its own or
+   * one from setSurfaceTexture (the mUpdateSurface branch).
+   */
+  static void attachGiven(SurfaceTexture surface, TextureView view) {
     Entry e = new Entry(view);
+    e.given = true;
+    long turn = turn();
+    surface.setDefaultBufferSize(view.getWidth(), view.getHeight());
+    listen(surface, e);
+    attach(surface, e);
+    showWaiting(surface, turn);
+  }
+
+  private static void listen(SurfaceTexture surface, Entry e) {
+    surface.setOnFrameAvailableListener(s -> arrived(surface, e), e.main);
+  }
+
+  /** [view] is visible again: it hears of the frames of the app's own texture once more, if it shows one. */
+  static void listenAgain(SurfaceTexture surface, TextureView view) {
+    Entry e = surface == null ? null : ENTRIES.get(surface);
+    if (e != null && e.view == view && e.given) listen(surface, e);
+  }
+
+  /** The view that has [surface] shows the last frame that came while none did; [turn] as in {@link #publish}. */
+  static void showWaiting(SurfaceTexture surface, long turn) {
+    Bitmap picture = ShadowSimSurfaceTexture.takeLast(surface);
+    if (picture == null) return;
+    View view = viewOf(surface);
+    if (view != null && view.isOpaque()) picture.setHasAlpha(false);
+    publish(surface, picture, InputSurface.NOW, turn);
+    retire(picture);
+  }
+
+  private static void attach(SurfaceTexture surface, Entry e) {
+    int[] size = ShadowSimSurfaceTexture.defaultSize(surface);  // set before a view had it
+    if (size != null) e.bufferSize = (long) size[0] << 32 | size[1];
     synchronized (readers) {
       forget(ENTRIES.put(surface, e));
     }
     watchFor(surface, e);
+  }
+
+  /** As {@link #detach(SurfaceTexture)}, unless another view shows [surface] by now. */
+  static void detach(SurfaceTexture surface, View view) {
+    if (viewOf(surface) == view) detach(surface);
   }
 
   static void detach(SurfaceTexture surface) {
@@ -433,18 +482,26 @@ public final class VideoSurfaces {
 
   /** Tells the view of [surface] and its listener on the main thread that it has a new picture, once however fast they come. */
   private static void tell(SurfaceTexture surface, Entry e) {
+    if (e.given) {
+      ShadowSimSurfaceTexture.tell(surface);  // the app's SurfaceTexture: its listener is the view's (attachGiven)
+      return;
+    }
     if (!e.posted.compareAndSet(false, true)) return;
     e.main.post(() -> {
       e.posted.set(false);  // before the view is drawn: a picture that comes meanwhile posts again
-      if (ENTRIES.get(surface) != e) return;
-      if (e.view instanceof TextureView view) {
-        TextureView.SurfaceTextureListener l = view.getSurfaceTextureListener();
-        if (l != null) l.onSurfaceTextureUpdated(surface);
-        if (e.unread != null) PictureFrames.unread(view);
-        else PictureFrames.arrived(view, e.picture);
-      } else {
-        e.view.invalidate();
-      }
+      arrived(surface, e);
     });
+  }
+
+  private static void arrived(SurfaceTexture surface, Entry e) {
+    if (ENTRIES.get(surface) != e) return;
+    if (e.view instanceof TextureView view) {
+      TextureView.SurfaceTextureListener l = view.getSurfaceTextureListener();
+      if (l != null) l.onSurfaceTextureUpdated(surface);
+      if (e.unread != null) PictureFrames.unread(view);
+      else PictureFrames.arrived(view, e.picture);
+    } else {
+      e.view.invalidate();
+    }
   }
 }

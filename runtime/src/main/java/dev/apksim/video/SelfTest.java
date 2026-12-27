@@ -135,7 +135,37 @@ public final class SelfTest {
     boolean red = (c >> 16 & 255) > 200 && (c & 255) < 60;
     return String.format("codec %s: %d of %d units drawn%s, %dx%d, left bar #%06x%s", name, rendered, units.size(),
         ordered ? "" : " OUT OF ORDER", p.getWidth(), p.getHeight(), c & 0xffffff,
-        units.size() > 0 && rendered == units.size() && ordered && red ? " ok" : " WRONG");
+        units.size() > 0 && rendered == units.size() && ordered && red ? " ok" : " WRONG")
+        + (VideoToolbox.REORDERS || units.isEmpty() ? "" : " | " + enlarged(all, units.get(0), kind));
+  }
+
+  /**
+   * The clip's first picture at every size from its own to 130 %, as views of many widths ask for it: its red bar must
+   * stay red (macOS 27's transfer into plain memory made it 75,0,0 at some of them).
+   */
+  private static String enlarged(byte[] all, int[] unit, int kind) {
+    long decoder = VideoToolbox.create(kind), picture = 0;
+    if (decoder == 0) return "enlarged: no decoder WRONG";
+    try {
+      ByteBuffer in = ByteBuffer.allocateDirect(unit[1] - unit[0]);
+      in.put(0, all, unit[0], unit[1] - unit[0]);
+      if (VideoToolbox.nativeDecode(decoder, in, 0, unit[1] - unit[0], new int[2]) == 1) picture = VideoToolbox.nativeTakePicture(decoder);
+      if (picture == 0) return "enlarged: no picture WRONG";
+      int width = VideoToolbox.nativePictureWidth(picture), height = VideoToolbox.nativePictureHeight(picture), sizes = 0;
+      List<String> dark = new ArrayList<>();
+      for (int percent = 100; percent <= 130; percent += 2, sizes++) {
+        int w = width * percent / 100, h = height * percent / 100;
+        ByteBuffer out = ByteBuffer.allocateDirect(w * h * 4);
+        int at = (h / 2 * w + w / 16) * 4;
+        if (!VideoToolbox.nativePictureToRgba(picture, w, h, out, false) || (out.get(at) & 255) < 200 || (out.get(at + 2) & 255) > 60) {
+          dark.add(percent + "%");
+        }
+      }
+      return "enlarged: red at " + (sizes - dark.size()) + " of " + sizes + " sizes" + (dark.isEmpty() ? " ok" : ", not at " + dark + " WRONG");
+    } finally {
+      if (picture != 0) VideoToolbox.nativeReleasePicture(picture);
+      VideoToolbox.destroy(decoder);
+    }
   }
 
   /**

@@ -19,3 +19,6 @@ for HEAP in "-Xmn32m -Xms64m -Xmx192m" "-Xmn24m -Xms40m -Xmx192m -XX:SurvivorRat
   "$JDK/bin/java" -XX:+UseSerialGC $HEAP --enable-native-access=ALL-UNNAMED -Dapksim.runtime="$OUT" \
     -Dapksim.heapTrim.log="${HEAP_TRIM_LOG:-false}" -cp "$ROOT/work/apksim.jar" dev.apksim.HeapTrimCheck "${1:-6}"
 done
+# A JVM that has not used HeapTrim yet: an app that was never idle is collected that way.
+"$JDK/bin/java" -XX:+UseSerialGC -Xmn24m -Xms40m -Xmx192m --enable-native-access=ALL-UNNAMED -Dapksim.runtime="$OUT" \
+  -cp "$ROOT/work/apksim.jar" dev.apksim.HeapTrimCheck busy

@@ -20,7 +20,7 @@
 // The same calls serve the files of /proc an app reads about itself ("/proc" below): a Mac has none, and Linux's
 // describe the JVM. And, on a Mac, those under /sys/devices/system/cpu ("The processors" below), the program every app
 // process runs (/system/bin/app_process64, where /proc/self/exe leads), and Android's fonts (/system/fonts and
-// /system/etc/fonts.xml, nativeFonts), certificate authorities (ca_path) and time zones (tz_path), which native code reads by path.
+// /system/etc/fonts.xml, nativeFonts), certificate authorities (ca_path), time zones (tz_path) and ICU data (icu_path), which native code reads by path.
 #include <jni.h>
 #include <errno.h>
 #include <limits.h>
@@ -151,8 +151,21 @@ static size_t tz_real_len;
 static int tz_path(const char *p) { return tz_method && p && p[0] == '/' && (p[1] == 's' || p[1] == 'a') && (!strcmp(p, TZDATA) || !strcmp(p, TZDATA_SYSTEM)); }
 static int tz_ready(void);
 
+// The folder with ICU's data file, icudt78l.dat: /system/usr/icu is a link to the module's, on every device since the
+// module. SQLite builds with a tokenizer of ICU's list it for the version their functions' names end in, and open no
+// database without it. The framework's own file here, under the name it has there (DevicePaths.icu), at the first call.
+#define ICU_DATA "/apex/com.android.i18n/etc/icu"
+#define ICU_DATA_SYSTEM "/system/usr/icu"
+static jmethodID icu_method;
+static char icu[PATH_MAX];
+static size_t icu_len;
+static char icu_real[PATH_MAX];
+static size_t icu_real_len;
+static int icu_path(const char *p) { return icu_method && p && p[0] == '/' && (p[1] == 's' || p[1] == 'a') && (under(p, ICU_DATA) || under(p, ICU_DATA_SYSTEM)); }
+static int icu_ready(void);
+
 /** Whether the answer to a call on [p] has to be turned back into a device path. */
-static int answers_device(const char *p) { return (active && device_path(p)) || proc_path(p) || font_path(p) || ca_path(p) || tz_path(p); }
+static int answers_device(const char *p) { return (active && device_path(p)) || proc_path(p) || font_path(p) || ca_path(p) || tz_path(p) || icu_path(p); }
 
 /** [in] (absolute) folded lexically into [out]: "//", "." and ".." taken out, a trailing '/' kept. 0 when too long. */
 static int fold(const char *in, char *out) {
@@ -202,6 +215,7 @@ static const char *map(const char *p, char *buf) {
   if (font_path(p)) return join(buf, fonts, fonts_len, under(p, FONTS) ? p + strlen(FONTS) : "/fonts.xml") ? buf : p;
   if (ca_path(p)) return ca_ready() && join(buf, ca, ca_len, p + strlen(under(p, CACERTS) ? CACERTS : CACERTS_OLD)) ? buf : p;
   if (tz_path(p)) return tz_ready() && join(buf, tz, tz_len, "") ? buf : p;
+  if (icu_path(p)) return icu_ready() && join(buf, icu, icu_len, p + strlen(under(p, ICU_DATA) ? ICU_DATA : ICU_DATA_SYSTEM)) ? buf : p;
   if (!active || !device_path(p)) return p;
   char d[PATH_MAX], f[PATH_MAX];
   const char *src = p;
@@ -237,6 +251,7 @@ static void unmap(char *out) {
   if (fonts_on && (swap_prefix(out, fonts_real, fonts_real_len, FONTS) || swap_prefix(out, fonts, fonts_len, FONTS))) return;
   if (ca_len && (swap_prefix(out, ca_real, ca_real_len, CACERTS) || swap_prefix(out, ca, ca_len, CACERTS))) return;
   if (tz_len && (swap_prefix(out, tz_real, tz_real_len, TZDATA) || swap_prefix(out, tz, tz_len, TZDATA))) return;
+  if (icu_len && (swap_prefix(out, icu_real, icu_real_len, ICU_DATA) || swap_prefix(out, icu, icu_len, ICU_DATA))) return;
   if (!active) return;
   if (swap_prefix(out, host_real, host_real_len, DEVICE_ROOT) || swap_prefix(out, host, host_len, DEVICE_ROOT)) return;
   if (swap_prefix(out, skel_real, skel_real_len, "") || swap_prefix(out, skel, skel_len, "")) return;
@@ -360,6 +375,11 @@ static int proc_cpus;                // DeviceProfile.processors()
 enum { CPU_IMPLEMENTER, CPU_PART, CPU_VARIANT, CPU_REVISION, CPU_MIN_KHZ, CPU_MAX_KHZ, CPU_FIELDS };
 static long long (*proc_cpu)[CPU_FIELDS];  // DeviceProfile.processorTable(), or NULL: the host's
 static volatile uint64_t main_thread;  // macOS's id of the Android main thread, whose Linux id is the process's
+static void forked_thread(void) {      // as a forked child's only thread's is
+  uint64_t me = 0;
+  pthread_threadid_np(NULL, &me);
+  main_thread = me;
+}
 #endif
 #define PROC_MAX 32768
 static char proc_buf[PROC_MAX];  // under proc_lock: on the stack it would be in the frame of every open
@@ -471,6 +491,14 @@ static int thread_info_of(long long tid, struct proc_threadinfo *t) {
   uint64_t id = tid == getpid() ? main_thread : (uint64_t)tid;
   if (!id || (id == main_thread && tid != getpid())) return 0;
   return proc_pidinfo(getpid(), PROC_PIDTHREADID64INFO, id, t, sizeof *t) == (int)sizeof *t;
+}
+/** The CPU time of thread [tid], in nanoseconds: in [user] what it spent in its own code, in [system] the kernel's. 0 when there is none. */
+__attribute__((visibility("default"))) int apksim_thread_cpu(long tid, uint64_t *user, uint64_t *system) {
+  struct proc_threadinfo t;
+  if (!thread_info_of(tid, &t)) return 0;
+  *user = t.pth_user_time;
+  *system = t.pth_system_time;
+  return 1;
 }
 /** The name of thread [tid] ([out]: 16 bytes). One without a name has the process's, as a new thread does on Linux. */
 static void thread_comm(long long tid, const struct proc_threadinfo *t, char *out) {
@@ -1178,7 +1206,7 @@ static int proc_refuses_at(int fd, const char *p) {
     if (!fold(f, from)) return 0;
     p = from;
   }
-  if (font_path(p) || ca_path(p) || tz_path(p)) return errno = EROFS, 1;
+  if (font_path(p) || ca_path(p) || tz_path(p) || icu_path(p)) return errno = EROFS, 1;
   if (!proc_path(p) || !fold(p, f) || !kernels(f)) return 0;
   errno = under(f, BIN_DIR) ? EROFS : EACCES;
   return 1;
@@ -1476,6 +1504,8 @@ static int dp_faccessat(int fd, const char *p, int m, int f) { char b[PATH_MAX],
 INTERPOSE(dp_faccessat, faccessat)
 static int dp_mkdirat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return mkdirat(fd, map(p, b), m); }
 INTERPOSE(dp_mkdirat, mkdirat)
+static int dp_mkfifoat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return mkfifoat(fd, map(p, b), m); }
+INTERPOSE(dp_mkfifoat, mkfifoat)
 static int dp_unlinkat(int fd, const char *p, int f) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return unlinkat(fd, map(p, b), f); }
 INTERPOSE(dp_unlinkat, unlinkat)
 static int dp_fchmodat(int fd, const char *p, mode_t m, int f) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return fchmodat(fd, map(p, b), m, f); }
@@ -1822,6 +1852,8 @@ WRAP1(int, euidaccess, (const char *p, int m), (p, m), const char *, int)
 WRAP1(int, mkdir, (const char *p, mode_t m), (p, m), const char *, mode_t)
 NEXT(int, mkdirat, int, const char *, mode_t)
 int mkdirat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; return real_mkdirat()(fd, map(p, b), m); }
+NEXT(int, mkfifoat, int, const char *, mode_t)
+int mkfifoat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; return real_mkfifoat()(fd, map(p, b), m); }
 WRAP1(int, rmdir, (const char *p), (p), const char *)
 WRAP1(int, unlink, (const char *p), (p), const char *)
 NEXT(int, unlinkat, int, const char *, int)
@@ -2031,12 +2063,15 @@ static void remember(JNIEnv *env, jclass c) {
   if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
   jmethodID zones = (*env)->GetStaticMethodID(env, c, "tzdata", "()Ljava/lang/String;");
   if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  jmethodID data = (*env)->GetStaticMethodID(env, c, "icu", "()Ljava/lang/String;");
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
   JavaVM *vm = NULL;
   if (ca_class && !(*env)->GetJavaVM(env, &vm)) {
     __sync_synchronize();
     ca_vm = vm;
     __sync_synchronize();
     tz_method = zones;
+    icu_method = data;
   }
 }
 
@@ -2074,6 +2109,11 @@ static int tz_ready(void) {
   static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
   static volatile int done;
   return made_ready(tz_method, &once, &done, tz, &tz_len, tz_real, &tz_real_len);
+}
+static int icu_ready(void) {
+  static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
+  static volatile int done;
+  return made_ready(icu_method, &once, &done, icu, &icu_len, icu_real, &icu_real_len);
 }
 
 /**
@@ -2126,6 +2166,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
       proc_start_native = now.tv_sec * 100LL + now.tv_nsec / 10000000;
       uint64_t me = 0;  // the calling thread is the Android main thread
       pthread_threadid_np(NULL, &me);
+      if (!main_thread) pthread_atfork(NULL, NULL, forked_thread);
       main_thread = me;
     }
     mem_available_kb = available >> 10, mem_free_kb = mfree >> 10, mem_total_kb = total >> 10;

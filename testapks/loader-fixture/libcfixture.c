@@ -31,6 +31,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/sysmacros.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -1237,6 +1238,129 @@ static const char *check_memory_calls(void) {
   return "ok";
 }
 
+// The CPU time of a process and of any of its threads, by the clocks Linux numbers after them.
+static _Atomic int clock_stage;
+static long long clock_ns(clockid_t id) {
+  struct timespec t;
+  return clock_gettime(id, &t) ? -1 : t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+static void *burn(void *tid) {
+  *(int *)tid = gettid();
+  while (clock_ns(CLOCK_THREAD_CPUTIME_ID) < 40000000);
+  clock_stage = 1;
+  while (clock_stage == 1) usleep(1000);
+  return NULL;
+}
+static const char *check_cpu_clocks(void) {
+  clockid_t other = 0, own = 0, process = 0, named = 0;
+  int tid = 0;
+  pthread_t t;
+  clock_stage = 0;
+  if (pthread_create(&t, NULL, burn, &tid)) FAIL("no thread");
+  while (!clock_stage) usleep(1000);
+  int r = pthread_getcpuclockid(t, &other);
+  long long spent = clock_ns(other), user = clock_ns(((clockid_t)~tid << 3) | 5);
+  usleep(50000);
+  long long idle = clock_ns(other) - spent;
+  struct timespec step = {0, 0};
+  int res = clock_getres(other, &step);
+  clock_stage = 2;
+  pthread_join(t, NULL);
+  if (r || other != (((clockid_t)~tid << 3) | 6)) FAIL("pthread_getcpuclockid gives %d, clock %d of thread %d", r, other, tid);
+  if (spent < 39000000 || spent > 2000000000) FAIL("a thread that used 40 ms of CPU used %lld ns", spent);
+  if (idle < 0 || idle > 20000000) FAIL("50 ms asleep are %lld ns of CPU", idle);
+  if (user < 0 || user > spent + 20000000) FAIL("%lld ns of user time in %lld", user, spent);
+  if (res || step.tv_sec || step.tv_nsec <= 0) FAIL("clock_getres of a thread's clock: %d, %ld ns", res, step.tv_nsec);
+  // A join may return a moment before the kernel has done with the thread.
+  for (int i = 0; i < 100 && clock_ns(other) != -1; i++) usleep(10000);
+  errno = 0;
+  if (clock_ns(other) != -1 || errno != EINVAL) FAIL("the clock of a thread that ended still goes (errno %d)", errno);
+  if (pthread_getcpuclockid(pthread_self(), &own)) FAIL("no clock for this thread");
+  long long before = clock_ns(CLOCK_THREAD_CPUTIME_ID), mine = clock_ns(own), after = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+  if (mine < before || mine > after) FAIL("this thread's clock says %lld ns, between %lld and %lld", mine, before, after);
+  if (clock_getcpuclockid(0, &process) || clock_getcpuclockid(getpid(), &named)) FAIL("no clock for this process");
+  before = clock_ns(CLOCK_PROCESS_CPUTIME_ID), mine = clock_ns(process);
+  long long same = clock_ns(named);
+  after = clock_ns(CLOCK_PROCESS_CPUTIME_ID);
+  if (mine < before || same < mine || after < same) FAIL("the process's clock says %lld and %lld ns, between %lld and %lld", mine, same, before, after);
+  if ((r = clock_getcpuclockid(INT_MAX / 16, &named)) != ESRCH) FAIL("the clock of no process: %d", r);
+  return "ok";
+}
+
+// What an archive's reader makes: a file under a new name, and the entries that are not plain files.
+static const char *check_new_files(const char *dir) {
+  char path[4096], again[4096];
+  struct stat s;
+  for (int suffix = 0; suffix <= 4; suffix += 4) {
+    snprintf(path, sizeof path, "%s/new.XXXXXX%s", dir, suffix ? ".tmp" : "");
+    strcpy(again, path);
+    int fd = suffix ? mkstemps64(path, suffix) : mkstemp64(path);
+    if (fd < 0) FAIL("mkstemp%s64: errno %d", suffix ? "s" : "", errno);
+    int bad = !strcmp(path, again) || strcmp(path + strlen(path) - suffix, again + strlen(again) - suffix) || write(fd, "ab", 2) != 2 ||
+              lseek(fd, 0, SEEK_SET) || read(fd, again, 2) != 2 || fstat(fd, &s) || !S_ISREG(s.st_mode) || (s.st_mode & 0777) != 0600;
+    close(fd);
+    unlink(path);
+    if (bad) FAIL("mkstemp%s64 made %s, mode %o", suffix ? "s" : "", path, s.st_mode);
+  }
+  snprintf(path, sizeof path, "%s/absent/new.XXXXXX", dir);
+  errno = 0;
+  if (mkstemp64(path) != -1 || errno != ENOENT) FAIL("mkstemp64 in no folder: errno %d", errno);
+  snprintf(path, sizeof path, "%s/absent/new.XXXXXX", dir);  // a failed call may have filled in the X's (glibc does)
+  errno = 0;
+  if (mkstemp(path) != -1 || errno != ENOENT) FAIL("mkstemp in no folder: errno %d", errno);
+
+  snprintf(path, sizeof path, "%s/node", dir);
+  unlink(path);
+  mode_t mask = umask(022);
+  int r = mknod(path, S_IFIFO | 0666, 0), e = errno, there = stat(path, &s);
+  umask(mask);
+  if (r || there || !S_ISFIFO(s.st_mode) || (s.st_mode & 0777) != 0644) FAIL("mknod of a FIFO: %d (errno %d), mode %o", r, e, s.st_mode);
+  errno = 0;
+  if (mknod(path, S_IFIFO | 0600, 0) != -1 || errno != EEXIST) FAIL("a FIFO that is there: errno %d", errno);
+  unlink(path);
+  if (mknod(path, S_IFREG | 0640, 0) || stat(path, &s) || !S_ISREG(s.st_mode) || s.st_size) FAIL("mknod of a file: errno %d, mode %o", errno, s.st_mode);
+  errno = 0;
+  if (mknod(path, 0600, 0) != -1 || errno != EEXIST) FAIL("a file that is there: errno %d", errno);
+  unlink(path);
+  // A device's file takes CAP_MKNOD, which an app lacks. On Linux the call is the host's, and as root it makes the node.
+  errno = 0;
+  r = mknod(path, S_IFCHR | 0600, makedev(1, 3)), e = errno, there = stat(path, &s);
+  if (r ? e != EPERM || !there : there || !S_ISCHR(s.st_mode)) FAIL("mknod of /dev/null: %d (errno %d)", r, e);
+  unlink(path);
+  int at = open(dir, O_RDONLY | O_DIRECTORY);
+  if (mkfifoat(at, "node", 0600) || fstatat(at, "node", &s, 0) || !S_ISFIFO(s.st_mode)) FAIL("mkfifoat: errno %d", errno);
+  unlinkat(at, "node", 0);
+  if (mknodat(at, "node", S_IFREG | 0600, 0) || stat(path, &s) || !S_ISREG(s.st_mode)) FAIL("mknodat: errno %d", errno);
+  close(at);
+  if (mkfifoat(AT_FDCWD, path, 0600) != -1 || errno != EEXIST) FAIL("mkfifoat of a name that is there: errno %d", errno);
+  unlink(path);
+  if (syscall(__NR_mknodat, AT_FDCWD, path, S_IFIFO | 0600, 0) || stat(path, &s) || !S_ISFIFO(s.st_mode)) FAIL("the system call: errno %d", errno);
+  unlink(path);
+  return "ok";
+}
+
+// The watchdog a crash reporter sets in the process it forks: SIGALRM ends that process, and never the app's.
+static void on_alarm(int s) { (void)s; }
+static int alarmed_child(int which) {
+  pid_t child = fork();
+  if (!child) {
+    if (which == 1 && (alarm(60) || alarm(0) - 59 > 1)) _exit(9);  // set, then taken back
+    if (which == 2) signal(SIGALRM, on_alarm);
+    if (which != 1) alarm(1);
+    for (int i = 0; i < (which ? 15 : 50); i++) usleep(100000);
+    _exit(5);
+  }
+  int status = -1;
+  return child < 0 || waitpid(child, &status, 0) != child ? -1 : status;
+}
+static const char *check_child_alarm(void) {
+  int status = alarmed_child(0);
+  if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGALRM) FAIL("a child past its alarm ended with %#x", status);
+  if ((status = alarmed_child(1)) != 5 << 8) FAIL("a child that took its alarm back ended with %#x", status);
+  if ((status = alarmed_child(2)) != 5 << 8) FAIL("a child with a handler for it ended with %#x", status);
+  return "ok";
+}
+
 const char *check_char_devices(void);
 const char *check_unix_rights(void);
 const char *check_multinetwork_dns(void);
@@ -1326,6 +1450,9 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "systemLibPath") ? check_system_lib_path(dir)
                   : !strcmp(name, "unixRights")   ? check_unix_rights()
                   : !strcmp(name, "multinetworkDns") ? check_multinetwork_dns()
+                  : !strcmp(name, "cpuClocks")    ? check_cpu_clocks()
+                  : !strcmp(name, "newFiles")     ? check_new_files(dir)
+                  : !strcmp(name, "childAlarm")   ? check_child_alarm()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);
