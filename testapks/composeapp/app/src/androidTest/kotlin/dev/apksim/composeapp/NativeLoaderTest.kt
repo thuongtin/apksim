@@ -1148,6 +1148,9 @@ class NativeLoaderTest {
 
   @Test fun anotherThreadsNumberIsItsGettid() = assertEquals("ok", libc("threadNumber"))
 
+  // pthread_getcpuclockid and clock_getcpuclockid, and the numbers Linux gives those clocks.
+  @Test fun aThreadsCpuClockCanBeRead() = assertEquals("ok", libc("cpuClocks"))
+
   // Signal masks, and signals a thread blocks, sends to itself and takes (issue 1174): the shim's own, not the host's.
   // Before, a blocked signal ended the process.
   @Test fun signalMasksAreKeptByThread() = assertEquals("ok", libc("signalMasks"))

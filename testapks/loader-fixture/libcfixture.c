@@ -1237,6 +1237,55 @@ static const char *check_memory_calls(void) {
   return "ok";
 }
 
+// The CPU time of a process and of any of its threads, by the clocks Linux numbers after them.
+static _Atomic int clock_stage;
+static long long clock_ns(clockid_t id) {
+  struct timespec t;
+  return clock_gettime(id, &t) ? -1 : t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+static void *burn(void *tid) {
+  *(int *)tid = gettid();
+  while (clock_ns(CLOCK_THREAD_CPUTIME_ID) < 40000000);
+  clock_stage = 1;
+  while (clock_stage == 1) usleep(1000);
+  return NULL;
+}
+static const char *check_cpu_clocks(void) {
+  clockid_t other = 0, own = 0, process = 0, named = 0;
+  int tid = 0;
+  pthread_t t;
+  clock_stage = 0;
+  if (pthread_create(&t, NULL, burn, &tid)) FAIL("no thread");
+  while (!clock_stage) usleep(1000);
+  int r = pthread_getcpuclockid(t, &other);
+  long long spent = clock_ns(other), user = clock_ns(((clockid_t)~tid << 3) | 5);
+  usleep(50000);
+  long long idle = clock_ns(other) - spent;
+  struct timespec step = {0, 0};
+  int res = clock_getres(other, &step);
+  clock_stage = 2;
+  pthread_join(t, NULL);
+  if (r || other != (((clockid_t)~tid << 3) | 6)) FAIL("pthread_getcpuclockid gives %d, clock %d of thread %d", r, other, tid);
+  if (spent < 39000000 || spent > 2000000000) FAIL("a thread that used 40 ms of CPU used %lld ns", spent);
+  if (idle < 0 || idle > 20000000) FAIL("50 ms asleep are %lld ns of CPU", idle);
+  if (user < 0 || user > spent + 20000000) FAIL("%lld ns of user time in %lld", user, spent);
+  if (res || step.tv_sec || step.tv_nsec <= 0) FAIL("clock_getres of a thread's clock: %d, %ld ns", res, step.tv_nsec);
+  // A join may return a moment before the kernel has done with the thread.
+  for (int i = 0; i < 100 && clock_ns(other) != -1; i++) usleep(10000);
+  errno = 0;
+  if (clock_ns(other) != -1 || errno != EINVAL) FAIL("the clock of a thread that ended still goes (errno %d)", errno);
+  if (pthread_getcpuclockid(pthread_self(), &own)) FAIL("no clock for this thread");
+  long long before = clock_ns(CLOCK_THREAD_CPUTIME_ID), mine = clock_ns(own), after = clock_ns(CLOCK_THREAD_CPUTIME_ID);
+  if (mine < before || mine > after) FAIL("this thread's clock says %lld ns, between %lld and %lld", mine, before, after);
+  if (clock_getcpuclockid(0, &process) || clock_getcpuclockid(getpid(), &named)) FAIL("no clock for this process");
+  before = clock_ns(CLOCK_PROCESS_CPUTIME_ID), mine = clock_ns(process);
+  long long same = clock_ns(named);
+  after = clock_ns(CLOCK_PROCESS_CPUTIME_ID);
+  if (mine < before || same < mine || after < same) FAIL("the process's clock says %lld and %lld ns, between %lld and %lld", mine, same, before, after);
+  if ((r = clock_getcpuclockid(INT_MAX / 16, &named)) != ESRCH) FAIL("the clock of no process: %d", r);
+  return "ok";
+}
+
 const char *check_char_devices(void);
 const char *check_unix_rights(void);
 const char *check_multinetwork_dns(void);
@@ -1326,6 +1375,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "systemLibPath") ? check_system_lib_path(dir)
                   : !strcmp(name, "unixRights")   ? check_unix_rights()
                   : !strcmp(name, "multinetworkDns") ? check_multinetwork_dns()
+                  : !strcmp(name, "cpuClocks")    ? check_cpu_clocks()
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);

@@ -492,6 +492,14 @@ static int thread_info_of(long long tid, struct proc_threadinfo *t) {
   if (!id || (id == main_thread && tid != getpid())) return 0;
   return proc_pidinfo(getpid(), PROC_PIDTHREADID64INFO, id, t, sizeof *t) == (int)sizeof *t;
 }
+/** The CPU time of thread [tid], in nanoseconds: in [user] what it spent in its own code, in [system] the kernel's. 0 when there is none. */
+__attribute__((visibility("default"))) int apksim_thread_cpu(long tid, uint64_t *user, uint64_t *system) {
+  struct proc_threadinfo t;
+  if (!thread_info_of(tid, &t)) return 0;
+  *user = t.pth_user_time;
+  *system = t.pth_system_time;
+  return 1;
+}
 /** The name of thread [tid] ([out]: 16 bytes). One without a name has the process's, as a new thread does on Linux. */
 static void thread_comm(long long tid, const struct proc_threadinfo *t, char *out) {
   char name[MAXTHREADNAMESIZE + 1];
