@@ -21,6 +21,8 @@ public class RemoteProvider extends App.Facts {
     m.createNotificationChannel(new NotificationChannel("remote", "Remote", NotificationManager.IMPORTANCE_HIGH));
     m.notify(30, new Notification.Builder(getContext(), "remote").setSmallIcon(android.R.drawable.ic_media_play)
         .setContentTitle("Early").build());
+    m.notify(31, new Notification.Builder(getContext(), "remote").setSmallIcon(android.R.drawable.ic_media_play)
+        .setContentTitle("Withdrawn").build());
     android.os.SystemClock.sleep(1000);
   }
 }
