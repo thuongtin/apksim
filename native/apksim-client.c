@@ -379,12 +379,15 @@ static int signed_stub(const char *dir, const char *stub, char *out, size_t size
     stub_error = "codesign could not sign apksim-app";
     return -1;
   }
-  // Earlier builds' copies. Not another process's unfinished one, which has a dot.
+  // Earlier builds' copies, and what a client that was killed while signing left (java-HASH.PID, .cstemp).
   DIR *d = opendir(dir);
   if (!d) return 0;
   const char *own = strrchr(out, '/') + 1;
   for (struct dirent *e; (e = readdir(d));) {
-    if (strncmp(e->d_name, "java-", 5) || strchr(e->d_name, '.') || !strcmp(e->d_name, own)) continue;
+    if (strncmp(e->d_name, "java-", 5) || !strcmp(e->d_name, own)) continue;
+    const char *dot = strchr(e->d_name, '.');
+    // Not the unfinished one of a process that is still there.
+    if (dot && (atoi(dot + 1) <= 0 || kill(atoi(dot + 1), 0) == 0 || errno != ESRCH)) continue;
     unlinkat(dirfd(d), e->d_name, 0);
   }
   closedir(d);

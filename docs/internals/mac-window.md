@@ -394,8 +394,9 @@ build is made anew, and a launch that signs nothing only reads the stub once mor
 or `apksim-app` carries `com.apple.quarantine` (Gatekeeper takes no ad hoc signature on a downloaded file; the flag is not
 removed), there is no shell: one line, and the app runs as `java`. `codesign --verify` on a shell's bundle still says "code
 has no resources but signature indicates they must be present", as for a local build's: verify the file copied out of
-it. Check: `python3 scripts/app-shell-check.py` (a Mac, no key; CI: `mac-native` and the release's `package`). Not checked:
-a downloaded, quarantined release, which shows as `java`.
+it. Check: `python3 scripts/app-shell-check.py` (a Mac, no key; CI: `mac-native` and the release's `package`). So a
+downloaded release with the mark kept (the Homebrew cask, releases-and-linux.md) has no names or icons; whether to do
+more than that is not decided. Not checked: an install of one.
 
 What was found on macOS 27, which decides the design:
 

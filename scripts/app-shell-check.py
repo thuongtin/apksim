@@ -124,6 +124,9 @@ def main():
         copies = glob.glob(state + "/java-*")
         old = [read(p) for p in programs(state)]
         release_stub("next")
+        # What a client killed while signing leaves. No process has the number.
+        for left in (".999999", ".999999.cstemp"):
+            open(f"{state}/java-0{left}", "w").close()
         launch(state)
         ok, detail = signed_well(state)
         new = glob.glob(state + "/java-*")
@@ -143,7 +146,8 @@ def main():
             f.truncate(os.path.getsize(stub) // 3)
         falls_back("when codesign fails", "codesign could not sign apksim-app")
         release_stub()
-        run("xattr", "-w", "com.apple.quarantine", "0081;00000000;check;", stub)
+        # With the bit for "the user allowed it" (0x40): should the client ever run the file all the same, macOS asks nobody.
+        run("xattr", "-w", "com.apple.quarantine", "00c1;00000000;check;", stub)
         falls_back("a quarantined apksim-app", "quarantined")
 
         shutil.copyfile(tmp + "/linked", stub)
