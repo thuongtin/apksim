@@ -31,6 +31,14 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     less (a phone at 2x), BGRA in base64, or `same` when it still has the hash that was sent. Nothing is compressed or
     written to disk, and the command is not logged (the log would grow a line a second). Until the first answer, and for
     an Android emulator or an instance started by an apksim without the command, the icon stands there.
+  - Measured on a Mac at load 17 to 48, the test `Animator` app and a still list, pictures of 411x891 (an answer of
+    1.95 MB), four interleaved 20 s windows: the app's process used 1.4% of a core more while animating (7.7% to 9.1%)
+    and 0.6% more while still; it drew 120 fps with and without, and a round trip took 13 ms (median). The manager with
+    both running used 1.2% of a core against 0.4% covered, about 0.4% per app. Reading the answer as a `String` had cost
+    it 2.8% per app, so the line stays bytes. Not measured: many apps in view at once, tablet-sized screens, a Mac
+    on battery.
+  - A covered window asks nothing (the probe's `--behind` window reports not visible), and a screen scrolled out of
+    view stops being asked: checked with four running apps at 1100x800, where two were in view.
   - Not `surfacewatch` (docs/shared-surfaces.md), which sends every presented frame at full size, copies each one, and
     takes one watcher: the desk wants one small picture a second from many instances.
   - A screen's shape comes from `Desk.size(of:)`, which reads `WxH`, `WxH@d` and `WxHpx@Ndpi` as `Device.java` does; a

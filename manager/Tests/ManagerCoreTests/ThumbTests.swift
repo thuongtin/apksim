@@ -7,18 +7,19 @@ import Testing
 
     @Test func aPictureIsReadWithItsSizeAndHash() {
         let line = "thumb 2 1 1a2b-2x1 \(pixels.base64EncodedString())"
-        #expect(Thumb.parse(line[...]) == .new(Thumb(width: 2, height: 1, hash: "1a2b-2x1", pixels: pixels)))
+        #expect(Thumb.parse(Data(line.utf8)) == .new(Thumb(width: 2, height: 1, hash: "1a2b-2x1", pixels: pixels)))
     }
 
     @Test func anythingElseLeavesThePictureAlone() {
         for line in ["same", "none", "error: write lease held by another client (claim --force to take over)", "",
-                     "thumb 2 2 h \(pixels.base64EncodedString())", "thumb 0 1 h AA==", "thumb 2 1 h not-base64"] {
-            #expect(Thumb.parse(line[...]) == .same, "\(line)")
+                     "thumb 2 2 h \(pixels.base64EncodedString())", "thumb 0 1 h AA==", "thumb 2 1 h not-base64",
+                     "thumb 2 1 h \(pixels.base64EncodedString()) more"] {
+            #expect(Thumb.parse(Data(line.utf8)) == .same, "\(line)")
         }
     }
 
     @Test func anOlderApksimIsNotAskedAgain() {
-        #expect(Thumb.parse("unknown command: thumb") == .unsupported)
+        #expect(Thumb.parse(Data("unknown command: thumb".utf8)) == .unsupported)
     }
 
     @Test func nothingListeningIsNotAnError() {

@@ -17,12 +17,16 @@ public struct Thumb: Equatable, Sendable {
         case unsupported
     }
 
-    public static func parse(_ line: Substring) -> Answer {
-        if line.contains("unknown command") { return .unsupported }
-        let words = line.split(separator: " ")
+    /// The line stays bytes: the picture is a couple of megabytes of it every second, and reading that as a `String`
+    /// cost the manager several percent of a core. Only the few words before it are read as text.
+    public static func parse(_ line: Data) -> Answer {
+        let head = String(decoding: line.prefix(128), as: UTF8.self)
+        if head.contains("unknown command") { return .unsupported }
+        let words = head.split(separator: " ", maxSplits: 4)
         guard words.count == 5, words[0] == "thumb", let width = Int(words[1]), let height = Int(words[2]),
-              width > 0, height > 0, width <= 4096, height <= 4096,
-              let pixels = Data(base64Encoded: String(words[4])), pixels.count == width * height * 4 else { return .same }
+              width > 0, height > 0, width <= 4096, height <= 4096 else { return .same }
+        let start = words[..<4].reduce(0) { $0 + $1.utf8.count + 1 }
+        guard let pixels = Data(base64Encoded: line.dropFirst(start)), pixels.count == width * height * 4 else { return .same }
         return .new(Thumb(width: width, height: height, hash: String(words[3]), pixels: pixels))
     }
 
@@ -30,11 +34,11 @@ public struct Thumb: Equatable, Sendable {
     public static func fetch(port: Int, max: Int, shown: String?) -> Answer {
         let request = "thumb \(max)" + (shown.map { " \($0)" } ?? "") + "\n"
         guard let port = UInt16(exactly: port), let line = ask(port, request) else { return .same }
-        return parse(line[...])
+        return parse(line)
     }
 
     /// One command on a connection of its own, and its line.
-    private static func ask(_ port: UInt16, _ request: String) -> String? {
+    private static func ask(_ port: UInt16, _ request: String) -> Data? {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
@@ -60,7 +64,7 @@ public struct Thumb: Equatable, Sendable {
             guard n > 0 else { return nil }
             if let end = chunk[0..<n].firstIndex(of: UInt8(ascii: "\n")) {
                 answer.append(contentsOf: chunk[0..<end])
-                return String(data: answer, encoding: .utf8)
+                return answer
             }
             answer.append(contentsOf: chunk[0..<n])
         }
