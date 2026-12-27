@@ -68,6 +68,17 @@ public final class JniNames {
     }
   }
 
+  /**
+   * {@code loader.findClass(name)} for a JNI name, which only native code can call from outside a loader. ART's answers
+   * a class of the loader's own files, loaded already or not, and nothing else: neither its parent's nor an array. The
+   * JDK's refuses the slashes, and a second definition of a class it has. A loader the app wrote gets the name as it came.
+   */
+  public static Class<?> find(ClassLoader loader, String name) throws ClassNotFoundException {
+    if (!takesDots(loader)) return DexLoading.<Class<?>, ClassNotFoundException>call(DexLoading.FIND_CLASS, loader, name);
+    if (name.startsWith("[") || DexLoading.platformClass(name) != null) throw new ClassNotFoundException(name);
+    return loadProtected(loader, name);
+  }
+
   /** The JDK's loaders and the runtime's: no code of the app's in them sees the name, which they know with dots. */
   private static boolean takesDots(ClassLoader loader) {
     return loader.getClass().getClassLoader() == null || AppLoader.isCurrent(loader)

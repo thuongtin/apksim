@@ -309,7 +309,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `ShadowPausedLooper.idle` and `idleFor` with a limit on the real time they take (host.md `ApksimLooper`). Compare it
   with `ShadowPausedLooper.IdlingRunnable` at every Robolectric upgrade. Its `queueIdle` is how an idle handler of the main
   looper is called, here and in Robolectric's own loop (`scripts/relocate-libs.java` `patchShadowPausedLooper`: test
-  runs, and any idle of `ShadowPausedLooper`). Both called it bare, so one that threw ended the app. `MessageQueue.next`
+  runs, and any idle of `ShadowPausedLooper`). The same patch ends the shadow's `__constructor__` with `NativeLoopers.made`,
+  for a thread that had a native looper first (native.md `alooper.c`); the build fails when it finds no place for either. Both called it bare, so one that threw ended the app. `MessageQueue.next`
   logs what it throws, an `Error` too ("IdleHandler threw exception"), drops that handler and calls the next one
   (Android 17's `nextDeliQueue` and `nextLegacy`, read in the platform jar; other loopers run that code itself). The tag
   here is "MessageQueue"; 17 logs with "DeliQueue" or "LegacyMessageQueue". Checked by `IdleHandlerTest` and

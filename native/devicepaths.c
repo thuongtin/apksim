@@ -20,7 +20,7 @@
 // The same calls serve the files of /proc an app reads about itself ("/proc" below): a Mac has none, and Linux's
 // describe the JVM. And, on a Mac, those under /sys/devices/system/cpu ("The processors" below), the program every app
 // process runs (/system/bin/app_process64, where /proc/self/exe leads), and Android's fonts (/system/fonts and
-// /system/etc/fonts.xml, nativeFonts), certificate authorities (ca_path) and time zones (tz_path), which native code reads by path.
+// /system/etc/fonts.xml, nativeFonts), certificate authorities (ca_path), time zones (tz_path) and ICU data (icu_path), which native code reads by path.
 #include <jni.h>
 #include <errno.h>
 #include <limits.h>
@@ -151,8 +151,21 @@ static size_t tz_real_len;
 static int tz_path(const char *p) { return tz_method && p && p[0] == '/' && (p[1] == 's' || p[1] == 'a') && (!strcmp(p, TZDATA) || !strcmp(p, TZDATA_SYSTEM)); }
 static int tz_ready(void);
 
+// The folder with ICU's data file, icudt78l.dat: /system/usr/icu is a link to the module's, on every device since the
+// module. SQLite builds with a tokenizer of ICU's list it for the version their functions' names end in, and open no
+// database without it. The framework's own file here, under the name it has there (DevicePaths.icu), at the first call.
+#define ICU_DATA "/apex/com.android.i18n/etc/icu"
+#define ICU_DATA_SYSTEM "/system/usr/icu"
+static jmethodID icu_method;
+static char icu[PATH_MAX];
+static size_t icu_len;
+static char icu_real[PATH_MAX];
+static size_t icu_real_len;
+static int icu_path(const char *p) { return icu_method && p && p[0] == '/' && (p[1] == 's' || p[1] == 'a') && (under(p, ICU_DATA) || under(p, ICU_DATA_SYSTEM)); }
+static int icu_ready(void);
+
 /** Whether the answer to a call on [p] has to be turned back into a device path. */
-static int answers_device(const char *p) { return (active && device_path(p)) || proc_path(p) || font_path(p) || ca_path(p) || tz_path(p); }
+static int answers_device(const char *p) { return (active && device_path(p)) || proc_path(p) || font_path(p) || ca_path(p) || tz_path(p) || icu_path(p); }
 
 /** [in] (absolute) folded lexically into [out]: "//", "." and ".." taken out, a trailing '/' kept. 0 when too long. */
 static int fold(const char *in, char *out) {
@@ -202,6 +215,7 @@ static const char *map(const char *p, char *buf) {
   if (font_path(p)) return join(buf, fonts, fonts_len, under(p, FONTS) ? p + strlen(FONTS) : "/fonts.xml") ? buf : p;
   if (ca_path(p)) return ca_ready() && join(buf, ca, ca_len, p + strlen(under(p, CACERTS) ? CACERTS : CACERTS_OLD)) ? buf : p;
   if (tz_path(p)) return tz_ready() && join(buf, tz, tz_len, "") ? buf : p;
+  if (icu_path(p)) return icu_ready() && join(buf, icu, icu_len, p + strlen(under(p, ICU_DATA) ? ICU_DATA : ICU_DATA_SYSTEM)) ? buf : p;
   if (!active || !device_path(p)) return p;
   char d[PATH_MAX], f[PATH_MAX];
   const char *src = p;
@@ -237,6 +251,7 @@ static void unmap(char *out) {
   if (fonts_on && (swap_prefix(out, fonts_real, fonts_real_len, FONTS) || swap_prefix(out, fonts, fonts_len, FONTS))) return;
   if (ca_len && (swap_prefix(out, ca_real, ca_real_len, CACERTS) || swap_prefix(out, ca, ca_len, CACERTS))) return;
   if (tz_len && (swap_prefix(out, tz_real, tz_real_len, TZDATA) || swap_prefix(out, tz, tz_len, TZDATA))) return;
+  if (icu_len && (swap_prefix(out, icu_real, icu_real_len, ICU_DATA) || swap_prefix(out, icu, icu_len, ICU_DATA))) return;
   if (!active) return;
   if (swap_prefix(out, host_real, host_real_len, DEVICE_ROOT) || swap_prefix(out, host, host_len, DEVICE_ROOT)) return;
   if (swap_prefix(out, skel_real, skel_real_len, "") || swap_prefix(out, skel, skel_len, "")) return;
@@ -1183,7 +1198,7 @@ static int proc_refuses_at(int fd, const char *p) {
     if (!fold(f, from)) return 0;
     p = from;
   }
-  if (font_path(p) || ca_path(p) || tz_path(p)) return errno = EROFS, 1;
+  if (font_path(p) || ca_path(p) || tz_path(p) || icu_path(p)) return errno = EROFS, 1;
   if (!proc_path(p) || !fold(p, f) || !kernels(f)) return 0;
   errno = under(f, BIN_DIR) ? EROFS : EACCES;
   return 1;
@@ -2036,12 +2051,15 @@ static void remember(JNIEnv *env, jclass c) {
   if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
   jmethodID zones = (*env)->GetStaticMethodID(env, c, "tzdata", "()Ljava/lang/String;");
   if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  jmethodID data = (*env)->GetStaticMethodID(env, c, "icu", "()Ljava/lang/String;");
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
   JavaVM *vm = NULL;
   if (ca_class && !(*env)->GetJavaVM(env, &vm)) {
     __sync_synchronize();
     ca_vm = vm;
     __sync_synchronize();
     tz_method = zones;
+    icu_method = data;
   }
 }
 
@@ -2079,6 +2097,11 @@ static int tz_ready(void) {
   static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
   static volatile int done;
   return made_ready(tz_method, &once, &done, tz, &tz_len, tz_real, &tz_real_len);
+}
+static int icu_ready(void) {
+  static pthread_mutex_t once = PTHREAD_MUTEX_INITIALIZER;
+  static volatile int done;
+  return made_ready(icu_method, &once, &done, icu, &icu_len, icu_real, &icu_real_len);
 }
 
 /**

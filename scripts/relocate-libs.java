@@ -570,14 +570,26 @@ public class RelocateLibs {
 
   /**
    * Patches {@code ShadowPausedLooper}, which calls the main looper's idle handlers bare, so that one that throws is
-   * logged and dropped as MessageQueue.next does: they are called through {@code ApksimLooper.queueIdle}.
+   * logged and dropped as MessageQueue.next does: they are called through {@code ApksimLooper.queueIdle}. Its
+   * constructor, which runs on the looper's thread, ends by telling {@code NativeLoopers.made}.
    */
   static ClassVisitor patchShadowPausedLooper(ClassVisitor next) {
     return new ClassVisitor(Opcodes.ASM9, next) {
-      private boolean patched;
+      private boolean patched, told;
 
       @Override public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+        boolean constructor = "__constructor__".equals(name);
         return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, sig, ex)) {
+          @Override public void visitInsn(int op) {
+            if (constructor && op == Opcodes.RETURN) {
+              told = true;
+              super.visitVarInsn(Opcodes.ALOAD, 0);
+              super.visitFieldInsn(Opcodes.GETFIELD, "org/robolectric/shadows/ShadowPausedLooper", "realLooper", "Landroid/os/Looper;");
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/NativeLoopers", "made", "(Landroid/os/Looper;)V", false);
+            }
+            super.visitInsn(op);
+          }
+
           @Override public void visitMethodInsn(int op, String owner, String called, String type, boolean itf) {
             if (!"queueIdle".equals(called) || !"android/os/MessageQueue$IdleHandler".equals(owner)) {
               super.visitMethodInsn(op, owner, called, type, itf);
@@ -591,6 +603,7 @@ public class RelocateLibs {
 
       @Override public void visitEnd() {
         if (!patched) throw new IllegalStateException("ShadowPausedLooper does not call queueIdle");
+        if (!told) throw new IllegalStateException("ShadowPausedLooper has no __constructor__");
         super.visitEnd();
       }
     };
