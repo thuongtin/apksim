@@ -1416,9 +1416,10 @@ public class Host {
             : android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, hw);
       }
       long t0 = System.nanoTime();
-      // Collected while in use, this is also the busy trim: a second one soon after would stall the app for little.
+      // Collected while in use once the busy trim is due, this is that trim: a second one soon after would stall the app
+      // for little. Before then it is not: what the launch leaves in the heap afterwards would stay for good.
       if (!trimmed) {
-        busyTrimDone = true;
+        if (now - firstFrameAt > BUSY_TRIM_AFTER) busyTrimDone = true;
         AppClasses.trimDexCaches();
       }
       // A full collection whose end gives the heap's unused pages back to the system.
