@@ -356,7 +356,10 @@ struct DeskToolbar: ToolbarContent {
             Button { interface.openForm() } label: { Label("Thêm app", systemImage: "plus").labelStyle(.titleAndIcon) }
                 .help("Thêm app (⌘N)")
         }
-        ToolbarSpacerIfAny()
+        // Older SDKs, CI's among them, do not have the type, and a builder of it alone would be empty there.
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+        #endif
         ToolbarItem {
             Button { interface.openPalette() } label: {
                 Label("Tìm và mở app (⌘K)", systemImage: "magnifyingglass").labelStyle(.titleAndIcon)
@@ -364,15 +367,5 @@ struct DeskToolbar: ToolbarContent {
             }
             .help("Tìm app theo tên và mở (⌘K)")
         }
-    }
-}
-
-/// The spacer between items, which macOS 26 added.
-private struct ToolbarSpacerIfAny: ToolbarContent {
-    var body: some ToolbarContent {
-        // Older SDKs, CI's among them, do not have the type.
-        #if compiler(>=6.2)
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
-        #endif
     }
 }
