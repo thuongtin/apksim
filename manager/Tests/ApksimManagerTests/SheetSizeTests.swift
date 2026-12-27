@@ -15,6 +15,7 @@ import Testing
     @Test(arguments: [(CGSize(width: 1100, height: 640), false), (CGSize(width: 1600, height: 960), true)])
     func theSheetFitsTheWindow(_ size: CGSize, _ isWide: Bool) async throws {
         let interface = Interface()
+        interface.showDesk(store)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: interface))
@@ -54,6 +55,7 @@ import Testing
         }
         let store = Store(backend, NoSettings())
         let interface = Interface()
+        interface.showDesk(store)
         let size = CGSize(width: 1100, height: 640)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -94,9 +96,11 @@ import Testing
         }
         let store = Store(backend, NoSettings())
         let size = CGSize(width: 1100, height: 640)
+        let interface = Interface()
+        interface.manage()
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: Interface()))
+        window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: interface))
         window.setContentSize(size)
         window.alphaValue = 0
         window.orderBack(nil)

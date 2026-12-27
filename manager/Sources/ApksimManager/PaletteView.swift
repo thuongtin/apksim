@@ -94,7 +94,7 @@ struct PaletteView: View {
         switch group {
         case .selection:
             let list = selected
-            return list.isEmpty ? "Instance đang chọn" : list.count == 1 ? "Instance đang chọn: \(list[0].name)" : "\(list.count) instance đang chọn"
+            return list.isEmpty ? "Instance đang chọn" : list.count == 1 ? "Instance đang chọn: \(store.shownName(list[0]))" : "\(list.count) instance đang chọn"
         case .commands: return "Lệnh"
         case .places: return "Đi tới"
         case .instances: return "Instance"
@@ -126,8 +126,14 @@ struct PaletteView: View {
             return Line(item: PaletteItem(id: "command \(command.id)", group: .commands, title: command.title, detail: applies ? "" : "Không áp dụng lúc này",
                                           symbol: command.symbol, shortcut: command.keys, isEnabled: applies,
                                           isSuggested: [.create, .apks, .category, .find].contains(command))) { command.run(store, interface) }
-        } + [Line(item: PaletteItem(id: "command sidebar", group: .commands, title: "Ẩn hoặc hiện sidebar", symbol: "sidebar.leading",
-                                    shortcut: "⌃⌘S")) { interface.showsSidebar.toggle() }]
+        } + sidebarCommand
+    }
+
+    /// The desk has no sidebar.
+    private var sidebarCommand: [Line] {
+        guard interface.mode == .manage else { return [] }
+        return [Line(item: PaletteItem(id: "command sidebar", group: .commands, title: "Ẩn hoặc hiện sidebar", symbol: "sidebar.leading",
+                                       shortcut: "⌃⌘S")) { interface.showsSidebar.toggle() }]
     }
 
     private var places: [Line] {

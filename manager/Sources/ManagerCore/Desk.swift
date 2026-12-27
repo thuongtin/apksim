@@ -1,5 +1,32 @@
 import Foundation
 
+/// The failures somebody has seen enough of: each of those is on the shelf, still marked, until something else happens to it.
+public struct Dismissals: Equatable, Sendable {
+    /// Which failure was dismissed, by the instance.
+    public var marks: [String: String]
+
+    public init(_ marks: [String: String] = [:]) { self.marks = marks }
+
+    /// Only a closed one: an Android that is on keeps its screen, with its Stop button.
+    public static func offers(_ i: Instance) -> Bool { i.didNotOpen && !i.state.isOpen }
+
+    public func covers(_ i: Instance) -> Bool { Self.offers(i) && marks[i.id] == Self.mark(i) }
+
+    public mutating func dismiss(_ i: Instance) {
+        if Self.offers(i) { marks[i.id] = Self.mark(i) }
+    }
+
+    /// Lets go of those that are not in that failure any more, so that the next one is shown even if it reads the same.
+    public mutating func forget(_ instances: [Instance]) {
+        for i in instances where marks[i.id] != nil && !covers(i) { marks[i.id] = nil }
+    }
+
+    /// With when it was opened, which tells two runs that ended alike apart while nothing watched.
+    private static func mark(_ i: Instance) -> String {
+        "\(i.lastOpened?.timeIntervalSince1970 ?? 0) \(i.fault?.exitCode ?? -1) \(i.fault?.title ?? "")"
+    }
+}
+
 /// What the desk, the window's first view, is laid out from: the apps that are on stand side by side as screens, the others
 /// wait on a shelf under them.
 public struct Desk: Equatable, Sendable {
@@ -8,13 +35,17 @@ public struct Desk: Equatable, Sendable {
     /// The closed ones, by name.
     public var shelf: [Instance]
 
-    public init(_ instances: [Instance], name: (Instance) -> String) {
-        screens = instances.filter { $0.mark != .stopped }
-        shelf = instances.filter { $0.mark == .stopped }
+    public init(_ instances: [Instance], dismissed: Dismissals = Dismissals(), name: (Instance) -> String) {
+        let isShelved = { (i: Instance) in i.mark == .stopped || dismissed.covers(i) }
+        screens = instances.filter { !isShelved($0) }
+        shelf = instances.filter(isShelved)
             .map { (name($0), $0) }
             .sorted { $0.0.localizedStandardCompare($1.0) == .orderedAscending }
             .map(\.1)
     }
+
+    /// The second click of a double-click lands on whatever slid under the pointer, so it does nothing.
+    public static func repeats(clickCount: Int) -> Bool { clickCount > 1 }
 
     public enum Move: Sendable { case left, right, up, down }
 
@@ -51,6 +82,13 @@ public struct Desk: Equatable, Sendable {
             if let name = [app.name, app.alias].first(where: { !$0.isEmpty && i.name == "\($0) 001" }) { short[i.id] = name }
         }
         return short
+    }
+
+    /// The pixels of a device given as a size, as apksim takes one (Device.java): `WxH[@density]` or `WxHpx@Ndpi`.
+    public static func size(of device: String) -> (width: Int, height: Int)? {
+        guard let match = device.wholeMatch(of: /([0-9]+)x([0-9]+)(@[0-9.]+|px@[0-9.]+dpi)?/),
+              let width = Int(match.1), let height = Int(match.2), width > 0, height > 0 else { return nil }
+        return (width, height)
     }
 
     /// A screen of a device `width` by `height`, as large as fits in the room given.

@@ -97,7 +97,7 @@ private struct BrokenCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Chọn \(instance.name)")
+            .help("Chọn \(store.shownName(instance))")
             HStack(spacing: Space.near) {
                 ForEach(BatchAction.first(for: instance)) {
                     ActionButton(action: $0, list: [instance], isMain: false, store: store, interface: interface)
@@ -129,7 +129,7 @@ private struct OpenLine: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Chọn \(instance.name)")
+            .help("Chọn \(store.shownName(instance))")
             icon(.window)
             icon(.stop)
         }
@@ -137,7 +137,7 @@ private struct OpenLine: View {
     }
 
     private func icon(_ action: BatchAction) -> some View {
-        IconButton(title: "\(action.title) \(instance.name)", symbol: action.symbol) { action.run([instance.id], store, interface) }
+        IconButton(title: "\(action.title) \(store.shownName(instance))", symbol: action.symbol) { action.run([instance.id], store, interface) }
             .disabled(!action.applies(to: [instance]))
     }
 }

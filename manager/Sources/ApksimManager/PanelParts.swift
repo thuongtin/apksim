@@ -146,12 +146,12 @@ struct StateLine: View {
 
 /// The device's outline in its proportions, with the app in it.
 struct DeviceDrawing: View {
-    let device: DeviceProfile?
+    let screen: (width: Int, height: Int)?
     let symbol: String
     let isLive: Bool
 
     var body: some View {
-        let aspect = device.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0.46
+        let aspect = screen.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0.46
         let size = aspect > 1 ? CGSize(width: 84, height: 84 / aspect) : CGSize(width: 76 * aspect, height: 76)
         let shape = RoundedRectangle(cornerRadius: 7)
         shape
