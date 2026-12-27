@@ -1,6 +1,6 @@
 # Pictures and videos can be dropped on an instance
 
-- PR: #TBD, on thuongtin/apksim
+- PR: #143, on thuongtin/apksim
 - Why: trying an app that picks or plays media meant copying files into its storage by hand, or `adb push`.
 - Behavior to keep:
   - `apksim instance push ID FILE...` puts videos in the instance's `/sdcard/Movies` and pictures in `/sdcard/Pictures`,
