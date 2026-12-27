@@ -1,6 +1,6 @@
 # The desk shows a picture of each running app
 
-- PR: (number added when opened), on thuongtin/apksim
+- PR: #144, on thuongtin/apksim
 - Why: the desk stood an icon where each app's screen is; which app is doing what could only be seen in its window.
 - Behavior to keep:
   - `thumb MAXPX [HASH]` answers the latest frame made small, in one line, and `same` when unchanged. It is read-only
