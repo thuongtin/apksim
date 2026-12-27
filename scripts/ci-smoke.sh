@@ -965,7 +965,7 @@ session_gaps
 app_session_fixtures() {
   cp "$ROOT/testapks/access-fixture/access-fixture.apk" "$OUT/access-fixture.apk"
   local access_data
-  access_data="$(mktemp -d "$OUT/access-data.XXXXXX")"
+  access_data="$(mktemp -d "$OUT/access-data.XXXXXX")"  # temp: in OUT with the logs; the container writes it
   SESSION_APK=access-fixture.apk SESSION_JVM=-Dapksim.permissions=screen start_session special-access 7464 \
     -v "$access_data:/opt/apksim/work/cache/data"
   python3 "$ROOT/scripts/special-access-check.py" "$PORT"

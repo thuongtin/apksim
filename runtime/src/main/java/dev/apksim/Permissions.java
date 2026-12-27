@@ -169,7 +169,8 @@ final class Permissions {
         .setTitle(question)
         .setPositiveButton("Allow", (dialog, which) -> { if (dialog == screen) answer(true, true); })
         .setNegativeButton("Don’t allow", (dialog, which) -> { if (dialog == screen) answer(false, true); })
-        .setOnCancelListener(dialog -> { if (dialog == screen) answer(false, true); })
+        // Dismissing a device's prompt is not "Don't allow": denied for now, and nothing is remembered.
+        .setOnCancelListener(dialog -> { if (dialog == screen) answer(false, false); })
         .create();
     screen.setOwnerActivity(owner);
     DocumentChooser.open(screen);

@@ -184,7 +184,7 @@ modes_uiautomator() {
   local adaptive=$probe,dev.apksim.composeapp.UiaEngineTest
   # Share only these two processes' cache. The second must load the first one's profile.
   local cache
-  cache=$(mktemp -d "$PWD/tests/uia-cache.XXXXXX")
+  cache=$(mktemp -d "$PWD/tests/uia-cache.XXXXXX")  # temp: in tests/ with the results; the container writes it
   local with_cache="docker run --rm -v $PWD/tests:/work -v $cache:/opt/apksim/work/cache $IMAGE"
   python3 scripts/instrument.py --apksim "$with_cache" app.apk test.apk \
     --xml tests/junit-uia-adaptive.xml -e class "$adaptive" -e uiaEngine true -e uiaAdaptive true -e uiaPollMethod true \

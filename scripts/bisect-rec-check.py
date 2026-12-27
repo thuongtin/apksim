@@ -155,7 +155,7 @@ def output_dir(a):
             sys.exit(f"bisect-rec-check: {f} is inside OUT ({out}), pass another OUT")
     out.mkdir(parents=True, exist_ok=True)
     if a.out is None:
-        return tempfile.mkdtemp(dir=str(out), prefix="run-")
+        return tempfile.mkdtemp(dir=str(out), prefix="run-")  # temp: the run's output, kept in OUT
     if any(out.iterdir()):
         sys.exit(f"bisect-rec-check: OUT ({out}) is not empty, pass a new or empty directory")
     return str(out)

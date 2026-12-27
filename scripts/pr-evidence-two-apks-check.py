@@ -357,7 +357,7 @@ def main():
         if not os.path.isfile(apk):
             sys.exit(f"pr-evidence-two-apks-check: missing APK: {apk}")
     os.makedirs(out, exist_ok=True)
-    run_dir = tempfile.mkdtemp(prefix="run-", dir=out)
+    run_dir = tempfile.mkdtemp(prefix="run-", dir=out)  # temp: the evidence, kept in OUT
     base_copy = os.path.join(run_dir, "replay-fix-base.apk")
     fixed_copy = os.path.join(run_dir, "replay-fix-fixed.apk")
     shutil.copy(a.base_apk, base_copy)
