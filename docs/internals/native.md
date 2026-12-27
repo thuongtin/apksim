@@ -63,6 +63,15 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   launch says that none of them loads and which build to use, and the exit line of a crash over one says it again
   (`ElfLoader.refusal`), and such a crash comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
   install such an app (INSTALL_FAILED_NO_MATCHING_ABIS), and one with the app's ABI too runs it; here it starts, since some get far without them. Checked by `check-exit-statuses.sh` and `split-fixture-check.sh`.
+- **JNI's UTF-8 is ART's, not HotSpot's** (`jnistrings.h`, in both bridges): `GetStringUTFChars`, `GetStringUTFLength`
+  and `GetStringUTFRegion` write a character outside the BMP (an emoji) as one 4-byte sequence, and `NewStringUTF` and
+  `ThrowNew` read one, where HotSpot follows the JNI specification: a surrogate pair of 3 bytes each, and no 4-byte sequence read. App
+  code hands these strings to whatever takes UTF-8 (a JSON writer, a font shaper, a file name), and there an emoji in a
+  video editor's caption came back as six U+FFFD. The rest is alike in both: a NUL is C0 80, half a pair keeps its 3
+  bytes. `GetStringUTFRegion` converts by itself, since the app's buffer may be of the shorter length. The JDK's own
+  libraries, which share the table and hand such strings back to the JVM, get HotSpot's form (told by the caller's
+  address, asked only when there is a pair). Text HotSpot reads otherwise than ART but for a 4-byte sequence (bytes that are
+  no UTF-8 at all) stays HotSpot's. `stringfixture.c` / `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp`.
 - **`FindClass` and `NewObjectArray` are ART's, not HotSpot's** (`jniclasses.h`, in both bridges): HotSpot's initialize
   the class, ART's leave it as it is. `FindClass` (`s_find_class`, `ElfLoader.findFromNative`) asks the loader of the
   class whose native method calls. In `JNI_OnLoad` that is the library's loader, but for a native method `JNI_OnLoad`
@@ -217,7 +226,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   nested class (`Outer$Inner`, `_00024` in the symbol) or any other such character was never bound
   (UnsatisfiedLinkError at its first call; issue 813). `loaderfixture.c` `overloaded` /
   `NativeLoaderTest.overloadedNativesWithANestedClassInTheSignatureAreBound`. JNI's own table is HotSpot's apart from the
-  varargs slots, RegisterNatives (`jnibridge.c`), FindClass and NewObjectArray (`jniclasses.h`), so
+  varargs slots, RegisterNatives (`jnibridge.c`), FindClass and NewObjectArray (`jniclasses.h`) and the UTF-8 functions (`jnistrings.h`), so
   `IsAssignableFrom(clazz1, clazz2)` is HotSpot's, and right: "can clazz1 be cast to clazz2", as ART's `c2->IsAssignableFrom(c1)` (issue 812 read it the other way round);
   `loaderfixture.c` `assignable` / `NativeLoaderTest.isAssignableFromFollowsTheJniSpec` pins it.
 - On the Mac every registered ELF method enters through `jnibridge.c`'s `jt_common`, including those with all

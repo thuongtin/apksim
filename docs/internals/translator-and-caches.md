@@ -179,6 +179,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   of the test processes that ended at the same moments the last to save lost the others' classes (the test app's packs
   were 33 MB after a first run of its suite in 4 processes at a time and 40 MB after the second). A lock not had in 3 s
   (a stopped process holds it) is done without, from then on at once. A damaged pack counts as empty until its file is replaced.
+  A pack is mapped with the thread's interrupt set aside (`ClassCache.map`, also for a bare .dex file of a run-time loader):
+  the thread that needs a class first can be one the app interrupted, and the channel then fails with
+  `ClosedByInterruptException`. That counted as a damaged pack, so every class of its DEX file was translated again for
+  the rest of the process, and a `DexClassLoader` made on such a thread had no classes
+  (`scripts/check-class-cache-siblings.sh`, `DexLoadingTest.anInterruptedThreadLoadsABareDexFile`).
   *In a test run* a process looks again (at most every 50 ms a DEX file, by the file's inode and size) at a pack that
   lacked a class, for what another process has saved since: an `apksim --prepare` beside it, or its neighbours.
 - Beside `classes/`, `cache/shaders/` keeps the shaders ANGLE compiled for apps that draw with their own GLES (native.md "ANGLE's shaders"), and on Linux Mesa's own cache (`MESA_SHADER_CACHE_DIR`).

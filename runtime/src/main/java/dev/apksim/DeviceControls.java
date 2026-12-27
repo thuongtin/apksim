@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentCallbacks2;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -1513,6 +1514,10 @@ final class DeviceControls {
    * The app's own launcher icon, from its resources, in its theme (which PackageManager.getApplicationIcon does not use).
    */
   private Drawable launcherIcon() {
+    return launcherIcon(app);
+  }
+
+  static Drawable launcherIcon(android.app.Application app) {
     android.content.pm.ApplicationInfo info = app.getApplicationInfo();
     if (info.icon != 0) {
       try {
@@ -1737,7 +1742,7 @@ final class DeviceControls {
     Device.setCurrent(Device.current().sized(nw, nh));
     SkinShape.rotation = rotation;
     if (Skinning.current() != null) skinChanged();  // the frame turns with the display, and the cutout with it
-    String r = configurationChanged(before);
+    String r = displayChanged(before, false);
     windowsResized();
     showTitle();
     Fold.changed();
@@ -1840,7 +1845,7 @@ final class DeviceControls {
     h = m.heightPixels;
     resizer.resize(w, h, newDevice || actualSizeNext);
     if (skin != null || Skinning.current() != null) skinChanged();
-    String r = configurationChanged(before);
+    String r = displayChanged(before, newDevice);
     windowsResized();
     showTitle();
     updateSystemBars();
@@ -2058,7 +2063,27 @@ final class DeviceControls {
    */
   private String configurationChanged(Configuration before) {
     Configuration config = new Configuration(app.getResources().getConfiguration());
-    int changed = before.diff(config);
+    return configurationChanged(config, before.diff(config));
+  }
+
+  /** The same for a display that was turned or resized, or replaced by another device's ([newDevice]). */
+  private String displayChanged(Configuration before, boolean newDevice) {
+    Configuration config = new Configuration(app.getResources().getConfiguration());
+    return configurationChanged(config, displayDiff(before, config, newDevice));
+  }
+
+  /**
+   * What a new display changed. Not the language, font scale or night mode, though they differ here when the app had set its
+   * own with Resources.updateConfiguration: Android compares the device's configurations, which the app's never enters. An
+   * activity that handles only a display's changes was recreated by its app's own language at the second rotation.
+   */
+  static int displayDiff(Configuration before, Configuration after, boolean newDevice) {
+    int apps = ActivityInfo.CONFIG_LOCALE | ActivityInfo.CONFIG_LAYOUT_DIRECTION | ActivityInfo.CONFIG_FONT_SCALE;
+    if (!newDevice) apps |= ActivityInfo.CONFIG_UI_MODE;  // another kind of device has another type here
+    return before.diff(after) & ~apps;
+  }
+
+  private String configurationChanged(Configuration config, int changed) {
     if (changed == 0) return "unchanged";
     int n = changeConfiguration(config, changed);
     return "ok, " + n + " activit" + (n == 1 ? "y" : "ies") + " updated";

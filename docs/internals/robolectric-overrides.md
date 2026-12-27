@@ -323,6 +323,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Robolectric 4.18.1 adopted the sparse `Theme.SetTo` and reverse-loop `Theme.ApplyStyle` optimizations upstream;
   apksim's copy keeps clearing absent types (`packages_[p].types[t] = null`) in `Theme.SetTo` and adds `trimIdle()`
   (clearing `cached_bags_` and `cachedResolvedValues` via `ConcurrentHashMap` on standby ready and first idle trim).
+  It also adds `Theme.Rebase` (and `asset_manager_` is not final for it), which Robolectric leaves out. `ShadowSimAssetManager`
+  answers `nativeThemeRebase` with it: `Theme.rebase()`, and the framework's own rebase of every theme when resources get
+  another `ResourcesImpl`, look the styles up again. Without it a DayNight theme stayed light after an activity that
+  handles `uiMode` itself went dark. Checked by `ThemeRebaseTest`.
 - `org.robolectric.res.android.DynamicRefTable` (apksim's copy of Robolectric 4.18.1's, ahead of it on the class path):
   package ids are read as unsigned (`addMapping`, `lookupResourceId`), as AOSP's `uint8_t` is. aapt2 gives a feature
   split any id from 0x7f to 0xff, and one built at 0x80 ended the launch in `AssetManager.nativeSetApkAssets` with
@@ -538,6 +542,12 @@ change every launch and the AOT cache, and open the JDK's internals to app code.
   `vmLibrary` (`libart.so`) and `classPath` (`.`), which were null. A library loader several large apps share makes a path of the
   first and ended one in a NullPointerException. With native allocation counting `NativeMemory`'s shadow of the class
   extends it. `bootClassPath` and `properties` are still null (`DeviceAbiTest.theRuntimeNamesItself`).
+- `ShadowSimVMDebug`: `Debug.getRuntimeStat` was null for every name, `getRuntimeStats` an empty map (Robolectric's
+  `ShadowDebug`, which `ShadowSimDebug` extends), `threadCpuTimeNanos` and `getLoadedClassCount` 0. A large app's memory
+  monitor reads the four collector counts every few seconds and failed each time on the null. The numbers are the JVM's:
+  its collections and their time (all of them "blocking" with the serial collector), the bytes its threads allocated.
+  What it does not count (objects, waiting for a collection) is 0, and the rate histograms are empty
+  (`DeviceAbiTest.theRuntimesCountersAreNumbers`, `aThreadKnowsItsProcessorTime`).
 - `ShadowSimSystemCleaner`: `android.system.SystemCleaner.cleaner()` (API 33) is one shared `java.lang.ref.Cleaner`,
   made on the first call, with an `apksim-system-cleaner` daemon thread set up as the JDK's common cleaner's is (its
   priority, no context class loader, no inherited thread-locals), whichever thread asks first. The framework's body

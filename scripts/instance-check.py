@@ -294,8 +294,8 @@ def stand_in(tmp):
     want = ["--data-slot", b, "--device", "galaxy-a56", "--serial", before[1]["identity"]["serial"], "--setting",
             f"secure:android_id={before[1]['identity']['androidID']}"]
     check("with their own slot, device and identity", " ".join(want) in " ".join(mine["args"]) and mine["args"][-1] == before[1]["app"]["apk"], mine)
-    check("and no APKSIM_ options of the shell's", mine["env"] == ["APKSIM_DEVICE_PROFILE", "APKSIM_HOME", "APKSIM_NO_DEFAULTS",
-          "APKSIM_OWNER", "APKSIM_STANDBY"], mine["env"])
+    check("and no APKSIM_ options of the shell's", mine["env"] == ["APKSIM_DEVICE_PROFILE", "APKSIM_HOME", "APKSIM_INSTANCE_ID",
+          "APKSIM_NO_DEFAULTS", "APKSIM_OWNER", "APKSIM_STANDBY"], mine["env"])
     check("nor a default device profile", mine["profile"] == "", mine["profile"])
     row = t.row(a)
     check("a row says the process, port and first frame", row["pid"] and row["port"] and row["firstFrameMs"] == 431, row)

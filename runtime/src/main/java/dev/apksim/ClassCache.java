@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -98,11 +99,11 @@ final class ClassCache {
         mtime = a.lastModifiedTime().toMillis();
       } catch (IOException ignored) {
       }
-      try (FileChannel ch = FileChannel.open(path, StandardOpenOption.READ)) {
-        ByteBuffer b = ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size());
+      try {
+        ByteBuffer b = map(path);
         if (b.getInt(0) != MAGIC) return new Pack(null, 0, 0, false, file);
         int count = b.getInt(4), table = b.getInt(8);
-        if (count < 0 || table < HEAD || (long) table + 8L * count != ch.size()) throw new IOException("not whole");
+        if (count < 0 || table < HEAD || (long) table + 8L * count != b.capacity()) throw new IOException("not whole");
         // Touching the file marks it as in use for sweep(). Skip when already touched within TOUCH_SKIP_MS so warm
         // launches do not issue a filesystem write per DEX pack; capPacks() widens its 1 h guard by TOUCH_SKIP_MS.
         // Not a beamed instance's, nor a pack of the seed (read only, and an earlier build's packs are never judged by it).
@@ -188,6 +189,27 @@ final class ClassCache {
 
     interface Span {
       void entry(String name, int start, int end);
+    }
+  }
+
+  /**
+   * The whole of a file, mapped read only, on whatever thread asks for a class: a thread the app interrupted (an
+   * executor shut down, a cancelled task) cannot read through a channel, which fails with ClosedByInterruptException.
+   * The interrupt is the app's, not this read's, so the thread has it again after.
+   */
+  static ByteBuffer map(Path file) throws IOException {
+    boolean interrupted = false;
+    try {
+      while (true) {
+        interrupted |= Thread.interrupted();
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
+          return ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size());
+        } catch (ClosedByInterruptException e) {
+          // interrupted since: again
+        }
+      }
+    } finally {
+      if (interrupted) Thread.currentThread().interrupt();
     }
   }
 

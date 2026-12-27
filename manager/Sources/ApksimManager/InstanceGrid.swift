@@ -8,6 +8,7 @@ struct InstanceGrid: NSViewRepresentable {
     let interface: Interface
     let rows: [Instance]
     let apps: [String: AppInfo]
+    var shortNames: [String: String] = [:]
     let selection: Set<String>
 
     func makeCoordinator() -> Coordinator { Coordinator(store, interface) }
@@ -43,7 +44,7 @@ struct InstanceGrid: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection) }
+    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection, shortNames) }
 
     /// Lines of cards that fill the width.
     final class Cards: NSCollectionViewFlowLayout {
@@ -75,18 +76,19 @@ struct InstanceGrid: NSViewRepresentable {
         weak var grid: NSCollectionView?
         private var rows: [Instance] = []
         private var apps: [String: AppInfo] = [:]
+        private var shortNames: [String: String] = [:]
 
         init(_ store: Store, _ interface: Interface) {
             self.store = store
             batchMenu = BatchMenu(store, interface)
         }
 
-        func show(_ new: [Instance], _ apps: [String: AppInfo], _ selection: Set<String>) {
+        func show(_ new: [Instance], _ apps: [String: AppInfo], _ selection: Set<String>, _ shortNames: [String: String] = [:]) {
             guard let grid else { return }
             let old = rows
             rows = new
-            let renamed = apps != self.apps
-            self.apps = apps
+            let renamed = apps != self.apps || shortNames != self.shortNames
+            (self.apps, self.shortNames) = (apps, shortNames)
             if old.count == new.count && zip(old, new).allSatisfy({ $0.id == $1.id }) {
                 // Set in place: reloading an item would drop its selection.
                 for path in grid.indexPathsForVisibleItems()
@@ -158,7 +160,7 @@ struct InstanceGrid: NSViewRepresentable {
             guard let card = view as? Card else { return }
             let app = store.catalog.apps[i.appID], device = store.catalog.devices[i.deviceID]
             card.content = Card.Content(
-                name: i.name, device: store.deviceName(i.deviceID), state: i.mark, detail: store.stateDetail(i), proxy: store.proxyName(i),
+                name: store.shownName(i), device: store.deviceName(i.deviceID), state: i.mark, detail: store.stateDetail(i), proxy: store.proxyName(i),
                 symbol: app?.symbol ?? "app",
                 aspect: device.map { CGFloat($0.width) / CGFloat($0.height) } ?? 0.46, isFold: device?.form == .fold)
         }
