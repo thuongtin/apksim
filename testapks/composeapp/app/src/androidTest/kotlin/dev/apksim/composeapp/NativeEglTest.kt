@@ -93,6 +93,28 @@ class NativeEglTest {
     awaitQuarters(view, Color.GREEN)
   }
 
+  // A software video player's frames (ijkplayer's kind): YV12 planes of the picture's size, the geometry set
+  // again before each. The sizes include one whose stride is padded (578).
+  @Test fun yv12FramesReachTheTextureView() = onTexture { view, surface ->
+    for ((w, h) in listOf(1080 to 1920, 576 to 1024, 578 to 1024)) {
+      assertEquals("${w}x$h", "ok", EglFixture.yv12(surface, w, h))
+      awaitQuarters(view, Color.BLUE)
+    }
+  }
+
+  // The same on a SurfaceTexture the app made and gave the view.
+  @Test fun yv12FramesReachATextureViewThroughTheAppsOwnTexture() = onTexture { view, _ ->
+    val own = SurfaceTexture(false)
+    InstrumentationRegistry.getInstrumentation().runOnMainSync { view.setSurfaceTexture(own) }
+    val surface = Surface(own)
+    try {
+      assertEquals("ok", EglFixture.yv12(surface, 576, 1024))
+      awaitQuarters(view, Color.BLUE)
+    } finally {
+      surface.release()
+    }
+  }
+
   // RGBX_8888's fourth byte means nothing, and players leave it 0: the pixels cover what is behind them all the same.
   // The view is not opaque here, so that it is the format that makes them so.
   @Test fun anRgbxBufferIsOpaque() = onTexture { view, surface ->
