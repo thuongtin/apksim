@@ -1,0 +1,49 @@
+import Testing
+@testable import ManagerCore
+
+struct DeskTests {
+    private func instance(_ id: String, _ name: String, _ app: String = "a", state: RunState = .stopped) -> Instance {
+        Instance(id: id, name: name, appID: app, deviceID: "phone", state: state)
+    }
+
+    @Test func screensAreWhatIsOnOrBrokenAndTheShelfIsByName() {
+        let desk = Desk([instance("1", "Zed"), instance("2", "B", state: .running), instance("3", "A", state: .failed),
+                         instance("4", "app 10"), instance("5", "app 2"), instance("6", "C", state: .queued)], name: \.name)
+        #expect(desk.screens.map(\.id) == ["2", "3", "6"])
+        #expect(desk.shelf.map(\.name) == ["app 2", "app 10", "Zed"])
+    }
+
+    @Test func arrowsGoThroughTheScreensAndTheShelf() {
+        let desk = Desk([instance("s1", "1", state: .running), instance("s2", "2", state: .running)]
+                        + ["a", "b", "c", "d", "e"].map { instance($0, $0) }, name: \.name)
+        #expect(desk.next(from: "s1", .right, columns: 3) == "s2")
+        #expect(desk.next(from: "s2", .right, columns: 3) == "s2")
+        #expect(desk.next(from: "s2", .down, columns: 3) == "a")
+        #expect(desk.next(from: "b", .down, columns: 3) == "e")
+        #expect(desk.next(from: "c", .down, columns: 3) == "e")
+        #expect(desk.next(from: "d", .down, columns: 3) == "d")
+        #expect(desk.next(from: "d", .up, columns: 3) == "a")
+        #expect(desk.next(from: "b", .up, columns: 3) == "s1")
+        #expect(desk.next(from: "gone", .left, columns: 3) == "s1")
+        #expect(Desk([], name: \.name).next(from: "a", .left, columns: 3) == nil)
+    }
+
+    @Test func theNumberIsLeftOutOnlyOfTheOneCopyTheFormNamed() {
+        var app = AppInfo(id: "a", name: "Clipbox", apk: ""), other = AppInfo(id: "b", name: "Shop", apk: "")
+        app.alias = "clipbox"
+        other.alias = "shop"
+        let apps = ["a": app, "b": other, "c": AppInfo(id: "c", name: "Agent", apk: "")]
+        #expect(Desk.shortNames([instance("1", "Clipbox 001")], apps) == ["1": "Clipbox"])
+        #expect(Desk.shortNames([instance("1", "clipbox 001")], apps) == ["1": "clipbox"])
+        // Two of one app keep their numbers; a name somebody chose and a later number stay.
+        #expect(Desk.shortNames([instance("1", "Clipbox 001"), instance("2", "Clipbox 002")], apps).isEmpty)
+        #expect(Desk.shortNames([instance("1", "Việc 001"), instance("2", "Shop 002", "b")], apps).isEmpty)
+    }
+
+    @Test func aScreenKeepsItsShapeInTheRoom() {
+        let tall = Desk.screen(width: 1080, height: 2160, within: (560, 500))
+        #expect(tall.width == 250 && tall.height == 500)
+        let wide = Desk.screen(width: 1920, height: 1080, within: (480, 500))
+        #expect(wide.width == 480 && wide.height == 270)
+    }
+}

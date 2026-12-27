@@ -15,6 +15,16 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         BoxItem {
+            Button { interface.showDesk(store) } label: {
+                Image(systemName: AppCommand.desk.symbol).inIconSquare().frame(width: Size.control, height: Size.control)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(BoxButtonStyle())
+            .modifier(ControlBox())
+            .help("Bàn màn hình (⌘0)")
+            .accessibilityLabel("Bàn màn hình")
+        }
+        BoxItem {
             HStack(spacing: 0) {
                 if isNarrow {
                     mode(interface.viewMode == .table ? .grid : .table)

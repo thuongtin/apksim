@@ -28,6 +28,8 @@ final class Store {
     private(set) var scopeCounts: [Scope: Int] = [:]
     private(set) var savedCounts: [String: Int] = [:]
     private(set) var proxyUse: [String: Int] = [:]
+    /// The names shown without their number, by instance (`Desk.shortNames`).
+    private(set) var shortNames: [String: String] = [:]
 
     var query = Query() { didSet { if query != oldValue { refresh(keepingSelection: false) } } }
     /// What is in the search field after the tokens; it filters as it is typed.
@@ -406,6 +408,8 @@ final class Store {
         }
     }
 
+    func shownName(_ i: Instance) -> String { shortNames[i.id] ?? i.name }
+
     func deviceName(_ id: String) -> String {
         catalog.devices[id]?.name ?? (id == DeviceProfile.emulator.id ? DeviceProfile.emulator.name : id)
     }
@@ -452,6 +456,9 @@ final class Store {
         byID = Dictionary(uniqueKeysWithValues: library.instances.map { ($0.id, $0) })
         let context = ScopeContext(library.instances)
         proxyUse = context.proxyUse
+        // Set only when it differs, so a keystroke does not redraw what shows a name.
+        let names = Desk.shortNames(library.instances, catalog.apps)
+        if names != shortNames { shortNames = names }
         var counts: [Scope: Int] = [:]
         for scope in Scope.smartLists + [.category(nil)] + library.categories.map({ .category($0.id) }) {
             counts[scope] = library.instances.count { scope.contains($0, context) }

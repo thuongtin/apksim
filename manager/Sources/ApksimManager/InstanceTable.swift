@@ -10,6 +10,7 @@ struct InstanceTable: NSViewRepresentable {
     // Read here so SwiftUI calls updateNSView when they change.
     let rows: [Instance]
     let apps: [String: AppInfo]
+    var shortNames: [String: String] = [:]
     let selection: Set<String>
     let sort: ListOrder
 
@@ -85,13 +86,14 @@ struct InstanceTable: NSViewRepresentable {
         return scroll
     }
 
-    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection) }
+    func updateNSView(_ view: NSScrollView, context: Context) { context.coordinator.show(rows, apps, selection, shortNames) }
 
     @MainActor final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
         let store: Store, interface: Interface, batchMenu: BatchMenu
         weak var table: NSTableView?
         private(set) var rows: [Instance] = []
         private var apps: [String: AppInfo] = [:]
+        private var shortNames: [String: String] = [:]
         private var updating = false
         var widths: ColumnWidths?
         private var fitting = false
@@ -102,14 +104,14 @@ struct InstanceTable: NSViewRepresentable {
             batchMenu = BatchMenu(store, interface)
         }
 
-        func show(_ new: [Instance], _ apps: [String: AppInfo], _ selection: Set<String>) {
+        func show(_ new: [Instance], _ apps: [String: AppInfo], _ selection: Set<String>, _ shortNames: [String: String] = [:]) {
             guard let table else { return }
             updating = true
             defer { updating = false }
             let old = rows
             rows = new
-            let renamed = apps != self.apps
-            self.apps = apps
+            let renamed = apps != self.apps || shortNames != self.shortNames
+            (self.apps, self.shortNames) = (apps, shortNames)
             if old.count == new.count && zip(old, new).allSatisfy({ $0.id == $1.id }) {
                 // The same rows in the same places: redraw only those that changed, and waiting ones, whose place moves.
                 let changed = IndexSet(new.indices.filter { renamed || old[$0] != new[$0] || new[$0].state == .queued })
@@ -180,7 +182,7 @@ struct InstanceTable: NSViewRepresentable {
 
         private func fill(_ cell: Cell, _ column: NSTableColumn, _ i: Instance) {
             switch column.identifier.rawValue {
-            case "name": cell.set(i.name)
+            case "name": cell.set(store.shownName(i))
             case "state":
                 let detail = store.stateDetail(i)
                 cell.set(detail, symbol: i.mark.symbol, tint: i.mark.color,
@@ -211,7 +213,7 @@ struct InstanceTable: NSViewRepresentable {
 
         /// Typing letters jumps to a name, as in Finder.
         func tableView(_ table: NSTableView, typeSelectStringFor column: NSTableColumn?, row: Int) -> String? {
-            column?.identifier.rawValue == "name" ? rows[safe: row]?.name : nil
+            column?.identifier.rawValue == "name" ? rows[safe: row].map(store.shownName) : nil
         }
 
         func tableView(_ table: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {

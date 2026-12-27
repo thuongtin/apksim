@@ -27,27 +27,11 @@ struct MainView: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: sidebar) {
-            SidebarView(store: store, interface: interface).navigationSplitViewColumnWidth(min: 220, ideal: 230, max: 360)
-        } detail: {
-            VStack(spacing: 0) {
-                if let problem = store.problem { ProblemBar(problem: problem, store: store, interface: interface) }
-                list
+        Group {
+            switch interface.mode {
+            case .desk: desk
+            case .manage: manager
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .overlay(alignment: .bottomTrailing) { NoticeStack(store: store, interface: interface, width: width) }
-            .overlay { SearchSuggestions(store: store, place: search) }
-            .modifier(AppDrop(take: interface.create))
-            .navigationTitle(title)
-            .navigationSubtitle(subtitle)
-            .toolbar { MainToolbar(store: store, interface: interface, place: search, width: width) }
-            // What its toolbar needs, whatever the columns beside it are dragged to.
-            .navigationSplitViewColumnWidth(min: 530, ideal: 800)
-        }
-        .inspector(isPresented: $interface.showsDetail) {
-            DetailView(store: store, interface: interface)
-                .inspectorColumnWidth(min: 320, ideal: 340, max: 620)
-                .toolbar { DetailToolbar(interface: interface) }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
         .overlay { if interface.showsPalette { PaletteView(store: store, interface: interface) } }
@@ -70,15 +54,57 @@ struct MainView: View {
         .onChange(of: undo, initial: true) { store.undo = undo }
     }
 
+    private var desk: some View {
+        column { DeskView(store: store, interface: interface) }
+            .navigationTitle("APKSim")
+            .navigationSubtitle(Options.demo ? "Dữ liệu mẫu" : "")
+            .toolbar { DeskToolbar(store: store, interface: interface) }
+            .inspector(isPresented: $interface.showsDetail) {
+                DeskPanel(store: store, interface: interface)
+                    .inspectorColumnWidth(min: 320, ideal: 340, max: 620)
+                    .toolbar { DetailToolbar(interface: interface) }
+            }
+    }
+
+    private var manager: some View {
+        NavigationSplitView(columnVisibility: sidebar) {
+            SidebarView(store: store, interface: interface).navigationSplitViewColumnWidth(min: 220, ideal: 230, max: 360)
+        } detail: {
+            column { list }
+                .overlay { SearchSuggestions(store: store, place: search) }
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
+                .toolbar { MainToolbar(store: store, interface: interface, place: search, width: width) }
+                // What its toolbar needs, whatever the columns beside it are dragged to.
+                .navigationSplitViewColumnWidth(min: 530, ideal: 800)
+        }
+        .inspector(isPresented: $interface.showsDetail) {
+            DetailView(store: store, interface: interface)
+                .inspectorColumnWidth(min: 320, ideal: 340, max: 620)
+                .toolbar { DetailToolbar(interface: interface) }
+        }
+    }
+
+    /// The window's main column: what is wrong with apksim over it, what just happened in its corner, and APKs dropped on it.
+    private func column(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            if let problem = store.problem { ProblemBar(problem: problem, store: store, interface: interface) }
+            content()
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .overlay(alignment: .bottomTrailing) { NoticeStack(store: store, interface: interface, width: width) }
+        .modifier(AppDrop(take: interface.create))
+    }
+
     @ViewBuilder private var list: some View {
         ZStack {
             switch interface.viewMode {
             case .table:
                 InstanceTable(store: store, interface: interface, rows: store.visible, apps: store.catalog.apps,
-                              selection: store.selection, sort: store.sort)
+                              shortNames: store.shortNames, selection: store.selection, sort: store.sort)
             case .grid:
                 InstanceGrid(store: store, interface: interface, rows: store.visible, apps: store.catalog.apps,
-                             selection: store.selection)
+                             shortNames: store.shortNames, selection: store.selection)
             }
             if store.visible.isEmpty {
                 VStack(spacing: Space.item) {

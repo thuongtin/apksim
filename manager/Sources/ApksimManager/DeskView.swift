@@ -1,0 +1,369 @@
+import ManagerCore
+import SwiftUI
+
+/// The window's first view: a screen for each app that is on or broke, side by side, and the closed ones on a shelf under
+/// them, opened with one click. With nothing on, the shelf is the whole view.
+struct DeskView: View {
+    let store: Store
+    let interface: Interface
+    @FocusState private var focused: String?
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var size = CGSize(width: 760, height: 700)
+
+    private static let edge: CGFloat = Space.margin
+
+    var body: some View {
+        let desk = Desk(store.library.instances, name: store.shownName)
+        let hasScreens = !desk.screens.isEmpty
+        let cell: CGFloat = hasScreens ? 100 : 132
+        let columns = max(Int((size.width - 2 * Self.edge) / cell), 1)
+        VStack(spacing: 0) {
+            if desk.screens.isEmpty && desk.shelf.isEmpty {
+                empty
+            } else {
+                if hasScreens {
+                    screens(desk, columns: columns)
+                    Divider()
+                }
+                shelf(desk, columns: columns, fills: !hasScreens)
+            }
+        }
+        .animation(reducesMotion ? nil : .snappy(duration: 0.25), value: desk.screens.map(\.id))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // What has the insertion point is what the menus and the panel are about.
+        .onChange(of: focused) {
+            if let focused, !store.selection.contains(focused) { store.selection = [focused] }
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: Space.item) {
+            if !store.isReady {
+                Text(store.problem == nil ? "Đang đọc danh sách app" : "Chưa đọc được danh sách app").font(.pageMessage)
+            } else {
+                Image(systemName: "square.and.arrow.down").font(.system(size: 40)).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text("Chưa có app nào").font(.pageMessage)
+                Text("Kéo file APK vào đây, hoặc bấm Thêm app.").font(.main).foregroundStyle(.secondary)
+                Button("Thêm app") { interface.openForm() }.controlSize(.large)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: Screens
+
+    private func screens(_ desk: Desk, columns: Int) -> some View {
+        GeometryReader { box in
+            // The header, the buttons and the margins around the screen.
+            let room = (width: 520.0, height: Double(min(max(box.size.height - 170, 180), 640)))
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .center, spacing: Space.group) {
+                        ForEach(desk.screens) { i in
+                            let device = store.catalog.devices[i.deviceID], app = store.catalog.apps[i.appID]
+                            let shape = Desk.screen(width: device?.width ?? 0, height: device?.height ?? 0, within: room)
+                            ScreenCard(
+                                model: .init(i, name: store.shownName(i), detail: store.stateDetail(i), symbol: app?.symbol ?? "app",
+                                             isSelected: store.selection.contains(i.id)),
+                                screen: CGSize(width: shape.width, height: shape.height),
+                                tap: { tap(i) }, run: { $0.run([i.id], store, interface) })
+                                .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
+                                                   move: { move(desk, i.id, $0, columns) }))
+                                .id(i.id)
+                        }
+                    }
+                    .padding(.horizontal, Self.edge)
+                    // Centred while they all fit, scrolled once they do not.
+                    .frame(minWidth: box.size.width, minHeight: box.size.height)
+                }
+                .onChange(of: focused) { if let focused { reader.scrollTo(focused) } }
+                .onChange(of: store.selection) { if store.selection.count == 1 { reader.scrollTo(store.selection.first) } }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("App đang mở")
+    }
+
+    // MARK: Shelf
+
+    private func shelf(_ desk: Desk, columns: Int, fills: Bool) -> some View {
+        let icon: CGFloat = fills ? 80 : 52, row = icon + 34
+        let rows = (desk.shelf.count + columns - 1) / columns
+        // Two lines and the top of the next, which says that there is more.
+        let height = min(CGFloat(rows), 2.3) * (row + Space.item)
+        return VStack(alignment: .leading, spacing: Space.item) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(fills ? "Chọn app để mở" : "Chưa mở (\(desk.shelf.count))")
+                    .font(fills ? .panelTitle : .groupTitle).monospacedDigit()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("Bấm một lần để mở").font(.detail).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, Self.edge)
+            if desk.shelf.isEmpty {
+                Text("Mọi app đều đang mở").font(.main).foregroundStyle(.secondary).padding(.horizontal, Self.edge)
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0, alignment: .top), count: columns),
+                                  spacing: Space.item) {
+                            ForEach(desk.shelf) { i in
+                                ShelfIcon(model: .init(i, name: store.shownName(i), detail: store.stateDetail(i),
+                                                       symbol: store.catalog.apps[i.appID]?.symbol ?? "app",
+                                                       isSelected: store.selection.contains(i.id)),
+                                          size: icon, tap: { tap(i) })
+                                    .modifier(DeskItem(store: store, interface: interface, instance: i, focused: $focused,
+                                                       move: { move(desk, i.id, $0, columns) }))
+                                    .id(i.id)
+                            }
+                        }
+                        .padding(.horizontal, Self.edge)
+                    }
+                    .frame(height: fills ? nil : height)
+                    .onChange(of: focused) { if let focused { reader.scrollTo(focused) } }
+                }
+            }
+        }
+        .padding(.vertical, Space.card)
+        .frame(maxHeight: fills ? .infinity : nil, alignment: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("App chưa mở")
+    }
+
+    // MARK: Doing
+
+    /// A click opens a closed one and shows the window of an open one; with Command it only selects, for more than one.
+    private func tap(_ i: Instance) {
+        if NSEvent.modifierFlags.contains(.command) {
+            if store.selection.remove(i.id) == nil { store.selection.insert(i.id) }
+            return
+        }
+        store.selection = [i.id]
+        focused = i.id
+        if i.state == .running { store.showWindow(i.id) } else if i.canOpen || i.blocked { store.start([i.id]) }
+    }
+
+    private func move(_ desk: Desk, _ id: String, _ direction: MoveCommandDirection, _ columns: Int) {
+        let move: Desk.Move = switch direction {
+        case .left: .left
+        case .right: .right
+        case .up: .up
+        case .down: .down
+        @unknown default: .right
+        }
+        guard let next = desk.next(from: id, move, columns: columns) else { return }
+        store.selection = [next]
+        focused = next
+    }
+}
+
+/// What a screen and an icon share: the keyboard and the context menu.
+private struct DeskItem: ViewModifier {
+    let store: Store
+    let interface: Interface
+    let instance: Instance
+    let focused: FocusState<String?>.Binding
+    let move: (MoveCommandDirection) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .focusable()
+            .focusEffectDisabled()
+            .focused(focused, equals: instance.id)
+            .onMoveCommand(perform: move)
+            .onKeyPress(.return) {
+                store.open(instance.id)
+                return .handled
+            }
+            .contextMenu {
+                let ids = store.selection.contains(instance.id) ? store.selection : [instance.id]
+                let list = store.library.instances.filter { ids.contains($0.id) }
+                ForEach(BatchAction.allCases.filter { $0.applies(to: list) }) { action in
+                    Button(action.title(for: list), systemImage: action.symbol) { action.run(ids, store, interface) }
+                }
+            }
+    }
+}
+
+/// What a screen and an icon show of an instance: a card that has not changed is not drawn again.
+struct DeskModel: Equatable {
+    let id: String, appID: String, name: String, state: RunState, status: String, symbol: String
+    let isSelected: Bool
+    let first: [BatchAction]
+
+    @MainActor init(_ i: Instance, name: String, detail: String, symbol: String, isSelected: Bool) {
+        (id, appID, self.name, state, self.symbol, self.isSelected) = (i.id, i.appID, name, i.mark, symbol, isSelected)
+        status = switch i.mark {
+        case .failed: "Lỗi: \(i.fault?.title ?? (detail.isEmpty ? i.mark.title : detail))"
+        case .running: i.stage?.title ?? (detail == "Vừa mở" ? "Đang chạy, vừa mở" : "Đang chạy \(detail)")
+        case .stopped: i.broken ? "Không đọc được" : i.blocked ? detail : ""
+        default: detail.isEmpty || detail == i.state.title ? i.state.title : "\(i.state.title): \(detail)"
+        }
+        first = if i.mark == .failed {
+            i.state.isOpen ? [.stop, .log] : i.fault?.needsAPK == true && i.canChangeAPK ? [.apk, .log] : [.start, .log]
+        } else {
+            BatchAction.first(for: i)
+        }
+    }
+}
+
+/// One app that is on: who it is, how it is, its screen and the two things to do first.
+private struct ScreenCard: View {
+    let model: DeskModel
+    let screen: CGSize
+    let tap: () -> Void
+    let run: (BatchAction) -> Void
+
+    var body: some View {
+        let isFailed = model.state == .failed
+        let shape = RoundedRectangle(cornerRadius: min(screen.width, screen.height) * 0.11, style: .continuous)
+        VStack(spacing: Space.item) {
+            VStack(spacing: Space.tight) {
+                HStack(spacing: Space.near) {
+                    AppIconView(symbol: model.symbol, app: model.appID, size: 28)
+                    Text(model.name).font(.panelTitle).lineLimit(1).truncationMode(.middle)
+                }
+                HStack(spacing: Space.tight) {
+                    StateIcon(state: model.state).font(.system(size: 11)).accessibilityHidden(true)
+                    Text(model.status).font(.detail).lineLimit(1)
+                        .foregroundStyle(isFailed ? Color(nsColor: .systemRed) : .primary)
+                }
+                .help(model.status)
+            }
+            // The picture of the app comes here; until there is one, its icon says whose screen this is.
+            shape.fill(Color(nsColor: .underPageBackgroundColor))
+                .overlay {
+                    VStack(spacing: Space.item) {
+                        AppIconView(symbol: model.symbol, app: model.appID, size: min(screen.width, screen.height) * 0.4)
+                        if isFailed {
+                            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 32))
+                                .foregroundStyle(Color(nsColor: .systemRed))
+                        } else if model.state != .running {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+                }
+                .overlay(shape.strokeBorder(Color(nsColor: isFailed ? .systemRed : model.state == .running ? .systemGreen : .separatorColor),
+                                            lineWidth: 1.5))
+                .frame(width: screen.width, height: screen.height)
+                .contentShape(shape)
+                .onTapGesture(perform: tap)
+                .help(model.state == .running ? "Hiện cửa sổ của \(model.name)" : model.status)
+                .accessibilityElement()
+                .accessibilityLabel("Màn hình \(model.name), \(model.status)")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { tap() }
+            HStack(spacing: Space.near) {
+                ForEach(Array(model.first.enumerated()), id: \.element) { n, action in button(action, isMain: n == 0) }
+            }
+            .controlSize(.large)
+        }
+        .frame(width: max(screen.width, 210))
+        .padding(Space.item)
+        .background(Color.primary.opacity(model.isSelected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: Size.sheetRadius))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(model.name), \(model.status)")
+        .accessibilityAddTraits(model.isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func button(_ action: BatchAction, isMain: Bool) -> some View {
+        let title = switch action {
+        case .start where model.state == .failed: "Thử lại"
+        case .log where model.state == .failed: "Xem lỗi"
+        case .apk: "Chọn lại APK"
+        default: action.title
+        }
+        if action == .stop && !isMain {
+            Button { run(action) } label: { Image(systemName: action.symbol) }
+                .help("Dừng \(model.name)")
+                .accessibilityLabel("Dừng \(model.name)")
+        } else if isMain && action != .stop {
+            Button(title) { run(action) }.buttonStyle(.borderedProminent)
+        } else {
+            Button(title) { run(action) }
+        }
+    }
+}
+
+/// A closed app: its icon in full colour and its name.
+private struct ShelfIcon: View {
+    let model: DeskModel
+    let size: CGFloat
+    let tap: () -> Void
+
+    var body: some View {
+        VStack(spacing: Space.tight + 2) {
+            AppIconView(symbol: model.symbol, app: model.appID, size: size)
+                .overlay(alignment: .bottomTrailing) {
+                    if !model.status.isEmpty {
+                        Image(systemName: "exclamationmark.circle.fill").font(.system(size: 14))
+                            .foregroundStyle(.white, Color(nsColor: .systemOrange))
+                    }
+                }
+            Text(model.name).font(.detail).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.vertical, Space.tight)
+        .padding(.horizontal, Space.tight)
+        .frame(maxWidth: .infinity)
+        .background(Color.primary.opacity(model.isSelected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: Size.cardRadius))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: tap)
+        .help(model.status.isEmpty ? "Mở \(model.name)" : "\(model.name): \(model.status)")
+        .accessibilityElement()
+        .accessibilityLabel(model.status.isEmpty ? "Mở \(model.name)" : "\(model.name), \(model.status)")
+        .accessibilityAddTraits(model.isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { tap() }
+    }
+}
+
+/// The desk's panel: the details of what is selected, and another copy of it on another device.
+struct DeskPanel: View {
+    let store: Store
+    let interface: Interface
+
+    var body: some View {
+        let list = store.selected()
+        VStack(spacing: 0) {
+            DetailView(store: store, interface: interface)
+            if list.count == 1, !list[0].broken, !list[0].apk.isEmpty {
+                Divider()
+                Button("Tạo bản máy khác…") { interface.create(picked: [list[0].apk]) }
+                    .controlSize(.large)
+                    .padding(Space.item)
+            }
+        }
+    }
+}
+
+struct DeskToolbar: ToolbarContent {
+    let store: Store
+    let interface: Interface
+
+    var body: some ToolbarContent {
+        ToolbarItem {
+            Button { interface.manage() } label: { Label("Quản lý", systemImage: "list.bullet.rectangle").labelStyle(.titleAndIcon) }
+                .help("Bảng, category, bộ lọc và thao tác hàng loạt (⌘1, ⌘2)")
+        }
+        ToolbarItem {
+            Button { interface.openForm() } label: { Label("Thêm app", systemImage: "plus").labelStyle(.titleAndIcon) }
+                .help("Thêm app (⌘N)")
+        }
+        ToolbarSpacerIfAny()
+        ToolbarItem {
+            Button { interface.openPalette() } label: {
+                Label("Tìm và mở app (⌘K)", systemImage: "magnifyingglass").labelStyle(.titleAndIcon)
+                    .frame(minWidth: 200, alignment: .leading)
+            }
+            .help("Tìm app theo tên và mở (⌘K)")
+        }
+    }
+}
+
+/// The spacer between items, which macOS 26 added.
+private struct ToolbarSpacerIfAny: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+    }
+}

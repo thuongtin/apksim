@@ -62,7 +62,7 @@ private struct OnePanel: View {
         return HStack(spacing: Space.item) {
             DeviceDrawing(device: store.catalog.devices[i.deviceID], symbol: app?.symbol ?? "app", isLive: i.mark == .running)
             VStack(alignment: .leading, spacing: Space.tight) {
-                Text(i.name).font(.panelTitle).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(i.name)
+                Text(store.shownName(i)).font(.panelTitle).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(i.name)
                 Text(store.deviceName(i.deviceID)).foregroundStyle(.secondary).lineLimit(1)
                 StateLine(state: i.mark, text: status)
             }
