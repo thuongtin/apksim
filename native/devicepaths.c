@@ -1504,6 +1504,8 @@ static int dp_faccessat(int fd, const char *p, int m, int f) { char b[PATH_MAX],
 INTERPOSE(dp_faccessat, faccessat)
 static int dp_mkdirat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return mkdirat(fd, map(p, b), m); }
 INTERPOSE(dp_mkdirat, mkdirat)
+static int dp_mkfifoat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return mkfifoat(fd, map(p, b), m); }
+INTERPOSE(dp_mkfifoat, mkfifoat)
 static int dp_unlinkat(int fd, const char *p, int f) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return unlinkat(fd, map(p, b), f); }
 INTERPOSE(dp_unlinkat, unlinkat)
 static int dp_fchmodat(int fd, const char *p, mode_t m, int f) { char b[PATH_MAX]; if (proc_refuses_at(fd, p)) return -1; return fchmodat(fd, map(p, b), m, f); }
@@ -1850,6 +1852,8 @@ WRAP1(int, euidaccess, (const char *p, int m), (p, m), const char *, int)
 WRAP1(int, mkdir, (const char *p, mode_t m), (p, m), const char *, mode_t)
 NEXT(int, mkdirat, int, const char *, mode_t)
 int mkdirat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; return real_mkdirat()(fd, map(p, b), m); }
+NEXT(int, mkfifoat, int, const char *, mode_t)
+int mkfifoat(int fd, const char *p, mode_t m) { char b[PATH_MAX]; return real_mkfifoat()(fd, map(p, b), m); }
 WRAP1(int, rmdir, (const char *p), (p), const char *)
 WRAP1(int, unlink, (const char *p), (p), const char *)
 NEXT(int, unlinkat, int, const char *, int)

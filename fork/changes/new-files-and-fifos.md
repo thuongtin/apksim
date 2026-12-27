@@ -10,9 +10,11 @@
 - Touches:
   - Upstream files changed:
     - `native/bionic.c`: the table; `native/bionic_sys.c`: `s_mknodat`, `s_mknod`, `s_mkfifoat`; `native/rawsyscalls.c`: call 33
+    - `native/devicepaths.c`: `mkfifoat`
+    - `scripts/native-devicepaths-check.c`, `scripts/native-loader-check.sh`: the check of it
     - `scripts/native-census.tsv`, `docs/internals/native.md`
     - `testapks/loader-fixture/libcfixture.c`, both `libloaderfixture.so` built from it, `NativeLoaderTest.kt`
   - New files of the fork: none
-- Proof: `NativeLoaderTest#newFilesAndFifosAreMade`.
+- Proof: `NativeLoaderTest#newFilesAndFifosAreMade`; `scripts/native-devicepaths-check.c` for a device path.
 - On upstream sync: rebuild `libloaderfixture.so` rather than choosing one side's.
 - Depends on: none.

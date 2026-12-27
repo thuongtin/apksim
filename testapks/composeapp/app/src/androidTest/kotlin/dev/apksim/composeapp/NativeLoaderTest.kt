@@ -560,6 +560,9 @@ class NativeLoaderTest {
       val own = Finds(app.classLoader!!, asked)
       assertThrows(ClassNotFoundException::class.java) { LoaderFixture.find(own, name, base) }
       assertEquals("the name as it came, and no parent asked", listOf(name), asked)
+      // The platform's loader with no files has no class, whatever its parent has.
+      val empty = java.net.URLClassLoader(arrayOf(), app.classLoader)
+      assertThrows(ClassNotFoundException::class.java) { LoaderFixture.find(empty, name, base) }
     }
   }
 

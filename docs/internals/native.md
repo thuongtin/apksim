@@ -238,6 +238,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   An ARM64 split APK failed before its first frame when this path sent a slashed class name to HotSpot.
   The virtual `findClass(String)` goes there too, to `JniNames.find`, for names with
   slashes or a descriptor's brackets only (a dotted one keeps HotSpot's call): `NativeLoaderTest.findClassFromNativeTakesJniNames`.
+  A `URLClassLoader` the app made is asked for its own files alone, without its parent.
   `NativeLoaderTest.tailCallFromNativeToClassLoader` (the arm64
   fixture ends in `br x4`) and `nativeEntryRebuildsStackArguments` cover both entry paths.
 - `@CriticalNative` methods (static, primitive arguments and result): ART calls the native function with the arguments
@@ -405,7 +406,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `mkostemp64` was there, the others are the host's by name with a narrower mode, another `dev_t` and another `AT_FDCWD`, so they were refused. An
   archive library could not make its temporary file, nor unpack a FIFO. `mknod` makes a file or a FIFO; a device's file is EPERM, as for an app.
   The whole family says why it failed also to code that keeps `errno`'s address over the call (`mkstemp` did not).
-  Not done: a socket's name by `mknod` (EPERM; Linux makes one). `libcfixture.c` `newFiles`.
+  A FIFO at a device path is made where the machine
+  keeps that path (`devicepaths.c`, `mkfifoat`). Not done: a socket's name by `mknod` (EPERM; Linux makes one). `libcfixture.c` `newFiles`.
 - `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
   offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
