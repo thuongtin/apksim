@@ -13,6 +13,7 @@
     - `runtime/src/main/java/dev/apksim/NativeLoopers.java`: `made`
     - `scripts/relocate-libs.java`: `patchShadowPausedLooper`
     - `testapks/loader-fixture/loaderfixture.c` and its libraries, `LoaderFixture.kt`, `NativeLoaderTest.kt`
+    - `scripts/choreographer-check.c`: the two JNI calls `alooper_init` makes now
     - `docs/internals/native.md`, `robolectric-overrides.md`
 - Proof: `NativeLoaderTest.aJavaLooperMadeAfterTheNativeOneRunsItsFdCallbacks`
 - On upstream sync: at a Robolectric upgrade the build fails if the shadow's constructor is no longer found.
