@@ -45,7 +45,9 @@ import Testing
         private var seen = Breakdowns()
 
         func see(_ all: [Instance]) -> Bool { seen.see(all) }
-        func notice(in all: [Instance]) -> (title: String, detail: String?, action: Notice.Action)? { seen.notice(in: all) }
+        func notice(in all: [Instance], shortNames: [String: String] = [:]) -> (title: String, detail: String?, action: Notice.Action)? {
+            seen.notice(in: all, shortNames: shortNames)
+        }
         func clear() { seen.clear() }
     }
 
@@ -122,6 +124,7 @@ import Testing
         #expect(seen.see(now))
         let notice = try #require(seen.notice(in: now))
         #expect(notice.title == "Máy 1 cần chọn lại APK" && notice.detail == now[0].fault?.title && notice.action == .apk("1"))
+        #expect(seen.notice(in: now, shortNames: ["1": "Máy"])?.title == "Máy cần chọn lại APK")
     }
 
     @Test func oneTakenOutOfTheQueueIsNotNews() {

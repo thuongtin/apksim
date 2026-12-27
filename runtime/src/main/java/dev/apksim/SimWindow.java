@@ -71,6 +71,7 @@ final class SimWindow {
     headless = Boolean.getBoolean("apksim.headless") || !HostOs.MAC;
     if (headless) return;
     System.load(HostOs.runtimeLib("libsimwindow").toString());
+    MacIdentity.register();
     String mode = System.getProperty("apksim.window", "canvas");
     int m = launchMode(mode);
     int[] at = Restarts.windowAt();  // an app that restarted its process comes back where its window was
@@ -124,6 +125,7 @@ final class SimWindow {
     if (!HostOs.MAC || viewerOpen) return viewerOpen;
     int m = launchMode(modeName);
     System.load(HostOs.runtimeLib("libsimwindow").toString());
+    MacIdentity.register();
     nativeOpenFixed();  // not resizable: a resize would reallocate surfaces and wait on Cocoa from the test's thread
     openWindow(w, h, scale, title, m);
     viewerW = w;
@@ -586,6 +588,12 @@ final class SimWindow {
   }
 
   private static native void nativeSetTitle(String title);
+
+  /** The process's name and bundle ID, before AppKit registers it: only for one running from a bundle (MacIdentity). */
+  static native void nativeSetIdentity(String name, String bundleId);
+
+  /** The Dock's and the application switcher's picture of this process, from here on. */
+  static native void nativeSetAppIcon(String path);
 
   /**
    * Resizes the window's content to this many points as the user dragging its corner would: at once as a drag's end,

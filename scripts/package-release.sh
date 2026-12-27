@@ -16,7 +16,7 @@ OUTDIR="${2:-$ROOT/dist}"
 fail() { echo "package-release.sh: $*" >&2; exit 1; }
 source "$ROOT/scripts/jdk.sh"
 [[ "$(jdk_major "$JDK")" == 24 ]] || fail "$JDK is not a JDK 24 (the startup cache needs 24)"
-for f in work/apksim.jar work/runtime/apksim-client work/runtime/libsimwindow.dylib work/runtime/libandroid_runtime.dylib \
+for f in work/apksim.jar work/runtime/apksim-client work/runtime/apksim-app work/runtime/libsimwindow.dylib work/runtime/libandroid_runtime.dylib \
          work/runtime/apksim-browser work/runtime/icu/icudt.dat work/runtime/optional/org.apache.http.legacy.jar; do
   [[ -e "$ROOT/$f" ]] || fail "$f is missing: run scripts/setup.sh first"
 done
