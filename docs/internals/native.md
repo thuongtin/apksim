@@ -594,6 +594,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     macOS, which keeps the calling convention; `quad_names.h` renames them, so that none is macOS's. `fenv.h`'s functions are bionic's as well: macOS's
     `fenv_t` has 16 bytes where the app's has 8, and `fegetenv` would write past it.
     `strtold`, `wcstold` and `printf`'s `%Lf`, `%Le`, `%Lg` and `%La` are exact and round as the thread's mode says (`%Lf` printed the low half of the number, as a double).
+    Of the exceptions, a read raises what bionic's does (measured on Android 16): `FE_INEXACT` for a rounded decimal, also
+    one out of range, never overflow or underflow, and nothing for hexadecimal. `scanf` does not take this path.
     `scanf`'s `%Lf` stores 16 bytes, of a double's precision (libc++'s streams use `strtold`). `tgammal` has a double's precision on Android too.
     libelfloader is 160 KB larger. `sqrtl` alone is not bionic's: the one above, which raises `FE_INVALID` where compiler-rt's arithmetic does not.
     `NativeLoaderTest` runs the fixture (`quadfixture.c`).

@@ -71,7 +71,7 @@ static int rounds_up(int negative, int odd, int half) {
 }
 
 /** The quad nearest to (m + a little more, if more) * 2^(exp - 127), where m's top bit is set. */
-static Quad quad_of(int negative, u128 m, int more, int exp) {
+static Quad quad_of(int negative, u128 m, int more, int exp, int *lost) {
   int biased = exp + 16383, drop = 15;
   if (biased < 1) drop += 1 - biased, biased = 0;
   if (drop > 128) more = 1, m = 0, drop = 128;
@@ -80,7 +80,9 @@ static Quad quad_of(int negative, u128 m, int more, int exp) {
   if (inexact && rounds_up(negative, (int)kept & 1, rest > half || (rest == half && more) ? 1 : rest == half ? 0 : -1)) kept++;
   // The leading one adds itself to the exponent, and so does a carry out of the significand.
   u128 bits = biased ? ((u128)(biased - 1) << 112) + kept : kept;
+  *lost = inexact;
   if (biased >= 0x7fff || (uint64_t)(bits >> 112) >= 0x7fff) {
+    *lost = 1;
     bits = rounds_up(negative, 1, 1) ? (u128)0x7fff << 112 : ((u128)0x7fff << 112) - 1;
     bionic_set_errno(ERANGE);
   } else if (!biased && inexact) {
@@ -88,7 +90,7 @@ static Quad quad_of(int negative, u128 m, int more, int exp) {
   }
   return (Quad){(uint64_t)bits, (uint64_t)(bits >> 64) | (negative ? TOP : 0)};
 }
-static Quad quad_of_big(int negative, Big *n, Big *d, int exp) {  // n / d * 2^exp
+static Quad quad_of_big(int negative, Big *n, Big *d, int exp, int *lost) {  // n / d * 2^exp
   int up = big_bits(n) - big_bits(d);
   big_shift(up > 0 ? d : n, up > 0 ? up : -up);
   exp += up;
@@ -99,7 +101,7 @@ static Quad quad_of_big(int negative, Big *n, Big *d, int exp) {  // n / d * 2^e
     if (big_compare(n, d) >= 0) big_minus(n, d), m |= 1;
     big_shift(n, 1);
   }
-  return quad_of(negative, m, n->n != 0, exp);
+  return quad_of(negative, m, n->n != 0, exp, lost);
 }
 
 // ---------------------------------------------------------------- strtold
@@ -149,20 +151,24 @@ static Quad parse(const char *s, const char *end) {
     exp += e > 1000000 ? 1000000 : e < -1000000 ? -1000000 : e;
   }
   Quad r = {0, sign};
+  int lost = 0;  // the text's value is not the quad's
   if (n.n) {
     if (more) big_times(&n, hex ? 16 : 10, 1), exp -= hex ? 4 : 1;  // past any halfway point, by a digit
     long size = hex ? exp + big_bits(&n) : exp + digits;  // the exponent of the leading digit, about
-    if (size > (hex ? 16500 : 5000)) r = quad_of(negative, (u128)1 << 127, 0, 20000);
-    else if (size < (hex ? -16600 : -5100)) r = quad_of(negative, (u128)1 << 127, 0, -20000);
+    if (size > (hex ? 16500 : 5000)) r = quad_of(negative, (u128)1 << 127, 0, 20000, &lost);
+    else if (size < (hex ? -16600 : -5100)) r = quad_of(negative, (u128)1 << 127, 0, -20000, &lost);
     else {
       Big d = {0};
       big_push(&d, 1);
       if (!hex) big_times_pow5(exp < 0 ? &d : &n, (int)labs(exp));
-      r = quad_of_big(negative, &n, &d, (int)exp);
+      r = quad_of_big(negative, &n, &d, (int)exp, &lost);
       free(d.w);
     }
   }
   free(n.w);
+  // As bionic's: inexact for a decimal that had to be rounded (too large and too small ones with it, and neither
+  // overflow nor underflow), and nothing for a hexadecimal one.
+  if (lost && !hex) feraiseexcept(FE_INEXACT);
   return r;
 }
 static Quad q_strtold(const char *s, char **end) {
@@ -310,26 +316,27 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
     t.failed = m && !s;
     int strip = conv == 'g' && !alt;
     if (prec < 0) prec = 6;
+    long places = prec;  // %g's count of them can pass an int: a small value's precision near INT_MAX
     if (conv == 'g') {
-      if (!prec) prec = 1;
+      if (!prec) prec = places = 1;
       if (s) exp += keep_digits(s, &count, prec, negative);
-      if (exp < -4 || exp >= prec) conv = 'e', prec--;
-      else conv = 'f', prec -= 1 + exp;
+      if (exp < -4 || exp >= prec) conv = 'e', places--;
+      else conv = 'f', places -= 1 + exp;
       while (strip && count && s[count - 1] == '0') count--;
       int needed = conv == 'e' ? count - 1 : count - 1 - exp;
-      if (strip) prec = needed < 0 ? 0 : needed < prec ? needed : prec;
+      if (strip) places = needed < 0 ? 0 : needed < places ? needed : places;
     } else if (s) {
-      exp += keep_digits(s, &count, conv == 'e' ? (long)prec + 1 : (long)exp + 1 + prec, negative);
+      exp += keep_digits(s, &count, conv == 'e' ? places + 1 : exp + 1 + places, negative);
     }
     if (!count) exp = 0;
     // Digit i counts from the first; those outside [0, count) are zeros.
     long first = conv == 'e' ? 0 : exp < 0 ? exp : 0, whole = conv == 'e' ? 1 : exp < 0 ? 1 : exp + 1;
-    if (whole + prec > INT_MAX) t.failed = 1;  // said before writing 2 GB of it
-    for (long i = first, n = 0; !t.failed && n < whole + prec; i++, n++) {
+    if (whole + places > INT_MAX) t.failed = 1;  // said before writing 2 GB of it
+    for (long i = first, n = 0; !t.failed && n < whole + places; i++, n++) {
       if (n == whole) put(&t, '.', 1);
       put(&t, i >= 0 && i < count ? s[i] : '0', 1);
     }
-    if (!prec && alt) put(&t, '.', 1);
+    if (!places && alt) put(&t, '.', 1);
     if (conv == 'e') put_exponent(&t, upper ? 'E' : 'e', exp, 2);
     free(s);
   }
