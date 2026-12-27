@@ -1151,6 +1151,9 @@ class NativeLoaderTest {
   // mkstemp64, mkstemps64, mknod, mknodat and mkfifoat, as an archive's reader calls them.
   @Test fun newFilesAndFifosAreMade() = assertEquals("ok", libc("newFiles"))
 
+  // alarm in a process native code forked, whose signal is to end that one.
+  @Test fun aForkedProcessEndsAtItsAlarm() = assertEquals("ok", libc("childAlarm"))
+
   // pthread_getcpuclockid and clock_getcpuclockid, and the numbers Linux gives those clocks.
   @Test fun aThreadsCpuClockCanBeRead() = assertEquals("ok", libc("cpuClocks"))
 

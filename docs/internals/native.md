@@ -1024,6 +1024,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - System calls: the Mac's `syscall()` and raw `svc` go here too (74, 137, 138, 240 besides those of before). On Linux
     `syscall()` is a shim for these alone, which keeps a library's `rt_sigprocmask` from the JVM's thread; a raw `svc` (Go's) is still the kernel's
     there, and does change the host's mask. A `how` there is none of, by which libunwind asks whether memory can be read, is answered as before.
+  - `alarm`: in a process that native code forked it is the host's, and SIGALRM ends that one: the watchdog of a crash reporter's child (two in a
+    large video app's), which had none and could have stayed for ever. In the app's own process, or where the library installed a handler for it,
+    it is still said (`unsupported function: alarm`) and not done, as the signal would end what a device's does not. `libcfixture.c` `childAlarm`.
   - Not done: handlers do not run; a signal from outside (the kernel's SIGCHLD, a timer's, another process's) is never seen; the masks of `ppoll`,
     `pselect` and `epoll_pwait` (on Linux the kernel's, for the length of the call); EINTR; `sigsuspend` (it returns after a handler, so it is refused, on Linux too now) and
     the old BSD calls (`sigblock`, `sigpause`...); `killpg`.
