@@ -617,7 +617,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `bionic_common.c` (Mac and Linux) `missing_stub`: the stub each such import gets. A call logs `native code called
   unsupported function: NAME` (the first 20 of a name) and fails as that function does: 0 for one returning a pointer,
   a handle, an unsigned value, a bool or a GL or EGL value, 38 (ENOSYS) for `pthread_*`, `posix_*` and others that
-  return an error number, 0.0 in d0 for all, else -1 with errno ENOSYS; a variable (`SL_IID_*`, `AMEDIAFORMAT_KEY_*`)
+  return an error number, 0.0 in d0 for all, else -1 with errno ENOSYS; a variable (`AMEDIAFORMAT_KEY_*`)
   reads as NULL. The kinds are `native/ndk_returns.h`, a sorted table `scripts/gen-ndk-returns.py` makes from the NDK's
   headers and stub libraries (rerun it for a new NDK; names whose failure is the default are not in it, and an
   undeclared `gl*`/`egl*` name is 0, and `UNDECLARED_POINTERS` there has the names no header declares that return a pointer, `__memrchr_chk` say). Stubs also zero what callers read unasked: one value of `glGetIntegerv` and its kin, the
@@ -645,7 +645,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   library matching that file's `(dev, ino)` or load path; the APK's own; a handle for the NDK's public libraries (`is_system_lib`; by
   name, or under /system or /apex), whose `dlsym` finds the shim's and host's functions ahead of an app library's of the
   same name. `RTLD_NOLOAD` (4) loads nothing. Libraries nothing here implements a function of
-  (`elf_system_lib`: Vulkan, AAudio by default, OpenSL ES, OpenMAX AL, NNAPI, media, camera2, AMidi, binder, the NDK's `libicu.so`, sync,
+  (`elf_system_lib`: Vulkan, AAudio by default, OpenMAX AL, NNAPI, media, camera2, AMidi, binder, the NDK's `libicu.so`, sync,
   on Linux also `libicuuc.so` and `libicui18n.so`, "The device's ICU") are NULL to dlopen, with a line on stderr, since an app that probes for one has another path, and still
   load as a DT_NEEDED, with stubs (the APK's own copy first). Before, every name gave a handle. EGL and GLES keep
   theirs (`dlsym` finds `glGetString` and `eglGetCurrentContext`, and the other `gl*` functions once Java has a real context: rendering.md "GLES"; with native EGL every function the library has). `libcfixture.c` `dlopen`,
@@ -679,7 +679,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - On macOS, `APKSIM_AAUDIO=1` exposes `libaaudio.so`, so Oboe (which also reads the SDK level, always there) can
   open a shared output callback stream. `native/aaudio.c` adapts mono/stereo PCM16 or float blocks to the default
   AudioUnit output, with the unit muted. The first non-silent block is logged before volume control. This path
-  needs an output device. Recording, blocking writes and OpenSL ES are unsupported. The launcher sends
+  needs an output device. Recording and blocking writes are unsupported. The launcher sends
   `apksim.aaudio` on every Mac launch. ElfLoader sets the native flag before loading a library so the app gets
   its own setting even when the standby process inherited a different environment.
   `AAudioStream_waitForStateChange` sleeps on the stream's atomic state, not a 1 ms timer. A control call or
@@ -1003,6 +1003,28 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     the old BSD calls (`sigblock`, `sigpause`...); `killpg`.
   - Tests: `signalfixture.c` / `NativeLoaderTest.signalMasksAreKeptByThread`, `aBlockedSignalWaitsUntilItIsTaken`, `signalfdReadsBlockedSignals`,
     `aSignalToTheProcessWaitsForItsSender`, `javaRunsOnAThreadThatBlocksEverySignal`. Written from the kernel's and ART's sources, not compared with a device.
+
+## OpenSL ES
+
+`native/opensles.c` (Mac and Linux) is `libOpenSLES.so`: an engine, its output mix, players and recorders of PCM through a
+buffer queue, which is what games, voice and video libraries use it for (Oboe too, once AAudio's `dlopen` is NULL). Before, `dlopen`
+gave NULL and a library linked against it had `slCreateEngine` fail, so it had no sound and no microphone.
+- Sound goes through `dev.apksim.video.OpenSles`, an `AudioTrack` or an `AudioRecord`: `--audio`, the mute, `audio` taps, `--mic`
+  and the permission hold for it as for an app's Java audio. Where the process has no sound output, a clock of its own keeps time.
+- Each player and recorder has a thread, attached to the JVM, that alone calls Java. It hands over at most 10 ms at a time
+  and stays at most 40 ms ahead of what is heard, so a queue's callback comes when its buffer has gone, at the pace of a device.
+  The app's callbacks run on it with no lock held, so they may enqueue, stop or read the position. `Destroy` waits for a running one, unless called from it.
+- Formats: 8, 16, 24 and 32-bit integers and floats (`SLDataFormat_PCM`, `SLAndroidDataFormat_PCM_EX`), up to 8 channels; 24
+  and 32-bit integers become floats. The output opens at `Realize`: the process's first takes about 0.4 s, later ones 13 ms.
+- `Realize` of a recorder without a microphone or `RECORD_AUDIO` is `SL_RESULT_CONTENT_UNSUPPORTED`, as on a device.
+- Results for wrong calls follow Android's own implementation (`frameworks/wilhelm`). A 16-bit argument is read as 32 bits and
+  cut: Android's callers leave the rest of the register undefined.
+- Checks: `OpenSlesTest` (`slesfixture.c`), and, for the recorder, with `--mic synthetic`
+  (`native-loader-check.sh`, the image's microphone run in `ci-tests.sh`).
+- Not done, and refused as unsupported: sources from a URI, a descriptor or MIME data, `SL_IID_SEEK`, `MUTESOLO`, `PREFETCHSTATUS`, `PLAYBACKRATE`, audio
+  effects (the output mix takes an environmental reverb's settings with `SL_RESULT_CONTROL_LOST`), echo cancelling, gain control and
+  noise suppression, MIDI, 3D sound, LEDs and vibrators. A stereo position is kept and not heard, and the Java proxy of
+  `SLAndroidConfigurationItf` is not there.
 
 ## Libraries that make their own system calls
 

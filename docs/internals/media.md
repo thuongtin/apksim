@@ -477,7 +477,7 @@ place and asks it for its source: one set with `setSource` wins, and without `--
 
 Checked: `AudioRecordProbeTest#syntheticMicrophoneEndToEndAcceptance` and `MicrophoneTest` (`-e mic synthetic -- --mic
 synthetic`; ci-tests.sh, with `MediaRecorderSoundTest`). Not done: AAudio or
-OpenSL ES input, `SpeechRecognizer`, `getTimestamp`, marker and period callbacks, `getRoutedDevice`, `getMicrophones`, a
+`SpeechRecognizer`, `getTimestamp`, marker and period callbacks, `getRoutedDevice`, `getMicrophones`, a
 permission revoked while recording.
 
 Without `--mic` (issue 1013): `AudioRecordProbeTest` in the test app records the no-input baseline

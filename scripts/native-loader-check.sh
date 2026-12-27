@@ -55,6 +55,10 @@ echo "== resource limit buffers"
 clang -O2 "$ROOT/testapks/loader-fixture/limits.c" -o "$OUT/limits"
 "$OUT/limits" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
 run moved "$LOADER" -- --move-shared-data
+# OpenSL ES, whose callbacks come back from a thread of apksim's.
+SLES=dev.apksim.composeapp.OpenSlesTest
+run sles "$SLES"
+run sles-mic "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic synthetic
 "$ROOT/scripts/native-irelative-check.sh" || fail=1
 # In the sandbox of `apksim beam`, where a region's file can be made in the scratch folder alone. What the test app's
 # listener writes goes to a folder named as a beamed app's data slot, which may be written too.

@@ -182,7 +182,7 @@ __asm__(".text\n.p2align 2\n" SYM(stub_common) ":\n  stp x29, x30, [sp, #-16]!\n
         ".set i, 0\n.rept " STR(STUB_TOTAL) "\n  mov x16, #i\n  b " SYM(stub_common) "\n.set i, i+1\n.endr\n");
 #endif
 
-// What an imported variable nothing defines (SL_IID_ENGINE, AMEDIAFORMAT_KEY_MIME) reads as: NULL.
+// What an imported variable nothing defines (AMEDIAFORMAT_KEY_MIME) reads as: NULL.
 static char no_data[4096];
 
 // Never NULL: a call through it would crash with nothing to say what was missing.

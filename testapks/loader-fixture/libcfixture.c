@@ -725,7 +725,7 @@ static const char *check_dlopen_ext(const char *dir) {
 
 // Whether a probe for a system library apksim has nothing of finds it (a device has these).
 static const char *probe_unimplemented(void) {
-  static const char *libs[] = {"libvulkan.so", "libaaudio.so", "libOpenSLES.so", "libneuralnetworks.so", "/system/lib64/libvulkan.so"};
+  static const char *libs[] = {"libvulkan.so", "libaaudio.so", "libneuralnetworks.so", "/system/lib64/libvulkan.so"};
   for (size_t i = 0; i < sizeof libs / sizeof libs[0]; i++)
     if (dlopen(libs[i], RTLD_NOW)) FAIL("dlopen(%s) gave a handle", libs[i]);
   return "none";

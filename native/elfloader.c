@@ -1254,7 +1254,7 @@ int elf_system_lib(const char *n) {
   if (!strcmp(n, "libaaudio.so") && aaudio_enabled()) return ELF_SYSTEM;
   if (!strcmp(n, "libicuuc.so") || !strcmp(n, "libicui18n.so")) return ELF_SYSTEM_AFTER_APP;  // icu.c
 #endif
-  static const char *none[] = {"libvulkan.so", "libaaudio.so", "libOpenSLES.so", "libOpenMAXAL.so", "libmediandk.so", "libcamera2ndk.so",
+  static const char *none[] = {"libvulkan.so", "libaaudio.so", "libOpenMAXAL.so", "libmediandk.so", "libcamera2ndk.so",
                                "libneuralnetworks.so", "libbinder_ndk.so", "libamidi.so", "libicu.so", "libsync.so",
                                "libicuuc.so", "libicui18n.so"};
   if (!is_system_lib(n)) return 0;
