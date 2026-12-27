@@ -1701,7 +1701,7 @@ public final class TestActivities {
       if (testRun()) AppCallbacks.adopt(app);  // the process's Application callbacks, before its providers and onCreate
       boolean instance = !testRun() && System.getProperty("apksim.package") != null;
       if (instance) {
-        if (Boolean.getBoolean("apksim.logcat")) org.robolectric.shadows.ShadowLog.stream = System.err;
+        if (Boolean.getBoolean("apksim.logcat")) AdbLog.showOn(System.err);
         SlotDevice.applicationMade(app);
       }
       // A standby's warm-up has no APK and Robolectric resets everything right after: skip device/broadcast setup there.

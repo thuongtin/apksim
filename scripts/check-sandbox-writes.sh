@@ -184,6 +184,14 @@ out="$(inside "$INST" \
   clonestate "python3 -I \"$T/road.py\" clone \"$STATE\" \"$TMPROBE.d\"" \
   movestate "mv \"$STATE\" \"$STATE.moved\"")"
 for op in read readcase list write add rename link clone clonestate movestate; do check "an install: the browsers' cookies, $op" "$out" "$op: refused"; done
+# scripts/snapshot.py's launch: a state folder of its own inside the real one, and cacheRoot there.
+SNAP="$STATE/apksim-snapshot-x"; mkdir -p "$SNAP"
+out="$(APKSIM_HOME="$SNAP" APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="for c in 'cat' 'ls -d'; do
+if \$c \"$STATE/browser/p/s/Cookies\" >/dev/null 2>&1; then echo \"\$c: read\"; else echo \"\$c: refused\"; fi; done
+if : > \"$STATE/browser/p/s/Cookies\" 2>/dev/null; then echo 'write: wrote'; else echo 'write: refused'; fi" \
+  "$INST/apksim" --jvm "-Dapksim.cacheRoot=$SNAP" "$T/app.apk" 2>&1 || true)"
+check "a snapshot run: the outer browsers' cookies are not read" "$out" "cat: refused"
+check "a snapshot run: nor written" "$out" "write: refused"
 
 CO="$T/src/checkout"; mkdir "$T/src"
 standin "$CO"

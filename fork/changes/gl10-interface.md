@@ -9,6 +9,8 @@
   - A call only an ES 1 context takes (`glEnable(GL_TEXTURE_2D)`) reaches one, and leaves no error in an ES 2 context.
   - Showing a frame (upstream 1106's `EglWindow`) leaves no GL error in an ES 1 context, whose version ANGLE gives as
     "OpenGL ES 1.1.0".
+  - The same while nothing shows the screen (upstream 1420): an ES 1 context's frames are read at their swap, not kept
+    on the GPU.
   - `glGetString` with a current context is not null for the names ES 2 has, in Java and in native code.
   - A shader's and a program's log and a shader's source are never null.
 - Touches:
@@ -18,7 +20,7 @@
     - `runtime/src/main/java/dev/apksim/gl/Gl.java`: `stubString`, and the version `current` remembers for it
     - `runtime/src/main/java/dev/apksim/gl/ShadowSimGLES20.java`: generated again
     - `scripts/gen-gles-shadows.py`: the strings' answers without a real GL
-    - `runtime/src/main/java/dev/apksim/video/EglWindow.java`: `readPixels`, how it knows an ES 1 context
+    - `runtime/src/main/java/dev/apksim/video/EglWindow.java`: `readPixels` and `keep`, how they know an ES 1 context
     - `native/jnigraphics.c`: `gl_get_string`, the same strings, inside upstream's native GLES bridge (upstream 1121)
     - `testapks/replaced-class-fixture/src/dev/apksim/replacedfixture/GlActivity.java`: the renderer uses it
     - `testapks/replaced-class-fixture/AndroidManifest.xml`: `Gl1Activity`
