@@ -331,6 +331,47 @@ capture in memory, `netwatch` event stream, `inspect watch on|off` (issue 498: o
 swapped whole, so `inspect rule set JSON` replaces them atomically; a rule may carry response headers; `serve --inspect-max-rules N` →
 `--network-inspect-rules N`); in a beam session the list is the owner's `apksim beam config forward-allow URL_PREFIX` (`/beam/hello`'s `forward`), read at each use, and the agent sends the request for the sandboxed instance: `--forward-link`, `net/ForwardLink` over the `fwdwatch` control connection, `net/ForwardSend`, `Session.watchForward`; issue 426, docs/beam.md "Forward rules", `scripts/check-forward-link.sh` in CI and `scripts/beam-check.py APK --only forward`; a trusted page can ask the owner to allow one loopback forward/port/host target with `POST /beam/allow` (`Serve.beamAllow`, `Beam.allowedToAllow`: a dialog naming site and target, hello's `allowRequest`; all three lists are read at every start, so no restart; issue 472, `scripts/beam-check.py x --only allow`)); `scripts/inspector-check.py` (`--forward-port N` for the forward round trip), `scripts/check-inspector-rules.sh` (CI: patterns, set, headers, the limit, a swap under matching threads).
 
+## The app's name and icon (Dock, menu bar, Cmd+Tab)
+
+macOS names a process after the bundle its executable is in, so a launch that may open a window runs its JVM from a small
+.app of its own: `apksim-client shell STATE/shells JAVA CMD...` takes `shells/N.app`, puts a copy of `apksim-app`
+(`native/apksim-app.c`: `java` loaded in-process with the JDK's `JLI_Launch`) in `Contents/MacOS/java`, links the JDK's
+libjli beside it, swaps it for JAVA in CMD, adds `-Dapksim.shell`, and execs. PID, stdio, environment, signals and exit
+status are the launcher's as before. `MacIdentity` writes `Info.plist` and `app.icns` before the window exists.
+
+- **Name:** the APK's label, read from its manifest and resource table (`Axml`, `Arsc`; no framework yet), control
+  characters removed, at most 80 code points. An `apksim instance` adds ` · NAME`, its own name. Cached with the icon in
+  `cacheRoot/identity/` by the APK's path, size and date.
+- **Icon:** drawn by the framework after the first frame, once per build (an adaptive icon's two layers on macOS's
+  rounded tile; a letter when it has none), saved as `.icns` and set on the running Dock tile. The first launch of a build
+  therefore shows the generic icon until then.
+- **Bundle ID:** `dev.apksim.app.<package>[.<instance>]`, in `Info.plist`.
+- **The pool:** a shell is taken by a POSIX record lock on `shells/N.lock`, which stays across exec and ends with the
+  process, so shells are reused and a killed instance leaves nothing to clean. A standby waits in a shell too (it cannot
+  know what it will run). An app's restart goes through `apksim-client shell` again. `apksim instance delete` removes the
+  shells that carry the instance's ID.
+- **Written only when different:** LaunchServices reads a changed bundle anew as the window opens. Rewriting the same
+  files at each launch cost 10-25 ms of `window-open`; writing only a difference, the launch times are within noise of
+  those without a shell.
+
+What was found on macOS 27, which decides the design:
+
+- **A link to java is not enough under `sandbox-exec`** (the default launch): LaunchServices then names the process after
+  the link's target, and finds no bundle. It worked with `--no-sandbox`. A clone of the JDK's java in the bundle is killed
+  (its signature), a hard link is not taken for the bundle's. A program of apksim's own that loads libjli is.
+- **The bundle ID is empty for a sandboxed process** (`lsappinfo`, `NSRunningApplication.bundleIdentifier`), whatever the
+  signature; name, bundle path and icon are right. With `--no-sandbox` the ID is there too.
+- **Microphone and camera** permissions belong to the app responsible for the launch (the terminal, the manager), as
+  before: a process started by exec keeps it. The shell declares both usage descriptions, so one that does become
+  responsible can ask.
+
+No shell: headless cold launches, `serve`, `beam`, `APKSIM_APK_AOT`, `JDK_JAVA_OPTIONS` (only java's own `main` reads it)
+and Linux. When a shell cannot be made, one line says so and the launch runs `java` as before.
+A release signs `apksim-app` with java's entitlements (releases-and-linux.md).
+
+Check, by hand on a Mac with the Android SDK: `python3 scripts/mac-identity-check.py`. Not checked: the Dock and Cmd+Tab
+by eye, `--window front`, and a TCC prompt.
+
 ## Device profiles as files (`--device-profile FILE.json`)
 
 The launcher (`apksim`, the `--device-profile` case) sends a `.json` profile through `scripts/device-profile-args.py`

@@ -1348,6 +1348,8 @@ else
 fi
 OWNER=${OWNER//[[:cntrl:]]/ }
 EXTRA+=("-Dapksim.owner=${OWNER:0:64}" "-Dapksim.harness=$HARNESS" "-Dapksim.agent=$AGENT")
+# `apksim instance start`'s: the instance's own name and bundle ID in the Dock (MacIdentity). Always passed, as the owner.
+EXTRA+=("-Dapksim.instanceId=${APKSIM_INSTANCE_ID:-}")
 # The whole session ID, with where the agent keeps its sessions, goes only to an instance with a row in the menu: it
 # looks up the session's name and model there (native/agentsession.m). A test run has one only with a --window typed.
 if [[ "$OS" != Darwin || -n "${TEST_RUN:-}" && -z "$TYPED_WINDOW" || "${WINDOW_MODE:-${APKSIM_WINDOW:-canvas}}" != canvas || " ${EXTRA[*]} " == *" -Dapksim.headless=true "* ]]; then
@@ -1456,7 +1458,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
       -Dapksim.trace=*) [[ "${e#*=}" == "$STATE"/* ]] || { WARM_OK=""; COLD_OPT="$e (outside the state folder)"; } ;;
       -Dapksim.trace.*) ;;
       -Dapksim.replay.out=*) [[ "${e#*=}" == "$STATE"/* ]] || { WARM_OK=""; COLD_OPT="$e (outside the state folder)"; } ;;  # a standby's sandbox writes only under STATE
-      -Dapksim.biometricsEnrolled=*|-Dapksim.biometricsAutoMatch=*|-Dapksim.softKeyboard=*|-Dapksim.statusBar=*|-Dapksim.navBar=*|-Dapksim.windowX=*|-Dapksim.windowCascade=*|-Dapksim.lockDisplay=*|-Dapksim.window=*|-Dapksim.owner=*|-Dapksim.harness=*|-Dapksim.agent=*|-Dapksim.agentSession=*|-Dapksim.agentHome=*|-Dapksim.canvasPreview=*|-Dapksim.floatOnTop=*|-Dapksim.headless=*|-Dapksim.fresh=*|-Dapksim.relaunch=*|-Dapksim.restart=*|-Dapksim.logcat=*|-Dapksim.noAutofill=*|-Dapksim.dataSlots=*|-Dapksim.dataSlot=*) ;;
+      -Dapksim.biometricsEnrolled=*|-Dapksim.biometricsAutoMatch=*|-Dapksim.softKeyboard=*|-Dapksim.statusBar=*|-Dapksim.navBar=*|-Dapksim.windowX=*|-Dapksim.windowCascade=*|-Dapksim.lockDisplay=*|-Dapksim.window=*|-Dapksim.owner=*|-Dapksim.instanceId=*|-Dapksim.harness=*|-Dapksim.agent=*|-Dapksim.agentSession=*|-Dapksim.agentHome=*|-Dapksim.canvasPreview=*|-Dapksim.floatOnTop=*|-Dapksim.headless=*|-Dapksim.fresh=*|-Dapksim.relaunch=*|-Dapksim.restart=*|-Dapksim.logcat=*|-Dapksim.noAutofill=*|-Dapksim.dataSlots=*|-Dapksim.dataSlot=*) ;;
       -Dapksim.timing=*|-Dapksim.noBoost=*|-Dapksim.profile=*|-Dapksim.profile.*|-Dapksim.jfr=*|-Dapksim.quiet=*|-Dapksim.traceExit=*|-Dapksim.crashes=*|-Dapksim.crashTest.*|-Dapksim.providerFailures=*) ;;
       # Not java.net.preferIPv4Stack: the JDK reads it once at JVM start, so a standby would ignore it (a beamed
       # instance's own `=true` is its standby's, from the beam profile below, when that JVM starts).
@@ -2206,7 +2208,25 @@ fi
 # In a folder the sandbox denies, getcwd fails with EPERM and the JVM ends up in its own hsperfdata_USER: the app starts
 # in /, its directory on a device, as on a warm launch (nativeChdir, native/standby.c). user.dir stays the launch's.
 if [[ -n "$CWD_DENIED" ]]; then EXTRA+=("-Duser.dir=$LAUNCH_DIR"); cd /; fi
-exec "${SANDBOX[@]+"${SANDBOX[@]}"}" "${ENVP[@]+"${ENVP[@]}"}" "$JAVA" "${NOCORE[@]+"${NOCORE[@]}"}" "${CRASHREPORT[@]+"${CRASHREPORT[@]}"}" \
+# The Mac's Dock, menu bar and application switcher name a process by the bundle it runs from: a JVM that may open a window
+# (a standby cannot know yet) runs from a small .app of its own (apksim-client shell; docs/internals/mac-window.md).
+JAVA_PRE=() JAVA_RUN="$JAVA"
+if [[ "$OS" == Darwin && -z "${SERVE:-}${APKSIM_BEAM_SANDBOX:-}${APKSIM_APK_AOT:-}${JDK_JAVA_OPTIONS:-}" && -x "$CLIENT" && -x "$ROOT/work/runtime/apksim-app" ]]; then
+  SHELLED=1
+  if [[ -z "$STANDBY_SOCK" ]]; then
+    for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
+      case "$e" in
+        -Dapksim.headless=true) SHELLED="" ;;
+        -Dapksim.testWindow=*) SHELLED=1; break ;;
+      esac
+    done
+  fi
+  if [[ -n "$SHELLED" ]]; then
+    JAVA_PATH="$JAVA"; [[ "$JAVA_PATH" == */* ]] || JAVA_PATH="$(command -v "$JAVA" || true)"
+    [[ -z "$JAVA_PATH" ]] || { JAVA_PRE=("$CLIENT" shell "$STATE/shells" "$JAVA_PATH"); JAVA_RUN="$JAVA_PATH"; }
+  fi
+fi
+exec "${JAVA_PRE[@]+"${JAVA_PRE[@]}"}" "${SANDBOX[@]+"${SANDBOX[@]}"}" "${ENVP[@]+"${ENVP[@]}"}" "$JAVA_RUN" "${NOCORE[@]+"${NOCORE[@]}"}" "${CRASHREPORT[@]+"${CRASHREPORT[@]}"}" \
   -XX:+UnlockDiagnosticVMOptions -XX:+UseSerialGC -XX:+UseCompressedOops "${HEAP_FLAGS[@]}" -XX:-BytecodeVerificationRemote -XX:+AllowParallelDefineClass \
   --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED \
   --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED \

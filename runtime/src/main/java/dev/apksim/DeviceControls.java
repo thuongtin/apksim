@@ -1513,6 +1513,10 @@ final class DeviceControls {
    * The app's own launcher icon, from its resources, in its theme (which PackageManager.getApplicationIcon does not use).
    */
   private Drawable launcherIcon() {
+    return launcherIcon(app);
+  }
+
+  static Drawable launcherIcon(android.app.Application app) {
     android.content.pm.ApplicationInfo info = app.getApplicationInfo();
     if (info.icon != 0) {
       try {

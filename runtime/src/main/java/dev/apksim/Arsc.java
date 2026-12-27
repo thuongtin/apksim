@@ -4,7 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Integer values from an APK's resources.arsc, for attributes a manifest takes from a resource (an intent-filter
+ * Integer and string values from an APK's resources.arsc, for attributes a manifest takes from a resource (an intent-filter
  * priority is often `@integer/launcher_priority`, which Axml prints as `@0x7f...`). Reads only what that needs: the
  * package and type chunks, and the integer entries of each type.
  */
@@ -17,6 +17,7 @@ final class Arsc {
   private static final int TYPE_FLAG_SPARSE = 0x01;   // ResTable_type: (index, offset/4) shorts for the entries that exist
   private static final int TYPE_FLAG_OFFSET16 = 0x02;  // ResTable_type: 16-bit offsets in 4-byte units, 0xffff for none
   private static final int DATA_REFERENCE = 0x01;
+  private static final int DATA_STRING = 0x03;
   private static final int DATA_INT_DEC = 0x10;
   private static final int DATA_INT_HEX = 0x11;
   private static final int DATA_INT_BOOLEAN = 0x12;
@@ -27,13 +28,49 @@ final class Arsc {
   /** The integer resource {@code resId} (as printed, `0x7f0a0001`), or null when it is not an integer. */
   static Long intValue(byte[] arsc, int resId) {
     try {
-      return value(ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN), resId, 0);
+      return value(ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN), resId, 0, false);
     } catch (RuntimeException e) {
       return null;  // a malformed table: the value is unknown
     }
   }
 
-  private static Long value(ByteBuffer b, int resId, int depth) {
+  /** The string resource {@code resId} (the default configuration's first), or null when it is not a string. */
+  static String stringValue(byte[] arsc, int resId) {
+    try {
+      ByteBuffer b = ByteBuffer.wrap(arsc).order(ByteOrder.LITTLE_ENDIAN);
+      Long index = value(b, resId, 0, true);
+      // The table's first child is the pool every string value indexes.
+      return index == null ? null : poolString(b, headerSize(b, 0), (int) (long) index);
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** One string of a pool: the pool of a large app holds tens of thousands, and a launch wants one. */
+  private static String poolString(ByteBuffer b, int pool, int index) {
+    if (index < 0 || index >= b.getInt(pool + 8)) return null;
+    boolean utf8 = (b.getInt(pool + 16) & (1 << 8)) != 0;
+    int p = pool + b.getInt(pool + 20) + b.getInt(pool + headerSize(b, pool) + index * 4);
+    if (utf8) {
+      p += (b.get(p) & 0x80) != 0 ? 2 : 1;  // the UTF-16 length
+      int len = b.get(p++) & 0xff;
+      if ((len & 0x80) != 0) len = ((len & 0x7f) << 8) | (b.get(p++) & 0xff);
+      // aapt2 writes a character outside the BMP as its two surrogates of 3 bytes each (CESU-8), not as UTF-8's 4.
+      boolean fourByte = false;
+      for (int i = p; i < p + len; i++) fourByte |= (b.get(i) & 0xf0) == 0xf0;
+      return new String(b.array(), p, len,
+          fourByte ? java.nio.charset.StandardCharsets.UTF_8 : java.nio.charset.Charset.forName("CESU-8"));
+    }
+    int len = b.getShort(p) & 0xffff;
+    p += 2;
+    if ((len & 0x8000) != 0) {
+      len = ((len & 0x7fff) << 16) | (b.getShort(p) & 0xffff);
+      p += 2;
+    }
+    return new String(b.array(), p, 2 * len, java.nio.charset.StandardCharsets.UTF_16LE);
+  }
+
+  private static Long value(ByteBuffer b, int resId, int depth, boolean text) {
     if (depth > MAX_REFERENCE_DEPTH || resId == 0) return null;
     int pkgId = resId >>> 24;
     int typeId = (resId >>> 16) & 0xff;
@@ -66,7 +103,7 @@ final class Arsc {
           offset = b.getInt(offsets + entryIndex * 4);
         }
         if (offset == NO_ENTRY) continue;
-        Long v = entryValue(b, t + entriesStart + offset, depth);
+        Long v = entryValue(b, t + entriesStart + offset, depth, text);
         if (v == null) continue;
         // A type chunk's config says which device it is for: the default one (all zero) wins over the others.
         if (isDefaultConfig(b, t)) return v;
@@ -77,8 +114,8 @@ final class Arsc {
     return null;
   }
 
-  /** An entry's value when it is an integer (or a reference to one), else null (a bag, a string, a file...). */
-  private static Long entryValue(ByteBuffer b, int entry, int depth) {
+  /** An entry's value when it is of the wanted kind (or a reference to one), else null: an integer, or a string's index. */
+  private static Long entryValue(ByteBuffer b, int entry, int depth, boolean text) {
     int entryFlags = b.getShort(entry + 2) & 0xffff;
     int dataType;
     int data;
@@ -91,10 +128,10 @@ final class Arsc {
       dataType = b.get(valueAt + 3) & 0xff;
       data = b.getInt(valueAt + 4);
     }
-    if (dataType == DATA_INT_DEC || dataType == DATA_INT_HEX || dataType == DATA_INT_BOOLEAN) {
+    if (text ? dataType == DATA_STRING : dataType == DATA_INT_DEC || dataType == DATA_INT_HEX || dataType == DATA_INT_BOOLEAN) {
       return data & 0xffffffffL;
     }
-    if (dataType == DATA_REFERENCE) return value(b, data, depth + 1);
+    if (dataType == DATA_REFERENCE) return value(b, data, depth + 1, text);
     return null;
   }
 

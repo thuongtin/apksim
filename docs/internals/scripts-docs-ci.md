@@ -242,6 +242,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-slot-writes.py` (CI quick check: limits the child writer's file size, then kills another mid-write;
   `SlotWriteCheck.java` checks locked writes, symlink boundaries, permission retry, child-process ownership and,
   by JFR's file-sync events, that the boot clock is written without one),
+  `mac-identity-check.py` (by hand on a Mac with the Android SDK: the name, bundle and icon an instance has in macOS,
+  with APKs it builds; mac-window.md),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher; `--real APK` by hand on a Mac),
   `phone_profile.py` (the fictional phone profile generator/validator shared with the runtime),
   `phone-identity-parity-check.py` (CI quick check: compiles PhoneProfile.java and compares 200+ seeds, edge cases,

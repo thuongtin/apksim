@@ -40,6 +40,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import secrets
 import select
@@ -1100,7 +1101,7 @@ def start(iid, launcher, window="nofocus"):
         keep = ("APKSIM_JAVA", "APKSIM_NO_PIN", "APKSIM_STANDBY", "APKSIM_CANVAS_PREVIEW")
         env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_") or k in keep}
         # An empty profile is none: ~/.config/apksim/device.json (a model, features, settings) would be read without it.
-        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="", APKSIM_OWNER=m["name"][:64])
+        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="", APKSIM_OWNER=m["name"][:64], APKSIM_INSTANCE_ID=iid)
         if proxy:
             env[BROWSER_PROXY] = proxy
         if "APKSIM_HOME" in os.environ:
@@ -1295,6 +1296,24 @@ def delete_emulator(d, m):
         os.close(lock)
 
 
+def remove_shells(iid):
+    """The Mac app shells (MacIdentity.java) this instance's runs left, but not one that a process still has."""
+    for app in (Path(os.path.abspath(ctl.STATE)) / "shells").glob("*.app"):
+        try:
+            fd = os.open(app.with_suffix(".lock"), os.O_RDWR | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        try:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with open(app / "Contents" / "Info.plist", "rb") as f:
+                if plistlib.load(f).get("ApksimInstance") == iid:
+                    shutil.rmtree(app)
+        except Exception:  # in use, or half written: a later launch writes it again
+            pass
+        finally:
+            os.close(fd)
+
+
 def delete(iid):
     d = folder(iid)
     m = load(iid)
@@ -1320,6 +1339,7 @@ def delete(iid):
             except OSError:
                 pass
         shutil.rmtree(d)
+        remove_shells(iid)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:

@@ -340,7 +340,14 @@ final class Standby {
       String[] main = Main.launchArgs;
       if (main == null) return "the launch's arguments are not known";
       List<String> cmd = new ArrayList<>();
-      cmd.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+      String jvm = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+      // From an app shell of its own again (the exec below lets go of this one's lock): MacIdentity.
+      String shell = System.getProperty("apksim.shell");
+      if (shell != null) {
+        cmd.addAll(List.of(System.getProperty("apksim.root") + "/work/runtime/apksim-client", "shell",
+            Path.of(shell).getParent().toString(), jvm));
+      }
+      cmd.add(jvm);
       // The startup cache of the launch's own APK (ApkAot) holds that build's classes, first on the class path: not for a
       // build `adb install` put in place, which starts with the runtime's (the launcher leaves it out too).
       boolean update = state.startsWith("update=") || state.contains(";update=");
@@ -350,7 +357,7 @@ final class Standby {
         // Not the state of a restart before this one, nor the files Main read and deleted (--header, the download's
         // proxy: the APK is cached).
         if (!a.startsWith("-Dapksim.restart=") && !a.startsWith("-Dapksim.downloadHeaders=")
-            && !a.startsWith("-Dapksim.downloadEnv=") && !(update && a.startsWith("-Dapksim.apkAot="))) {
+            && !a.startsWith("-Dapksim.downloadEnv=") && !a.startsWith("-Dapksim.shell=") && !(update && a.startsWith("-Dapksim.apkAot="))) {
           cmd.add(update && a.startsWith(own) ? "-XX:AOTCache=" + cache.resolveSibling("app.aot") : a);
         }
       }

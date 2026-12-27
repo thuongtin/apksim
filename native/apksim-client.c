@@ -6,6 +6,7 @@
 //   apksim-client sock ROOT FLAGS [N]                    print the standby socket path for ROOT and FLAGS (N: the
 //                                                        paths of pool slots 0 to N-1, a line each)
 //   apksim-client detach LOG CMD ARG...                  run CMD in a session of its own, output to LOG
+//   apksim-client shell DIR JAVA CMD...                  (macOS) run CMD with its JAVA inside an app shell of DIR
 //
 // A standby is per apksim folder and sandbox flags (FLAGS: "", "n" no network, "s" no sandbox): those are fixed
 // when its JVM starts. Several may wait for the same folder and flags (APKSIM_STANDBYS, a pool of up to POOL_MAX
@@ -13,6 +14,7 @@
 // had, and a launch takes whichever slot answers first. It changes to the launch's working directory when it takes the launch. While a launch runs, this process stands in for it: the instance writes to
 // this process's terminal, and its exit code becomes this process's. If this process is killed, the instance quits.
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -301,7 +303,144 @@ static int launch(int argc, char **argv) {
   return 127;
 }
 
+#ifdef __APPLE__
+#include <copyfile.h>
+#include <libgen.h>
+#include <mach-o/dyld.h>
+
+// `shell DIR JAVA CMD...`: CMD (which is, or starts with sandbox-exec and env and reaches, `JAVA ARG...`) with JAVA run
+// from inside a small .app of this process's own, DIR/N.app, so that macOS shows the
+// process under that bundle's name and icon (dev.apksim.MacIdentity writes them). Its executable is a copy of
+// apksim-app (apksim-app.c), which loads JAVA's libjli.
+// A lock on DIR/N.lock marks the shell as taken: a POSIX record lock stays across exec, is not inherited by children and
+// goes with the process however it ends, so shells are reused and nothing has to clean up after a killed instance.
+#define SHELL_MAX 256
+
+static int write_file(const char *path, const char *text) {
+  char tmp[1100];
+  snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) return -1;
+  int ok = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+  close(fd);
+  if (ok && rename(tmp, path) == 0) return 0;
+  unlink(tmp);
+  return -1;
+}
+
+static int same_file(const char *a, const char *b) {
+  struct stat sa, sb;
+  if (stat(a, &sa) != 0 || lstat(b, &sb) != 0 || !S_ISREG(sb.st_mode) || sa.st_size != sb.st_size) return 0;
+  // By content, not by date: an app can write under the state folder.
+  FILE *fa = fopen(a, "r"), *fb = fopen(b, "r");
+  int same = fa && fb;
+  char ba[16384], bb[16384];
+  for (size_t n; same && (n = fread(ba, 1, sizeof ba, fa)) > 0;) same = fread(bb, 1, n, fb) == n && !memcmp(ba, bb, n);
+  if (fa) fclose(fa);
+  if (fb) fclose(fb);
+  return same;
+}
+
+static int link_to(const char *path, const char *target) {
+  char have[PATH_MAX], tmp[1100];
+  ssize_t len = readlink(path, have, sizeof have - 1);
+  if (len >= 0 && (have[len] = 0, strcmp(have, target) == 0)) return 0;
+  snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
+  unlink(tmp);
+  return symlink(target, tmp) == 0 && rename(tmp, path) == 0 ? 0 : -1;
+}
+
+static int take_shell(const char *dir, const char *java, char *app, size_t size) {
+  char target[PATH_MAX], self[PATH_MAX], jli[PATH_MAX], stub[PATH_MAX + 16], path[1100], tmp[PATH_MAX + 32];
+  if (!realpath(java, target)) return -1;
+  struct stat top;
+  if (mkdir(dir, 0755) != 0 && errno != EEXIST) return -1;
+  if (lstat(dir, &top) != 0) return -1;
+  if (!S_ISDIR(top.st_mode)) return errno = ENOTDIR, -1;
+  int n = 0, fd = -1;
+  for (; n < SHELL_MAX; n++) {
+    snprintf(path, sizeof path, "%s/%d.lock", dir, n);
+    int low = open(path, O_RDWR | O_CREAT | O_NOFOLLOW, 0644);
+    if (low < 0) return -1;
+    // Out of the way of the descriptors a launcher hands on. Duplicated before locking: closing any descriptor of a
+    // file drops the process's locks on it.
+    fd = fcntl(low, F_DUPFD, 200);
+    close(low);
+    if (fd < 0) return -1;
+    struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
+    if (fcntl(fd, F_SETLK, &lock) == 0) break;
+    close(fd);
+  }
+  if (n == SHELL_MAX) return errno = EAGAIN, -1;
+  snprintf(app, size, "%s/%d.app", dir, n);
+  const char *folders[] = {"", "/Contents", "/Contents/MacOS", "/Contents/Resources"};
+  for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {
+    struct stat st;
+    snprintf(path, sizeof path, "%s%s", app, folders[i]);
+    // An app can write under the state folder: a link in a folder's place would send these writes elsewhere.
+    if (lstat(path, &st) != 0 && (mkdir(path, 0755) != 0 || lstat(path, &st) != 0)) return -1;
+    if (!S_ISDIR(st.st_mode)) return errno = ENOTDIR, -1;
+  }
+  // Compared at every launch, as an app can write under the state folder.
+  uint32_t len = sizeof self;
+  if (_NSGetExecutablePath(self, &len) != 0) return -1;
+  snprintf(stub, sizeof stub, "%s/apksim-app", dirname(self));
+  snprintf(path, sizeof path, "%s/Contents/MacOS/java", app);
+  if (!same_file(stub, path)) {
+    snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
+    unlink(tmp);
+    if (copyfile(stub, tmp, NULL, COPYFILE_CLONE) != 0 || rename(tmp, path) != 0) return -1;
+  }
+  snprintf(path, sizeof path, "%s/Contents/MacOS/jdkjava", app);
+  if (link_to(path, target) != 0) return -1;
+  // JDK_HOME/bin/java's libjli.
+  snprintf(jli, sizeof jli, "%s", target);
+  snprintf(tmp, sizeof tmp, "%s/lib/libjli.dylib", dirname(dirname(jli)));
+  snprintf(path, sizeof path, "%s/Contents/MacOS/jli", app);
+  if (access(tmp, R_OK) != 0 || link_to(path, tmp) != 0) return -1;
+  // A bundle needs an Info.plist. One that is there stays until MacIdentity finds it differs from this launch's:
+  // LaunchServices reads a bundle that changed anew, which every launch would wait for.
+  snprintf(path, sizeof path, "%s/Contents/Info.plist", app);
+  struct stat plist;
+  if (lstat(path, &plist) == 0 && S_ISREG(plist.st_mode)) return 0;
+  return write_file(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>"
+                          "<key>CFBundleExecutable</key><string>java</string>"
+                          "<key>CFBundleIdentifier</key><string>dev.apksim.app</string>"
+                          "<key>CFBundleName</key><string>apksim</string>"
+                          "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n");
+}
+
+static int shell_exec(int argc, char **argv) {
+  const char *dir = argv[2], *java = argv[3];
+  char app[1024], exe[1100], flag[1100];
+  // An app's restart execs this from a JVM with the runtime's preloads in its environment (standby.c nativeExec): they
+  // load here too and take themselves out of it (devicepaths.c take_preload_variable). Put them back for the next JVM.
+  const char *preloaded = getenv("APKSIM_PRELOADED");
+  if (preloaded && !getenv("DYLD_INSERT_LIBRARIES")) setenv("DYLD_INSERT_LIBRARIES", preloaded, 1);
+  int at = 4;
+  while (at < argc && strcmp(argv[at], java) != 0) at++;
+  char **args = calloc((size_t)argc + 2, sizeof *args);
+  if (args && at < argc && take_shell(dir, java, app, sizeof app) == 0) {
+    snprintf(exe, sizeof exe, "%s/Contents/MacOS/java", app);
+    snprintf(flag, sizeof flag, "-Dapksim.shell=%s", app);
+    int n = 0;
+    for (int i = 4; i < argc; i++) {
+      args[n++] = i == at ? exe : argv[i];
+      if (i == at) args[n++] = flag;
+    }
+    execvp(args[0], args);
+  }
+  fprintf(stderr, "[apksim] macOS shows this app as java: no app shell under %s (%s)\n", dir, strerror(errno));
+  execvp(argv[4], argv + 4);
+  fprintf(stderr, "apksim: cannot run %s: %s\n", argv[4], strerror(errno));
+  return 127;
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef __APPLE__
+  if (argc >= 5 && strcmp(argv[1], "shell") == 0) return shell_exec(argc, argv);
+#endif
   if (argc >= 4 && strcmp(argv[1], "sock") == 0) {
     char path[1024];
     int n = argc >= 5 ? atoi(argv[4]) : 0;
@@ -330,6 +469,6 @@ int main(int argc, char **argv) {
     _exit(127);
   }
   if (argc >= 6 && strcmp(argv[1], "launch") == 0 && strcmp(argv[5], "--") == 0) return launch(argc, argv);
-  fprintf(stderr, "usage: apksim-client launch LAUNCHER ROOT FLAGS -- ARG... [-- ORIG...] | sock ROOT FLAGS [N] | detach LOG CMD...\n");
+  fprintf(stderr, "usage: apksim-client launch LAUNCHER ROOT FLAGS -- ARG... [-- ORIG...] | sock ROOT FLAGS [N] | detach LOG CMD... | shell DIR JAVA CMD...\n");
   return 2;
 }

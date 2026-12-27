@@ -587,6 +587,7 @@ public class Host {
             Timing.mark("first-frame");
             EngineHint.firstFrame();
             Standby.spawnNextSoon();
+            MacIdentity.firstFrame();
             NativeMemory.start();
             LaunchRefs.firstFrame();
             String shot = System.getProperty("apksim.screenshot");
