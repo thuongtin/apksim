@@ -964,6 +964,19 @@ class NativeLoaderTest {
     assertEquals("ok", libc("sqrtlIeee"))
   }
 
+  // Every long double function of the NDK, whose 128 bits no function of macOS takes (quadfixture.c): their answers were
+  // 0, and printf's %Lf wrote half of the number.
+  @Test fun longDoubleFunctionsHaveAll128Bits() = quad("functions")
+
+  @Test fun theFloatingPointEnvironmentIsAndroids() = quad("environment")
+
+  @Test fun longDoublesAreReadAndPrintedExactly() = quad("texts")
+
+  private fun quad(part: String) {
+    assumeTrue(mac || System.getProperties().stringPropertyNames().none { it.startsWith("apksim.") })
+    assertEquals("ok", QuadFixture.check(part))
+  }
+
   @Test fun textAndPathFunctionsAreAndroids() = assertEquals("ok", libc("text"))
 
   // Byte and wide character classes, order, dates and nl_langinfo: the "C" locale with UTF-8, whatever the host's is.
