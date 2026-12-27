@@ -4,6 +4,7 @@
 #include <android/sensor.h>
 #include <jni.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -116,13 +117,52 @@ static const char *callbacks(ASensorManager *m, ALooper *looper) {
   return NULL;
 }
 
+// Gravity and linear acceleration are vectors like the accelerometer's, with a status.
+static const char *vectors(ASensorManager *m, ALooper *looper) {
+  for (int type = 9; type <= 10; type++) {
+    const ASensor *s = ASensorManager_getDefaultSensor(m, type);
+    TRUE(s);
+    ASensorEventQueue *q = ASensorManager_createEventQueue(m, looper, 7, NULL, NULL);
+    TRUE(q && ASensorEventQueue_registerSensor(q, s, 20000, 0) == 0);
+    ASensorEvent e = {0};
+    double ms;
+    TRUE(collect(q, 1, &e, &ms) >= 1);
+    TRUE(e.type == type && e.vector.status == ASENSOR_STATUS_ACCURACY_HIGH);
+    TRUE(ASensorManager_destroyEventQueue(m, q) == 0);
+  }
+  return NULL;
+}
+
 static const char *all(void) {
   ASensorManager *m = ASensorManager_getInstanceForPackage("dev.apksim.composeapp");
   TRUE(m);
   ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
   const char *e = lists(m);
   if (!e) e = events(m, looper);
+  if (!e) e = vectors(m, looper);
   return e ? e : callbacks(m, looper);
+}
+
+static void *asks(void *count) {
+  *(int *)count = ASensorManager_getSensorList(ASensorManager_getInstanceForPackage("dev.apksim.composeapp"), NULL);
+  return NULL;
+}
+
+// Threads of the app's own that ask for the sensors and end, and a call made with an exception pending.
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_SensorFixture_threads(JNIEnv *env, jobject thiz) {
+  (void)thiz;
+  int sensors = 0;
+  for (int i = 0; i < 30; i++) {
+    pthread_t t;
+    if (pthread_create(&t, NULL, asks, &sensors)) return (*env)->NewStringUTF(env, "no thread");
+    pthread_join(t, NULL);
+    if (sensors <= 0) return (*env)->NewStringUTF(env, "no sensors on a thread of the app's own");
+  }
+  (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), "the caller's");
+  int n = ASensorManager_getSensorList(ASensorManager_getInstanceForPackage("dev.apksim.composeapp"), NULL);
+  int kept = (*env)->ExceptionCheck(env);
+  (*env)->ExceptionClear(env);
+  return (*env)->NewStringUTF(env, n > 0 && kept ? "ok" : "the pending exception is gone");
 }
 
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_SensorFixture_check(JNIEnv *env, jobject thiz) {
