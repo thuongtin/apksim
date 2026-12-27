@@ -344,8 +344,7 @@ final class Standby {
       // From an app shell of its own again (the exec below lets go of this one's lock): MacIdentity.
       String shell = System.getProperty("apksim.shell");
       if (shell != null) {
-        cmd.addAll(List.of(System.getProperty("apksim.root") + "/work/runtime/apksim-client", "shell",
-            Path.of(shell).getParent().toString(), jvm));
+        cmd.addAll(List.of(System.getProperty("apksim.root") + "/work/runtime/apksim-client", "reshell", shell, jvm));
       }
       cmd.add(jvm);
       // The startup cache of the launch's own APK (ApkAot) holds that build's classes, first on the class path: not for a
@@ -584,6 +583,13 @@ final class Standby {
   private static native void nativeLeave(int code);
 
   private static native boolean nativeChdir(String dir);
+
+  /** Sends the launcher's client a name for this standby's app shell (MacIdentity); false without one. */
+  static boolean sendName(byte[] data) {
+    return adopted && nativeSendName(data);
+  }
+
+  private static native boolean nativeSendName(byte[] data);
 
   private static native boolean nativeSendRestart(byte[] state, int[] sockets);
 

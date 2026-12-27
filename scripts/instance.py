@@ -1298,9 +1298,10 @@ def delete_emulator(d, m):
 
 def remove_shells(iid):
     """The Mac app shells (MacIdentity.java) this instance's runs left, but not one that a process still has."""
-    for app in (Path(os.path.abspath(ctl.STATE)) / "shells").glob("*.app"):
+    shells = Path(os.path.abspath(ctl.STATE)) / "shells"
+    for app in shells.glob("*/*.app"):
         try:
-            fd = os.open(app.with_suffix(".lock"), os.O_RDWR | os.O_NOFOLLOW)
+            fd = os.open(shells / (app.parent.name + ".lock"), os.O_RDWR | os.O_NOFOLLOW)
         except OSError:
             continue
         try:
@@ -1308,7 +1309,7 @@ def remove_shells(iid):
             with open(app / "Contents" / "Info.plist", "rb") as f:
                 if plistlib.load(f).get("ApksimInstance") == iid:
                     shutil.rmtree(app)
-        except Exception:  # in use, or half written: a later launch writes it again
+        except Exception:  # in use, or half written: a later launch names it again
             pass
         finally:
             os.close(fd)

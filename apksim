@@ -1602,6 +1602,8 @@ if [[ "$AOT_ROOT" != "$ROOT" && -z "$STANDBY_SOCK" && "${APKSIM_STANDBY:-}" != c
   start_training
 fi
 if [[ -n "$WARM_OK" && "${APKSIM_STANDBY:-}" != cold ]]; then
+  # Where the client names a standby's app shell (MacIdentity).
+  export APKSIM_SHELLS="$STATE/shells"
   exec "$CLIENT" launch "$ROOT/apksim" "$KEY" "$FLAGS" -- "${EXTRA[@]+"${EXTRA[@]}"}" "$APK" -- "${CLIENT_ARGS[@]}"
 fi
 # (The JVM below is the instance: what an app's restart handed this launch is its -Dapksim.restart now, and nothing it
@@ -1719,9 +1721,8 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
   (regex #\"^$RSQ/browser(/|\$)\"))
 (deny file-write* (regex #\"^$RSQ/browser(/|\$)\"))
 (deny file-write-unlink (regex #\"^$RSQ\$\"))
-(deny file-write-create file-write-unlink (regex #\"^$RSQ/shells(/[0-9]+\\.app(/Contents(/(MacOS|Resources))?)?)?\$\"))
-(deny file-write* (regex #\"^$RSQ/shells/[0-9]+\\.app/Contents/MacOS(/|\$)\"))
-(deny file-write-unlink (regex #\"^$RSQ/shells/[0-9]+\\.lock\$\"))"
+(deny file-write* (regex #\"^$RSQ/shells(/|\$)\"))
+(allow file-write-data file-write-create (regex #\"^$RSQ/shells/[0-9]+\\.lock\$\"))"
   # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
   # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
   # browser's cookies in $STATE/browser, which the rules above close to every app. Not under --no-network, which would
@@ -1868,9 +1869,10 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
       [[ "$P" == /* ]] && RJAVA="$P" || RJAVA="$(dirname "$RJAVA")/$P"
     done
     RJAVA="$(cd "$(dirname "$RJAVA")" && pwd -P)/$(basename "$RJAVA")"
-    # The same java from a window's app shell (apksim-client SHELL_MAX), whose program the rules above keep from apps.
+    # The same java from a window's app shell (apksim-client), whose program the rules above keep from apps. Its path has
+    # the app's name in it, so it is a pattern here: only the shell's number and what no app can make vary.
     RJAVAS="(process-path \"$RJAVA\")"
-    for ((i = 0; i < 32; i++)); do RJAVAS="$RJAVAS (process-path \"$RS/shells/$i.app/Contents/MacOS/java\")"; done
+    RJAVAS="$RJAVAS (process-path-regex #\"^$RSQ/shells/[0-9]+/[^/]+\\.app/Contents/MacOS/java\$\")"
     PROFILE="$PROFILE
 (deny network-outbound)
 (allow network-outbound (remote unix-socket))

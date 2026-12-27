@@ -37,7 +37,7 @@ cc clang -O2 -fobjc-arc -Wall -dynamiclib -I"$JDK/include" -I"$JDK/include/darwi
 cc clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libstandby.dylib.new" "$ROOT/native/standby.c"
 cc clang -O2 -o "$ROOT/work/runtime/apksim-client.new" "$ROOT/native/apksim-client.c"
 # The executable of an instance's app shell, which names it in the Dock (apksim-client shell).
-cc clang -O2 -Wall -o "$ROOT/work/runtime/apksim-app.new" "$ROOT/native/apksim-app.c"
+cc clang -O2 -Wall -framework Foundation -framework CoreFoundation -lobjc -o "$ROOT/work/runtime/apksim-app.new" "$ROOT/native/apksim-app.c"
 # Unused heap pages given back while idle (HeapTrim.java).
 cc clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libheaptrim.dylib.new" "$ROOT/native/heaptrim.c"
 # The screen as shared IOSurfaces for a host on the same Mac (SharedSurface.java, `surfacewatch`).

@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.Looper;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -23,14 +24,11 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -45,17 +43,24 @@ import org.robolectric.RuntimeEnvironment;
 /**
  * The name and icon macOS shows for an instance (Dock, menu bar, Cmd+Tab). macOS takes them from the bundle a process
  * runs from, so the launcher starts the JVM from a small .app of this process's own (apksim-client shell:
- * -Dapksim.shell), and this class writes that bundle's Info.plist and icon. The name has to be there before the window
- * registers the process: it is read from the APK's manifest and kept in cacheRoot/identity/. The icon is drawn by the
- * framework after the first frame, once per build of an app, and kept there too.
+ * -Dapksim.shell), and this class has that bundle named (the Dock shows its folder's name) and given an icon. The
+ * name has to be there before the window registers the process: it is read from the APK's manifest and kept in
+ * cacheRoot/identity/. The icon is drawn by the framework after the first frame, once per build of an app, and kept
+ * there too.
  */
 final class MacIdentity {
+  /** The shell's folder, shells/N, which holds NAME.app. */
   private static final String SHELL = System.getProperty("apksim.shell");
+  /** The descriptor of the namer's pipe (a cold launch). */
+  private static final String NAMER = System.getProperty("apksim.namer");
   private static final int MAX_NAME = 80;  // code points
   private static final int MAX_MANIFEST = 1 << 20;
   private static final int MAX_ARSC = 256 << 20;
 
   private static String name;
+  /** An instance's own name, after the app's; the namer cuts the app's and keeps this. */
+  private static String suffix = "";
+  private static boolean iconSent;
   private static String bundleId;
   private static String instance = "";
   /** This build's entry in cacheRoot/identity/: KEY.properties and KEY.icns. */
@@ -65,7 +70,7 @@ final class MacIdentity {
 
   private MacIdentity() {}
 
-  /** Writes this process's bundle for the launch's APK. Never fails a launch. */
+  /** Names this process's bundle for the launch's APK. Never fails a launch. */
   static void prepare(String targetArg, Path update, String displayName) {
     if (SHELL == null) return;
     try {
@@ -94,10 +99,16 @@ final class MacIdentity {
       }
       describe(cached.getProperty("label", displayName.replaceFirst("(?i)\\.(apk|apks|xapk|apkm)$", "")),
           cached.getProperty("package", ""));
-      writeBundle();
+      byte[] icns = icns();
+      iconSent = icns.length > 0;
+      send(name, suffix, icns, true);
     } catch (Exception e) {
-      System.err.println("[apksim] macOS shows this app as apksim: " + e);
-      forget();
+      // An APK that is not there is for the launch to report.
+      if (url || Files.exists(Path.of(targetArg))) System.err.println("[apksim] macOS shows this app as apksim: " + e);
+      name = null;
+      bundleId = "dev.apksim.app";
+      // The shell's last app must not lend this process its name.
+      send("apksim", "", new byte[0], true);
     }
   }
 
@@ -112,24 +123,64 @@ final class MacIdentity {
     }
   }
 
-  /** The shell's last app must not lend this process its name. */
-  private static void forget() {
-    name = null;
+  /**
+   * Has this process's shell named: by the launcher's namer or, on a warm launch, the client, both outside the sandbox
+   * that keeps the shells from apps (apksim-client name_shell). Waits for it when asked: the window must not register
+   * the process under the last app's name.
+   */
+  private static void send(String shown, String suffix, byte[] icns, boolean wait) {
     try {
-      Files.deleteIfExists(Path.of(SHELL, "Contents", "Info.plist"));
-    } catch (IOException e) {
-      // it keeps that name
+      String token = ProcessHandle.current().pid() + "." + System.nanoTime();
+      ByteArrayOutputStream body = new ByteArrayOutputStream();
+      String number = Path.of(SHELL).getFileName().toString();
+      for (String field : new String[] {number, token, shown, suffix, bundleId, instance}) {
+        body.write(field.replace("\0", "").getBytes(StandardCharsets.UTF_8));
+        body.write(0);
+      }
+      body.write(icns);
+      if (!Standby.sendName(body.toByteArray())) {
+        if (NAMER == null) return;  // a restart, in the shell that already has the name
+        ByteArrayOutputStream message = new ByteArrayOutputStream();
+        DataOutputStream head = new DataOutputStream(message);
+        head.writeByte('N');
+        head.writeInt(body.size());
+        body.writeTo(head);
+        // Append mode: nothing to truncate in a pipe.
+        try (FileOutputStream pipe = new FileOutputStream("/dev/fd/" + NAMER, true)) {
+          message.writeTo(pipe);
+        }
+      }
+      Path done = Path.of(SHELL, "named");
+      for (long end = System.nanoTime() + 2_000_000_000L; wait && System.nanoTime() < end; Thread.sleep(1)) {
+        if (Files.exists(done) && token.equals(Files.readString(done))) return;
+      }
+    } catch (IOException | InterruptedException e) {
+      // The process goes by the shell's last name.
     }
+  }
+
+  private static byte[] icns() throws IOException {
+    return Files.exists(file(".icns")) ? Files.readAllBytes(file(".icns")) : new byte[0];
   }
 
   /** Tells AppKit too, in case CoreFoundation read the bundle before {@link #prepare} wrote it. */
   static void register() {
-    if (name != null) SimWindow.nativeSetIdentity(name, bundleId);
+    if (name != null) SimWindow.nativeSetIdentity(name + suffix, bundleId);
   }
 
   /** After the app's first frame: draws the icon of a build not seen before. */
   static void firstFrame() {
-    if (name == null || (!url && Files.exists(file(".icns")))) return;
+    if (name == null || (iconSent && !url)) return;
+    if (!url && Files.exists(file(".icns"))) {
+      // Another instance of this APK drew it since this one asked for its name.
+      try {
+        send(name, suffix, icns(), false);
+        SimWindow.nativeSetAppIcon(file(".png").toString());
+      } catch (IOException e) {
+        System.err.println("[apksim] the Dock icon could not be saved: " + e);
+      }
+      return;
+    }
     new Handler(Looper.getMainLooper()).post(MacIdentity::drawIcon);
   }
 
@@ -165,17 +216,24 @@ final class MacIdentity {
 
   /** An 824 tile with rounded corners at 100, as macOS app icons are. An adaptive icon's layers are 1.5 times it. */
   private static void paint(Canvas c, Drawable d) {
-    if (!(d instanceof AdaptiveIconDrawable)) {
+    boolean adaptive = d instanceof AdaptiveIconDrawable;
+    // An older icon with a shape of its own stays as it is; a solid square gets the tile's corners.
+    if (!adaptive && !solidSquare(d)) {
       d.setBounds(100, 100, 924, 924);
       d.draw(c);
       return;
     }
-    AdaptiveIconDrawable a = (AdaptiveIconDrawable) d;
     c.saveLayer(0, 0, 1024, 1024, null);
-    for (Drawable layer : new Drawable[] {a.getBackground(), a.getForeground()}) {
-      if (layer == null) continue;
-      layer.setBounds(-106, -106, 1130, 1130);
-      layer.draw(c);
+    if (adaptive) {
+      AdaptiveIconDrawable a = (AdaptiveIconDrawable) d;
+      for (Drawable layer : new Drawable[] {a.getBackground(), a.getForeground()}) {
+        if (layer == null) continue;
+        layer.setBounds(-106, -106, 1130, 1130);
+        layer.draw(c);
+      }
+    } else {
+      d.setBounds(100, 100, 924, 924);
+      d.draw(c);
     }
     // Outside the tile goes: DST_IN with everything but the rounded rectangle transparent.
     android.graphics.Path tile = new android.graphics.Path();
@@ -189,6 +247,19 @@ final class MacIdentity {
     c.drawBitmap(shape, 0, 0, mask);
     c.restore();
     shape.recycle();
+  }
+
+  /** Whether an icon fills its square: all four corners opaque. */
+  private static boolean solidSquare(Drawable d) {
+    Bitmap b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+    d.setBounds(0, 0, 64, 64);
+    d.draw(new Canvas(b));
+    boolean solid = true;
+    for (int corner = 0; corner < 4; corner++) {
+      solid &= Color.alpha(b.getPixel((corner & 1) * 63, (corner >> 1) * 63)) == 255;
+    }
+    b.recycle();
+    return solid;
   }
 
   /** For an icon that will not load: the label's first character on a grey tile. */
@@ -224,60 +295,24 @@ final class MacIdentity {
       head.writeBytes("icns");
       head.writeInt(body.size() + 8);
       body.writeTo(head);
-      write(file(".icns"), icns.toByteArray());
-      writeBundle();
-      Path png = Path.of(SHELL, "Contents", "Resources", "icon.png");
+      // The .png first: an .icns that is there says both are (firstFrame).
+      Path png = file(".png");
       write(png, largest);
+      write(file(".icns"), icns.toByteArray());
+      send(name, suffix, icns.toByteArray(), false);
       SimWindow.nativeSetAppIcon(png.toString());  // the running Dock tile: the bundle was registered without an icon
     } catch (IOException | RuntimeException e) {
       System.err.println("[apksim] the Dock icon could not be saved: " + e);
     }
   }
 
-  private static synchronized void writeBundle() throws IOException {
-    Path contents = Path.of(SHELL, "Contents");
-    Path icns = contents.resolve("Resources").resolve("app.icns");
-    boolean icon = Files.exists(file(".icns"));
-    boolean changed = false;
-    if (icon) changed = update(icns, Files.readAllBytes(file(".icns")));
-    else changed = Files.deleteIfExists(icns);  // the last app's in this shell
-    String why = " is used by the Android app running in apksim.";
-    StringBuilder s = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n");
-    string(s, "CFBundleExecutable", "java");
-    string(s, "CFBundleIdentifier", bundleId);
-    // `instance delete` removes the shells that carry its id (scripts/instance.py).
-    if (!instance.isEmpty()) string(s, "ApksimInstance", instance);
-    string(s, "CFBundleName", name);
-    string(s, "CFBundleDisplayName", name);
-    string(s, "CFBundlePackageType", "APPL");
-    if (icon) string(s, "CFBundleIconFile", "app.icns");
-    string(s, "NSMicrophoneUsageDescription", "The microphone" + why);
-    string(s, "NSCameraUsageDescription", "The camera" + why);
-    s.append("<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n");
-    changed |= update(contents.resolve("Info.plist"), s.toString().getBytes(StandardCharsets.UTF_8));
-    // LaunchServices keeps what it read of a bundle until the bundle's date changes, and reading it anew delays the
-    // window: the date changes only with the content.
-    if (changed) Files.setLastModifiedTime(Path.of(SHELL), FileTime.fromMillis(System.currentTimeMillis()));
-  }
-
-  /** Writes a file that does not already hold this, and says whether it did. */
-  private static boolean update(Path file, byte[] data) throws IOException {
-    if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Arrays.equals(Files.readAllBytes(file), data)) return false;
-    write(file, data);
-    return true;
-  }
-
-  private static void string(StringBuilder s, String key, String value) {
-    s.append("<key>").append(key).append("</key><string>")
-        .append(value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")).append("</string>\n");
-  }
-
   private static void describe(String label, String pkg) {
     String n = clean(label);
     if (n.isEmpty()) n = pkg.isEmpty() ? "Android app" : clean(pkg);
+    suffix = "";
     if (!instance.isEmpty()) {
       String owner = clean(System.getProperty("apksim.owner", ""));
-      if (!owner.isEmpty() && !owner.equals(n)) n = n + " \u00b7 " + owner;
+      if (!owner.isEmpty() && !owner.equals(n)) suffix = " \u00b7 " + owner;
     }
     name = n;
     StringBuilder id = new StringBuilder("dev.apksim.app");
