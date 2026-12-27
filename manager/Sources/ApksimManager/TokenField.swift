@@ -308,21 +308,16 @@ struct CommandTextField: NSViewRepresentable {
     }
 
     /// While somebody types, the field editor lies over the field and takes its clicks, so it is one that says so.
-    private final class Editor: NSTextView {
+    fileprivate final class Editor: NSTextView {
         override func mouseDown(with event: NSEvent) {
             (delegate as? Field)?.clicked()
             super.mouseDown(with: event)
         }
     }
 
+    /// It keeps nothing of its own: AppKit copies cells bit by bit, and would not count a reference held here.
     private final class Cell: NSTextFieldCell {
-        private lazy var editor: Editor = {
-            let editor = Editor()
-            editor.isFieldEditor = true
-            return editor
-        }()
-
-        override func fieldEditor(for controlView: NSView) -> NSTextView? { editor }
+        override func fieldEditor(for controlView: NSView) -> NSTextView? { (controlView as? Field)?.editor }
     }
 
     final class Field: NSTextField {
@@ -332,6 +327,11 @@ struct CommandTextField: NSViewRepresentable {
         }
 
         var clicked: () -> Void = {}
+        fileprivate lazy var editor: Editor = {
+            let editor = Editor()
+            editor.isFieldEditor = true
+            return editor
+        }()
         fileprivate var typing = Typing()
         private var wanted: Int?
         /// Where the insertion point was a moment ago: a field loses it just before it is taken out of the window.

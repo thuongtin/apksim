@@ -157,4 +157,25 @@ import Testing
         try await type("alp", in: window)
         #expect(!all(NSScrollView.self, in: window.contentView!).isEmpty)
     }
+
+    /// A drop on the sheet itself: what takes the files tells the list of apps to close.
+    @Test func aDropOnTheSheetClosesTheList() async throws {
+        let (sheet, field) = try await open()
+        defer { close() }
+        try await press(#selector(NSResponder.moveDown(_:)), in: sheet)
+        try #require(list(field) != nil)
+        let content = try #require(sheet.contentView)
+        let file = URL(filePath: "/nowhere/dropped.apk")
+        let drag = Drag([file], sheet, NSPoint(x: content.bounds.midX, y: content.bounds.midY))
+        let taker = try #require(all(NSView.self, in: content).reversed().first {
+            !$0.registeredDraggedTypes.isEmpty && $0.bounds.contains($0.convert(drag.draggingLocation, from: nil))
+                && !$0.draggingEntered(drag).isEmpty
+        })
+        _ = taker.draggingUpdated(drag)
+        #expect(taker.prepareForDragOperation(drag) && taker.performDragOperation(drag))
+        taker.concludeDragOperation(drag)
+        taker.draggingEnded(drag)
+        try await settle(sheet)
+        #expect(list(field) == nil)
+    }
 }
