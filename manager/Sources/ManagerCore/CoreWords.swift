@@ -146,6 +146,9 @@ public enum CoreWords {
          "$1 cơ sở dữ liệu của app đã hỏng từ trước, đầu tiên là $2. Chưa chuyển gì"),
         ("* is a link to somewhere else", "$1 là link trỏ sang chỗ khác"),
         ("* is there already", "$1 đã có sẵn"),
+        ("cannot open its lock file, so whether the app is open there cannot be told: *",
+         "Không mở được file khóa nên không biết app có đang mở hay không: $1"),
+        ("cannot copy: *", "Không chép được: $1"),
 
         // Its labels, and making new ones
         ("name is empty", "Tên trống"),
