@@ -1,6 +1,6 @@
 # Named libraries can run through a same-ISA translator (experimental, off by default)
 
-- PR: none yet, on thuongtin/apksim
+- PR: #149, on thuongtin/apksim
 - Why: some libraries check their own code bytes, use x18, or make raw system calls from places the loader's code patches
   cannot reach. Run from a translated copy, such a library keeps its file's bytes, and no Hypervisor guest is needed.
 - Behavior to keep:

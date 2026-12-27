@@ -1,6 +1,6 @@
 # /proc/self/maps on a Mac, when a launch asks for it
 
-- PR: none yet, on thuongtin/apksim
+- PR: #149, on thuongtin/apksim
 - Why: a security library in a large video app opens `/proc/self/maps` with its own system calls and reads through the FILE without
   checking it. A Mac has no such file, so the app ended about 10 seconds after a launch with the network on.
 - Behavior to keep:
