@@ -1,6 +1,6 @@
 # Bring in upstream through 0a6733d38 without losing the fork's device behavior
 
-- PR: #0 on thuongtin/apksim
+- PR: #147 on thuongtin/apksim
 - Why: upstream's 41 commits meet the fork in runtime permissions, native system properties, the start of an activity,
   the launcher's JVM flags, the MCP check and the checks' temporary folders, and add a permission dialog on screen,
   special-access Settings pages and a Linux VPN that did not know the fork's rules.
