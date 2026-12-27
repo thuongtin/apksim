@@ -1,6 +1,6 @@
 # A snapshot run writes only its own state folder, not the one around it
 
-- PR: #138, on thuongtin/apksim
+- PR: #140, on thuongtin/apksim
 - Why: `snapshot.py` gives each run a state folder inside the real one (`APKSIM_HOME` and `-Dapksim.cacheRoot`). A real
   state folder outside the home folder had no other rule over it, so the app could write its `instances`, `app.aot`,
   `testapp-*`, training's files, `cache/`, `browser/` and more, some of which runs unsandboxed later.
