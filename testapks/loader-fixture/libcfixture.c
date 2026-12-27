@@ -1305,6 +1305,7 @@ static const char *check_new_files(const char *dir) {
   snprintf(path, sizeof path, "%s/absent/new.XXXXXX", dir);
   errno = 0;
   if (mkstemp64(path) != -1 || errno != ENOENT) FAIL("mkstemp64 in no folder: errno %d", errno);
+  snprintf(path, sizeof path, "%s/absent/new.XXXXXX", dir);  // a failed call may have filled in the X's (glibc does)
   errno = 0;
   if (mkstemp(path) != -1 || errno != ENOENT) FAIL("mkstemp in no folder: errno %d", errno);
 
