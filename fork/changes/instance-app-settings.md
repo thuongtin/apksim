@@ -13,6 +13,7 @@
     the next sweep (`kept_apks.sweep`) deletes those places in its own state folder unless an instance of that id was published.
     Only `cache/data/<package>/<id>[.device]` and `browser/<package>/<id>`, with no link below; a record it cannot use
     deletes nothing and is said, with what to delete by hand. So a killed import leaves no copy.
+  - A link into the data leads to the copy's own place, a relative one into another of the copied folders too.
   - A second import of the same data says so (`sameDataAs`, of the same package only) and goes on.
   - The instance it makes has the source's `ANDROID_ID`, and by `--identity-seed` the serial and phone made from the name of
     the source's slot. The keystore is in the copied data.

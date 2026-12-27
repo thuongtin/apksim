@@ -121,8 +121,15 @@ def looks(top):
     return {rel: (st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns) for rel, st in walk(top)}
 
 
-def moved(target, places):
-    """Where a link of the copy points: a whole path into one of the folders copied leads to the copy's own place."""
+def moved(target, places, link, top):
+    """Where a link of the copy points: a whole path into one of the folders copied leads to the copy's own place. A
+    relative one that leaves the folder it is copied with (`top`; `link` is where it was) would lead somewhere else from
+    the copy, so it is made whole first."""
+    if places and not os.path.isabs(target):
+        within = os.path.normpath(os.path.join(os.path.relpath(os.path.dirname(link), top), target))
+        if within != ".." and not within.startswith(".." + os.sep):
+            return target
+        target = os.path.normpath(os.path.join(os.path.dirname(link), target))
     for old, new in places:
         if target == old or target.startswith(old + "/"):
             return new + target[len(old):]
@@ -143,7 +150,7 @@ def copy(parts, to, places=(), find=()):
                     os.mkdir(target, 0o700)
                     folders.append((target, source, st))
                 elif stat.S_ISLNK(st.st_mode):
-                    os.symlink(moved(os.readlink(source), places), target)
+                    os.symlink(moved(os.readlink(source), places, source, top), target)
                 elif stat.S_ISREG(st.st_mode):
                     copy_file(source, target)
                 # else a socket or a pipe, which nothing can be on the other end of
@@ -158,7 +165,8 @@ def copy(parts, to, places=(), find=()):
                 os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
                 os.chmod(target, stat.S_IMODE(st.st_mode))
             theirs, has = manifest(top, find) if find else (manifest(top), [])
-            theirs = {rel: ["link", moved(v[1], places)] if v[0] == "link" else v for rel, v in theirs.items()}
+            theirs = {rel: ["link", moved(v[1], places, os.path.join(top, rel), top)] if v[0] == "link" else v
+                      for rel, v in theirs.items()}
             mine = manifest(os.path.join(to, name))
             if mine != theirs:
                 differ = sorted(k for k in mine.keys() | theirs.keys() if mine.get(k) != theirs.get(k))

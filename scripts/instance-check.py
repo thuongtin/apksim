@@ -1441,6 +1441,7 @@ def brought_in(t, tmp, home, state, apk):
     slot, device, browser = data / "default", data / "default.device", source / "browser/p.app/default"
     make_data(slot, device, browser)
     (slot / "files/where").write_text(f'{{"dir":"{slot}/files"}}')
+    os.symlink("../../default.device/boot.properties", slot / "files/over")  # relative, into another of the folders
     (slot / ".lock").touch()
     (device / ".lock").touch()
     every = lambda: {str(p.relative_to(source)): (p.lstat().st_ino, p.lstat().st_mode, p.lstat().st_size, p.lstat().st_mtime_ns, p.lstat().st_ctime_ns)
@@ -1484,9 +1485,12 @@ def brought_in(t, tmp, home, state, apk):
     mine = state / "cache/data/p.app" / iid
     kept, own = tree(slot), tree(mine)
     links = kept.pop("files/link"), own.pop("files/link")
+    over = kept.pop("files/over"), own.pop("files/over")
     check("its data is the source's: content, mode, time", own == kept and tree(mine.with_name(iid + ".device")) == tree(device)
           and tree(state / "browser/p.app" / iid) == tree(browser))
     check("a link into the data leads to its own", links[1] == ["link", str(mine / "files/closed/key")], links)
+    check("so does a relative one into another folder of it",
+          over[1] == ["link", str(mine.with_name(iid + ".device") / "boot.properties")], over)
     check("the last commit is in its database", reads(mine / "databases/b.db") == [("kept",)])
     check("no lock file came along", not list(mine.glob(".lock*")))
     check("it is the same phone", m["identity"]["androidID"] == "0123456789abcdef" and m["identity"]["serial"] == instance.slot_serial("default")
@@ -1566,10 +1570,11 @@ def cut_short(t, tmp, state, apk, source, there):
     given = (str(source), "--apk", apk)
     keeper = json.loads(t.run("import", *given, "--name", "keeper", "--json").stdout)["id"]
     def kept(i):
-        """An instance's data, but for its link to itself, which differs from one instance to the next."""
+        """An instance's data, but for its links into its own, which differ from one instance to the next."""
         all = [tree(p) for p in (state / "cache/data/p.app" / i, state / "cache/data/p.app" / f"{i}.device",
                                  state / "browser/p.app" / i)]
-        (all[0] or {}).pop("files/link", None)
+        for link in ("files/link", "files/over"):
+            (all[0] or {}).pop(link, None)
         return all
     whole, nothing = kept(keeper), there()
 
