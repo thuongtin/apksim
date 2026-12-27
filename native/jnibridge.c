@@ -15,6 +15,7 @@
 #include "critical.h"
 #include "elfloader.h"
 #include "jniclasses.h"
+#include "jnistrings.h"
 #include "jninames.h"
 #include "jniload.h"
 
@@ -471,6 +472,7 @@ static void install_table(JNIEnv *env, jclass cls) {
   link_class = (*env)->GetStaticMethodID(env, cls, "link", "(Ljava/lang/Class;)V");
   jni_load_install(env, copy);
   jni_classes_install(env, cls, orig, copy);
+  jni_strings_install(orig, copy);
   (*jvmti)->SetJNIFunctionTable(jvmti, copy);
 }
 

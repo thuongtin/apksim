@@ -1460,4 +1460,30 @@ class NativeLoaderTest {
     }
     assertEquals("ok", LoaderFixture.checkLibc("systemLibPath", zPath))
   }
+
+  // ART writes a character outside the BMP as one 4-byte UTF-8 sequence and reads one back, so an app's native code can
+  // hand an emoji to anything that takes UTF-8. A NUL is C0 80 and half a pair keeps its 3 bytes, as the JNI spec has them.
+  @Test fun jniStringsAreUtf8OutsideTheBmp() {
+    fun hex(bytes: ByteArray) = bytes.joinToString(" ") { "%02x".format(it) }
+    for ((text, utf) in listOf(
+      "x😀y" to "78 f0 9f 98 80 79",
+      "😀😀" to "f0 9f 98 80 f0 9f 98 80",
+      "é한\u0000a" to "c3 a9 ed 95 9c c0 80 61",
+      "\ud83d-\ude00" to "ed a0 bd 2d ed b8 80",
+      "plain" to "70 6c 61 69 6e",
+      "" to "",
+    )) {
+      val length = utf.split(" ").count { it.isNotEmpty() }
+      assertEquals(utf, hex(StringFixture.chars(text)))
+      assertEquals(utf, length, StringFixture.length(text))
+      // The buffer an app sizes with GetStringUTFLength holds it, and nothing past the NUL is written.
+      assertEquals("$utf 00 55 55".trim(), hex(StringFixture.region(text, 0, text.length, length + 3)))
+      assertEquals(utf, text, StringFixture.make(StringFixture.chars(text)))
+    }
+    assertEquals("a pair cut in two", "78 ed a0 bd 00", hex(StringFixture.region("x😀y", 0, 2, 5)))
+    val long = "é😀".repeat(3000)
+    assertEquals(hex(long.toByteArray()) + " 00 55", hex(StringFixture.region(long, 0, long.length, 6 * 3000 + 2)))
+    assertEquals("a pair of 3 bytes each", "x😀", StringFixture.make(byteArrayOf(0x78, -0x13, -0x60, -0x43, -0x13, -0x48, -0x80)))
+    assertThrows(StringIndexOutOfBoundsException::class.java) { StringFixture.region("x😀y", 2, 3, 1) }
+  }
 }
