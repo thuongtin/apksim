@@ -1012,7 +1012,8 @@ gave NULL and a library linked against it had `slCreateEngine` fail, so it had n
 - Sound goes through `dev.apksim.video.OpenSles`, an `AudioTrack` or an `AudioRecord`: `--audio`, the mute, `audio` taps, `--mic`
   and the permission hold for it as for an app's Java audio. Where the process has no sound output, a clock of its own keeps time.
 - Each player and recorder has a thread, attached to the JVM, that alone calls Java. It hands over at most 10 ms at a time
-  and stays at most 40 ms ahead of what is heard, so a queue's callback comes when its buffer has gone, at the pace of a device.
+  and stays at most 40 ms ahead of what is heard, so a queue's callback comes when its buffer has gone, at the pace of a device. `SL_PLAYEVENT_HEADATEND` waits until the
+  last frame is heard (an app may destroy the player on it), and a `Clear` made while stopped is applied before playing again.
   The app's callbacks run on it with no lock held, so they may enqueue, stop or read the position. `Destroy` waits for a running one, unless called from it.
 - Formats: 8, 16, 24 and 32-bit integers and floats (`SLDataFormat_PCM`, `SLAndroidDataFormat_PCM_EX`), up to 8 channels; 24
   and 32-bit integers become floats. The output opens at `Realize`: the process's first takes about 0.4 s, later ones 13 ms.
@@ -1035,6 +1036,8 @@ effect or a game that follows the phone's tilt stood still.
   `ALooper`, by ident or callback. `enableSensor` is 200 ms apart, as `SENSOR_DELAY_NORMAL`; 200 Hz and up needs the permission Java's does.
 - Timestamps are on `CLOCK_BOOTTIME` as native code reads it, not on the simulated clock of Java's events.
 - The step counter is a `uint64_t`; accelerometer, magnetometer, gyroscope, orientation and heart rate carry their accuracy as status.
+- Native code may list sensors in the Application's constructor and static initializers: the list needs no Application there (one
+  asked for would be made again, without end), leaves out what needs a permission, and `enableSensor` is refused until it is up.
 - Not done: direct channels (refused, as by a device whose sensors have none), batches, additional info, dynamic sensors.
 - Checks: `SensorsTest#nativeCodeHasTheSensors` (`sensorfixture.c`). In a test
   run the test must wait on a `CountDownLatch`, or the clock stands and only the first event comes, as for Java's listeners.

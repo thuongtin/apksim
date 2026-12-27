@@ -344,6 +344,16 @@ static void *player_main(void *arg) {
         continue;
       }
     } else if (playing && o->count) {
+      if (o->flush) {  // cleared while stopped and playing again before this thread saw it: what was written goes unheard
+        int was = going;
+        o->flush = going = o->ended = 0;
+        unlock(o);
+        if (was) call(env, o, m_pause);
+        call(env, o, m_flush);
+        lock(o);
+        o->written = o->base = 0;
+        continue;
+      }
       if (o->ended) {  // goes on before what was left had played out
         o->ended = 0;
         o->base = o->written;
@@ -371,13 +381,13 @@ static void *player_main(void *arg) {
       if (frames) write_chunk(env, o, frames);
       continue;
     } else if (o->ended || (playing && going)) {
+      if (ahead) {  // the end is when the last frame is heard: an app may destroy the player on being told
+        wait_ms(o, ahead * 1000 / o->rate + 1);
+        continue;
+      }
       if (!o->ended) {  // ran out: Android stops the track, so that it starts sooner with the next buffer
         o->ended = 1;
         event(o, AT_END);
-        continue;
-      }
-      if (ahead) {
-        wait_ms(o, ahead * 1000 / o->rate + 1);
         continue;
       }
       int was = going;

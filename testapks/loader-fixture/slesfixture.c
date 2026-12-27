@@ -41,6 +41,7 @@ typedef struct {
   void *data;
   SLuint32 size;
   SLresult enqueue;
+  double gone, ended;  // when the last buffer left the queue, and when its end was told
 } Sound;
 
 static const char *open_engine(Sound *s) {
@@ -60,12 +61,16 @@ static void close_engine(Sound *s) {
 
 static void refill(SLAndroidSimpleBufferQueueItf queue, void *context) {
   Sound *s = context;
-  if (atomic_load(&s->stop)) return;
+  if (atomic_load(&s->stop)) {
+    s->gone = now();
+    return;
+  }
   s->enqueue = (*queue)->Enqueue(queue, s->data, s->size);
   atomic_fetch_add(&s->callbacks, 1);
 }
 static void on_event(SLPlayItf play, void *context, SLuint32 event) {
   (void)play;
+  if (event & SL_PLAYEVENT_HEADATEND) ((Sound *)context)->ended = now();
   atomic_fetch_or(&((Sound *)context)->events, (int)event);
 }
 
@@ -222,6 +227,22 @@ static const char *plays(void *format, SLuint32 frame, SLuint32 rate) {
   DO((*s.queue)->Clear(s.queue));
   DO((*s.queue)->GetState(s.queue, &q));
   TRUE(q.count == 0 && q.index == 0);
+
+  // The end is told once the last buffer has been heard: well after it left the queue, written ahead of the output.
+  atomic_store(&s.stop, 1);
+  atomic_store(&s.events, 0);
+  void *tail = calloc(10, s.size);  // 200 ms
+  if (((SLDataFormat_PCM *)format)->bitsPerSample == 8) memset(tail, 0x80, 10 * s.size);
+  DO((*s.queue)->Enqueue(s.queue, tail, 10 * s.size));
+  s.gone = s.ended = 0;
+  start = now();
+  DO((*s.play)->SetPlayState(s.play, SL_PLAYSTATE_PLAYING));
+  while (!(atomic_load(&s.events) & SL_PLAYEVENT_HEADATEND) && now() - start < 2000) usleep(1000);
+  TRUE(atomic_load(&s.events) & SL_PLAYEVENT_HEADATEND);
+  if (s.gone == 0 || s.ended - s.gone < 20) FAIL("the end was told %.0f ms after the last buffer was written", s.ended - s.gone);
+  DO((*s.play)->SetPlayState(s.play, SL_PLAYSTATE_STOPPED));
+  free(tail);
+  atomic_store(&s.stop, 0);
 
   // Destroyed while it plays: no callback comes once Destroy is back.
   DO((*s.queue)->Enqueue(s.queue, s.data, s.size));
