@@ -1,6 +1,6 @@
 # The app shells of a signed build hold a copy of apksim-app signed by nobody
 
-- PR: #PRNUM, on thuongtin/apksim
+- PR: #148, on thuongtin/apksim
 - Why: with `apksim-app` signed by a Developer ID, macOS 27 called every shell's bundle damaged and each window instance
   stayed at "opening".
 - Behavior to keep:
