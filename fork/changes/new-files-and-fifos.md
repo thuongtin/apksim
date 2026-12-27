@@ -6,7 +6,7 @@
 - Behavior to keep:
   - `mkstemp64` and `mkstemps64` are `mkstemp` and `mkstemps`, and all of them set the errno that code reads through an address it kept.
   - `mknod` makes a plain file or a FIFO, never over a name that is there; a device's file is EPERM, as an app gets.
-- Not done: a socket's name by `mknod`.
+- Not done: a socket's name by `mknod`. On Linux the call is the host's, so a run as root makes a device's file.
 - Touches:
   - Upstream files changed:
     - `native/bionic.c`: the table; `native/bionic_sys.c`: `s_mknodat`, `s_mknod`, `s_mkfifoat`; `native/rawsyscalls.c`: call 33

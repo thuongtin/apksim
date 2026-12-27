@@ -1322,8 +1322,11 @@ static const char *check_new_files(const char *dir) {
   errno = 0;
   if (mknod(path, 0600, 0) != -1 || errno != EEXIST) FAIL("a file that is there: errno %d", errno);
   unlink(path);
+  // A device's file takes CAP_MKNOD, which an app lacks. On Linux the call is the host's, and as root it makes the node.
   errno = 0;
-  if (mknod(path, S_IFCHR | 0600, makedev(1, 3)) != -1 || errno != EPERM || !stat(path, &s)) FAIL("mknod of /dev/null: errno %d", errno);
+  r = mknod(path, S_IFCHR | 0600, makedev(1, 3)), e = errno, there = stat(path, &s);
+  if (r ? e != EPERM || !there : there || !S_ISCHR(s.st_mode)) FAIL("mknod of /dev/null: %d (errno %d)", r, e);
+  unlink(path);
   int at = open(dir, O_RDONLY | O_DIRECTORY);
   if (mkfifoat(at, "node", 0600) || fstatat(at, "node", &s, 0) || !S_ISFIFO(s.st_mode)) FAIL("mkfifoat: errno %d", errno);
   unlinkat(at, "node", 0);
