@@ -1,6 +1,6 @@
 # ASensor*: native code has the app's sensors
 
-- PR: none yet, on thuongtin/apksim
+- PR: #145 on thuongtin/apksim
 - Why: every `ASensor*` function was a stub, `ASensorManager_getInstance` NULL. A video app's effects library, which follows the
   phone's tilt, got no sensor.
 - Behavior to keep:

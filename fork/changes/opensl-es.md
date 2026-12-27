@@ -1,6 +1,6 @@
 # OpenSL ES: native players and recorders have sound
 
-- PR: none yet, on thuongtin/apksim
+- PR: #145 on thuongtin/apksim
 - Why: `slCreateEngine` was a stub that failed and `dlopen("libOpenSLES.so")` was NULL, so native code that plays or records through it was
   silent. In a large video app that is the editor's preview, one of its players, its audio effects, its mini games and live calls.
 - Behavior to keep:
