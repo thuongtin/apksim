@@ -200,6 +200,17 @@ public final class LinuxVpnCheck {
     }
     check(LinuxVpn.socketFd(null) == -1 && LinuxVpn.datagramSocketFd(null) == -1, "socketFd helpers reject null");
 
+    var device = java.nio.file.Files.createTempFile("tun", "");
+    var gone = new java.util.concurrent.CountDownLatch(1);
+    Thread watcher = LinuxVpn.watch(device, 10, () -> true, gone::countDown);
+    check(!gone.await(100, java.util.concurrent.TimeUnit.MILLISECONDS), "watch waits while the interface is there");
+    java.nio.file.Files.delete(device);
+    check(gone.await(5, java.util.concurrent.TimeUnit.SECONDS), "watch reports the interface's removal");
+    watcher.join(5000);
+    var ran = new java.util.concurrent.atomic.AtomicBoolean();
+    LinuxVpn.watch(device, 10, () -> false, () -> ran.set(true)).join(5000);
+    check(!ran.get(), "a watcher of a tunnel torn down already does nothing");
+
     if (LinuxVpn.available()) {
       try (Socket s = new Socket(); DatagramSocket ds = new DatagramSocket()) {
         check(LinuxVpn.protectSocket(s), "live protectSocket sets SO_MARK");
@@ -222,6 +233,15 @@ public final class LinuxVpnCheck {
       int next = LinuxVpn.openAndConfigureTun(cfg);
       check(next >= 0, "next test can establish after reset");
       if (next >= 0) LinuxVpn.closeQuietly(next);
+      var rules = "";
+      for (int i = 0; i < 100; i++) {
+        var ip = new ProcessBuilder("ip", "-4", "rule", "show").start();
+        rules = new String(ip.getInputStream().readAllBytes());
+        ip.waitFor();
+        if (LinuxVpn.findConflictingRulePref(rules) < 0) break;
+        Thread.sleep(50);
+      }
+      check(LinuxVpn.findConflictingRulePref(rules) < 0, "closing the last descriptor removes the policy rules");
       LinuxVpn.teardown();
     } else {
       System.out.println("skip live TUN/protect check (requires Linux container with CAP_NET_ADMIN and /dev/net/tun)");

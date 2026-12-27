@@ -491,7 +491,9 @@ presence check so `LinuxVpn` stays unloaded for apps that never touch `VpnServic
   `quit`, warm client hangup and relaunch, which bypass JVM shutdown hooks), `SimTestEnvironment.resetState`
   between tests when `LinuxVpn` is loaded, and a JVM shutdown hook
   (`apksim-vpn-cleanup`, for `SIGTERM`) remove owned rules, flush table `200`, delete the TUN link, and restore
-  `/etc/resolv.conf`.
+  `/etc/resolv.conf`. An app can also close the descriptor `establish()` gave and keep its service: the kernel removes
+  the interface then, and `apksim-vpn-watch` (a look at `/sys/class/net` every 200 ms while a tunnel is up) does the same
+  cleanup. Checked: the watcher itself, by `check-linux-vpn.sh`; its live case runs only in a container with TUN.
 - Checked by `scripts/check-linux-vpn.sh` (unit checks in `run-quick-checks.py`) and `scripts/vpn-live-check.sh`
   (run in `scripts/ci-smoke.sh` `device` lane with `--cap-add=NET_ADMIN --device /dev/net/tun` using
   `testapks/vpn-fixture/vpn-fixture.apk`: ToyVpn packet loop, relay socket mark checked with `ss` before the

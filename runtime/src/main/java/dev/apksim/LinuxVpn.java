@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import javax.net.ssl.SSLSocket;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
@@ -99,6 +100,7 @@ public final class LinuxVpn {
   private static boolean activeExcludeSelf;
   private static byte[] savedResolvConf;
   private static boolean resolvConfModified;
+  private static volatile int tunnel;  // counts teardowns: a watcher of an earlier tunnel stops
 
   private static MethodHandle openFn;
   private static MethodHandle ioctlFn;
@@ -716,6 +718,7 @@ public final class LinuxVpn {
             + " dns=" + config.dnsServers().size()
             + " blocking=" + config.blocking()
             + (excludeUid >= 0 ? " excludeUid=" + excludeUid : ""));
+        watchTunnelLocked(ifname);
         return fd;
       } catch (Throwable e) {
         System.err.println("[apksim] vpn configure " + ifname + " failed: " + e);
@@ -724,6 +727,39 @@ public final class LinuxVpn {
         return -1;
       }
     }
+  }
+
+  /**
+   * The kernel removes a TUN interface when its last descriptor closes, wherever the app took it (close, detachFd,
+   * dup): the DNS servers and policy rules installed for it go then, though the service stays.
+   */
+  private static void watchTunnelLocked(String ifname) {
+    int mine = tunnel;
+    watch(SYS_CLASS_NET.resolve(ifname), 200, () -> tunnel == mine, () -> {
+      synchronized (LOCK) {
+        if (tunnel == mine) teardownLocked();
+      }
+    });
+  }
+
+  /** Runs [gone] once [device] is no more, looking every [millis] while [wanted]. */
+  static Thread watch(Path device, long millis, BooleanSupplier wanted, Runnable gone) {
+    Thread thread = new Thread(() -> {
+      try {
+        while (wanted.getAsBoolean()) {
+          if (Files.notExists(device)) {
+            gone.run();
+            return;
+          }
+          Thread.sleep(millis);
+        }
+      } catch (InterruptedException e) {
+        // nothing interrupts it: the JVM is going
+      }
+    }, "apksim-vpn-watch");
+    thread.setDaemon(true);
+    thread.start();
+    return thread;
   }
 
   private static boolean configureInterface(String ifname, Config config, int excludeUid) {
@@ -782,6 +818,7 @@ public final class LinuxVpn {
   }
 
   private static void teardownLocked() {
+    tunnel++;
     restoreResolvConfLocked();
     String ifname = activeInterface;
     boolean hasV4Rules = activeHasIpv4Rules;
