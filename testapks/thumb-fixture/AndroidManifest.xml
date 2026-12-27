@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Thumbnail fixture (scripts/check-thumb.py), built by build.sh beside it. A screen that stands still until a button
+     is tapped: one changes its colour, the other turns FLAG_SECURE on or off. No text field: a blinking caret would
+     keep the screen from ever being idle. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.apksim.thumbfixture">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36" />
+    <application android:label="thumb fixture">
+        <activity android:name=".Main" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

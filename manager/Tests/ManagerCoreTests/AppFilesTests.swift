@@ -18,6 +18,13 @@ import Testing
         return url
     }
 
+    @Test func picturesAndVideosAreNotCalledNoApps() throws {
+        let files = try AppFiles([file("a.apk"), file("trip.PNG"), file("clip.mkv"), file("e.txt")])
+        #expect(files.count == 1)
+        #expect(files.leftOut == "Chưa chép ảnh, video: trip.PNG, clip.mkv. Thả riêng lên một app để chép. Không có, hoặc không phải file app: e.txt")
+        #expect(try AppFiles([file("b.apk")]).leftOut == "")
+    }
+
     /// Answers as `apksim instance inspect` does: `lotus-base.apk` is the app of `lotus`, `lotus-config.vi.apk` a part of
     /// it, which only a folder without the app gives away.
     private func inspect(_ apks: [String]) async throws -> [AppFile] {

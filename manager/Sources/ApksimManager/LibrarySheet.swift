@@ -201,7 +201,7 @@ struct LibrarySheet: View {
     private func before(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
 
     private func add(_ urls: [URL]) {
-        let files = AppFiles(urls), refused = files.refused.isEmpty ? "" : "Không phải file app: \(files.refused.joined(separator: ", "))"
+        let files = AppFiles(urls), refused = files.leftOut
         guard canWork, !urls.isEmpty else { return }
         (said, isWrong) = (refused, !refused.isEmpty)
         guard files.count > 0 else { return }

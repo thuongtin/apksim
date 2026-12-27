@@ -122,6 +122,11 @@ public class Host {
   private long fastTransitionMs;
   /** True when -Dapksim.lazyRaster=true skipped HWUI rasterization on the latest frame; flushed on demand by `shot`. */
   private boolean rasterDirty;
+  /** The hashes `thumb` answered for the screen as it was after `thumbFrames` frames: what `same` may answer. */
+  private final java.util.Set<String> thumbGiven = new java.util.HashSet<>();
+  private long thumbFrames;
+  /** A secure window was up when the pixels were last drawn: they stay in `hw` after it is gone, until the next draw. */
+  private boolean rasterSecure;
   /** Inspect's revision of the last fast tree computed (Settle.check, `wait-tree`, `ui-tree fast`), reused by an immediate `ui-tree fast`. */
   private long settledTreeRev = -1;
   private String settledTreeAct;
@@ -399,7 +404,7 @@ public class Host {
           if (heldQuery != null) break;
           // Logged so a scripted session can be followed afterwards. Not each move of a drag (a browser sends one per
           // frame) or the redraws a stream asks for, nor the stats a program reads every second, and not what is typed (CommandLog).
-          if (!(cmd.args[0].equals("touch") && cmd.args.length > 1 && cmd.args[1].equals("move")) && !cmd.args[0].equals("redraw") && !cmd.args[0].equals("vsync") && !cmd.args[0].equals("stats")) System.err.printf("[apksim] control %tT %s%n", System.currentTimeMillis(), CommandLog.shown(cmd.args));
+          if (!(cmd.args[0].equals("touch") && cmd.args.length > 1 && cmd.args[1].equals("move")) && !cmd.args[0].equals("redraw") && !cmd.args[0].equals("vsync") && !cmd.args[0].equals("stats") && !cmd.args[0].equals("thumb")) System.err.printf("[apksim] control %tT %s%n", System.currentTimeMillis(), CommandLog.shown(cmd.args));
           if (cmd.args[0].equals("settle")) {
             // Answered later, from the loop, once the UI is quiet (or it gives up).
             Settle next;
@@ -3703,6 +3708,7 @@ public class Host {
     List<View> roots = rootViews();
     // Deliver any commits already captured by a traversal whose recording draw() is about to consume.
     hw.draw(roots, this::position, hw.takeCommits(roots));
+    rasterSecure = secureWindow(roots);
     rasterDirty = false;
   }
 
@@ -3720,6 +3726,7 @@ public class Host {
         rasterDirty = true;
       } else {
         hw.draw(roots, this::position, commits);
+        rasterSecure = secureWindow(roots);
         rasterDirty = false;
       }
       frames++;
@@ -3928,6 +3935,37 @@ public class Host {
     } finally {
       bitmap.recycle();
     }
+  }
+
+  /** `thumb MAXPX [HASH]` (Thumbnail). Asked every second by a viewer, so it draws as little as it can. */
+  private String thumbnail(String[] a) {
+    if (a.length != 2 && a.length != 3 || !a[1].matches("[1-9][0-9]{1,3}")) return Answers.failed("error: usage: thumb MAXPX [HASH]");
+    String shown = a.length == 3 ? a[2] : null;
+    // Behind a system screen (`home`, `lock`, a browser page) the app's windows are hidden and `hw` keeps their last pixels,
+    // secure or not: there is no screen of the app to picture. As a device's overview does, a secure window is not either.
+    if (controls.away() || secureWindow(rootViews())) return "none";
+    // A surface let go while idle is not brought back for a viewer that has the picture of this very screen already.
+    if (hw.isSurfaceTrimmed() && frames == thumbFrames && thumbGiven.contains(shown)) return "same";
+    flushRaster();
+    if (rasterSecure) return "none";
+    int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1])), tw = w / factor, th = h / factor;
+    byte[][] small = new byte[1][];
+    hw.withLatestFrame(pixels -> small[0] = Thumbnail.shrink(pixels, w, h, factor));
+    if (small[0] == null) return "none";
+    if (Device.current().watch() && app.getResources().getConfiguration().isScreenRound()) FrameStream.roundMask(small[0], tw, th);
+    if (frames != thumbFrames || thumbGiven.size() >= 8) thumbGiven.clear();
+    thumbFrames = frames;
+    thumbGiven.add(Thumbnail.hash(small[0], tw, th));
+    return Thumbnail.answer(small[0], tw, th, shown);
+  }
+
+  /** Also asked at each draw, of the views being drawn: a field read a window. */
+  private boolean secureWindow(List<View> roots) {
+    for (View r : roots) {
+      if (HwRenderer.drawn(r) && r.getLayoutParams() instanceof WindowManager.LayoutParams lp
+          && (windowAttributes(r, lp).flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- control channel
@@ -4231,6 +4269,9 @@ public class Host {
         // paste64 BASE64: `paste` of this UTF-8 text, the Mac's clipboard left alone (checks; a Mac without a window has none).
         return paste(new String(java.util.Base64.getDecoder().decode(a.length > 1 ? a[1] : ""), java.nio.charset.StandardCharsets.UTF_8));
       }
+      case "thumb" -> {
+        return thumbnail(a);
+      }
       case "shot" -> {
         // Plain shots follow the watch display. --raw keeps the entire app framebuffer.
         boolean raw = a.length > 1 && a[1].equals("--raw");
@@ -4462,10 +4503,10 @@ public class Host {
         long ahead = SystemClock.uptimeMillis() - clockBaseMs - (System.nanoTime() - clockBaseNanos) / 1_000_000L;
         // footprintMb: the process as the system counts it (Footprint), which Java's heap figure is a fraction of.
         long fp = Footprint.bytes();
-        return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d drawn=%d glFrames=%s", frames,
+        return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d drawn=%d glFrames=%s surface=%s", frames,
             (rt.totalMemory() - rt.freeMemory()) >> 20, fp < 0 ? -1 : fp >> 20, Footprint.cpuMs(),
             ProcessHandle.current().pid(), dataDir(), ahead, lastDown, inputMerged, GpuFallbacks.total(), hw.presented,
-            dev.apksim.video.EglWindow.counts());
+            dev.apksim.video.EglWindow.counts(), hw.isSurfaceTrimmed() ? "released" : "held");
       }
       case "redraw" -> {
         // Draws a frame now even if nothing changed (a frame stream that just started needs the current screen).
