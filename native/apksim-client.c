@@ -314,12 +314,17 @@ static int launch(int argc, char **argv) {
 // apksim-app (apksim-app.c), which loads JAVA's libjli.
 // A lock on DIR/N.lock marks the shell as taken: a POSIX record lock stays across exec, is not inherited by children and
 // goes with the process however it ends, so shells are reused and nothing has to clean up after a killed instance.
-#define SHELL_MAX 256
+#define SHELL_MAX 32  // the launcher's --no-network rule names these shells
+// Shells kept ready: the sandbox lets no app write a shell's program folder, so a standby or a restart, which start
+// inside it, can only take one that a launch from outside has made.
+#define SHELL_POOL 16
 
 static int write_file(const char *path, const char *text) {
   char tmp[1100];
   snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
-  int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  // The name can be guessed: never through a link an app left there.
+  unlink(tmp);
+  int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
   if (fd < 0) return -1;
   int ok = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
   close(fd);
@@ -350,29 +355,27 @@ static int link_to(const char *path, const char *target) {
   return symlink(target, tmp) == 0 && rename(tmp, path) == 0 ? 0 : -1;
 }
 
-static int take_shell(const char *dir, const char *java, char *app, size_t size) {
-  char target[PATH_MAX], self[PATH_MAX], jli[PATH_MAX], stub[PATH_MAX + 16], path[1100], tmp[PATH_MAX + 32];
-  if (!realpath(java, target)) return -1;
-  struct stat top;
-  if (mkdir(dir, 0755) != 0 && errno != EEXIST) return -1;
-  if (lstat(dir, &top) != 0) return -1;
-  if (!S_ISDIR(top.st_mode)) return errno = ENOTDIR, -1;
-  int n = 0, fd = -1;
-  for (; n < SHELL_MAX; n++) {
-    snprintf(path, sizeof path, "%s/%d.lock", dir, n);
-    int low = open(path, O_RDWR | O_CREAT | O_NOFOLLOW, 0644);
-    if (low < 0) return -1;
-    // Out of the way of the descriptors a launcher hands on. Duplicated before locking: closing any descriptor of a
-    // file drops the process's locks on it.
-    fd = fcntl(low, F_DUPFD, 200);
-    close(low);
-    if (fd < 0) return -1;
-    struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
-    if (fcntl(fd, F_SETLK, &lock) == 0) break;
+// Holds DIR/N.lock and returns its descriptor; -1 when another process has it.
+static int lock_shell(const char *dir, int n) {
+  char path[1100];
+  snprintf(path, sizeof path, "%s/%d.lock", dir, n);
+  int low = open(path, O_RDWR | O_CREAT | O_NOFOLLOW, 0644);
+  if (low < 0) return -1;
+  // Out of the way of the descriptors a launcher hands on. Duplicated before locking: closing any descriptor of a
+  // file drops the process's locks on it.
+  int fd = fcntl(low, F_DUPFD, 200);
+  close(low);
+  struct flock lock = {.l_type = F_WRLCK, .l_whence = SEEK_SET};
+  if (fd >= 0 && fcntl(fd, F_SETLK, &lock) != 0) {
     close(fd);
+    return -1;
   }
-  if (n == SHELL_MAX) return errno = EAGAIN, -1;
-  snprintf(app, size, "%s/%d.app", dir, n);
+  return fd;
+}
+
+// Makes APP run TARGET (a JDK's java) with STUB, writing only what differs.
+static int fill_shell(const char *app, const char *stub, const char *target) {
+  char jli[PATH_MAX], path[1100], tmp[PATH_MAX + 32];
   const char *folders[] = {"", "/Contents", "/Contents/MacOS", "/Contents/Resources"};
   for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) {
     struct stat st;
@@ -381,10 +384,7 @@ static int take_shell(const char *dir, const char *java, char *app, size_t size)
     if (lstat(path, &st) != 0 && (mkdir(path, 0755) != 0 || lstat(path, &st) != 0)) return -1;
     if (!S_ISDIR(st.st_mode)) return errno = ENOTDIR, -1;
   }
-  // Compared at every launch, as an app can write under the state folder.
-  uint32_t len = sizeof self;
-  if (_NSGetExecutablePath(self, &len) != 0) return -1;
-  snprintf(stub, sizeof stub, "%s/apksim-app", dirname(self));
+  // Compared at every launch: apksim-app or the JDK may have changed.
   snprintf(path, sizeof path, "%s/Contents/MacOS/java", app);
   if (!same_file(stub, path)) {
     snprintf(tmp, sizeof tmp, "%s.%d", path, (int)getpid());
@@ -410,17 +410,56 @@ static int take_shell(const char *dir, const char *java, char *app, size_t size)
                           "<key>CFBundlePackageType</key><string>APPL</string></dict></plist>\n");
 }
 
+static int take_shell(const char *dir, const char *java, char *app, size_t size) {
+  char target[PATH_MAX], self[PATH_MAX], stub[PATH_MAX + 16], spare[1100];
+  if (!realpath(java, target)) return -1;
+  struct stat top;
+  if (lstat(dir, &top) != 0 && (mkdir(dir, 0755) != 0 && errno != EEXIST)) return -1;
+  if (lstat(dir, &top) != 0) return -1;
+  if (!S_ISDIR(top.st_mode)) return errno = ENOTDIR, -1;
+  uint32_t len = sizeof self;
+  if (_NSGetExecutablePath(self, &len) != 0) return -1;
+  snprintf(stub, sizeof stub, "%s/apksim-app", dirname(self));
+  int n = 0, failed = EAGAIN;
+  for (; n < SHELL_MAX; n++) {
+    int fd = lock_shell(dir, n);
+    if (fd < 0) continue;
+    snprintf(app, size, "%s/%d.app", dir, n);
+    if (fill_shell(app, stub, target) == 0) break;
+    failed = errno;
+    close(fd);
+  }
+  if (n == SHELL_MAX) return errno = failed, -1;
+  // Inside the sandbox these fail, and nothing is lost.
+  for (int m = 0; m < SHELL_POOL; m++) {
+    int fd = m == n ? -1 : lock_shell(dir, m);
+    if (fd < 0) continue;
+    snprintf(spare, sizeof spare, "%s/%d.app", dir, m);
+    fill_shell(spare, stub, target);
+    close(fd);
+  }
+  return 0;
+}
+
 static int shell_exec(int argc, char **argv) {
   const char *dir = argv[2], *java = argv[3];
   char app[1024], exe[1100], flag[1100];
   // An app's restart execs this from a JVM with the runtime's preloads in its environment (standby.c nativeExec): they
   // load here too and take themselves out of it (devicepaths.c take_preload_variable). Put them back for the next JVM.
+  // Only then: the system's own programs (sandbox-exec, env) must not get them.
   const char *preloaded = getenv("APKSIM_PRELOADED");
-  if (preloaded && !getenv("DYLD_INSERT_LIBRARIES")) setenv("DYLD_INSERT_LIBRARIES", preloaded, 1);
+  if (preloaded && !getenv("DYLD_INSERT_LIBRARIES") && strcmp(argv[4], java) == 0) {
+    setenv("DYLD_INSERT_LIBRARIES", preloaded, 1);
+  }
   int at = 4;
   while (at < argc && strcmp(argv[at], java) != 0) at++;
+  // java's own main() expands @argfiles; JLI_Launch, which the shell's program calls, does not.
+  int argfile = 0;
+  for (int i = at + 1; i < argc; i++) argfile |= argv[i][0] == '@';
   char **args = calloc((size_t)argc + 2, sizeof *args);
-  if (args && at < argc && take_shell(dir, java, app, sizeof app) == 0) {
+  if (argfile) {
+    fprintf(stderr, "[apksim] macOS shows this app as java: only java itself reads an @argfile\n");
+  } else if (args && at < argc && take_shell(dir, java, app, sizeof app) == 0) {
     snprintf(exe, sizeof exe, "%s/Contents/MacOS/java", app);
     snprintf(flag, sizeof flag, "-Dapksim.shell=%s", app);
     int n = 0;
@@ -430,7 +469,9 @@ static int shell_exec(int argc, char **argv) {
     }
     execvp(args[0], args);
   }
-  fprintf(stderr, "[apksim] macOS shows this app as java: no app shell under %s (%s)\n", dir, strerror(errno));
+  if (!argfile) {
+    fprintf(stderr, "[apksim] macOS shows this app as java: no app shell under %s (%s)\n", dir, strerror(errno));
+  }
   execvp(argv[4], argv + 4);
   fprintf(stderr, "apksim: cannot run %s: %s\n", argv[4], strerror(errno));
   return 127;

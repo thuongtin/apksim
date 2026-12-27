@@ -81,6 +81,11 @@ final class MacIdentity {
       } catch (IOException e) {
         // not seen before
       }
+      // A label and icon are those of one language: the app's own (LocaleManager), else --locale's. A package not yet
+      // cached has no language of its own here; the next launch sees the difference.
+      String own = SlotDevice.launchAppLocale(p.getProperty("package"));
+      String locale = own != null ? own : System.getProperty("apksim.locale", "");
+      if (!locale.isEmpty()) stamp += " " + locale;
       if (stamp.equals(p.getProperty("stamp"))) {
         cached.putAll(p);
       } else {
@@ -133,9 +138,11 @@ final class MacIdentity {
       Bitmap icon = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
       Canvas c = new Canvas(icon);
       c.scale(0.5f, 0.5f);  // drawn on Apple's 1024 grid
+      int saved = c.getSaveCount();
       try {
         paint(c, DeviceControls.launcherIcon(app));
       } catch (RuntimeException e) {
+        c.restoreToCount(saved);  // a layer paint left open would keep the letter
         letter(c, label);
       }
       // Scaling and PNG compression stay off the app's main thread.
@@ -420,7 +427,8 @@ final class MacIdentity {
 
   /** Whole or not at all: two launches of one app write the same cache entry. */
   private static void write(Path file, byte[] data) throws IOException {
-    Files.createDirectories(file.getParent());
+    // Not when it is there: the sandbox answers mkdir of a shell's folder with "not permitted", not "exists".
+    if (!Files.isDirectory(file.getParent())) Files.createDirectories(file.getParent());
     Path tmp = Files.createTempFile(file.getParent(), ".new", null);
     try {
       Files.write(tmp, data);

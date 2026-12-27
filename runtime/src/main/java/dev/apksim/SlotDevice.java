@@ -221,7 +221,11 @@ final class SlotDevice {
    * Null when the slot keeps none, or when --fresh or --avd-wipe clears it (as {@link #take} does).
    */
   static String launchAppLocale() {
-    String pkg = System.getProperty("apksim.package");
+    return launchAppLocale(System.getProperty("apksim.package"));
+  }
+
+  /** The same for a caller that knows the package before apksim.package is set (MacIdentity). */
+  static String launchAppLocale(String pkg) {
     if (pkg == null || TestActivities.testRun()) return null;
     if (Boolean.getBoolean("apksim.fresh") && !Restarts.restarted()) return null;
     try {

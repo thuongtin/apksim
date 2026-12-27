@@ -1718,7 +1718,10 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (deny file-read*$NO_READ
   (regex #\"^$RSQ/browser(/|\$)\"))
 (deny file-write* (regex #\"^$RSQ/browser(/|\$)\"))
-(deny file-write-unlink (regex #\"^$RSQ\$\"))"
+(deny file-write-unlink (regex #\"^$RSQ\$\"))
+(deny file-write-create file-write-unlink (regex #\"^$RSQ/shells(/[0-9]+\\.app(/Contents(/(MacOS|Resources))?)?)?\$\"))
+(deny file-write* (regex #\"^$RSQ/shells/[0-9]+\\.app/Contents/MacOS(/|\$)\"))
+(deny file-write-unlink (regex #\"^$RSQ/shells/[0-9]+\\.lock\$\"))"
   # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
   # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
   # browser's cookies in $STATE/browser, which the rules above close to every app. Not under --no-network, which would
@@ -1865,10 +1868,13 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
       [[ "$P" == /* ]] && RJAVA="$P" || RJAVA="$(dirname "$RJAVA")/$P"
     done
     RJAVA="$(cd "$(dirname "$RJAVA")" && pwd -P)/$(basename "$RJAVA")"
+    # The same java from a window's app shell (apksim-client SHELL_MAX), whose program the rules above keep from apps.
+    RJAVAS="(process-path \"$RJAVA\")"
+    for ((i = 0; i < 32; i++)); do RJAVAS="$RJAVAS (process-path \"$RS/shells/$i.app/Contents/MacOS/java\")"; done
     PROFILE="$PROFILE
 (deny network-outbound)
 (allow network-outbound (remote unix-socket))
-(allow network-outbound (require-all (remote ip \"localhost:*\") (process-path \"$RJAVA\")))"
+(allow network-outbound (require-all (remote ip \"localhost:*\") (require-any $RJAVAS)))"
   fi
   if [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]]; then
     # A beamed instance runs an APK a web site sent (docs/beam.md "The beam sandbox"). Rules name real paths (the

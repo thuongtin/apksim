@@ -59,11 +59,11 @@ def ls_info(pid):
 
 
 class Instance:
-    def __init__(self, checkout, home, apk, port, **env):
+    def __init__(self, checkout, home, apk, port, *options, **env):
         self.port, self.home = port, home
         self.log = open(os.path.join(home, f"log-{port}"), "w+")
         self.proc = subprocess.Popen(
-            [checkout + "/apksim", "--window", "canvas", "--control", str(port), apk], stdout=self.log,
+            [checkout + "/apksim", "--window", "canvas", "--control", str(port), *options, apk], stdout=self.log,
             stderr=subprocess.STDOUT, env={**os.environ, "APKSIM_HOME": home, "APKSIM_OWNER": "", "APKSIM_STANDBY": "0", **env})
         self.pid = None
 
@@ -127,8 +127,8 @@ def main():
         build(tmp, one, "dev.apksim.identity.one", "Same name")
         build(tmp, two, "dev.apksim.identity.two", "Same name")
 
-        def start(apk, **env):
-            i = Instance(checkout, home, apk, args.port + len(running), **env)
+        def start(apk, *options, **env):
+            i = Instance(checkout, home, apk, args.port + len(running), *options, **env)
             running.append(i)
             if not i.wait():
                 sys.exit("mac-identity-check: the app did not start:\n" + i.text()[-3000:])
@@ -145,8 +145,22 @@ def main():
                                              ("NSMicrophoneUsageDescription", "NSCameraUsageDescription")), ai)
         check("an icon for an APK without one", icon_ok(ap, ai), ai)
         check("the process keeps the launcher's PID", a.proc.poll() is None and a.pid == a.proc.pid)
+        check("shells are ready for launches inside the sandbox",
+              all(os.path.isfile(f"{home}/shells/{n}.app/Contents/MacOS/java") for n in range(16)))
         a.quit()
         b.quit()
+
+        options = tmp + "/options.txt"
+        with open(options, "w") as f:
+            f.write("-Dapksim.check=1\n")
+        e = start(two, "--jvm", "@" + options)
+        check("--jvm @file still starts, with one line", e.text().count("macOS shows this app as java") == 1,
+              e.text()[-1000:])
+        e.quit()
+
+        f = start(two, "--no-network")
+        check("--no-network keeps the name", bundle(f)[0] == "Same name", bundle(f)[0])
+        f.quit()
 
         # The same file, replaced: the new name, and a second instance of it under its own.
         build(tmp, one, "dev.apksim.identity.one", ODD)

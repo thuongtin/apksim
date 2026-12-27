@@ -341,7 +341,7 @@ status are the launcher's as before. `MacIdentity` writes `Info.plist` and `app.
 
 - **Name:** the APK's label, read from its manifest and resource table (`Axml`, `Arsc`; no framework yet), control
   characters removed, at most 80 code points. An `apksim instance` adds ` · NAME`, its own name. Cached with the icon in
-  `cacheRoot/identity/` by the APK's path, size and date.
+  `cacheRoot/identity/` by the APK's path, size, date and language (the app's own, else `--locale`'s).
 - **Icon:** drawn by the framework after the first frame, once per build (an adaptive icon's two layers on macOS's
   rounded tile; a letter when it has none), saved as `.icns` and set on the running Dock tile. The first launch of a build
   therefore shows the generic icon until then.
@@ -350,6 +350,14 @@ status are the launcher's as before. `MacIdentity` writes `Info.plist` and `app.
   process, so shells are reused and a killed instance leaves nothing to clean. A standby waits in a shell too (it cannot
   know what it will run). An app's restart goes through `apksim-client shell` again. `apksim instance delete` removes the
   shells that carry the instance's ID.
+- **No app writes a shell's program:** the sandbox denies all writes under `MacOS`, the removal of
+  `shells`, `N.app`, `Contents`, `MacOS`, `Resources` and a lock (so none can be swapped for another), and new ones in
+  their names; `Info.plist` and the icon stay writable, as the
+  app's own process writes them. Without this a later `--no-sandbox` launch could run what an app put there. A standby
+  and a restart start inside the sandbox, so each launch from outside readies 16 shells for them; with more than 16
+  in use at once, those run `java` until a cold launch makes more.
+- **`--no-network`** allows loopback to the JDK's `java` and to the 32 shells' programs: the sandbox takes no pattern
+  for a process's path.
 - **Written only when different:** LaunchServices reads a changed bundle anew as the window opens. Rewriting the same
   files at each launch cost 10-25 ms of `window-open`; writing only a difference, the launch times are within noise of
   those without a shell.
@@ -365,8 +373,8 @@ What was found on macOS 27, which decides the design:
   before: a process started by exec keeps it. The shell declares both usage descriptions, so one that does become
   responsible can ask.
 
-No shell: headless cold launches, `serve`, `beam`, `APKSIM_APK_AOT`, `JDK_JAVA_OPTIONS` (only java's own `main` reads it)
-and Linux. When a shell cannot be made, one line says so and the launch runs `java` as before.
+No shell: headless cold launches, `serve`, `beam`, `APKSIM_APK_AOT`, `JDK_JAVA_OPTIONS` or `--jvm @file` (only java's own `main`
+reads those) and Linux. A warm headless launch is served by a standby in a shell, which macOS does not register. When a shell cannot be made, one line says so and the launch runs `java` as before.
 A release signs `apksim-app` with java's entitlements (releases-and-linux.md).
 
 Check, by hand on a Mac with the Android SDK: `python3 scripts/mac-identity-check.py`. Not checked: the Dock and Cmd+Tab
