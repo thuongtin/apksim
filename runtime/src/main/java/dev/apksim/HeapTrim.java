@@ -130,6 +130,28 @@ public final class HeapTrim {
     t.start();
   }
 
+  /**
+   * One full collection of an app that is in use and has never been idle, after dropping what its launch read of the
+   * DEX files. The collections after it leave the heap alone ({@link #idle} was not asked for).
+   */
+  static void collectBusy() {
+    if (!ON) return;
+    Thread t = new Thread(() -> {
+      long before = Footprint.bytes();
+      ClassCache.saveBeforeTrim();
+      AppClasses.trimDexCaches();
+      long t0 = System.nanoTime();
+      System.gc();
+      long ms = (System.nanoTime() - t0) / 1_000_000;
+      trimMalloc();
+      if (!Boolean.getBoolean("apksim.quiet")) {
+        System.err.printf("[apksim] never idle: collected in %d ms, footprint %d -> %d MB%n", ms, before >> 20, Footprint.bytes() >> 20);
+      }
+    }, "apksim-heap-trim");
+    t.setDaemon(true);
+    t.start();
+  }
+
   /** Whether the heap's spaces were found, so trims do something (the check's first question). */
   static boolean available() {
     return ready();
