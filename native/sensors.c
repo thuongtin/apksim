@@ -12,9 +12,10 @@
 #include <time.h>
 #include <unistd.h>
 #include "elfloader.h"
+#include "javathread.h"
 
 enum { OK = 0, BAD_VALUE = -22, NO_MEMORY = -12, EV_INPUT = 1 };
-enum { ACCELEROMETER = 1, MAGNETIC_FIELD = 2, ORIENTATION = 3, GYROSCOPE = 4, STEP_COUNTER = 19, HEART_RATE = 21 };
+enum { ACCELEROMETER = 1, MAGNETIC_FIELD = 2, ORIENTATION = 3, GYROSCOPE = 4, GRAVITY = 9, LINEAR_ACCELERATION = 10, STEP_COUNTER = 19, HEART_RATE = 21 };
 
 typedef struct Sensor {
   int handle, type, min_delay, mode, wake;
@@ -58,7 +59,6 @@ static int nknown;
 static JavaVM *vm;
 static jclass helper;
 static jmethodID m_list, m_enable, m_disable, m_destroy;
-static pthread_key_t attached_key;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static int ready;
 
@@ -80,17 +80,7 @@ static int threw(JNIEnv *env) {
   return 1;
 }
 
-static void detach_thread(void *unused) {
-  (void)unused;
-  (*vm)->DetachCurrentThread(vm);
-}
-static JNIEnv *thread_env(void) {
-  JNIEnv *env = NULL;
-  if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
-  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
-  pthread_setspecific(attached_key, (void *)1);
-  return env;
-}
+static JNIEnv *thread_env(void) { return java_env(vm); }
 
 static int64_t now_ns(void) {
   struct timespec t;
@@ -111,7 +101,7 @@ static void JNICALL on_event(JNIEnv *env, jclass c, jlong id, jint handle, jint 
   if (type == STEP_COUNTER) e.data.u[0] = (uint64_t)f[0];
   else memcpy(e.data.f, f, sizeof f);
   // The status byte of an ASensorVector and of an AHeartRateEvent.
-  if (type >= ACCELEROMETER && type <= GYROSCOPE) {
+  if ((type >= ACCELEROMETER && type <= GYROSCOPE) || type == GRAVITY || type == LINEAR_ACCELERATION) {
     e.data.f[3] = 0;
     e.data.b[12] = (int8_t)accuracy;
   } else if (type == HEART_RATE) {
@@ -129,7 +119,6 @@ static void JNICALL on_event(JNIEnv *env, jclass c, jlong id, jint handle, jint 
 }
 
 static void find_methods(void) {
-  pthread_key_create(&attached_key, detach_thread);
   JNIEnv *env = thread_env();
   if (!env) return;
   JNINativeMethod event = {"event", "(JIIJ[FI)V", (void *)on_event};
@@ -168,7 +157,7 @@ static const Sensor *sensor_of(char *line) {
 }
 
 // The sensors the app may use now. A list given out stays: a new one is made only when they are others.
-static SensorList sensors(int *count) {
+static SensorList sensors_now(int *count) {
   static const Sensor **list;
   static int have;
   *count = 0;
@@ -200,6 +189,14 @@ static SensorList sensors(int *count) {
   pthread_mutex_unlock(&mu);
   free(copy);
   return r;
+}
+
+// The same for a call of the app's, whose pending exception stays its own.
+static SensorList sensors(int *count) {
+  jthrowable held = java_hold(vm);
+  SensorList l = sensors_now(count);
+  java_throw_again(vm, held);
+  return l;
 }
 
 static char manager;  // ASensorManager: there is one
@@ -252,7 +249,11 @@ static int s_no_direct(const Sensor *s) {
 static Queue *create_queue(void *m, void *looper, int ident, int (*cb)(int, int, void *), void *data) {
   int (*add)(void *, int, int, int, int (*)(int, int, void *), void *) = alooper_lookup("ALooper_addFd");
   int fds[2];
-  if (!m || !looper || !env_for_call() || pipe(fds)) return NULL;
+  if (!m || !looper) return NULL;
+  jthrowable held = java_hold(vm);
+  int usable = env_for_call() != NULL;
+  java_throw_again(vm, held);
+  if (!usable || pipe(fds)) return NULL;
   for (int i = 0; i < 2; i++) {
     fcntl(fds[i], F_SETFL, O_NONBLOCK);
     fcntl(fds[i], F_SETFD, FD_CLOEXEC);
@@ -275,11 +276,13 @@ static Queue *create_queue(void *m, void *looper, int ident, int (*cb)(int, int,
 }
 static int destroy_queue(void *m, Queue *q) {
   if (!m || !q) return BAD_VALUE;
+  jthrowable held = java_hold(vm);
   JNIEnv *env = env_for_call();
   if (env) {
     (*env)->CallStaticVoidMethodA(env, helper, m_destroy, (const jvalue[]){{.j = q->id}});
     threw(env);
   }
+  java_throw_again(vm, held);
   pthread_mutex_lock(&mu);
   for (Queue **p = &queues; *p; p = &(*p)->next) {
     if (*p == q) {
@@ -297,11 +300,17 @@ static int destroy_queue(void *m, Queue *q) {
 }
 
 static int enable(Queue *q, const Sensor *s, int32_t us, int only_running) {
-  JNIEnv *env = q && s && us >= 0 ? env_for_call() : NULL;
-  if (!env) return BAD_VALUE;
-  int r = (*env)->CallStaticIntMethodA(env, helper, m_enable,
-                                       (const jvalue[]){{.j = q->id}, {.i = s->handle}, {.i = us}, {.z = (jboolean)only_running}});
-  return threw(env) ? BAD_VALUE : r;
+  if (!q || !s || us < 0) return BAD_VALUE;
+  jthrowable held = java_hold(vm);
+  JNIEnv *env = env_for_call();
+  int r = BAD_VALUE;
+  if (env) {
+    r = (*env)->CallStaticIntMethodA(env, helper, m_enable,
+                                     (const jvalue[]){{.j = q->id}, {.i = s->handle}, {.i = us}, {.z = (jboolean)only_running}});
+    if (threw(env)) r = BAD_VALUE;
+  }
+  java_throw_again(vm, held);
+  return r;
 }
 static int enable_sensor(Queue *q, const Sensor *s) { return enable(q, s, 200000, 0); }  // SENSOR_DELAY_NORMAL
 static int register_sensor(Queue *q, const Sensor *s, int32_t us, int64_t latency) {
@@ -309,10 +318,16 @@ static int register_sensor(Queue *q, const Sensor *s, int32_t us, int64_t latenc
 }
 static int set_rate(Queue *q, const Sensor *s, int32_t us) { return enable(q, s, us, 1); }
 static int disable_sensor(Queue *q, const Sensor *s) {
-  JNIEnv *env = q && s ? env_for_call() : NULL;
-  if (!env) return BAD_VALUE;
-  int r = (*env)->CallStaticIntMethodA(env, helper, m_disable, (const jvalue[]){{.j = q->id}, {.i = s->handle}});
-  return threw(env) ? BAD_VALUE : r;
+  if (!q || !s) return BAD_VALUE;
+  jthrowable held = java_hold(vm);
+  JNIEnv *env = env_for_call();
+  int r = BAD_VALUE;
+  if (env) {
+    r = (*env)->CallStaticIntMethodA(env, helper, m_disable, (const jvalue[]){{.j = q->id}, {.i = s->handle}});
+    if (threw(env)) r = BAD_VALUE;
+  }
+  java_throw_again(vm, held);
+  return r;
 }
 static int has_events(Queue *q) {
   if (!q) return BAD_VALUE;

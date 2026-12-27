@@ -35,9 +35,9 @@ struct AppDrop: ViewModifier {
     }
 }
 
-/// What is being dragged over the window now.
+/// What is being dragged over the window, or over one of its parts, now.
 @MainActor @Observable
-private final class AppHover {
+final class AppHover {
     private(set) var isOver = false
     /// nil until they are known.
     private(set) var files: AppFiles?
@@ -67,6 +67,54 @@ private final class AppHover {
             if let url { all.append(url) }
         }
         return all
+    }
+}
+
+/// One instance's place to drop pictures and videos. An app dropped there is added, as anywhere else in the window.
+struct MediaDrop: ViewModifier {
+    let name: String
+    let add: ([URL]) -> Void
+    let push: ([URL]) -> Void
+    @State private var hover = AppHover()
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if hover.isOver {
+                    let adds = (hover.files?.count ?? 0) > 0
+                    RoundedRectangle(cornerRadius: Size.cardRadius)
+                        .fill(Color.accentColor.opacity(0.18))
+                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .overlay {
+                            Text(adds ? "Thêm app" : "Thả vào \(name)").font(.detail).multilineTextAlignment(.center)
+                                .padding(Space.tight)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Space.tight))
+                        }
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [.fileURL], delegate: Taker(hover: hover, add: add, push: push))
+    }
+
+    private struct Taker: DropDelegate {
+        let hover: AppHover
+        let add: ([URL]) -> Void
+        let push: ([URL]) -> Void
+
+        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL]) }
+        func dropEntered(info: DropInfo) { hover.enter(info.itemProviders(for: [.fileURL])) }
+        func dropExited(info: DropInfo) { hover.leave() }
+        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .copy) }
+
+        func performDrop(info: DropInfo) -> Bool {
+            let providers = info.itemProviders(for: [.fileURL])
+            hover.leave()
+            Task {
+                let urls = await AppHover.urls(providers)
+                if AppFiles(urls).count > 0 { add(urls) } else { push(urls) }
+            }
+            return true
+        }
     }
 }
 

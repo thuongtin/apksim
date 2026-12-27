@@ -137,6 +137,11 @@ model của Google chỉ được tải khi bấm "Tải danh sách mã model".
 **Tạo hàng loạt.** Chọn một hoặc nhiều app, nhiều thiết bị, số lượng (tối đa 200 mỗi lần, bằng giới hạn của `create --json`) và mẫu tên.
 Bảng xem trước cập nhật ngay; dòng có vấn đề chặn nút tạo. Với một app thì tạo được hết hoặc không tạo cái nào.
 
+**Thả ảnh, video.** Kéo lên màn hình của một app, lên icon ở dải dưới, hoặc vào ô "Thả ảnh, video vào đây" trong panel
+(nút "Chọn file…" làm cùng việc). Video vào `sdcard/Movies`, ảnh vào `sdcard/Pictures` của instance đó, trùng tên thì thêm số,
+không ghi đè. Kết quả hiện ngay trên chỗ vừa thả trong 8 giây, không đẩy bố cục; file bị từ chối có thêm thông báo nói lý do.
+Máy ảo Android phải đang bật. Thả APK vào các chỗ này vẫn là thêm app.
+
 **Thả nhiều file.** Thả APK, XAPK, APKS, APKM hoặc thư mục vào danh sách, bao nhiêu cũng được. Vùng thả ghi số file; các file
 của cùng một app được gộp lại. Sau đó form tạo mở ra để chọn thiết bị. Nhiều app thì tạo lần lượt từng app: thẻ ở góc dưới
 phải ghi từng app đang tới đâu, thanh chạy theo số app đã xong. File hỏng chỉ hỏng phần của nó; mọi file đều hỏng thì nút Tạo

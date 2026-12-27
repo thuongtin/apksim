@@ -1,5 +1,6 @@
 import ManagerCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The panel at the window's right: what is selected and what can be done to it, or, with nothing selected, what needs a look.
 struct DetailView: View {
@@ -44,6 +45,7 @@ private struct OnePanel: View {
             HStack(spacing: Space.near) {
                 ForEach(first) { ActionButton(action: $0, list: [i], isMain: [.start, .apk].contains($0), store: store, interface: interface) }
             }
+            if !i.broken { GiveFiles(store: store, interface: interface, id: i.id) }
             Tabs(label: "Mục", selection: $interface.tab, values: Interface.DetailTab.allCases.map { ($0, $0.title) })
             // A log is read from its end, and followed there.
             MarginScroll { tab(first) }
@@ -101,6 +103,36 @@ private struct OnePanel: View {
         case .proxy: ProxyTab(store: store, instance: instance)
         case .snapshots: BackupTab(store: store, interface: interface, instance: instance)
         case .log: LogTab(instance: instance)
+        }
+    }
+}
+
+/// Where pictures and videos go into an instance's storage, by dropping or choosing them. Its height stays, whatever it
+/// says.
+private struct GiveFiles: View {
+    let store: Store
+    let interface: Interface
+    let id: String
+    @State private var chooses = false
+    private static let kinds = [UTType.image, .movie] + ["mkv", "webm", "3gp"].compactMap { UTType(filenameExtension: $0) }
+
+    var body: some View {
+        let state = store.pushes[id]
+        HStack(spacing: Space.near) {
+            Text(state?.text ?? "Thả ảnh, video vào đây").font(.detail).lineLimit(2).help(state?.text ?? "")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Chọn file…") { chooses = true }
+                .accessibilityLabel("Chọn ảnh, video để đưa vào app")
+        }
+        .frame(height: 34)
+        .padding(.horizontal, Space.near)
+        .padding(.vertical, Space.tight)
+        .overlay(RoundedRectangle(cornerRadius: Size.cardRadius)
+            .strokeBorder(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [5, 3])))
+        .modifier(MediaDrop(name: "app này", add: interface.create, push: { store.push($0, to: id) }))
+        .fileImporter(isPresented: $chooses, allowedContentTypes: Self.kinds, allowsMultipleSelection: true) { result in
+            if case .success(let files) = result { store.push(files, to: id) }
         }
     }
 }

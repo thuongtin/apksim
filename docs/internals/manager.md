@@ -30,8 +30,10 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
     named device is drawn upright until `devices show` has answered.
   - "Bỏ qua" on a failed screen puts its instance on the shelf (`Desk.Dismissals`, saved as `dismissedFailures`). The
     mark is the last opening, exit code and title, so a new failure shows again. The "Cần xử lý" list still has it.
-  - A click whose count is above 1 does nothing (`Desk.repeats`): the first click moves the cards, so the second would
-    open whatever slid under the pointer. Checked by a unit test only, not with a real double click.
+  - A card's screen and a shelf icon are `Button`s, not tap gestures: a tap gesture ignores the first click in a window
+    that is not active. A repeat of a click that did something does nothing (`Desk.repeats`): the first click moves the
+    cards, so the second would open whatever slid under the pointer. Command-click adds to the selection; the focus it
+    moves does not replace it. Checked with posted mouse events in a window that was not active, not with a real mouse.
 - **Real devices** come from `apksim devices ... --json` (`DeviceSearch.swift` reads `format` 1, `DeviceBrowser` asks). The
   25,000 devices stay in apksim: the list is one search, 50 at a time, the next page when its end comes into view. A new
   search waits 250 ms for the typing to stop and ends the command of the one before; until its answer is there, Return
@@ -92,6 +94,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   of each folder they come from, they are builds of one app and stay apart. A copy of a file that is there too
   (`app (1).apk`, the same byte for byte, or a link to it) counts once in an app, as a set with a part twice is refused. A single APK is read without
   saying that it is a part, so a part dropped alone is refused by apksim and not here.
+- **Pictures and videos** dropped on one instance's screen or icon (`MediaDrop`), or chosen in its details, go to
+  `apksim instance push` (`scripts/media_push.py`); apps dropped there are still added. Where the drop was is where the
+  answer is shown (`Store.pushes`, `PushState`), for 8 s, so the layout does not move; why a file was refused is a notice.
 - **An instance runs from apksim's copy of its APK** ([instances.md "The APK"](../instances.md#the-apk)), so its row does not
   say where the file that was chosen lies, only what it was called: `app.file` (`Instance.apkFile`), which the details show. The
   copy's own name is that of the first file with its content, maybe another instance's. `Store.copies` remembers the place, for the files somebody chose, or the form would list the app twice.

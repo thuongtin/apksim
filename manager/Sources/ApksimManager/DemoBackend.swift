@@ -173,6 +173,17 @@ import ManagerCore
         return ids.map { Outcome(id: $0, ok: true) }
     }
 
+    func push(_ id: String, _ files: [String]) async throws -> [PushOutcome] {
+        try await Task.sleep(for: .milliseconds(600))
+        return files.map { file in
+            let kind = URL(filePath: file).pathExtension.lowercased(), name = URL(filePath: file).lastPathComponent
+            guard let folder = ["mp4": "Movies", "mov": "Movies", "jpg": "Pictures", "png": "Pictures"][kind] else {
+                return PushOutcome(file: file, ok: false, error: "not a picture or a video")
+            }
+            return PushOutcome(file: file, ok: true, to: "/sdcard/\(folder)/\(name)")
+        }
+    }
+
     func backup(_ ids: [String]) async throws -> [Outcome] {
         try await Task.sleep(for: .milliseconds(600))
         for id in ids { rows[id]?.details?.backup = Date().timeIntervalSince1970 }

@@ -346,10 +346,116 @@ static const char *records(int microphone) {
   return "ok";
 }
 
+static JavaVM *java;
+
+// A callback that calls into Java, as an app's does, and leaves the thread attached.
+static void attaches(SLObjectItf self, const void *context, SLuint32 event, SLresult result, SLuint32 param, void *itf) {
+  (void)self, (void)event, (void)result, (void)param, (void)itf;
+  JNIEnv *env;
+  (*java)->AttachCurrentThreadAsDaemon(java, &env, NULL);
+  atomic_store((_Atomic int *)context, 1);
+}
+
+// A player and a recorder's worth of threads made and ended, on a thread of the app's own that ends too.
+static void *one_sound(void *out) {
+  static _Atomic int told;
+  atomic_store(&told, 0);
+  Sound s = {0};
+  SLDataFormat_PCM pcm = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_16, 16, 16, SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
+  const char *e = open_engine(&s);
+  if (!e) e = open_player(&s, &pcm, 2, 16000);
+  if (!e) {
+    SLObjectItf mix;
+    const SLInterfaceID none[] = {SL_IID_ENVIRONMENTALREVERB};
+    const SLboolean no[] = {SL_BOOLEAN_FALSE};
+    if ((*s.make)->CreateOutputMix(s.make, &mix, 0, none, no) == SL_RESULT_SUCCESS) {
+      (*mix)->RegisterCallback(mix, attaches, &told);
+      (*mix)->Realize(mix, SL_BOOLEAN_TRUE);  // told on a thread made for it
+      for (int i = 0; i < 2000 && !atomic_load(&told); i++) usleep(1000);
+      (*mix)->Destroy(mix);
+    }
+    (*s.player)->Destroy(s.player);
+    close_engine(&s);
+  }
+  if (!e && !atomic_load(&told)) e = "no callback for a realize that is asynchronous";
+  free(s.data);
+  *(const char **)out = e;
+  return NULL;
+}
+static const char *threads(void) {
+  for (int i = 0; i < 30; i++) {
+    const char *e = NULL;
+    pthread_t t;
+    TRUE(!pthread_create(&t, NULL, one_sound, &e));
+    pthread_join(t, NULL);
+    if (e) return e;
+  }
+  return "ok";
+}
+
+static _Atomic int slow_in, slow_out;
+static void slow(SLAndroidSimpleBufferQueueItf queue, void *context) {
+  (void)queue, (void)context;
+  if (atomic_exchange(&slow_in, 1)) return;
+  usleep(300000);
+  atomic_store(&slow_out, 1);
+}
+static const char *destroy_waits(void) {
+  Sound s = {0};
+  SLDataFormat_PCM pcm = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_16, 16, 16, SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
+  PART(open_engine(&s));
+  PART(open_player(&s, &pcm, 2, 16000));
+  atomic_store(&slow_in, 0);
+  atomic_store(&slow_out, 0);
+  DO((*s.queue)->RegisterCallback(s.queue, slow, &s));
+  DO((*s.queue)->Enqueue(s.queue, s.data, s.size));
+  DO((*s.play)->SetPlayState(s.play, SL_PLAYSTATE_PLAYING));
+  for (int i = 0; i < 5000 && !atomic_load(&slow_in); i++) usleep(1000);
+  TRUE(atomic_load(&slow_in) && !atomic_load(&slow_out));
+  (*s.player)->Destroy(s.player);
+  TRUE(atomic_load(&slow_out));  // Destroy came back after the callback did
+  close_engine(&s);
+  return "ok";
+}
+
+// Calls made with an exception pending leave it pending.
+static const char *pending(JNIEnv *env) {
+  Sound s = {0};
+  SLDataFormat_PCM pcm = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_16, 16, 16, SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
+  PART(open_engine(&s));
+  (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalStateException"), "the caller's");
+  const char *e = open_player(&s, &pcm, 2, 16000);  // Realize makes the AudioTrack
+  SLmillisecond at = 0;
+  SLresult position = e ? 0 : (*s.play)->GetPosition(s.play, &at);
+  if (!e) (*s.player)->Destroy(s.player);  // releases it
+  int kept = (*env)->ExceptionCheck(env);
+  (*env)->ExceptionClear(env);
+  close_engine(&s);
+  if (e) return e;
+  TRUE(position == SL_RESULT_SUCCESS && kept);
+  return "ok";
+}
+
+// A mix a player plays into outlives a Destroy.
+static const char *mix_stays(void) {
+  Sound s = {0};
+  SLDataFormat_PCM pcm = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_16, 16, 16, SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
+  PART(open_engine(&s));
+  PART(open_player(&s, &pcm, 2, 16000));
+  (*s.mix)->Destroy(s.mix);
+  SLuint32 state = 0;
+  DO((*s.mix)->GetState(s.mix, &state));
+  TRUE(state == SL_OBJECT_STATE_REALIZED);
+  (*s.player)->Destroy(s.player);
+  close_engine(&s);
+  return "ok";
+}
+
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_SlesFixture_check(JNIEnv *env, jobject thiz, jstring part) {
   (void)thiz;
   const char *p = (*env)->GetStringUTFChars(env, part, NULL);
-  const char *r = !strcmp(p, "objects") ? objects() : !strcmp(p, "record") ? records(1) : !strcmp(p, "no microphone") ? records(0) : player(p);
+  const char *r = !strcmp(p, "objects") ? objects() : !strcmp(p, "threads") ? ((*env)->GetJavaVM(env, &java), threads())
+      : !strcmp(p, "destroy waits") ? destroy_waits() : !strcmp(p, "exception") ? pending(env) : !strcmp(p, "mix") ? mix_stays() : !strcmp(p, "record") ? records(1) : !strcmp(p, "no microphone") ? records(0) : player(p);
   (*env)->ReleaseStringUTFChars(env, part, p);
   return (*env)->NewStringUTF(env, r);
 }

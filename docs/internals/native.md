@@ -1054,6 +1054,19 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - Tests: `signalfixture.c` / `NativeLoaderTest.signalMasksAreKeptByThread`, `aBlockedSignalWaitsUntilItIsTaken`, `signalfdReadsBlockedSignals`,
     `aSignalToTheProcessWaitsForItsSender`, `javaRunsOnAThreadThatBlocksEverySignal`. Written from the kernel's and ART's sources, not compared with a device.
 
+## Java threads of native code
+
+A thread of the library's own that calls into Java stays a Java thread until somebody detaches it. On macOS a `pthread` key's
+destructor cannot: it runs after HotSpot's thread-local state is gone, and `DetachCurrentThread` does nothing. Measured with 100
+native threads (temurin 27): all stayed with no detach and with a key's destructor, none with `_tlv_atexit` or a detach at the
+thread's end. A player's thread left one Java thread behind each (200 players: 15 -> 214).
+- `native/javathread.h`: `java_env` attaches a thread and detaches it with `_tlv_atexit` (a key's destructor on Linux, where it
+  works). apksim's own threads also detach as they end, since a callback of the app's may have attached one itself.
+- `java_hold` and `java_throw_again` around the calls a caller of the app's makes: its pending exception stays pending, and
+  JNI is not called with one.
+- Not done: `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` (`env_until_it_ends`) and `atrace.c` still detach with a key's
+  destructor, which on macOS leaves a Java thread for each native thread that ends.
+
 ## OpenSL ES
 
 `native/opensles.c` (Mac and Linux) is `libOpenSLES.so`: an engine, its output mix, players and recorders of PCM through a
@@ -1065,6 +1078,7 @@ gave NULL and a library linked against it had `slCreateEngine` fail, so it had n
   and stays at most 40 ms ahead of what is heard, so a queue's callback comes when its buffer has gone, at the pace of a device. `SL_PLAYEVENT_HEADATEND` waits until the
   last frame is heard (an app may destroy the player on it), and a `Clear` made while stopped is applied before playing again.
   The app's callbacks run on it with no lock held, so they may enqueue, stop or read the position. `Destroy` waits for a running one, unless called from it.
+  A `Destroy` of an output mix that a player still plays into is ignored, as AOSP does.
 - Formats: 8, 16, 24 and 32-bit integers and floats (`SLDataFormat_PCM`, `SLAndroidDataFormat_PCM_EX`), up to 8 channels; 24
   and 32-bit integers become floats. The output opens at `Realize`: the process's first takes about 0.4 s, later ones 13 ms.
 - `Realize` of a recorder without a microphone or `RECORD_AUDIO` is `SL_RESULT_CONTENT_UNSUPPORTED`, as on a device.
@@ -1085,7 +1099,8 @@ effect or a game that follows the phone's tilt stood still.
 - A queue's events come on a thread of apksim's, wait in the queue (256, newer ones are lost) and make a pipe readable that is on the app's
   `ALooper`, by ident or callback. `enableSensor` is 200 ms apart, as `SENSOR_DELAY_NORMAL`; 200 Hz and up needs the permission Java's does.
 - Timestamps are on `CLOCK_BOOTTIME` as native code reads it, not on the simulated clock of Java's events.
-- The step counter is a `uint64_t`; accelerometer, magnetometer, gyroscope, orientation and heart rate carry their accuracy as status.
+- The step counter is a `uint64_t`; accelerometer, magnetometer, gyroscope, orientation, gravity, linear
+  acceleration and heart rate carry their accuracy as status.
 - Native code may list sensors in the Application's constructor and static initializers: the list needs no Application there (one
   asked for would be made again, without end), leaves out what needs a permission, and `enableSensor` is refused until it is up.
 - Not done: direct channels (refused, as by a device whose sensors have none), batches, additional info, dynamic sensors.
@@ -1172,7 +1187,7 @@ daemon on the Mac. In the image its screen shows an error: a raw `openat("/stora
 `devicepaths.c`, which only the C library's calls go through. Reading a 25 MB library's code for sites takes under 2 ms once in
 memory, and loading read all of it before too (for `mrs`).
 
-Not done: a WireGuard tunnel was not brought up (`VpnService`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
+Not done: a WireGuard tunnel on macOS (`VpnService` on Linux Docker is supported with `--cap-add=NET_ADMIN --device /dev/net/tun`, see `docs/linux-docker.md` and `docs/internals/network.md`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
 calls is not interrupted) and its profiler's timers; a thread made by `clone` and a raw thread `exit`; futex
 operations other than WAIT, WAKE, their BITSET forms (Rust's thread parking, whose deadline is absolute: answered with ENOSYS, each idle
 tokio worker kept a core busy; the bits a thread waits for are not kept, so a wake for some of them reaches every waiter; `libcfixture.c` and
