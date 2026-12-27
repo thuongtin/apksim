@@ -132,7 +132,7 @@ entry, or a screen deep inside; a simple name such as `SecondActivity` works whe
 filter it gets MAIN and that filter's LAUNCHER or HOME category, else the component alone; an alias stays the intent's
 component and its targetActivity is made (the test app's `.SecondAlias`). `restart` starts it again
 and `process-death` rebuilds it; one the manifest lacks stops the launch with exit 2 and the list; not in test runs.
-With no LAUNCHER activity the first MAIN/HOME one starts), `--appearance dark`, `--locale de-DE` (in effect before the app's `Application.onCreate`, so its strings load in that locale), `--timezone America/New_York`, `--clock 2026-01-01T09:41:00Z`, `--font-scale 1.3`, `--permissions ask|grant|deny` (grant = `adb install -g`),
+With no LAUNCHER activity the first MAIN/HOME one starts), `--appearance dark`, `--locale de-DE` (in effect before the app's `Application.onCreate`, so its strings load in that locale), `--timezone America/New_York`, `--clock 2026-01-01T09:41:00Z`, `--font-scale 1.3`, `--permissions ask|screen|grant|deny` (grant = `adb install -g`),
 `--biometrics enrolled`, `--bluetooth on|off`, `--sensor NAME=VALUE`, `--status-bar on|off`, `--nav-bar gesture|buttons|off` (`buttons`: three-button navigation, a 48 dp bar with Back, Home and Recents drawn in the window, which take its touches: Back and Home act, Recents does nothing in a single app; `SystemBars.buttonTouch`), `--snapshot` (screenshot tests: cold launch), `--window canvas|front|nofocus|background|minimized|hidden` (default for every launch:
 `APKSIM_WINDOW`; typed with `--instrument`, a viewer of the test run: instrumentation-tests.md "Watching a test run"), `--float-on-top` (every launch: `APKSIM_FLOAT_ON_TOP=1`; `floatOnTop`/`applyFloat` in `simwindow.m`,
 issue 701: the window at NSFloatingWindowLevel, on every Space, with FullScreenAuxiliary and CanJoinAllApplications, in
@@ -336,6 +336,72 @@ Report button and network inspector (same doc; `serve --allow-rec --issue-url`, 
 capture in memory, `netwatch` event stream, `inspect watch on|off` (issue 498: opt-in per tab; off sends `n c {total,errors}` at most once a second, on sends the backlog not yet delivered and then `n b [...]` every 250 ms; `Session.netEvent`/`watchTick`, checked by `inspector-check.py`'s `watch_checks`, which needs a serve with `--inspect-network`), `network rule|detail` (answered on the control connection's own thread, not Host's loop, issue 445: a tab's early rules are applied before the first activity, `Session` sends them ahead of `stats`; not logged as control lines nor kept by the flight recorder; `scripts/inspector-early-rules-check.py`), rules answered in `NetEngine.answerRule`, patch rules (issue 373: the real JSON answer merged with an RFC 7386 patch in `recordExchange`, through `ResponsePatch` and `JsonMerge`), forward rules in `answerForward` (`rebase`, issue 427: the app's path and query kept on the target, `Inspector.rebaseUrl`): a matched request sent to an upstream under one of `serve --inspect-forward-allow`'s prefixes, `serve/ForwardAllow`; the rules are one immutable list
 swapped whole, so `inspect rule set JSON` replaces them atomically; a rule may carry response headers; `serve --inspect-max-rules N` →
 `--network-inspect-rules N`); in a beam session the list is the owner's `apksim beam config forward-allow URL_PREFIX` (`/beam/hello`'s `forward`), read at each use, and the agent sends the request for the sandboxed instance: `--forward-link`, `net/ForwardLink` over the `fwdwatch` control connection, `net/ForwardSend`, `Session.watchForward`; issue 426, docs/beam.md "Forward rules", `scripts/check-forward-link.sh` in CI and `scripts/beam-check.py APK --only forward`; a trusted page can ask the owner to allow one loopback forward/port/host target with `POST /beam/allow` (`Serve.beamAllow`, `Beam.allowedToAllow`: a dialog naming site and target, hello's `allowRequest`; all three lists are read at every start, so no restart; issue 472, `scripts/beam-check.py x --only allow`)); `scripts/inspector-check.py` (`--forward-port N` for the forward round trip), `scripts/check-inspector-rules.sh` (CI: patterns, set, headers, the limit, a swap under matching threads).
+
+## The app's name and icon (Dock, menu bar, Cmd+Tab)
+
+macOS names a process after the bundle its executable is in, so a launch that may open a window runs its JVM from a small
+.app of its own: `apksim-client shell STATE/shells JAVA CMD...` takes a shell `shells/N`, which holds one `NAME.app`, puts
+a copy of `apksim-app` (`native/apksim-app.c`: `java` loaded in-process with the JDK's `JLI_Launch`) in its
+`Contents/MacOS/java`, links the JDK's libjli beside it, swaps it for JAVA in CMD, adds `-Dapksim.shell`, and execs. PID,
+stdio, environment, signals and exit status are the launcher's as before.
+
+**The Dock's label is the .app folder's name**, not `CFBundleName`: with `shells/N.app` it showed "0", "1", "2" while
+`lsappinfo` and `localizedName` said the app's name (found by review; the earlier check read only those two). So the
+folder is renamed for each APK. `MacIdentity` sends the name, bundle ID and icon to a process outside the sandbox, which
+renames the folder and writes `Info.plist` and `app.icns` before the window exists: on a cold launch a `namer` the client
+forks before it execs (a pipe, `-Dapksim.namer=FD`; it ends once it has the icon, or with the JVM), on a warm one the
+client that waits on the standby (an `N` message on the hand-off socket). The sender is the app's process, so the client
+takes nothing on trust: it makes the folder name and the plist itself and changes only the shell the sender holds locked.
+
+The stub reads the main bundle and its dictionary (CoreFoundation and `NSBundle`) before `JLI_Launch`: first looked up
+after the folder was renamed, there is none, and AppKit crashed in `CFBundleCopyExecutableURL`.
+
+- **Name:** the APK's label, read from its manifest and resource table (`Axml`, `Arsc`; no framework yet), control
+  characters removed, at most 80 code points. An `apksim instance` adds ` · NAME`, its own name. In the folder's name `/`
+  and `:` become `-`, leading dots and spaces go, the whole is at most 255 bytes of UTF-8 (the app's part is cut, the
+  instance's stays) and `.app` is added even to a label that ends so. Cached with the icon in
+  `cacheRoot/identity/` by the APK's path, size, date and `--locale`. An app that changes its own language
+  (`LocaleManager`) drops the entry then, so that no launch pays for reading the slot's locales.
+- **Icon:** drawn by the framework after the first frame, once per build (an adaptive icon's two layers on macOS's
+  rounded tile; an older icon that fills its square gets the tile's corners; a letter when it has none), saved as `.icns` and set on the running Dock tile. The first launch of a build
+  therefore shows the generic icon until then.
+- **Bundle ID:** `dev.apksim.app.<package>[.<instance>]`, in `Info.plist`.
+- **The pool:** a shell is taken by a POSIX record lock on `shells/N.lock`, which stays across exec and ends with the
+  process, so shells are reused and a killed instance leaves nothing to clean. A standby waits in a shell too (it cannot
+  know what it will run). An app's restart goes through `apksim-client reshell` and stays in its shell, with the name it
+  has: nothing inside the sandbox renames, so a label changed by an update in place shows at the next launch. The
+  `shells/N.app` of the first layout is removed when shell N is next taken. `apksim instance delete` removes the shells
+  that carry the instance's ID; one a standby holds keeps the name until a launch reuses it. Removing the whole `shells`
+  folder while apps run is not supported: they go on, but their names and icons are of folders that are gone, and a new
+  launch takes the same numbers.
+- **No app writes a shell:** the sandbox denies all writes under `shells` but to the lock files' data (they cannot be
+  removed). Without this an app could rename or repaint another instance's shell, or leave a program there for a later
+  `--no-sandbox` launch. A standby and a restart start inside the sandbox, so each launch from outside readies 16 shells
+  for them; with more than 16 in use at once, those run `java` until a cold launch makes more.
+- **`--no-network`** allows loopback to the JDK's `java` and to `shells/N/*.app/Contents/MacOS/java`, a
+  `process-path-regex` (the literal `process-path` rules cannot name a folder that is the app's name).
+- **Written only when different:** LaunchServices reads a changed bundle anew as the window opens. Rewriting the same
+  files at each launch cost 10-25 ms of `window-open`.
+
+What was found on macOS 27, which decides the design:
+
+- **A link to java is not enough under `sandbox-exec`** (the default launch): LaunchServices then names the process after
+  the link's target, and finds no bundle. It worked with `--no-sandbox`. A clone of the JDK's java in the bundle is killed
+  (its signature), a hard link is not taken for the bundle's. A program of apksim's own that loads libjli is.
+- **The bundle ID is empty for a sandboxed process** (`lsappinfo`, `NSRunningApplication.bundleIdentifier`), whatever the
+  signature; name, bundle path and icon are right. With `--no-sandbox` the ID is there too.
+- **Microphone and camera** permissions belong to the app responsible for the launch (the terminal, the manager), as
+  before: a process started by exec keeps it. The shell declares both usage descriptions, so one that does become
+  responsible can ask.
+
+No shell: headless cold launches, `serve`, `beam`, `APKSIM_APK_AOT`, `JDK_JAVA_OPTIONS` or `--jvm @file` (only java's own `main`
+reads those) and Linux. A warm headless launch is served by a standby in a shell, which macOS does not register. When a shell cannot be made, one line says so and the launch runs `java` as before.
+A release signs `apksim-app` with java's entitlements (releases-and-linux.md).
+
+Check, by hand on a Mac with the Android SDK: `python3 scripts/mac-identity-check.py` (folder names, `lsappinfo`, the
+sandbox's rules on the shells, and the Dock's labels where the terminal has Accessibility). `check-no-network.sh` runs
+its probe as a shell's program. Not checked: Cmd+Tab by eye, `--window front`, and a TCC prompt. An app can still change
+the cached name and icon under `cacheRoot/identity/`, as it can the other caches.
 
 ## Device profiles as files (`--device-profile FILE.json`)
 

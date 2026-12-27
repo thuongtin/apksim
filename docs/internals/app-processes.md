@@ -57,7 +57,8 @@ Processes then call each other directly.
   services' notifications of a process that ends go with it.
   A change that arrives before its process has attached (posted from a provider's `onCreate`) is acknowledged in the
   reply to the attach, ahead of what there is: without that the process ignored every later change of that
-  notification. `app-processes-check.sh` has the case.
+  notification. What was removed meanwhile (a cancel, a deleted channel or group) is replayed there too, as what there
+  is cannot say it. `app-processes-check.sh` has both cases.
 - A PendingIntent in a Parcel takes its intents, kind, code and flags along, and the process that reads it makes it again
   (`ShadowSimPendingIntent`). Robolectric writes only its number in a list of the writing process's.
 - What a process asked of the others before it ends itself goes out first (`sendPending`).
@@ -66,7 +67,9 @@ Processes then call each other directly.
 
 **Checked.** `scripts/app-processes-check.sh` (ci-smoke's device leg) with `testapks/process-fixture`: what a device
 guarantees across processes, with a third process of a full name, a kill, and no process left behind. Not covered there: the limit of four ends within
-a minute, cookies, Health Connect and `--network replay`.
+a minute, cookies, Health Connect and `--network replay`. In the same leg, `scripts/vpn-live-check.sh` checks
+that `SHARED` carries `apksim.vpn=false` to the `vpn-fixture` app's `:vpn` service. Without it the child starts a real
+tunnel even when the launch disabled VPN support.
 
 **Cost.** With the option off, 12 interleaved cold launches of the test app on Linux took as long as main's in the same
 259 MB, and on a Mac mini M4 warm launches took 256 ms as main's did. Its cold launches took about 5 ms more of 675 (48

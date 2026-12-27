@@ -18,6 +18,7 @@
 #include <time.h>
 
 #include "elfloader.h"
+#include "javathread.h"
 
 typedef uint32_t Result;
 enum {
@@ -60,6 +61,7 @@ struct Object {
   int refs;     // the app's and each thread's
   int dead;     // Destroy was called: a thread leaves, and touches no buffer of the app's
   int running;  // callbacks of the app's that are running
+  int users;    // a mix's: the players that play into it
   uint32_t state;
   int32_t priority, preemptable;
   ObjectCallback on_object;
@@ -122,22 +124,10 @@ static int threw(JNIEnv *env) {
   return 1;
 }
 
-static pthread_key_t attached_key;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static int have_methods;
-static void detach_thread(void *unused) {
-  (void)unused;
-  (*vm)->DetachCurrentThread(vm);
-}
-static JNIEnv *thread_env(void) {
-  JNIEnv *env = NULL;
-  if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
-  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
-  pthread_setspecific(attached_key, (void *)1);
-  return env;
-}
+static JNIEnv *thread_env(void) { return java_env(vm); }
 static void find_methods(void) {
-  pthread_key_create(&attached_key, detach_thread);
   JNIEnv *env = thread_env();
   if (!env) return;
   m_player = (*env)->GetStaticMethodID(env, sles, "player", "(IIII)Ldev/apksim/video/OpenSles;");
@@ -172,6 +162,11 @@ static int transfer(JNIEnv *env, Object *o, jmethodID m, uint32_t offset, uint32
   return threw(env) ? -1 : n;
 }
 
+// The end of a thread of apksim's. A callback of the app's may have attached it itself, which java_env does not see.
+static void thread_done(void) {
+  if (vm) (*vm)->DetachCurrentThread(vm);
+}
+
 // ---- objects --------------------------------------------------------------------------------------------------------
 
 static void lock(Object *o) { pthread_mutex_lock(&o->lock); }
@@ -192,6 +187,7 @@ static void unref(Object *o) {
   int left = --o->refs;
   unlock(o);
   if (left) return;
+  jthrowable held = o->java || o->chunk_buffer ? java_hold(vm) : NULL;
   JNIEnv *env = o->java || o->chunk_buffer ? env_for_call() : NULL;
   if (env) {
     if (o->java) {
@@ -200,6 +196,7 @@ static void unref(Object *o) {
     }
     if (o->chunk_buffer) (*env)->DeleteGlobalRef(env, o->chunk_buffer);
   }
+  java_throw_again(vm, held);
   pthread_mutex_destroy(&o->lock);
   pthread_cond_destroy(&o->changed);
   free(o->queue);
@@ -344,6 +341,16 @@ static void *player_main(void *arg) {
         continue;
       }
     } else if (playing && o->count) {
+      if (o->flush) {  // cleared while stopped and playing again before this thread saw it: what was written goes unheard
+        int was = going;
+        o->flush = going = o->ended = 0;
+        unlock(o);
+        if (was) call(env, o, m_pause);
+        call(env, o, m_flush);
+        lock(o);
+        o->written = o->base = 0;
+        continue;
+      }
       if (o->ended) {  // goes on before what was left had played out
         o->ended = 0;
         o->base = o->written;
@@ -371,13 +378,13 @@ static void *player_main(void *arg) {
       if (frames) write_chunk(env, o, frames);
       continue;
     } else if (o->ended || (playing && going)) {
+      if (ahead) {  // the end is when the last frame is heard: an app may destroy the player on being told
+        wait_ms(o, ahead * 1000 / o->rate + 1);
+        continue;
+      }
       if (!o->ended) {  // ran out: Android stops the track, so that it starts sooner with the next buffer
         o->ended = 1;
         event(o, AT_END);
-        continue;
-      }
-      if (ahead) {
-        wait_ms(o, ahead * 1000 / o->rate + 1);
         continue;
       }
       int was = going;
@@ -396,6 +403,7 @@ static void *player_main(void *arg) {
   }
   unlock(o);
   unref(o);
+  thread_done();
   return NULL;
 }
 
@@ -443,12 +451,13 @@ static void *recorder_main(void *arg) {
   }
   unlock(o);
   unref(o);
+  thread_done();
   return NULL;
 }
 
 // ---- SLObjectItf ------------------------------------------------------------------------------------------------------
 
-static Result realize(Object *o) {
+static Result realize_java(Object *o) {
   if (o->kind != PLAYER && o->kind != RECORDER) return OK;
   JNIEnv *env = env_for_call();
   if (!env) return RESOURCE;
@@ -491,6 +500,14 @@ static Result realize(Object *o) {
   return result;
 }
 
+static Result realize(Object *o) {
+  if (o->kind != PLAYER && o->kind != RECORDER) return OK;
+  jthrowable held = java_hold(vm);
+  Result r = realize_java(o);
+  java_throw_again(vm, held);
+  return r;
+}
+
 static void *tell_realized(void *arg) {
   Object *o = arg;
   lock(o);
@@ -499,6 +516,7 @@ static void *tell_realized(void *arg) {
   if (fn && !o->dead) CALLBACK(o, ((ObjectCallback)DBT_ENTRY(fn))(&o->itf[OBJECT], context, ASYNC_TERMINATION, OK, REALIZED, NULL));
   unlock(o);
   unref(o);
+  thread_done();
   return NULL;
 }
 
@@ -596,10 +614,19 @@ static void object_abort(Self self) { (void)self; }  // nothing here is under wa
 static void object_destroy(Self self) {
   Object *o = self->o;
   lock(o);
+  if (o->users) {  // a mix that players still play into stays, as AOSP ignores this Destroy
+    unlock(o);
+    return;
+  }
   o->dead = 1;
   pthread_cond_broadcast(&o->changed);
   while (o->running > (calling == o)) pthread_cond_wait(&o->changed, &o->lock);
   unlock(o);
+  if (o->mix) {
+    lock(o->mix);
+    o->mix->users--;
+    unlock(o->mix);
+  }
   unref(o);
 }
 static Result object_set_priority(Self self, int32_t priority, uint32_t preemptable) {
@@ -690,11 +717,13 @@ static Result play_duration(Self self, uint32_t *out) {
 static Result play_position(Self self, uint32_t *out) {
   if (!out) return INVALID;
   Object *o = self->o;
+  jthrowable held = java_hold(vm);
   JNIEnv *env = env_for_call();
   lock(o);
   int zero = o->ended || !env;
   unlock(o);
   uint32_t head = zero ? 0 : played(env, o);
+  java_throw_again(vm, held);
   lock(o);
   int32_t at = zero || o->ended ? 0 : (int32_t)(head - o->base);
   unlock(o);
@@ -1069,8 +1098,16 @@ static Result create(enum Kind kind, Self *out, const Data *source, const Data *
     if (r == OK && o->frame_in != o->frame_out) r = CONTENT_UNSUPPORTED;
     if (r == OK && o->bits == 32 && !o->is_float) r = CONTENT_UNSUPPORTED;
   }
-  if (r == OK) *out = &o->itf[OBJECT];
-  else unref(o);
+  if (r != OK) {
+    unref(o);
+    return r;
+  }
+  if (o->mix) {
+    lock(o->mix);
+    o->mix->users++;
+    unlock(o->mix);
+  }
+  *out = &o->itf[OBJECT];
   return r;
 }
 static Result engine_player(Self self, Self *out, const Data *source, const Data *sink, uint32_t n, const Iid *ids, const uint32_t *required) {

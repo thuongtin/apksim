@@ -1,6 +1,6 @@
 # Native code that makes its own system calls can have child processes
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: a library with bionic linked into it crashed in its own `vfork` (it runs `popen`), on the null in the thread block's
   slot 1, and the `wait4` it had made before that was ENOSYS.
 - Behavior to keep:

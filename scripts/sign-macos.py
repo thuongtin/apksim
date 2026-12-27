@@ -125,9 +125,16 @@ def jdk_tools(root):
     return sorted(path for path in (root / "work/jre/bin").iterdir() if path.is_file() and has_macho(path))
 
 
+def jvm_programs(root):
+    """The programs that run a JVM in their own process: the JDK's tools, and the executable of an instance's app shell
+    (native/apksim-app.c), which is java under another path."""
+    app = root / "work/runtime/apksim-app"
+    return jdk_tools(root) + ([app] if app.is_file() else [])
+
+
 def check_dropped(root, binaries):
     """Signing must not take from a program, unseen, what its makers let it do."""
-    tools = set(jdk_tools(root))
+    tools = set(jvm_programs(root))
     lost = []
     for path in filter(is_program, binaries):
         name = path.relative_to(root).as_posix()
@@ -160,7 +167,7 @@ def ad_hoc_java(root, tmp):
 
 def check_tools(root):
     """Each JDK tool may do what java may, and one of them starts: from 0.99.0 to 0.103.0 only java did."""
-    for path in jdk_tools(root):
+    for path in jvm_programs(root):
         entitlements = entitlements_of(path)
         if entitlements != JAVA_ENTITLEMENTS:
             raise SystemExit(f"{path} is signed with the entitlements {sorted(entitlements)}, not {sorted(JAVA_ENTITLEMENTS)}")
@@ -187,7 +194,7 @@ def prepare_tree(root, identity, tmp, keychain=None):
     java = root / "work/jre/bin/java"
     ad_hoc = identity == AD_HOC
     shipped = [path for path in sorted(root.rglob("*")) if not path.is_symlink() and path.is_file() and has_macho(path)]
-    tools = set(jdk_tools(root))
+    tools = set(jvm_programs(root))
     if java not in tools:
         raise RuntimeError(f"no java in {java.parent}")
     if identity:

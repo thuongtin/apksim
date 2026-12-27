@@ -1,6 +1,8 @@
 // Android's long double on arm64, an IEEE quad (113 bits of significand) where macOS's is a double: the names of the
 // functions native/msun has for it, and the text conversions of strtold and printf's %L, which are exact.
 #include <errno.h>
+#include <fenv.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +71,7 @@ static int rounds_up(int negative, int odd, int half) {
 }
 
 /** The quad nearest to (m + a little more, if more) * 2^(exp - 127), where m's top bit is set. */
-static Quad quad_of(int negative, u128 m, int more, int exp) {
+static Quad quad_of(int negative, u128 m, int more, int exp, int *lost) {
   int biased = exp + 16383, drop = 15;
   if (biased < 1) drop += 1 - biased, biased = 0;
   if (drop > 128) more = 1, m = 0, drop = 128;
@@ -78,7 +80,9 @@ static Quad quad_of(int negative, u128 m, int more, int exp) {
   if (inexact && rounds_up(negative, (int)kept & 1, rest > half || (rest == half && more) ? 1 : rest == half ? 0 : -1)) kept++;
   // The leading one adds itself to the exponent, and so does a carry out of the significand.
   u128 bits = biased ? ((u128)(biased - 1) << 112) + kept : kept;
+  *lost = inexact;
   if (biased >= 0x7fff || (uint64_t)(bits >> 112) >= 0x7fff) {
+    *lost = 1;
     bits = rounds_up(negative, 1, 1) ? (u128)0x7fff << 112 : ((u128)0x7fff << 112) - 1;
     bionic_set_errno(ERANGE);
   } else if (!biased && inexact) {
@@ -86,7 +90,7 @@ static Quad quad_of(int negative, u128 m, int more, int exp) {
   }
   return (Quad){(uint64_t)bits, (uint64_t)(bits >> 64) | (negative ? TOP : 0)};
 }
-static Quad quad_of_big(int negative, Big *n, Big *d, int exp) {  // n / d * 2^exp
+static Quad quad_of_big(int negative, Big *n, Big *d, int exp, int *lost) {  // n / d * 2^exp
   int up = big_bits(n) - big_bits(d);
   big_shift(up > 0 ? d : n, up > 0 ? up : -up);
   exp += up;
@@ -97,7 +101,7 @@ static Quad quad_of_big(int negative, Big *n, Big *d, int exp) {  // n / d * 2^e
     if (big_compare(n, d) >= 0) big_minus(n, d), m |= 1;
     big_shift(n, 1);
   }
-  return quad_of(negative, m, n->n != 0, exp);
+  return quad_of(negative, m, n->n != 0, exp, lost);
 }
 
 // ---------------------------------------------------------------- strtold
@@ -147,26 +151,33 @@ static Quad parse(const char *s, const char *end) {
     exp += e > 1000000 ? 1000000 : e < -1000000 ? -1000000 : e;
   }
   Quad r = {0, sign};
+  int lost = 0;  // the text's value is not the quad's
   if (n.n) {
     if (more) big_times(&n, hex ? 16 : 10, 1), exp -= hex ? 4 : 1;  // past any halfway point, by a digit
     long size = hex ? exp + big_bits(&n) : exp + digits;  // the exponent of the leading digit, about
-    if (size > (hex ? 16500 : 5000)) r = quad_of(negative, (u128)1 << 127, 0, 20000);
-    else if (size < (hex ? -16600 : -5100)) r = quad_of(negative, (u128)1 << 127, 0, -20000);
+    if (size > (hex ? 16500 : 5000)) r = quad_of(negative, (u128)1 << 127, 0, 20000, &lost);
+    else if (size < (hex ? -16600 : -5100)) r = quad_of(negative, (u128)1 << 127, 0, -20000, &lost);
     else {
       Big d = {0};
       big_push(&d, 1);
       if (!hex) big_times_pow5(exp < 0 ? &d : &n, (int)labs(exp));
-      r = quad_of_big(negative, &n, &d, (int)exp);
+      r = quad_of_big(negative, &n, &d, (int)exp, &lost);
       free(d.w);
     }
   }
   free(n.w);
+  // As bionic's: inexact for a decimal that had to be rounded (too large and too small ones with it, and neither
+  // overflow nor underflow), and nothing for a hexadecimal one.
+  if (lost && !hex) feraiseexcept(FE_INEXACT);
   return r;
 }
 static Quad q_strtold(const char *s, char **end) {
-  int e = errno;  // strtod's is about a double's range
+  int e = errno;  // strtod's, and the exceptions it raises, are about a double's range
+  fenv_t env;
+  fegetenv(&env);
   char *stop;
   (void)strtod(s, &stop);
+  fesetenv(&env);
   errno = e;
   if (end) *end = stop;
   return stop == s ? (Quad){0, 0} : parse(s, stop);
@@ -174,8 +185,11 @@ static Quad q_strtold(const char *s, char **end) {
 static Quad q_strtold_l(const char *s, char **end, locale_t l) { return q_strtold(s, end); }
 static Quad q_wcstold(const wchar_t *s, wchar_t **end) {
   int e = errno;
+  fenv_t env;
+  fegetenv(&env);
   wchar_t *stop;
   (void)wcstod(s, &stop);
+  fesetenv(&env);
   errno = e;
   if (end) *end = stop;
   if (stop == s) return (Quad){0, 0};
@@ -188,10 +202,23 @@ static Quad q_wcstold(const wchar_t *s, wchar_t **end) {
 static Quad q_wcstold_l(const wchar_t *s, wchar_t **end, locale_t l) { return q_wcstold(s, end); }
 
 // ---------------------------------------------------------------- printf's %Lf, %Le, %Lg and %La
-typedef struct { char *s; size_t n, cap; } Text;
+// failed: no memory, or more text than printf can count (a width or precision of the app's).
+typedef struct { char *s; size_t n, cap; int failed; } Text;
 static void put(Text *t, char c, long times) {
-  if (times <= 0) return;
-  if (t->n + (size_t)times + 1 > t->cap) t->s = realloc(t->s, t->cap = (t->n + (size_t)times) * 2 + 64);
+  if (times <= 0 || t->failed) return;
+  if (t->n + (size_t)times > INT_MAX) {
+    t->failed = 1;
+    return;
+  }
+  if (t->n + (size_t)times + 1 > t->cap) {
+    size_t cap = (t->n + (size_t)times) * 2 + 64;
+    char *s = realloc(t->s, cap);
+    if (!s) {
+      t->failed = 1;
+      return;
+    }
+    t->s = s, t->cap = cap;
+  }
   memset(t->s + t->n, c, (size_t)times);
   t->n += (size_t)times;
 }
@@ -206,6 +233,10 @@ static char *digits_of(u128 m, int exp2, int *count, int *exp) {
   else big_times_pow5(&b, -exp2);
   int size = b.n * 10 + 10, at = size;
   char *s = malloc((size_t)size);
+  if (!s) {
+    free(b.w);
+    return NULL;
+  }
   while (b.n) {
     uint64_t rest = 0;
     for (int i = b.n - 1; i >= 0; i--) rest = rest << 32 | b.w[i], b.w[i] = (uint32_t)(rest / 1000000000), rest %= 1000000000;
@@ -217,10 +248,12 @@ static char *digits_of(u128 m, int exp2, int *count, int *exp) {
   *exp = *count - 1 + (exp2 < 0 ? exp2 : 0);
   return s;
 }
-/** Keeps n digits; 1 when that carried into a new first digit, which is then the only one that is not 0. */
+/** Keeps n digits, n below 1 when the place to round at is before the first. When rounding up leaves a single 1 ahead of
+ *  the digits there were, the number of places it is ahead; else 0. */
 static int keep_digits(char *s, int *count, long n, int negative) {
   if (n >= *count) return 0;
   int half = -1, more = 0;  // what is cut off, against a half
+  long before = n < 0 ? -n : 0;  // zeros between the place to round at and the first digit
   if (n >= 0) {
     for (int i = (int)n + 1; i < *count; i++) more |= s[i] != '0';
     half = s[n] > '5' || (s[n] == '5' && more) ? 1 : s[n] == '5' ? 0 : -1;
@@ -235,14 +268,15 @@ static int keep_digits(char *s, int *count, long n, int negative) {
   if (n) return s[n - 1]++, 0;
   s[0] = '1';
   if (!*count) *count = 1;
-  return 1;
+  return 1 + (int)before;
 }
 static void put_exponent(Text *t, char letter, int exp, int least) {
   char s[16];
   put_text(t, s, snprintf(s, sizeof s, "%c%c%0*d", letter, exp < 0 ? '-' : '+', least, abs(exp)));
 }
 
-/** What printf writes for the quad at q with this conversion (in memory to free; *len its length). prec < 0: none given. */
+/** What printf writes for the quad at q with this conversion (in memory to free; *len its length; NULL when it cannot be
+ *  made). prec < 0: none given. */
 char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, char conv, int *len) {
   int negative = q[1] >> 63, biased = (int)(q[1] >> 48 & 0x7fff), upper = conv < 'a';
   int left = strchr(flags, '-') != NULL, zero = strchr(flags, '0') != NULL && !left, alt = strchr(flags, '#') != NULL;
@@ -279,27 +313,30 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
     if (biased) m |= (u128)1 << 112;
     int count = 0, exp = 0;
     char *s = m ? digits_of(m, (biased ? biased : 1) - 16383 - 112, &count, &exp) : NULL;
+    t.failed = m && !s;
     int strip = conv == 'g' && !alt;
     if (prec < 0) prec = 6;
+    long places = prec;  // %g's count of them can pass an int: a small value's precision near INT_MAX
     if (conv == 'g') {
-      if (!prec) prec = 1;
+      if (!prec) prec = places = 1;
       if (s) exp += keep_digits(s, &count, prec, negative);
-      if (exp < -4 || exp >= prec) conv = 'e', prec--;
-      else conv = 'f', prec -= 1 + exp;
+      if (exp < -4 || exp >= prec) conv = 'e', places--;
+      else conv = 'f', places -= 1 + exp;
       while (strip && count && s[count - 1] == '0') count--;
       int needed = conv == 'e' ? count - 1 : count - 1 - exp;
-      if (strip) prec = needed < 0 ? 0 : needed < prec ? needed : prec;
+      if (strip) places = needed < 0 ? 0 : needed < places ? needed : places;
     } else if (s) {
-      exp += keep_digits(s, &count, conv == 'e' ? (long)prec + 1 : (long)exp + 1 + prec, negative);
+      exp += keep_digits(s, &count, conv == 'e' ? places + 1 : exp + 1 + places, negative);
     }
     if (!count) exp = 0;
     // Digit i counts from the first; those outside [0, count) are zeros.
     long first = conv == 'e' ? 0 : exp < 0 ? exp : 0, whole = conv == 'e' ? 1 : exp < 0 ? 1 : exp + 1;
-    for (long i = first, n = 0; n < whole + prec; i++, n++) {
+    if (whole + places > INT_MAX) t.failed = 1;  // said before writing 2 GB of it
+    for (long i = first, n = 0; !t.failed && n < whole + places; i++, n++) {
       if (n == whole) put(&t, '.', 1);
       put(&t, i >= 0 && i < count ? s[i] : '0', 1);
     }
-    if (!prec && alt) put(&t, '.', 1);
+    if (!places && alt) put(&t, '.', 1);
     if (conv == 'e') put_exponent(&t, upper ? 'E' : 'e', exp, 2);
     free(s);
   }
@@ -313,6 +350,10 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
   put_text(&out, t.s, (long)t.n);
   if (left) put(&out, ' ', pad);
   free(t.s);
+  if (t.failed || out.failed) {
+    free(out.s);
+    return NULL;
+  }
   *len = (int)out.n;
   return out.s;
 }

@@ -111,9 +111,18 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   bars, and fail with `--status-bar on --nav-bar gesture`.
 
 ## Test APKs
+`testapks/thumb-fixture/` (`build.sh` makes `thumb-fixture.apk`) is a screen with a button that changes it and one that
+sets FLAG_SECURE, for `scripts/check-thumb.py`.
+
 - `testapks/shell-fixture` (`build.sh`, the APK is committed) runs programs the ways an app can (`Runtime.exec`,
   `ProcessBuilder`, a method reference, a lambda, `sh -c`, `sh` fed on stdin, `logcat` then `destroy`) and prints
   `SHELL name|exit|stdout|stderr` lines, for `scripts/app-exec-check.py`.
+- `testapks/vpn-fixture` runs a Java `VpnService` packet loop and relays UDP through a protected socket or the
+  app's UID bypass. It declares the service in `:vpn` so `scripts/vpn-live-check.sh` can also check the VPN opt-out
+  with `--processes declared` (app-processes.md). Its `build.sh` rebuilds the committed APK.
+- `testapks/access-fixture` declares an overlay permission, an accessibility service and a second one without the
+  required bind permission. Guide shows the public checks and result and resume counts, can stay up in PiP, and
+  asks for CAMERA. Rebuild the committed APK with its build.sh (SDK 36).
 - `testapks/result-fixture` runs the host activity stack through an opaque return, cancellation, a dialog, a
   finish in onCreate, a nested return where the caller finishes in its callback, and a child that finishes while
   an `AlertDialog` still holds window focus. It changes the result and its extras after finish. Run `scripts/check-activity-results.py`
@@ -175,6 +184,9 @@ so a failure on a newer runtime is either the platform's change (look it up in t
 - `testapks/replaced-class-fixture`: an activity each for GLSurfaceView, VideoView, ActivityGroup and TabActivity, one
   with its own EGL code on a SurfaceView, one that checks what TextureViews and SurfaceViews show of it, one that notes what a SurfaceView's callbacks hear, one whose idle handlers throw,that plays a movie with each rotation into both kinds of view, and a test APK that uses three of them in a test run and waits for idle while a thread draws into a TextureView; both APKs are committed.
   `scripts/replaced-class-check.sh` (robolectric-overrides.md "Replaced shadows").
+- [Notification permission probe](../../testapks/notification-permission/README.md) (#1016): an unsigned target-33
+  app requests permission and posts once. Its `check.py` compares the callback, enabled state, active notification
+  and simulator listing on fresh allow and deny runs. Android API 32 and 33 comparisons are still open.
 - `testapks/push-fixture`: a receiver for `push` that logs how important its process is, asked on a worker thread as a push
   library does, and posts a notification whose tap starts an activity, a broadcast or a service. Built by its `build.sh`,
   the APK committed. `scripts/push-check.py` (control-commands.md, `notifications`).
@@ -310,3 +322,7 @@ settings or the whole device directory. A declared service in a separate process
 after a host turn; the check compares the boot and identity records and an in-use seed byte for byte.
 The probe also covers malformed records and launches in the beam sandbox with and without a fresh slot.
 Wait for the alarm sample, not a fixed sleep: the seeded case deliberately schedules it a second out.
+
+`testapks/wearapp/watchface` is a second app of the same build, for what a watch face and its complications need: androidx.wear.watchface and
+com.google.android.support:wearable, which `ButtonsActivity` uses, have classes of the same names. `CountComplication`, `ClockComplication` and
+`BrokenComplication` are its complications (wear-complications.md); `OldComplication`, of the older library, is in the first app.

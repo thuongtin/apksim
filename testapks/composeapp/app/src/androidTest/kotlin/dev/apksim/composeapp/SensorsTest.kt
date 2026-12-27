@@ -118,6 +118,19 @@ class SensorsTest {
     assertEquals("ok", answer)
   }
 
+  @Test
+  fun nativeThreadsThatEndedLeaveNoJavaThread() {
+    val before = Thread.getAllStackTraces().size
+    assertEquals("ok", SensorFixture.threads())
+    var more = 0
+    for (i in 1..100) {
+      more = Thread.getAllStackTraces().size - before
+      if (more < 10) break
+      Thread.sleep(50)
+    }
+    assertTrue("$more Java threads stayed", more < 10)
+  }
+
   /**
    * Lets time pass while the test waits: a real wait on a device; on apksim a CountDownLatch wait on the main thread runs
    * the main queue meanwhile with the clock following real time, where SystemClock.sleep would only move the clock.

@@ -71,6 +71,10 @@ tap is trusted, so a local test does not show it).
 A cask, not a formula: Homebrew installs a bottle-less formula
 only with current Command Line Tools ("CLT does not support macOS 26" stopped it here). The cask leaves quarantine in place. On publication the tap job downloads
 the Mac tarball and checks its checksum and tickets before pushing the new cask.
+A snapshot run's state folder is inside the real one (`scripts/snapshot.py`, `-Dapksim.cacheRoot`): the app writes only
+the inner folder, wherever the real one is, and no option reopens `instances`, `app.aot`, `testapp-*`, training's files,
+`cache/cds` or `cache/maestro-classes` there. So the flight recorder's `secrets` and the screenshots folder, both found
+beside the outer `cache/`, cannot be written from such a run.
 
 ### Local Developer ID signing and notarization
 
@@ -92,7 +96,7 @@ The ZIP is for Apple only. The tarball has the
 same signed binaries and no stapled ticket. Check an actual quarantined install before changing the tap.
 
 The script signs the JDK and native runtime, including Conscrypt's library inside its jar, and removes
-the Intel-only sqlite4java library from the staged shadows jar. Only java and the JDK's tools beside it get the hardened runtime exceptions
+the Intel-only sqlite4java library from the staged shadows jar. Only java, the JDK's tools beside it and `apksim-app` (java under another path, for the Dock's name) get the hardened runtime exceptions
 (`JAVA_ENTITLEMENTS`): JIT, executable memory, the launcher's dyld preloads and libraries signed by others.
 The last (`com.apple.security.cs.disable-library-validation`) is for libraries the user chooses: ANGLE from the Android
 SDK's emulator or `APKSIM_GLES_DIR`, which Flutter apps need, and `--jvm -agentpath:...`. Temurin's own signature has it;

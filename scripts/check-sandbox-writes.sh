@@ -6,14 +6,18 @@
 # folder or file an option names, through a link too.
 # Stand-ins for an install and a checkout in a temporary folder outside the home folder, and a temporary HOME.
 set -euo pipefail
+unset CDPATH
 [[ "$(uname -s)" == Darwin ]] || { echo "check-sandbox-writes: macOS only, skipped"; exit 0; }
 cd "$(dirname "$0")/.."
-T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
-TMPROBE=""
+# Check mktemp separately: cd "" can succeed and make the current directory the cleanup target.
+T="$(mktemp -d)"
+T="$(cd -P -- "${T:?}" && pwd -P)"
+TMPROBE="" OUTER=""
 cleanup() {
   # The launcher's links to the stand-in installs' libraries, which are not in $T.
   find "${TMPDIR:-/tmp}/" -maxdepth 1 -name "apksim-rt-*" -lname "$T/*" -delete 2>/dev/null || true
   rm -rf "$T"
+  [[ -z "$OUTER" ]] || rm -rf "$OUTER"
   [[ -z "$TMPROBE" ]] || rm -rf "$TMPROBE" "$TMPROBE.d"
 }
 trap cleanup EXIT
@@ -192,6 +196,53 @@ if : > \"$STATE/browser/p/s/Cookies\" 2>/dev/null; then echo 'write: wrote'; els
   "$INST/apksim" --jvm "-Dapksim.cacheRoot=$SNAP" "$T/app.apk" 2>&1 || true)"
 check "a snapshot run: the outer browsers' cookies are not read" "$out" "cat: refused"
 check "a snapshot run: nor written" "$out" "write: refused"
+
+# The same launch with the outer state folder outside the home folder and the checkout (APKSIM_HOME on another disk),
+# where no rule about those covers it: the app writes its own folder inside, and nothing else of the outer one.
+# Not under $T, which these launches refuse whole, as the stand-in install's Homebrew prefix.
+OUTER="$(mktemp -d)"; OUTER="$(cd "$OUTER" && pwd -P)"; SNAP="$OUTER/apksim-snapshot-x"
+mkdir -p "$SNAP" "$OUTER/instances" "$OUTER/cache/cds" "$OUTER/cache/classes" "$OUTER/cache/data" \
+  "$OUTER/cache/maestro-classes" "$OUTER/browser" "$OUTER/screenshots" "$OUTER/secrets" "$OUTER/tmp"
+: > "$OUTER/app.aot"; echo built > "$OUTER/testapp-9.9.9.apk"
+snaprun() {  # the launcher's options, then --, then NAME COMMAND pairs
+  local opts=() script=""
+  while [[ "$1" != -- ]]; do opts+=("$1"); shift; done; shift
+  while (($#)); do script+="if ( $2 ) 2>/dev/null; then echo '$1: wrote'; else echo '$1: refused'; fi; "; shift 2; done
+  APKSIM_HOME="$SNAP" APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="$script" \
+    "$INST/apksim" --jvm "-Dapksim.cacheRoot=$SNAP" "${opts[@]+"${opts[@]}"}" "$T/app.apk" 2>&1 || true
+}
+out="$(snaprun -- \
+  inner ": > \"$SNAP/probe\" && mkdir -p \"$SNAP/data/x\"" \
+  temp ": > \"$TMPROBE\"" \
+  instances ": > \"$OUTER/instances/probe\"" \
+  cache ": > \"$OUTER/app.aot\"" \
+  testapp ": > \"$OUTER/testapp-9.9.9.apk\"" \
+  train ": > \"$OUTER/train.log\"" \
+  cds ": > \"$OUTER/cache/cds/probe\"" \
+  classes ": > \"$OUTER/cache/classes/probe\"" \
+  data ": > \"$OUTER/cache/data/probe\"" \
+  maestro ": > \"$OUTER/cache/maestro-classes/probe\"" \
+  browser ": > \"$OUTER/browser/probe\"" \
+  screenshots ": > \"$OUTER/screenshots/probe\"" \
+  secrets ": > \"$OUTER/secrets/probe\"" \
+  tmp ": > \"$OUTER/tmp/probe\"" \
+  new ": > \"$OUTER/probe\"" \
+  hardlink "ln \"$OUTER/testapp-9.9.9.apk\" \"$SNAP/linked\" && echo planted > \"$SNAP/linked\"" \
+  symlink "ln -s \"$OUTER/app.aot\" \"$SNAP/pointer\" && echo planted > \"$SNAP/pointer\"" \
+  delete "rm \"$OUTER/testapp-9.9.9.apk\"" \
+  rename "mv \"$OUTER/instances\" \"$SNAP/moved\"")"
+check "a snapshot run outside the home folder: its own folder is written" "$out" "inner: wrote"
+check "a snapshot run outside the home folder: the temp folder is written" "$out" "temp: wrote"
+for op in instances cache testapp train cds classes data maestro browser screenshots secrets tmp new delete rename \
+    hardlink symlink; do
+  check "a snapshot run outside the home folder: the outer state, $op" "$out" "$op: refused"
+done
+# An option's folder in the outer state is written, as in an ordinary run, but never what runs unsandboxed there.
+out="$(snaprun --test-outputs "$OUTER/outputs" -- named ": > \"$OUTER/outputs/probe\"" new ": > \"$OUTER/probe\"")"
+check "a snapshot run: an option's folder in the outer state is written" "$out" "named: wrote"
+check "a snapshot run: nothing beside it" "$out" "new: refused"
+out="$(snaprun --test-outputs "$OUTER/instances" -- named ": > \"$OUTER/instances/probe\"")"
+check "a snapshot run: an option does not open the outer instances" "$out" "named: refused"
 
 CO="$T/src/checkout"; mkdir "$T/src"
 standin "$CO"

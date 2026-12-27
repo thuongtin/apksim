@@ -100,8 +100,39 @@ static const char *environment(void) {
   volatile long double third = 1;
   third = third / 3;  // the compiler's own arithmetic, in the mode just set
   TRUE(rintl(2.1L) == 3 && strtold("0.3", NULL) > 0.3L && third * 3 >= 1);
+  // Rounding up at a place before the first digit puts the 1 at that place.
+  char s[16];
+  volatile long double tiny = 0x1p-20L;
+  snprintf(s, sizeof s, "%.2Lf", tiny);
+  TRUE(!strcmp(s, "0.01"));
+  TRUE(fesetround(FE_DOWNWARD) == 0);
+  snprintf(s, sizeof s, "%.3Lf", -tiny);
+  TRUE(!strcmp(s, "-0.001"));
   TRUE(fesetenv(&was) == 0);
   TRUE(rintl(2.1L) == 2);
+  // A number past a double's range is in a quad's: reading it raises nothing.
+  feclearexcept(FE_ALL_EXCEPT);
+  TRUE(strtold("0x1p1024", NULL) > 1e308L && wcstold(L"0x1p-1100", NULL) > 0 && !fetestexcept(FE_ALL_EXCEPT));
+  // What bionic's raises: inexact for a rounded decimal, never overflow or underflow, nothing for hexadecimal or an
+  // exact value, and the caller's own exceptions stay.
+  TRUE(strtold("1024", NULL) == 1024 && wcstold(L"0.5", NULL) == 0.5L && isinf(strtold("0x1p16384", NULL)) && !fetestexcept(FE_ALL_EXCEPT));
+  static const char *ROUNDED[] = {"0.1", "1e5000", "1e-6000"};
+  for (int i = 0; i < 3; i++) {
+    wchar_t wide[16];
+    swprintf(wide, 16, L"%s", ROUNDED[i]);
+    feclearexcept(FE_ALL_EXCEPT);
+    strtold(ROUNDED[i], NULL);
+    TRUE(fetestexcept(FE_ALL_EXCEPT) == FE_INEXACT);
+    feclearexcept(FE_ALL_EXCEPT);
+    wcstold(wide, NULL);
+    TRUE(fetestexcept(FE_ALL_EXCEPT) == FE_INEXACT);
+  }
+  feclearexcept(FE_ALL_EXCEPT);
+  feraiseexcept(FE_DIVBYZERO);
+  TRUE(strtold("0.5", NULL) == 0.5L && fetestexcept(FE_ALL_EXCEPT) == FE_DIVBYZERO);
+  strtold("1e5000", NULL);
+  TRUE(fetestexcept(FE_ALL_EXCEPT) == (FE_DIVBYZERO | FE_INEXACT));
+  feclearexcept(FE_ALL_EXCEPT);
   return NULL;
 }
 
@@ -123,6 +154,13 @@ static const char *texts(void) {
   TRUE(strtold("1e-6000", NULL) == 0 && errno == ERANGE);
   long double read = 0;
   volatile long double beside[3] = {0, 7, 7};  // 16 bytes are written, and none after
+  long double second = 0;
+  int first = 0;
+  TRUE(sscanf("4 2.5", "%2$d %1$Lf", &second, &first) == 2 && first == 4 && second == 2.5L);
+  errno = 0;
+  TRUE(snprintf(NULL, 0, "%.2147483647Lf", 1.5L) == -1 && errno == ENOMEM);
+  // %Lg drops the zeros, so a precision near INT_MAX prints a small value's few digits.
+  TRUE(snprintf(NULL, 0, "%.2147483647Lg", 0.05L) == snprintf(NULL, 0, "%.200Lg", 0.05L) && snprintf(NULL, 0, "%.200Lg", 0.05L) > 0);
   TRUE(sscanf("x 0.125 5", "x %Lf %Lg %Lg", (long double *)&beside[0], &read, (long double *)&beside[1]) == 2 && beside[0] == 0.125L && read == 5 && beside[1] == 7);
 
   static const struct { const char *format; long double x; const char *want; } PRINTED[] = {

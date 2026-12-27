@@ -37,6 +37,10 @@ final class ProcessNotifications {
       p.writeTypedObject(value, 0);
     }
 
+    boolean removes() {
+      return op == CANCEL || op == CANCEL_ALL || op == NO_CHANNEL || op == NO_GROUP;
+    }
+
     static Change read(Parcel p) {
       int op = p.readInt();
       return new Change(op, p.readString(), p.readInt(), switch (op) {

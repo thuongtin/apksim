@@ -23,6 +23,7 @@
   apksim instance import FOLDER --apk APK [--slot SLOT] [--name N] ...
                              a new instance with a copy of the app's data in FOLDER, a state folder (APKSIM_HOME) that
                              apksim ran the app in, as the same phone; FOLDER is only read
+  apksim instance push ID FILE...      pictures and videos into its storage, over no file that is there
   apksim instance backup ID...         its app's data (an Android emulator's whole device), while it is closed
   apksim instance restore ID... --yes  puts that backup back, in the same instance
   apksim instance apks                 the library: every APK apksim keeps, what it is, and the instances that use it
@@ -47,6 +48,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import secrets
 import select
@@ -61,6 +63,7 @@ import tempfile
 import time
 
 import android_emulator
+import media_push
 import apk_info
 import app_data
 import ctl
@@ -672,6 +675,37 @@ def view(iid):
     except OSError:
         row["opened"] = None
     return row
+
+
+def push(iid, files):
+    """Copies pictures and videos into an instance's storage: the rows of `push --json`, one for each file."""
+    d = folder(iid)
+    m = load(iid)
+    if "kind" in m:
+        pid, port = android_emulator.emulator(d)
+        sdk = pid and android_emulator.sdk_of(d)
+        if not pid or android_emulator.adb(sdk, port, "shell", "getprop", "sys.boot_completed") != "1":
+            raise Refused(f"{iid}: open the Android emulator first, and wait until it is up")
+        if not android_emulator.answers(d, sdk, port):
+            raise Refused(f"{iid}: what answers as {android_emulator.serial(port)} is another emulator")
+        copy = lambda file: media_push.to_device(
+            lambda *words, **how: android_emulator.adb(sdk, port, *words, **how), file)
+    else:
+        slot = slot_folder(m)
+        device = slot.with_name(slot.name + ".device")
+        if not device.is_dir():
+            raise Refused(f"{iid}: open it once first: its storage is not there yet")
+        # From the state folder, which the app cannot replace, down: it may write what is below.
+        state, below = os.path.realpath(ctl.STATE), ("cache", "data", m["app"]["package"], device.name, "sdcard")
+        copy = lambda file: media_push.to_storage(state, file, below)
+    rows = []
+    for file in files:
+        try:
+            rows.append({"file": file, "ok": True, "to": copy(file), "error": None})
+        except (media_push.Unfit, OSError) as e:
+            why = e.strerror if isinstance(e, OSError) else str(e)
+            rows.append({"file": file, "ok": False, "to": None, "error": why})
+    return rows
 
 
 def view_emulator(d, m):
@@ -1340,7 +1374,7 @@ def start(iid, launcher, window="nofocus"):
         keep = ("APKSIM_JAVA", "APKSIM_NO_PIN", "APKSIM_STANDBY", "APKSIM_CANVAS_PREVIEW")
         env = {k: v for k, v in os.environ.items() if not k.startswith("APKSIM_") or k in keep}
         # An empty profile is none: ~/.config/apksim/device.json (a model, features, settings) would be read without it.
-        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="", APKSIM_OWNER=m["name"][:64])
+        env.update(APKSIM_NO_DEFAULTS="1", APKSIM_DEVICE_PROFILE="", APKSIM_OWNER=m["name"][:64], APKSIM_INSTANCE_ID=iid)
         if proxy:
             env[BROWSER_PROXY] = proxy
         if "APKSIM_HOME" in os.environ:
@@ -1556,6 +1590,25 @@ def delete_emulator(d, m):
         os.close(lock)
 
 
+def remove_shells(iid):
+    """The Mac app shells (MacIdentity.java) this instance's runs left, but not one that a process still has."""
+    shells = Path(os.path.abspath(ctl.STATE)) / "shells"
+    for app in shells.glob("*/*.app"):
+        try:
+            fd = os.open(shells / (app.parent.name + ".lock"), os.O_RDWR | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        try:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with open(app / "Contents" / "Info.plist", "rb") as f:
+                if plistlib.load(f).get("ApksimInstance") == iid:
+                    shutil.rmtree(app)
+        except Exception:  # in use, or half written: a later launch names it again
+            pass
+        finally:
+            os.close(fd)
+
+
 def delete(iid):
     d = folder(iid)
     m = load(iid)
@@ -1581,6 +1634,7 @@ def delete(iid):
             except OSError:
                 pass
         ctl.remove_tree(d)  # with its backup, where a folder can be read-only as the app made it
+        remove_shells(iid)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:
@@ -1763,6 +1817,9 @@ def main(argv):
     c.add_argument("--force", action="store_true", help="after that, end its process")
     c = command("list", help="the instances and their state")
     c.add_argument("id", nargs="*")
+    c = command("push", help="copy pictures and videos into an instance's storage (Movies, Pictures)")
+    c.add_argument("id")
+    c.add_argument("file", nargs="+")
     c = command("delete", help="delete instances and their apps' data")
     c.add_argument("id", nargs="+")
     c.add_argument("--yes", action="store_true", help="needed: the data cannot be brought back")
@@ -1824,6 +1881,16 @@ def main(argv):
             return report(a.apk, a.json)
         if a.cmd == "apks":
             return apks(a.json)
+        if a.cmd == "push":
+            rows = push(a.id, a.file)
+            if a.json:
+                print(json.dumps(rows, ensure_ascii=False))
+            for r in rows:
+                if r["ok"] and not a.json:
+                    print(f"{printable(r['to'])}")
+                elif not r["ok"]:
+                    print(f"apksim instance push: {printable(r['file'])}: {r['error']}", file=sys.stderr)
+            return 0 if all(r["ok"] for r in rows) else 1
         if a.cmd == "set":
             changes = {k: v for k, v in dict(name=a.name, category=a.category, note=a.note, adb=a.adb and a.adb == "on",
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}

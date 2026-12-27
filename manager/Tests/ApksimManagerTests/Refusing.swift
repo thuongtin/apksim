@@ -118,6 +118,7 @@ final class NoSettings: UserDefaults {
     }
     func restore(_ ids: [String]) async throws -> [Outcome] { try answer(ids) }
     func showWindow(port: Int) async throws {}
+    func push(_ id: String, _ files: [String]) async throws -> [PushOutcome] { [] }
     func apks() async throws -> KeptAPKs {
         guard let library else { throw Refused(why: "argument command: invalid choice: 'apks' (choose from 'list')") }
         libraryReadings += 1

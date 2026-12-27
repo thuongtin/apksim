@@ -1,6 +1,6 @@
 # A theme follows a configuration change
 
-- PR: none yet, on thuongtin/apksim
+- PR: #138 on thuongtin/apksim
 - Why: `AssetManager.nativeThemeRebase` did nothing. An activity that handles a configuration change itself (`uiMode`, a
   resize) kept the attributes its themes had looked up before it, so a DayNight theme stayed light in the dark. A large app
   asked for it hundreds of times after one resize of its window.

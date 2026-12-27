@@ -18,7 +18,7 @@
     run.
   - With `--processes declared`, a notification or channel change that a process makes before it attaches is still
     acknowledged (`AppProcesses.acknowledge`), so later changes from other processes reach it. Upstream's ACK goes
-    only to an attached process.
+    only to an attached process. A cancel or a deletion made before it attached reaches it too.
   - Upstream's new output folders are kept or removed as before, and say so to `check-temp-files.py`.
 - Touches:
   - Upstream files changed:
@@ -37,7 +37,7 @@
   `python3 scripts/run-quick-checks.py -j 4`, `scripts/replaced-class-check.sh`, `scripts/app-processes-check.sh`,
   `python3 scripts/check-temp-files.py`, `scripts/check-sandbox-writes.sh`, `python3 scripts/main-triage-check.py`.
 - On upstream sync: keep the `main-triage` condition while the fork has no triage hook. Drop `acknowledge` when
-  upstream passes the fixture's "posted before the process attached" case without it. Drop the ES 1 test in `keep` when
+  upstream passes the fixture's two "before the process attached" cases without them. Drop the ES 1 test in `keep` when
   upstream passes `replaced-class-check.sh`'s `GLSurfaceView-es1-unseen` without it.
 - Depends on: gl10-interface, data-folder-before-app, device-pixels-and-named-slot, keys-through-input-stages,
   declared-process-slot, checks-temp-files, instance-browser.

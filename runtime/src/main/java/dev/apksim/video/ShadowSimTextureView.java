@@ -9,6 +9,7 @@ import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
@@ -55,6 +56,16 @@ public class ShadowSimTextureView extends ShadowTextureView {
     reflector(TextureViewReflector.class, real).setSurfaceTexture(texture);
     if (old != null) VideoSurfaces.detach(old, real);
     real.invalidate();
+  }
+
+  /**
+   * The real one takes the texture's listener away while the view is hidden, and gives it back only to a view with a
+   * layer, which none has here: the app's own texture ({@link VideoSurfaces#attachGiven}) would stay silent for good.
+   */
+  @Implementation
+  protected void onVisibilityChanged(View changedView, int visibility) {
+    reflector(TextureViewReflector.class, real).onVisibilityChanged(changedView, visibility);
+    if (visibility == View.VISIBLE) VideoSurfaces.listenAgain(surface(), real);
   }
 
   @Implementation
@@ -137,5 +148,8 @@ public class ShadowSimTextureView extends ShadowTextureView {
 
     @Direct
     void setSurfaceTexture(SurfaceTexture texture);
+
+    @Direct
+    void onVisibilityChanged(View changedView, int visibility);
   }
 }

@@ -160,15 +160,28 @@ public final class VideoSurfaces {
   /**
    * [view] shows a SurfaceTexture the app made, or kept from another view: from the last frame it has on. Its listener is
    * the view's from now on, as TextureView's is on a device, so an app that wants to hear of the frames too (a subclass
-   * with a listener of its own, one set later) does.
+   * with a listener of its own, one set later) does. Its buffer size is the view's from now on too, whatever the app had
+   * set: AOSP's getTextureLayer calls setDefaultBufferSize(getWidth(), getHeight()) on the texture it takes, its own or
+   * one from setSurfaceTexture (the mUpdateSurface branch).
    */
   static void attachGiven(SurfaceTexture surface, TextureView view) {
     Entry e = new Entry(view);
     e.given = true;
     long turn = turn();
-    surface.setOnFrameAvailableListener(s -> arrived(surface, e), e.main);
+    surface.setDefaultBufferSize(view.getWidth(), view.getHeight());
+    listen(surface, e);
     attach(surface, e);
     showWaiting(surface, turn);
+  }
+
+  private static void listen(SurfaceTexture surface, Entry e) {
+    surface.setOnFrameAvailableListener(s -> arrived(surface, e), e.main);
+  }
+
+  /** [view] is visible again: it hears of the frames of the app's own texture once more, if it shows one. */
+  static void listenAgain(SurfaceTexture surface, TextureView view) {
+    Entry e = surface == null ? null : ENTRIES.get(surface);
+    if (e != null && e.view == view && e.given) listen(surface, e);
   }
 
   /** The view that has [surface] shows the last frame that came while none did; [turn] as in {@link #publish}. */
@@ -182,6 +195,8 @@ public final class VideoSurfaces {
   }
 
   private static void attach(SurfaceTexture surface, Entry e) {
+    int[] size = ShadowSimSurfaceTexture.defaultSize(surface);  // set before a view had it
+    if (size != null) e.bufferSize = (long) size[0] << 32 | size[1];
     synchronized (readers) {
       forget(ENTRIES.put(surface, e));
     }

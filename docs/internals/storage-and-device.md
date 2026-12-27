@@ -98,6 +98,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   initializers read the data folder and the APK through the bound process, and ask for the package) and
   `InstallPermissionsTest`. Not done: the other fields of `AppBindData` (`providers`, `config`,
   `compatInfo`).
+- Special access (host.md) in running instances. `SpecialAccess.install` restores the slot's Secure values before
+  Application.onCreate. The private apksim_overlay_allowed_PACKAGE value feeds ShadowSettings and the overlay app
+  op. Accessibility uses enabled_accessibility_services (colon-separated components) and accessibility_enabled.
+  A service needs the AccessibilityService intent filter and BIND_ACCESSIBILITY_SERVICE on the service. Its metadata
+  feeds AccessibilityServiceInfo. Changing one keeps other entries and the simulated screen reader, and the manager
+  stays enabled for UiAutomation and LateTrees too. No binding, event dispatch to the APK or live sync from shell
+  settings writes. `--fresh` clears the values with the slot.
 - `DeviceSettings`: the 37 settings of the probe's list that every device has and Robolectric lacks (the brightness, the
   rotation lock, `accessibility_enabled`, `default_input_method`, `device_name`...), so `getInt` without a default no
   longer throws SettingNotFoundException. `seed` puts them straight into the shadows' maps where nothing is there yet:
@@ -178,8 +185,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   calls into Java from a stack of 128 KB; no Go library was tried.
   `TimeZoneFileTest`. Not done: the folders the files are in, `tzlookup.xml`, `/data/misc/zoneinfo` (updates, which newer devices do not have).
 - ICU's data, the same library (`DevicePaths.icu`, `icu_path`): `/apex/com.android.i18n/etc/icu`, and `/system/usr/icu`, which answers as a link to it, have
-  `icudt78l.dat`, the version from `VersionInfo`. It is the runtime's `icu/icudt.dat`, by a hard link in the APK's cache folder (`icu-1-SIZE-TIME`) or a
-  copy (30 MB) where the runtime is on another disk; made at the first call on either path, for reading only on a Mac. Why: native.md "The device's ICU".
+  `icudt78l.dat`, the version from `VersionInfo`. It is a copy (30 MB) of the runtime's `icu/icudt.dat` in the APK's cache folder (`icu-1-SIZE-TIME`), made at
+  the first call on either path, for reading only on a Mac. Never a hard link: a run without the sandbox would leave one that a later
+  run's app could write the runtime's file through; one found there is replaced. Why: native.md "The device's ICU".
 - `/proc`, the same library (`DevicePaths.processStarts`, "/proc" in `native/devicepaths.c`; issue 1057): the files an app reads about its own process, at
   `/proc/self/...` and `/proc/PID/...`, for the JDK's file calls (RandomAccessFile, FileReader, `File.exists`, `Files`) and native code's.
   A Mac has no /proc, so a startup-metrics library that reads its start from `/proc/self/stat` in Application.onCreate got

@@ -52,8 +52,8 @@ and disappear if the container is removed. An interruption or a worker that won'
 the state folder but cannot contain it. The runner reserves the JVM property `apksim.cacheRoot` for isolation.
 
 On a sandboxed Mac, `rec save` and `record start` steps can no longer rely on the usual screenshots folder being
-writable. Use an explicit absolute file path in a new private temporary directory outside your home folder and
-the checkout. Use a space-free path and a different file for each capture, with `.apkrec` for `rec save` and
+writable. Use an explicit absolute file path in a new private temporary directory outside your home folder, your state
+folder and the checkout. Use a space-free path and a different file for each capture, with `.apkrec` for `rec save` and
 `.avi` for headless `record start`. Keep these recordings outside `--out`.
 
 ### Spec

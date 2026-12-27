@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
 import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ActivityScenario
@@ -478,6 +479,62 @@ class SurfaceCanvasTest {
     var frames = 0
     init { super.setOnFrameAvailableListener({ frames++ }, Handler(android.os.Looper.getMainLooper())) }
     override fun setOnFrameAvailableListener(listener: OnFrameAvailableListener?, handler: Handler?) {}
+  }
+
+  // AOSP's getTextureLayer sets the view's size on the texture it takes, over what the app had set.
+  @Test fun aTextureOfTheAppsTakesTheViewsSizeAsItsBufferSize() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")  // the software draw below, as in withSurface
+    ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        val view = TextureView(activity)
+        activity.setContentView(view)
+        view.layout(0, 0, 48, 32)  // already laid out: no size change is to come
+        val texture = SurfaceTexture(false).apply { setDefaultBufferSize(24, 16) }
+        view.setSurfaceTexture(texture)
+        view.draw(Canvas())  // the view takes the texture
+        val surface = Surface(texture)
+        val canvas = surface.lockCanvas(null)
+        assertEquals(48, canvas.width)
+        assertEquals(32, canvas.height)
+        canvas.drawColor(Color.RED)
+        surface.unlockCanvasAndPost(canvas)
+        assertEquals("the view has the texture", Color.RED, view.shownColor())
+        surface.release()
+      }
+    }
+  }
+
+  // Hiding a TextureView takes its texture's listener away (TextureView.onVisibilityChanged).
+  @Test fun aTextureOfTheAppsGoesOnAfterItsViewWasHidden() {
+    assumeTrue(Build.FINGERPRINT == "robolectric")
+    for (hidden in listOf(View.INVISIBLE, View.GONE)) {
+      ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        lateinit var view: TextureView
+        lateinit var surface: Surface
+        val listener = Listener(true)
+        scenario.onActivity { activity ->
+          val texture = SurfaceTexture(false)
+          surface = Surface(texture)
+          view = TextureView(activity)
+          view.surfaceTextureListener = listener
+          view.setSurfaceTexture(texture)
+          activity.setContentView(view)
+          view.layout(0, 0, 48, 32)
+          view.draw(Canvas())
+          surface.postColor(Color.RED)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals(1, listener.updates)
+        scenario.onActivity {
+          view.visibility = hidden
+          view.visibility = View.VISIBLE
+          surface.postColor(Color.GREEN)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        assertEquals("hidden as $hidden", 2, listener.updates)
+        surface.release()
+      }
+    }
   }
 
   @Test fun aTextureOfTheAppsStillTellsTheAppOfItsFrames() {

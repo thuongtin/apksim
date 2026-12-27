@@ -89,7 +89,8 @@ struct CoreWordsTests {
         let others = ["an instance is described by a JSON object", "stdin is not JSON: 7",
                       "this Mac has no Android SDK with the emulator and platform-tools (looked in ", "is still open: "]
         var count = 0
-        for (file, kinds) in [("instance.py", "Refused"), ("android_emulator.py", "Unusable|NotInstalled"), ("apk_info.py", "Unreadable")] {
+        for (file, kinds) in [("instance.py", "Refused"), ("android_emulator.py", "Unusable|NotInstalled"), ("apk_info.py", "Unreadable"),
+                               ("media_push.py", "Unfit")] {
             let script = try String(contentsOf: root.appending(path: "scripts/\(file)"), encoding: .utf8)
             // The strings from the start of the call, whole: one sentence can be several, one after another.
             let call = try Regex("(?:\(kinds))\\(((?:\\s*f?\"(?:[^\"\\\\]|\\\\.)*\")+)")

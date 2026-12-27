@@ -269,9 +269,19 @@ public class MainActivity extends Activity {
       // The next :remote posts from its provider, before it has attached, while this process's main thread is free.
       java.io.File early = new java.io.File(getFilesDir(), "early-post");
       early.createNewFile();
+      NotificationManager last = getSystemService(NotificationManager.class);
+      // Cancelled as soon as it is here, which is while the process that posted it has yet to attach.
+      Thread withdraw = new Thread(() -> {
+        for (int i = 0; i < 2000 && !RemoteService.notifications(this).contains("31 Withdrawn"); i++) {
+          android.os.SystemClock.sleep(10);
+        }
+        last.cancel(31);
+      });
+      withdraw.start();
       App.ask(this, "remote", "pid");
       early.delete();
-      NotificationManager last = getSystemService(NotificationManager.class);
+      withdraw.join();
+      becomes("one cancelled here before its process attached is gone there", false, () -> App.ask(this, "remote", "notifications").contains("31 Withdrawn"));
       becomes("a notification posted before the process attached", true, () -> RemoteService.notifications(this).contains("30 Early"));
       last.cancel(30);
       becomes("and cancelled here, is gone there", false, () -> App.ask(this, "remote", "notifications").contains("30 Early"));

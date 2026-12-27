@@ -13,7 +13,7 @@ cc clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" \
 MSUN="$(mktemp -d)"
 libelfloader() { "$ROOT/scripts/build-msun.sh" "$MSUN/msun.a" && "$@"; }
 cc libelfloader clang -O2 -dynamiclib -Wno-deprecated-declarations -I"$JDK/include" -I"$JDK/include/darwin" "$MSUN/msun.a" \
-  -lresolv -framework AudioToolbox -framework SystemConfiguration -framework CoreFoundation "$ROOT/native/aaudio.c" -o "$ROOT/work/runtime/libelfloader.dylib.new" "$ROOT/native/elfloader.c" "$ROOT/native/bionic.c" "$ROOT/native/bionic_common.c" "$ROOT/native/bionic_signals.c" "$ROOT/native/bionic_libc.c" "$ROOT/native/bionic_quad.c" "$ROOT/native/bionic_fts.c" "$ROOT/native/bionic_sys.c" "$ROOT/native/bionic_wchar.c" "$ROOT/native/bionic_net.c" "$ROOT/native/bionic_ifaces.c" "$ROOT/native/bionic_names.c" "$ROOT/native/bionic_events.c" "$ROOT/native/bionic_inotify.c" "$ROOT/native/fileobserver.c" "$ROOT/native/jnibridge.c" "$ROOT/native/jnigraphics.c" "$ROOT/native/nativegl.c" "$ROOT/native/msaaresolve.c" "$ROOT/native/externaltex.c" "$ROOT/native/hwbuffer.c" "$ROOT/native/assets.c" "$ROOT/native/alooper.c" "$ROOT/native/atrace.c" "$ROOT/native/sharedmem.c" "$ROOT/native/icu.c" "$ROOT/native/crashnotes.c" "$ROOT/native/rawsyscalls.c" "$ROOT/native/dbt.c" "$ROOT/native/opensles.c" "$ROOT/native/sensors.c" "$ROOT/native/nativeactivity.c"
+  -lresolv -framework AudioToolbox -framework SystemConfiguration -framework CoreFoundation "$ROOT/native/aaudio.c" -o "$ROOT/work/runtime/libelfloader.dylib.new" "$ROOT/native/elfloader.c" "$ROOT/native/bionic.c" "$ROOT/native/bionic_common.c" "$ROOT/native/bionic_signals.c" "$ROOT/native/bionic_libc.c" "$ROOT/native/bionic_quad.c" "$ROOT/native/bionic_fts.c" "$ROOT/native/bionic_sys.c" "$ROOT/native/bionic_wchar.c" "$ROOT/native/bionic_net.c" "$ROOT/native/bionic_ifaces.c" "$ROOT/native/bionic_names.c" "$ROOT/native/bionic_events.c" "$ROOT/native/bionic_inotify.c" "$ROOT/native/fileobserver.c" "$ROOT/native/jnibridge.c" "$ROOT/native/jnigraphics.c" "$ROOT/native/nativegl.c" "$ROOT/native/msaaresolve.c" "$ROOT/native/externaltex.c" "$ROOT/native/hwbuffer.c" "$ROOT/native/opensles.c" "$ROOT/native/sensors.c" "$ROOT/native/assets.c" "$ROOT/native/alooper.c" "$ROOT/native/atrace.c" "$ROOT/native/sharedmem.c" "$ROOT/native/icu.c" "$ROOT/native/crashnotes.c" "$ROOT/native/rawsyscalls.c" "$ROOT/native/dbt.c" "$ROOT/native/nativeactivity.c"
 cc clang -O2 -fobjc-arc -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -framework Metal -framework Foundation \
   -o "$ROOT/work/runtime/libgpushader.dylib.new" "$ROOT/native/gpushader.m"
 # ANGLE's compiled shaders kept between launches: loaded with ANGLE (nativegl.c).
@@ -38,6 +38,8 @@ cc clang -O2 -fobjc-arc -Wall -dynamiclib -I"$JDK/include" -I"$JDK/include/darwi
 # Warm launches (Standby.java): the standby's socket hand-off and the launcher's client.
 cc clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libstandby.dylib.new" "$ROOT/native/standby.c"
 cc clang -O2 -o "$ROOT/work/runtime/apksim-client.new" "$ROOT/native/apksim-client.c"
+# The executable of an instance's app shell, which names it in the Dock (apksim-client shell).
+cc clang -O2 -Wall -framework Foundation -framework CoreFoundation -lobjc -o "$ROOT/work/runtime/apksim-app.new" "$ROOT/native/apksim-app.c"
 # Unused heap pages given back while idle (HeapTrim.java).
 cc clang -O2 -dynamiclib -I"$JDK/include" -I"$JDK/include/darwin" -o "$ROOT/work/runtime/libheaptrim.dylib.new" "$ROOT/native/heaptrim.c"
 # The screen as shared IOSurfaces for a host on the same Mac (SharedSurface.java, `surfacewatch`).
@@ -69,6 +71,7 @@ for p in "${pids[@]}"; do wait "$p" || failed=1; done
 codesign -f -s - -o runtime -i dev.apksim.browser "$ROOT/work/runtime/apksim-browser.new" 2>/dev/null
 mv -f "$ROOT/work/runtime/apksim-browser.new" "$ROOT/work/runtime/apksim-browser"
 mv -f "$ROOT/work/runtime/apksim-client.new" "$ROOT/work/runtime/apksim-client"
+mv -f "$ROOT/work/runtime/apksim-app.new" "$ROOT/work/runtime/apksim-app"
 mv -f "$ROOT/work/runtime/apksim-shell.new" "$ROOT/work/runtime/apksim-shell"
 # Rename into place, so running instances keep the libraries they mapped.
 for l in libsimwindow libelfloader libgpushader libglcache libvtdecoder libh264enc libsimaudio libaudioenc libstandby libheaptrim libthreadqos libhwuipatch libloopback libdevicepaths libsharedsurface libexpatparser libwebview; do mv -f "$ROOT/work/runtime/$l.dylib.new" "$ROOT/work/runtime/$l.dylib"; done

@@ -1,6 +1,5 @@
 package dev.apksim;
 
-import android.content.Context;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -35,20 +34,15 @@ final class NativeSensors {
     public void onAccuracyChanged(Sensor sensor, int accuracy) {}
   }
 
-  private static List<Sensor> sensors() {
-    SensorManager m = (SensorManager) RuntimeEnvironment.getApplication().getSystemService(Context.SENSOR_SERVICE);
-    return m.getSensorList(Sensor.TYPE_ALL);
-  }
-
   private static Sensor sensor(int handle) {
-    for (Sensor s : sensors()) if (s.getHandle() == handle) return s;
+    for (Sensor s : Sensors.list()) if (s.getHandle() == handle) return s;
     return null;
   }
 
   /** The sensors this app may use, a line each. */
   static String list() {
     StringBuilder b = new StringBuilder();
-    for (Sensor s : sensors()) {
+    for (Sensor s : Sensors.list()) {
       b.append(s.getHandle()).append('\t').append(s.getType()).append('\t').append(s.getMinDelay()).append('\t')
           .append(s.getReportingMode()).append('\t').append(s.isWakeUpSensor() ? 1 : 0).append('\t')
           .append(Float.floatToRawIntBits(s.getResolution())).append('\t').append(s.getName()).append('\t')
@@ -59,7 +53,7 @@ final class NativeSensors {
 
   private static synchronized Handler handler() {
     if (handler == null) {
-      HandlerThread t = new HandlerThread("NativeSensors");
+      HandlerThread t = new HandlerThread("apksim-native-sensors");
       t.setDaemon(true);
       t.start();
       handler = new Handler(t.getLooper());
@@ -69,6 +63,8 @@ final class NativeSensors {
 
   /** Starts a sensor for a queue, or gives one that runs another rate (onlyRunning: refuses one that does not). */
   static int enable(long id, int handle, int periodUs, boolean onlyRunning) {
+    // Listed, not yet started, in the Application's constructor and static initializers: a registration needs the app.
+    if (RuntimeEnvironment.application == null) return BAD_VALUE;
     Sensor s = sensor(handle);
     if (s == null || periodUs < 0) return BAD_VALUE;
     Queue q = QUEUES.computeIfAbsent(id, Queue::new);
@@ -81,7 +77,7 @@ final class NativeSensors {
         return Sensors.register(q, s, rate, handler()) ? 0 : BAD_VALUE;
       } catch (SecurityException e) {
         // Faster than 200 Hz without HIGH_SAMPLING_RATE_SENSORS: the service refuses a debuggable app and slows down others.
-        int flags = RuntimeEnvironment.getApplication().getApplicationInfo().flags;
+        int flags = ((android.app.Application) RuntimeEnvironment.application).getApplicationInfo().flags;
         if ((flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) return PERMISSION_DENIED;
         return Sensors.register(q, s, 5000, handler()) ? 0 : BAD_VALUE;
       }

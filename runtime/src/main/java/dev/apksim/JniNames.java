@@ -76,6 +76,14 @@ public final class JniNames {
   public static Class<?> find(ClassLoader loader, String name) throws ClassNotFoundException {
     if (!takesDots(loader)) return DexLoading.<Class<?>, ClassNotFoundException>call(DexLoading.FIND_CLASS, loader, name);
     if (name.startsWith("[") || DexLoading.platformClass(name) != null) throw new ClassNotFoundException(name);
+    // A URLClassLoader the app made (the sandbox's loader is one too, and is the app's): its own files, no parent asked.
+    if (loader instanceof java.net.URLClassLoader && !AppLoader.isCurrent(loader)
+        && !(loader instanceof org.robolectric.internal.bytecode.SandboxClassLoader)) {
+      String dots = name.replace('/', '.');
+      Class<?> loaded = DexLoading.<Class<?>, RuntimeException>call(DexLoading.FIND_LOADED, loader, dots);
+      if (loaded != null && loaded.getClassLoader() == loader) return loaded;
+      return DexLoading.<Class<?>, ClassNotFoundException>call(DexLoading.FIND_CLASS, loader, dots);
+    }
     return loadProtected(loader, name);
   }
 

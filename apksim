@@ -343,6 +343,7 @@ Common options (each is listed with its values in the README, "Devices and launc
                                 canvas (Mac default) waits in the menu bar. APKSIM_OWNER labels the launch.
                                 APKSIM_CANVAS_PREVIEW=local (default), 1 to share this preview, 0 for none.
                                 With --instrument, type --window MODE to watch the tests.
+  --uia classic|engine|adaptive  UiAutomator waits for --instrument (default classic)
   --float-on-top                keep the Mac window above other apps' windows (Window > Float on Top)
   --lock-display                the display keeps the device's size and shape: resizing the window scales the picture
   --window-cascade N            open the window at the Nth place (from 0) of a row of overlapping windows
@@ -1171,7 +1172,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --bundles-max) EXTRA+=("-Dapksim.bundles.max=$2"); shift 2 ;;
     --bundles-redact) EXTRA+=("-Dapksim.bundles.redact.${REDACT_N:-0}=$2"); REDACT_N=$((${REDACT_N:-0} + 1)); shift 2 ;;
     # Test runs: UiAutomator's waits decided by the engine (dev.apksim.Uia) or as before (classic, the default).
-    --uia) case "$2" in engine|classic) EXTRA+=("-Dapksim.uia=$2") ;; *) echo "--uia engine|classic" >&2; exit 2 ;; esac
+    --uia) case "$2" in adaptive|engine|classic) EXTRA+=("-Dapksim.uia=$2") ;; *) echo "--uia adaptive|engine|classic" >&2; exit 2 ;; esac
       shift 2 ;;
     --start-activities) EXTRA+=("-Dapksim.startActivities=true"); shift ;;
     --no-network) NO_NET=1; shift ;;
@@ -1365,6 +1366,8 @@ else
 fi
 OWNER=${OWNER//[[:cntrl:]]/ }
 EXTRA+=("-Dapksim.owner=${OWNER:0:64}" "-Dapksim.harness=$HARNESS" "-Dapksim.agent=$AGENT")
+# `apksim instance start`'s: the instance's own name and bundle ID in the Dock (MacIdentity). Always passed, as the owner.
+EXTRA+=("-Dapksim.instanceId=${APKSIM_INSTANCE_ID:-}")
 # The whole session ID, with where the agent keeps its sessions, goes only to an instance with a row in the menu: it
 # looks up the session's name and model there (native/agentsession.m). A test run has one only with a --window typed.
 if [[ "$OS" != Darwin || -n "${TEST_RUN:-}" && -z "$TYPED_WINDOW" || "${WINDOW_MODE:-${APKSIM_WINDOW:-canvas}}" != canvas || " ${EXTRA[*]} " == *" -Dapksim.headless=true "* ]]; then
@@ -1473,7 +1476,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
       -Dapksim.trace=*) [[ "${e#*=}" == "$STATE"/* ]] || { WARM_OK=""; COLD_OPT="$e (outside the state folder)"; } ;;
       -Dapksim.trace.*) ;;
       -Dapksim.replay.out=*) [[ "${e#*=}" == "$STATE"/* ]] || { WARM_OK=""; COLD_OPT="$e (outside the state folder)"; } ;;  # a standby's sandbox writes only under STATE
-      -Dapksim.biometricsEnrolled=*|-Dapksim.biometricsAutoMatch=*|-Dapksim.softKeyboard=*|-Dapksim.statusBar=*|-Dapksim.navBar=*|-Dapksim.windowX=*|-Dapksim.windowCascade=*|-Dapksim.lockDisplay=*|-Dapksim.window=*|-Dapksim.owner=*|-Dapksim.harness=*|-Dapksim.agent=*|-Dapksim.agentSession=*|-Dapksim.agentHome=*|-Dapksim.canvasPreview=*|-Dapksim.floatOnTop=*|-Dapksim.headless=*|-Dapksim.fresh=*|-Dapksim.relaunch=*|-Dapksim.restart=*|-Dapksim.logcat=*|-Dapksim.noAutofill=*|-Dapksim.dataSlots=*|-Dapksim.dataSlot=*) ;;
+      -Dapksim.biometricsEnrolled=*|-Dapksim.biometricsAutoMatch=*|-Dapksim.softKeyboard=*|-Dapksim.statusBar=*|-Dapksim.navBar=*|-Dapksim.windowX=*|-Dapksim.windowCascade=*|-Dapksim.lockDisplay=*|-Dapksim.window=*|-Dapksim.owner=*|-Dapksim.instanceId=*|-Dapksim.harness=*|-Dapksim.agent=*|-Dapksim.agentSession=*|-Dapksim.agentHome=*|-Dapksim.canvasPreview=*|-Dapksim.floatOnTop=*|-Dapksim.headless=*|-Dapksim.fresh=*|-Dapksim.relaunch=*|-Dapksim.restart=*|-Dapksim.logcat=*|-Dapksim.noAutofill=*|-Dapksim.dataSlots=*|-Dapksim.dataSlot=*) ;;
       -Dapksim.timing=*|-Dapksim.noBoost=*|-Dapksim.profile=*|-Dapksim.profile.*|-Dapksim.jfr=*|-Dapksim.quiet=*|-Dapksim.traceExit=*|-Dapksim.crashes=*|-Dapksim.crashTest.*|-Dapksim.providerFailures=*) ;;
       # Not java.net.preferIPv4Stack: the JDK reads it once at JVM start, so a standby would ignore it (a beamed
       # instance's own `=true` is its standby's, from the beam profile below, when that JVM starts).
@@ -1617,6 +1620,8 @@ if [[ "$AOT_ROOT" != "$ROOT" && -z "$STANDBY_SOCK" && "${APKSIM_STANDBY:-}" != c
   start_training
 fi
 if [[ -n "$WARM_OK" && "${APKSIM_STANDBY:-}" != cold ]]; then
+  # Where the client names a standby's app shell (MacIdentity).
+  export APKSIM_SHELLS="$STATE/shells"
   exec "$CLIENT" launch "$ROOT/apksim" "$KEY" "$FLAGS" -- "${EXTRA[@]+"${EXTRA[@]}"}" "$APK" -- "${CLIENT_ARGS[@]}"
 fi
 # (The JVM below is the instance: what an app's restart handed this launch is its -Dapksim.restart now, and nothing it
@@ -1714,17 +1719,24 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     if [[ "$LAUNCH_DIR/" == "$HOME/$P/"* ]]; then CWD_DENIED=1; fi
   done
   # A later -Dapksim.cacheRoot (scripts/snapshot.py) gives a launch a state folder inside another one, which it names
-  # as APKSIM_HOME: the browsers' cookies of the outer folder, the one above that cacheRoot, stay closed too.
-  OUTER_BROWSER="" CACHE_OVER=""
+  # as APKSIM_HOME: the browsers' cookies of the outer folder, the one above that cacheRoot, stay closed too. When
+  # that cacheRoot is this launch's state folder itself, the app writes nothing else of the outer folder either,
+  # wherever it is (outside the home folder no other rule covers it), and no option reopens what runs unsandboxed
+  # there. Not for a folder above the temp folder, which no state folder is.
+  OUTER_BROWSER="" OUTER_STATE="" OUTER_Q="" CACHE_OVER=""
   for P in "${EXTRA[@]+"${EXTRA[@]}"}"; do
     case "$P" in -Dapksim.cacheRoot=*) CACHE_OVER="${P#-Dapksim.cacheRoot=}" ;; esac
   done
   if [[ -n "$CACHE_OVER" && "$CACHE_OVER" != *[\"\\]* ]] && P="$(cd "$CACHE_OVER/.." 2>/dev/null && pwd -P)" \
       && [[ "$P" != *[\"\\]* ]]; then
-    OUTER_BROWSER="(regex #\"^$(printf '%s' "$P" | sed 's/[][\\.*^$()+?{}|]/\\&/g')/browser(/|\$)\")"
+    OUTER_Q="$(printf '%s' "$P" | sed 's/[][\\.*^$()+?{}|]/\\&/g')"
+    OUTER_BROWSER="(regex #\"^$OUTER_Q/browser(/|\$)\")"
+    if [[ "$(cd "$CACHE_OVER" 2>/dev/null && pwd -P)" == "$RS" && "$P" != / && "$RT/" != "$P"/* ]]; then OUTER_STATE="$P"; fi
   fi
   PROFILE="(version 1)(allow default)
-(deny file-write* (subpath \"$HOME\") (subpath \"$RH\") (subpath \"$RR\")${KEEP_OUT})
+(deny file-write* (subpath \"$HOME\") (subpath \"$RH\") (subpath \"$RR\")${KEEP_OUT})${OUTER_STATE:+
+(deny file-write* (subpath \"$OUTER_STATE\"))
+(allow file-write* (subpath \"$RS\"))}
 (allow file-write* (subpath \"$STATE\"))${BUNDLES:+
 (allow file-write* (subpath \"$BUNDLES\"))}${COVERAGE_DIR:+
 (allow file-write* (subpath \"$COVERAGE_DIR\"))}${RECORD_DIR:+
@@ -1736,14 +1748,16 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (allow file-write* (literal \"$PROFILE_STARTUP_FILE\") (literal \"$PROFILE_STARTUP_FILE.apksim-tmp\"))}${NET_FETCH_FILE:+
 (allow file-write* (literal \"$NET_FETCH_FILE\") (literal \"$NET_FETCH_FILE.apksim-tmp\") (literal \"$NET_FETCH_FILE.secrets\") (literal \"$NET_FETCH_FILE.secrets.apksim-tmp\"))}${TEST_OUTPUTS:+
 (allow file-write* (subpath \"$TEST_OUTPUTS\"))}
-(deny file-write* (regex #\"^$RTQ/apksim-(rt-)?$X12\$\") (regex #\"^$RSQ/(app\\.aot|testapp[-.]|train[-.]|cache/cds(/|\$)|instances(/|\$)|cache/maestro-classes(/|\$))\")
+(deny file-write* (regex #\"^$RTQ/apksim-(rt-)?$X12\$\") (regex #\"^$RSQ/(app\\.aot|testapp[-.]|train[-.]|cache/cds(/|\$)|instances(/|\$)|cache/maestro-classes(/|\$))\")${OUTER_STATE:+ (regex #\"^$OUTER_Q/(app\\.aot|testapp[-.]|train[-.]|cache/cds(/|\$)|instances(/|\$)|cache/maestro-classes(/|\$))\")}
   (regex #\"^$RRQ/work/(apksim\\.jar|lib|runtime|jre|jdk|site-venv|release|testapp|experimental)\")
   (subpath \"$RR/apksim\") (subpath \"$RR/scripts\"))${MAESTRO_REAL:+
 (allow file-write* (subpath \"$MAESTRO_REAL\"))}
 (deny file-read*$NO_READ
   (regex #\"^$RSQ/browser(/|\$)\"))
 (deny file-write* (regex #\"^$RSQ/browser(/|\$)\"))
-(deny file-write-unlink (regex #\"^$RSQ\$\"))${OUTER_BROWSER:+
+(deny file-write-unlink (regex #\"^$RSQ\$\"))
+(deny file-write* (regex #\"^$RSQ/shells(/|\$)\"))
+(allow file-write-data file-write-create (regex #\"^$RSQ/shells/[0-9]+\\.lock\$\"))${OUTER_BROWSER:+
 (deny file-read* file-write* $OUTER_BROWSER)}"
   # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
   # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
@@ -1891,10 +1905,14 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
       [[ "$P" == /* ]] && RJAVA="$P" || RJAVA="$(dirname "$RJAVA")/$P"
     done
     RJAVA="$(cd "$(dirname "$RJAVA")" && pwd -P)/$(basename "$RJAVA")"
+    # The same java from a window's app shell (apksim-client), whose program the rules above keep from apps. Its path has
+    # the app's name in it, so it is a pattern here: only the shell's number and what no app can make vary.
+    RJAVAS="(process-path \"$RJAVA\")"
+    RJAVAS="$RJAVAS (process-path-regex #\"^$RSQ/shells/[0-9]+/[^/]+\\.app/Contents/MacOS/java\$\")"
     PROFILE="$PROFILE
 (deny network-outbound)
 (allow network-outbound (remote unix-socket))
-(allow network-outbound (require-all (remote ip \"localhost:*\") (process-path \"$RJAVA\")))"
+(allow network-outbound (require-all (remote ip \"localhost:*\") (require-any $RJAVAS)))"
   fi
   if [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]]; then
     # A beamed instance runs an APK a web site sent (docs/beam.md "The beam sandbox"). Rules name real paths (the
@@ -2234,7 +2252,29 @@ fi
 # In a folder the sandbox denies, getcwd fails with EPERM and the JVM ends up in its own hsperfdata_USER: the app starts
 # in /, its directory on a device, as on a warm launch (nativeChdir, native/standby.c). user.dir stays the launch's.
 if [[ -n "$CWD_DENIED" ]]; then EXTRA+=("-Duser.dir=$LAUNCH_DIR"); cd /; fi
-exec "${SANDBOX[@]+"${SANDBOX[@]}"}" "${ENVP[@]+"${ENVP[@]}"}" "$JAVA" "${NOCORE[@]+"${NOCORE[@]}"}" "${CRASHREPORT[@]+"${CRASHREPORT[@]}"}" \
+# LinuxVpn needs the underlying socket of a layered JDK SSLSocket for SO_MARK.
+if [[ "$OS" == Linux && -e /dev/net/tun && ( -e /.dockerenv || -e /run/.containerenv ) ]]; then
+  EXTRA+=(--add-opens=java.base/sun.security.ssl=ALL-UNNAMED)
+fi
+# The Mac's Dock, menu bar and application switcher name a process by the bundle it runs from: a JVM that may open a window
+# (a standby cannot know yet) runs from a small .app of its own (apksim-client shell; docs/internals/mac-window.md).
+JAVA_PRE=() JAVA_RUN="$JAVA"
+if [[ "$OS" == Darwin && -z "${SERVE:-}${APKSIM_BEAM_SANDBOX:-}${APKSIM_APK_AOT:-}${JDK_JAVA_OPTIONS:-}" && -x "$CLIENT" && -x "$ROOT/work/runtime/apksim-app" ]]; then
+  SHELLED=1
+  if [[ -z "$STANDBY_SOCK" ]]; then
+    for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
+      case "$e" in
+        -Dapksim.headless=true) SHELLED="" ;;
+        -Dapksim.testWindow=*) SHELLED=1; break ;;
+      esac
+    done
+  fi
+  if [[ -n "$SHELLED" ]]; then
+    JAVA_PATH="$JAVA"; [[ "$JAVA_PATH" == */* ]] || JAVA_PATH="$(command -v "$JAVA" || true)"
+    [[ -z "$JAVA_PATH" ]] || { JAVA_PRE=("$CLIENT" shell "$STATE/shells" "$JAVA_PATH"); JAVA_RUN="$JAVA_PATH"; }
+  fi
+fi
+exec "${JAVA_PRE[@]+"${JAVA_PRE[@]}"}" "${SANDBOX[@]+"${SANDBOX[@]}"}" "${ENVP[@]+"${ENVP[@]}"}" "$JAVA_RUN" "${NOCORE[@]+"${NOCORE[@]}"}" "${CRASHREPORT[@]+"${CRASHREPORT[@]}"}" \
   -XX:+UnlockDiagnosticVMOptions -XX:+UseSerialGC -XX:+UseCompressedOops "${HEAP_FLAGS[@]}" -XX:-BytecodeVerificationRemote -XX:+AllowParallelDefineClass \
   --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED \
   --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.net=ALL-UNNAMED \

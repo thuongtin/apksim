@@ -1,6 +1,6 @@
 # An app's own language does not recreate its activity when the display turns
 
-- PR: none yet, on thuongtin/apksim
+- PR: #138 on thuongtin/apksim
 - Why: an app that sets its own language with `Resources.updateConfiguration` had an activity recreated at the second rotation or
   resize although its manifest says it handles them. One app's birthday screen then finished itself, and the app closed.
 - Behavior to keep:

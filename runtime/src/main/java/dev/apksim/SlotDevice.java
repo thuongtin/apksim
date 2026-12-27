@@ -635,8 +635,10 @@ final class SlotDevice {
   static synchronized void setAppLocales(String pkg, String tags) {
     if (dir == null) return;
     Map<String, String> m = new TreeMap<>(appLocales(dir));
+    String old = m.get(pkg);
     if (tags == null || tags.isEmpty()) m.remove(pkg);
     else m.put(pkg, tags);
+    if (!Objects.equals(old, m.get(pkg))) MacIdentity.localeChanged();
     Path file = dir.resolve(APP_LOCALES);
     try {
       if (m.isEmpty()) Files.deleteIfExists(file);

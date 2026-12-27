@@ -332,7 +332,7 @@ public final class DevicePaths {
    * the one file it has there: ICU's data, named by ICU's version ({@code icudt78l.dat}). It is the runtime's own, which
    * the framework's ICU reads. SQLite builds with a tokenizer of ICU's (WCDB) look for the name to know the version, and
    * failed every open without the folder. Called by devicepaths.c at the first call on either path, on the app's own
-   * thread; null leaves the paths missing. A hard link in the APK's cache folder, or a copy from another disk (30 MB).
+   * thread; null leaves the paths missing. A copy in the APK's cache folder (30 MB), never a link to the runtime's.
    */
   private static String icu() {
     try {
@@ -352,16 +352,12 @@ public final class DevicePaths {
 
   private static String writeIcu(Path data, Path folder, String name) throws java.io.IOException {
     Path file = folder.resolve(name);
-    if (!Files.isRegularFile(file)) {
+    // A hard link to the runtime's file, which an earlier version made, is replaced: a write through it would reach the runtime.
+    if (!Files.isRegularFile(file) || Files.isSameFile(file, data)) {
       Files.createDirectories(folder);
       Path tmp = folder.resolveSibling(folder.getFileName() + Storage.tmpTag());
-      try {
-        Files.createLink(tmp, data);
-      } catch (java.io.IOException | UnsupportedOperationException e) {
-        Files.copy(data, tmp);
-      }
+      Files.copy(data, tmp);
       Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);  // over another instance's, which is the same
-      Files.deleteIfExists(tmp);  // rename leaves both names when they are one file already
     }
     return folder.toAbsolutePath().toString();
   }

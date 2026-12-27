@@ -1,6 +1,6 @@
 # Classes load on an interrupted thread
 
-- PR: none yet, on thuongtin/apksim
+- PR: #138 on thuongtin/apksim
 - Why: a file channel fails with `ClosedByInterruptException` on a thread whose interrupt is set. When such a thread of the
   app was the first to need a DEX file's class pack, the pack was called damaged and not read again: every class of that
   file was translated anew for the rest of the session. A `DexClassLoader` made there from a bare .dex file had no classes.

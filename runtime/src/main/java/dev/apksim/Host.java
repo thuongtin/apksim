@@ -122,6 +122,11 @@ public class Host {
   private long fastTransitionMs;
   /** True when -Dapksim.lazyRaster=true skipped HWUI rasterization on the latest frame; flushed on demand by `shot`. */
   private boolean rasterDirty;
+  /** The hashes `thumb` answered for the screen as it was after `thumbFrames` frames: what `same` may answer. */
+  private final java.util.Set<String> thumbGiven = new java.util.HashSet<>();
+  private long thumbFrames;
+  /** A secure window was up when the pixels were last drawn: they stay in `hw` after it is gone, until the next draw. */
+  private boolean rasterSecure;
   /** Inspect's revision of the last fast tree computed (Settle.check, `wait-tree`, `ui-tree fast`), reused by an immediate `ui-tree fast`. */
   private long settledTreeRev = -1;
   private String settledTreeAct;
@@ -144,6 +149,19 @@ public class Host {
 
   /** The running Host, for UiAutomation's synchronous injection (see {@link #inputQueued}). */
   private static volatile Host current;
+  private Activity pendingGuide;
+
+  static boolean requestGuide(Activity activity) {
+    Host h = current;
+    if (h == null || h.stack.isEmpty() || h.stack.peek().get() != activity) return false;
+    h.pendingGuide = activity;
+    return true;
+  }
+
+  static boolean requestedGuide(Activity activity) {
+    Host h = current;
+    return h != null && h.pendingGuide == activity;
+  }
 
   /**
    * Activity.recreate() of one activity in a running instance (TestActivities.runRecreate): as the `recreate`
@@ -386,7 +404,7 @@ public class Host {
           if (heldQuery != null) break;
           // Logged so a scripted session can be followed afterwards. Not each move of a drag (a browser sends one per
           // frame) or the redraws a stream asks for, nor the stats a program reads every second, and not what is typed (CommandLog).
-          if (!(cmd.args[0].equals("touch") && cmd.args.length > 1 && cmd.args[1].equals("move")) && !cmd.args[0].equals("redraw") && !cmd.args[0].equals("vsync") && !cmd.args[0].equals("stats")) System.err.printf("[apksim] control %tT %s%n", System.currentTimeMillis(), CommandLog.shown(cmd.args));
+          if (!(cmd.args[0].equals("touch") && cmd.args.length > 1 && cmd.args[1].equals("move")) && !cmd.args[0].equals("redraw") && !cmd.args[0].equals("vsync") && !cmd.args[0].equals("stats") && !cmd.args[0].equals("thumb")) System.err.printf("[apksim] control %tT %s%n", System.currentTimeMillis(), CommandLog.shown(cmd.args));
           if (cmd.args[0].equals("settle")) {
             // Answered later, from the loop, once the UI is quiet (or it gives up).
             Settle next;
@@ -511,6 +529,7 @@ public class Host {
         NativeVsync.clock(last, SystemClock.uptimeMillis());
         looperNanos += System.nanoTime() - looperStart - (hw.recordNanos - recordedBefore);  // recordIfRunning's part
         updateActivityStack();
+        pendingGuide = null;  // an unmatched PiP request (e.g. on Home) cannot pin a later Settings visit
         // Something started the app (perhaps an activity that is gone already): from here on it is as any launch.
         if (background && !AppInfo.noActivity() && (!stack.isEmpty() || lastFinished != null)) {
           background = false;
@@ -587,6 +606,7 @@ public class Host {
             Timing.mark("first-frame");
             EngineHint.firstFrame();
             Standby.spawnNextSoon();
+            MacIdentity.firstFrame();
             NativeMemory.start();
             LaunchRefs.firstFrame();
             String shot = System.getProperty("apksim.screenshot");
@@ -649,7 +669,7 @@ public class Host {
     if (hostOwned) Watchdog.hold();
     if (startsActivity(cmd.args) || cmd.args[0].equals("restart")) Updates.stopAsked = false;
     try {
-      reply = runCommand(cmd.args);
+      reply = cmd instanceof RawScreencap shot && copyDisplay(shot) ? "ok" : runCommand(cmd.args);
     } catch (Crashes.AppCrash crash) {
       // App code threw in a transition the command ran: a crash, as on a device (below). Answered first, so the
       // client sees why (and, with -Dapksim.crashes=log, is not left waiting).
@@ -1371,7 +1391,9 @@ public class Host {
         if (!pressed) collectAtNextStill();
       }
       if (firstFrameAt == 0) firstFrameAt = now;
-      if (!busyTrimDone && BUSY_TRIM_AFTER > 0 && now - firstFrameAt > BUSY_TRIM_AFTER && now - lastInput > BUSY_TRIM_NO_INPUT) {
+      // Not on a tick that collects for memory pressure below: two full collections back to back.
+      if (!pressed && !busyTrimDone && BUSY_TRIM_AFTER > 0 && now - firstFrameAt > BUSY_TRIM_AFTER
+          && now - lastInput > BUSY_TRIM_NO_INPUT) {
         Runtime rt = Runtime.getRuntime();
         if (everIdle) {
           busyTrimDone = true;
@@ -1414,6 +1436,12 @@ public class Host {
             : android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, hw);
       }
       long t0 = System.nanoTime();
+      // Collected while in use once the busy trim is due, this is that trim: a second one soon after would stall the app
+      // for little. Before then it is not: what the launch leaves in the heap afterwards would stay for good.
+      if (!trimmed) {
+        if (now - firstFrameAt > BUSY_TRIM_AFTER) busyTrimDone = true;
+        AppClasses.trimDexCaches();
+      }
       // A full collection whose end gives the heap's unused pages back to the system.
       HeapTrim.trim(true);
       if (!trimmed) HeapTrim.busy();  // in use (memory pressure mid-scroll): later collections leave the heap alone
@@ -1549,7 +1577,7 @@ public class Host {
 
   private static boolean startsActivity(String[] a) {
     return a[0].equals("open") || a.length > 1 && (a[0].equals("system") && a[1].equals("deliver")
-        || a[0].equals("tile") && a[1].equals("show")
+        || a[0].equals("tile") && a[1].equals("show") || a[0].equals("complication") && a[1].equals("tap")
         || a[0].equals("notifications") && (a[1].equals("open") || a[1].equals("action")));
   }
 
@@ -1931,7 +1959,12 @@ public class Host {
     boolean stopped = controls.leaveWearHome();
     Crashes.app(() -> {
       ActivityController<? extends Activity> top = stack.peek();
-      if (top != null && !stopped) top.pause();
+      if (top != null && !stopped) {
+        if (className.equals(SpecialAccessActivity.class.getName()) && (intent.getFlags() & Intent.FLAG_ACTIVITY_NO_USER_ACTION) == 0) {
+          top.userLeaving();
+        }
+        top.pause();
+      }
       ActivityController<? extends Activity> c = AppTasks.start(intent, () -> ActivityController.launch(className, started));
       stack.push(c);
       Restarts.beforeCreate(className, started);
@@ -2104,8 +2137,11 @@ public class Host {
     for (ActivityController<?> c : topFirst) {
       Activity a = c.get();
       if (a.isFinishing() || a.isDestroyed()) continue;  // finish() ends those
-      order.add(0, a);
-      int target = !shown ? 0 : first ? 2 : 1;
+      boolean guide = shadowOf(a) instanceof TestActivities.ShadowSimActivity sim
+          && sim.guide(order.size() == 1 && order.get(0) instanceof SpecialAccessActivity);
+      order.add(guide ? order.size() : 0, a);
+      boolean visible = shown || (guide && !backgrounded);
+      int target = !visible ? 0 : first ? 2 : 1;
       first = false;
       int now = state(a);
       if (onlyUp && target <= now) {
@@ -2113,11 +2149,11 @@ public class Host {
         continue;
       }
       moveTo(c, target);
-      if (shown) {
+      if (visible) {
         View decor = a.getWindow().peekDecorView();
         if (decor == null || decor.getViewRootImpl() == null) c.visible();
         setWindowVisible(a, true);
-        shown = seeThrough(a);
+        if (shown) shown = seeThrough(a);
       } else {
         setWindowVisible(a, false);
       }
@@ -2327,6 +2363,12 @@ public class Host {
           }
           continue;
         }
+      }
+      if (SpecialAccess.handles(c, next.getAction())) {
+        Intent page = SpecialAccess.local(app, next);
+        start(page.getComponent().getClassName(), page);
+        if (forResult) results.started(stack.peek(), request);
+        continue;
       }
       if (!c.getPackageName().equals(System.getProperty("apksim.package"))) {
         if (SystemLink.startable(c)) {
@@ -3666,6 +3708,7 @@ public class Host {
     List<View> roots = rootViews();
     // Deliver any commits already captured by a traversal whose recording draw() is about to consume.
     hw.draw(roots, this::position, hw.takeCommits(roots));
+    rasterSecure = secureWindow(roots);
     rasterDirty = false;
   }
 
@@ -3683,6 +3726,7 @@ public class Host {
         rasterDirty = true;
       } else {
         hw.draw(roots, this::position, commits);
+        rasterSecure = secureWindow(roots);
         rasterDirty = false;
       }
       frames++;
@@ -3849,6 +3893,16 @@ public class Host {
     return b.toString();
   }
 
+  /** Keep adb's shot in queue order. A window can add system UI, so leave it to shot --display. */
+  private boolean copyDisplay(RawScreencap shot) {
+    if (SimWindow.displayAvailable()) return false;
+    flushRaster();
+    hw.withLatestFrame(pixels -> shot.copy(pixels, w, h, NativeBitmaps.bgra()));
+    if (shot.bytes == null) return false;
+    if (Boolean.getBoolean("apksim.verbose")) System.err.println("[apksim] screencap: direct RGBA " + w + "x" + h);
+    return true;
+  }
+
   private void saveFrame(String path, boolean display, boolean raw) throws Exception {
     boolean round = !raw && !display && Device.current().watch()
         && app.getResources().getConfiguration().isScreenRound();
@@ -3881,6 +3935,37 @@ public class Host {
     } finally {
       bitmap.recycle();
     }
+  }
+
+  /** `thumb MAXPX [HASH]` (Thumbnail). Asked every second by a viewer, so it draws as little as it can. */
+  private String thumbnail(String[] a) {
+    if (a.length != 2 && a.length != 3 || !a[1].matches("[1-9][0-9]{1,3}")) return Answers.failed("error: usage: thumb MAXPX [HASH]");
+    String shown = a.length == 3 ? a[2] : null;
+    // Behind a system screen (`home`, `lock`, a browser page) the app's windows are hidden and `hw` keeps their last pixels,
+    // secure or not: there is no screen of the app to picture. As a device's overview does, a secure window is not either.
+    if (controls.away() || secureWindow(rootViews())) return "none";
+    // A surface let go while idle is not brought back for a viewer that has the picture of this very screen already.
+    if (hw.isSurfaceTrimmed() && frames == thumbFrames && thumbGiven.contains(shown)) return "same";
+    flushRaster();
+    if (rasterSecure) return "none";
+    int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1])), tw = w / factor, th = h / factor;
+    byte[][] small = new byte[1][];
+    hw.withLatestFrame(pixels -> small[0] = Thumbnail.shrink(pixels, w, h, factor));
+    if (small[0] == null) return "none";
+    if (Device.current().watch() && app.getResources().getConfiguration().isScreenRound()) FrameStream.roundMask(small[0], tw, th);
+    if (frames != thumbFrames || thumbGiven.size() >= 8) thumbGiven.clear();
+    thumbFrames = frames;
+    thumbGiven.add(Thumbnail.hash(small[0], tw, th));
+    return Thumbnail.answer(small[0], tw, th, shown);
+  }
+
+  /** Also asked at each draw, of the views being drawn: a field read a window. */
+  private boolean secureWindow(List<View> roots) {
+    for (View r : roots) {
+      if (HwRenderer.drawn(r) && r.getLayoutParams() instanceof WindowManager.LayoutParams lp
+          && (windowAttributes(r, lp).flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- control channel
@@ -4184,6 +4269,9 @@ public class Host {
         // paste64 BASE64: `paste` of this UTF-8 text, the Mac's clipboard left alone (checks; a Mac without a window has none).
         return paste(new String(java.util.Base64.getDecoder().decode(a.length > 1 ? a[1] : ""), java.nio.charset.StandardCharsets.UTF_8));
       }
+      case "thumb" -> {
+        return thumbnail(a);
+      }
       case "shot" -> {
         // Plain shots follow the watch display. --raw keeps the entire app framebuffer.
         boolean raw = a.length > 1 && a[1].equals("--raw");
@@ -4415,10 +4503,10 @@ public class Host {
         long ahead = SystemClock.uptimeMillis() - clockBaseMs - (System.nanoTime() - clockBaseNanos) / 1_000_000L;
         // footprintMb: the process as the system counts it (Footprint), which Java's heap figure is a fraction of.
         long fp = Footprint.bytes();
-        return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d drawn=%d glFrames=%s", frames,
+        return String.format("frames=%d heapUsedMb=%d footprintMb=%d cpuMs=%d pid=%d data=%s clockAheadMs=%d lastDown=%s inputMerged=%d gpuFallbacks=%d drawn=%d glFrames=%s surface=%s", frames,
             (rt.totalMemory() - rt.freeMemory()) >> 20, fp < 0 ? -1 : fp >> 20, Footprint.cpuMs(),
             ProcessHandle.current().pid(), dataDir(), ahead, lastDown, inputMerged, GpuFallbacks.total(), hw.presented,
-            dev.apksim.video.EglWindow.counts());
+            dev.apksim.video.EglWindow.counts(), hw.isSurfaceTrimmed() ? "released" : "held");
       }
       case "redraw" -> {
         // Draws a frame now even if nothing changed (a frame stream that just started needs the current screen).

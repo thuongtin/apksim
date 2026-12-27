@@ -51,57 +51,60 @@ static const char *JNICALL s_get_string_utf_chars(JNIEnv *env, jstring s, jboole
   return u;
 }
 
+// HotSpot's count, less 2 for each pair. A stack's worth of the string at a time, so nothing is allocated.
 static jsize JNICALL s_get_string_utf_length(JNIEnv *env, jstring s) {
-  jsize n = jni_strings.jvm->GetStringUTFLength(env, s);
-  if (n == jni_strings.jvm->GetStringLength(env, s)) return n;  // ASCII
-  const char *u = jni_strings.jvm->GetStringUTFChars(env, s, NULL);
-  if (!u) return n;
-  const char *pair = jni_strings_pair(u);
-  if (pair && !jni_strings_jdk(__builtin_return_address(0))) {
-    for (; pair; pair = jni_strings_pair(pair + 6)) n -= 2;
+  jsize n = jni_strings.jvm->GetStringUTFLength(env, s), length = jni_strings.jvm->GetStringLength(env, s);
+  if (n == length) return n;  // ASCII
+  jchar chars[256], last = 0;
+  jsize pairs = 0;
+  for (jsize done = 0, k; done < length; done += k) {
+    k = length - done < 256 ? length - done : 256;
+    jni_strings.jvm->GetStringRegion(env, s, done, k, chars);
+    for (jsize i = 0; i < k; last = chars[i++]) pairs += (last & 0xfc00) == 0xd800 && (chars[i] & 0xfc00) == 0xdc00;
   }
-  jni_strings.jvm->ReleaseStringUTFChars(env, s, u);
-  return n;
+  return pairs && !jni_strings_jdk(__builtin_return_address(0)) ? n - 2 * pairs : n;
 }
 
-// Not HotSpot's and then made shorter: buf may be of the size s_get_string_utf_length says.
+// Never HotSpot's and then made shorter: buf may be of the size s_get_string_utf_length says. A stack's worth of the
+// string at a time, so nothing is allocated that could fail.
 static void JNICALL s_get_string_utf_region(JNIEnv *env, jstring s, jsize start, jsize length, char *buf) {
-  jchar small[256], *chars = small;
-  if (length > 256 && !(length <= jni_strings.jvm->GetStringLength(env, s) && (chars = malloc((size_t)length * sizeof *chars)))) chars = NULL;
-  int pairs = 0;
-  if (chars && length > 0) {
-    jni_strings.jvm->GetStringRegion(env, s, start, length, chars);
-    if (!jni_strings.jvm->ExceptionCheck(env)) {
-      for (jsize i = 0; i + 1 < length && !pairs; i++) pairs = (chars[i] & 0xfc00) == 0xd800 && (chars[i + 1] & 0xfc00) == 0xdc00;
-    } else {
-      goto done;
-    }
+  const void *caller = __builtin_return_address(0);
+  // A range outside the string is HotSpot's to throw for.
+  if (start < 0 || length < 0 || length > jni_strings.jvm->GetStringLength(env, s) - start) {
+    jni_strings.jvm->GetStringUTFRegion(env, s, start, length, buf);
+    return;
   }
-  if (pairs && !jni_strings_jdk(__builtin_return_address(0))) {
-    for (jsize i = 0; i < length; i++) {
+  jchar chars[256];
+  char *to = buf;
+  int asked = 0;  // whether the caller is the JDK's: at the first pair
+  for (jsize done = 0, n; done < length; done += n) {
+    n = length - done < 256 ? length - done : 256;
+    jni_strings.jvm->GetStringRegion(env, s, start + done, n, chars);
+    if (done + n < length && (chars[n - 1] & 0xfc00) == 0xd800) n--;  // a pair stays in one piece
+    for (jsize i = 0; i < n; i++) {
       uint32_t c = chars[i];
-      if ((c & 0xfc00) == 0xd800 && i + 1 < length && (chars[i + 1] & 0xfc00) == 0xdc00) {
+      if ((c & 0xfc00) == 0xd800 && i + 1 < n && (chars[i + 1] & 0xfc00) == 0xdc00) {
+        if (!asked++ && jni_strings_jdk(caller)) {
+          jni_strings.jvm->GetStringUTFRegion(env, s, start, length, buf);
+          return;
+        }
         c = 0x10000 + ((c & 0x3ff) << 10 | (chars[++i] & 0x3ffu));
-        *buf++ = (char)(0xf0 | c >> 18);
-        *buf++ = (char)(0x80 | (c >> 12 & 0x3f));
-        *buf++ = (char)(0x80 | (c >> 6 & 0x3f));
+        *to++ = (char)(0xf0 | c >> 18);
+        *to++ = (char)(0x80 | (c >> 12 & 0x3f));
+        *to++ = (char)(0x80 | (c >> 6 & 0x3f));
       } else if (c >= 0x800) {
-        *buf++ = (char)(0xe0 | c >> 12);
-        *buf++ = (char)(0x80 | (c >> 6 & 0x3f));
+        *to++ = (char)(0xe0 | c >> 12);
+        *to++ = (char)(0x80 | (c >> 6 & 0x3f));
       } else if (c >= 0x80 || !c) {
-        *buf++ = (char)(0xc0 | c >> 6);
+        *to++ = (char)(0xc0 | c >> 6);
       } else {
-        *buf++ = (char)c;
+        *to++ = (char)c;
         continue;
       }
-      *buf++ = (char)(0x80 | (c & 0x3f));
+      *to++ = (char)(0x80 | (c & 0x3f));
     }
-    *buf = 0;
-  } else {
-    jni_strings.jvm->GetStringUTFRegion(env, s, start, length, buf);
   }
-done:
-  if (chars != small) free(chars);
+  *to = 0;
 }
 
 // The bytes as ART reads them where one starts a 4-byte sequence, which no text of HotSpot's form has.
@@ -132,6 +135,37 @@ static jstring JNICALL s_new_string_utf(JNIEnv *env, const char *utf) {
   return s;
 }
 
+// The 3 bytes of half a surrogate pair.
+static char *jni_strings_half(char *to, uint32_t c) {
+  *to++ = (char)0xed;
+  *to++ = (char)(0x80 | (c >> 6 & 0x3f));
+  *to++ = (char)(0x80 | (c & 0x3f));
+  return to;
+}
+
+// HotSpot's ThrowNew reads its own form only, and a message may be what GetStringUTFChars gave: each 4-byte sequence goes
+// to it as the pair. None of the JDK's own strings has one.
+static jint JNICALL s_throw_new(JNIEnv *env, jclass clazz, const char *message) {
+  const unsigned char *p = (const unsigned char *)message;
+  while (p && *p && *p < 0xf0) p++;
+  if (!p || !*p) return jni_strings.jvm->ThrowNew(env, clazz, message);
+  char *own = malloc(strlen(message) * 2 + 1), *to = own;  // 4 bytes become 6
+  if (!own) return jni_strings.jvm->ThrowNew(env, clazz, message);
+  for (p = (const unsigned char *)message; *p;) {
+    if (*p >= 0xf0 && (p[1] & 0xc0) == 0x80 && (p[2] & 0xc0) == 0x80 && (p[3] & 0xc0) == 0x80) {
+      uint32_t c = ((p[0] & 0x07u) << 18 | (p[1] & 0x3fu) << 12 | (p[2] & 0x3fu) << 6 | (p[3] & 0x3fu)) - 0x10000;
+      to = jni_strings_half(jni_strings_half(to, 0xd800 + (c >> 10)), 0xdc00 + (c & 0x3ff));
+      p += 4;
+    } else {
+      *to++ = (char)*p++;
+    }
+  }
+  *to = 0;
+  jint thrown = jni_strings.jvm->ThrowNew(env, clazz, own);
+  free(own);
+  return thrown;
+}
+
 // Puts them into table, a copy of jvm, HotSpot's, which stays as it is.
 static void jni_strings_install(const struct JNINativeInterface_ *jvm, struct JNINativeInterface_ *table) {
   jni_strings.jvm = jvm;
@@ -146,4 +180,5 @@ static void jni_strings_install(const struct JNINativeInterface_ *jvm, struct JN
   table->GetStringUTFLength = s_get_string_utf_length;
   table->GetStringUTFRegion = s_get_string_utf_region;
   table->NewStringUTF = s_new_string_utf;
+  table->ThrowNew = s_throw_new;
 }

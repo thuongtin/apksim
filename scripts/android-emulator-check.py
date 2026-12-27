@@ -56,7 +56,7 @@ while not (at / f"{port}.off").exists():
 (at / f"{port}.off").unlink()
 '''
 ADB = '''#!/usr/bin/env python3
-import json, os, sys
+import json, os, shlex, sys
 from pathlib import Path
 at, words = Path(__file__).resolve().parents[2] / "devices", sys.argv[1:]
 with open(at / "adb.log", "a") as f:
@@ -73,7 +73,23 @@ except (OSError, ValueError):
     sys.exit("device not found")
 disk = Path(d["disk"])
 held = json.loads(disk.read_bytes()[4:]) if disk.exists() else {}
-if do == ["emu", "avd", "name"]:
+card = at / "phone"
+said = do[1] if do[0] == "shell" and len(do) == 2 else ""
+if do[0] == "push":
+    (card / do[2].lstrip("/")).write_bytes(Path(do[1]).read_bytes())
+elif said.startswith("mkdir -p "):
+    folder = card / shlex.split(said)[2].lstrip("/")
+    folder.mkdir(parents=True, exist_ok=True)
+    print(*os.listdir(folder), sep="\\n")
+elif said.startswith("mv -n "):
+    part, to = (card / w.rstrip(";").lstrip("/") for w in shlex.split(said)[2:4])
+    try:
+        print("taken") if to.exists() else part.rename(to)
+    except OSError:  # a name too long, and not one that is there
+        print("stuck")
+elif said.startswith("rm -f "):
+    (card / shlex.split(said)[2].lstrip("/")).unlink(missing_ok=True)
+elif do == ["emu", "avd", "name"]:
     other = at / f"{port}.name"
     print(other.read_text() if other.exists() else d["avd"], "OK", sep="\\n")
 elif do == ["emu", "kill"] or do == ["shell", "reboot", "-p"]:
@@ -245,6 +261,10 @@ def stand_in(tmp, sdk, strangers):
     check("the shell's browser proxy, which Android would not use: not opened", r.returncode == 1 and "does not reach an Android emulator" in r.stderr
           and "proxy.example" not in r.stderr and t.state(a) == "stopped", r)
     check("nothing was asked of adb so far", sdk.said() == [], sdk.said())
+    clip = tmp / "một video.mp4"
+    clip.write_bytes(b"clip")
+    r = t.run("push", a, str(clip))
+    check("push: the emulator has to be on", r.returncode == 1 and "open the Android emulator first" in r.stderr, r)
 
     # Ports: not one that is listened on, nor one another emulator was given.
     free = [n for n in ae.PORTS if ae.free(n)]
@@ -262,6 +282,17 @@ def stand_in(tmp, sdk, strangers):
     check("a window, unless it is told not to", "-no-window" not in args and ra["windowed"] is True, args)
     check("its PID is the emulator's own", ra["pid"] == sdk.device(port)["pid"], ra)
     refused("open already", ("start", a), "already open")
+    for want in ("một video.mp4", "một video (1).mp4"):
+        r = t.run("push", "--json", a, str(clip))
+        rows = json.loads(r.stdout or "[]")
+        check(f"push: adb copies it to Movies as {want}", r.returncode == 0 and rows[0]["to"] == "/sdcard/Movies/" + want
+              and (sdk.devices / "phone/sdcard/Movies" / want).read_bytes() == b"clip", rows or r.stderr)
+    long = clip.with_name("x" * 251 + ".mp4")  # no room left for a number
+    long.write_bytes(b"clip")
+    first, second = t.run("push", a, str(long)), t.run("push", a, str(long))
+    check("push: a name with no room for a number ends in an error, not a loop",
+          first.returncode == 0 and second.returncode == 1 and "could not name it" in second.stderr, (first, second))
+    check("push: nothing half-made is left in it", not list((sdk.devices / "phone").rglob(".*")), tree(sdk.devices / "phone"))
 
     # Two at a time.
     check("a second one, without a window", told("start", b, "--headless")["ok"] and until(lambda: t.state(b) == "running", 30), t.row(b))
@@ -586,7 +617,7 @@ def stand_in(tmp, sdk, strangers):
     check("delete", told("delete", a, "--yes")["ok"] is True and not (home / a).exists(), tree(home))
     check("only that one went", tree(sdk.at) == was and tree(home / b) == kept and {r["id"] for r in t.rows()} == {b, c, p, plain["id"]}, t.rows())
     said = sdk.said()
-    check("every word to adb named one serial, and none was for the server", all(w[0] == "-s" and w[2] in ("shell", "emu", "install", "install-multiple") for w in said), said)
+    check("every word to adb named one serial, and none was for the server", all(w[0] == "-s" and w[2] in ("shell", "emu", "install", "install-multiple", "push") for w in said), said)
 
 
 if __name__ == "__main__":

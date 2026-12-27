@@ -46,10 +46,10 @@ final class NoticeCenter {
     }
 
     /// Tells of instances that broke since it last looked. The list and the details say it too, for as long as it is so.
-    func look(at instances: [Instance]) {
+    func look(at instances: [Instance], shortNames: [String: String] = [:]) {
         guard breakdowns.see(instances) else { return }
         if let broken { all.close(broken) }
-        broken = breakdowns.notice(in: instances).map { say($0.title, .error, detail: $0.detail, action: $0.action) }
+        broken = breakdowns.notice(in: instances, shortNames: shortNames).map { say($0.title, .error, detail: $0.detail, action: $0.action) }
     }
 
     /// For VoiceOver, which does not notice by itself what comes up beside its cursor.

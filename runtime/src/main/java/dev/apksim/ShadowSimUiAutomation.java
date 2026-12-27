@@ -677,6 +677,7 @@ public class ShadowSimUiAutomation extends ShadowUiAutomation {
    * under them. Returns once the window has handled it.
    */
   static boolean deliver(android.view.InputEvent event, boolean sync) {
+    if (UiaAdaptive.ON && Uia.active()) UiaAdaptive.input(event);
     if (event instanceof android.view.MotionEvent m
         && m.isFromSource(android.view.InputDevice.SOURCE_CLASS_TRACKBALL)) {
       // ViewRootImpl gives a trackball move to the focused window's views; Robolectric (and the Host's queue) would

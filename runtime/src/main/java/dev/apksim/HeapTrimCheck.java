@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * threads allocate, drop and verify checksummed objects: young and full collections, objects promoted, arrays too big
  * for eden allocated straight into the old generation, arming and disarming in between. Memory discarded that a
  * thread was using would show as a failed checksum or a crash. Exits 1 on any failure.
+ *
+ * <p>With {@code busy}: that {@link HeapTrim#collectBusy}, as the first use of HeapTrim in a JVM, collects with the
+ * native side already listening, which is what gives the old generation's pages back.
  */
 public final class HeapTrimCheck {
   private HeapTrimCheck() {}
@@ -102,7 +105,21 @@ public final class HeapTrimCheck {
     return n;
   }
 
+  private static void busy() throws InterruptedException {
+    Thread collector = HeapTrim.collectBusy();
+    if (collector != null) collector.join();
+    if (HeapTrim.collections() < 1) {
+      System.err.println("FAIL: the native side did not see collectBusy's collection");
+      System.exit(1);
+    }
+    System.out.println("heap trim busy check passed");
+  }
+
   public static void main(String[] args) throws Exception {
+    if (args.length > 0 && args[0].equals("busy")) {
+      busy();
+      return;
+    }
     long seconds = args.length > 0 ? Long.parseLong(args[0]) : 6;
     if (!HeapTrim.available()) {
       System.err.println("FAIL: HeapTrim did not find the heap's spaces on this JDK (" + System.getProperty("java.vm.version")
@@ -128,6 +145,28 @@ public final class HeapTrimCheck {
     if (garbage == null || before < 0 || after < 0 || before - after < eden / 3) {
       fail("a trim returned " + ((before - after) >> 20) + " MB of a " + (eden >> 20) + " MB eden that was 3/4 full ("
           + (before >> 20) + " -> " + (after >> 20) + " MB)");
+    }
+
+    // Exercise both policies on either host. Successful early collections keep the shorter allowance, never
+    // halve it further. Live growth restores the original allowance and then backs off as before.
+    long normal = NativeMemory.THRESHOLD;
+    long early = NativeMemory.nextThreshold(normal, normal / 2, false, true);
+    if (early != normal / 2 || NativeMemory.nextThreshold(early, early, false, true) != early
+        || NativeMemory.nextThreshold(early, 0, false, true) != normal
+        || NativeMemory.nextThreshold(normal, 0, false, true) != normal * 2
+        || NativeMemory.nextThreshold(normal * 8, 0, false, true) != normal * 8
+        || NativeMemory.nextThreshold(normal, normal, true, true) != normal
+        || NativeMemory.nextThreshold(normal, normal, false, false) != normal) {
+      fail("wrong growth allowance after collecting native allocations");
+    }
+
+    // A burst of native allocations needs a young collection while the app is busy. Its own filler must
+    // not leave a whole dirty eden behind until the next idle trim. Allow for one last chunk and VM noise.
+    long start = HeapTrim.collections();
+    if (!HeapTrim.youngCollection() || HeapTrim.collections() == start) fail("no young collection on demand");
+    long filled = Footprint.bytes();
+    if (filled < 0 || filled - after > eden / 2) {
+      fail("a forced collection left " + ((filled - after) >> 20) + " MB of a " + (eden >> 20) + " MB eden dirty");
     }
 
     // Up to ~40% of the heap live (each slot's block and its copy of the one before, ~16 KB), so the old generation

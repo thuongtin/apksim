@@ -108,6 +108,7 @@ struct ApksimManagerApp: App {
                 .keyboardShortcut("k")
             }
             CommandGroup(before: .sidebar) {
+                item(.desk)
                 item(.table)
                 item(.grid)
                 item(.details)

@@ -240,8 +240,11 @@ final class AppProcesses {
     final CompletableFuture<IBinder> node = new CompletableFuture<>();
     volatile int pid;
     volatile Process jvm;
-    /** Its notification changes taken before it attached, to acknowledge as it does; under ProcessNotifications.ORDER. */
-    final List<ProcessNotifications.Change> acks = new ArrayList<>();
+    /**
+     * What it is told as it attaches, beside what there is then: the acknowledgements of its notification changes taken
+     * before that, and what was removed since the first of them, which it may still have. Under ProcessNotifications.ORDER.
+     */
+    final List<ProcessNotifications.Change> missed = new ArrayList<>();
 
     Other(String name) {
       this.name = name;
@@ -294,7 +297,7 @@ final class AppProcesses {
       "skinsDir", "skinsShared", "appearance", "locale", "timezone", "fontScale", "permissions", "serial", "features",
       "skipLibraries", "bluetooth", "wifi", "cellular", "wifiSignal", "animScale", "nativeFallthrough", "logcat", "classCache",
       "baselineProfile", "compatTable", "providerFailures", "networkProfile", "networkHost", "networkTrust", "debugInfo",
-      "crashes", "network", "networkMatch", "networkUnmatched", "networkIgnoreQuery", "networkIgnoreHeader", "networkLoose",
+      "crashes", "vpn", "network", "networkMatch", "networkUnmatched", "networkIgnoreQuery", "networkIgnoreHeader", "networkLoose",
       "networkReplayTiming", "networkReplayMark", "networkRedact", "audio", "mute", "virtualAudio", "aaudio", "video", "camera",
       "cameraSizes", "mic", "location", "sensors", "ble", "biometricsEnrolled", "biometricsAutoMatch", "moveSharedData",
       "translateLibraries", "procMaps", "identitySeed",
@@ -484,6 +487,12 @@ final class AppProcesses {
   /** With ProcessNotifications.ORDER held, as is where a process that attaches is given what there is. */
   private static void passOn(ProcessNotifications.Change c, String from) {
     for (var e : running(from).entrySet()) tellNotifications(e.getKey(), e.getValue(), c, from);
+    if (!c.removes()) return;  // what there is when a process attaches says the rest
+    synchronized (OTHERS) {
+      for (Other o : OTHERS.values()) {
+        if (!o.name.equals(from) && !o.node.isDone() && !o.missed.isEmpty()) o.missed.add(c);
+      }
+    }
   }
 
   /** A Parcel's size past which a notification stays in its process: a frame over RemoteBinders.MAX_FRAME ends the connection. */
@@ -1290,7 +1299,7 @@ final class AppProcesses {
     }
     if (o == null || o.node.isCompletedExceptionally()) return;
     if (o.node.isDone()) tellNotifications(from, o.node.join(), ack, self());
-    else o.acks.add(ack);
+    else o.missed.add(ack);
   }
 
   private static List<ProcessNotifications.Change> attach(String name, int pid, IBinder theirs) throws RemoteException {
@@ -1303,8 +1312,8 @@ final class AppProcesses {
     theirs.linkToDeath(() -> gone(o), 0);
     List<ProcessNotifications.Change> notifications;
     synchronized (ProcessNotifications.ORDER) {  // a change from here on is sent to it, one before is in these
-      notifications = new ArrayList<>(o.acks);
-      o.acks.clear();
+      notifications = new ArrayList<>(o.missed);
+      o.missed.clear();
       notifications.addAll(ProcessNotifications.all());
       o.node.complete(theirs);
     }

@@ -64,8 +64,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   (`ElfLoader.refusal`), and such a crash comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
   install such an app (INSTALL_FAILED_NO_MATCHING_ABIS), and one with the app's ABI too runs it; here it starts, since some get far without them. Checked by `check-exit-statuses.sh` and `split-fixture-check.sh`.
 - **JNI's UTF-8 is ART's, not HotSpot's** (`jnistrings.h`, in both bridges): `GetStringUTFChars`, `GetStringUTFLength`
-  and `GetStringUTFRegion` write a character outside the BMP (an emoji) as one 4-byte sequence and `NewStringUTF` reads
-  one, where HotSpot follows the JNI specification: a surrogate pair of 3 bytes each, and no 4-byte sequence read. App
+  and `GetStringUTFRegion` write a character outside the BMP (an emoji) as one 4-byte sequence, and `NewStringUTF` and
+  `ThrowNew` read one, where HotSpot follows the JNI specification: a surrogate pair of 3 bytes each, and no 4-byte sequence read. App
   code hands these strings to whatever takes UTF-8 (a JSON writer, a font shaper, a file name), and there an emoji in a
   video editor's caption came back as six U+FFFD. The rest is alike in both: a NUL is C0 80, half a pair keeps its 3
   bytes. `GetStringUTFRegion` converts by itself, since the app's buffer may be of the shorter length. The JDK's own
@@ -247,6 +247,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   An ARM64 split APK failed before its first frame when this path sent a slashed class name to HotSpot.
   The virtual `findClass(String)` goes there too, to `JniNames.find`, for names with
   slashes or a descriptor's brackets only (a dotted one keeps HotSpot's call): `NativeLoaderTest.findClassFromNativeTakesJniNames`.
+  A `URLClassLoader` the app made is asked for its own files alone, without its parent.
   `NativeLoaderTest.tailCallFromNativeToClassLoader` (the arm64
   fixture ends in `br x4`) and `nativeEntryRebuildsStackArguments` cover both entry paths.
 - `@CriticalNative` methods (static, primitive arguments and result): ART calls the native function with the arguments
@@ -408,13 +409,22 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `clock_getres` the negative numbers Linux gives those clocks, which some libraries work out themselves. Both functions were
   missing, and `clock_gettime` read such a number as CLOCK_MONOTONIC: a profiler's "CPU time of the main thread" was the
   time since the Mac started. Another thread's time is the kernel's for it (`apksim_thread_cpu`, to the microsecond). A thread that ended is EINVAL.
-  Not done: another process's clock (ESRCH), a thread whose number is past 2^28 (ESRCH; macOS counts them from its start), sleeping on such
+  A clock's number has 28 bits for the thread's id, and macOS counts ids from its start: they pass that after some days up. Such a
+  thread gets a number from a table of 4096 places (`clock_number`), the same each time it is asked. The number is below the id of the
+  thread that loaded the shim, so no thread made since has it, and no live thread has it either. A place is taken again only when
+  its thread ended, and then with another number, so the old clock stays EINVAL (a number comes back after its place was taken
+  once per 4096 numbers of room, thousands of times on a Mac that was up for a while).
+  Checked with ids interposed past 2^28 (`scripts/native-cpuclock-check.c`).
+  Not done: another process's clock (ESRCH), a clock worked out by hand from a `gettid` past 2^28, a thread number read back out of a
+  clock of such a thread (it is the table's), more than 4096 such threads asked about and alive at once (ESRCH), sleeping on such
   a clock. `libcfixture.c` `cpuClocks`.
 - `mkstemp64`, `mkstemps64`, `mknod`, `mknodat` and `mkfifoat` (Mac; the host's on Linux; `mknodat` also as a system call): the first two were missing though
   `mkostemp64` was there, the others are the host's by name with a narrower mode, another `dev_t` and another `AT_FDCWD`, so they were refused. An
   archive library could not make its temporary file, nor unpack a FIFO. `mknod` makes a file or a FIFO; a device's file is EPERM, as for an app.
   The whole family says why it failed also to code that keeps `errno`'s address over the call (`mkstemp` did not).
-  Not done: a socket's name by `mknod` (EPERM; Linux makes one). `libcfixture.c` `newFiles`.
+  A FIFO at a device path is made where the machine
+  keeps that path (`devicepaths.c`, `mkfifoat`). Not done: a socket's name by `mknod` (EPERM; Linux makes one); on Linux the
+  call is the host's, so a run as root makes a device's file. `libcfixture.c` `newFiles`.
 - `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
   offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
@@ -584,6 +594,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     macOS, which keeps the calling convention; `quad_names.h` renames them, so that none is macOS's. `fenv.h`'s functions are bionic's as well: macOS's
     `fenv_t` has 16 bytes where the app's has 8, and `fegetenv` would write past it.
     `strtold`, `wcstold` and `printf`'s `%Lf`, `%Le`, `%Lg` and `%La` are exact and round as the thread's mode says (`%Lf` printed the low half of the number, as a double).
+    Of the exceptions, a read raises what bionic's does (measured on Android 16): `FE_INEXACT` for a rounded decimal, also
+    one out of range, never overflow or underflow, and nothing for hexadecimal. `scanf` does not take this path.
     `scanf`'s `%Lf` stores 16 bytes, of a double's precision (libc++'s streams use `strtold`). `tgammal` has a double's precision on Android too.
     libelfloader is 160 KB larger. `sqrtl` alone is not bionic's: the one above, which raises `FE_INVALID` where compiler-rt's arithmetic does not.
     `NativeLoaderTest` runs the fixture (`quadfixture.c`).
@@ -1044,6 +1056,19 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - Tests: `signalfixture.c` / `NativeLoaderTest.signalMasksAreKeptByThread`, `aBlockedSignalWaitsUntilItIsTaken`, `signalfdReadsBlockedSignals`,
     `aSignalToTheProcessWaitsForItsSender`, `javaRunsOnAThreadThatBlocksEverySignal`. Written from the kernel's and ART's sources, not compared with a device.
 
+## Java threads of native code
+
+A thread of the library's own that calls into Java stays a Java thread until somebody detaches it. On macOS a `pthread` key's
+destructor cannot: it runs after HotSpot's thread-local state is gone, and `DetachCurrentThread` does nothing. Measured with 100
+native threads (temurin 27): all stayed with no detach and with a key's destructor, none with `_tlv_atexit` or a detach at the
+thread's end. A player's thread left one Java thread behind each (200 players: 15 -> 214).
+- `native/javathread.h`: `java_env` attaches a thread and detaches it with `_tlv_atexit` (a key's destructor on Linux, where it
+  works). apksim's own threads also detach as they end, since a callback of the app's may have attached one itself.
+- `java_hold` and `java_throw_again` around the calls a caller of the app's makes: its pending exception stays pending, and
+  JNI is not called with one.
+- Not done: `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` (`env_until_it_ends`) and `atrace.c` still detach with a key's
+  destructor, which on macOS leaves a Java thread for each native thread that ends.
+
 ## OpenSL ES
 
 `native/opensles.c` (Mac and Linux) is `libOpenSLES.so`: an engine, its output mix, players and recorders of PCM through a
@@ -1052,8 +1077,10 @@ gave NULL and a library linked against it had `slCreateEngine` fail, so it had n
 - Sound goes through `dev.apksim.video.OpenSles`, an `AudioTrack` or an `AudioRecord`: `--audio`, the mute, `audio` taps, `--mic`
   and the permission hold for it as for an app's Java audio. Where the process has no sound output, a clock of its own keeps time.
 - Each player and recorder has a thread, attached to the JVM, that alone calls Java. It hands over at most 10 ms at a time
-  and stays at most 40 ms ahead of what is heard, so a queue's callback comes when its buffer has gone, at the pace of a device.
+  and stays at most 40 ms ahead of what is heard, so a queue's callback comes when its buffer has gone, at the pace of a device. `SL_PLAYEVENT_HEADATEND` waits until the
+  last frame is heard (an app may destroy the player on it), and a `Clear` made while stopped is applied before playing again.
   The app's callbacks run on it with no lock held, so they may enqueue, stop or read the position. `Destroy` waits for a running one, unless called from it.
+  A `Destroy` of an output mix that a player still plays into is ignored, as AOSP does.
 - Formats: 8, 16, 24 and 32-bit integers and floats (`SLDataFormat_PCM`, `SLAndroidDataFormat_PCM_EX`), up to 8 channels; 24
   and 32-bit integers become floats. The output opens at `Realize`: the process's first takes about 0.4 s, later ones 13 ms.
 - `Realize` of a recorder without a microphone or `RECORD_AUDIO` is `SL_RESULT_CONTENT_UNSUPPORTED`, as on a device.
@@ -1074,7 +1101,10 @@ effect or a game that follows the phone's tilt stood still.
 - A queue's events come on a thread of apksim's, wait in the queue (256, newer ones are lost) and make a pipe readable that is on the app's
   `ALooper`, by ident or callback. `enableSensor` is 200 ms apart, as `SENSOR_DELAY_NORMAL`; 200 Hz and up needs the permission Java's does.
 - Timestamps are on `CLOCK_BOOTTIME` as native code reads it, not on the simulated clock of Java's events.
-- The step counter is a `uint64_t`; accelerometer, magnetometer, gyroscope, orientation and heart rate carry their accuracy as status.
+- The step counter is a `uint64_t`; accelerometer, magnetometer, gyroscope, orientation, gravity, linear
+  acceleration and heart rate carry their accuracy as status.
+- Native code may list sensors in the Application's constructor and static initializers: the list needs no Application there (one
+  asked for would be made again, without end), leaves out what needs a permission, and `enableSensor` is refused until it is up.
 - Not done: direct channels (refused, as by a device whose sensors have none), batches, additional info, dynamic sensors.
 - Checks: `SensorsTest#nativeCodeHasTheSensors` (`sensorfixture.c`). In a test
   run the test must wait on a `CountDownLatch`, or the clock stands and only the first event comes, as for Java's listeners.
@@ -1162,7 +1192,7 @@ daemon on the Mac. In the image its screen shows an error: a raw `openat("/stora
 `devicepaths.c`, which only the C library's calls go through. Reading a 25 MB library's code for sites takes under 2 ms once in
 memory, and loading read all of it before too (for `mrs`).
 
-Not done: a WireGuard tunnel was not brought up (`VpnService`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
+Not done: a WireGuard tunnel on macOS (`VpnService` on Linux Docker is supported with `--cap-add=NET_ADMIN --device /dev/net/tun`, see `docs/linux-docker.md` and `docs/internals/network.md`). On the Mac: Go's SIGURG preemption (a goroutine that loops without
 calls is not interrupted) and its profiler's timers; a thread made by `clone` and a raw thread `exit`; futex
 operations other than WAIT, WAKE, their BITSET forms (Rust's thread parking, whose deadline is absolute: answered with ENOSYS, each idle
 tokio worker kept a core busy; the bits a thread waits for are not kept, so a wake for some of them reaches every waiter; `libcfixture.c` and

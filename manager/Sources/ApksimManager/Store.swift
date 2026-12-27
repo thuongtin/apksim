@@ -28,6 +28,8 @@ final class Store {
     private(set) var scopeCounts: [Scope: Int] = [:]
     private(set) var savedCounts: [String: Int] = [:]
     private(set) var proxyUse: [String: Int] = [:]
+    /// The names shown without their number, by instance (`Desk.shortNames`).
+    private(set) var shortNames: [String: String] = [:]
 
     var query = Query() { didSet { if query != oldValue { refresh(keepingSelection: false) } } }
     /// What is in the search field after the tokens; it filters as it is typed.
@@ -61,6 +63,9 @@ final class Store {
 
     /// nil: no apksim was found.
     private(set) var backend: Backend?
+    /// By instance.
+    private(set) var pushes: [String: PushState] = [:]
+    @ObservationIgnored private var pushTurns: [String: Int] = [:]
 
     @ObservationIgnored private var index = SearchIndex()
     /// The rows, as instances.
@@ -406,6 +411,13 @@ final class Store {
         }
     }
 
+    func shownName(_ i: Instance) -> String { shortNames[i.id] ?? i.name }
+
+    /// The pixels of a device, to draw it in its shape; nil while nothing says.
+    func screenSize(_ id: String) -> (width: Int, height: Int)? {
+        catalog.devices[id].map { ($0.width, $0.height) } ?? Desk.size(of: id)
+    }
+
     func deviceName(_ id: String) -> String {
         catalog.devices[id]?.name ?? (id == DeviceProfile.emulator.id ? DeviceProfile.emulator.name : id)
     }
@@ -452,12 +464,15 @@ final class Store {
         byID = Dictionary(uniqueKeysWithValues: library.instances.map { ($0.id, $0) })
         let context = ScopeContext(library.instances)
         proxyUse = context.proxyUse
+        // Set only when it differs, so a keystroke does not redraw what shows a name.
+        let names = Desk.shortNames(library.instances, catalog.apps)
+        if names != shortNames { shortNames = names }
         var counts: [Scope: Int] = [:]
         for scope in Scope.smartLists + [.category(nil)] + library.categories.map({ .category($0.id) }) {
             counts[scope] = library.instances.count { scope.contains($0, context) }
         }
         scopeCounts = counts
-        notices.look(at: library.instances)
+        notices.look(at: library.instances, shortNames: shortNames)
         adder.look()
         countSaved()
         refresh()
@@ -590,7 +605,7 @@ final class Store {
 
     /// What a notice calls the instances of a change: the name of one, the number of several.
     private func called(_ ids: Set<String>) -> String {
-        ids.count == 1 ? ids.first.flatMap { byID[$0]?.name } ?? "" : "\(ids.count) instance"
+        ids.count == 1 ? ids.first.flatMap { byID[$0].map(shownName) } ?? "" : "\(ids.count) instance"
     }
 
     /// One `set` at a time for an instance, and another when it was edited again meanwhile.
@@ -910,7 +925,7 @@ final class Store {
     /// Has a closed instance run from another APK of its app, one it lost or a newer one. Its data stays.
     func changeAPK(_ id: String, _ files: AppFiles) {
         guard let backend, let i = byID[id], i.canChangeAPK else { return }
-        let notice = notices.say("Đang đổi APK của \(i.name)", .busy)
+        let notice = notices.say("Đang đổi APK của \(shownName(i))", .busy)
         onAPK(of: id) { [self] in
             do {
                 let found = try await files.targets(in: Self.sets) { try await backend.inspect($0) }
@@ -921,11 +936,11 @@ final class Store {
                 if refusals[id]?.fault.needsAPK == true { refusals[id] = nil }
                 if truth[id] != nil { take([row]) }
                 notices.close(notice)
-                say("Đã đổi APK của \(i.name)")
+                say("Đã đổi APK của \(shownName(i))")
             } catch {
                 notices.close(notice)
                 let why = (error as? Refused).map { CoreWords.said($0.why, of: id) } ?? error.localizedDescription
-                tell(Failure(title: "Không đổi được APK của \(i.name)", why: why))
+                tell(Failure(title: "Không đổi được APK của \(shownName(i))", why: why))
             }
         }
     }
@@ -1087,6 +1102,34 @@ final class Store {
         }
     }
 
+    /// Puts pictures and videos in an instance's storage. What goes wrong is also said in a notice, which stays and has
+    /// room for why.
+    func push(_ files: [URL], to id: String) {
+        guard let backend, let i = byID[id], !files.isEmpty else { return }
+        let turn = (pushTurns[id] ?? 0) + 1, name = shownName(i)
+        pushTurns[id] = turn
+        pushes[id] = .sending
+        Task {
+            var state: PushState
+            do {
+                let rows = try await backend.push(id, files.map(\.path))
+                state = PushState(rows)
+                for row in rows where !row.ok {
+                    notices.say("\(name): \(URL(filePath: row.file).lastPathComponent): \(CoreWords.said(row.error ?? "", of: id))", .error)
+                }
+            } catch {
+                let why = CoreWords.said((error as? Refused)?.why ?? error.localizedDescription, of: id)
+                state = .failed(why)
+                notices.say("\(name): \(why)", .error)
+            }
+            AccessibilityNotification.Announcement("\(name): \(state.text)").post()
+            guard pushTurns[id] == turn else { return }
+            pushes[id] = state
+            try? await Task.sleep(for: .seconds(8))
+            if pushTurns[id] == turn { pushes[id] = nil }
+        }
+    }
+
     /// The box about forcing these was answered, whatever the answer. Ones that got stuck since are still to be asked about.
     func answered(_ question: Question) {
         for i in question.going { stuck[i.id] = nil }
@@ -1120,7 +1163,7 @@ final class Store {
     }
 
     private func noWindow(_ id: String, _ why: String) {
-        tell(Failure(title: "Không hiện được cửa sổ của \(byID[id]?.name ?? id)", why: why))
+        tell(Failure(title: "Không hiện được cửa sổ của \(byID[id].map(shownName) ?? id)", why: why))
     }
 
     /// What a double-click does: the window of an open one, and a closed one opens.

@@ -43,6 +43,15 @@ clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/hostnames.c" -lresolv -o 
 echo "== tmpfile and thread signal masks"
 clang -O2 "$ROOT/scripts/native-tmpfile-check.c" -o "$OUT/tmpfile-check"
 APKSIM_TMPFILE_DIR="$OUT" DYLD_INSERT_LIBRARIES="$ROOT/work/runtime/libdevicepaths.dylib" "$OUT/tmpfile-check" || fail=1
+echo "== FIFOs at a device path"
+(source "$ROOT/scripts/jdk.sh" && clang -O2 -Wall -Werror -I"$JDK/include" -I"$JDK/include/darwin" "$ROOT/scripts/native-devicepaths-check.c" -o "$OUT/devicepaths-check") || fail=1
+mkdir "$OUT/sdcard"
+DYLD_INSERT_LIBRARIES="$ROOT/work/runtime/libdevicepaths.dylib" "$OUT/devicepaths-check" "$OUT/sdcard" || fail=1
+echo "== CPU clocks past 2^28 thread ids"
+clang -O2 -Wall -Werror -dynamiclib "$ROOT/scripts/native-highthreadids.c" -o "$OUT/highthreadids.dylib"
+clang -O2 -Wall -Werror "$ROOT/scripts/native-cpuclock-check.c" -o "$OUT/cpuclock-check"
+CPUCLOCK_LOW_THREAD=100000 DYLD_INSERT_LIBRARIES="$ROOT/work/runtime/libdevicepaths.dylib:$OUT/highthreadids.dylib" \
+  "$OUT/cpuclock-check" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
 echo "== path errors"
 clang -O2 "$ROOT/testapks/loader-fixture/patherrno.c" -o "$OUT/patherrno"
 mkdir "$OUT/patherrno-dir"
@@ -98,7 +107,8 @@ run statvfs "$OS.OsFilesTest#statvfsTellsOfTheFileSystem" -- --jvm -Dapksim.beam
 # Native EGL and windows, on ANGLE (dev.apksim.gl.Gl.libraryDir's folders).
 # With GlesTest's case for what msaaresolve.c works around in Java's calls: Linux's run of that class has another library.
 GLES="$("$ROOT/scripts/gles.sh" "$ROOT" dir || true)"
-run egl "dev.apksim.composeapp.NativeEglTest${GLES:+,dev.apksim.composeapp.GlesTest#aMultisampledFramebufferKeepsWhatIsDrawn}"
+GLES_TESTS="dev.apksim.composeapp.GlesTest#aMultisampledFramebufferKeepsWhatIsDrawn,dev.apksim.composeapp.GlesTest#javaEglDrawsIntoAnImageReader,dev.apksim.composeapp.GlesTest#javaEglDrawsIntoAStandaloneSurfaceTexture,dev.apksim.composeapp.GlesTest#egl10RendersIntoAWindowSurfaceOfASurfaceTexture"
+run egl "dev.apksim.composeapp.NativeEglTest${GLES:+,$GLES_TESTS}"
 echo "native EGL: ${GLES:-no GLES library on this Mac, so NativeEglTest was skipped}"
 if [[ -n "$GLES" ]]; then  # msaaresolve.c does its work for one build only, whose hash it has
   build="$(LC_ALL=C grep -aoE '[0-9][0-9.]* git hash: [0-9a-f]+' "$GLES/libGLESv2.dylib" | sort -u || true)"

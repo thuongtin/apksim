@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// How the window is arranged, kept between launches.
 @MainActor @Observable
 final class Interface {
+    /// The desk with the apps' screens, or the sidebar with the table or grid for looking after many.
+    enum Mode: String { case desk, manage }
     enum ViewMode: String { case table, grid }
     /// Giving instances a category or tags. They are those it was opened for: the selection may move under the sheet, as it
     /// does when apps that were being added are there.
@@ -41,11 +43,13 @@ final class Interface {
     /// What can be folded away, in the sidebar and in the details.
     enum Section: String { case saved, categories, attention, open, machine, actions, facts, chosen }
 
+    private(set) var mode: Mode { didSet { defaults.set(mode.rawValue, forKey: "mode") } }
     var viewMode: ViewMode { didSet { defaults.set(viewMode.rawValue, forKey: "viewMode") } }
     var tab: DetailTab { didSet { defaults.set(tab.rawValue, forKey: "detailTab") } }
     var showsDetail: Bool { didSet { defaults.set(showsDetail, forKey: "showsDetail") } }
     var showsSidebar: Bool { didSet { defaults.set(showsSidebar, forKey: "showsSidebar") } }
     var closed: Set<String> { didSet { defaults.set(closed.sorted(), forKey: "closedSections") } }
+    var dismissed: Dismissals { didSet { defaults.set(dismissed.marks, forKey: "dismissedFailures") } }
 
     var showsPalette = false
     var creating = false
@@ -81,11 +85,30 @@ final class Interface {
     @ObservationIgnored private let defaults = Options.defaults
 
     init() {
+        mode = Mode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .desk
         viewMode = ViewMode(rawValue: defaults.string(forKey: "viewMode") ?? "") ?? .table
         tab = DetailTab(rawValue: defaults.string(forKey: "detailTab") ?? "") ?? .overview
         showsDetail = defaults.object(forKey: "showsDetail") as? Bool ?? true
         showsSidebar = defaults.object(forKey: "showsSidebar") as? Bool ?? true
         closed = Set(defaults.stringArray(forKey: "closedSections") ?? [])
+        dismissed = Dismissals(defaults.dictionary(forKey: "dismissedFailures") as? [String: String] ?? [:])
+    }
+
+    /// The desk shows every instance, so nothing stays filtered out, which would also drop it from the selection.
+    func showDesk(_ store: Store) {
+        store.show(.all)
+        mode = .desk
+    }
+
+    func manage(_ view: ViewMode? = nil) {
+        if let view { viewMode = view }
+        mode = .manage
+    }
+
+    /// One of the sidebar's lists, where there is a sidebar.
+    func show(_ scope: Scope, _ store: Store) {
+        manage()
+        store.show(scope)
     }
 
     func isOpen(_ section: Section) -> Binding<Bool> {
@@ -154,6 +177,7 @@ final class Interface {
     }
 
     func newCategory(_ store: Store) {
+        manage()
         showsSidebar = true
         closed.remove(Section.categories.rawValue)
         renamingCategory = store.addCategory("Category mới")

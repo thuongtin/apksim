@@ -94,7 +94,7 @@ struct PaletteView: View {
         switch group {
         case .selection:
             let list = selected
-            return list.isEmpty ? "Instance đang chọn" : list.count == 1 ? "Instance đang chọn: \(list[0].name)" : "\(list.count) instance đang chọn"
+            return list.isEmpty ? "Instance đang chọn" : list.count == 1 ? "Instance đang chọn: \(store.shownName(list[0]))" : "\(list.count) instance đang chọn"
         case .commands: return "Lệnh"
         case .places: return "Đi tới"
         case .instances: return "Instance"
@@ -126,21 +126,30 @@ struct PaletteView: View {
             return Line(item: PaletteItem(id: "command \(command.id)", group: .commands, title: command.title, detail: applies ? "" : "Không áp dụng lúc này",
                                           symbol: command.symbol, shortcut: command.keys, isEnabled: applies,
                                           isSuggested: [.create, .apks, .category, .find].contains(command))) { command.run(store, interface) }
-        } + [Line(item: PaletteItem(id: "command sidebar", group: .commands, title: "Ẩn hoặc hiện sidebar", symbol: "sidebar.leading",
-                                    shortcut: "⌃⌘S")) { interface.showsSidebar.toggle() }]
+        } + sidebarCommand
+    }
+
+    /// The desk has no sidebar.
+    private var sidebarCommand: [Line] {
+        guard interface.mode == .manage else { return [] }
+        return [Line(item: PaletteItem(id: "command sidebar", group: .commands, title: "Ẩn hoặc hiện sidebar", symbol: "sidebar.leading",
+                                       shortcut: "⌃⌘S")) { interface.showsSidebar.toggle() }]
     }
 
     private var places: [Line] {
         func place(_ scope: Scope, _ title: String, isSuggested: Bool = false) -> Line {
             Line(item: PaletteItem(id: "scope \(scope)", group: .places, title: title, detail: "\(store.scopeCounts[scope] ?? 0) instance",
-                                   symbol: scope.symbol, isSuggested: isSuggested)) { store.show(scope) }
+                                   symbol: scope.symbol, isSuggested: isSuggested)) { interface.show(scope, store) }
         }
         return Scope.smartLists.map { place($0, $0.title, isSuggested: [.all, .running, .failed].contains($0)) }
             + store.library.categories.map { place(.category($0.id), $0.name) } + [place(.category(nil), "Chưa xếp")]
             + store.savedFilters.map { filter in
                 Line(item: PaletteItem(id: "filter \(filter.id)", group: .places, title: filter.name,
                                        detail: "\(store.savedCounts[filter.id] ?? 0) instance", symbol: "line.3.horizontal.decrease.circle",
-                                       also: ["bộ lọc"])) { store.apply(filter) }
+                                       also: ["bộ lọc"])) {
+                    interface.manage()
+                    store.apply(filter)
+                }
             }
     }
 
@@ -155,8 +164,16 @@ struct PaletteView: View {
     private var instances: [Line] {
         store.library.instances.map { i in
             let app = store.catalog.apps[i.appID], device = store.deviceName(i.deviceID)
-            return Line(item: PaletteItem(id: "instance \(i.id)", group: .instances, title: i.name, detail: device, symbol: app?.symbol ?? "app",
-                                          also: [i.id, app?.name ?? i.appID, device, i.categoryID ?? ""] + i.tags)) { interface.reveal(i.id, store) }
+            return Line(item: PaletteItem(id: "instance \(i.id)", group: .instances, title: store.shownName(i), detail: device, symbol: app?.symbol ?? "app",
+                                          also: [i.id, i.name, app?.name ?? i.appID, device, i.categoryID ?? ""] + i.tags)) {
+                // On the desk finding an app opens it; among many it is only shown.
+                if interface.mode == .desk {
+                    store.reveal(i.id)
+                    store.open(i.id)
+                } else {
+                    interface.reveal(i.id, store)
+                }
+            }
         }
     }
 }

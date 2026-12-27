@@ -1,6 +1,6 @@
 # alarm in a process native code forked
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: `alarm` was refused everywhere. A large video app's crash reporter forks a child to write its report and gives it 30 or 120 seconds; without
   the alarm a child that hangs stays.
 - Behavior to keep:

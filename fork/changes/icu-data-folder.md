@@ -1,6 +1,6 @@
 # ICU's data file is where a device has it
 
-- PR: none yet, on thuongtin/apksim
+- PR: #141 on thuongtin/apksim
 - Why: a device has `icudtNNl.dat` in `/apex/com.android.i18n/etc/icu`, and `/system/usr/icu` is a link to it. WCDB, a
   SQLite build of several large apps, lists that folder at every open to learn ICU's version; without it no database opened
   ("failed to load ICU library").

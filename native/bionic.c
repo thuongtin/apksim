@@ -224,6 +224,11 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
           strcpy(flags + n_flags, left ? "-" : "");
           int len;
           char *text = quad_print(q, flags, text_width, text_prec, conv, &len);
+          if (!text) {
+            if (out && cap) out[n < cap ? n : cap - 1] = 0;
+            bionic_set_errno(ENOMEM);
+            return -1;
+          }
           EMIT(text, len);
           free(text);
           break;
@@ -270,6 +275,7 @@ static int a_vsnprintf(char *out, size_t cap, const char *fmt, AVaList *v) { ret
 static char *a_text(const char *fmt, AVaList *v, int wide, int *len) {
   AVaList count = *v;
   *len = a_format(NULL, 0, fmt, &count, wide);
+  if (*len < 0) return NULL;
   char *text = malloc((size_t)*len + 1);
   if (text) a_format(text, (size_t)*len + 1, fmt, v, wide);
   return text;
@@ -371,7 +377,7 @@ static int s_log_vprint(int prio, const char *tag, const char *f, AVaList *v) {
 static int s_log_write(int prio, const char *tag, const char *msg) { return bionic_log(prio, tag, msg); }
 // How many pointers a call with the scanf format [f] has: one for each conversion but %% and %*. A Mac also takes a position
 // (%2$d), and what has none goes on after the last one given: the highest, and one for each without a position, is enough.
-// -1 for a position past 99. *longs: which of the first 64 are for a long double (%Lf and its like, without a position).
+// -1 for a position past 99. *longs: which of the first 64 are for a long double (%Lf and its like).
 static int scan_pointers(const char *f, uint64_t *longs) {
   int n = 0, most = 0;
   *longs = 0;
@@ -393,7 +399,8 @@ static int scan_pointers(const char *f, uint64_t *longs) {
     }
     if (position > 99) return -1;
     if (position > most) most = position;
-    if (large && !skipped && !position && n < 64 && strchr("fFeEgGaA", *f)) *longs |= 1ull << n;
+    int slot = position ? position - 1 : n;  // the pointer this conversion stores through
+    if (large && !skipped && slot < 64 && strchr("fFeEgGaA", *f)) *longs |= 1ull << slot;
     if (!skipped && !position) n++;
     if (*f) f++;
   }
@@ -1640,6 +1647,63 @@ static clockid_t clock_a2d(int id) {
 // and some libraries work out themselves: ~number << 3, 4 for a thread's, and 0 (user and system time), 1 (user time) or
 // 2 (the scheduler's). Number 0 is the caller. Another process's are not known here: there is none, as for an app.
 enum { CPU_THREAD = 4, CPU_USER = 1, CPU_SCHED = 2, CPU_FD = 3 };
+
+// macOS counts thread ids up from its start, and after some days they pass the 28 bits a clock's number has for them.
+// Such a thread gets a number of this table instead. A number is below the id of the thread that loaded this library
+// (no thread made since has it) and is nobody's who lives. A place's next number is another one, so the old clock of a
+// thread that ended stays EINVAL until the place has been taken (limit - CLOCK_LOW) / CLOCK_SLOTS times.
+enum { CLOCK_SLOTS = 4096, CLOCK_LOW = 100000, CLOCK_ROOM = 1 << 28 };  // CLOCK_LOW: past macOS's pids, the main thread's number
+static struct clock_slot { _Atomic int number; _Atomic long tid; unsigned turn; } clock_slots[CLOCK_SLOTS];
+static pthread_mutex_t clock_lock = PTHREAD_MUTEX_INITIALIZER;  // for taking a place; reading takes none (signal handlers)
+static int clock_used, clock_next;
+static long clock_limit = CLOCK_ROOM;
+
+static void clock_forked(void) { pthread_mutex_init(&clock_lock, NULL); }
+__attribute__((constructor)) static void find_clock_limit(void) {
+  uint64_t id = 0;
+  pthread_threadid_np(NULL, &id);
+  // A process started in the Mac's first minutes has too little room below its own ids: the whole range then.
+  if (id >= CLOCK_LOW + 16 * CLOCK_SLOTS && id < CLOCK_ROOM) clock_limit = (long)id;
+  pthread_atfork(NULL, NULL, clock_forked);
+}
+static int thread_lives(long tid) {
+  uint64_t user, system;
+  return thread_cpu(tid, &user, &system);
+}
+/** The number for thread [tid], which has none of its own: the same every time. 0 when every place has a live thread. */
+static long clock_number(long tid) {
+  if (!thread_cpu) return 0;
+  long number = 0;
+  pthread_mutex_lock(&clock_lock);
+  for (int i = 0; i < clock_used && !number; i++)
+    if (atomic_load(&clock_slots[i].tid) == tid) number = atomic_load(&clock_slots[i].number);  // macOS reuses no id
+  int at = -1;
+  if (!number && clock_used < CLOCK_SLOTS) at = clock_used++;
+  for (int i = 0; !number && at < 0 && i < CLOCK_SLOTS; i++) {
+    int k = (clock_next + i) % CLOCK_SLOTS;
+    if (!thread_lives(atomic_load(&clock_slots[k].tid))) at = k, clock_next = k + 1;
+  }
+  if (at >= 0) {
+    struct clock_slot *s = &clock_slots[at];
+    long turns = (clock_limit - CLOCK_LOW) / CLOCK_SLOTS;
+    do number = CLOCK_LOW + at + CLOCK_SLOTS * (long)(s->turn++ % (unsigned long)turns);
+    while (thread_lives(number));
+    atomic_store(&s->number, 0);
+    atomic_store(&s->tid, tid);
+    atomic_store(&s->number, (int)number);
+  }
+  pthread_mutex_unlock(&clock_lock);
+  return number;
+}
+/** The thread a clock's number [n] stands for: the table's, else the one with that id. */
+static long clock_thread(long n) {
+  if (n < CLOCK_LOW || n >= CLOCK_ROOM) return n;
+  struct clock_slot *s = &clock_slots[(n - CLOCK_LOW) % CLOCK_SLOTS];
+  if (atomic_load(&s->number) != n) return n;
+  long tid = atomic_load(&s->tid);
+  return atomic_load(&s->number) == n ? tid : n;
+}
+
 static int cpu_clock(int id, struct timespec *t) {
   long n = ~(id >> 3);
   int thread = id & CPU_THREAD, kind = id & 3;
@@ -1652,9 +1716,10 @@ static int cpu_clock(int id, struct timespec *t) {
     user = (uint64_t)u.ru_utime.tv_sec * 1000000000 + (uint64_t)u.ru_utime.tv_usec * 1000;
     system = (uint64_t)u.ru_stime.tv_sec * 1000000000 + (uint64_t)u.ru_stime.tv_usec * 1000;
   } else {
-    int self = !n || n == bionic_gettid();
+    long tid = n ? clock_thread(n) : bionic_gettid();
+    int self = tid == bionic_gettid();
     if (self && kind != CPU_USER) return clock_gettime(CLOCK_THREAD_CPUTIME_ID, t);
-    if (!thread_cpu || !thread_cpu(self ? bionic_gettid() : n, &user, &system)) goto none;
+    if (!thread_cpu || !thread_cpu(tid, &user, &system)) goto none;
   }
   if (kind != CPU_USER) user += system;
   *t = (struct timespec){(time_t)(user / 1000000000), (long)(user % 1000000000)};
@@ -1665,7 +1730,7 @@ none:
 }
 static int s_pthread_getcpuclockid(pthread_t t, int *id) {
   long n = bionic_gettid_of(t);
-  if (n <= 0 || n >= 1 << 28) return ESRCH;  // past what the clock's number has room for: macOS counts threads up from its start
+  if (n <= 0 || (n >= CLOCK_ROOM && !(n = clock_number(n)))) return ESRCH;
   *id = (int)(~(unsigned)n << 3) | CPU_THREAD | CPU_SCHED;
   return 0;
 }

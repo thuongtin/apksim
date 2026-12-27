@@ -1,6 +1,6 @@
 # ASensor*: native code has the app's sensors
 
-- PR: none yet, on thuongtin/apksim
+- PR: #145 on thuongtin/apksim
 - Why: every `ASensor*` function was a stub, `ASensorManager_getInstance` NULL. A video app's effects library, which follows the
   phone's tilt, got no sensor.
 - Behavior to keep:
@@ -15,7 +15,7 @@
     `scripts/ci-changes.sh`, `native-census.tsv`, `native-loader-check.sh`, `docs/internals/native.md`,
     `testapks/loader-fixture/build.sh`,
     `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/SensorsTest.kt`
-  - New files of the fork: `native/sensors.c`, `runtime/src/main/java/dev/apksim/NativeSensors.java`,
+  - New files of the fork: `native/sensors.c`, `native/javathread.h` (shared with OpenSL ES), `runtime/src/main/java/dev/apksim/NativeSensors.java`,
     `testapks/loader-fixture/sensorfixture.c`,
     `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/SensorFixture.kt`,
     `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libsensorfixture.so`
