@@ -40,6 +40,30 @@ Một app (APK, hoặc bộ APK chia nhỏ `.xapk`, `.apks`, `.apkm`, thư mục
 
 ## 2. Màn hình
 
+Cửa sổ có hai chế độ, lần sau mở lại đúng chế độ đang dùng. Mặc định là bàn màn hình.
+
+**Bàn màn hình** (Cmd+0) dành cho việc hằng ngày, không có sidebar hay bảng:
+
+- App đang chạy, đang mở, đang dừng và app lỗi là những màn hình đứng cạnh nhau, đúng tỷ lệ máy của từng instance, cao
+  tối đa 640 điểm, nhiều thì cuộn ngang. Mỗi màn hình có icon, tên, trạng thái bằng chữ và hai nút: "Hiện cửa sổ" và
+  Dừng, hoặc "Thử lại" và "Xem lỗi". Chỗ hình của app hiện đang là icon lớn. Máy nằm ngang (`WxH` hoặc `WxH@d` rộng hơn
+  cao) được vẽ nằm ngang.
+- Màn hình app lỗi có thêm "Bỏ qua" (menu chuột phải: "Bỏ qua lỗi"): app xuống dải dưới, vẫn giữ dấu lỗi và được nhớ qua
+  lần mở sau. App lỗi lần nữa thì màn hình hiện lại.
+- Bấm nhanh hai lần chỉ tính lần đầu, để lần sau không rơi vào app vừa trượt vào chỗ con trỏ. Màn hình hoặc icon đang
+  chọn có viền màu nhấn.
+- App chưa mở nằm ở dải dưới, xếp theo tên, icon giữ nguyên màu. Bấm một lần là mở; Cmd+bấm chỉ chọn. Chưa mở app nào
+  thì dải này chiếm cả cửa sổ với icon lớn. Tên dài xuống hai dòng và cắt ở giữa, để còn thấy phần đuôi phân biệt các bản.
+- Khung bên phải là khung chi tiết của chế độ quản lý, thêm "Tạo bản máy khác…". Ẩn hiện bằng Opt+Cmd+I và được nhớ.
+- Cmd+K (và Cmd+F) tìm và mở app. Mũi tên đi giữa các màn hình và icon, Return mở hoặc hiện cửa sổ, menu chuột phải có
+  đủ hành động như trong bảng.
+- Tên do form đặt kiểu "Clipbox 001" hiện là "Clipbox" khi app đó chỉ có một instance. Tên đã lưu không đổi.
+
+**Quản lý** (nút "Quản lý", Cmd+1 cho bảng, Cmd+2 cho lưới) giữ nguyên sidebar, bảng, lưới và ô tìm kiếm. Chọn category,
+bộ lọc đã lưu hay "Xem tất cả" từ bàn màn hình thì sang chế độ này.
+
+Các ảnh và phần còn lại của mục này là về chế độ quản lý.
+
 | Ảnh (dữ liệu mẫu) | Nội dung |
 |---|---|
 | [01-table](images/01-table.png) | Bảng |
@@ -88,7 +112,7 @@ chạy, Esc để đóng. Lệnh không áp dụng được thì mờ và không
 | Cmd+L, Cmd+T | Đổi category, thêm tag cho cả nhóm |
 | Cmd+Delete | Xóa, có hỏi lại |
 | Shift+Cmd+S, Shift+Cmd+F | Lưu bộ lọc, xóa bộ lọc |
-| Cmd+1, Cmd+2, Opt+Cmd+I | Bảng, lưới, ẩn hoặc hiện chi tiết |
+| Cmd+0, Cmd+1, Cmd+2, Opt+Cmd+I | Bàn màn hình, bảng, lưới, ẩn hoặc hiện chi tiết |
 | Cmd+Z | Hoàn tác sửa tên, category, tag, ghi chú |
 
 **Chọn thiết bị.** Bên phải form tạo là danh sách máy, tìm theo hãng, tên, mã model hoặc codename, lọc theo hãng, loại

@@ -163,6 +163,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   and finishing the top of a recreated stack left nothing on screen. In test runs a finish only brings activities
   up (a test may have launched several side by side), and UiDevice rotation restores each activity's own state
   (Robolectric's instrumentation recreates ActivityScenario's activities itself on `setQualifiers`).
+  A turned or resized display tells the activities only what a display changes (`DeviceControls.displayDiff`), not the
+  language: an app's own `Resources.updateConfiguration` sits in the same Configuration here, and setting the qualifiers
+  resets it, so the second rotation counted as a language change and recreated an activity that handles rotation itself
+  (`RotationConformanceTest`). Not done: `appearance` and `fontscale` can still count it.
 - **Keys** (`KeyDelivery`): a key goes through ViewRootImpl's input stages (`enqueueInputEvent`, processed at once), not
   straight to the views, because what the views leave is the stages' work: Tab, Shift+Tab and the arrows move the focus,
   Ctrl+A, Ctrl+Z and the like reach the focused view as shortcuts, Ctrl+Tab goes to the next keyboard cluster,

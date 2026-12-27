@@ -2,6 +2,7 @@ package dev.apksim.composeapp.conformance
 
 import android.app.Activity
 import android.app.Application
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
@@ -9,8 +10,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import dev.apksim.composeapp.TripChooserActivity
 import java.util.IdentityHashMap
+import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -48,6 +52,42 @@ class RotationConformanceTest {
         device.setOrientationNatural()
         device.unfreezeRotation()
         scenario.onActivity { a -> a.application.unregisterActivityLifecycleCallbacks(counter) }
+      }
+    }
+  }
+
+  /**
+   * An app that sets its own language with Resources.updateConfiguration keeps an activity that handles a display's
+   * changes itself: the display turned, the device's language did not change. (The second rotation is the one that counted
+   * the app's language as a change, and recreated the activity.)
+   */
+  @Test
+  @Suppress("DEPRECATION")
+  fun anAppsOwnLanguageDoesNotRecreateAnActivityThatHandlesRotation() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    val app = instrumentation.targetContext.applicationContext
+    val original = Configuration(app.resources.configuration)
+    fun speak(language: String) = instrumentation.runOnMainSync {
+      val own = Configuration(app.resources.configuration)
+      own.setLocale(Locale.forLanguageTag(language))
+      app.resources.updateConfiguration(own, app.resources.displayMetrics)
+    }
+    ActivityScenario.launch(TripChooserActivity::class.java).use { scenario ->
+      lateinit var first: Activity
+      scenario.onActivity { first = it }
+      try {
+        speak("pt-BR")
+        device.setOrientationLeft()
+        instrumentation.waitForIdleSync()
+        speak("pt-BR")
+        device.setOrientationNatural()
+        instrumentation.waitForIdleSync()
+        scenario.onActivity { assertSame(first, it) }
+      } finally {
+        device.setOrientationNatural()
+        device.unfreezeRotation()
+        instrumentation.runOnMainSync { app.resources.updateConfiguration(original, app.resources.displayMetrics) }
       }
     }
   }

@@ -7,10 +7,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -169,9 +167,7 @@ final class DexLoading {
     }
     List<ByteBuffer> dex = new ArrayList<>();
     if (magic[0] == 'd' && magic[1] == 'e' && magic[2] == 'x' && magic[3] == '\n') {
-      try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
-        dex.add(ch.map(FileChannel.MapMode.READ_ONLY, 0, ch.size()));
-      }
+      dex.add(ClassCache.map(file));
     } else if (magic[0] == 'P' && magic[1] == 'K') {
       try (ZipFile zip = new ZipFile(file.toFile())) {
         for (int i = 1; ; i++) {
