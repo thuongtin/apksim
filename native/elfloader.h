@@ -245,6 +245,9 @@ void *hwbuffer_lookup(const char *name);
 // opensles.c, on both hosts.
 void opensles_init(void *env);
 void *opensles_lookup(const char *name);
+// sensors.c, on both hosts.
+void sensors_init(void *env);
+void *sensors_lookup(const char *name);
 void hwbuffer_acquire(HwBuffer *b);
 void hwbuffer_release(HwBuffer *b);
 int hwbuffer_pixels(HwBuffer *b, HwPixels *out);

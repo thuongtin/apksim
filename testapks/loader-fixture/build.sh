@@ -96,6 +96,10 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
     -o "$OUT/$abi/libslesfixture.so" "$HERE/slesfixture.c" -lOpenSLES
   "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libslesfixture.so"
+  # libandroid's sensors (sensorfixture.c).
+  "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
+    -o "$OUT/$abi/libsensorfixture.so" "$HERE/sensorfixture.c" -landroid -lm
+  "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libsensorfixture.so"
   # A library that replaces the thread's JNI function table (hookedjnifixture.c).
   "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
     -o "$OUT/$abi/libhookedjnifixture.so" "$HERE/hookedjnifixture.c" -landroid
@@ -261,4 +265,4 @@ PY
     shares_page "$OUT/$abi/libpagefixture$name.so" || { echo "libpagefixture$name.so ($abi): no 16 KB page with code and data" >&2; exit 1; }
   done
 done
-echo "wrote libloaderfixture.so, libmissingfixture.so, librawfixture.so, libgofixture.so, libunwind{runtime,fixture}.so, libeglfixture.so, libcodefixture.so, libinotifyfixture.so, libfortifyfixture.so, libstringfixture.so, libcriticalfixture.so, libhookedjnifixture.so, libicufixture.so, libslesfixture.so, libpendingfixture.so, libjavapackagefixture.so, libcodedata{,overlap}fixture.so, libonload{grand,child,later1,later2,ext,extuser,parent}.so, libonloaddep{near,deep,mid,root,own}.so, libonloadresult{err,version,throws,pending}.so, libdepjava{grand,child,parent,other,reg,reguser}.so, libsoname{dep,dep_dup,user,dep2,user2,dep3,clash_v2,clash}.so and libpagefixture{4k,norelro,far,cxx}.so (and the :plugin module's libpluginfixture.so, libonloadgrand.so, lib{icuuc,icui18n,ownicu}.so and librunpath{part,late,first,last,deep,needs,renamed,asks,none,user}.so in the assets) for arm64-v8a and x86_64 with NDK $(basename "$NDK")"
+echo "wrote libloaderfixture.so, libmissingfixture.so, librawfixture.so, libgofixture.so, libunwind{runtime,fixture}.so, libeglfixture.so, libcodefixture.so, libinotifyfixture.so, libfortifyfixture.so, libstringfixture.so, libcriticalfixture.so, libhookedjnifixture.so, libicufixture.so, libslesfixture.so, libsensorfixture.so, libpendingfixture.so, libjavapackagefixture.so, libcodedata{,overlap}fixture.so, libonload{grand,child,later1,later2,ext,extuser,parent}.so, libonloaddep{near,deep,mid,root,own}.so, libonloadresult{err,version,throws,pending}.so, libdepjava{grand,child,parent,other,reg,reguser}.so, libsoname{dep,dep_dup,user,dep2,user2,dep3,clash_v2,clash}.so and libpagefixture{4k,norelro,far,cxx}.so (and the :plugin module's libpluginfixture.so, libonloadgrand.so, lib{icuuc,icui18n,ownicu}.so and librunpath{part,late,first,last,deep,needs,renamed,asks,none,user}.so in the assets) for arm64-v8a and x86_64 with NDK $(basename "$NDK")"

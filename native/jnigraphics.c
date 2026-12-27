@@ -73,6 +73,7 @@ void jnigraphics_init(void *jenv) {
   helper = (*env)->NewGlobalRef(env, c);
   hwbuffer_init(env);
   opensles_init(env);
+  sensors_init(env);
 }
 
 // A Java exception from a call of ours is reported and cleared: native code calling the NDK does not expect one.

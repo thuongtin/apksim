@@ -723,6 +723,11 @@ public final class Sensors {
     return true;
   }
 
+  static boolean registered(SensorEventListener l, Sensor sensor) {
+    for (Reg r : REGS) if (r.listener == l && r.sensor == sensor) return true;
+    return false;
+  }
+
   static void unregister(SensorEventListener l, Sensor sensor) {
     for (Reg r : REGS) {
       if (r.listener == l && (sensor == null || r.sensor == sensor)) {
@@ -799,8 +804,7 @@ public final class Sensors {
     @Implementation
     @Override
     public boolean hasListener(SensorEventListener l, Sensor sensor) {
-      for (Reg r : REGS) if (r.listener == l && r.sensor == sensor) return true;
-      return false;
+      return registered(l, sensor);
     }
 
     /** True for any registered listener; a SensorEventListener2 is told its flush completed, for each sensor. */
