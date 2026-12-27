@@ -315,7 +315,9 @@ public final class Sensors {
   private static boolean permitted(Spec spec) {
     String permission = spec.permission();
     if (permission == null) return true;
-    Application app = app();
+    // null in the Application's constructor, where native code may list sensors: making one there would recurse.
+    Application app = org.robolectric.RuntimeEnvironment.application;
+    if (app == null) return false;
     int target = app.getApplicationInfo().targetSdkVersion;
     if (permission.equals("android.permission.ACTIVITY_RECOGNITION") && target < 29) return true;
     java.util.function.Predicate<String> has = p -> app.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED;
@@ -668,6 +670,13 @@ public final class Sensors {
     changed(HINGE);
   }
 
+  /** What SensorManager.getSensorList(TYPE_ALL) gives, without an Application: for native code. */
+  static List<Sensor> list() {
+    List<Sensor> out = new ArrayList<>();
+    for (Spec s : specs()) if (permitted(s)) out.add(OBJECTS.get(s));
+    return out;
+  }
+
   private static Spec byType(int type) {
     for (Spec s : specs()) if (s.type() == type) return s;
     return null;
@@ -721,6 +730,11 @@ public final class Sensors {
     }
     r.start();
     return true;
+  }
+
+  static boolean registered(SensorEventListener l, Sensor sensor) {
+    for (Reg r : REGS) if (r.listener == l && r.sensor == sensor) return true;
+    return false;
   }
 
   static void unregister(SensorEventListener l, Sensor sensor) {
@@ -799,8 +813,7 @@ public final class Sensors {
     @Implementation
     @Override
     public boolean hasListener(SensorEventListener l, Sensor sensor) {
-      for (Reg r : REGS) if (r.listener == l && r.sensor == sensor) return true;
-      return false;
+      return registered(l, sensor);
     }
 
     /** True for any registered listener; a SensorEventListener2 is told its flush completed, for each sensor. */

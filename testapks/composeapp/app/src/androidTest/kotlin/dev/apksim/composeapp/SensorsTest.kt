@@ -105,6 +105,19 @@ class SensorsTest {
     if (onApksim) shell("apksim sensor reset")
   }
 
+  /** Native code's ASensor*: the same sensors, through a queue on the thread's ALooper, by ident and by callback. */
+  @Test
+  fun nativeCodeHasTheSensors() {
+    var answer = "no answer"
+    val done = CountDownLatch(1)  // time goes on while a test waits for one (see `pause`)
+    Thread({
+      answer = SensorFixture.check()
+      done.countDown()
+    }, "native-sensors").start()
+    done.await(30, TimeUnit.SECONDS)
+    assertEquals("ok", answer)
+  }
+
   /**
    * Lets time pass while the test waits: a real wait on a device; on apksim a CountDownLatch wait on the main thread runs
    * the main queue meanwhile with the clock following real time, where SystemClock.sleep would only move the clock.

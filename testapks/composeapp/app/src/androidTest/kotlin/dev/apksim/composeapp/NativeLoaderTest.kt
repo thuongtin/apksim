@@ -880,7 +880,7 @@ class NativeLoaderTest {
     assertEquals("ok", libc("dlopenExt"))
   }
 
-  // System libraries apksim has nothing of (Vulkan, AAudio, OpenSL ES, NNAPI) are not there for a probe either.
+  // System libraries apksim has nothing of (Vulkan, AAudio, NNAPI) are not there for a probe either.
   @Test fun dlopenOfASystemLibraryWithNoImplementationFails() {
     assumeTrue(mac)
     assertEquals("none", libc("unimplemented"))
