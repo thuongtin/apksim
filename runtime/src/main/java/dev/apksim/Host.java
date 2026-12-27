@@ -3864,8 +3864,9 @@ public class Host {
   private String thumbnail(String[] a) {
     if (a.length != 2 && a.length != 3 || !a[1].matches("[1-9][0-9]{1,3}")) return Answers.failed("error: usage: thumb MAXPX [HASH]");
     String shown = a.length == 3 ? a[2] : null;
-    // A surface let go while idle is not brought back for a viewer that has the picture already.
-    if (hw.isSurfaceTrimmed() && shown != null) return "same";
+    // A surface let go while idle is not brought back for a viewer that has the picture already, unless a frame was
+    // recorded and not drawn since (lazyRaster): the screen may have changed.
+    if (hw.isSurfaceTrimmed() && shown != null && (!rasterDirty || controls.hidden())) return "same";
     if (!controls.hidden()) flushRaster();
     int factor = Thumbnail.factor(w, h, Integer.parseInt(a[1]));
     byte[][] small = new byte[1][];
