@@ -217,9 +217,9 @@ modes_device() {
   # Simulated microphone
   python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
     --xml tests/junit-mic.xml -e mic synthetic \
-    -e class dev.apksim.composeapp.MicrophoneTest,dev.apksim.composeapp.AudioRecordProbeTest#syntheticMicrophoneEndToEndAcceptance,dev.apksim.composeapp.MediaRecorderSoundTest \
+    -e class dev.apksim.composeapp.MicrophoneTest,dev.apksim.composeapp.AudioRecordProbeTest#syntheticMicrophoneEndToEndAcceptance,dev.apksim.composeapp.MediaRecorderSoundTest,dev.apksim.composeapp.OpenSlesTest#aRecorderFillsItsQueue \
     -- --mic synthetic
-  python3 scripts/ci-no-skips.py tests/junit-mic.xml 26
+  python3 scripts/ci-no-skips.py tests/junit-mic.xml 27
   # Enrolled fingerprint
   python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
     --xml tests/junit-biometrics.xml -e biometrics enrolled \

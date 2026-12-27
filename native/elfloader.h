@@ -242,6 +242,9 @@ typedef struct HwBuffer HwBuffer;  // AHardwareBuffer
 typedef struct { const void *pixels; int width, height, format, bgra; } HwPixels;
 void hwbuffer_init(void *env);
 void *hwbuffer_lookup(const char *name);
+// opensles.c, on both hosts.
+void opensles_init(void *env);
+void *opensles_lookup(const char *name);
 void hwbuffer_acquire(HwBuffer *b);
 void hwbuffer_release(HwBuffer *b);
 int hwbuffer_pixels(HwBuffer *b, HwPixels *out);

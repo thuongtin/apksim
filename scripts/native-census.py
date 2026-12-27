@@ -27,7 +27,7 @@ TABLE = ROOT / "native/native_census.h"
 OSES = ("mac", "arm64", "x86_64")  # the Mac, and the Linux image's two architectures
 STATUSES = {"shim", "host-same", "host-differs", "missing"}
 # Nothing here implements a function of these (elf_system_lib): one row each, whatever they export.
-WHOLE = {"libvulkan.so", "libaaudio.so", "libOpenSLES.so", "libOpenMAXAL.so", "libmediandk.so", "libcamera2ndk.so", "libicu.so",
+WHOLE = {"libvulkan.so", "libaaudio.so", "libOpenMAXAL.so", "libmediandk.so", "libcamera2ndk.so", "libicu.so",
          "libneuralnetworks.so", "libbinder_ndk.so", "libamidi.so", "libsync.so", "libnativehelper.so",
          "libicuuc.so", "libicui18n.so"}
 HEAD = """# What an app's native code gets for each symbol of the NDK (scripts/native-census.py; native.md "The native census").

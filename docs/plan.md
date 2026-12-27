@@ -234,8 +234,8 @@ in-process IHealthConnectService (`dev.apksim.health`) with records from `--heal
 With `--health week` the owner's app shows a card and its heart rate, which it hid. Left: data-origin priorities, the
 30-day history and background-read limits, Health Connect's own screens.
 
-**11. Native GLES and audio.** GLES via ANGLE-on-Metal and OpenSL ES/AAudio on CoreAudio would let games and
-native audio apps run. Large; only if a target app needs it. Java's GLES20/30/EGL14 already reach ANGLE in test runs
+**11. Native GLES and audio.** GLES via ANGLE-on-Metal and AAudio on CoreAudio would let games and
+native audio apps run. Large; only if a target app needs it. OpenSL ES's buffer queues are done. Java's GLES20/30/EGL14 already reach ANGLE in test runs
 (phase 0); native `libGLESv*.so` imports and presenting GLES in the window are what is left.
 
 ## Phase 5: failure bundles for test runs (spec 2026-11-05)
