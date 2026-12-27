@@ -400,7 +400,14 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `clock_getres` the negative numbers Linux gives those clocks, which some libraries work out themselves. Both functions were
   missing, and `clock_gettime` read such a number as CLOCK_MONOTONIC: a profiler's "CPU time of the main thread" was the
   time since the Mac started. Another thread's time is the kernel's for it (`apksim_thread_cpu`, to the microsecond). A thread that ended is EINVAL.
-  Not done: another process's clock (ESRCH), a thread whose number is past 2^28 (ESRCH; macOS counts them from its start), sleeping on such
+  A clock's number has 28 bits for the thread's id, and macOS counts ids from its start: they pass that after some days up. Such a
+  thread gets a number from a table of 4096 places (`clock_number`), the same each time it is asked. The number is below the id of the
+  thread that loaded the shim, so no thread made since has it, and no live thread has it either. A place is taken again only when
+  its thread ended, and then with another number, so the old clock stays EINVAL (a number comes back after its place was taken
+  once per 4096 numbers of room, thousands of times on a Mac that was up for a while).
+  Checked with ids interposed past 2^28 (`scripts/native-cpuclock-check.c`).
+  Not done: another process's clock (ESRCH), a clock worked out by hand from a `gettid` past 2^28, a thread number read back out of a
+  clock of such a thread (it is the table's), more than 4096 such threads asked about and alive at once (ESRCH), sleeping on such
   a clock. `libcfixture.c` `cpuClocks`.
 - `mkstemp64`, `mkstemps64`, `mknod`, `mknodat` and `mkfifoat` (Mac; the host's on Linux; `mknodat` also as a system call): the first two were missing though
   `mkostemp64` was there, the others are the host's by name with a narrower mode, another `dev_t` and another `AT_FDCWD`, so they were refused. An
