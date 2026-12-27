@@ -1,6 +1,7 @@
 // Android's long double on arm64, an IEEE quad (113 bits of significand) where macOS's is a double: the names of the
 // functions native/msun has for it, and the text conversions of strtold and printf's %L, which are exact.
 #include <errno.h>
+#include <fenv.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,9 +165,12 @@ static Quad parse(const char *s, const char *end) {
   return r;
 }
 static Quad q_strtold(const char *s, char **end) {
-  int e = errno;  // strtod's is about a double's range
+  int e = errno;  // strtod's, and the exceptions it raises, are about a double's range
+  fenv_t env;
+  fegetenv(&env);
   char *stop;
   (void)strtod(s, &stop);
+  fesetenv(&env);
   errno = e;
   if (end) *end = stop;
   return stop == s ? (Quad){0, 0} : parse(s, stop);
@@ -174,8 +178,11 @@ static Quad q_strtold(const char *s, char **end) {
 static Quad q_strtold_l(const char *s, char **end, locale_t l) { return q_strtold(s, end); }
 static Quad q_wcstold(const wchar_t *s, wchar_t **end) {
   int e = errno;
+  fenv_t env;
+  fegetenv(&env);
   wchar_t *stop;
   (void)wcstod(s, &stop);
+  fesetenv(&env);
   errno = e;
   if (end) *end = stop;
   if (stop == s) return (Quad){0, 0};
@@ -217,10 +224,12 @@ static char *digits_of(u128 m, int exp2, int *count, int *exp) {
   *exp = *count - 1 + (exp2 < 0 ? exp2 : 0);
   return s;
 }
-/** Keeps n digits; 1 when that carried into a new first digit, which is then the only one that is not 0. */
+/** Keeps n digits, n below 1 when the place to round at is before the first. When rounding up leaves a single 1 ahead of
+ *  the digits there were, the number of places it is ahead; else 0. */
 static int keep_digits(char *s, int *count, long n, int negative) {
   if (n >= *count) return 0;
   int half = -1, more = 0;  // what is cut off, against a half
+  long before = n < 0 ? -n : 0;  // zeros between the place to round at and the first digit
   if (n >= 0) {
     for (int i = (int)n + 1; i < *count; i++) more |= s[i] != '0';
     half = s[n] > '5' || (s[n] == '5' && more) ? 1 : s[n] == '5' ? 0 : -1;
@@ -235,7 +244,7 @@ static int keep_digits(char *s, int *count, long n, int negative) {
   if (n) return s[n - 1]++, 0;
   s[0] = '1';
   if (!*count) *count = 1;
-  return 1;
+  return 1 + (int)before;
 }
 static void put_exponent(Text *t, char letter, int exp, int least) {
   char s[16];

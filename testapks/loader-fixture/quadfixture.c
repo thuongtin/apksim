@@ -100,8 +100,19 @@ static const char *environment(void) {
   volatile long double third = 1;
   third = third / 3;  // the compiler's own arithmetic, in the mode just set
   TRUE(rintl(2.1L) == 3 && strtold("0.3", NULL) > 0.3L && third * 3 >= 1);
+  // Rounding up at a place before the first digit puts the 1 at that place.
+  char s[16];
+  volatile long double tiny = 0x1p-20L;
+  snprintf(s, sizeof s, "%.2Lf", tiny);
+  TRUE(!strcmp(s, "0.01"));
+  TRUE(fesetround(FE_DOWNWARD) == 0);
+  snprintf(s, sizeof s, "%.3Lf", -tiny);
+  TRUE(!strcmp(s, "-0.001"));
   TRUE(fesetenv(&was) == 0);
   TRUE(rintl(2.1L) == 2);
+  // A number past a double's range is in a quad's: reading it raises nothing.
+  feclearexcept(FE_ALL_EXCEPT);
+  TRUE(strtold("0x1p1024", NULL) > 1e308L && wcstold(L"0x1p-1100", NULL) > 0 && !fetestexcept(FE_ALL_EXCEPT));
   return NULL;
 }
 
