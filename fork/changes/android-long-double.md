@@ -14,10 +14,13 @@
     - `native/bionic.c`: `a_format`, `a_scan`, `bionic_lookup`
     - `native/bionic_libc.c`, `native/elfloader.h`, `scripts/build-native.sh`, `scripts/native-loader-check.sh`
     - `scripts/native-census.tsv`, `licenses/components.tsv`, `THIRD-PARTY-NOTICES.md`
-    - `docs/internals/native.md`, `scripts-docs-ci.md`; `testapks/loader-fixture/build.sh`, `NativeLoaderTest.kt`
+    - `docs/internals/native.md`, `scripts-docs-ci.md`; `testapks/loader-fixture/build.sh`
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`
   - New files of the fork:
     - `native/msun/`, `native/bionic_quad.c`, `scripts/build-msun.sh`, `licenses/android-libm.txt`
-    - `testapks/loader-fixture/quadfixture.c`, `quadvalues.h`, `quadvalues.py`, `QuadFixture.kt`, `libquadfixture.so`
+    - `testapks/loader-fixture/quadfixture.c`, `quadvalues.h`, `quadvalues.py`
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/QuadFixture.kt`
+    - `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libquadfixture.so`, `testapks/composeapp/app/src/main/jniLibs/x86_64/libquadfixture.so`
 - Proof: `NativeLoaderTest#longDoubleFunctionsHaveAll128Bits`, `#theFloatingPointEnvironmentIsAndroids` and
   `#longDoublesAreReadAndPrintedExactly`.
 - On upstream sync: keep `native/msun` as it is; take upstream's only if it too has whole quads. The census rows follow the tables.
