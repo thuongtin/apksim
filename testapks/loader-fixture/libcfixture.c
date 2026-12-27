@@ -31,6 +31,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/sysmacros.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -1286,6 +1287,54 @@ static const char *check_cpu_clocks(void) {
   return "ok";
 }
 
+// What an archive's reader makes: a file under a new name, and the entries that are not plain files.
+static const char *check_new_files(const char *dir) {
+  char path[4096], again[4096];
+  struct stat s;
+  for (int suffix = 0; suffix <= 4; suffix += 4) {
+    snprintf(path, sizeof path, "%s/new.XXXXXX%s", dir, suffix ? ".tmp" : "");
+    strcpy(again, path);
+    int fd = suffix ? mkstemps64(path, suffix) : mkstemp64(path);
+    if (fd < 0) FAIL("mkstemp%s64: errno %d", suffix ? "s" : "", errno);
+    int bad = !strcmp(path, again) || strcmp(path + strlen(path) - suffix, again + strlen(again) - suffix) || write(fd, "ab", 2) != 2 ||
+              lseek(fd, 0, SEEK_SET) || read(fd, again, 2) != 2 || fstat(fd, &s) || !S_ISREG(s.st_mode) || (s.st_mode & 0777) != 0600;
+    close(fd);
+    unlink(path);
+    if (bad) FAIL("mkstemp%s64 made %s, mode %o", suffix ? "s" : "", path, s.st_mode);
+  }
+  snprintf(path, sizeof path, "%s/absent/new.XXXXXX", dir);
+  errno = 0;
+  if (mkstemp64(path) != -1 || errno != ENOENT) FAIL("mkstemp64 in no folder: errno %d", errno);
+  errno = 0;
+  if (mkstemp(path) != -1 || errno != ENOENT) FAIL("mkstemp in no folder: errno %d", errno);
+
+  snprintf(path, sizeof path, "%s/node", dir);
+  unlink(path);
+  mode_t mask = umask(022);
+  int r = mknod(path, S_IFIFO | 0666, 0), e = errno, there = stat(path, &s);
+  umask(mask);
+  if (r || there || !S_ISFIFO(s.st_mode) || (s.st_mode & 0777) != 0644) FAIL("mknod of a FIFO: %d (errno %d), mode %o", r, e, s.st_mode);
+  errno = 0;
+  if (mknod(path, S_IFIFO | 0600, 0) != -1 || errno != EEXIST) FAIL("a FIFO that is there: errno %d", errno);
+  unlink(path);
+  if (mknod(path, S_IFREG | 0640, 0) || stat(path, &s) || !S_ISREG(s.st_mode) || s.st_size) FAIL("mknod of a file: errno %d, mode %o", errno, s.st_mode);
+  errno = 0;
+  if (mknod(path, 0600, 0) != -1 || errno != EEXIST) FAIL("a file that is there: errno %d", errno);
+  unlink(path);
+  errno = 0;
+  if (mknod(path, S_IFCHR | 0600, makedev(1, 3)) != -1 || errno != EPERM || !stat(path, &s)) FAIL("mknod of /dev/null: errno %d", errno);
+  int at = open(dir, O_RDONLY | O_DIRECTORY);
+  if (mkfifoat(at, "node", 0600) || fstatat(at, "node", &s, 0) || !S_ISFIFO(s.st_mode)) FAIL("mkfifoat: errno %d", errno);
+  unlinkat(at, "node", 0);
+  if (mknodat(at, "node", S_IFREG | 0600, 0) || stat(path, &s) || !S_ISREG(s.st_mode)) FAIL("mknodat: errno %d", errno);
+  close(at);
+  if (mkfifoat(AT_FDCWD, path, 0600) != -1 || errno != EEXIST) FAIL("mkfifoat of a name that is there: errno %d", errno);
+  unlink(path);
+  if (syscall(__NR_mknodat, AT_FDCWD, path, S_IFIFO | 0600, 0) || stat(path, &s) || !S_ISFIFO(s.st_mode)) FAIL("the system call: errno %d", errno);
+  unlink(path);
+  return "ok";
+}
+
 const char *check_char_devices(void);
 const char *check_unix_rights(void);
 const char *check_multinetwork_dns(void);
@@ -1376,6 +1425,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "unixRights")   ? check_unix_rights()
                   : !strcmp(name, "multinetworkDns") ? check_multinetwork_dns()
                   : !strcmp(name, "cpuClocks")    ? check_cpu_clocks()
+                  : !strcmp(name, "newFiles")     ? check_new_files(dir)
                                                   : "no such check";
   (*env)->ReleaseStringUTFChars(env, jname, name);
   (*env)->ReleaseStringUTFChars(env, jdir, dir);

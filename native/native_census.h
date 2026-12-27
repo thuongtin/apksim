@@ -112,7 +112,7 @@ static const char census_names[] =
     "\6malloc_usable_size\0" "\6mallopt\0" "\6memalign\0" "\7memccpy\0" "\7memchr\0" "\7memcmp\0" "\7memcpy\0"
     "\6memfd_create\0" "\7memmem\0" "\7memmove\0" "\6memrchr\0" "\7memset\0" "\6mincore\0" "\6mkdir\0" "\6mkdirat\0"
     "\7mkdtemp\0" "\7mkfifo\0" "\6mkfifoat\0" "\6mknod\0" "\6mknodat\0" "\6mkostemp\0" "\6mkostemp64\0" "\6mkostemps\0"
-    "\6mkostemps64\0" "\7mkstemp\0" "\6mkstemp64\0" "\7mkstemps\0" "\6mkstemps64\0" "\7mktemp\0" "\7mktime\0"
+    "\6mkostemps64\0" "\6mkstemp\0" "\6mkstemp64\0" "\6mkstemps\0" "\6mkstemps64\0" "\7mktemp\0" "\7mktime\0"
     "\7mlock\0" "\6mlock2\0" "\7mlockall\0" "\7modf\0" "\7modff\0" "\2modfl\0" "\6mount\0" "\6mprotect\0" "\7mrand48\0"
     "\6mremap\0" "\6msgctl\0" "\6msgget\0" "\6msgrcv\0" "\6msgsnd\0" "\6msync\0" "\7munlock\0" "\7munlockall\0"
     "\7munmap\0" "\7nan\0" "\7nanf\0" "\2nanl\0" "\7nanosleep\0" "\7nearbyint\0" "\7nearbyintf\0" "\2nearbyintl\0"

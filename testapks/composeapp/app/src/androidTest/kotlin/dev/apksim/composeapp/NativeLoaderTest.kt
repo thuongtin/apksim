@@ -1148,6 +1148,9 @@ class NativeLoaderTest {
 
   @Test fun anotherThreadsNumberIsItsGettid() = assertEquals("ok", libc("threadNumber"))
 
+  // mkstemp64, mkstemps64, mknod, mknodat and mkfifoat, as an archive's reader calls them.
+  @Test fun newFilesAndFifosAreMade() = assertEquals("ok", libc("newFiles"))
+
   // pthread_getcpuclockid and clock_getcpuclockid, and the numbers Linux gives those clocks.
   @Test fun aThreadsCpuClockCanBeRead() = assertEquals("ok", libc("cpuClocks"))
 

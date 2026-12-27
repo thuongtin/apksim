@@ -327,6 +327,21 @@ static int s_unlinkat(int fd, const char *p, int flags) {
   return result(unlinkat(at_fd(fd), p, flags ? AT_REMOVEDIR : 0));
 }
 static int s_mkdirat(int fd, const char *p, mode_t mode) { return result(mkdirat(at_fd(fd), p, mode)); }
+// Android's mode_t and dev_t are wider and its dev_t is laid out another way. An app may make a file or a FIFO: a
+// device's file is the kernel's CAP_MKNOD, which it lacks. A socket's name comes from bind here, not from this.
+static int s_mkfifoat(int fd, const char *p, unsigned mode) { return result(mkfifoat(at_fd(fd), p, (mode_t)(mode & 07777))); }
+static int s_mknodat(int fd, const char *p, unsigned mode, uint64_t dev) {
+  switch (mode & S_IFMT) {
+    case 0: case S_IFREG: {
+      int f = openat(at_fd(fd), p, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, (mode_t)(mode & 07777));
+      return f < 0 ? fail(errno) : close(f);
+    }
+    case S_IFIFO: return s_mkfifoat(fd, p, mode);
+    case S_IFCHR: case S_IFBLK: case S_IFSOCK: case S_IFDIR: return fail(EPERM);
+    default: return fail(EINVAL);
+  }
+}
+static int s_mknod(const char *p, unsigned mode, uint64_t dev) { return s_mknodat(-100, p, mode, dev); }
 static int s_faccessat(int fd, const char *p, int mode, int flags) {
   return result(faccessat(at_fd(fd), p, mode, at_flags(flags) | (flags & 0x200 ? AT_EACCESS : 0)));
 }
@@ -594,7 +609,7 @@ void *sys_lookup(const char *name) {
       E("prlimit", s_prlimit), E("prlimit64", s_prlimit),
       E("mkdir", s_mkdir), E("rmdir", s_rmdir), E("unlink", s_unlink), E("rename", s_rename),
       E("link", s_link), E("symlink", s_symlink), E("readlink", s_readlink),
-      E("unlinkat", s_unlinkat), E("mkdirat", s_mkdirat), E("faccessat", s_faccessat), E("fchmodat", s_fchmodat),
+      E("unlinkat", s_unlinkat), E("mkdirat", s_mkdirat), E("mknod", s_mknod), E("mknodat", s_mknodat), E("mkfifoat", s_mkfifoat), E("faccessat", s_faccessat), E("fchmodat", s_fchmodat),
       E("fchownat", s_fchownat), E("linkat", s_linkat), E("symlinkat", s_symlinkat), E("renameat", s_renameat),
       E("readlinkat", s_readlinkat), E("utimensat", s_utimensat), E("futimens", s_futimens), E("msync", s_msync),
       E("sendfile", s_sendfile), E("sendfile64", s_sendfile), E("fallocate", s_fallocate), E("fallocate64", s_fallocate),

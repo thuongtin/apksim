@@ -1274,7 +1274,13 @@ static int s_openat_2(int d, const char *p, int flags) { return s_openat(d, p, f
 static off_t s_lseek64(int fd, off_t off, int whence) {
   return lseek(fd, off, whence == 3 ? SEEK_DATA : whence == 4 ? SEEK_HOLE : whence);  // 4 and 3 on macOS
 }
-static int s_mkostemps(char *path, int suffix, int flags) { return mkostemps(path, suffix, map_open_flags(flags) & (O_APPEND | O_CLOEXEC)); }
+static int s_mkostemps(char *path, int suffix, int flags) {
+  int fd = mkostemps(path, suffix, map_open_flags(flags) & (O_APPEND | O_CLOEXEC));
+  if (fd < 0) set_errno(errno);
+  return fd;
+}
+static int s_mkstemps(char *path, int suffix) { return s_mkostemps(path, suffix, 0); }
+static int s_mkstemp(char *path) { return s_mkostemps(path, 0, 0); }
 static int s_mkostemp(char *path, int flags) { return s_mkostemps(path, 0, flags); }
 static size_t s_malloc_usable_size(const void *p) { return p ? malloc_size(p) : 0; }
 
@@ -2112,7 +2118,7 @@ static const Entry table[] = {
     E("pthread_atfork", s_atfork), E("__register_atfork", s_atfork), E("gettid", bionic_gettid),
     E("funopen64", funopen),  // its offsets are 64-bit in both names, as funopen's are here
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("fstatat64", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
-    E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
+    E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("mkstemp", s_mkstemp), E("mkstemp64", s_mkstemp), E("mkstemps", s_mkstemps), E("mkstemps64", s_mkstemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
     E("readv", s_readv), E("writev", s_writev),
     E("pread", s_pread), E("pread64", s_pread), E("pwrite", s_pwrite), E("pwrite64", s_pwrite),
     E("preadv", s_preadv), E("preadv64", s_preadv), E("pwritev", s_pwritev), E("pwritev64", s_pwritev),
