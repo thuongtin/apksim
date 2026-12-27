@@ -4,6 +4,24 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## Layout notes
+- `scripts/check-temp-cleanup.py` (CI quick check) checks the EXIT traps in `check-train-status.sh`,
+  `check-state-folders.sh`, `check-migrate-state.sh`, `check-sandbox-writes.sh`, `check-avd.sh` and
+  `standby-folder-check.sh`. Keep `mktemp -d` in its own assignment under `set -e` and reject an empty
+  result before `cd`. Bash can succeed at `cd ""`, making the checkout the target of `rm -rf`. The check
+  copies only setup through the first trap into a disposable tree and records cleanup arguments with a
+  stand-in `rm`. It stops if the first trap is missing or unrecognized. The standby check gets an empty
+  APK and a stand-in launcher. Failed, empty and missing paths must stop before cleanup. A link must
+  resolve to its physical directory even with a conflicting `CDPATH`. Use `cd -P` as well as `pwd -P` so a
+  `..` after a link follows the same path as `mktemp`.
+- `scripts/check-linux-vpn.sh` checks routing batches, validation, JDK and Conscrypt socket descriptors and, with
+  TUN and NET_ADMIN, test reset. `scripts/vpn-live-check.sh` runs the VPN fixture in the Linux `device` lane,
+  checking the relay's socket mark, DNS, routing, restart, warm launcher disconnect and reconnection (network.md).
+  It reads each rule list and route query in full before matching. With `pipefail`, an early `grep -q` match can
+  leave `ip` writing to a closed pipe and report a missing rule that was there.
+- `scripts/special-access-check.py PORT` (app leg, access-fixture with `--permissions screen`) drives the two
+  Settings lists and switches, declines and confirms accessibility, checks the app after Back and the size and focus
+  of the PiP guide through recreation and process death, and cancels and accepts a runtime permission dialog.
+  A second session in the same slot (`--restored`) checks both grants at launch.
 - `scripts/check-activity-results.py` (the app part of ci-smoke, on the committed `testapks/result-fixture/result-fixture.apk`;
   `build.sh` there rebuilds it with Android SDK 36) checks nested result delivery, window focus (a late dialog's window
   hidden under a stopped activity) and finish-time snapshots in a headless instance. See test-app.md, “Test APKs”.
@@ -194,7 +212,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Each of these three takes `--jar PATH`, for its own proof: a copy of the jar with one behaviour broken must fail
   it.
   `gpu-check.py PORT` (GPU rejection reasons and interval reset on a settled test app, ci-smoke app leg,
-  or `--metal APP.apk` on a Mac for two isolated launches recording and reusing the Shader tab's pipeline, and a `fast-drag` over it that must stay on the GPU),
+  or `--metal APP.apk` on a Mac for two isolated launches recording and reusing the Shader tab's pipeline, a
+  `fast-drag` that must stay on the GPU, and unchanged pixels after evicting scaled bitmap copies),
   `input-order-check.py PORT [--limits]` (Back, keys and text before and after an `open` reach the screen they were sent to, Back on the root activity and in the three-button bar too, reads answered meanwhile; ci-smoke's app leg; `--limits`: the 5 s and 20 s waits instead, the first on `apksim://edittext?window=never`, which takes its window away before its first layout, on the `--sysfs` instance of the leg's shorter lane; the log line for text no window takes is in `crossapp-check.py`),
   `key-focus-check.py PORT [--adb SERIAL]` (keys in an app built with views: Tab, Shift+Tab, Ctrl+A, Ctrl+Z, Enter and an arrow through the sign-in form of `apksim://login`, and the same form with a TV's remote; then on `apksim://keys`, in the activity and in a dialog, a paste with Tabs and a line break stays in the field that has the focus, a password too, and each kind of Back and key has its flags, with `--adb` those of `adb shell input keyevent`, and in an instance with a window (`--window background`) those of the Mac's own keys; it pastes with `paste64`, never from the clipboard; ci-smoke's app leg, headless),
   `agent-controls-check.py PORT` (two clients, lease takeover, cursor toggle, IME transfer to and from an editor and retention under a confirmation alert, independent event reads in ci-smoke's app leg),
@@ -208,7 +227,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `google-sign-in-check.py [--keep DIR]` (by hand, about 20 s: `--google-sign-in` with Google's own client libraries in `testapks/google-signin-fixture` against its local provider `idp/TestIdp.java`; five instances at once: two accounts that stay apart, cancel, denial, another audience, bad tokens, refresh after a restart, known accounts only, auto-select before and after sign-out, a file picker answered while a sign-in waits, `restart` as one waits, `--fresh` with and without the option, a checkpoint without the accounts, a Maps build, a launch without the option, file modes, and no token in any log; the leg through the instance's browser is skipped without its engine),
   `permission-persist-check.py STATE_DIR APK [APKSIM]` (test app: quits and launches again, and what was allowed, denied, revoked or reset is as it was left; also checks both answers on a failed write and retry; by hand),
   `permission-request-check.py PORT` (runtime permission requests of a framework Fragment and of an activity on `apksim://permissions`: noticed, asked in order, answered once, and across `recreate`, `process-death` and `restart`; ci-smoke's app leg),
-  `mcp-check.py` (both MCP protocol eras, a test-app journey including a double tap, a stand-in that reveals a target between taps and counts settles, the agent controls across an app restart, process death with an unsaved draft and a saved back stack, errors and timeouts),
+  `mcp-check.py` (both MCP protocol eras, a test-app journey including a double tap, a stand-in that reveals a target between taps and counts settles, the agent controls across an app restart, process death with an unsaved draft and a saved back stack, errors and timeouts.
+  `--bench` runs the server in process to count `Instance.cmd` calls without storing arguments.
+  It measures each ComposeApp action and full screen read separately, docs/mcp.md),
   `webrtc-check.py PORT` (H.264 over a peer connection into the test app's `webrtc` module: frames decoded, the four
   colours and a moving square by pixels, then frames with a rotation, mirrored and cut to the layout in a TextureView, a
   SurfaceViewRenderer, a FrameListener's bitmap and an ImageReader, a SurfaceTexture's frames by their times, and with `--gles on`, by hand, in an encoder's Surface; ci-smoke's app leg; `--url` from a WHEP server, by hand),
@@ -475,7 +496,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `--hermetic` (docs/ci-network-replay.md: unanswered requests or no network channel is INCONCLUSIVE, exit 2; a base that differs on a non-crash recording is labelled BASELINE NOT REPRODUCED; `redact` strips credentials and id-like path segments from what verify prints); `--base-option`/`--new-option` give one build its own launch options; `pr-evidence-check.py APP [OUT] [--image IMAGE]`
   checks it on the test app, the "fix" a `--feature android.hardware.bluetooth_le=false` launch whose line the Bluetooth
   screen shows, in `ci-smoke.sh`'s crawl part inside the image; a replay applies the flags a recording was made with
-  over its own, so the recording is made without that flag; `docs/skills/apksim-bug-to-pr/SKILL.md` is a Claude Code
+  over its own, so the recording is made without that flag; `pr-evidence-two-apks-check.py` (issue 1025, same lane) runs
+  the offline two-APK check on `testapks/replay-fix-fixture` (`replay-fix-base.apk` vs `replay-fix-fixed.apk`, same
+  throwaway signing key, distinct SHA-256), repeating `verify` twice and checking the diff region against the changed
+  TextView bounds plus full `run`; `docs/skills/apksim-bug-to-pr/SKILL.md` is a Claude Code
   skill a user's repository copies),
   `playout-check.cjs` (Node, CI quick-checks job via `run-quick-checks.py`, serve.html's decoded queue under simulated network jitter,
   startup and idle feedback, a slower display, delayed stills, a hidden tab, clock changes, resizing and teardown),
@@ -674,7 +698,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   launch-time budget: what it measures, why against a fixed anchor, moving the anchor), `test-cpu-gate.md` (the same for a test run's CPU: shapes, measured spread, budget), `conformance.md` (libraries'
   documented behaviour here against an emulator, `scripts/conformance.py`: the table per library, causes fixed and left),
   `api-levels.md` (a spike that ran the API 30 framework: how far it got, what broke, what `--api 30` would cost),
-  `uiautomator-engine.md` (`--uia engine`: UiAutomator's idle waits, gesture time and accessibility events decided
+  `uiautomator-engine.md` (`--uia engine` and `--uia adaptive`: UiAutomator's idle waits, gesture time and accessibility events decided
   in-process; a prototype), `corpus.md` (the offline app corpus: what it checks, how to add an app, the findings and
   which are real), `stub-census.tsv` and `stub-census-registered.txt` (generated: every framework native and what
   covers it; `scripts/stub-census.sh`).
@@ -1035,11 +1059,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Without a match within a minute the job uses GitHub. `scripts/check-fork-routing.py` runs each lookup with a
   stand-in for GitHub, including a late reservation and fallback. The guest hook checks the approval before checkout. The persistent hook still refuses all forks.
   `mac-native` (by default on `macos-15`; after `build`, for its APKs; on pull requests only when `native/`,
-  the Java of the loader, `/proc`, file descriptors, `android.system.Os` or GLES (`gl/Gl`; `loader_re` in scripts/ci-changes.sh lists the classes), the fixture libraries or their tests, MediaCodec's encoders or `XmlSaxTest`
+  the Java of the loader, `/proc`, file descriptors, `android.system.Os` or GLES (`gl/Gl`; `loader_re` in scripts/ci-changes.sh lists the classes), the fixture libraries or their tests, MediaCodec's encoders, indexed video retrieval or `XmlSaxTest`
   change, always on `main`; not required): `setup.sh --no-train`
   with no SDK in sight, as release.yml's `package` job builds, then `native-loader-check.sh` (with `NativeEglTest` and
   `GlesTest`'s multisample case on the runner's emulator's ANGLE, whose build it prints), `window-surfaces-check.sh`, `nativeactivity-check.py`,
-  `MediaCodecsTest` (media.md "Encoders") and `XmlSaxTest` (macOS's Expat). Its first runs here found
+  `MediaCodecsTest` (media.md "Encoders"), `MediaFilesTest` (VideoToolbox batches, which Linux decodes one picture at a time)
+  and `XmlSaxTest` (macOS's Expat). Its first runs here found
   the timerfd race native.md describes.
 
   `.github/workflows/manager.yml` (on `macos-15`, only when `manager/` changes, not required): `swift test` and the build
@@ -1289,6 +1314,8 @@ through com.google.android.support:wearable's `RotaryEncoder`, the buttons after
 `scripts/wear-home-check.sh APK OUT [IMAGE]` starts the fixture with `--launcher` and goes through the watch's own screens (wear-home.md): the
 crown's button, the list, Back, the callbacks the app gets, and the last activity finishing. It is in part `wear` too.
 `WEAR_TILES=1` swipes through the app's tiles instead, with the tile host.
+
+`scripts/wear-complication-check.sh APK OUT [IMAGE]` asks the fixture's complications for their data (wear-complications.md), in part `wear`.
 
 `scripts/build-tile-host.sh` builds the tile host APK (wear-tiles.md) and `scripts/wear-tile-check.sh APK OUT [IMAGE]` drives the
 fixture's tiles with it, the last check of part `wear`; `wear-tile-pixels.py` reads its screenshot. The `minified` job builds the

@@ -6,8 +6,11 @@
 # next launches to say and what of that they ignore, and which files it removes from the state folder.
 # About ten seconds. Usage: scripts/check-train-status.sh
 set -euo pipefail
+unset CDPATH
 cd "$(dirname "$0")/.."
-T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
+# Check mktemp separately: cd "" can succeed and make the current directory the cleanup target.
+T="$(mktemp -d)"
+T="$(cd -P -- "${T:?}" && pwd -P)"
 FIRST=""; TRAINER=""; OUT="$T/out"
 trap '[[ -z "$FIRST" ]] || kill "$FIRST" 2>/dev/null || true; [[ -z "$TRAINER" ]] || kill -KILL -- "-$TRAINER" 2>/dev/null || true; chmod -R u+w "$T"; rm -rf "$T"' EXIT
 fails=0
