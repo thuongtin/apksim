@@ -968,8 +968,7 @@ static void list_threads(int deep) {
 
 enum { OWN_TREES = 2, OWN_FILES = 14, OWN_MAX = OWN_TREES + 1 + OWN_FILES };
 static char *own[OWN_MAX];  // under proc_lock: the app's data folder, the folder of the test or instance, java.io.tmpdir, then its APKs
-static char own_package[256];  // under proc_lock, as own
-typedef struct { char shown[OWN_MAX][PATH_MAX], real[OWN_MAX][PATH_MAX], package[256]; } Folders;
+typedef struct { char shown[OWN_MAX][PATH_MAX], real[OWN_MAX][PATH_MAX]; } Folders;
 
 /** The app's folders as it knows them and as they are now: its data folder is a link, which a launch points at its slot. */
 static Folders *own_folders(void) {
@@ -977,7 +976,6 @@ static Folders *own_folders(void) {
   if (!w) return NULL;
   pthread_mutex_lock(&proc_lock);
   for (int i = 0; i < OWN_MAX; i++) snprintf(w->shown[i], PATH_MAX, "%s", own[i] ? own[i] : "");
-  snprintf(w->package, sizeof w->package, "%s", own_package);
   pthread_mutex_unlock(&proc_lock);
   for (int i = 0; i < OWN_MAX; i++) if (!w->shown[i][0] || !realpath(w->shown[i], w->real[i])) w->real[i][0] = 0;
   return w;
@@ -1242,9 +1240,9 @@ static int proc_unwritable(int at, const char *p) {
 // The memory map (--proc-maps). /proc/self/maps as this process's memory is when the file is opened: every region
 // macOS has, the JVM's, macOS's own and generated code among them, with the protection it has now. A region is said to be
 // a file's where it is one: mapped from it, or holding the copy the ELF loader made of an app's library, which only the
-// loader can tell (maps_namer). Nothing is left out. An app's library has the name dladdr and dl_iterate_phdr give it;
-// an app's data file and APK, the path they would have on a device; shared storage, its path there; macOS's own files,
-// theirs; any other file of the host's only its last part, as its folders name the Mac's user.
+// loader can tell (maps_namer). Nothing is left out, and nothing gets a name of Android's. An app's library has the name
+// dladdr and dl_iterate_phdr give it; an app's file, the path the app knows; macOS's own files, theirs; any other file of
+// the host's only its last part, as its folders name the Mac's user.
 
 typedef struct { const char *name; uint64_t offset, dev, ino; } MapsFile;
 /** What the loader says of [at]: 1 with a library's file in [f], 0 for none; true up to [end]. */
@@ -1285,26 +1283,16 @@ static void maps_add(MapsText *t, uint64_t lo, uint64_t hi, const char *prot, co
   snprintf(l->prot, sizeof l->prot, "%s", prot);
   snprintf(l->name, sizeof l->name, "%s", name);
 }
-/** What the map calls the host file [path], in [name] (PATH_MAX): never a folder that is only the Mac's. */
-static void maps_path(const Folders *w, const char *path, char *name) {
-  snprintf(name, PATH_MAX, "%s", path);
-  if (active && swap_prefix(name, host_real, host_real_len, DEVICE_ROOT)) return;
-  const char *last = strrchr(path, '/');
-  if (w && w->package[0]) {
-    size_t n = strlen(w->real[0]);
-    if (n && under(path, w->real[0]) && path[n]) { snprintf(name, PATH_MAX, "/data/data/%s%s", w->package, path + n); return; }
-    for (int i = OWN_TREES + 1; last && i < OWN_MAX; i++)  // the APKs, the base one first
-      if (!strcmp(path, w->real[i])) { snprintf(name, PATH_MAX, "/data/app/%s/%s", w->package, i == OWN_TREES + 1 ? "base.apk" : last + 1); return; }
-  }
-  snprintf(name, PATH_MAX, "%s", !last || under(path, "/System") || under(path, "/usr") ? path : last + 1);
-}
 /** The file macOS has mapped at [at], named in [name] (PATH_MAX); 0 for none. */
 static int maps_file(const Folders *w, uint64_t at, char *name, MapsFile *f) {
   struct proc_regionwithpathinfo r;
   if (proc_pidinfo(getpid(), PROC_PIDREGIONPATHINFO, at, &r, sizeof r) != sizeof r) return 0;
   const char *path = r.prp_vip.vip_path;
   if (!path[0] || at < r.prp_prinfo.pri_address || at >= r.prp_prinfo.pri_address + r.prp_prinfo.pri_size) return 0;
-  maps_path(w, path, name);
+  if (!w || !fd_shown(w, path, name)) {
+    const char *last = strrchr(path, '/');
+    snprintf(name, PATH_MAX, "%s", !last || under(path, "/System") || under(path, "/usr") ? path : last + 1);
+  }
   *f = (MapsFile){name, r.prp_prinfo.pri_offset + (at - r.prp_prinfo.pri_address), r.prp_vip.vip_vi.vi_stat.vst_dev, r.prp_vip.vip_vi.vi_stat.vst_ino};
   return 1;
 }
@@ -2329,9 +2317,8 @@ JNIEXPORT jint JNICALL Java_dev_apksim_DevicePaths_nativeThreadId(JNIEnv *env, j
 /**
  * The folders whose files are the app's, for /proc/self/fd on a Mac, as the app knows them: [data], its data folder; [made],
  * where the files Robolectric makes for it are; [tmp], java.io.tmpdir; and its [apks], which it can know but not call its own.
- * [package] names its files in the memory map (maps_path); null before the manifest is read.
  */
-JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jclass c, jstring data, jstring made, jstring tmp, jobjectArray apks, jstring package) {
+JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jclass c, jstring data, jstring made, jstring tmp, jobjectArray apks) {
   (void)c;
 #ifdef __APPLE__
   jsize n = apks ? (*env)->GetArrayLength(env, apks) : 0;
@@ -2343,17 +2330,14 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jc
     now[i] = strdup(t);
     (*env)->ReleaseStringUTFChars(env, s, t);
   }
-  const char *id = package ? (*env)->GetStringUTFChars(env, package, NULL) : NULL;
   pthread_mutex_lock(&proc_lock);
   for (int i = 0; i < OWN_MAX; i++) {
     free(own[i]);
     own[i] = now[i];
   }
-  snprintf(own_package, sizeof own_package, "%s", id ? id : "");
   pthread_mutex_unlock(&proc_lock);
-  if (id) (*env)->ReleaseStringUTFChars(env, package, id);
 #else
-  (void)env, (void)data, (void)made, (void)tmp, (void)apks, (void)package;
+  (void)env, (void)data, (void)made, (void)tmp, (void)apks;
 #endif
 }
 
