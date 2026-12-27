@@ -107,12 +107,15 @@ def to_device(adb, file):
             raise Unfit("adb could not copy it")
         for candidate in names(name, listed.splitlines()):
             to = f"{folder}/{candidate}"
-            # mv -n leaves both when the name is taken, and says nothing of it
-            left = adb("shell", f"mv -n {shlex.quote(part)} {shlex.quote(to)}; [ -e {shlex.quote(part)} ] && echo taken; true")
+            # mv -n leaves both when the name is taken, and its status does not tell that from another failure
+            p, t = shlex.quote(part), shlex.quote(to)
+            left = adb("shell", f"mv -n {p} {t}; if [ -e {p} ]; then [ -e {t} ] && echo taken || echo stuck; fi")
             if left is None:
                 raise Unfit("the emulator did not answer")
-            if left != "taken":
+            if not left:
                 return to
+            if left != "taken":
+                raise Unfit(f"the emulator could not name it in {where}")  # as with a number that makes it too long
             listed += "\n" + candidate
     finally:
         adb("shell", f"rm -f {shlex.quote(part)}")

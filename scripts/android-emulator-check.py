@@ -83,7 +83,10 @@ elif said.startswith("mkdir -p "):
     print(*os.listdir(folder), sep="\\n")
 elif said.startswith("mv -n "):
     part, to = (card / w.rstrip(";").lstrip("/") for w in shlex.split(said)[2:4])
-    print("taken") if to.exists() else part.rename(to)
+    try:
+        print("taken") if to.exists() else part.rename(to)
+    except OSError:  # a name too long, and not one that is there
+        print("stuck")
 elif said.startswith("rm -f "):
     (card / shlex.split(said)[2].lstrip("/")).unlink(missing_ok=True)
 elif do == ["emu", "avd", "name"]:
@@ -284,6 +287,11 @@ def stand_in(tmp, sdk, strangers):
         rows = json.loads(r.stdout or "[]")
         check(f"push: adb copies it to Movies as {want}", r.returncode == 0 and rows[0]["to"] == "/sdcard/Movies/" + want
               and (sdk.devices / "phone/sdcard/Movies" / want).read_bytes() == b"clip", rows or r.stderr)
+    long = clip.with_name("x" * 251 + ".mp4")  # no room left for a number
+    long.write_bytes(b"clip")
+    first, second = t.run("push", a, str(long)), t.run("push", a, str(long))
+    check("push: a name with no room for a number ends in an error, not a loop",
+          first.returncode == 0 and second.returncode == 1 and "could not name it" in second.stderr, (first, second))
     check("push: nothing half-made is left in it", not list((sdk.devices / "phone").rglob(".*")), tree(sdk.devices / "phone"))
 
     # Two at a time.
