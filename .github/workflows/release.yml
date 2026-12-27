@@ -359,6 +359,7 @@ jobs:
           bash -n scripts/notarize-release.sh
           bash -n scripts/release-local.sh
           python3 -I scripts/sign-macos-check.py
+          python3 -I scripts/app-shell-check.py
       - name: Package
         run: scripts/package-release.sh "$VERSION" dist
       - name: Check the installed release

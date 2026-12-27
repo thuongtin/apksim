@@ -383,6 +383,20 @@ after the folder was renamed, there is none, and AppKit crashed in `CFBundleCopy
 - **Written only when different:** LaunchServices reads a changed bundle anew as the window opens. Rewriting the same
   files at each launch cost 10-25 ms of `window-open`.
 
+**A release's shells hold a copy signed by nobody.** `sign-macos.py` signs `apksim-app` as a lone file with the Developer
+ID. Cloned into a shell, whose `Info.plist` is not in that signature, macOS 27 called the app damaged: `syspolicyd` showed
+"“apksim” is damaged" and the JVM stayed at `_dyld_start` (every window instance of a signed build stuck at "opening").
+So unless `apksim-app` has the linker's own signature (a local build: it is cloned as it is, and Linux has no shells),
+`apksim-client` signs a copy once, ad hoc, with the hardened runtime and the entitlements it had (`/usr/bin/codesign`
+`--preserve-metadata`), outside any bundle, keeps it as `shells/java-HASH` (HASH of `apksim-app`'s bytes) and fills the
+shells from that. The comparison at each launch is then with that file, so a new `apksim-app` or a shell left by an earlier
+build is made anew, and a launch that signs nothing only reads the stub once more. When `codesign` fails or takes over 10 s,
+or `apksim-app` carries `com.apple.quarantine` (Gatekeeper takes no ad hoc signature on a downloaded file; the flag is not
+removed), there is no shell: one line, and the app runs as `java`. `codesign --verify` on a shell's bundle still says "code
+has no resources but signature indicates they must be present", as for a local build's: verify the file copied out of
+it. Check: `python3 scripts/app-shell-check.py` (a Mac, no key; CI: `mac-native` and the release's `package`). Not checked:
+a downloaded, quarantined release, which shows as `java`.
+
 What was found on macOS 27, which decides the design:
 
 - **A link to java is not enough under `sandbox-exec`** (the default launch): LaunchServices then names the process after
@@ -396,7 +410,7 @@ What was found on macOS 27, which decides the design:
 
 No shell: headless cold launches, `serve`, `beam`, `APKSIM_APK_AOT`, `JDK_JAVA_OPTIONS` or `--jvm @file` (only java's own `main`
 reads those) and Linux. A warm headless launch is served by a standby in a shell, which macOS does not register. When a shell cannot be made, one line says so and the launch runs `java` as before.
-A release signs `apksim-app` with java's entitlements (releases-and-linux.md).
+A release signs `apksim-app` with java's entitlements (releases-and-linux.md), which the shells' copy keeps.
 
 Check, by hand on a Mac with the Android SDK: `python3 scripts/mac-identity-check.py` (folder names, `lsappinfo`, the
 sandbox's rules on the shells, and the Dock's labels where the terminal has Accessibility). `check-no-network.sh` runs
