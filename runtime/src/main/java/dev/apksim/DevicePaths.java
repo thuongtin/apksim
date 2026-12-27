@@ -325,6 +325,41 @@ public final class DevicePaths {
     return file.toAbsolutePath().toString();
   }
 
+  /**
+   * The folder behind {@code /apex/com.android.i18n/etc/icu} and {@code /system/usr/icu}, a link to it on a device, with
+   * the one file it has there: ICU's data, named by ICU's version ({@code icudt78l.dat}). It is the runtime's own, which
+   * the framework's ICU reads. SQLite builds with a tokenizer of ICU's (WCDB) look for the name to know the version, and
+   * failed every open without the folder. Called by devicepaths.c at the first call on either path, on the app's own
+   * thread; null leaves the paths missing. A copy in the APK's cache folder (30 MB), never a link to the runtime's.
+   */
+  private static String icu() {
+    try {
+      Path data = Path.of(System.getProperty("icu.data.path")).toRealPath();
+      String file = "icudt" + android.icu.util.VersionInfo.ICU_VERSION.getMajor() + "l.dat";
+      String name = "icu-1-" + Long.toHexString(Files.size(data)) + "-" + Long.toHexString(Files.getLastModifiedTime(data).toMillis());
+      try {
+        return writeIcu(data, Path.of(System.getProperty("apksim.cache"), name), file);
+      } catch (java.nio.file.FileSystemException e) {
+        return writeIcu(data, Storage.scratch().resolve(name), file);
+      }
+    } catch (Exception | LinkageError e) {
+      System.err.println("[apksim] no ICU data for native code: " + e);
+      return null;
+    }
+  }
+
+  private static String writeIcu(Path data, Path folder, String name) throws java.io.IOException {
+    Path file = folder.resolve(name);
+    // A hard link to the runtime's file, which an earlier version made, is replaced: a write through it would reach the runtime.
+    if (!Files.isRegularFile(file) || Files.isSameFile(file, data)) {
+      Files.createDirectories(folder);
+      Path tmp = folder.resolveSibling(folder.getFileName() + Storage.tmpTag());
+      Files.copy(data, tmp);
+      Files.move(tmp, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);  // over another instance's, which is the same
+    }
+    return folder.toAbsolutePath().toString();
+  }
+
   private static boolean off(String why) {
     System.err.println("[apksim] device paths off: " + why + "; the app sees its external storage at the host folder");
     return false;

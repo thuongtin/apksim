@@ -1,4 +1,4 @@
-// ClassLoader.loadClass called by native code with a class name as JNI spells it ("a/b/C", "[I"). ART's loaders take it,
+// ClassLoader.loadClass, or findClass, called by native code with a class name as JNI spells it ("a/b/C", "[I"). ART's loaders take it,
 // the JDK's refuse it, so a call of theirs by either CallObjectMethod or CallNonvirtualObjectMethod, in all three forms,
 // goes to dev.apksim.JniNames. Both JNI bridges (jnibridge.c, linux/jnibridge_linux.c) include this file.
 #pragma once
@@ -7,10 +7,11 @@
 
 static struct jni_names_state {
   jclass cls;
-  jmethodID load, load_protected, load_inherited;  // JniNames'
+  jmethodID load, load_protected, load_inherited, find;  // JniNames'
   // The calls they stand for: ClassLoader.loadClass(String) and (String, boolean), and the second as the class path's
   // loader (what SomeClass.class.getClassLoader() answers) overrides it, whose id native code gets from its class.
   jmethodID public_id, protected_id, app_protected_id;
+  jmethodID find_id, app_find_id;  // findClass(String) likewise: JNI does not look at its being protected
 } jni_names;
 
 // False, and nothing is redirected, if any of it is missing.
@@ -30,6 +31,9 @@ static int jni_names_init(JNIEnv *env) {
       !(s.public_id = (*env)->GetMethodID(env, loader, "loadClass", load)) ||
       !(s.protected_id = (*env)->GetMethodID(env, loader, "loadClass", resolve)) ||
       !(s.app_protected_id = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, app), "loadClass", resolve)) ||
+      !(s.find = (*env)->GetStaticMethodID(env, names, "find", by_name)) ||
+      !(s.find_id = (*env)->GetMethodID(env, loader, "findClass", load)) ||
+      !(s.app_find_id = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, app), "findClass", load)) ||
       !(s.cls = (*env)->NewGlobalRef(env, names))) return 0;
   jni_names = s;
   return 1;
@@ -38,8 +42,10 @@ static int jni_names_init(JNIEnv *env) {
 // Whether m takes the second argument, resolve.
 static int jni_names_resolves(jmethodID m) { return m == jni_names.protected_id || m == jni_names.app_protected_id; }
 
+static int jni_names_finds(jmethodID m) { return m == jni_names.find_id || m == jni_names.app_find_id; }
+
 static int jni_names_loads(jmethodID m) {
-  return m && (m == jni_names.public_id || jni_names_resolves(m));
+  return m && (m == jni_names.public_id || jni_names_resolves(m) || jni_names_finds(m));
 }
 
 // As JniNames.is.
@@ -60,6 +66,9 @@ static int jni_names_load(JNIEnv *env, jobject loader, jmethodID m, int nonvirtu
     by = jni_names.load;  // takes any name
   } else if (!jni_names_is(env, name)) {
     return 0;
+  } else if (jni_names_finds(m)) {
+    if (nonvirtual) return 0;  // ClassLoader's own finds nothing, whatever the name
+    by = jni_names.find;
   } else {
     // ClassLoader's own (String, boolean) method is what super.loadClass is to a loader; its (String) one calls that.
     by = nonvirtual && m == jni_names.protected_id ? jni_names.load_inherited : jni_names.load_protected;

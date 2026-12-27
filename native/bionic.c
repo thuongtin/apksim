@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/uio.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 #include <xlocale.h>
@@ -1140,9 +1141,11 @@ static int s_getschedparam(pthread_t t, int *policy, int *param) {
 static int s_atfork(void (*a)(void), void (*b)(void), void (*c)(void), void *d) { return 0; }
 // As Process.myTid and /proc/self/task have it (devicepaths.c): the main thread's is the process's id.
 static long (*thread_number)(void), (*thread_number_of)(pthread_t);
+static int (*thread_cpu)(long, uint64_t *, uint64_t *);
 __attribute__((constructor)) static void find_thread_number(void) {
   thread_number = (long (*)(void))dlsym(RTLD_DEFAULT, "apksim_thread_id");  // that library is in the process from its start
   thread_number_of = (long (*)(pthread_t))dlsym(RTLD_DEFAULT, "apksim_thread_id_of");
+  thread_cpu = (int (*)(long, uint64_t *, uint64_t *))dlsym(RTLD_DEFAULT, "apksim_thread_cpu");
   name_thread = (int (*)(pthread_t, const char *))dlsym(RTLD_DEFAULT, "apksim_name_thread");
   thread_name = (int (*)(pthread_t, char *))dlsym(RTLD_DEFAULT, "apksim_thread_name");
 }
@@ -1271,7 +1274,13 @@ static int s_openat_2(int d, const char *p, int flags) { return s_openat(d, p, f
 static off_t s_lseek64(int fd, off_t off, int whence) {
   return lseek(fd, off, whence == 3 ? SEEK_DATA : whence == 4 ? SEEK_HOLE : whence);  // 4 and 3 on macOS
 }
-static int s_mkostemps(char *path, int suffix, int flags) { return mkostemps(path, suffix, map_open_flags(flags) & (O_APPEND | O_CLOEXEC)); }
+static int s_mkostemps(char *path, int suffix, int flags) {
+  int fd = mkostemps(path, suffix, map_open_flags(flags) & (O_APPEND | O_CLOEXEC));
+  if (fd < 0) set_errno(errno);
+  return fd;
+}
+static int s_mkstemps(char *path, int suffix) { return s_mkostemps(path, suffix, 0); }
+static int s_mkstemp(char *path) { return s_mkostemps(path, 0, 0); }
 static int s_mkostemp(char *path, int flags) { return s_mkostemps(path, 0, flags); }
 static size_t s_malloc_usable_size(const void *p) { return p ? malloc_size(p) : 0; }
 
@@ -1569,8 +1578,109 @@ static clockid_t clock_a2d(int id) {
     default: return CLOCK_MONOTONIC;
   }
 }
-static int s_clock_getres(int id, struct timespec *t) { return clock_getres(clock_a2d(id), t); }
+// Linux's CPU-time clocks of a process or thread by its number, which pthread_getcpuclockid and clock_getcpuclockid make
+// and some libraries work out themselves: ~number << 3, 4 for a thread's, and 0 (user and system time), 1 (user time) or
+// 2 (the scheduler's). Number 0 is the caller. Another process's are not known here: there is none, as for an app.
+enum { CPU_THREAD = 4, CPU_USER = 1, CPU_SCHED = 2, CPU_FD = 3 };
+
+// macOS counts thread ids up from its start, and after some days they pass the 28 bits a clock's number has for them.
+// Such a thread gets a number of this table instead. A number is below the id of the thread that loaded this library
+// (no thread made since has it) and is nobody's who lives. A place's next number is another one, so the old clock of a
+// thread that ended stays EINVAL until the place has been taken (limit - CLOCK_LOW) / CLOCK_SLOTS times.
+enum { CLOCK_SLOTS = 4096, CLOCK_LOW = 100000, CLOCK_ROOM = 1 << 28 };  // CLOCK_LOW: past macOS's pids, the main thread's number
+static struct clock_slot { _Atomic int number; _Atomic long tid; unsigned turn; } clock_slots[CLOCK_SLOTS];
+static pthread_mutex_t clock_lock = PTHREAD_MUTEX_INITIALIZER;  // for taking a place; reading takes none (signal handlers)
+static int clock_used, clock_next;
+static long clock_limit = CLOCK_ROOM;
+
+static void clock_forked(void) { pthread_mutex_init(&clock_lock, NULL); }
+__attribute__((constructor)) static void find_clock_limit(void) {
+  uint64_t id = 0;
+  pthread_threadid_np(NULL, &id);
+  // A process started in the Mac's first minutes has too little room below its own ids: the whole range then.
+  if (id >= CLOCK_LOW + 16 * CLOCK_SLOTS && id < CLOCK_ROOM) clock_limit = (long)id;
+  pthread_atfork(NULL, NULL, clock_forked);
+}
+static int thread_lives(long tid) {
+  uint64_t user, system;
+  return thread_cpu(tid, &user, &system);
+}
+/** The number for thread [tid], which has none of its own: the same every time. 0 when every place has a live thread. */
+static long clock_number(long tid) {
+  if (!thread_cpu) return 0;
+  long number = 0;
+  pthread_mutex_lock(&clock_lock);
+  for (int i = 0; i < clock_used && !number; i++)
+    if (atomic_load(&clock_slots[i].tid) == tid) number = atomic_load(&clock_slots[i].number);  // macOS reuses no id
+  int at = -1;
+  if (!number && clock_used < CLOCK_SLOTS) at = clock_used++;
+  for (int i = 0; !number && at < 0 && i < CLOCK_SLOTS; i++) {
+    int k = (clock_next + i) % CLOCK_SLOTS;
+    if (!thread_lives(atomic_load(&clock_slots[k].tid))) at = k, clock_next = k + 1;
+  }
+  if (at >= 0) {
+    struct clock_slot *s = &clock_slots[at];
+    long turns = (clock_limit - CLOCK_LOW) / CLOCK_SLOTS;
+    do number = CLOCK_LOW + at + CLOCK_SLOTS * (long)(s->turn++ % (unsigned long)turns);
+    while (thread_lives(number));
+    atomic_store(&s->number, 0);
+    atomic_store(&s->tid, tid);
+    atomic_store(&s->number, (int)number);
+  }
+  pthread_mutex_unlock(&clock_lock);
+  return number;
+}
+/** The thread a clock's number [n] stands for: the table's, else the one with that id. */
+static long clock_thread(long n) {
+  if (n < CLOCK_LOW || n >= CLOCK_ROOM) return n;
+  struct clock_slot *s = &clock_slots[(n - CLOCK_LOW) % CLOCK_SLOTS];
+  if (atomic_load(&s->number) != n) return n;
+  long tid = atomic_load(&s->tid);
+  return atomic_load(&s->number) == n ? tid : n;
+}
+
+static int cpu_clock(int id, struct timespec *t) {
+  long n = ~(id >> 3);
+  int thread = id & CPU_THREAD, kind = id & 3;
+  uint64_t user = 0, system = 0;
+  if (kind == CPU_FD) goto none;
+  if (!thread) {
+    struct rusage u;
+    if ((n && n != getpid()) || getrusage(RUSAGE_SELF, &u)) goto none;
+    if (kind == CPU_SCHED) return clock_gettime(CLOCK_PROCESS_CPUTIME_ID, t);
+    user = (uint64_t)u.ru_utime.tv_sec * 1000000000 + (uint64_t)u.ru_utime.tv_usec * 1000;
+    system = (uint64_t)u.ru_stime.tv_sec * 1000000000 + (uint64_t)u.ru_stime.tv_usec * 1000;
+  } else {
+    long tid = n ? clock_thread(n) : bionic_gettid();
+    int self = tid == bionic_gettid();
+    if (self && kind != CPU_USER) return clock_gettime(CLOCK_THREAD_CPUTIME_ID, t);
+    if (!thread_cpu || !thread_cpu(tid, &user, &system)) goto none;
+  }
+  if (kind != CPU_USER) user += system;
+  *t = (struct timespec){(time_t)(user / 1000000000), (long)(user % 1000000000)};
+  return 0;
+none:
+  set_errno(EINVAL);
+  return -1;
+}
+static int s_pthread_getcpuclockid(pthread_t t, int *id) {
+  long n = bionic_gettid_of(t);
+  if (n <= 0 || (n >= CLOCK_ROOM && !(n = clock_number(n)))) return ESRCH;
+  *id = (int)(~(unsigned)n << 3) | CPU_THREAD | CPU_SCHED;
+  return 0;
+}
+static int s_clock_getcpuclockid(int pid, int *id) {
+  if (pid && pid != getpid()) return ESRCH;
+  *id = (int)(~(unsigned)pid << 3) | CPU_SCHED;
+  return 0;
+}
+static int s_clock_getres(int id, struct timespec *t) {
+  struct timespec now;
+  if (id < 0 && cpu_clock(id, &now)) return -1;
+  return clock_getres(id < 0 ? CLOCK_THREAD_CPUTIME_ID : clock_a2d(id), t);
+}
 static int s_clock_gettime(int id, struct timespec *t) {
+  if (id < 0) return cpu_clock(id, t);
   clockid_t c = clock_a2d(id);
   return clock_gettime(c, t);
 }
@@ -2066,7 +2176,7 @@ static const Entry table[] = {
     E("pthread_atfork", s_atfork), E("__register_atfork", s_atfork), E("gettid", bionic_gettid),
     E("funopen64", funopen),  // its offsets are 64-bit in both names, as funopen's are here
     E("stat", s_stat), E("lstat", s_lstat), E("fstat", s_fstat), E("fstatat", s_fstatat), E("fstatat64", s_fstatat), E("stat64", s_stat), E("lstat64", s_lstat), E("fstat64", s_fstat),
-    E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
+    E("access", s_access), E("open", s_open), E("__open_2", s_open_2), E("open64", s_open), E("openat", s_openat), E("openat64", s_openat), E("__openat_2", s_openat_2), E("lseek64", s_lseek64), E("lseek", s_lseek64), E("mkostemp", s_mkostemp), E("mkostemp64", s_mkostemp), E("mkostemps", s_mkostemps), E("mkostemps64", s_mkostemps), E("mkstemp", s_mkstemp), E("mkstemp64", s_mkstemp), E("mkstemps", s_mkstemps), E("mkstemps64", s_mkstemps), E("malloc_usable_size", s_malloc_usable_size), E("fcntl", s_fcntl), E("ioctl", s_ioctl),
     E("readv", s_readv), E("writev", s_writev),
     E("pread", s_pread), E("pread64", s_pread), E("pwrite", s_pwrite), E("pwrite64", s_pwrite),
     E("preadv", s_preadv), E("preadv64", s_preadv), E("pwritev", s_pwritev), E("pwritev64", s_pwritev),
@@ -2074,7 +2184,7 @@ static const Entry table[] = {
     E("scandir", s_scandir), E("scandir64", s_scandir), E("scandirat", s_scandirat), E("scandirat64", s_scandirat), E("alphasort", s_alphasort), E("alphasort64", s_alphasort),
     E("fwrite", s_fwrite), E("__fwrite_chk", s_fwrite_chk), E("fputs", s_fputs), E("fputc", s_fputc), E("fflush", s_fflush),
     E("mmap", s_mmap), E("mmap64", s_mmap), E("mprotect", s_mprotect), E("mremap", s_mremap), E("madvise", s_madvise), E("mincore", s_mincore), E("sysconf", s_sysconf), E("get_nprocs", s_get_nprocs), E("get_nprocs_conf", s_get_nprocs_conf), E("get_phys_pages", s_get_phys_pages), E("get_avphys_pages", s_get_avphys_pages), E("getauxval", s_getauxval),
-    E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("clock_nanosleep", s_clock_nanosleep), E("renameat2", s_renameat2),
+    E("clock_gettime", s_clock_gettime), E("clock_getres", s_clock_getres), E("clock_getcpuclockid", s_clock_getcpuclockid), E("pthread_getcpuclockid", s_pthread_getcpuclockid), E("clock_nanosleep", s_clock_nanosleep), E("renameat2", s_renameat2),
     E("syscall", s_syscall), E("prctl", s_prctl),
     E("__memcpy_chk", s_memcpy_chk), E("__memmove_chk", s_memmove_chk), E("__memset_chk", s_memset_chk), E("__strlen_chk", s_strlen_chk),
     E("__strchr_chk", s_strchr_chk), E("__strrchr_chk", s_strrchr_chk), E("__strcpy_chk", s_strcpy_chk), E("__strcat_chk", s_strcat_chk),

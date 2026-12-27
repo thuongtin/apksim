@@ -678,7 +678,7 @@ adler32	z	host-same	host-same
 adler32_combine	z	host-same	host-same
 adler32_combine64	z	missing	host-same	arm64: not in the NDK's headers; x86_64: not in the NDK's headers	undeclared on one side; the same arguments, structs and numbers
 adler32_z	z	host-same	host-same
-alarm	c	host-differs	host-differs		the timer's signal would end the process: the app's handler is never installed
+alarm	c	shim	shim
 aligned_alloc	c	host-same	host-same
 alphasort	c	shim	shim	mac: dirent is 280 bytes against 1048
 alphasort64	c	shim	shim
@@ -814,7 +814,7 @@ clearerr	c	shim	shim
 clearerr_unlocked	c	shim	shim
 clock	c	host-same	host-same
 clock_adjtime	c	missing	host-same
-clock_getcpuclockid	c	missing	host-same
+clock_getcpuclockid	c	shim	host-same
 clock_getres	c	shim	host-same
 clock_gettime	c	shim	host-same
 clock_nanosleep	c	shim	host-same
@@ -2208,17 +2208,17 @@ mkdir	c	shim	host-same	mac: int (char const*, unsigned int) against int (char co
 mkdirat	c	shim	host-same
 mkdtemp	c	host-same	host-same
 mkfifo	c	host-same	host-same	mac: int (char const*, unsigned int) against int (char const*, unsigned short), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: mode_t is 16 bits here; the permission bits are the same
-mkfifoat	c	host-differs	host-same	mac: int (int, char const*, unsigned int) against int (int, char const*, unsigned short), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: AT_FDCWD is -2 here, -100 there
-mknod	c	host-differs	host-same	mac: int (char const*, unsigned int, unsigned long) against int (char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: dev_t is 4 bytes here, with other major and minor numbers
-mknodat	c	host-differs	host-same	mac: int (int, char const*, unsigned int, unsigned long) against int (int, char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: AT_FDCWD is -2 here, -100 there
+mkfifoat	c	shim	host-same	mac: int (int, char const*, unsigned int) against int (int, char const*, unsigned short), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more
+mknod	c	shim	host-same	mac: int (char const*, unsigned int, unsigned long) against int (char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more
+mknodat	c	shim	host-same	mac: int (int, char const*, unsigned int, unsigned long) against int (int, char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more
 mkostemp	c	shim	host-same
 mkostemp64	c	shim	host-same
 mkostemps	c	shim	host-same
 mkostemps64	c	shim	host-same
-mkstemp	c	host-same	host-same
-mkstemp64	c	missing	host-same
-mkstemps	c	host-same	host-same
-mkstemps64	c	missing	host-same
+mkstemp	c	shim	host-same
+mkstemp64	c	shim	host-same
+mkstemps	c	shim	host-same
+mkstemps64	c	shim	host-same
 mktemp	c	host-same	host-same
 mktime	c	host-same	host-same
 mktime_z	c	missing	missing
@@ -2421,7 +2421,7 @@ pthread_detach	c	shim	host-same
 pthread_equal	c	host-same	host-same	mac: int (long, long) against int (_opaque_pthread_t*, _opaque_pthread_t*)	Mac: pthread_t is a pointer here, and opaque
 pthread_exit	c	shim	shim
 pthread_getattr_np	c	shim	shim/host-same	x86_64: pthread_attr_t.flags (4 bytes at 0 against __size, 56 at 0)	glibc's object is as large as bionic's, and only glibc's functions read it
-pthread_getcpuclockid	c	missing	host-same
+pthread_getcpuclockid	c	shim	host-same
 pthread_getname_np	c	shim	host-same
 pthread_getschedparam	c	shim	host-same
 pthread_getspecific	c	shim	host-same
@@ -2718,7 +2718,7 @@ statfs	c	shim	host-same
 statfs64	c	shim	host-same
 statvfs	c	shim	host-same	arm64: statvfs.__f_reserved (24 bytes at 88 against f_type, 4 at 88); x86_64: statvfs.__f_reserved (24 bytes at 88 against f_type, 4 at 88)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
 statvfs64	c	shim	host-same	arm64: statvfs64.__f_reserved (24 bytes at 88 against f_type, 4 at 88); x86_64: statvfs64.__f_reserved (24 bytes at 88 against f_type, 4 at 88)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
-statx	c	missing	host-same	arm64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160); x86_64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
+statx	c	shim	host-same	arm64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160); x86_64: statx.stx_subvol (8 bytes at 160 against __spare3, 96 at 160)	the kernel's struct (statvfs: the fields both have); only reserved fields differ
 stderr	c	shim	host-same
 stdin	c	shim	host-same
 stdout	c	shim	host-same
@@ -2919,10 +2919,10 @@ vwarn	c	shim	host-same
 vwarnx	c	shim	host-same
 vwprintf	c	shim	host-same
 vwscanf	c	shim	shim
-wait	c	host-same	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: the status and WNOHANG, WUNTRACED are the same; a signal's number in the status is macOS's
-wait4	c	host-differs	host-same	mac: timeval.tv_usec (8 bytes at 8 against tv_usec, 4 at 8), SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: rusage or siginfo_t, P_* and W* differ
-waitid	c	host-differs	host-same	mac: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, __siginfo*, int), WCONTINUED 8/16, WEOF 4294967295/-1, WNOWAIT 16777216/32, WSTOPPED 2/8; arm64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int); x86_64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int)	Mac: rusage or siginfo_t, P_* and W* differ; Linux: an int for an enum or a long, the same numbers
-waitpid	c	host-same	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: the status and WNOHANG, WUNTRACED are the same; a signal's number in the status is macOS's
+wait	c	shim	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more
+wait4	c	shim	host-same	mac: timeval.tv_usec (8 bytes at 8 against tv_usec, 4 at 8), SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more
+waitid	c	shim	host-same	mac: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, __siginfo*, int), WCONTINUED 8/16, WEOF 4294967295/-1, WNOWAIT 16777216/32, WSTOPPED 2/8; arm64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int); x86_64: int (int, unsigned int, siginfo*, int) against int (idtype_t, unsigned int, siginfo_t*, int)	Linux: an int for an enum or a long, the same numbers
+waitpid	c	shim	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more
 warn	c	shim	host-same
 warnx	c	shim	host-same
 wcpcpy	c	host-same	host-same
