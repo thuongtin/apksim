@@ -1,5 +1,6 @@
 // The device's ICU, as an app that carries none of its own finds it: libicuuc.so and libicui18n.so by dlopen, and the
 // functions by names with the version in them. Built into libicufixture.so.
+#include <dirent.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <stdarg.h>
@@ -114,4 +115,18 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_IcuFixture_check(JNIEnv *en
   (*env)->SetObjectArrayElement(env, defaults, 0, (*env)->NewStringUTF(env, locale()));
   if (status <= 0) (*env)->SetObjectArrayElement(env, defaults, 1, (*env)->NewString(env, id, length));
   return (*env)->NewStringUTF(env, wrong);
+}
+
+// The version ICU's data file in [folder] is named by, as WCDB's SQLite finds it: -1 without the folder, 0 without the file.
+JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_IcuFixture_dataVersion(JNIEnv *env, jclass c, jstring folder) {
+  const char *path = (*env)->GetStringUTFChars(env, folder, NULL);
+  DIR *d = opendir(path);
+  (*env)->ReleaseStringUTFChars(env, folder, path);
+  if (!d) return -1;
+  int version = 0;
+  for (struct dirent *e; !version && (e = readdir(d));) {
+    if (e->d_type == DT_REG && strlen(e->d_name) == 12) sscanf(e->d_name, "icudt%2dl.dat", &version);
+  }
+  closedir(d);
+  return version;
 }

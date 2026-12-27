@@ -955,6 +955,9 @@ but `dalvik.system.DexFile`'s natives, where ART opens the files and defines a c
   on an interface (a loader can implement one by the method it inherits) gets the test too, then one of the receiver's
   type: what is no class loader keeps its own call. An override of `loadClass(String, boolean)` gets the caller's second
   argument, by every route; libcore's method does not read it.
+  - `findClass` from native code with such a name goes to `JniNames.find`: ART's `BaseDexClassLoader.findClass` makes the same
+    descriptor, and answers only for classes in the loader's own files, loaded already or not (not a parent's, not an
+    array's). The JDK's gave NoClassDefFoundError. A `findClass` that is not virtual, and Java code's own, are as they were.
   - By reflection (issue 1097): app code's `Method.invoke` passed its Method through `ArtAccess` already ("Reflective
     access"); now it goes to `JniNames.method`, which asks `ArtAccess` and gets the arguments too. With a class loader as
     the receiver, a `loadClass` with a JNI name (either overload, a Method of any class or interface) is made on

@@ -7,7 +7,9 @@
 // ALooper_pollOnce/pollAll. A thread with a Java Looper (the main thread, a HandlerThread) gets one backed by it, as on a
 // device, where the Java Looper and the native one are the same object: nobody on that thread calls pollOnce, so a
 // watcher thread (apksim-alooper) polls its fds and, when one is ready, posts an asynchronous message to that Looper
-// (dev.apksim.NativeLoopers) that runs the callbacks there, then waits until it has run before polling again.
+// (dev.apksim.NativeLoopers) that runs the callbacks there, then waits until it has run before polling again. A thread
+// that prepares its ALooper first and its Java Looper after has one object of the two on a device as well (the queue's
+// constructor takes Looper::getForThread()), so `adopt` backs the looper it has when the Java one is made.
 //
 // AChoreographer (<android/choreographer.h>) is here too, as it runs on the same loopers: frame callbacks on Host's
 // vsyncs (dev.apksim.NativeVsync), with times on the clock clock_gettime(CLOCK_MONOTONIC) gives native code.
@@ -214,6 +216,8 @@ static void *watch(void *arg) {
       int n = 0;
       fds[n++] = (struct pollfd){l->ctl_rd, POLLIN, 0};
       for (int i = 0; i < l->nreq; i++) {
+        // One with an ident is for a pollOnce of the thread's own: Looper.loop() on a device does nothing about it.
+        if (!l->reqs[i].cb) continue;
         seqs[n] = l->reqs[i].seq;
         fds[n++] = (struct pollfd){l->reqs[i].fd, to_poll(l->reqs[i].events), 0};
       }
@@ -272,6 +276,23 @@ static void *watch(void *arg) {
 
 // ---------------------------------------------------------------- looper objects
 
+// Backs l with its thread's Java Looper. Under l->mu, or before anybody else has l.
+static void looper_back(Looper *l, jobject jlooper, JNIEnv *env) {
+  l->jlooper = (*env)->NewGlobalRef(env, jlooper);
+  pthread_attr_t at;
+  pthread_attr_init(&at);
+  pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+  if (make_pipe(&l->ctl_rd, &l->ctl_wr) || pthread_create(&l->watcher, &at, watch, l)) {
+    fprintf(stderr, "[apksim] ALooper: no watcher thread; fd callbacks on this Java looper will not run\n");
+    (*env)->DeleteGlobalRef(env, l->jlooper);
+    l->jlooper = NULL;
+    if (l->ctl_rd >= 0) close(l->ctl_rd);
+    if (l->ctl_wr >= 0) close(l->ctl_wr);
+    l->ctl_rd = l->ctl_wr = -1;
+  }
+  pthread_attr_destroy(&at);
+}
+
 static Looper *looper_new(int allow, jobject jlooper, JNIEnv *env) {
   Looper *l = calloc(1, sizeof *l);
   if (!l) return NULL;
@@ -286,21 +307,7 @@ static Looper *looper_new(int allow, jobject jlooper, JNIEnv *env) {
     free(l);
     return NULL;
   }
-  if (jlooper) {
-    l->jlooper = (*env)->NewGlobalRef(env, jlooper);
-    pthread_attr_t at;
-    pthread_attr_init(&at);
-    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-    if (make_pipe(&l->ctl_rd, &l->ctl_wr) || pthread_create(&l->watcher, &at, watch, l)) {
-      fprintf(stderr, "[apksim] ALooper: no watcher thread; fd callbacks on this Java looper will not run\n");
-      (*env)->DeleteGlobalRef(env, l->jlooper);
-      l->jlooper = NULL;
-      if (l->ctl_rd >= 0) close(l->ctl_rd);
-      if (l->ctl_wr >= 0) close(l->ctl_wr);
-      l->ctl_rd = l->ctl_wr = -1;
-    }
-    pthread_attr_destroy(&at);
-  }
+  if (jlooper) looper_back(l, jlooper, env);
   return l;
 }
 
@@ -806,6 +813,16 @@ static void JNICALL pump(JNIEnv *env, jclass c, jlong ptr, jint token) {
   looper_release(l);
 }
 
+// From NativeLoopers, on a thread whose Java Looper has just been made: the ALooper the thread has already is that one's.
+static void JNICALL adopt(JNIEnv *env, jclass c, jobject jlooper) {
+  pthread_once(&tls_once, make_tls);
+  Looper *l = pthread_getspecific(tls);
+  if (!l) return;  // none yet: for_thread makes it, backed
+  pthread_mutex_lock(&l->mu);
+  if (!l->jlooper) looper_back(l, jlooper, env);
+  pthread_mutex_unlock(&l->mu);
+}
+
 void alooper_init(void *jenv) {
   JNIEnv *env = jenv;
   if (helper) return;
@@ -823,13 +840,16 @@ void alooper_init(void *jenv) {
   m_period = !m_next_vsync ? NULL : (*env)->GetStaticMethodID(env, c, "framePeriod", "()J");
   m_display_period = !m_period ? NULL : (*env)->GetStaticMethodID(env, c, "displayPeriod", "()J");
   m_step = !m_display_period ? NULL : (*env)->GetStaticMethodID(env, c, "vsyncStep", "()J");
-  JNINativeMethod natives[] = {{"pump", "(JI)V", (void *)pump}, {"frame", "(JJ)V", (void *)frame}};
-  if ((*env)->ExceptionCheck(env) || (*env)->RegisterNatives(env, c, natives, 2)) {
+  JNINativeMethod natives[] = {{"pump", "(JI)V", (void *)pump}, {"frame", "(JJ)V", (void *)frame},
+                               {"adopt", "(Ljava/lang/Object;)V", (void *)adopt}};
+  jfieldID ready = (*env)->ExceptionCheck(env) ? NULL : (*env)->GetStaticFieldID(env, c, "ready", "Z");
+  if (!ready || (*env)->RegisterNatives(env, c, natives, 3)) {
     (*env)->ExceptionDescribe(env);
     (*env)->ExceptionClear(env);
     return;
   }
   helper = (*env)->NewGlobalRef(env, c);
+  (*env)->SetStaticBooleanField(env, c, ready, JNI_TRUE);
 }
 
 static void *choreographer_lookup(const char *name) {

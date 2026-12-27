@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * threads allocate, drop and verify checksummed objects: young and full collections, objects promoted, arrays too big
  * for eden allocated straight into the old generation, arming and disarming in between. Memory discarded that a
  * thread was using would show as a failed checksum or a crash. Exits 1 on any failure.
+ *
+ * <p>With {@code busy}: that {@link HeapTrim#collectBusy}, as the first use of HeapTrim in a JVM, collects with the
+ * native side already listening, which is what gives the old generation's pages back.
  */
 public final class HeapTrimCheck {
   private HeapTrimCheck() {}
@@ -102,7 +105,21 @@ public final class HeapTrimCheck {
     return n;
   }
 
+  private static void busy() throws InterruptedException {
+    Thread collector = HeapTrim.collectBusy();
+    if (collector != null) collector.join();
+    if (HeapTrim.collections() < 1) {
+      System.err.println("FAIL: the native side did not see collectBusy's collection");
+      System.exit(1);
+    }
+    System.out.println("heap trim busy check passed");
+  }
+
   public static void main(String[] args) throws Exception {
+    if (args.length > 0 && args[0].equals("busy")) {
+      busy();
+      return;
+    }
     long seconds = args.length > 0 ? Long.parseLong(args[0]) : 6;
     if (!HeapTrim.available()) {
       System.err.println("FAIL: HeapTrim did not find the heap's spaces on this JDK (" + System.getProperty("java.vm.version")

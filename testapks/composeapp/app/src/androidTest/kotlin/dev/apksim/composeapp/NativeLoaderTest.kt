@@ -206,6 +206,23 @@ class NativeLoaderTest {
     assertEquals(TimeZone.getDefault().id, defaults[1])
   }
 
+  // SQLite builds with a tokenizer of ICU's (WCDB) read the version off the data file's name, and open no database without it.
+  @Test fun theIcuDataIsInItsFolder() {
+    val version = VersionInfo.ICU_VERSION.major
+    val module = "/apex/com.android.i18n/etc/icu"
+    for (folder in listOf("/system/usr/icu", module)) {
+      assertEquals(folder, version, IcuFixture.dataVersion(folder))
+      val file = File(folder, "icudt${version}l.dat")
+      assertEquals("$module/${file.name}", file.canonicalPath)
+      // ICU's header: the magic numbers after its own size, and what the data is.
+      val header = file.inputStream().use { it.readNBytes(16) }
+      assertEquals("da27", "%02x%02x".format(header[2], header[3]))
+      assertEquals("CmnD", String(header, 12, 4, Charsets.ISO_8859_1))
+      // Not in the Linux image, as with CaFolderTest's folders.
+      if (mac || System.getProperties().stringPropertyNames().none { it.startsWith("apksim.") }) assertFalse("$file can be changed", file.canWrite())
+    }
+  }
+
   // FindClass from a native method, long after JNI_OnLoad (React Native's merged library registers each part's natives so):
   // ART loads the class and leaves it uninitialized. HotSpot's initializes it (issue 1131).
   @Test fun findClassFromANativeMethodDoesNotInitialize() {
@@ -523,6 +540,29 @@ class NativeLoaderTest {
         assertEquals("$how, $root", app, load(root, app.name.replace('.', '/')))
         assertThrows("$how, $root", ClassNotFoundException::class.java) { load(root, missing) }
       }
+    }
+  }
+
+  // An SDK's native code finds its classes with the app loader's findClass and JNI names. ART's answers a class of the
+  // app's files, loaded already or not; the JDK's refused the slashes with NoClassDefFoundError.
+  @Test fun findClassFromNativeTakesJniNames() {
+    val app = LoaderFixture::class.java
+    val name = app.name.replace('.', '/')
+    for (base in listOf(false, true)) {
+      for (loader in appLoaders()) {
+        val at = "$loader, base $base"
+        assertEquals(at, app, LoaderFixture.find(loader, name, base))
+        assertThrows(at, ClassNotFoundException::class.java) { LoaderFixture.find(loader, "missing/NoSuchClass", base) }
+        assertThrows(at, ClassNotFoundException::class.java) { LoaderFixture.find(loader, "java/lang/String", base) }
+        assertThrows(at, ClassNotFoundException::class.java) { LoaderFixture.find(loader, "[I", base) }
+      }
+      val asked = mutableListOf<String>()
+      val own = Finds(app.classLoader!!, asked)
+      assertThrows(ClassNotFoundException::class.java) { LoaderFixture.find(own, name, base) }
+      assertEquals("the name as it came, and no parent asked", listOf(name), asked)
+      // The platform's loader with no files has no class, whatever its parent has.
+      val empty = java.net.URLClassLoader(arrayOf(), app.classLoader)
+      assertThrows(ClassNotFoundException::class.java) { LoaderFixture.find(empty, name, base) }
     }
   }
 
@@ -1111,6 +1151,15 @@ class NativeLoaderTest {
 
   @Test fun anotherThreadsNumberIsItsGettid() = assertEquals("ok", libc("threadNumber"))
 
+  // mkstemp64, mkstemps64, mknod, mknodat and mkfifoat, as an archive's reader calls them.
+  @Test fun newFilesAndFifosAreMade() = assertEquals("ok", libc("newFiles"))
+
+  // alarm in a process native code forked, whose signal is to end that one.
+  @Test fun aForkedProcessEndsAtItsAlarm() = assertEquals("ok", libc("childAlarm"))
+
+  // pthread_getcpuclockid and clock_getcpuclockid, and the numbers Linux gives those clocks.
+  @Test fun aThreadsCpuClockCanBeRead() = assertEquals("ok", libc("cpuClocks"))
+
   // Signal masks, and signals a thread blocks, sends to itself and takes (issue 1174): the shim's own, not the host's.
   // Before, a blocked signal ended the process.
   @Test fun signalMasksAreKeptByThread() = assertEquals("ok", libc("signalMasks"))
@@ -1187,6 +1236,37 @@ class NativeLoaderTest {
       instrumentation.runOnMainSync { removed = LoaderFixture.check("looperJavaRemove") }
       assertEquals("ok", removed)
     }
+  }
+
+  // A thread that calls ALooper_prepare and adds its fd first, and only then makes its Java Looper and loops on that, as
+  // the message loop of an engine built on Flutter's fml does: on a device the Java Looper takes the thread's ALooper.
+  @Test fun aJavaLooperMadeAfterTheNativeOneRunsItsFdCallbacks() {
+    var added = ""
+    var removed = ""
+    var looper: Looper? = null
+    val ready = java.util.concurrent.CountDownLatch(1)
+    val thread = kotlin.concurrent.thread(name = "looper-after") {
+      added = LoaderFixture.check("looperPrepareAdd")
+      Looper.prepare()
+      looper = Looper.myLooper()
+      ready.countDown()
+      if (added == "ok") {
+        Looper.loop()
+        removed = LoaderFixture.check("looperJavaRemove")
+      }
+    }
+    assertTrue("the thread made no Looper", ready.await(5, java.util.concurrent.TimeUnit.SECONDS))
+    assertEquals("ok", added)
+    try {
+      assertEquals("ok", LoaderFixture.check("looperJavaWrite"))
+      awaitHits("1")
+      assertEquals("ok", LoaderFixture.check("looperJavaWrite"))
+      awaitHits("2")
+    } finally {
+      looper!!.quit()
+      thread.join(5000)
+    }
+    assertEquals("ok", removed)
   }
 
   // The same on a HandlerThread's looper.
@@ -1390,6 +1470,14 @@ class NativeLoaderTest {
 
   /** A crash reporter that could not name the page it had mapped gave it back, and had no memory to work with. */
   @Test fun prctlNamesMemory() = raw("memoryNames")
+
+  /** clone, wait4, waitid and exit by the calls themselves: all four were ENOSYS on the Mac. */
+  @Test fun rawChildrenAreMadeAndWaitedFor() = raw("children")
+
+  /** popen of a library with bionic linked in crashed: its vfork writes to the thread it finds in the thread block. */
+  @Test fun aLibrarysOwnVforkAndExecRunAProgram() = raw("ownPopen")
+
+  @Test fun rawStatxInotifyAndOthers() = raw("moreCalls")
 
   // gomobile points 1 and 2 at a pipe whose reader logs: the app hung once the pipe was full.
   @Test fun loggingGoesOnWithStderrSentToAPipe() = raw("output")

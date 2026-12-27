@@ -158,12 +158,14 @@ int bionic_log_fd(void);                 // its descriptor, or stderr's: for wha
 #else
 static inline int bionic_log_fd(void) { return 2; }
 #endif
+int bionic_in_child(void);              // whether this is a process that native code forked
 int bionic_keeps_output(int oldfd, int newfd);  // dup2 over 1 or 2, which are apksim's here
 void *wchar_lookup(const char *name);  // bionic_wchar.c
 void *signals_lookup(const char *name);  // bionic_signals.c, as are these: for pthread_create, whose thread has its maker's mask
 void *signals_new_thread(void);          // its state; holds a lock until
 void signals_made(void *state, pthread_t id, int failed);
 void signals_begin(void *state);         // on the thread
+int bionic_signal_to_android(int s);     // the host's signal number as Linux's
 int signal_syscall(long n, long a, long b, long c, long d, long *answer);  // 1: one of its system calls; minus the host's errno
 locale_t bionic_locale(void);          // Android's: Unicode characters, all else as in "C"
 void *libc_lookup(const char *name);   // bionic_libc.c

@@ -43,11 +43,12 @@ typedef struct {
   uint64_t x19, x30, nzcv, sp, stack, back;  // 384; stack: where linux_syscall's begins, back: the thunk's end
   uint64_t in_call, pad;  // in raw_syscall: `back` says where the call was made
   __uint128_t q[32];   // 448
+  uint64_t thread[256];  // the thread as bionic's pthread_internal_t has it, which slot 1 points at: raw_thread_ids
 } Block;
 #define TP_OFFSET 128
 _Static_assert(offsetof(Block, slot) == TP_OFFSET && offsetof(Block, x) - TP_OFFSET == 256 && offsetof(Block, x19) - TP_OFFSET == 384
                && offsetof(Block, stack) - TP_OFFSET == 416 && offsetof(Block, back) - TP_OFFSET == 424
-               && offsetof(Block, in_call) - TP_OFFSET == 432 && offsetof(Block, q) - TP_OFFSET == 448 && sizeof(Block) == 1088, "raw_enter's offsets");
+               && offsetof(Block, in_call) - TP_OFFSET == 432 && offsetof(Block, q) - TP_OFFSET == 448 && offsetof(Block, thread) == 1088, "raw_enter's offsets");
 
 enum { GUARD = 16384, STACK = 128 * 1024 };  // sendfile's shim alone has a 16 KB buffer; only touched pages cost
 
@@ -69,6 +70,20 @@ static uintptr_t host_tp(void) {
 #endif
 }
 
+// TLS_SLOT_THREAD_ID is where a bionic linked into the library itself looks for its thread: gettid, getpid, errno, and
+// vfork, which forgets the process's id there before its call and crashed at 20 without one. The ids are at bionic's
+// places, and the rest is zeros that are the library's own.
+enum { SLOT_THREAD = 1, THREAD_TID = 16 / 4, THREAD_PID = 20 / 4 };
+static void raw_thread_ids(uint64_t *tp, long tid) {
+  int *thread = (int *)((char *)tp - TP_OFFSET + offsetof(Block, thread));
+  thread[THREAD_TID] = (int)tid, thread[THREAD_PID] = getpid();
+  tp[SLOT_THREAD] = (uint64_t)thread;
+}
+static void forked(void) {
+  uint64_t *tp = pthread_getspecific(key);
+  if (tp) raw_thread_ids(tp, getpid());  // a child's one thread has the process's number
+}
+
 static void block_free(void *tp) {
 #ifndef __APPLE__
   ((void **)host_tp())[tp_slot] = NULL;
@@ -77,7 +92,7 @@ static void block_free(void *tp) {
 }
 
 static void init(void) {
-  if (pthread_key_create(&key, block_free)) return;
+  if (pthread_key_create(&key, block_free) || pthread_atfork(NULL, NULL, forked)) return;
 #ifdef __APPLE__
   // libpthread keeps the values in an array at the thread pointer (Go relies on it on macOS too). Asked, not assumed.
   static char probe;
@@ -117,6 +132,11 @@ __attribute__((visibility("hidden"))) uintptr_t raw_thread_pointer(void) {
   ((void **)host_tp())[tp_slot] = tp;
 #endif
   b->slot[5] = elf_stack_guard();
+#ifdef __APPLE__
+  raw_thread_ids(b->slot, bionic_gettid());
+#else
+  raw_thread_ids(b->slot, syscall(SYS_gettid));
+#endif
   b->stack = (uint64_t)b & ~15ull;
   errno = saved;
   return (uintptr_t)tp;
@@ -640,7 +660,7 @@ static const Call calls[] = {
     [5] = {"setxattr", 5}, [6] = {"lsetxattr", 5}, [7] = {"fsetxattr", 5}, [8] = {"getxattr", 4}, [9] = {"lgetxattr", 4}, [10] = {"fgetxattr", 4},
     [11] = {"listxattr", 3}, [12] = {"llistxattr", 3}, [13] = {"flistxattr", 3}, [14] = {"removexattr", 2}, [15] = {"lremovexattr", 2}, [16] = {"fremovexattr", 2},
     [19] = {"eventfd", 2}, [20] = {"epoll_create1", 1}, [21] = {"epoll_ctl", 4}, [22] = {"epoll_pwait", 5}, [23] = {"dup", 1},
-    [24] = {"dup3", 3}, [25] = {"fcntl", 3}, [29] = {"ioctl", 3}, [32] = {"flock", 2}, [34] = {"mkdirat", 3}, [35] = {"unlinkat", 3},
+    [24] = {"dup3", 3}, [25] = {"fcntl", 3}, [26] = {"inotify_init1", 1}, [27] = {"inotify_add_watch", 3}, [28] = {"inotify_rm_watch", 2}, [29] = {"ioctl", 3}, [32] = {"flock", 2}, [33] = {"mknodat", 4}, [34] = {"mkdirat", 3}, [35] = {"unlinkat", 3},
     [36] = {"symlinkat", 3}, [37] = {"linkat", 5}, [38] = {"renameat", 4}, [43] = {"statfs", 2}, [44] = {"fstatfs", 2},
     [45] = {"truncate", 2}, [46] = {"ftruncate", 2}, [47] = {"fallocate", 4}, [48] = {"faccessat", 3}, [49] = {"chdir", 1}, [50] = {"fchdir", 1},
     [52] = {"fchmod", 2}, [53] = {"fchmodat", 3}, [54] = {"fchownat", 5}, [55] = {"fchown", 3}, [56] = {"openat", 4},
@@ -648,7 +668,7 @@ static const Call calls[] = {
     [66] = {"writev", 3}, [67] = {"pread", 4}, [68] = {"pwrite", 4}, [69] = {"preadv", 4}, [70] = {"pwritev", 4}, [71] = {"sendfile", 4},
     [78] = {"readlinkat", 4}, [79] = {"fstatat", 4}, [80] = {"fstat", 2}, [81] = {"sync", 0}, [82] = {"fsync", 1}, [83] = {"fdatasync", 1},
     [85] = {"timerfd_create", 2}, [86] = {"timerfd_settime", 4}, [88] = {"utimensat", 4}, [101] = {"nanosleep", 2}, [113] = {"clock_gettime", 2}, [114] = {"clock_getres", 2},
-    [120] = {"sched_getscheduler", 1}, [122] = {"sched_setaffinity", 3}, [124] = {"sched_yield", 0},
+    [120] = {"sched_getscheduler", 1}, [122] = {"sched_setaffinity", 3}, [124] = {"sched_yield", 0}, [153] = {"times", 1}, [154] = {"setpgid", 2}, [157] = {"setsid", 0},
     [125] = {"sched_get_priority_max", 1}, [126] = {"sched_get_priority_min", 1}, [129] = {"kill", 2}, [131] = {"tgkill", 3}, [132] = {"sigaltstack", 2},
     [135] = {"sigprocmask", 3}, [136] = {"sigpending", 1}, [140] = {"setpriority", 3}, [143] = {"setregid", 2}, [144] = {"setgid", 1},
     [145] = {"setreuid", 2}, [146] = {"setuid", 1}, [147] = {"setresuid", 3}, [148] = {"getresuid", 3}, [149] = {"setresgid", 3},
@@ -660,24 +680,38 @@ static const Call calls[] = {
     [204] = {"getsockname", 3}, [205] = {"getpeername", 3}, [206] = {"sendto", 6}, [207] = {"recvfrom", 6}, [208] = {"setsockopt", 5},
     [209] = {"getsockopt", 5}, [210] = {"shutdown", 2}, [211] = {"sendmsg", 3}, [212] = {"recvmsg", 3}, [215] = {"munmap", 2},
     [216] = {"mremap", 5}, [222] = {"mmap", 6}, [226] = {"mprotect", 3}, [227] = {"msync", 3}, [228] = {"mlock", 2}, [229] = {"munlock", 2},
-    [232] = {"mincore", 3}, [233] = {"madvise", 3}, [242] = {"accept4", 4}, [243] = {"recvmmsg", 5}, [261] = {"prlimit", 4}, [269] = {"sendmmsg", 4}, [270] = {"process_vm_readv", 6}, [271] = {"process_vm_writev", 6}, [278] = {"getrandom", 3},
+    [232] = {"mincore", 3}, [233] = {"madvise", 3}, [242] = {"accept4", 4}, [243] = {"recvmmsg", 5}, [260] = {"wait4", 4}, [261] = {"prlimit", 4}, [269] = {"sendmmsg", 4}, [270] = {"process_vm_readv", 6}, [271] = {"process_vm_writev", 6}, [278] = {"getrandom", 3},
+    [291] = {"statx", 5},
     [439] = {"faccessat", 4},
 };
 enum { CALLS = sizeof calls / sizeof calls[0] };
 // These answer with more than an int; the others' upper half is not theirs to set.
 static int is_long(long n) {
-  return n == 62 || (n >= 63 && n <= 71) || n == 78 || n == 206 || n == 207 || n == 211 || n == 212 || n == 178 || n == 216 || n == 222 || n == 270 || n == 271 || n == 278;
+  return n == 62 || (n >= 63 && n <= 71) || n == 78 || n == 153 || n == 206 || n == 207 || n == 211 || n == 212 || n == 178 || n == 216 || n == 222 || n == 270 || n == 271 || n == 278;
 }
 
 static long unsupported(long n) {
   // What Go asks at every start whether the kernel has it, and does without: clone (with CLONE_PIDFD), pidfd_open.
-  // A child process of Go code's fails with ENOSYS, which its error says.
   if (n == 220 || n == 434) return -A_ENOSYS;
   static _Atomic unsigned char said[512];
   if (n < 0 || n >= 512 || !atomic_exchange(&said[n], 1)) {
     fprintf(stderr, "[apksim] native code made a Linux system call nothing here implements: number %ld (arm64's); it gets ENOSYS\n", n);
   }
   return -A_ENOSYS;
+}
+
+// A child process, which is all of clone that is here: a thread (a stack of its own, CLONE_THREAD), a namespace and a
+// pidfd are not. The memory is the child's own copy also when it asks to share it (CLONE_VM with CLONE_VFORK, vfork's and
+// posix_spawn's), and the parent goes on at once: what such a child writes before its exec its parent does not see.
+enum { A_SIGCHLD = 17, CLONE_VM = 0x100, CLONE_VFORK = 0x4000, CLONE_PARENT_SETTID = 0x100000, CLONE_CHILD_CLEARTID = 0x200000, CLONE_CHILD_SETTID = 0x1000000 };
+static long clone_child(uint64_t flags, long stack, int *parent_tid, int *child_tid) {
+  uint64_t known = 0xff | CLONE_VM | CLONE_VFORK | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID;
+  if ((flags & 0xff) != A_SIGCHLD || flags & ~known || stack || (flags & CLONE_VM && !(flags & CLONE_VFORK))) return unsupported(220);
+  int pid = fork();
+  if (pid < 0) return failed();
+  if (!pid && flags & CLONE_CHILD_SETTID) *child_tid = getpid();
+  if (pid && flags & CLONE_PARENT_SETTID) *parent_tid = pid;
+  return pid;
 }
 
 // A system call by arm64 Linux's number, for a library's own `svc` and for bionic's syscall().
@@ -698,7 +732,11 @@ long linux_syscall(long n, long a, long b, long c, long d, long e, long f) {
       int r = poll_((void *)a, (unsigned)b, ms);
       return r < 0 ? failed() : r;
     }
+    case 93:  // exit: a child has the one thread. Of this process's threads it would end one that the JVM knows: not done
+      if (!bionic_in_child()) return unsupported(n);
+      _exit((int)a & 255);
     case 94: {  // exit_group
+      if (bionic_in_child()) _exit((int)a & 255);
       char line[96];
       int k = snprintf(line, sizeof line, "[apksim] exit %d: native code ended the process (the exit_group system call)\n", (int)a & 255);
       (void)!write(2, line, (size_t)k);
@@ -706,7 +744,16 @@ long linux_syscall(long n, long a, long b, long c, long d, long e, long f) {
     }
     case 96: case 99:  // set_tid_address, set_robust_list
       return n == 96 ? linux_syscall(178, 0, 0, 0, 0, 0, 0) : 0;
+    case 95: {  // waitid. The kernel's has a fifth argument, the child's rusage, which no C library passes
+      if (e) return unsupported(n);
+      int (*wait)(int, int, void *, int) = bionic_lookup("waitid");
+      return wait((int)a, (int)b, (void *)c, (int)d) ? failed() : 0;
+    }
     case 115: return sleep_until((int)a, (int)b & 1, (const struct timespec *)c, (struct timespec *)d);
+    case 121:  // sched_getparam: SCHED_OTHER's priority is 0
+      if ((int)a < 0 || !b) return -A_EINVAL;
+      *(int *)b = 0;
+      return 0;
     case 123: {  // sched_getaffinity: the bytes written
       if ((unsigned)b < 8 || (b & 7)) return -A_EINVAL;
       int (*get)(int, size_t, void *) = bionic_lookup("sched_getaffinity");
@@ -736,6 +783,8 @@ long linux_syscall(long n, long a, long b, long c, long d, long e, long f) {
       if (a) *(unsigned *)a = (unsigned)((int (*)(void))bionic_lookup("sched_getcpu"))();
       if (b) *(unsigned *)b = 0;
       return 0;
+    case 220: return clone_child((uint64_t)a, b, (int *)c, (int *)e);  // arm64's order: flags, stack, parent's, tls, child's
+    case 221: return execve((const char *)a, (char *const *)b, (char *const *)c) ? failed() : 0;
     case 223: return 0;   // fadvise64
     case 276:             // renameat2
       return e ? -A_EINVAL : linux_syscall(38, a, b, c, d, 0, 0);

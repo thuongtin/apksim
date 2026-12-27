@@ -5,7 +5,9 @@
 # 1. launched on a machine already at the warning level, the app reaches its first frame and runs on with no
 #    collection: pressure that was there before the launch is not a change, and a collection during the launch was
 #    50-150 ms of every launch's time to its first frame;
-# 2. the level going back to normal and up again while the app runs is answered with one, as before.
+# 2. the level going back to normal and up again while the app runs is answered with one, as before;
+# 3. that collection, made before the busy trim of an app never idle is due (-Dapksim.busyTrimMs), does not use it up.
+#    The test app is made never idle with -Dapksim.idleTrimMs=0, and large enough with -Dapksim.busyTrimMB=1.
 #   scripts/check-memory-pressure.sh APK [APKSIM] [PORT]
 # APKSIM: the launcher (default: this checkout's; `apksim` in the Linux image). Launches cold, headless.
 set -euo pipefail
@@ -47,7 +49,8 @@ wait_for() {
 }
 
 echo 2 > "$LEVEL"
-APKSIM_STANDBY=0 "$APKSIM" --no-network --headless --control "$PORT" --jvm "-Dapksim.test.pressureFile=$LEVEL" "$APK" > "$LOG" 2>&1 &
+APKSIM_STANDBY=0 "$APKSIM" --no-network --headless --control "$PORT" --jvm "-Dapksim.test.pressureFile=$LEVEL" \
+  --jvm "-Dapksim.idleTrimMs=0" --jvm "-Dapksim.busyTrimMB=1" --jvm "-Dapksim.busyTrimMs=20000" "$APK" > "$LOG" 2>&1 &
 wait_for "first-frame" 120 || fail "no first frame"
 # The level is read once a second: three readings at the warning level it started at.
 sleep 3
@@ -57,4 +60,5 @@ sleep 2
 echo 2 > "$LEVEL"
 wait_for "memory pressure: collected" 10 || fail "pressure rising while the app runs was not answered with a collection"
 [[ "$(grep -c "memory pressure: collected" "$LOG")" == 1 ]] || fail "more than one collection for one rise"
+wait_for "never idle: collected" 40 || fail "a collection for pressure before the busy trim was due used it up"
 echo "check-memory-pressure: ok"
