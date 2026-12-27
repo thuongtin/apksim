@@ -13,6 +13,6 @@
     - `scripts/native-census.tsv`, `docs/internals/native.md`
     - `testapks/loader-fixture/libcfixture.c`, both `libloaderfixture.so` built from it, `NativeLoaderTest.kt`
   - New files of the fork: none
-- Proof: `NativeLoaderTest#aThreadsCpuClockCanBeRead`, also with `APKSIM_TRANSLATE=libloaderfixture.so`.
+- Proof: `NativeLoaderTest#aThreadsCpuClockCanBeRead`.
 - On upstream sync: rebuild `libloaderfixture.so` rather than choosing one side's.
 - Depends on: none.
