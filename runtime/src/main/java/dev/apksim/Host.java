@@ -1371,7 +1371,9 @@ public class Host {
         if (!pressed) collectAtNextStill();
       }
       if (firstFrameAt == 0) firstFrameAt = now;
-      if (!busyTrimDone && BUSY_TRIM_AFTER > 0 && now - firstFrameAt > BUSY_TRIM_AFTER && now - lastInput > BUSY_TRIM_NO_INPUT) {
+      // Not on a tick that collects for memory pressure below: two full collections back to back.
+      if (!pressed && !busyTrimDone && BUSY_TRIM_AFTER > 0 && now - firstFrameAt > BUSY_TRIM_AFTER
+          && now - lastInput > BUSY_TRIM_NO_INPUT) {
         Runtime rt = Runtime.getRuntime();
         if (everIdle) {
           busyTrimDone = true;
