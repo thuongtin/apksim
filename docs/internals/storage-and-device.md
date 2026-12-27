@@ -177,6 +177,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   on Linux the kernel answers them, so its `time` does not find the file there. On a Mac they come through the shim (`rawsyscalls.c`), where the first on either path
   calls into Java from a stack of 128 KB; no Go library was tried.
   `TimeZoneFileTest`. Not done: the folders the files are in, `tzlookup.xml`, `/data/misc/zoneinfo` (updates, which newer devices do not have).
+- ICU's data, the same library (`DevicePaths.icu`, `icu_path`): `/apex/com.android.i18n/etc/icu`, and `/system/usr/icu`, which answers as a link to it, have
+  `icudt78l.dat`, the version from `VersionInfo`. It is the runtime's `icu/icudt.dat`, by a hard link in the APK's cache folder (`icu-1-SIZE-TIME`) or a
+  copy (30 MB) where the runtime is on another disk; made at the first call on either path, for reading only on a Mac. Why: native.md "The device's ICU".
 - `/proc`, the same library (`DevicePaths.processStarts`, "/proc" in `native/devicepaths.c`; issue 1057): the files an app reads about its own process, at
   `/proc/self/...` and `/proc/PID/...`, for the JDK's file calls (RandomAccessFile, FileReader, `File.exists`, `Files`) and native code's.
   A Mac has no /proc, so a startup-metrics library that reads its start from `/proc/self/stat` in Application.onCreate got

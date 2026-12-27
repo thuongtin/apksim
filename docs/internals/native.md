@@ -245,6 +245,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   those six slots of HotSpot's JNI table (libwebrtc asks for `[I` before it calls
   any Java `VideoEncoder`, and aborts without it); the A forms take the arguments from the jvalues, the second only for the overload that has one.
   An ARM64 split APK failed before its first frame when this path sent a slashed class name to HotSpot.
+  The virtual `findClass(String)` goes there too, to `JniNames.find`, for names with
+  slashes or a descriptor's brackets only (a dotted one keeps HotSpot's call): `NativeLoaderTest.findClassFromNativeTakesJniNames`.
   `NativeLoaderTest.tailCallFromNativeToClassLoader` (the arm64
   fixture ends in `br x4`) and `nativeEntryRebuildsStackArguments` cover both entry paths.
 - `@CriticalNative` methods (static, primitive arguments and result): ART calls the native function with the arguments
@@ -482,6 +484,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - *Defaults*: macOS's library starts at `en_US_POSIX` (capitals sort before all small letters) and the Mac's zone.
     `ElfLoader` gives it Java's locale and time zone at each library load, so a change while the app runs is seen at the
     next load. `u_cleanup` does nothing: macOS's frameworks use the same library.
+  - *Its data*: `/system/usr/icu` and the module's `/apex/com.android.i18n/etc/icu`, which the first is a link to on a device
+    (read off the `android-36.1` system image; the module's `apex/Android.bp` and ICU's `stubdata/Android.bp` of
+    `android-17.0.0_r1` put the file there), have the one file `icudt78l.dat`, the framework's own data (`DevicePaths.icu`,
+    `icu_path` in `native/devicepaths.c`; storage-and-device.md). WCDB, a SQLite build of several large apps, lists the folder to learn
+    ICU's version, and without it every database failed to open ("failed to load ICU library").
+    `NativeLoaderTest.theIcuDataIsInItsFolder`; WCDB's own library opened plain and encrypted databases and made an fts4 table
+    with its ICU tokenizer.
   - *A new framework ICU*: change `ICU_SUFFIX` (the test compares it with `VersionInfo`) and go through the headers again.
   - *Checked*: `icufixture.c` / `NativeLoaderTest.theDevicesIcuIsThere` (`native-loader-check.sh` runs it with `--locale
     fr-FR --timezone Asia/Tokyo`); `ownicufixture.c` / `DexLoadingTest.itsOwnIcuComesBeforeTheDevices`, a plugin with
@@ -868,6 +877,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   closed without `removeFd` is forgotten, as epoll forgets it. `ALooper_pollOnce` on a Java-backed looper's own
   thread also works, beside the watcher (unusual on a device). The main thread's message also wakes Host's loop
   (host.md), so it runs at once while the screen animates. Not done: `ALooper_addFd` of an epoll fd, `AInputQueue`.
+  The other order too: `ALooper_prepare`, then `Looper.prepare()` on the same thread. Android's `NativeMessageQueue` takes the
+  thread's native looper when it has one, so the fds added before are watched while `Looper.loop` runs. `ShadowPausedLooper`'s
+  constructor calls `NativeLoopers.made` (robolectric-overrides.md), which puts the Java Looper behind that ALooper (`adopt`);
+  the two were apart before, and a callback added first never ran. A cross-platform UI engine starts its JavaScript thread so:
+  its pages stayed at their loading mark, with no script run and no request made. The watcher leaves fds without a callback alone.
+  `NativeLoaderTest.aJavaLooperMadeAfterTheNativeOneRunsItsFdCallbacks`.
   `NativeLoaderTest`'s looper tests check a native thread (timerfd, idents, wake), the main thread and a HandlerThread;
   `scripts/native-pace-check.py` how soon a callback runs in a running instance (a test run has no frame loop).
   - `AChoreographer` (getInstance; postFrameCallback, 64 and the delayed ones; postVsyncCallback with one frame timeline;
