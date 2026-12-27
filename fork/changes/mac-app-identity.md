@@ -1,6 +1,6 @@
 # macOS shows a running APK under its own name and icon
 
-- PR: #PRNUM, on thuongtin/apksim
+- PR: #136, on thuongtin/apksim
 - Why: the Dock, the menu bar and Cmd+Tab showed every instance as "java" with the JDK's icon.
 - Behavior to keep:
   - a launch that may open a window has the APK's label (and an instance's name) and icon in macOS;
