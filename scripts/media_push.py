@@ -2,6 +2,7 @@
 never over a file that is there, and under a hidden name until whole, so no app lists half a video."""
 import ctypes
 import errno
+import fcntl
 import os
 from pathlib import Path
 import secrets
@@ -88,16 +89,16 @@ def to_storage(sdcard, file):
             except OSError as e:
                 if e.errno not in (errno.ENOTSUP, errno.EPERM):
                     raise
-                # A file system without hard links: the name is taken first, so that the rename replaces only that.
+                # A file system without hard links: one copy at a time looks and renames, as a rename replaces what is
+                # there. Nothing stands under the name before the file does: MediaStore would list it as the app's own.
+                held = os.open(folder, os.O_RDONLY)
                 try:
-                    open(folder / candidate, "xb").close()
-                except FileExistsError:
-                    continue
-                try:
+                    fcntl.flock(held, fcntl.LOCK_EX)
+                    if os.path.lexists(folder / candidate):
+                        continue
                     os.rename(part, folder / candidate)
-                except OSError:
-                    (folder / candidate).unlink()
-                    raise
+                finally:
+                    os.close(held)
             return f"/sdcard/{where}/{candidate}"
     finally:
         part.unlink(missing_ok=True)
