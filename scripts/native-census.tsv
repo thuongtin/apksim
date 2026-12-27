@@ -2208,17 +2208,17 @@ mkdir	c	shim	host-same	mac: int (char const*, unsigned int) against int (char co
 mkdirat	c	shim	host-same
 mkdtemp	c	host-same	host-same
 mkfifo	c	host-same	host-same	mac: int (char const*, unsigned int) against int (char const*, unsigned short), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: mode_t is 16 bits here; the permission bits are the same
-mkfifoat	c	host-differs	host-same	mac: int (int, char const*, unsigned int) against int (int, char const*, unsigned short), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: AT_FDCWD is -2 here, -100 there
-mknod	c	host-differs	host-same	mac: int (char const*, unsigned int, unsigned long) against int (char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: dev_t is 4 bytes here, with other major and minor numbers
-mknodat	c	host-differs	host-same	mac: int (int, char const*, unsigned int, unsigned long) against int (int, char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more	Mac: AT_FDCWD is -2 here, -100 there
+mkfifoat	c	shim	host-same	mac: int (int, char const*, unsigned int) against int (int, char const*, unsigned short), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more
+mknod	c	shim	host-same	mac: int (char const*, unsigned int, unsigned long) against int (char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more
+mknodat	c	shim	host-same	mac: int (int, char const*, unsigned int, unsigned long) against int (int, char const*, unsigned short, int), AT_EACCESS 512/16, AT_FDCWD -100/-2, AT_REMOVEDIR 512/128, AT_SYMLINK_FOLLOW 1024/64 and 3 more
 mkostemp	c	shim	host-same
 mkostemp64	c	shim	host-same
 mkostemps	c	shim	host-same
 mkostemps64	c	shim	host-same
-mkstemp	c	host-same	host-same
-mkstemp64	c	missing	host-same
-mkstemps	c	host-same	host-same
-mkstemps64	c	missing	host-same
+mkstemp	c	shim	host-same
+mkstemp64	c	shim	host-same
+mkstemps	c	shim	host-same
+mkstemps64	c	shim	host-same
 mktemp	c	host-same	host-same
 mktime	c	host-same	host-same
 mktime_z	c	missing	missing

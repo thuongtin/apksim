@@ -401,6 +401,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   time since the Mac started. Another thread's time is the kernel's for it (`apksim_thread_cpu`, to the microsecond). A thread that ended is EINVAL.
   Not done: another process's clock (ESRCH), a thread whose number is past 2^28 (ESRCH; macOS counts them from its start), sleeping on such
   a clock. `libcfixture.c` `cpuClocks`.
+- `mkstemp64`, `mkstemps64`, `mknod`, `mknodat` and `mkfifoat` (Mac; the host's on Linux; `mknodat` also as a system call): the first two were missing though
+  `mkostemp64` was there, the others are the host's by name with a narrower mode, another `dev_t` and another `AT_FDCWD`, so they were refused. An
+  archive library could not make its temporary file, nor unpack a FIFO. `mknod` makes a file or a FIFO; a device's file is EPERM, as for an app.
+  The whole family says why it failed also to code that keeps `errno`'s address over the call (`mkstemp` did not).
+  Not done: a socket's name by `mknod` (EPERM; Linux makes one). `libcfixture.c` `newFiles`.
 - `preadv64`, `pwritev64` and `epoll_pwait64` (Mac) are `preadv`, `pwritev` and `epoll_pwait` under bionic's second names: an
   offset has 64 bits in both, and the wait's signal mask is not used either way. They were missing. `libcfixture.c`
   `vectors64`, `epollPwait64`. Linux has no `epoll_pwait64`.
