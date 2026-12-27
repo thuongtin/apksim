@@ -57,7 +57,8 @@ Processes then call each other directly.
   services' notifications of a process that ends go with it.
   A change that arrives before its process has attached (posted from a provider's `onCreate`) is acknowledged in the
   reply to the attach, ahead of what there is: without that the process ignored every later change of that
-  notification. `app-processes-check.sh` has the case.
+  notification. What was removed meanwhile (a cancel, a deleted channel or group) is replayed there too, as what there
+  is cannot say it. `app-processes-check.sh` has both cases.
 - A PendingIntent in a Parcel takes its intents, kind, code and flags along, and the process that reads it makes it again
   (`ShadowSimPendingIntent`). Robolectric writes only its number in a list of the writing process's.
 - What a process asked of the others before it ends itself goes out first (`sendPending`).
