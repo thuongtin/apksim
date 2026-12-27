@@ -136,6 +136,19 @@ def moved(target, places, link, top):
     return target
 
 
+def dress(target, source, st):
+    """A folder's extended attributes, times and mode, from `source` as `st` found it."""
+    if sys.platform == "darwin" and attributes(source):
+        flags = 1 << 2 | 3 << 18  # COPYFILE_XATTR, and no link followed
+        if ctypes.CDLL(None, use_errno=True).copyfile(os.fsencode(source), os.fsencode(target), None, ctypes.c_uint32(flags)):
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()), source)
+    elif sys.platform == "linux":
+        for n, v in attributes(source).items():
+            os.setxattr(target, n, v)
+    os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+    os.chmod(target, stat.S_IMODE(st.st_mode))
+
+
 def copy(parts, to, places=(), find=()):
     """Copies `parts` (name in PARTS: folder) into the new folder `to` and compares. `places`: (old, new) paths for links.
     The answer: what was copied (manifests by part), and the names of the files that hold one of `find`."""
@@ -155,15 +168,7 @@ def copy(parts, to, places=(), find=()):
                     copy_file(source, target)
                 # else a socket or a pipe, which nothing can be on the other end of
             for target, source, st in reversed(folders):  # last: making a file changes its folder's time
-                if sys.platform == "darwin" and attributes(source):
-                    flags = 1 << 2 | 3 << 18  # COPYFILE_XATTR, and no link followed
-                    if ctypes.CDLL(None, use_errno=True).copyfile(os.fsencode(source), os.fsencode(target), None, ctypes.c_uint32(flags)):
-                        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()), source)
-                elif sys.platform == "linux":
-                    for n, v in attributes(source).items():
-                        os.setxattr(target, n, v)
-                os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
-                os.chmod(target, stat.S_IMODE(st.st_mode))
+                dress(target, source, st)
             theirs, has = manifest(top, find) if find else (manifest(top), [])
             theirs = {rel: ["link", moved(v[1], places, os.path.join(top, rel), top)] if v[0] == "link" else v
                       for rel, v in theirs.items()}
@@ -226,8 +231,33 @@ def remove(path, remove_tree):
         remove_tree(path)
 
 
+# A restore exchanges what is in a part's folder and leaves the folder and the lock files at its top where they are: moved
+# away, or gone for a moment, they would let a launch of the same slot (`--data-slot`) in halfway.
+
+def entries(top):
+    return [n for n in os.listdir(top) if not n.startswith(".lock")]
+
+
+def writable(folder):
+    os.chmod(folder, stat.S_IMODE(os.lstat(folder).st_mode) | 0o700)
+
+
+def shift(source, to):
+    for name in entries(source):
+        move(os.path.join(source, name), os.path.join(to, name))
+
+
+def empty(folder, remove_tree):
+    writable(folder)
+    for path in (folder / n for n in entries(folder)):
+        if path.is_dir() and not path.is_symlink():
+            remove_tree(path)
+        else:
+            path.unlink()
+
+
 def recover(d, live, remove_tree):
-    """Takes back an exchange that was cut short. `live`: the parts' own places. With the instance closed."""
+    """Takes back an exchange that was cut short. `live`: the parts' own places. With the instance closed and its slot held."""
     now, old = d / "backup", d / "backup.old"
     if old.is_dir() and not now.exists():
         os.rename(old, now)
@@ -235,11 +265,23 @@ def recover(d, live, remove_tree):
     if (went / "about.json").is_file():
         had = json.loads((went / "about.json").read_text())["had"]
         for name, place in live.items():
-            if (went / name).is_dir():
-                remove(place, remove_tree)
-                move(went / name, place)
-            elif name not in had:
-                remove(place, remove_tree)
+            saved, whole = went / name, went / f"{name}.out"
+            if saved.is_dir():
+                place.mkdir(parents=True, exist_ok=True)
+                writable(place)
+                st = os.lstat(saved)
+                writable(saved)
+                out = whole.exists()  # all of the old had left the place: what is there now is the backup's
+                if out:
+                    empty(place, remove_tree)
+                    whole.unlink()  # first: cut short again, nothing of the old is taken for the backup's
+                shift(saved, place)
+                if out:
+                    dress(place, saved, st)
+            elif name not in had and place.is_dir():
+                empty(place, remove_tree)
+                if not os.listdir(place):
+                    place.rmdir()
     for left in ("backup.old", "backup.new", "restore.old", "restore.new", "restore.done"):
         remove(d / left, remove_tree)
 
@@ -277,10 +319,21 @@ def restore(d, live, remove_tree):
         os.rename(write, old / "about.json")
         for name, place in live.items():
             if place.is_dir():
-                move(place, old / name)
+                st = os.lstat(place)
+                writable(place)
+                (old / name).mkdir(mode=0o700)
+                shift(place, old / name)
+                dress(old / name, place, st)
+                (old / f"{name}.out").touch()
             if name in parts:
-                place.parent.mkdir(parents=True, exist_ok=True)
-                move(new / name, place)
+                place.mkdir(parents=True, exist_ok=True)
+                writable(place)
+                st = os.lstat(new / name)
+                writable(new / name)
+                shift(new / name, place)
+                dress(place, new / name, st)
+            elif place.is_dir() and not os.listdir(place):
+                place.rmdir()
         os.rename(old, d / "restore.done")  # from here on it is the restored one
     finally:
         recover(d, live, remove_tree)
@@ -288,8 +341,9 @@ def restore(d, live, remove_tree):
 
 def move(source, to):
     """rename(2) of a folder to another parent has to write its "..": one that the app made read-only is refused."""
-    mode = stat.S_IMODE(os.lstat(source).st_mode)
-    if mode & 0o200:
+    st = os.lstat(source)
+    mode = stat.S_IMODE(st.st_mode)
+    if mode & 0o200 or not stat.S_ISDIR(st.st_mode):
         os.rename(source, to)
         return
     os.chmod(source, mode | 0o200)

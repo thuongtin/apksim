@@ -18,6 +18,8 @@
   - The instance it makes has the source's `ANDROID_ID`, and by `--identity-seed` the serial and phone made from the name of
     the source's slot. The keystore is in the copied data.
   - `backup` and `restore` are for both kinds of instance. A restore that was cut short is taken back at the next start.
+  - A restore, and taking one back, exchange what is in the data folders under the slot's locks: the folders and their
+    `.lock` files never leave their places, so a launch of the slot by hand stays out.
   - The lock files at the top of a slot are never opened while a lock is held: closing one drops the lock (fcntl).
 - Touches:
   - Upstream files changed:

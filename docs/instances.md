@@ -301,6 +301,8 @@ the two changes. The name, the labels, the phone and the APK are not in it: `res
 - There is one backup for each instance, in its folder. It goes with the instance when that is deleted, and is not for
   another instance or another Mac.
 - A failure leaves the backup there was. A backup whose files were changed is not put back.
+- A `restore` exchanges what is in the data folders and holds the slot's locks where they are, so that
+  `apksim --data-slot ID`, typed by hand, cannot open the data halfway.
 - A `restore` that is cut short is taken back at the next `start`, `backup` or `restore`: the instance then has the data from
   before it.
 - An instance that was never opened has nothing to back up, and one without a backup nothing to restore (code `no-backup`).

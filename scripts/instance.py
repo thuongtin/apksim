@@ -1338,7 +1338,14 @@ def start(iid, launcher, window="nofocus"):
             raise Refused(f"{iid}: its data is in use by process {slot_holder(slot)}")
         usable_apk(iid, m["app"])
         if (d / "restore.old").exists():
-            app_data.recover(d, dict(zip(app_data.PARTS, places(m))), ctl.remove_tree)
+            try:
+                taken = ctl.hold(str(slot))  # a launch of the slot by hand stays out meanwhile
+            except (BlockingIOError, PermissionError):
+                raise Refused(f"{iid}: its data is in use: stop it first", "open") from None
+            try:
+                app_data.recover(d, dict(zip(app_data.PARTS, places(m))), ctl.remove_tree)
+            finally:
+                ctl.close_locks(taken)
         # What is left of the last launch goes before the APK is copied: that can take long, and this is opening by now.
         for old in ("exit", "stopping", "wrapper", "opened", "place"):
             (d / old).unlink(missing_ok=True)
@@ -1432,6 +1439,14 @@ def start_emulator(d, m, window):
             os.close(every)
 
 
+def make_locks(*folders):
+    """A data slot's lock files (SlotLock), made if they are not there. A link or a folder of that name is the app's."""
+    for folder_ in folders:
+        folder_.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.close(os.open(folder_ / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+
+
 def keep(iid, what):
     """`backup` and `restore`, with the lock of a launch held: nothing can open it meanwhile."""
     d = folder(iid)
@@ -1443,6 +1458,10 @@ def keep(iid, what):
             return unusable(iid, getattr(android_emulator, what), d)
         held.append(copy_lock(d))  # or `list` would call the instance opening
         live = dict(zip(app_data.PARTS, places(m)))
+        if what == "restore":
+            if android_emulator.backed_up(d) is None and not (d / "backup.old").exists():
+                raise Refused(f"{iid}: it has no backup of its own", "no-backup")
+            make_locks(live["slot"], live["slot.device"])  # there to be held from the start: the restore fills these folders
         try:
             held += ctl.hold(str(live["slot"]))
         except (BlockingIOError, PermissionError):
@@ -1453,8 +1472,6 @@ def keep(iid, what):
                 raise Refused(f"{iid}: it was never opened, so there is no data to back up")
             app_data.backup(d, live, int(time.time()), ctl.remove_tree)
         else:
-            if android_emulator.backed_up(d) is None and not (d / "backup.old").exists():
-                raise Refused(f"{iid}: it has no backup of its own", "no-backup")
             app_data.restore(d, live, ctl.remove_tree)
     except app_data.Bad as e:
         raise Refused(f"{iid}: {e}") from None

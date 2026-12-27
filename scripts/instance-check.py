@@ -1387,6 +1387,8 @@ def reads(db):
 
 def backups(t, home, state, new):
     """`backup` and `restore` of an instance's data, and what an interrupted restore leaves."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import app_data
     iid = new(name="kept")
     d = home / iid
     live = {"slot": state / "cache/data/p.app" / iid, "slot.device": state / f"cache/data/p.app/{iid}.device", "browser": state / "browser/p.app" / iid}
@@ -1418,6 +1420,27 @@ def backups(t, home, state, new):
     with held(live["slot"] / ".lock"):
         r = t.run("restore", iid, "--yes")
     check("and that nobody uses the data", r.returncode == 1 and now() == later, r.stderr)
+    # Before and after every move of a restore, another process finds the slot taken, as a launch by hand would.
+    script = state.parent / "looking.py"
+    script.write_text(f"""import os, subprocess, sys
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance
+move = app_data.move
+def look():
+    tried = subprocess.run([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import ctl; ctl.hold(sys.argv[2])",
+                            {str(ROOT / "scripts")!r}, {str(live["slot"])!r}], capture_output=True)
+    if tried.returncode == 0 or b"BlockingIOError" not in tried.stderr:
+        sys.exit("the slot is free during a restore")
+    if not os.path.isfile({str(live["slot"] / ".lock")!r}):
+        sys.exit("the lock file left its place")
+def looking(source, to):
+    look(); move(source, to); look()
+app_data.move = looking
+sys.exit(instance.main(sys.argv[1:]))
+""")
+    r = Tool([sys.executable, "-B", str(script), *t.cmd[3:]], t.env).run("restore", iid, "--yes")
+    check("and holds the slot's lock where it is all the while", r.returncode == 0 and now() == first, r.stderr)
+    spoil()
     r = t.run("restore", iid, "--yes")
     check("it brings all of it back: content, mode, time, links", r.returncode == 0 and now() == first, r.stderr)
     check("and leaves nothing beside the backup", sorted(n for n in os.listdir(d) if n.startswith(("backup", "restore"))) == ["backup"], os.listdir(d))
@@ -1430,17 +1453,22 @@ def backups(t, home, state, new):
     check("a damaged backup is not put back", r.returncode == 1 and "damaged" in r.stderr and now() == later, r.stderr)
     r = t.run("backup", iid)
     check("the next backup takes its place", r.returncode == 0 and tree(d / "backup/slot") == later["slot"], r.stderr)
-    # A restore that was killed halfway: one part exchanged, one gone, one new.
+    # A restore that was killed halfway: one part exchanged, one with its old half moved out, one new.
     (d / "restore.old").mkdir()
     (d / "restore.old/about.json").write_text(json.dumps({"had": ["slot", "slot.device"]}))
-    os.rename(live["slot"], d / "restore.old/slot")
+    (d / "restore.old/slot").mkdir()
+    app_data.shift(live["slot"], d / "restore.old/slot")
+    (d / "restore.old/slot.out").touch()
     make_data(live["slot"], live["slot"].with_name("other.device"), live["browser"].with_name("other"))
+    (d / "restore.old/slot.device").mkdir()
+    os.rename(live["slot.device"] / "boot.properties", d / "restore.old/slot.device/boot.properties")
     r = t.run("start", iid, "--headless")
     until(lambda: t.state(iid) == "running")
     t.run("stop", iid)
     got = now()
     check("one that was cut short is taken back at the next start", r.returncode == 0 and got["browser"] is None
-          and got["slot"]["files/closed/key"] == later["slot"]["files/closed/key"] and not (d / "restore.old").exists(), (r.stderr, os.listdir(d)))
+          and got["slot"]["files/closed/key"] == later["slot"]["files/closed/key"] and "boot.properties" in got["slot.device"]
+          and "settings.properties" in got["slot.device"] and not (d / "restore.old").exists(), (r.stderr, os.listdir(d)))
     r = t.run("delete", iid, "--yes")
     check("delete takes the backup too, read-only folders in it", r.returncode == 0 and not d.exists() and not live["slot"].exists(), r.stderr)
 
