@@ -198,6 +198,27 @@ the emulator at once, without turning Android off.
 **Not solved.** On the emulator, some videos in one large app were green; why is not known. Not tried: a proxy, and an
 app that Google Play in the emulator updates (the instance goes on with its own copy of the APK).
 
+## Pictures and videos
+```bash
+apksim instance push ID photo.jpg clip.mp4      # prints where each went: /sdcard/Pictures/photo.jpg
+```
+
+Videos (`mp4`, `mov`, `m4v`, `webm`, `mkv`, `3gp`) go to the instance's `/sdcard/Movies`, pictures (`jpg`, `jpeg`, `png`,
+`webp`, `heic`, `heif`, `gif`) to `/sdcard/Pictures`, where the app finds them through MediaStore. A name that is taken
+gets a number (`clip (1).mp4`): nothing is written over. A file is under a name MediaStore leaves out until it is whole, so
+an app never lists half a video. It is marked as copied in from outside the app, as `adb push` marks one: an app without
+the media permission does not see it, as on a device. Other files are refused; the rest of a list is still copied, and the status is then 1. `--json`
+answers one row for each file: `file`, `ok`, `to`, `error`.
+
+An instance that apksim runs takes them open or closed, once it has been opened at least once. An open app sees a new
+file at its next look at MediaStore, though a list it has drawn already may wait until the screen is opened again. An
+Android emulator takes them only while it is on.
+
+The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
+`Pictures` or `Movies` that is a link or a file is refused, and so is a state folder whose `cache` or `cache/data` is a
+link (move the whole folder with `APKSIM_HOME` instead). In the manager, drag the files onto the instance's screen
+or icon, or use "Chọn file…" in its details.
+
 ## The APK
 An instance becomes visible to `list` only once its description is complete. If creation stops midway through
 a batch, some complete instances may already be listed. Check the list before retrying the batch.

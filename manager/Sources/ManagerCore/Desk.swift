@@ -44,8 +44,12 @@ public struct Desk: Equatable, Sendable {
             .map(\.1)
     }
 
-    /// The second click of a double-click lands on whatever slid under the pointer, so it does nothing.
-    public static func repeats(clickCount: Int) -> Bool { clickCount > 1 }
+    /// A later click of a double-click lands on whatever slid under the pointer, so it does nothing: only when a click
+    /// of the same run really did something, so that one the window never got does not swallow the next.
+    public static func repeats(clickCount: Int, at time: TimeInterval, actedAt: TimeInterval?, interval: TimeInterval) -> Bool {
+        guard clickCount > 1, let actedAt else { return false }
+        return time - actedAt <= interval * Double(clickCount - 1)
+    }
 
     public enum Move: Sendable { case left, right, up, down }
 

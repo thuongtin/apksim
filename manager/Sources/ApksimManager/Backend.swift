@@ -19,6 +19,8 @@ import ManagerCore
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome]
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
     func delete(_ ids: [String]) async throws -> [Outcome]
+    /// Pictures and videos into its storage.
+    func push(_ id: String, _ files: [String]) async throws -> [PushOutcome]
     /// Android emulators only: their whole device, in place of the backup before.
     func backup(_ ids: [String]) async throws -> [Outcome]
     func restore(_ ids: [String]) async throws -> [Outcome]
@@ -82,6 +84,8 @@ struct Refused: Error, LocalizedError {
     }
 
     func delete(_ ids: [String]) async throws -> [Outcome] { try await answer(["delete"] + ids + ["--yes"]) }
+
+    func push(_ id: String, _ files: [String]) async throws -> [PushOutcome] { try await answer(["push", id] + files) }
 
     func backup(_ ids: [String]) async throws -> [Outcome] { try await answer(["backup"] + ids) }
 
