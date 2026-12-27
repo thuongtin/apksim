@@ -9,9 +9,11 @@
   - An `instance.json` without `native` or `identitySeed` is as before, so an older apksim reads it.
   - `import` only reads its source, refuses while the app is open there, holds the source's locks until the instance is
     there, and leaves nothing after a failure or SIGTERM, SIGHUP or Ctrl-C.
-  - Before data is moved out of the `.new-*` folder, `moves-<id>.json` there names where it goes, and the next sweep
-    (`kept_apks.sweep`) deletes those places unless an instance of that id was published. So a killed import leaves no copy.
-  - A second import of the same data says so (`sameDataAs`) and goes on.
+  - Before data is moved out of the `.new-*` folder, `moves-<id>.json` there names where it goes, from the state folder, and
+    the next sweep (`kept_apks.sweep`) deletes those places in its own state folder unless an instance of that id was published.
+    Only `cache/data/<package>/<id>[.device]` and `browser/<package>/<id>`, with no link below; a record it cannot use
+    deletes nothing and is said, with what to delete by hand. So a killed import leaves no copy.
+  - A second import of the same data says so (`sameDataAs`, of the same package only) and goes on.
   - The instance it makes has the source's `ANDROID_ID`, and by `--identity-seed` the serial and phone made from the name of
     the source's slot. The keystore is in the copied data.
   - `backup` and `restore` are for both kinds of instance. A restore that was cut short is taken back at the next start.

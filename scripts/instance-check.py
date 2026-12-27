@@ -1578,7 +1578,7 @@ def cut_short(t, tmp, state, apk, source, there):
         return made
 
     for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        for where in ("copied", "moving", "moved"):
+        for where in ("copied", "moving", "moved", "published"):
             c = Cut(t, tmp, CUTS[where], *given)
             code, said = c.send(signum)
             check(f"an import ended by {signum.name} when {where} leaves nothing", c.waits and code != 0 and there() == nothing,
@@ -1600,6 +1600,47 @@ def cut_short(t, tmp, state, apk, source, there):
     for i in new:
         t.run("delete", i, "--yes")
     check("and no other instance's data was touched", kept(keeper) == whole and there() == nothing, (there(), nothing))
+    # What was written down holds in whichever folder the state is by then, and nowhere else.
+    other = tmp / "a copy of the state"
+    away = Tool(t.cmd, {**t.env, "APKSIM_HOME": str(other)})
+    data_in = lambda top: {str(p.relative_to(top)) for p in (*top.glob("cache/data/p.app/*"), *top.glob("browser/p.app/*"))}
+    had = data_in(state)
+    c = Cut(t, tmp, CUTS["moved"], *given)
+    moved = data_in(state) - had
+    shutil.copytree(state, other, symlinks=True)
+    r = away.run("create", apk)
+    check("a copy of the state folder deletes its own leftovers, not the first one's", c.waits and r.returncode == 0 and len(moved) == 3
+          and data_in(state) - had == moved and not data_in(other) & moved, (r.stderr, moved, data_in(state) - had, data_in(other) & moved))
+    c.send(signal.SIGKILL)
+    shutil.rmtree(other, onerror=lambda f, path, e: (os.chmod(os.path.dirname(path), 0o700), f(path)))
+    later()
+    had = data_in(state)
+    c = Cut(t, tmp, CUTS["moved"], *given)
+    moved = data_in(state) - had
+    c.send(signal.SIGKILL)
+    os.rename(state, other)
+    r = away.run("create", apk)
+    left = data_in(other) & moved
+    if r.returncode == 0:
+        away.run("delete", r.stdout.strip(), "--yes")
+    os.rename(other, state)
+    check("what a killed import left goes after the state folder was renamed", len(moved) == 3 and r.returncode == 0 and not left
+          and not list((home / ".apks").glob(".new-*")), (r.stderr, left))
+    outside = tmp / "not of the store" / "i0123456789"
+    outside.mkdir(parents=True)
+    (state / "cache/data/p.app/i0123456789").symlink_to(outside)
+    stuck = home / ".apks/.new-broken"
+    for what, said in (("an object", '{"a": 1}'), ("cut short", '["cache/da'), ("a whole path", json.dumps([str(outside)])),
+                       ("a way out", '["cache/data/../../../not of the store/i0123456789"]'), ("a link", '["cache/data/p.app/i0123456789"]')):
+        stuck.mkdir()
+        (stuck / "moves-i0123456789.json").write_text(said)
+        r = t.run("import", *given, "--json")  # sweeps twice: before its copy of the APK and at the end
+        check(f"a record that is {what} deletes nothing, and is said once with what to delete", r.returncode == 0 and outside.is_dir()
+              and stuck.is_dir() and r.stderr.count("by hand") == 1 and str(stuck) in r.stderr and "i0123456789" in r.stderr, r.stderr)
+        if r.returncode == 0:
+            t.run("delete", json.loads(r.stdout)["id"], "--yes")
+        shutil.rmtree(stuck, ignore_errors=True)
+    (state / "cache/data/p.app/i0123456789").unlink()
     if sys.platform == "darwin":  # a folder that cannot be deleted
         stuck = home / ".apks/.new-stuck"
         stuck.mkdir()
@@ -1639,6 +1680,16 @@ open({str(tmp / "import waits")!r}, "w").close()"""
     ids = [json.loads(r.stdout)["id"] for r in (first, second) if r.returncode == 0]
     check("the same data brought in twice is warned of", len(ids) == 2 and "same phone" not in first.stderr
           and "same phone" in second.stderr and ids[0] in second.stderr, (first.stderr, second.stderr))
+    another = tmp / "another.apk"
+    with zipfile.ZipFile(another, "w") as z:
+        z.writestr("AndroidManifest.xml", manifest("p.other"))
+    for name in ("default", "default.device"):
+        shutil.copytree(slot.with_name(name), source / "cache/data/p.other" / name, symlinks=True)
+    r = t.run("import", str(source), "--apk", str(another), "--json")
+    check("another app's data from the same folder and slot is not", r.returncode == 0 and "same phone" not in r.stderr, r.stderr)
+    if r.returncode == 0:
+        t.run("delete", json.loads(r.stdout)["id"], "--yes")
+    shutil.rmtree(source / "cache/data/p.other", onerror=lambda f, path, e: (os.chmod(os.path.dirname(path), 0o700), f(path)))
     if ids:
         t.run("delete", *ids, "--yes")
 

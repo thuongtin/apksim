@@ -834,8 +834,10 @@ def create(specs, launcher, fill=None):
                 save(d, m)
             for m in new:
                 dest = root() / m["id"]
-                os.rename(Path(staging) / m["id"], dest)
+                # Listed first, as a signal can come between the rename and the next line. Nobody else's folder can be
+                # there to delete: none was when looked at above, and the lock has been held since.
                 made.append(dest)
+                os.rename(Path(staging) / m["id"], dest)
         except BaseException as e:
             for d in made:
                 with contextlib.suppress(OSError):
@@ -857,13 +859,13 @@ def masked(e):
     return said if e.filename is None else f"{said}: {app_data.shown(os.fsdecode(e.filename))}"
 
 
-def brought_before(state, slot):
-    """The instances that already have a copy of the data in this slot of this folder, as their imported.json says."""
+def brought_before(state, package, slot):
+    """The instances that already have a copy of this app's data in this slot of this folder, as their files say."""
     out = []
     for iid in ids():
         try:
             said = json.loads((root() / iid / "imported.json").read_text())
-            if (said["from"], said["slot"]) == (str(state), slot):
+            if (said["from"], said["slot"]) == (str(state), slot) and load(iid)["app"]["package"] == package:
                 out.append(iid)
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             pass  # not brought in, or deleted just now
@@ -974,7 +976,7 @@ def bring_in(folder, slot, spec, launcher, keep_damaged=False):
                 made.append(own[n])  # first: a signal can come between the move and the next line
                 app_data.move(into / n, own[n])
 
-        before = brought_before(state, slot)
+        before = brought_before(state, package, slot)
         try:
             iid = create([{"adb": False, **spec}], launcher, fill)[0]
         except app_data.Bad as e:

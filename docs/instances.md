@@ -299,8 +299,8 @@ apksim instance import FOLDER --apk app.apk --name "Shop"     # FOLDER: the stat
 - All files are compared with the source, and each SQLite database is opened, from a copy. A damaged one stops the import;
   `--keep-damaged` brings the data in as it is.
 - A failure leaves no instance and no part of one, and nor does Ctrl-C, SIGTERM or SIGHUP. A process that was killed
-  (SIGKILL) or a Mac that lost power while it copied can leave part of the data behind: the next `create`, `import` or
-  `delete` removes it. What cannot be removed is named on stderr, and tried again the time after.
+  (SIGKILL) or a Mac that lost power while it copied can leave part of the data behind: the next `create`, `import`,
+  `set --apk`, `add-apk` or `delete-apk` removes it. What cannot be removed is named on stderr, and tried again the time after.
 - Importing the same data a second time works, with a warning (`sameDataAs` with `--json`): the two instances are one
   phone, so use only one of them.
 - An app may have written the folder's own path into a file. Such files are brought in unchanged and counted, and `imported.json`
