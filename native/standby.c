@@ -210,6 +210,26 @@ JNIEXPORT void JNICALL Java_dev_apksim_Standby_nativeSendExit(JNIEnv *env, jclas
   do r = write(conn, b, sizeof b); while (r < 0 && errno == EINTR);
 }
 
+// Asks the client, which is outside the sandbox, to name this standby's app shell (apksim-client.c name_shell): 'N',
+// the length, the bytes.
+JNIEXPORT jboolean JNICALL Java_dev_apksim_Standby_nativeSendName(JNIEnv *env, jclass c, jbyteArray jdata) {
+  if (conn < 0) return JNI_FALSE;
+  jsize n = (*env)->GetArrayLength(env, jdata);
+  size_t len = (size_t) n + 5, sent = 0;
+  unsigned char *b = malloc(len);
+  if (!b) return JNI_FALSE;
+  b[0] = 'N', b[1] = (unsigned char) (n >> 24), b[2] = (unsigned char) (n >> 16), b[3] = (unsigned char) (n >> 8), b[4] = (unsigned char) n;
+  (*env)->GetByteArrayRegion(env, jdata, 0, n, (jbyte *) (b + 5));
+  while (sent < len) {
+    ssize_t r = write(conn, b + sent, len - sent);
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) break;
+    sent += (size_t) r;
+  }
+  free(b);
+  return sent == len;
+}
+
 // Ends a test run's process at once (Standby.leave): no JVM exit, no exit handlers of the app's libraries. Standard output
 // and error may hold text an app's native code printed (exit would flush them); nothing else is ours to flush.
 JNIEXPORT void JNICALL Java_dev_apksim_Standby_nativeLeave(JNIEnv *env, jclass c, jint code) {

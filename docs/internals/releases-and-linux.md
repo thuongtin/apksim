@@ -96,7 +96,7 @@ The ZIP is for Apple only. The tarball has the
 same signed binaries and no stapled ticket. Check an actual quarantined install before changing the tap.
 
 The script signs the JDK and native runtime, including Conscrypt's library inside its jar, and removes
-the Intel-only sqlite4java library from the staged shadows jar. Only java and the JDK's tools beside it get the hardened runtime exceptions
+the Intel-only sqlite4java library from the staged shadows jar. Only java, the JDK's tools beside it and `apksim-app` (java under another path, for the Dock's name) get the hardened runtime exceptions
 (`JAVA_ENTITLEMENTS`): JIT, executable memory, the launcher's dyld preloads and libraries signed by others.
 The last (`com.apple.security.cs.disable-library-validation`) is for libraries the user chooses: ANGLE from the Android
 SDK's emulator or `APKSIM_GLES_DIR`, which Flutter apps need, and `--jvm -agentpath:...`. Temurin's own signature has it;
