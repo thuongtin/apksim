@@ -6,6 +6,7 @@
 - Behavior to keep:
   - As `JobSchedulerService.scheduleAsPackage`: a schedule, or an enqueue with a changed `JobInfo`, replaces the job. A
     run that is on gets `onStopJob`, and its end does not touch the new job, which runs once.
+  - A job replaced while its service's `onCreate` runs (from it or from another thread) is neither started nor stopped.
   - The new job's latency, period and backoff count from its own scheduling.
   - The replaced run's work goes to the new job, what it had taken and not completed first.
   - An enqueue with an unchanged `JobInfo` adds the work and leaves the job and its run alone.
@@ -13,10 +14,12 @@
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/ShadowSimJobScheduler.java`: `replaced`, `PendingJob`'s `scheduling`, and
       `enqueue` keeping an unchanged job
-    - `runtime/src/main/java/dev/apksim/BackgroundWork.java`: `schedulings` in `runJobs`
+    - `runtime/src/main/java/dev/apksim/BackgroundWork.java`: `schedulings` in `runJobs`, and `runJob`
+      beginning the run before it makes the service
     - `runtime/src/main/java/dev/apksim/Dumpsys.java`: `PendingJob`'s new component
-    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/Settings.kt`: `ReplacedJob`, `HeldWorkService`, the
-      Replacing jobs row
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/Settings.kt`: `ReplacedJob`, `RemadeJob`,
+      `SlowRemadeJob`, `HeldWorkService`, the Replacing jobs row
+    - `testapks/composeapp/app/src/main/AndroidManifest.xml`: their services
     - `testapks/process-fixture/src/dev/apksim/processes/MainActivity.java`: the jobs checks
   - New files of the fork:
     - `testapks/process-fixture/src/dev/apksim/processes/SharedJob.java`: two processes' runs in a third, and where a

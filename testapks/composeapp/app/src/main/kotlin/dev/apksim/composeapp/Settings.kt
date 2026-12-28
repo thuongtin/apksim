@@ -172,7 +172,7 @@ fun BackgroundAndKeys() {
   LaunchedEffect(Unit) {
     while (true) {
       ended = listOf("stop", "held", "again", "late").joinToString(", ") { "$it " + (prefs.getString(it, null) ?: "-") }
-      replaced = listOf("self", "running", "periodic", "held").joinToString(", ") { "$it " + (prefs.getString(it, null) ?: "-") }
+      replaced = listOf("self", "running", "periodic", "held", "create", "thread").joinToString(", ") { "$it " + (prefs.getString(it, null) ?: "-") }
       ran = listOf("job", "alarm", "service").joinToString(", ") { "$it " + (if (prefs.getBoolean(it, false)) "ran" else "-") } +
         ", work " + (prefs.getString("work", null) ?: "-")
       kotlinx.coroutines.delay(300)
@@ -233,6 +233,11 @@ fun BackgroundAndKeys() {
       jobs.schedule(ReplacedJob.job(context, 9, "running", "first"))
       jobs.schedule(ReplacedJob.job(context, 10, "periodic", "daily", periodic = true))
       jobs.enqueue(HeldWorkService.job(context, "first"), tripWork("Alps"))
+      // Scheduled again while the first job's service is still in onCreate: that job never starts.
+      for ((id, service, case) in listOf(Triple(12, RemadeJob::class.java, "create"), Triple(13, SlowRemadeJob::class.java, "thread"))) {
+        ReplacedJob.atCreate[service] = { jobs.schedule(ReplacedJob.job(context, id, case, "second", service = service)) }
+        jobs.schedule(ReplacedJob.job(context, id, case, "first", service = service))
+      }
     })
     Text("replaced: $replaced", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
@@ -416,7 +421,13 @@ private fun android.content.Context.append(key: String, value: String) {
 }
 
 /** Its extras say which case it is and which of the jobs of its id: each start and stop is recorded. */
-class ReplacedJob : android.app.job.JobService() {
+open class ReplacedJob : android.app.job.JobService() {
+  override fun onCreate() {
+    super.onCreate()
+    val replace = atCreate.remove(javaClass) ?: return
+    if (this is SlowRemadeJob) kotlin.concurrent.thread { replace() }.join() else replace()
+  }
+
   override fun onStartJob(p: android.app.job.JobParameters): Boolean {
     val case = p.extras.getString("case")!!
     val text = p.extras.getString("text")!!
@@ -441,13 +452,23 @@ class ReplacedJob : android.app.job.JobService() {
   }
 
   companion object {
-    fun job(c: android.content.Context, id: Int, case: String, text: String, periodic: Boolean = false): android.app.job.JobInfo {
+    /** What the next onCreate of a service does, once. */
+    val atCreate = mutableMapOf<Class<*>, () -> Unit>()
+
+    fun job(c: android.content.Context, id: Int, case: String, text: String, periodic: Boolean = false,
+            service: Class<*> = ReplacedJob::class.java): android.app.job.JobInfo {
       val extras = android.os.PersistableBundle().apply { putString("case", case); putString("text", text) }
-      val job = android.app.job.JobInfo.Builder(id, android.content.ComponentName(c, ReplacedJob::class.java)).setExtras(extras)
+      val job = android.app.job.JobInfo.Builder(id, android.content.ComponentName(c, service)).setExtras(extras)
       return (if (periodic) job.setPeriodic(24 * 3_600_000L) else job.setOverrideDeadline(0)).build()
     }
   }
 }
+
+/** ReplacedJob whose onCreate schedules the job that replaces the one being started. */
+class RemadeJob : ReplacedJob()
+
+/** The same from another thread, as onCreate still runs. */
+class SlowRemadeJob : ReplacedJob()
 
 /**
  * Its first run holds "Alps" while "Tokyo" is enqueued with a changed JobInfo: a device stops that run and gives both, "Alps"

@@ -7,7 +7,8 @@
 # cancelAll) is told to stop and may still complete that piece, the new work goes to a run of its own, and work enqueued
 # just after a JobService's jobFinished runs too. Then with its "Replacing jobs" row: a job scheduled again under its own id
 # as its run ends, while it runs (told to stop), over a periodic one that has run, and with work in hand (which goes on to
-# the new job). A launch and not an --instrument test, because jobs do not run in a test
+# the new job), and from the old service's onCreate, or another thread while
+# that runs (the old job never starts). A launch and not an --instrument test, because jobs do not run in a test
 # run. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
 # work".
 #   scripts/job-check.sh [APP.apk]
@@ -19,7 +20,7 @@ if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then echo "job-check: port $PORT is in u
 LOG="$(mktemp)"
 drive() { python3 "$ROOT/scripts/drive.py" "$PORT" "$@"; }
 trap 'drive quit >/dev/null 2>&1 || true; wait; rm -f "$LOG"' EXIT
-"$ROOT/apksim" --headless --control "$PORT" "$APK" > "$LOG" 2>&1 &
+"$ROOT/apksim" --headless --audio mute --control "$PORT" "$APK" > "$LOG" 2>&1 &
 APP=$!
 alive() { kill -0 "$APP" 2>/dev/null || { echo "FAIL: the app ended"; grep -A3 -E "FATAL|exit [0-9]" "$LOG" | head -8; exit 1; }; }
 for _ in $(seq 120); do grep -q "first-frame" "$LOG" && break; sleep 0.5; done
@@ -72,7 +73,7 @@ for how in cancel cancelAll; do  # the row does one, then the other
   fi
 done
 # Jobs scheduled again under their own id, each of which a device runs: the job in the place of another once.
-WANT="replaced: self first second, running first stop second, periodic daily second, held Alps 1 stop Alps 2 Tokyo 1"
+WANT="replaced: self first second, running first stop second, periodic daily second, held Alps 1 stop Alps 2 Tokyo 1, create second, thread second"
 for _ in $(seq 8); do
   drive nodes | grep -q "replaced: " && break
   drive 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
@@ -82,7 +83,7 @@ ok=0
 for _ in $(seq 30); do
   sleep 0.5
   alive
-  if drive nodes | grep -qF "$WANT" && [[ "$(drive jobs)" != *ReplacedJob* && "$(drive jobs)" != *HeldWorkService* ]]; then ok=1; break; fi
+  if drive nodes | grep -qF "$WANT" && [[ "$(drive jobs)" != *ReplacedJob* && "$(drive jobs)" != *RemadeJob* && "$(drive jobs)" != *HeldWorkService* ]]; then ok=1; break; fi
 done
 if [[ "$ok" != 1 ]]; then
   # A periodic job stays pending if the one-off never took its place.

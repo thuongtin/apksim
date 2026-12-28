@@ -654,6 +654,8 @@
         <service android:name=".CancelledWorkService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service android:name=".LateWorkJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service android:name=".ReplacedJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+        <service android:name=".RemadeJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+        <service android:name=".SlowRemadeJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service android:name=".HeldWorkService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <!-- apksim://floating: a dialog-themed activity over whatever is running (the one below stays visible). -->
         <activity android:name=".FloatingActivity" android:exported="true" android:theme="@android:style/Theme.Material.Light.Dialog">

@@ -275,6 +275,9 @@ final class BackgroundWork {
       }
       ShadowSimJobScheduler.endRun(away.run);
     }
+    // The run begins before its service: a job scheduled again under this id from here on, by onCreate or another thread
+    // while that runs, takes this one's place.
+    ShadowSimJobScheduler.Run run = ShadowSimJobScheduler.startRun(key.pkg(), key.namespace(), key.id());
     try {
       String primaryPkg = app.getPackageName();
       ServiceController<? extends Service> c;
@@ -283,7 +286,12 @@ final class BackgroundWork {
       } else {
         c = create(j);
       }
-      RunningJob job = new RunningJob(key.pkg(), key.id(), c, ShadowSimJobScheduler.startRun(key.pkg(), key.namespace(), key.id()));
+      RunningJob job = new RunningJob(key.pkg(), key.id(), c, run);
+      // As a device with a job replaced before its service is bound: that one is neither started nor stopped.
+      if (ShadowSimJobScheduler.isCancelled(run) || ShadowSimJobScheduler.getPendingJob(key.pkg(), key.namespace(), key.id()) != j) {
+        job.destroy();
+        return "ran job " + j.getId();
+      }
       JobParameters p = parameters(j, job);
       lastRun.put(key, SystemClock.uptimeMillis());
       System.err.println("[apksim] job " + j.getId() + " runs in " + key.pkg() + "/" + j.getService().getShortClassName());
@@ -297,6 +305,7 @@ final class BackgroundWork {
     } catch (ReflectiveOperationException | RemoteException | RuntimeException e) {
       RunningJob job = runningJobs.remove(key);
       if (job != null) job.destroy();
+      ShadowSimJobScheduler.endRun(run);
       System.err.println("[apksim] job " + j.getId() + " failed: " + e);
       return Answers.failed("job " + j.getId() + " failed: " + e);
     }
