@@ -52,7 +52,7 @@ final class BackgroundWork {
   /** Jobs of this process's scheduler that run in the process their service declares (--processes declared). */
   private final Map<JobKey, Away> runningAway = new HashMap<>();
   /** The reverse: by the run's number, another process's jobs that run here, and what to call once each has finished. */
-  private final Map<Integer, ForAnother> forOthers = new ConcurrentHashMap<>();
+  private final Map<Long, ForAnother> forOthers = new ConcurrentHashMap<>();
   /** How often in a row a job's process ended before the job did. */
   private final Map<JobKey, Integer> failures = new HashMap<>();
   private int startId;
@@ -304,7 +304,7 @@ final class BackgroundWork {
   }
 
   /** A job of another process's scheduler whose service this one declares; DONE once it has finished. Main thread. */
-  static void runForAnother(int number, JobInfo j, Runnable done) {
+  static void runForAnother(long number, JobInfo j, Runnable done) {
     BackgroundWork w = of(RuntimeEnvironment.getApplication());
     RunningJob job = null;
     try {
@@ -325,7 +325,7 @@ final class BackgroundWork {
   }
 
   /** The job was cancelled where it is scheduled. Main thread. */
-  static void stopForAnother(int number) {
+  static void stopForAnother(long number) {
     ForAnother run = of(RuntimeEnvironment.getApplication()).forOthers.get(number);
     if (run != null) run.job().stop();
   }

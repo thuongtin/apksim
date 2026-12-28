@@ -754,11 +754,11 @@ final class AppProcesses {
 
   /** One job that runs in another process: over when that says so ({@link JobEnds}), or ends. DONE is told once, on the main thread. */
   private static final class JobRun implements IBinder.DeathRecipient {
-    final int number;
+    final long number;
     private final Consumer<Boolean> done;
     private IBinder process;
 
-    JobRun(int number, Consumer<Boolean> done) {
+    JobRun(long number, Consumer<Boolean> done) {
       this.number = number;
       this.done = done;
     }
@@ -779,8 +779,13 @@ final class AppProcesses {
     @Override public void binderDied() { end(false); }
   }
 
-  private static final Map<Integer, JobRun> JOB_RUNS = new ConcurrentHashMap<>();
+  private static final Map<Long, JobRun> JOB_RUNS = new ConcurrentHashMap<>();
   private static final AtomicInteger JOB_NUMBER = new AtomicInteger();
+
+  /** A run's number, unlike any another process gives: the one that runs the jobs keeps them all in one map. */
+  private static long jobNumber() {
+    return ProcessHandle.current().pid() << 32 | JOB_NUMBER.incrementAndGet();
+  }
 
   /** What a job's process calls with the run's number. One for all: a binder another process was given is kept for good. */
   private static final class JobEnds extends Binder {
@@ -790,7 +795,7 @@ final class AppProcesses {
     protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
       if (code != ENDED) return super.onTransact(code, data, reply, flags);
       data.enforceInterface(DESCRIPTOR);
-      JobRun run = JOB_RUNS.get(data.readInt());
+      JobRun run = JOB_RUNS.get(data.readLong());
       if (run != null) run.end(true);
       reply.writeNoException();
       return true;
@@ -805,7 +810,7 @@ final class AppProcesses {
   static Runnable runJob(JobInfo job, Consumer<Boolean> done) {
     Away a = away(new Intent().setComponent(job.getService()));
     if (a == null) return null;
-    JobRun run = new JobRun(JOB_NUMBER.incrementAndGet(), done);
+    JobRun run = new JobRun(jobNumber(), done);
     JOB_RUNS.put(run.number, run);
     calls(a.process).execute(() -> {
       try {
@@ -815,7 +820,7 @@ final class AppProcesses {
         Parcel data = request();
         data.writeTypedObject(job, 0);
         data.writeStrongBinder(JobEnds.ONE);
-        data.writeInt(run.number);
+        data.writeLong(run.number);
         call(node, JOB, data).recycle();
       } catch (RemoteException | RuntimeException e) {
         System.err.println("[apksim] job " + job.getId() + " did not run: " + e);
@@ -827,7 +832,7 @@ final class AppProcesses {
         IBinder node = node(a.process, false);
         if (node == null) return;
         Parcel data = request();
-        data.writeInt(run.number);
+        data.writeLong(run.number);
         call(node, JOB_STOP, data).recycle();
       } catch (RemoteException | RuntimeException e) {
         System.err.println("[apksim] job " + job.getId() + " did not stop: " + e);
@@ -1454,16 +1459,16 @@ final class AppProcesses {
         case JOB -> {
           JobInfo job = data.readTypedObject(JobInfo.CREATOR);
           IBinder ends = data.readStrongBinder();
-          int number = data.readInt();
+          long number = data.readLong();
           main.post(() -> BackgroundWork.runForAnother(number, job, () -> later(defaultName(), () -> {
             Parcel run = request();
-            run.writeInt(number);
+            run.writeLong(number);
             call(ends, ENDED, run).recycle();
           })));
           reply.writeNoException();
         }
         case JOB_STOP -> {
-          int number = data.readInt();
+          long number = data.readLong();
           main.post(() -> BackgroundWork.stopForAnother(number));
           reply.writeNoException();
         }

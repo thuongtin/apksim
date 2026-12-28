@@ -7,6 +7,8 @@
   - `setprop` refuses `ro.*`, `gsm.*` and `persist.radio.*`: Java, native code and `/proc` go on saying the same device.
   - A job with enqueued work runs in the default process, which holds the work. Any other job runs in the process its
     service declares, a `JobServiceEngine` service too.
+  - A run handed to another process has a number no other process gives (its pid is in it): two processes' first jobs
+    in one service process are two runs, each ending and stopping on its own.
   - The Mac's thread ids, `/proc/self/maps`, `smaps` and `task` are as before: upstream's TID swap is Linux's only.
   - The fork's `mkfifoat` follows the same device paths as upstream's `mkdirat` (`map_at` in `devicepaths.c`).
   - `__loader_dladdr` and `__loader_dl_iterate_phdr` stay in the Linux table beside upstream's scheduling calls.
