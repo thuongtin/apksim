@@ -1,6 +1,6 @@
 # A job scheduled again under its own id replaces the old one
 
-- PR: #0, on thuongtin/apksim
+- PR: #159, on thuongtin/apksim
 - Why: in the default process mode, `schedule` of an id whose run had not been put away yet lost the new job: the old
   run's end cancelled it. A run that was on was not stopped, and a one-off job put in the place of a periodic one never ran.
 - Behavior to keep:
