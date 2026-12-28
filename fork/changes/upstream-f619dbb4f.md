@@ -24,11 +24,13 @@
       the header case leaves alone a unit that does not include `elfloader.h` in the fork
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`: 55 arguments are called
     - `testapks/loader-fixture/criticalfixture.c`: the comment that says so
+    - `scripts/critical-thunk-check.c`: its stand-in `JNIEnv` has `CallStaticObjectMethodA`
   - New files of the fork: none
 - Proof:
   `python3 scripts/run-quick-checks.py -j 4`, `scripts/check-translator.sh`, `scripts/native-loader-check.sh`,
   `python3 scripts/native-stubs-check.py`, `python3 scripts/build-native-check.py`,
-  `python3 scripts/instance-import-check.py`, `scripts/app-processes-check.sh`.
+  `python3 scripts/instance-import-check.py`, `scripts/app-processes-check.sh`, and on Linux
+  `scripts/critical-thunk-check.sh`.
 - On upstream sync: keep the `dbt_is_guest` checks wherever upstream adds a rule about what code may run or who called.
   A new variadic JNI call of upstream's becomes the `A` function.
 - Depends on: hooked-jni-table, jni-many-stack-arguments.
