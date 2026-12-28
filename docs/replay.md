@@ -77,8 +77,8 @@ prints):
    the loop's 7 ms spacing for queued input (a touch keeps the distance from its gesture's first that it had in the
    recording, and its `history`, so a flick is as fast), and device commands (`rotate`, `open`, `appearance`, `network`...) run as
    commands, one a loop turn. Back, keys and text wait for a new activity's first layout as live ones do (5 s at most):
-   a replay late with an `open` has the text recorded right after it due at the same moment. Characters left out of the recording (password fields, pasted text) are typed as `x`; `clipboard set` gets
-   as many `x`; `paste` is not run, its characters being in the journal.
+   a replay late with an `open` has the text recorded right after it due at the same moment. Characters left out of the recording (password fields, pasted text) are typed as `x`; `clipboard set` and
+   `notifications reply` get as many `x` (an action that takes only its choices refuses that, and the report's notes say so); `paste` is not run, its characters being in the journal.
 7. Before each gesture (a first finger down, a key, Back, a command, the first of a run of characters or wheel
    steps) and at the end, the screen is compared with the recording ("Divergence" below). The end is once the
    recording's own end (`uptimeAtSave`) has been reached and the screen has drawn nothing for 300 ms (3 s at most).
@@ -144,8 +144,8 @@ takes the same text out of the requests that carried it: while it leaves charact
 a save every request begun after they were typed whose body or URL holds them (each character as itself,
 percent-encoded or a JSON escape; 4 characters or more, not inside a longer word; the `input` channel must be on) is
 written with as many `x` in their place and marked `_apksimRedactedInput`. The
-recorded body is then the one the replay sends, and matches exactly; the bundle no longer holds the password in its
-HAR either. A marked entry also answers a request with its method and URL whose body differs (`matched:
+recorded body is then the one the replay sends, and matches exactly; the bundle no longer holds the password in the
+requests of its HAR either. A marked entry also answers a request with its method and URL whose body differs (`matched:
 ["redacted-input"]`): the body is the part the replay cannot type, for instance when Delete was used in a way the
 recorder's count missed. Why not match every sign-in on method and URL alone: `--network-match method,url` does that
 for every request of the replay, so two POSTs to one URL with different bodies get each other's answers; the mark
@@ -186,8 +186,12 @@ failed in the recording, instead of the app retrying against 599s.
 
 ## Passwords in a recording
 
-A recording never holds a password typed into it, so by default a replay types `x` for each character. To replay a
-sign-in with the real one, have apksim keep passwords apart from the recordings:
+Recognized password input is left out of `input.jsonl` and matched values are redacted from recorded request bodies and
+URLs, so by default a replay types `x` for each character. Checkpoints still include raw saved instance state
+(`checkpoint/state.bin`, which can hold a password field's text) and app data (`checkpoint/data.zip`), alongside screen
+frames, logs, and response bodies, so treat signed-in recordings as private
+([flight-recorder.md](flight-recorder.md#privacy)). To replay a sign-in with the real password, have apksim keep
+passwords apart from the recordings:
 
 ```
 apksim rec secrets on            # once; off | list | forget ID|all
@@ -198,7 +202,8 @@ apksim replay --secrets off session.apkrec               # x, as before
 
 - **Off until you turn it on.** On, instances started from then on keep each password typed into a password field, when
   a recording with it is saved, in `secrets/ID.sealed` in the state folder (`~/Library/Application Support/apksim` for an installed release on a Mac), until `forget`. The recording has only the ID, the names (`s1`, `s2`)
-  and lengths, so it can be sent to someone else; they give their own with `--secrets FILE`.
+  and lengths for the sealed secrets (its checkpoint still holds raw saved state and app data, so treat a signed-in
+  bundle as private); another user can supply their own values with `--secrets FILE`.
 - **Who can open them.** The recorder runs in the app's sandbox with a public key only (`~/.apksim-secrets/public.key`,
   which an app may read and not change), so no app can open what it or another sealed. The private key is in your login
   Keychain, which the sandbox cannot reach (`scripts/check-secrets.sh --keychain` tries it); `apksim replay` reads it outside the sandbox. Anything that runs as you

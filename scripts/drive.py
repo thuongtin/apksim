@@ -51,9 +51,13 @@ def shown_command(cmd):
         return f"key ({([n for n in parts[2:] if n.isdigit()] or ['1'])[-1]} characters)"
     if verb == "autofill" and len(parts) > 2 and parts[1] == "fill":
         return f"autofill fill ({len(stripped.split(None, 2)[2])} characters)"
+    if verb == "notifications" and len(parts) > 3 and parts[1] == "reply":
+        return f"notifications reply {parts[2]} ({len(stripped.split(None, 3)[3])} characters)"
     if verb == "devpush" and len(parts) > 1:
         rest = stripped.split(None, 2)[2] if len(parts) > 2 else ""
         return f"devpush {parts[1]} ({len(rest)} characters)"
+    if verb == "system" and len(parts) > 3 and parts[1] == "bound":
+        return f"system bound {parts[2]} (endpoint hidden)"
     if verb == "system" and len(parts) > 2 and parts[1] in ("deliver", "result", "bind", "broadcast"):
         return f"{' '.join(parts[:-1])} ({len(parts[-1])} characters)"
     if verb == "clipboard" and len(parts) > 2 and parts[1] == "set":

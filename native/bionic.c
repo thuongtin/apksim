@@ -1483,16 +1483,69 @@ typedef struct {
 static pthread_mutex_t g_dual_mu = PTHREAD_MUTEX_INITIALIZER;
 static DualMap g_dual[64];
 
-static void warn_rwx_refused_once(const char *call, _Atomic unsigned char *flag, int err) {
+static uintptr_t strip_pac(uintptr_t a) { return a & 0x0000ffffffffffffULL; }
+
+// Nearest active ELF code address on this thread (handles direct calls, syscall(), and raw svc #0).
+static const void *elf_caller(const void *caller) {
+  uintptr_t pc = strip_pac((uintptr_t)caller);
+  if (elf_module_for((const void *)pc)) return (const void *)pc;
+#ifdef __aarch64__
+  uintptr_t raw_lr = 0, raw_pc = raw_caller_pc(&raw_lr);
+  if (raw_pc && elf_module_for((const void *)raw_pc)) return (const void *)raw_pc;
+  if (raw_lr && elf_module_for((const void *)raw_lr)) return (const void *)raw_lr;
+#endif
+  pthread_t self = pthread_self();
+  uintptr_t hi = (uintptr_t)pthread_get_stackaddr_np(self);
+  size_t sz = pthread_get_stacksize_np(self);
+  uintptr_t lo = hi > sz ? hi - sz : 0;
+  uintptr_t fp = (uintptr_t)__builtin_frame_address(0);
+  for (int i = 0; i < 16 && fp >= lo && fp + 16 <= hi && !(fp & 7); i++) {
+    uintptr_t next = ((const uintptr_t *)fp)[0];
+    uintptr_t lr = strip_pac(((const uintptr_t *)fp)[1]);
+    if (lr && elf_module_for((const void *)lr)) return (const void *)lr;
+    if (next <= fp) break;
+    fp = next;
+  }
+  return NULL;
+}
+
+// Where the calling thread goes on after this call, if that is inside [start, end), else 0: without PROT_EXEC there, the
+// return itself is a SIGBUS (issue 1289: a page rounded to 16 KB takes in the caller). Only that one address is certain.
+// Code further up the stack may be made executable again before anything returns to it: a helper that unlocks its
+// caller's page, writes to it and locks it again.
+static uintptr_t resumes_in(const void *caller, uintptr_t start, uintptr_t end) {
+  uintptr_t pc = strip_pac((uintptr_t)caller);
+  if (pc >= start && pc < end) return pc;
+  if (elf_module_for((const void *)pc)) return 0;
+  // From apksim's own syscall() or a library's svc: the library code that made it. Not from code written at run time.
+  uintptr_t from = (uintptr_t)elf_caller(caller);
+  if (from < start || from >= end) return 0;
+  Dl_info asks, here;
+  if (!dladdr((const void *)pc, &asks) || !dladdr((const void *)resumes_in, &here) || asks.dli_fbase != here.dli_fbase) return 0;
+  return from;
+}
+
+static void warn_rwx_refused_once(const char *call, _Atomic unsigned char *flag, int err, const void *caller) {
+  const void *from = elf_caller(caller);
+  crash_note_wx_rwx(call, from);
   if (!atomic_exchange(flag, 1)) {
-    fprintf(stderr,
-        "[apksim] %s(PROT_WRITE|PROT_EXEC) refused (%s): macOS Apple Silicon enforces W^X and "
-        "does not allow memory to be writable and executable at once\n",
-        call, strerror(err));
+    const Module *m = from ? elf_module_for(from) : NULL;
+    if (m) {
+      const char *slash = strrchr(m->name, '/');
+      fprintf(stderr,
+          "[apksim] %s(PROT_WRITE|PROT_EXEC) refused in lib/arm64-v8a/%s+0x%lx (%s): macOS Apple Silicon enforces W^X and "
+          "does not allow memory to be writable and executable at once\n",
+          call, slash ? slash + 1 : m->name, (unsigned long)((uintptr_t)from - m->base), strerror(err));
+    } else {
+      fprintf(stderr,
+          "[apksim] %s(PROT_WRITE|PROT_EXEC) refused (%s): macOS Apple Silicon enforces W^X and "
+          "does not allow memory to be writable and executable at once\n",
+          call, strerror(err));
+    }
   }
 }
 
-static void *map_file(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
+static void *map_file(void *addr, size_t len, int prot, int flags, int fd, off_t off, const void *caller) {
   int d = flags & 3;
   if (flags & 0x10) d |= MAP_FIXED;
   if (flags & 0x20) d |= MAP_ANON;
@@ -1514,7 +1567,7 @@ static void *map_file(void *addr, size_t len, int prot, int flags, int fd, off_t
     // macOS refuses RWX anonymous mmap with EINVAL/ENOMEM; Linux/SELinux returns EACCES, which libffi checks before
     // falling back to dual-mapped (RX + RW) closures.
     static _Atomic unsigned char warned_mmap;
-    warn_rwx_refused_once("mmap", &warned_mmap, EACCES);
+    warn_rwx_refused_once("mmap", &warned_mmap, EACCES, caller);
     set_errno(EACCES);
     return MAP_FAILED;
   }
@@ -1550,11 +1603,14 @@ static void *map_file(void *addr, size_t len, int prot, int flags, int fd, off_t
 static void *s_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
   int all = PROT_READ | PROT_WRITE | PROT_EXEC, may = flags & 0x20 || fd < 0 ? all : sharedmem_limit(fd, len, prot);
   if (may < 0) { set_errno(-may); return MAP_FAILED; }
-  void *p = map_file(addr, len, prot, flags, fd, off);
+  const void *caller = __builtin_return_address(0);
 #ifdef DBT
-  if (dbt_on && prot & PROT_EXEC && dbt_guest(__builtin_return_address(0)) != __builtin_return_address(0))
-    dprintf(2, "[dbt] a translated library maps %p+0x%zx executable: it runs as it is\n", p, len);
+  // A translated library's code calls from its copy: the warnings below name the library.
+  if (dbt_on && prot & PROT_EXEC && dbt_guest(caller) != caller)
+    dprintf(2, "[dbt] a translated library maps %p+0x%zx executable: it runs as it is\n", addr, len);
+  caller = dbt_guest(caller);
 #endif
+  void *p = map_file(addr, len, prot, flags, fd, off, caller);
   // Nor may mprotect give the map what the region has lost: EACCES, as on a device.
   if (p != MAP_FAILED && may != all) mach_vm_protect(mach_task_self(), (mach_vm_address_t)p, len, TRUE, may);
   return p;
@@ -1576,23 +1632,69 @@ static int protect_guest(uintptr_t lo, size_t len, int prot) {
 }
 #endif
 static int s_mprotect(void *addr, size_t len, int prot) {
+  const void *caller = __builtin_return_address(0);
+  size_t page = 16384;
+  uintptr_t start = (uintptr_t)addr, end = 0;
+  int aligned = len > 0 && !(start & (page - 1)) && start + len >= start;
+  if (aligned) {
+    end = (start + len + page - 1) & ~(page - 1);
+    if (end <= start) aligned = 0;
+  }
+  if (aligned && !(prot & PROT_EXEC)) {
+    uintptr_t hit = resumes_in(caller, start, end);
+#ifdef DBT
+    if (hit && dbt_is_guest(hit)) hit = 0;  // translated code runs from its copy: its guest pages are never executed
+#endif
+    if (hit) {
+      const Module *m = elf_module_for((const void *)hit);
+      crash_note_wx_self(m, start, end, hit);
+      static _Atomic unsigned char warned_self;
+      if (!atomic_exchange(&warned_self, 1)) {
+        if (m) {
+          const char *slash = strrchr(m->name, '/');
+          fprintf(stderr,
+              "[apksim] mprotect(prot=0x%x) refused for active code page of lib/arm64-v8a/%s "
+              "(0x%lx-0x%lx, caller +0x%lx): removing PROT_EXEC from the calling thread's 16 KB page would SIGBUS on return\n",
+              prot, slash ? slash + 1 : m->name,
+              (unsigned long)(start >= m->base ? start - m->base : 0),
+              (unsigned long)(end >= m->base ? end - m->base : end - start),
+              (unsigned long)(hit - m->base));
+        } else {
+          fprintf(stderr,
+              "[apksim] mprotect(prot=0x%x) refused for active code page (0x%lx-0x%lx): "
+              "removing PROT_EXEC from the calling thread's 16 KB page would SIGBUS on return\n",
+              prot, (unsigned long)start, (unsigned long)end);
+        }
+      }
+      set_errno(EACCES);
+      return -1;
+    }
+  }
 #ifdef DBT
   uintptr_t from, to;
   int code = dbt_next_guest((uintptr_t)addr, (uintptr_t)addr + (len ? len : 1), &from, &to);
-  if (dbt_on && prot & PROT_EXEC && !code && dbt_guest(__builtin_return_address(0)) != __builtin_return_address(0))
+  if (dbt_on && prot & PROT_EXEC && !code && dbt_guest(caller) != caller)
     dprintf(2, "[dbt] a translated library makes %p+0x%zx executable: it runs as it is\n", addr, len);
   if (code) dprintf(2, "[dbt] mprotect of translated code %p+0x%zx: %d\n", addr, len, prot);
   int r = code ? protect_guest((uintptr_t)addr, len, prot) : mprotect(addr, len, prot);
+  caller = dbt_guest(caller);
 #else
+  int code = 0;
   int r = mprotect(addr, len, prot);
 #endif
   if (r) {
     int err = errno;
     if ((prot & PROT_WRITE) && (prot & PROT_EXEC) && (err == EACCES || err == EINVAL || err == ENOTSUP)) {
       static _Atomic unsigned char warned_mprotect;
-      warn_rwx_refused_once("mprotect", &warned_mprotect, err);
+      warn_rwx_refused_once("mprotect", &warned_mprotect, err, caller);
     }
     set_errno(err);
+  } else if (aligned && !code) {  // a translated library's code is never executed where it is: no W^X note
+    const Module *target = elf_module_for(addr);
+    if (target && elf_is_code_range(target, start, end)) {
+      if (!(prot & PROT_EXEC)) crash_note_wx_strip(target, start, end, prot, elf_caller(caller));
+      else crash_note_wx_restore(target, start, end);
+    }
   }
   return r;
 }

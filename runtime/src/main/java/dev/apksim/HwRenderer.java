@@ -137,6 +137,7 @@ final class HwRenderer {
         SimWindow.present(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         if (FrameStream.active()) FrameStream.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         if (SharedSurface.active()) SharedSurface.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
+        if (SharedFrames.active()) SharedFrames.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         if (FlightRecorder.screen) FlightRecorder.frame(next.getPlanes()[0].getBuffer(), next.getWidth(), next.getHeight());
         synchronized (frameLock) {
           if (current != null) current.close();
@@ -340,6 +341,16 @@ final class HwRenderer {
     }
     recordedCommits.clear();
     return result;
+  }
+
+  /** Drops cached display lists and pending frame-commit callbacks for a window torn down after a crash. */
+  void dropWindow(View view) {
+    if (view == null) return;
+    recorded.remove(view);
+    recordedCommits.remove(view);
+    RenderNode sw = softwareNodes.remove(view);
+    if (sw != null) sw.discardDisplayList();
+    rootShows = null;
   }
 
   /** Records the windows bottom-to-top and starts rasterizing them; returns once HWUI has synced. */

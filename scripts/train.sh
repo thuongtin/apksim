@@ -26,7 +26,8 @@ INSTALLED=""; RELEASE=""
 if [[ -f "$ROOT/work/release" ]]; then INSTALLED=1; read -r RELEASE < "$ROOT/work/release" || true; fi
 GIVEN=""; [[ $# -eq 0 ]] || GIVEN=given
 # A file's hash, "" when it cannot be read.
-sha256() { shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1; }
+# A minimal Linux has coreutils' sha256sum and no shasum (Perl's); a Mac has shasum.
+sha256() { { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi; } 2>/dev/null | cut -d' ' -f1; }
 # put FILE LINE...: FILE with these lines, by rename: never through a link, and what was there stays when the disk is full.
 put() {
   local to="$1"; shift

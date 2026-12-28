@@ -35,6 +35,10 @@ final class CommandLog {
       case "autofill" -> {
         return a.length > 2 && a[1].equals("fill") ? "autofill fill (" + a[2].length() + " characters)" : all;
       }
+      case "notifications" -> {
+        if (a.length < 4 || !a[1].equals("reply")) return all;
+        return "notifications reply " + a[2] + " (" + String.join(" ", Arrays.copyOfRange(a, 3, a.length)).length() + " characters)";
+      }
       case "devpush" -> {
         return a.length > 1 ? "devpush " + a[1] + " (" + (a.length > 2 ? a[2].length() : 0) + " characters)" : all;
       }
@@ -47,6 +51,8 @@ final class CommandLog {
         return a.length > 1 ? "auth (" + (all.length() - 5) + " characters)" : all;
       }
       case "system" -> {
+        // A bound service hands the caller a port and its access key. Keep both out of the log.
+        if (a.length > 3 && a[1].equals("bound")) return "system bound " + a[2] + " (endpoint hidden)";
         boolean extras = a.length > 2 && (a[1].equals("deliver") || a[1].equals("result") || a[1].equals("bind") || a[1].equals("broadcast"));
         if (!extras) return all;
         return String.join(" ", Arrays.copyOf(a, a.length - 1)) + " (" + a[a.length - 1].length() + " characters)";  // an intent's extras

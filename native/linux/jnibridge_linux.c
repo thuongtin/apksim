@@ -1,6 +1,6 @@
 // JNI for loaded ELF code on Linux (x86_64 or arm64). Android and the host JVM share the calling convention (SysV on
 // x86_64, AAPCS64 on arm64, varargs included), so unlike ../jnibridge.c (macOS) nothing needs translating: the JVM's
-// own JNI table and function pointers work, but for class lookups (install_class_lookup).
+// own JNI table and function pointers work, but for class lookups (install_table) and @CriticalNative methods.
 #include <jni.h>
 #include <jvmti.h>
 #include <stdarg.h>
@@ -12,6 +12,7 @@
 #include "../jnistrings.h"
 #include "../jninames.h"
 #include "../jniload.h"
+#include "criticalthunk.h"
 
 static JavaVM *vm;
 static jvmtiEnv *jvmti;
@@ -368,31 +369,29 @@ static jint JNICALL s_unregister_natives(JNIEnv *env, jclass cls) {
 }
 
 static jniNativeInterface *jni_orig;  // the JVM's table, before install_table
-static jclass elf_loader;
 
 static jint(JNICALL *register_natives)(JNIEnv *, jclass, const JNINativeMethod *, jint);
 
-// What ELF code registered, by the functions it gave.
-static void note_elf_natives(JNIEnv *env, jclass cls, const JNINativeMethod *methods, jint n) {
-  if (n <= 0 || !methods) return;
+// RegisterNatives from ELF code (JNI_OnLoad) and nativeBind. A @CriticalNative method's function gets its thunk
+// (criticalthunk.h); what ELF code registered is noted by the functions it gave, not those.
+static jint JNICALL s_register_natives(JNIEnv *env, jclass cls, const JNINativeMethod *methods, jint n) {
+  jint r = critical_register(env, cls, methods, n, register_natives);
+  if (r != JNI_OK || n <= 0 || !methods) return r;
   for (jint i = 0; i < n; i++) {
     if (!methods[i].name || !methods[i].signature) continue;
     int is_elf = elf_module_for(methods[i].fnPtr) != NULL;
     if (!is_elf && elf_natives_empty()) continue;
     elf_natives_set(env, cls, methods[i].name, methods[i].signature, is_elf);
   }
-}
-
-static jint JNICALL s_register_natives(JNIEnv *env, jclass c, const JNINativeMethod *methods, jint n) {
-  jint r = register_natives(env, c, methods, n);
-  if (r == JNI_OK) note_elf_natives(env, c, methods, n);
   return r;
 }
 
 static void install_table(JNIEnv *env, jclass cls) {
   jniNativeInterface *table;
-  if ((*vm)->GetEnv(vm, (void **)&jvmti, JVMTI_VERSION_1_2) != JNI_OK) return;
-  elf_loader = (*env)->NewGlobalRef(env, cls);
+  if ((*vm)->GetEnv(vm, (void **)&jvmti, JVMTI_VERSION_1_2) != JNI_OK) {
+    jvmti = NULL;
+    return;
+  }
   if (jni_names_init(env) && (*jvmti)->GetJNIFunctionTable(jvmti, &jni_orig) == JVMTI_ERROR_NONE &&
       (*jvmti)->GetJNIFunctionTable(jvmti, &table) == JVMTI_ERROR_NONE) {
     jni_load_install(env, table);
@@ -430,13 +429,12 @@ static void install_table(JNIEnv *env, jclass cls) {
     (*jvmti)->DisposeEnvironment(jvmti);
     jvmti = NULL;
   }
-  (*jvmti)->DisposeEnvironment(jvmti);
 }
 
 JNIEXPORT jlong JNICALL Java_dev_apksim_ElfLoader_nativeLoad(JNIEnv *env, jclass c, jstring jpath, jstring jdir, jlong space) {
   if (!vm) {
     (*env)->GetJavaVM(env, &vm);
-    install_class_lookup(env, c);
+    install_table(env, c);
   }
   jnigraphics_init(env);
   assets_init(env);

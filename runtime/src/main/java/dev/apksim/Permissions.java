@@ -7,12 +7,15 @@ import android.app.Application;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
+import android.os.Process;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import org.robolectric.android.controller.ActivityController;
@@ -35,6 +38,7 @@ final class Permissions {
   private final Application app;
   private final String policy = System.getProperty("apksim.permissions", "ask");
   private final Set<String> granted = new LinkedHashSet<>();
+  private final Map<String, Set<String>> grantedByPackage = new LinkedHashMap<>();
   /** Activity.REQUEST_PERMISSIONS_WHO_PREFIX: alone for the activity's own request, then the mWho of a Fragment's. */
   private static final String WHO = "@android:requestPermissions:";
   private static final Deque<Request> ASKED = new ConcurrentLinkedDeque<>();  // not looked at yet
@@ -64,6 +68,11 @@ final class Permissions {
 
     Activity activity() {
       return record != null && record.get() instanceof Activity a ? a : asker;
+    }
+
+    String packageName() {
+      Activity a = activity();
+      return a == null ? null : a.getPackageName();
     }
 
     /** What the permission screen's result does (Activity.dispatchActivityResult): an activity or a fragment gone gets none. */
@@ -98,6 +107,7 @@ final class Permissions {
 
   Permissions(Application app) {
     this.app = app;
+    grantedByPackage.put(app.getPackageName(), granted);
     if (policy.equals("grant")) {
       // Like `adb install -g`: InstallState granted what installing grants before Application.onCreate; these are the ones
       // `permission` lists and `permission reset` takes back.
@@ -176,6 +186,16 @@ final class Permissions {
     DocumentChooser.open(screen);
   }
 
+  /** Crash teardown for one desktop package: drop queued and active prompts owned by {@code pkg}. */
+  void cancelFor(String pkg) {
+    if (pkg == null) return;
+    ASKED.removeIf(r -> pkg.equals(r.packageName()));
+    if (pending != null && pkg.equals(pending.packageName())) {
+      pending = null;
+      dismiss();
+    }
+  }
+
   private void dismiss() {
     question = null;
     DocumentChooser.close(screen);
@@ -188,7 +208,7 @@ final class Permissions {
     needed = new ArrayList<>();
     for (String p : r.permissions) {
       if (r.activity().checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED
-          && (policy.equals("grant") || !PermissionStore.FIXED.equals(PermissionStore.state(p)))) {
+          && (policy.equals("grant") || !r.activity().getPackageName().equals(app.getPackageName()) || !PermissionStore.FIXED.equals(PermissionStore.state(p)))) {
         needed.add(p);
       }
     }
@@ -200,10 +220,10 @@ final class Permissions {
     } else {
       AgentEvents.note("permission", String.join(", ", needed));
       if (policy.equals("screen")) {
-        question = "Allow " + label() + " to " + describe(needed) + "?";
+        question = "Allow " + label(r.activity()) + " to " + describe(needed) + "?";
         showPrompt();
       } else if (!SimWindow.isHeadless()) {
-        ticket = SimWindow.ask("Allow " + label() + " to " + describe(needed) + "?", String.join(", ", shortNames(needed)),
+        ticket = SimWindow.ask("Allow " + label(r.activity()) + " to " + describe(needed) + "?", String.join(", ", shortNames(needed)),
             new String[] {"Allow", "Don't allow"});
       } else {
         System.err.println("[apksim] permission request waiting: " + String.join(", ", shortNames(needed))
@@ -217,21 +237,27 @@ final class Permissions {
     if (pending == null) return;
     dismiss();
     Request r = pending;
+    Activity asker = r.activity();
+    String pkg = asker.getPackageName();
+    boolean own = pkg.equals(app.getPackageName());
+    int uid = uidOf(asker);
+    Set<String> tracked = grantedSet(pkg);
     String[] perms = r.permissions;
     int[] results = new int[perms.length];
     for (int i = 0; i < perms.length; i++) {
-      boolean already = r.activity().checkSelfPermission(perms[i]) == PackageManager.PERMISSION_GRANTED;
+      boolean already = asker.checkSelfPermission(perms[i]) == PackageManager.PERMISSION_GRANTED;
       boolean grant = already || allow && needed.contains(perms[i]);  // not one denied for good
-      if (byPerson && !already && needed.contains(perms[i])) {
+      // The store is this instance's own app's: a desktop guest's answer is not remembered.
+      if (own && byPerson && !already && needed.contains(perms[i])) {
         if (allow) PermissionStore.granted(perms[i]);
         else PermissionStore.deniedByUser(perms[i]);
         InstallState.rationale(app, perms[i], PermissionStore.DENIED.equals(PermissionStore.state(perms[i])));
       }
       if (grant) {
-        shadowOf(app).grantPermissions(perms[i]);
-        granted.add(perms[i]);
+        grantForUid(uid, perms[i]);
+        tracked.add(perms[i]);
       } else {
-        shadowOf(app).denyPermissions(perms[i]);
+        denyForUid(uid, perms[i]);
       }
       results[i] = grant ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
     }
@@ -243,7 +269,7 @@ final class Permissions {
   }
 
   /**
-   * permission [allow|deny | grant NAME... | revoke NAME... | reset]: answers or changes permissions. `grant --session`
+   * permission [allow|deny | grant [PKG] NAME... | revoke [PKG] NAME... | reset]: answers or changes permissions. `grant --session`
    * is `adb install -g`'s: a launch option's grant, not remembered.
    */
   String run(String[] a) {
@@ -256,20 +282,31 @@ final class Permissions {
       }
       case "grant", "revoke" -> {
         boolean session = a.length > 2 && a[2].equals("--session");
-        if (a.length < (session ? 4 : 3)) return Answers.failed("usage: permission " + op + " NAME...");
-        for (int i = session ? 3 : 2; i < a.length; i++) {
+        int start = session ? 3 : 2;
+        if (a.length <= start) return Answers.failed("usage: permission " + op + " NAME...");
+        String targetPkg = app.getPackageName();
+        int targetUid = Process.myUid();
+        if (DesktopIpc.active && a.length >= start + 2 && DesktopIpc.hasPackage(a[start])) {
+          targetPkg = a[start];
+          int u = DesktopIpc.uidOf(targetPkg);
+          if (u >= 0) targetUid = u;
+          start++;
+        }
+        boolean own = targetPkg.equals(app.getPackageName());  // only its own app's grants are remembered
+        Set<String> tracked = grantedSet(targetPkg);
+        for (int i = start; i < a.length; i++) {
           String p = fullName(a[i]);
           if (op.equals("grant")) {
-            shadowOf(app).grantPermissions(p);
-            granted.add(p);
-            if (!session) {
+            grantForUid(targetUid, p);
+            tracked.add(p);
+            if (own && !session) {
               PermissionStore.granted(p);
               InstallState.rationale(app, p, false);
             }
           } else {
-            shadowOf(app).denyPermissions(p);
-            granted.remove(p);
-            PermissionStore.revoked(p);
+            denyForUid(targetUid, p);
+            tracked.remove(p);
+            if (own) PermissionStore.revoked(p);
           }
         }
         if (op.equals("revoke")) SystemFeatures.permissionLost();
@@ -277,8 +314,12 @@ final class Permissions {
         return session ? "ok" : PermissionStore.result();
       }
       case "reset" -> {
-        shadowOf(app).denyPermissions(granted.toArray(new String[0]));
-        granted.clear();
+        for (Map.Entry<String, Set<String>> e : grantedByPackage.entrySet()) {
+          if (e.getValue().isEmpty()) continue;
+          int uid = e.getKey().equals(app.getPackageName()) ? Process.myUid() : DesktopIpc.uidOf(e.getKey());
+          if (uid >= 0) denyForUid(uid, e.getValue().toArray(new String[0]));
+          e.getValue().clear();
+        }
         for (String p : PermissionStore.denied()) InstallState.rationale(app, p, false);
         PermissionStore.clear();
         SystemFeatures.permissionLost();
@@ -297,12 +338,36 @@ final class Permissions {
             + (fixed.isEmpty() ? "" : "; not asked again: " + String.join(", ", shortNames(fixed)));
       }
       default -> {
-        return Answers.failed("usage: permission [status | allow | deny | grant NAME... | revoke NAME... | reset]");
+        return Answers.failed("usage: permission [status | allow | deny | grant [PKG] NAME... | revoke [PKG] NAME... | reset]");
       }
     }
   }
 
-  private String label() {
+  private Set<String> grantedSet(String pkg) {
+    return grantedByPackage.computeIfAbsent(pkg, k -> new LinkedHashSet<>());
+  }
+
+  private int uidOf(Activity asker) {
+    if (DesktopIpc.active && asker != null && asker.getApplicationInfo() != null) {
+      return asker.getApplicationInfo().uid;
+    }
+    return Process.myUid();
+  }
+
+  private void grantForUid(int uid, String... perms) {
+    if (DesktopIpc.active && uid != Process.myUid()) shadowOf(app).grantPermissions(Process.myPid(), uid, perms);
+    else shadowOf(app).grantPermissions(perms);
+  }
+
+  private void denyForUid(int uid, String... perms) {
+    if (DesktopIpc.active && uid != Process.myUid()) shadowOf(app).denyPermissions(Process.myPid(), uid, perms);
+    else shadowOf(app).denyPermissions(perms);
+  }
+
+  private String label(Activity asker) {
+    if (DesktopIpc.active && asker != null && asker.getApplicationInfo() != null) {
+      return String.valueOf(asker.getApplicationInfo().loadLabel(asker.getPackageManager()));
+    }
     return String.valueOf(app.getApplicationInfo().loadLabel(app.getPackageManager()));
   }
 

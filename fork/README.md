@@ -5,7 +5,7 @@ one file for each change of behavior the fork carries, so that whoever brings in
 still be true afterwards, and how to prove it. Git shows which lines differ; it does not say why, or what a conflict
 must not lose.
 
-- Last upstream commit synced: `e312e2c1a9fc0d8320909b1c516594c8555e9919` (2026-12-27, 14 commits after 0a6733d38)
+- Last upstream commit synced: `f619dbb4faa68ce028306dede8d3aedb787ea24c` (2026-12-27, 20 commits after e312e2c1a)
 
 That is `git merge-base origin/main upstream/main`, with `upstream` a remote for aglose/apksim.
 
@@ -93,3 +93,6 @@ One line each: the change, its pull request, the sync that dropped it, and why.
 - The exit line's own sentence about the APK's ABIs (part of #95): dropped in the sync to e325e7cb, upstream's `ElfLoader`
   refuses a library built for another CPU, and the exit line of a crash over it says which it has (its 1429). The fork's
   sentence also blamed the ABI for crashes over other libraries. The rest of the entry stays.
+- `@CriticalNative` methods called with their arguments alone (#52): dropped in the sync to f619dbb4f, upstream does it
+  (6cffcd402, `native/criticalnative.h`). The fork's entry, stubs and fixture are gone; `NativeLoaderTest` keeps checking
+  a method of 55 arguments on both platforms.
