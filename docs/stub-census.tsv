@@ -3862,15 +3862,15 @@ android.os.SystemClock	uptimeNanos	()J	shadowed-by dev.apksim.RealTimeClock$Shad
 android.os.SystemProperties	native_add_change_callback	()V	registered-unbound	internal
 android.os.SystemProperties	native_find	(Ljava/lang/String;)J	registered-unbound	internal
 android.os.SystemProperties	native_get	(J)Ljava/lang/String;	registered-unbound	internal
-android.os.SystemProperties	native_get	(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;	shadowed-by org.robolectric.shadows.ShadowSystemProperties	internal
+android.os.SystemProperties	native_get	(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;	shadowed-by dev.apksim.ShadowSimSystemProperties	internal
 android.os.SystemProperties	native_get_boolean	(JZ)Z	registered-unbound	internal
-android.os.SystemProperties	native_get_boolean	(Ljava/lang/String;Z)Z	shadowed-by org.robolectric.shadows.ShadowSystemProperties	internal
+android.os.SystemProperties	native_get_boolean	(Ljava/lang/String;Z)Z	shadowed-by dev.apksim.ShadowSimSystemProperties	internal
 android.os.SystemProperties	native_get_int	(JI)I	registered-unbound	internal
-android.os.SystemProperties	native_get_int	(Ljava/lang/String;I)I	shadowed-by org.robolectric.shadows.ShadowSystemProperties	internal
+android.os.SystemProperties	native_get_int	(Ljava/lang/String;I)I	shadowed-by dev.apksim.ShadowSimSystemProperties	internal
 android.os.SystemProperties	native_get_long	(JJ)J	registered-unbound	internal
-android.os.SystemProperties	native_get_long	(Ljava/lang/String;J)J	shadowed-by org.robolectric.shadows.ShadowSystemProperties	internal
+android.os.SystemProperties	native_get_long	(Ljava/lang/String;J)J	shadowed-by dev.apksim.ShadowSimSystemProperties	internal
 android.os.SystemProperties	native_report_sysprop_change	()V	registered-unbound	internal
-android.os.SystemProperties	native_set	(Ljava/lang/String;Ljava/lang/String;)V	shadowed-by org.robolectric.shadows.ShadowSystemProperties	internal
+android.os.SystemProperties	native_set	(Ljava/lang/String;Ljava/lang/String;)V	shadowed-by dev.apksim.ShadowSimSystemProperties	internal
 android.os.Trace	nativeAsyncTraceBegin	(JLjava/lang/String;I)V	shadowed-by dev.apksim.trace.ShadowSimTrace	internal
 android.os.Trace	nativeAsyncTraceEnd	(JLjava/lang/String;I)V	shadowed-by dev.apksim.trace.ShadowSimTrace	internal
 android.os.Trace	nativeAsyncTraceForTrackBegin	(JLjava/lang/String;Ljava/lang/String;I)V	shadowed-by dev.apksim.trace.ShadowSimTrace	internal

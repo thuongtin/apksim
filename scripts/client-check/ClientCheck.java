@@ -107,6 +107,11 @@ public class ClientCheck {
     Files.writeString(broken, "#!/bin/bash\nexec sleep 60\n");
     String silent = failure(() -> ApksimLaunch.of(broken, apk).readyTimeout(Duration.ofMillis(500)).start());
     check("a launcher that never answers is stopped", silent.startsWith("not ready after 500 ms"), silent);
+    Path kept = Files.writeString(Files.createTempDirectory("client-check").resolve("kept"), "");
+    Files.writeString(broken, "#!/bin/bash\nwhile [[ $1 != --control-token-file ]]; do shift; done\nd=\"$(dirname \"$2\")\"\n"
+        + "rm -r \"$d\" && ln -s '" + kept.getParent() + "' \"$d\" && echo linked\nexit 3\n");
+    String linked = failure(() -> ApksimLaunch.of(broken, apk).start());
+    check("a folder replaced by a link: the link goes, not the files behind it", linked.contains("linked") && Files.exists(kept), linked);
   }
 
   /** A launcher whose app is this program with {@code --fake MODE}. */
@@ -152,6 +157,12 @@ public class ClientCheck {
         } catch (IllegalArgumentException e) {
           check("refuses a feed: " + feed.trim(), true, e);
         }
+      }
+      String linked = failure(app::screenshot);
+      check("a picture that is a link is not read", linked.contains("NOFOLLOW_LINKS"), linked);
+      try (ApksimRawFrames frames = app.rawFrames()) {
+        String odd = failure(() -> frames.next(Duration.ofSeconds(20)));  // told after 5 s, as the app runs on
+        check("a file of frames numbered with a path is refused", odd.contains("NumberFormatException"), odd);
       }
       String old = failure(() -> app.run("ping"));
       check("an apksim that cannot tell a failure is an error, not a success", old.contains("use a newer one"), old);
@@ -404,6 +415,8 @@ public class ClientCheck {
     try (var c = java.nio.channels.FileChannel.open(Path.of(made[5]))) {
       all = c.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, 4L * size);
     }
+    var mode = java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(Path.of(made[5])));
+    check("the file of frames is its user's alone", mode.equals("rw-------"), mode);
     Files.delete(Path.of(made[5]));
     line.invoke(channel); // the first frame
     for (int i = 0; i < 3; i++) {
@@ -492,7 +505,7 @@ public class ClientCheck {
       check("and what comes after it", back != null && Arrays.equals(argb(back), argb(app.screenshot())), back);
 
       frames.close();
-      String closed = failure(() -> frames.next(Duration.ofSeconds(5)));
+      String closed = failure(() -> frames.next(Duration.ofSeconds(20)));  // told after 5 s, as the app runs on
       check("a closed raw stream says so", closed.equals("the frame stream is closed"), closed);
       for (int i = 0; i < 50 && !streamThreads(app).isEmpty(); i++) Thread.sleep(100);
       check("the last raw stream closed, its threads are gone", streamThreads(app).isEmpty(), streamThreads(app));
@@ -716,7 +729,10 @@ class FakeApp {
           Runtime.getRuntime().halt(0);
         }
         case "checked ping" -> out.println("unknown command: checked"); // as an older apksim
-        default -> out.println("ok"); // auth
+        default -> {
+          if (line.startsWith("shot ")) Files.createSymbolicLink(Path.of(line.substring(5)), Path.of("/etc/hosts"));
+          out.println(line.startsWith("framewatch ") ? "ok framewatch\ns x/y 1 1 4 none" : "ok"); // ok: auth too
+        }
       }
     }
   }
