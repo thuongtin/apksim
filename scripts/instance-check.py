@@ -1453,6 +1453,27 @@ instance.data_lock = told"""
         check(f"{sig.name} while a restore waits for a push ends it, with nothing written, also of the next instance",
               gone and code == 130 and "cancelled" in err and now() == before, (gone, code, out, err))
 
+    # The first of two is done when the cancel arrives: it is named.
+    second = f"""lock = instance.data_lock
+def told(d, how):
+    if d.name == {other!r}:
+        reach()
+    return lock(d, how)
+instance.data_lock = told"""
+    pushing = os.open(home / other / "push.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(pushing, fcntl.LOCK_SH)
+    try:
+        p = begin(second, "backup", iid, other)
+        until(reached.exists)
+        p.send_signal(signal.SIGINT)
+        gone = until(lambda: p.poll() is not None)
+    finally:
+        os.close(pushing)
+    code, out, err = end(p)
+    check("a cancelled backup of two names the one that was done",
+          gone and code == 130 and f"already done: {iid}" in err and other not in err, (gone, code, out, err))
+    before = now()
+
     # Halfway through the exchange; a second Ctrl-C as the old data is taken back does not cut that short.
     writing = """move, moves = app_data.move, []
 def held(source, to):
@@ -1486,6 +1507,13 @@ os.rename = cut"""
         r = t.run("backup", iid)  # which takes it back first, as anything does that comes next
         check(f"a restore killed {'after' if after else 'before'} it renamed a read-only folder leaves its mode",
               code == 9 and r.returncode == 0 and now() == before, (code, r.stderr, stat.S_IMODE(os.lstat(live["slot"] / "sealed").st_mode)))
+
+    # A data folder that cannot be listed as it is: a restore opens it up first.
+    mode = stat.S_IMODE(os.lstat(live["slot"]).st_mode)
+    os.chmod(live["slot"], 0o300)
+    r = t.run("restore", iid, "--yes")
+    os.chmod(live["slot"], mode)
+    check("a restore into a folder that cannot be read", r.returncode == 0, (r.returncode, r.stderr))
 
     # A push under way: what it wrote after a delete would be left with no instance.
     pushing = """real = media_push.to_storage

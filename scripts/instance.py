@@ -1697,7 +1697,7 @@ def delete(iid):
     lock = closed_lock(d, Refused(f"{iid} is open: stop it first"))
     pushed, data, browser = [], [], []
     try:
-        pushed = [pushes_over(d)]  # before the slot, in the order of a backup; a push that comes now is turned away
+        pushed = [pushes_over(d)]  # before the slot, in the order of a backup; pushes are turned away once it is held, not while it waits
         try:
             data = ctl.hold(str(slot))
         except (BlockingIOError, PermissionError):
@@ -2051,10 +2051,13 @@ def main(argv):
         # In this thread, which is the one a signal interrupts: in a worker it would go on to wait for the pushes and then
         # write, while this one only waited for it to end. What was begun is taken back on the way out (app_data).
         stoppable()
+        errors = {}
         try:
-            errors = {i: one(i) for i in wanted}
+            for i in wanted:
+                errors[i] = one(i)
         except KeyboardInterrupt:
-            print(f"apksim instance {a.cmd}: cancelled", file=sys.stderr)
+            done = " ".join(printable(i) for i, error in errors.items() if not error)
+            print(f"apksim instance {a.cmd}: cancelled" + (f"; already done: {done}" if done else ""), file=sys.stderr)
             return 130
     else:
         with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:

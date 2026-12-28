@@ -345,13 +345,19 @@ def restore(d, live, remove_tree):
         write = old / "about.new"
         roots = {n: os.lstat(p) for n, p in live.items() if p.is_dir()}  # as they were, before anything is touched
         roots = {n: [stat.S_IMODE(st.st_mode), st.st_atime_ns, st.st_mtime_ns] for n, st in roots.items()}
-        modes = {n: folder_modes(live[n]) for n in roots}  # of those that are moved, see `move`
-        write.write_text(json.dumps({"had": list(roots), "roots": roots, "modes": modes}))
-        os.rename(write, old / "about.json")
+        about = {"had": list(roots), "roots": roots, "modes": {}}
+
+        def note():
+            write.write_text(json.dumps(about))
+            os.rename(write, old / "about.json")
+
+        note()
         for name, place in live.items():
             if place.is_dir():
                 st = os.lstat(place)
                 writable(place)
+                about["modes"][name] = folder_modes(place)  # now that it can be listed; of what `move` moves
+                note()
                 (old / name).mkdir(mode=0o700)
                 shift(place, old / name)
                 dress(old / name, place, st)

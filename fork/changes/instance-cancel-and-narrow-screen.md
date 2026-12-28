@@ -6,10 +6,12 @@
   screen on its side, and a long path hid an app's name.
 - Behavior to keep:
   - SIGINT and SIGTERM stop `backup` and `restore` with exit code 130; before the exchange nothing has changed, during
-    it the data is put back.
+    it the data is put back. A cancel of several ids names those already done.
   - `delete` takes `push.lock` (after `run.lock`, before the slot) and refuses after a short wait.
   - Recovery of a cut-short `restore` gives the folders their modes back.
-  - The create sheet is no wider than its screen; a suggestion's name is not cut for its detail.
+  - `restore` works where a data folder cannot be listed as it is.
+  - The create sheet is no wider than its screen; a suggestion's name is not cut for a long detail; a short detail and the
+    count are not cut for a long name.
 - Touches:
   - Upstream files changed: none.
   - New files of the fork: `scripts/instance.py`, `scripts/app_data.py`, `scripts/instance-check.py`, `manager/`,
