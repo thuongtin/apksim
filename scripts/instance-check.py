@@ -1587,7 +1587,7 @@ instance.data_lock = told"""
         for _ in range(20):
             fd = os.open(d / "run.lock", os.O_RDWR | os.O_CREAT, 0o600)
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)  # not in the way of the delete's own look
             except BlockingIOError:
                 held_run.append(True)
             finally:
@@ -1802,11 +1802,13 @@ instance.MODULE.NAME = stop"""
     fcntl.flock(pushing, fcntl.LOCK_SH)
     waiting = """lock, seen = instance.data_lock, []
 def told(d, how):
-    reach(NAME)
     if seen:  # the second time it asks, the push has ended for it
         wait(NAME + " goes")
     seen.append(1)
-    return lock(d, how)
+    try:
+        return lock(d, how)
+    finally:
+        reach(NAME)  # after the first try, which the push refused
 instance.data_lock = told"""
     try:
         both = [begin(f"NAME = {n!r}\n" + waiting, "delete", iid, "--yes") for n in ("first", "second")]
