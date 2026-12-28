@@ -85,7 +85,9 @@ starts it:
 - It takes a state folder, package, slot, id and proxy, each checked; the engine's path and flags are its own. The app
   gets neither a DevTools connection nor a page's text or picture; it is asked about an address only when that may be the
   app's own.
-- It is signed with the hardened runtime, so `DYLD_INSERT_LIBRARIES` from the app is ignored (measured).
+- It is signed with the hardened runtime, so `DYLD_INSERT_LIBRARIES` from the app is ignored (measured). Without
+  System Integrity Protection, as on CI's Macs, the signature alone does not do that: both programs that start outside
+  the sandbox also carry a `__RESTRICT` segment (`check-sandbox-open.sh` loads a library into the helper to see).
 - The state folder is believed only when the caller's own sandbox (`sandbox_check` on the parent process) refuses the Mach name
   `dev.apksim.state:` + its path, which the launcher's profile denies and nobody has. The first version asked what the caller
   may write there; an app could change that answer between two questions by swapping folders.

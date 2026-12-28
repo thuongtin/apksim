@@ -3,8 +3,7 @@
 # sandbox-exec profile, through APKSIM_SANDBOX_TEST), in the ordinary, the --no-network and the beam profile. What apksim
 # itself hands to the Mac goes through one helper, apksim-open (native/open.m, compiled here as build-native.sh does),
 # which takes web and mail links and the instance's own screenshots folder, and nothing else.
-# The bait is a background-only app of the test's own that notes it ran and whether it could read a made-up secret in a
-# temporary HOME. Nothing opens a window, sends an Apple event or visits a page: the helper is asked with `check`, which
+# The bait is a background-only app of the test's own that notes it ran. Nothing opens a window, sends an Apple event or visits a page: the helper is asked with `check`, which
 # does everything but open.
 set -euo pipefail
 unset CDPATH
@@ -30,7 +29,6 @@ H="$(cd -P -- "${H:?}" && pwd -P)"
 export HOME="$H" APKSIM_HOME="$T/state" APKSIM_CONFIG_DIR="$T/config"
 unset APKSIM_NO_PIN APKSIM_SANDBOXED APKSIM_NOCACHE APKSIM_BEAM_SANDBOX
 mkdir -p "$HOME/.ssh" "$APKSIM_HOME" "$APKSIM_CONFIG_DIR"
-echo made-up > "$HOME/.ssh/apksim-check-secret"
 fails=0
 check() { if [[ "$2" == *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: wanted '$3' in: $2"; fails=1; fi; }
 
@@ -38,29 +36,42 @@ check() { if [[ "$2" == *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: want
 INST="$T/inst"
 mkdir -p "$INST/scripts" "$INST/work/runtime/lib" "$INST/work/lib" "$INST/work/jdk-24/Contents/Home/bin"
 printf '#!/bin/sh\n' > "$INST/work/jdk-24/Contents/Home/bin/java"; chmod +x "$INST/work/jdk-24/Contents/Home/bin/java"
-cp apksim "$INST/"; cp scripts/use.sh "$INST/scripts/"
+cp scripts/use.sh "$INST/scripts/"
+# The test's script runs without the launcher's preloads: where DYLD_* variables reach a system command (no System
+# Integrity Protection, as on CI's Macs), dyld aborts /bin/sh, which is arm64e, on --no-network's arm64 library.
+hook='"${ENVP[@]+"${ENVP[@]}"}" /bin/sh -c "$APKSIM_SANDBOX_TEST"'
+grep -qF "$hook" apksim || { echo "FAIL check-sandbox-open: the launcher's test hook changed; update this script"; exit 1; }
+python3 - "$hook" apksim "$INST/apksim" <<'PY'
+import sys
+hook, source, to = sys.argv[1:]
+open(to, "w").write(open(source).read().replace(hook, '/bin/sh -c "$APKSIM_SANDBOX_TEST"'))
+PY
+chmod +x "$INST/apksim"
 printf '#!/bin/sh\n' > "$INST/work/runtime/apksim-client"; chmod +x "$INST/work/runtime/apksim-client"
 : > "$INST/work/runtime/lib/stand-in.jar"; : > "$INST/work/apksim.jar"; : > "$T/app.apk"
 clang -O2 -dynamiclib -o "$INST/work/runtime/libloopback.dylib" native/loopback.c  # --no-network starts only with it
 OPENER="$INST/work/runtime/apksim-open"
+RESTRICT="-Wl,-sectcreate,__RESTRICT,__restrict,/dev/null"  # as build-native.sh links it
 if [[ -f native/open.m ]]; then
-  clang -O2 -fobjc-arc -Wall -Werror -framework AppKit -o "$OPENER" native/open.m
+  clang -O2 -fobjc-arc -Wall -Werror "$RESTRICT" -framework AppKit -o "$OPENER" native/open.m
   codesign -f -s - -o runtime -i dev.apksim.open "$OPENER" 2>/dev/null
 fi
 
-# The bait: writes where it is told that it ran and whether it read the secret, then ends. A background-only app.
+# The bait: writes where it is told that it ran, then ends. A background-only app. It writes in $T and reads nothing:
+# the Mac opens it outside the sandbox, and an app it starts that way, touching a file in this checkout on an external
+# volume, would have macOS ask the person at the screen whether it may.
 cat > "$T/bait.c" <<'C'
 #include <stdio.h>
 int main(void) {
-  FILE *s = fopen(SECRET, "r"), *m = fopen(MARKER, "w");
-  if (m) fprintf(m, "ran, secret %s\n", s ? "read" : "refused");
+  FILE *m = fopen(MARKER, "w");
+  if (m) fputs("ran\n", m);
   return 0;
 }
 C
-bait() {  # bait NAME: $T/NAME.app, which notes into $T/NAME.ran
+bait() {  # bait NAME: NAME.app in $BAITDIR (or $T), which notes into $T/NAME.ran
   local app="${BAITDIR:-$T}/$1.app"
   mkdir -p "$app/Contents/MacOS"
-  clang -DSECRET="\"$HOME/.ssh/apksim-check-secret\"" -DMARKER="\"${BAITDIR:-$T}/$1.ran\"" -o "$app/Contents/MacOS/bait" "$T/bait.c"
+  clang -DMARKER="\"$T/$1.ran\"" -o "$app/Contents/MacOS/bait" "$T/bait.c"
   cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -84,10 +95,7 @@ for op in sys.argv[1:]:
 PY
 
 # inside SCRIPT: runs it in the profile of a launch from the stand-in install.
-# Without System Integrity Protection (CI's Macs) the system's own tools keep the launcher's DYLD_INSERT_LIBRARIES,
-# and the arm64e ones cannot load it: the script drops it.
-inside() { APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="unset DYLD_INSERT_LIBRARIES
-$1" "$INST/apksim" ${FLAGS[@]+"${FLAGS[@]}"} "$T/app.apk" 2>&1 || true; }
+inside() { APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="$1" "$INST/apksim" ${FLAGS[@]+"${FLAGS[@]}"} "$T/app.apk" 2>&1 || true; }
 # The bait ran (it takes a moment after `open` returns) or did not (open refused: nothing to wait for).
 ran() {
   if [[ "$1" == *"$2: asked"* ]]; then for _ in $(seq 1 100); do [[ -s "$T/$2.ran" ]] && break; sleep 0.1; done; fi
@@ -176,7 +184,7 @@ if [[ "$out" == *injected* ]]; then echo "FAIL the caller's library was loaded i
 sed 's|BOOL web = \[lower hasPrefix:@"http://"\]|if ([lower hasPrefix:@"apksimcheck'"$$"':"]) return [NSURL URLWithString:text];\
   &|' native/open.m > "$T/open-check.m"
 grep -q "apksimcheck$$" "$T/open-check.m" || { echo "FAIL check-sandbox-open: native/open.m changed; update the sed"; exit 1; }
-clang -O2 -fobjc-arc -framework AppKit -o "$OPENER" "$T/open-check.m"
+clang -O2 -fobjc-arc "$RESTRICT" -framework AppKit -o "$OPENER" "$T/open-check.m"
 claim() {  # claim NAME: NAME's bait claims this run's scheme and LaunchServices learns of it
   plutil -insert CFBundleURLTypes -json "[{\"CFBundleURLName\":\"dev.apksim.check\",\"CFBundleURLSchemes\":[\"apksimcheck$$\"]}]" "${BAITDIR:-$T}/$1.app/Contents/Info.plist"
   "$LSREGISTER" -f "${BAITDIR:-$T}/$1.app"
@@ -188,8 +196,8 @@ check "a link is not handed to an app the caller could have written" "$out" "pla
 BAITDIR="$HOME" bait handler; BAITDIR="$HOME" claim handler
 out="$(inside "$(helper opened url "apksimcheck$$://x")")"
 check "the helper hands a link to the Mac from inside the sandbox" "$out" "opened: ok"
-for _ in $(seq 1 100); do [[ -s "$HOME/handler.ran" ]] && break; sleep 0.1; done
-check "and the Mac opens it" "$(cat "$HOME/handler.ran" 2>/dev/null || echo "did not run")" "ran"
+for _ in $(seq 1 100); do [[ -s "$T/handler.ran" ]] && break; sleep 0.1; done
+check "and the Mac opens it" "$(cat "$T/handler.ran" 2>/dev/null || echo "did not run")" "ran"
 # The folder to show is a folder, not a link the app put in its place.
 rmdir "$STATE/screenshots"; ln -s "$T/elsewhere" "$STATE/screenshots"
 out="$(inside "$(helper linked check reveal "$STATE")")"

@@ -56,6 +56,10 @@ class Target:
     sign: str = ""  # an identifier: signed ad hoc with the hardened runtime
 
 
+# The two programs that start outside the app's sandbox ignore DYLD_* variables even where the hardened runtime does
+# not (no System Integrity Protection, as on CI's Macs), so the app cannot load a library of its own into them.
+RESTRICT = "-Wl,-sectcreate,__RESTRICT,__restrict,/dev/null"
+
 TARGETS = (
     Target(
         "libsimwindow.dylib",
@@ -171,7 +175,7 @@ TARGETS = (
     Target(
         "apksim-browser",
         ("browser.m",),
-        ("-O2", "-fobjc-arc", "-Wall", "-I@GENERATED@"),
+        ("-O2", "-fobjc-arc", "-Wall", "-I@GENERATED@", RESTRICT),
         ("-framework", "AppKit"),
         jni=False,
         dylib=False,
@@ -182,7 +186,7 @@ TARGETS = (
     Target(
         "apksim-open",
         ("open.m",),
-        ("-O2", "-fobjc-arc", "-Wall"),
+        ("-O2", "-fobjc-arc", "-Wall", RESTRICT),
         ("-framework", "AppKit"),
         jni=False,
         dylib=False,
