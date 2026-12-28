@@ -376,7 +376,13 @@ public class SimRunner extends RobolectricTestRunner {
         untracedDevice();
         realViewAnimations();
       }
-      if (TestActivities.testRun()) SystemLimits.testStarting(testName);
+      if (TestActivities.testRun()) {
+        SystemLimits.testStarting(testName);
+        // The last test's UiAutomation and its listener, whatever --uia says, and its engine connection: a toast that the
+        // Application of this test shows must not reach them.
+        ShadowSimUiAutomation.forgetLatest();
+        Uia.forget();
+      }
       // SystemClock's shadow reads it; super publishes it again.
       org.robolectric.config.ConfigurationRegistry.instance = new org.robolectric.config.ConfigurationRegistry(config.map());
       DeviceProfile.launching();  // before the process's /proc, which tells of its memory and processors
@@ -543,6 +549,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.camera.FakeCamera")) dev.apksim.camera.FakeCamera.reset();
       if (isLoaded(loader, "dev.apksim.camera.ShadowSimCameraManager")) dev.apksim.camera.ShadowSimCameraManager.reset();
       if (isLoaded(loader, "dev.apksim.ExternalBinders")) ExternalBinders.clear();
+      if (isLoaded(loader, "dev.apksim.DesktopIpc") && DesktopIpc.active) DesktopIpc.unregisterAll();
       if (Main.HAS_PLUGINS) ServicePlugins.closeAll();
       if (isLoaded(loader, "dev.apksim.wear.HealthServices")) dev.apksim.wear.HealthServices.reset();
       if (isLoaded(loader, "dev.apksim.wear.Weather")) dev.apksim.wear.Weather.reset();
@@ -769,6 +776,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.system.Os", "dev.apksim.LocalSockets$ShadowSimOs", "0"},
       {"android.os.SharedMemory", "dev.apksim.ShadowSimSharedMemory", "0"},
       {"android.os.Parcel", "dev.apksim.ShadowSimParcel", "0"},
+      {"android.content.ContentResolver", "dev.apksim.ShadowSimContentResolver", "0"},
       {"android.database.CursorWindow", "dev.apksim.ShadowSimCursorWindow", "1"},
       {"android.os.ParcelFileDescriptor", "dev.apksim.LocalSockets$ShadowSimParcelFileDescriptor", "0"},
       {"android.net.ssl.SSLSockets", "dev.apksim.ShadowSimSSLSockets", "0"},
@@ -815,6 +823,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.os.Process", "dev.apksim.ShadowSimProcess", "0"},
       {"android.app.NotificationManager", "dev.apksim.ShadowSimNotificationManager", "0"},
       {"android.app.PendingIntent", "dev.apksim.AppProcesses$ShadowSimPendingIntent", "0"},
+      {"android.widget.Toast", "dev.apksim.ShadowSimToast", "0"},
       {"android.app.AlarmManager", "dev.apksim.TimeZones$ShadowSimAlarmManager", "0"},
       {"android.os.PowerManager", "dev.apksim.Thermal$ShadowSimPowerManager", "0"},
       {"android.compat.Compatibility", "dev.apksim.CompatShadows$ShadowSimCompatibility", "0"},

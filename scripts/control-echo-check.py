@@ -30,7 +30,10 @@ CASES = [
     (f"devpush example.app {SECRET}", f"devpush example.app ({N} characters)"),
     *((f"system {verb} example.app {EXTRAS}", f"system {verb} example.app ({len(EXTRAS)} characters)")
       for verb in ("deliver", "result", "bind", "broadcast")),
+    (f"system bound 7 12345:{SECRET} 2", "system bound 7 (endpoint hidden)"),
+    (f"checked system bound 7 12345:{SECRET} 2", "checked system bound 7 (endpoint hidden)"),
     (f"clipboard set {SECRET}", f"clipboard set ({N} characters)"),
+    (f"notifications reply 1 {SECRET}", f"notifications reply 1 ({N} characters)"),
     (f"auth {SECRET}", f"auth ({N} characters)"),
     # A password sent a key at a time: one line a key, without what tells a capital, a symbol or a space from a letter.
     *((f"key {k}", "key (1 characters)") for k in ("H shift", "h", "A 1 shift", "7", "1 shift", "SPACE", "MINUS shift", "AT",

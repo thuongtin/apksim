@@ -51,6 +51,8 @@ frame callback that posts itself again for as long as it lives, as performance S
   so a check can tell one delivery from another), one that is not exported, an exported `PeerService` answering
   the AIDL interface `IPeerService` (its `.aidl` files in `peer/src/main/aidl`, which the test app compiles too) and a
   `PrivateService` that is not, an exported `PeerProvider` (notes, a file, `whoami`) and a `SecretProvider` that is not, a manifest `PingReceiver` answering `dev.apksim.peer.PING` with `PONG`, a button that picks a sample from the test app's own picker, and no `<queries>`, so the test app stays invisible to it (`./gradlew :peer:assembleDebug`; `scripts/crossapp-check.py`, `scripts/multiapp-check.sh`).
+  Its AnswerActivity's “Ask third app” starts the result fixture's Client for a result while the original
+  question stays pending (`scripts/headless-os-check.py` with three APKs).
   Its `probe` module (`dev.apksim.probe`, no libraries) is the device-difference probe as a running app: it reads the getters of
   `probe/src/shared`, which `:app`'s androidTest compiles too, from its application context and its Activity, prints them and
   exits (`./gradlew :probe:assembleDebug`; `scripts/device-probe-check.py`, docs/conformance.md).
@@ -303,8 +305,18 @@ See the fixture README for commands.
 `ExerciseActivity` runs an exercise with that client, and `PassiveActivity` follows the day.
 `LifeActivity` shows the callbacks it got as letters, and `OtherActivity` has a task affinity of its own (wear-home.md).
 `WeatherActivity` shows a watch's weather (wear-weather.md).
+`NotifyActivity` posts notifications with a reply and with actions of their own for a watch.
 `CounterTile`, `ClockTile`, `BrokenTile` and `DeepTile` are its tiles (wear-tiles.md).
 `EagerTile` is one more, which asks for an update of itself in every request. All of it is one button.
+`CounterWidget` is its Wear widget, whose texts say what container it was asked for and what events it got.
+In the small container and in a tile's place its document is one Glance does not write: its clicks' numbers are inside the first click.
+`LateWidget` is another, without metadata, which answers only after the request was given up, with how often it was added.
+`RefusedWidget` answers with a document that has an operation that the tile host's player refuses.
+
+
+`testapks/wearapp/watchface` is a second app of the same build, for what a watch face and its complications need: androidx.wear.watchface and
+com.google.android.support:wearable, which `ButtonsActivity` uses, have classes of the same names. `CountComplication`, `ClockComplication` and
+`BrokenComplication` are its complications (wear-complications.md); `OldComplication`, of the older library, is in the first app.
 
 ## Data fixture
 
@@ -322,7 +334,3 @@ settings or the whole device directory. A declared service in a separate process
 after a host turn; the check compares the boot and identity records and an in-use seed byte for byte.
 The probe also covers malformed records and launches in the beam sandbox with and without a fresh slot.
 Wait for the alarm sample, not a fixed sleep: the seeded case deliberately schedules it a second out.
-
-`testapks/wearapp/watchface` is a second app of the same build, for what a watch face and its complications need: androidx.wear.watchface and
-com.google.android.support:wearable, which `ButtonsActivity` uses, have classes of the same names. `CountComplication`, `ClockComplication` and
-`BrokenComplication` are its complications (wear-complications.md); `OldComplication`, of the older library, is in the first app.

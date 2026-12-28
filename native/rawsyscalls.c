@@ -197,6 +197,27 @@ __attribute__((visibility("hidden"), used)) void raw_syscall(uint64_t *tp) {
   tp[432 / 8] = 0;
   bionic_errno_restore(saved, android_saved);
 }
+
+// When the calling thread is inside a raw svc #0 syscall, returns the instruction immediately after svc #0 in the
+// module (decoded from the thunk's return branch) and optionally its saved LR; else 0.
+uintptr_t raw_caller_pc(uintptr_t *lr_out) {
+  if (!usable) return 0;  // no library with an svc yet: the key is not made, and 0 is another owner's
+  uint64_t *tp = pthread_getspecific(key);
+  if (!tp || !tp[432 / 8]) return 0;
+  if (lr_out) *lr_out = (uintptr_t)tp[392 / 8];
+  const uint32_t *back = (const uint32_t *)(uintptr_t)tp[424 / 8];
+  if (!back) return 0;
+  // From translated code (dbt_svc) it is the guest instruction after the svc itself, and there is no thunk branch or
+  // saved LR.
+  if (dbt_is_guest((uintptr_t)back)) {
+    if (lr_out) *lr_out = 0;
+    return (uintptr_t)back;
+  }
+  uint32_t br = back[1];
+  if ((br & 0xfc000000u) != 0x14000000u) return 0;
+  int32_t imm = (int32_t)(br << 6) >> 6;
+  return (uintptr_t)(back + 1 + imm);
+}
 #endif
 
 #ifndef __APPLE__

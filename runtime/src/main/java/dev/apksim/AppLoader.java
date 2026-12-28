@@ -273,6 +273,27 @@ final class AppLoader {
   }
 
   /**
+   * The files on the app's path, in its order, as their classes for the app's loader, with the app's own files where they
+   * stand on that path: after those put in front, before those put behind.
+   */
+  static List<AppClasses> withAdded(List<AppClasses> own) {
+    Added now = added();
+    if (now == null) return own;
+    List<AppClasses> out = new ArrayList<>();
+    addClasses(now.first, out);
+    out.addAll(own);
+    addClasses(now.last, out);
+    return out;
+  }
+
+  private static void addClasses(List<DexLoading.Opened> files, List<AppClasses> out) {
+    for (DexLoading.Opened o : files) {
+      AppClasses c = o.classes(SYSTEM);
+      if (c != null) out.add(c);
+    }
+  }
+
+  /**
    * The classes of a file besides the APKs and {@code asking} that the app's loader has "a/b/C" from, or null: what one
    * of its classes may name. The files on its path in its order, then those classes were taken from ({@link #define})
    * or, once the app has a loader of its own in this one's place, may be.
@@ -361,6 +382,7 @@ final class AppLoader {
       mine.done();
     }
   }
+
 
   /**
    * The JVM looks for the app's class ("a/b/C") while this thread is in {@link #define} for it: its bytes, from that

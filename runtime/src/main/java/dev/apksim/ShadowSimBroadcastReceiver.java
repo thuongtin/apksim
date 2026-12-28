@@ -91,9 +91,13 @@ public class ShadowSimBroadcastReceiver extends ShadowBroadcastReceiver {
   /** False for a receiver that is in the broadcast's list for its filter alone. One that is not registered is the sender's own, for the result. */
   private boolean isFor(Intent intent) {
     ComponentName component = intent.getComponent();
-    if (component == null || component.getClassName().equals(ManifestReceivers.className(realReceiver))) return true;
+    if (component == null) return true;
+    boolean classMatches = component.getClassName().equals(ManifestReceivers.className(realReceiver));
     for (ShadowApplication.Wrapper w : Shadows.shadowOf(RuntimeEnvironment.getApplication()).getRegisteredReceivers()) {
-      if (w.broadcastReceiver == realReceiver) return false;
+      if (w.broadcastReceiver == realReceiver) {
+        if (!classMatches) return false;
+        return w.context == null || component.getPackageName().equals(w.context.getPackageName());
+      }
     }
     return true;
   }

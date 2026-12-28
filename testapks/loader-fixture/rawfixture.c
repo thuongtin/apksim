@@ -617,6 +617,20 @@ static const char *moreCalls(const char *dir) {
   return "ok";
 }
 
+// Its own `svc` that takes execute permission from the page it is on (issue 1289): refused on a Mac, whose way back from
+// the call would be a SIGBUS. The svc is written here, not in raw(), to be on this function's page.
+__attribute__((noinline, aligned(16384))) static const char *mprotect_self(void) {
+#ifdef __aarch64__
+  long page = sysconf(_SC_PAGESIZE);
+  register long x8 __asm__("x8") = 226, x0 __asm__("x0") = (long)&mprotect_self & ~(page - 1);
+  register long x1 __asm__("x1") = page, x2 __asm__("x2") = PROT_READ | PROT_WRITE;
+  __asm__ volatile("svc #0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2) : "memory", "cc");
+  long r = x0;
+  if (r != -EACCES) FAIL("mprotect gave %ld", r);
+#endif
+  return "ok";
+}
+
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *env, jobject self, jstring jname, jstring jdir) {
   (void)self;
   const char *name = (*env)->GetStringUTFChars(env, jname, NULL), *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
@@ -634,6 +648,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_RawFixture_check(JNIEnv *en
   if (!strcmp(name, "timer")) r = timer();
   if (!strcmp(name, "policies")) r = policies();
   if (!strcmp(name, "memoryNames")) r = memoryNames();
+  if (!strcmp(name, "mprotectSelf")) r = mprotect_self();
   if (!strcmp(name, "output")) r = output();
   if (!strcmp(name, "children")) r = children();
   if (!strcmp(name, "ownPopen")) r = ownPopen();
