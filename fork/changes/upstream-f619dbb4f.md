@@ -1,6 +1,6 @@
 # Bring in upstream through f619dbb4f without losing the fork's binary translator, argument limit and isolation
 
-- PR: #0 on thuongtin/apksim
+- PR: #154 on thuongtin/apksim
 - Why: upstream's 20 commits add W^X refusals, `@CriticalNative`, an incremental native build and a shared-JVM desktop
   where the fork had changed the same code.
 - Behavior to keep:
