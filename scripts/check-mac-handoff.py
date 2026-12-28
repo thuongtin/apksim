@@ -34,7 +34,7 @@ def install(to):
     shutil.copytree(ROOT / "scripts", to / "scripts", symlinks=True)
     for name in ("apksim.jar", "lib", "runtime", "media", "experimental", "jdk-24", "jdk.path"):
         if (ROOT / "work" / name).exists():
-            subprocess.run(["cp", "-Rc", str(ROOT / "work" / name), str(to / "work" / name)], check=True)
+            subprocess.run(["/bin/cp", "-Rc", str(ROOT / "work" / name), str(to / "work" / name)], check=True)
     helper = to / "work/runtime/apksim-open"
     helper.write_text("""#!/bin/sh
 case "$(/bin/cat "$(/usr/bin/dirname "$0")/mode")" in
