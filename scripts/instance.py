@@ -420,6 +420,8 @@ def load(iid):
     except Refused as e:
         raise Refused(f"{iid}: instance.json: {e}") from None
     except (OSError, ValueError, RecursionError) as e:
+        if not d.is_dir():
+            raise Refused(f"no instance {iid}") from None  # deleted meanwhile
         raise Refused(f"{iid}: instance.json cannot be read: {printable(e)}") from None
 
 
@@ -467,15 +469,21 @@ def closed_lock(d, otherwise):
     """run.lock, for what needs the instance closed. Refused with `otherwise` while it is open."""
     iid, lock = d.name, run_lock(d)
     if lock is None:
-        raise Refused(f"{iid}: its APK is being copied: wait for that" if not moving(d) else
-                      f"{iid} is being backed up or restored: wait for that", "copying") if copying(d) else otherwise
+        if not copying(d):
+            raise otherwise
+        what = copying_what(d)
+        if what == "delete":
+            raise Refused(f"no instance {iid}: it is being deleted")
+        raise Refused(f"{iid} is being backed up or restored: wait for that" if what in ("backup", "restore") else
+                      f"{iid}: its APK is being copied: wait for that", "copying")
     return lock
 
 
 def copy_lock(d, what=""):
     """The sign that whoever holds run.lock does so to copy, not to open the instance: a second lock, taken after
     run.lock and let go after it, which goes with its process however that ends. Its file says `what` is being copied
-    when that is the data ("backup" or "restore"), and nothing for an APK."""
+    when that is the data ("backup" or "restore"), and nothing for an APK. A `delete` says "delete" there: from then on
+    there is no instance to wait for."""
     fd = os.open(d / "copy.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
     os.ftruncate(fd, 0)
@@ -484,21 +492,29 @@ def copy_lock(d, what=""):
 
 
 def moving(d):
-    """"backup" or "restore" while the data of an instance of apksim's is being copied for one, else None. What the
-    file says counts only while its lock is held, so a copy that was killed leaves nothing behind."""
+    """"backup" or "restore" while the data of an instance of apksim's is being copied for one, else None."""
+    what = copying_what(d)
+    return what if what in ("backup", "restore") else None
+
+
+def copying_what(d):
+    """What copy.lock's holder says it does, else None. It counts only while the lock is held, so a command that was
+    killed leaves nothing behind."""
     if not copying(d):
         return None
     try:
-        what = (d / "copy.lock").read_text()
+        return (d / "copy.lock").read_text()
     except (OSError, ValueError):
         return None
-    return what if what in ("backup", "restore") else None
 
 
 def data_lock(d, how):
     """push.lock: `push` holds it shared while it writes into the storage, and a backup or a restore takes it whole
     before it touches the data. Unlike asking `moving` first, nothing can come between the look and the write."""
-    fd = os.open(d / "push.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fd = os.open(d / "push.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except FileNotFoundError:
+        raise Refused(f"no instance {d.name}") from None  # deleted meanwhile
     try:
         fcntl.flock(fd, how)
     except BaseException:
@@ -696,6 +712,8 @@ def view(iid):
             return view_emulator(d, m)
         slot = slot_folder(m)
     except Refused as e:
+        if not d.is_dir():
+            raise  # deleted meanwhile: no row
         return {"id": iid, "state": "broken", "error": str(e)}
     row = {k: m[k] for k in FIELDS - {"schema"}}
     if "phone" in m:
@@ -1675,16 +1693,78 @@ def stop(iid, wait=None, force=False):
             (d / "stopping").unlink(missing_ok=True)
 
 
+# A delete's last step moves the folder to this name, which no command takes for an instance's: nothing can make a file
+# in it again, and what a delete that was cut short left of it is found by the next.
+DELETED = ".deleted-"
+
+
+def folder_lock(d, wait=5.0):
+    """The lock on the folder itself, as `edit` takes it: an edit under way ends first. None when it is not let go."""
+    fd = os.open(d, os.O_RDONLY | os.O_NOFOLLOW)
+    until = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.monotonic() > until:
+                os.close(fd)
+                return None
+            time.sleep(0.05)
+
+
+@contextlib.contextmanager
+def deleting(d):
+    """With run.lock held and every check passed: from here the instance counts as gone. The folder stays locked while it
+    is deleted, also under its last name, so no other delete works on it."""
+    whole = folder_lock(d)
+    if whole is None:
+        raise Refused(f"{d.name} is being changed: delete it when that is done")
+    sign = None
+    try:
+        sign = copy_lock(d, "delete")
+        ask_to_stop(d, "inf")  # this holds the locks of a launch: `list` would call the instance running
+        yield
+    finally:
+        if sign is not None:
+            os.close(sign)
+        os.close(whole)
+
+
+def throw_away(d):
+    """The end of a delete: the folder, gone from the instances at once and then from the disk."""
+    gone = d.with_name(DELETED + d.name)
+    os.rename(d, gone)
+    ctl.remove_tree(gone)  # with its backup, where a folder can be read-only as the app made it
+
+
+def finish_delete(gone):
+    """What a delete that was cut short left. False when another delete is at it."""
+    try:
+        fd = folder_lock(gone, 0)
+    except FileNotFoundError:
+        return True
+    if fd is None:
+        return False
+    try:
+        ctl.remove_tree(gone)
+        remove_shells(gone.name.removeprefix(DELETED))
+        return True
+    finally:
+        os.close(fd)
+
+
 def delete_emulator(d, m):
     """All of it is in the instance's own folder: the virtual device, the backup, the logs. Nothing of the SDK's."""
     lock = closed_lock(d, Refused(f"{m['id']} is open: stop it first"))
     try:
         unusable(m["id"], android_emulator.closed, d)
-        ask_to_stop(d, "inf")
-        for name in ("avd", "avd.old", "avd.new", "backup", "backup.old", "backup.new"):
-            if (d / name).is_dir() and not (d / name).is_symlink():
-                shutil.rmtree(d / name)
-        shutil.rmtree(d)
+        with deleting(d):
+            # The disks first: cut short, the instance is still listed and can be deleted again.
+            for name in ("avd", "avd.old", "avd.new", "backup", "backup.old", "backup.new"):
+                if (d / name).is_dir() and not (d / name).is_symlink():
+                    shutil.rmtree(d / name)
+            throw_away(d)
     except OSError as e:
         raise Refused(f"{m['id']}: not all deleted: {printable(e)}") from None
     finally:
@@ -1711,7 +1791,23 @@ def remove_shells(iid):
 
 
 def delete(iid):
+    for gone in root().glob(DELETED + "*"):  # others' leftovers, which no list shows: none of them fails this delete
+        if gone.name != DELETED + iid and ID.fullmatch(gone.name.removeprefix(DELETED)):
+            with contextlib.suppress(OSError):
+                finish_delete(gone)
+    gone = root() / (DELETED + iid)
+    if ID.fullmatch(iid) and not os.path.lexists(root() / iid) and gone.is_dir() and not gone.is_symlink():
+        try:
+            if not finish_delete(gone):
+                raise Refused(f"no instance {iid}: it is being deleted")
+        except OSError as e:
+            raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
+        return
     d = folder(iid)
+    if not os.path.lexists(d / "instance.json"):
+        # A delete of an earlier version was cut short, after the data: the folder is all there is.
+        delete_emulator(d, {"id": iid})
+        return remove_shells(iid)
     m = load(iid)
     if "kind" in m:
         return delete_emulator(d, m)
@@ -1724,17 +1820,17 @@ def delete(iid):
         except (BlockingIOError, PermissionError):
             raise Refused(f"{iid}: its data is in use: stop it first") from None
         browser = browser_locks(kept)
-        ask_to_stop(d, "inf")  # this holds the locks of a launch: `list` would call the instance running
-        # The data first: cut short, the instance is still listed and can be deleted again.
-        for p in (slot, slot.with_name(slot.name + ".device"), kept):
-            if p.is_dir():
-                ctl.remove_tree(p)
-        for p in (slot, kept):
-            try:
-                p.parent.rmdir()  # the package's folder, when this was its last slot
-            except OSError:
-                pass
-        ctl.remove_tree(d)  # with its backup, where a folder can be read-only as the app made it
+        with deleting(d):
+            # The data first: cut short, the instance is still listed and can be deleted again.
+            for p in (slot, slot.with_name(slot.name + ".device"), kept):
+                if p.is_dir():
+                    ctl.remove_tree(p)
+            for p in (slot, kept):
+                try:
+                    p.parent.rmdir()  # the package's folder, when this was its last slot
+                except OSError:
+                    pass
+            throw_away(d)
         remove_shells(iid)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None

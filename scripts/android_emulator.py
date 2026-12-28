@@ -771,8 +771,8 @@ def backup(d, committing):
                        else "its virtual device is missing or damaged")
     if lacks_data(d, d / "avd", d / "backup" / "avd"):
         raise Unusable("its virtual device lacks a data disk that its backup has: the backup stays as it is, restore it")
-    (d / "stage").write_text("backup")
     try:
+        (d / "stage").write_text("backup")
         new = d / "backup.new"
         new.mkdir(mode=0o700)
         copy(d / "avd", new / "avd")
@@ -797,8 +797,8 @@ def restore(d, committing):
             raise Unusable("its backup is from before the first start and has no data: the virtual device stays as it is, "
                            "create a new instance for an empty one")
         raise Unusable("its backup lacks a data disk that the virtual device has: the virtual device stays as it is")
-    (d / "stage").write_text("restore")
     try:
+        (d / "stage").write_text("restore")
         copy(d / "backup" / "avd", d / "avd.new")
         exchange(d, "avd", committing)
     finally:

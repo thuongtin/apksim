@@ -318,6 +318,13 @@ def stand_in(tmp, sdk, strangers):
     fill(disk, '{"p.app": 1, "data": "new"}')
     check("restore wants --yes", t.run("restore", a).returncode == 2 and "new" in held_in(disk))
     check("restore", told("restore", a, "--yes")["ok"] is True and "old" in held_in(disk) and t.row(a)["backup"], held_in(disk))
+    # Ctrl-C as `stage` has just been written: the signal arrives before anything else is done.
+    cancelled = changed("import os, signal, pathlib; write = pathlib.Path.write_text; "
+                        "pathlib.Path.write_text = lambda p, *a: (write(p, *a), p.name == 'stage' and os.kill(os.getpid(), signal.SIGINT))[0]")
+    for args in (("backup", a), ("restore", a, "--yes")):
+        r = cancelled.run(*args)
+        left = [n for n in ("stage", "avd.new", "backup.new") if os.path.lexists(home / a / n)]
+        check(f"a cancel as `{args[0]}` writes its stage leaves nothing of it", r.returncode == 130 and left == [], (r.returncode, r.stderr, left))
     # What cannot be a backup, or a device, does not take the place of one.
     device, kept, whole = disk.parent, home / a / "backup/avd" / f"apksim_{a}.avd", tmp / "whole"
     under, key = "userdata-qemu.img", "encryptionkey.img"

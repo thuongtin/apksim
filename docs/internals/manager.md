@@ -193,6 +193,12 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   `copy.lock`, so no file goes in between a look and a write; `push` also refuses while `restore.old` is left, as the next
   launch would take the files back out. `Store.take` measures the data again when such a stage ends, and `Store.copy`
   after its own, as one can be over between two readings of `events` (one from the command line that fast is missed).
+- **A delete takes all of an instance or none.** With `run.lock`, `push.lock`, the slot and the folder's lock held it writes
+  `delete` into `copy.lock`, so `closed_lock` answers `no instance`; data goes first, and last the folder is renamed to
+  `.deleted-ID` and removed. A lock file's `O_CREAT` once made `run.lock` again in the middle of `rmtree`, which left a
+  folder without `instance.json` that no delete could finish. The next `delete` finishes a renamed or half deleted one.
+  `instance-check.py` (`delete_races`) stops the delete at its last `rmdir` to force it. A lock order: `run.lock`, the
+  folder's lock (`edit` takes it alone or under `run.lock`), `copy.lock`.
 - **What can be done is in two lists**: `BatchAction` for the selected instances and `AppCommand` for the rest. The menu
   bar, the palette (Command-K), the details and the context menu are all made from them, so with the details hidden
   nothing is out of reach. A line of the menu bar is never disabled: SwiftUI brings a menu up to date when it opens, so the

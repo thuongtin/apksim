@@ -339,6 +339,7 @@ def stand_in(tmp):
     adb_switch(t, home, state, new, refused, apk)
     native_settings(t, tmp, home, state, new, refused)
     backups(t, home, state, new)
+    delete_races(t, home, state, new)
     cut_off(t, home, state, new)
     brought_in(t, tmp, home, state, apk)
 
@@ -1601,6 +1602,148 @@ instance.data_lock = told"""
     check("a delete waits for a push that ends soon, and nothing is left",
           reached.exists() and code == 0 and not d.exists() and not any(n.startswith(iid) for n in left()), (code, err, left()))
     t.run("delete", other, "--yes")
+
+
+def delete_races(t, home, state, new):
+    """A `delete` that a `start`, a `backup` or a second `delete` runs into, and one that was cut short. Each moment that
+    chance would seldom hit is forced."""
+    tmp = state.parent
+    at = lambda name: tmp / f"delete race {name}"
+    head = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import ctl, instance
+def reach(name):
+    open({str(at(""))!r} + name, "w").close()
+def wait(name):
+    while not os.path.exists({str(at(""))!r} + name):
+        time.sleep(0.02)
+"""
+
+    def begin(body, *args):
+        return subprocess.Popen([sys.executable, "-B", "-c", head + body + "\nsys.exit(instance.main(sys.argv[1:]))", *t.cmd[3:], *args],
+                                env=t.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def end(p):
+        err = p.communicate(timeout=60)[1]
+        return p.returncode, err
+
+    def clear():
+        for f in tmp.glob("delete race *"):
+            f.unlink()
+
+    def left(iid):
+        return sorted(str(p.relative_to(home)) for p in home.glob(f"*{iid}*/**/*")) + [p.name for p in home.glob(f"*{iid}*")]
+
+    # The delete stops at the last step: the folder is empty, its locks and instance.json gone with the rest.
+    halfway = """rmdir = os.rmdir
+def stop(path, *a, **k):
+    p = instance.Path(os.fsdecode(path))
+    if p.parent == instance.root() and p.name.endswith(IID):
+        reach("halfway")
+        wait("finish")
+    return rmdir(path, *a, **k)
+os.rmdir = stop"""
+    # The other command stops after it read instance.json, before it takes run.lock.
+    looked = """lock = instance.run_lock
+def late(d):
+    reach("looked")
+    wait("go on")
+    return lock(d)
+instance.run_lock = late"""
+    for args in (["start", None, "--headless"], ["backup", None]):
+        clear()
+        iid = new(name="raced")
+        args[1] = iid
+        other = begin(looked, *args)
+        try:
+            until(at("looked").exists)
+            deleting = begin(f"IID = {iid!r}\n" + halfway, "delete", iid, "--yes")
+            until(lambda: at("halfway").exists() or deleting.poll() is not None)
+            at("go on").touch()
+            code, err = end(other)
+        finally:
+            at("go on").touch()
+            at("finish").touch()
+        done = end(deleting)
+        check(f"a `{args[0]}` that a `delete` overtakes says the instance is gone, and the delete takes all of it",
+              code == 1 and f"no instance {iid}" in err and done[0] == 0 and left(iid) == [], (code, err, done, left(iid)))
+
+    # It stops at its last steps instead, with all of its locks held.
+    clear()
+    iid = new(name="raced")
+    deleting = begin("""shells = instance.ctl.remove_tree
+def stop(path):
+    if instance.Path(path).name.endswith(IID):
+        reach("holding")
+        wait("finish")
+    return shells(path)
+ctl.remove_tree = stop""".replace("IID", repr(iid)), "delete", iid, "--yes")
+    try:
+        until(lambda: at("holding").exists() or deleting.poll() is not None)
+        said = [t.run(*x) for x in (("start", iid, "--headless"), ("backup", iid), ("delete", iid, "--yes"))]
+    finally:
+        at("finish").touch()
+    done = end(deleting)
+    check("and so do a `start`, a `backup` and a second `delete` that come later",
+          all(r.returncode == 1 and f"no instance {iid}" in r.stderr for r in said) and done[0] == 0 and left(iid) == [],
+          ([(r.returncode, r.stderr) for r in said], done, left(iid)))
+
+    # Killed there: the next delete goes on with it.
+    clear()
+    iid = new(name="cut")
+    deleting = begin(f"IID = {iid!r}\n" + halfway, "delete", iid, "--yes")
+    until(lambda: at("halfway").exists() or deleting.poll() is not None)
+    deleting.kill()
+    deleting.communicate(timeout=60)
+    r = t.run("delete", iid, "--yes")
+    check("a delete that was killed while it took the folder is finished by the next", r.returncode == 0 and left(iid) == [],
+          (r.returncode, r.stderr, left(iid)))
+
+    # What a delete of an earlier version left: a folder with lock files and no instance.json.
+    iid = new(name="half")
+    for name in ("run.lock", "push.lock"):
+        (home / iid / name).touch()
+    (home / iid / "instance.json").unlink()
+    with held_flock(home / iid / "run.lock"):
+        r = t.run("delete", iid, "--yes")
+    check("a half deleted instance that something holds is left", r.returncode == 1 and (home / iid).is_dir(), r.stderr)
+    r = t.run("delete", iid, "--yes")
+    check("a half deleted instance is deleted", r.returncode == 0 and left(iid) == [], (r.returncode, r.stderr, left(iid)))
+
+    # Two deletes that wait for one push.
+    clear()
+    iid = new(name="pushed into")
+    pushing = os.open(home / iid / "push.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(pushing, fcntl.LOCK_SH)
+    waiting = """lock, seen = instance.data_lock, []
+def told(d, how):
+    reach(NAME)
+    if seen:  # the second time it asks, the push has ended for it
+        wait(NAME + " goes")
+    seen.append(1)
+    return lock(d, how)
+instance.data_lock = told"""
+    try:
+        both = [begin(f"NAME = {n!r}\n" + waiting, "delete", iid, "--yes") for n in ("first", "second")]
+        until(lambda: at("first").exists() and at("second").exists())
+    finally:
+        os.close(pushing)
+    at("first goes").touch()
+    first = end(both[0])
+    at("second goes").touch()
+    second = end(both[1])
+    check("of two deletes that waited for a push, the second says in words that the instance is gone",
+          first[0] == 0 and second[0] == 1 and f"no instance {iid}" in second[1] and "Errno" not in second[1], (first, second))
+
+
+@contextlib.contextmanager
+def held_flock(path):
+    fd = os.open(path, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def backups(t, home, state, new):
