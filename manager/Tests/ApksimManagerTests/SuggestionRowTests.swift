@@ -14,9 +14,17 @@ import Testing
         #expect(short.pixels(upTo: 160) == long.pixels(upTo: 160))
     }
 
-    private func drawn(_ title: String, detail: String) async throws -> NSBitmapImageRep {
+    /// A short word on a row, such as a number of devices or a size, is not what gives way to a long name.
+    @Test(arguments: ["295 máy", "< 1 MB, 5 phút trước"]) func aLongNameLeavesAShortDetailAndTheCountWhole(detail: String) async throws {
+        let name = String(repeating: "Ứng dụng thử nghiệm có tên rất dài ", count: 3)
+        let short = try await drawn("A", detail: detail, count: 1234), long = try await drawn(name, detail: detail, count: 1234)
+        // The count and the detail before it, at the end of the row.
+        #expect(short.pixels(from: detail.count > 10 ? 220 : 290) == long.pixels(from: detail.count > 10 ? 220 : 290))
+    }
+
+    private func drawn(_ title: String, detail: String, count: Int? = nil) async throws -> NSBitmapImageRep {
         let size = CGSize(width: 390, height: 40)
-        let view = NSHostingView(rootView: SuggestionList(label: "App", rows: [.init(id: "a", title: title, detail: detail, symbol: "app")],
+        let view = NSHostingView(rootView: SuggestionList(label: "App", rows: [.init(id: "a", title: title, detail: detail, symbol: "app", count: count)],
                                                           current: nil) { _ in })
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -39,5 +47,11 @@ private extension NSBitmapImageRep {
     func pixels(upTo points: CGFloat) -> [NSColor?] {
         let width = Int(points * CGFloat(pixelsWide) / size.width)
         return (0..<pixelsHigh).flatMap { y in (0..<width).map { colorAt(x: $0, y: y) } }
+    }
+
+    /// The colours right of `points`.
+    func pixels(from points: CGFloat) -> [NSColor?] {
+        let start = Int(points * CGFloat(pixelsWide) / size.width)
+        return (0..<pixelsHigh).flatMap { y in (start..<pixelsWide).map { colorAt(x: $0, y: y) } }
     }
 }

@@ -239,14 +239,17 @@ struct SuggestionList: View {
                 // There may be hundreds of APKs, and each has an icon to draw.
                 LazyVStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
+                        // A few words are shown whole. More than that, a path, gives way to the name.
+                        let isShort = row.detail.count <= 28
                         HStack(spacing: Space.near) {
                             RowSymbol(name: row.symbol)
-                            // The name has the room it needs first: what is said about it is what gets shortened.
-                            Text(row.title).truncationMode(.middle).layoutPriority(1)
+                            Text(row.title).truncationMode(.middle).layoutPriority(isShort ? 0 : 1)
                             Spacer(minLength: Space.item)
                             Text(row.detail).truncationMode(.middle).foregroundStyle(.secondary).font(.note).help(row.detail)
+                                .fixedSize(horizontal: isShort, vertical: false)
+                                .frame(minWidth: isShort ? nil : 80, alignment: .trailing)  // enough of a path to tell it by
                             if let count = row.count {
-                                Text("\(count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 30, alignment: .trailing)
+                                Text("\(count)").monospacedDigit().foregroundStyle(.secondary).fixedSize().frame(minWidth: 30, alignment: .trailing)
                             }
                         }
                         .font(.main)
