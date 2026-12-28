@@ -669,6 +669,66 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_EglFixture_software(JNIEnv 
   return (*env)->NewStringUTF(env, software(env, surface, rgbx));
 }
 
+// A video player's software renderer (ijkplayer's kind): a thread of its own sets the picture's size and HAL_PIXEL_FORMAT_YV12
+// (or 0, on a Surface whose own format that is) before every frame, locks, and fills the Y, V and U planes, [frames] times: BT.601 limited blue with the top left quarter
+// red. Rows are `stride` bytes apart, chroma rows ALIGN(stride/2, 16), and V comes before U (AOSP's graphics.h).
+#define YV12 0x32315659
+
+typedef struct {
+  ANativeWindow *native;
+  int width, height, frames, geometry;  // the format setBuffersGeometry is given: 0 is the Surface's own
+  char error[256];
+} Player;
+
+static void *play(void *arg) {
+  Player *p = arg;
+  for (int i = 0; i < p->frames && !p->error[0]; i++) {
+    ANativeWindow_Buffer b;
+    int set = ANativeWindow_setBuffersGeometry(p->native, p->width, p->height, p->geometry);
+    int format = ANativeWindow_getFormat(p->native);
+    if (set || format != YV12) {
+      snprintf(p->error, sizeof p->error, "setBuffersGeometry(0x%x) returned %d, and the window's format is 0x%x", p->geometry, set, format);
+    } else if (ANativeWindow_lock(p->native, &b, NULL)) {
+      snprintf(p->error, sizeof p->error, "ANativeWindow_lock failed");
+    } else {
+      if (b.format != YV12 || b.width != p->width || b.height != p->height || b.stride < b.width || b.stride % 16 || !b.bits) {
+        snprintf(p->error, sizeof p->error, "the buffer is %dx%d, stride %d, format 0x%x", b.width, b.height, b.stride, b.format);
+      } else {
+        int w = b.width, h = b.height, s = b.stride, cs = (s / 2 + 15) & ~15;
+        uint8_t *luma = b.bits, *v = luma + (size_t)s * h, *u = v + (size_t)cs * (h / 2);
+        for (int y = 0; y < h; y++)
+          for (int x = 0; x < w; x++) luma[(size_t)y * s + x] = x < w / 2 && y < h / 2 ? 81 : 41;
+        for (int y = 0; y < h / 2; y++)
+          for (int x = 0; x < w / 2; x++) {
+            int red = x < w / 4 && y < h / 4;
+            v[(size_t)y * cs + x] = red ? 240 : 110;
+            u[(size_t)y * cs + x] = red ? 90 : 240;
+          }
+      }
+      if (ANativeWindow_unlockAndPost(p->native) && !p->error[0]) snprintf(p->error, sizeof p->error, "ANativeWindow_unlockAndPost failed");
+    }
+  }
+  return NULL;
+}
+
+static const char *yv12(JNIEnv *env, jobject surface, int width, int height, int frames, int geometry) {
+  static char result[256];
+  Player p = {.width = width, .height = height, .frames = frames, .geometry = geometry};
+  p.native = ANativeWindow_fromSurface(env, surface);
+  if (!p.native) FAIL("ANativeWindow_fromSurface returned NULL");
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, play, &p)) FAIL("no thread");
+  pthread_join(thread, NULL);
+  ANativeWindow_release(p.native);
+  snprintf(result, sizeof result, "%s", p.error[0] ? p.error : "ok");
+  return result;
+}
+
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_EglFixture_yv12(JNIEnv *env, jobject self, jobject surface, jint width, jint height, jint frames, jboolean own_format) {
+  (void)self;
+  return (*env)->NewStringUTF(env, yv12(env, surface, width, height, frames, own_format ? 0 : YV12));
+}
+
 // One Surface is one window however often it is asked for: the same pointer, and a size or format set through one
 // reference is the other's. Destroying the EGL surface on it gives it its own back (AOSP's Surface::disconnect), but not
 // the last use of a reference.

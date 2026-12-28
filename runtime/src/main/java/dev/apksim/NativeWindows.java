@@ -1,6 +1,7 @@
 package dev.apksim;
 
 import android.graphics.Bitmap;
+import android.graphics.ImageFormat;
 import android.graphics.PixelFormat;
 import android.os.Looper;
 import android.view.Surface;
@@ -153,7 +154,7 @@ final class NativeWindows {
 
   /**
    * The WINDOW_FORMAT_* of the window's buffers when native code sets none: a SurfaceView's is what its holder was given
-   * (RGB_565 for one that was given none or OPAQUE), an ImageReader's what it was made with, any other's RGBA_8888.
+   * (RGB_565 for one that was given none or OPAQUE, YV12 for one given that), an ImageReader's what it was made with, any other's RGBA_8888.
    */
   static int format(Object window) {
     SurfaceTarget t = ((Window) window).target;
@@ -161,6 +162,7 @@ final class NativeWindows {
     int format = view != null ? ShadowSimSurfaceView.format(view)
         : t != null && t.reader() != null ? t.reader().getImageFormat() : PixelFormat.RGBA_8888;
     if (format == PixelFormat.RGB_565 || format == PixelFormat.RGBX_8888) return format;  // the WINDOW_FORMAT_* too
+    if (view != null && format == ImageFormat.YV12) return format;  // a video player's holder.setFormat
     return view != null && !PixelFormat.formatHasAlpha(format) ? PixelFormat.RGBX_8888 : PixelFormat.RGBA_8888;
   }
 

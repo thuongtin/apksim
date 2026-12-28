@@ -1,6 +1,7 @@
 package dev.apksim.composeapp
 
 import android.app.Activity
+import android.graphics.ImageFormat
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -32,6 +33,10 @@ import android.widget.TextView
  *
  * `apksim://nativegl?draw=both` has native code and a Canvas draw each view once, one right after the other: the
  * SurfaceView shows native code's picture (green), which came last there, and the TextureView the Canvas's (blue).
+ *
+ * `apksim://nativegl?draw=yv12` plays into both views as a software video player does, from a thread each: YV12 frames,
+ * blue with the top left quarter red, 1080x1920 into the SurfaceView and 576x1024 into the TextureView. With `&own` the
+ * TextureView is given a SurfaceTexture of the app's own first.
  */
 class NativeSurfaceActivity : Activity() {
   lateinit var texture: TextureView
@@ -60,6 +65,7 @@ class NativeSurfaceActivity : Activity() {
     when (val draw = intent.data?.getQueryParameter("draw")) {
       null -> {}
       "both" -> return drawBoth(surface.holder, label)
+      "yv12" -> return playYv12(surface.holder, label, intent.data?.getQueryParameter("own") != null)
       else -> return drawOnCanvases(surface.holder, label, draw == "hardware")
     }
     val poll = object : Runnable {
@@ -129,6 +135,60 @@ class NativeSurfaceActivity : Activity() {
       override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
 
       override fun onSurfaceTextureDestroyed(st: SurfaceTexture) = true
+
+      override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    }
+  }
+
+  private val players = mutableMapOf<Any, Thread>()
+
+  private fun play(key: Any, surface: Surface, width: Int, height: Int, label: TextView, ownFormat: Boolean = false) {
+    players[key] = Thread({
+      var frames = 0
+      while (!Thread.currentThread().isInterrupted) {
+        val drawn = EglFixture.yv12(surface, width, height, 1, ownFormat)
+        if (drawn != "ok") {
+          handler.post { label.text = "yv12: failed $drawn" }
+          break
+        }
+        frames++
+        if (key === texture && frames % 10 == 0) handler.post { label.text = "yv12: frames $frames" }
+        try {
+          Thread.sleep(33)
+        } catch (e: InterruptedException) {
+          break
+        }
+      }
+    }, "player").apply { start() }
+  }
+
+  private fun endPlayer(key: Any) {
+    players.remove(key)?.let { it.interrupt(); it.join() }
+  }
+
+  private fun playYv12(holder: SurfaceHolder, label: TextView, own: Boolean) {
+    holder.setFormat(ImageFormat.YV12)
+    holder.addCallback(object : SurfaceHolder.Callback {
+      override fun surfaceCreated(holder: SurfaceHolder) = play(holder, holder.surface, 1080, 1920, label, ownFormat = true)
+
+      override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+      override fun surfaceDestroyed(holder: SurfaceHolder) = endPlayer(holder)
+    })
+    var surface: Surface? = null
+    texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+      override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+        val into = if (own) SurfaceTexture(false).also { texture.setSurfaceTexture(it) } else st
+        surface = Surface(into).also { play(texture, it, 576, 1024, label) }
+      }
+
+      override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+
+      override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+        endPlayer(texture)
+        surface?.release()
+        return true
+      }
 
       override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
     }

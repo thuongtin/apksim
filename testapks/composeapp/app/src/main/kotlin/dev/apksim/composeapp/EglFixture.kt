@@ -40,6 +40,9 @@ object EglFixture {
   /** One 32x24 frame drawn in software (ANativeWindow_lock, unlockAndPost): green with the top left quarter red. [rgbx]: into RGBX_8888. */
   external fun software(surface: Surface, rgbx: Boolean = false): String
 
+  /** [frames] YV12 frames of [width] x [height] from a native thread, as a software video player draws: blue with the top left quarter red. */
+  external fun yv12(surface: Surface, width: Int, height: Int, frames: Int = 3, ownFormat: Boolean = false): String
+
   /** One Surface asked for twice is one window, until its last reference; its size and format are its own again after its EGL surface. */
   external fun sameWindow(surface: Surface): String
 
