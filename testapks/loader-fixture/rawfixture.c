@@ -306,7 +306,9 @@ static const char *kernel(void) {
   uint64_t cpus[16] = {0};
   long n = RAW(__NR_sched_getaffinity, 0, sizeof cpus, cpus);
   CHECK(n >= 8 && n <= (long)sizeof cpus && n % 8 == 0 && cpus[0]);
-  CHECK(RAW(__NR_gettid) == gettid() && RAW(__NR_getpid) == getpid() && RAW(__NR_getuid) == getuid());
+  long rt = RAW(__NR_gettid), rp = RAW(__NR_getpid), ru = RAW(__NR_getuid);
+  if (rt != gettid() || rp != getpid() || ru != getuid())
+    FAIL("raw tid %ld pid %ld uid %ld, libc tid %d pid %d uid %d, syscall() tid %ld", rt, rp, ru, gettid(), getpid(), (int)getuid(), syscall(SYS_gettid));
   struct timespec a, b;
   CHECK(!clock_gettime(CLOCK_MONOTONIC, &a) && RAW(__NR_clock_gettime, CLOCK_MONOTONIC, &b) == 0);
   CHECK((b.tv_sec - a.tv_sec) * 1000000000 + b.tv_nsec - a.tv_nsec < 1000000000 && (b.tv_sec > a.tv_sec || b.tv_nsec >= a.tv_nsec));
