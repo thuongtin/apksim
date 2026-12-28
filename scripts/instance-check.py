@@ -1789,16 +1789,48 @@ instance.MODULE.NAME = stop"""
         t.run("delete", new(name="other"), "--yes")
         check("and goes with the next delete of any instance", left(iid) == [] and not any(p.exists() for p in parts), left(iid))
 
-    # A folder of instances that cannot be written: the instance cannot leave it, so nothing of it is deleted.
-    iid, parts = filled()
-    home.chmod(0o500)
-    try:
+    # A folder that something of the instance has to leave cannot be written: nothing of it is deleted. An earlier delete
+    # emptied what it could and then failed on the folder itself.
+    for where in ("instances", "cache/data/p.app", "browser/p.app"):
+        iid, parts = filled()
+        locked = home if where == "instances" else state / where
+        mode = stat.S_IMODE(os.lstat(locked).st_mode)
+        locked.chmod(0o500)
+        try:
+            r = t.run("delete", iid, "--yes")
+        finally:
+            locked.chmod(mode)
+        check(f"a delete with {where} read-only says so and deletes nothing",
+              r.returncode == 1 and f"{locked} cannot be written to, so nothing is deleted" in r.stderr and "Errno" not in r.stderr
+              and (home / iid / "instance.json").is_file() and all((p / "kept").exists() for p in parts),
+              (r.stderr, [str(p) for p in parts if not (p / "kept").exists()]))
+        # The same of what a delete that was cut short left: the next one, of this id or of another, leaves it whole.
+        os.rename(home / iid, home / f".deleted-{iid}")
+        locked.chmod(0o500)
+        try:
+            r = t.run("delete", iid, "--yes")
+        finally:
+            locked.chmod(mode)
+        left_over = [p for p in parts[:3]] + [home / f".deleted-{iid}" / "backup"]
+        check(f"and so does finishing one with {where} read-only",
+              r.returncode == 1 and "so nothing is deleted" in r.stderr and all((p / "kept").exists() for p in left_over),
+              (r.stderr, [str(p) for p in left_over if not (p / "kept").exists()]))
         r = t.run("delete", iid, "--yes")
-    finally:
-        home.chmod(0o700)
-    check("where the instance's folder cannot be moved, nothing of it is deleted",
-          r.returncode == 1 and "not all deleted" in r.stderr and all((p / "kept").exists() for p in parts), (r.stderr, left(iid)))
-    t.run("delete", iid, "--yes")
+        check("which the next delete does once it can be written", r.returncode == 0 and left(iid) == []
+              and not any(p.exists() for p in parts), (r.returncode, r.stderr, left(iid)))
+
+    # A leftover whose id has an instance again: what is found by the id is that instance's.
+    clear()
+    iid, parts = filled()
+    gone = home / f".deleted-{iid}"
+    shutil.copytree(home / iid, gone)
+    t.run("delete", new(name="other"), "--yes")
+    check("a delete of another instance leaves the data of an id that has an instance, whatever was left under that id",
+          (home / iid / "instance.json").is_file() and all((p / "kept").exists() for p in parts) and (gone / "backup/kept").exists(),
+          (left(iid), [str(p) for p in parts if not (p / "kept").exists()]))
+    r = t.run("delete", iid, "--yes")
+    check("and the delete of that instance takes the leftover with it", r.returncode == 0 and left(iid) == []
+          and not any(p.exists() for p in parts), (r.returncode, r.stderr, left(iid)))
 
     # Two deletes that wait for one push.
     clear()

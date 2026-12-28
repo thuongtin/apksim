@@ -1755,17 +1755,30 @@ def remove_data(folders):
             pass
 
 
+def can_leave(iid, folders):
+    """Before a delete removes anything: each of these has to be able to leave the folder it is in. Where that one cannot
+    be written, the delete would empty what it could and then fail, with the instance half gone."""
+    for p in folders:
+        if os.path.lexists(p) and not os.access(p.parent, os.W_OK | os.X_OK):
+            raise Refused(f"{iid}: {printable(p.parent)} cannot be written to, so nothing is deleted")
+
+
 def throw_away(d, data=()):
     """The end of a delete. The folder leaves the instances first: cut short before that, the instance is whole, and after
     it no command opens it and the next delete takes what is left."""
     gone = d.with_name(DELETED + d.name)
+    if gone.is_dir() and not gone.is_symlink():
+        ctl.remove_tree(gone)  # of an earlier delete of this id, which finish_delete left while the id had an instance
     os.rename(d, gone)
     remove_data(data)
     ctl.remove_tree(gone)  # with its backup, where a folder can be read-only as the app made it
 
 
 def finish_delete(gone):
-    """What a delete that was cut short left. False when another delete is at it."""
+    """What a delete that was cut short left. False when another delete is at it. Where the id has an instance again, what
+    is found by the id is that instance's, and all of it is left to the delete of that one."""
+    if os.path.lexists(gone.with_name(gone.name.removeprefix(DELETED))):
+        return True
     try:
         fd = folder_lock(gone, 0)
     except FileNotFoundError:
@@ -1776,6 +1789,7 @@ def finish_delete(gone):
     try:
         iid = gone.name.removeprefix(DELETED)
         left = data_left(iid)
+        can_leave(iid, (gone, *left))
         for p in left:
             if p.parent.parent.name == "browser":
                 held += browser_locks(p)
@@ -1796,6 +1810,7 @@ def delete_emulator(d, m):
     lock = closed_lock(d, Refused(f"{m['id']} is open: stop it first"))
     try:
         unusable(m["id"], android_emulator.closed, d)
+        can_leave(m["id"], (d,))
         with deleting(d):
             throw_away(d)
     except OSError as e:
@@ -1857,8 +1872,10 @@ def delete(iid):
         except (BlockingIOError, PermissionError):
             raise Refused(f"{iid}: its data is in use: stop it first") from None
         browser = browser_locks(kept)
+        parts = (slot, slot.with_name(slot.name + ".device"), kept)
+        can_leave(iid, (d, *parts))
         with deleting(d):
-            throw_away(d, (slot, slot.with_name(slot.name + ".device"), kept))
+            throw_away(d, parts)
         remove_shells(iid)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None

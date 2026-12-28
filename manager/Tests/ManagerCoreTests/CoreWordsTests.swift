@@ -16,6 +16,8 @@ struct CoreWordsTests {
             ("i6e93b9331c: instance.json is missing and data is left, so nothing is deleted: decide about /x",
              "i6e93b9331c: Thiếu instance.json mà vẫn còn dữ liệu nên chưa xóa gì, hãy tự xem và quyết định: /x"),
             ("i6e93b9331c is being changed: delete it when that is done", "i6e93b9331c: Đang sửa thông tin, hãy xóa khi sửa xong"),
+            ("i6e93b9331c: /a b/cache/data/p.app cannot be written to, so nothing is deleted",
+             "i6e93b9331c: Không có quyền ghi vào thư mục /a b/cache/data/p.app nên chưa xóa gì, hãy cấp quyền ghi rồi xóa lại"),
             ("tag is longer than 40 characters", "Tag dài quá 40 ký tự"),
             ("i6e93b9331c is open: stop it first", "i6e93b9331c: Đang mở, hãy dừng trước"),
             ("i6e93b9331c: its APK is being copied: wait for that", "i6e93b9331c: Đang chép APK, hãy chờ xong"),

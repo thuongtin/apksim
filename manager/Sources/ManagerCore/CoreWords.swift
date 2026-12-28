@@ -77,6 +77,8 @@ public enum CoreWords {
         ("is being changed: delete it when that is done", "Đang sửa thông tin, hãy xóa khi sửa xong"),
         ("instance.json is missing and data is left, so nothing is deleted: decide about *",
          "Thiếu instance.json mà vẫn còn dữ liệu nên chưa xóa gì, hãy tự xem và quyết định: $1"),
+        ("* cannot be written to, so nothing is deleted",
+         "Không có quyền ghi vào thư mục $1 nên chưa xóa gì, hãy cấp quyền ghi rồi xóa lại"),
         ("is open: stop it first", "Đang mở, hãy dừng trước"),
         ("is already open", "Đã mở rồi"),
         ("no instance *: it is being deleted", "Đang xóa instance $1"),
