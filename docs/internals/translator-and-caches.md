@@ -388,9 +388,6 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   from the frame itself and idle callbacks already use Android uptime. To check the full path, use the
   [Expo example in #1055](https://github.com/aglose/apksim/issues/1055) and verify the rendered text contains
   `setTimeout-0`, `setTimeout-200`, `setTimeout-3000` and `requestAnimationFrame` after the first frame.
-- **`@CriticalNative`** (`isCritical`): a static native method of primitive types with this annotation gets `ACC_STRICT`,
-  which the JNI bridges read to call it as ART does (native.md). No other method's bytecode changes. The app's
-  reflection sees `strictfp` in that method's modifiers, which a device's does not have.
 - **Byte Buddy advice** (`MethodTranslator.parametersInPlace`, `ClassTranslator.isAdvice`): a method annotated
   `@Advice.OnMethodEnter` or `@Advice.OnMethodExit` (any package ending in `/asm/Advice`, so relocated copies too) keeps
   a parameter it may write in its argument slot, with or without debug info. Byte Buddy
