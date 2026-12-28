@@ -15,6 +15,7 @@
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
 #include <sched.h>
@@ -24,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 static __thread char err[256];
 #define FAIL(...) do { snprintf(err, sizeof err, __VA_ARGS__); return err; } while (0)
@@ -671,7 +673,8 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_EglFixture_software(JNIEnv 
 
 // A video player's software renderer (ijkplayer's kind): a thread of its own sets the picture's size and HAL_PIXEL_FORMAT_YV12
 // (or 0, on a Surface whose own format that is) before every frame, locks, and fills the Y, V and U planes, [frames] times: BT.601 limited blue with the top left quarter
-// red. Rows are `stride` bytes apart, chroma rows ALIGN(stride/2, 16), and V comes before U (AOSP's graphics.h).
+// red. Rows are `stride` bytes apart, chroma rows ALIGN(stride/2, 16), and V comes before U, which starts
+// stride/2-aligned * height / 2 bytes after it (AOSP's android_media_Utils.cpp).
 #define YV12 0x32315659
 
 typedef struct {
@@ -695,11 +698,11 @@ static void *play(void *arg) {
         snprintf(p->error, sizeof p->error, "the buffer is %dx%d, stride %d, format 0x%x", b.width, b.height, b.stride, b.format);
       } else {
         int w = b.width, h = b.height, s = b.stride, cs = (s / 2 + 15) & ~15;
-        uint8_t *luma = b.bits, *v = luma + (size_t)s * h, *u = v + (size_t)cs * (h / 2);
+        uint8_t *luma = b.bits, *v = luma + (size_t)s * h, *u = v + (size_t)cs * h / 2;  // half a row in for an odd h
         for (int y = 0; y < h; y++)
           for (int x = 0; x < w; x++) luma[(size_t)y * s + x] = x < w / 2 && y < h / 2 ? 81 : 41;
         for (int y = 0; y < h / 2; y++)
-          for (int x = 0; x < w / 2; x++) {
+          for (int x = 0; x < (w + 1) / 2; x++) {
             int red = x < w / 4 && y < h / 4;
             v[(size_t)y * cs + x] = red ? 240 : 110;
             u[(size_t)y * cs + x] = red ? 90 : 240;
@@ -727,6 +730,140 @@ static const char *yv12(JNIEnv *env, jobject surface, int width, int height, int
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_EglFixture_yv12(JNIEnv *env, jobject self, jobject surface, jint width, jint height, jint frames, jboolean own_format) {
   (void)self;
   return (*env)->NewStringUTF(env, yv12(env, surface, width, height, frames, own_format ? 0 : YV12));
+}
+
+// apksim only (a device says nothing on fd 2): what ANativeWindow_setBuffersGeometry prints for a format it does not take.
+// Each format once, however they alternate, and not while it holds the windows' lock: with fd 2 a full pipe the call that
+// prints waits there, and another call on the window still returns.
+typedef struct {
+  ANativeWindow *native;
+  int32_t format;
+  atomic_int done;
+} Ask;
+
+static void *ask_geometry(void *arg) {
+  Ask *a = arg;
+  ANativeWindow_setBuffersGeometry(a->native, 0, 0, a->format);
+  return NULL;
+}
+
+static void *ask_format(void *arg) {
+  Ask *a = arg;
+  ANativeWindow_getFormat(a->native);
+  atomic_store(&a->done, 1);
+  return NULL;
+}
+
+static int past(const struct timespec *start, int seconds) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return now.tv_sec - start->tv_sec > seconds;
+}
+
+static size_t drain(int fd, char *into, size_t size) {
+  char spill[4096];
+  size_t n = 0;
+  fcntl(fd, F_SETFL, O_NONBLOCK);
+  for (ssize_t got; (got = read(fd, spill, sizeof spill)) > 0;) {
+    size_t take = (size_t)got < size - n ? (size_t)got : size - n;
+    memcpy(into + n, spill, take);
+    n += take;
+  }
+  return n;
+}
+
+static int count(const char *in, const char *of) {
+  int n = 0;
+  for (const char *at = in; (at = strstr(at, of)); at++) n++;
+  return n;
+}
+
+// Puts [fd] on 2. Not dup2, which apksim refuses for 1 and 2 (bionic_keeps_output): 2 is the lowest free descriptor once
+// it is closed.
+static void on_stderr(int fd) {
+  close(2);
+  fcntl(fd, F_DUPFD, 2);
+}
+
+static const char *format_log(JNIEnv *env, jobject surface) {
+  static char said[65536];
+  ANativeWindow *native = ANativeWindow_fromSurface(env, surface);
+  if (!native) FAIL("ANativeWindow_fromSurface returned NULL");
+  int held = dup(2), in[2], full[2];
+  if (held < 0 || pipe(in) || pipe(full)) FAIL("no pipe");
+
+  fflush(stderr);
+  on_stderr(in[1]);
+  const int32_t formats[] = {0x7001, 0x7002, 0x7001, 0x7002, 0x7001};
+  for (int i = 0; i < 5; i++) ANativeWindow_setBuffersGeometry(native, 0, 0, formats[i]);
+  on_stderr(held);
+  said[drain(in[0], said, sizeof said - 1)] = 0;
+  int first = count(said, "format 0x7001 "), second = count(said, "format 0x7002 ");
+
+  const char *waited = NULL;
+  fcntl(full[1], F_SETFL, O_NONBLOCK);
+  char fill[4096] = {0};
+  while (write(full[1], fill, sizeof fill) > 0) {}
+  while (write(full[1], fill, 1) > 0) {}
+  fcntl(full[1], F_SETFL, 0);
+  on_stderr(full[1]);
+  Ask printer = {.native = native, .format = 0x7003}, other = {.native = native};
+  pthread_t printing, asking;
+  if (pthread_create(&printing, NULL, ask_geometry, &printer)) {
+    on_stderr(held);
+    FAIL("no thread");
+  }
+  struct timespec start;
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  // The printing thread holds stderr's lock from inside fprintf.
+  while (!waited && !ftrylockfile(stderr)) {
+    funlockfile(stderr);
+    if (past(&start, 10)) waited = "setBuffersGeometry never printed";
+    sched_yield();
+  }
+  int asked = !pthread_create(&asking, NULL, ask_format, &other);
+  clock_gettime(CLOCK_MONOTONIC, &start);
+  while (asked && !waited && !atomic_load(&other.done)) {
+    if (past(&start, 5)) waited = "ANativeWindow_getFormat waited for the log line of another thread";
+    sched_yield();
+  }
+  char spill[1];
+  drain(full[0], spill, 0);  // room for the line
+  pthread_join(printing, NULL);
+  if (asked) pthread_join(asking, NULL);
+  on_stderr(held);
+  close(held);
+  close(in[0]);
+  close(in[1]);
+  close(full[0]);
+  close(full[1]);
+  ANativeWindow_release(native);
+  if (first != 1 || second != 1) FAIL("alternating formats: 0x7001 was reported %d times and 0x7002 %d times; the lock: %s", first, second, waited ? waited : "ok");
+  return waited ? waited : "ok";
+}
+
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_EglFixture_formatLog(JNIEnv *env, jobject self, jobject surface) {
+  (void)self;
+  return (*env)->NewStringUTF(env, format_log(env, surface));
+}
+
+// The pieces of a release on one thread while another is still posting: a window the caller holds one reference to, one
+// frame drawn on it and posted, and that reference dropped.
+JNIEXPORT jlong JNICALL Java_dev_apksim_composeapp_EglFixture_windowOf(JNIEnv *env, jobject self, jobject surface) {
+  (void)self;
+  return (jlong)(intptr_t)ANativeWindow_fromSurface(env, surface);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_apksim_composeapp_EglFixture_postFrame(JNIEnv *env, jobject self, jlong window) {
+  (void)env, (void)self;
+  ANativeWindow *native = (ANativeWindow *)(intptr_t)window;
+  ANativeWindow_Buffer b;
+  return !ANativeWindow_lock(native, &b, NULL) && !ANativeWindow_unlockAndPost(native);
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_composeapp_EglFixture_release(JNIEnv *env, jobject self, jlong window) {
+  (void)env, (void)self;
+  ANativeWindow_release((ANativeWindow *)(intptr_t)window);
 }
 
 // One Surface is one window however often it is asked for: the same pointer, and a size or format set through one

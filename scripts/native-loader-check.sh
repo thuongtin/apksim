@@ -6,7 +6,7 @@
 # (android.os.FileObserver, on the same inotify) and NativeLogTest (liblog's
 # lines in logcat), the loader tests again with --move-shared-data, --skip-library and -Dapksim.nativeFallthrough=true,
 # which they need for the rest, two of them in French, one with another locale and time zone, three in beam's sandbox,
-# NativeEglTest and one of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
+# NdkThreadsTest, NativeEglTest and one of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
 # (gl-cache-check.sh), and native code that overflows its stack (native-overflow-check.sh); first the stubs
 # (native-stubs-check.py), and the rule that keeps this Mac's own names from native code and from Java. Between the runs every test must have run: one that is skipped in all of them fails the check,
 # but for NativeEglTest's with no GLES library. The Linux image runs the same classes in ci.yml's `suites` leg, on Linux's
@@ -77,6 +77,11 @@ run sles "$SLES"
 run sles-mic "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic synthetic
 run sles-translated "$SLES" -- --translate-library libslesfixture.so
 run sles-mic-translated "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic synthetic --translate-library libslesfixture.so
+# NDK calls from a library's own threads, which leave no Java thread behind; then a process that quits while such threads
+# are still ending.
+NDKT=dev.apksim.composeapp.NdkThreadsTest
+run ndkthreads "$NDKT"
+run ndkthreads-quit "$NDKT#theProcessQuitsWhileNativeThreadsEnd" -e ndkQuit true
 # libandroid's sensors, whose events come through the thread's looper.
 SENSORS=dev.apksim.composeapp.SensorsTest#nativeCodeHasTheSensors
 run sensors "$SENSORS"
@@ -119,6 +124,8 @@ if [[ -n "$GLES" ]]; then  # msaaresolve.c does its work for one build only, who
   echo "ANGLE ${build:-of an unknown build}: $([[ -n "$broken" && "$build" == *"$broken"* ]] && echo "the one msaaresolve.c is for" || echo "not the one msaaresolve.c is for, so its tests say nothing of it")"
 fi
 "$ROOT/scripts/mixed-egl-check.sh" || fail=1
+echo "== a video player's YV12 windows, a SurfaceView's given that format by its holder"
+python3 "$ROOT/scripts/native-gl-check.py" "$APP" --yv12 || fail=1
 echo "== ANGLE's shaders kept between launches"
 "$ROOT/scripts/gl-cache-check.sh" || fail=1
 echo "== stack overflow"

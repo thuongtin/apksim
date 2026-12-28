@@ -43,6 +43,18 @@ object EglFixture {
   /** [frames] YV12 frames of [width] x [height] from a native thread, as a software video player draws: blue with the top left quarter red. */
   external fun yv12(surface: Surface, width: Int, height: Int, frames: Int = 3, ownFormat: Boolean = false): String
 
+  /** apksim only: what setBuffersGeometry prints on fd 2 for formats it does not take. */
+  external fun formatLog(surface: Surface): String
+
+  /** An ANativeWindow of [surface], holding one reference. */
+  external fun windowOf(surface: Surface): Long
+
+  /** Locks the window's buffer and posts it. */
+  external fun postFrame(window: Long): Boolean
+
+  /** ANativeWindow_release. */
+  external fun release(window: Long)
+
   /** One Surface asked for twice is one window, until its last reference; its size and format are its own again after its EGL surface. */
   external fun sameWindow(surface: Surface): String
 

@@ -16,6 +16,7 @@
 
 #include "app_exception.h"
 #include "elfloader.h"
+#include "javathread.h"
 
 static JavaVM *vm;
 static jclass helper;
@@ -77,25 +78,9 @@ static int threw(JNIEnv *env, const char *fn) {
   return 1;
 }
 
-// A thread the JVM never saw is attached at its first call and detached when it ends (a key's destructor), not per
-// call: Flutter's IO thread opens one asset after another.
-static pthread_key_t attached_key;
-static pthread_once_t attached_once = PTHREAD_ONCE_INIT;
-static void detach_thread(void *unused) {
-  (void)unused;
-  (*vm)->DetachCurrentThread(vm);
-}
-static void make_key(void) { pthread_key_create(&attached_key, detach_thread); }
-
-static JNIEnv *env_for_call(void) {
-  JNIEnv *env = NULL;
-  if (!vm || !helper) return NULL;
-  if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
-  pthread_once(&attached_once, make_key);
-  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
-  pthread_setspecific(attached_key, (void *)1);
-  return env;
-}
+// A thread the JVM never saw is attached at its first call, until it ends, not per call: Flutter's IO thread opens one
+// asset after another.
+static JNIEnv *env_for_call(void) { return vm && helper ? java_env(vm) : NULL; }
 
 static Manager *am_from_java(JNIEnv *env, jobject am) {
   if (!env || !am || !helper) return NULL;

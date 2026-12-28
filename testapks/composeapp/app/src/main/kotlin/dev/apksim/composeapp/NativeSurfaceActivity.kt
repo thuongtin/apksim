@@ -36,7 +36,7 @@ import android.widget.TextView
  *
  * `apksim://nativegl?draw=yv12` plays into both views as a software video player does, from a thread each: YV12 frames,
  * blue with the top left quarter red, 1080x1920 into the SurfaceView and 576x1024 into the TextureView. With `&own` the
- * TextureView is given a SurfaceTexture of the app's own first.
+ * TextureView is given a SurfaceTexture of the app's own first, and `&size=WxH` plays that size into both.
  */
 class NativeSurfaceActivity : Activity() {
   lateinit var texture: TextureView
@@ -168,8 +168,10 @@ class NativeSurfaceActivity : Activity() {
 
   private fun playYv12(holder: SurfaceHolder, label: TextView, own: Boolean) {
     holder.setFormat(ImageFormat.YV12)
+    val size = intent.data?.getQueryParameter("size")?.split('x')?.map { it.toInt() }
     holder.addCallback(object : SurfaceHolder.Callback {
-      override fun surfaceCreated(holder: SurfaceHolder) = play(holder, holder.surface, 1080, 1920, label, ownFormat = true)
+      override fun surfaceCreated(holder: SurfaceHolder) =
+        play(holder, holder.surface, size?.get(0) ?: 1080, size?.get(1) ?: 1920, label, ownFormat = true)
 
       override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
 
@@ -179,7 +181,7 @@ class NativeSurfaceActivity : Activity() {
     texture.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
       override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
         val into = if (own) SurfaceTexture(false).also { texture.setSurfaceTexture(it) } else st
-        surface = Surface(into).also { play(texture, it, 576, 1024, label) }
+        surface = Surface(into).also { play(texture, it, size?.get(0) ?: 576, size?.get(1) ?: 1024, label) }
       }
 
       override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}

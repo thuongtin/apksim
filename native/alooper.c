@@ -27,6 +27,7 @@
 
 #include "app_exception.h"
 #include "elfloader.h"
+#include "javathread.h"
 
 enum { POLL_WAKE = -1, POLL_CALLBACK = -2, POLL_TIMEOUT = -3, POLL_ERROR = -4 };
 enum { EV_INPUT = 1, EV_OUTPUT = 2, EV_ERROR = 4, EV_HANGUP = 8, EV_INVALID = 16 };
@@ -511,22 +512,7 @@ static int poll_once(Looper *l, int timeout_ms, int *out_fd, int *out_events, vo
 static _Atomic int64_t period_ns = 1000000000 / 120, display_ns = 1000000000 / 120, step_ns = 1000000000 / 120, some_vsync;
 
 // This thread's JNIEnv, attached until it ends when it was not: a thread of the engine's own, which asks for every frame.
-static pthread_key_t attached_key;
-static pthread_once_t attached_once = PTHREAD_ONCE_INIT;
-static void detach_thread(void *unused) {
-  (void)unused;
-  (*vm)->DetachCurrentThread(vm);
-}
-static void make_attached_key(void) { pthread_key_create(&attached_key, detach_thread); }
-static JNIEnv *env_until_it_ends(void) {
-  int attached;
-  JNIEnv *env = env_for_thread(&attached);
-  if (env || !vm) return env;
-  pthread_once(&attached_once, make_attached_key);
-  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
-  pthread_setspecific(attached_key, (void *)1);
-  return env;
-}
+static JNIEnv *env_until_it_ends(void) { return vm ? java_env(vm) : NULL; }
 
 static int64_t java_long(JNIEnv *env, jmethodID m, int64_t or_else) {
   jlong v = (*env)->CallStaticLongMethodA(env, helper, m, NULL);

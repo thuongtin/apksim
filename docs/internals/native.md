@@ -1101,8 +1101,12 @@ thread's end. A player's thread left one Java thread behind each (200 players: 1
   works). apksim's own threads also detach as they end, since a callback of the app's may have attached one itself.
 - `java_hold` and `java_throw_again` around the calls a caller of the app's makes: its pending exception stays pending, and
   JNI is not called with one.
-- Not done: `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` (`env_until_it_ends`) and `atrace.c` still detach with a key's
-  destructor, which on macOS leaves a Java thread for each native thread that ends.
+- `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` (`env_until_it_ends`) and `atrace.c` attach the same way. With their
+  own key destructors, 30 native threads that each made one NDK call (an asset, a window's size, an `AHardwareBuffer`, a
+  frame callback, a trace section) left 30 Java threads. A thread is registered to be detached once, however often the app
+  detaches it and a next call attaches it again; a thread somebody else attached is left alone. Linux is as before: the key
+  destructor works there. Checked: `NdkThreadsTest` (`ndkthreadfixture.c`; `native-loader-check.sh`, which also quits the
+  process while such threads end). It skips on apksim's Linux.
 
 ## OpenSL ES
 
@@ -1363,14 +1367,18 @@ native code (issues 899 and 1010), which makes its context and draws into a view
 - *Windows*: an `ANativeWindow` is a counted handle on a Java `Surface`, with the size of its view, its fixed size or `setBuffersGeometry`'s, and the format of the SurfaceView's holder (RGB_565 unless it was given one) or of its ImageReader until `setBuffersGeometry` or an EGL surface on it (its config's) sets another.
   One Surface is one window while a reference is held (`NativeWindows.open`, `Window.id`): the same pointer, and a size or format set through one reference is the other's, until the last EGL surface on it has ended (AOSP's `Surface::disconnect`; a device has one EGL surface on a window at most,
   here a second may be made while the first one's frame is still being shown). One thread at a time has its software buffer, from `ANativeWindow_lock` to the end of `unlockAndPost`.
+  `lock` and `unlockAndPost` hold a reference of their own, so the app's last `ANativeWindow_release` on another thread meanwhile leaves the window and its buffers to that call, which frees them as it returns
+  (before, they were freed under it; a device's `Surface` lives on in its Java object). The other calls on a window hold none: they read two fields and return.
   `ANativeWindow_lock` gives memory of ours (RGBA, RGBX, 565, YV12) and `unlockAndPost` a picture to the view (`VideoSurfaces`, as a decoded video frame), so `shot`, recordings
   and streams have it. No GLES library is needed for these. The picture is one that nobody reads (rendering.md "Window surfaces").
 - *YV12 is what a software video player asks for* (`setBuffersGeometry` with `HAL_PIXEL_FORMAT_YV12`, 0x32315659, not one of the NDK's three). It was
   ignored and answered 0, so the window stayed RGBA_8888, a player that looks saw another format on every frame, and the video was black. The buffer is
-  Android's layout (Y, then V, then U; `stride` the width rounded up to 16, the chroma stride half of that rounded up to 16) and `unlockAndPost` converts
+  Android's layout (Y, then V, then U; `stride` the width rounded up to 16, the chroma stride half of that rounded up to 16; U starts chroma stride * height / 2 after V,
+  which for an odd height is half a row in, as AOSP's `android_media_Utils.cpp` computes it, and the last line takes the chroma row above) and `unlockAndPost` converts
   it on the caller's thread as BT.601, limited range: 2.8 ms for 1080x1920 on an M5 Ultra. Checked: `NativeEglTest`'s two `yv12` tests (the view's own
-  SurfaceTexture and one of the app's) and `native-gl-check.py`, exact colours. Not done: BT.709 and full range (`setBuffersDataSpace` is not kept), other
-  HAL formats (NV21 or RGB_888, say, is still ignored and answers 0, with one line on stderr), and an ImageReader of YV12. A SurfaceView whose holder was
+  SurfaceTexture and one of the app's, on apksim with odd sizes too) and `native-gl-check.py`, exact colours, which alone covers a SurfaceView's `setFormat`, an odd size
+  included, as a test run gives a SurfaceView no surface (`native-loader-check.sh` runs its `--yv12` part). Not done: BT.709 and full range (`setBuffersDataSpace` is not kept), other
+  HAL formats (NV21 or RGB_888, say, is still ignored and answers 0, with one line on stderr for each format, printed outside the windows' lock), and an ImageReader of YV12. A SurfaceView whose holder was
   given YV12 (`setFormat`) has a YV12 window with no geometry set.
 - *Opaque means opaque*: an RGBX buffer, and any frame for an opaque SurfaceView or TextureView (the default for both), is handed over with its alpha
   set to 255 (`covers`), as players leave X at 0 and a game may clear to alpha 0. `Bitmap.setHasAlpha(false)` alone did not do: the pixels were copied
