@@ -12,6 +12,7 @@ import base64
 import concurrent.futures
 import contextlib
 import fcntl
+import itertools
 import json
 import os
 from pathlib import Path
@@ -1709,6 +1710,90 @@ ctl.remove_tree = stop""".replace("IID", repr(iid)), "delete", iid, "--yes")
     check("a half deleted instance that something holds is left", r.returncode == 1 and (home / iid).is_dir(), r.stderr)
     r = t.run("delete", iid, "--yes")
     check("a half deleted instance is deleted", r.returncode == 0 and left(iid) == [], (r.returncode, r.stderr, left(iid)))
+
+    # Without instance.json and with data left, it is no delete's leftover: nothing is deleted.
+    for what in ("cache/data/p.app/{}", "cache/data/p.app/{}.device", "browser/p.app/{}", "instances/{}/backup",
+                 "instances/{}/avd", "instances/{}/restore.old"):
+        iid = new(name="lost")
+        kept = state / what.format(iid) / "kept"
+        kept.parent.mkdir(parents=True)
+        kept.write_text("x")
+        (home / iid / "instance.json").unlink()
+        r = t.run("delete", iid, "--yes")
+        check(f"a delete without instance.json leaves all while there is {what.format('ID')}",
+              r.returncode == 1 and kept.exists() and (home / iid).is_dir()
+              and "instance.json is missing" in r.stderr and str(kept.parent) in r.stderr, (r.returncode, r.stderr))
+        shutil.rmtree(kept.parent, ignore_errors=True)
+        r = t.run("delete", iid, "--yes")
+        check("and takes the folder once that is gone", r.returncode == 0 and left(iid) == [], (r.returncode, r.stderr, left(iid)))
+
+    # Cut short by a signal, an instance is whole or gone, and the next delete takes what is left.
+    def filled():
+        iid = new(name="cut")
+        parts = [state / "cache/data/p.app" / iid, state / "cache/data/p.app" / f"{iid}.device", state / "browser/p.app" / iid,
+                 home / iid / "backup"]
+        for p in parts:
+            p.mkdir(parents=True)
+            (p / "kept").write_text("x")
+        return iid, parts
+
+    stop_at = """real = instance.MODULE.NAME
+def stop(*a, **k):
+    if WHEN:
+        reach("cut")
+        wait("finish")
+    return real(*a, **k)
+instance.MODULE.NAME = stop"""
+    before = stop_at.replace("instance.MODULE.NAME", "os.rename").replace("WHEN", "str(a[1]).endswith(instance.DELETED + IID)")
+    amid = (stop_at.replace("instance.MODULE.NAME", "ctl.remove_tree")
+            .replace("WHEN", "instance.Path(a[0]).name == IID + '.device'"))
+    for sig, hook in itertools.product((signal.SIGTERM, signal.SIGKILL), (before, amid)):
+        clear()
+        iid, parts = filled()
+        whole = hook is before
+        deleting = begin(f"IID = {iid!r}\n" + hook, "delete", iid, "--yes")
+        until(lambda: at("cut").exists() or deleting.poll() is not None)
+        deleting.send_signal(sig)
+        deleting.communicate(timeout=60)
+        listed = [r["id"] for r in t.rows()]
+        if whole:
+            good = iid in listed and all((p / "kept").exists() for p in parts)
+        else:
+            r = t.run("start", iid, "--headless")
+            good = iid not in listed and r.returncode == 1 and f"no instance {iid}" in r.stderr
+        check(f"a delete ended by {sig.name} {'before it began' if whole else 'as it removed the data'} leaves the instance "
+              f"{'whole' if whole else 'gone'}", at("cut").exists() and good, (iid in listed, left(iid)))
+        r = t.run("delete", iid, "--yes")
+        check("and the next delete takes its data slot, its browser and its folder", r.returncode == 0 and left(iid) == []
+              and not any(p.exists() for p in parts), (r.returncode, r.stderr, left(iid), [str(p) for p in parts if p.exists()]))
+
+    # A leftover's data goes too when another instance is deleted, but not while something holds it.
+    clear()
+    iid, parts = filled()
+    os.rename(home / iid, home / f".deleted-{iid}")
+    (parts[0] / ".lock").touch()
+    holder = begin(f"import fcntl\nfd = os.open({str(parts[0] / '.lock')!r}, os.O_RDWR)\nfcntl.lockf(fd, fcntl.LOCK_EX)\n"
+                   "reach('held')\nwait('finish')\nsys.exit(0)")
+    try:
+        until(at("held").exists)
+        t.run("delete", new(name="other"), "--yes")
+        check("a leftover whose data is in use is left", all(p.exists() for p in parts[:3]), left(iid))
+    finally:
+        at("finish").touch()
+        holder.communicate(timeout=60)
+    t.run("delete", new(name="other"), "--yes")
+    check("and goes with the next delete of any instance", left(iid) == [] and not any(p.exists() for p in parts), left(iid))
+
+    # A folder of instances that cannot be written: the instance cannot leave it, so nothing of it is deleted.
+    iid, parts = filled()
+    home.chmod(0o500)
+    try:
+        r = t.run("delete", iid, "--yes")
+    finally:
+        home.chmod(0o700)
+    check("where the instance's folder cannot be moved, nothing of it is deleted",
+          r.returncode == 1 and "not all deleted" in r.stderr and all((p / "kept").exists() for p in parts), (r.stderr, left(iid)))
+    t.run("delete", iid, "--yes")
 
     # Two deletes that wait for one push.
     clear()

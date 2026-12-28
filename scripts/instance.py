@@ -1731,10 +1731,36 @@ def deleting(d):
         os.close(whole)
 
 
-def throw_away(d):
-    """The end of a delete: the folder, gone from the instances at once and then from the disk."""
+# What in an instance's folder is its app's data, or a copy of it (app_data.py, android_emulator.py).
+KEPT = ("avd", "avd.old", "avd.new", "backup", "backup.old", "backup.new", "restore.old", "restore.new", "restore.done")
+
+
+def data_left(iid):
+    """The data slot, what lies beside it and the browser's folder of this instance, in whichever package's folder they
+    are, so without instance.json. Not one that a link leads to."""
+    data, state = os.path.realpath(ctl.DATA), os.path.realpath(ctl.STATE)
+    found = [p for where, name in ((data, iid), (data, f"{iid}.device"), (os.path.join(state, "browser"), iid))
+             for p in Path(where).glob(f"*/{name}")]
+    return [p for p in found if p.is_dir() and os.path.realpath(p) == str(p)]
+
+
+def remove_data(folders):
+    for p in folders:
+        if p.is_dir():
+            ctl.remove_tree(p)
+    for p in folders:
+        try:
+            p.parent.rmdir()  # the package's folder, when this was its last slot
+        except OSError:
+            pass
+
+
+def throw_away(d, data=()):
+    """The end of a delete. The folder leaves the instances first: cut short before that, the instance is whole, and after
+    it no command opens it and the next delete takes what is left."""
     gone = d.with_name(DELETED + d.name)
     os.rename(d, gone)
+    remove_data(data)
     ctl.remove_tree(gone)  # with its backup, where a folder can be read-only as the app made it
 
 
@@ -1746,12 +1772,22 @@ def finish_delete(gone):
         return True
     if fd is None:
         return False
+    held = [fd]
     try:
+        iid = gone.name.removeprefix(DELETED)
+        left = data_left(iid)
+        for p in left:
+            if p.parent.parent.name == "browser":
+                held += browser_locks(p)
+            elif p.name == iid:
+                held += ctl.hold(str(p))
+        remove_data(left)
         ctl.remove_tree(gone)
-        remove_shells(gone.name.removeprefix(DELETED))
+        remove_shells(iid)
         return True
     finally:
-        os.close(fd)
+        for fd in held:
+            os.close(fd)
 
 
 def delete_emulator(d, m):
@@ -1760,10 +1796,6 @@ def delete_emulator(d, m):
     try:
         unusable(m["id"], android_emulator.closed, d)
         with deleting(d):
-            # The disks first: cut short, the instance is still listed and can be deleted again.
-            for name in ("avd", "avd.old", "avd.new", "backup", "backup.old", "backup.new"):
-                if (d / name).is_dir() and not (d / name).is_symlink():
-                    shutil.rmtree(d / name)
             throw_away(d)
     except OSError as e:
         raise Refused(f"{m['id']}: not all deleted: {printable(e)}") from None
@@ -1793,7 +1825,7 @@ def remove_shells(iid):
 def delete(iid):
     for gone in root().glob(DELETED + "*"):  # others' leftovers, which no list shows: none of them fails this delete
         if gone.name != DELETED + iid and ID.fullmatch(gone.name.removeprefix(DELETED)):
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(OSError, Refused):
                 finish_delete(gone)
     gone = root() / (DELETED + iid)
     if ID.fullmatch(iid) and not os.path.lexists(root() / iid) and gone.is_dir() and not gone.is_symlink():
@@ -1805,7 +1837,11 @@ def delete(iid):
         return
     d = folder(iid)
     if not os.path.lexists(d / "instance.json"):
-        # A delete of an earlier version was cut short, after the data: the folder is all there is.
+        # A delete of an earlier version took the data and the backups first: cut short there, it left none.
+        data = [p for p in (*(d / name for name in KEPT), *data_left(iid)) if os.path.lexists(p)]
+        if data:
+            raise Refused(f"{iid}: instance.json is missing and data is left, so nothing is deleted: decide about "
+                          f"{printable(', '.join(map(str, (d, *data))))}")
         delete_emulator(d, {"id": iid})
         return remove_shells(iid)
     m = load(iid)
@@ -1821,16 +1857,7 @@ def delete(iid):
             raise Refused(f"{iid}: its data is in use: stop it first") from None
         browser = browser_locks(kept)
         with deleting(d):
-            # The data first: cut short, the instance is still listed and can be deleted again.
-            for p in (slot, slot.with_name(slot.name + ".device"), kept):
-                if p.is_dir():
-                    ctl.remove_tree(p)
-            for p in (slot, kept):
-                try:
-                    p.parent.rmdir()  # the package's folder, when this was its last slot
-                except OSError:
-                    pass
-            throw_away(d)
+            throw_away(d, (slot, slot.with_name(slot.name + ".device"), kept))
         remove_shells(iid)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None

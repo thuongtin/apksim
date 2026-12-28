@@ -13,6 +13,8 @@ struct CoreWordsTests {
              "Máy chủ proxy không hợp lệ. Dùng tên máy chủ, IPv4 đủ bốn số hoặc IPv6"),
             ("name is empty", "Tên trống"),
             ("no instance i6e93b9331c: it is being deleted", "Đang xóa instance i6e93b9331c"),
+            ("i6e93b9331c: instance.json is missing and data is left, so nothing is deleted: decide about /x",
+             "i6e93b9331c: Thiếu instance.json mà vẫn còn dữ liệu nên chưa xóa gì, hãy tự xem và quyết định: /x"),
             ("i6e93b9331c is being changed: delete it when that is done", "i6e93b9331c: Đang sửa thông tin, hãy xóa khi sửa xong"),
             ("tag is longer than 40 characters", "Tag dài quá 40 ký tự"),
             ("i6e93b9331c is open: stop it first", "i6e93b9331c: Đang mở, hãy dừng trước"),
