@@ -1,6 +1,6 @@
 # Bring in upstream through ebc8f9ea3 without losing the device identity or the fork's enqueued job work
 
-- PR: #156 on thuongtin/apksim
+- PR: #157 on thuongtin/apksim
 - Why: upstream's 11 commits let `setprop` write Java's `SystemProperties`, route jobs to the process their service
   declares, and give Linux's main thread the process's id, where the fork had changed the same code.
 - Behavior to keep:
