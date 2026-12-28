@@ -1717,9 +1717,9 @@ def folder_lock(d, wait=5.0):
 def deleting(d):
     """With run.lock held and every check passed: from here the instance counts as gone. The folder stays locked while it
     is deleted, also under its last name, so no other delete works on it."""
-    whole = folder_lock(d)
+    iid, whole = d.name, folder_lock(d)
     if whole is None:
-        raise Refused(f"{d.name} is being changed: delete it when that is done")
+        raise Refused(f"{iid} is being changed: delete it when that is done")
     sign = None
     try:
         sign = copy_lock(d, "delete")
