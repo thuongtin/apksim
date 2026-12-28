@@ -1069,6 +1069,14 @@ public class Host {
 
   /** Runs a control command and answers its client. */
   private void answer(Control.Pending cmd) {
+    if (cmd.args[0].equals("reveal")) {  // answered when apksim-open ends, without the main thread waiting for it
+      FlightRecorder.commandRan(cmd.args);
+      controls.reveal().thenAccept(why -> {
+        if (why == null) cmd.finish("ok");
+        else cmd.fail(why);
+      });
+      return;
+    }
     String reply;
     boolean hostOwned = Watchdog.hostOwned(cmd.args[0]);
     if (hostOwned) Watchdog.hold();

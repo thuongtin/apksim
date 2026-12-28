@@ -129,6 +129,14 @@ would run outside the sandbox (reproduced 2026-12-28).
 - `reveal STATE`: selects `STATE/screenshots` in the Finder, `STATE` being the caller's own state folder (checked as for
   the browser), the folder a real one and not a link.
 
+Inside the app's sandbox everything goes to the Mac through `DeviceControls.handToMac`: a link the app opens,
+`reveal`, and the experimental Google sign-in's link when the instance has no browser of its own (`/usr/bin/open` does
+nothing there, though it starts without an error). It never waits on the calling thread, and a refusal is logged with
+the helper's own line. `reveal` sent as a control command is answered when the helper ends, or after 3 s: commands run on
+the main thread, where 5 s of waiting is an ANR that ends the app. The menu item, and a command from code already on the
+main thread, cannot wait, so only the log says that it failed. `scripts/check-mac-handoff.py` (CI's `startup-gate`)
+puts a slow and a refusing stand-in in the helper's place.
+
 Not under `--no-network` or for a beamed app, where it refuses. The sign-in sheet, the file picker, the share menu and the
 app shells do not go through it. `scripts/check-sandbox-open.sh` (CI's Mac jobs) has the bait, in all three profiles, and
 the helper's refusals.

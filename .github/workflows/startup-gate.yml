@@ -232,6 +232,9 @@ jobs:
             --summary "$GITHUB_STEP_SUMMARY"
       # The gate stops its standbys itself; a cancelled or failed run may not have. A self-hosted Mac keeps running
       # after the job, and a standby would idle there for an hour (GitHub's machines are thrown away).
+      - name: Hand-offs to the Mac (a slow or refusing apksim-open neither blocks the app nor goes unsaid)
+        if: ${{ !cancelled() && env.HEAD_DIR != '' }}
+        run: scripts/check-mac-handoff.py "$BENCH_APK"
       - name: Stop standbys
         if: ${{ always() && runner.environment == 'self-hosted' }}
         run: |

@@ -29,6 +29,7 @@ import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
@@ -489,8 +490,8 @@ final class DeviceControls {
     // (Its site alone: the rest may be a sign-in's or a reset link's secret.)
     String site = uri.getScheme() + ":" + (web ? "//" + uri.getAuthority() : "...");
     try {
-      hostOpener("url", uri.toString()).onExit().thenAccept(p -> System.err.println(p.exitValue() == 0
-          ? "[apksim] opened on the Mac: " + site : "[apksim] link not opened on the Mac: " + site));
+      handToMac("url", uri.toString(), 25).thenAccept(why -> System.err.println(why == null
+          ? "[apksim] opened on the Mac: " + site : "[apksim] link not opened on the Mac: " + site + " (" + why + ")"));
       return true;
     } catch (java.io.IOException e) {
       System.err.println("[apksim] link not opened on the Mac: " + site + ": " + e.getMessage());
@@ -499,13 +500,49 @@ final class DeviceControls {
   }
 
   /**
-   * Starts apksim-open (native/open.m), the only way from the app's sandbox to the Mac's apps: the sandbox refuses
-   * LaunchServices and Apple events, so {@code /usr/bin/open} does nothing here. It writes why it refuses to stderr.
+   * Hands {@code argument} to the Mac through apksim-open (native/open.m), the only way from the app's sandbox to the
+   * Mac's apps: the sandbox refuses LaunchServices and Apple events, so {@code /usr/bin/open} does nothing here. Never
+   * waits on the calling thread. Completes with null once it is done, else with why not: the helper's own reason, which
+   * never has the address.
    */
-  private static Process hostOpener(String what, String argument) throws java.io.IOException {
+  static CompletableFuture<String> handToMac(String what, String argument, int seconds) throws java.io.IOException {
     ProcessBuilder opener = new ProcessBuilder(Path.of(System.getProperty("apksim.runtime"), "apksim-open").toString(), what, argument);
     opener.environment().clear();  // it refuses any variable
-    return opener.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+    Process p = opener.redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+    return p.onExit().orTimeout(seconds, TimeUnit.SECONDS).handle((ended, late) -> {
+      if (late != null) {
+        p.destroy();
+        return "apksim-open did not finish within " + seconds + " s";
+      }
+      if (p.exitValue() == 0) return null;
+      String said = "";
+      try {
+        said = new String(p.getErrorStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
+      } catch (java.io.IOException e) {
+        // the exit code is what is left to say
+      }
+      return said.isEmpty() ? "apksim-open ended with " + p.exitValue() : said;
+    });
+  }
+
+  /**
+   * reveal: shows the screenshots and recordings folder in the Finder. Commands run on the main thread, where waiting
+   * for the helper would be an ANR: completes later with null, or why not, which is also logged (the menu has no one
+   * else to tell).
+   */
+  CompletableFuture<String> reveal() {
+    CompletableFuture<String> shown;
+    try {
+      shown = handToMac("reveal", mediaDir().getParent().toString(), 3);  // well under the ANR's 5 s
+    } catch (java.io.IOException e) {
+      shown = CompletableFuture.completedFuture(e.toString());
+    }
+    return shown.thenApply(why -> {
+      if (why == null) return null;
+      String said = "the Finder was not asked: " + why;
+      System.err.println("[apksim] reveal: " + said);
+      return said;
+    });
   }
 
   /** Whether a web link is for the instance's own browser: a tab's instance (it has no window) gives its links to the tab. */
@@ -1221,18 +1258,10 @@ final class DeviceControls {
         return permissions.run(a);
       }
       case "reveal" -> {
-        // reveal: shows the screenshots and recordings folder in the Finder.
-        try {
-          Process p = hostOpener("reveal", mediaDir().getParent().toString());
-          if (p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0) return "ok";
-          p.destroy();
-          return Answers.failed("the Finder was not asked (--no-network and a beamed app hand nothing to the Mac)");
-        } catch (java.io.IOException e) {
-          return Answers.failed(e.toString());
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          return Answers.failed(e.toString());
-        }
+        // A control command is answered with how it went (Host.answer); the menu and code on the main thread cannot
+        // wait for that, and reveal() logs a failure.
+        reveal();
+        return "ok";
       }
       case "recreate" -> {
         // recreate: what a configuration change does (ViewModels survive, saved state is restored). Robolectric's
