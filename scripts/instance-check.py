@@ -1767,22 +1767,27 @@ instance.MODULE.NAME = stop"""
         check("and the next delete takes its data slot, its browser and its folder", r.returncode == 0 and left(iid) == []
               and not any(p.exists() for p in parts), (r.returncode, r.stderr, left(iid), [str(p) for p in parts if p.exists()]))
 
-    # A leftover's data goes too when another instance is deleted, but not while something holds it.
-    clear()
-    iid, parts = filled()
-    os.rename(home / iid, home / f".deleted-{iid}")
-    (parts[0] / ".lock").touch()
-    holder = begin(f"import fcntl\nfd = os.open({str(parts[0] / '.lock')!r}, os.O_RDWR)\nfcntl.lockf(fd, fcntl.LOCK_EX)\n"
-                   "reach('held')\nwait('finish')\nsys.exit(0)")
-    try:
-        until(at("held").exists)
+    # A leftover's data goes too when another instance is deleted, but not while something holds it. A delete cut
+    # short after the data slot leaves only the folder beside it, whose lock is then the one that says so.
+    for of, what in ((0, "data is"), (1, "settings and storage alone are")):
+        clear()
+        iid, parts = filled()
+        os.rename(home / iid, home / f".deleted-{iid}")
+        if of:
+            shutil.rmtree(parts[0])
+        kept = parts[of:3]
+        (parts[of] / ".lock").touch()
+        holder = begin(f"import fcntl\nfd = os.open({str(parts[of] / '.lock')!r}, os.O_RDWR)\nfcntl.lockf(fd, fcntl.LOCK_EX)\n"
+                       "reach('held')\nwait('finish')\nsys.exit(0)")
+        try:
+            until(at("held").exists)
+            t.run("delete", new(name="other"), "--yes")
+            check(f"a leftover whose {what} in use is left", all(p.exists() for p in kept), left(iid))
+        finally:
+            at("finish").touch()
+            holder.communicate(timeout=60)
         t.run("delete", new(name="other"), "--yes")
-        check("a leftover whose data is in use is left", all(p.exists() for p in parts[:3]), left(iid))
-    finally:
-        at("finish").touch()
-        holder.communicate(timeout=60)
-    t.run("delete", new(name="other"), "--yes")
-    check("and goes with the next delete of any instance", left(iid) == [] and not any(p.exists() for p in parts), left(iid))
+        check("and goes with the next delete of any instance", left(iid) == [] and not any(p.exists() for p in parts), left(iid))
 
     # A folder of instances that cannot be written: the instance cannot leave it, so nothing of it is deleted.
     iid, parts = filled()

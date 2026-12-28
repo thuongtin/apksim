@@ -1779,8 +1779,9 @@ def finish_delete(gone):
         for p in left:
             if p.parent.parent.name == "browser":
                 held += browser_locks(p)
-            elif p.name == iid:
-                held += ctl.hold(str(p))
+        # By the slot's name, also where only the folder beside it is left: one of its locks is in there.
+        for slot in {p.with_name(iid) for p in left if p.parent.parent.name != "browser"}:
+            held += ctl.hold(str(slot))
         remove_data(left)
         ctl.remove_tree(gone)
         remove_shells(iid)
