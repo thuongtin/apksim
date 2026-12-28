@@ -14,6 +14,9 @@
     values of `--env NAME=VALUE`.
   - A URL launch's `curl` still gets the shell's proxy and certificate variables, through a 0600 file that `Main`
     deletes; the app gets neither the variables nor a file left behind.
+  - The environment `Os.getenv`, `Os.environ` and native `getenv` show an app has no `APKSIM_*` name, not the Mac's
+    account name, and no folder or `PATH` entry under the Mac's home, although the JVM's own has some of them
+    (`OsEnv.dropMacValues`). Java's `System.getenv` still shows what `app_env_ok` lets through.
   - `--spawn-standby` boots no standby while `APKSIM_PASS_ENV` is set, except beam's.
 - Touches:
   - Upstream files changed:
@@ -25,6 +28,9 @@
     - `runtime/src/main/java/dev/apksim/ApkDownloader.java`: `curlEnvironment`, given to `curl`
     - `runtime/src/main/java/dev/apksim/Standby.java`: a restart does not repeat `-Dapksim.downloadEnv`
     - `runtime/src/main/java/dev/apksim/DownloadAuthCheck.java`: `curl` goes through the shell's proxy
+    - `runtime/src/main/java/dev/apksim/OsEnv.java`: `initialSnapshot` calls `dropMacValues`
+    - `runtime/src/main/java/dev/apksim/AppProperties.java`: `hostProperty`, and `user.name` in `hosts`
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/OsEnvTest.kt`
     - `scripts/launch-options.tsv`: the `--env` row
     - `scripts/run-quick-checks.py`: the check's line
     - `docs/internals/launch.md`: "The environment an app gets"
@@ -44,6 +50,7 @@
   scripts/check-download-auth.sh
   python3 scripts/check-launch-options.py
   python3 scripts/beam-check.py --only env testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
+  scripts/native-loader-check.sh
   ```
 - On upstream sync: keep the call of `filter_app_env` between the last change to `ENVP` and the launcher's `exec`; if
   upstream adds another place that starts an app's JVM (`grep -n 'SANDBOX\[@\]' apksim`), filter there too. When
