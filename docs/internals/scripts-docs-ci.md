@@ -735,7 +735,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   it registers by name, and no app's security provider is asked to hash classes),
   `job-check.sh` (run by hand on the Mac, in no CI job: the test app's Background row, a job, an alarm, a service and the work
   enqueued for a `JobServiceEngine`, twice, then its Ending jobs row: a job cancelled while it holds work, and work enqueued
-  just after `jobFinished`; a launch, because jobs do not run in a test run),
+  just after `jobFinished`, then its Replacing jobs row: jobs scheduled again under their own id while their runs
+  are not put away, and from `onCreate` or another thread while it runs; a launch, because jobs do not run in a test run),
   `legacy-http-check.sh` (CI quick check, with `--launch` on the Mac, and `--launch-only` in ci-smoke's app leg: the shared
   library `org.apache.http.legacy`, statically through `legacy-http.java`, which also makes the jar for `build.sh`, and by
   launching `testapks/legacy-http-fixture`, on the Mac also with a per-APK AOT cache, whose classes it verifies;

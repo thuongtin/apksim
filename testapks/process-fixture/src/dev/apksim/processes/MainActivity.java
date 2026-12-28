@@ -217,6 +217,18 @@ public class MainActivity extends Activity {
       becomes("notifyChange there, observed here", "there 3", () -> observer.heard + " " + observer.times);
       same("and once there", "there 3", () -> remote.ask("observed"));
       var jobs = getSystemService(android.app.job.JobScheduler.class);
+      // Before any other job of either scheduler runs elsewhere, so that both count their runs from the same start.
+      SharedJob.schedule(this, 30, null);
+      remote.ask("shared job");
+      becomes("two processes' jobs in a third at once both finish: this one's", "[]", () -> jobs.getAllPendingJobs().toString());
+      becomes("and :remote's", "0", () -> remote.ask("pending"));
+      Process.killProcess(pid("dev.apksim.jobs"));
+      becomes("that process ends", false, () -> names().contains("dev.apksim.jobs"));
+      SharedJob.schedule(this, 32, "from main");
+      becomes("a job with work runs where it was enqueued: here", pkg + " from main", () -> SharedJob.ran);
+      remote.ask("shared work");
+      becomes("and in :remote", pkg + ":remote from remote", () -> remote.ask("shared ran"));
+      same("not in the process its service declares", false, () -> names().contains("dev.apksim.jobs"));
       job("scheduled");
       becomes("a job runs in the process its service declares", pkg + ":remote scheduled 1", () -> remote.ask("job"));
       becomes("and is over here", "[]", () -> jobs.getAllPendingJobs().toString());
@@ -225,6 +237,7 @@ public class MainActivity extends Activity {
       job("instead");
       becomes("the one scheduled in its place meanwhile runs after it", pkg + ":remote instead 3", () -> remote.ask("job"));
       becomes("once", "[]", () -> jobs.getAllPendingJobs().toString());
+      same("and the run it replaced was told to stop", "slow", () -> remote.ask("job stopped"));
       same("stopService", true, () -> stopService(new Intent(this, RemoteService.class)));
       startService(new Intent(this, RemoteService.class).putExtra("text", "short"));
       same("stopService right after startService", true, () -> stopService(new Intent(this, RemoteService.class)));
@@ -357,6 +370,11 @@ public class MainActivity extends Activity {
     extras.putString("text", text);
     getSystemService(android.app.job.JobScheduler.class).schedule(new android.app.job.JobInfo.Builder(5, new ComponentName(this, RemoteJob.class))
         .setExtras(extras).setMinimumLatency(1).setBackoffCriteria(10_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
+  }
+
+  private int pid(String name) {
+    for (var p : getSystemService(ActivityManager.class).getRunningAppProcesses()) if (p.processName.equals(name)) return p.pid;
+    return -1;  // which kills nothing
   }
 
   private List<String> names() {

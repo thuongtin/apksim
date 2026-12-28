@@ -230,11 +230,11 @@ jobs:
             --base-home "$MEM_BASE_HOME" --head "$HEAD_DIR" --head-home "$MEM_HEAD_HOME" \
             --apk "$MEM_APK" --base-name "$MEM_ANCHOR" --head-name "${GITHUB_SHA::7}" --json footprint-gate.json \
             --summary "$GITHUB_STEP_SUMMARY"
-      # The gate stops its standbys itself; a cancelled or failed run may not have. A self-hosted Mac keeps running
-      # after the job, and a standby would idle there for an hour (GitHub's machines are thrown away).
       - name: Hand-offs to the Mac (a slow or refusing apksim-open neither blocks the app nor goes unsaid)
         if: ${{ !cancelled() && env.HEAD_DIR != '' }}
         run: scripts/check-mac-handoff.py "$BENCH_APK"
+      # The gate stops its standbys itself; a cancelled or failed run may not have. A self-hosted Mac keeps running
+      # after the job, and a standby would idle there for an hour (GitHub's machines are thrown away).
       - name: Stop standbys
         if: ${{ always() && runner.environment == 'self-hosted' }}
         run: |

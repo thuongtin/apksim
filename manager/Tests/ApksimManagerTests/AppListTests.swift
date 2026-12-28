@@ -177,7 +177,8 @@ import Testing
         _ = taker.draggingUpdated(drag)
         #expect(taker.prepareForDragOperation(drag) && taker.performDragOperation(drag))
         taker.concludeDragOperation(drag)
-        taker.draggingEnded(drag)
+        // Optional: AppKit asks first, and the view SwiftUI takes drops with on macOS 15 has none.
+        if taker.responds(to: #selector(NSView.draggingEnded(_:))) { taker.draggingEnded(drag) }
         try await settle(sheet)
         #expect(list(field) == nil)
         // Return must not take them for the path of a file.

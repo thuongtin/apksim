@@ -222,7 +222,10 @@ Android emulator takes them only while it is on.
 
 `push` is refused while an apksim instance is backed up or restored, or after a restore that was cut short until it is
 opened once; a backup or restore asked for during a push waits for it. `delete` waits a few seconds for a push and then
-refuses, so that the push does not leave files behind a deleted instance. The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
+refuses, so that the push does not leave files behind a deleted instance. A `start` or `backup` that meets a `delete` is
+refused with `no instance ID`. A `delete` that was cut short (Control-C, a signal) leaves the instance either whole or gone from the list; run the same
+`delete ID` again and it takes what is left, the data included. An instance whose `instance.json` is missing while it
+still has data or a backup is not deleted: the message names the folders, and what becomes of them is up to you. The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
 `Pictures` or `Movies` that is a link or a file is refused, and so is a state folder whose `cache` or `cache/data` is a
 link (move the whole folder with `APKSIM_HOME` instead). In the manager, drag the files onto the instance's screen
 or icon, or use "Chọn file…" in its details.

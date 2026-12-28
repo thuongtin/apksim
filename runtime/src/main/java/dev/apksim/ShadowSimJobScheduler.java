@@ -13,6 +13,7 @@ import android.os.RemoteException;
 import android.util.ArrayMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,9 +38,12 @@ import org.robolectric.util.ReflectionHelpers;
  * would replace a job of the same id too. Work added to a job whose JobInfo is unchanged is not a new schedule.
  *
  * <p>And the work enqueued for each job, which Robolectric drops: {@link BackgroundWork} hands it to the running job
- * through JobParameters.dequeueWork. It stays with the job's id when the job is replaced, and goes when it is cancelled;
- * what the job's {@link Run} holds by then is that run's until it stops, so work enqueued under the id again is not mixed
- * with it.
+ * through JobParameters.dequeueWork. It goes when the job is cancelled; what the job's {@link Run} holds by then is that
+ * run's until it stops, so work enqueued under the id again is not mixed with it.
+ *
+ * <p>Scheduling a job's id again replaces the job, as the service does (cancelJobImplLocked, "job rescheduled by app"): a
+ * run that is on is stopped, and its work, what it held first, is the new job's. Only work enqueued with an unchanged
+ * JobInfo leaves the job and its run alone.
  */
 @Implements(className = "android.app.JobSchedulerImpl", isInAndroidSdk = false)
 public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobSchedulerImpl {
@@ -47,7 +51,8 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
 
   record JobScope(String pkg, String namespace) {}
 
-  record PendingJob(String pkg, String namespace, JobInfo job) {}
+  /** {@code scheduling} is another number each time the id is scheduled. */
+  record PendingJob(String pkg, String namespace, JobInfo job, long scheduling) {}
 
   private static final Map<JobScope, Map<Integer, JobInfo>> JOBS = new LinkedHashMap<>();  // guarded by itself
 
@@ -61,7 +66,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   static final class Run {
     private final Key key;
     private final Map<Integer, JobWorkItem> executing = new HashMap<>();
-    private boolean cancelled;  // the job was, while this run was on: work and a job of the same id since are not its own
+    private boolean cancelled;  // or replaced, while this run was on: work and a job of the same id since are not its own
 
     private Run(Key key) {
       this.key = key;
@@ -72,6 +77,8 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
 
   private static final Map<Key, Work> WORK = new HashMap<>();
   private static final Map<Key, Run> RUNS = new HashMap<>();  // guarded by JOBS
+  private static final Map<Key, Long> SCHEDULINGS = new HashMap<>();  // guarded by JOBS
+  private static long schedulings;
 
   @RealObject private JobSchedulerImpl real;
 
@@ -80,6 +87,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       JOBS.clear();
       WORK.clear();
+      SCHEDULINGS.clear();
       cancelRuns(s -> true);
     }
   }
@@ -117,7 +125,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     }
   }
 
-  /** Whether the job was cancelled while this run of it was on. */
+  /** Whether the job was cancelled or replaced while this run of it was on. */
   static boolean isCancelled(Run run) {
     synchronized (JOBS) {
       return run.cancelled;
@@ -144,6 +152,18 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       return run.executing.remove(workId) != null || run.cancelled;
     }
+  }
+
+  /** Under JOBS: the job of this id is another one now, so the run that is on is over and what it held waits again. */
+  private static void replaced(Key key) {
+    SCHEDULINGS.put(key, ++schedulings);
+    Run run = RUNS.remove(key);
+    if (run == null) return;
+    run.cancelled = true;
+    if (run.executing.isEmpty()) return;  // and with work in hand there is a Work of this id
+    Work w = WORK.get(key);
+    run.executing.values().stream().sorted(Comparator.comparingInt(JobWorkItem::getWorkId).reversed()).forEach(w.pending::addFirst);
+    run.executing.clear();
   }
 
   /**
@@ -207,6 +227,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       JobScope s = scope();
       synchronized (JOBS) {
         JOBS.computeIfAbsent(s, k -> new LinkedHashMap<>()).put(job.getId(), job);
+        replaced(new Key(s, job.getId()));
       }
     }
     return result;
@@ -217,7 +238,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   public int enqueue(JobInfo job, JobWorkItem work) {
     synchronized (JOBS) {  // so that the job does not start before its work is there
       JobInfo same = getPendingJob(job.getId());
-      int result = job.equals(same) ? add(job) : schedule(job);
+      int result = job.equals(same) ? super.schedule(job) : schedule(job);  // unchanged: the job stays, only work is added
       if (result == JobScheduler.RESULT_SUCCESS && work != null) {
         Work w = WORK.computeIfAbsent(new Key(scope(), job.getId()), k -> new Work());
         JobWorkItem queued = copy(work);
@@ -308,7 +329,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       for (Map.Entry<JobScope, Map<Integer, JobInfo>> e : JOBS.entrySet()) {
         JobScope s = e.getKey();
         for (JobInfo j : e.getValue().values()) {
-          out.add(new PendingJob(s.pkg(), s.namespace(), j));
+          out.add(new PendingJob(s.pkg(), s.namespace(), j, SCHEDULINGS.getOrDefault(new Key(s, j.getId()), 0L)));
         }
       }
     }

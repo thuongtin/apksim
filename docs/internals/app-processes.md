@@ -67,7 +67,7 @@ Processes then call each other directly.
   Not for `content://settings`: each process keeps settings of its own and tells its observers itself.
 - Jobs: the process that schedules one keeps it, and when it is due it runs in the process its service declares, started for it
   (`BackgroundWork.run`, `AppProcesses.runJob`). One whose process ends first runs again after its backoff. `jobs`, `services` and
-  `alarms` answer for every running process, each other one's after its name (`[:remote] 77: ...`), and `jobs run ID` finds the job. A service that answers with a `JobServiceEngine` runs there too (the fork's, fork/changes/job-service-engine.md). One exception: a job with work enqueued by `JobScheduler.enqueue` runs in the default process, which holds the work (`ShadowSimJobScheduler.hasWork`).
+  `alarms` answer for every running process, each other one's after its name (`[:remote] 77: ...`), and `jobs run ID` finds the job. A service that answers with a `JobServiceEngine` runs there too (the fork's, fork/changes/job-service-engine.md). One exception: a job with work enqueued by `JobScheduler.enqueue` runs in the process that enqueued it, which holds the work (`ShadowSimJobScheduler.hasWork`).
 - A PendingIntent in a Parcel takes its intents, kind, code and flags along, and the process that reads it makes it again
   (`ShadowSimPendingIntent`). Robolectric writes only its number in a list of the writing process's.
 - What a process asked of the others before it ends itself goes out first (`sendPending`).
