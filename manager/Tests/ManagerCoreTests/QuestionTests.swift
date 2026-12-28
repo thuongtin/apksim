@@ -41,6 +41,15 @@ struct QuestionTests {
         #expect(asked.toDelete(in: [try emulator("a"), try emulator("n")]) == ["a", "n"])
     }
 
+    @Test func theWordsFitTheKindOfInstance() throws {
+        let android = try emulator("a", backup: 1)
+        var own = android
+        (own.id, own.isEmulator) = ("b", false)
+        #expect((Instance.noun([android]), Instance.noun([android, own]), Instance.noun([own])) == ("máy ảo Android", "instance", "instance"))
+        #expect(Question.restore("a", in: [android]).restoreLoses == "Mọi thứ trong máy ảo này sau lần sao lưu")
+        #expect(Question.restore("b", in: [own]).restoreLoses == "Dữ liệu app trong instance này sau lần sao lưu")
+    }
+
     @Test func oneThatGetsStuckWhileTheBoxIsOpenIsNotForced() throws {
         let all = [try emulator("a", "running"), try emulator("b", "running"), try emulator("c", "running")]
         let asked = Question.force(["a": "no answer", "b": "busy"], in: all)

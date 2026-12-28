@@ -359,7 +359,7 @@ typedef struct Window {
   jobject java;  // global reference to the NativeWindows.Window
   jlong id;      // its number (NativeWindows.id): two references to one Window have the same
   // Under `lock` too, as several threads may each have a reference:
-  int format;  // WINDOW_FORMAT_* as setBuffersGeometry or an EGL surface set it, 0: as the Surface's view has it now
+  int format;  // WINDOW_FORMAT_* (or YV12) as setBuffersGeometry or an EGL surface set it, 0: as the Surface's view has it now
   int fixed_w, fixed_h;  // setBuffersGeometry's size, 0: the window's own
   int surfaces;          // the EGL surfaces on it that have not ended
   // ANativeWindow_lock's buffer, in the app's byte order, and what is posted of it (the Bitmap's order).
@@ -388,7 +388,15 @@ typedef struct WinSurface {
 
 #define NO_TIME INT64_MIN  // NATIVE_WINDOW_TIMESTAMP_AUTO, InputSurface.NOW
 
+// HAL_PIXEL_FORMAT_YV12, which software video players lock a window in: no WINDOW_FORMAT_* of the NDK, but gralloc's on
+// every device. Its planes are Y, then V, then U (system/graphics.h): rows of Y `stride` bytes apart, a multiple of 16,
+// and rows of V and U ALIGN(stride / 2, 16), one for each two rows of Y.
+#define FORMAT_YV12 0x32315659
+#define ALIGN16(n) (((n) + 15) & ~15)
+static size_t yv12_chroma_stride(int width) { return ALIGN16(ALIGN16(width) / 2); }
+
 static Window *windows;
+static int ignored_format;  // the last one setBuffersGeometry did not take
 static WinSurface *surfaces;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int bitmap_bgra = -1;  // whether a Bitmap's bytes run B, G, R, A here (NativeWindows.bgra)
@@ -621,7 +629,12 @@ static int32_t w_set_geometry(Window *w, int32_t width, int32_t height, int32_t 
   w->fixed_w = width && height ? width : 0;
   w->fixed_h = width && height ? height : 0;
   // 0 is the Surface's own again.
-  if (!format || format == WINDOW_FORMAT_RGBA_8888 || format == WINDOW_FORMAT_RGBX_8888 || format == WINDOW_FORMAT_RGB_565) w->format = format;
+  if (!format || format == WINDOW_FORMAT_RGBA_8888 || format == WINDOW_FORMAT_RGBX_8888 || format == WINDOW_FORMAT_RGB_565 ||
+      format == FORMAT_YV12)
+    w->format = format;
+  else if (format != ignored_format)  // once: a player asks before every frame
+    fprintf(stderr, "[apksim] ANativeWindow_setBuffersGeometry: format 0x%x is not supported, the window keeps its own\n",
+            ignored_format = format);
   pthread_mutex_unlock(&lock);
   return 0;
 }
@@ -642,12 +655,18 @@ static int32_t w_take(Window *w, WindowBuffer *out, void *dirty) {
   int format = window_format(w), bpp = format == WINDOW_FORMAT_RGB_565 ? 2 : 4;
   if (!w->bits || w->bits_w != width || w->bits_h != height || w->bits_format != format) {
     // A new size or format starts from black: a device's first buffer of a size has nothing of the last frame either.
-    uint8_t *bits = calloc((size_t)width * height, bpp);
+    size_t size = (size_t)width * height * bpp, luma = (size_t)ALIGN16(width) * height;
+    if (format == FORMAT_YV12) size = luma + 2 * yv12_chroma_stride(width) * ((height + 1) / 2);
+    uint8_t *bits = calloc(size, 1);
     uint8_t *posted = malloc((size_t)width * height * 4);
     if (!bits || !posted) {
       free(bits);
       free(posted);
       return -ENOMEM;
+    }
+    if (format == FORMAT_YV12) {  // black, where zeroes are green
+      memset(bits, 16, luma);
+      memset(bits + luma, 128, size - luma);
     }
     JNIEnv *env = env_for_call();
     if (env && w->posted_buffer) (*env)->DeleteGlobalRef(env, w->posted_buffer);
@@ -662,7 +681,7 @@ static int32_t w_take(Window *w, WindowBuffer *out, void *dirty) {
   }
   out->width = width;
   out->height = height;
-  out->stride = width;
+  out->stride = format == FORMAT_YV12 ? ALIGN16(width) : width;
   out->format = format;
   out->bits = w->bits;
   if (dirty) {  // ARect: the whole buffer is redrawn
@@ -681,10 +700,34 @@ static int32_t w_lock(Window *w, WindowBuffer *out, void *dirty) {
   return r;
 }
 
+static inline uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v; }
+
+// The locked YV12 buffer as opaque pixels in a Bitmap's byte order: BT.601, limited range, which is what a device takes a
+// buffer of no data space for (ANativeWindow_setBuffersDataSpace is not kept here).
+static void yv12_pixels(const Window *w, int swap) {
+  int width = w->bits_w, height = w->bits_h;
+  size_t stride = ALIGN16(width), chroma = yv12_chroma_stride(width);
+  const uint8_t *vs = w->bits + stride * height, *us = vs + chroma * ((height + 1) / 2);
+  int red = swap ? 2 : 0;
+  for (int y = 0; y < height; y++) {
+    const uint8_t *luma = w->bits + stride * y, *v = vs + chroma * (y / 2), *u = us + chroma * (y / 2);
+    uint8_t *out = w->posted + (size_t)width * y * 4;
+    for (int x = 0; x < width; x++, out += 4) {
+      int c = 298 * (luma[x] - 16) + 128, d = u[x / 2] - 128, e = v[x / 2] - 128;
+      out[red] = clamp8((c + 409 * e) >> 8);
+      out[1] = clamp8((c - 100 * d - 208 * e) >> 8);
+      out[2 - red] = clamp8((c + 516 * d) >> 8);
+      out[3] = 255;
+    }
+  }
+}
+
 static int32_t w_post(JNIEnv *env, Window *w) {
   size_t n = (size_t)w->bits_w * w->bits_h;
   int swap = bgra(env);
-  if (w->bits_format == WINDOW_FORMAT_RGB_565) {
+  if (w->bits_format == FORMAT_YV12) {
+    yv12_pixels(w, swap);
+  } else if (w->bits_format == WINDOW_FORMAT_RGB_565) {
     const uint16_t *s = (const uint16_t *)w->bits;
     for (size_t i = 0; i < n; i++) {
       unsigned r = s[i] >> 11, g = (s[i] >> 5) & 63, b = s[i] & 31;
@@ -704,7 +747,8 @@ static int32_t w_post(JNIEnv *env, Window *w) {
   } else {
     memcpy(w->posted, w->bits, n * 4);
   }
-  if (w->bits_format == WINDOW_FORMAT_RGBX_8888 || covers(env, w)) {  // X means nothing, and players leave it 0
+  // X means nothing, and players leave it 0. YV12 is opaque already.
+  if (w->bits_format != FORMAT_YV12 && (w->bits_format == WINDOW_FORMAT_RGBX_8888 || covers(env, w))) {
     for (size_t i = 0; i < n; i++) w->posted[i * 4 + 3] = 255;
   }
   if (!w->posted_buffer) {

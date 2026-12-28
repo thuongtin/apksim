@@ -1350,8 +1350,15 @@ native code (issues 899 and 1010), which makes its context and draws into a view
 - *Windows*: an `ANativeWindow` is a counted handle on a Java `Surface`, with the size of its view, its fixed size or `setBuffersGeometry`'s, and the format of the SurfaceView's holder (RGB_565 unless it was given one) or of its ImageReader until `setBuffersGeometry` or an EGL surface on it (its config's) sets another.
   One Surface is one window while a reference is held (`NativeWindows.open`, `Window.id`): the same pointer, and a size or format set through one reference is the other's, until the last EGL surface on it has ended (AOSP's `Surface::disconnect`; a device has one EGL surface on a window at most,
   here a second may be made while the first one's frame is still being shown). One thread at a time has its software buffer, from `ANativeWindow_lock` to the end of `unlockAndPost`.
-  `ANativeWindow_lock` gives memory of ours (RGBA, RGBX, 565) and `unlockAndPost` a picture to the view (`VideoSurfaces`, as a decoded video frame), so `shot`, recordings
+  `ANativeWindow_lock` gives memory of ours (RGBA, RGBX, 565, YV12) and `unlockAndPost` a picture to the view (`VideoSurfaces`, as a decoded video frame), so `shot`, recordings
   and streams have it. No GLES library is needed for these. The picture is one that nobody reads (rendering.md "Window surfaces").
+- *YV12 is what a software video player asks for* (`setBuffersGeometry` with `HAL_PIXEL_FORMAT_YV12`, 0x32315659, not one of the NDK's three). It was
+  ignored and answered 0, so the window stayed RGBA_8888, a player that looks saw another format on every frame, and the video was black. The buffer is
+  Android's layout (Y, then V, then U; `stride` the width rounded up to 16, the chroma stride half of that rounded up to 16) and `unlockAndPost` converts
+  it on the caller's thread as BT.601, limited range: 2.8 ms for 1080x1920 on an M5 Ultra. Checked: `NativeEglTest`'s two `yv12` tests (the view's own
+  SurfaceTexture and one of the app's) and `native-gl-check.py`, exact colours. Not done: BT.709 and full range (`setBuffersDataSpace` is not kept), other
+  HAL formats (NV21 or RGB_888, say, is still ignored and answers 0, with one line on stderr), and an ImageReader of YV12. A SurfaceView whose holder was
+  given YV12 (`setFormat`) has a YV12 window with no geometry set.
 - *Opaque means opaque*: an RGBX buffer, and any frame for an opaque SurfaceView or TextureView (the default for both), is handed over with its alpha
   set to 255 (`covers`), as players leave X at 0 and a game may clear to alpha 0. `Bitmap.setHasAlpha(false)` alone did not do: the pixels were copied
   with the alpha they had. It is done in the loop that turns the frame over, which takes no longer for it (0.24 ms for 822x1782).

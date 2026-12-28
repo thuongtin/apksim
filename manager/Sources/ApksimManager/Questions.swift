@@ -36,7 +36,7 @@ struct Questions: ViewModifier {
                 }
                 Button("Hủy", role: .cancel) {}
             } message: { question in
-                Text("Mọi thứ trong máy ảo này sau lần sao lưu \(Format.ago(question.going.first?.backup)) sẽ mất, không hoàn tác được.")
+                Text("\(question.restoreLoses) \(Format.ago(question.going.first?.backup)) sẽ mất, không hoàn tác được.")
             }
             .box($interface.forcing, \.title) { question in
                 Button("Buộc dừng", role: .destructive) {
@@ -70,7 +70,7 @@ struct Questions: ViewModifier {
         let saved = question.backups.count, isOne = question.going.count == 1
         var text = "Danh tính và toàn bộ dữ liệu app trong instance bị xóa hẳn, không hoàn tác được."
         if !isOne { text = question.names + "\n\n" + text }
-        if saved > 0 { text += isOne ? " Bản sao lưu của nó cũng bị xóa." : " Bản sao lưu của \(saved) máy ảo Android trong số đó cũng bị xóa." }
+        if saved > 0 { text += isOne ? " Bản sao lưu của nó cũng bị xóa." : " Bản sao lưu của \(saved) \(Instance.noun(question.backups)) trong số đó cũng bị xóa." }
         if question.left > 0 { text += " \(question.left) instance đang mở hoặc không đọc được sẽ giữ nguyên." }
         return text
     }

@@ -140,7 +140,7 @@ import AppKit
 }
 
 /// Files being dragged in from elsewhere.
-@MainActor private final class Drag: NSObject, NSDraggingInfo {
+@MainActor final class Drag: NSObject, NSDraggingInfo {
     let draggingDestinationWindow: NSWindow?
     let draggingLocation: NSPoint
     let draggingPasteboard: NSPasteboard

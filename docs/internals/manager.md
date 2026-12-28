@@ -183,7 +183,16 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   notice goes. Undoing in the notice takes that step out of Edit > Undo. Deleting offers none, as it is for good.
 - Command-Delete and Command-Period in a text field are the field's, not the selection's (`BatchAction.belongsToText`).
 - Cloning and assigning a proxy are not shown, as apksim has neither; the batch form says that a proxy is not supported.
-- A backup is for every closed instance (`Instance.canBackUp`). One that was never opened has no data, which `instance.py` says.
+- A backup is for every closed instance of either kind (`Instance.canBackUp`), except one with a proxy, which apksim does
+  not open. One that was never opened has no data, which `instance.py` says. The words say "máy ảo" only of an Android
+  emulator (`Instance.noun`, `backupNote`, `Question.restoreLoses`).
+- While an apksim instance's data is copied, `keep` holds the slot's lock, which `view` would read as the app running.
+  `keep` writes `backup` or `restore` into `copy.lock`; `view` answers `stopped` with that `stage` and no `pid` while the
+  lock is held (`moving`), and `stop` refuses. `Rows.swift` reads `stage` for both kinds. A killed copy lets the lock go,
+  so nothing has to be cleared. `push` holds `push.lock` shared while it writes and `keep` takes it whole right after
+  `copy.lock`, so no file goes in between a look and a write; `push` also refuses while `restore.old` is left, as the next
+  launch would take the files back out. `Store.take` measures the data again when such a stage ends, and `Store.copy`
+  after its own, as one can be over between two readings of `events` (one from the command line that fast is missed).
 - **What can be done is in two lists**: `BatchAction` for the selected instances and `AppCommand` for the rest. The menu
   bar, the palette (Command-K), the details and the context menu are all made from them, so with the details hidden
   nothing is out of reach. A line of the menu bar is never disabled: SwiftUI brings a menu up to date when it opens, so the
@@ -226,6 +235,11 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **The row Return would take is in sight when a list opens,** not only when the arrows move it: a list closed with Escape
   and opened again keeps its highlighted row (`SuggestionList`, `TokenFieldTests`). Not done: after the list is scrolled
   by hand, the highlighted row can be out of sight until an arrow moves it.
+- **The App list closes once an app is chosen:** a row taken (`closesOnTake`), or files handed over by the file panel, a
+  drop or a path (`BatchSheet.handed`, `ChoiceField.close`). `CommandTextField` has a field editor of its own because the
+  editor takes the clicks while somebody types, and a click must open a closed list (`AppListTests`). Files handed over
+  also drop what was typed, which Return would take for a path. The form's Category takes one value and closes its list
+  too. Not done: the other token fields, Category elsewhere among them, still keep their list open after a choice.
 - **At every width the window allows (from 1100) the sidebar, the list and the details are whole.** Their smallest widths
   are 220, 530 and 320, and the list's column has what its toolbar needs at 530: one button that changes the view, "+",
   and a search of 230. From 640 on there are the two-part switch and "Tạo" in words, and the search gets 250, 320 and 420.

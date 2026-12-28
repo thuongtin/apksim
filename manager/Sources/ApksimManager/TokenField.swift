@@ -32,6 +32,11 @@ struct TokenField: View {
     var visibleRows = 9
     var listWidth: CGFloat = 260
     var focus = 0
+    /// The list closes once a row is taken: it would cover what is filled in next. A click in the field, typing and the
+    /// arrows bring it back.
+    var closesOnTake = false
+    /// Each new number closes the list: what it was open for was chosen somewhere else.
+    var close = 0
     var typing: CommandTextField.Typing?
     /// Set when the rows are listed elsewhere: it is told whether they are wanted now, and which one is highlighted.
     var elsewhere: ((Listing) -> Void)?
@@ -95,6 +100,7 @@ struct TokenField: View {
         }
         .preference(key: ListIsOpen.self, value: isOpen && !rows.isEmpty)
         .onChange(of: text) { highlighted = nil }
+        .onChange(of: close) { isOpen = false }
         .onChange(of: isOpen) {
             typing?.isOpen = isOpen
             if isOpen { opened() }
@@ -159,6 +165,7 @@ struct TokenField: View {
     private func take(_ row: Row) {
         accept(row.id)
         highlighted = nil
+        if closesOnTake { isOpen = false }
     }
 
     private func handle(_ command: CommandTextField.Command) -> Bool {
@@ -300,8 +307,31 @@ struct CommandTextField: NSViewRepresentable {
         fileprivate var isOpen = false
     }
 
+    /// While somebody types, the field editor lies over the field and takes its clicks, so it is one that says so.
+    fileprivate final class Editor: NSTextView {
+        override func mouseDown(with event: NSEvent) {
+            ((delegate as AnyObject?) as? Field)?.clicked()
+            super.mouseDown(with: event)
+        }
+    }
+
+    /// It keeps nothing of its own: AppKit copies cells bit by bit, and would not count a reference held here.
+    private final class Cell: NSTextFieldCell {
+        override func fieldEditor(for controlView: NSView) -> NSTextView? { (controlView as? Field)?.editor }
+    }
+
     final class Field: NSTextField {
+        override class var cellClass: AnyClass? {
+            get { Cell.self }
+            set {}
+        }
+
         var clicked: () -> Void = {}
+        fileprivate lazy var editor: Editor = {
+            let editor = Editor()
+            editor.isFieldEditor = true
+            return editor
+        }()
         fileprivate var typing = Typing()
         private var wanted: Int?
         /// Where the insertion point was a moment ago: a field loses it just before it is taken out of the window.
