@@ -653,6 +653,7 @@ public class Host {
             Files.deleteIfExists(task);
           }
           Replay.restoreStack(app, stack, saved, new ArrayList<>());
+          if (!stack.isEmpty()) AppProcesses.processStateChanged();
           restoredTask = restore;
         } else if (!background) start(System.getProperty("apksim.startActivity"), startIntent());
       } else {
@@ -1413,7 +1414,8 @@ public class Host {
    * null. Some that never draw are skipped: ViewRootImpl's MSG_TOUCH_BOOST_TIMEOUT (39) and
    * MSG_CHECK_INVALIDATION_IDLE (40), frame-rate bookkeeping that reposts itself for a few seconds after touches and
    * drawing, and AnimationHandler's pauser, which pauses the animators of windows no longer visible a second after one
-   * goes (every `restart`), and a focused EditText's caret blink (Editor$Blink, every 500 ms).
+   * goes (every `restart`), and a focused EditText's caret blink (Editor$Blink, every 500 ms),
+   * and what looks for a change that would post its own (WearSystemComplications).
    */
   private static String dueMessage(long until) {
     try {
@@ -1426,6 +1428,8 @@ public class Host {
         // A focused EditText's caret blink (every 500 ms): it redraws the caret alone, and counting it kept `settle` from
         // ever answering on a screen with a focused field (issue 479). Espresso counts the main looper idle despite it too.
         if (m.getCallback() != null && m.getCallback().getClass().getName().equals("android.widget.Editor$Blink")) continue;
+        // A watch face's battery or notifications, looked at each second. By its name: that class is only for watch faces.
+        if (m.getCallback() != null && m.getCallback().getClass().getName().equals("dev.apksim.WearSystemComplications$Look")) continue;
         // AndroidX ProfileInstaller posts a delayed (~5 s) background write at startup; it never draws anything.
         if (m.getCallback() != null && m.getCallback().getClass().getName().startsWith("androidx.profileinstaller.ProfileInstallerInitializer")) continue;
         if ((m.what == 39 || m.what == 40) && handler.equals("android.view.ViewRootImpl$ViewRootHandler")) continue;
@@ -1997,7 +2001,7 @@ public class Host {
 
   private static boolean startsActivity(String[] a) {
     return a[0].equals("open") || a.length > 1 && (a[0].equals("system") && (a[1].equals("deliver") || a[1].equals("activate"))
-        || a[0].equals("tile") && a[1].equals("show") || a[0].equals("complication") && a[1].equals("tap")
+        || (a[0].equals("tile") || a[0].equals("watchface")) && a[1].equals("show") || a[0].equals("complication") && a[1].equals("tap")
         || a[0].equals("notifications") && (a[1].equals("open") || a[1].equals("action") || a[1].equals("reply")
             || a[1].equals("ongoing") && a.length > 2));
   }
@@ -2387,7 +2391,9 @@ public class Host {
         top.pause();
       }
       ActivityController<? extends Activity> c = AppTasks.start(intent, () -> ActivityController.launch(className, started));
+      boolean wasEmpty = stack.isEmpty();
       stack.push(c);
+      if (wasEmpty) AppProcesses.processStateChanged();
       Restarts.beforeCreate(className, started);
       c.setup();
       // One that finished in onCreate (a redirect trampoline that started the real target and finished) never comes
@@ -2872,21 +2878,9 @@ public class Host {
     }
   }
 
-  private static Intent prepareDesktopIntent(Intent next, ActivityInfo info, boolean crossApp) {
-    Intent copy;
-    if (crossApp) {
-      android.os.Parcel parcel = android.os.Parcel.obtain();
-      try {
-        next.writeToParcel(parcel, 0);
-        parcel.setDataPosition(0);
-        copy = Intent.CREATOR.createFromParcel(parcel);
-      } finally {
-        parcel.recycle();
-      }
-    } else {
-      copy = new Intent(next);
-    }
-    return copy.setComponent(new ComponentName(info.packageName, info.name));
+  private static Intent prepareDesktopIntent(Intent next, ActivityInfo info, String callerPkg) {
+    return DesktopBinders.copyIntent(next, callerPkg, info.packageName)
+        .setComponent(new ComponentName(info.packageName, info.name));
   }
 
   private void startDesktop(ShadowActivity.IntentForResult start) throws Exception {
@@ -2955,6 +2949,13 @@ public class Host {
       return;
     }
 
+    if (info.permission != null && !callerPkg.equals(info.packageName) && !DesktopIpc.holdsPermission(callerPkg, info.permission)) {
+      System.err.println("[apksim] refusing desktop activity " + next + ": requires permission " + info.permission);
+      ActivityResults.Request cancelled = activeRequest;
+      if (cancelled != null) Crashes.app(() -> results.cancel(cancelled));
+      return;
+    }
+
     int flags = next.getFlags();
     int docMode = info.documentLaunchMode;
     boolean newDoc = (flags & Intent.FLAG_ACTIVITY_NEW_DOCUMENT) != 0;
@@ -2980,7 +2981,7 @@ public class Host {
     if (crossApp) {
       DesktopProviders.grantForIntent(callerPkg, info.packageName, next);
     }
-    Intent opened = prepareDesktopIntent(next, info, crossApp);
+    Intent opened = prepareDesktopIntent(next, info, callerPkg);
 
     DesktopTasks.TaskSlot homeSlot = desktop.staticByPkg.get(info.packageName);
     String targetAffinity = info.taskAffinity;
@@ -3101,7 +3102,9 @@ public class Host {
 
   private void finishActivities(ArrayDeque<ActivityController<? extends Activity>> stack) {
     ActivityResults results = controls.results();
+    boolean popped = false;
     while (!stack.isEmpty() && stack.peek().get().isFinishing()) {
+      popped = true;
       if (desktop != null) desktop.changed = true;
       ActivityController<? extends Activity> done = stack.pop();
       lastFinished = done.get();
@@ -3135,6 +3138,7 @@ public class Host {
         if (below != null) arrange(new ArrayList<>(stack), controls.away());
       }
     }
+    if (popped && stack.isEmpty()) AppProcesses.processStateChanged();
     // An activity below the top that finished (startActivity(next) then finish(), the usual hand-off) is destroyed
     // too, as the system server would. It stayed stopped instead, its window up and its ViewModels alive.
     boolean removed = false;

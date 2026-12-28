@@ -36,3 +36,5 @@
 - Depends on: none (stacked on #13 only because #23 needs both).
   The sync to 7f473e098 adds the same lookup in `AppProcesses.receive` for a broadcast from another process.
   `scripts/app-processes-check.sh` exercises an explicit broadcast and a PendingIntent across that boundary.
+  The sync to 2fc0d4ede applies it in upstream's new branch there too, which hands another app's (`--peer`) broadcast
+  to the other processes.

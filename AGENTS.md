@@ -81,7 +81,7 @@ command or issue number, `grep -rn NAME docs/internals docs`.
 - `adb.md`: "adb device". `serve-and-beam.md`: "apksim serve", `apksim beam`, "MCP server".
 - `recording.md`: the flight recorder, `apksim replay`, journeys, `--coverage`, `--record-profile`.
 - `health-services.md`: Wear OS Health Services. `wear-tiles.md`: the `tile` command, Wear widgets, the tile host APK. `wear-weather.md`: a watch's weather.
-  `wear-home.md`: `--launcher`, the watch face and list of apps behind an app. `wear-complications.md`: the `complication` command.
+  `wear-home.md`: `--launcher`, the watch face and list of apps behind an app. `wear-complications.md`: the `complication` command. `wear-watch-faces.md`: `watchface`.
 - `fold-and-skins.md`: folding devices, skins. `external-binders.md`: `ExternalBinders`.
 - `app-processes.md`: an app's other processes (`android:process`, `--processes declared`).
 - `external-service-trace-note.md`: the Google Play services pilots (`WearablePilot`, `FusedLocationPilot`).
@@ -134,7 +134,10 @@ owner asks.
   `pr-reviewer` agent (`.claude/agents/pr-reviewer.md`, which names `claude-sonnet-5-6` by its exact id, as the
   `sonnet` alias can mean an older one), fix the findings that hold up on the branch and push, and report what it found
   and what was fixed or left. One round is enough unless a fix was large; a second looks only at what changed since. It
-  is read-only and posts nothing to GitHub. Agents without the agent file: the same checklist, on Sonnet 5.6 where you
+  is read-only and posts nothing to GitHub: the session that ran it posts the receipt, once the fixes are pushed, with
+  main's copy of `scripts/agent-review.py post` (its header has the options), which the `agent-review` status looks for. Post only a
+  review that ran, for the commit it covers; for somebody else's PR, only when the owner asked for the review. An
+  outside PR whose `agent-review` says "Reviewed" needs no second review, only a look at its scope and fit. Agents without the agent file: the same checklist, on Sonnet 5.6 where you
   can choose.
 - **A fix for a user's report fixes the class, not the call that was reported:** the PR's "Siblings" section gives the
   command that lists the others of the same kind and says what became of each (fixed, or an issue number).

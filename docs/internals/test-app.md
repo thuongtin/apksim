@@ -334,3 +334,5 @@ settings or the whole device directory. A declared service in a separate process
 after a host turn; the check compares the boot and identity records and an in-use seed byte for byte.
 The probe also covers malformed records and launches in the beam sandbox with and without a fresh slot.
 Wait for the alarm sample, not a fixed sleep: the seeded case deliberately schedules it a second out.
+`PlainFace` is its watch face (wear-watch-faces.md): flat colours, two style settings and four complication slots, one of them off at first.
+`FormatFace` draws the face of another package, as a watch's runtime does for the Watch Face Format, and `testapks/wearapp/formatface` is such a face, with no code.

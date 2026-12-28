@@ -34,5 +34,7 @@ dependencies {
   implementation("androidx.compose.remote:remote-core:1.0.0-alpha26")
   implementation("androidx.compose.remote:remote-player-core:1.0.0-alpha26")
   implementation("androidx.compose.remote:remote-player-view:1.0.0-alpha26")
+  // 1.3 for the colour settings that a face's style can have since then, which 1.2.1 cannot read; it has no stable release.
+  implementation("androidx.wear.watchface:watchface-data:1.3.0-alpha07")
   implementation("com.google.guava:guava:33.2.1-android")
 }

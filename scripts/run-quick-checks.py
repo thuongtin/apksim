@@ -176,6 +176,7 @@ CHECKS = [
     ("Approval of outside pull requests", [sys.executable, "scripts/outside-approval.py", "--self-test"]),
     ("The fork's record of its changes", [sys.executable, "scripts/check-fork-changes.py"]),
     ("The fork's record: self-test", [sys.executable, "scripts/check-fork-changes.py", "--self-test"]),
+    ("Agent reviews of pull requests", [sys.executable, "scripts/agent-review.py", "--self-test"]),
 ]
 
 
