@@ -70,12 +70,18 @@ public final class AppProperties {
     for (String k : DESKTOP) out.put(k, System.getProperty(k));
     out.put("user.home", System.getProperty("user.home"));
     out.put("user.dir", System.getProperty("user.dir"));
+    out.put("user.name", System.getProperty("user.name"));
     return out;
   }
 
   /** Before any app code (Main): one the app sets before it first asks for any is the app's, and a standby has the launch's folder. */
   static void beforeApp() {
     hosts = hosts();
+  }
+
+  /** The computer's own user.home or user.name, whatever the app has set since. */
+  static String hostProperty(String key) {
+    return hosts.get(key);
   }
 
   private static String changed(String key, String android) {

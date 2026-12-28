@@ -238,7 +238,7 @@ final class DeviceControls {
 
   private String launcherCommand(String[] a) {
     String to = a.length > 1 ? a[1] : "status";
-    if (a.length > 2 || !java.util.List.of("status", WearHome.FACE, WearHome.APPS, WearHome.TILES).contains(to)) return Answers.failed("usage: launcher [status|face|apps|tiles]");
+    if (a.length > 2 || !java.util.List.of("status", WearHome.FACE, WearHome.APPS, WearHome.NOTIFICATIONS, WearHome.TILES).contains(to)) return Answers.failed("usage: launcher [status|face|apps|notifications|tiles]");
     if (!launcher()) return Answers.failed("error: no launcher (start a watch with --launcher)");
     if (to.equals(WearHome.TILES)) {
       if (WearTiles.carousel(app).isEmpty()) return Answers.failed("error: no tiles: the app has none, or `tile remove` took them away (`tile show` brings one back)");
@@ -248,6 +248,7 @@ final class DeviceControls {
     if (hiddenBy == null) hide("home");
     if (wearHome == null) return Answers.failed("error: behind the " + hiddenBy + " screen");
     if (!wearHome.screen().equals(to)) wearHome.show(to);
+    else if (to.equals(WearHome.NOTIFICATIONS)) wearHome.list();
     return "ok";
   }
 
@@ -794,6 +795,7 @@ final class DeviceControls {
     if (location != null) location.tick();
     if ((notifications != null || LazySystemServices.isLoaded("notification")) && !AppProcesses.other()) notifications().tick();
     followShowTaps();
+    if (wearHome != null) wearHome.tick();
     if (DesktopIpc.active || BackgroundWork.used(app) || LazySystemServices.isLoaded("jobscheduler")) background().tick();
     if (SimWindow.isHeadless()) return;
     if (clipboard == null) {
@@ -1010,7 +1012,7 @@ final class DeviceControls {
         return show();
       }
       case "launcher" -> {
-        // launcher [status|face|apps|tiles]: the watch's own screens (WearHome, --launcher); status answers app or one of them.
+        // launcher [status|face|apps|notifications|tiles]: the watch's own screens (WearHome, --launcher); status answers app or one of them.
         return launcherCommand(a);
       }
       case "sysbars" -> {
@@ -1535,7 +1537,7 @@ final class DeviceControls {
     AgentEvents.note("screen", why);
     if (wear) {
       FrameStream.hidden(false);  // a browser's page was over the app: this screen is drawn, not a still picture
-      wearHome = new WearHome(app, this::startFromLauncher);
+      wearHome = new WearHome(app, this::startFromLauncher, this::notifications);
       if (startedFrom != null && !leaving) wearHome.show(startedFrom.tile(), startedFrom.container());
       else wearHome.show(WearHome.FACE);
       startedFrom = null;

@@ -1,5 +1,6 @@
 package dev.apksim.dex;
 
+import java.io.FileDescriptor;
 import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -59,8 +60,10 @@ public final class ArtAccess {
   /** Whether the app has had ART's Field.accessFlags: only then can a Field's modifiers differ from its field's. */
   private static volatile boolean flagsGiven;
 
-  /** App code's {@code Class.getDeclaredField}: Field's own {@code accessFlags} is there, as on ART ({@link ArtFields}), and
-   *  ClassLoader's {@code parent}. */
+  /**
+   * App code's {@code Class.getDeclaredField}: Field's own {@code accessFlags} ({@link ArtFields}), ClassLoader's
+   * {@code parent} and {@code FileDescriptor.descriptor} (OpenJDK's {@code fd}) are resolved as on ART.
+   */
   public static Field getDeclaredField(Class<?> c, String name) throws NoSuchFieldException {
     if (c == Field.class && "accessFlags".equals(name)) {
       Field flags = accessFlags();
@@ -69,6 +72,9 @@ public final class ArtAccess {
     if (c == ClassLoader.class && "parent".equals(name)) {
       Field parent = loaderParent();
       if (parent != null) return parent;
+    }
+    if (c == FileDescriptor.class && "descriptor".equals(name)) {
+      return FileDescriptor.class.getDeclaredField("fd");
     }
     return c.getDeclaredField(name);
   }
@@ -88,7 +94,10 @@ public final class ArtAccess {
     return ArtFields.hidden(c, name);
   }
 
-  /** App code's {@code Class.getDeclaredFields}, which lists what {@link #getDeclaredField} finds. */
+  /**
+   * App code's {@code Class.getDeclaredFields}: exposes ART's {@code Field.accessFlags} as {@link #getDeclaredField}
+   * does, while {@code FileDescriptor} keeps OpenJDK's {@code fd} (only explicit {@code "descriptor"} lookups map).
+   */
   public static Field[] getDeclaredFields(Class<?> c) {
     if (c == Field.class) {
       Field flags = accessFlags();

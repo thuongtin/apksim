@@ -297,6 +297,29 @@ class NativeLoaderTest {
     assertEquals(Array<IntArray>::class.java, OnLoadFixture.newArray(IntArray::class.java, 0, null).javaClass)
   }
 
+  // An ELF library that wraps JNIEnv->functions with an Android-compiled forwarding table gets no host-ABI variadic call
+  // from FindClass, NewObjectArray, RegisterNatives and ATrace_*. Here FindClass, NewObjectArray and ATrace_* go through the
+  // JVM's own table and never reach it (hooked-jni-table), so the one CallStatic*MethodA it sees is the question for the
+  // @CriticalNative methods: 100, where upstream, which calls all of them through *env, has 305.
+  @Test fun forwardedJniTableAvoidsVariadicCalls() {
+    OnLoadFixture.loadParentThenChild()
+    if (android.os.Build.FINGERPRINT == "robolectric") {
+      val loader = android.content.Context::class.java.classLoader
+      val nativeTrace = Class.forName("dev.apksim.NativeTrace", true, loader)
+      val setEnabled = nativeTrace.getMethod("setEnabled", Boolean::class.javaPrimitiveType)
+      val tracer = Class.forName("dev.apksim.trace.PerfettoTracer", true, loader)
+      val wasEnabled = tracer.getField("enabled").getBoolean(null)
+      if (!wasEnabled) setEnabled.invoke(null, true)
+      try {
+        assertEquals(100, OnLoadFixture.forwardedJniCalls(OnLoadFixture))
+      } finally {
+        if (!wasEnabled) setEnabled.invoke(null, false)
+      }
+    } else {
+      assertEquals(0, OnLoadFixture.forwardedJniCalls(OnLoadFixture))
+    }
+  }
+
   // Issue 1131's deadlock: one thread holds a lock and looks up a class, whose initializer runs on another and waits
   // for that lock (ReactNativeJniCommonSoLoader.staticInit, taken by NativeArray's and NativeMap's initializers).
   @Test fun findClassDoesNotWaitForAnotherThreadsInitializer() {

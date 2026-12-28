@@ -62,7 +62,7 @@ void atrace_init(void *jenv) {
   }
   helper = jni->NewGlobalRef(env, c);
   if (m_ready) {
-    jni->CallStaticVoidMethod(env, helper, m_ready);
+    jni->CallStaticVoidMethodA(env, helper, m_ready, NULL);
     if (jni->ExceptionCheck(env)) jni->ExceptionClear(env);
   }
 }
@@ -104,7 +104,8 @@ static void s_atrace_begin_section(const char *section_name) {
   if (!env) return;
   jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
-    jni->CallStaticVoidMethod(env, helper, m_begin, name);
+    jvalue args[] = {{.l = name}};
+    jni->CallStaticVoidMethodA(env, helper, m_begin, args);
     jni->DeleteLocalRef(env, name);
   }
   leave(env, app);
@@ -115,7 +116,7 @@ static void s_atrace_end_section(void) {
   jthrowable app;
   JNIEnv *env = enter(&app);
   if (!env) return;
-  jni->CallStaticVoidMethod(env, helper, m_end);
+  jni->CallStaticVoidMethodA(env, helper, m_end, NULL);
   leave(env, app);
 }
 
@@ -126,7 +127,8 @@ static void s_atrace_begin_async_section(const char *section_name, int32_t cooki
   if (!env) return;
   jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
-    jni->CallStaticVoidMethod(env, helper, m_async_begin, name, (jint)cookie);
+    jvalue args[] = {{.l = name}, {.i = (jint)cookie}};
+    jni->CallStaticVoidMethodA(env, helper, m_async_begin, args);
     jni->DeleteLocalRef(env, name);
   }
   leave(env, app);
@@ -139,7 +141,8 @@ static void s_atrace_end_async_section(const char *section_name, int32_t cookie)
   if (!env) return;
   jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
   if (name) {
-    jni->CallStaticVoidMethod(env, helper, m_async_end, name, (jint)cookie);
+    jvalue args[] = {{.l = name}, {.i = (jint)cookie}};
+    jni->CallStaticVoidMethodA(env, helper, m_async_end, args);
     jni->DeleteLocalRef(env, name);
   }
   leave(env, app);
@@ -152,7 +155,8 @@ static void s_atrace_set_counter(const char *counter_name, int64_t counter_value
   if (!env) return;
   jstring name = jni->NewStringUTF(env, counter_name ? counter_name : "counter");
   if (name) {
-    jni->CallStaticVoidMethod(env, helper, m_counter, name, (jlong)counter_value);
+    jvalue args[] = {{.l = name}, {.j = (jlong)counter_value}};
+    jni->CallStaticVoidMethodA(env, helper, m_counter, args);
     jni->DeleteLocalRef(env, name);
   }
   leave(env, app);
