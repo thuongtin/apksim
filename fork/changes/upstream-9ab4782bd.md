@@ -20,6 +20,7 @@
     - `native/bionic_common.c`: both sides' includes
     - `native/atrace.c`, `native/jniclasses.h`, `native/jnifields.h`, `native/jnibridge.c`, `native/linux/jnibridge_linux.c`
     - `native/criticalnative.h`, `native/hwbuffer.c`: upstream's A calls, which say what the fork's said
+    - `scripts/critical-thunk-check.c`: upstream's file; its `e_call` takes the `jvalue` array, so the fork's wrapper is gone
     - `native/native_census.h`: generated again; `scripts/native-census.tsv`: both sides' rows
     - `runtime/src/main/java/dev/apksim/dex/ArtAccess.java`: `ClassLoader.parent` beside `FileDescriptor.descriptor`
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`, `OsEnv.java`, `AppProperties.java`
@@ -29,7 +30,8 @@
   - New files of the fork: none
 - Proof:
   `python3 scripts/run-quick-checks.py -j 4`, `scripts/native-loader-check.sh`, `scripts/check-translator.sh`,
-  `experimental/dbt/build.sh`, `scripts/check-mac-handoff.py`, `scripts/instance-import-check.py`.
+  `experimental/dbt/build.sh`, `scripts/check-mac-handoff.py`, `scripts/instance-import-check.py`, and on Linux
+  `scripts/critical-thunk-check.sh`.
 - On upstream sync: a new shim that reads its return address goes through `behind_esync` or the skip list; a new JNI call
   in the files above uses the saved table. `native_census.h` is generated, and the built libraries are built again from the
   merged sources.
