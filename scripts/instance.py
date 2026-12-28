@@ -530,7 +530,8 @@ def closed_without_pushes(d, otherwise, wait=5.0):
                 raise
         except BlockingIOError:  # one is under way, or came in between
             if time.monotonic() > until:
-                raise Refused(f"{d.name} has files being copied into it: delete it when that is done") from None
+                iid = d.name  # the manager finds its sentences by how they begin (CoreWordsTests)
+                raise Refused(f"{iid} has files being copied into it: delete it when that is done") from None
             time.sleep(0.1)
 
 

@@ -116,7 +116,9 @@ profile lets out, on the same terms as `apksim-browser` (hardened runtime, an en
 says trusted). It has two verbs and no others:
 
 - `url URL`: an `http`, `https` or `mailto` link, no spaces or control characters, no `attach` field in a mail link. It
-  is not handed to an app the caller could have written.
+  is not handed to an app the caller could have written. An app that is root's and not writable by this user (the
+  system's) is none it could have, whatever the sandbox says: without System Integrity Protection, as on CI's Macs, the
+  profile refuses no write to `/System`, and the helper refused Calculator there (and would have refused Safari).
 - `reveal STATE`: selects `STATE/screenshots` in the Finder, `STATE` being the caller's own state folder (checked as for
   the browser), the folder a real one and not a link.
 

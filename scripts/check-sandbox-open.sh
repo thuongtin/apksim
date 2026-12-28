@@ -84,7 +84,10 @@ for op in sys.argv[1:]:
 PY
 
 # inside SCRIPT: runs it in the profile of a launch from the stand-in install.
-inside() { APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="$1" "$INST/apksim" ${FLAGS[@]+"${FLAGS[@]}"} "$T/app.apk" 2>&1 || true; }
+# Without System Integrity Protection (CI's Macs) the system's own tools keep the launcher's DYLD_INSERT_LIBRARIES,
+# and the arm64e ones cannot load it: the script drops it.
+inside() { APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="unset DYLD_INSERT_LIBRARIES
+$1" "$INST/apksim" ${FLAGS[@]+"${FLAGS[@]}"} "$T/app.apk" 2>&1 || true; }
 # The bait ran (it takes a moment after `open` returns) or did not (open refused: nothing to wait for).
 ran() {
   if [[ "$1" == *"$2: asked"* ]]; then for _ in $(seq 1 100); do [[ -s "$T/$2.ran" ]] && break; sleep 0.1; done; fi
@@ -150,6 +153,12 @@ check "the helper runs with an environment of its own" "$out" "env HOME"
 for name in CFFIXED_USER_HOME APKSIM_PLANTED APKSIM_OPEN_CLEAN; do
   if [[ "$out" == *"env $name"* ]]; then echo "FAIL the caller's $name reached the helper"; fails=1; else echo "ok   not the caller's $name"; fi
 done
+# Nor does a library the caller names, with or without System Integrity Protection.
+printf '#include <stdio.h>\n__attribute__((constructor)) static void in(void) { puts("injected"); }\n' > "$T/inject.c"
+clang -dynamiclib -o "$T/inject.dylib" "$T/inject.c"
+out="$(inside "DYLD_INSERT_LIBRARIES=\"$T/inject.dylib\" \"$OPENER\" check env - 2>&1")"
+check "the helper still runs when the caller names a library" "$out" "env HOME"
+if [[ "$out" == *injected* ]]; then echo "FAIL the caller's library was loaded into the helper"; fails=1; else echo "ok   no library of the caller's is loaded"; fi
 # The opening itself, from inside the sandbox, without a browser: a copy of the helper that also takes a scheme of this
 # run's own, which the bait claims. The bait is in the home folder, which the app cannot write; a copy the app could have
 # written is not handed the link.

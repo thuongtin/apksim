@@ -86,9 +86,13 @@ static NSURL *allowedLink(NSString *text) {
 }
 
 // Refuses an app the caller could have written: LaunchServices may prefer a copy the app under test left behind.
+// Root's and closed to this user (the system's apps), it is none the caller could have, whatever its sandbox says:
+// without System Integrity Protection the profile alone refuses no write to /System.
 static void trustedApp(NSString *path) {
   char real[PATH_MAX];
-  if (!realpath(path.fileSystemRepresentation, real)) refuse("no such app");
+  struct stat st;
+  if (!realpath(path.fileSystemRepresentation, real) || stat(real, &st) != 0) refuse("no such app");
+  if (st.st_uid == 0 && access(real, W_OK) != 0) return;
   if (boxed(caller) && sandbox_check(caller, "file-write-data", FILTER_PATH | SANDBOX_CHECK_NO_REPORT, real) == 0) {
     refuse("the app that would open it is one the caller can write");
   }
