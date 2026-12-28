@@ -306,12 +306,14 @@ the two changes. The name, the labels, the phone and the APK are not in it: `res
 - There is one backup for each instance, in its folder. It goes with the instance when that is deleted, and is not for
   another instance or another Mac.
 - A failure leaves the backup there was. A backup whose files were changed is not put back.
-- Ctrl-C and SIGTERM stop a `backup` or a `restore` (exit code 130), also while it waits for a push to end: nothing
-  has been changed then. During the exchange a `restore` first puts the data back as it was.
-- Exit code 130 does not promise that nothing changed. A cancel that arrives once the new backup is in its place, or the
-  exchange of a `restore` is complete, comes too late, also while the old files are removed. Of several ids, those done
-  before the cancel stay done and are named: `cancelled; already done: ID`. To know what the last one has, run the
-  command again.
+- Ctrl-C, SIGTERM and SIGHUP stop a `backup` or a `restore`, also while it waits for a push to end. During the exchange
+  a `restore` first puts the data back as it was.
+- A cancel that arrives once the new backup is about to take its place, or a `restore` is about to be complete, comes too
+  late: that one is finished, with its old files removed, and counts as done.
+- Exit code 130 says that not everything asked for was done. The instances that were are named:
+  `cancelled; already done: ID`. Every other one is as it was.
+- A cancel that came too late for the last id leaves nothing to stop: the exit code and `--json` are those of a command
+  that ran to its end (0 when all went well), and it says `the cancel came too late, all of it is done`.
 - A `restore` exchanges what is in the data folders and holds the slot's locks where they are, so that
   `apksim --data-slot ID`, typed by hand, cannot open the data halfway.
 - A `restore` that is cut short is taken back at the next `start`, `backup` or `restore`: the instance then has the data from

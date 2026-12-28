@@ -1493,6 +1493,41 @@ app_data.move = held"""
           and sorted(n for n in os.listdir(d) if n.startswith(("backup", "restore"))) == ["backup"],
           (gone, code, out, err, os.listdir(d)))
 
+    # A signal that arrives once the new data is in its place comes too late: it says that all is done, not "cancelled".
+    for what, last in (("backup", "backup"), ("restore", "restore.done")):
+        committed = f"""rename = os.rename
+def held(source, to, *a, **k):
+    rename(source, to, *a, **k)
+    if os.path.basename(os.fspath(to)) == {last!r}:
+        wait()
+os.rename = held"""
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            (live["slot"] / "saved").write_text(f"{what} {sig.name}")
+            wanted = tree(live["slot"]) if what == "backup" else tree(d / "backup" / "slot")
+            p = begin(committed, what, iid, "--json", *["--yes"] * (what == "restore"))
+            until(reached.exists)
+            p.send_signal(sig)
+            code, out, err = end(p)
+            got = tree(d / "backup" / "slot") if what == "backup" else tree(live["slot"])
+            check(f"{sig.name} once a {what} is committed says it is done, not cancelled, and nothing is left over",
+                  code == 0 and "came too late" in err and "cancelled" not in err and '"ok": true' in out and got == wanted
+                  and sorted(n for n in os.listdir(d) if n.startswith(("backup", "restore"))) == ["backup"],
+                  (code, out, err, os.listdir(d)))
+
+        # Of two, the first is done and the second is not started.
+        first = f"""rename = os.rename
+def held(source, to, *a, **k):
+    rename(source, to, *a, **k)
+    if os.path.basename(os.fspath(to)) == {last!r}:
+        os.kill(os.getpid(), signal.SIGINT)
+os.rename = held"""
+        untouched = {k: v for k, v in now().items() if k[0] == other}
+        code, out, err = end(begin(first, what, iid, other, *["--yes"] * (what == "restore")))
+        check(f"a {what} of two cancelled as the first one is committed names it and leaves the other",
+              code == 130 and f"cancelled; already done: {iid}" in err and other not in err
+              and {k: v for k, v in now().items() if k[0] == other} == untouched, (code, out, err))
+    before = now()
+
     # Killed between the two halves of moving a read-only folder: it has its owner's write bit then.
     for after in (False, True):
         dies = f"""rename = os.rename
@@ -1545,6 +1580,20 @@ instance.data_lock = told"""
     try:
         p = begin(refused, "delete", iid, "--yes")
         until(reached.exists, 10)
+        # While it waits, the instance is as closed as it was: it has not taken the lock of a launch.
+        held_run = []
+        for _ in range(20):
+            fd = os.open(d / "run.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held_run.append(True)
+            finally:
+                os.close(fd)
+            time.sleep(0.02)
+        row = t.row(iid)
+        check("a delete that waits for a push leaves the instance stopped, not running",
+              row["state"] == "stopped" and not held_run, (row["state"], len(held_run)))
     finally:
         if pushed is not None:
             os.close(pushed)

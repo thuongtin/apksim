@@ -77,5 +77,6 @@ def check(name):
 
 
 for check_name in ("check-train-status.sh", "check-state-folders.sh", "check-sandbox-writes.sh",
+                   "check-sandbox-open.sh",
                    "check-migrate-state.sh", "check-avd.sh", "standby-folder-check.sh"):
     check(check_name)

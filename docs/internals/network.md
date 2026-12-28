@@ -427,13 +427,14 @@ machine it runs on).
     looks the Mac's own name up, and with no resolver answers with the addresses of its interfaces, which are refused.
     The script runs `OwnNameCheck` in the real JVM for it, where `work/apksim.jar` is built. `libandroid`'s
     `android_res_n*`, which would send a DNS packet to a resolver on loopback, answer `-ENETUNREACH` (native.md).
-  - *What fetches for the app outside the sandbox*: `(deny lsopen)`, since `open URL` hands the address to the Mac's browser and
-    `open -a` starts any program without the sandbox (AppleScript's `open location` too); the sign-in sheet's service
+  - *What fetches for the app outside the sandbox*: `(deny lsopen)` (now in every app's profile, browser.md "Handing things
+    to the Mac"), since `open URL` hands the address to the Mac's browser and `open -a` starts any program without the
+    sandbox (AppleScript's `open location` too); the sign-in sheet's service
     (`com.apple.SafariLaunchAgent`); `com.apple.nsurlsessiond`, which does an `NSURLSession`'s background downloads itself. All three
     reached a server on this Mac before (measured 2026-12-22). The instance's own browser is not allowed out either (browser.md).
     So the runtime opens no link, and `reveal` shows nothing in Finder.
 
-  Not tried: Apple events that make another program do something (macOS asks the user first), and a media service fetching an address.
+  Apple events are refused to every app. Not tried: a media service fetching an address.
 
   Not held: native code that makes a macOS system call itself (`svc` with a number other than 0, or a second copy of the
   JVM's binary started without the preloads) still reaches the Mac's own network addresses, though nothing beyond the Mac;

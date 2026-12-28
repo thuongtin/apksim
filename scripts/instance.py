@@ -511,15 +511,26 @@ def run_locked(d):
     return locked(d / "run.lock")
 
 
-def pushes_over(d, wait=5.0):
-    """push.lock whole, as `delete` needs it: a push under way would make the folders of its files again behind the
-    delete. It waits this long for one to end and then refuses, as it holds run.lock meanwhile."""
-    iid, until = d.name, time.monotonic() + wait
+def closed_without_pushes(d, otherwise, wait=5.0):
+    """run.lock and push.lock whole, as `delete` needs them: a push under way would make the folders of its files again
+    behind the delete. It waits this long for one to end and then refuses. It does not hold run.lock as it waits, which
+    would say that the instance runs: it takes it once push.lock is free, and then push.lock without waiting, in the
+    order of a backup."""
+    until = time.monotonic() + wait
     while True:
+        if run_locked(d):  # open, or being copied: that is refused at once
+            os.close(closed_lock(d, otherwise))
         try:
-            return data_lock(d, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            os.close(data_lock(d, fcntl.LOCK_EX | fcntl.LOCK_NB))  # no push now
+            lock = closed_lock(d, otherwise)
+            try:
+                return lock, data_lock(d, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BaseException:
+                os.close(lock)
+                raise
+        except BlockingIOError:  # one is under way, or came in between
             if time.monotonic() > until:
+                iid = d.name  # the manager finds its sentences by how they begin (CoreWordsTests)
                 raise Refused(f"{iid} has files being copied into it: delete it when that is done") from None
             time.sleep(0.1)
 
@@ -978,6 +989,16 @@ def slot_serial(slot):
     """DeviceIdentity.defaultSerial: the serial number a launch without --serial has in this slot."""
     h, letters = hashlib.sha256(f"apksim-serial:{slot}".encode()).digest(), string.digits + string.ascii_uppercase
     return chr(ord("A") + h[16] % 26) + chr(ord("0") + h[17] % 10) + "".join(letters[b % 36] for b in h[2:16])
+
+def too_late(came):
+    """From now on a signal that stoppable() would end this process by is only noted in `came`: it arrived too late to
+    stop what is being done, which is finished and said to be done. One that is ignored stays so."""
+    def note(signum, frame):
+        came.append(signum)
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(s) != signal.SIG_IGN:
+            signal.signal(s, note)
 
 
 def properties(file):
@@ -1503,15 +1524,16 @@ def make_locks(*folders):
             os.close(os.open(folder_ / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
 
 
-def keep(iid, what):
-    """`backup` and `restore`, with the lock of a launch held: nothing can open it meanwhile."""
+def keep(iid, what, committing):
+    """`backup` and `restore`, with the lock of a launch held: nothing can open it meanwhile. `committing` is called right
+    before the step from which the new data is in place (too_late)."""
     d = folder(iid)
     m = load(iid)
     lock = closed_lock(d, Refused(f"{iid} is open: stop it first", "open"))
     held = [lock]
     try:
         if "kind" in m:
-            return unusable(iid, getattr(android_emulator, what), d)
+            return unusable(iid, getattr(android_emulator, what), d, committing)
         held.append(copy_lock(d, what))  # or `list` would call the instance opening
         held.append(data_lock(d, fcntl.LOCK_EX))  # after that, which turns new pushes away: waits for those under way
         live = dict(zip(app_data.PARTS, places(m)))
@@ -1527,9 +1549,9 @@ def keep(iid, what):
         if what == "backup":
             if not live["slot"].is_dir() and not (d / "restore.old").exists():
                 raise Refused(f"{iid}: it was never opened, so there is no data to back up")
-            app_data.backup(d, live, int(time.time()), ctl.remove_tree)
+            app_data.backup(d, live, int(time.time()), ctl.remove_tree, committing)
         else:
-            app_data.restore(d, live, ctl.remove_tree)
+            app_data.restore(d, live, ctl.remove_tree, committing)
     except app_data.Bad as e:
         raise Refused(f"{iid}: {e}") from None
     except ValueError:
@@ -1694,10 +1716,9 @@ def delete(iid):
     if "kind" in m:
         return delete_emulator(d, m)
     slot, kept = slot_folder(m), browser_folder(m)
-    lock = closed_lock(d, Refused(f"{iid} is open: stop it first"))
-    pushed, data, browser = [], [], []
+    lock, pushed = closed_without_pushes(d, Refused(f"{iid} is open: stop it first"))
+    data, browser = [], []
     try:
-        pushed = [pushes_over(d)]  # before the slot, in the order of a backup; pushes are turned away once it is held, not while it waits
         try:
             data = ctl.hold(str(slot))
         except (BlockingIOError, PermissionError):
@@ -1718,7 +1739,7 @@ def delete(iid):
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:
-        for fd in (*data, *browser, *pushed, lock):
+        for fd in (*data, *browser, pushed, lock):
             os.close(fd)
 
 
@@ -2021,7 +2042,7 @@ def main(argv):
         print("apksim instance delete-apk: the library's copy may be the only one left; add --yes", file=sys.stderr)
         return 2
 
-    codes, said = {}, {}
+    codes, said, came = {}, {}, []  # came: the signals of a `backup` or `restore` that were too late (too_late)
 
     def one(iid):
         try:
@@ -2034,7 +2055,7 @@ def main(argv):
             elif a.cmd == "delete-apk":
                 said[iid] = {"id": delete_apk(iid)}
             elif a.cmd in ("backup", "restore"):
-                keep(iid, a.cmd)
+                keep(iid, a.cmd, lambda: too_late(came))
             elif not stop(iid, None if a.wait is None else max(0.0, a.wait), a.force):
                 raise Refused(f"{iid} is still open: " + ("its process did not end" if a.force else "its app did not quit (--force ends its process)"))
             return None
@@ -2050,11 +2071,15 @@ def main(argv):
     if a.cmd in ("backup", "restore"):
         # In this thread, which is the one a signal interrupts: in a worker it would go on to wait for the pushes and then
         # write, while this one only waited for it to end. What was begun is taken back on the way out (app_data).
-        stoppable()
         errors = {}
         try:
             for i in wanted:
+                stoppable()  # first, then the look: a signal between the two ends this as any other
+                if came:
+                    raise KeyboardInterrupt
                 errors[i] = one(i)
+            if came and not any(errors.values()):
+                print(f"apksim instance {a.cmd}: the cancel came too late, all of it is done", file=sys.stderr)
         except KeyboardInterrupt:
             done = " ".join(printable(i) for i, error in errors.items() if not error)
             print(f"apksim instance {a.cmd}: cancelled" + (f"; already done: {done}" if done else ""), file=sys.stderr)

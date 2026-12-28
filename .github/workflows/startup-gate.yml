@@ -154,6 +154,8 @@ jobs:
           key: apksim-libs-v1-${{ hashFiles('build.gradle.kts', 'settings.gradle.kts', 'scripts/relocate-libs.java', '.github/actions/linux-build/action.yml') }}
       - name: Sandbox writes (nothing that runs outside the sandbox is writable from it)
         run: scripts/check-sandbox-writes.sh
+      - name: Sandbox opens (an app gets macOS to run or open nothing outside it)
+        run: scripts/check-sandbox-open.sh
       - name: No network (--no-network leaves an app loopback and no name lookups)
         run: scripts/check-no-network.sh
       # As release.yml's package job: no training here, both sides train below the same way. With no Android SDK in
@@ -230,6 +232,9 @@ jobs:
             --summary "$GITHUB_STEP_SUMMARY"
       # The gate stops its standbys itself; a cancelled or failed run may not have. A self-hosted Mac keeps running
       # after the job, and a standby would idle there for an hour (GitHub's machines are thrown away).
+      - name: Hand-offs to the Mac (a slow or refusing apksim-open neither blocks the app nor goes unsaid)
+        if: ${{ !cancelled() && env.HEAD_DIR != '' }}
+        run: scripts/check-mac-handoff.py "$BENCH_APK"
       - name: Stop standbys
         if: ${{ always() && runner.environment == 'self-hosted' }}
         run: |

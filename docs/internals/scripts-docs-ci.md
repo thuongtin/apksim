@@ -5,7 +5,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 
 ## Layout notes
 - `scripts/check-temp-cleanup.py` (CI quick check) checks the EXIT traps in `check-train-status.sh`,
-  `check-state-folders.sh`, `check-migrate-state.sh`, `check-sandbox-writes.sh`, `check-avd.sh` and
+  `check-state-folders.sh`, `check-migrate-state.sh`, `check-sandbox-writes.sh`, `check-sandbox-open.sh`, `check-avd.sh` and
   `standby-folder-check.sh`. Keep `mktemp -d` in its own assignment under `set -e` and reject an empty
   result before `cd`. Bash can succeed at `cd ""`, making the checkout the target of `rm -rf`. The check
   copies only setup through the first trap into a disposable tree and records cleanup arguments with a
@@ -502,6 +502,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-state-folders.sh` (CI quick check: where an installed release keeps its state, the one-time move out of `~/.apksim` that leaves droidsim's files, `APKSIM_HOME` and a checkout, on stand-in installs in a HOME of its own, a space in the Mac's path included; `--e2e APK` on a Mac also launches the APK from an installed release made of this checkout, cold and with a standby, and crashes it for the hook),
   `check-migrate-state.sh` (CI quick check: linked scratch, failed moves, partial copies, collisions and concurrent
   retries in disposable homes. A stand-in launch opens a test slot only after migration succeeds),
+  `check-sandbox-open.sh` (Mac only, a step of the Mac jobs: an app's sandbox gets macOS to run, open or register nothing
+  outside it, and what `apksim-open` takes; browser.md "Handing things to the Mac"),
+  `check-mac-handoff.py [APK]` (Mac only, a step of `startup-gate`, needs a built checkout: a slow stand-in for
+  `apksim-open` neither holds up the app nor ends it, and `reveal` and the Google sign-in say why one refused;
+  browser.md "Handing things to the Mac"),
+  `check-h264-keyframes.sh` (Mac only, a quick check, about 10 s: 16 `MediaCodec` H.264 sessions at once give key
+  frames only when asked and encode every picture, `H264KeyframesCheck.java`; media.md),
   `check-no-network.sh` (Mac only, a quick check and a step of the Mac jobs, about 5 s: what an app under `--no-network` reaches, with `no-network-probe.c` started in the JVM's place from a stand-in install, the same from a window's app shell once `work/runtime/apksim-client` is built (the probe as the shell's program), and `OwnNameCheck` in a real JVM once `work/apksim.jar` is built; network.md "What `--no-network` holds"),
   `check-device-catalog.py [--apk APK [DEVICE...]]` (a quick check: the catalogue's files, `apksim devices` with a made-up list of model
   codes, and with `--apk` devices of the catalogue launched and compared as `check-device-identity.py` does),

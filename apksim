@@ -1802,7 +1802,13 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
     OUTER_BROWSER="(regex #\"^$OUTER_Q/browser(/|\$)\")"
     if [[ "$(cd "$CACHE_OVER" 2>/dev/null && pwd -P)" == "$RS" && "$P" != / && "$RT/" != "$P"/* ]]; then OUTER_STATE="$P"; fi
   fi
+  # Nor may an app have macOS act outside the sandbox for it: LaunchServices runs any program it wrote and Apple events
+  # drive the Finder or a terminal; nor register an app of its own for the Mac to open later. What apksim hands to the Mac itself goes through apksim-open (below).
   PROFILE="(version 1)(allow default)
+(deny lsopen)
+(deny appleevent-send)
+(deny job-creation)
+(deny mach-lookup (global-name \"com.apple.lsd.modifydb\"))
 (deny file-write* (subpath \"$HOME\") (subpath \"$RH\") (subpath \"$RR\")${KEEP_OUT})${OUTER_STATE:+
 (deny file-write* (subpath \"$OUTER_STATE\"))
 (allow file-write* (subpath \"$RS\"))}
@@ -1828,14 +1834,16 @@ if [[ "$OS" == Darwin && -z "${NO_SANDBOX:-}" && ( -n "${APKSIM_BEAM_SANDBOX:-}"
 (deny file-write* (regex #\"^$RSQ/shells(/|\$)\"))
 (allow file-write-data file-write-create (regex #\"^$RSQ/shells/[0-9]+\\.lock\$\"))${OUTER_BROWSER:+
 (deny file-read* file-write* $OUTER_BROWSER)}"
-  # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the one
-  # program that starts it, and nothing else, runs outside: it takes no path, flag or library from the app, and keeps the
-  # browser's cookies in $STATE/browser, which the rules above close to every app. Not under --no-network, which would
-  # be no limit then, nor for a beamed app. The Mach name is nobody's: that this sandbox refuses it is how the program
-  # knows the state folder it is told is this launch's own (browser.m "profileFolder").
+  # An instance's own browser (docs/internals/browser.md). Chromium's sandbox cannot start inside this one, so the
+  # program that starts it runs outside: it takes no path, flag or library from the app, and keeps the browser's cookies
+  # in $STATE/browser, which the rules above close to every app. So does apksim-open (native/open.m), which hands the Mac
+  # a web or mail link or shows the screenshots folder, and nothing else. Nothing but these two. Not under --no-network,
+  # which would be no limit then, nor for a beamed app. The Mach name is nobody's: that this sandbox refuses it is how
+  # both programs know the state folder they are told is this launch's own (browser.m "profileFolder").
   if [[ -z "${NO_NET:-}${APKSIM_BEAM_SANDBOX:-}" && "$RR$RS" != *[\"\\]* ]]; then
     PROFILE="$PROFILE
 (allow process-exec (with no-sandbox) (literal \"$RR/work/runtime/apksim-browser\"))
+(allow process-exec (with no-sandbox) (literal \"$RR/work/runtime/apksim-open\"))
 (deny mach-lookup (global-name \"dev.apksim.state:$RS\"))"
   fi
   # The control token may be kept in one of those folders (~/.config): that one file is readable. A warm launch's
@@ -2062,10 +2070,9 @@ ${BEAM_LB_RULES}(deny network-outbound (remote unix-socket))
     # No names either: the Mac's resolver looks them up outside the sandbox, over a local socket or a Mach service, and
     # a lookup alone carries data out. /etc/hosts (localhost) needs neither. After the beam rules, which allow the
     # resolver's socket (later rules win). Nor what fetches an address for the app outside the sandbox: another program
-    # opened through LaunchServices (`open URL` is the Mac's browser), the system's sign-in sheet, a background download.
+    # opened through LaunchServices (refused to every app, above), the system's sign-in sheet, a background download.
     PROFILE="$PROFILE
 (deny network-outbound (remote unix-socket (path-literal \"/private/var/run/mDNSResponder\")) (remote ip \"localhost:53\"))
-(deny lsopen)
 (deny mach-lookup (global-name \"com.apple.dnssd.service\") (global-name \"com.apple.SafariLaunchAgent\") (global-name \"com.apple.nsurlsessiond\"))"
   fi
   # Another instance's browser engine takes pages to open on a socket in the temp folder (Chromium's SingletonSocket),

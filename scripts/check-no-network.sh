@@ -98,7 +98,9 @@ OUTSIDE="resolver-socket resolver-service download-service signin-service open-e
 
 # Without the option the same tries get through, so a refusal below is the option's doing.
 out="$(run -- "$T/app.apk")"
-for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-oddto lan-oddmsg lan-tool loopback-tool $OUTSIDE; do expect "no option" "$out" "$L" ok; done
+for L in $LOOPBACK lan-tcp lan-connectx lan-unspec lan-udp lan-oddto lan-oddmsg lan-tool loopback-tool \
+  resolver-socket resolver-service download-service signin-service browser-helper; do expect "no option" "$out" "$L" ok; done
+expect "no option" "$out" open-elsewhere refused  # no profile lets an app ask LaunchServices (check-sandbox-open.sh)
 expect "no option" "$out" browser-socket refused  # another instance's browser: nobody's
 # A name only the network can answer (example.com: it needs one) shows a lookup that got out. This Mac's own .local
 # name shows it too, unless /etc/hosts names it, as on GitHub's Mac runners: that file answers under the option as well

@@ -56,6 +56,10 @@ class Target:
     sign: str = ""  # an identifier: signed ad hoc with the hardened runtime
 
 
+# The two programs that start outside the app's sandbox ignore DYLD_* variables even where the hardened runtime does
+# not (no System Integrity Protection, as on CI's Macs), so the app cannot load a library of its own into them.
+RESTRICT = "-Wl,-sectcreate,__RESTRICT,__restrict,/dev/null"
+
 TARGETS = (
     Target(
         "libsimwindow.dylib",
@@ -171,11 +175,22 @@ TARGETS = (
     Target(
         "apksim-browser",
         ("browser.m",),
-        ("-O2", "-fobjc-arc", "-Wall", "-I@GENERATED@"),
+        ("-O2", "-fobjc-arc", "-Wall", "-I@GENERATED@", RESTRICT),
         ("-framework", "AppKit"),
         jni=False,
         dylib=False,
         sign="dev.apksim.browser",
+    ),
+    # What the app's sandbox may not do itself: a web or mail link to the Mac, the screenshots folder in the Finder
+    # (native/open.m). Outside that sandbox like apksim-browser, so signed the same way.
+    Target(
+        "apksim-open",
+        ("open.m",),
+        ("-O2", "-fobjc-arc", "-Wall", RESTRICT),
+        ("-framework", "AppKit"),
+        jni=False,
+        dylib=False,
+        sign="dev.apksim.open",
     ),
     # Unused heap pages given back while idle (HeapTrim.java).
     Target("libheaptrim.dylib", ("heaptrim.c",), ("-O2",)),

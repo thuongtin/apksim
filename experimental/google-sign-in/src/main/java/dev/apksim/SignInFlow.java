@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -342,17 +343,21 @@ final class SignInFlow {
     });
   }
 
-  private static void openOnMac(String url) {
-    if (HostOs.MAC && !SimWindow.isHeadless()) {
-      try {
-        new ProcessBuilder("/usr/bin/open", url).start();
-        log("continues in the Mac's browser");
-        return;
-      } catch (IOException e) {
-        // said below
-      }
+  /** The future is done once the log says how it went. */
+  private static CompletableFuture<Void> openOnMac(String url) {
+    String byHand = "the control command `google-account url` gives the address";
+    if (!HostOs.MAC || SimWindow.isHeadless()) {
+      log("waits for a browser: " + byHand);
+      return CompletableFuture.completedFuture(null);
     }
-    log("waits for a browser: the control command `google-account url` gives the address");
+    CompletableFuture<String> opened;
+    try {
+      opened = DeviceControls.handToMac("url", url, 25);  // /usr/bin/open does nothing in the app's sandbox
+    } catch (IOException e) {
+      opened = CompletableFuture.completedFuture(e.getMessage());
+    }
+    return opened.thenAccept(why -> log(why == null ? "continues in the Mac's browser"
+        : "the Mac's browser was not opened (" + why + "): " + byHand));
   }
 
   /** A token with some time left, or a new one. */

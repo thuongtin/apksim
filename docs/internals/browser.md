@@ -78,13 +78,16 @@ query: they carry codes and tokens. `browser-check.sh` greps the logs for its ow
 
 Chromium's sandbox is a seatbelt, and one cannot start inside another (`sandbox_init: Operation not permitted`,
 measured). The choice was `--no-sandbox` for the browser or starting it outside the app's; it is the second. The
-launcher's profile allows one program, `work/runtime/apksim-browser` (`native/browser.m`), to run without the sandbox,
-and the program trusts nothing its caller says, since the app shares the JVM that starts it:
+launcher's profile allows `work/runtime/apksim-browser` (`native/browser.m`) to run without the sandbox (and
+`apksim-open`, below, and nothing else), and the program trusts nothing its caller says, since the app shares the JVM that
+starts it:
 
 - It takes a state folder, package, slot, id and proxy, each checked; the engine's path and flags are its own. The app
   gets neither a DevTools connection nor a page's text or picture; it is asked about an address only when that may be the
   app's own.
-- It is signed with the hardened runtime, so `DYLD_INSERT_LIBRARIES` from the app is ignored (measured).
+- It is signed with the hardened runtime, so `DYLD_INSERT_LIBRARIES` from the app is ignored (measured). Without
+  System Integrity Protection, as on CI's Macs, the signature alone does not do that: both programs that start outside
+  the sandbox also carry a `__RESTRICT` segment (`check-sandbox-open.sh` loads a library into the helper to see).
 - The state folder is believed only when the caller's own sandbox (`sandbox_check` on the parent process) refuses the Mach name
   `dev.apksim.state:` + its path, which the launcher's profile denies and nobody has. The first version asked what the caller
   may write there; an app could change that answer between two questions by swapping folders.
@@ -100,6 +103,47 @@ app that calls the helper itself can open a page with another package's cookies,
 goes to on hosts it names (a sign-in's code, if the site signs in without asking), and delete that package's profile by naming
 another ID. It gets no cookie, page text or picture. A run of an app you do not trust wants an `APKSIM_HOME` of its own. An app
 that runs with `--no-sandbox` can read everything anyway.
+
+## Handing things to the Mac
+
+`(allow default)` let an app ask macOS to run a program or open a file for it, outside the sandbox: a bait app written
+under the state folder and opened through LaunchServices read a made-up secret the profile refuses, in the ordinary and
+the beam profile (measured 2026-12-28; `--no-network` already refused it, `launchctl` was already refused). So every
+app's profile now denies `lsopen`, `appleevent-send`, `job-creation` and LaunchServices' registration service
+(`com.apple.lsd.modifydb`: a sandboxed process could still register an app of its own with `lsregister`, for the Mac to
+open later).
+
+What apksim itself hands to the Mac goes through `work/runtime/apksim-open` (`native/open.m`), the second program the
+profile lets out, on the same terms as `apksim-browser` (hardened runtime, nothing the caller
+says trusted). It has two verbs and no others:
+
+It refuses a start with any variable in the environment (`DeviceControls` starts it with an empty one), because the
+frameworks have read the environment by the time the program runs. It does not start itself again with a clean one: the
+path it was started by may be a link of the app's, and pointed at another program between the two starts, that program
+would run outside the sandbox (reproduced 2026-12-28).
+
+- `url URL`: an `http`, `https` or `mailto` link, no spaces or control characters, no `attach` field in a mail link. It
+  is not handed to an app the caller could have written. An app that is root's and not writable by this user (the
+  system's) is none it could have, whatever the sandbox says: without System Integrity Protection, as on CI's Macs, the
+  profile refuses no write to `/System`, and the helper refused Calculator there (and would have refused Safari).
+- `reveal STATE`: selects `STATE/screenshots` in the Finder, `STATE` being the caller's own state folder (checked as for
+  the browser), the folder a real one and not a link.
+
+Inside the app's sandbox everything goes to the Mac through `DeviceControls.handToMac`: a link the app opens,
+`reveal`, and the experimental Google sign-in's link when the instance has no browser of its own (`/usr/bin/open` does
+nothing there, though it starts without an error). It never waits on the calling thread, and a refusal is logged with
+the helper's own line. `reveal` sent as a control command is answered when the helper ends, or after 3 s: commands run on
+the main thread, where 5 s of waiting is an ANR that ends the app. The menu item, and a command from code already on the
+main thread, cannot wait, so only the log says that it failed. `scripts/check-mac-handoff.py` (CI's `startup-gate`)
+puts a slow and a refusing stand-in in the helper's place.
+
+Not under `--no-network` or for a beamed app, where it refuses. The sign-in sheet, the file picker, the share menu and the
+app shells do not go through it. `scripts/check-sandbox-open.sh` (CI's Mac jobs) has the bait, in all three profiles, and
+the helper's refusals.
+
+Not done: a local daemon that runs commands for whoever reaches its Unix socket (a terminal multiplexer, a container
+engine) is still reachable by an app with a network; an Apple event was not sent to see what macOS's own consent prompt
+would have added.
 
 ## Where the cookies are
 
