@@ -339,6 +339,7 @@ def stand_in(tmp):
     adb_switch(t, home, state, new, refused, apk)
     native_settings(t, tmp, home, state, new, refused)
     backups(t, home, state, new)
+    cut_off(t, home, state, new)
     brought_in(t, tmp, home, state, apk)
 
     # Stop: that one and no other.
@@ -1385,6 +1386,172 @@ def reads(db):
                 shutil.copyfile(f"{db}{end}", f"{d}/db{end}")
         with contextlib.closing(sqlite3.connect(f"{d}/db")) as c:
             return c.execute("SELECT x FROM t").fetchall()
+
+
+def cut_off(t, home, state, new):
+    """Ctrl-C of a `backup` or `restore`, a `delete` while files are pushed, and a restore killed in the middle of a move."""
+    iid, other = new(name="cut off"), new(name="cut off too")
+    d, photo = home / iid, state.parent / "pushed late.jpg"
+    photo.write_bytes(b"photo")
+    lives = {i: {"slot": state / "cache/data/p.app" / i, "slot.device": state / f"cache/data/p.app/{i}.device",
+                 "browser": state / "browser/p.app" / i} for i in (iid, other)}
+    live = lives[iid]
+    now = lambda: {(i, n): tree(p) for i, parts in lives.items() for n, p in parts.items()}
+    for i, parts in lives.items():
+        make_data(*parts.values())
+        (parts["slot"] / "sealed").mkdir()
+        (parts["slot"] / "sealed/a").write_text("a")
+        os.chmod(parts["slot"] / "sealed", 0o500)
+        for part in ("slot", "slot.device"):
+            (parts[part] / ".lock").touch()  # as a launch leaves them: making one changes its folder's time
+        t.run("backup", i)
+        (parts["slot"] / "saved").write_text("later")
+    before = now()
+    reached, go_on = state.parent / "reached", state.parent / "go on"
+    # An instance.py that says when it has got to a place, and stays there if asked to.
+    patched = lambda body: f"""import os, signal, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance, media_push
+signal.signal(signal.SIGINT, signal.default_int_handler)  # a check run in the background ignores it
+def reach():
+    open({str(reached)!r}, "w").close()
+def wait():
+    reach()
+    while not os.path.exists({str(go_on)!r}):
+        time.sleep(0.02)
+{body}
+sys.exit(instance.main(sys.argv[1:]))
+"""
+
+    def begin(body, *args):
+        for f in (reached, go_on):
+            f.unlink(missing_ok=True)
+        return subprocess.Popen([sys.executable, "-B", "-c", patched(body), *t.cmd[3:], *args], env=t.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def end(p):
+        go_on.write_text("")
+        out, err = p.communicate(timeout=60)
+        return p.returncode, out, err
+
+    waiting = """lock = instance.data_lock
+def told(d, how):
+    reach()
+    return lock(d, how)
+instance.data_lock = told"""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        pushing = os.open(d / "push.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(pushing, fcntl.LOCK_SH)  # as a push under way holds it
+        try:
+            p = begin(waiting, "restore", iid, other, "--yes")
+            until(reached.exists)
+            p.send_signal(sig)
+            gone = until(lambda: p.poll() is not None)
+        finally:
+            os.close(pushing)
+        code, out, err = end(p)
+        check(f"{sig.name} while a restore waits for a push ends it, with nothing written, also of the next instance",
+              gone and code == 130 and "cancelled" in err and now() == before, (gone, code, out, err))
+
+    # The first of two is done when the cancel arrives: it is named.
+    second = f"""lock = instance.data_lock
+def told(d, how):
+    if d.name == {other!r}:
+        reach()
+    return lock(d, how)
+instance.data_lock = told"""
+    pushing = os.open(home / other / "push.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(pushing, fcntl.LOCK_SH)
+    try:
+        p = begin(second, "backup", iid, other)
+        until(reached.exists)
+        p.send_signal(signal.SIGINT)
+        gone = until(lambda: p.poll() is not None)
+    finally:
+        os.close(pushing)
+    code, out, err = end(p)
+    check("a cancelled backup of two names the one that was done",
+          gone and code == 130 and f"already done: {iid}" in err and other not in err, (gone, code, out, err))
+    before = now()
+
+    # Halfway through the exchange; a second Ctrl-C as the old data is taken back does not cut that short.
+    writing = """move, moves = app_data.move, []
+def held(source, to):
+    moves.append(source)
+    if len(moves) == 3:
+        wait()
+    elif len(moves) > 3:
+        os.kill(os.getpid(), signal.SIGINT)
+    move(source, to)
+app_data.move = held"""
+    p = begin(writing, "restore", iid, "--yes")
+    until(reached.exists)
+    p.send_signal(signal.SIGINT)
+    gone = until(lambda: p.poll() is not None)
+    code, out, err = end(p)
+    check("Ctrl-C while a restore writes takes back what it did", gone and code == 130 and now() == before
+          and sorted(n for n in os.listdir(d) if n.startswith(("backup", "restore"))) == ["backup"],
+          (gone, code, out, err, os.listdir(d)))
+
+    # Killed between the two halves of moving a read-only folder: it has its owner's write bit then.
+    for after in (False, True):
+        dies = f"""rename = os.rename
+def cut(source, to, *a, **k):
+    if os.path.basename(os.fspath(source)) == "sealed":
+        if {after}:
+            rename(source, to, *a, **k)
+        os._exit(9)
+    rename(source, to, *a, **k)
+os.rename = cut"""
+        code, out, err = end(begin(dies, "restore", iid, "--yes"))
+        r = t.run("backup", iid)  # which takes it back first, as anything does that comes next
+        check(f"a restore killed {'after' if after else 'before'} it renamed a read-only folder leaves its mode",
+              code == 9 and r.returncode == 0 and now() == before, (code, r.stderr, stat.S_IMODE(os.lstat(live["slot"] / "sealed").st_mode)))
+
+    # A data folder that cannot be listed as it is: a restore opens it up first.
+    mode = stat.S_IMODE(os.lstat(live["slot"]).st_mode)
+    os.chmod(live["slot"], 0o300)
+    r = t.run("restore", iid, "--yes")
+    os.chmod(live["slot"], mode)
+    check("a restore into a folder that cannot be read", r.returncode == 0, (r.returncode, r.stderr))
+
+    # A push under way: what it wrote after a delete would be left with no instance.
+    pushing = """real = media_push.to_storage
+def held(*given):
+    wait()
+    return real(*given)
+media_push.to_storage = held"""
+    refused = """lock = instance.data_lock
+def told(d, how):
+    try:
+        return lock(d, how)
+    except BlockingIOError:
+        reach()
+        raise
+instance.data_lock = told"""
+    left = lambda: sorted(os.listdir(state / "cache/data/p.app"))
+    p = begin(pushing, "push", "--json", iid, str(photo))
+    try:
+        until(reached.exists)
+        r = t.run("delete", iid, "--yes")
+        check("delete refuses while files are pushed, and leaves all of it",
+              r.returncode == 1 and "being copied into it" in r.stderr and d.is_dir() and live["slot"].is_dir(), (r.returncode, r.stderr))
+    finally:
+        code, out, err = end(p)
+    check("and the push ends well", code == 0, (out, err))
+    pushed = os.open(d / "push.lock", os.O_RDWR | os.O_CREAT, 0o600) if d.is_dir() else None
+    if pushed is not None:
+        fcntl.flock(pushed, fcntl.LOCK_SH)
+    try:
+        p = begin(refused, "delete", iid, "--yes")
+        until(reached.exists, 10)
+    finally:
+        if pushed is not None:
+            os.close(pushed)
+    code, out, err = end(p)
+    check("a delete waits for a push that ends soon, and nothing is left",
+          reached.exists() and code == 0 and not d.exists() and not any(n.startswith(iid) for n in left()), (code, err, left()))
+    t.run("delete", other, "--yes")
 
 
 def backups(t, home, state, new):

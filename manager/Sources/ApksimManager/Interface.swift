@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// How the window is arranged, kept between launches.
 @MainActor @Observable
 final class Interface {
+    /// What the window's screen shows. A window may be wider than a screen on its side, and a sheet may not.
+    var screenWidth: CGFloat?
     /// The desk with the apps' screens, or the sidebar with the table or grid for looking after many.
     enum Mode: String { case desk, manage }
     enum ViewMode: String { case table, grid }

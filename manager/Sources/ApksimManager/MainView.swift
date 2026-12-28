@@ -1,3 +1,4 @@
+import AppKit
 import ManagerCore
 import SwiftUI
 
@@ -34,13 +35,14 @@ struct MainView: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .background(ScreenWidth { interface.screenWidth = $0 })
         .overlay { if interface.showsPalette { PaletteView(store: store, interface: interface) } }
         .sheet(isPresented: $interface.creating) {
             (interface.dropped, interface.picked) = ([], [])
             store.forgetPicks()
         } content: {
             var sheet = BatchSheet(store: store, dropped: interface.dropped, picked: interface.picked)
-            if let room { sheet.room = room }
+            if let room { sheet.room = CGSize(width: min(room.width, interface.screenWidth ?? room.width), height: room.height) }
             return sheet
         }
         .sheet(isPresented: $interface.showsLibrary) {
@@ -148,5 +150,42 @@ struct ProblemBar: View {
         .padding(.horizontal, Space.margin)
         .padding(.vertical, Space.near)
         .background(Color(nsColor: .systemYellow).opacity(0.14))
+    }
+}
+
+/// Tells how wide the screen is that the window is on, now and when it goes to another one.
+private struct ScreenWidth: NSViewRepresentable {
+    let tell: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> Reader { Reader(tell) }
+    func updateNSView(_ view: Reader, context: Context) {}
+
+    final class Reader: NSView {
+        private let tell: (CGFloat) -> Void
+
+        init(_ tell: @escaping (CGFloat) -> Void) {
+            self.tell = tell
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewWillMove(toWindow window: NSWindow?) {
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            guard let window else { return }
+            for name in [NSWindow.didChangeScreenNotification, NSWindow.didChangeScreenProfileNotification] {
+                center.addObserver(self, selector: #selector(read), name: name, object: window)
+            }
+            center.addObserver(self, selector: #selector(read), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        }
+
+        override func viewDidMoveToWindow() { read() }
+
+        @objc private func read() {
+            guard let width = window?.screen?.visibleFrame.width else { return }
+            // Not while SwiftUI is laying this view out.
+            DispatchQueue.main.async { [tell] in tell(width) }
+        }
     }
 }

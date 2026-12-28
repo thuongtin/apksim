@@ -71,6 +71,8 @@ public enum CoreWords {
         ("is still open: its app did not quit (--force ends its process)", "App không tự thoát"),
         ("is still open: its process did not end", "Đã buộc dừng nhưng tiến trình chưa kết thúc"),
         ("is being backed up or restored: wait for that", "Đang sao lưu hoặc khôi phục, hãy chờ xong"),
+        ("is being backed up or restored, or deleted: wait for that", "Đang sao lưu, khôi phục hoặc xóa, hãy chờ xong"),
+        ("has files being copied into it: delete it when that is done", "Đang chép file vào, hãy xóa khi chép xong"),
         ("its APK is being copied: wait for that", "Đang chép APK, hãy chờ xong"),
         ("is open: stop it first", "Đang mở, hãy dừng trước"),
         ("is already open", "Đã mở rồi"),

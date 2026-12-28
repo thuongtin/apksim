@@ -8,6 +8,8 @@ struct DevicePicker: View {
     @Binding var chosen: [String]
     /// The line the keyboard is on.
     let highlighted: Int?
+    /// Under this a line has no room for all its columns beside the name.
+    private static let narrow: CGFloat = 560
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.item) {
@@ -20,17 +22,18 @@ struct DevicePicker: View {
     private var filters: some View {
         EndOrUnder {
             HStack(alignment: .top, spacing: Space.near) {
-                BrandField(brands: browser.brands, brand: $browser.search.brand).frame(width: 220)
+                // Narrower beside the form on a screen on its side.
+                BrandField(brands: browser.brands, brand: $browser.search.brand).frame(minWidth: 130, idealWidth: 220, maxWidth: 220)
                 Picker("Loại máy", selection: $browser.search.form) {
                     Text("Mọi loại máy").tag(String?.none)
                     ForEach(DeviceSearch.forms, id: \.0) { Text($0.1).tag(String?.some($0.0)) }
                 }
-                .frame(width: 160)
+                .frame(minWidth: 130, idealWidth: 160, maxWidth: 160)
                 Picker("Mức dữ liệu", selection: $browser.search.data) {
                     Text("Mọi mức dữ liệu").tag(DeviceData?.none)
                     ForEach(DeviceData.allCases, id: \.self) { Text($0.title).tag(DeviceData?.some($0)) }
                 }
-                .frame(width: 200)
+                .frame(minWidth: 150, idealWidth: 200, maxWidth: 200)
             }
             .labelsHidden()
             .frame(height: Size.control, alignment: .top)
@@ -47,7 +50,8 @@ struct DevicePicker: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(browser.results.items.enumerated()), id: \.element.id) { n, item in
-                        DeviceLine(item: item, picked: picked.intersection(item.ids), isHighlighted: n == highlighted) { id in
+                        DeviceLine(item: item, picked: picked.intersection(item.ids), isHighlighted: n == highlighted,
+                                   isNarrow: box.size.width < Self.narrow) { id in
                             Self.toggle(item, id, &chosen, store)
                         }
                         .onAppear { if n >= browser.results.items.count - 10 { browser.more() } }
@@ -122,13 +126,16 @@ private struct EndOrUnder: Layout {
         let (first, second) = sizes(subviews), line = first.width + Space.near + second.width
         let width = proposal.width ?? line
         if width >= line { return CGSize(width: width, height: max(first.height, second.height)) }
-        return CGSize(width: max(width, first.width, second.width), height: first.height + Space.near + second.height)
+        // The first may be narrower than it asks to be.
+        let narrowed = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: max(width, narrowed.width, second.width), height: narrowed.height + Space.near + second.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let (first, second) = sizes(subviews), fits = bounds.width >= first.width + Space.near + second.width
-        subviews[0].place(at: bounds.origin, proposal: .unspecified)
-        let end = fits ? CGPoint(x: bounds.maxX - second.width, y: bounds.minY) : CGPoint(x: bounds.minX, y: bounds.minY + first.height + Space.near)
+        let own = fits ? .unspecified : ProposedViewSize(width: bounds.width, height: nil)
+        subviews[0].place(at: bounds.origin, proposal: own)
+        let end = fits ? CGPoint(x: bounds.maxX - second.width, y: bounds.minY) : CGPoint(x: bounds.minX, y: bounds.minY + subviews[0].sizeThatFits(own).height + Space.near)
         subviews[1].place(at: end, proposal: .unspecified)
     }
 
@@ -141,6 +148,8 @@ private struct DeviceLine: View {
     let item: DeviceItem
     let picked: Set<String>
     let isHighlighted: Bool
+    /// The level of data goes under the name, which the columns would leave no room for.
+    let isNarrow: Bool
     let toggle: (String) -> Void
 
     var body: some View {
@@ -153,21 +162,23 @@ private struct DeviceLine: View {
             RowSymbol(name: item.form.symbol)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                Text(item.refusal ?? about).font(.note).foregroundStyle(.secondary)
+                Text(item.refusal ?? subtitle(known)).font(.note).foregroundStyle(.secondary)
             }
-            .help(item.refusal ?? about)
+            .help(item.refusal ?? subtitle(known))
             Spacer(minLength: Space.near)
-            if item.refusal == nil, item.models.count > 1 { models.frame(width: 150) }
+            if item.refusal == nil, item.models.count > 1 { models.frame(width: isNarrow ? 110 : 150) }
             VStack(alignment: .trailing, spacing: 2) {
                 Text(verbatim: known.screen.map { "\($0.width) x \($0.height)" } ?? "").monospacedDigit()
                 Text(verbatim: known.screen.map { "\($0.dpi) dpi" } ?? "").font(.note).foregroundStyle(.secondary).monospacedDigit()
             }
             .frame(width: 100, alignment: .trailing)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(known.data?.title ?? "Máy của apksim")
-                Text(known.android17Assumed ? "Android 17: giả định" : "").font(.note).foregroundStyle(.secondary)
+            if !isNarrow {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(known.data?.title ?? "Máy của apksim")
+                    Text(known.android17Assumed ? "Android 17: giả định" : "").font(.note).foregroundStyle(.secondary)
+                }
+                .frame(width: 155, alignment: .leading)
             }
-            .frame(width: 155, alignment: .leading)
         }
         .font(.main)
         .lineLimit(1)
@@ -181,6 +192,15 @@ private struct DeviceLine: View {
         .accessibilityLabel(item.title)
         .accessibilityAddTraits(picked.isEmpty ? .isButton : [.isButton, .isSelected])
         .accessibilityAction { toggle(item.id) }
+    }
+
+    /// The line under the name. A built-in device has no maker, so `about` may be empty.
+    private func subtitle(_ known: DeviceItem) -> String {
+        isNarrow ? [about, data(known)].filter { !$0.isEmpty }.joined(separator: ", ") : about
+    }
+
+    private func data(_ known: DeviceItem) -> String {
+        (known.data?.title ?? "Máy của apksim") + (known.android17Assumed ? ", Android 17: giả định" : "")
     }
 
     /// Who makes it and what else it is known by.

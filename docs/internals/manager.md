@@ -227,7 +227,13 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 
 - **The batch form is 1320x780 where there is room, and as large as the window otherwise** (`BatchSheet.room`, measured
   in `MainView`); at 1100 wide the device filters put "Chỉ máy chạy được" on a second line (`EndOrUnder`,
-  `SheetSizeTests`).
+  `SheetSizeTests`). The room is also no wider than the window's screen (`ScreenWidth`): a window can be wider than a
+  screen on its side, 945 points, and the sheet was cut on both sides there. Below 560 points for the device list, the
+  level of data goes under the name. Not done: the sheet does not follow a window that moves to another screen while it
+  is open, and `LibrarySheet` (900 wide) and `AssignSheet` (560), which have fixed sizes under 945, were not tried there.
+- **In a suggestion a long detail gives way to the name, a short one does not** (`SuggestionList`, `SuggestionRowTests`):
+  a chosen file that is not in the library has its path for a detail, and it took the name's room. Over 28 characters
+  the detail is cut in the middle; up to that it and the count are whole and a long name is cut.
 - **A list of suggestions in the batch form stays in sight** (`listsStayInView`): the form scrolls, and cuts off what
   hangs out of it. A list with too little room below its field, and more above, opens over the field, as many rows as fit;
   the rest scroll, and the highlighted one is kept in sight. Nothing else moves. The details panel does the same for its

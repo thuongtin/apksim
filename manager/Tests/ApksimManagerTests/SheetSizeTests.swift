@@ -136,6 +136,52 @@ import Testing
         #expect(host.sizeThatFits(in: CGSize(width: width, height: 500)).width <= width)
     }
 
+    /// A screen on its side is narrower than the form and the filters side by side: nothing may hang out of either side.
+    @Test func theSheetIsWholeOnANarrowScreen() async throws {
+        let size = CGSize(width: 945, height: 780)
+        var sheet = BatchSheet(store: store, dropped: [], picked: [])
+        sheet.room = size
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: sheet)
+        window.setContentSize(size)
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+        try await settle(window)
+        let content = window.contentView!
+        let views: [NSView] = all(NSScrollView.self, in: content) + all(NSControl.self, in: content)
+        #expect(!views.isEmpty)
+        for view in views where !view.isHiddenOrHasHiddenAncestor {
+            // What a scroll view holds past its edges is scrolled to.
+            if view.enclosingScrollView != nil { continue }
+            let frame = view.convert(view.bounds, to: content)
+            #expect(frame.minX >= -1 && frame.maxX <= content.bounds.width + 1, "\(type(of: view)): \(frame) in \(content.bounds.width)")
+        }
+    }
+
+    /// The window's smallest width is more than a screen on its side has.
+    @Test func theSheetIsNoWiderThanTheScreen() async throws {
+        let interface = Interface()
+        interface.showDesk(store)
+        let size = CGSize(width: 1100, height: 640)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: MainView(store: store, interface: interface))
+        window.setContentSize(size)
+        window.alphaValue = 0
+        window.orderBack(nil)
+        defer { window.close() }
+        try await settle(window)
+        // The window was told of its own screen; this one stands in for a narrower one.
+        interface.screenWidth = 800
+        interface.creating = true
+        try await settle(window)
+        let sheet = try #require(window.attachedSheet)
+        defer { window.endSheet(sheet) }
+        #expect(sheet.frame.width <= 800, "\(sheet.frame.size)")
+    }
+
     private func settle(_ window: NSWindow) async throws {
         for _ in 0..<10 {
             window.layoutIfNeeded()
