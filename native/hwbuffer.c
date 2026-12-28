@@ -114,7 +114,8 @@ static HwBuffer *of_frame(JNIEnv *env, jobject frame, jlongArray d) {
   b->desc = (BufferDesc){(uint32_t)v[1], (uint32_t)v[2], (uint32_t)v[3], (uint32_t)v[4], (uint64_t)v[5], (uint32_t)v[1], 0, 0};
   b->id = (uint64_t)v[6];
   jbooleanArray order = (*env)->NewBooleanArray(env, 1);
-  jobject buffer = order ? (*env)->CallObjectMethodA(env, frame, m_pixels, (const jvalue[]){{.l = order}}) : NULL;
+  jvalue pixel_args[] = {{.l = order}};
+  jobject buffer = order ? (*env)->CallObjectMethodA(env, frame, m_pixels, pixel_args) : NULL;
   jboolean bgra = 0;
   if (!threw(env) && buffer) {
     (*env)->GetBooleanArrayRegion(env, order, 0, 1, &bgra);
@@ -131,7 +132,8 @@ static HwBuffer *of_frame(JNIEnv *env, jobject frame, jlongArray d) {
     return NULL;
   }
   b->magic = MAGIC;
-  jlong kept = (*env)->CallLongMethodA(env, frame, m_peer, (const jvalue[]){{.j = (jlong)(uintptr_t)b}});
+  jvalue peer_args[] = {{.j = (jlong)(uintptr_t)b}};
+  jlong kept = (*env)->CallLongMethodA(env, frame, m_peer, peer_args);
   if (threw(env) || kept != (jlong)(uintptr_t)b) {  // another thread was first
     destroy(env, b);
     return (HwBuffer *)(uintptr_t)kept;
@@ -161,7 +163,8 @@ static HwBuffer *hb_from_java(JNIEnv *env, jobject buffer) {
   if (!env || !buffer || !env_for_call()) return NULL;
   jlongArray d = (*env)->NewLongArray(env, 7);
   if (!d) return threw(env), NULL;
-  jobject frame = (*env)->CallStaticObjectMethodA(env, frames, m_describe, (const jvalue[]){{.l = buffer}, {.l = d}});
+  jvalue args[] = {{.l = buffer}, {.l = d}};
+  jobject frame = (*env)->CallStaticObjectMethodA(env, frames, m_describe, args);
   HwBuffer *b = threw(env) || !frame ? NULL : of_frame(env, frame, d);
   if (frame) (*env)->DeleteLocalRef(env, frame);
   (*env)->DeleteLocalRef(env, d);
@@ -181,8 +184,9 @@ static int hb_allocate(const BufferDesc *d, HwBuffer **out) {
   if (!env) return -ENOMEM;
   jlongArray of = (*env)->NewLongArray(env, 7);
   if (!of) return threw(env), -ENOMEM;
-  jobject frame = (*env)->CallStaticObjectMethodA(env, frames, m_allocated, (const jvalue[]){
-      {.i = (jint)d->width}, {.i = (jint)d->height}, {.i = (jint)d->layers}, {.i = (jint)d->format}, {.j = (jlong)d->usage}, {.l = of}});
+  jvalue args[] = {{.i = (jint)d->width}, {.i = (jint)d->height}, {.i = (jint)d->layers},
+                   {.i = (jint)d->format}, {.j = (jlong)d->usage}, {.l = of}};
+  jobject frame = (*env)->CallStaticObjectMethodA(env, frames, m_allocated, args);
   if (!threw(env) && frame) *out = of_frame(env, frame, of);
   if (frame) (*env)->DeleteLocalRef(env, frame);
   (*env)->DeleteLocalRef(env, of);

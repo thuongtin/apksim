@@ -56,13 +56,10 @@ async def adb(*args):
     return output.decode().strip()
 
 
-# The driver's calls that leave the app as it is (addMedia's file is on /sdcard, which a new process keeps).
-READS = ("deviceInfo", "viewHierarchy", "isWindowUpdating", "screenshot", "addMedia")
-
-
-def launch_request(package):
-    """A LaunchAppRequest without arguments."""
-    return b"\n" + bytes([len(package)]) + package.encode()
+# The calls the CLI makes before a flow's first command, which need no screen: the run's first process stays without an
+# activity through them (a device has no app on screen before launchApp, and an app that calls its backend as it starts
+# would use up a counted mock answer).
+IDLE = ("deviceInfo", "isWindowUpdating", "addMedia", "enableMockLocationProviders", "setLocation", "disableLocationUpdates")
 
 
 class Answer(bytes):
@@ -90,8 +87,8 @@ class Device(grpc.GenericRpcHandler if grpc else object):
         self.log, self.line, self.left = None, b"", False
         # Whether the worker's end was a restart of the app's own process, and when each one was started again.
         self.restarted, self.restarts = False, []
-        # The run's first process, at the launcher activity before the flow launched anything, and still as it came up.
-        self.untouched = False
+        # Whether the run's first process still has no activity: the flow's first launchApp or `am start` then starts it.
+        self.lazy = False
 
     def read_log(self):
         """Passes on what the worker wrote on stderr so far, and looks for LEFT at the start of a line."""
@@ -155,6 +152,7 @@ class Device(grpc.GenericRpcHandler if grpc else object):
         the driver's launchApp then starts or that `line`, an `am start`, does (issue 1240), with its intent. With
         `activity` it is at its launcher activity. Returns line's Answer."""
         self.stopped = STOPPED
+        self.lazy = False
         try:
             answer = await self._start(line, activity)
             if answer is not None and answer.status:
@@ -217,6 +215,38 @@ class Device(grpc.GenericRpcHandler if grpc else object):
                     raise RuntimeError(result)
             await self.instrument()
         return answer
+
+    async def launch(self):
+        """Starts the launcher activity of the run's first process, with a home activity (the app's start, as apksim
+        itself picks it) where there is no launcher one. Says so when neither starts. When the process ends under it, it
+        is what reap makes of that: a new one after a restart of the app's own, or none."""
+        asked = self.proc
+        try:
+            await self._launch()
+        except (RuntimeError, OSError, asyncio.IncompleteReadError, asyncio.TimeoutError) as e:
+            await self.ended(asked)
+            if self.proc is asked:
+                print(f"Maestro: the app did not start: {e or type(e).__name__}", flush=True)
+            elif self.proc:
+                await self.shell("apksim settle 3000")
+
+    async def ended(self, proc):
+        """Waits for a process that is on its way out, and reaps it (a restart is started again)."""
+        try:
+            await asyncio.wait_for(proc.wait(), ENDING)
+        except asyncio.TimeoutError:
+            pass
+        await self.reap()
+
+    async def _launch(self):
+        for line in (f"monkey -p {self.package} -c android.intent.category.LAUNCHER 1",
+                     f"am start -a android.intent.action.MAIN -c android.intent.category.HOME -p {self.package}"):
+            answer = await self.shell(line)
+            if not answer.status:
+                # What comes next, a gesture perhaps, is for the first screen: laid out, not only started.
+                await self.shell("apksim settle 3000")
+                return
+        print("Maestro: the app has no activity to start: " + answer.decode(errors="replace").strip(), flush=True)
 
     async def stream(self, service):
         """A byte stream to this specific worker, from the host adb server."""
@@ -285,11 +315,10 @@ class Device(grpc.GenericRpcHandler if grpc else object):
             async with self.lock:
                 await self.reap()
                 method = details.method.rpartition("/")[2]
-                untouched, self.untouched = self.untouched, self.untouched and method in READS
-                # launchApp with stopApp: false, first in the flow. A device would start the app here, with the arguments;
-                # brought to the front, the launcher activity we started for the driver would not get them.
-                if untouched and method == "launchApp" and request != launch_request(self.package):
-                    await self.stop()
+                if self.lazy and self.proc and method not in IDLE:
+                    self.lazy = False
+                    if method != "launchApp":  # a flow with no launchApp: the app as its launcher starts it
+                        await self.launch()
                 home = {"viewHierarchy": EMPTY, "deviceInfo": self.size, "isWindowUpdating": b""}
                 if not self.proc:
                     if self.stopped is None and method in home:
@@ -313,11 +342,7 @@ class Device(grpc.GenericRpcHandler if grpc else object):
                     if e.code() == grpc.StatusCode.UNAVAILABLE:
                         # The process may be on its way out, a second or so after its last activity finished, or
                         # because of what the call did (a restart, which reap starts again).
-                        try:
-                            await asyncio.wait_for(asked.wait(), ENDING)
-                        except asyncio.TimeoutError:
-                            pass
-                        await self.reap()
+                        await self.ended(asked)
                         if not self.proc and self.stopped is None and method in home:
                             return home[method]
                         if self.proc and self.proc is not asked and method in RETRY:
@@ -353,8 +378,15 @@ class Device(grpc.GenericRpcHandler if grpc else object):
             return await asyncio.open_connection(LOCAL, self.grpc_port)
         async with self.lock:
             await self.reap()
-            if re.match(r"(am (?!instrument )|input |monkey )", cmd):
-                self.untouched = False
+            other = re.fullmatch(r"am (force-stop|kill) (?!" + re.escape(self.package or "") + r"$)\S+", cmd)  # another app's stop
+            if self.lazy and self.proc and not other and re.match(r"(am (?!instrument )|input )", cmd):
+                # A gesture or a broadcast first in a flow with no launchApp: the app is up for it, as it is on a device.
+                # The flow's own start (openLink is an `am start`), or a stop, needs no launcher activity on top of it.
+                if not re.match(r"am (start(-activity)?|force-stop|kill)\s", cmd):
+                    await self.launch()
+                self.lazy = False
+            elif not other and re.match(r"(am (?!instrument )|input |monkey )", cmd):
+                self.lazy = False
             if cmd in ("am force-stop " + self.package, "am kill " + self.package, "pm clear " + self.package):
                 await self.stop()
                 self.stopped = None
@@ -627,8 +659,8 @@ async def run(args):
         device.grpc_port = rpc.add_insecure_port(LOCAL + ":0")
         await rpc.start()
         try:
-            await device.start(activity=True)  # for a flow with no launchApp
-            device.untouched = True
+            await device.start()  # no activity until the flow's first command that needs the app
+            device.lazy = True
             async with await asyncio.start_server(lambda r, w: transport(device, r, w), LOCAL, 0) as server:
                 serial = "localhost:" + str(server.sockets[0].getsockname()[1])
                 await adb("connect", serial)

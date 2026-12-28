@@ -24,7 +24,10 @@ static jclass JNICALL s_find_class(JNIEnv *env, const char *name) {
   // calls into Java. So are nearly all the names the JDK's libraries, which share this table, look up.
   if (name && strncmp(name, "java/", 5)) {
     jstring n = jni_classes.jvm->NewStringUTF(env, name);
-    jclass found = n ? jni_classes.jvm->CallStaticObjectMethod(env, jni_classes.elf_loader, jni_classes.find, onload_loader, n) : NULL;
+    // An ELF library may wrap JNIEnv with an Android-compiled forwarding table: pass jvalue[] so a forwarder
+    // never receives host-ABI varargs (macOS arm64 puts them on the stack, Android AAPCS64 in registers).
+    jvalue args[] = {{.l = onload_loader}, {.l = n}};
+    jclass found = n ? jni_classes.jvm->CallStaticObjectMethodA(env, jni_classes.elf_loader, jni_classes.find, args) : NULL;
     jni_classes.jvm->DeleteLocalRef(env, n);
     if (found) return found;
   }
@@ -32,7 +35,8 @@ static jclass JNICALL s_find_class(JNIEnv *env, const char *name) {
 }
 
 static jobjectArray JNICALL s_new_object_array(JNIEnv *env, jsize length, jclass of, jobject initial) {
-  jobjectArray a = jni_classes.jvm->CallStaticObjectMethod(env, jni_classes.array, jni_classes.new_array, of, length);
+  jvalue args[] = {{.l = of}, {.i = length}};
+  jobjectArray a = jni_classes.jvm->CallStaticObjectMethodA(env, jni_classes.array, jni_classes.new_array, args);
   for (jsize i = 0; a && initial && i < length; i++) jni_classes.jvm->SetObjectArrayElement(env, a, i, initial);
   return a;
 }
