@@ -58,7 +58,7 @@ mkdir "$OUT/patherrno-dir"
 "$OUT/patherrno" "$ROOT/work/runtime/libelfloader.dylib" "$OUT/patherrno-dir" || fail=1
 echo "== stubs and the census"
 python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^ok: ' "$OUT/stubs.txt" || true; fail=1; }
-run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest"
+run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest,dev.apksim.composeapp.FposTest"
 # The process's memory map, which only a launch that asks for it has.
 run maps dev.apksim.composeapp.ProcMapsTest -- --proc-maps
 "$ROOT/scripts/native-far-check.sh" || fail=1
@@ -129,6 +129,9 @@ ran = {name(c) for c in cases if c.find("skipped") is None}
 never = {name(c) for c in cases} - ran - {
     "NativeLoaderTest.nativeStackOverflowIsReported",  # native-overflow-check.sh's
     "NativeLoaderTest.aLibrarysUninitialisedDataIsZeroAfterMadvise",  # Linux only: macOS zeroes no memory for MADV_DONTNEED
+    "NativeLoaderTest.timerCreateAndFcntlSetownExDeliverToMainThread",  # Linux only: tests Linux timer_create(SIGEV_THREAD_ID) and fcntl(F_SETOWN_EX) TID swap
+    "NativeLoaderTest.rawSyscallDispatcherIsReentrantAcrossSignals",  # Linux only: tests Linux arm64 raw_linux_svc reentrancy across signals
+    "NativeLoaderTest.sharedPiFutexesMatchAcrossAliasedMappings",  # Linux only: macOS futex_pi keys by virtual address
 }
 if not sys.argv[2]:
     never = {n for n in never if not n.startswith("NativeEglTest.")}

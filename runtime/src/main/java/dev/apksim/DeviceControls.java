@@ -1480,6 +1480,7 @@ final class DeviceControls {
       if (!why.equals("lock") && leaving && top != null && !top.get().isFinishing()) top.userLeaving();
       if (desktop != null) desktop.arrange(true);
       else Host.arrange(new java.util.ArrayList<>(stack), true);  // every visible one stopped and hidden
+      Host.dropGuideRequest();
       if (!why.equals("lock")) app.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN);
     });
     hiddenBy = why;
