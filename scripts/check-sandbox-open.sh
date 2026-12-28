@@ -96,7 +96,7 @@ ran() {
 helper() {  # helper LABEL ARGS...: a line of script that reports the helper's answer
   local label="$1" args=""; shift
   for a in "$@"; do args+=" $(printf '%q' "$a")"; done
-  echo "if \"$OPENER\" $args >/dev/null 2>&1; then echo \"$label: ok\"; else echo \"$label: refused\"; fi"
+  echo "if /usr/bin/env -i \"$OPENER\" $args >/dev/null 2>&1; then echo \"$label: ok\"; else echo \"$label: refused\"; fi"
 }
 
 for profile in default no-network beam; do
@@ -147,17 +147,28 @@ for c in web plain mail system folder; do check "the helper takes: $c" "$out" "$
 for c in file path relative script scheme hostless line attach attachcode option extra bare planted other; do
   check "the helper refuses: $c" "$out" "$c: refused"
 done
-# The caller's environment does not reach the helper's frameworks, whatever it says of itself.
-out="$(inside "APKSIM_OPEN_CLEAN=1 CFFIXED_USER_HOME=\"$T\" APKSIM_PLANTED=1 \"$OPENER\" check env - 2>&1")"
-check "the helper runs with an environment of its own" "$out" "env HOME"
-for name in CFFIXED_USER_HOME APKSIM_PLANTED APKSIM_OPEN_CLEAN; do
-  if [[ "$out" == *"env $name"* ]]; then echo "FAIL the caller's $name reached the helper"; fails=1; else echo "ok   not the caller's $name"; fi
-done
-# Nor does a library the caller names, with or without System Integrity Protection.
+# The caller's environment does not reach the helper's frameworks: it takes a start with none and refuses any variable.
+# Nor does it start itself again with a clean one: the path it was started by may be a link of the caller's, which the
+# caller can point at a program of its own meanwhile, and that would run outside the sandbox.
+ln -s "$OPENER" "$STATE/tmp/link-to-helper"
 printf '#include <stdio.h>\n__attribute__((constructor)) static void in(void) { puts("injected"); }\n' > "$T/inject.c"
 clang -dynamiclib -o "$T/inject.dylib" "$T/inject.c"
-out="$(inside "DYLD_INSERT_LIBRARIES=\"$T/inject.dylib\" \"$OPENER\" check env - 2>&1")"
-check "the helper still runs when the caller names a library" "$out" "env HOME"
+start() {  # start LABEL PROGRAM [VAR=VALUE...]: a line of script that reports whether the helper takes this start
+  local label="$1" program="$2" vars=""; shift 2
+  for v in "$@"; do vars+=" $(printf '%q' "$v")"; done
+  echo "if /usr/bin/env -i$vars \"$program\" check env - 2>&1; then echo \"$label: ok\"; else echo \"$label: refused\"; fi"
+}
+out="$(inside "$(
+  start empty "$OPENER"
+  start home "$OPENER" "HOME=$T"
+  start fixed "$OPENER" "CFFIXED_USER_HOME=$T"
+  start mark "$OPENER" APKSIM_OPEN_CLEAN=1
+  start library "$OPENER" "DYLD_INSERT_LIBRARIES=$T/inject.dylib"
+  start link "$STATE/tmp/link-to-helper" APKSIM_PLANTED=1
+)")"
+check "the helper takes a start with no variables" "$out" "empty: ok"
+for c in home fixed mark link; do check "the helper refuses a caller's variable: $c" "$out" "$c: refused"; done
+# dyld drops its own variables for a hardened program, so that start may be taken: what matters is what was loaded.
 if [[ "$out" == *injected* ]]; then echo "FAIL the caller's library was loaded into the helper"; fails=1; else echo "ok   no library of the caller's is loaded"; fi
 # The opening itself, from inside the sandbox, without a browser: a copy of the helper that also takes a scheme of this
 # run's own, which the bait claims. The bait is in the home folder, which the app cannot write; a copy the app could have

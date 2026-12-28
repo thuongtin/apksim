@@ -503,8 +503,9 @@ final class DeviceControls {
    * LaunchServices and Apple events, so {@code /usr/bin/open} does nothing here. It writes why it refuses to stderr.
    */
   private static Process hostOpener(String what, String argument) throws java.io.IOException {
-    return new ProcessBuilder(Path.of(System.getProperty("apksim.runtime"), "apksim-open").toString(), what, argument)
-        .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+    ProcessBuilder opener = new ProcessBuilder(Path.of(System.getProperty("apksim.runtime"), "apksim-open").toString(), what, argument);
+    opener.environment().clear();  // it refuses any variable
+    return opener.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
   }
 
   /** Whether a web link is for the instance's own browser: a tab's instance (it has no window) gives its links to the tab. */

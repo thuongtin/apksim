@@ -112,8 +112,13 @@ app's profile now denies `lsopen`, `appleevent-send`, `job-creation` and LaunchS
 open later).
 
 What apksim itself hands to the Mac goes through `work/runtime/apksim-open` (`native/open.m`), the second program the
-profile lets out, on the same terms as `apksim-browser` (hardened runtime, an environment of its own, nothing the caller
+profile lets out, on the same terms as `apksim-browser` (hardened runtime, nothing the caller
 says trusted). It has two verbs and no others:
+
+It refuses a start with any variable in the environment (`DeviceControls` starts it with an empty one), because the
+frameworks have read the environment by the time the program runs. It does not start itself again with a clean one: the
+path it was started by may be a link of the app's, and pointed at another program between the two starts, that program
+would run outside the sandbox (reproduced 2026-12-28).
 
 - `url URL`: an `http`, `https` or `mailto` link, no spaces or control characters, no `attach` field in a mail link. It
   is not handed to an app the caller could have written. An app that is root's and not writable by this user (the

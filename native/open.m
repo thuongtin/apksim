@@ -9,12 +9,11 @@
 //
 // The launcher's profile refuses the app LaunchServices and Apple events, with which macOS would run a program or open a
 // file for it outside the sandbox, and lets this one program start outside it. The app shares the JVM that starts it, so
-// nothing the caller says is trusted: no file, no path of the caller's choosing, no program, no environment. Exit 0:
+// nothing the caller says is trusted: no file, no path of the caller's choosing, no program, no environment (it must be
+// started with an empty one). Exit 0:
 // done. 1: refused, with a line on stderr (which never has the address: it may hold a sign-in's secret). 2: usage.
 #import <AppKit/AppKit.h>
 #include <crt_externs.h>
-#include <mach-o/dyld.h>
-#include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -34,28 +33,14 @@ static BOOL boxed(pid_t pid) {
   return sandbox_check(pid, NULL, FILTER_NONE | SANDBOX_CHECK_NO_REPORT) != 0;
 }
 
-// Starts this program again with an environment of its own, unless it has exactly that one already: the caller's could
-// say where the frameworks find their preferences. Told by the environment itself, never by a mark the caller could set.
-// (The hardened runtime already ignores libraries named in it.)
-static void cleanEnvironment(char **argv) {
-  char self[PATH_MAX], home[PATH_MAX], tmp[PATH_MAX] = "/tmp", homeVar[PATH_MAX + 8], tmpVar[PATH_MAX + 8];
-  uint32_t size = sizeof self;
-  struct passwd *pw = getpwuid(getuid());
-  if (_NSGetExecutablePath(self, &size) != 0 || !pw || !pw->pw_dir || strlcpy(home, pw->pw_dir, sizeof home) >= sizeof home) refuse("no home folder");
-  confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof tmp);
-  snprintf(homeVar, sizeof homeVar, "HOME=%s", home);
-  snprintf(tmpVar, sizeof tmpVar, "TMPDIR=%s", tmp);
-  char *env[] = { homeVar, tmpVar, "PATH=/usr/bin:/bin", "LANG=en_US.UTF-8", NULL };
-  int same = 0;
+// Refuses any variable of the caller's: it could say where the frameworks find their preferences, and they have read it
+// by now. Not started again with a clean environment instead: a path to this program may be a link of the caller's, which
+// it can point at another program before an execve. With none at all the frameworks ask the system for the home folder.
+static void noEnvironment(void) {
   for (char **var = *_NSGetEnviron(); *var; var++) {
     // CoreFoundation may add this one itself (the user's text encoding).
-    if (strncmp(*var, "__CF_USER_TEXT_ENCODING=", 24) == 0) continue;
-    if (!env[same] || strcmp(*var, env[same]) != 0) { same = -1; break; }
-    same++;
+    if (strncmp(*var, "__CF_USER_TEXT_ENCODING=", 24) != 0) refuse("the environment is not empty");
   }
-  if (same >= 0 && !env[same]) return;
-  execve(self, argv, env);
-  refuse("cannot start again");
 }
 
 // A web link with a host, or a mail link with nothing to attach.
@@ -129,7 +114,7 @@ int main(int argc, char **argv) {
     // Under --no-network and in the beam sandbox the launcher gives this program no way out.
     if (boxed(getpid())) refuse("this instance's sandbox hands nothing to the Mac (--no-network, or a beamed app)");
     if (caller <= 1) refuse("the instance has gone");  // its parent, not sandboxed, would answer the checks below
-    cleanEnvironment(argv);
+    noEnvironment();
     NSString *what = @(argv[argc - 2]), *arg = @(argv[argc - 1]);
     if (!what || !arg) refuse("not UTF-8");
     if ([what isEqualToString:@"url"]) {
