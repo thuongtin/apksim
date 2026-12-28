@@ -80,7 +80,7 @@ static jint JNICALL e_throw(JNIEnv *e, jthrowable t) { return strcpy(thrown, "le
 static jint JNICALL e_throw_new(JNIEnv *e, jclass c, const char *text) { return snprintf(thrown, sizeof thrown, "%s: %s", (char *)c, text), JNI_OK; }
 static jclass JNICALL e_find(JNIEnv *e, const char *name) { return (jclass)name; }
 static jmethodID JNICALL e_method(JNIEnv *e, jclass c, const char *name, const char *sig) { return (jmethodID)name; }
-static jobject JNICALL e_call(JNIEnv *e, jclass c, jmethodID m, ...) {
+static jobject JNICALL e_call(JNIEnv *e, jclass c, jmethodID m, const jvalue *args) {
   return fails() ? strcpy(thrown, "java/lang/OutOfMemoryError"), NULL : (jobject)"two(JI)J\n";
 }
 // The fork asks with the A function (criticalnative.h).
