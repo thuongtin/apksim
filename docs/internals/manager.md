@@ -230,7 +230,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   `SheetSizeTests`). The room is also no wider than the window's screen (`ScreenWidth`): a window can be wider than a
   screen on its side, 945 points, and the sheet was cut on both sides there. Below 560 points for the device list, the
   level of data goes under the name. Not done: the sheet does not follow a window that moves to another screen while it
-  is open, and `LibrarySheet` and `AssignSheet` were not checked on such a screen.
+  is open, and `LibrarySheet` (900 wide) and `AssignSheet` (560), which have fixed sizes under 945, were not tried there.
 - **A suggestion's name is whole and its path is cut in the middle** (`SuggestionList`, `SuggestionRowTests`): a chosen
   file that is not in the library has its path for a detail, and it took the name's room.
 - **A list of suggestions in the batch form stays in sight** (`listsStayInView`): the form scrolls, and cuts off what
