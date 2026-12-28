@@ -9,12 +9,13 @@
 static struct {
   jclass fd_class;
   jfieldID (JNICALL *hotspot_get_field_id)(JNIEnv *, jclass, const char *, const char *);
-  const struct JNINativeInterface_ *jvm;  // apksim's table: not the one an app may have put on the thread
+  // Taken from apksim's table, not asked through an app's *env; a copy, as Linux frees the table it was taken from.
+  jboolean (JNICALL *is_same_object)(JNIEnv *, jobject, jobject);
 } jni_fields;
 
 static jfieldID JNICALL s_get_field_id(JNIEnv *env, jclass cls, const char *name, const char *sig) {
   if (sig && sig[0] == 'I' && sig[1] == '\0' && name && !strcmp(name, "descriptor") &&
-      cls && jni_fields.jvm->IsSameObject(env, cls, jni_fields.fd_class)) {
+      cls && jni_fields.is_same_object(env, cls, jni_fields.fd_class)) {
     return jni_fields.hotspot_get_field_id(env, cls, "fd", "I");
   }
   return jni_fields.hotspot_get_field_id(env, cls, name, sig);
@@ -30,7 +31,7 @@ static int jni_fields_install(JNIEnv *env, struct JNINativeInterface_ *table) {
   if (!global) return 0;
   jni_fields.fd_class = global;
   jni_fields.hotspot_get_field_id = table->GetFieldID;
-  jni_fields.jvm = table;
+  jni_fields.is_same_object = table->IsSameObject;
   table->GetFieldID = s_get_field_id;
   return 1;
 }

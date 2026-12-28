@@ -9,7 +9,8 @@
   - A shim that asks who called it (`__builtin_return_address`) asks through `behind_esync`, as `s_mmap` does before the
     fork's DBT step, or is in `esync_skip_names`, as `android_dlopen_ext` is.
   - apksim's variadic calls go through the JVM's table and the new `jvalue` array forms keep it: `atrace`'s `jni->`,
-    `jni_classes.jvm`, and `jni_fields.jvm` in the upstream's new `jnifields.h`. `jnistrings.h` and `jnifields.h` are both
+    `jni_classes.jvm`, and `jni_fields.is_same_object` in upstream's new `jnifields.h`: a function pointer, not the table's
+    address, as Linux frees that table once it is installed. `jnistrings.h` and `jnifields.h` are both
     installed, in the Mac's `jnibridge.c` and in Linux's.
   - An app's `Os.environ` and native `getenv` do not name the Mac's account or home (app-environment).
   - `NativeLoaderTest#forwardedJniTableAvoidsVariadicCalls` expects the fork's 100 calls, not 305 (hooked-jni-table).

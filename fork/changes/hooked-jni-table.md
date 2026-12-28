@@ -14,7 +14,7 @@
     where upstream's test counts 305: the fork's `FindClass`, `NewObjectArray` and `ATrace_*` calls never reach the app's table.
 - Touches:
   - Upstream files changed:
-    - `native/jnifields.h`: `s_get_field_id` asks `IsSameObject` through the JVM's table
+    - `native/jnifields.h`: `s_get_field_id` asks `IsSameObject` through the pointer kept at install, not through `*env`
     - `native/jniclasses.h`: `s_find_class`, `s_new_object_array` and `jni_classes_install`, which is given the JVM's table; upstream's
       file calls them through `*env`
     - `native/jnibridge.c`, `native/linux/jnibridge_linux.c`: the call of `jni_classes_install`; the Linux one keeps the JVM's table
