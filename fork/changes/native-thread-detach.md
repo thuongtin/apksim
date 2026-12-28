@@ -1,6 +1,6 @@
 # Native threads that called the NDK leave no Java thread
 
-- PR: #000 on thuongtin/apksim
+- PR: #161 on thuongtin/apksim
 - Why: `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` and `atrace.c` attached a thread of an app's library and
   detached it with a pthread key's destructor, which on macOS is too late. Each such thread left a Java thread for good,
   which adds up in an app that plays video for long.

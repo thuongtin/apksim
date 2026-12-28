@@ -1,6 +1,6 @@
 # Window release during a post, odd YV12 heights, one line per unknown format
 
-- PR: #000 on thuongtin/apksim
+- PR: #161 on thuongtin/apksim
 - Why: the last `ANativeWindow_release` on one thread freed the window's buffer while another thread was posting it (a
   segfault); U was looked for in the wrong place in a YV12 buffer of odd height; the line about an unknown window format
   repeated when two alternated, and was printed under the lock every window call takes.
