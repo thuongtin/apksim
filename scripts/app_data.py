@@ -21,6 +21,8 @@ import tempfile
 
 PARTS = ("slot", "slot.device", "browser")
 SQLITE = b"SQLite format 3\0"
+# What apksim locks at the top of a part: SlotLock's in the slot and `.device`, the two browsers' in `browser`.
+LOCKS = (".lock", ".lock-webview")
 
 
 class Bad(Exception):
@@ -32,10 +34,11 @@ def shown(name):
     return re.sub(r"[0-9]{6,}", "#", "".join(c if c.isprintable() else "?" for c in name))
 
 
-def is_lock(rel):
-    """The lock files at the top of a part. They are never opened here: closing a file lets go of the fcntl lock that this
-    process has on it, which keeps the app from being opened meanwhile. A launch makes them again."""
-    return "/" not in rel and rel.startswith(".lock")
+def is_lock(rel, st):
+    """apksim's lock files at the top of a part. They are never opened here: closing a file lets go of the fcntl lock that
+    this process has on it, which keeps the app from being opened meanwhile. A launch makes them again. A folder or a link
+    of such a name is the app's (SlotLock), and so is any other name."""
+    return rel in LOCKS and stat.S_ISREG(st.st_mode)
 
 
 def walk(top):
@@ -49,8 +52,9 @@ def walk(top):
         for name in sorted(dirs + names):
             path = os.path.join(at, name)
             rel = os.path.relpath(path, top)
-            if not is_lock(rel):
-                yield rel, os.lstat(path)
+            st = os.lstat(path)
+            if not is_lock(rel, st):
+                yield rel, st
 
 
 def attributes(path):
@@ -237,10 +241,11 @@ def remove(path, remove_tree):
 
 
 # A restore exchanges what is in a part's folder and leaves the folder and the lock files at its top where they are: moved
-# away, or gone for a moment, they would let a launch of the same slot (`--data-slot`) in halfway.
+# away, or gone for a moment, they would let a launch of the same slot (`--data-slot`) in halfway. One lock file does go:
+# where the data has a folder of its name (`shift`), and the lock of the folder beside it still holds that launch out.
 
 def entries(top):
-    return [n for n in os.listdir(top) if not n.startswith(".lock")]
+    return [n for n in os.listdir(top) if not is_lock(n, os.lstat(os.path.join(top, n)))]
 
 
 def writable(folder):
@@ -249,7 +254,12 @@ def writable(folder):
 
 def shift(source, to):
     for name in entries(source):
-        move(os.path.join(source, name), os.path.join(to, name))
+        one, there = os.path.join(source, name), os.path.join(to, name)
+        # The app's folder `.lock` where a lock file was made meanwhile: a folder cannot be renamed onto a file. The lock
+        # beside the slot still keeps a launch out.
+        if name in LOCKS and os.path.isdir(one) and not os.path.islink(one) and os.path.isfile(there) and not os.path.islink(there):
+            os.unlink(there)
+        move(one, there)
 
 
 def empty(folder, remove_tree):

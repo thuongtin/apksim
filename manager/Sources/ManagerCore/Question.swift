@@ -32,6 +32,12 @@ public struct Question: Hashable, Sendable {
         return question
     }
 
+    /// What putting the backup back takes away.
+    public var restoreLoses: String {
+        let what = going.first?.isEmulator == true ? "Mọi thứ trong máy ảo này" : "Dữ liệu app trong instance này"
+        return what + " sau lần sao lưu"
+    }
+
     /// About ending by force the ones that would not stop, given with why.
     public static func force(_ stuck: [String: String], in all: [Instance]) -> Question {
         var question = Question(Set(stuck.keys), all) { _ in true }

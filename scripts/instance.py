@@ -467,22 +467,44 @@ def closed_lock(d, otherwise):
     """run.lock, for what needs the instance closed. Refused with `otherwise` while it is open."""
     iid, lock = d.name, run_lock(d)
     if lock is None:
-        raise Refused(f"{iid}: its APK is being copied: wait for that" if not backing_up(d) else
+        raise Refused(f"{iid}: its APK is being copied: wait for that" if not moving(d) else
                       f"{iid} is being backed up or restored: wait for that", "copying") if copying(d) else otherwise
     return lock
 
 
-def copy_lock(d):
-    """The sign that whoever holds run.lock does so to copy an APK, not to open the instance: a second lock, taken after
-    run.lock and let go after it, which goes with its process however that ends."""
+def copy_lock(d, what=""):
+    """The sign that whoever holds run.lock does so to copy, not to open the instance: a second lock, taken after
+    run.lock and let go after it, which goes with its process however that ends. Its file says `what` is being copied
+    when that is the data ("backup" or "restore"), and nothing for an APK."""
     fd = os.open(d / "copy.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
+    os.ftruncate(fd, 0)
+    os.write(fd, what.encode())
     return fd
 
 
-def backing_up(d):
-    """With copy_lock held by somebody: whether that is for a backup or a restore."""
-    return (d / "backup.new").exists() or (d / "restore.new").exists()
+def moving(d):
+    """"backup" or "restore" while the data of an instance of apksim's is being copied for one, else None. What the
+    file says counts only while its lock is held, so a copy that was killed leaves nothing behind."""
+    if not copying(d):
+        return None
+    try:
+        what = (d / "copy.lock").read_text()
+    except (OSError, ValueError):
+        return None
+    return what if what in ("backup", "restore") else None
+
+
+def data_lock(d, how):
+    """push.lock: `push` holds it shared while it writes into the storage, and a backup or a restore takes it whole
+    before it touches the data. Unlike asking `moving` first, nothing can come between the look and the write."""
+    fd = os.open(d / "push.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, how)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def run_locked(d):
@@ -659,9 +681,15 @@ def view(iid):
     row.update(app={"file": None, **m["app"]}, adb=m.get("adb", True), kept=kept_apks.is_kept(root(), m["app"]["apk"]),
                backup=android_emulator.backed_up(d))
     pid, has_launch = slot_holder(slot), launched(d)
+    doing = moving(d)  # after the slot: whoever holds it for a copy said so before
+    if doing:
+        pid, has_launch = None, False  # who holds the slot and run.lock is the copy, not the app
+        row["stage"] = doing
+    elif pid and not has_launch:
+        pid = slot_holder(slot)  # a copy may have ended between the two looks: it lets go of the slot first
     port = control_port(pid) if pid else None
     frame = first_frame(d) if has_launch else None
-    ended = None if has_launch or pid else last_exit(d)
+    ended = None if has_launch or pid or doing else last_exit(d)
     asked = asked_to_stop(d)
     if has_launch or pid:
         # A slot held without a launch of ours: somebody runs apksim --data-slot ID.
@@ -681,6 +709,7 @@ def push(iid, files):
     """Copies pictures and videos into an instance's storage: the rows of `push --json`, one for each file."""
     d = folder(iid)
     m = load(iid)
+    held = None
     if "kind" in m:
         pid, port = android_emulator.emulator(d)
         sdk = pid and android_emulator.sdk_of(d)
@@ -691,20 +720,34 @@ def push(iid, files):
         copy = lambda file: media_push.to_device(
             lambda *words, **how: android_emulator.adb(sdk, port, *words, **how), file)
     else:
+        busy = Refused(f"{iid} is being backed up or restored: wait for that")
+        try:
+            held = data_lock(d, fcntl.LOCK_SH | fcntl.LOCK_NB)  # until the last file is in
+        except BlockingIOError:
+            raise busy from None
         slot = slot_folder(m)
         device = slot.with_name(slot.name + ".device")
-        if not device.is_dir():
-            raise Refused(f"{iid}: open it once first: its storage is not there yet")
+        refusal = (busy if moving(d) else  # one that waits for the pushes before this one
+                   # What the next launch takes back of it would take these files along.
+                   Refused(f"{iid}: a restore of it was cut short: open it once first") if (d / "restore.old").exists() else
+                   None if device.is_dir() else Refused(f"{iid}: open it once first: its storage is not there yet"))
+        if refusal:
+            os.close(held)
+            raise refusal
         # From the state folder, which the app cannot replace, down: it may write what is below.
         state, below = os.path.realpath(ctl.STATE), ("cache", "data", m["app"]["package"], device.name, "sdcard")
         copy = lambda file: media_push.to_storage(state, file, below)
     rows = []
-    for file in files:
-        try:
-            rows.append({"file": file, "ok": True, "to": copy(file), "error": None})
-        except (media_push.Unfit, OSError) as e:
-            why = e.strerror if isinstance(e, OSError) else str(e)
-            rows.append({"file": file, "ok": False, "to": None, "error": why})
+    try:
+        for file in files:
+            try:
+                rows.append({"file": file, "ok": True, "to": copy(file), "error": None})
+            except (media_push.Unfit, OSError) as e:
+                why = e.strerror if isinstance(e, OSError) else str(e)
+                rows.append({"file": file, "ok": False, "to": None, "error": why})
+    finally:
+        if held is not None:
+            os.close(held)
     return rows
 
 
@@ -1456,7 +1499,8 @@ def keep(iid, what):
     try:
         if "kind" in m:
             return unusable(iid, getattr(android_emulator, what), d)
-        held.append(copy_lock(d))  # or `list` would call the instance opening
+        held.append(copy_lock(d, what))  # or `list` would call the instance opening
+        held.append(data_lock(d, fcntl.LOCK_EX))  # after that, which turns new pushes away: waits for those under way
         live = dict(zip(app_data.PARTS, places(m)))
         if what == "restore":
             if android_emulator.backed_up(d) is None and not (d / "backup.old").exists():
@@ -1478,7 +1522,8 @@ def keep(iid, what):
     except ValueError:
         raise Refused(f"{iid}: its backup is damaged: the instance's data stays as it is") from None
     finally:
-        for fd in held:
+        # The data's locks first: while one is held, copy.lock has to say who holds it.
+        for fd in held[2:] + held[:2]:
             os.close(fd)
 
 
@@ -1539,6 +1584,8 @@ def stop(iid, wait=None, force=False):
     m = load(iid)
     if "kind" in m:
         return stop_emulator(d, m, wait, force)
+    if moving(d):
+        raise Refused(f"{iid} is being backed up or restored: wait for that")
     slot = slot_folder(m)
 
     wait = 15.0 if wait is None else wait

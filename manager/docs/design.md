@@ -267,7 +267,7 @@ Có app tự kiểm mã của chính nó lúc chạy nên không mở được t
 | Tối đa 2 máy | Máy thứ ba báo "Đã đủ 2 máy ảo Android" ngay trên dòng của nó |
 | Thiếu SDK hoặc bản Android | Nói thiếu phần nào và cài ở đâu. App không tự cài |
 | Hiện cửa sổ | Đưa cửa sổ máy ảo lên trước. Nếu nó đang chạy ẩn thì nói rõ cách mở lại có cửa sổ |
-| Tab Sao lưu | Một bản cho mỗi máy, bản mới thay bản cũ, chỉ khôi phục vào chính máy đó, có hỏi lại |
+| Tab Sao lưu | Một bản cho mỗi máy, bản mới thay bản cũ, chỉ khôi phục vào chính máy đó, có hỏi lại. Instance apksim cũng vậy, với dữ liệu app |
 
 Điều khoản, ngày sinh và đăng nhập do người dùng tự làm trong cửa sổ máy ảo.
 
@@ -278,11 +278,11 @@ apksim chưa có phần phía sau, nên giao diện không hiện "Nhân bản" 
 | Tính năng | Cần gì ở apksim |
 |---|---|
 | Proxy | `--proxy`: relay cho từng instance, chặn mạng khi proxy chết. Mật khẩu ở Keychain, chỉ relay đọc |
-| Nhân bản; sao lưu và khôi phục instance thường | Chép slot bằng APFS clone; bản nhân có danh tính mới, khôi phục giữ danh tính cũ |
+| Nhân bản | Chép slot bằng APFS clone; bản nhân có danh tính mới |
 | Nhà mạng theo máy thật | Profile v2 |
 | Xếp ô nhiều cửa sổ | Chọn màn hình và chia ô; hiện các cửa sổ chỉ xếp lệch nhau (`--window-cascade`) |
 
-Riêng máy ảo Android đã có sao lưu và khôi phục (mục 4). Video trong một app lớn có lúc bị xanh ở máy ảo, chưa rõ nguyên nhân.
+Sao lưu và khôi phục đã có cho cả hai loại instance (mục 4). Video trong một app lớn có lúc bị xanh ở máy ảo, chưa rõ nguyên nhân.
 
 **Instance có gán proxy thì không mở được**, từ giao diện lẫn từ `apksim instance start`: chạy nó bây giờ là chạy bằng
 mạng thật của máy.

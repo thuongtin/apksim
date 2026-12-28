@@ -1,6 +1,6 @@
 # Instances: settings by app, backup of the data, and import
 
-- PR: #149, on thuongtin/apksim
+- PR: #149 and the one for the manager's backups, on thuongtin/apksim
 - Why: an app that needs translated libraries opened only from a script full of environment variables, outside the saved
   instances. Moving it into one has to keep its data and its phone, or the app may ask for the sign-in again.
 - Behavior to keep:
@@ -21,6 +21,18 @@
   - A restore, and taking one back, exchange what is in the data folders under the slot's locks: the folders and their
     `.lock` files never leave their places, so a launch of the slot by hand stays out.
   - The lock files at the top of a slot are never opened while a lock is held: closing one drops the lock (fcntl).
+  - Only those (`app_data.LOCKS`, regular files) stay out of a copy and in place in a restore: a folder or link of that
+    name, or another name starting `.lock`, is the app's data.
+  - The manager offers backup and restore for both kinds of instance, not backup for one with a proxy, and says "máy ảo"
+    only of an Android emulator.
+  - While an apksim instance is backed up or restored its row is `stopped` with `stage` `backup` or `restore` and no
+    `pid` (the copy holds the slot's lock, not the app), and `stop` refuses. `copy.lock` says which, and counts only while
+    held, so a killed copy leaves no stage behind.
+  - `push` into an apksim instance holds `push.lock` shared while it writes, and `backup` and `restore` take it whole after
+    `copy.lock`: a push is refused during a copy and after a restore that was cut short, and a copy waits for a push.
+  - The manager measures the data again when a `backup` or `restore` stage ends, and after its own backup or restore.
+  - Not handled: a restore cut short by the code of d67e9bac8 and taken back by later code can drop a file of the app's
+    named `.lock*`. That commit was never installed anywhere.
 - Touches:
   - Upstream files changed:
     - `apksim`, `scripts/launch-options.tsv`: `--identity-seed`

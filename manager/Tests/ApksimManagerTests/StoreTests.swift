@@ -65,6 +65,40 @@ import Testing
         #expect(store.failures.map(\.why) == ["Quay (id ...22bb), Quay (id ...33cc): Đang sao lưu hoặc khôi phục, hãy chờ xong"])
     }
 
+    @Test func theDataIsMeasuredAgainAfterABackupOrARestore() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "measure-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func grow(_ name: String) { try? Data(count: 1 << 20).write(to: folder.appending(path: name)) }
+        grow("a")
+        let backend = try Refusing([ids[0]])
+        backend.rows[ids[0]]!.details!.data = folder.path
+        let store = store(backend)
+        func size() -> Double { store.byID[ids[0]]?.dataMB ?? 0 }
+        try await wait { size() > 0 }
+        // One from the command line: only its stage is seen.
+        var row = backend.rows[ids[0]]!
+        row.details!.stage = "restore"
+        backend.hear(.event(.changed(row)))
+        grow("b")
+        row.details!.stage = nil
+        backend.hear(.event(.changed(row)))
+        try await wait { size() >= 2 }
+        // Its own, over before any reading showed a stage.
+        backend.restoring = { grow("c") }
+        store.restore(ids[0])
+        try await wait { size() >= 3 }
+    }
+
+    @Test func aCopyIsSaidOnTheDesk() throws {
+        var row = try Refusing([ids[0]]).rows[ids[0]]!
+        row.details!.stage = "backup"
+        let store = store(try Refusing([]))
+        let i = Instance(row)
+        let model = DeskModel(i, name: "Quay", detail: store.stateDetail(i), symbol: "app", isSelected: false, push: nil)
+        #expect(model.status == "Đang sao lưu" && model.isCopying)
+    }
+
     // MARK: Taking back
 
     private func tags(_ store: Store) -> [[String]] { ids.map { store.byID[$0]?.tags ?? [] } }

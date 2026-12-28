@@ -292,7 +292,8 @@ public struct Identity: Hashable, Codable, Sendable {
     }
 }
 
-/// What an Android emulator is doing when its app is not open yet, or while its device is copied.
+/// What an Android emulator is doing when its app is not open yet, or while its device is copied; `backup` and `restore`
+/// also while an apksim instance's data is.
 public enum Stage: String, Sendable {
     case copying, booting, installing, starting, refused, unopened, backup, restore
 
@@ -399,9 +400,23 @@ public struct Instance: Identifiable, Hashable, Sendable {
     public var canDelete: Bool { !broken && !state.isOpen && !isCopying }
     /// It gets another file of the same app, or its lost one again. Its data stays.
     public var canChangeAPK: Bool { kept != nil && canDelete }
-    /// All its data is copied (an Android emulator's whole device), so it has to be closed.
-    public var canBackUp: Bool { canDelete }
-    public var canRestore: Bool { canBackUp && backup != nil }
+    /// All its data is copied (an Android emulator's whole device), so it has to be closed. One that apksim refuses to
+    /// open as it is has nothing new to copy, but a backup it has can still be put back.
+    public var canBackUp: Bool { canDelete && !blocked }
+    public var canRestore: Bool { canDelete && backup != nil }
+    /// The line under the buttons of the backup tab.
+    public var backupNote: String {
+        if broken { return "Không đọc được instance này nên chưa sao lưu hay khôi phục được." }
+        if state.isOpen { return "Dừng \(isEmulator ? "máy ảo" : "instance") trước khi sao lưu hoặc khôi phục." }
+        if blocked { return "apksim chưa mở được instance có proxy, nên chưa sao lưu được." }
+        return isEmulator
+            ? "Mỗi máy giữ một bản sao lưu, bản mới thay bản cũ. Chỉ khôi phục được vào chính máy ảo này."
+            : "Mỗi instance giữ một bản sao lưu dữ liệu app, bản mới thay bản cũ. Chỉ khôi phục được vào chính instance này."
+    }
+    /// What to call these in a sentence: "máy ảo" only when each of them is an Android emulator.
+    public static func noun(_ list: [Instance]) -> String {
+        !list.isEmpty && list.allSatisfy(\.isEmulator) ? "máy ảo Android" : "instance"
+    }
     /// It is an ordinary network device, which another adb server finds only after `adb connect`.
     public var needsConnect: Bool { adbSerial.map { !$0.hasPrefix("emulator-") } ?? false }
 }

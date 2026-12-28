@@ -220,7 +220,8 @@ An instance that apksim runs takes them open or closed, once it has been opened 
 file at its next look at MediaStore, though a list it has drawn already may wait until the screen is opened again. An
 Android emulator takes them only while it is on.
 
-The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
+`push` is refused while an apksim instance is backed up or restored, or after a restore that was cut short until it is
+opened once; a backup or restore asked for during a push waits for it. The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
 `Pictures` or `Movies` that is a link or a file is refused, and so is a state folder whose `cache` or `cache/data` is a
 link (move the whole folder with `APKSIM_HOME` instead). In the manager, drag the files onto the instance's screen
 or icon, or use "Chọn file…" in its details.
@@ -299,6 +300,8 @@ permissions, the `ANDROID_ID`, accounts) and the cookies of the instance's brows
 links, and every one is compared with the original. On APFS the copies share their blocks with the originals until one of
 the two changes. The name, the labels, the phone and the APK are not in it: `restore` leaves them as they are.
 
+- apksim's lock files at the top of those folders (`.lock`, `.lock-webview`) are not copied. A folder or a link of such a
+  name is the app's and is, as is any other name.
 - There is one backup for each instance, in its folder. It goes with the instance when that is deleted, and is not for
   another instance or another Mac.
 - A failure leaves the backup there was. A backup whose files were changed is not put back.
@@ -477,8 +480,8 @@ echo '[{"apk": "app.apk", "device": "phone", "name": "A", "tags": ["smoke"]}, {"
 | `kept` | whether it runs from [its own copy of the APK](#the-apk); `false` for one from an older apksim until it gets one |
 | `native` | [how the app's libraries run](#apps-with-settings-of-their-own): `translate` and `procMaps`, only when there is one |
 | `backup` | when it was backed up, or null |
-| `kind` | `emulator`, only for an Android emulator, whose row also has the next three. Its `port` is null |
-| `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
+| `kind` | `emulator`, only for an Android emulator, whose row also has the next three (`stage` is in an apksim instance's row too, while its data is copied). Its `port` is null |
+| `stage` | what it is doing before its app is open (`copying`, its APK; `booting`, `installing`, `starting`) or with its backup (`backup`, `restore`; also in an apksim instance's row, only then, with `state` `stopped` and no `pid`, and `stop` refuses it), `refused` when Android runs and did not install the APK, `unopened` when Android runs and the app stopped by itself, else null |
 | `refusal` | why Android did not install the APK, while `stage` is `refused`, else null |
 | `windowed` | whether the emulator has a window; null while it is closed |
 

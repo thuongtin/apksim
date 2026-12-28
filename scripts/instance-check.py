@@ -15,6 +15,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shutil
 import signal
@@ -25,6 +26,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import xml.etree.ElementTree
 import zipfile
@@ -1402,14 +1404,28 @@ def backups(t, home, state, new):
     t.run("stop", iid)
     until(lambda: t.state(iid) == "stopped")
     make_data(*live.values())
+    # Names like a lock's that are the app's own: only apksim's lock files stay out of a copy.
+    for part in ("slot", "slot.device"):
+        (live[part] / ".lockdir").mkdir()
+        (live[part] / ".lockdir/a").write_text("a")
+    (live["slot"] / ".lockfile").write_text("mine")
     r = t.run("restore", iid, "--yes", "--json")
     check("nothing to restore without a backup, said with a code", r.returncode == 1 and json.loads(r.stdout)[0]["code"] == "no-backup", r.stdout)
     first = now()
     r = t.run("backup", iid)
     check("a backup changes nothing, and the row says when", r.returncode == 0 and now() == first and time.time() - t.row(iid)["backup"] < 60
           and sorted(os.listdir(d / "backup")) == ["about.json", "browser", "slot", "slot.device"], r.stderr)
+    check("the app's own names that start like a lock's are in it, apksim's lock files are not",
+          (d / "backup/slot/.lockdir/a").read_text() == "a" and (d / "backup/slot.device/.lockdir/a").is_file()
+          and (d / "backup/slot/.lockfile").read_text() == "mine" and not (d / "backup/slot/.lock").exists(), os.listdir(d / "backup/slot"))
+
+    while_copied(t, iid, state.parent)
+    check("a copy that ran to its end, or was killed, leaves the data as it was", now() == first)
 
     def spoil():
+        shutil.rmtree(live["slot"] / ".lockdir")
+        (live["slot"] / ".lockfile").unlink()
+        (live["slot"] / ".lock-later").write_text("later")
         (live["slot"] / "files/near").unlink()
         (live["slot"] / "saved").write_text("later")
         (live["browser"] / "cookies").unlink()
@@ -1492,8 +1508,164 @@ sys.exit(instance.main(sys.argv[1:]))
     check("one that was cut short is taken back at the next start", r.returncode == 0 and got["browser"] is None
           and got["slot"]["files/closed/key"] == later["slot"]["files/closed/key"] and "boot.properties" in got["slot.device"]
           and "settings.properties" in got["slot.device"] and not (d / "restore.old").exists(), (r.stderr, os.listdir(d)))
+    # The app deleted the slot's lock file and made a folder of that name, and then all of the slot went.
+    (live["slot"] / ".lock").unlink(missing_ok=True)
+    (live["slot"] / ".lock").mkdir()
+    (live["slot"] / ".lock/a").write_text("a")
+    r = t.run("backup", iid)
+    shutil.rmtree(live["slot"] / ".lock")
+    again = t.run("restore", iid, "--yes")
+    check("a folder called .lock is the app's, copied and put back", r.returncode == 0 and again.returncode == 0
+          and (live["slot"] / ".lock/a").read_text() == "a", (r.stderr, again.stderr))
     r = t.run("delete", iid, "--yes")
     check("delete takes the backup too, read-only folders in it", r.returncode == 0 and not d.exists() and not live["slot"].exists(), r.stderr)
+
+
+def while_copied(t, iid, tmp):
+    """What `list`, `events`, `push` and `stop` say while a backup or a restore is copying, and after it, or after it was killed."""
+    began, may_go = tmp / "data copy began", tmp / "data copy may go on"
+    code = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import app_data, instance
+def held(real):
+    def wait(*given):
+        open({str(began)!r}, "w").close()
+        while not os.path.exists({str(may_go)!r}):
+            time.sleep(0.02)
+        return real(*given)
+    return wait
+app_data.backup, app_data.restore = held(app_data.backup), held(app_data.restore)
+sys.exit(instance.main(sys.argv[1:]))
+"""
+    ev = subprocess.Popen([*t.cmd, "events"], env=t.env, stdout=subprocess.PIPE, text=True)
+    lines = queue.Queue()  # read aside, so that an `events` which says nothing more cannot hold the check
+
+    def read():
+        for line in ev.stdout:
+            lines.put(line)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    lines.get(timeout=30)  # the snapshot
+
+    def told(stage):
+        end = time.monotonic() + 30
+        while (left := end - time.monotonic()) > 0:
+            try:
+                row = json.loads(lines.get(timeout=left)).get("instance")
+            except queue.Empty:
+                break
+            if row and row["id"] == iid:
+                return (row["state"], row.get("stage"), row["pid"]) == ("stopped", stage, None) or row
+        return None
+
+    # What a push and one look at the row do at moments that chance would seldom hit, each forced in its own process.
+    photo = tmp / "pushed during a copy.jpg"
+    photo.write_bytes(b"photo")
+
+    def forced(body):
+        r = subprocess.run([sys.executable, "-B", "-c", code.split("app_data.backup, app_data.restore =")[0] + body,
+                            iid, str(may_go), str(photo)], env=t.env, capture_output=True, text=True, timeout=60)
+        try:
+            return json.loads(r.stdout.splitlines()[-1])
+        except (ValueError, IndexError):
+            return r.stderr
+
+    ends = """import json
+iid, may_go = sys.argv[1], sys.argv[2]
+d, real = instance.folder(iid), instance.launched
+def ends(d):
+    open(may_go, "w").close()
+    while instance.copying(d):
+        time.sleep(0.02)
+    return real(d)
+instance.launched = ends
+row = instance.view(iid)
+print(json.dumps([row["state"], row.get("stage"), row["pid"]]))
+"""
+    begins = """import json
+iid = sys.argv[1]
+instance.launched = lambda d: True  # as it answered when run.lock was held and copy.lock not yet
+row = instance.view(iid)
+print(json.dumps([row["state"], row.get("stage"), row["pid"]]))
+"""
+
+    for args, killed in ((["backup", iid], False), (["restore", iid, "--yes"], False),
+                         (["backup", iid], True), (["restore", iid, "--yes"], True)):
+        what = args[0]
+        for f in (began, may_go):
+            f.unlink(missing_ok=True)
+        p = subprocess.Popen([sys.executable, "-B", "-c", code, *t.cmd[3:], *args], env=t.env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        try:
+            until(began.exists)
+            row = t.row(iid)
+            check(f"while a {what} copies, the row is stopped and says so, with no process",
+                  (row["state"], row.get("stage"), row["pid"]) == ("stopped", what, None), row)
+            got = told(what)
+            check("and `events` says it", got is True, got)
+            got = forced(begins)
+            check("and a look that began as the copy took its locks says the same", got == ["stopped", what, None], got)
+            r = t.run("push", "--json", iid, str(photo))
+            data = Path(row["data"])
+            there = list(data.with_name(data.name + ".device").glob("sdcard/*/pushed*"))
+            check("and `push` refuses, with nothing written", r.returncode == 1 and "being backed up or restored" in r.stderr
+                  and not there, (r.returncode, r.stdout, r.stderr, there))
+            said = [t.run("stop", iid, *more) for more in ([], ["--force"])]
+            check("and `stop` refuses, forced or not", p.poll() is None
+                  and all(r.returncode == 1 and "being backed up or restored" in r.stderr for r in said),
+                  [(r.returncode, r.stderr) for r in said])
+            if not killed:
+                got = forced(ends)
+                check("and a look that the copy ends in the middle of finds nobody there", got == ["stopped", None, None], got)
+        finally:
+            if killed:
+                p.kill()
+            else:
+                may_go.write_text("")
+            err = p.communicate(timeout=60)[1]
+        row = t.row(iid)
+        check(f"a {what} that was {'killed' if killed else 'done'} leaves the instance stopped",
+              (p.returncode == 0) != killed and (row["state"], row.get("stage")) == ("stopped", None), (row, err))
+        got = told(None)
+        check("and `events` says that too", got is True, got)
+    ev.kill()
+    ev.wait(10)
+    reader.join(10)
+    ev.stdout.close()
+
+    # A push under way when a restore is asked for: the restore says so, and waits for it.
+    pushing, go_on = tmp / "push began", tmp / "push may go on"
+    slow = f"""import os, sys, time
+sys.path.insert(0, {str(ROOT / "scripts")!r})
+import instance, media_push
+real = media_push.to_storage
+def held(*given):
+    open({str(pushing)!r}, "w").close()
+    while not os.path.exists({str(go_on)!r}):
+        time.sleep(0.02)
+    return real(*given)
+media_push.to_storage = held
+sys.exit(instance.main(sys.argv[1:]))
+"""
+    quiet = {"env": t.env, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+    first = subprocess.Popen([sys.executable, "-B", "-c", slow, *t.cmd[3:], "push", "--json", iid, str(photo)], **quiet)
+    second = None
+    try:
+        until(pushing.exists)
+        second = subprocess.Popen([*t.cmd, "restore", iid, "--yes"], **quiet)
+        until(lambda: t.row(iid).get("stage") == "restore")
+        time.sleep(0.5)
+        check("a restore waits for a push under way, and says it is restoring",
+              second.poll() is None and t.row(iid).get("stage") == "restore", second.poll())
+        r = t.run("push", "--json", iid, str(photo))
+        check("and takes no other push meanwhile", r.returncode == 1 and "being backed up or restored" in r.stderr,
+              (r.returncode, r.stdout, r.stderr))
+    finally:
+        go_on.write_text("")
+        out = first.communicate(timeout=60)
+        err = second.communicate(timeout=60)[1] if second else None
+    check("then both end well", (first.returncode, second.returncode) == (0, 0), (out, err))
 
 
 def brought_in(t, tmp, home, state, apk):

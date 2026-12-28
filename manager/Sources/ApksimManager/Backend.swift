@@ -21,7 +21,7 @@ import ManagerCore
     func delete(_ ids: [String]) async throws -> [Outcome]
     /// Pictures and videos into its storage.
     func push(_ id: String, _ files: [String]) async throws -> [PushOutcome]
-    /// Android emulators only: their whole device, in place of the backup before.
+    /// The data of each (an Android emulator's whole device), in place of the backup before.
     func backup(_ ids: [String]) async throws -> [Outcome]
     func restore(_ ids: [String]) async throws -> [Outcome]
     /// The library: every APK apksim keeps, whether an instance has it or not.
