@@ -1,6 +1,6 @@
 # Instances: settings by app, backup of the data, and import
 
-- PR: #149 and the one for the manager's backups, on thuongtin/apksim
+- PR: #149, #151 (the manager's backups), on thuongtin/apksim
 - Why: an app that needs translated libraries opened only from a script full of environment variables, outside the saved
   instances. Moving it into one has to keep its data and its phone, or the app may ask for the sign-in again.
 - Behavior to keep:

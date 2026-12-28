@@ -188,7 +188,9 @@ another build too, though its key can be the same.
   back with none after a restart of its own, too.
   A plain install starts the launcher activity, which a device does not do, so that the window shows the new build.
 - Kept: the data slot, runtime permissions (`-g` grants all), `firstInstallTime`, the instrumentations installed beside
-  the app, `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again.
+  the app, `setprop` values (applied to `android.os.SystemProperties` before `Application.attachBaseContext`, with
+  non-numeric `getInt`/`getLong` returning the default via `ShadowSimSystemProperties`; also restored after test resets
+  under `--instrument`, but not handed over on an app's own self-restart in `Restarts` or to secondary processes in `AppProcesses`), `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again. `setprop` refuses `ro.*`, `gsm.*` and `persist.radio.*` (`AdbShell.identityProperty`, the fork's): it would change Java's `SystemProperties` and not the native properties.
 - The adb connections go on in the new process (`AdbServer.handOver`, `adopt`), so the serial never goes offline and
   the install's own stream gets its answer, `Success`, from the new instance once the build is loaded, just before the app's own code
   (`AdbServer.loaded`): a build that crashes as it starts is installed, as on a device, but the crash ends the instance, as any does.
@@ -205,8 +207,8 @@ another build too, though its key can be the same.
   locked while in use, deleted when its instance ends or is updated again, and swept (over 10 minutes old and unlocked) by the next install or cache sweep.
 - The next instance has no per-APK startup cache (`APK_AOT_OFF`; the cached classes are the old build's).
 - Checked: `scripts/adb-check.py --update APK UISERVER_APK [SERIAL]` (a running instance, in CI's image too; without SERIAL cold, warm and
-  `--adb emulator` launches of its own, the refusals, a build that crashes as it starts, a restart that fails), `split-fixture-check.sh`. Not done: `testOnly`, `minSdkVersion` and missing-ABI checks, key rotation,
-  apps other than the running one, `adb install` in serve and beam sessions.
+  `--adb emulator` launches of its own, the refusals, a build that crashes as it starts, a restart that fails, `setprop` across `am force-stop` and updates), `split-fixture-check.sh`, `LogTagTest`. Not done: `testOnly`, `minSdkVersion` and missing-ABI checks, key rotation,
+  apps other than the running one, `adb install` in serve and beam sessions, `setprop` across an app's own restart (`Restarts`) or secondary processes (`AppProcesses`).
 
 **`am force-stop` of the app** (`Updates.stop`; agent-device's `open --relaunch` is this, then `am start`). A device ends
 the process and adb goes on; here a new process takes the old one's place, as for an install, with the build that runs

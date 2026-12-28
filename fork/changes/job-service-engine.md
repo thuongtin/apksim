@@ -14,7 +14,10 @@
   - A job cancelled while it runs (`cancel`, `cancelAll`) gets `onStopJob`, takes no more work, and may still complete the
     piece it holds: `completeWork` does not throw. A job enqueued under the id again starts a run of its own, with its own
     work, once the old one has stopped.
-- Not done: a reschedule asked for with `jobFinished` or `onStopJob`, `onStopJob` for a job that is replaced while it runs,
+  - With `--processes declared`, a job whose service declares another process runs there, `JobServiceEngine` services
+    too (`runForAnother` uses `RunningJob`); one with enqueued work runs in the default process, which holds the work. A
+    cancel reaches the other process as `onStopJob`.
+- Not done: enqueued work handed to another process. A reschedule asked for with `jobFinished` or `onStopJob`, `onStopJob` for a job that is replaced while it runs,
   and a job that schedules its own id again as it ends without enqueuing work (it is cancelled when its run is over).
 - Touches:
   - Upstream files changed:
@@ -22,6 +25,7 @@
     - `runtime/src/main/java/dev/apksim/ShadowSimJobScheduler.java`: `enqueue` keeps the work with the job's
       id, `Run` what a run has taken, and `ShadowSimJobService` tells the run of `jobFinished` at once
     - `runtime/src/main/java/dev/apksim/SimRunner.java`: the shadow's row
+    - `runtime/src/main/java/dev/apksim/AppProcesses.java`: `runJob` answers what stops the run, `JOB_STOP`
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/Settings.kt`: `TripWorkService`,
       `CancelledWorkService`, `LateWorkJob`, and the Background and Ending jobs rows
     - `testapks/composeapp/app/src/main/AndroidManifest.xml`: the services

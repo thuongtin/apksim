@@ -110,6 +110,13 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     }
   }
 
+  static boolean hasWork(String pkg, String namespace, int id) {
+    synchronized (JOBS) {
+      Work w = WORK.get(new Key(new JobScope(pkg, namespace), id));
+      return w != null && !w.pending.isEmpty();
+    }
+  }
+
   /** Whether the job was cancelled while this run of it was on. */
   static boolean isCancelled(Run run) {
     synchronized (JOBS) {

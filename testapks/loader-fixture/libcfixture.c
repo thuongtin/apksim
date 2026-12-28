@@ -1174,6 +1174,7 @@ const char *check_glob(const char *dir);
 const char *check_traceme(void);
 const char *check_proc(void);
 const char *check_proc_lists(const char *folder);
+const char *check_main_tid(void);
 const char *check_java_names_last(JNIEnv *env);
 const char *check_text(const char *dir);
 const char *check_transfers(const char *dir);
@@ -1377,6 +1378,7 @@ const char *check_shared_memory(void);
 const char *check_pi_futex(void);
 const char *check_pi_futex_owner(void);
 const char *check_pi_futex_contended(void);
+const char *check_pi_futex_shared(void);
 // signalfixture.c
 const char *check_signal_masks(void);
 const char *check_signal_queue(void);
@@ -1409,6 +1411,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "traceme")      ? check_traceme()
                   : !strcmp(name, "proc")         ? check_proc()
                   : !strcmp(name, "procLists")    ? check_proc_lists(dir)
+                  : !strcmp(name, "mainTid")      ? check_main_tid()
                   : !strcmp(name, "javaNames")    ? check_java_names_last(env)
                   : !strcmp(name, "text")         ? check_text(dir)
                   : !strcmp(name, "transfers")    ? check_transfers(dir)
@@ -1442,6 +1445,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "piFutex")      ? check_pi_futex()
                   : !strcmp(name, "piFutexOwner") ? check_pi_futex_owner()
                   : !strcmp(name, "piFutexContended") ? check_pi_futex_contended()
+                  : !strcmp(name, "piFutexShared") ? check_pi_futex_shared()
                   : !strcmp(name, "threadEnd")    ? check_thread_end()
                   : !strcmp(name, "threadNumber") ? check_thread_number()
                   : !strcmp(name, "room")         ? check_room(dir)
