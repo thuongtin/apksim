@@ -691,15 +691,16 @@ def run_suite_b_macos() -> None:
         # then a code edit verifies libelfloader.dylib relinks and gets a new inode.
         elf_obj_dir = os.path.join(repo, "work", "native-build", "obj")
         elf_c_obj = os.path.join(elf_obj_dir, "libelfloader.dylib__elfloader.c.o")
-        aaudio_obj = os.path.join(elf_obj_dir, "libelfloader.dylib__aaudio.c.o")
+        # A unit that does not include elfloader.h (the fork's aaudio.c does).
+        other_obj = os.path.join(elf_obj_dir, "libelfloader.dylib__bionic_net.c.o")
         elf_c_ino0 = os.stat(elf_c_obj).st_ino
-        aaudio_ino0 = os.stat(aaudio_obj).st_ino
+        other_ino0 = os.stat(other_obj).st_ino
         with open(os.path.join(repo, "native", "elfloader.h"), "a", encoding="utf-8") as f:
             f.write("\n/* shared header comment edit */\n")
         r = run_real("--verbose")
         check(r.returncode == 0
               and os.stat(elf_c_obj).st_ino != elf_c_ino0
-              and os.stat(aaudio_obj).st_ino == aaudio_ino0,
+              and os.stat(other_obj).st_ino == other_ino0,
               "macOS real shared-header comment edit recompiles dependent .o only")
 
         with open(os.path.join(repo, "native", "elfloader.h"), "a", encoding="utf-8") as f:

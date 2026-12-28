@@ -20,7 +20,8 @@
     - `native/bionic.c`, `native/rawsyscalls.c`: the guest pages
     - `native/jnibridge.c`, `native/linux/jnibridge_linux.c`, `native/elfloader.h`: both sides' argument layouts
     - `native/criticalnative.h`: the non-variadic call
-    - `scripts/build-native.sh`, `scripts/build-native-check.py`: the fork's sources and targets in upstream's builder
+    - `scripts/build-native.sh`, `scripts/build-native-check.py`: the fork's sources and targets in upstream's builder;
+      the header case leaves alone a unit that does not include `elfloader.h` in the fork
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`: 55 arguments are called
     - `testapks/loader-fixture/criticalfixture.c`: the comment that says so
   - New files of the fork: none
