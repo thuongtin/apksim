@@ -11,6 +11,8 @@
   - The fork's `mkfifoat` follows the same device paths as upstream's `mkdirat` (`map_at` in `devicepaths.c`).
   - `__loader_dladdr` and `__loader_dl_iterate_phdr` stay in the Linux table beside upstream's scheduling calls.
   - Hiding the app for the lock screen does not trim its memory, and drops upstream's picture-in-picture request.
+  - App code reads ART's `os.arch` (`x86_64`, `AppProperties`), so upstream's `rawCallsAnswerAsTheKernelNotTheCLibrary`
+    also accepts it where it asks for HotSpot's `amd64`.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AdbShell.java`: `identityProperty`

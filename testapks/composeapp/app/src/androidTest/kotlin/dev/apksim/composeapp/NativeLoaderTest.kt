@@ -1527,8 +1527,9 @@ class NativeLoaderTest {
 
   // On Linux x86_64 raw `syscall` instructions are not rewritten, so on the Android main thread RAW(__NR_gettid)
   // sees the kernel's tid while gettid() reports pid; run on a worker thread there (as AndroidJUnitRunner does on a device).
+  // App code here is told os.arch as ART says it ("x86_64", AppProperties), not HotSpot's "amd64".
   @Test fun rawCallsAnswerAsTheKernelNotTheCLibrary() {
-    if (!mac && System.getProperty("os.arch") == "amd64" && System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") }) {
+    if (!mac && System.getProperty("os.arch") in listOf("amd64", "x86_64") && System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") }) {
       var said = ""
       kotlin.concurrent.thread { said = RawFixture.check("kernel", InstrumentationRegistry.getInstrumentation().targetContext.cacheDir.path) }.join()
       assertEquals("ok", said)
