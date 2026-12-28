@@ -511,6 +511,19 @@ def run_locked(d):
     return locked(d / "run.lock")
 
 
+def pushes_over(d, wait=5.0):
+    """push.lock whole, as `delete` needs it: a push under way would make the folders of its files again behind the
+    delete. It waits this long for one to end and then refuses, as it holds run.lock meanwhile."""
+    iid, until = d.name, time.monotonic() + wait
+    while True:
+        try:
+            return data_lock(d, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > until:
+                raise Refused(f"{iid} has files being copied into it: delete it when that is done") from None
+            time.sleep(0.1)
+
+
 def copying(d):
     return locked(d / "copy.lock")
 
@@ -720,7 +733,7 @@ def push(iid, files):
         copy = lambda file: media_push.to_device(
             lambda *words, **how: android_emulator.adb(sdk, port, *words, **how), file)
     else:
-        busy = Refused(f"{iid} is being backed up or restored: wait for that")
+        busy = Refused(f"{iid} is being backed up or restored, or deleted: wait for that")
         try:
             held = data_lock(d, fcntl.LOCK_SH | fcntl.LOCK_NB)  # until the last file is in
         except BlockingIOError:
@@ -1682,8 +1695,9 @@ def delete(iid):
         return delete_emulator(d, m)
     slot, kept = slot_folder(m), browser_folder(m)
     lock = closed_lock(d, Refused(f"{iid} is open: stop it first"))
-    data, browser = [], []
+    pushed, data, browser = [], [], []
     try:
+        pushed = [pushes_over(d)]  # before the slot, in the order of a backup; a push that comes now is turned away
         try:
             data = ctl.hold(str(slot))
         except (BlockingIOError, PermissionError):
@@ -1704,7 +1718,7 @@ def delete(iid):
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
     finally:
-        for fd in (*data, *browser, lock):
+        for fd in (*data, *browser, *pushed, lock):
             os.close(fd)
 
 
@@ -2033,8 +2047,18 @@ def main(argv):
 
     of_apks = a.cmd in ("add-apk", "delete-apk")
     wanted = list(dict.fromkeys(a.apk if a.cmd == "add-apk" else a.id))
-    with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:
-        errors = dict(zip(wanted, pool.map(one, wanted)))
+    if a.cmd in ("backup", "restore"):
+        # In this thread, which is the one a signal interrupts: in a worker it would go on to wait for the pushes and then
+        # write, while this one only waited for it to end. What was begun is taken back on the way out (app_data).
+        stoppable()
+        try:
+            errors = {i: one(i) for i in wanted}
+        except KeyboardInterrupt:
+            print(f"apksim instance {a.cmd}: cancelled", file=sys.stderr)
+            return 130
+    else:
+        with concurrent.futures.ThreadPoolExecutor(16 if a.cmd == "stop" else 1) as pool:
+            errors = dict(zip(wanted, pool.map(one, wanted)))
     proxied = {"browserProxy": True} if a.cmd == "start" and os.environ.get(BROWSER_PROXY) else {}
     if proxied and None in errors.values():
         print("apksim instance start: APKSIM_BROWSER_PROXY is for the browser window and WebView pages only: the app's own "

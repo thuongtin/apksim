@@ -241,9 +241,10 @@ struct SuggestionList: View {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { n, row in
                         HStack(spacing: Space.near) {
                             RowSymbol(name: row.symbol)
-                            Text(row.title).truncationMode(.middle)
+                            // The name has the room it needs first: what is said about it is what gets shortened.
+                            Text(row.title).truncationMode(.middle).layoutPriority(1)
                             Spacer(minLength: Space.item)
-                            Text(row.detail).foregroundStyle(.secondary).font(.note).layoutPriority(1)
+                            Text(row.detail).truncationMode(.middle).foregroundStyle(.secondary).font(.note).help(row.detail)
                             if let count = row.count {
                                 Text("\(count)").monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 30, alignment: .trailing)
                             }

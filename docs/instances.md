@@ -221,7 +221,8 @@ file at its next look at MediaStore, though a list it has drawn already may wait
 Android emulator takes them only while it is on.
 
 `push` is refused while an apksim instance is backed up or restored, or after a restore that was cut short until it is
-opened once; a backup or restore asked for during a push waits for it. The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
+opened once; a backup or restore asked for during a push waits for it. `delete` waits a few seconds for a push and then
+refuses, so that the push does not leave files behind a deleted instance. The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
 `Pictures` or `Movies` that is a link or a file is refused, and so is a state folder whose `cache` or `cache/data` is a
 link (move the whole folder with `APKSIM_HOME` instead). In the manager, drag the files onto the instance's screen
 or icon, or use "Chọn file…" in its details.
@@ -305,10 +306,13 @@ the two changes. The name, the labels, the phone and the APK are not in it: `res
 - There is one backup for each instance, in its folder. It goes with the instance when that is deleted, and is not for
   another instance or another Mac.
 - A failure leaves the backup there was. A backup whose files were changed is not put back.
+- Ctrl-C and SIGTERM stop a `backup` or a `restore` (exit code 130), also while it waits for a push to end: nothing
+  has been changed then. During the exchange a `restore` first puts the data back as it was. A cancel that arrives once
+  the exchange is complete comes too late: the instance has the backup's data.
 - A `restore` exchanges what is in the data folders and holds the slot's locks where they are, so that
   `apksim --data-slot ID`, typed by hand, cannot open the data halfway.
 - A `restore` that is cut short is taken back at the next `start`, `backup` or `restore`: the instance then has the data from
-  before it.
+  before it, with the folders' modes.
 - An instance that was never opened has nothing to back up, and one without a backup nothing to restore (code `no-backup`).
 
 [An Android emulator's backup](#android-emulator-instances) is its whole device.
@@ -417,7 +421,7 @@ backup carries them.
   file. It is asked to quit only after its control port has answered with that process id and that slot. `stop --force`
   ends the process after the wait, when it still holds the slot and is apksim's. A launch whose app has not started yet is
   ended by its process group, when that process still is this instance's launch.
-- `delete` refuses an open instance. It removes the slot, what the slot keeps of the device (`ID.device`), the cookies
+- `delete` refuses an open instance, and one that files are still being pushed into after a short wait. It removes the slot, what the slot keeps of the device (`ID.device`), the cookies
   of [its own browser](internals/browser.md) (`browser/PACKAGE/ID`) and the instance's folder, and follows no link.
 - An id is `i` and ten hexadecimal digits: nothing else is made into a path. An `instance.json` that says something
   impossible (another instance's slot, a path for a package) makes the instance `broken`: it is listed with the reason,

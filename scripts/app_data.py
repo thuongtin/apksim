@@ -271,6 +271,11 @@ def empty(folder, remove_tree):
             path.unlink()
 
 
+def folder_modes(place):
+    found = {n: os.lstat(os.path.join(place, n)).st_mode for n in entries(place)}
+    return {n: stat.S_IMODE(mode) for n, mode in found.items() if stat.S_ISDIR(mode)}
+
+
 def recover(d, live, remove_tree):
     """Takes back an exchange that was cut short. `live`: the parts' own places. With the instance closed and its slot held."""
     now, old = d / "backup", d / "backup.old"
@@ -292,6 +297,11 @@ def recover(d, live, remove_tree):
                     whole.unlink()  # before the old comes back: cut short again, none of it is taken for the backup's
                 writable(saved)
                 shift(saved, place)
+                # A move that was cut short can have left a read-only folder writable (move).
+                for folder, mode in about.get("modes", {}).get(name, {}).items():
+                    path = place / folder
+                    if path.is_dir() and not path.is_symlink():
+                        os.chmod(path, mode)
             elif name not in had and place.is_dir():
                 empty(place, remove_tree)
                 if not os.listdir(place):
@@ -335,7 +345,8 @@ def restore(d, live, remove_tree):
         write = old / "about.new"
         roots = {n: os.lstat(p) for n, p in live.items() if p.is_dir()}  # as they were, before anything is touched
         roots = {n: [stat.S_IMODE(st.st_mode), st.st_atime_ns, st.st_mtime_ns] for n, st in roots.items()}
-        write.write_text(json.dumps({"had": list(roots), "roots": roots}))
+        modes = {n: folder_modes(live[n]) for n in roots}  # of those that are moved, see `move`
+        write.write_text(json.dumps({"had": list(roots), "roots": roots, "modes": modes}))
         os.rename(write, old / "about.json")
         for name, place in live.items():
             if place.is_dir():
