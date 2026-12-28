@@ -8,7 +8,7 @@
   - apksim's variadic JNI calls made on an app's thread go through the JVM's table, never through `*env`: the class lookup
     of `FindClass` during `JNI_OnLoad`, and the `ATrace_*` functions.
   - apksim makes no variadic and no `va_list` call through the app's table. It still calls plain functions through it
-    (`native/jninames.h`, `native/critical.h`), which an app's monitor sees and a device would not show it: those have one
+    (`native/jninames.h`, `native/criticalnative.h`), which an app's monitor sees and a device would not show it: those have one
     calling convention.
 - Touches:
   - Upstream files changed:

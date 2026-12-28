@@ -7,6 +7,7 @@ import android.app.job.JobParameters;
 import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.app.job.JobWorkItem;
+import android.content.Context;
 import android.os.Parcel;
 import android.os.RemoteException;
 import android.util.ArrayMap;
@@ -16,20 +17,24 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.function.Predicate;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.shadows.ShadowJobScheduler;
 import org.robolectric.shadows.ShadowJobService;
+import org.robolectric.util.ReflectionHelpers;
 
 /**
- * JobSchedulerService's one list of the app's jobs, by namespace (JobScheduler.forNamespace): every context's scheduler
- * sees the same jobs, where Robolectric gives each scheduler object its own.
+ * JobSchedulerService's list of each package's jobs, scoped by {@code (packageName, namespace)}
+ * ({@link JobScheduler#forNamespace}): every context of a package sees that package's jobs while keeping distinct
+ * packages in shared-JVM desktop mode isolated, each with its own {@code null} default namespace and full named
+ * namespace support.
  *
- * <p>And its cap on an app's jobs. MAX_JOBS_PER_APP is 150, but the service compares the jobs already there with
- * {@code >} before it adds the new one, so an app gets 151; after that every schedule is refused, one that would
- * replace a job of the same id too. Work added to a job whose JobInfo is unchanged is not a new schedule.
+ * <p>And its cap on an app's jobs. MAX_JOBS_PER_APP is 150 per package, but the service compares the jobs already
+ * there with {@code >} before it adds the new one, so an app gets 151; after that every schedule is refused, one that
+ * would replace a job of the same id too. Work added to a job whose JobInfo is unchanged is not a new schedule.
  *
  * <p>And the work enqueued for each job, which Robolectric drops: {@link BackgroundWork} hands it to the running job
  * through JobParameters.dequeueWork. It stays with the job's id when the job is replaced, and goes when it is cancelled;
@@ -39,7 +44,12 @@ import org.robolectric.shadows.ShadowJobService;
 @Implements(className = "android.app.JobSchedulerImpl", isInAndroidSdk = false)
 public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobSchedulerImpl {
   private static final int MAX_JOBS_PER_APP = 150;
-  private static final Map<String, Map<Integer, JobInfo>> JOBS = new LinkedHashMap<>();  // guarded by itself; null: no namespace
+
+  record JobScope(String pkg, String namespace) {}
+
+  record PendingJob(String pkg, String namespace, JobInfo job) {}
+
+  private static final Map<JobScope, Map<Integer, JobInfo>> JOBS = new LinkedHashMap<>();  // guarded by itself
 
   /** The work that waits for a job. Guarded by JOBS. */
   private static final class Work {
@@ -49,19 +59,19 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
 
   /** One run of a job: by work id what it has taken and not completed. Guarded by JOBS. */
   static final class Run {
-    private final int id;
+    private final Key key;
     private final Map<Integer, JobWorkItem> executing = new HashMap<>();
     private boolean cancelled;  // the job was, while this run was on: work and a job of the same id since are not its own
 
-    private Run(int id) {
-      this.id = id;
+    private Run(Key key) {
+      this.key = key;
     }
   }
 
-  private record Key(String namespace, int id) {}
+  private record Key(JobScope scope, int id) {}
 
   private static final Map<Key, Work> WORK = new HashMap<>();
-  private static final Map<Integer, Run> RUNS = new HashMap<>();  // by job id; guarded by JOBS
+  private static final Map<Key, Run> RUNS = new HashMap<>();  // guarded by JOBS
 
   @RealObject private JobSchedulerImpl real;
 
@@ -70,16 +80,15 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       JOBS.clear();
       WORK.clear();
-      cancelRuns();
+      cancelRuns(s -> true);
     }
   }
 
-  // The jobs BackgroundWork runs are those of no namespace.
-
-  static Run startRun(int id) {
+  static Run startRun(String pkg, String namespace, int id) {
     synchronized (JOBS) {
-      Run run = new Run(id);
-      RUNS.put(id, run);
+      Key key = new Key(new JobScope(pkg, namespace), id);
+      Run run = new Run(key);
+      RUNS.put(key, run);
       return run;
     }
   }
@@ -87,14 +96,17 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   /** The run is over and its service gone: a cancel from now on is not about it. */
   static void endRun(Run run) {
     synchronized (JOBS) {
-      RUNS.remove(run.id, run);
+      RUNS.remove(run.key, run);
     }
   }
 
-  private static void cancelRuns() {
+  private static void cancelRuns(Predicate<JobScope> of) {
     synchronized (JOBS) {
-      for (Run run : RUNS.values()) run.cancelled = true;
-      RUNS.clear();
+      RUNS.values().removeIf(run -> {
+        if (!of.test(run.key.scope())) return false;
+        run.cancelled = true;
+        return true;
+      });
     }
   }
 
@@ -108,7 +120,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   /** The next piece of the job's work, now this run's to complete; null when none waits for it. */
   static JobWorkItem dequeueWork(Run run) {
     synchronized (JOBS) {
-      Work w = run.cancelled ? null : WORK.get(new Key(null, run.id));
+      Work w = run.cancelled ? null : WORK.get(run.key);
       JobWorkItem next = w == null ? null : w.pending.poll();
       if (next == null) return null;
       next.bumpDeliveryCount();
@@ -127,11 +139,16 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     }
   }
 
-  /** Cancels the job this run did, unless work waits for it (with none able to come in between and be lost) or it is a new one. */
-  static void cancelUnlessWorkWaits(JobScheduler scheduler, Run run) {
+  /**
+   * Cancels the job this run did, unless work waits for it (with none able to come in between and be lost) or it is a new
+   * one. {@code primary} is the app's own scheduler when the job is in it, else null.
+   */
+  static void cancelUnlessWorkWaits(JobScheduler primary, Run run) {
     synchronized (JOBS) {
-      Work w = WORK.get(new Key(null, run.id));
-      if (!run.cancelled && (w == null || w.pending.isEmpty())) scheduler.cancel(run.id);
+      Work w = WORK.get(run.key);
+      if (run.cancelled || w != null && !w.pending.isEmpty()) return;
+      if (primary != null) primary.cancel(run.key.id());
+      cancel(run.key.scope().pkg(), run.key.scope().namespace(), run.key.id());
     }
   }
 
@@ -146,16 +163,29 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   static void dropWork(Run run) {
     synchronized (JOBS) {
       run.executing.clear();
-      if (!run.cancelled) WORK.remove(new Key(null, run.id));
+      if (!run.cancelled) WORK.remove(run.key);
     }
+  }
+
+  private String pkg() {
+    Context ctx = ReflectionHelpers.getField(real, "mContext");
+    if (ctx != null && ctx.getPackageName() != null) return ctx.getPackageName();
+    return RuntimeEnvironment.getApplication().getPackageName();
+  }
+
+  private JobScope scope() {
+    return new JobScope(pkg(), real.getNamespace());
   }
 
   @Implementation
   @Override
   public int schedule(JobInfo job) {
+    String myPkg = pkg();
     synchronized (JOBS) {
       int count = 0;
-      for (Map<Integer, JobInfo> m : JOBS.values()) count += m.size();
+      for (Map.Entry<JobScope, Map<Integer, JobInfo>> e : JOBS.entrySet()) {
+        if (myPkg.equals(e.getKey().pkg())) count += e.getValue().size();
+      }
       if (SystemLimits.ON && count > MAX_JOBS_PER_APP) {
         throw new IllegalStateException("Apps may not schedule more than " + MAX_JOBS_PER_APP + " distinct jobs");
       }
@@ -167,8 +197,9 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   private int add(JobInfo job) {
     int result = super.schedule(job);
     if (result == JobScheduler.RESULT_SUCCESS) {
+      JobScope s = scope();
       synchronized (JOBS) {
-        JOBS.computeIfAbsent(real.getNamespace(), n -> new LinkedHashMap<>()).put(job.getId(), job);
+        JOBS.computeIfAbsent(s, k -> new LinkedHashMap<>()).put(job.getId(), job);
       }
     }
     return result;
@@ -181,7 +212,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       JobInfo same = getPendingJob(job.getId());
       int result = job.equals(same) ? add(job) : schedule(job);
       if (result == JobScheduler.RESULT_SUCCESS && work != null) {
-        Work w = WORK.computeIfAbsent(new Key(real.getNamespace(), job.getId()), k -> new Work());
+        Work w = WORK.computeIfAbsent(new Key(scope(), job.getId()), k -> new Work());
         JobWorkItem queued = copy(work);
         queued.setWorkId(w.nextId++);
         w.pending.add(queued);
@@ -206,46 +237,48 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   @Override
   public void cancel(int id) {
     super.cancel(id);
-    synchronized (JOBS) {
-      Map<Integer, JobInfo> mine = JOBS.get(real.getNamespace());
-      if (mine != null && mine.remove(id) != null && mine.isEmpty()) JOBS.remove(real.getNamespace());
-      WORK.remove(new Key(real.getNamespace(), id));
-      Run run = real.getNamespace() == null ? RUNS.remove(id) : null;
-      if (run != null) run.cancelled = true;
-    }
+    JobScope s = scope();
+    cancel(s.pkg(), s.namespace(), id);
   }
 
   @Implementation
   @Override
   public void cancelAll() {
     super.cancelAll();
+    JobScope s = scope();
     synchronized (JOBS) {
-      JOBS.remove(real.getNamespace());
-      WORK.keySet().removeIf(k -> Objects.equals(k.namespace(), real.getNamespace()));
-      if (real.getNamespace() == null) cancelRuns();
+      JOBS.remove(s);
+      WORK.keySet().removeIf(k -> k.scope().equals(s));
+      cancelRuns(s::equals);
     }
   }
 
   @Implementation
   protected void cancelInAllNamespaces() {
     super.cancelAll();
-    reset();
+    cancelForPackage(pkg());
   }
 
   @Implementation
   @Override
   public List<JobInfo> getAllPendingJobs() {
+    JobScope s = scope();
     synchronized (JOBS) {
-      Map<Integer, JobInfo> mine = JOBS.get(real.getNamespace());
+      Map<Integer, JobInfo> mine = JOBS.get(s);
       return mine == null ? new ArrayList<>() : new ArrayList<>(mine.values());
     }
   }
 
   @Implementation
   protected Map<String, List<JobInfo>> getPendingJobsInAllNamespaces() {
+    String myPkg = pkg();
     Map<String, List<JobInfo>> all = new ArrayMap<>();
     synchronized (JOBS) {
-      JOBS.forEach((namespace, jobs) -> all.put(namespace, new ArrayList<>(jobs.values())));
+      for (Map.Entry<JobScope, Map<Integer, JobInfo>> e : JOBS.entrySet()) {
+        if (myPkg.equals(e.getKey().pkg())) {
+          all.put(e.getKey().namespace(), new ArrayList<>(e.getValue().values()));
+        }
+      }
     }
     return all;
   }
@@ -253,9 +286,53 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   @Implementation
   @Override
   public JobInfo getPendingJob(int id) {
+    JobScope s = scope();
     synchronized (JOBS) {
-      Map<Integer, JobInfo> mine = JOBS.get(real.getNamespace());
+      Map<Integer, JobInfo> mine = JOBS.get(s);
       return mine == null ? null : mine.get(id);
+    }
+  }
+
+  // ---------------------------------------------------------------- runtime / BackgroundWork helpers
+
+  static List<PendingJob> allPendingJobs() {
+    List<PendingJob> out = new ArrayList<>();
+    synchronized (JOBS) {
+      for (Map.Entry<JobScope, Map<Integer, JobInfo>> e : JOBS.entrySet()) {
+        JobScope s = e.getKey();
+        for (JobInfo j : e.getValue().values()) {
+          out.add(new PendingJob(s.pkg(), s.namespace(), j));
+        }
+      }
+    }
+    return out;
+  }
+
+  static JobInfo getPendingJob(String pkg, String namespace, int id) {
+    synchronized (JOBS) {
+      Map<Integer, JobInfo> m = JOBS.get(new JobScope(pkg, namespace));
+      return m == null ? null : m.get(id);
+    }
+  }
+
+  /** The job, the work that waits for it, and a run of it that is on. */
+  static void cancel(String pkg, String namespace, int id) {
+    JobScope s = new JobScope(pkg, namespace);
+    synchronized (JOBS) {
+      Map<Integer, JobInfo> m = JOBS.get(s);
+      if (m != null && m.remove(id) != null && m.isEmpty()) JOBS.remove(s);
+      WORK.remove(new Key(s, id));
+      Run run = RUNS.remove(new Key(s, id));
+      if (run != null) run.cancelled = true;
+    }
+  }
+
+  static void cancelForPackage(String pkg) {
+    if (pkg == null) return;
+    synchronized (JOBS) {
+      JOBS.keySet().removeIf(s -> pkg.equals(s.pkg()));
+      WORK.keySet().removeIf(k -> pkg.equals(k.scope().pkg()));
+      cancelRuns(s -> pkg.equals(s.pkg()));
     }
   }
 

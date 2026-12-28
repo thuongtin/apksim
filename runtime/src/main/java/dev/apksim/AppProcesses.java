@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
@@ -118,6 +119,7 @@ final class AppProcesses {
     // Warm launches do not inherit the caller's environment. Keep the proxy, peer paths and phone options off argv.
     for (String k : p.stringPropertyNames()) if (privateOption(k)) System.setProperty(k, p.getProperty(k));
     System.setProperty("apksim.clockOffset", p.getProperty("clock"));
+    ProcessDevice.take(p);
     String permissions = p.getProperty("permissions");
     Storage.inheritSlot(Path.of(p.getProperty("data")), p.getProperty("slot"));
     told = new Told(p.getProperty("name"), Integer.parseInt(p.getProperty("uid")),
@@ -165,6 +167,7 @@ final class AppProcesses {
     PROVIDERS.complete(null);
     Told t = told;
     if (t == null) return;
+    ProcessDevice.ready();
     try {
       attachTo(t);
     } catch (RemoteException e) {
@@ -245,6 +248,8 @@ final class AppProcesses {
      * before that, and what was removed since the first of them, which it may still have. Under ProcessNotifications.ORDER.
      */
     final List<ProcessNotifications.Change> missed = new ArrayList<>();
+    /** The last of the device's changes it started with (ProcessDevice). */
+    volatile int changes;
 
     Other(String name) {
       this.name = name;
@@ -323,6 +328,7 @@ final class AppProcesses {
     p.setProperty("handle", String.valueOf(RemoteBinders.export(node())));
     p.setProperty("clock", String.valueOf(SimClock.offset()));  // as it runs now, not --clock's instant again
     p.setProperty("permissions", String.join(",", granted(app)));
+    o.changes = ProcessDevice.startsWith(p);
     if (System.getProperty("apksim.splits") != null) p.setProperty("splits", System.getProperty("apksim.splits"));
     // Not on the command line, which any user of the machine can read: the endpoint's key is in it.
     Path file = Files.createTempFile(Storage.scratch(), "process", ".properties");
@@ -532,6 +538,49 @@ final class AppProcesses {
     reply.setDataPosition(at);
     reply.writeInt(n);
     reply.setDataPosition(end);
+  }
+
+  // ---------------------------------------------------------------- the device, content observers
+
+  /** Every other process that runs is told C ({@link ProcessDevice}, which keeps the order). */
+  static void tellDevice(String[] c) {
+    for (var e : running(null).entrySet()) tellDevice(e.getKey(), e.getValue(), c);
+  }
+
+  static void tellDevice(String process, IBinder node, String[] c) {
+    later(process, () -> {
+      Parcel data = request();
+      data.writeStringArray(c);
+      call(node, DEVICE, data).recycle();
+    });
+  }
+
+  /** The one this thread is telling the observers here of, for another process: an observer may make changes of its own. */
+  private static final ThreadLocal<Uri> TOLD = new ThreadLocal<>();
+
+  /** ContentResolver.notifyChange in this process: for the others' observers, through the default one. */
+  static void tellObservers(Uri uri, int flags) {
+    // Each process has settings of its own, kept alike by ProcessDevice, and tells its observers itself.
+    if (uri == null || TOLD.get() == uri || "settings".equals(uri.getAuthority())) return;
+    if (!other()) {
+      observers(uri, flags, self());
+      return;
+    }
+    later(defaultName(), () -> call(hub(), OBSERVERS, observed(uri, flags, self())).recycle());
+  }
+
+  private static void observers(Uri uri, int flags, String from) {
+    for (var e : running(from).entrySet()) {
+      later(e.getKey(), () -> call(e.getValue(), OBSERVERS, observed(uri, flags, from)).recycle());
+    }
+  }
+
+  private static Parcel observed(Uri uri, int flags, String from) {
+    Parcel data = request();
+    data.writeString(from);
+    data.writeTypedObject(uri, 0);
+    data.writeInt(flags);
+    return data;
   }
 
   // ---------------------------------------------------------------- calls to another process
@@ -1177,7 +1226,7 @@ final class AppProcesses {
 
   private static final String DESCRIPTOR = "dev.apksim.IAppProcess";
   private static final int BIND = 1, UNBIND = 2, START = 3, STOP = 4, PROVIDER = 5, BROADCAST = 6, RUNNING = 7, PERMISSIONS = 8,
-      NOTIFICATIONS = 9;
+      NOTIFICATIONS = 9, DEVICE = 10, OBSERVERS = 11;
   /** The default process's alone. */
   private static final int ATTACH = 20, PROCESS = 21, ROUTE = 22, ACTIVITY = 23, KILL = 24;
   /** To a {@link Bound}. */
@@ -1255,6 +1304,23 @@ final class AppProcesses {
           });
           reply.writeNoException();
         }
+        case DEVICE -> {
+          ProcessDevice.apply(data.createStringArray());
+          reply.writeNoException();
+        }
+        case OBSERVERS -> {
+          String from = data.readString();
+          Uri uri = data.readTypedObject(Uri.CREATOR);
+          int notifyFlags = data.readInt();
+          reply.writeNoException();
+          TOLD.set(uri);
+          try {
+            app.getContentResolver().notifyChange(uri, null, notifyFlags);
+          } finally {
+            TOLD.remove();
+          }
+          if (!other()) observers(uri, notifyFlags, from);
+        }
         case ATTACH -> {
           var notifications = attach(data.readString(), data.readInt(), data.readStrongBinder());
           reply.writeNoException();
@@ -1315,7 +1381,7 @@ final class AppProcesses {
       notifications = new ArrayList<>(o.missed);
       o.missed.clear();
       notifications.addAll(ProcessNotifications.all());
-      o.node.complete(theirs);
+      ProcessDevice.attached(name, theirs, o.changes, () -> o.node.complete(theirs));
     }
     tellPermissions(name, theirs);  // it began with those of when it was started, and one may have changed since
     tellRunning();

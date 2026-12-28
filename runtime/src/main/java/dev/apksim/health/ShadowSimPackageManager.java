@@ -70,6 +70,8 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   @Override
   protected int checkPermission(String permission, String packageName) {
     if (isOwn(packageName)) return granted(permission);
+    int guest = guestUid(packageName);
+    if (guest >= 0) return RuntimeEnvironment.systemContext.checkPermission(permission, Process.myPid(), guest);
     return super.checkPermission(permission, packageName);
   }
 
@@ -431,12 +433,19 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     return packageName != null && packageName.equals(ActivityThread.currentPackageName());
   }
 
+  /** The uid of another app sharing this JVM with the Mac shell's desktop, or -1. */
+  private static int guestUid(String packageName) {
+    if (!dev.apksim.DesktopIpc.active || packageName == null || !dev.apksim.DesktopIpc.hasPackage(packageName)) return -1;
+    return dev.apksim.DesktopIpc.uidOf(packageName);
+  }
+
   private static int granted(String permission) {
     return RuntimeEnvironment.systemContext.checkPermission(permission, Process.myPid(), Process.myUid());
   }
 
   private void syncPackageInfo(String packageName) {
-    if (!isOwn(packageName)) return;
+    int uid = isOwn(packageName) ? Process.myUid() : guestUid(packageName);
+    if (uid < 0) return;
     PackageInfo info = getInternalMutablePackageInfo(packageName);
     if (info == null || info.requestedPermissions == null) return;
     if (info.requestedPermissionsFlags == null || info.requestedPermissionsFlags.length != info.requestedPermissions.length) {
@@ -449,7 +458,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     for (int i = 0; i < info.requestedPermissions.length; i++) {
       String p = info.requestedPermissions[i];
       if (p == null) continue;
-      boolean granted = granted(p) == PackageManager.PERMISSION_GRANTED;
+      boolean granted = RuntimeEnvironment.systemContext.checkPermission(p, Process.myPid(), uid) == PackageManager.PERMISSION_GRANTED;
       info.requestedPermissionsFlags[i] = granted
           ? info.requestedPermissionsFlags[i] | PackageInfo.REQUESTED_PERMISSION_GRANTED
           : info.requestedPermissionsFlags[i] & ~PackageInfo.REQUESTED_PERMISSION_GRANTED;

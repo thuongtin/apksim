@@ -48,9 +48,11 @@ ALLOWED = {
         "dev/apksim/JavaPackages": "run time only: defines the translated bytes of classes in packages under java",
         "dev/apksim/LiveInstrumentation": "run time only: which file a loaded class came from, for ArtClasses' answers",
         "dev/apksim/LiveInstrumentation$Loader": "the same",
+        "dev/apksim/DirectBuffers": "releases the private inflate buffer after mapping the same DEX bytes",
         "dev/apksim/MappedClassPath": "decodes the name a class path URL asks for (decodePercent): which class is looked"
                                       " up, not how it is translated",
         "dev/apksim/MockMakers": "rewrites a resource the app's class loader serves, not a class",
+        "dev/apksim/Prepare": "cache filling keeps its load-ahead policy even when it requests no activity",
         "dev/apksim/ReplacedClasses": "names of classes not to load ahead",
         "dev/apksim/Splits": "which APKs' DEX files there are (a set of splits): each is keyed by its own CRC",
         "dev/apksim/Storage": "names temporary files",

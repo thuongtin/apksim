@@ -15,7 +15,5 @@
     - `docs/internals/native.md`
 - Proof: `NativeLoaderTest.nativeEntryTakesAsManyArgumentsAsTheMethodHas`, run by `scripts/native-loader-check.sh` on a
   Mac. On Linux the test passes without this change, so a pass there says nothing about it.
-- Not done: a `@CriticalNative` method on Linux takes up to 24 words of stack arguments (`MAX_STACK` in
-  `native/linux/jnibridge_linux.c`).
 - On upstream sync: drop it when upstream passes the test on a Mac without this change's code.
 - Depends on: none.

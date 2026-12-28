@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +85,46 @@ class NativeLoaderTest {
     assertEquals("from JNI_OnLoad", (OnLoadResultFixture.load("pending") as? IllegalStateException)?.message)
     assertEquals("loaded all the same", null, OnLoadResultFixture.load("pending"))
     assertEquals("pending: runs", 1, OnLoadResultFixture.runs)
+  }
+
+  // @CriticalNative: the function gets the method's arguments and nothing else. HotSpot's call has JNIEnv* and the class
+  // first, which MapLibre took for the size and the pointer it was given (StreetComplete ended at its first allocation).
+  @Test fun criticalNativesGetTheirArgumentsAlone() {
+    assertEquals(7, CriticalFixture.none())
+    assertEquals(4100002L, CriticalFixture.two(4100, 2))
+    assertEquals(4100002L, CriticalFixture.exported(4100, 2))
+    assertEquals(4100002L, CriticalFixture.plain(4100, 2))
+    assertEquals(4100002L, CriticalFixture.fast(4100, 2))
+    assertEquals(-80000000L + 7000000 + 100000 + 50000 - 4000 - 300 - 20 + 1, CriticalFixture.eight(1, -2, -3, -4, 5.toChar(), true, 7, -8))
+    assertEquals(123456788992L, CriticalFixture.twelve(1, 2, 3, 4, 5, 6, 7, 8, 9, 0, -1, 2))
+    assertEquals(12345678901.0, CriticalFixture.floats(1f, 2.0, 3.0, 4.0, 5, 6.0, 7.0, 8.0, 9.0, 0.0, 1f), 0.0)
+    val mixed = CriticalFixture.mixed(1, 2, 3, 4, 5, 6, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.5f, -16, 17, 18.5, -19)
+    assertEquals(1048270.0, mixed, 0.0)
+  }
+
+  // 55 arguments, most of them on the stack after JNIEnv* and the class are dropped: called by both bindings. apksim passes
+  // as many as a method can have; the refusal of a method it cannot call is critical-thunk-check.sh's, forced on Linux.
+  @Test fun criticalNativesOfManyArgumentsAreCalled() {
+    fun many() = CriticalFixture.many(
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+      21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+      31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+      41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+      51, 52, 53, 54, 55)
+    fun exported() = CriticalFixture.manyExported(
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+      11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+      21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+      31, 32, 33, 34, 35, 36, 37, 38, 39, 40,
+      41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+      51, 52, 53, 54, 55)
+    val calls = CriticalFixture.manyCalls()
+    assertEquals(null, CriticalFixture.manyRefused())
+    val sum = (1L..55L).sumOf { it * it }
+    assertEquals(listOf(sum, sum), listOf(many(), exported()))
+    assertEquals(7, CriticalFixture.beside())
+    assertEquals(calls + 2, CriticalFixture.manyCalls())
   }
 
   // Exported Java_* functions in direct and transitive DT_NEEDED dependencies are bound when their dependent library is
@@ -439,31 +480,6 @@ class NativeLoaderTest {
       10.25f, 10.5, true, -11, -311, 11L shl 33, -11, 11.25f, 11.5, false, -12, -312, 12L shl 33, -12, 12.25f, 12.5, true, -13,
       -313, 13L shl 33, -13, 13.25f, 13.5, LoaderFixture,
     ))
-  }
-
-  // ART passes a @CriticalNative method its arguments alone. With JNIEnv* and the class before them, native code took the
-  // class for its first argument, a pointer, and wrote over it.
-  @Test fun criticalNativesGetTheirArgumentsAlone() {
-    val cell = CriticalFixture.cell()
-    CriticalFixture.store(cell, 0x123456789abcdefL)
-    assertEquals(0x123456789abcdefL, CriticalFixture.load(cell))
-    assertFalse("registering ran the static initializer", CriticalMethodsProbe.initialized)
-    assertEquals(654321, CriticalMethods.six(1, 2, 3, 4, 5, 6))
-    assertTrue(CriticalMethodsProbe.initialized)
-    assertEquals(-80000000L - 7000000 + 654321, CriticalMethods.eight(1, 2, 3, 4, 5, 6, -7, -8))
-    val integers = -1L + 2 * -2 + 3 * 40000 + 5 + 7 * -5 + 11 * 6000000000 + 13 * -7 + 17 * -8 + 19 * -9 + 23 * -10 + 29 * -11000000000
-    val floats = 1.5 + 2 * 2.5 + 3 * 3.5 + 5 * 4.5 + 7 * 5.5 + 11 * 6.5 + 13 * 7.5 + 17 * 8.5 + 19 * 9.5 + 23 * 10.5
-    assertEquals(
-      integers + floats / 1024,
-      CriticalMethods.mixed(
-        -1, 1.5, -2, 2.5f, 40000.toChar(), 3.5, true, 4.5f, -5, 5.5, 6000000000, 6.5f, -7, 7.5, -8, 8.5f, -9, 9.5f, -10, 10.5, -11000000000,
-      ),
-      0.0,
-    )
-    assertEquals(-1.25f, CriticalMethods.half(-2.5f), 0f)
-    assertTrue(CriticalMethods.negative(-1))
-    assertFalse(CriticalMethods.negative(1))
-    assertEquals(8, CriticalMethods.ordinary(7))
   }
 
   /**
@@ -1439,6 +1455,14 @@ class NativeLoaderTest {
   @Test fun theCacheLineSizesCanBeRead() = assertEquals("ok", CodeFixture.check("cacheType"))
 
   @Test fun codeWrittenAgainRunsAsLastWritten() = assertEquals("ok", CodeFixture.check("rewrittenCode"))
+
+  // A library that rounds to 16 KB pages and takes execute permission from the one it runs on is told EACCES on a Mac
+  // (issue 1289): the return from mprotect was a SIGBUS. A helper that gives it back before it returns goes on working.
+  @Test fun mprotectDoesNotStripExecuteFromActiveCodePages() {
+    assumeTrue(mac)
+    assertEquals("ok", CodeFixture.check("mprotectSelf"))
+    raw("mprotectSelf")
+  }
 
   // librawfixture.so: what Go's runtime does without the C library (WireGuard, gomobile). Before, its first write to the
   // thread block faulted (one read-only page stood for every thread's), and its own `svc` ended the process with SIGSYS.

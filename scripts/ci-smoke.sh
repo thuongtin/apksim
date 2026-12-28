@@ -699,6 +699,15 @@ echo "Alarms: $soon -> $settled -> $later"
   || { echo "alarms set for a time of day did not fire once, in order, when the clock reached them" >&2; exit 1; }
 drive back 'wait 1000' >/dev/null
 
+# A shown toast is announced to accessibility listeners as a device's is (ShadowSimToast, which Maestro's assertVisible on a
+# toast's text relies on): with the screen reader on, its log has the toast and its text.
+drive 'screenreader on' 'screenreader log clear' 'open apksim://dialogs?toast=1' 'wait 1500' >/dev/null
+toast_log="$(drive 'screenreader log')"
+drive 'screenreader off' back 'wait 500' >/dev/null
+echo "Toast: $toast_log"
+grep -qF 'toast "Opening dialogs"' <<<"$toast_log" \
+  || { echo "a shown toast did not reach the screen reader's log" >&2; exit 1; }
+
 # Sensors (Sensors.java, the test app's apksim://sensors): the device lists an emulator's sensors, each registered
 # listener gets a first event at once (an app awaiting one must not hang), at rest the accelerometer reads gravity on the
 # axis the rotation gives, and `sensor ...` changes what the listeners hear: light and proximity (on-change), the pose.
@@ -1246,6 +1255,19 @@ exit_run restart-once 7 'the app called System.exit(7) on thread' --fresh
 grep -qF 'ms before Runtime.exit(0), restarting its process; launching it again' "$OUT/exit-restart-once.log" \
   && [[ "$(grep -c '^\[apksim\] exit ' "$OUT/exit-restart-once.log")" == 1 ]] \
   || { echo "ExitActivity restart-once: the app was not launched again" >&2; tail -40 "$OUT/exit-restart-once.log" >&2; exit 1; }
+# The commonest restart sets an alarm for the launcher activity and exits (AlarmManager.set + Runtime.exit): the alarm is
+# named like a start just before the exit, and the app is launched again.
+exit_run alarm-once 7 'the app called System.exit(7) on thread' --fresh
+grep -qF 'restarting its process; launching it again' "$OUT/exit-alarm-once.log" \
+  || { echo "ExitActivity alarm-once: the app was not launched again" >&2; tail -40 "$OUT/exit-alarm-once.log" >&2; exit 1; }
+# The alarm's time is the app's: with the wall clock set (--clock) it is still a restart.
+exit_run alarm-once 7 'the app called System.exit(7) on thread' --fresh --clock 2030-06-01T12:00:00Z
+grep -qF 'restarting its process; launching it again' "$OUT/exit-alarm-once.log" \
+  || { echo "ExitActivity alarm-once with --clock: the app was not launched again" >&2; tail -40 "$OUT/exit-alarm-once.log" >&2; exit 1; }
+# An alarm that went off ten minutes ago is no restart: Robolectric keeps it in its list, but the exit stands.
+exit_run alarm-old 8 'the app called System.exit(8) on thread'
+! grep -qF '[apksim] restart:' "$OUT/exit-alarm-old.log" \
+  || { echo "ExitActivity alarm-old: a long-past alarm was taken for a restart" >&2; tail -40 "$OUT/exit-alarm-old.log" >&2; exit 1; }
 # The helper can arrive after the original start timed out. Its own pending launcher must still win.
 exit_run phoenix 7 'the app called System.exit(7) on thread' --fresh
 grep -qF '[apksim] restart: the app started .MainActivity ' "$OUT/exit-phoenix.log" \
@@ -1322,6 +1344,7 @@ if [[ -f "$wear" || "${SMOKE_WEAR:-}" == required ]]; then  # CI: a lost artifac
     WEAR_MODERN=1 "$ROOT/scripts/wear-check.sh" "$wear" "$OUT/wear-modern" "$IMAGE"
   fi
   "$ROOT/scripts/wear-home-check.sh" "$wear" "$OUT/wear-home" "$IMAGE"
+  "$ROOT/scripts/notification-reply-check.sh" "$wear" "$OUT/wear-notify" "$IMAGE"
   "$ROOT/scripts/health-services-check.sh" "$wear" "$OUT/health-services" "$IMAGE"
   "$ROOT/scripts/wear-weather-check.sh" "$wear" "$OUT/wear-weather" "$IMAGE"
   # CI's minified job puts this one beside the fixture too; in a checkout it is where Gradle left it.
@@ -1456,6 +1479,10 @@ device_net_cache_crossapp() {
     cp "$PEER_APK" "$OUT/peer.apk"
     docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 "$IMAGE" \
       /checks/crossapp-check.py apksim app.apk peer.apk
+    # `apksim os --headless` itself as the system process, with a third app.
+    cp "$ROOT/testapks/result-fixture/result-fixture.apk" "$OUT/result-fixture.apk"
+    docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 -e APKSIM=apksim "$IMAGE" \
+      /checks/headless-os-check.py app.apk peer.apk result-fixture.apk
   elif [[ -n "${CI:-}" ]]; then
     echo "ci-smoke: no peer fixture at $PEER_APK: CI builds it (:peer:assembleDebug)" >&2
     exit 1

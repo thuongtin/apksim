@@ -56,14 +56,6 @@ final class AppClasses {
   /** Stops speculative BFS once the first frame is drawn so no idle CPU is spent translating unused classes. */
   private static volatile boolean firstFrame;
 
-  /** Background disk writer for freshly inflated DEX files so startup never blocks on APFS writes. */
-  private static final ConcurrentLinkedQueue<DexWrite> DEX_WRITES = new ConcurrentLinkedQueue<>();
-  private static final AtomicInteger DEX_PENDING = new AtomicInteger();
-  private static volatile Thread dexWriterThread;
-  private static final Object DEX_WRITER_LOCK = new Object();
-
-  private record DexWrite(Path file, ByteBuffer buf) {}
-
   /** A DEX file in the APK, or in one of its splits ({@link #apks}[apk]): name is "classes2.dex" in the base. */
   private record DexEntry(int apk, String name, int method, long crc, int compSize, int uncompSize, long localHeader) {}
 
@@ -117,6 +109,8 @@ final class AppClasses {
   public long translateNanos;
   private final AtomicInteger translatedAheadCount = new AtomicInteger();
   private volatile boolean aheadStarted;
+  // A service may never open its launcher. Defining its UI classes pins them for the life of this JVM.
+  private volatile boolean deferAhead;
   private volatile boolean specActive;
   private final ConcurrentLinkedDeque<String> urgentQueue = new ConcurrentLinkedDeque<>();
   private final ConcurrentLinkedQueue<String> specQueue = new ConcurrentLinkedQueue<>();
@@ -154,6 +148,8 @@ final class AppClasses {
     this.target = target;
     this.hintName = hintName;
     this.resolver = null;
+    deferAhead = "/app/".equals(root) && AppInfo.noActivity() && !Prepare.requested()
+        && !Boolean.getBoolean("apksim.loadAhead");
     if (async) {
       Thread init = new Thread(this::initSafe, "apksim-dex-init");
       init.setDaemon(true);
@@ -291,6 +287,37 @@ final class AppClasses {
     return false;
   }
 
+  /**
+   * The {@code @CriticalNative} methods of an app's class, a line each of the name and descriptor, or null: static ones
+   * that take and give no objects, as ART asks of them. Read in the DEX file that has the class for its loader.
+   */
+  static String criticalNatives(Class<?> c) {
+    ClassLoader of = c.getClassLoader();
+    if (of == null) return null;
+    String name = c.getName().replace('.', '/');
+    List<AppClasses> all = LOADED_BY.get(of);
+    if (of == ClassLoader.getSystemClassLoader()) {
+      all = AppLoader.withAdded(INSTALLED);
+      // A file the app gave to a loader in its loader's place, or took a class from, is on no path of it.
+      AppClasses other = all.stream().anyMatch(a -> a.has(name)) ? null : AppLoader.addedWith(name, null);
+      if (other != null) all = List.of(other);
+    }
+    if (all == null) return null;
+    for (AppClasses a : all) {
+      int[] at = a.find(name);
+      if (at == null) continue;
+      DexFile dex = a.dexView(at[0]);
+      StringBuilder b = new StringBuilder();
+      for (DexFile.MethodRef m : dex.methodsAnnotated(at[1], "dalvik/annotation/optimization/CriticalNative")) {
+        String d = m.descriptor();
+        if (d.indexOf('L') >= 0 || d.indexOf('[') >= 0 || (dex.methodAccess(at[1], m.name(), d) & 0x8) == 0) continue;
+        b.append(m.name()).append(d).append('\n');
+      }
+      return b.isEmpty() ? null : b.toString();
+    }
+    return null;
+  }
+
   private static dev.apksim.dex.Hierarchy.Definition installedDefinition(String cls) {
     for (AppClasses a : INSTALLED) {
       if (a.find(cls) != null) return a.definition(cls);
@@ -405,60 +432,6 @@ final class AppClasses {
     ClassCache.trimRunTime();
   }
 
-  /** Waits briefly for any in-flight background DEX cache writes before the process halts. */
-  static void flushDexCache() {
-    long deadline = System.nanoTime() + 1_500_000_000L;
-    while (DEX_PENDING.get() > 0 && System.nanoTime() < deadline) {
-      try {
-        Thread.sleep(5);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        return;
-      }
-    }
-  }
-
-  private static void enqueueDexWrite(Path file, ByteBuffer buf) {
-    DEX_PENDING.incrementAndGet();
-    DEX_WRITES.add(new DexWrite(file, buf));
-    synchronized (DEX_WRITER_LOCK) {
-      if (dexWriterThread == null || !dexWriterThread.isAlive()) {
-        Thread t = new Thread(() -> {
-          while (true) {
-            DexWrite w = DEX_WRITES.poll();
-            if (w == null) {
-              synchronized (DEX_WRITER_LOCK) {
-                if (DEX_WRITES.isEmpty()) {
-                  dexWriterThread = null;
-                  return;
-                }
-              }
-              continue;
-            }
-            try {
-              Files.createDirectories(w.file.getParent());
-              Path tmp = w.file.resolveSibling(w.file.getFileName() + Storage.tmpTag());
-              try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-                ByteBuffer src = w.buf.duplicate();
-                src.position(0);
-                while (src.hasRemaining()) out.write(src);
-              }
-              Files.move(tmp, w.file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ignored) {
-              // Next launch inflates again.
-            } finally {
-              DEX_PENDING.decrementAndGet();
-            }
-          }
-        }, "apksim-dex-cache-write");
-        t.setDaemon(true);
-        t.setPriority(Thread.MIN_PRIORITY);
-        dexWriterThread = t;
-        t.start();
-      }
-    }
-  }
-
   private void initSafe() {
     try {
       initDexAndCache();
@@ -557,8 +530,21 @@ final class AppClasses {
       initDexViaZipFile();
     }
     if (!"/isolated/".equals(root)) claimJavaPackages();
+    boolean deferred = deferAhead;
     ready.countDown();
-    // Kick off background acceleration immediately (while the main thread is still booting the framework).
+    if (!deferred) startAhead();
+  }
+
+  /** On the activity thread, just before starting a deferred launcher. Leave other exported activities on demand. */
+  static void startingLauncher() {
+    AppClasses a = activeApp;
+    if (a == null || !a.deferAhead || firstFrame) return;
+    a.ensureReady();
+    a.deferAhead = false;
+    a.startAhead();
+  }
+
+  private void startAhead() {
     // Skip when a per-APK AOT cache already provides startup classes on -cp, or when opened offline by ApkAot.
     if (cache != null && !Boolean.getBoolean("apksim.apkAot") && !"/isolated/".equals(root)) {
       if (!hints().isEmpty()) {
@@ -633,8 +619,37 @@ final class AppClasses {
       inf.end();
     }
     out.flip();
-    if (file != null) enqueueDexWrite(file, out);
-    return out;
+    return cacheInflated(file, out);
+  }
+
+  /**
+   * Keep the same file-backed bytes on a cache miss as on a hit. A background write left every inflated
+   * buffer pinned by the DEX readers until exit. Write on the inflate worker, before any views escape.
+   * Map our own complete file before publishing it, so a racing launch cannot change which bytes we read.
+   */
+  private static ByteBuffer cacheInflated(Path file, ByteBuffer bytes) {
+    if (file == null) return bytes;
+    Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
+    boolean created = false;
+    try {
+      Files.createDirectories(file.getParent());
+      ByteBuffer mapped;
+      try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW,
+          StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+        created = true;
+        ByteBuffer src = bytes.duplicate();
+        while (src.hasRemaining()) out.write(src);
+        mapped = out.map(FileChannel.MapMode.READ_ONLY, 0, bytes.remaining());
+      }
+      Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+      DirectBuffers.free(bytes);
+      return mapped;
+    } catch (IOException e) {
+      if (created) {
+        try { Files.deleteIfExists(tmp); } catch (IOException ignored) {}
+      }
+      return bytes;  // No writable cache or mapping available. This launch can still use the inflated bytes.
+    }
   }
 
   /** Fallback for zip64 APKs where the fast central-directory scan returns null. */
@@ -676,8 +691,7 @@ final class AppClasses {
         try (InputStream in = zip.getInputStream(z)) {
           bytes = in.readAllBytes();
         }
-        if (file != null) enqueueDexWrite(file, ByteBuffer.wrap(bytes));
-        data = ByteBuffer.wrap(bytes);
+        data = cacheInflated(file, ByteBuffer.wrap(bytes));
       }
       DexFile dex = new DexFile(data);
       keys[i] = String.format("%08x-%d", z.getCrc(), z.getSize());
@@ -1119,13 +1133,13 @@ final class AppClasses {
     if (at == null) return null;
     if (MethodCounts.ON && "/app/".equals(root)) MethodCounts.loaded(internalName);
     TestAot.loaded(root, internalName);
-    if (!firstFrame) asked.add(internalName);
+    if (!firstFrame && !deferAhead) asked.add(internalName);
     if (profileSet != null) profileAsk(internalName);
     if (cache != null) {
       if (!aheadStarted && !Boolean.getBoolean("apksim.apkAot") && !"/isolated/".equals(root)) startTranslateAhead();
       // Only record classes needed before first frame in normal launches: recording later screens or --instrument
       // tests bloats the startup hint list and makes startLoadAhead() eagerly define thousands of unused classes.
-      if (!firstFrame && !"/isolated/".equals(root) && System.getProperty("apksim.instrument") == null) cache.loaded(internalName);
+      if (!firstFrame && !deferAhead && !"/isolated/".equals(root) && System.getProperty("apksim.instrument") == null) cache.loaded(internalName);
       Ahead done = ahead.remove(internalName);
       if (done != null) {
         commitAhead(internalName, at, done);
@@ -1271,7 +1285,7 @@ final class AppClasses {
   }
 
   private void startTranslateAhead() {
-    if (aheadStarted || cache == null) return;
+    if (deferAhead || aheadStarted || cache == null) return;
     synchronized (this) {
       if (aheadStarted) return;
       aheadStarted = true;
@@ -1567,7 +1581,7 @@ final class AppClasses {
    */
   void loadAhead() {
     // When async init is running, initDexAndCache() kicks off startLoadAhead() as soon as DEX + cache are ready.
-    if (ready.getCount() == 0) startLoadAhead();
+    if (!deferAhead && ready.getCount() == 0) startLoadAhead();
   }
 
   private volatile boolean loadAheadStarted;
@@ -1733,6 +1747,20 @@ final class AppClasses {
     return null;
   }
 
+  /** The file of this APK (the base, or a split) that has the Java resource {@code path}, or null. */
+  private Path holderOf(String path) {
+    try {
+      if (zipFile().getEntry(path) != null) return apkPath;
+      if (apks.size() > 1) {
+        List<ZipFile> splits = splitZips();
+        for (int i = 0; i < splits.size(); i++) if (splits.get(i).getEntry(path) != null) return apks.get(i + 1);
+      }
+    } catch (IOException e) {
+      // as if it had none: the connection says so
+    }
+    return null;
+  }
+
   private static final FileNotFoundException NOT_FOUND = new FileNotFoundException() {
     @Override
     public synchronized Throwable fillInStackTrace() {
@@ -1847,6 +1875,17 @@ final class AppClasses {
   private static AppClasses install(Path apk, String rootPath, AppClasses target, String hintName, boolean async) throws Exception {
     AppClasses classes = new AppClasses(apk, rootPath, target, hintName, async);
     URLStreamHandler handler = new URLStreamHandler() {
+      // A Java resource's getPath() has a device's form, file:/path/base.apk!/a/b.txt: code that reads its own APK's
+      // path out of it looks for the "!". The protocol stays apksim: (URL lets a handler change all but that). Classes keep the short one: a device has none to ask for, the JVM many.
+      @Override
+      protected void parseURL(URL u, String spec, int start, int limit) {
+        String name = spec.substring(start, limit);
+        // (From another resource's address, not the root's, a name is relative to that one, which super does.)
+        Path in = !rootPath.equals(u.getPath()) || name.startsWith("/") || name.endsWith(".class") ? null : classes.holderOf(MappedClassPath.decodePercent(name));
+        if (in == null) super.parseURL(u, spec, start, limit);
+        else setURL(u, u.getProtocol(), "", -1, null, null, in.toUri().toASCIIString().replaceFirst("^file:///", "file:/").replace("!", "%21") + "!/" + name, null, null);
+      }
+
       @Override
       protected URLConnection openConnection(URL u) {
         return new URLConnection(u) {
@@ -1854,8 +1893,12 @@ final class AppClasses {
 
           @Override
           public void connect() throws IOException {
+            if (in != null) return;
             if (PAST_APKS.get() != null) throw new java.io.FileNotFoundException(u.getPath());
-            if (in == null) in = classes.open(MappedClassPath.decodePercent(u.getPath()));
+            String path = u.getPath();
+            // Not by the protocol: setURL cannot change it, so the address stays apksim: with a jar one's path.
+            if (path.startsWith("file:")) path = path.substring(path.indexOf("!/") + 2);
+            in = classes.open(MappedClassPath.decodePercent(path));
           }
 
           @Override
