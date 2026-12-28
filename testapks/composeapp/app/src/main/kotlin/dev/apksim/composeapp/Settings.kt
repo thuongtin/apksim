@@ -168,9 +168,11 @@ fun BackgroundAndKeys() {
   val prefs = context.getSharedPreferences("background", android.content.Context.MODE_PRIVATE)
   var ran by remember { mutableStateOf("") }
   var ended by remember { mutableStateOf("") }
+  var replaced by remember { mutableStateOf("") }
   LaunchedEffect(Unit) {
     while (true) {
       ended = listOf("stop", "held", "again", "late").joinToString(", ") { "$it " + (prefs.getString(it, null) ?: "-") }
+      replaced = listOf("self", "running", "periodic", "held").joinToString(", ") { "$it " + (prefs.getString(it, null) ?: "-") }
       ran = listOf("job", "alarm", "service").joinToString(", ") { "$it " + (if (prefs.getBoolean(it, false)) "ran" else "-") } +
         ", work " + (prefs.getString("work", null) ?: "-")
       kotlinx.coroutines.delay(300)
@@ -223,6 +225,16 @@ fun BackgroundAndKeys() {
       binding = "binding"
       context.bindService(android.content.Intent(context, NullBindingService::class.java), connection, android.content.Context.BIND_AUTO_CREATE)
     })
+    // Jobs scheduled again under their own id: as the run ends, while it is on, over a periodic job, and with work in hand.
+    FeatureRow("Replacing jobs", null, {
+      prefs.edit().clear().apply()
+      val jobs = context.getSystemService(android.app.job.JobScheduler::class.java)
+      jobs.schedule(ReplacedJob.job(context, 8, "self", "first"))
+      jobs.schedule(ReplacedJob.job(context, 9, "running", "first"))
+      jobs.schedule(ReplacedJob.job(context, 10, "periodic", "daily", periodic = true))
+      jobs.enqueue(HeldWorkService.job(context, "first"), tripWork("Alps"))
+    })
+    Text("replaced: $replaced", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
 }
 
@@ -395,6 +407,86 @@ class LateWorkJob : android.app.job.JobService() {
   companion object {
     fun job(c: android.content.Context) =
       android.app.job.JobInfo.Builder(5, android.content.ComponentName(c, LateWorkJob::class.java)).setOverrideDeadline(0).build()
+  }
+}
+
+private fun android.content.Context.append(key: String, value: String) {
+  val before = getSharedPreferences("background", android.content.Context.MODE_PRIVATE).getString(key, null)
+  record(key, if (before == null) value else "$before $value")
+}
+
+/** Its extras say which case it is and which of the jobs of its id: each start and stop is recorded. */
+class ReplacedJob : android.app.job.JobService() {
+  override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+    val case = p.extras.getString("case")!!
+    val text = p.extras.getString("text")!!
+    append(case, text)
+    val jobs = getSystemService(android.app.job.JobScheduler::class.java)
+    val next = job(this, p.jobId, case, "second")
+    if (text == "second") return false
+    when (case) {
+      // Scheduled again as the run ends, before the system can have put the run away.
+      "self" -> { jobFinished(p, false); jobs.schedule(next) }
+      // Scheduled again while the run is on: it is stopped.
+      "running" -> android.os.Handler(mainLooper).post { jobs.schedule(next) }
+      // A one-off job in the place of a periodic one that has run: it does not wait out the period.
+      "periodic" -> { android.os.Handler(mainLooper).postDelayed({ jobs.schedule(next) }, 500); return false }
+    }
+    return true
+  }
+
+  override fun onStopJob(p: android.app.job.JobParameters): Boolean {
+    append(p.extras.getString("case")!!, "stop")
+    return false
+  }
+
+  companion object {
+    fun job(c: android.content.Context, id: Int, case: String, text: String, periodic: Boolean = false): android.app.job.JobInfo {
+      val extras = android.os.PersistableBundle().apply { putString("case", case); putString("text", text) }
+      val job = android.app.job.JobInfo.Builder(id, android.content.ComponentName(c, ReplacedJob::class.java)).setExtras(extras)
+      return (if (periodic) job.setPeriodic(24 * 3_600_000L) else job.setOverrideDeadline(0)).build()
+    }
+  }
+}
+
+/**
+ * Its first run holds "Alps" while "Tokyo" is enqueued with a changed JobInfo: a device stops that run and gives both, "Alps"
+ * first and as a second delivery, to the job that replaced it.
+ */
+class HeldWorkService : android.app.Service() {
+  private lateinit var engine: android.app.job.JobServiceEngine
+
+  override fun onCreate() {
+    engine = object : android.app.job.JobServiceEngine(this) {
+      override fun onStartJob(p: android.app.job.JobParameters): Boolean {
+        val first = p.extras.getString("text") == "first"
+        kotlin.concurrent.thread {
+          while (true) {
+            val work = p.dequeueWork() ?: break
+            append("held", "${work.intent.getStringExtra("trip")} ${work.deliveryCount}")
+            if (first) {
+              getSystemService(android.app.job.JobScheduler::class.java).enqueue(job(this@HeldWorkService, "second"), tripWork("Tokyo"))
+              break  // held, neither completed nor asked for more
+            }
+            p.completeWork(work)
+          }
+        }
+        return true
+      }
+
+      override fun onStopJob(p: android.app.job.JobParameters): Boolean {
+        append("held", "stop")
+        return false
+      }
+    }
+  }
+
+  override fun onBind(i: android.content.Intent?): android.os.IBinder = engine.binder
+
+  companion object {
+    fun job(c: android.content.Context, text: String) =
+      android.app.job.JobInfo.Builder(11, android.content.ComponentName(c, HeldWorkService::class.java))
+        .setExtras(android.os.PersistableBundle().apply { putString("text", text) }).setOverrideDeadline(0).build()
   }
 }
 

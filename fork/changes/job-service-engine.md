@@ -15,10 +15,9 @@
     piece it holds: `completeWork` does not throw. A job enqueued under the id again starts a run of its own, with its own
     work, once the old one has stopped.
   - With `--processes declared`, a job whose service declares another process runs there, `JobServiceEngine` services
-    too (`runForAnother` uses `RunningJob`); one with enqueued work runs in the default process, which holds the work. A
+    too (`runForAnother` uses `RunningJob`); one with enqueued work runs in the process that enqueued it, which holds the work. A
     cancel reaches the other process as `onStopJob`.
-- Not done: enqueued work handed to another process. A reschedule asked for with `jobFinished` or `onStopJob`, `onStopJob` for a job that is replaced while it runs,
-  and a job that schedules its own id again as it ends without enqueuing work (it is cancelled when its run is over).
+- Not done: enqueued work handed to another process. A reschedule asked for with `jobFinished` or `onStopJob`.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/BackgroundWork.java`: `RunningJob`, and `finished`, for a run whose job was cancelled

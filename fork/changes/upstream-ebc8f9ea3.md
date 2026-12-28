@@ -5,7 +5,7 @@
   declares, and give Linux's main thread the process's id, where the fork had changed the same code.
 - Behavior to keep:
   - `setprop` refuses `ro.*`, `gsm.*` and `persist.radio.*`: Java, native code and `/proc` go on saying the same device.
-  - A job with enqueued work runs in the default process, which holds the work. Any other job runs in the process its
+  - A job with enqueued work runs in the process that enqueued it, which holds the work. Any other job runs in the process its
     service declares, a `JobServiceEngine` service too.
   - A run handed to another process has a number no other process gives (its pid is in it): two processes' first jobs
     in one service process are two runs, each ending and stopping on its own.

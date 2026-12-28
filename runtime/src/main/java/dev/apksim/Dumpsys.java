@@ -260,7 +260,7 @@ final class Dumpsys {
     } else {
       all = new ArrayList<>();
       JobScheduler js = app.getSystemService(JobScheduler.class);
-      for (JobInfo j : js.getAllPendingJobs()) all.add(new ShadowSimJobScheduler.PendingJob(pkg, null, j));
+      for (JobInfo j : js.getAllPendingJobs()) all.add(new ShadowSimJobScheduler.PendingJob(pkg, null, j, 0));  // the scheduling is BackgroundWork's business
     }
     StringBuilder b = new StringBuilder("Current JobScheduler state:\n\n");
     b.append("Registered jobs:\n");

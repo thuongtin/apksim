@@ -213,8 +213,10 @@ Background work (`BackgroundWork`): started services run (and stop on stopSelf),
 delay passes (charging/idle ones wait for `jobs run ID`; WorkManager rides on this), in a JobService or in any service
 whose onBind answers with a JobServiceEngine's binder (JobIntentService), and take the work enqueued for them with
 `JobParameters.dequeueWork`. A job cancelled while it runs gets onStopJob and may still complete the work it holds; a job
-of the same id since then waits for that run to stop and has its own work. Not done: a reschedule asked for with jobFinished
-or onStopJob, and onStopJob for a job replaced while it runs. `scripts/job-check.sh` checks it (by hand on the Mac, not in
+of the same id since then waits for that run to stop and has its own work. Scheduling an id again replaces the job, as
+JobSchedulerService does: a run that is on gets onStopJob, the new job runs once with its latency and period counted from
+then, and the old run's work, what it held first, is the new job's; only an enqueue with an unchanged JobInfo leaves the
+job and its run alone. Not done: a reschedule asked for with jobFinished or onStopJob. `scripts/job-check.sh` checks it (by hand on the Mac, not in
 CI). Alarms fire on the simulated clock
 (Robolectric's auto-schedule) and reach manifest receivers. Those set for a time of day (RTC, RTC_WAKEUP,
 setAlarmClock) fire from Host's loop once `SimClock` reaches them, so within its 250 ms idle sleep

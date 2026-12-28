@@ -5,7 +5,9 @@
 # same object, reach it in order, once each, and the job is then over; a second tap does it all again. Then with its
 # "Ending jobs" row: a job cancelled while it holds a piece of work (cancel and an enqueue under the same id, then
 # cancelAll) is told to stop and may still complete that piece, the new work goes to a run of its own, and work enqueued
-# just after a JobService's jobFinished runs too. A launch and not an --instrument test, because jobs do not run in a test
+# just after a JobService's jobFinished runs too. Then with its "Replacing jobs" row: a job scheduled again under its own id
+# as its run ends, while it runs (told to stop), over a periodic one that has run, and with work in hand (which goes on to
+# the new job). A launch and not an --instrument test, because jobs do not run in a test
 # run. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
 # work".
 #   scripts/job-check.sh [APP.apk]
@@ -69,4 +71,25 @@ for how in cancel cancelAll; do  # the row does one, then the other
     echo "ok   $how: $WANT"
   fi
 done
+# Jobs scheduled again under their own id, each of which a device runs: the job in the place of another once.
+WANT="replaced: self first second, running first stop second, periodic daily second, held Alps 1 stop Alps 2 Tokyo 1"
+for _ in $(seq 8); do
+  drive nodes | grep -q "replaced: " && break
+  drive 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
+done
+drive 'tap-text Replacing jobs' 'wait 1000' > /dev/null
+ok=0
+for _ in $(seq 30); do
+  sleep 0.5
+  alive
+  if drive nodes | grep -qF "$WANT" && [[ "$(drive jobs)" != *ReplacedJob* && "$(drive jobs)" != *HeldWorkService* ]]; then ok=1; break; fi
+done
+if [[ "$ok" != 1 ]]; then
+  # A periodic job stays pending if the one-off never took its place.
+  echo "FAIL replaced: wanted \"$WANT\", got: $(drive nodes | grep -o 'replaced: [^"]*' | head -1); jobs: $(drive jobs | tail -1)"
+  grep -E "job |jobs" "$LOG" | tail -12
+  FAILED=1
+else
+  echo "ok   replaced: $WANT"
+fi
 exit "${FAILED:-0}"

@@ -6,7 +6,7 @@ import android.os.Process;
 
 /** A job of the default process's that runs in {@code :remote}: it says where, and ends a little later. */
 public class RemoteJob extends JobService {
-  static volatile String ran = "none";
+  static volatile String ran = "none", stopped = "none";
   private static final java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
 
   @Override
@@ -30,5 +30,8 @@ public class RemoteJob extends JobService {
     return true;
   }
 
-  @Override public boolean onStopJob(JobParameters p) { return false; }
+  @Override public boolean onStopJob(JobParameters p) {
+    stopped = p.getExtras().getString("text");
+    return false;
+  }
 }

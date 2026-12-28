@@ -48,6 +48,8 @@ final class BackgroundWork {
   private final Map<ComponentName, Integer> queued = new ConcurrentHashMap<>();
   private final Map<JobKey, Long> firstSeen = new HashMap<>();  // job key -> uptime it was first seen
   private final Map<JobKey, Long> lastRun = new HashMap<>();
+  /** Which scheduling of the job's id those and the failures are about. */
+  private final Map<JobKey, Long> schedulings = new HashMap<>();
   private final Map<JobKey, RunningJob> runningJobs = new HashMap<>();
   /** Jobs of this process's scheduler that run in the process their service declares (--processes declared). */
   private final Map<JobKey, Away> runningAway = new HashMap<>();
@@ -240,8 +242,15 @@ final class BackgroundWork {
       JobInfo j = pj.job();
       JobKey key = new JobKey(pj.pkg(), pj.namespace(), j.getId());
       // Over, or replaced, since the list was made.
-      if (AppProcesses.on && ShadowSimJobScheduler.getPendingJob(key.pkg(), key.namespace(), key.id()) != j) continue;
+      if (ShadowSimJobScheduler.getPendingJob(key.pkg(), key.namespace(), key.id()) != j) continue;
       if (runningJobs.containsKey(key) || runningAway.containsKey(key)) continue;
+      // Scheduled again since: a new job, whose latency and period count from now.
+      Long scheduling = schedulings.put(key, pj.scheduling());
+      if (scheduling != null && scheduling != pj.scheduling()) {
+        firstSeen.remove(key);
+        lastRun.remove(key);
+        failures.remove(key);
+      }
       long seen = firstSeen.computeIfAbsent(key, k -> now);
       Long last = lastRun.get(key);
       boolean due = j.isPeriodic() ? last == null || now - last >= j.getIntervalMillis() : last == null && now - seen >= j.getMinLatencyMillis();
@@ -374,18 +383,17 @@ final class BackgroundWork {
   }
 
   private void finished(JobKey key, RunningJob job) {
-    boolean cancelled = ShadowSimJobScheduler.isCancelled(job.run);
     finished(key, job.run);
     job.destroy();
-    System.err.println("[apksim] job " + key.id() + (cancelled ? " stopped: cancelled" : " finished"));
+    System.err.println("[apksim] job " + key.id() + (job.stopping ? " stopped: cancelled" : " finished"));
   }
 
   /** What a run that is over means for the schedule. */
   private void finished(JobKey key, ShadowSimJobScheduler.Run run) {
     JobInfo j = ShadowSimJobScheduler.getPendingJob(key.pkg(), key.namespace(), key.id());
     if (ShadowSimJobScheduler.isCancelled(run) || j == null || !j.isPeriodic()) {
-      // A one-off job is done once it finishes, unless work was enqueued for it since: then it runs again. A cancelled one
-      // is gone already, and a job of its id now is a new one.
+      // A one-off job is done once it finishes, unless work was enqueued for it since: then it runs again. A cancelled or
+      // replaced one is gone already, and a job of its id now is a new one.
       boolean primary = key.pkg().equals(app.getPackageName()) && key.namespace() == null;
       // (The primary scheduler's own cancel keeps Robolectric's map in step.)
       ShadowSimJobScheduler.cancelUnlessWorkWaits(primary ? app.getSystemService(JobScheduler.class) : null, run);
