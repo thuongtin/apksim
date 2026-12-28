@@ -1502,6 +1502,9 @@ static const void *elf_caller(const void *caller) {
   for (int i = 0; i < 16 && fp >= lo && fp + 16 <= hi && !(fp & 7); i++) {
     uintptr_t next = ((const uintptr_t *)fp)[0];
     uintptr_t lr = strip_pac(((const uintptr_t *)fp)[1]);
+#ifdef DBT
+    lr = (uintptr_t)dbt_guest((const void *)lr);  // a translated library's frames return into its copy
+#endif
     if (lr && elf_module_for((const void *)lr)) return (const void *)lr;
     if (next <= fp) break;
     fp = next;
@@ -1606,11 +1609,14 @@ static void *s_mmap(void *addr, size_t len, int prot, int flags, int fd, off_t o
   const void *caller = __builtin_return_address(0);
 #ifdef DBT
   // A translated library's code calls from its copy: the warnings below name the library.
-  if (dbt_on && prot & PROT_EXEC && dbt_guest(caller) != caller)
-    dprintf(2, "[dbt] a translated library maps %p+0x%zx executable: it runs as it is\n", addr, len);
+  int translated = dbt_on && prot & PROT_EXEC && dbt_guest(caller) != caller;
   caller = dbt_guest(caller);
 #endif
   void *p = map_file(addr, len, prot, flags, fd, off, caller);
+#ifdef DBT
+  if (translated && p != MAP_FAILED)
+    dprintf(2, "[dbt] a translated library maps %p+0x%zx executable: it runs as it is\n", p, len);
+#endif
   // Nor may mprotect give the map what the region has lost: EACCES, as on a device.
   if (p != MAP_FAILED && may != all) mach_vm_protect(mach_task_self(), (mach_vm_address_t)p, len, TRUE, may);
   return p;
