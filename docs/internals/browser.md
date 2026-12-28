@@ -78,8 +78,9 @@ query: they carry codes and tokens. `browser-check.sh` greps the logs for its ow
 
 Chromium's sandbox is a seatbelt, and one cannot start inside another (`sandbox_init: Operation not permitted`,
 measured). The choice was `--no-sandbox` for the browser or starting it outside the app's; it is the second. The
-launcher's profile allows one program, `work/runtime/apksim-browser` (`native/browser.m`), to run without the sandbox,
-and the program trusts nothing its caller says, since the app shares the JVM that starts it:
+launcher's profile allows `work/runtime/apksim-browser` (`native/browser.m`) to run without the sandbox (and
+`apksim-open`, below, and nothing else), and the program trusts nothing its caller says, since the app shares the JVM that
+starts it:
 
 - It takes a state folder, package, slot, id and proxy, each checked; the engine's path and flags are its own. The app
   gets neither a DevTools connection nor a page's text or picture; it is asked about an address only when that may be the
@@ -100,6 +101,32 @@ app that calls the helper itself can open a page with another package's cookies,
 goes to on hosts it names (a sign-in's code, if the site signs in without asking), and delete that package's profile by naming
 another ID. It gets no cookie, page text or picture. A run of an app you do not trust wants an `APKSIM_HOME` of its own. An app
 that runs with `--no-sandbox` can read everything anyway.
+
+## Handing things to the Mac
+
+`(allow default)` let an app ask macOS to run a program or open a file for it, outside the sandbox: a bait app written
+under the state folder and opened through LaunchServices read a made-up secret the profile refuses, in the ordinary and
+the beam profile (measured 2026-12-28; `--no-network` already refused it, `launchctl` was already refused). So every
+app's profile now denies `lsopen`, `appleevent-send`, `job-creation` and LaunchServices' registration service
+(`com.apple.lsd.modifydb`: a sandboxed process could still register an app of its own with `lsregister`, for the Mac to
+open later).
+
+What apksim itself hands to the Mac goes through `work/runtime/apksim-open` (`native/open.m`), the second program the
+profile lets out, on the same terms as `apksim-browser` (hardened runtime, an environment of its own, nothing the caller
+says trusted). It has two verbs and no others:
+
+- `url URL`: an `http`, `https` or `mailto` link, no spaces or control characters, no `attach` field in a mail link. It
+  is not handed to an app the caller could have written.
+- `reveal STATE`: selects `STATE/screenshots` in the Finder, `STATE` being the caller's own state folder (checked as for
+  the browser), the folder a real one and not a link.
+
+Not under `--no-network` or for a beamed app, where it refuses. The sign-in sheet, the file picker, the share menu and the
+app shells do not go through it. `scripts/check-sandbox-open.sh` (CI's Mac jobs) has the bait, in all three profiles, and
+the helper's refusals.
+
+Not done: a local daemon that runs commands for whoever reaches its Unix socket (a terminal multiplexer, a container
+engine) is still reachable by an app with a network; an Apple event was not sent to see what macOS's own consent prompt
+would have added.
 
 ## Where the cookies are
 

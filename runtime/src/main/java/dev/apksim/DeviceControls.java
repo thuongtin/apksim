@@ -29,6 +29,7 @@ import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 
@@ -485,14 +486,25 @@ final class DeviceControls {
       System.err.println("[apksim] sign-in redirect to " + redirect.getScheme() + "://" + (redirect.getAuthority() == null ? "" : redirect.getAuthority())
           + " cannot come back by itself on this Mac (an https redirect needs an Associated Domains entitlement apksim cannot hold): opening the link; paste the final address into Features > Open URL... when the page ends");
     }
+    // (Its site alone: the rest may be a sign-in's or a reset link's secret.)
+    String site = uri.getScheme() + ":" + (web ? "//" + uri.getAuthority() : "...");
     try {
-      new ProcessBuilder("/usr/bin/open", uri.toString()).start();
-      // (Its site alone: the rest may be a sign-in's or a reset link's secret.)
-      System.err.println("[apksim] opened on the Mac: " + uri.getScheme() + ":" + (web ? "//" + uri.getAuthority() : "..."));
+      hostOpener("url", uri.toString()).onExit().thenAccept(p -> System.err.println(p.exitValue() == 0
+          ? "[apksim] opened on the Mac: " + site : "[apksim] link not opened on the Mac: " + site));
       return true;
     } catch (java.io.IOException e) {
+      System.err.println("[apksim] link not opened on the Mac: " + site + ": " + e.getMessage());
       return false;
     }
+  }
+
+  /**
+   * Starts apksim-open (native/open.m), the only way from the app's sandbox to the Mac's apps: the sandbox refuses
+   * LaunchServices and Apple events, so {@code /usr/bin/open} does nothing here. It writes why it refuses to stderr.
+   */
+  private static Process hostOpener(String what, String argument) throws java.io.IOException {
+    return new ProcessBuilder(Path.of(System.getProperty("apksim.runtime"), "apksim-open").toString(), what, argument)
+        .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.INHERIT).start();
   }
 
   /** Whether a web link is for the instance's own browser: a tab's instance (it has no window) gives its links to the tab. */
@@ -1210,9 +1222,14 @@ final class DeviceControls {
       case "reveal" -> {
         // reveal: shows the screenshots and recordings folder in the Finder.
         try {
-          new ProcessBuilder("/usr/bin/open", mediaDir().toString()).start();
-          return "ok";
+          Process p = hostOpener("reveal", mediaDir().getParent().toString());
+          if (p.waitFor(10, TimeUnit.SECONDS) && p.exitValue() == 0) return "ok";
+          p.destroy();
+          return Answers.failed("the Finder was not asked (--no-network and a beamed app hand nothing to the Mac)");
         } catch (java.io.IOException e) {
+          return Answers.failed(e.toString());
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
           return Answers.failed(e.toString());
         }
       }

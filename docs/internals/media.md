@@ -124,8 +124,16 @@ has others (OpenH264 is opened with CONSTANT_ID: by default every key frame's se
 The stream names its colours only when the format does. `getCodecInfo` gives a codec's own entry
 (it was the list's first, the H.264 decoder's, for every codec). Both are listed as software: libwebrtc and the like ask Surface input of a hardware encoder. The buffers
 are the garbage collector's after release, as an app may still hold views of them.
-On the Mac a non-real-time VideoToolbox session accepts a new `AverageBitRate` but keeps the old rate.
-`nativeSetBitrate` reports that this session needs replacing. `SimEncoder.Avc` opens the next one before closing
+On the Mac the session is `RealTime`, though an app's encoder has all the time it takes. Without it, sessions that
+encode at once (in one process or several) each put in key frames nobody asked for, whatever `MaxKeyFrameInterval`,
+`MaxKeyFrameIntervalDuration` or `AllowOpenGOP` say; Apple's header allows an encoder to. Measured on an M5 Ultra with
+macOS 27.2: 8 sessions at 320x240, 73 to 119 such frames in 1888 pictures; with `RealTime`, none with up to 16
+sessions, 4096x4096 and 60 busy processes beside them, and no frame left out from 1 bit/s to 50 Mbit/s. The
+low-latency and the software encoder gave none either; the first has fewer profiles and leaves frames out, the second
+costs CPU. `scripts/check-h264-keyframes.sh` (16 sessions at once) is in the quick checks. Not tried: other chips and
+macOS releases, and a Mac in a VM.
+`MediaCodec`'s average bit rate changes with a new session: `nativeSetBitrate` reports that this one needs replacing
+(a non-real-time session, as these once were, kept the old rate). `SimEncoder.Avc` opens the next one before closing
 the old one, keeps the timestamps and asks for a key frame. There is no queue to drain: each call waits for
 its picture. Changes within the same whole kbit/s are ignored. The output format keeps its original SPS and
 PPS. Each key frame whose sets differ from that format carries them, so a receiver can start at any key

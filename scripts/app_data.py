@@ -314,7 +314,7 @@ def recover(d, live, remove_tree):
         remove(d / left, remove_tree)
 
 
-def backup(d, live, now, remove_tree):
+def backup(d, live, now, remove_tree, committing):
     recover(d, live, remove_tree)
     parts = {n: p for n, p in live.items() if p.is_dir()}
     new = d / "backup.new"
@@ -325,12 +325,13 @@ def backup(d, live, now, remove_tree):
         os.sync()
         if (d / "backup").exists():
             os.rename(d / "backup", d / "backup.old")
+        committing()
         os.rename(new, d / "backup")
     finally:
         recover(d, live, remove_tree)
 
 
-def restore(d, live, remove_tree):
+def restore(d, live, remove_tree, committing):
     recover(d, live, remove_tree)
     about = json.loads((d / "backup" / "about.json").read_text())
     new, old = d / "restore.new", d / "restore.old"
@@ -371,6 +372,7 @@ def restore(d, live, remove_tree):
                 dress(place, new / name, st)
             elif place.is_dir() and not os.listdir(place):
                 place.rmdir()
+        committing()
         os.rename(old, d / "restore.done")  # from here on it is the restored one
     finally:
         recover(d, live, remove_tree)

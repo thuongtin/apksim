@@ -177,6 +177,17 @@ TARGETS = (
         dylib=False,
         sign="dev.apksim.browser",
     ),
+    # What the app's sandbox may not do itself: a web or mail link to the Mac, the screenshots folder in the Finder
+    # (native/open.m). Outside that sandbox like apksim-browser, so signed the same way.
+    Target(
+        "apksim-open",
+        ("open.m",),
+        ("-O2", "-fobjc-arc", "-Wall"),
+        ("-framework", "AppKit"),
+        jni=False,
+        dylib=False,
+        sign="dev.apksim.open",
+    ),
     # Unused heap pages given back while idle (HeapTrim.java).
     Target("libheaptrim.dylib", ("heaptrim.c",), ("-O2",)),
     # The screen as shared IOSurfaces for a host on the same Mac (SharedSurface.java, `surfacewatch`).

@@ -745,10 +745,11 @@ def copy(source, target):
         lock.unlink()
 
 
-def exchange(d, name):
+def exchange(d, name, committing):
     now, old, new = (d / f"{name}{end}" for end in ("", ".old", ".new"))
     if now.exists():
         os.rename(now, old)
+    committing()
     os.rename(new, now)
     if old.exists():
         shutil.rmtree(old)
@@ -760,7 +761,7 @@ def closed(d):
         raise Unusable(f"its virtual device is in use by process {used[0]}: stop it first")
 
 
-def backup(d):
+def backup(d, committing):
     """The whole virtual device, app and data, as the one backup the instance has."""
     closed(d)
     recover(d)
@@ -776,13 +777,13 @@ def backup(d):
         new.mkdir(mode=0o700)
         copy(d / "avd", new / "avd")
         (new / "about.json").write_text(json.dumps({"id": d.name, "created": int(time.time())}))
-        exchange(d, "backup")
+        exchange(d, "backup", committing)
     finally:
         (d / "stage").unlink(missing_ok=True)
         recover(d)  # of a copy that failed nothing stays: it can be as large as the device
 
 
-def restore(d):
+def restore(d, committing):
     """Puts the backup in the place of the virtual device. The backup stays, and it is only ever this instance's: two
     copies of one device in use would be two phones with one identity."""
     closed(d)
@@ -799,7 +800,7 @@ def restore(d):
     (d / "stage").write_text("restore")
     try:
         copy(d / "backup" / "avd", d / "avd.new")
-        exchange(d, "avd")
+        exchange(d, "avd", committing)
     finally:
         (d / "stage").unlink(missing_ok=True)
         recover(d)

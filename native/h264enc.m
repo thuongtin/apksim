@@ -175,8 +175,8 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_video_H264Encoder_nativeOpen(JNIEnv *env
 JNIEXPORT jboolean JNICALL Java_dev_apksim_video_H264Encoder_nativeSetBitrate(JNIEnv *env, jclass c, jlong h, jint kbps) {
   Encoder *e = (Encoder *)h;
   if (!e || !e->session || kbps < 100 || kbps > 100000) return JNI_FALSE;
-  // Non-real-time VideoToolbox accepts a new AverageBitRate but keeps encoding at the old rate. Ask
-  // SimEncoder to switch sessions at a key frame. The real-time screen stream still changes in place.
+  // MediaCodec's average bit rate changes with a new session at a key frame (SimEncoder). The screen stream changes
+  // in place.
   if (e->media && !e->constant) return JNI_FALSE;
   int bps = kbps * 1000;
   CFNumberRef n = CFNumberCreate(NULL, kCFNumberIntType, &bps);
@@ -203,8 +203,9 @@ JNIEXPORT jint JNICALL Java_dev_apksim_video_H264Encoder_nativeYuvProfiles(JNIEn
 
 /**
  * An encoder for 4:2:0 frames: [profile] one of nativeYuvProfiles' bits, [constant] a constant bit rate rather than an
- * average, and what the stream says its colours are, as ISO/IEC 23091-2 (H.273) numbers (0: nothing). Not the low-latency encoder and not
- * RealTime, which drop frames when they are behind: a MediaCodec encoder has all the time it takes.
+ * average, and what the stream says its colours are, as ISO/IEC 23091-2 (H.273) numbers (0: nothing). Not the low-latency encoder, which
+ * leaves frames out to keep its bit rate. RealTime all the same: without it, sessions encoding at the same time each put
+ * in key frames nobody asked for (check-h264-keyframes.sh).
  */
 JNIEXPORT jlong JNICALL Java_dev_apksim_video_H264Encoder_nativeOpenYuv(JNIEnv *env, jclass c, jint w, jint h, jint bps, jint fps,
                                                                         jint profile, jboolean constant, jboolean fullRange,
@@ -221,7 +222,7 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_video_H264Encoder_nativeOpenYuv(JNIEnv *
     return 0;
   }
   e->session = session;
-  VTSessionSetProperty(session, kVTCompressionPropertyKey_RealTime, kCFBooleanFalse);
+  VTSessionSetProperty(session, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
   VTSessionSetProperty(session, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
   CFStringRef level = profile == 8 ? kVTProfileLevel_H264_High_AutoLevel : profile == 4 ? kVTProfileLevel_H264_Main_AutoLevel
       : profile == 2 ? kVTProfileLevel_H264_Baseline_AutoLevel : kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel;

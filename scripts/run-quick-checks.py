@@ -89,6 +89,7 @@ CHECKS = [
     ("GitHub issue claims", ["node", "--test", "scripts/issue-claims-check.mjs"]),
     ("Browser frame playout under simulated jitter", ["node", "scripts/playout-check.cjs"]),
     ("serve adaptive bitrate check", ["scripts/check-bitrate.sh"]),
+    ("H.264 key frames check", ["scripts/check-h264-keyframes.sh"]),
     ("control channel gate check", ["scripts/check-control-auth.sh"]),
     ("control failures are marked", [sys.executable, "scripts/check-control-failures.py"]),
     ("control clients do not echo typed text", [sys.executable, "scripts/control-echo-check.py"]),
