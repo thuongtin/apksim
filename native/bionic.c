@@ -137,9 +137,60 @@ static void va_quad(AVaList *v, uint64_t q[2]) {
   }
 }
 
+// bionic's words for errno (libc/private/bionic_errdefs.h, the table of runtime's Errnos), from 0 by Android's numbers:
+// the Mac's strerror has other words ("Undefined error: 0" for bionic's "Success") and other numbers.
+static const char *const bionic_errors[] = {
+  "Success", "Operation not permitted", "No such file or directory", "No such process", "Interrupted system call",
+  "I/O error", "No such device or address", "Argument list too long", "Exec format error", "Bad file descriptor",
+  "No child processes", "Try again", "Out of memory", "Permission denied", "Bad address", "Block device required",
+  "Device or resource busy", "File exists", "Cross-device link", "No such device", "Not a directory",
+  "Is a directory", "Invalid argument", "File table overflow", "Too many open files",
+  "Inappropriate ioctl for device", "Text file busy", "File too large", "No space left on device", "Illegal seek",
+  "Read-only file system", "Too many links", "Broken pipe", "Math argument out of domain of func",
+  "Math result not representable", "Resource deadlock would occur", "File name too long", "No record locks available",
+  "Function not implemented", "Directory not empty", "Too many symbolic links encountered", NULL,
+  "No message of desired type", "Identifier removed", "Channel number out of range", "Level 2 not synchronized",
+  "Level 3 halted", "Level 3 reset", "Link number out of range", "Protocol driver not attached",
+  "No CSI structure available", "Level 2 halted", "Invalid exchange", "Invalid request descriptor", "Exchange full",
+  "No anode", "Invalid request code", "Invalid slot", NULL, "Bad font file format", "Device not a stream",
+  "No data available", "Timer expired", "Out of streams resources", "Machine is not on the network",
+  "Package not installed", "Object is remote", "Link has been severed", "Advertise error", "Srmount error",
+  "Communication error on send", "Protocol error", "Multihop attempted", "RFS specific error", "Not a data message",
+  "Value too large for defined data type", "Name not unique on network", "File descriptor in bad state",
+  "Remote address changed", "Can not access a needed shared library", "Accessing a corrupted shared library",
+  ".lib section in a.out corrupted", "Attempting to link in too many shared libraries",
+  "Cannot exec a shared library directly", "Illegal byte sequence", "Interrupted system call should be restarted",
+  "Streams pipe error", "Too many users", "Socket operation on non-socket", "Destination address required",
+  "Message too long", "Protocol wrong type for socket", "Protocol not available", "Protocol not supported",
+  "Socket type not supported", "Operation not supported on transport endpoint", "Protocol family not supported",
+  "Address family not supported by protocol", "Address already in use", "Cannot assign requested address",
+  "Network is down", "Network is unreachable", "Network dropped connection because of reset",
+  "Software caused connection abort", "Connection reset by peer", "No buffer space available",
+  "Transport endpoint is already connected", "Transport endpoint is not connected",
+  "Cannot send after transport endpoint shutdown", "Too many references: cannot splice", "Connection timed out",
+  "Connection refused", "Host is down", "No route to host", "Operation already in progress",
+  "Operation now in progress", "Stale NFS file handle", "Structure needs cleaning", "Not a XENIX named type file",
+  "No XENIX semaphores available", "Is a named type file", "Remote I/O error", "Quota exceeded", "No medium found",
+  "Wrong medium type", "Operation Canceled", "Required key not available", "Key has expired", "Key has been revoked",
+  "Key was rejected by service", "Owner died", "State not recoverable", "Operation not possible due to RF-kill",
+  "Memory page has hardware error",
+};
+// bionic's strerror_r (libc/bionic/strerror.cpp, android-17.0.0_r1), which every other errno text here is made with:
+// Android's number in, "Unknown error N" for one it has no words for, ERANGE and what fits for a short buffer.
+int bionic_strerror_r(int code, char *buf, size_t n) {
+  int saved = errno, length;
+  int count = (int)(sizeof bionic_errors / sizeof *bionic_errors);
+  if (code >= 0 && code < count && bionic_errors[code]) length = snprintf(buf, n, "%s", bionic_errors[code]);
+  else length = snprintf(buf, n, "Unknown error %d", code);
+  errno = saved;
+  return (size_t)length >= n ? ERANGE : 0;  // ERANGE is 34 on both
+}
+static int app_errno(void);  // the errno the library has, by Android's number
+
 /** Host vsnprintf over an AAPCS argument list: formats one conversion at a time. wide: for a wide format (as UTF-8). */
 static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide) {
   size_t n = 0;
+  int caller_errno = app_errno();  // %m's, before anything here can change it
   char tmp[512];
 #define EMIT(s, l)                                  \
   do {                                              \
@@ -208,6 +259,19 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
       case '%':
         EMIT("%", 1);
         continue;
+      case 'm': {  // bionic's: the words of errno, no argument, with a string's width and precision
+        if (strchr(spec, '#')) {  // %#m, the errno's name, is not done
+          EMIT(spec, si);
+          break;
+        }
+        char words[256];
+        bionic_strerror_r(caller_errno, words, sizeof words);
+        size_t len;
+        char *text = a_string(words, 0, 0, text_width, text_prec, left, wide, &len);
+        EMIT(text, len);
+        free(text);
+        break;
+      }
       case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'p': {
         uint64_t x = va_gr(v);
         if (conv == 'p' || lng) w = CALL((long)x);
@@ -535,61 +599,17 @@ THUNK(gzprintf_thunk, 2, impl_gzprintf)
 static int s_gzvprintf(void *file, const char *f, AVaList *v) { AVaList c = *v; return impl_gzprintf(file, f, &c); }
 
 // <err.h>: "app_process64: message: strerror", then exit for the err ones, as bionic's.
-static int a2d_errno(int a);
-static int d2a_errno(int d);
-// bionic's words for errno (libc/private/bionic_errdefs.h, the table of runtime's Errnos), from 0 by Android's numbers:
-// the Mac's strerror has other words ("Undefined error: 0" for bionic's "Success") and other numbers.
-static const char *const bionic_errors[] = {
-  "Success", "Operation not permitted", "No such file or directory", "No such process", "Interrupted system call",
-  "I/O error", "No such device or address", "Argument list too long", "Exec format error", "Bad file descriptor",
-  "No child processes", "Try again", "Out of memory", "Permission denied", "Bad address", "Block device required",
-  "Device or resource busy", "File exists", "Cross-device link", "No such device", "Not a directory",
-  "Is a directory", "Invalid argument", "File table overflow", "Too many open files",
-  "Inappropriate ioctl for device", "Text file busy", "File too large", "No space left on device", "Illegal seek",
-  "Read-only file system", "Too many links", "Broken pipe", "Math argument out of domain of func",
-  "Math result not representable", "Resource deadlock would occur", "File name too long", "No record locks available",
-  "Function not implemented", "Directory not empty", "Too many symbolic links encountered", NULL,
-  "No message of desired type", "Identifier removed", "Channel number out of range", "Level 2 not synchronized",
-  "Level 3 halted", "Level 3 reset", "Link number out of range", "Protocol driver not attached",
-  "No CSI structure available", "Level 2 halted", "Invalid exchange", "Invalid request descriptor", "Exchange full",
-  "No anode", "Invalid request code", "Invalid slot", NULL, "Bad font file format", "Device not a stream",
-  "No data available", "Timer expired", "Out of streams resources", "Machine is not on the network",
-  "Package not installed", "Object is remote", "Link has been severed", "Advertise error", "Srmount error",
-  "Communication error on send", "Protocol error", "Multihop attempted", "RFS specific error", "Not a data message",
-  "Value too large for defined data type", "Name not unique on network", "File descriptor in bad state",
-  "Remote address changed", "Can not access a needed shared library", "Accessing a corrupted shared library",
-  ".lib section in a.out corrupted", "Attempting to link in too many shared libraries",
-  "Cannot exec a shared library directly", "Illegal byte sequence", "Interrupted system call should be restarted",
-  "Streams pipe error", "Too many users", "Socket operation on non-socket", "Destination address required",
-  "Message too long", "Protocol wrong type for socket", "Protocol not available", "Protocol not supported",
-  "Socket type not supported", "Operation not supported on transport endpoint", "Protocol family not supported",
-  "Address family not supported by protocol", "Address already in use", "Cannot assign requested address",
-  "Network is down", "Network is unreachable", "Network dropped connection because of reset",
-  "Software caused connection abort", "Connection reset by peer", "No buffer space available",
-  "Transport endpoint is already connected", "Transport endpoint is not connected",
-  "Cannot send after transport endpoint shutdown", "Too many references: cannot splice", "Connection timed out",
-  "Connection refused", "Host is down", "No route to host", "Operation already in progress",
-  "Operation now in progress", "Stale NFS file handle", "Structure needs cleaning", "Not a XENIX named type file",
-  "No XENIX semaphores available", "Is a named type file", "Remote I/O error", "Quota exceeded", "No medium found",
-  "Wrong medium type", "Operation Canceled", "Required key not available", "Key has expired", "Key has been revoked",
-  "Key was rejected by service", "Owner died", "State not recoverable", "Operation not possible due to RF-kill",
-  "Memory page has hardware error",
-};
 static void warn_text(int with_errno, const char *f, AVaList *v) {
   int saved = errno, n = 0;
-  int code = d2a_errno(saved);
-  int listed = code >= 0 && code < (int)(sizeof bionic_errors / sizeof *bionic_errors) && bionic_errors[code];
-  char unknown[32];
-  snprintf(unknown, sizeof unknown, "Unknown error %d", code);
+  char words[256];
+  bionic_strerror_r(app_errno(), words, sizeof words);
   char *text = f ? a_text(f, v, 0, &n) : NULL;
-  fprintf(stderr, "app_process64: %s%s%s\n", text ? text : "", with_errno && text ? ": " : "",
-          !with_errno ? "" : listed ? bionic_errors[code] : unknown);
+  fprintf(stderr, "app_process64: %s%s%s\n", text ? text : "", with_errno && text ? ": " : "", with_errno ? words : "");
   free(text);
   errno = saved;
 }
-static int *s_errno(void);
 static void s_exit(int status);
-void impl_warn(const char *f, AVaList *v) { s_errno(); warn_text(1, f, v); }
+void impl_warn(const char *f, AVaList *v) { warn_text(1, f, v); }
 void impl_warnx(const char *f, AVaList *v) { warn_text(0, f, v); }
 void impl_err(int status, const char *f, AVaList *v) { impl_warn(f, v); s_exit(status); }
 void impl_errx(int status, const char *f, AVaList *v) { impl_warnx(f, v); s_exit(status); }
@@ -659,6 +679,9 @@ static int d2a_errno(int d) { return d > 0 && d <= ELAST && errno_d2a[d] ? errno
 static __thread int t_errno, t_last;
 
 int bionic_errno_to_android(int host) { return d2a_errno(host); }
+
+// Without s_errno's sync, which would turn a number the library stored and the Mac has no errno for into another.
+static int app_errno(void) { return t_errno != t_last ? t_errno : d2a_errno(errno); }
 
 static int *s_errno(void) {
   // Android code both reads and assigns errno through this pointer, so sync in both directions.
@@ -2324,19 +2347,19 @@ static char *s_setlocale(int category, const char *name) {
   return b_locale_utf8 ? "C.UTF-8" : "C";
 }
 static void *s_newlocale(int mask, const char *name, void *base) { return newlocale(LC_ALL_MASK, name, base); }
-// Bionic's GNU strerror_r (__gnu_strerror_r): returns a message string (in buf or static); macOS has only XSI
-// strerror_r (returning int), so translate Android's errno to Darwin's, format into buf and return it (issue 801).
+// Bionic's GNU strerror_r (__gnu_strerror_r): what fits in buf, and buf itself, whatever its size (issue 801).
 static char *s_gnu_strerror_r(int errnum, char *buf, size_t len) {
-  int saved = errno;
-  char text[256];
-  if (strerror_r(a2d_errno(errnum), text, sizeof text) != 0) snprintf(text, sizeof text, "Unknown error %d", errnum);
-  errno = saved;
-  if (!buf || len == 0) return "";
-  size_t n = strlen(text);
-  if (n >= len) n = len - 1;
-  memcpy(buf, text, n);
-  buf[n] = 0;
+  bionic_strerror_r(errnum, buf, len);
   return buf;
+}
+// Bionic's perror is fprintf(stderr, "%s%s%m\n"); the Mac's would read its own errno and say the Mac's words.
+static void s_perror(const char *msg) {
+  int saved = errno;
+  char words[256];
+  bionic_strerror_r(app_errno(), words, sizeof words);
+  if (!msg) msg = "";
+  fprintf(stderr, "%s%s%s\n", msg, *msg ? ": " : "", words);
+  errno = saved;
 }
 static int s_cxa_finalize(void *d) { return 0; }
 static int s_cxa_atexit(void (*f)(void *), void *a, void *d) { return 0; }
@@ -2453,7 +2476,7 @@ static const Entry table[] = {
     E("__pwrite_chk", s_pwrite_chk), E("__readlink_chk", s_readlink_chk),
     E("__pread64_chk", s_pread_chk), E("__pwrite64_chk", s_pwrite_chk), E("__readlinkat_chk", s_readlinkat_chk), E("__mempcpy_chk", s_mempcpy_chk),
     E("__memrchr_chk", s_memrchr_chk), E("__getcwd_chk", s_getcwd_chk), E("__umask_chk", s_umask_chk),
-    E("__gnu_strerror_r", s_gnu_strerror_r), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
+    E("__gnu_strerror_r", s_gnu_strerror_r), E("perror", s_perror), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
     E("__cxa_finalize", s_cxa_finalize), E("exit", s_exit), E("__cxa_atexit", s_cxa_atexit), E("__cxa_thread_atexit_impl", s_cxa_thread_atexit),
     E("dladdr", s_dladdr), E("dl_iterate_phdr", s_dl_iterate_phdr),
     E("__loader_dladdr", s_dladdr), E("__loader_dl_iterate_phdr", s_dl_iterate_phdr),
