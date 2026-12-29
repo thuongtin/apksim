@@ -26,6 +26,8 @@
     folder in the cache.
   - ART's software GL answers `glGetShaderSource`. The fork's replaced-class fixture asks it, and without it the GL
     thread ends with no message while the main thread waits for it for ever, so `art-check.py` hangs.
+  - `art-check.py` expects the fork's `GlActivity` facts. Two of them are false on ART, which has no OpenGL ES 1 and
+    leaves a GL error set; the default engine answers true (`replaced-class-check.sh`).
 - Touches:
   - Upstream files changed:
     - `apksim`: help, the subcommands that refuse `--engine`, the `--engine` check, the sandbox profile, the ART launch
@@ -35,6 +37,7 @@
     - `native/linux/jnibridge_linux.c`, `scripts/build-art-elf.sh`
     - `scripts/art-jdk.sh`: the class archive's temporary folder
     - `art/src/dev/apksim/art/SoftwareTriangles.java`: `glGetShaderSource`
+    - `scripts/art-check.py`: what the fork's `GlActivity` says on ART
     - `scripts/run-quick-checks.py`, `scripts/package-release.sh`, `scripts/ci-changes.sh`,
       `scripts/ci-changes-check.sh`, `scripts/launch-options.tsv`
     - `testapks/process-fixture/process-fixture.apk`: built again from the merged source

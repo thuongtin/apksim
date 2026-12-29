@@ -428,7 +428,11 @@ def surface_facts(cmd):
     """A GLSurfaceView through a pause, a resume and its removal, and an app's own EGL code. The first list is what the default
     engine gives (scripts/replaced-class-check.sh)."""
     apk = ROOT / "testapks/replaced-class-fixture/replaced-class-fixture.apk"
-    turn = ["onSurfaceCreated on a GL thread", "its GL10 has GLES20's version true", "onSurfaceChanged to the view's size true",
+    # The fork's fixture also asks a renderer's GL10 and its error flag. ART's software GL has no OpenGL ES 1 and leaves an
+    # error set both times; the default engine answers true to both.
+    turn = ["onSurfaceCreated on a GL thread", "its GL10 has GLES20's version true",
+            "its GL10 has GL11 true, the same version true, no error false", "every glGetString answers true", "no log is null true",
+            "onSurfaceChanged to the view's size true", "no error after a swap false",
             "60 frames paced by the display true", "shows what a real GL drew true"]
     # Ten frames of the second activity take a second only at the 10 Hz the default engine is asked for.
     for activity, want in (("GlActivity", ["GLSurfaceView made", *turn, "paused", *turn, "removed"]),
