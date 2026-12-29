@@ -99,9 +99,10 @@ class NativeEglTest {
   @Test fun yv12FramesReachTheTextureView() = onTexture { view, surface ->
     // A device refuses some odd sizes, where the U plane starts half a chroma row in: they are apksim's to check.
     val odd = if (apksim) listOf(64 to 33, 65 to 33, 576 to 1023) else emptyList()
-    for ((w, h) in listOf(1080 to 1920, 576 to 1024, 578 to 1024) + odd) {
+    // The odd ones first: no picture of another size is left on the view for their last line to be read from.
+    for ((w, h) in odd + listOf(1080 to 1920, 576 to 1024, 578 to 1024)) {
       assertEquals("${w}x$h", "ok", EglFixture.yv12(surface, w, h))
-      awaitQuarters(view, Color.BLUE)
+      awaitQuarters(view, Color.BLUE, toTheLastLine = h % 2 == 1)  // that line has no chroma row of its own
     }
   }
 
@@ -470,18 +471,19 @@ class NativeEglTest {
     }
   }
 
-  /** Waits until the view shows [rest] with its top left quarter red. */
-  private fun awaitQuarters(view: TextureView, rest: Int) {
-    val deadline = SystemClock.elapsedRealtime() + 10_000
+  /** Waits until the view shows [rest] with its top left quarter red, [toTheLastLine] also in the bottom row of pixels. */
+  private fun awaitQuarters(view: TextureView, rest: Int, toTheLastLine: Boolean = false) {
     var seen = ""
-    while (SystemClock.elapsedRealtime() < deadline) {
+    // Ten seconds by count: apksim's clock stands still while a test sleeps on the main thread.
+    repeat(200) {
       var bitmap: Bitmap? = null
       InstrumentationRegistry.getInstrumentation().runOnMainSync { bitmap = view.bitmap }
       val b = bitmap
       if (b != null) {
         val w = b.width
         val h = b.height
-        val at = listOf(b.getPixel(w / 4, h / 4), b.getPixel(w * 3 / 4, h / 4), b.getPixel(w / 4, h * 3 / 4), b.getPixel(w * 3 / 4, h * 3 / 4))
+        val at = mutableListOf(b.getPixel(w / 4, h / 4), b.getPixel(w * 3 / 4, h / 4), b.getPixel(w / 4, h * 3 / 4), b.getPixel(w * 3 / 4, h * 3 / 4))
+        if (toTheLastLine) at += listOf(b.getPixel(w / 4, h - 1), b.getPixel(w * 3 / 4, h - 1))
         b.recycle()
         if (near(at[0], Color.RED) && at.drop(1).all { near(it, rest) }) return
         seen = at.joinToString { "#%08x".format(it) }

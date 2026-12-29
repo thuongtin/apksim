@@ -1099,6 +1099,13 @@ native threads (temurin 27): all stayed with no detach and with a key's destruct
 thread's end. A player's thread left one Java thread behind each (200 players: 15 -> 214).
 - `native/javathread.h`: `java_env` attaches a thread and detaches it with `_tlv_atexit` (a key's destructor on Linux, where it
   works). apksim's own threads also detach as they end, since a callback of the app's may have attached one itself.
+- On a Mac that detach comes before any key's destructor, and the library may have kept the `JNIEnv` to use in one of its own
+  (as on a device, where a thread stays attached until the library detaches it): the whole process ended with SIGILL. So
+  `bionic.c` notes the destructor of each key the library creates, and runs them, up to Android's four rounds, before
+  apksim detaches; what the fourth round sets is dropped. Not under `exit()` (`s_exit`), which runs no key's destructor.
+  C++ `thread_local` destructors have no order to keep here: apksim on a Mac does not run them
+  (`__cxa_thread_atexit_impl` only returns 0). Not done: a thread the library attached itself before its first NDK call
+  answers `EDETACHED` to `GetEnv` in a key's destructor, as before this; `exit()` on an attached thread is not tested.
 - `java_hold` and `java_throw_again` around the calls a caller of the app's makes: its pending exception stays pending, and
   JNI is not called with one.
 - `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` (`env_until_it_ends`) and `atrace.c` attach the same way. With their

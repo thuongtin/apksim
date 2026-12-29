@@ -197,7 +197,9 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   `delete` into `copy.lock`, so `closed_lock` answers `no instance`; first the folder is renamed to `.deleted-ID`, then
   the data slot and the browser's folder are removed, then the folder. Cut short before the rename the instance is whole;
   after it no command opens it, and the next `delete` (of this id or any other) removes what is left, found by the id
-  (`data_left`), under the slot's and the browser's locks. Data went first once, and a TERM there left a "stopped"
+  (`data_left`), under the slot's and the browser's locks. Before anything is made or removed, `writable` refuses a
+  folder that is read-only or locked (the instance's own, and each one something has to leave), and a leftover whose
+  data slot is held says so in words. Data went first once, and a TERM there left a "stopped"
   instance with half its data. Where the folder cannot be renamed, nothing is removed. A lock file's `O_CREAT` once made
   `run.lock` again in the middle of `rmtree`, which left a folder without `instance.json` that no delete could finish.
   Such a folder (also what an earlier version's cut delete left) is removed only when no data and no backup is left for

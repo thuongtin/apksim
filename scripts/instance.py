@@ -1755,12 +1755,18 @@ def remove_data(folders):
             pass
 
 
+def writable(iid, folder):
+    """Refuses before anything is made or removed. `access` says no for a read-only folder and for a locked one."""
+    if not os.access(folder, os.W_OK | os.X_OK):
+        raise Refused(f"{iid}: {printable(folder)} cannot be written to (it is read-only or locked), so nothing is deleted")
+
+
 def can_leave(iid, folders):
     """Before a delete removes anything: each of these has to be able to leave the folder it is in. Where that one cannot
     be written, the delete would empty what it could and then fail, with the instance half gone."""
     for p in folders:
-        if os.path.lexists(p) and not os.access(p.parent, os.W_OK | os.X_OK):
-            raise Refused(f"{iid}: {printable(p.parent)} cannot be written to, so nothing is deleted")
+        if os.path.lexists(p):
+            writable(iid, p.parent)
 
 
 def throw_away(d, data=()):
@@ -1795,7 +1801,10 @@ def finish_delete(gone):
                 held += browser_locks(p)
         # By the slot's name, also where only the folder beside it is left: one of its locks is in there.
         for slot in {p.with_name(iid) for p in left if p.parent.parent.name != "browser"}:
-            held += ctl.hold(str(slot))
+            try:
+                held += ctl.hold(str(slot))
+            except BlockingIOError:
+                raise Refused(f"{iid}: what is left of its data is in use, so nothing is deleted: try again later") from None
         remove_data(left)
         ctl.remove_tree(gone)
         remove_shells(iid)
@@ -1852,6 +1861,7 @@ def delete(iid):
             raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
         return
     d = folder(iid)
+    writable(iid, d)  # its lock files are made in it
     if not os.path.lexists(d / "instance.json"):
         # A delete of an earlier version took the data and the backups first: cut short there, it left none.
         data = [p for p in (*(d / name for name in KEPT), *data_left(iid)) if os.path.lexists(p)]
