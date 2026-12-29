@@ -483,6 +483,9 @@ final class BackgroundWork {
     private IJobService binder;  // null for a JobService
     private boolean stopping;
     private boolean reschedule;  // jobFinished asked for another run; written before finished
+    private boolean starting;  // onStartJob has not answered; guarded by this, as the two below
+    private Boolean asked;  // what a jobFinished said meanwhile: a device hears it after the answer
+    private int askedMark;  // ShadowSimJobScheduler.nextWorkId when it was said
 
     RunningJob(String pkg, int id, ServiceController<? extends Service> service, ShadowSimJobScheduler.Run run) {
       this.pkg = pkg;
@@ -499,6 +502,9 @@ final class BackgroundWork {
 
     void start(JobInfo j, JobParameters p) throws RemoteException {
       params = p;
+      synchronized (this) {
+        starting = true;
+      }
       // A JobService is called directly: its onStartJob has run when `jobs run` answers.
       if (service.get() instanceof JobService s) {
         asPackage(() -> acknowledgeStartMessage(id, s.onStartJob(p)));
@@ -532,10 +538,15 @@ final class BackgroundWork {
      * next one. A run being stopped was cancelled, so what it asks counts for nothing.
      */
     private synchronized void finish(boolean again) {
+      finish(again, Integer.MAX_VALUE);
+    }
+
+    /** As {@link #finish(boolean)}; work enqueued from {@code mark} on stays for the job's next run. */
+    private synchronized void finish(boolean again, int mark) {
       if (finished) return;
       reschedule = again && !stopping;
       if (reschedule) ShadowSimJobScheduler.requeueWork(run);
-      else ShadowSimJobScheduler.dropWork(run);
+      else ShadowSimJobScheduler.dropWork(run, mark);
       finished = true;
     }
 
@@ -550,13 +561,25 @@ final class BackgroundWork {
     }
 
     @Override
-    public void acknowledgeStartMessage(int jobId, boolean workOngoing) {
-      if (!workOngoing) finish(false);
+    public synchronized void acknowledgeStartMessage(int jobId, boolean workOngoing) {
+      starting = false;
+      // A job with no work ongoing is over, whatever its jobFinished asked (JobServiceContext.handleStartedLocked).
+      if (!workOngoing) finish(false, asked != null ? askedMark : Integer.MAX_VALUE);
+      else if (asked != null) finish(asked, askedMark);
     }
 
+    /**
+     * JobServiceEngine posts jobFinished to the main thread, so one called in onStartJob reaches the system after
+     * onStartJob's answer. ShadowSimJobService calls here at once, so it is kept until that answer.
+     */
     @Override
-    public void jobFinished(int jobId, boolean wantsReschedule) {
-      finish(wantsReschedule);
+    public synchronized void jobFinished(int jobId, boolean wantsReschedule) {
+      if (!starting) {
+        finish(wantsReschedule);
+      } else if (asked == null) {
+        asked = wantsReschedule;
+        askedMark = ShadowSimJobScheduler.nextWorkId(run);
+      }
     }
 
     @Override

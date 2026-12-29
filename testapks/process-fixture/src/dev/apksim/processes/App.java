@@ -130,6 +130,7 @@ public class App extends Application {
 
   /** A fact about the process this runs in. */
   static String fact(Context c, String what) {
+    if (what.startsWith("env ")) return String.valueOf(System.getenv(what.substring(4)));
     switch (what) {
       case "process": return getProcessName();
       case "job ran": return RemoteJob.ran;

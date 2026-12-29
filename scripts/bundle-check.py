@@ -82,7 +82,8 @@ def main():
     check(refused.returncode == 2 and os.path.isfile(os.path.join(stale, "failure.txt"))
           and os.path.islink(os.path.join(local, "linked.Class")), "unowned bundles and links are left alone")
     os.rename(local, os.path.join(out, "unowned"))
-    r = instrument(a, xml, bdir, local, "-e", "failOnPurpose", "true", "-e", "class", ",".join(FAIL), "-e", "bundleDir", bdir)
+    r = instrument(a, xml, bdir, local, "-e", "failOnPurpose", "true", "-e", "class", ",".join(FAIL), "-e", "bundleDir", bdir,
+                   "--", "--env", "BUNDLE_CHECK_TYPED=kept-out-of-bundles", "--env", "BUNDLE_CHECK_NAMED")
     check(r.returncode == 1, f"the run fails (exit {r.returncode})")
     expect = {  # (class, method): (captured by, screen and tree expected, text the tree must hold)
         (PKG + "FailureBundleTest", "b_composeAssertionFails"): ("test body", True, "FAB clicks: 0"),
@@ -167,6 +168,10 @@ def main():
               for c, m in expect if m != "afterFails" and "sameNumbers" not in m),
           "index.json links each failed test's evidence (docs/ci-bundles.md)")
 
+    repro = os.path.join(local, folder(PKG + "FailureBundleTest", "b_composeAssertionFails"), "repro.sh")
+    said = open(repro).read() if os.path.exists(repro) else ""
+    check(all(re.search(rf"--env'? '?{v}", said) for v in ("BUNDLE_CHECK_TYPED=REDACTED", r"BUNDLE_CHECK_NAMED'?(\s|$)"))
+          and "kept-out-of-bundles" not in said, "repro.sh keeps --env's names and leaves out its value")
     if not a.apksim:
         print("repro.sh runs the test alone:")
         d = os.path.join(local, folder(PKG + "FailureBundleTest", "b_composeAssertionFails"))

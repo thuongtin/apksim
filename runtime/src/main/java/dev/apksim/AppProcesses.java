@@ -357,6 +357,12 @@ final class AppProcesses {
     ProcessBuilder b = new ProcessBuilder(cmd).redirectErrorStream(true)
         .redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
     b.environment().put("APKSIM_DEVICE_PROFILE", "");  // what the default device profile says is in the options above
+    // What --env passed is every process's: by the environment, as a command line is for anyone on the Mac to read.
+    b.environment().keySet().removeIf(name -> name.startsWith(OsEnv.FOR_OTHER_PROCESS));
+    for (String name : OsEnv.given()) {
+      String value = System.getenv(name);
+      if (value != null) b.environment().put(OsEnv.FOR_OTHER_PROCESS + name, value);
+    }
     if (!endsWithThis) {
       endsWithThis = true;
       // Each ends by itself when this one's binder does; one still starting may not have asked for that yet.

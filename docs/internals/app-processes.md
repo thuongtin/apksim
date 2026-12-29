@@ -10,7 +10,11 @@ APK it runs itself. Saved options and the default device profile are left out (`
 empty the data under the running app, and what they say of the device is in `SHARED` already. FILE, in its scratch
 folder and deleted once read, holds the process's name, the data slot, the clock's offset, the app's uid, its splits, the permissions it holds and the
 default process's binder endpoint, whose key must not be on a command line. The fork passes the phone options and
-browser proxy in the same file, not the environment (a standby's is its own). The child still starts with
+browser proxy in the same file, not the environment (a standby's is its own). What `--env` (or `APKSIM_PASS_ENV`, or
+beam's `config env`) passed is every process's (the fork's): `AppProcesses.start` sets each as `APKSIM_APP_ENV_NAME` in
+the child's environment, never on a command line, the child's launcher lets that prefix through, and `OsEnv` gives the app
+`NAME`. Such a child is always launched cold, as `-Dapksim.env.given` is not among the switches a standby takes (a
+standby's environment is fixed when it boots, so it must stay that way). Nothing else of the computer's is added. The child still starts with
 `--no-network` when the parent does, independently of the proxy. On a Mac the launch is taken by a standby when
 there is one. Its output is printed with the process's name in front (`[:remote] ...`).
 
@@ -72,7 +76,7 @@ Processes then call each other directly.
 - `ContentResolver.notifyChange` reaches the observers in every process (`ShadowSimContentResolver`), through the default one.
   Not for `content://settings`: each process keeps settings of its own and tells its observers itself.
 - Jobs: the process that schedules one keeps it, and when it is due it runs in the process its service declares, started for it
-  (`BackgroundWork.run`, `AppProcesses.runJob`), which is told the job's namespace too, as a JobInfo does not carry it. One whose process ends first, or that throws as it starts there, runs again after its backoff. `jobs`, `services` and
+  (`BackgroundWork.run`, `AppProcesses.runJob`), which is told the job's namespace too, as a JobInfo does not carry it. One whose process ends first, or that throws as it starts there, runs again after its backoff. A `jobFinished` called in onStartJob counts there as in the default process (control-commands.md "Background work"). `jobs`, `services` and
   `alarms` answer for every running process, each other one's after its name (`[:remote] 77: ...`), and `jobs run ID` finds the job. A service that answers with a `JobServiceEngine` runs there too (the fork's, fork/changes/job-service-engine.md). One exception: a job with work enqueued by `JobScheduler.enqueue` runs in the process that enqueued it, which holds the work (`ShadowSimJobScheduler.hasWork`).
 - A PendingIntent in a Parcel takes its intents, kind, code and flags along, and the process that reads it makes it again
   (`ShadowSimPendingIntent`). Robolectric writes only its number in a list of the writing process's. A mark comes first, so
