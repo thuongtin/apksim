@@ -178,7 +178,9 @@ def main():
 
         for bad, why in (("debug..x=1", "not a property name"), (".x=1", "not a property name"), ("a b=1", "not a property name"),
                          ("a/b=1", "not a property name"), ("debug.x=" + "x" * 92, "longer than 91 bytes"),
-                         ("ro.build.version.sdk=30", "the API level"), ("=1", "NAME=VALUE"), ("debug.x", "NAME=VALUE")):
+                         ("ro.build.version.sdk=30", "the API level"), ("=1", "NAME=VALUE"), ("debug.x", "NAME=VALUE"),
+                         ("gsm.sim.state=X", "the simulated phone's"), ("gsm.version.baseband=X", "the simulated phone's"),
+                         ("persist.radio.probe=1", "the simulated phone's")):
             r = subprocess.run([*args.apksim, "--headless", "--prop", bad, args.apk], capture_output=True, text=True, timeout=120,
                                env=dict(os.environ, APKSIM_STANDBY="0", APKSIM_NO_DEFAULTS="1"), stdin=subprocess.DEVNULL)
             check(r.returncode == 2 and why in r.stderr, f"--prop {bad[:30]} ends the launch: {r.returncode} {r.stderr.strip()[:200]}")

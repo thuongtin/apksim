@@ -47,14 +47,6 @@ final class AdbShell {
   /** The device's kernel: `uname -a` and SecurityStateManager. */
   static final String KERNEL_VERSION = "6.6.0";
 
-  /**
-   * The simulated phone's keys (PhoneProfile). A device's shell cannot set them, and here a value would leave
-   * TelephonyManager saying something else. What says which device this is (`ro.*`) is write-once: SysProps.set.
-   */
-  private static boolean phoneProperty(String key) {
-    return key.startsWith("gsm.") || key.startsWith("persist.radio.");
-  }
-
   private static final AtomicInteger SHOTS = new AtomicInteger();
 
   private OutputStream out;
@@ -603,7 +595,7 @@ final class AdbShell {
       case "setprop" -> {
         if (args.size() != 2) return usage("setprop NAME VALUE");  // a value with a space is quoted, as on a device
         try {
-          if (phoneProperty(args.get(0))) throw new IllegalArgumentException("the simulated phone's identity is read only");
+          if (PropSpec.ofPhone(args.get(0))) throw new IllegalArgumentException("the simulated phone's identity is read only");
           SysProps.set(args.get(0), args.get(1));
           if (args.get(0).equals("debug.layout")) DeviceControls.showLayoutBounds();
           return 0;

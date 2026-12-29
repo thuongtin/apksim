@@ -10,12 +10,13 @@
     upgrade keeps its serial number, `ANDROID_ID`, model and fingerprint. Upstream's ABI and instruction set values come
     through the fork's `ShadowSimVMRuntime`: upstream's nested copy in `NativeMemory` is not there.
   - `--prop` and `setprop` belong to one instance, and Java and native code read the same value. The simulated phone's
-    keys (`gsm.*`, `persist.radio.*`) are refused by both, also by `maestro.py` while no app process runs, and a `ro.*` property that has a value keeps it.
+    keys (`gsm.*`, `persist.radio.*`) are refused by both (one rule, `PropSpec.ofPhone`), also by `maestro.py` while no app process runs, and a `ro.*` property that has a value keeps it.
   - A link from an ordinary window goes where it did: the instance's own browser, else the Mac's. A tab (serve, Beam)
     takes upstream's hand-over.
   - ART stays opt-in (`upstream-9ea1631bc.md`), and its refusals are as before. Upstream's ART now takes
     `--processes declared` with `--instrument`.
-  - A list of installed packages has both the fork's signers and upstream's left-out permission groups (`withoutGids`).
+  - A list of installed packages has both the fork's signers and upstream's left-out permission groups (`withoutGids`),
+    cleared only on a copy: the stored record keeps them for a later `GET_GIDS` (`InstalledPackagesTest`).
   - `scripts/prop-check.py` finds its standby by the key the launcher uses, which names the state folder when it is not
     the install's `work/`.
   - `scripts/class-cache-fill-check.sh` cuts the pack of the DEX file that defines `HomeScreenTest`, not the pack that

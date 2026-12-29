@@ -255,7 +255,9 @@ onStartJob's answer, as on a device (`JobServiceEngine` posts it to the main thr
 `JobServiceContext`): a job that then answers false is over whatever it asked, one that answers true ends with what the
 first `jobFinished` asked. Work enqueued after that call is for the next run (a device would drop what a JobService
 enqueued between the call and its answer; kept here, as after any `jobFinished`). `onStopJob`'s answer is not used: the only stop of a run here is the app's own cancel or
-replacement, after which a device does not reschedule either. `scripts/job-check.sh` checks it (by hand on the Mac,
+replacement, after which a device does not reschedule either. The ART engine's scheduler (`art/Jobs.java`) does the
+same with `jobFinished`: it posts a `JobServiceEngine`'s call as it does a JobService's, and holds one made during
+another process's onStartJob until the answer. `scripts/job-check.sh` checks both engines (by hand on the Mac,
 not in CI). Alarms fire on the simulated clock
 (Robolectric's auto-schedule) and reach manifest receivers. Those set for a time of day (RTC, RTC_WAKEUP,
 setAlarmClock) fire from Host's loop once `SimClock` reaches them, so within its 250 ms idle sleep

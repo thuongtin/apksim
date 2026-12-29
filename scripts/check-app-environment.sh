@@ -136,6 +136,64 @@ hasnt "none with APKSIM_PASS_ENV, which no launch would take" "$out" "a standby 
 out="$(launch APKSIM_PASS_ENV=LEAK_TOKEN -- --spawn-standby b 1)"
 has "but beam's does, as its launches do not read it" "$out" "a standby boots"
 
+# instrument.py keeps a value typed with --env off the command lines that last: its own (`ps` shows it for the whole
+# suite) and each launcher's. The value travels in APKSIM_ENV_VALUE_<NAME>, which the launcher turns back into the pair.
+out="$(launch APKSIM_ENV_VALUE_GIVEN='a b=c' -- --env GIVEN "$T/app.apk")"
+has "--env NAME takes the value instrument.py carried" "$out" "GIVEN=a b=c"
+hasnt "and the app does not get the carrier" "$out" "APKSIM_ENV_VALUE_"
+RUNNER="$T/runner"
+mkdir -p "$RUNNER/scripts"; cp scripts/*.py "$RUNNER/scripts/"
+cat > "$RUNNER/apksim" <<'FAKE'
+#!/bin/bash
+# A launcher that only notes its parent's command line (instrument.py's), its own, and what it was carried.
+{ echo "runner: $(ps -ww -o args= -p "$PPID")"; echo "launcher: $*"; echo "carried: ${APKSIM_ENV_VALUE_GIVEN-none}"; } >> "$SEEN"
+exit 1
+FAKE
+chmod +x "$RUNNER/apksim"; : > "$T/test.apk"
+# runner ARGS...: instrument.py against that launcher, its (failing) suite's output dropped.
+runner() {
+  : > "$T/seen"
+  env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" SEEN="$T/seen" python3 "$RUNNER/scripts/instrument.py" \
+    "$T/app.apk" "$T/test.apk" --prepare off "$@" >"$T/err" 2>&1 || true
+  cat "$T/seen"
+}
+out="$(runner -- --env GIVEN=canary1-typed)"
+has "instrument.py starts the launcher" "$out" "carried: canary1-typed"
+hasnt "with no value on its own command line" "$(grep '^runner: ' <<< "$out")" "canary1-"
+hasnt "nor on the launcher's" "$(grep '^launcher: ' <<< "$out")" "canary1-"
+out="$(runner -- --env GIVEN=canary1-old --env GIVEN=canary1-new)"
+has "the last --env of a name still wins" "$out" "carried: canary1-new"
+out="$(runner -- --env GIVEN=canary1-old --env GIVEN)"
+has "a later --env NAME is still the shell's" "$out" "carried: none"
+hasnt "the earlier value is on no command line" "$out" "canary1-"
+out="$(runner --apksim "$RUNNER/apksim" -- --env GIVEN=canary1-typed)"
+has "another --apksim (a container's) gets NAME=VALUE, as before" "$(grep '^launcher: ' <<< "$out")" \
+  "$(grep '^launcher: ' <<< "$out" | grep -F -- '--env GIVEN=canary1-typed' || echo 'no value')"
+out="$(runner --ap="$RUNNER/apksim" -- --env GIVEN=canary1-typed)"
+has "also when --apksim is abbreviated" "$(grep '^launcher: ' <<< "$out")" \
+  "$(grep '^launcher: ' <<< "$out" | grep -F -- '--env GIVEN=canary1-typed' || echo 'no value')"
+
+# --suites: the command line's options come first, so a suite's own --env wins, also a bare one (the shell's value).
+printf 'shell: %s %s -- --env GIVEN\n' "$T/app.apk" "$T/test.apk" > "$T/suites.txt"
+printf 'common: %s %s\n' "$T/app.apk" "$T/test.apk" >> "$T/suites.txt"
+: > "$T/seen"
+env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" SEEN="$T/seen" python3 "$RUNNER/scripts/instrument.py" \
+  --suites "$T/suites.txt" --prepare off -- --env GIVEN=canary1-common >"$T/err" 2>&1 || true
+out="$(cat "$T/seen")"
+has "--suites: a suite's bare --env NAME is the shell's, over the common value" "$out" "carried: none"
+has "and a suite without one has the common value" "$out" "carried: canary1-common"
+hasnt "which is on no command line" "$(grep -e '^runner: ' -e '^launcher: ' <<< "$out")" "canary1-"
+: > "$T/seen"
+env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" SEEN="$T/seen" python3 "$RUNNER/scripts/instrument.py" \
+  --suites "$T/suites.txt" --prepare off -- --env 'GIVEN=canary1-{suite}' >"$T/err" 2>&1 || true
+has "--suites: {suite} in a common value is the suite's name" "$(cat "$T/seen")" "carried: canary1-common"
+
+# droidsim's engine refuses --env by name, so it is handed no value: its process's arguments show in `ps` too.
+mkdir -p "$T/bin"; printf '#!/bin/bash\necho "engine: $*"\n' > "$T/bin/python3"; chmod +x "$T/bin/python3"
+out="$(launch PATH="$T/bin:$PATH" -- --engine droidsim --env GIVEN=canary1-typed "$T/app.apk")"
+if grep -q '^engine: .*--env GIVEN ' <<< "$out"; then ok "droidsim's engine still sees --env"; else bad "droidsim's engine: no --env GIVEN"; fi
+hasnt "but no value of it" "$out" "canary1-"
+
 # The list against the code: each variable the runtime or its native libraries read is passed, or named here with why
 # it is not. (serve's own process is not an app's: its launcher exec is before the filter.) Only names written out in
 # the getenv call are found.

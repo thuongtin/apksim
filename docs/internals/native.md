@@ -608,8 +608,7 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
 - Also for Flutter (Mac only): `sched_setaffinity` succeeds and changes nothing,
   `sched_getaffinity` gives every CPU, `__sched_cpucount` (CPU_COUNT) counts them, `pthread_getschedparam` gives
   SCHED_OTHER (Linux's 0) at 0; `__openat_2`, `lseek64`, `malloc_usable_size` (`malloc_size`), and `__gnu_strerror_r`
-  (Mac and Linux, issue 801: translates Android errno with `a2d_errno` on macOS, unlike host `strerror` fallthrough,
-  and falls back to `Unknown error N`).
+  (issue 801; "Errno texts" below).
   `loaderfixture.c` `properties`, `priority`, `libcNames`. What `_FORTIFY_SOURCE` makes of ordinary calls, each with the buffer's size last and an abort past it: `__poll_chk`,
   `__ppoll_chk`, `__pread64_chk`, `__pwrite64_chk`, `__readlinkat_chk`, `__recvfrom_chk`, `__sendto_chk`, `__mempcpy_chk`, `__memrchr_chk`, `__getcwd_chk`, `__umask_chk` (`__stpncpy_chk2` is still missing); and `ppoll`, whose
   wait is rounded up to a whole millisecond and whose signal mask is ignored (Linux: only those glibc lacks). `fortifyfixture.c` / `NativeLoaderTest.fortifiedCallsAreThere`. And the app-scoped environment (`getenv`, `setenv`, `unsetenv`, `putenv`, `clearenv`, `environ`, in `bionic_common.c` for Mac and Linux, shared with Java's `OsEnv` once `ElfLoader` attaches) starts with `ANDROID_ROOT` (`/system`), `ANDROID_DATA` (`/data`) and `ANDROID_STORAGE` (`/storage`), which init gives every app (Skia opens `$ANDROID_ROOT/fonts/...` with no fallback). The rest is the JVM's environment without the computer's account (`OsEnv.dropMacValues`, the fork's): no `APKSIM_*`, and no `USER`, `HOME`, `PATH` entry or tool folder that is the account's own; app code's `System.getenv` reads the same copy (`MethodTranslator` sends it to `OsEnv`). Neither reads or changes the host process's live `environ`; only `TZ` is passed on to the host, whose `localtime` and `mktime` read it there (when one of these functions changes it, not when `environ` itself is assigned). As in bionic, `environ` is the environment whoever made the array (one that native code assigned is copied at the next change), and no string or array is freed. Not done: what native code starts with `system`, `popen`, `execv`, `execvp`, `execl` or `execlp` gets the host's environment, not the app's changes (`execve` and `posix_spawn` with `environ` do).
@@ -892,6 +891,17 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   which has no thread for a Linux tid, it checks the number and sends nothing, so a library that ends the process this
   way runs on. Blocked signals are "Signals", below. `sigaltstack` keeps what the library sets and
   changes nothing: the thread's stack is the JVM's (issue 876). Not done: `android.system.Os.uname()` (null: no shadow).
+- Errno texts on the Mac are bionic's, by Android's numbers (the fork's): `strerror`, `strerror_l`, both `strerror_r`,
+  `perror`, `%m` in every printf-style function of the shim, and `err.h` all go through `bionic_strerror_r` and its table
+  (`bionic.c`), which is `libc/private/bionic_errdefs.h` and `libc/bionic/strerror.cpp` of `android-17.0.0_r1`: "Success"
+  for 0, "Unknown error N" for a number without words (41, 58, 134, negative), ERANGE and what fits for a short buffer,
+  and errno as it was. The Mac's own would say its words for its numbers ("Undefined error: 0"). Checked by
+  `testapks/loader-fixture/errnotext.c` in `scripts/native-loader-check.sh`. Not done: `%#m` (the errno's name) is printed
+  as it stands, `strerrorname_np`, `error` and `error_at_line` are missing, the loader's own `dlerror` messages still
+  use the Mac's words, and Linux keeps glibc's. An Android number that the Mac has none for, and whose value the Mac
+  gives another error (62, which is ETIME to Android and ELOOP to the Mac; 41; others up to 106), is kept out of the
+  Mac's range while it is in the Mac's errno (`a2d_errno`), so it reads back as itself, also through `__errno()`, and a
+  Mac call that fails with that value still means the Mac's error.
 - Variadic functions on the Mac: every one the NDK declares, and every one taking a `va_list`, has an entry in
   `bionic.c` (`dprintf`, `asprintf`, the wide printf and scanf families, `err.h`, `execl*`, zlib's `gzprintf`, the log
   buffers), else it would be libSystem's, which reads its arguments from the stack. The scanf ones hand over as many

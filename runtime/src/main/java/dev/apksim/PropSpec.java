@@ -17,11 +17,18 @@ public record PropSpec(String name, String value) {
     if (eq < 1) throw new IllegalArgumentException("--prop takes NAME=VALUE");
     PropSpec p = new PropSpec(s.substring(0, eq), s.substring(eq + 1));
     check(p.name, p.value);
-    // The simulated phone's own (PhoneProfile): a value here would leave TelephonyManager saying something else.
-    if (p.name.equals("persist.radio.multisim.config") || p.name.matches("gsm\\.(sim|operator|current|network)\\..*")) {
+    if (ofPhone(p.name)) {
       throw new IllegalArgumentException(p.name + " is the simulated phone's: --phone and --no-sim set it");
     }
     return p;
+  }
+
+  /**
+   * The simulated phone's keys (PhoneProfile), for {@code --prop} and {@code setprop} alike. A device's shell cannot set
+   * them, and here a value would leave TelephonyManager saying something else.
+   */
+  static boolean ofPhone(String name) {
+    return name.startsWith("gsm.") || name.startsWith("persist.radio.");
   }
 
   /** Throws {@link IllegalArgumentException} with the reason when Android would refuse the name or the value. */

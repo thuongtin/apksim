@@ -50,7 +50,7 @@ final class KitNatives {
         yield null;
       }
       case "Landroid/provider/MediaStore;.canManageMedia(Landroid/content/Context;)Z" -> vm.framework.context.permission("android.permission.MANAGE_MEDIA") == 0 ? 1 : 0;
-      case Jobs.ENGINE + ".finished(" + Jobs.PARAMS + "Z)V" -> { Jobs.of(vm).finished((Vm.Obj) a[0], (int) a[1] != 0); yield null; }
+      case Jobs.ENGINE + ".finished(" + Jobs.PARAMS + "Z)V" -> { Jobs.of(vm).jobFinished((Vm.Obj) a[0], (int) a[1] != 0); yield null; }
       case Connectivity.MANAGER + ".wifiConnected()Z", Connectivity.WIFI + ".online()Z" ->
           Connectivity.radios(vm).wifiConnected() ? 1 : 0;
       case Connectivity.MANAGER + ".bandwidth(ZI)I" -> Connectivity.bandwidth(vm, (int) a[0] != 0, (int) a[1]);
