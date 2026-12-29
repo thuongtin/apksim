@@ -28,6 +28,12 @@ public final class BuildPropertiesTest {
     expect("missing\n", shell(vm, key + " missing"));
   }
 
+  /** A property the app is refused and adb's shell has. */
+  private static void shellOnly(Vm vm, String key, String value) throws IOException {
+    expect("missing", vm.callStatic(PROPERTIES, "get", "(" + TEXT + TEXT + ")" + TEXT, key, "missing"));
+    expect(value + "\n", shell(vm, key));
+  }
+
   public static void main(String[] args) throws Exception {
     Vm vm = new Vm(List.of(), "fixture");
     try (Database db = vm.framework.database; GuestThreads threads = vm.threads) {
@@ -38,11 +44,8 @@ public final class BuildPropertiesTest {
       ((String[]) vm.callField("Landroid/os/Build;", "SUPPORTED_ABIS", "[" + TEXT))[0] = "changed";
       property(vm, "ro.product.model", "Fixture = 2");
       property(vm, "ro.product.name", "test");
-      // The app is refused the serial; adb's shell has it.
-      fallback(vm, "ro.serialno");
-      fallback(vm, "ro.boot.serialno");
-      expect("fixture-serial\n", shell(vm, "ro.serialno"));
-      expect("fixture-serial\n", shell(vm, "ro.boot.serialno"));
+      shellOnly(vm, "ro.serialno", "fixture-serial");
+      shellOnly(vm, "ro.boot.serialno", "fixture-serial");
       property(vm, "ro.build.version.security_patch", "2024-01-05");
       property(vm, "ro.build.version.preview_sdk", "2");
       property(vm, "ro.product.cpu.abi", "x86_64");
