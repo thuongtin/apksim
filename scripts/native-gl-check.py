@@ -11,7 +11,7 @@ view's holder, that the EGL surface follows its window when the screen is rotate
 a Flutter activity does), that the screen opens again after `back` (the surface destroyed, a new one made), and that the
 instance quits with no crash.
 
-    native-gl-check.py [APP.apk] [--port N] [--require]
+    native-gl-check.py [APP.apk] [--port N] [--require] [--yv12]
 
 An Apple Silicon Mac with a GLES library (ANGLE: the Android SDK's emulator, work/runtime/gles or APKSIM_GLES_DIR) or the
 Linux image (Mesa): anywhere else native code has no EGL, the screen says so, and this prints "skipped" and exits 0 (1 with --require).
@@ -26,6 +26,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("apk", nargs="?", default=str(ROOT / "testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk"))
 ap.add_argument("--port", type=int, default=7461)
 ap.add_argument("--require", action="store_true")
+ap.add_argument("--yv12", action="store_true", help="the YV12 players only, which need no GLES library")
 a = ap.parse_args()
 fails = 0
 
@@ -165,27 +166,36 @@ def main():
                 return ""
         if wait_for(up, lambda s: s == "pong", timeout=120) != "pong":
             raise SystemExit("the instance did not answer on its control port")
-        for draw in ("canvas", "hardware"):
+        for draw in () if a.yv12 else ("canvas", "hardware"):
             command(f"open apksim://nativegl?draw={draw}")
             wait_for(frames, lambda n: n >= 30, timeout=15)
             check(frames() >= 30, f"{draw}: a thread draws with the SurfaceHolder's Canvas ({command('nodes')[:200]})")
             pictures(scratch, draw)
             command("back")
             wait_for(lambda: command("activity"), lambda s: "NativeSurfaceActivity" not in s)
-        command("open apksim://nativegl?draw=both")
-        label = wait_for(lambda: command("nodes"), lambda s: "both: " in s)
-        check("both: ok" in label, f"native code and a Canvas draw the same views ({label[:200]})")
-        lone(scratch, "both", {"SurfaceView": GREEN, "TextureView": BLUE})
-        command("back")
-        wait_for(lambda: command("activity"), lambda s: "NativeSurfaceActivity" not in s)
-        for own in ("", "&own"):  # a software video player's YV12 frames: these need no GLES library either
-            name = "yv12-own-texture" if own else "yv12"
-            command(f"open apksim://nativegl?draw=yv12{own}")
+        if not a.yv12:
+            command("open apksim://nativegl?draw=both")
+            label = wait_for(lambda: command("nodes"), lambda s: "both: " in s)
+            check("both: ok" in label, f"native code and a Canvas draw the same views ({label[:200]})")
+            lone(scratch, "both", {"SurfaceView": GREEN, "TextureView": BLUE})
+            command("back")
+            wait_for(lambda: command("activity"), lambda s: "NativeSurfaceActivity" not in s)
+        # A software video player's YV12 frames, which need no GLES library either: the SurfaceView's window has that format
+        # from holder.setFormat alone. The last is an odd size, where the U plane starts half a chroma row in.
+        for name, more in (("yv12", ""), ("yv12-own-texture", "&own"), ("yv12-odd", "&size=65x33")):
+            command(f"open apksim://nativegl?draw=yv12{more}")
             label = wait_for(lambda: command("nodes"), lambda s: "yv12: " in s, timeout=15)
             check("yv12: frames" in label, f"{name}: threads play YV12 frames ({label[:200]})")
             lone(scratch, name, {"SurfaceView": BLUE, "TextureView": BLUE})
             command("back")
             wait_for(lambda: command("activity"), lambda s: "NativeSurfaceActivity" not in s)
+        if a.yv12:
+            command("quit")
+            code = p.wait(timeout=60)
+            check(code == 0 and "native crash" not in log.read_text(), f"quit: exit {code}")
+            if fails:
+                print(log.read_text()[-3000:])
+            return 1 if fails else 0
         command("open apksim://nativegl")
         label = wait_for(lambda: command("nodes"), lambda s: "native: frames" in s or "native: failed" in s)
         if "native: frames" not in label and "[apksim] native EGL: " not in log.read_text():

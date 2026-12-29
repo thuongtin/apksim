@@ -1755,17 +1755,36 @@ def remove_data(folders):
             pass
 
 
+def writable(iid, folder):
+    """Refuses before anything is made or removed. `access` says no for a read-only folder and for a locked one."""
+    if not os.access(folder, os.W_OK | os.X_OK):
+        raise Refused(f"{iid}: {printable(folder)} cannot be written to (it is read-only or locked), so nothing is deleted")
+
+
+def can_leave(iid, folders):
+    """Before a delete removes anything: each of these has to be able to leave the folder it is in. Where that one cannot
+    be written, the delete would empty what it could and then fail, with the instance half gone."""
+    for p in folders:
+        if os.path.lexists(p):
+            writable(iid, p.parent)
+
+
 def throw_away(d, data=()):
     """The end of a delete. The folder leaves the instances first: cut short before that, the instance is whole, and after
     it no command opens it and the next delete takes what is left."""
     gone = d.with_name(DELETED + d.name)
+    if gone.is_dir() and not gone.is_symlink():
+        ctl.remove_tree(gone)  # of an earlier delete of this id, which finish_delete left while the id had an instance
     os.rename(d, gone)
     remove_data(data)
     ctl.remove_tree(gone)  # with its backup, where a folder can be read-only as the app made it
 
 
 def finish_delete(gone):
-    """What a delete that was cut short left. False when another delete is at it."""
+    """What a delete that was cut short left. False when another delete is at it. Where the id has an instance again, what
+    is found by the id is that instance's, and all of it is left to the delete of that one."""
+    if os.path.lexists(gone.with_name(gone.name.removeprefix(DELETED))):
+        return True
     try:
         fd = folder_lock(gone, 0)
     except FileNotFoundError:
@@ -1776,12 +1795,16 @@ def finish_delete(gone):
     try:
         iid = gone.name.removeprefix(DELETED)
         left = data_left(iid)
+        can_leave(iid, (gone, *left))
         for p in left:
             if p.parent.parent.name == "browser":
                 held += browser_locks(p)
         # By the slot's name, also where only the folder beside it is left: one of its locks is in there.
         for slot in {p.with_name(iid) for p in left if p.parent.parent.name != "browser"}:
-            held += ctl.hold(str(slot))
+            try:
+                held += ctl.hold(str(slot))
+            except BlockingIOError:
+                raise Refused(f"{iid}: what is left of its data is in use, so nothing is deleted: try again later") from None
         remove_data(left)
         ctl.remove_tree(gone)
         remove_shells(iid)
@@ -1796,6 +1819,7 @@ def delete_emulator(d, m):
     lock = closed_lock(d, Refused(f"{m['id']} is open: stop it first"))
     try:
         unusable(m["id"], android_emulator.closed, d)
+        can_leave(m["id"], (d,))
         with deleting(d):
             throw_away(d)
     except OSError as e:
@@ -1837,6 +1861,7 @@ def delete(iid):
             raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
         return
     d = folder(iid)
+    writable(iid, d)  # its lock files are made in it
     if not os.path.lexists(d / "instance.json"):
         # A delete of an earlier version took the data and the backups first: cut short there, it left none.
         data = [p for p in (*(d / name for name in KEPT), *data_left(iid)) if os.path.lexists(p)]
@@ -1857,8 +1882,10 @@ def delete(iid):
         except (BlockingIOError, PermissionError):
             raise Refused(f"{iid}: its data is in use: stop it first") from None
         browser = browser_locks(kept)
+        parts = (slot, slot.with_name(slot.name + ".device"), kept)
+        can_leave(iid, (d, *parts))
         with deleting(d):
-            throw_away(d, (slot, slot.with_name(slot.name + ".device"), kept))
+            throw_away(d, parts)
         remove_shells(iid)
     except OSError as e:
         raise Refused(f"{iid}: not all deleted: {printable(e)}") from None

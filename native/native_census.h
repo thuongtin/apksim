@@ -59,7 +59,7 @@ static const char census_names[] =
     "\6err\0" "\6error\0" "\6error_at_line\0" "\6error_message_count\0" "\6error_one_per_line\0"
     "\6error_print_progname\0" "\6errx\0" "\7ether_aton\0" "\6ether_aton_r\0" "\7ether_ntoa\0" "\6ether_ntoa_r\0"
     "\6eventfd\0" "\6eventfd_read\0" "\6eventfd_write\0" "\6execl\0" "\6execle\0" "\6execlp\0" "\7execv\0" "\7execve\0"
-    "\7execvp\0" "\6execvpe\0" "\7exit\0" "\7exp\0" "\7exp2\0" "\7exp2f\0" "\2exp2l\0" "\7expf\0" "\2expl\0" "\7expm1\0"
+    "\7execvp\0" "\6execvpe\0" "\6exit\0" "\7exp\0" "\7exp2\0" "\7exp2f\0" "\2exp2l\0" "\7expf\0" "\2expl\0" "\7expm1\0"
     "\7expm1f\0" "\2expm1l\0" "\7fabs\0" "\7fabsf\0" "\2fabsl\0" "\6faccessat\0" "\6fallocate\0" "\6fallocate64\0"
     "\7fchdir\0" "\7fchmod\0" "\6fchmodat\0" "\7fchown\0" "\6fchownat\0" "\7fdatasync\0" "\7fdim\0" "\7fdimf\0"
     "\2fdiml\0" "\7fdopen\0" "\7fdopendir\0" "\7feclearexcept\0" "\6fedisableexcept\0" "\6feenableexcept\0"
