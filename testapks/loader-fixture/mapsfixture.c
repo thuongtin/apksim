@@ -1,17 +1,21 @@
 // libmapsfixture.so: /proc/self/maps as an app's native code reads it, against what the process knows of its own memory.
-// On a Mac the file is there with --proc-maps (native/devicepaths.c, "The memory map"). ProcMapsTest runs it.
+// On a Mac the file is there with --proc-maps (native/devicepaths.c, "The memory map"). ProcMapsTest and ProcMapsForkTest run it.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <link.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAPS "/proc/self/maps"
@@ -159,6 +163,61 @@ static const char *check(void) {
   if (open(MAPS, O_RDWR) >= 0) FAIL("opened to be written");
   snprintf(err, sizeof err, "ok: %d libraries, %d segments", s.libraries, s.segments);
   return err;
+}
+
+// A child forked while another thread reads its map reads its own at once: it does not wait for that thread, which it
+// does not have.
+static atomic_int reading, stop_reading;
+static void drain(const char *path) {
+  char b[4096];
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return;
+  while (read(fd, b, sizeof b) > 0) {}
+  close(fd);
+}
+static void *keep_reading(void *unused) {
+  (void)unused;
+  while (!atomic_load(&stop_reading)) {
+    atomic_store(&reading, 1);
+    drain("/proc/self/smaps");
+  }
+  return NULL;
+}
+static long now_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+static const char *forked(void) {
+  pthread_t reader;
+  atomic_store(&reading, 0), atomic_store(&stop_reading, 0);
+  if (pthread_create(&reader, NULL, keep_reading, NULL)) FAIL("no thread");
+  while (!atomic_load(&reading)) usleep(1000);
+  const char *bad = NULL;
+  int children = 0;
+  for (; children < 16 && !bad; children++) {
+    usleep(3000 + 1000 * (children % 7));  // at a different place in the other thread's reading each time
+    pid_t child = fork();
+    if (!child) {
+      alarm(30);
+      long from = now_ms();
+      drain(MAPS);
+      _exit(now_ms() - from < 1500 ? 0 : 1);
+    }
+    int status = 0;
+    if (child < 0 || waitpid(child, &status, 0) != child) bad = "no child";
+    else if (!WIFEXITED(status) || WEXITSTATUS(status)) bad = "waited for the parent's reader";
+  }
+  atomic_store(&stop_reading, 1);
+  pthread_join(reader, NULL);
+  if (bad) FAIL("child %d: %s", children, bad);
+  snprintf(err, sizeof err, "ok: %d children", children);
+  return err;
+}
+
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_MapsFixture_forked(JNIEnv *env, jobject self) {
+  (void)self;
+  return (*env)->NewStringUTF(env, forked());
 }
 
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_MapsFixture_check(JNIEnv *env, jobject self) {

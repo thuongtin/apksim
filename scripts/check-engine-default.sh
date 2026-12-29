@@ -73,6 +73,8 @@ for opt in '--ez key true' '--webview offline' '--allow-native' '--translate-arm
 done
 for sub in instance serve os; do
   refused "apksim $sub --engine art" "not supported by the droidsim engine or the art engine" -- "$sub" --engine art x "$T/app.apk"
+  has "apksim $sub --engine art says where --engine goes" "$(run -- "$sub" --engine art x "$T/app.apk")" \
+    "--engine goes with a plain launch: apksim --engine droidsim APP.apk, or --engine art"
 done
 refused "a beamed instance with --engine art" "always runs in apksim" APKSIM_BEAM_SANDBOX=1 -- --engine art "$T/app.apk"
 
@@ -103,6 +105,12 @@ has "--engine art --env NAME passes the shell's value" "$out" "LEAK_TOKEN=canary
 has "--engine art --env: both names" "$out" "-Dapksim.env.given=TYPED,LEAK_TOKEN"
 has "--engine art --env: what the engine reads stays" "$out" "APKSIM_OWNER=someone"
 hasnt "--engine art --env: nothing else of the shell" "$out" "canary0-cloud"
+out="$(art -- --engine art --env 'TYPED=two words' --env LEAK_TOKEN --ez 'a key' true "$T/app.apk")"
+line="$(grep '^ART-JAVA' <<< "$out")"
+hasnt "--engine art --env: no value on the engine's command line" "$line" "two words"
+hasnt "--engine art --env: no pair on the engine's command line" "$line" "--env "
+has "--engine art --env: the other arguments stay" "$line" "--engine art --ez a key true $T/app.apk"
+has "--engine art --env: and the app's value is in its environment" "$out" "TYPED=two words"
 hasnt "--engine art: nothing about a proxy without one" "$out" "APKSIM_BROWSER_PROXY"
 out="$(art APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art "$T/app.apk")"
 has "--engine art says APKSIM_BROWSER_PROXY is ignored" "$out" "APKSIM_BROWSER_PROXY is ignored"

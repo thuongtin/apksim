@@ -197,6 +197,10 @@ public final class Main {
       }) continue;
       for (int j = first; j <= i; j++) replayArgs.add(args[j]);
     }
+    // The launcher keeps --env off this command line; it says what a replay types, before the APK, without values.
+    for (String word : System.getProperty("apksim.env.repro", "").split(",")) {
+      if (!word.isEmpty()) replayArgs.addAll(replayArgs.size() - 1, java.util.List.of("--env", word));
+    }
     reproArgs = java.util.List.copyOf(replayArgs);
     if (!engine.equals("art")) throw new IllegalArgumentException("expected --engine art");
     if (translateArm && !allowNative) throw new IllegalArgumentException("--translate-arm64 requires --allow-native");

@@ -250,7 +250,11 @@ job and its run alone. Replaced while the service's onCreate runs (by it or by a
 started nor stopped, as on a device that has not bound it yet: the run begins before the service is made. A run that ends with `jobFinished(params, true)` is due again after
 the job's linear or exponential backoff, up to the platform's maximum (`BackgroundWork.backOff`, which a job run in
 another process uses too), with the work it had not completed; `jobs run ID` brings it sooner. A job cancelled or
-replaced meanwhile is not. `onStopJob`'s answer is not used: the only stop of a run here is the app's own cancel or
+replaced meanwhile is not. A `jobFinished` called inside onStartJob, from the main thread or another, is heard after
+onStartJob's answer, as on a device (`JobServiceEngine` posts it to the main thread; android-17.0.0_r1
+`JobServiceContext`): a job that then answers false is over whatever it asked, one that answers true ends with what the
+first `jobFinished` asked. Work enqueued after that call is for the next run (a device would drop what a JobService
+enqueued between the call and its answer; kept here, as after any `jobFinished`). `onStopJob`'s answer is not used: the only stop of a run here is the app's own cancel or
 replacement, after which a device does not reschedule either. `scripts/job-check.sh` checks it (by hand on the Mac,
 not in CI). Alarms fire on the simulated clock
 (Robolectric's auto-schedule) and reach manifest receivers. Those set for a time of day (RTC, RTC_WAKEUP,

@@ -198,11 +198,27 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     run.executing.clear();
   }
 
+  /** The id the next work enqueued for the run's job will get: a mark between the work there is and what comes. */
+  static int nextWorkId(Run run) {
+    synchronized (JOBS) {
+      Work w = run.cancelled ? null : WORK.get(run.key);
+      return w == null ? 1 : w.nextId;
+    }
+  }
+
   /** The job is done with its work, what waits too: work enqueued from here on is for its next run. */
   static void dropWork(Run run) {
+    dropWork(run, Integer.MAX_VALUE);
+  }
+
+  /** The same for what was enqueued before {@code mark} ({@link #nextWorkId}): the rest is for its next run. */
+  static void dropWork(Run run, int mark) {
     synchronized (JOBS) {
       run.executing.clear();
-      if (!run.cancelled) WORK.remove(run.key);
+      Work w = run.cancelled ? null : WORK.get(run.key);
+      if (w == null) return;
+      w.pending.removeIf(item -> item.getWorkId() < mark);
+      if (w.pending.isEmpty()) WORK.remove(run.key);
     }
   }
 

@@ -536,10 +536,54 @@ static int s_gzvprintf(void *file, const char *f, AVaList *v) { AVaList c = *v; 
 
 // <err.h>: "app_process64: message: strerror", then exit for the err ones, as bionic's.
 static int a2d_errno(int a);
+static int d2a_errno(int d);
+// bionic's words for errno (libc/private/bionic_errdefs.h, the table of runtime's Errnos), from 0 by Android's numbers:
+// the Mac's strerror has other words ("Undefined error: 0" for bionic's "Success") and other numbers.
+static const char *const bionic_errors[] = {
+  "Success", "Operation not permitted", "No such file or directory", "No such process", "Interrupted system call",
+  "I/O error", "No such device or address", "Argument list too long", "Exec format error", "Bad file descriptor",
+  "No child processes", "Try again", "Out of memory", "Permission denied", "Bad address", "Block device required",
+  "Device or resource busy", "File exists", "Cross-device link", "No such device", "Not a directory",
+  "Is a directory", "Invalid argument", "File table overflow", "Too many open files",
+  "Inappropriate ioctl for device", "Text file busy", "File too large", "No space left on device", "Illegal seek",
+  "Read-only file system", "Too many links", "Broken pipe", "Math argument out of domain of func",
+  "Math result not representable", "Resource deadlock would occur", "File name too long", "No record locks available",
+  "Function not implemented", "Directory not empty", "Too many symbolic links encountered", NULL,
+  "No message of desired type", "Identifier removed", "Channel number out of range", "Level 2 not synchronized",
+  "Level 3 halted", "Level 3 reset", "Link number out of range", "Protocol driver not attached",
+  "No CSI structure available", "Level 2 halted", "Invalid exchange", "Invalid request descriptor", "Exchange full",
+  "No anode", "Invalid request code", "Invalid slot", NULL, "Bad font file format", "Device not a stream",
+  "No data available", "Timer expired", "Out of streams resources", "Machine is not on the network",
+  "Package not installed", "Object is remote", "Link has been severed", "Advertise error", "Srmount error",
+  "Communication error on send", "Protocol error", "Multihop attempted", "RFS specific error", "Not a data message",
+  "Value too large for defined data type", "Name not unique on network", "File descriptor in bad state",
+  "Remote address changed", "Can not access a needed shared library", "Accessing a corrupted shared library",
+  ".lib section in a.out corrupted", "Attempting to link in too many shared libraries",
+  "Cannot exec a shared library directly", "Illegal byte sequence", "Interrupted system call should be restarted",
+  "Streams pipe error", "Too many users", "Socket operation on non-socket", "Destination address required",
+  "Message too long", "Protocol wrong type for socket", "Protocol not available", "Protocol not supported",
+  "Socket type not supported", "Operation not supported on transport endpoint", "Protocol family not supported",
+  "Address family not supported by protocol", "Address already in use", "Cannot assign requested address",
+  "Network is down", "Network is unreachable", "Network dropped connection because of reset",
+  "Software caused connection abort", "Connection reset by peer", "No buffer space available",
+  "Transport endpoint is already connected", "Transport endpoint is not connected",
+  "Cannot send after transport endpoint shutdown", "Too many references: cannot splice", "Connection timed out",
+  "Connection refused", "Host is down", "No route to host", "Operation already in progress",
+  "Operation now in progress", "Stale NFS file handle", "Structure needs cleaning", "Not a XENIX named type file",
+  "No XENIX semaphores available", "Is a named type file", "Remote I/O error", "Quota exceeded", "No medium found",
+  "Wrong medium type", "Operation Canceled", "Required key not available", "Key has expired", "Key has been revoked",
+  "Key was rejected by service", "Owner died", "State not recoverable", "Operation not possible due to RF-kill",
+  "Memory page has hardware error",
+};
 static void warn_text(int with_errno, const char *f, AVaList *v) {
   int saved = errno, n = 0;
+  int code = d2a_errno(saved);
+  int listed = code >= 0 && code < (int)(sizeof bionic_errors / sizeof *bionic_errors) && bionic_errors[code];
+  char unknown[32];
+  snprintf(unknown, sizeof unknown, "Unknown error %d", code);
   char *text = f ? a_text(f, v, 0, &n) : NULL;
-  fprintf(stderr, "app_process64: %s%s%s\n", text ? text : "", with_errno && text ? ": " : "", with_errno ? strerror(saved) : "");
+  fprintf(stderr, "app_process64: %s%s%s\n", text ? text : "", with_errno && text ? ": " : "",
+          !with_errno ? "" : listed ? bionic_errors[code] : unknown);
   free(text);
   errno = saved;
 }

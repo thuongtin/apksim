@@ -922,7 +922,8 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
 - Not covered: `MethodHandles.Lookup` finding these methods (`findVirtual`, `unreflect`), code of the libraries the
   translator leaves as the JVM's (packages `org/objenesis`, `net/bytebuddy`, `org/mockito`, `io/mockk`), and native code (`fork`, `exec*`,
   `posix_spawn*`, `popen`, `system` bind to the host's, under the same `sandbox-exec` as the app). Java code also reads
-  the host outside this: `java.io.File` on host paths, `System.getenv` and `ProcessBuilder.environment()`.
+  the host outside this: `java.io.File` on host paths and `ProcessBuilder.environment()` (`System.getenv` reads
+  `OsEnv`'s copy, without the computer's account: launch.md).
 - Checked by `scripts/app-exec-check.py` with `testapks/shell-fixture`.
 
 ## Code loaded at run time

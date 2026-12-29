@@ -265,7 +265,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
       set), `mach_vm_region_recurse` and the page queries answer by this task's page table. `maps_footprint` sets it only
       around a question for sizes, since `maps_place` asks about pages nobody mapped and needs the file's answer. It is the
       whole task's, so walks of `maps` and `smaps` take turns (`maps_turn`): a signal handler on the walker's own thread
-      does not wait, and a walk that waited 2 s goes on.
+      does not wait, and a walk that waited 2 s goes on. A fork during a walk leaves the walker behind, so the child starts
+      with no walker (`forked_thread`), or each of its readings waited those 2 s (`ProcMapsForkTest`, in a process of its own:
+      after a fork, macOS can show one segment of the parent's library without its file's name, which is not handled).
       Second, the shared cache's submap has a page table shared by every process, which `resident_size` does not count:
       its lines say 0 resident. What the process wrote of the cache is in regions of its own, out of the submap.
     - Not so: a library's code in memory is not its file's, as the loader rewrites some of it (native.md), and macOS refuses to make it writable, so a library that finds code here in order to patch it still fails (issue 1289 has one such app).

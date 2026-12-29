@@ -224,7 +224,10 @@ Android emulator takes them only while it is on.
 opened once; a backup or restore asked for during a push waits for it. `delete` waits a few seconds for a push and then
 refuses, so that the push does not leave files behind a deleted instance. A `start` or `backup` that meets a `delete` is
 refused with `no instance ID`. A `delete` that was cut short (Control-C, a signal) leaves the instance either whole or gone from the list; run the same
-`delete ID` again and it takes what is left, the data included. An instance whose `instance.json` is missing while it
+`delete ID` again and it takes what is left, the data included. A file in the data or the instance's folder that is locked
+(Finder's Get Info, `chflags uchg`) or that an access control list keeps from being deleted stays, the rest is removed, and
+the message names it: unlock it and run the same `delete` again. apksim takes off no lock of yours, and follows no link
+out of the folders it deletes. An instance whose `instance.json` is missing while it
 still has data or a backup is not deleted: the message names the folders, and what becomes of them is up to you. Where a folder that the instance, its data or its browser's folder has to leave cannot be written (it is read-only, or locked with `chflags uchg`), or the instance's own folder cannot, nothing is deleted and the message names that folder. What a cut short delete left under an id that has an instance again is not finished by another instance's delete: that data is the instance's, and its own delete takes the leftover with it. The app may change its own storage while this runs, so `push` follows no link from apksim's state folder down: a
 `Pictures` or `Movies` that is a link or a file is refused, and so is a state folder whose `cache` or `cache/data` is a
 link (move the whole folder with `APKSIM_HOME` instead). In the manager, drag the files onto the instance's screen

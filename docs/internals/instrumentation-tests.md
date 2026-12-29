@@ -356,7 +356,8 @@ which capture point wrote it, how long each part took), `screen.png` (every wind
 is), `windows.txt` (every window, those accessibility leaves out marked `covered`), `nodes.txt` (as the `nodes`
 command: what UiAutomator could reach), `logcat.txt` (that test's lines only: `AdbLog` is installed
 for the run), `threads.txt`, `looper.txt` (the main queue and androidx.test's activity stages) and `repro.sh` (the
-launch narrowed to `-e class` that test, from `-Dapksim.argv`). Where it captures matters: listeners hear of a
+launch narrowed to `-e class` that test, from `-Dapksim.argv`; `--engine art` builds it from its own arguments, and the
+launcher gives it the `--env` words it keeps off them, `-Dapksim.env.repro`, with no value). Where it captures matters: listeners hear of a
 failure after `@After` and rules have closed the activity, so `SimRunner`'s helper runner wraps `methodInvoker`
 (the body), the handler Espresso has at the start of each body is wrapped through its holder (`Espresso.BASE
 .failureHolder()`: the wrapper captures, then hands the failure to that handler, so a test's own still decides; a

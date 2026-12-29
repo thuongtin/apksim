@@ -8,4 +8,7 @@ object MapsFixture {
 
   /** "ok: ..." or what is wrong. */
   external fun check(): String
+
+  /** Forks while another thread reads its map; "ok: ..." when every child read its own without a wait. */
+  external fun forked(): String
 }

@@ -397,7 +397,9 @@ static int proc_cpus;                // DeviceFigures.processors()
 enum { CPU_IMPLEMENTER, CPU_PART, CPU_VARIANT, CPU_REVISION, CPU_MIN_KHZ, CPU_MAX_KHZ, CPU_FIELDS };
 static long long (*proc_cpu)[CPU_FIELDS];  // DeviceFigures.processorTable(), or NULL: the host's
 static volatile uint64_t main_thread;  // macOS's id of the Android main thread, whose Linux id is the process's
+static _Atomic uintptr_t maps_walker;  // the thread whose walk of the memory map this is, or 0 (maps_turn)
 static void forked_thread(void) {      // as a forked child's only thread's is
+  atomic_store(&maps_walker, 0);       // the walker did not come along
   uint64_t me = 0;
   pthread_threadid_np(NULL, &me);
   main_thread = me;
@@ -1511,12 +1513,9 @@ static void maps_add(Maps *c) {
  */
 static void maps_footprint(int on) { sysctlbyname("vm.self_region_footprint", NULL, NULL, &on, sizeof on); }
 
-/** The thread whose walk this is, or 0. */
-static _Atomic uintptr_t maps_walker;
-
 /**
  * This walk's turn; 1 when it has to be given back. No lock: a signal can interrupt the walker's own thread, which goes
- * on at once, and a walker that stays away (a fork's child has none) is waited for 2 s only.
+ * on at once, and a walker that stays away is waited for 2 s only.
  */
 static int maps_turn(void) {
   uintptr_t self = (uintptr_t)pthread_self();

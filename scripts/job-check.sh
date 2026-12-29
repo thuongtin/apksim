@@ -11,7 +11,7 @@
 # that runs (the old job never starts). A launch and not an --instrument test, because jobs do not run in a test
 # run. Then with its "Retrying jobs" row: jobFinished(true) keeps the job for its backoff (in a namespace, periodic, with
 # work in hand; not one cancelled or replaced), and a WorkManager worker that returns retry() runs again, one that
-# succeeds does not. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
+# succeeds does not. Then with its "Finishing jobs" row: jobFinished inside onStartJob, every way round. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
 # work".
 #   scripts/job-check.sh [APP.apk]
 set -euo pipefail
@@ -132,4 +132,29 @@ for id in 20 21 23; do
 done
 pending | grep -qE "^22: " || { echo "FAIL the periodic job 22 is gone"; FAILED=1; }
 if pending | grep -q "SystemJobService"; then echo "FAIL a WorkManager job is still pending: $(pending)"; FAILED=1; fi
+# jobFinished in onStartJob (FinishJobs.kt): a device (JobServiceEngine) posts it behind onStartJob's answer, so a job is
+# kept only if it asked for true and onStartJob returned true, from any thread, as a JobService or not. Kept jobs are
+# 112-115 and 128-131. Work may still be dequeued after jobFinished, and work enqueued then goes to the job's next run.
+for _ in $(seq 8); do
+  drive nodes | grep -q "finishing: " && break
+  drive 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
+done
+drive 'tap-text Finishing jobs' 'wait 1000' 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
+WANT="finishing: first 32; redelivered -; after Alps; next 133 Alps, 133 Tokyo, 134 Alps, 134 Tokyo"
+retried "jobFinished in onStartJob" "$WANT"
+KEPT="112 113 114 115 128 129 130 131 "
+for _ in $(seq 20); do  # the runs that are over may still be on their way out
+  kept="$(pending | sed -nE 's/^(1[0-3][0-9]): .*/\1/p' | sort -n | tr '\n' ' ')"
+  [[ "$kept" == "$KEPT" ]] && break
+  sleep 0.5
+done
+if [[ "$kept" != "$KEPT" ]]; then
+  echo "FAIL jobs kept after jobFinished in onStartJob: wanted 112-115 128-131, got: $kept"; FAILED=1
+else
+  echo "ok   jobs kept after jobFinished in onStartJob: $kept"
+fi
+drive "clock $(($(date +%s) * 1000 + 14400000))" > /dev/null
+for id in $kept; do drive "jobs run $id" > /dev/null; done
+drive 'clock real' > /dev/null
+retried "kept work is delivered again" "redelivered 113 2, 115 2, 129 2, 131 2; after Alps"
 exit "${FAILED:-0}"

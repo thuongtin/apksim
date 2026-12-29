@@ -35,8 +35,14 @@ public final class OsEnv {
   private static LinkedHashMap<String, String> env;
   private static boolean nativeAttached;
 
+  /**
+   * In one of the app's other processes (--processes declared), what the launch passed arrives under this prefix and the
+   * variable's name (AppProcesses.start): a name of apksim's own, which that process's launcher neither drops nor uses.
+   */
+  static final String FOR_OTHER_PROCESS = "APKSIM_APP_ENV_";
+
   /** The names the launch passed on purpose (--env, APKSIM_PASS_ENV, beam's config env): their values stay whole. */
-  private static Set<String> given() {
+  static Set<String> given() {
     return new HashSet<>(Arrays.asList(System.getProperty("apksim.env.given", "").split(",")));
   }
 
@@ -44,6 +50,11 @@ public final class OsEnv {
     LinkedHashMap<String, String> map = new LinkedHashMap<>(System.getenv());
     Map<String, String> passed = new LinkedHashMap<>(map);
     passed.keySet().retainAll(given());
+    if (System.getProperty("apksim.process") != null) {
+      System.getenv().forEach((name, value) -> {
+        if (name.startsWith(FOR_OTHER_PROCESS)) passed.put(name.substring(FOR_OTHER_PROCESS.length()), value);
+      });
+    }
     dropMacValues(map, AppProperties.hostProperty("user.home"), AppProperties.hostProperty("user.name"));
     map.putAll(passed);
     // Match what Android's init gives every app process and what native/bionic_common.c supplies.

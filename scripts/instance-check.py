@@ -56,6 +56,53 @@ def until(what, seconds=20.0):
     return what()
 
 
+def locked_files(t, tmp, home, state, new):
+    """A file the user locked (chflags uchg) or an access control list keeps: `delete` removes the rest, names it and
+    what to do, leaves the lock and what a link leads to alone, and finishes once the lock is off."""
+    data, outside = state / "cache/data/p.app", tmp / "outside the lock"
+    outside.mkdir()
+    (outside / "keep").write_text("")
+    os.chflags(outside / "keep", stat.UF_IMMUTABLE)
+    acl = lambda path: subprocess.run(["/bin/chmod", "+a", "everyone deny delete", str(path)], check=True)
+    lock = lambda path: os.chflags(path, stat.UF_IMMUTABLE)
+    unlock = lambda path: os.chflags(path, 0)
+    forget = lambda path: subprocess.run(["/bin/chmod", "-N", str(path)], check=True)
+    # Where the locked thing is, what it is, how it is locked and unlocked.
+    cases = (("a locked file in the data", lambda i: data / i / "files/kept", False, lock, unlock),
+             ("a locked folder in the data", lambda i: data / i / "files/folder", True, lock, unlock),
+             ("a list that forbids deleting a file of the data", lambda i: data / i / "files/listed", False, acl, forget),
+             ("a locked file in the instance's folder", lambda i: home / i / "backup/kept", False, lock, unlock),
+             ("the data slot's own locked .lock", lambda i: data / i / ".lock", False, lock, unlock))
+    try:
+        for what, where, folder, shut, open_again in cases:
+            iid = new()
+            path = where(iid)
+            (data / iid / "files").mkdir(parents=True)
+            (data / iid / "files/other").write_text("")
+            (data / iid / "files/link").symlink_to(outside)
+            (path if folder else path.parent).mkdir(parents=True, exist_ok=True)
+            (path / "inside" if folder else path).write_text("")
+            shut(path)
+            now = lambda: path if path.exists() else Path(str(path).replace(f"/instances/{iid}/", f"/instances/.deleted-{iid}/"))
+            flags = now().stat().st_flags
+            for again in ("", ", also a second time"):
+                r = t.run("delete", iid, "--yes")
+                check(f"{what}: delete fails in words{again}", r.returncode == 1 and "Errno" not in r.stderr and "Traceback" not in r.stderr
+                      and path.name in r.stderr and f"apksim instance delete {iid} --yes" in r.stderr and "in use" not in r.stderr, r.stderr)
+                check(f"{what}: it stays, as locked as it was{again}", now().exists() and now().stat().st_flags == flags)
+                listed = t.run("list", "--json")
+                check(f"{what}: list still answers{again}", listed.returncode == 0 and isinstance(json.loads(listed.stdout), list), listed.stderr)
+            open_again(now())
+            r = t.run("delete", iid, "--yes")
+            check(f"{what}: unlocked, the same delete finishes", r.returncode == 0 and not (data / iid).exists() and not (home / iid).exists()
+                  and not (home / f".deleted-{iid}").exists(), r.stderr)
+        check("nothing a link leads to is touched", (outside / "keep").exists() and (outside / "keep").stat().st_flags == stat.UF_IMMUTABLE)
+    finally:  # so that the temporary folder can go
+        for made in (data, home, outside):
+            subprocess.run(["/usr/bin/chflags", "-R", "nouchg", str(made)], check=False, stderr=subprocess.DEVNULL)
+            subprocess.run(["/bin/chmod", "-R", "-N", str(made)], check=False, stderr=subprocess.DEVNULL)
+
+
 # The stand-in ----------------------------------------------------------------------------------------------------------
 
 # What an app's JVM is to instance.py: it holds the slot's lock, answers `stats` and `quit`, and prints apksim's lines.
@@ -341,6 +388,8 @@ def stand_in(tmp):
     native_settings(t, tmp, home, state, new, refused)
     backups(t, home, state, new)
     delete_races(t, home, state, new)
+    if sys.platform == "darwin":
+        locked_files(t, tmp, home, state, new)
     cut_off(t, home, state, new)
     brought_in(t, tmp, home, state, apk)
 

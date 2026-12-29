@@ -68,6 +68,7 @@ python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^
 run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest,dev.apksim.composeapp.FposTest"
 # The process's memory map, which only a launch that asks for it has.
 run maps "dev.apksim.composeapp.ProcMapsTest,dev.apksim.composeapp.ProcFilesTest#mapsAndSmapsDescribeTheLoadedLibrary,dev.apksim.composeapp.ProcFilesTest#concurrentMapReadersHaveIndependentSnapshots,dev.apksim.composeapp.ProcFilesTest#smapsSumsAreTheResidentMemory" -- --proc-maps
+run maps-fork dev.apksim.composeapp.ProcMapsForkTest -- --proc-maps
 run maps-loader "$LOADER#aLibraryFindsItsMemoryInProc,$LOADER#theKernelsFilesAreThere,$LOADER#codeSharingAPageWithRelroLoadsAndRuns,$LOADER#writableDataSharingAPageWithCodeLoadsAndRuns" -- --proc-maps --move-shared-data
 "$ROOT/scripts/native-far-check.sh" || fail=1
 echo "== resource limit buffers"
