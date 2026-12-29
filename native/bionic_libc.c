@@ -128,18 +128,17 @@ static FILE *l_popen(const char *command, const char *mode) {
 
 // ---------------------------------------------------------------- names and numbers
 static int l_strerror_r(int e, char *buf, size_t n) {
+#ifdef __APPLE__
+  return bionic_strerror_r(e, buf, n);
+#else
   int saved = errno, r = 0;
   char text[256];
-#ifdef __APPLE__
-  int h = bionic_errno_to_host(e);  // a number macOS has no errno for comes back as it is
-  if ((e > ERANGE && h == e) || strerror_r(h, text, sizeof text)) snprintf(text, sizeof text, "Unknown error %d", e);
-#else
   snprintf(text, sizeof text, "%s", strerror_r(e, (char[128]){0}, 128));  // _GNU_SOURCE's, which returns the text
-#endif
   if (strlen(text) >= n) r = ERANGE;  // 34 on both
   if (n) snprintf(buf, n, "%s", text);
   errno = saved;
   return r;
+#endif
 }
 
 // What Android's _PC_* numbers (bits/posix_limits.h, unistd.h) are on the host.

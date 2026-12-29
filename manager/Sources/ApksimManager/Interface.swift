@@ -74,6 +74,8 @@ final class Interface {
     var forcing: Question?
     /// What did not work, until it has been read.
     var telling: Failure?
+    /// Where "Sao chép" in a box puts its text. A test has its own, not the user's clipboard.
+    @ObservationIgnored var pasteboard = NSPasteboard.general
     /// Asked whether to quit while apps are still being added (`Leaving`).
     var isLeaving = false
     /// A box of these is open, so another one waits.

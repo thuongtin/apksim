@@ -83,6 +83,8 @@ final class Jobs {
     int failures;
     java.util.function.IntConsumer stopRemote;
     Obj alarm, params, service, runner; // runner: the service itself, or the binder of its JobServiceEngine
+    boolean starting; // of another process: onStartJob has not answered, or its answer decided the run
+    Boolean asked; // what jobFinished asked for meanwhile; the first call decides
     final List<Obj> uris = new ArrayList<>(), work = new ArrayList<>();
     final Map<Integer, Obj> dispatched = new LinkedHashMap<>();
     Job(Key key, Obj info) { this(key, info, null); }
@@ -360,8 +362,15 @@ final class Jobs {
         return params;
       }
       job.runner = runner;
+      synchronized (this) { job.starting = true; }
       int keep = (int) vm.call(runner, own ? "onStartJob" : "start", "(" + PARAMS + ")Z", params);
+      Boolean asked;
+      synchronized (this) {
+        asked = job.asked;
+        job.starting = keep == 0 || asked != null; // the run is decided here: a call still on its way is not the first
+      }
       if (keep == 0) finished(params, false);
+      else if (asked != null) finished(params, asked);
     } catch (Throwable t) {
       System.err.println("[apksim] remote job " + key.id + " threw on start: " + t);
       finished(params, true);
@@ -391,7 +400,27 @@ final class Jobs {
     }
   }
 
-  /** The job says it is done, from any thread. */
+  /**
+   * jobFinished, from any thread. A device posts it to the service's main looper, so onStartJob's answer is heard first
+   * and the call counts only if that answer is true.
+   */
+  void jobFinished(Obj params, boolean again) {
+    Job job = (Job) params.data;
+    if (job.remote == null) {
+      vm.framework.loopers.postMain(() -> finished(params, again));
+      return;
+    }
+    // A job of another process ends here, without a post (see finished), so a call during onStartJob waits for it.
+    synchronized (this) {
+      if (job.starting && job.params == params) {
+        if (job.asked == null) job.asked = again;
+        return;
+      }
+    }
+    finished(params, again);
+  }
+
+  /** Ends a run. */
   void finished(Obj params, boolean again) {
     Job job = (Job) params.data;
     if (job.remote != null) {
@@ -654,9 +683,7 @@ final class Jobs {
       case "<init>()V", "onNetworkChanged(" + PARAMS + ")V" -> { return null; }
       case "jobFinished(" + PARAMS + "Z)V" -> {
         Obj params = (Obj) Objects.requireNonNull(a[0]);
-        boolean again = (int) a[1] != 0;
-        if (params.data instanceof Job job && job.remote != null) finished(params, again);
-        else vm.framework.loopers.postMain(() -> finished(params, again));
+        jobFinished(params, (int) a[1] != 0);
         return null;
       }
     }

@@ -269,10 +269,11 @@ def window(egl=False):
         check("no window callback came on another thread", not any("NOT ON" in e for e in events()), "\n".join(events()))
         time.sleep(max(0, collect_after - time.monotonic()))
         drive(port, "home")
+        # The fixture says these after its collection, so after `home` has answered.
         check("the saved wrapper refuses software and hardware canvases after collection",
-              all(kind + "canvas refused" in events() for kind in ("", "hardware ", "wide ")), "\n".join(events()))
+              all([wait(kind + "canvas refused", 1) for kind in ("", "hardware ", "wide ")]), "\n".join(events()))
         check("a Java Surface alone cannot revive the old queue after collection",
-              "wrapper disconnected" in events(), "\n".join(events()))
+              wait("wrapper disconnected", 1), "\n".join(events()))
         drive(port, "quit")
         try:
             code = app.wait(20)

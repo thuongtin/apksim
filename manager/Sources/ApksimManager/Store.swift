@@ -997,6 +997,9 @@ final class Store {
 
     func tell(_ failure: Failure) { failures.append(failure) }
 
+    /// Once more, before the ones that wait.
+    func tellAgain(_ failure: Failure) { failures.insert(failure, at: 0) }
+
     /// The oldest that is still to be told, for the box that tells it.
     func nextFailure() -> Failure? { failures.isEmpty ? nil : failures.removeFirst() }
 

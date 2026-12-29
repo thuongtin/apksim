@@ -119,7 +119,7 @@ static const char census_names[] =
     "\6ns_name_compress\0" "\6ns_name_ntop\0" "\6ns_name_pack\0" "\6ns_name_pton\0" "\6ns_name_skip\0"
     "\6ns_name_uncompress\0" "\6ns_name_unpack\0" "\7ntohl\0" "\7ntohs\0" "\6open\0" "\6open64\0" "\7open_memstream\0"
     "\7open_wmemstream\0" "\6openat\0" "\6openat64\0" "\7opendir\0" "\7openlog\0" "\7optarg\0" "\7opterr\0" "\7optind\0"
-    "\7optopt\0" "\1optreset\0" "\7pause\0" "\7pclose\0" "\7perror\0" "\6personality\0" "\6pidfd_getfd\0"
+    "\7optopt\0" "\1optreset\0" "\7pause\0" "\7pclose\0" "\6perror\0" "\6personality\0" "\6pidfd_getfd\0"
     "\6pidfd_open\0" "\6pidfd_send_signal\0" "\7pipe\0" "\6pipe2\0" "\6poll\0" "\6popen\0" "\6posix_fadvise\0"
     "\6posix_fadvise64\0" "\6posix_fallocate\0" "\6posix_fallocate64\0" "\7posix_madvise\0" "\7posix_memalign\0"
     "\6posix_openpt\0" "\1posix_spawn\0" "\1posix_spawn_file_actions_addchdir_np\0"

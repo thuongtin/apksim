@@ -274,7 +274,10 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   protected java.util.List<PackageInfo> getPackagesHoldingPermissions(String[] permissions, int flags) {
     java.util.List<PackageInfo> held = new java.util.ArrayList<>();
     for (PackageInfo pi : super.getPackagesHoldingPermissions(permissions, flags)) {
-      held.add(withoutGids(withSignatures(pi, flags, () -> signers(pi.packageName, pi)), flags));
+      PackageInfo answer = withSignatures(pi, flags, () -> signers(pi.packageName, pi));
+      // Without signatures to add, the answer is the stored object, which keeps its gids for who asks for them.
+      if (answer == pi && (flags & PackageManager.GET_GIDS) == 0 && pi.gids != null) answer = copyOf(pi);
+      held.add(withoutGids(answer, flags));
     }
     return held;
   }
@@ -312,13 +315,17 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   /** A copy with the signers asked for; PI itself when it has them. */
   private static PackageInfo withSignatures(PackageInfo pi, int flags, java.util.function.Supplier<SigningDetails> signers) {
     if (!wantsLegacy(flags, pi) && !wantsInfo(flags, pi)) return pi;
+    PackageInfo copy = copyOf(pi);
+    applySignatures(flags, copy, signers);
+    return copy;
+  }
+
+  private static PackageInfo copyOf(PackageInfo pi) {
     android.os.Parcel parcel = android.os.Parcel.obtain();
     try {
       pi.writeToParcel(parcel, 0);
       parcel.setDataPosition(0);
-      PackageInfo copy = PackageInfo.CREATOR.createFromParcel(parcel);
-      applySignatures(flags, copy, signers);
-      return copy;
+      return PackageInfo.CREATOR.createFromParcel(parcel);
     } finally {
       parcel.recycle();
     }

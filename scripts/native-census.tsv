@@ -2362,7 +2362,7 @@ optreset	c	host-same	missing
 pathconf	c	shim	shim
 pause	c	host-same	host-same
 pclose	c	host-same	host-same	mac: SIGBUS 7/10, SIGCHLD 17/20, SIGUSR1 10/30, SIGUSR2 12/31 and 1 more	Mac: the status and WNOHANG, WUNTRACED are the same; a signal's number in the status is macOS's
-perror	c	host-same	host-same
+perror	c	shim	host-same
 personality	c	missing	host-same	arm64: int (unsigned int) against int (unsigned long) noexcept; x86_64: int (unsigned int) against int (unsigned long) noexcept	an int for an enum or a long, the same numbers
 pidfd_getfd	c	missing	host-same
 pidfd_open	c	missing	host-same

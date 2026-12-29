@@ -408,25 +408,22 @@ public class MainActivity extends Activity {
       }
       same("a variable that was not passed is in neither", "null null",
           () -> System.getenv("PROCESS_UNPASSED") + " " + App.ask(this, "remote", "env PROCESS_UNPASSED"));
-      // jobFinished inside onStartJob, of jobs in :remote: kept only when asked to run again and left ongoing. Not on the
-      // ART engine, whose jobs (art/Jobs.java) keep each one that asks to run again, whatever onStartJob returns.
-      if (own) {
-        for (int id = FinishJob.BASE; id < FinishJob.BASE + 16; id++) {
-          Class<?> of = (id - FinishJob.BASE & FinishJob.ENGINE) != 0 ? FinishEngine.class : FinishJob.class;
-          jobs.schedule(new android.app.job.JobInfo.Builder(id, new ComponentName(this, of)).setMinimumLatency(1)
-              .setBackoffCriteria(3_600_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
-        }
-        becomes("jobs that finish as they start in :remote all run, and these are kept", "16 ran, [203, 207, 211, 215]", () -> {
-          int ran = 0;
-          for (int id = FinishJob.BASE; id < FinishJob.BASE + 16; id++) if (getFileStreamPath("ran" + id).exists()) ran++;
-          java.util.TreeSet<Integer> kept = new java.util.TreeSet<>();
-          for (var job : jobs.getAllPendingJobs()) if (job.getId() >= FinishJob.BASE) kept.add(job.getId());
-          return ran + " ran, " + kept;
-        });
-        for (int id = FinishJob.BASE; id < FinishJob.BASE + 16; id++) {
-          jobs.cancel(id);
-          getFileStreamPath("ran" + id).delete();
-        }
+      // jobFinished inside onStartJob, of jobs in :remote: kept only when asked to run again and left ongoing.
+      for (int id = FinishJob.BASE; id < FinishJob.BASE + 16; id++) {
+        Class<?> of = (id - FinishJob.BASE & FinishJob.ENGINE) != 0 ? FinishEngine.class : FinishJob.class;
+        jobs.schedule(new android.app.job.JobInfo.Builder(id, new ComponentName(this, of)).setMinimumLatency(1)
+            .setBackoffCriteria(3_600_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
+      }
+      becomes("jobs that finish as they start in :remote all run, and these are kept", "16 ran, [203, 207, 211, 215]", () -> {
+        int ran = 0;
+        for (int id = FinishJob.BASE; id < FinishJob.BASE + 16; id++) if (getFileStreamPath("ran" + id).exists()) ran++;
+        java.util.TreeSet<Integer> kept = new java.util.TreeSet<>();
+        for (var job : jobs.getAllPendingJobs()) if (job.getId() >= FinishJob.BASE) kept.add(job.getId());
+        return ran + " ran, " + kept;
+      });
+      for (int id = FinishJob.BASE; id < FinishJob.BASE + 16; id++) {
+        jobs.cancel(id);
+        getFileStreamPath("ran" + id).delete();
       }
       getFileStreamPath("ended").delete();
       if (own) {

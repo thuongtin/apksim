@@ -226,6 +226,7 @@ void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char
 #ifdef __APPLE__
 int bionic_errno_to_host(int android);
 int bionic_errno_to_android(int host);
+int bionic_strerror_r(int android, char *buf, size_t n);  // bionic.c
 void *sys_lookup(const char *name);  // bionic_sys.c
 struct stat;
 void bionic_stat_to_android(const struct stat *host, void *android);  // bionic.c: into 128 bytes

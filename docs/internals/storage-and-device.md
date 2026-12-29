@@ -452,7 +452,7 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
 - `ShadowSimPackageManager`, for a list of the installed apps (not a lazy shadow: each package as it is added, each answer as it is given):
   every `ApplicationInfo.storageUuid` is the internal volume's, where Robolectric left null for the packages it did not parse from an APK, and
   `PackageInfo.gids` is null unless `GET_GIDS` asks for it. Obtainium's list failed on both. `InstalledPackagesTest`. Not done: the other fields that
-  Robolectric fills in without their flag (`requestedPermissions`, `permissions`, `reqFeatures`), and `gids` from `getPackagesHoldingPermissions`,
+  Robolectric fills in without their flag (`requestedPermissions`, `permissions`, `reqFeatures`), and `gids`
   from the hidden `getPackageInfoAsUser` with `PackageInfoFlags` and with the hidden `MATCH_FACTORY_ONLY`.
 - `ShadowSimStatFs`: the host's disk, with the JDK's own calls, so a full Mac is a full device. A path of a device that the host lacks (`/data`,
   `/system`...) has the figures of the app's data folder (in the Application's constructor, while there is no Application to ask for it, of

@@ -211,6 +211,21 @@ def container_run(cmd):
     return None
 
 
+def hide_env_values(args):
+    """([args] with each `--env NAME=VALUE` cut to `--env NAME`, {APKSIM_ENV_VALUE_NAME: VALUE}): a command line shows in
+    `ps` to everybody on the machine, and this script's and a test process's stay for as long as the suite or the test.
+    The launcher (apksim's `--env`) takes the value from that variable. The last --env of a name wins, so a later `--env
+    NAME` carries nothing and is the shell's value. A name the launcher refuses is left for it to refuse."""
+    out, last = list(args), {}
+    for i in range(1, len(out)):
+        if out[i - 1] == "--env":
+            name, typed, value = out[i].partition("=")
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                last[name] = value if typed else None
+                out[i] = name
+    return out, {"APKSIM_ENV_VALUE_" + n: v for n, v in last.items() if v is not None}
+
+
 def fit_chars(t, limit):
     """[t], a stack's text, cut at the bottom at a line boundary to at most [limit] characters (and the marker)."""
     lines = t.split("\n")
@@ -2148,6 +2163,20 @@ def main():
 def run(stack):
     global TEST_TIMEOUT, REAP_EARLY, EXIT_MARKS, ENGINE
     argv, passthrough = split_arguments(sys.argv[1:])
+    hidden, carried = hide_env_values(passthrough)
+    # The value as argparse reads it, so an abbreviation (`--ap`) counts too.
+    q = argparse.ArgumentParser(add_help=False)
+    q.add_argument("--apksim", nargs="?")
+    if q.parse_known_args(argv)[0].apksim:
+        # Another --apksim (a container's) may not get this environment: it gets NAME=VALUE, as typed, and also for a
+        # value a --suites run had already carried.
+        passthrough = [w + "=" + os.environ["APKSIM_ENV_VALUE_" + w]
+                       if i and passthrough[i - 1] == "--env" and "APKSIM_ENV_VALUE_" + w in os.environ else w
+                       for i, w in enumerate(passthrough)]
+    elif hidden != passthrough:
+        os.environ.update(carried)
+        sys.stdout.flush()
+        os.execv(sys.executable, [sys.executable, sys.argv[0]] + argv + ["--"] + hidden)
     if any(x.split("=")[0] == "--suites" for x in argv):
         sys.exit(suites.main(sys.modules[__name__], argv, passthrough, stack))
     p = options()

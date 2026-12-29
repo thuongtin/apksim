@@ -13,6 +13,7 @@
 # work in hand; not one cancelled or replaced), and a WorkManager worker that returns retry() runs again, one that
 # succeeds does not. Then with its "Finishing jobs" row: jobFinished inside onStartJob, every way round. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
 # work".
+# The "Finishing jobs" row then runs once more on the ART engine (scripts/build-art.sh first).
 #   scripts/job-check.sh [APP.apk]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -135,26 +136,42 @@ if pending | grep -q "SystemJobService"; then echo "FAIL a WorkManager job is st
 # jobFinished in onStartJob (FinishJobs.kt): a device (JobServiceEngine) posts it behind onStartJob's answer, so a job is
 # kept only if it asked for true and onStartJob returned true, from any thread, as a JobService or not. Kept jobs are
 # 112-115 and 128-131. Work may still be dequeued after jobFinished, and work enqueued then goes to the job's next run.
-for _ in $(seq 8); do
-  drive nodes | grep -q "finishing: " && break
-  drive 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
-done
-drive 'tap-text Finishing jobs' 'wait 1000' 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
-WANT="finishing: first 32; redelivered -; after Alps; next 133 Alps, 133 Tokyo, 134 Alps, 134 Tokyo"
-retried "jobFinished in onStartJob" "$WANT"
-KEPT="112 113 114 115 128 129 130 131 "
-for _ in $(seq 20); do  # the runs that are over may still be on their way out
-  kept="$(pending | sed -nE 's/^(1[0-3][0-9]): .*/\1/p' | sort -n | tr '\n' ' ')"
-  [[ "$kept" == "$KEPT" ]] && break
-  sleep 0.5
-done
-if [[ "$kept" != "$KEPT" ]]; then
-  echo "FAIL jobs kept after jobFinished in onStartJob: wanted 112-115 128-131, got: $kept"; FAILED=1
+finishing() {
+  for _ in $(seq 8); do
+    drive nodes | grep -q "finishing: " && break
+    drive 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
+  done
+  drive 'tap-text Finishing jobs' 'wait 1000' 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
+  WANT="finishing: first 32; redelivered -; after Alps; next 133 Alps, 133 Tokyo, 134 Alps, 134 Tokyo"
+  retried "jobFinished in onStartJob" "$WANT"
+  KEPT="112 113 114 115 128 129 130 131 "
+  for _ in $(seq 20); do  # the runs that are over may still be on their way out
+    kept="$(pending | sed -nE 's/^(1[0-3][0-9]): .*/\1/p' | sort -n | tr '\n' ' ')"
+    [[ "$kept" == "$KEPT" ]] && break
+    sleep 0.5
+  done
+  if [[ "$kept" != "$KEPT" ]]; then
+    echo "FAIL jobs kept after jobFinished in onStartJob: wanted 112-115 128-131, got: $kept"; FAILED=1
+  else
+    echo "ok   jobs kept after jobFinished in onStartJob: $kept"
+  fi
+  drive "clock $(($(date +%s) * 1000 + 14400000))" > /dev/null
+  for id in $kept; do drive "jobs run $id" > /dev/null; done
+  drive 'clock real' > /dev/null
+  retried "kept work is delivered again" "redelivered 113 2, 115 2, 129 2, 131 2; after Alps"
+}
+finishing
+# The ART engine has its own JobScheduler (art/src/dev/apksim/art/Jobs.java): the same jobs, in an instance of its own.
+if [[ -f "$ROOT/work/art.jar" ]]; then
+  drive quit > /dev/null 2>&1 || true
+  wait
+  "$ROOT/apksim" --engine art --headless --control "$PORT" "$APK" > "$LOG" 2>&1 &
+  APP=$!
+  for _ in $(seq 120); do grep -q "first-frame" "$LOG" && break; alive; sleep 0.5; done
+  drive 'wait 1500' 'tap 515 1690' 'wait 1500' > /dev/null
+  echo "--- on the ART engine"
+  finishing
 else
-  echo "ok   jobs kept after jobFinished in onStartJob: $kept"
+  echo "FAIL no work/art.jar for the ART engine's jobs: scripts/build-art.sh"; FAILED=1
 fi
-drive "clock $(($(date +%s) * 1000 + 14400000))" > /dev/null
-for id in $kept; do drive "jobs run $id" > /dev/null; done
-drive 'clock real' > /dev/null
-retried "kept work is delivered again" "redelivered 113 2, 115 2, 129 2, 131 2; after Alps"
 exit "${FAILED:-0}"
