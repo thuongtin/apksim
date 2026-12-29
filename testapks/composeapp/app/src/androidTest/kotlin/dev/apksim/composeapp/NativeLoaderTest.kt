@@ -1041,6 +1041,17 @@ class NativeLoaderTest {
   // listed, read and opened again, and the threads by the numbers gettid gives.
   @Test fun aLibraryReadsItsLimitsOpenFilesAndThreadsInProc() = assertEquals("ok", libc("procLists"))
 
+  // Its own code and data in /proc/self/maps and smaps (issue 1095), and memory that comes and goes meanwhile. In the Linux
+  // image the list is the kernel's, for which a library is the loader's anonymous memory.
+  @Test fun aLibraryFindsItsMemoryInProc() {
+    assumeTrue(maps)
+    val apksim = System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") }
+    // With extractNativeLibs=false a device maps the APK itself. Still check the addresses and all the file operations.
+    val dir = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo.nativeLibraryDir
+    val named = mac || (!apksim && java.io.File(dir, "libloaderfixture.so").isFile)
+    assertEquals("ok", libc(if (named) "procMapsNamed" else "procMaps"))
+  }
+
   // A thread that native code named from another, which macOS cannot do itself, and that Java's setName then names.
   @Test fun aThreadHasTheNameItWasGivenLast() {
     var said = ""
@@ -1083,7 +1094,8 @@ class NativeLoaderTest {
   @Test fun theProcessorsFilesAreThere() = assertEquals("ok", libc("processors"))
 
   // Those and the others of /proc and /sys that a device has for any app, so that the next one missing shows here.
-  @Test fun theKernelsFilesAreThere() = assertEquals("ok", libc("kernelFiles"))
+  @Test fun theKernelsFilesAreThere() =
+    assertEquals(if (maps) "ok" else "missing or empty: /proc/self/maps", libc("kernelFiles"))
 
   // The same files for Java code, saying the number of processors the runtime does. Linux's own files may list more
   // than a container or a cpuset gives the process, and so do a Mac's with -XX:ActiveProcessorCount.
@@ -1403,12 +1415,15 @@ class NativeLoaderTest {
     PageFixtures.load4k()
     assertEquals("ok", PageFixtures.check4k())
     assertEquals("ok", PageFixtures.check4k())
+    if (mac && maps) assertEquals("ok", libc("maps4k"))
   }
 
   // On the Mac the rest need writable data moved off a page it shares with code, which only --move-shared-data does
   // (apksim's property for it is visible here, as the test runs in apksim's process; `-e moveSharedData true` says the
   // same); by default such a library is refused (below). Elsewhere (Linux, a device) nothing moves and they always run.
   private val mac = System.getProperties().getProperty("os.name").orEmpty().startsWith("Mac")
+  // A Mac has /proc/self/maps only for a launch with --proc-maps (ProcFilesTest.thereAreNoMadeUpMaps).
+  private val maps get() = !mac || System.getProperty("apksim.procMaps") == "true"
   private val moving = System.getProperty("apksim.moveSharedData") == "true" ||
     InstrumentationRegistry.getArguments().getString("moveSharedData") == "true"
 
@@ -1435,6 +1450,7 @@ class NativeLoaderTest {
     PageFixtures.loadNoRelro()
     assertEquals("ok", PageFixtures.checkNoRelro())
     assertEquals("ok", PageFixtures.checkNoRelro())
+    if (mac && maps) assertEquals("ok", libc("mapsMoved"))
   }
 
   // Moved data a C++ exception's unwinding needs (the personality slot .eh_frame reaches indirectly, and the typed

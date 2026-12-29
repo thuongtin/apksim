@@ -1,14 +1,15 @@
 # Bring in upstream through 9ea1631bc with its opt-in ART engine, keeping the default engine the default
 
 - PR: #163, on thuongtin/apksim
-- Why: upstream's one commit adds a second engine (`--engine art`) that runs outside apksim's sandbox and does not
+- Why: upstream's one commit adds a second engine (`--engine art`) that does not run in apksim's sandbox and does not
   take most of the fork's options, adds a `DeviceProfile` class where the fork already had one of that name, and changes
   code the default engine shares.
 - Behavior to keep:
   - Only an explicit `--engine art` runs the ART interpreter: on the command line, or in a named saved config that a
     launch picks with `--config`. Not a saved default, not an environment variable, not `apksim instance`, not the
     manager app, not opening a file from Finder. The manager does not offer it.
-  - Each ART launch says on stderr that the engine is experimental and outside the sandbox; with `--device` it says that
+  - Each ART launch says on stderr that the engine is experimental and where it runs: in its own sandbox, not apksim's
+    (a Mac, since upstream's #1650), or outside any sandbox (elsewhere, or a typed `--no-sandbox`); with `--device` it says that
     only the screen is set; with `APKSIM_BROWSER_PROXY` it says the variable is ignored. The fork's options that the
     engine does not have (`--data-slot`, `--phone`, `--no-sim` and the others) are refused, not dropped.
   - `--env` and `APKSIM_PASS_ENV` work on ART: the app gets what they pass, over ART's own Android environment, in

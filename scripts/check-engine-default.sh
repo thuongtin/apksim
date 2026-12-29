@@ -1,6 +1,6 @@
 #!/bin/bash
 # The default engine stays the default: nothing but an explicit --engine art runs an APK in upstream's ART interpreter
-# (docs/art.md), which has no sandbox. Also what a launch that asks for it is told, and refused.
+# (docs/art.md), which is not apksim's sandbox. Also what a launch that asks for it is told, and refused.
 # The launcher runs from a stand-in install in a temporary folder: the default engine as far as its sandbox
 # (APKSIM_SANDBOX_TEST runs `echo` there), the ART engine into a stand-in java that prints what it was given. With
 # work/art.jar built and a JDK for it, the engine's own refusals are checked too.
@@ -17,24 +17,27 @@ hasnt() { if grep -qF -- "$3" <<< "$2"; then bad "$1: '$3' in: $2"; else ok "$1"
 
 INST="$T/apksim-9.9.9"
 mkdir -p "$INST/scripts" "$INST/work/runtime/lib" "$INST/work/lib" "$INST/art" "$T/home" "$T/tmp" "$T/config"
-cp apksim "$INST/"; cp scripts/use.sh scripts/launch-config.sh "$INST/scripts/"
+cp apksim "$INST/"; cp scripts/use.sh scripts/launch-config.sh scripts/art-sandbox.sh "$INST/scripts/"
 cp art/jvm*.options "$INST/art/"
 : > "$INST/work/runtime/lib/stand-in.jar"; : > "$INST/work/apksim.jar"; : > "$INST/work/art.jar"; : > "$T/app.apk"
-cat > "$T/java" <<'JAVA'
+mkdir -p "$T/jdk/bin" "$T/jdk/lib"; : > "$T/jdk/lib/modules"  # the ART sandbox asks for a JDK's java
+cat > "$T/jdk/bin/java" <<'JAVA'
 #!/bin/sh
 echo "ART-JAVA $*"
 /usr/bin/env
 JAVA
-chmod +x "$T/java"
+chmod +x "$T/jdk/bin/java"
 
 # run NAME=VALUE... -- ARGS...: both streams of the launcher, and `exit=N` when it refused.
 run() {
   local vars=()
   while [[ "$1" != -- ]]; do vars+=("$1"); shift; done; shift
   env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" LANG=en_US.UTF-8 TZ=Etc/UTC APKSIM_HOME="$T/state" \
-    APKSIM_CONFIG_DIR="$T/config" APKSIM_STANDBY=0 APKSIM_HEAP_TRIM=0 APKSIM_JAVA="$T/java" LEAK_TOKEN=canary0-plain \
-    ${vars[@]+"${vars[@]}"} APKSIM_SANDBOX_TEST='echo default-engine' "$INST/apksim" "$@" 2>&1 || echo "exit=$?"
+    APKSIM_CONFIG_DIR="$T/config" APKSIM_STANDBY=0 APKSIM_HEAP_TRIM=0 APKSIM_JAVA="$T/jdk/bin/java" LEAK_TOKEN=canary0-plain \
+    APKSIM_SANDBOX_TEST='echo default-engine' ${vars[@]+"${vars[@]}"} "$INST/apksim" "$@" 2>&1 || echo "exit=$?"
 }
+# The ART engine runs APKSIM_SANDBOX_TEST in place of its java too: its launches go without it.
+art() { run APKSIM_SANDBOX_TEST= "$@"; }
 default() {  # LABEL RUN-ARGS...
   local label="$1" out; shift
   out="$(run "$@")"
@@ -73,26 +76,35 @@ for sub in instance serve os; do
 done
 refused "a beamed instance with --engine art" "always runs in apksim" APKSIM_BEAM_SANDBOX=1 -- --engine art "$T/app.apk"
 
-out="$(run APKSIM_OWNER=someone -- --engine art --headless "$T/app.apk")"
+out="$(art APKSIM_OWNER=someone -- --engine art --headless "$T/app.apk")"
 has "--engine art: the ART engine" "$out" "ART-JAVA"
 hasnt "--engine art: not the default engine" "$out" "default-engine"
-has "--engine art says it has no sandbox" "$out" "outside apksim's sandbox"
+if [[ "$(uname)" == Darwin ]]; then
+  has "--engine art says its sandbox is not apksim's" "$out" "in its own sandbox, not apksim's"
+  has "--engine art: the Mac sandbox is on" "$out" "-Dapksim.sandbox=true"
+  out="$(art APKSIM_OWNER=someone -- --engine art --no-sandbox --headless "$T/app.apk")"
+  has "--engine art --no-sandbox typed says there is none" "$out" "outside any sandbox"
+  hasnt "--engine art --no-sandbox typed: no sandbox" "$out" "-Dapksim.sandbox=true"
+  out="$(art APKSIM_OWNER=someone -- --engine art --headless "$T/app.apk")"
+else
+  has "--engine art says it has no sandbox" "$out" "outside any sandbox"
+fi
 has "--engine art: what the engine reads stays" "$out" "APKSIM_OWNER=someone"
 hasnt "--engine art: the shell's other variables do not" "$out" "canary0-"
 hasnt "--engine art: no names of passed variables without any" "$out" "apksim.env.given"
 hasnt "--engine art: nothing about --device without it" "$out" "--device sets"
-out="$(run APKSIM_PASS_ENV=LEAK_TOKEN -- --engine art --device pixel-9 "$T/app.apk")"
+out="$(art APKSIM_PASS_ENV=LEAK_TOKEN -- --engine art --device pixel-9 "$T/app.apk")"
 has "--engine art --device says what it does not set" "$out" "--device sets the screen only"
 has "--engine art: APKSIM_PASS_ENV passes what it names" "$out" "LEAK_TOKEN=canary0-"
 has "--engine art: and tells the engine the name" "$out" "-Dapksim.env.given=LEAK_TOKEN"
-out="$(run APKSIM_OWNER=someone -- --engine art --env TYPED=a --env LEAK_TOKEN "$T/app.apk")"
+out="$(art APKSIM_OWNER=someone -- --engine art --env TYPED=a --env LEAK_TOKEN "$T/app.apk")"
 has "--engine art --env NAME=VALUE passes the value" "$out" "TYPED=a"
 has "--engine art --env NAME passes the shell's value" "$out" "LEAK_TOKEN=canary0-"
 has "--engine art --env: both names" "$out" "-Dapksim.env.given=TYPED,LEAK_TOKEN"
 has "--engine art --env: what the engine reads stays" "$out" "APKSIM_OWNER=someone"
 hasnt "--engine art --env: nothing else of the shell" "$out" "canary0-cloud"
 hasnt "--engine art: nothing about a proxy without one" "$out" "APKSIM_BROWSER_PROXY"
-out="$(run APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art "$T/app.apk")"
+out="$(art APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art "$T/app.apk")"
 has "--engine art says APKSIM_BROWSER_PROXY is ignored" "$out" "APKSIM_BROWSER_PROXY is ignored"
 
 # Nothing that opens an app for the user names another engine: instances, the manager app, Finder.
@@ -118,7 +130,7 @@ source scripts/art-jdk.sh
 if [[ -r work/art.jar ]] && find_art_jdk "$ROOT" 2>/dev/null; then
   JAVA="${ART_JDK:+$ART_JDK/bin/}java"
   for opt in --data-slot --phone --no-sim --identity-seed --proc-maps --translate-library --google-sign-in \
-             --lock-display --window-cascade --no-sandbox; do
+             --lock-display --window-cascade; do
     out="$("$JAVA" @art/jvm.options "-Dapksim.state=$T/state" -jar work/art.jar --headless "$opt" x "$T/app.apk" 2>&1)" && out="$out (exit 0)"
     has "the ART engine refuses $opt" "$out" "$opt: not supported by the art engine"
   done

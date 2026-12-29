@@ -4,6 +4,7 @@ The [standalone interpreter](art.md) leaves APK native code disabled by default.
 `UnsatisfiedLinkError` and use its Java implementation. To run native code, pass **both** `--engine art`
 and `--allow-native` for a trusted APK. Host JNI code can read or change host files, use the network, start
 processes and crash the whole simulator. The in-memory guest filesystem does not constrain host JNI.
+On a Mac it stays inside [the sandbox](art.md#the-mac-sandbox), which denies your home folder and apksim's files.
 The launcher refuses `--allow-native` with `--no-network` unless you also specify `--translate-arm64`.
 That flag keeps all APK libraries in the interpreter, even when a host build is present.
 
@@ -68,6 +69,9 @@ Shared buffers stay resident. The guest's allocation limit is unchanged.
 - **Sockets** between threads of the app stay inside the VM, also with `--no-network`, and so does a Java `Socket` to a
   loopback port on which native code listens. Other connections need the network.
 - **libandroid**: loopers, assets, `ANativeWindow_lock` on surfaces, bitmaps, hardware buffers in memory, and the Choreographer.
+  Software producers can request fixed-size RGBA_8888 or RGBX_8888 buffers with
+  `ANativeWindow_setBuffersGeometry`. Posting scales the image to the surface. Setting both dimensions
+  to zero restores the surface size.
 
 The limit is 384 MiB of guest memory per VM.
 
@@ -158,7 +162,7 @@ must already be available to the host. Windows x64 and macOS can also interpret 
   passed to a native call. The same restrictions on parameter and return types apply in both directions.
   Looking up the class alone leaves the DEX initializer untouched.
 - The loader looks up a library by name inside this APK. A guest cannot request an arbitrary host file
-  through `System.load`. Native code itself is unrestricted.
+  through `System.load`. Host JNI runs with the permissions of the simulator process.
 - The JVM classes the library sees contain native declarations and forwarding methods. Guest fields,
   class inheritance, object construction by JNI, callbacks from native-created threads, Android framework
   JNI and hardware graphics are unsupported.

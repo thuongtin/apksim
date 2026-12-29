@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef __APPLE__
+#include "elfmaps.h"
+#endif
 
 #ifndef __APPLE__
 // glibc before 2.38 has no strlcpy/strlcat.
@@ -49,6 +52,9 @@ typedef struct Module {
   const uint64_t *dynamic;  // the DYNAMIC segment (DT_NEEDED for dlsym(RTLD_NEXT))
   void *phdr_copy;
   int phnum;
+#ifdef __APPLE__
+  ElfMap map;  // for /proc/self/maps
+#endif
   int pending_irelative;
   const void *tls_image;
   size_t tls_filesz;
@@ -312,6 +318,13 @@ void *assets_lookup(const char *name);
 // name is the library's, through missing_stub.
 void nativegl_init(void *env);
 void *nativegl_lookup(const char *name);
+void *nativegl_java_binding(const char *name);  // Java shares native windows' split EGL bindings
+void *nativegl_env_for_call(void);         // ANativeActivity_* uses the same attachment as ANativeWindow_*
+// The NDK's ANativeWindow_fromSurface, _release, _getWidth and _getHeight, for nativeactivity.c.
+void *nativegl_window_from_surface(void *env, void *surface);
+void nativegl_window_release(void *window);
+int32_t nativegl_window_width(void *window);
+int32_t nativegl_window_height(void *window);
 int nativegl_available(void);              // whether there is such a library on this machine; loads no driver
 int nativegl_binds(const char *name);      // whether an import of this gl* or egl* name is that library's
 int nativegl_load(void);                   // loads it, once; 0 if there is none or it cannot be
@@ -339,3 +352,5 @@ void *atrace_lookup(const char *name);
 void *sharedmem_lookup(const char *name);
 int sharedmem_limit(int fd, size_t length, int prot);
 int sharedmem_seals(int fd);
+// nativeactivity.c: libandroid's ANativeActivity_*.
+void *nativeactivity_lookup(const char *name);

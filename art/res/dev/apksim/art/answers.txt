@@ -455,9 +455,6 @@ getLocationPowerSaveMode()I 0
 getCurrentThermalStatus()I 0
 getThermalHeadroom(I)F NaN
 getBatteryDischargePrediction()Ljava/time/Duration; null
-addThermalStatusListener(Landroid/os/PowerManager$OnThermalStatusChangedListener;)V ok
-addThermalStatusListener(Ljava/util/concurrent/Executor;Landroid/os/PowerManager$OnThermalStatusChangedListener;)V ok
-removeThermalStatusListener(Landroid/os/PowerManager$OnThermalStatusChangedListener;)V ok
 newWakeLock(ILjava/lang/String;)Landroid/os/PowerManager$WakeLock; new
 getThermalHeadroomThresholds()Ljava/util/Map; []
 isBatteryDischargePredictionPersonalized()Z 0
@@ -1056,3 +1053,10 @@ getStatuses(Ljava/lang/String;)Ljava/util/List; []
 [android/view/translation/TranslationManager]
 getOnDeviceTranslationCapabilities(II)Ljava/util/Set; []
 getOnDeviceTranslationSettingsActivityIntent()Landroid/app/PendingIntent; null
+
+# One plain screen: its compositor takes nothing beyond ordinary layers.
+[android/hardware/OverlayProperties]
+getLutProperties()[Landroid/hardware/LutProperties; []
+isCombinationSupported(II)Z 0
+isMixedColorSpacesSupported()Z 0
+describeContents()I 0

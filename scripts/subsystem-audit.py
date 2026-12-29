@@ -52,11 +52,12 @@ STATUS = {
     'documents': ('partial', 'pick', 'files, folders and new files from the system documents app: a folder or a new file on /sdcard only, opened files read-only; grants are not enforced or kept'),
     'webview': ('partial', 'apksim browser install', 'pages from memory and from the web, from assets and files, with cookies, history, downloads and shouldInterceptRequest; on a Mac an instance\'s pages run in its own headless Chromium once it is installed '
                 '(docs/internals/browser.md, "WebView"), a test run\'s in the system\'s WebKit (WKWebView, WebKitGTK in the Linux image; docs/internals/webview.md); no dialogs; not with --no-network; beam and ENABLE_WEBVIEW=0 stay blank'),
+    'javascriptengine': ('partial', '', 'on a Mac, JavaScriptSandbox runs scripts in isolates that can be stopped; no awaited promises, named data, heap limits, console or message ports; Linux: connecting fails'),
     'background-work': ('simulated', 'jobs, services, alarms', 'WorkManager, JobScheduler, AlarmManager and services run on the simulated clock'),
     'native-gles': ('partial', '--gles', 'EGL, GLES and ANativeWindow called from native libraries work on an Apple Silicon Mac with ANGLE (the Android SDK emulator has it, or APKSIM_GLES_DIR) and in the Linux image (Mesa, on the CPU), stubs without either'),
     'native-audio': ('partial', '--mic', 'OpenSL ES players and recorders of PCM buffer queues work (no decoding, effects or seeking); AAudio is missing by default (macOS APKSIM_AAUDIO=1 enables muted PCM callback output)'),
     'app-widgets': ('partial', '', 'the system\'s widget service, for an AppWidgetHost of the app\'s own; no home screen (docs/internals/app-widgets.md)'),
-    'native-activity': ('partial', '', 'NativeActivity lifecycle only: surface/input-queue callbacks, AConfiguration_*, the ANativeActivity_* helpers and Vulkan are missing'),
+    'native-activity': ('partial', '', 'NativeActivity lifecycle, ANativeWindow surface callbacks and ANativeActivity_* helpers work: AInputQueue, AConfiguration_* and Vulkan are missing'),
 }
 
 # Detection rules. Each rule: kind 't' (a type a class refers to: new-instance, const-class, check-cast, the owner
@@ -109,6 +110,7 @@ RULES = {
                   ('s', r'^android\.intent\.action\.(OPEN_DOCUMENT|OPEN_DOCUMENT_TREE|CREATE_DOCUMENT|GET_CONTENT)$')],
     'mediastore': [('t', r'^Landroid/provider/MediaStore(\$\w+)*$|^Landroid/media/MediaScannerConnection$')],
     'webview': [('t', r'^Landroid/webkit/(WebView|WebViewClient|WebChromeClient|CookieManager|WebSettings)$'), ('t', r'^Landroidx/webkit/')],
+    'javascriptengine': [('t', r'^Landroidx/javascriptengine/'), ('s', r'org\.chromium\.android_webview\.js_sandbox\.')],
     'background-work': [('t', r'^Landroidx/work/(WorkManager|Worker|CoroutineWorker|ListenableWorker|OneTimeWorkRequest|PeriodicWorkRequest|WorkRequest|Configuration)$'),
                         ('t', r'^Landroid/app/job/'), ('t', r'^Landroid/app/AlarmManager$'),
                         ('p', r'^android\.permission\.(SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|RECEIVE_BOOT_COMPLETED|FOREGROUND_SERVICE)')],

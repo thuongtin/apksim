@@ -67,9 +67,9 @@ final class Framework {
   final List<Object> applicationCallbacks = new ArrayList<>();
   dev.apksim.DeviceProfile profile = dev.apksim.DeviceProfile.find("phone");
   int rotation, dpi = Configs.DPI;
-  float fontScale = 1;
+  float fontScale = 1, animScale = 1;
   int modeType() { return tv ? 4 : profile.watch() ? 6 : profile.auto() ? 3 : 1; }
-  boolean tv;
+  boolean tv, noActivity;
   int width = 822, height = 1782;
   boolean dirty, ime, soft, logs = true;
   volatile boolean drawingEnabled = true;
@@ -123,6 +123,7 @@ final class Framework {
     vm.call(app, "attachBaseContext", "(Landroid/content/Context;)V", base);
     if (plugins != null) plugins.install();
     Providers.start(vm);
+    if (vm.processes != null) vm.processes.ready();
     if (vm.instrumentation != null) vm.instrumentation.application(vm, app, "PRE_ON_CREATE");
     vm.call(app, "onCreate", "()V");
     if (vm.instrumentation != null) vm.instrumentation.application(vm, app, "CREATED");
@@ -299,6 +300,7 @@ final class Framework {
   record Result(int request, int code, Obj data) {}
 
   void destroy(Screen screen) {
+    if (vm.bundles != null) vm.bundles.finishing(vm, screen);
     boolean foreground = stack.peek() == screen;
     pause(screen);
     stack.remove(screen);
@@ -324,7 +326,7 @@ final class Framework {
     prompts.finished(screen);
   }
 
-  boolean finished() { return stack.isEmpty(); }
+  boolean finished() { return !noActivity && stack.isEmpty(); }
   int frames() { return frames; }
 
   BufferedImage render() {
@@ -340,10 +342,10 @@ final class Framework {
   private boolean frameDue() { return frames == 0 || line(now()) != line(lastFrame); }
 
   long nextDelay() {
-    boolean due = dirty && frameDue();
-    if (due || modalAttached || !pending.isEmpty() || !closing.isEmpty() || !finished() && !behind.away && stack.element().recreate) return 0;
+    boolean due = dirty && !stack.isEmpty() && frameDue();
+    if (due || modalAttached || !pending.isEmpty() || !closing.isEmpty() || !stack.isEmpty() && !behind.away && stack.element().recreate) return 0;
       long delay = Math.min(animators.delay(now()), loopers.delay(now()));
-      if (dirty) {
+      if (dirty && !stack.isEmpty()) {
         long next = (line(lastFrame) + 1) * FrameCallbacks.FRAME_NS; // whole milliseconds, so the first one past the line
         delay = Math.min(delay, Math.max(0, (next + 999_999) / 1_000_000 - now()));
       }
@@ -367,11 +369,11 @@ final class Framework {
         windows.refocus();
       } else if (!pending.isEmpty()) Launches.run(this, pending.remove());
       else if (!closing.isEmpty()) destroy(closing.remove());
-      else if (stack.element().recreate && !behind.away) recreate(stack.element());
+      else if (!stack.isEmpty() && stack.element().recreate && !behind.away) recreate(stack.element());
       else if (!loopers.dispatch(now(), frames == 0 && dirty)) break;
     }
     if (!finished()) dirty |= animators.animate(now());
-    if (dirty && !finished() && (drawNow || frameCallbacks.ran || frameDue())) {
+    if (dirty && !stack.isEmpty() && (drawNow || frameCallbacks.ran || frameDue())) {
       frames++;
       dirty = false;
       held = false;
@@ -583,10 +585,18 @@ final class Framework {
     if (owner.equals("Landroid/util/Log;") && method.equals("getStackTraceString(Ljava/lang/Throwable;)Ljava/lang/String;"))
       return stackTrace(a[0]);
     if (owner.equals("Landroid/util/Log;") && name.matches("[vdiwe]") && a.length >= 2) {
-      if (logs) {
-        boolean message = descriptor.startsWith("(Ljava/lang/String;Ljava/lang/String;");
-        System.err.println(name.toUpperCase(Locale.ROOT) + "/" + a[0] + ": " + (message ? a[1] : ""));
-        if (descriptor.endsWith("Ljava/lang/Throwable;)I")) System.err.print(stackTrace(a[a.length - 1]));
+      boolean hasMsg = descriptor.startsWith("(Ljava/lang/String;Ljava/lang/String;");
+      boolean hasThrow = descriptor.endsWith("Ljava/lang/Throwable;)I");
+      if (logs || vm.bundles != null) {
+        String level = name.toUpperCase(Locale.ROOT);
+        String tag = String.valueOf(a[0]);
+        String msg = hasMsg ? String.valueOf(a[1]) : "";
+        String st = hasThrow ? stackTrace(a[a.length - 1]) : null;
+        if (vm.bundles != null) vm.bundles.log(level, tag, msg, st);
+        if (logs) {
+          System.err.println(level + "/" + tag + ": " + msg);
+          if (st != null) System.err.print(st);
+        }
       }
       return 0;
     }

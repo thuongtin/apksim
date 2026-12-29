@@ -51,6 +51,7 @@ final class ControlCheck {
     }
     expect("log: typed text is a length", logged("type a b").equals("type (3 characters)") && logged("type64 YWI=").equals("type64 (4 Base64 characters)")
         && logged("paste64 YWI=").equals("paste64 (4 Base64 characters)") && logged("key H flags=0x8").equals("key (1 characters)")
+        && logged("checked replace64 YWI= v3").equals("checked replace64 (4 Base64 characters)")
         && logged("autofill fill a=b").equals("autofill fill (3 characters)") && logged("devpush p.k abc").equals("devpush p.k (3 characters)")
         && logged("system deliver p.k a=b").equals("system deliver p.k (3 characters)")
         && logged("notifications reply 1 a b").equals("notifications reply 1 (3 characters)"));
