@@ -132,6 +132,9 @@ class Suite:
         self.passthrough = [x.replace("{suite}", self.name) for x in common_options + options]
         # The line's bare `--env NAME` is the shell's value: not what the command line's `--env NAME=VALUE` was carried in.
         self.shell_env = {"APKSIM_ENV_VALUE_" + w for before, w in zip(options, options[1:]) if before == "--env" and "=" not in w}
+        # A carried value is not in .passthrough: its `{suite}` is replaced in the variable that holds it.
+        self.carried = {k: os.environ[k].replace("{suite}", self.name) for before, w in zip(common_options, common_options[1:])
+                        if before == "--env" and (k := "APKSIM_ENV_VALUE_" + w) in os.environ}
         self.a = a = p.parse_args(self.argv)
         self.launcher = shlex.split(a.apksim or "")
         if a.isolate and a.j is None:
@@ -452,7 +455,7 @@ class Runner:
 
     def start(self, s):
         argv = [sys.executable, os.path.abspath(self.core.__file__), *s.argv, "--suite-report", self.report_of(s)]
-        env = {k: v for k, v in self.env.items() if k not in s.shell_env}
+        env = {k: v for k, v in {**self.env, **s.carried}.items() if k not in s.shell_env}
         p = subprocess.Popen(argv + (["--"] + s.passthrough if s.passthrough else []), env=env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
 

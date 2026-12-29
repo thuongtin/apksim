@@ -183,6 +183,10 @@ out="$(cat "$T/seen")"
 has "--suites: a suite's bare --env NAME is the shell's, over the common value" "$out" "carried: none"
 has "and a suite without one has the common value" "$out" "carried: canary1-common"
 hasnt "which is on no command line" "$(grep -e '^runner: ' -e '^launcher: ' <<< "$out")" "canary1-"
+: > "$T/seen"
+env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" SEEN="$T/seen" python3 "$RUNNER/scripts/instrument.py" \
+  --suites "$T/suites.txt" --prepare off -- --env 'GIVEN=canary1-{suite}' >"$T/err" 2>&1 || true
+has "--suites: {suite} in a common value is the suite's name" "$(cat "$T/seen")" "carried: canary1-common"
 
 # droidsim's engine refuses --env by name, so it is handed no value: its process's arguments show in `ps` too.
 mkdir -p "$T/bin"; printf '#!/bin/bash\necho "engine: $*"\n' > "$T/bin/python3"; chmod +x "$T/bin/python3"

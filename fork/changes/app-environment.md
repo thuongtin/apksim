@@ -16,6 +16,7 @@
   - `apksim instrument` has none on its own command line nor on a test's launcher (it carries them in
     `APKSIM_ENV_VALUE_NAME`), except for another `--apksim`, and `--engine droidsim` is handed the names alone. What a
     person types is as typed.
+  - Under `--suites`, `{suite}` in a carried value is each suite's name, as it is elsewhere after `--`.
   - `--env NAME` and the filter itself put no value on a command line, and a bundle's `repro.sh`, on either engine,
     keeps each `--env NAME` and leaves out the values of `--env NAME=VALUE`.
   - A URL launch's `curl` still gets the shell's proxy and certificate variables, through a 0600 file that `Main`
@@ -51,6 +52,7 @@
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/OsEnvTest.kt`
     - `scripts/launch-options.tsv`: the `--env` row
     - `scripts/instrument.py`: `hide_env_values`, and `main` starting itself again without the values
+    - `scripts/suites.py`: each suite's environment (`Suite.shell_env`, `Suite.carried`)
     - `apksim` also: `carried_env` (the `--env` option and both `repro.sh` redactions), and the arguments of the droidsim
       `exec` without the values
     - `scripts/run-quick-checks.py`: the check's line

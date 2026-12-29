@@ -131,7 +131,8 @@ engine. `--engine droidsim` refuses `--env`, and its engine is handed the names 
 in `APKSIM_ENV_VALUE_NAME`, which the launcher turns back into the pair (`carried_env`), so neither the suite's process
 nor a test's has it among its arguments; the variable is not on `app_env_ok`'s list, so the app does not get it. Under `--suites`
 (scripts/suites.py) a suite whose own line passes a bare `--env NAME` is started without that variable, so it gets the
-shell's value and not the command line's. With
+shell's value and not the command line's. A carried value's `{suite}` is replaced with each suite's name in that
+suite's variable. With
 another `--apksim` (a container's), which may not get this environment, the pair stays on the command line. Not covered:
 what a person types. That command line is in `ps` until the process replaces itself, and in the shell's history; `--env
 NAME` with an exported variable puts a value on neither. Before an `exec` reaches the JVM, `sandbox-exec` and `env` have
