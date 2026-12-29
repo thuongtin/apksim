@@ -142,9 +142,13 @@ done
 drive 'tap-text Finishing jobs' 'wait 1000' 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
 WANT="finishing: first 32; redelivered -; after Alps; next 133 Alps, 133 Tokyo, 134 Alps, 134 Tokyo"
 retried "jobFinished in onStartJob" "$WANT"
-sleep 1
-kept="$(pending | sed -nE 's/^(1[0-3][0-9]): .*/\1/p' | sort -n | tr '\n' ' ')"
-if [[ "$kept" != "112 113 114 115 128 129 130 131 " ]]; then
+KEPT="112 113 114 115 128 129 130 131 "
+for _ in $(seq 20); do  # the runs that are over may still be on their way out
+  kept="$(pending | sed -nE 's/^(1[0-3][0-9]): .*/\1/p' | sort -n | tr '\n' ' ')"
+  [[ "$kept" == "$KEPT" ]] && break
+  sleep 0.5
+done
+if [[ "$kept" != "$KEPT" ]]; then
   echo "FAIL jobs kept after jobFinished in onStartJob: wanted 112-115 128-131, got: $kept"; FAILED=1
 else
   echo "ok   jobs kept after jobFinished in onStartJob: $kept"
