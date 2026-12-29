@@ -547,6 +547,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
   launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in
   the runtime and `native/`),
+  `check-engine-default.sh` (CI quick check: only an explicit `--engine art` reaches the ART interpreter, from the
+  command line or a named saved config; what such a launch is told (no sandbox, `--device`, `APKSIM_PASS_ENV`), which
+  of the shell's variables its JVM gets, and, with `work/art.jar` built, the fork's options the engine refuses),
   `runner-hook-check.py` (CI quick check: the self-hosted runners' job-started hook, `runner-job-started.sh`, on 73 made-up events, forks, `main` and
   other jobs among them; a refusal must kill the process that stands for the runner's worker; about 5 s),
   `check-gnu-tools.sh` (CI quick check, issue 1113: GNU's tools ahead of macOS's in PATH, as with Homebrew coreutils'

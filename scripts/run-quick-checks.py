@@ -125,6 +125,7 @@ CHECKS = [
     ("Saved launch options", ["scripts/check-launch-config.sh"]),
     ("What --stop-standbys ends", ["scripts/check-stop-standbys.sh"]),
     ("The environment an app gets", ["scripts/check-app-environment.sh"]),
+    ("The default engine stays the default", ["scripts/check-engine-default.sh"]),
     ("Data in read-only folders is cleared", ["scripts/check-clear-data.sh"]),
     ("A data slot stays its instance's", ["scripts/check-slot-lock.sh"]),
     ("Screen thumbnails", ["scripts/check-thumbnail.sh"]),

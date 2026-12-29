@@ -1367,6 +1367,12 @@ if [[ -n "${ENGINE:-}" ]]; then
     [[ -r "$ROOT/work/art.jar" && -r "$ROOT/art/jvm.options" ]] || {
       echo "--engine art: optional engine missing. Run scripts/build-art.sh in a source checkout (JDK 17+)." >&2; exit 2; }
     [[ -n "${DEFAULT_PROFILE:-}" && -r "$DEFAULT_PROFILE" ]] && echo "[apksim] art: ignoring default device profile $DEFAULT_PROFILE" >&2
+    # What the default engine does and this one does not, said at every launch rather than left to be found out.
+    echo "[apksim] art: experimental engine, outside apksim's sandbox: run only an APK you trust" >&2
+    case " ${CONF_ARGS[*]-} ${REST[*]-} " in
+      *" --device "*) echo "[apksim] art: --device sets the screen only: the app sees this engine's own device identity" >&2 ;;
+    esac
+    [[ -z "${APKSIM_PASS_ENV:-}" ]] || echo "[apksim] art: APKSIM_PASS_ENV is ignored: an ART app does not read the shell's environment" >&2
     JAVA="${APKSIM_JAVA:-}"
     if [[ -z "$JAVA" ]]; then
       has_script art art-jdk.sh
@@ -1397,7 +1403,12 @@ if [[ -n "${ENGINE:-}" ]]; then
             -f "$ROOT/work/release" && -r "$ROOT/work/art.classlist" ]] && art_package_archive "$ROOT" "$STATE"; then
       ART_ARCHIVE=(-XX:ArchiveRelocationMode=0 "-XX:SharedArchiveFile=$STATE/cache/cds/art.jsa")
     fi
-    exec "$JAVA" "@$ROOT/art/jvm.options" ${ART_ARCHIVE[@]+"${ART_ARCHIVE[@]}"} ${ART_NATIVE:+"@$ROOT/art/jvm-native.options"} \
+    # The shell's variables stay out of this JVM as out of the default engine's (app_env_ok): --allow-native code reads
+    # the process's own. The names added are what the engine itself reads (art/src).
+    ENVP=(/usr/bin/env)
+    PASS_ENVS=(APKSIM_ART_FFMPEG APKSIM_JDK APKSIM_OWNER APKSIM_T0)
+    filter_app_env
+    exec "${ENVP[@]}" "$JAVA" "@$ROOT/art/jvm.options" ${ART_ARCHIVE[@]+"${ART_ARCHIVE[@]}"} ${ART_NATIVE:+"@$ROOT/art/jvm-native.options"} \
       ${ART_C2:+"@$ROOT/art/jvm-c2.options"} "-Dapksim.state=$STATE" -jar "$ROOT/work/art.jar" \
       ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}
   fi

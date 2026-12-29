@@ -307,6 +307,11 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   Use `--fresh` to start that slot empty and `--data-file` or `--sdcard-file` for initial files.
   The app's files may take 1 GiB in 100,000 entries. Large ones are kept in temporary files. Host JNI has unrestricted host access.
   The control client can write a screenshot to a path on the host. Use a token on a shared machine.
+- Only `--engine art`, on the command line or in a named saved config that a launch picks with `--config`, selects
+  this engine. `apksim instance`, the manager app and opening a file from Finder use the default engine. Each ART
+  launch says that it runs outside the sandbox. `--device` sets the screen only, and says so: the app sees this
+  engine's own identity. The app does not read the shell's environment, so `--env` is refused and `APKSIM_PASS_ENV`
+  is ignored with a line that says so; the engine's JVM gets the same variables as the default engine's.
 - Supported launch options include `--activity NAME`, `--ez KEY true|false`, `--device NAME`, `--appearance light|dark`, `--font-scale FACTOR`, `--soft-keyboard`, `--permissions ask|screen|grant|deny`, `--headless`, `--shot FILE`,
   `--exit-after-first-frame`, `--control PORT|auto`, `--control-token-file FILE` and `--timeout SEC`.
   There is no host autofill. For an offline run, leave native code disabled or explicitly select
