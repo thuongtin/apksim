@@ -160,10 +160,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     Run run = RUNS.remove(key);
     if (run == null) return;
     run.cancelled = true;
-    if (run.executing.isEmpty()) return;  // and with work in hand there is a Work of this id
-    Work w = WORK.get(key);
-    run.executing.values().stream().sorted(Comparator.comparingInt(JobWorkItem::getWorkId).reversed()).forEach(w.pending::addFirst);
-    run.executing.clear();
+    requeue(key, run);
   }
 
   /**
@@ -184,6 +181,21 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       return !run.executing.isEmpty();
     }
+  }
+
+  /** The run is over and its job to be run again: what it held waits again, ahead of what came since. */
+  static void requeueWork(Run run) {
+    synchronized (JOBS) {
+      if (!run.cancelled) requeue(run.key, run);
+    }
+  }
+
+  /** Under JOBS. */
+  private static void requeue(Key key, Run run) {
+    if (run.executing.isEmpty()) return;  // and with work in hand there is a Work of this id
+    Work w = WORK.get(key);
+    run.executing.values().stream().sorted(Comparator.comparingInt(JobWorkItem::getWorkId).reversed()).forEach(w.pending::addFirst);
+    run.executing.clear();
   }
 
   /** The job is done with its work, what waits too: work enqueued from here on is for its next run. */

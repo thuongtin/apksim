@@ -392,6 +392,19 @@ public class MainActivity extends Activity {
         return jobs.getPendingJob(8) == null;
       });
       getFileStreamPath("ended").delete();
+      for (String marker : new String[] {"creating", "cancelled", "created", "again"}) getFileStreamPath(marker).delete();
+      getFileStreamPath("holdcreate").createNewFile();
+      job(80, "early");
+      becomes("a job's service is being made there", true, () -> getFileStreamPath("creating").exists());
+      jobs.cancel(80);
+      getFileStreamPath("cancelled").createNewFile();
+      becomes("and has been made", true, () -> getFileStreamPath("created").exists());
+      Thread.sleep(500);  // onStartJob would follow at once
+      same("a stop that comes while the service is made is not lost", false, () -> App.ask(this, "remote", "job ran").contains(" early "));
+      var again = new android.os.PersistableBundle();
+      again.putString("text", "again");
+      jobs.schedule(new android.app.job.JobInfo.Builder(79, new ComponentName(this, RemoteJob.class)).setExtras(again)
+          .setMinimumLatency(3_600_000).setBackoffCriteria(3_600_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
       var apart = new android.os.PersistableBundle();
       apart.putString("text", "holds");
       ComponentName service = new ComponentName(this, RemoteJob.class);

@@ -82,6 +82,7 @@ run sles-mic-translated "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic
 NDKT=dev.apksim.composeapp.NdkThreadsTest
 run ndkthreads "$NDKT"
 run ndkthreads-quit "$NDKT#theProcessQuitsWhileNativeThreadsEnd" -e ndkQuit true
+"$ROOT/scripts/native-exit-check.sh" "$APP" "$TEST" || fail=1
 # libandroid's sensors, whose events come through the thread's looper.
 SENSORS=dev.apksim.composeapp.SensorsTest#nativeCodeHasTheSensors
 run sensors "$SENSORS"
@@ -110,6 +111,10 @@ clang -O2 "$ROOT/testapks/loader-fixture/ioerrno.c" -o "$OUT/ioerrno"
 # android.system.Os on files, memory, descriptors and environment: a Mac's error numbers, flags and structs in Linux's (Libc, OsFiles, OsMemory, OsEnv).
 OS=dev.apksim.composeapp
 run os "$OS.OsFilesTest,$OS.OsMemoryTest,$OS.OsDescriptorsTest,$OS.OsEnvTest"
+# What --env passes reaches the app whole, a path under this account's home too (only a string: nothing is made there).
+GIVEN="$(cd ~ && pwd)/apksim-env-given"
+run given "$OS.OsEnvTest#aValuePassedOnPurposeArrivesWhole" -e envGiven "$GIVEN" -- \
+  --env "ANDROID_SDK_ROOT=$GIVEN" --env "SHELL=$GIVEN/sh" --env "PATH=$GIVEN:/usr/bin:/bin"
 APKSIM_DEVICE_PATHS=0 run fstat "$OS.OsFilesTest#fstatTellsOfTheOpenFile"  # without devicepaths.c's /proc
 run statvfs "$OS.OsFilesTest#statvfsTellsOfTheFileSystem" -- --jvm -Dapksim.beamSandbox=true  # as StatFs hides the disk
 # Native EGL and windows, on ANGLE (dev.apksim.gl.Gl.libraryDir's folders).
@@ -138,6 +143,7 @@ name = lambda c: c.get("classname").split(".")[-1] + "." + c.get("name")
 ran = {name(c) for c in cases if c.find("skipped") is None}
 never = {name(c) for c in cases} - ran - {
     "NativeLoaderTest.nativeStackOverflowIsReported",  # native-overflow-check.sh's
+    "NdkThreadsTest.theProcessEndsFromAThreadTheNdkCallAttached",  # native-exit-check.sh's
     "NativeLoaderTest.aLibrarysUninitialisedDataIsZeroAfterMadvise",  # Linux only: macOS zeroes no memory for MADV_DONTNEED
     "NativeLoaderTest.timerCreateAndFcntlSetownExDeliverToMainThread",  # Linux only: tests Linux timer_create(SIGEV_THREAD_ID) and fcntl(F_SETOWN_EX) TID swap
     "NativeLoaderTest.rawSyscallDispatcherIsReentrantAcrossSignals",  # Linux only: tests Linux arm64 raw_linux_svc reentrancy across signals

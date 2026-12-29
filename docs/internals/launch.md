@@ -427,6 +427,11 @@ A4, 2026-12-13, ~147 MB on `v0.88.0`, ~350 MB before 2026-11-14).
   `Main` deletes, as `--header`'s; a launch the client hands back deletes the first round's). Not covered: a native
   library that asks the kernel for the environment of the user's other processes (`KERN_PROCARGS2`), and
   `--engine droidsim`, whose processes are Google's.
+  Inside the JVM the list is wider than what the app sees: app code's `System.getenv` (redirected by
+  `MethodTranslator`), `android.system.Os` and native `getenv` read `OsEnv`'s copy, without `APKSIM_*`, the account's
+  name, or folders and `PATH` entries under the home folder. What the launch passed on purpose is not cut
+  (`-Dapksim.env.given` carries the names). `TMPDIR` and `PATH` entries outside the home folder (Homebrew's) still show,
+  and reflection, `ProcessBuilder.environment()` and `/proc/self/environ` show the JVM's own.
 - An instance from a standby has the standby's environment and PID, not the launcher's: `scripts/ctl.py` reads the
   APK from `work/tmp/<pid>/launch.info`. Resolve paths from commands with `Storage.absolute`, not
   `Path.toAbsolutePath` (the JDK fixes that at JVM start).

@@ -3808,6 +3808,12 @@ final class MethodTranslator implements Opcodes {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppProperties", "getProperty", m.descriptor(), false);
       return;
     }
+    if (opcode == INVOKESTATIC && "java/lang/System".equals(ownerName) && "getenv".equals(m.name()) && !onHotSpot(owner)) {
+      // The app's environment, as its Os.getenv and native code see it (OsEnv), not the launching computer's.
+      boolean all = m.descriptor().startsWith("()");
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/OsEnv", all ? "appEnvironment" : "getenv", m.descriptor(), false);
+      return;
+    }
     if (!onHotSpot(owner) && (opcode == INVOKEVIRTUAL && "java/lang/Class".equals(ownerName) && "getClassLoader".equals(m.name())
         || opcode == INVOKESTATIC && "java/lang/reflect/Proxy".equals(ownerName)
             && ("newProxyInstance".equals(m.name()) || "getProxyClass".equals(m.name())))) {
@@ -3878,7 +3884,7 @@ final class MethodTranslator implements Opcodes {
   /** Runtime's methods that tell of the machine, all without parameters (AppRuntime). */
   private static final Set<String> RUNTIME_FIGURES = Set.of("availableProcessors", "maxMemory", "totalMemory", "freeMemory");
 
-  /** Whether System.getProperty, the loader of a class, weak references and gc() are the host JVM's in this class. */
+  /** Whether System.getProperty and getenv, the loader of a class, weak references and gc() are the host JVM's in this class. */
   static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");

@@ -40,6 +40,7 @@ import kotlin.math.abs
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -567,7 +568,12 @@ class WebViewPageTest {
   /** Only with `-e webviewBroken true`, in a run of its own: WebKit's rules find no folder to be compiled into. */
   @Test fun aPageThatCannotBeMadeAnswersAll() {
     assumeTrue("no -e webviewBroken true", InstrumentationRegistry.getArguments().getString("webviewBroken") == "true")
-    val rules = File(System.getenv("APKSIM_SCRATCH") ?: System.getProperty("java.io.tmpdir")!!, "webview-rules")
+    // apksim's own scratch folder and process id: an app's System.getenv does not show the first, a reflective call does.
+    val scratch = System::class.java.getMethod("getenv", String::class.java).invoke(null, "APKSIM_SCRATCH") as String?
+    assertNotNull("no APKSIM_SCRATCH", scratch)
+    val handle = Class.forName("java.lang.ProcessHandle")
+    val pid = handle.getMethod("pid").invoke(handle.getMethod("current").invoke(null))
+    val rules = File(scratch!!, "webview-rules-$pid")
     assertTrue("$rules", rules.mkdirs() && rules.setWritable(false))
     val web = web()
     val drawn = CountDownLatch(1)

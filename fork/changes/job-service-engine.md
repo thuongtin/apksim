@@ -17,7 +17,8 @@
   - With `--processes declared`, a job whose service declares another process runs there, `JobServiceEngine` services
     too (`runForAnother` uses `RunningJob`); one with enqueued work runs in the process that enqueued it, which holds the work. A
     cancel reaches the other process as `onStopJob`.
-- Not done: enqueued work handed to another process. A reschedule asked for with `jobFinished` or `onStopJob`.
+- Not done: enqueued work handed to another process. A reschedule asked for with `onStopJob`
+  (job-retried-after-backoff.md has `jobFinished`).
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/BackgroundWork.java`: `RunningJob`, and `finished`, for a run whose job was cancelled

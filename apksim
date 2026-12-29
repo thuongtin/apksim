@@ -2238,6 +2238,11 @@ fi
 if [[ "$OS" != Darwin && -n "${NO_NET:-}" ]]; then
   echo "[apksim] --no-network is macOS-only; in a container use docker run --network none" >&2
 fi
+# The names (never the values) that --env, APKSIM_PASS_ENV and beam's config env passed on purpose: OsEnv leaves those
+# values as they are, a path under the home folder too.
+GIVEN_NAMES=""
+for P in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}" "${BEAM_ENV_PAIRS[@]+"${BEAM_ENV_PAIRS[@]}"}"; do GIVEN_NAMES+="${P%%=*},"; done
+[[ -z "$GIVEN_NAMES" ]] || EXTRA+=("-Dapksim.env.given=${GIVEN_NAMES%,}")
 filter_app_env
 if [[ -n "${APKSIM_SANDBOX_TEST:-}" ]]; then exec "${SANDBOX[@]+"${SANDBOX[@]}"}" "${ENVP[@]+"${ENVP[@]}"}" /bin/sh -c "$APKSIM_SANDBOX_TEST"; fi
 # Cold launches, standbys and test runs stop at C1: after B2 framework flattening, C1 keeps the same 120 fps on flings

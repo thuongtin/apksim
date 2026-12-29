@@ -120,4 +120,13 @@ class NdkThreadsTest {
     val texture = SurfaceTexture(false)
     assertEquals("ok", NdkThreadFixture.keepEnding(assets, Surface(texture)))
   }
+
+  // The app ends its process from a thread apksim attached: a run of its own (-e ndkLeave exit|err|errx|verr|verrx) for
+  // each, whose exit status (7) is what is checked. It never ends if the thread's key destructors run under exit().
+  @Test
+  fun theProcessEndsFromAThreadTheNdkCallAttached() {
+    val how = InstrumentationRegistry.getArguments().getString("ndkLeave")
+    assumeTrue("needs -e ndkLeave", how != null)
+    onSurface { surface -> assertEquals("", NdkThreadFixture.leaveFromAThread(how!!, assets, surface)) }
+  }
 }

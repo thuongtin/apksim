@@ -61,7 +61,7 @@ fun SettingsScreen() {
 
 /** A device feature's row: the button that uses it, and what came of it. */
 @Composable
-private fun FeatureRow(label: String, status: String?, onClick: () -> Unit, more: @Composable RowScope.() -> Unit = {}) {
+internal fun FeatureRow(label: String, status: String?, onClick: () -> Unit, more: @Composable RowScope.() -> Unit = {}) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     FilledTonalButton(onClick) { Text(label) }
     more()
@@ -240,6 +240,7 @@ fun BackgroundAndKeys() {
       }
     })
     Text("replaced: $replaced", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    RetryingJobs()
   }
 }
 
