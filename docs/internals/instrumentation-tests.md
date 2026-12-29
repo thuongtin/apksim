@@ -3,6 +3,41 @@
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
+## Standalone ART instrumentation
+
+The ART branches of `instrument.py` and `maestro.py` set `APKSIM_NO_DEFAULTS=1` for their children.
+This keeps options such as `--anim-scale` in the user's defaults from breaking a headless ART run.
+
+`--engine art --headless --instrument TEST.apk [-e KEY VALUE]... APP.apk` uses `InstrumentationRun` in
+`art/src/dev/apksim/art`. It checks the test manifest's target package and searches the app's DEX before the
+test APK's. `-e log true` lists without starting the app or executing test bodies. Custom runners and parameter
+providers can still execute code to produce descriptions. Class and method selectors accept escaped commas in
+parameter names. Shards use the signed hash of `method(class)`, with the remainder taken before the absolute
+value. A missing selection is an error. A valid empty shard succeeds.
+
+`GuestJUnit` asks Suite, Parameterized and custom JUnit runners in the APK for their own descriptions. It filters
+a runner to the requested leaf and reports its real completion, failure or assumption through a RunNotifier.
+For ordinary methods the APK's BlockJUnit4ClassRunner builds the Statement, including its rules. Small fixture
+APKs that omit JUnit use the engine's assertion and fixture support and run on the main thread. With JUnit in
+the APK, the instrumentation thread and the application's main looper run on separate host threads.
+`InstrumentationApi.main` hands synchronous work to that looper, including launches and idle waits when there
+is no activity yet. The registry supplies the target, arguments and a separate test context with the test APK's
+resources. A runner subclass's newApplication and onCreate run in the guest. AndroidX lifecycle monitors hear
+the application and activity events, and ActivityScenario can launch helpers declared in the test manifest.
+
+Each ordinary test gets a fresh VM, including its statics. Ordinary class fixtures share a guest within the
+class. Filtered custom runner leaves can repeat class setup. Runner listeners, Test Storage, arbitrary custom
+runners, full Espresso and UiAutomator coverage, and per-method hard timeouts for fixture APKs without JUnit
+remain incomplete. Use a process timeout. The raw result stream uses am instrument status codes. A test failure
+exits 1 and an invalid target or selector exits 2.
+
+`InstrumentationTest` runs the manifest and replaced-class fixture pairs, the deliberately mismatched process
+variant and selection, listing and shard checks. With both Compose APKs built it also checks Suite, a runner
+that repeats methods, parameter names with commas, the runner's application, an assumption and ActivityScenario.
+The sample listing matched all 1,884 distinct default-runtime names in the verification build. A separate run of
+20 selected tests passed 19 and skipped one on its declared assumption. Discovery alone does not establish
+execution parity across the suite.
+
 ## Instrumentation tests (androidTest APKs)
 `./apksim --instrument app-debug-androidTest.apk [-e KEY VALUE]... app-debug.apk` runs a test APK against the app as
 `am instrument -w -r` would and prints its raw output (INSTRUMENTATION_STATUS blocks, exit 1 on any failure). As on a
@@ -46,6 +81,12 @@ without a name when the setup is over. `instrument.py` takes that test as the on
 process that dies or hangs there fails it, and the rest run in a new process. One that dies later, in the fixtures, has no
 test to blame, as ever (`instrument-check.py`, the *ahead* scenarios).
 `ClassFixtureArgumentsTest` (ci-tests.sh and `exit-check.py`), `scripts/manifest-fixture-check.sh`.
+
+ART's `InstrumentationRun` uses the test APK's own JUnit when present. Without it, one static
+`ExternalResource` field can wrap the class fixtures. Start it after the run's arguments are
+registered and before `@BeforeClass`, close it after `@AfterClass` even when setup fails, and
+skip both hooks during listing. `InstrumentationTest` runs the manifest suite with `-e fixture given`
+and checks that a wrong argument fails in both the body and teardown.
 Robolectric resets its providers before JUnit reports a test's end, so the Test Storage provider
 (`SimTestStorage`: test_outputfiles, test_runfiles, internal_use and testargs, files under `--test-outputs DIR`,
 default `cache/test-outputs` in the state folder) is registered again before each listener call. The test app's
@@ -944,3 +985,33 @@ The device-difference probe catches framework getters that answer null, a defaul
   draws them and sends touches down; every window list (UiAutomation, dump, `nodes`, bundles) uses it. Sorting by
   window type put a popup opened before a dialog above the dialog. One activity's own window is under its dialogs whichever
   was added first (ActivityRecord's rule): a dialog shown in onCreate or onResume was hidden behind it, without the focus. Test app: `apksim://dialogs?open=popupfull|fullpopup`.
+
+## ART test input
+
+TestInput hands input from the instrumentation thread to the UI queue. A synchronous injection
+from the main thread throws to avoid a self-wait. The focused window gets key events, the virtual
+keyboard maps strings, and screen coordinates pass through the same per-window touch dispatcher
+as control gestures. UiAutomation shares this dispatcher, the permission manager and the guest
+ADB command parser. Shell output uses a guest descriptor. Only the simulated settings tables are
+writable. No host process is spawned to interpret a test command.
+
+GuestLoaders reads service provider declarations from the target and test APKs in DEX order,
+deduplicating provider names. This matters for coroutine tests. A TestLooperManager holds
+the main message queue for Espresso. It can take, execute and recycle real messages while
+normal dispatch waits. A view traversal is still due between messages. Secondary loopers
+cannot be acquired. UiAutomation builds its accessibility tree from the shown windows
+and their virtual providers, dispatches input and can rotate the single display. A hidden
+dialog keeps its decor attached and gives window focus back to the activity.
+InstrumentationTest exercises these paths when both Compose APKs are available. The simple
+event listener does not reproduce the system accessibility service's entire event stream.
+
+## Standalone ART permission tests
+
+UiAutomation verifies the target package and applies normal or dangerous permission changes
+inside its test VM. A declared runtime permission follows the ordinary grant set. Other
+test overrides are private to Permissions.check and never go to a data slot. The external
+`permission` command still requires declared runtime permissions. Telephony checks each call
+against current grants, including accesses on concurrent threads. The kit supplies separate
+no-SIM snapshots for ServiceState and SignalStrength and the matching sticky SIM broadcast.
+Notification policy reads return snapshots without granting policy access. NotificationPolicyTest
+checks protected mutations and atomic rejection when deleting a group with an active foreground service.

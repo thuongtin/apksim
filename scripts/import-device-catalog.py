@@ -103,7 +103,7 @@ def probe(folder):
 
 
 def processors(cpuinfo, policies):
-    """DeviceProfile's hw.cpus, count:implementer:part:variant:revision:minKHz:maxKHz per run of processors alike."""
+    """DeviceFigures's hw.cpus, count:implementer:part:variant:revision:minKHz:maxKHz per run of processors alike."""
     clock = {}
     for block in re.split(r"^== ", policies, flags=re.M)[1:]:
         of = dict(re.findall(r"^(\w+)=(.*)$", block, re.M))

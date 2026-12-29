@@ -38,6 +38,8 @@ public final class DexFile {
     volatile int[] defsByType;
     /** {@link #declaresMethod}'s answers: 0 not asked yet, 1 yes, 2 no. */
     volatile byte[] declared;
+    String[] typeNames;
+    java.util.Map<String, Integer> namedClasses;
   }
 
   /**
@@ -72,6 +74,22 @@ public final class DexFile {
     return v;
   }
 
+  /**
+   * A separate class-loader view. Only type references change: string constants, including strings
+   * that happen to look like descriptors, keep their original values. A method or field reference
+   * includes types, so none of its cached values may leak to a view belonging to another loader.
+   */
+  public DexFile withTypeNames(java.util.function.UnaryOperator<String> name) {
+    Shared isolated = new Shared();
+    isolated.typeNames = new String[typeIdsSize()];
+    isolated.namedClasses = new java.util.HashMap<>();
+    for (int i = 0; i < isolated.typeNames.length; i++) {
+      String type = isolated.typeNames[i] = name.apply(type(i));
+      if (type.startsWith("L")) isolated.namedClasses.put(internal(type), i);
+    }
+    return new DexFile(d.duplicate(), isolated);
+  }
+
   /** Drops decoded string/type/member caches to free heap when idle; repopulated lazily if needed later. */
   public void clearCaches() {
     shared.strings = null;
@@ -104,6 +122,26 @@ public final class DexFile {
   /** How many types the file names. */
   public int typeIdsSize() {
     return field32(0x40);
+  }
+
+  /** How many fields the file names. */
+  public int fieldIdsSize() {
+    return field32(0x50);
+  }
+
+  /** How many strings the file has. */
+  public int stringIdsSize() {
+    return stringIdsSize;
+  }
+
+  /** {@code n} 16-bit code units from offset {@code p}, with {@code pad} zero units after them. */
+  public char[] units(int p, int n, int pad) {
+    if (n < 0 || p < 0 || n > (d.limit() - p) / 2) throw new IllegalArgumentException("bad DEX code size");
+    char[] out = new char[n + pad];
+    ByteBuffer from = d.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+    from.position(p);
+    from.asCharBuffer().get(out, 0, n);
+    return out;
   }
 
   /** The type index of the class a method of the file's table belongs to. */
@@ -172,7 +210,7 @@ public final class DexFile {
 
   /** Type descriptor, e.g. "Ljava/lang/String;" or "[I". */
   public String type(int idx) {
-    return string(i32(typeIds + idx * 4));
+    return shared.typeNames == null ? string(i32(typeIds + idx * 4)) : shared.typeNames[idx];
   }
 
   public int classDefOffset(int idx) {
@@ -324,6 +362,8 @@ public final class DexFile {
     return null;
   }
 
+  private static final int VIS_SYSTEM = 2; // ClassTranslator's too: this file also builds without it (scripts/build-art.sh)
+
   /** A cursor at the elements of a class's system annotation, or null when it has none of the type. */
   private Cursor systemAnnotation(int def, String type) {
     int dir = i32(classDefOffset(def) + 20);
@@ -331,7 +371,7 @@ public final class DexFile {
     if (set == 0) return null;
     for (int i = 0, n = i32(set); i < n; i++) {
       Cursor cur = new Cursor(i32(set + 4 + i * 4));
-      if (cur.u1() == ClassTranslator.VIS_SYSTEM && type.equals(type(cur.uleb()))) return cur;
+      if (cur.u1() == VIS_SYSTEM && type.equals(type(cur.uleb()))) return cur;
     }
     return null;
   }
@@ -349,6 +389,7 @@ public final class DexFile {
    * safe on any thread.
    */
   public int findClassType(String internalName) {
+    if (shared.namedClasses != null) return shared.namedClasses.getOrDefault(internalName, -1);
     int lo = 0;
     int hi = field32(0x40) - 1;
     while (lo <= hi) {
@@ -507,11 +548,15 @@ public final class DexFile {
     return i32(classDefOffset(classDefIdx) + 4);
   }
 
+  /** A reference to a field no DEX file names. */
+  public static FieldRef fieldRef(String owner, String type, String name) { return new FieldRef(owner, type, name); }
+  public static MethodRef methodRef(String owner, String name, String[] params, String ret) { return new MethodRef(owner, name, params, ret); }
+
   /** A field reference; ownerInternal is the owner as an internal name (com/example/Foo). */
   public static final class FieldRef {
     private final String owner, type, name, ownerInternal;
 
-    FieldRef(String owner, String type, String name) {
+    public FieldRef(String owner, String type, String name) {
       this.owner = owner;
       this.type = type;
       this.name = name;

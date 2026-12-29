@@ -16,7 +16,7 @@
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/ShadowSimStatFs.java`: `restat`, `dataFolder`
     - `runtime/src/main/java/dev/apksim/Radios.java`: `setWifi`, `activeType`
-    - `runtime/src/main/java/dev/apksim/Device.java`: the preset
+    - `runtime/src/main/java/dev/apksim/DeviceProfile.java`: the preset (in `Device.java` before upstream moved it)
     - `scripts/avd.sh`: `lcd_for`
     - `manager/Sources/ManagerCore/Model.swift`: the A56 in `DeviceProfile.all`
     - `manager/Tests/ManagerCoreTests/DeviceSearchTests.swift`: its density

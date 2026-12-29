@@ -18,7 +18,7 @@ import org.robolectric.util.ReflectionHelpers;
 
 /**
  * Who the device says it is. Before the Application is made ({@link #beforeApplication}, from SimRunner), so its static
- * initializers and attachBaseContext read it too: the ABI, the named device's identity ({@link DeviceProfile}) and
+ * initializers and attachBaseContext read it too: the ABI, the named device's identity ({@link DeviceFigures}) and
  * --build, on every surface alike: Build, SystemProperties, native properties (ElfLoader) and {@code getprop}
  * (AdbShell), all from {@link #properties}. Then, just before Application.onCreate, in running instances and test runs
  * alike (ShadowSimInstrumentation.callApplicationOnCreate):
@@ -65,7 +65,7 @@ final class DeviceIdentity {
   private static final String[] FINGERPRINT_PARTS = {"ro.product.brand", "ro.product.name", "ro.product.device",
       "ro.build.version.release", "ro.build.id", "ro.build.version.incremental", "ro.build.type", "ro.build.tags"};
 
-  /** Before the Application is made (SimRunner, at each launch and each test's setup), after DeviceProfile.launching. */
+  /** Before the Application is made (SimRunner, at each launch and each test's setup), after DeviceFigures.launching. */
   static void beforeApplication() {
     cpu();
     ReflectionHelpers.setStaticField(Build.class, "TIME", BUILD_TIME);
@@ -90,7 +90,7 @@ final class DeviceIdentity {
    * fingerprint stay Robolectric's. adb shell's getprop has its own values ({@code AdbShell.props}).
    */
   private static void retailBuild(Map<String, String> properties) {
-    if (DeviceProfile.current() != null) return;
+    if (DeviceFigures.current() != null) return;
     for (String[] f : new String[][] {{"TYPE", "ro.build.type", "user"}, {"TAGS", "ro.build.tags", "release-keys"}}) {
       if (properties.containsKey(f[1])) continue;  // --build's
       ShadowSystemProperties.override(f[1], f[2]);
@@ -115,7 +115,7 @@ final class DeviceIdentity {
    * device with no profile and no --build, which keeps Robolectric's.
    */
   static Map<String, String> properties() {
-    DeviceProfile profile = DeviceProfile.current();
+    DeviceFigures profile = DeviceFigures.current();
     Map<String, String> out = new TreeMap<>();
     if (profile != null) {
       out.putAll(profile.properties());
@@ -176,14 +176,14 @@ final class DeviceIdentity {
       String given = buildOptions().get(f[0]);
       if (given != null) return given;
     }
-    DeviceProfile profile = DeviceProfile.current();
+    DeviceFigures profile = DeviceFigures.current();
     return profile == null ? null : profile.get(property);
   }
 
   private static void apply(Map<String, String> properties) {
     // null takes Robolectric's own ("robolectric") away: SystemProperties.get then gives the caller's default.
     properties.forEach((k, v) -> ShadowSystemProperties.override(k, v.isEmpty() ? null : v));
-    if (DeviceProfile.current() == null) return;  // --build alone sets its fields itself
+    if (DeviceFigures.current() == null) return;  // --build alone sets its fields itself
     for (String[] f : FIELDS) {
       String v = properties.get(f[1]);
       if (v == null) continue;

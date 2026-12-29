@@ -67,8 +67,8 @@ __attribute__((constructor)) static void find_thread_number(void) {
   thread_number = (long (*)(void))dlsym(RTLD_DEFAULT, "apksim_thread_id");
   tid_swapper = (long (*)(long))dlsym(RTLD_DEFAULT, "apksim_tid_swap");
 }
-long bionic_gettid(void) { return thread_number ? thread_number() : syscall(SYS_gettid); }
-pid_t bionic_tid_swap(pid_t tid) { return tid_swapper ? (pid_t)tid_swapper((long)tid) : tid; }
+long bionic_gettid(void) { return thread_number ? thread_number() : art_guest_tid(syscall(SYS_gettid)); }
+pid_t bionic_tid_swap(pid_t tid) { return tid_swapper ? (pid_t)tid_swapper((long)tid) : art_guest_tid(tid); }
 
 // A container's process may not raise a thread's priority, as Android lets an app: that is accepted and changes nothing,
 // as on a Mac. Flutter's engine logs an error for each thread otherwise. Lowering one works.
@@ -159,7 +159,7 @@ static void s_log_assert(const char *cond, const char *tag, const char *f, ...) 
 // ---------------------------------------------------------------- differing constants and layouts
 
 static long s_sysconf(int name) {
-  int cpus = bionic_device.cpus;  // the device's (DeviceProfile), else the host's
+  int cpus = bionic_device.cpus;  // the device's (DeviceFigures), else the host's
   int64_t memory = bionic_device.memory;
   switch (name) {
     case 0x27: case 0x28: return sysconf(_SC_PAGESIZE);

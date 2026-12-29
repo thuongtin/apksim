@@ -17,7 +17,7 @@ fail() { echo "package-release.sh: $*" >&2; exit 1; }
 source "$ROOT/scripts/jdk.sh"
 [[ "$(jdk_major "$JDK")" == 24 ]] || fail "$JDK is not a JDK 24 (the startup cache needs 24)"
 for f in work/apksim.jar work/runtime/apksim-client work/runtime/apksim-app work/runtime/libsimwindow.dylib work/runtime/libandroid_runtime.dylib \
-         work/runtime/apksim-browser work/runtime/apksim-open work/runtime/icu/icudt.dat work/runtime/optional/org.apache.http.legacy.jar; do
+         work/runtime/apksim-browser work/runtime/apksim-open work/runtime/libwebview.dylib work/runtime/icu/icudt.dat work/runtime/optional/org.apache.http.legacy.jar; do
   [[ -e "$ROOT/$f" ]] || fail "$f is missing: run scripts/setup.sh first"
 done
 TESTAPK="$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk"
@@ -41,8 +41,8 @@ mkdir "$D/licenses" && cp "$ROOT"/licenses/* "$D/licenses/"
 # test suites; snapshot.py screenshot tests; crawl.py reads an APK's package with subsystem-audit.py's manifest reader.
 # pr-evidence.py (docs/bug-to-pr.md) runs crawl.py and crawl-select.py beside it; appmap.py (`apksim map`, and crawl.py's report) fills
 # in appmap.html, with its font.
-cp "$ROOT/scripts/use.sh" "$ROOT/scripts/browser.sh" "$ROOT/scripts/browser-engine.tsv" "$ROOT/scripts/gles.sh" "$ROOT/scripts/launch-config.sh" "$ROOT/scripts/finder.sh" "$ROOT/scripts/avd.sh" "$ROOT/scripts/migrate-state.sh" "$ROOT/scripts/train.sh" "$ROOT/scripts/ctl.py" "$ROOT/scripts/drive.py" "$ROOT/scripts/instrument.py" "$ROOT/scripts/throughput.py" \
-  "$ROOT/scripts/affected.py" "$ROOT/scripts/suitetimes.py" "$ROOT/scripts/suites.py" "$ROOT/scripts/launch-options.tsv" "$ROOT/scripts/capacity.py" "$ROOT/scripts/workers.py" "$ROOT/scripts/accounting.py" "$ROOT/scripts/coverage.py" "$ROOT/scripts/baseline-profile.py" "$ROOT/scripts/snapshot.py" "$ROOT/scripts/crawl.py" "$ROOT/scripts/appmap.py" "$ROOT/scripts/appmap.html" "$ROOT/scripts/appmap.woff2" "$ROOT/scripts/appmap-font-OFL.txt" "$ROOT/scripts/crawl-select.py" "$ROOT/scripts/pr-evidence.py" "$ROOT/scripts/device-profile.py" "$ROOT/scripts/device-profile-args.py" "$ROOT/scripts/droidsim-engine.py" "$ROOT/scripts/replay-adb.py" "$ROOT/scripts/headless-os.py" "$ROOT/scripts/maestro.py" "$ROOT/scripts/mcp.py" "$ROOT/scripts/instance.py" "$ROOT/scripts/phone_profile.py" "$ROOT/scripts/android_emulator.py" "$ROOT/scripts/apk_info.py" "$ROOT/scripts/kept_apks.py" "$ROOT/scripts/app_data.py" "$ROOT/scripts/media_push.py" \
+cp "$ROOT/scripts/art-jdk.sh" "$ROOT/scripts/use.sh" "$ROOT/scripts/browser.sh" "$ROOT/scripts/browser-engine.tsv" "$ROOT/scripts/gles.sh" "$ROOT/scripts/launch-config.sh" "$ROOT/scripts/finder.sh" "$ROOT/scripts/avd.sh" "$ROOT/scripts/migrate-state.sh" "$ROOT/scripts/train.sh" "$ROOT/scripts/ctl.py" "$ROOT/scripts/drive.py" "$ROOT/scripts/instrument.py" "$ROOT/scripts/throughput.py" \
+  "$ROOT/scripts/affected.py" "$ROOT/scripts/suitetimes.py" "$ROOT/scripts/suites.py" "$ROOT/scripts/launch-options.tsv" "$ROOT/scripts/capacity.py" "$ROOT/scripts/workers.py" "$ROOT/scripts/accounting.py" "$ROOT/scripts/coverage.py" "$ROOT/scripts/baseline-profile.py" "$ROOT/scripts/snapshot.py" "$ROOT/scripts/crawl.py" "$ROOT/scripts/appmap.py" "$ROOT/scripts/appmap.html" "$ROOT/scripts/appmap.woff2" "$ROOT/scripts/appmap-font-OFL.txt" "$ROOT/scripts/crawl-select.py" "$ROOT/scripts/pr-evidence.py" "$ROOT/scripts/device-profile.py" "$ROOT/scripts/device-profile-args.py" "$ROOT/scripts/droidsim-engine.py" "$ROOT/scripts/replay-adb.py" "$ROOT/scripts/headless-os.py" "$ROOT/scripts/maestro.py" "$ROOT/scripts/ArtMaestro.java" "$ROOT/scripts/mcp.py" "$ROOT/scripts/instance.py" "$ROOT/scripts/phone_profile.py" "$ROOT/scripts/android_emulator.py" "$ROOT/scripts/apk_info.py" "$ROOT/scripts/kept_apks.py" "$ROOT/scripts/app_data.py" "$ROOT/scripts/media_push.py" \
   "$ROOT/scripts/subsystem-audit.py" "$ROOT/scripts/compat.py" "$ROOT/scripts/compat-stubs.tsv" "$ROOT/scripts/so-imports.py" "$D/scripts/"
 python3 -I "$ROOT/scripts/so-imports.py" --loader-tables mac > "$D/scripts/compat-loader.json"
 "$ROOT/scripts/shipped-scripts-check.sh" "$D/scripts" "the release" || fail "a script is missing from the list above"
@@ -124,6 +124,11 @@ MODULES="$("$JDK/bin/java" --list-modules | sed 's/@.*//' | grep -vx 'jdk.jlink\
 MP=(); [[ -d "$JDK/jmods" ]] && MP=(--module-path "$JDK/jmods")
 "$JDK/bin/jlink" "${MP[@]+"${MP[@]}"}" --add-modules "$MODULES" --strip-debug --no-man-pages --no-header-files \
   --output "$D/work/jre"
+# Build the optional engine afresh, including the JDK 22 SQLite adapter. Only the list of classes
+# is portable: a CDS archive records its build paths and is made on first launch after installation.
+mkdir "$D/art"
+cp "$ROOT"/art/{jvm,jvm-native,jvm-c2}.options "$D/art/"
+APKSIM_JDK="$JDK" "$ROOT/scripts/build-art.sh" --package "$D/work"
 python3 -I "$ROOT/scripts/notices.py" --package "$D" mac || fail "the package lacks a licence notice"
 # The launcher reads the JDK from work/jdk.path, relative to its folder.
 printf 'work/jre\n' > "$D/work/jdk.path"

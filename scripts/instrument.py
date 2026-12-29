@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs an app's androidTest APK on apksim, as `am instrument` (with the AndroidX Test Orchestrator, --isolate).
 
-Usage: instrument.py APP.apk TEST.apk [--isolate [--run-ignored] [--prewarm on|off|N]
+Usage: instrument.py APP.apk TEST.apk [--engine apksim|art] [--isolate [--run-ignored] [--prewarm on|off|N]
                       [--group-size N [--group-seconds T] [--isolate-classes REGEX]... [--retry-isolated N]]] [-j N|auto] [--shards N|auto [--timings XML]... [--shard I]] [--xml FILE]
                      [--workers N|auto [--recycle-tests N] [--recycle-seconds T] | --replay-worker XML CLASS#METHOD]
                      [--prepare on|off]
@@ -171,6 +171,7 @@ CODES = {0: "passed", -2: "failed", -3: "ignored", -4: "skipped"}
 
 
 LAUNCHER = [ROOT + "/apksim"]
+ENGINE = "apksim"
 RECORDED = []  # --record-deps: each process's dependency lines, taken out of its output
 
 
@@ -270,6 +271,8 @@ def spawn(app, test, extra_args, apksim_opts, pooled=False, booted=None):
         launcher = launcher[:run + 1] + ["--cidfile", cidfile] + (["-i"] if pooled else []) + launcher[run + 1:]
     # Only the runner's blocks describe tests. A test's sendStatus can use the very same keys and codes.
     cmd = launcher + ["--instrument", test, "--jvm", "-Dapksim.runnerStatusOnly=true"]
+    if ENGINE == "art":
+        cmd += ["--engine", "art", "--headless"]
     for k, v in extra_args:
         cmd += ["-e", k, v]
     if REAP_EARLY or EXIT_MARKS:  # the process reports its exit status ahead of its teardown, and what the teardown cost
@@ -326,7 +329,8 @@ def spawn(app, test, extra_args, apksim_opts, pooled=False, booted=None):
         try:
             # Its own process group (session), so a kill ends whatever it started too, and nothing but this script's.
             p = subprocess.Popen(cmd, stdin=subprocess.PIPE if pooled else None, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True, start_new_session=True)
+                                 stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                 env=dict(os.environ, APKSIM_NO_DEFAULTS="1") if ENGINE == "art" else None)
             if SPAWN_DELAY:
                 time.sleep(SPAWN_DELAY)
             LIVE[p] = kill
@@ -1964,6 +1968,8 @@ def options(**more):
     p.add_argument("--shards", type=count_or_auto, default=1, metavar="N|auto")
     p.add_argument("--xml")
     p.add_argument("--apksim")
+    p.add_argument("--engine", choices=("apksim", "art"), default="apksim",
+                   help="ART runs guest JUnit tests without the JVM cache or prewarmed workers")
     p.add_argument("-e", nargs=2, action="append", default=[], metavar=("KEY", "VALUE"))
     p.add_argument("--bundles")
     p.add_argument("--bundles-local")
@@ -2117,7 +2123,7 @@ def main():
 
 
 def run(stack):
-    global TEST_TIMEOUT, REAP_EARLY, EXIT_MARKS
+    global TEST_TIMEOUT, REAP_EARLY, EXIT_MARKS, ENGINE
     argv, passthrough = split_arguments(sys.argv[1:])
     if any(x.split("=")[0] == "--suites" for x in argv):
         sys.exit(suites.main(sys.modules[__name__], argv, passthrough, stack))
@@ -2126,6 +2132,13 @@ def run(stack):
     remembers = timings_given(a, p.error)
     size_run(a, p.error)  # (first: workers.check and prepares(a) read the numbers)
     check_options(p, a, argv, passthrough)
+    ENGINE = a.engine
+    if ENGINE == "art":
+        if a.workers or a.reap_early or a.exit_marks or a.record_deps or a.bundles or a.coverage or a.record:
+            p.error("ART does not support workers, exit marks, early reaping, dependency recording, bundles, coverage or movies")
+        if "--engine" in passthrough:
+            p.error("choose --engine once, before --")
+        a.prepare = a.prewarm = "off"
     if a.grant_permissions:
         passthrough = ["--permissions", "grant"] + passthrough
     alone = [re.compile(rx) for rx in a.isolate_classes]

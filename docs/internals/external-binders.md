@@ -129,5 +129,28 @@ next is refused there (`ExternalBinders.notLasting`).
   to reset them. A Binder the app kept belongs to the earlier instance, so state both need goes in a static.
 - It is a choice of the plugin's, and not the rule for all, so that the others start every test with fresh statics whatever `close` does.
 
-`scripts/build.sh` writes the three API interfaces to `work/plugin-api.jar` for plugin authors. See the
+`scripts/build.sh` writes the API classes to `work/plugin-api.jar` for plugin authors. See the
 [example](../../examples/service-plugin/) for the format, build and `scripts/service-plugin-check.sh`.
+
+### Service plugins in the standalone DEX interpreter
+
+An explicit `--plugin` opens the sibling `work/art-plugin.jar` in a loader private to the run.
+`dev.apksim.art.ServicePlugins` has no dependency on host Android types. The adapter in `art/plugin/`
+supplies the API 1 interfaces and a small Android API for Java plugins. Each selected JAR has its own
+loader with the JDK platform as parent. Only Android and plugin API types are shared. This isolates
+dependencies. Plugin code is trusted host Java and can use host files and networking even if the
+guest runs with `--no-network`.
+
+`Framework.application` installs the plugins after attach and before providers. `Packages` and
+`Services` consult the same registry that a Java plugin sees. Discovery calls the matcher, binding
+calls the handler, and unbind invalidates the connection token before a queued callback can run.
+`Binders` forwards transactions through the guest's real `Parcels` storage. Instrumentation gets
+fresh registrations and instances per test. A lasting plugin keeps its class loader and can
+reconnect a Java client whose previous callback was still pending. Each test starts a new guest VM.
+
+`scripts/art_plugin_check.py` and `ServicePluginTest` exercise the greeting, the independent Java
+probe and guest package discovery, unbind/rebind and Binder requests. The lasting-service/client
+pair runs five instrumented tests with four reconnects. A first install that deliberately
+fails in the four-method install suite must leave no service visible in the remaining three tests. The Android adapter covers basic
+package metadata, service intents and primitive parcels. Arbitrary framework API calls, signing
+metadata, full Intent extras and the bundled service pilots still need separate work.

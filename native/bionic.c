@@ -1759,7 +1759,7 @@ static int s_mincore(void *a, size_t n, unsigned char *vec) {
   return mincore(a, n, (char *)vec);
 }
 static long s_sysconf(int name) {
-  int cpus = bionic_device.cpus;  // the device's (DeviceProfile), else the host's
+  int cpus = bionic_device.cpus;  // the device's (DeviceFigures), else the host's
   unsigned long memory, unused;
   switch (name) {
     case 0x27: case 0x28: return 16384;             // _SC_PAGESIZE, _SC_PAGE_SIZE

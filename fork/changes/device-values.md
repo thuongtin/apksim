@@ -39,6 +39,6 @@
     -e class dev.apksim.composeapp.DeviceIdentityTest \
     testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk
   ```
-- On upstream sync: a new way for an app to ask for the battery takes `DeviceProfile.batteryMah`, and one that tells the serial
+- On upstream sync: a new way for an app to ask for the battery takes `DeviceFigures.batteryMah`, and one that tells the serial
   goes through `ShadowSimBuild`. Keep `Build.SERIAL` out of `Build` for targets of 28 and more if upstream sets it again.
 - Depends on: `device-identity.md`, `device-catalogue.md`

@@ -58,7 +58,7 @@ final class DeviceCatalog {
    */
   record Entry(String brand, String device, String manufacturer, String name, String form, int ramMin, int ramMax,
       String soc, String gpu, List<String> sizes, List<Integer> dpis, List<String> abis, List<Integer> sdks,
-      List<String> gles, Map<String, String> measured, Map<String, DeviceProfile.Value> figures) {
+      List<String> gles, Map<String, String> measured, Map<String, DeviceFigures.Value> figures) {
     String key() {
       return brand + "/" + device;
     }
@@ -205,7 +205,7 @@ final class DeviceCatalog {
     if (!f[13].isEmpty()) {
       for (String kv : f[13].split("\\|")) measured.put(kv.substring(0, kv.indexOf('=')), kv.substring(kv.indexOf('=') + 1));
     }
-    Map<String, DeviceProfile.Value> figures = new LinkedHashMap<>();
+    Map<String, DeviceFigures.Value> figures = new LinkedHashMap<>();
     if (!f[14].isEmpty()) {
       for (String kv : f[14].split("\\|")) {
         int eq = kv.indexOf('='), at = kv.lastIndexOf('@');
@@ -413,7 +413,7 @@ final class DeviceCatalog {
     if (preset != null && Fold.spec(preset) != null) return Device.named(preset);
     Screen s = e.screen(preset);
     float density = s.dpi / 160f;
-    DeviceProfile.others = n -> n.contains("/") ? profile(n) : null;  // who it is; a preset's lines stay devices.tsv's
+    DeviceFigures.others = n -> n.contains("/") ? profile(n) : null;  // who it is; a preset's lines stay devices.tsv's
     return new Device(c.name(chosen(c)), e.form, Math.round(s.width / density), Math.round(s.height / density), density, s.width, s.height);
   }
 
@@ -423,7 +423,7 @@ final class DeviceCatalog {
    */
   static String unusable(Choice c, String preset) {
     if (preset != null && Fold.spec(preset) != null && !c.model.isEmpty()) {
-      String of = DeviceProfile.read().get(preset).get("ro.product.model").value();
+      String of = DeviceFigures.read().get(preset).get("ro.product.model").value();
       if (!c.model.equals(of)) return "a folding device is run as the preset " + preset + ", which is the model " + of + " and not " + c.model;
     }
     return c.entry.unusable(preset);
@@ -448,7 +448,7 @@ final class DeviceCatalog {
   /** brand/device of the devices.tsv presets, to their names. */
   static Map<String, String> presets() {
     Map<String, String> out = new LinkedHashMap<>();
-    DeviceProfile.read().forEach((name, v) -> {
+    DeviceFigures.read().forEach((name, v) -> {
       if (v.containsKey("ro.product.brand") && v.containsKey("ro.product.device")) {
         out.put(v.get("ro.product.brand").value() + "/" + v.get("ro.product.device").value(), name);
       }
@@ -470,14 +470,14 @@ final class DeviceCatalog {
       "ro.build.user", "ro.build.host", "ro.bootloader", "hw.kernel"};
 
   /** The profile's lines for a device of the catalogue, as devices.tsv has them for a preset; null when there is none. */
-  static Map<String, DeviceProfile.Value> profile(String name) {
+  static Map<String, DeviceFigures.Value> profile(String name) {
     Choice c = choose(name);
     return c == null ? null : profile(c);
   }
 
-  static Map<String, DeviceProfile.Value> profile(Choice c) {
+  static Map<String, DeviceFigures.Value> profile(Choice c) {
     Entry e = c.entry;
-    Map<String, DeviceProfile.Value> out = new LinkedHashMap<>();
+    Map<String, DeviceFigures.Value> out = new LinkedHashMap<>();
     for (String k : UNPUBLISHED) put(out, k, "", "unpublished", PLAY);
     put(out, "ro.product.brand", e.brand, CATALOGUE, PLAY);
     put(out, "ro.product.device", e.device, CATALOGUE, PLAY);
@@ -490,7 +490,7 @@ final class DeviceCatalog {
     // What the maker says of a device that is also a preset, whichever of its models it is.
     String preset = preset(e);
     if (preset != null) {
-      Map<String, DeviceProfile.Value> p = DeviceProfile.read().get(preset);
+      Map<String, DeviceFigures.Value> p = DeviceFigures.read().get(preset);
       for (String k : new String[] {"hw.battery.mah", "hw.refresh.hz", "hw.inches", "hw.mem.advertised.mb"}) if (p.containsKey(k)) out.put(k, p.get(k));
     }
     e.measured.forEach((k, v) -> {
@@ -509,8 +509,8 @@ final class DeviceCatalog {
    * every way to ask gives the same, and marked as no figure of the device's. The panel is as large as its density says,
    * so its pixels per inch are the density's own.
    */
-  private static void assumed(Entry e, Map<String, DeviceProfile.Value> out) {
-    put(out, "hw.battery.mah", String.valueOf(DeviceProfile.BATTERY_MAH), ASSUMED, APKSIM);
+  private static void assumed(Entry e, Map<String, DeviceFigures.Value> out) {
+    put(out, "hw.battery.mah", String.valueOf(DeviceFigures.BATTERY_MAH), ASSUMED, APKSIM);
     put(out, "hw.refresh.hz", "60", ASSUMED, APKSIM);
     Screen s = e.screen(preset(e));
     if (s != null) put(out, "hw.inches", String.format(Locale.ROOT, "%.2f", Math.hypot(s.width, s.height) / s.dpi), ASSUMED, APKSIM);
@@ -536,8 +536,8 @@ final class DeviceCatalog {
     };
   }
 
-  private static void put(Map<String, DeviceProfile.Value> out, String k, String v, String basis, String source) {
-    out.put(k, new DeviceProfile.Value(v, basis, source));
+  private static void put(Map<String, DeviceFigures.Value> out, String k, String v, String basis, String source) {
+    out.put(k, new DeviceFigures.Value(v, basis, source));
   }
 
   /** What a launch says of a device it only partly knows, or null. */

@@ -55,7 +55,7 @@ To add a device: its screen in `Device.PRESETS` (or `Fold.SPECS`), its lines in 
 
 ## Who answers what
 
-`DeviceProfile` reads the table once, for a launch that names a device in it (`DeviceProfile.others` is where the lines of one that is
+`DeviceFigures` reads the table once, for a launch that names a device in it (`DeviceFigures.others` is where the lines of one that is
 not in it can come from); every other launch and every test run
 (`--instrument`) has no profile and reads what it read before, because suites compare with Robolectric's values.
 
@@ -69,11 +69,11 @@ not in it can come from); every other launch and every test run
 | `sysconf`, `sched_getaffinity`, `uname` | the bionic shim (`nativeSetDevice`) |
 | `/proc/cpuinfo`, `/proc/meminfo`, `/sys/devices/system/cpu` | `DevicePaths`, `devicepaths.c` |
 | xdpi, ydpi, refresh rate, the display's mode | `Device`, `ShadowSimDisplayManagerGlobal` |
-| `BatteryManager`, `PowerProfile.getBatteryCapacity` | `ShadowSimBatteryManager`, `ShadowSimPowerProfile`, both from `DeviceProfile.batteryMah` |
+| `BatteryManager`, `PowerProfile.getBatteryCapacity` | `ShadowSimBatteryManager`, `ShadowSimPowerProfile`, both from `DeviceFigures.batteryMah` |
 
 - **`--build` and `--device-profile` win**, in `DeviceIdentity.properties`, so for every surface at once. A `--build` that changes a part of
   the fingerprint takes the device's fingerprint away, unless it gives one: it names a build that is no longer the one described.
-- **A warm launch** has its own device whatever the standby booted with: the profile is read after the hand-off (`DeviceProfile.launching`).
+- **A warm launch** has its own device whatever the standby booted with: the profile is read after the hand-off (`DeviceFigures.launching`).
 - **The screen** is there from attachBaseContext (`SimRunner.forLaunch`), with its exact pixels (`DisplayPixels.launching`:
   Robolectric's own are whole dp times the density), of a named device and of any other; an `--instrument` run keeps its own.
 - **The control command `device NAME`** changes the screen of the running app, not who the device is: `Build` does not change in a

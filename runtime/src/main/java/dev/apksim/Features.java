@@ -55,10 +55,10 @@ public final class Features {
   /**
    * The refresh rate the app's display reports, by Display and by AChoreographer: 120 Hz, which frames are drawn at. A
    * cap (--max-fps) does not change it, as it only skips frames. A test run keeps Robolectric's 60 Hz, which is also
-   * what the emulators its answers are compared with say. A named device has its own panel's ({@link DeviceProfile}).
+   * what the emulators its answers are compared with say. A named device has its own panel's ({@link DeviceFigures}).
    */
   public static int displayHz() {
-    return (int) DeviceProfile.refreshRate(System.getProperty("apksim.instrument") != null ? 60 : 120);
+    return (int) DeviceFigures.refreshRate(System.getProperty("apksim.instrument") != null ? 60 : 120);
   }
 
   public static Video video() {

@@ -5,7 +5,8 @@
   environment of the shell or CI job that started apksim, with the tokens those export.
 - Behavior to keep:
   - The JVM of an app has only the variables `app_env_ok` names, however it starts: cold, a standby's boot,
-    `--no-sandbox`, `--instrument`, serve, beam, `os`, fleet, the MCP server. `--engine droidsim` is not covered.
+    `--no-sandbox`, `--instrument`, serve, beam, `os`, fleet, the MCP server, and `--engine art` (whose app sees a
+    narrower, Android environment: `upstream-9ea1631bc.md`). `--engine droidsim` is not covered.
   - A beamed app also gets the variables its agent's owner set (`apksim beam config env`), as in upstream.
   - If the variables cannot be listed, the launch stops with status 2 rather than start unfiltered.
   - `--env NAME`, `--env NAME=VALUE` (the last of a name wins) and `APKSIM_PASS_ENV="NAME NAME"` pass more, and such a
@@ -61,7 +62,8 @@
   scripts/native-loader-check.sh
   ```
 - On upstream sync: keep the call of `filter_app_env` between the last change to `ENVP` and the launcher's `exec`; if
-  upstream adds another place that starts an app's JVM (`grep -n 'SANDBOX\[@\]' apksim`), filter there too. When
+  upstream adds another place that starts an app's JVM (`grep -n 'SANDBOX\[@\]' apksim`, and the ART launch), filter
+  there too, and name what was passed in `-Dapksim.env.given`. When
   upstream's code reads a new variable, `check-app-environment.sh` names it: add it to `app_env_ok` only if an app may
   see it, else to the check's `NOT_PASSED` with the reason. A new `-Dapksim` option that upstream allows warm goes next
   to `downloadEnv` in that list, not in place of it. Drop this change when upstream filters the environment itself and

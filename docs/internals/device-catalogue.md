@@ -1,7 +1,7 @@
 # The device catalogue
 
 `device-profiles.md` has what a named device is to an app and which class answers it; this is where the lines of the others come
-from: `DeviceCatalog.device` sets `DeviceProfile.others`, once a launch names one.
+from: `DeviceCatalog.device` sets `DeviceFigures.others`, once a launch names one.
 
 `--device samsung/a16` is any of 25,418 real devices by brand and code name, beside the eight of `devices.tsv`, whose old names
 keep working. `scripts/import-device-catalog.py` writes them to `runtime/src/main/resources/dev/apksim/catalog/` from two pinned
@@ -17,7 +17,7 @@ panel" below). The same commits and list give the same bytes; `--check` compares
 
 A launch reads one of the 16 files, and only for a name that is no preset, kind or size; any other launch reads none. A code name (`grizzly`) or a model
 code alone also works when only one device has it. `DeviceCatalog` reads them,
-`DeviceSearch` is `apksim devices`, and `DeviceProfile` gives a launch the result as it does a line of `devices.tsv`.
+`DeviceSearch` is `apksim devices`, and `DeviceFigures` gives a launch the result as it does a line of `devices.tsv`.
 
 How many there are, in `apksim devices stats` (2026-12-22):
 

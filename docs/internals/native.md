@@ -3,6 +3,102 @@
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
+## Standalone DEX interpreter
+
+The optional [JNI path](../art-jni.md) starts only with `--engine art --allow-native`. `GuestNatives`
+selects one ABI per VM. On macOS and x64 Linux and Windows, APKs with ARM64 libraries and no matching host build use
+`ArmRuntime`, as do launches
+with `--translate-arm64`. `ArmElf` streams ELF segments into `ArmMemory`, resolves dependencies and
+relocations, installs static TLS and runs constructors. `ArmCpu` and `ArmSimd` decode AArch64 in place.
+`ArmJni` maps guest table calls to DEX objects and callbacks. `ArmLibc` handles selected Bionic calls.
+Guest addresses never become host pointers. The interpreter handles guest file descriptors, file
+status after unlink, local socket pairs, a subset of pthread synchronization and NEON shift-accumulate
+instructions. A translated bundled SQLite driver executed opens, prepares and steps on macOS.
+These paths have no external networking or accelerated EGL display. Host JNI remains incompatible
+with `--no-network`. An explicit `--translate-arm64` prevents host fallback. Worker shutdown frees the thread's stack and TLS.
+
+During idle trim, `ArmMemory` releases full pages read from immutable files. Writable subpages keep
+the entire page resident, even after protection changes back to read-only. To let workers finish an
+in-flight read, the page table gets a new entry with the same backing and protection while existing
+readers keep the old array. For a read-only segment of at least four pages, `ArmElf.Source` uses
+the APK directly for stored entries and a single read-only mapping from `Apk.readEntry` for deflated
+ones. The temporary file uses delete-on-close. The mapping outlives the ZIP stream and supplies
+later segments too. `ArmElfTest` checks reload after APK deletion, partial tails, private changes
+and concurrent reads.
+
+At 96 MiB of committed guest pages, trim also starts one `ArmIdle` worker. On a large native heap
+the cold private pages can be much larger than the code. The worker takes a 64 KiB snapshot, deflates
+it outside the memory lock, then checks the mapping and every byte again before replacing the array.
+Each visit takes the memory monitor and tries the exclusive side of the native call lock without
+waiting. Native entries hold its shared side, including nested calls, except while parked in a futex
+or polling wait where no array is in use. Keep every new entry under that lock or the memory monitor.
+A busy guest can keep the worker out. It gives up after 30 s of waiting or when the guest closes.
+A compressed page still counts against the guest limit. `ArmElfTest` checks active calls, concurrent
+changes, cross-page reads, partial discards and freeing a compressed allocation.
+
+On the host JNI path, `GuestNatives`
+creates a class loader per VM, parented to the platform loader. Its copy of `GuestNatives.Load` calls
+`System.load` so that JNI looks up the right loader. `NativeClass` emits JNI declarations and forwarding
+methods for supported primitive, string and array signatures. Guest app code stays in DEX. Each forwarder
+uses a typed method handle to re-enter the interpreter, preserving return values and Java exceptions.
+Looking up a peer class leaves the guest's static initializer untouched. Native calls cache a method handle
+and marshal raw DEX words through the interpreter's primitive conversions. The receiver and its peer hold
+each other directly so a JNI global reference keeps the guest alive, without a VM-wide map that could
+invoke guest equals or hashCode. Guest fields and guest constructors remain unavailable to JNI.
+
+On Linux `scripts/build-art-elf.sh` builds `work/art-elf.so` from the Docker loader sources with
+`APKSIM_STANDALONE_ART`. In that build `nativeLoad` leaves the global JNI table intact and skips bindings
+to the default framework's classes. The interpreter's separate `dev.apksim.ElfLoader` has the same
+binary name to match the existing JNI entry points and lives only on the standalone class path.
+The bridge and ABI directory are private copies per loader. The loader binds exports before `JNI_OnLoad`,
+dependencies first, recording which modules have already been bound. The existing Linux ABI supports
+direct JNI function pointers. Windows and macOS take host builds on this path.
+
+For #1455, the standalone loader records the Java main thread's Linux TID when native support is enabled.
+It passes that ID to the private bridge before loading the first APK library, even when a worker does
+the load. The guest sees the PID for this thread through Bionic gettid, pthread_gettid_np and the
+syscall wrapper for SYS_gettid. Other threads keep their Linux IDs. This leaves the host kernel,
+inlined system calls and host JNI libraries untouched. The standalone bridge also exposes
+`ro.build.version.sdk` for NDK headers that inline the API level lookup (#1366).
+Run `python3 scripts/art-issues.py --native --case NativeIds` after rebuilding both the jar and the bridge.
+
+### ARM64 libraries loaded by a child DEX loader
+
+Only with `--allow-native --translate-arm64 --no-network`, a guest DEX loader can
+also load ARM64 libraries from the guest filesystem. `DexLinks` keeps the caller for
+`System` and `Runtime` load calls from a child. `GuestDexNative` looks up a library in
+that loader's path or accepts a guest absolute path. An archive member must be an
+exact `lib/arm64-v8a/libNAME.so` entry. Both files and archives use only guest storage,
+with a 64 MiB input limit. There is no host JNI fallback for the child.
+
+The ARM interpreter shares the VM's memory budget across namespaces. The linker
+identifies a guest file by its guest inode and, for a ZIP, its entry. A second loader
+must have its own copy. Dependencies and export searches stay in the same namespace.
+Each nested JNI call and `JNI_OnLoad` saves and restores the current namespace, so
+`FindClass` uses the defining loader even when a callback calls into another plugin.
+Registrations use the guest's loader-specific descriptors. `GuestDexTest` uses the
+ARM64 sensor fixture to exercise the dependency constructor, callbacks, registration,
+a second copy and refusals. `DexLoadingTest` also checks native directory lookups,
+APK members, repeated loads, nested calls and path-sensitive `dlopen` with RTLD_NOLOAD.
+
+A child's dependency cannot fall back to an application-private library or import
+the application's global ELF group. Native libraries stay mapped for the VM's lifetime.
+
+### NativeActivity in the standalone interpreter
+
+`Apk.read` accepts a no-DEX package declaring `android:hasCode="false"` and
+`android.app.NativeActivity`. Launch still requires native opt-in and the ARM64 interpreter.
+`NativeActivity` uses the activity's `android.app.lib_name` and `android.app.func_name`
+metadata (defaults `main` and `ANativeActivity_onCreate`). The 80-byte NDK struct,
+128-byte callback table, paths, asset manager and saved-state buffers live in guest memory.
+The activity uses a global guest JNI reference until destruction. No host pointer crosses
+the boundary. The content rectangle follows the simulated display. The activity has no
+native window or input queue, and the engine reports that gap.
+
+`NativeActivityTest` first checks refusal without opt-in, then runs the no-DEX fixture under
+ARM64 interpretation. It checks startup fields, low-memory and configuration calls back
+through JNI, content and focus, a recreation with three saved bytes and the final finish.
+
 ## Code notes
 - `ElfLoader`, `Natives`: load the APK's arm64 `.so` files through `native/`.
 - `ApplicationInfo.nativeLibraryDir` (and `nativeLibraryRootDir`) is the folder the libraries are extracted to

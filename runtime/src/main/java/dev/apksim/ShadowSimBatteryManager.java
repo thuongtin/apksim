@@ -47,7 +47,7 @@ public class ShadowSimBatteryManager extends ShadowBatteryManager {
     long percent = scale > 0 ? 100L * level / scale : level;
     if (id == BatteryManager.BATTERY_PROPERTY_CAPACITY) return percent;
     if (id == BatteryManager.BATTERY_PROPERTY_STATUS) return (long) status;
-    if (id == BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) return DeviceProfile.batteryMah() * 1000L * percent / 100;
+    if (id == BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) return DeviceFigures.batteryMah() * 1000L * percent / 100;
     if (id == BatteryManager.BATTERY_PROPERTY_CURRENT_NOW || id == BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) {
       // Into the battery is positive, out of it negative; nothing flows when it is full or held on power.
       return status == BatteryManager.BATTERY_STATUS_CHARGING ? MICRO_AMPERES

@@ -8,6 +8,23 @@ The Mac package and both Linux images ship `scripts/throughput.py` beside `instr
 measure its own suites without a checkout. The release checks run `--machine` from the package and the
 images. The manual throughput workflow uses the image's own copy.
 
+The Mac package includes the standalone interpreter behind `--engine art`. The default launch still uses
+Robolectric. After jlink, `scripts/build-art.sh --package` builds `art.jar` (including SQLite), `art-plugin.jar`
+and `art-plugin-api.jar` directly into the staged `work/`. The three JVM option files live in `art/`. Offline
+WebView uses `work/runtime/libwebview.dylib`. Maestro can run the shipped `scripts/ArtMaestro.java` with
+the linked JDK's compiler and a user's local Maestro jars. Explicit `APKSIM_JAVA` or `APKSIM_JDK` overrides
+still work for the engine. The installed JDK takes precedence over `JAVA_HOME`.
+
+HotSpot's CDS archive records the engine jar's path and modification time. Packaging runs ClassArchive's
+three headless, offline fixtures with the linked Java and ships only `work/art.classlist`. On first use of
+the bundled engine, `scripts/art-jdk.sh` runs `-Xshare:dump` synchronously against the installed jar, offline
+and without running the user's APK. The archive goes into `STATE/cache/cds/art.jsa`, protected by the same
+write restrictions as the default engine's per-APK cache. A move, upgrade or replaced jar invalidates the
+stamp. Each replacement uses a private temporary folder and a rename, so existing launches keep their
+mappings. A failed dump costs memory and launch time but leaves the engine usable. A source build still
+produces its own `work/art.jsa` and `work/art.options`. `scripts/art-release-check.py` checks the read-only
+install with a relative APK path and verifies that the packaged interpreter loads from shared classes.
+
 `scripts/package-release.sh VERSION` turns a built checkout (`scripts/setup.sh --no-train`) into
 `dist/apksim-VERSION-macos-arm64.tar.gz`: the launcher, `apksim.jar`, `work/runtime/lib` (the runtime's class path,
 with its own libraries relocated: translator-and-caches.md "The runtime's libraries"; `work/lib` does not ship; without `nativeruntime-dist`, whose
@@ -42,13 +59,13 @@ job and the release's Mac job): the install folder (a Homebrew install is outsid
 denied before 0.71.0, so an app could rewrite its launcher), Homebrew's prefix, `/usr/local` and `/Applications`,
 every `$TMPDIR/apksim-rt-<12 hex>` link to a `work/runtime/lib` (and the older `apksim-<12 hex>` ones) (training's launches load the jars it names; the launcher also
 replaces one that points anywhere else), in `STATE` the startup cache (`app.aot*`), `testapp-*` and training's logs
-and pid file, and in a checkout `work/`'s build outputs (`apksim.jar`, `lib`, `runtime`, the JDK and `jdk.path`,
+and pid file, and in a checkout `work/`'s build outputs (`apksim.jar`, `art.*`, `art-*`, `lib`, `runtime`, the JDK and `jdk.path`,
 `release`). The folder or file an option names (`--bundles`, `--network record`, `--record-profile`...) is opened by its
 real path (`pwd -P`): the sandbox does not match one that goes through a link. Training's stages run outside the sandbox, so on macOS they work in a folder of their own in the home
 folder (`~/.apksim-train.XXXXXX`, removed after), on a copy of the test app checked against the release's hash, with
 a class cache, extracted libraries and resource table made there rather than read from `STATE/cache`, which apps may
 write; the files of the class cache and table that `STATE` lacks are then put there, each by rename (a running
-instance maps the table). Still app-writable, and only read by sandboxed launches: `STATE/cache` (one app could plant translated classes
+instance maps the table). Still app-writable, and only read by sandboxed launches: most of `STATE/cache` (except `cds` and `maestro-classes`; one app could plant translated classes
 for another), and the standby sockets in `$TMPDIR`. A standby keeps the profile it booted with (`--stop-standbys`). Standbys are keyed by install folder plus `STATE`. A release has no AOT cache (it is tied to its folder and
 JDK): the first launch without one, and the beam agent when it starts (`start_training` in the launcher; never a beamed launch, whose sandbox refuses the record stage's writes: issue 559; beside a test run too, which pays in all but short ones: docs/parallel.md "On CI"), starts `train.sh --headless` detached (`STATE/train.pid`, log `STATE/train.log`)
 and goes on without it; a headless-trained cache is as fast as a windowed one (1.73 against 1.72 s). The launcher

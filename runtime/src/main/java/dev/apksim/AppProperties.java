@@ -40,7 +40,7 @@ public final class AppProperties {
     return switch (key) {
       case "os.name" -> "Linux";
       case "os.arch" -> "x86_64".equals(HostOs.apkAbi()) ? "x86_64" : "aarch64";
-      case "os.version" -> DeviceProfile.kernel();
+      case "os.version" -> DeviceFigures.kernel();
       case "java.vm.name" -> "Dalvik";
       case "java.vm.version" -> "2.1.0";
       case "java.vendor", "java.vm.vendor", "java.specification.vendor", "java.vm.specification.vendor" -> "The Android Project";

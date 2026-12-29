@@ -1,241 +1,106 @@
 package dev.apksim;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.function.Function;
-
-/**
- * Who a named device is and what it is made of ({@code --device galaxy-a56}, {@code pixel-10-pro-fold}...), from one
- * file, {@code dev/apksim/devices.tsv}: its system properties, which Build, SystemProperties, native code's
- * {@code __system_property_*} and {@code getprop} are all answered from, and {@code hw.*}, its figures (processors,
- * memory, battery, refresh rate). Only published or measured values are in it, each with its source; one that was
- * looked for and not found is there with no value, and the app reads what Android gives for a property that is not set
- * ("unknown" in Build).
- *
- * <p>Chosen as an app starts ({@link #launching}), so the {@code device} command and the Device Type menu change the
- * screen and not who the device is. A device with no lines in the file (phone, tablet, a WxH) has no profile, and neither
- * has a test run: tests, Compose and Espresso among them, tell apksim by Robolectric's Build.FINGERPRINT.
- *
- * <p>JDK types only, and read only for a named device: a plain launch does not open the file.
- */
-public final class DeviceProfile {
-  private static final String FILE = "/dev/apksim/devices.tsv";
-
-  /** The battery of a device whose own is not known, in mAh: every way to ask gives this one number. */
-  static final int BATTERY_MAH = 4000;
-
-  /** Whose lines a device's fields come from, with how each is known: for the documentation's table and the check. */
-  record Value(String value, String basis, String source) {}
-
-  /** {@code count} processors alike; {@code implementer} is null when what they are was not found, the frequencies (kHz) 0. */
-  record Cpus(int count, String implementer, String part, String variant, String revision, long minKhz, long maxKhz) {}
-
-  private static volatile DeviceProfile current;
-
-  final String device;
-  private final Map<String, Value> values;
-
-  private DeviceProfile(String device, Map<String, Value> values) {
-    this.device = device;
-    this.values = values;
+/** Display presets and custom sizes shared by the two local engines. */
+public record DeviceProfile(String name, String kind, int widthDp, int heightDp, float density, int exactWidthPx, int exactHeightPx) {
+  /** Android's densities are whole dpi, and the qualifiers say them so: 1.33 is 213 dpi, which the sizes are worked out with. */
+  public DeviceProfile {
+    density = Math.round(density * 160) / 160f;
   }
 
-  /** The running app's device, or null: no named one, or a test run. */
-  static DeviceProfile current() {
-    return current;
+  /** A device whose pixels are the dp times the density (0 = derive them). */
+  DeviceProfile(String name, String kind, int widthDp, int heightDp, float density) {
+    this(name, kind, widthDp, heightDp, density, 0, 0);
   }
 
-  /** As a launch knows its device (Main), and as an app starts, before any of its code: a standby's warm-up and each test's setup too. */
-  static void launching() {
-    // peek: a warm-up must not fix the device before the launch's --device is known.
-    String name = Device.peek().name();
-    DeviceProfile was = current;
-    if (was == null || !was.device.equals(name)) current = TestActivities.testRun() ? null : of(name);
-  }
+  public static final java.util.List<DeviceProfile> PRESETS = java.util.List.of(
+    new DeviceProfile("phone", "phone", 411, 891, 2f),
+    new DeviceProfile("foldable", "foldable", 841, 701, 2f),
+    new DeviceProfile("tablet", "tablet", 1280, 800, 2f),
+    new DeviceProfile("desktop", "desktop", 1440, 900, 2f),
+    new DeviceProfile("tv", "tv", 960, 540, 2f),  // 1080p at xhdpi, as Android TV reports it
+    new DeviceProfile("watch", "watch", 227, 227, 2f),  // 454 px round, a Wear OS watch
+    new DeviceProfile("wear", "watch", 227, 227, 2f),  // another name for the watch: Wear OS
+    new DeviceProfile("watch-small", "watch", 192, 192, 2f),
+    new DeviceProfile("watch-large", "watch", 240, 240, 2f),
+    // Android Automotive's 1080p landscape head unit (1920x1080 px at 160 dpi): UI_MODE_TYPE_CAR, the automotive feature.
+    new DeviceProfile("auto", "auto", 1920, 1080, 1f),
+    // Samsung's phones at the resolution they ship with (FHD+: the S25+ and Ultra panels are 1440x3120, scaled to
+    // 1080x2340 unless the user picks WQHD+, which keeps the same dp), as Samsung sets them; not read from devices.
+    new DeviceProfile("galaxy-s25", "phone", 384, 832, 450 / 160f, 1080, 2340),
+    new DeviceProfile("galaxy-s25-plus", "phone", 384, 832, 450 / 160f, 1080, 2340),
+    new DeviceProfile("galaxy-s25-ultra", "phone", 384, 832, 450 / 160f, 1080, 2340),
+    // Read from a device: ro.sf.lcd_density 450 in execubench's getprop of an SM-A566U1 (device-profiles.md).
+    new DeviceProfile("galaxy-a56", "phone", 384, 832, 450 / 160f, 1080, 2340)
+  );
 
-  /** Lines from elsewhere than the file, by the device's name (null for one it does not have): set by what knows more devices. */
-  static volatile Function<String, Map<String, Value>> others;
-
-  /** The profile of the device of that name, or null when nothing is known of it. */
-  static DeviceProfile of(String device) {
-    Function<String, Map<String, Value>> more = others;
-    Map<String, Value> values = more == null ? null : more.apply(device);
-    if (values == null) {
-      if (device.isEmpty() || Character.isDigit(device.charAt(0)) || !device.contains("-")) return null;  // phone, tablet, 411x891
-      values = read().get(device);
+  public static DeviceProfile find(String name) {
+    for (DeviceProfile d : PRESETS) if (d.name.equals(name)) return d;
+    // WxHpx@Ndpi: pixels and dpi as `wm size` and `wm density` report them (1920x1080px@240dpi).
+    java.util.regex.Matcher px = java.util.regex.Pattern.compile("(\\d+)x(\\d+)px@([\\d.]+)dpi").matcher(name);
+    if (px.matches()) {
+      float density = Math.round(Float.parseFloat(px.group(3))) / 160f;
+      int w = Math.round(Integer.parseInt(px.group(1)) / density);
+      int h = Math.round(Integer.parseInt(px.group(2)) / density);
+      if (w < 160 || h < 160 || density < 0.75f || density > 4f) throw new IllegalArgumentException("bad size: " + name);
+      return new DeviceProfile(name, Math.min(w, h) < 600 ? "phone" : "tablet", w, h, density,
+          Integer.parseInt(px.group(1)), Integer.parseInt(px.group(2)));
     }
-    return values == null ? null : new DeviceProfile(device, values);
-  }
-
-  /** Every device of the file with its lines, the groups' taken in. */
-  static Map<String, Map<String, Value>> read() {
-    Map<String, Map<String, Value>> all = new LinkedHashMap<>();
-    try (InputStream in = DeviceProfile.class.getResourceAsStream(FILE)) {
-      if (in == null) return all;
-      BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-      for (String line; (line = r.readLine()) != null; ) {
-        if (line.isEmpty() || line.charAt(0) == '#' || line.charAt(0) == '@') continue;
-        String[] f = line.split("\t", -1);
-        if (f.length != 5) throw new IOException("not five fields: " + line);
-        Map<String, Value> of = all.computeIfAbsent(f[0], k -> new LinkedHashMap<>());
-        if (f[1].equals("include")) {
-          Map<String, Value> group = all.get(f[2]);
-          if (group == null) throw new IOException("no group " + f[2] + " above " + f[0]);
-          boolean inferred = f[3].equals("inferred");
-          group.forEach((k, v) -> of.put(k, inferred && !v.value.isEmpty() ? new Value(v.value, "inferred", f[4]) : v));
-        } else {
-          of.put(f[1], new Value(f[2], f[3], f[4]));
-        }
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)x(\\d+)(?:@([\\d.]+))?").matcher(name);
+    if (m.matches()) {
+      int w = Integer.parseInt(m.group(1));
+      int h = Integer.parseInt(m.group(2));
+      float density = m.group(3) == null ? 2f : Float.parseFloat(m.group(3));
+      if (w < 160 || h < 160) throw new IllegalArgumentException("bad size " + name + ": " + w + "x" + h + " is below 160 dp");
+      if (density < 0.75f || density > 4f) {
+        // A density is a scale factor (1 = 160 dpi): a value such as 240 is probably dpi, so say what it would be.
+        String hint = "";
+        float scale = density / 160f;
+        if (density > 4f && scale >= 0.75f && scale <= 4f) hint = " (a scale factor, not dpi: " + m.group(3) + " dpi is " + scale + ")";
+        throw new IllegalArgumentException("bad size " + name + ": density " + m.group(3) + " is out of range 0.75-4" + hint);
       }
-    } catch (IOException e) {
-      System.err.println("[apksim] " + FILE + ": " + e.getMessage());
+      // A custom size is a phone below 600 dp (the compact width class), otherwise a tablet: both have system bars.
+      return new DeviceProfile(name, Math.min(w, h) < 600 ? "phone" : "tablet", w, h, density);
     }
-    all.keySet().removeIf(k -> k.startsWith("+"));
-    return all;
+    return null;
   }
 
-  /** The value of a key, "" when it is not published, null when the file says nothing of it. */
-  String get(String key) {
-    Value v = values.get(key);
-    return v == null ? null : v.value;
+  // A WxHpx@Ndpi device keeps the pixels it was given: its dp rounds, and the window must be the display's size.
+  public int widthPx() {
+    return exactWidthPx > 0 ? exactWidthPx : Math.round(widthDp * density);
   }
 
-  /** The system properties, by name; "" for one a device has and nobody published. */
-  Map<String, String> properties() {
-    Map<String, String> out = new TreeMap<>();
-    values.forEach((k, v) -> {
-      if (!k.startsWith("hw.")) out.put(k, v.value);
-    });
-    return out;
+  public int heightPx() {
+    return exactHeightPx > 0 ? exactHeightPx : Math.round(heightDp * density);
   }
 
-  private long number(String key, long otherwise) {
-    String v = get(key);
-    return v == null || v.isEmpty() ? otherwise : Long.parseLong(v);
+  /** Phones, foldables and tablets have a status bar and gesture navigation; desktop and TV have neither. */
+  public boolean systemBars() {
+    return !kind.equals("desktop") && !kind.equals("tv") && !kind.equals("watch") && !kind.equals("auto");
   }
 
-  /** The processors, in the kernel's order. */
-  List<Cpus> cpus() {
-    String v = get("hw.cpus");
-    if (v == null || v.isEmpty()) return Collections.emptyList();
-    List<Cpus> out = new ArrayList<>();
-    for (String group : v.split(",")) {
-      String[] f = group.split(":");
-      if (f.length == 1) out.add(new Cpus(Integer.parseInt(f[0]), null, null, null, null, 0, 0));
-      else out.add(new Cpus(Integer.parseInt(f[0]), f[1], f[2], f[3], f[4], Long.parseLong(f[5]), Long.parseLong(f[6])));
-    }
-    return out;
+  /** A Wear OS watch: round screen, UI_MODE_TYPE_WATCH, no system bars of its own. */
+  public boolean watch() {
+    return kind.equals("watch");
   }
 
-  /** How many processors the running app's device has: the host's without a profile. */
-  static int processors() {
-    DeviceProfile p = current;
-    int n = 0;
-    if (p != null) for (Cpus c : p.cpus()) n += c.count;
-    return n > 0 ? n : Runtime.getRuntime().availableProcessors();
+  /** Android Automotive: a landscape head unit, UI_MODE_TYPE_CAR, no phone system bars. */
+  public boolean auto() {
+    return kind.equals("auto");
   }
 
-  /**
-   * The processors for native code, six numbers each: implementer, part, variant and revision, as /proc/cpuinfo gives
-   * them, and the least and highest frequency in kHz; an implementer of 0 when they were not found, whose cpuinfo then
-   * names none. Null without a profile.
-   */
-  static long[] processorTable() {
-    DeviceProfile p = current;
-    if (p == null) return null;
-    long[] out = new long[6 * processors()];
-    int i = 0;
-    for (Cpus c : p.cpus()) {
-      for (int k = 0; k < c.count; k++, i += 6) {
-        if (c.implementer == null) continue;
-        out[i] = Long.decode(c.implementer);
-        out[i + 1] = Long.decode(c.part);
-        out[i + 2] = Long.decode(c.variant);
-        out[i + 3] = Long.decode(c.revision);
-        out[i + 4] = c.minKhz;
-        out[i + 5] = c.maxKhz;
-      }
-    }
-    return out;
+  public boolean tv() {
+    return kind.equals("tv");
   }
 
-  /** What the kernel says it has, in bytes (MemTotal), or [otherwise]. */
-  static long memory(long otherwise) {
-    DeviceProfile p = current;
-    return p == null ? otherwise : p.number("hw.mem.kb", otherwise >> 10) << 10;
+  /** What `adb shell getprop ro.build.characteristics` says, which some apps read to pick a layout. */
+  public String characteristics() {
+    return switch (kind) {
+      case "tablet", "desktop" -> "tablet";
+      case "tv" -> "tv";
+      case "watch" -> "watch";
+      case "auto" -> "automotive";
+      default -> "default";
+    };
   }
 
-  /** What the device is sold with, in bytes, or [otherwise]. */
-  static long advertisedMemory(long otherwise) {
-    DeviceProfile p = current;
-    // Without a published figure, what it is known to have rather than another device's.
-    return p == null ? otherwise : p.number("hw.mem.advertised.mb", p.number("hw.mem.kb", otherwise >> 10) >> 10) << 20;
-  }
-
-  /** The battery's typical capacity in mAh, or {@link #BATTERY_MAH}. */
-  static int batteryMah() {
-    DeviceProfile p = current;
-    return p == null ? BATTERY_MAH : (int) p.number("hw.battery.mah", BATTERY_MAH);
-  }
-
-  /** The panel's highest refresh rate that apksim's frames keep up with (--max-fps), or [otherwise]. */
-  public static float refreshRate(float otherwise) {
-    DeviceProfile p = current;
-    return p == null ? otherwise : Math.min(p.number("hw.refresh.hz", (long) otherwise), Features.maxFps());
-  }
-
-  /** The kernel's release, as uname and os.version give it: the device's when it is published for Android 17. */
-  static String kernel() {
-    DeviceProfile p = current;
-    String k = p == null ? null : p.get("hw.kernel");
-    return k == null || k.isEmpty() ? AdbShell.KERNEL_VERSION + "-apksim" : k;
-  }
-
-  /** The panel's pixels per inch into metrics, where its size is known. */
-  public static void panel(android.util.DisplayMetrics metrics) {
-    double ppi = ppi();
-    if (ppi > 0) metrics.xdpi = metrics.ydpi = (float) ppi;
-  }
-
-  /** The panel's pixels per inch now (a folding device's inner or cover one), or 0 when its size is not known. */
-  public static double ppi() {
-    DeviceProfile p = current;
-    if (p == null) return 0;
-    Device d = Device.peek();
-    if (!d.name().equals(p.device)) return 0;  // the `device` command put the app on another screen
-    Fold.Spec fold = Fold.spec(d);
-    if (fold != null) return fold.ppi(Fold.state() == Fold.State.CLOSED);
-    Value size = p.values.get("hw.inches");
-    if (size == null || size.value.isEmpty() || size.basis.equals("assumed")) return 0;  // assumed is from the density
-    Device panel = Device.named(p.device);  // whatever size the window was dragged to
-    return Math.hypot(panel.widthPx(), panel.heightPx()) / Double.parseDouble(size.value);
-  }
-
-  private static volatile boolean largeHeap;
-
-  /** Whether the running app asked for android:largeHeap, as its package was parsed. */
-  static void largeHeap(boolean asked) {
-    largeHeap = asked;
-  }
-
-  static boolean largeHeap() {
-    return largeHeap;
-  }
-
-  /** One of ART's heap limits (dalvik.vm.heapsize...) in bytes, or [otherwise]. */
-  static long heap(String key, long otherwise) {
-    DeviceProfile p = current;
-    String v = p == null ? null : p.get("dalvik.vm." + key);
-    if (v == null || !v.endsWith("m")) return otherwise;
-    return Long.parseLong(v.substring(0, v.length() - 1)) << 20;
-  }
 }

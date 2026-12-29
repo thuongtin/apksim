@@ -1,7 +1,7 @@
-# The named devices' identity and hardware (DeviceProfile): what Build, SystemProperties, native code's properties,
+# The named devices' identity and hardware (DeviceFigures): what Build, SystemProperties, native code's properties,
 # `getprop` and the hardware figures are all taken from. docs/internals/device-profiles.md has the rules.
 #
-# Tab-separated: device, key, value, basis, source. A key is a system property, or hw.* (DeviceProfile). A line whose
+# Tab-separated: device, key, value, basis, source. A key is a system property, or hw.* (DeviceFigures). A line whose
 # device starts with "+" is a group, and "include" takes a group's lines, which the device's own override; an include
 # marked inferred makes every line it takes inferred for that device.
 # basis: published (the maker says it), measured (read from a retail device), inferred (from the source and the note

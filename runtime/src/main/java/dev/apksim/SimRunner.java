@@ -458,7 +458,7 @@ public class SimRunner extends RobolectricTestRunner {
       }
       // SystemClock's shadow reads it; super publishes it again.
       org.robolectric.config.ConfigurationRegistry.instance = new org.robolectric.config.ConfigurationRegistry(config.map());
-      DeviceProfile.launching();  // before the process's /proc, which tells of its memory and processors
+      DeviceFigures.launching();  // before the process's /proc, which tells of its memory and processors
       PhoneProfile.launching();
       ShadowSimProcess.starting(manifest);
       DeviceIdentity.beforeApplication();

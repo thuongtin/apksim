@@ -87,7 +87,11 @@ Processes then call each other directly.
 guarantees across processes, with a third process of a full name, early process-name checks in `Application`'s static
 initializer, constructor and `attachBaseContext`, sibling importances in `getRunningAppProcesses` / `getMyMemoryState`
 (including `home`, child reattach while behind home, `resume`, `lock` and `unlock` transitions),
-a kill, the device changed while they run and before one starts, and no process left behind. Not covered there: the limit of four ends within
+a kill, the device changed while they run and before one starts, and no process left behind.
+The fixture requests `ACCESS_NETWORK_STATE` for the call to `getActiveNetworkInfo()` in
+`App.device` at startup. `scripts/art-check.py` also checks its first frame offline in the
+single-process interpreter, where an undeclared permission fails at that call.
+Not covered there: the limit of four ends within
 a minute, cookies, Health Connect and `--network replay`. In the same leg, `scripts/vpn-live-check.sh` checks
 that `SHARED` carries `apksim.vpn=false` to the `vpn-fixture` app's `:vpn` service. Without it the child starts a real
 tunnel even when the launch disabled VPN support.

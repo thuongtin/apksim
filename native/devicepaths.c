@@ -389,9 +389,9 @@ static int app_uid;
 static long long proc_start_native;  // the same moment on the clock the app's native code reads (bionic.c clock_a2d)
 static long long mem_available_kb;
 static _Atomic long long mem_total_kb, mem_free_kb;  // written under proc_lock, read without it by apksim_memory
-static int proc_cpus;                // DeviceProfile.processors()
+static int proc_cpus;                // DeviceFigures.processors()
 enum { CPU_IMPLEMENTER, CPU_PART, CPU_VARIANT, CPU_REVISION, CPU_MIN_KHZ, CPU_MAX_KHZ, CPU_FIELDS };
-static long long (*proc_cpu)[CPU_FIELDS];  // DeviceProfile.processorTable(), or NULL: the host's
+static long long (*proc_cpu)[CPU_FIELDS];  // DeviceFigures.processorTable(), or NULL: the host's
 static volatile uint64_t main_thread;  // macOS's id of the Android main thread, whose Linux id is the process's
 static void forked_thread(void) {      // as a forked child's only thread's is
   uint64_t me = 0;

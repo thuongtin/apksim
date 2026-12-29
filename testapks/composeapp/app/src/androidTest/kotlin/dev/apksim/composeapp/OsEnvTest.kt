@@ -107,6 +107,31 @@ class OsEnvTest {
     }
   }
 
+  /**
+   * With `-e envPassed NAME,NAME -e envCanary NAME`, in a launch that passes the first names (--env, APKSIM_PASS_ENV),
+   * each with the value "passed = NAME", from a shell that also has the canary (scripts/art-automation-check.py, on
+   * both engines).
+   */
+  @Test
+  fun whatTheLaunchPassesReachesTheAppAndNothingElse() {
+    val args = InstrumentationRegistry.getArguments()
+    val passed = args.getString("envPassed")
+    assumeTrue("no -e envPassed", passed != null)
+    for (name in passed!!.split(",")) {
+      val value = "passed = $name"
+      assertEquals(name, value, System.getenv(name))
+      assertEquals(name, value, System.getenv()[name])
+      assertEquals(name, value, Os.getenv(name))
+      assertTrue(name, Os.environ().contains("$name=$value"))
+      assertEquals(name, value, ProcessBuilder("true").environment()[name])
+    }
+    val canary = args.getString("envCanary")!!
+    assertNull(System.getenv(canary))
+    assertNull(Os.getenv(canary))
+    assertNull(ProcessBuilder("true").environment()[canary])
+    assertEquals("/system", System.getenv("ANDROID_ROOT"))
+  }
+
   @Test
   fun setGetAndOverwriteEnvironmentVariables() {
     val key = track("APKSIM_OS_ENV_TEST_KEY")

@@ -5,7 +5,7 @@ import android.hardware.display.DisplayManagerGlobal;
 import android.hardware.display.HdrConversionMode;
 import android.view.Display;
 import android.view.DisplayInfo;
-import dev.apksim.DeviceProfile;
+import dev.apksim.DeviceFigures;
 import dev.apksim.DisplayPixels;
 import org.robolectric.android.Bootstrap;
 import dev.apksim.Features;
@@ -62,7 +62,7 @@ public class ShadowSimDisplayManagerGlobal extends ShadowDisplayManagerGlobal {
       // The Application's first Resources copy these two.
       int[] size = DisplayPixels.launching(Bootstrap.getConfiguration(), Bootstrap.getDisplayMetrics());
       if (size != null) size(info, size[0], size[1]);
-      DeviceProfile.panel(Bootstrap.getDisplayMetrics());
+      DeviceFigures.panel(Bootstrap.getDisplayMetrics());
     }
     complete(info, screen);
     return super.addDisplay(info);
@@ -121,13 +121,13 @@ public class ShadowSimDisplayManagerGlobal extends ShadowDisplayManagerGlobal {
     return (long) (1e9 / (rate > 0 ? rate : 60));
   }
 
-  /** A named device's own panel (DeviceProfile): its refresh rate and its pixels per inch, not the density's round number. */
+  /** A named device's own panel (DeviceFigures): its refresh rate and its pixels per inch, not the density's round number. */
   private static void panel(DisplayInfo info) {
-    double ppi = DeviceProfile.ppi();
+    double ppi = DeviceFigures.ppi();
     if (ppi > 0) info.physicalXDpi = info.physicalYDpi = (float) ppi;
     Display.Mode[] modes = info.supportedModes;
     if (modes == null || modes.length != 1 || modes[0].getModeId() != 0) return;
-    float hz = DeviceProfile.refreshRate(modes[0].getRefreshRate());
+    float hz = DeviceFigures.refreshRate(modes[0].getRefreshRate());
     if (hz == modes[0].getRefreshRate()) return;
     info.supportedModes = new Display.Mode[] {new Display.Mode(0, modes[0].getPhysicalWidth(), modes[0].getPhysicalHeight(), hz)};
     if (info.presentationDeadlineNanos == 0) info.presentationDeadlineNanos = (long) (1e9 / hz);

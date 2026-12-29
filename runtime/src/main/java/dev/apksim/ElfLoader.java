@@ -590,10 +590,10 @@ final class ElfLoader {
     String dpi = is.remove("ro.sf.lcd_density");
     nativeSetDensity(dpi == null ? 0 : Integer.parseInt(dpi));
     is.values().removeIf(String::isEmpty);  // last: what nobody published of a device is absent, never Build's "unknown"
-    DeviceProfile p = DeviceProfile.current();
-    String kernel = p == null ? "" : DeviceProfile.kernel();
-    int cpus = p == null ? 0 : DeviceProfile.processors();
-    long memory = p == null ? 0 : DeviceProfile.memory(0);
+    DeviceFigures p = DeviceFigures.current();
+    String kernel = p == null ? "" : DeviceFigures.kernel();
+    int cpus = p == null ? 0 : DeviceFigures.processors();
+    long memory = p == null ? 0 : DeviceFigures.memory(0);
     java.util.List<Object> now = java.util.List.of(is, kernel, cpus, memory);
     if (now.equals(told)) return;
     nativeSetDevice(is.keySet().toArray(new String[0]), is.values().toArray(new String[0]), cpus, memory, kernel);

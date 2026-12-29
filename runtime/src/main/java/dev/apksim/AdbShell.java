@@ -624,8 +624,8 @@ final class AdbShell {
         return 0;
       }
       case "uname" -> {
-        print(args.contains("-a") ? "Linux localhost " + DeviceProfile.kernel() + " #1 SMP PREEMPT " + System.getProperty("os.arch") + " Toybox\n"
-            : args.contains("-r") ? DeviceProfile.kernel() + "\n"
+        print(args.contains("-a") ? "Linux localhost " + DeviceFigures.kernel() + " #1 SMP PREEMPT " + System.getProperty("os.arch") + " Toybox\n"
+            : args.contains("-r") ? DeviceFigures.kernel() + "\n"
             : args.contains("-m") ? (HostOs.apkAbi().equals("x86_64") ? "x86_64" : "aarch64") + "\n" : "Linux\n");
         return 0;
       }
