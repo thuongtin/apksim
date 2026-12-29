@@ -12,16 +12,19 @@
     fork's one entry.
   - A library the loader mapped is listed by its full path, as upstream writes it, so that code which opens a path it
     read there finds the file. `dladdr` and `dl_iterate_phdr` give the short name.
-  - With `--proc-maps`, `smaps` is upstream's full list. Its resident total counts shared pages in every region, so it
-    is several times `statm`'s (2.1 GB against 348 MB was seen). `ProcFilesTest`'s one-entry test is skipped there.
+  - With `--proc-maps`, `smaps` is upstream's full list, but its sizes are counted by the process's own page table, so
+    that they add up to `statm`'s (`proc-self-maps.md`; upstream's summed to several times that). `ProcFilesTest`'s
+    one-entry test is skipped there.
+  - `ProcFilesTest` asks for a list longer than the 32 KB buffer, not twice that: with the startup cache (`work/app.aot`,
+    after `train.sh`) a process has fewer regions and upstream's 64 KB was not reached.
   - A window whose Surface is gone has no size (upstream's rule, as on a device). The fork's thread fixture takes a new
     `ANativeWindow` for each test.
   - Named WebView profiles (`MULTI_PROFILE`) are offered only where pages are upstream's WebKit (`WebViews.webKit()`).
     The fork's own engine has one store, so a second profile would share its cookies.
   - `factory()` stays as the fork has it; upstream's `locations`, `geolocation` and `reset` are in, its `standIn()` is
     not.
-  - `JsSandbox` hands the engine a whole-hour `GMT+05:00` zone as `Etc/GMT-5`: the JavaScriptCore of macOS 27 answers
-    UTC for the `GMT` form.
+  - `JsSandbox` hands the engine a whole-hour `GMT+05:00` zone as `Etc/GMT-5`: the JavaScriptCore of macOS 27 does not
+    take the `GMT` form and falls back to the Mac's zone (UTC only for one without minutes, `GMT+05`).
   - ART stays opt-in (`upstream-9ea1631bc.md`). Its warning says it runs in its own sandbox on a Mac. Upstream's ART now
     takes `--no-sandbox`, so the fork no longer expects it to be refused; the other refusals stay.
   - Upstream's ART engine now runs `app-processes-check.sh`. There it leaves out what only the default engine does

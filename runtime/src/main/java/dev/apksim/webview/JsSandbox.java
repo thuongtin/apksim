@@ -78,8 +78,9 @@ public final class JsSandbox {
   private static final int MEMORY_LIMIT_MB = 1024;
 
   /**
-   * The app's zone as the engine's TZ. JavaScriptCore does not take a GMT offset on every macOS (27 answers UTC for
-   * GMT+05 and GMT+05:00 alike), so a whole-hour one goes by its tz database name, whose sign is the other way round.
+   * The app's zone as the engine's TZ. JavaScriptCore does not take a GMT offset on every macOS (27 falls back to the
+   * Mac's zone for GMT+05:00, and to UTC for GMT+05), so a whole-hour one goes by its tz database name, whose sign is
+   * the other way round.
    */
   private static String engineZone(String id) {
     if (!id.matches("GMT[+-]\\d\\d:00")) return id;

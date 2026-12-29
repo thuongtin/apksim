@@ -523,6 +523,26 @@ class ProcFilesTest {
     assertEquals(sum("Rss"), listOf("Shared_Clean", "Shared_Dirty", "Private_Clean", "Private_Dirty").sumOf { sum(it) })
   }
 
+  /**
+   * A memory meter adds up smaps' entries. The sums are those of the memory statm and status say the process has: not of
+   * every page of the dyld shared cache or of a mapped file that is in the Mac's memory, which were several times that.
+   */
+  @Test
+  fun smapsSumsAreTheResidentMemory() {
+    assumeTrue("the full list with --proc-maps", File("/proc/self/maps").exists())
+    val lines = FileReader("/proc/self/smaps").use { it.readLines() }
+    val resident = File("/proc/self/status").readLines().first { it.startsWith("VmRSS:") }.split(Regex("\\s+"))[1].toLong()
+    fun sum(vararg names: String) =
+      lines.filter { it.substringBefore(':') in names }.sumOf { it.split(Regex("\\s+"))[1].toLong() }
+    val rss = sum("Rss")
+    val own = sum("Private_Clean", "Private_Dirty")
+    val sums = "VmRSS $resident kB, Rss $rss, Pss ${sum("Pss")}, private $own, shared ${sum("Shared_Clean", "Shared_Dirty")}"
+    assertTrue(sums, rss in resident * 3 / 4..resident * 5 / 4)
+    assertTrue(sums, sum("Pss") in resident / 2..rss)
+    assertTrue(sums, own in resident / 3..rss)
+    assertEquals(sums, rss, own + sum("Shared_Clean", "Shared_Dirty"))
+  }
+
   /** The process's memory, as Java code reads it: whole, in order, and the app's library under a path that leads to it (issue 1095). */
   @Test
   fun mapsAndSmapsDescribeTheLoadedLibrary() {
@@ -550,7 +570,7 @@ class ProcFilesTest {
         if (path.substringAfterLast('/') == "libloaderfixture.so") library += "$permissions $path"
       }
       // Both lists must extend well past the 32 KB buffer used for the other proc files.
-      if (mac) assertTrue("${lines.size} lines", lines.sumOf { it.length + 1 } > 65536)
+      if (mac) assertTrue("${lines.size} lines", lines.sumOf { it.length + 1 } > 32768)
       if (named) {  // in the Linux image a library is in the loader's anonymous memory
         assertEquals(name, setOf("r--p", "r-xp", "rw-p"), library.map { it.substringBefore(' ') }.toSet())
         val path = library.map { it.substringAfter(' ') }.distinct().single()
@@ -579,7 +599,7 @@ class ProcFilesTest {
             val original = ByteArray(4096)
             input.readFully(original)
             val text = file.readText()
-            assertTrue(text.endsWith('\n') && text.length > 65536)
+            assertTrue(text.endsWith('\n') && text.length > 32768)
             assertEquals(i % 2 != 0, "\nRss:" in text)
             input.seek(0)
             val again = ByteArray(original.size)

@@ -729,7 +729,7 @@ On Linux there is no engine: the bind is refused, with one line that says so, an
 - **What a script can reach:** the language. There is no `fetch`, timer, file or module loader in the context. The engine inherits the app's
   own sandbox (`--no-network`, beam), and starts with only `TZ` in its environment. Each isolate takes the device's zone
   when it starts. JavaScriptCore takes region names. A whole-hour offset goes by its tz database name (`GMT+05:00` as
-  `Etc/GMT-5`), because macOS 27's answers UTC for the `GMT` form. A fractional offset like `GMT+05:30` falls back to the Mac's zone. Use a region such as `Asia/Kolkata` instead.
+  `Etc/GMT-5`), because macOS 27's does not take the `GMT` form: it falls back to the Mac's zone (and answers UTC for `GMT+05`, without minutes). A fractional offset like `GMT+05:30` falls back to the Mac's zone. Use a region such as `Asia/Kolkata` instead.
   Script locale defaults come from the Mac, independently of `--locale`.
 - **An ordinary launch** pays one string comparison, and only for a bind that names a component nobody else took (`TestActivities.bindHere`).
   It is no `ExternalBinders` entry, so `hasEntries()` stays false; the class is loaded, and a process started, only for an app that binds it.

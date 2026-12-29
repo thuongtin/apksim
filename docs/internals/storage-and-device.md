@@ -258,6 +258,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
       even if protections split or join regions. A `MAP_FIXED` replacement with anonymous memory or a different page whose offset was lost to a write stays unnamed.
       Permissions stay the kernel's. For them to be a device's, the loader takes write access from pages that only read-only segments use (`protect_read_only`), and fails the load before publication if that protection fails.
     - `smaps` adds sizes from the kernel's page counts, and page by page for a part of a region. `Pss` divides by the kernel's reference count, and `Referenced` is `Rss`: estimates, both.
+      The sums are the resident memory of `status` and `statm` (277 MB against 279 MB with the test app), which takes two things
+      (`ProcFilesTest.smapsSumsAreTheResidentMemory`; upstream's list summed to 1.8 GB against 276 MB). By default the kernel
+      counts a file's pages by the file: all that are in the Mac's memory, whether this process mapped them or not, and the
+      dyld shared cache as the process's own. With `vm.self_region_footprint` set (undocumented, what Apple's memory tools
+      set), `mach_vm_region_recurse` and the page queries answer by this task's page table. `maps_footprint` sets it only
+      around a question for sizes, since `maps_place` asks about pages nobody mapped and needs the file's answer. It is the
+      whole task's, so walks of `maps` and `smaps` take turns (`maps_turn`): a signal handler on the walker's own thread
+      does not wait, and a walk that waited 2 s goes on.
+      Second, the shared cache's submap has a page table shared by every process, which `resident_size` does not count:
+      its lines say 0 resident. What the process wrote of the cache is in regions of its own, out of the submap.
     - Not so: a library's code in memory is not its file's, as the loader rewrites some of it (native.md), and macOS refuses to make it writable, so a library that finds code here in order to patch it still fails (issue 1289 has one such app).
       The Mac's shared cache has no names, there are no `[heap]`, `[stack]` or `[anon:...]` names, and `smaps_rollup`, `map_files` and `task/TID/maps` are not there. The Linux image has the kernel's own files, where a loaded library has no name.
   - `task` (issue 1095, issue 1455; "Threads" in `devicepaths.c`) has a folder for each thread of the process, the JVM's and apksim's own among them, with `stat`,

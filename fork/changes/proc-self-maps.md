@@ -13,10 +13,14 @@
     changing both at the same time, or the two sources disagree.
   - An app's library is listed by its full path, at its real addresses, also where the loader copied it into anonymous
     memory.
+  - The sums of `smaps` are the resident memory of `status` and `statm`, and a page other processes share through the dyld
+    shared cache is not counted as private. Upstream's counts came from the files' pages in the Mac's memory and summed to
+    several times `VmRSS`, so an app that meters itself by them thought it was out of memory.
   - Nothing changes on Linux, where the kernel's file is read.
 - Touches:
   - Upstream files changed:
-    - `native/devicepaths.c`: `maps_on`, `maps_asked`, the `maps_on` checks in upstream's open paths and listing, `maps_path`
+    - `native/devicepaths.c`: `maps_on`, `maps_asked`, the `maps_on` checks in upstream's open paths and listing, `maps_path`,
+      `maps_footprint`, the shared cache's submap and the split into shared and private in `maps_count`
     - `scripts/native-maps-check.c`: sets `maps_asked`, as a launch with the option
     - `apksim`, `scripts/launch-options.tsv`, `runtime/src/main/java/dev/apksim/DevicePaths.java`, `runtime/src/main/java/dev/apksim/AppProcesses.java`: the option
     - `testapks/loader-fixture/build.sh`, `scripts/native-loader-check.sh`: the fixture and its run
@@ -27,6 +31,7 @@
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/MapsFixture.kt`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/ProcMapsTest.kt`
     - `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libmapsfixture.so`, `testapks/composeapp/app/src/main/jniLibs/x86_64/libmapsfixture.so`
-- Proof: `ProcMapsTest` with `--proc-maps` (skipped on a Linux host, whose own file it is); `ProcFilesTest.thereAreNoMadeUpMaps` without it
+- Proof: `ProcMapsTest` with `--proc-maps` (skipped on a Linux host, whose own file it is); `ProcFilesTest.thereAreNoMadeUpMaps` without it;
+  `ProcFilesTest.smapsSumsAreTheResidentMemory` with it
 - On upstream sync: drop it when upstream serves a true listing and `ProcMapsTest` passes without this change's code.
 - Depends on: `proc-self-smaps.md` (the same table of files).

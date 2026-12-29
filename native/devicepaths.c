@@ -44,6 +44,7 @@
 #include <copyfile.h>
 #include <sys/xattr.h>
 #include <libproc.h>
+#include <sys/sysctl.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include "elfmaps.h"
@@ -1380,6 +1381,7 @@ typedef struct {
   vm_prot_t prot, max_prot;
   vm32_object_id_t backing;  // VM object when the kernel cannot supply a file offset
   int shared, file, placed;  // placed: [offset] is the file's
+  int nested;  // in the dyld shared cache's submap
   uint64_t resident, dirty, swapped, copied;  // smaps: pages
   unsigned refs, wired;
 } Region;
@@ -1498,13 +1500,42 @@ static void maps_add(Maps *c) {
   c->has_line = 1;
 }
 
+/**
+ * Has the kernel answer this task's region and page questions by its page table: else a file's resident pages are all
+ * those in the Mac's memory, mapped by this process or not, and smaps' sums were several times VmRSS. On only around a
+ * question for sizes: maps_place asks about pages nobody mapped. It is the whole task's, so walks take turns.
+ */
+static void maps_footprint(int on) { sysctlbyname("vm.self_region_footprint", NULL, NULL, &on, sizeof on); }
+
+/** The thread whose walk this is, or 0. */
+static _Atomic uintptr_t maps_walker;
+
+/**
+ * This walk's turn; 1 when it has to be given back. No lock: a signal can interrupt the walker's own thread, which goes
+ * on at once, and a walker that stays away (a fork's child has none) is waited for 2 s only.
+ */
+static int maps_turn(void) {
+  uintptr_t self = (uintptr_t)pthread_self();
+  for (int k = 0; k < 2000; k++) {
+    uintptr_t none = 0;
+    if (atomic_compare_exchange_strong(&maps_walker, &none, self)) return 1;
+    if (none == self) return 0;
+    usleep(1000);
+  }
+  return 0;
+}
+
 /** The memory of c->next, the part of [r] it is: for all of a region what the kernel counted, for a piece its own pages. */
 static void maps_count(Maps *c, const Region *r) {
   MapLine *e = &c->next;
   uint64_t page = c->page_kb << 10;
   uint64_t rss = r->resident * page, dirty = r->dirty * page, swap = r->swapped * page, copied = r->copied * page;
-  if (e->start != r->start || e->end != r->end) {
+  // The shared cache's page table is every process's: task_info's resident_size, which is VmRSS and statm's, has none of
+  // it. What this process wrote of the cache is in regions of its own, out of the submap.
+  if (r->nested) rss = dirty = swap = copied = 0;
+  else if (e->start != r->start || e->end != r->end) {
     rss = dirty = swap = copied = 0;
+    maps_footprint(1);
     // One Mac page may span several 4 KB ELF segments. Count only the bytes of it on this line.
     for (uint64_t at = e->start & ~(page - 1); at < e->end;) {
       int bits[256];
@@ -1521,22 +1552,22 @@ static void maps_count(Maps *c, const Region *r) {
         if (bits[i] & VM_PAGE_QUERY_PAGE_PAGED_OUT) swap += bytes;
       }
     }
+    maps_footprint(0);
   }
   uint64_t size = e->end - e->start;
   e->rss = (rss < size ? rss : size) >> 10;
   e->swap = (swap < size ? swap : size) >> 10;
   e->locked = r->wired ? e->rss : 0;
-  e->anon = !r->file || copied >= rss ? e->rss : copied >> 10;
   dirty = (dirty >> 10) < e->rss ? dirty >> 10 : e->rss;
-  int shared = r->shared || (r->file && r->refs > 1 && !copied);
-  if (shared) {
-    e->shared_clean = e->rss - dirty;
-    e->shared_dirty = dirty;
-  } else {
-    e->private_clean = e->rss - dirty;
-    e->private_dirty = dirty;
-  }
-  e->pss = shared && r->refs > 1 ? e->rss / r->refs : e->rss;
+  // What was written through a private mapping is the process's own copy. The kernel counts it as dirty, not as copied.
+  uint64_t own = r->shared || (copied >> 10) > dirty ? copied >> 10 : dirty;
+  e->anon = !r->file || own >= e->rss ? e->rss : own;
+  uint64_t shared = r->shared ? e->rss : r->file && r->refs > 1 ? e->rss - e->anon : 0;
+  uint64_t shared_dirty = r->shared ? dirty : 0;
+  e->shared_clean = shared - shared_dirty, e->shared_dirty = shared_dirty;
+  e->private_dirty = dirty - shared_dirty < e->rss - shared ? dirty - shared_dirty : e->rss - shared;
+  e->private_clean = e->rss - shared - e->private_dirty;
+  e->pss = e->rss - shared + (r->refs > 1 ? shared / r->refs : shared);
 }
 
 /** c->next for [from, to) of [r], with no name yet. */
@@ -1723,12 +1754,16 @@ static int maps_next(Maps *c, uint64_t at, Region *r) {
     r->start = start, r->end = start + size;
     r->prot = i.protection, r->max_prot = i.max_protection, r->offset = i.offset, r->refs = i.ref_count, r->wired = i.user_wired_count;
     r->shared = i.inheritance == VM_INHERIT_SHARE || i.share_mode == SM_SHARED || i.share_mode == SM_TRUESHARED || i.share_mode == SM_SHARED_ALIASED;
+    r->nested = depth > 0;
     r->file = i.external_pager && !depth;  // deeper is the shared cache, whose files are not there to be named
     if (c->smaps) {  // the pages. This answer alone does not do: in it a file's region whose every page was written to has no file
       vm_region_submap_info_data_64_t full;
       mach_vm_address_t same = start;
       mach_msg_type_number_t n = VM_REGION_SUBMAP_INFO_COUNT_64;
-      if (mach_vm_region_recurse(mach_task_self(), &same, &size, &depth, (vm_region_recurse_info_t)&full, &n) == KERN_SUCCESS && same == start && start + size == r->end && !full.is_submap) {
+      maps_footprint(1);
+      kern_return_t counted = mach_vm_region_recurse(mach_task_self(), &same, &size, &depth, (vm_region_recurse_info_t)&full, &n);
+      maps_footprint(0);
+      if (counted == KERN_SUCCESS && same == start && start + size == r->end && !full.is_submap) {
         r->resident = full.pages_resident, r->dirty = full.pages_dirtied, r->swapped = full.pages_swapped_out, r->copied = full.pages_shared_now_private;
       } else if (again < 16) {
         continue;
@@ -1785,6 +1820,7 @@ static int maps_open(int smaps, int flags) {
     saved = errno;
     unlink(c->temp);
     own_now(&c->own);
+    int turn = maps_turn();
     c->smaps = smaps;
     c->page_kb = vm_page_size >> 10;
     c->elfs = atomic_load_explicit(&apksim_elf_maps, memory_order_acquire);
@@ -1799,6 +1835,7 @@ static int maps_open(int smaps, int flags) {
       at = region.end;
     }
     if (r < 0) saved = errno;
+    if (turn) atomic_store(&maps_walker, 0);
     maps_write(c);
     maps_flush(c);
     if (c->err) saved = c->err, r = -1;
