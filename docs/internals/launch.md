@@ -126,9 +126,14 @@ The ART exec filters the shell's variables with `filter_app_env`, keeps what `--
 names it in `-Dapksim.env.given`; `GuestSystem` gives the app its fixed Android environment plus those, and no other
 variable of the JVM's (`check-engine-default.sh`, `art-automation-check.py --compose-apks`). The `--env` pairs are left
 off the ART JVM's arguments, which `ps` shows to anyone on the Mac: the values are in its environment, as with the default
-engine. `--engine droidsim` still hands them to its engine as arguments, and `apksim instrument` (scripts/instrument.py)
-keeps them on its own command line for the whole suite. Before an `exec` reaches the JVM, `sandbox-exec` and `env` have
-`NAME=VALUE` among their arguments for that moment, as the launcher's own command line did when it was typed.
+engine. `--engine droidsim` refuses `--env`, and its engine is handed the names alone. `apksim instrument`
+(scripts/instrument.py, `hide_env_values`) starts itself again with `--env NAME` in place of `--env NAME=VALUE`, the value
+in `APKSIM_ENV_VALUE_NAME`, which the launcher turns back into the pair (`carried_env`), so neither the suite's process
+nor a test's has it among its arguments; the variable is not on `app_env_ok`'s list, so the app does not get it. With
+another `--apksim` (a container's), which may not get this environment, the pair stays on the command line. Not covered:
+what a person types. That command line is in `ps` until the process replaces itself, and in the shell's history; `--env
+NAME` with an exported variable puts a value on neither. Before an `exec` reaches the JVM, `sandbox-exec` and `env` have
+`NAME=VALUE` among their arguments for that moment too.
 The JAR is built separately with the existing binary manifest reader and DEX reader. No interpreter classes
 are on the default engine's path. Rebuild with `scripts/build-art.sh` or `scripts/build-art.ps1` after edits.
 

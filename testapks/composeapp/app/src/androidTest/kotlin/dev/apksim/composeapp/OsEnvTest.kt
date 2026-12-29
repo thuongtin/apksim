@@ -100,7 +100,8 @@ class OsEnvTest {
   fun aValuePassedOnPurposeArrivesWhole() {
     val given = InstrumentationRegistry.getArguments().getString("envGiven")
     assumeTrue("no -e envGiven", given != null)
-    for ((name, value) in listOf("ANDROID_SDK_ROOT" to given, "SHELL" to "$given/sh", "PATH" to "$given:/usr/bin:/bin")) {
+    for ((name, value) in listOf("ANDROID_SDK_ROOT" to given, "SHELL" to "$given/sh", "PATH" to "$given:/usr/bin:/bin",
+        "HOME" to given, "XDG_CONFIG_HOME" to "$given/config", "ANDROID_HOME" to "$given/sdk", "UNDER_HOME" to "$given/x y")) {
       assertEquals(name, value, System.getenv(name))
       assertEquals(name, value, Os.getenv(name))
       assertEquals(name, value, EnvFixture.getenv(name))

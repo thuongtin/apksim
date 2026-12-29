@@ -122,8 +122,11 @@ OS=dev.apksim.composeapp
 run os "$OS.OsFilesTest,$OS.OsMemoryTest,$OS.OsDescriptorsTest,$OS.OsEnvTest"
 # What --env passes reaches the app whole, a path under this account's home too (only a string: nothing is made there).
 GIVEN="$(cd ~ && pwd)/apksim-env-given"
-run given "$OS.OsEnvTest#aValuePassedOnPurposeArrivesWhole" -e envGiven "$GIVEN" -- \
-  --env "ANDROID_SDK_ROOT=$GIVEN" --env "SHELL=$GIVEN/sh" --env "PATH=$GIVEN:/usr/bin:/bin"
+# Both forms of --env, and APKSIM_PASS_ENV: a value as given, or the shell's.
+UNDER_HOME="$GIVEN/x y" XDG_CONFIG_HOME="$GIVEN/config" APKSIM_PASS_ENV=UNDER_HOME \
+  run given "$OS.OsEnvTest#aValuePassedOnPurposeArrivesWhole" -e envGiven "$GIVEN" -- \
+  --env "ANDROID_SDK_ROOT=$GIVEN" --env "SHELL=$GIVEN/sh" --env "PATH=$GIVEN:/usr/bin:/bin" --env "HOME=$GIVEN" \
+  --env XDG_CONFIG_HOME --env "ANDROID_HOME=$GIVEN/sdk"
 # What --env and APKSIM_PASS_ENV pass reaches the app, and the rest of the calling shell does not (CHECK_CANARY).
 CHECK_NAMED="passed = CHECK_NAMED" CHECK_LISTED="passed = CHECK_LISTED" APKSIM_PASS_ENV=CHECK_LISTED CHECK_CANARY="kept out" \
   run passed "$OS.OsEnvTest#whatTheLaunchPassesReachesTheAppAndNothingElse" -e envPassed CHECK_TYPED,CHECK_NAMED,CHECK_LISTED \

@@ -210,6 +210,12 @@ pass_env() {  # WHERE, NAME or NAME=VALUE: added to PASS_ENVS, or exit 2
 # Puts the filter in front of ENVP, the `env` command that starts the JVM: `-u NAME` for each variable not listed above and
 # not passed on purpose. By name, so no value is on a command line; with env's -u rather than `unset`, which cannot
 # take a name no shell variable can have (npm's //registry/:_authToken) or an exported function.
+carried_env() {  # NAME: true, with ENV_CARRIER the variable that holds its value, when instrument.py carried one
+  local re='^[A-Za-z_][A-Za-z0-9_]*$'
+  [[ "$1" =~ $re ]] || return 1
+  ENV_CARRIER="APKSIM_ENV_VALUE_$1"
+  [[ -n "${!ENV_CARRIER+x}" ]]
+}
 filter_app_env() {
   local kv n p keep seen="" drop=() given=()
   while IFS= read -r -d '' kv; do
@@ -931,8 +937,11 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     # no command line), or NAME=VALUE. An app gets no others of the shell's (app_env_ok).
     --env)
       [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--env is not for a beamed instance: apksim beam config env" >&2; exit 2; }
-      pass_env --env "$2"
-      [[ "$2" == *=* || -n "${!2+x}" ]] || echo "[apksim] --env $2: not set here, so not passed" >&2
+      # `--env NAME=VALUE` from instrument.py, which keeps the value off the command lines: it is in the environment.
+      ENV_ARG="$2"
+      if carried_env "$2"; then ENV_ARG="$2=${!ENV_CARRIER}"; fi
+      pass_env --env "$ENV_ARG"
+      [[ "$ENV_ARG" == *=* || -n "${!2+x}" ]] || echo "[apksim] --env $2: not set here, so not passed" >&2
       ENV_WORDS+=("$2")
       shift 2 ;;
     --exit-after-first-frame) EXTRA+=("-Dapksim.exitAfterFirstFrame=true"); shift ;;
@@ -1433,7 +1442,7 @@ if [[ -n "${ENGINE:-}" ]]; then
     # What a bundle's repro.sh says of each --env, as the default engine's does: the value left out.
     ART_REPRO=""
     for P in ${ENV_WORDS[@]+"${ENV_WORDS[@]}"}; do
-      [[ "$P" != *=* ]] || P="${P%%=*}=REDACTED"
+      if [[ "$P" == *=* ]] || carried_env "$P"; then P="${P%%=*}=REDACTED"; fi
       ART_REPRO+="$P,"
     done
     [[ -z "$ART_REPRO" ]] || ART_GIVEN+=("-Dapksim.env.repro=${ART_REPRO%,}")
@@ -1471,7 +1480,13 @@ if [[ -n "${ENGINE:-}" ]]; then
       ${ART_ARGS[@]+"${ART_ARGS[@]}"}
   fi
   [[ -n "${DEFAULT_PROFILE:-}" && -r "$DEFAULT_PROFILE" ]] && echo "[apksim] the default device profile ($DEFAULT_PROFILE) is not supported by the droidsim engine: left out (--device names one of droidsim's)" >&2
-  exec python3 -I "$ROOT/scripts/droidsim-engine.py" "$STATE" ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}
+  # It refuses --env, by name: no value goes on its command line.
+  DROID_ARGS=() DROID_PREV=""
+  for DROID_W in ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}; do
+    [[ "$DROID_PREV" != --env ]] || DROID_W="${DROID_W%%=*}"
+    DROID_ARGS+=("$DROID_W"); DROID_PREV="$DROID_W"
+  done
+  exec python3 -I "$ROOT/scripts/droidsim-engine.py" "$STATE" ${DROID_ARGS[@]+"${DROID_ARGS[@]}"}
 fi
 if [[ -n "$DATA_SLOT" && -n "$DATA_SLOTS" ]]; then
   echo "--data-slot names one slot and --data-slots a row of them: give one of the two" >&2; exit 2
@@ -1559,7 +1574,7 @@ if [[ -n "${BUNDLES:-}" ]]; then
   for a in ${ORIG[@]+"${ORIG[@]}"}; do
     if [[ "$PREV" == --header ]]; then REDACTED+=("${a%%:*}: REDACTED")
     elif [[ "$PREV" == --header-file ]]; then REDACTED+=("REDACTED")
-    elif [[ "$PREV" == --env && "$a" == *=* ]]; then REDACTED+=("${a%%=*}=REDACTED")
+    elif [[ "$PREV" == --env ]] && { [[ "$a" == *=* ]] || carried_env "$a"; }; then REDACTED+=("${a%%=*}=REDACTED")
     else REDACTED+=("$a"); fi
     PREV="$a"
   done

@@ -560,7 +560,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `app-exec-check.py STATE_DIR [APKSIM]` (by hand, not in CI: a launch of `testapks/shell-fixture` with STATE_DIR as
   `APKSIM_HOME`; the programs an app runs are the simulated shell's, translator-and-caches.md "Commands an app runs"),
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
-  launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in
+  launcher starts one, on a stand-in install with made-up variables; that `instrument.py` and `--engine droidsim` leave
+  no `--env` value on a command line; and the launcher's list against every `getenv` in
   the runtime and `native/`),
   `check-engine-default.sh` (CI quick check: only an explicit `--engine art` reaches the ART interpreter, from the
   command line or a named saved config, and `apksim mcp`, `instrument` and `maestro` default their own `--engine` to
