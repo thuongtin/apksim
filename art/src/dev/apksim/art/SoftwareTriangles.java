@@ -137,7 +137,8 @@ final class SoftwareTriangles {
         }
         case "glIsShader" -> { return objects.shaders.containsKey((int) a[0]) ? 1 : 0; }
         case "glIsProgram" -> { return objects.programs.containsKey((int) a[0]) ? 1 : 0; }
-        case "glShaderSource", "glCompileShader", "glGetShaderInfoLog", "glGetShaderiv", "glDeleteShader" -> {
+        case "glShaderSource", "glCompileShader", "glGetShaderSource", "glGetShaderInfoLog", "glGetShaderiv",
+            "glDeleteShader" -> {
           int id = (int) a[0];
           if (id == 0 && name.equals("glDeleteShader")) return null;
           Shader s = objects.shaders.get(id);
@@ -145,6 +146,7 @@ final class SoftwareTriangles {
           switch (name) {
             case "glShaderSource" -> s.source = (String) java.util.Objects.requireNonNull(a[1]);
             case "glCompileShader" -> s.compile();
+            case "glGetShaderSource" -> { return s.source; }
             case "glGetShaderInfoLog" -> { return s.log; }
             case "glGetShaderiv" -> {
               int value = switch ((int) a[1]) {

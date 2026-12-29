@@ -24,6 +24,8 @@
     leaves it out).
   - The ART class archive is dumped in a subshell with its own EXIT trap, so a launch cut short leaves no temporary
     folder in the cache.
+  - ART's software GL answers `glGetShaderSource`. The fork's replaced-class fixture asks it, and without it the GL
+    thread ends with no message while the main thread waits for it for ever, so `art-check.py` hangs.
 - Touches:
   - Upstream files changed:
     - `apksim`: help, the subcommands that refuse `--engine`, the `--engine` check, the sandbox profile, the ART launch
@@ -32,6 +34,7 @@
     - `runtime/src/main/java/dev/apksim/dex/DexFile.java`, `runtime/src/main/java/dev/apksim/video/Mp4Writer.java`
     - `native/linux/jnibridge_linux.c`, `scripts/build-art-elf.sh`
     - `scripts/art-jdk.sh`: the class archive's temporary folder
+    - `art/src/dev/apksim/art/SoftwareTriangles.java`: `glGetShaderSource`
     - `scripts/run-quick-checks.py`, `scripts/package-release.sh`, `scripts/ci-changes.sh`,
       `scripts/ci-changes-check.sh`, `scripts/launch-options.tsv`
     - `testapks/process-fixture/process-fixture.apk`: built again from the merged source
@@ -41,7 +44,7 @@
 - Proof: after `scripts/build.sh`, `scripts/build-art.sh` and `scripts/train.sh`,
   `scripts/check-engine-default.sh`, `python3 scripts/check-device-identity.py`, `python3 scripts/instance-check.py`,
   `python3 scripts/check-launch-options.py`, `python3 scripts/check-temp-files.py`,
-  `python3 scripts/run-quick-checks.py -j 4`. `scripts/build-art-elf.sh`
+  `python3 scripts/art-check.py`, `python3 scripts/run-quick-checks.py -j 4`. `scripts/build-art-elf.sh`
   needs Linux and Docker: CI's ART job is what builds it.
 - On upstream sync: when upstream adds a way to choose an engine (an instance's, the manager's, a saved default),
   `check-engine-default.sh` must still pass, or the change is the owner's call. A device value goes into
