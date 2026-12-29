@@ -51,18 +51,19 @@ art_package_archive() {
   if [[ -s "$cache/art.jsa" && ! -L "$cache/art.jsa" && -f "$cache/art.jsa.root" &&
         "$(<"$cache/art.jsa.root")" == "$stamp" ]]; then return 0; fi
   mkdir -p "$cache" || return 1
-  tmp="$(mktemp -d "$cache/art.XXXXXXXX")" || return 1
-  # Keep the dump flags in sync with ClassArchive.java. Rename a complete file, even when two
-  # first launches race or an older launch still has the previous archive mapped.
-  if "$root/work/jre/bin/java" "@$root/art/jvm.options" -XX:SharedBaseAddress=0x100000000000 \
-      -Xshare:dump '-Xlog:cds*=error' "-XX:SharedClassListFile=$root/work/art.classlist" \
-      "-XX:SharedArchiveFile=$tmp/art.jsa" -cp "$root/work/art.jar" >/dev/null &&
-      [[ -s "$tmp/art.jsa" ]] && printf '%s\n' "$stamp" > "$tmp/art.jsa.root" &&
-      mv -f "$tmp/art.jsa" "$cache/art.jsa" && mv -f "$tmp/art.jsa.root" "$cache/art.jsa.root"; then
-    rmdir "$tmp"
-    return 0
-  fi
-  rm -rf "$tmp"
+  # A subshell, so that its EXIT trap removes the folder however the dump ends (Ctrl-C too) and
+  # leaves the launcher's traps alone.
+  (
+    tmp="$(mktemp -d "$cache/art.XXXXXXXX")" || exit 1
+    trap 'rm -rf "$tmp"' EXIT
+    # Keep the dump flags in sync with ClassArchive.java. Rename a complete file, even when two
+    # first launches race or an older launch still has the previous archive mapped.
+    "$root/work/jre/bin/java" "@$root/art/jvm.options" -XX:SharedBaseAddress=0x100000000000 \
+        -Xshare:dump '-Xlog:cds*=error' "-XX:SharedClassListFile=$root/work/art.classlist" \
+        "-XX:SharedArchiveFile=$tmp/art.jsa" -cp "$root/work/art.jar" >/dev/null &&
+        [[ -s "$tmp/art.jsa" ]] && printf '%s\n' "$stamp" > "$tmp/art.jsa.root" &&
+        mv -f "$tmp/art.jsa" "$cache/art.jsa" && mv -f "$tmp/art.jsa.root" "$cache/art.jsa.root"
+  ) && return 0
   echo "[apksim] art: could not create the class archive, starting without it" >&2
   return 1
 }
