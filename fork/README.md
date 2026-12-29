@@ -96,3 +96,7 @@ One line each: the change, its pull request, the sync that dropped it, and why.
 - `@CriticalNative` methods called with their arguments alone (#52): dropped in the sync to f619dbb4f, upstream does it
   (6cffcd402, `native/criticalnative.h`). The fork's entry, stubs and fixture are gone; `NativeLoaderTest` keeps checking
   a method of 55 arguments on both platforms.
+- `setprop` refuses every `ro.*` (part of #157): dropped in the sync to 1aeb571f4, upstream's `SysProps` makes a `ro.*`
+  write-once, in native code too. The fork still refuses the simulated phone's `gsm.` and `persist.radio.` keys.
+- The ART engine removes its Binder sockets and folder in `art/Main.java` (part of #164): dropped in the sync to
+  1aeb571f4, upstream's `ArtBinders` does it, also after a `kill -9`. `scripts/art-processes-check.py` passes.
