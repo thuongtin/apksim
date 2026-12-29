@@ -422,7 +422,7 @@ async def run(tmp):
               "and an empty value clears one")
         before = file.read_text()
         for bad, why in (("debug..x 1", "not a property name"), (".x 1", "not a property name"), ("a/b 1", "not a property name"), ("debug.x " + "é" * 46, "longer than 91 bytes"),
-                         ("ro.x 1", "ro. property")):
+                         ("ro.x 1", "ro. property"), ("gsm.operator.numeric 12345", "read only"), ("persist.radio.x 1", "read only")):
             out, status = await shell(port, "setprop " + bad)
             check(status == 1 and why in out, f"setprop {bad[:20]} is refused: {out!r}")
         for other in ("setprop debug.x ;", "setprop debug.x &", "setprop debug.x 1; id", "setprop debug.x 1 2", "setprop debug.x", "setprop debug.x 'open", "setprop debug.x 1 > /sdcard/x"):

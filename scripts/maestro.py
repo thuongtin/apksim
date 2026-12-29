@@ -418,7 +418,9 @@ class Device(grpc.GenericRpcHandler if grpc else object):
         if len(words) != 3 or words[0] != "setprop":
             return None
         name, value = words[1:]
-        why = (f"'{name}' is not a property name" if not PROP_NAME.fullmatch(name)
+        # The phone's own come first, as in AdbShell: PropSpec refuses some at a launch, which would drop the whole file.
+        why = ("the simulated phone's identity is read only" if name.startswith(("gsm.", "persist.radio."))
+               else f"'{name}' is not a property name" if not PROP_NAME.fullmatch(name)
                else "a ro. property is set at the launch (--prop) or while the app runs" if name.startswith("ro.")
                else f"the value is longer than {PROP_VALUE_MAX} bytes" if len(value.encode()) > PROP_VALUE_MAX else None)
         if why:

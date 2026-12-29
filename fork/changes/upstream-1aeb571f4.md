@@ -10,7 +10,7 @@
     upgrade keeps its serial number, `ANDROID_ID`, model and fingerprint. Upstream's ABI and instruction set values come
     through the fork's `ShadowSimVMRuntime`: upstream's nested copy in `NativeMemory` is not there.
   - `--prop` and `setprop` belong to one instance, and Java and native code read the same value. The simulated phone's
-    keys (`gsm.*`, `persist.radio.*`) are refused by both, and a `ro.*` property that has a value keeps it.
+    keys (`gsm.*`, `persist.radio.*`) are refused by both, also by `maestro.py` while no app process runs, and a `ro.*` property that has a value keeps it.
   - A link from an ordinary window goes where it did: the instance's own browser, else the Mac's. A tab (serve, Beam)
     takes upstream's hand-over.
   - ART stays opt-in (`upstream-9ea1631bc.md`), and its refusals are as before. Upstream's ART now takes
@@ -42,6 +42,7 @@
     - `runtime/src/main/java/dev/apksim/HostLinks.java`
     - `art/src/dev/apksim/art/Main.java`, `scripts/art-sandbox.sh`
     - `apksim`, `native/bionic_common.c`, `native/linux/bionic_linux.c`, `native/elfloader.h`, `native/native_census.h`
+    - `scripts/maestro.py`, `scripts/maestro-link-check.py`
     - `scripts/prop-check.py`, `scripts/subsystem-audit.py`, `scripts/ci-changes.sh`, `scripts/ci-changes-check.sh`,
       `scripts/check-launch-config.sh`, `scripts/native-loader-check.sh`, `scripts/native-census.tsv`
     - `testapks/loader-fixture/build.sh` and its libraries, `testapks/translator-fixture`'s two DEX files,
@@ -50,7 +51,8 @@
   - New files of the fork: none
 - Proof: `python3 scripts/run-quick-checks.py -j 4`, `python3 scripts/prop-check.py APK`, `scripts/check-device-abi.sh`,
   `scripts/check-host-links.sh`, `scripts/native-loader-check.sh`, `scripts/check-translator.sh`,
-  `python3 scripts/jsengine-check.py`,, the app suite (`scripts/instrument.py`). Identity and data kept: instances made at 1b60e62cf give the same identity values, and
+  `python3 scripts/jsengine-check.py`,
+  `python3 scripts/maestro-link-check.py`, the app suite (`scripts/instrument.py`). Identity and data kept: instances made at 1b60e62cf give the same identity values, and
   preferences, a database, cookies, `localStorage` and a Keystore key open, back up and restore (checked by hand).
 - On upstream sync: a new writer of system properties goes through `SysProps` and keeps the phone's keys refused. A new
   `VMRuntime` answer goes into `ShadowSimVMRuntime`, not into a second shadow of the class. When upstream lets a
