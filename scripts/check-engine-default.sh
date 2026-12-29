@@ -105,7 +105,7 @@ has "--engine art --env NAME passes the shell's value" "$out" "LEAK_TOKEN=canary
 has "--engine art --env: both names" "$out" "-Dapksim.env.given=TYPED,LEAK_TOKEN"
 has "--engine art --env: what the engine reads stays" "$out" "APKSIM_OWNER=someone"
 hasnt "--engine art --env: nothing else of the shell" "$out" "canary0-cloud"
-out="$(run -- --engine art --env 'TYPED=two words' --env LEAK_TOKEN --ez 'a key' true "$T/app.apk")"
+out="$(art -- --engine art --env 'TYPED=two words' --env LEAK_TOKEN --ez 'a key' true "$T/app.apk")"
 line="$(grep '^ART-JAVA' <<< "$out")"
 hasnt "--engine art --env: no value on the engine's command line" "$line" "two words"
 hasnt "--engine art --env: no pair on the engine's command line" "$line" "--env "
