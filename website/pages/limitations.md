@@ -78,7 +78,7 @@ on your computer's paths and `System.getenv`.
 
 ## One process per app
 
-An app runs in one process in apksim, whatever its manifest declares. Activities, services and receivers declared with `android:process` (for example `android:process=":remote"`) run in that process too, on the same main thread:
+Unless you ask for [processes of their own](#processes-of-their-own), an app runs in one process in apksim, whatever its manifest declares. Activities, services and receivers declared with `android:process` (for example `android:process=":remote"`) run in that process too, on the same main thread:
 
 - In an ordinary launch the `Application` is created, and its `onCreate` runs, once. On a device it runs again in each process the app starts. (A test run creates a fresh `Application` for each test, or for each class with some runners, as it does for any app, but statics persist across tests.)
 - Statics, Kotlin `object`s and other singletons exist once, shared by all of the app's components.
@@ -99,7 +99,7 @@ If a process ends, its bindings are disconnected, those with `BIND_AUTO_CREATE` 
 
 Cookies and Health Connect records written by a secondary process are lost when that process ends. Only the app's default process saves them for the next launch.
 
-What does not work yet: activities always run in the app's default process, whichever one they declare. A job runs in the process its service declares (one with work enqueued by `JobScheduler.enqueue` runs in the process that enqueued it), but alarms and jobs belong to the process that made them: they are lost when it ends, and another process's `JobScheduler` does not list them. Its notifications are shown with the app's others, and a `PendingIntent` can be passed between processes. Control commands and `settings put` that change the theme, locale, font scale, time zone, clock, network, location or sensors reach every process, and `ContentResolver.notifyChange` reaches the observers in each; a new display size or a setting the app itself changes stays in the process it was made in. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`) and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
+What does not work yet: activities always run in the app's default process, whichever one they declare. A job runs in the process its service declares (one with work enqueued by `JobScheduler.enqueue` runs in the process that enqueued it), but alarms and jobs belong to the process that made them: they are lost when it ends, and another process's `JobScheduler` does not list them. Its notifications are shown with the app's others, and a `PendingIntent` can be passed between processes. Control commands and `settings put` that change the theme, locale, font scale, time zone, clock, network, location or sensors reach every process, and `ContentResolver.notifyChange` reaches the observers in each; a new display size or a setting the app itself changes stays in the process it was made in. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`), `apksim os` and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
 
 `android:isolatedProcess` services run in that process too, and `Process.isIsolated()` is false. `android:sharedUserId` is ignored: no other app shares this one's user id or files.
 
