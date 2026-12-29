@@ -6,7 +6,8 @@ engine   the engine's process alone: answers, and its end in the middle of scrip
          the other side of its pipe is gone (closed, unbound, or the app killed), and past the memory limit
 cost     a launch of the test app's home screen loads no class of the simulator's sandbox service
 linked   asynchronous script and result pipes beside another app (--peer)
-tests    JavaScriptSandboxTest in the test app, with the library itself: in the ordinary sandbox, offline, and as beamed
+tests    JavaScriptSandboxTest in the test app, with the library itself: in the ordinary sandbox and offline; and as
+         beamed, where the sandbox lets no engine start and the library has to be refused at once (no hang, no crash)
 Needs work/ built and the test app and its androidTest and peer APKs. Exits 1 if any check fails, 0 with `skipped` off a Mac."""
 import argparse
 import os
@@ -126,7 +127,7 @@ def linked(out):
 def tests(out):
     for name, options, env in (("ordinary", [], {}), ("offline", ["--no-network", "--timezone", "GMT+05:00"], {}), ("beamed", [], {"APKSIM_BEAM_SANDBOX": "1"})):
         r = subprocess.run([ROOT / "apksim", "--headless", "--no-autofill", *options, "--instrument", TEST, "-e", "class",
-                            "dev.apksim.composeapp.JavaScriptSandboxTest", "-e", "jsengine", "true", "-e", "beam", str(name == "beamed").lower(), APP],
+                            "dev.apksim.composeapp.JavaScriptSandboxTest", "-e", "jsengine", str(name != "beamed").lower(), "-e", "beam", str(name == "beamed").lower(), APP],
                            env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", timeout=600)
         (out / f"{name}.log").write_text(r.stdout)
         codes = re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)$", r.stdout, re.M)
@@ -135,10 +136,15 @@ def tests(out):
         listener = (name == "beamed" and r.returncode == 1 and len(failed) == 2 and "RecordingListener failed" in failed[0]
                     and failed[0].endswith("(Operation not permitted)") and failed[1].startswith("[apksim] 1 runner"))
         # A class-level failure can follow all the passing tests and share the listener's exit code.
-        passed = codes == ["1", "0"] * CASES and f"OK ({CASES} tests)" in r.stdout.splitlines()
-        check(f"{name}: {codes.count('0')} of {CASES} tests passed", passed and (r.returncode == 0 or listener),
-              f"exit {r.returncode}, skipped {codes.count('-4')}\n"
-              + ("\n".join(re.findall(r"^(?:Error in|\d+\)) .*\n.*", r.stdout, re.M)) or r.stdout[-1500:]))
+        ran = f"OK ({CASES} tests)" in r.stdout.splitlines() and (r.returncode == 0 or listener)
+        shown = (f"exit {r.returncode}, skipped {codes.count('-4')}\n"
+                 + ("\n".join(re.findall(r"^(?:Error in|\d+\)) .*\n.*", r.stdout, re.M)) or r.stdout[-1500:]))
+        if name == "beamed":
+            # The one test that runs everywhere sees the refusal, twice; the rest need an engine and are skipped.
+            refused = codes.count("0") == 1 and codes.count("-4") == CASES - 1 and "bindService answers false" in r.stdout
+            check(f"{name}: the sandbox is refused", ran and refused, shown)
+        else:
+            check(f"{name}: {codes.count('0')} of {CASES} tests passed", ran and codes == ["1", "0"] * CASES, shown)
         check(f"{name}: no engine outlives the app", not left(), left())
 
 

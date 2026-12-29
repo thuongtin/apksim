@@ -258,15 +258,15 @@ final class AppCallbacks {
      * app has any object (AppDataSlot).
      */
     private static void prepareBeforeAttach(Context context) {
-      AdbShell.applySetProps();
-      if (TestActivities.testRun() || System.getProperty("apksim.package") == null) return;
-      if (Boolean.getBoolean("apksim.logcat")) AdbLog.showOn(System.err);
+      // The CPU, Build.TIME and --prop are already in place, in a test run too (SimRunner).
+      boolean running = !TestActivities.testRun() && System.getProperty("apksim.package") != null;
+      if (running && Boolean.getBoolean("apksim.logcat")) AdbLog.showOn(System.err);
       try {
         DeviceIdentity.seedBuildSerial();
       } catch (RuntimeException e) {
         System.err.println("[apksim] device identity: " + e);
       }
-      InstallState.stampInstallTimeAndStorage(context);
+      if (running) InstallState.stampInstallTimeAndStorage(context);
     }
 
     /**

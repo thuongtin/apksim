@@ -408,13 +408,15 @@ static void forked_thread(void) {      // as a forked child's only thread's is
 // On Linux the JVM's initial thread has real kernel tid == pid while Robolectric's Android main thread is a child
 // thread (real kernel tid == apksim_main_thread != pid). Swap the two tids as an involution (apksim_main_thread <-> pid)
 // across Java, bionic, and /proc so the Android main thread reports pid without colliding with or losing the initial thread.
+// A forked child has it too: a crash reporter there names its parent's threads by the numbers the app gave it (ptrace,
+// wait4, tgkill, /proc/<parent>/task). No thread of the child's own has either number, so nothing else changes there.
 __attribute__((visibility("default"))) volatile long apksim_main_thread;
 static volatile pid_t main_pid;
 
 static int linux_swap_active(pid_t *out_pid, long *out_main) {
   long m = __atomic_load_n(&apksim_main_thread, __ATOMIC_ACQUIRE);
   pid_t p = __atomic_load_n(&main_pid, __ATOMIC_ACQUIRE);
-  if (!m || m == p || getpid() != p) return 0;
+  if (!m || m == p) return 0;
   if (out_pid) *out_pid = p;
   if (out_main) *out_main = m;
   return 1;
@@ -433,7 +435,9 @@ __attribute__((visibility("default"))) long apksim_tid_swap(long tid) {
 }
 #endif
 #define PROC_MAX 32768
+#ifdef __APPLE__
 static char proc_buf[PROC_MAX];  // under proc_lock: on the stack it would be in the frame of every open
+#endif
 
 /** Whether a call that returns to [caller] is one of java.io's or java.nio's. */
 static int from_java(const void *caller) {
@@ -1996,7 +2000,7 @@ static const char *map_at(int fd, const char *p, char *buf) {
  * Classifies a folded virtual Linux /proc path [f] for content rewriting:
  * - tid == 0: process-level /proc/self/{stat,status,comm} or /proc/<pid>/{stat,status,comm} (rewritten for Java only).
  * - tid > 0:  swapped thread-level file (virtual tid is pid or main_thread; rewritten for both Java and native).
- * - reopen_pid_file == 1: /proc/<main_thread>/{stat,status,comm}, backed by /proc/<pid>/{stat,status,comm}.
+ * - reopen_pid_file == 1: /proc/<main_thread>/{stat,status,comm}, backed by /proc/<main_pid>/{stat,status,comm}.
  */
 static int proc_file_linux_virt(const char *f, long long *tid, int *reopen_pid_file) {
   *tid = 0;
@@ -2098,13 +2102,16 @@ static int proc_served_virt(int fd, const char *vp, int flags, const void *calle
   long long tid;
   int reopen = 0;
   int file = proc_file_linux_virt(vp, &tid, &reopen);
-  int java = file ? from_java(caller) : 0;
+  // No lock of ours is taken: a signal's handler may ask while its own thread is in here. A forked child may have been made while
+  // another thread was in dladdr, whose lock nobody gives back there: it does not ask (no Java runs in one).
+  int child = main_pid && getpid() != main_pid;
+  int java = file && !child ? from_java(caller) : 0;
   if (!file || (!tid && !java)) return fd;
   int src = fd;
   if (reopen) {
     char alt[64];
     const char *leaf = file == P_STAT ? "stat" : file == P_STATUS ? "status" : "comm";
-    snprintf(alt, sizeof alt, "/proc/%d/%s", (int)getpid(), leaf);
+    snprintf(alt, sizeof alt, "/proc/%d/%s", (int)main_pid, leaf);
     int pfd = real_open()(alt, O_RDONLY | (flags & O_CLOEXEC), 0);
     if (pfd < 0) return fd;
     if (file == P_COMM) {
@@ -2113,16 +2120,19 @@ static int proc_served_virt(int fd, const char *vp, int flags, const void *calle
     }
     src = pfd;
   }
-  static char k[PROC_MAX];
   size_t n = 0;
-  pthread_mutex_lock(&proc_lock);
-  for (ssize_t r; n < sizeof k - 1 && (r = read(src, k + n, sizeof k - 1 - n)) > 0;) n += (size_t)r;
+  char *k = mmap(NULL, 2 * PROC_MAX, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), *out = k + PROC_MAX;
+  if (k == MAP_FAILED) {
+    if (src != fd) close(src);
+    return fd;
+  }
+  for (ssize_t r; n < PROC_MAX - 1 && (r = read(src, k + n, PROC_MAX - 1 - n)) > 0;) n += (size_t)r;
   k[n] = 0;
   if (src != fd) close(src);
-  size_t len = proc_text(file, tid, java, k, n, proc_buf);
+  size_t len = proc_text(file, tid, java, k, n, out);
   int m = len ? memfd_create("proc", flags & O_CLOEXEC ? MFD_CLOEXEC : 0) : -1;
-  int ok = m >= 0 && write(m, proc_buf, len) == (ssize_t)len && lseek(m, 0, SEEK_SET) == 0;
-  pthread_mutex_unlock(&proc_lock);
+  int ok = m >= 0 && write(m, out, len) == (ssize_t)len && lseek(m, 0, SEEK_SET) == 0;
+  munmap(k, 2 * PROC_MAX);
   if (ok) {
     close(fd);
     return m;

@@ -13,10 +13,18 @@ import java.util.function.Predicate;
  */
 public interface Hierarchy {
   /**
-   * A class's superclass (null for none), its listed interfaces, and the access flags of the method
-   * {@code name + descriptor} if it declares that itself, else -1.
+   * A class's superclass (null for none), its listed interfaces, the access flags of the method
+   * {@code name + descriptor} if it declares that itself, else -1, and whether that method is a plain wrapper of
+   * {@code System.nanoTime()} ({@link DexFile#wrapsNanoTime}).
    */
-  record Shape(String superclass, String[] interfaces, int access) {
+  record Shape(String superclass, String[] interfaces, int access, boolean wrapsNanoTime) {
+    /** Class definition {@code def} of {@code dex}. */
+    public static Shape of(DexFile dex, int def, String methodName, String descriptor) {
+      DexFile.Declaration method = dex.declared(def, methodName, descriptor);
+      return new Shape(dex.superclassOf(def), dex.interfacesOf(def), method == null ? -1 : method.access(),
+          method != null && dex.wrapsNanoTime(method, descriptor));
+    }
+
     public boolean declares() {
       return access >= 0;
     }
@@ -76,8 +84,7 @@ public interface Hierarchy {
       public Shape of(String cls, String name, String desc) {
         Definition at = classes.apply(cls);
         if (at == null) return null;
-        DexFile dex = at.dex();
-        return new Shape(dex.superclassOf(at.index()), dex.interfacesOf(at.index()), dex.methodAccess(at.index(), name, desc));
+        return Shape.of(at.dex(), at.index(), name, desc);
       }
 
       @Override

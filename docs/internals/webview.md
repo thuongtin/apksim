@@ -19,31 +19,67 @@ no page and say so.
 **Pages have no dialogs yet, and `shouldInterceptRequest` is not called for this Mac's own addresses and sites WebKit takes only the real certificate for.** Each of these says so when an app meets it.
 Message ports are missing without a word ("Not done" below).
 
-## Standalone ART, offline pages on macOS
+## The shared browser provider and standalone ART
 
-A source build can opt into WebKit with `--engine art --webview offline`. This requires Apple Silicon,
-macOS 14 or newer, a logged-in session and the trusted `runtime/libwebview.dylib` beside the ART jar.
-The separate ART implementation of `dev.apksim.webview.Mac` uses that JNI interface and the shared
-`PageScripts`. It loads nothing native until explicitly requested. `Mac.require` checks the jar location
-and fails on unsupported hosts or missing libraries. Without the option ART keeps its portable text view.
+Both jars compile the JDK-only `BrowserProvider`, `NativeBrowser` and `PageScripts`. Each engine's `Mac`
+keeps the existing JNI symbols and loads the library. The shared provider owns page handles, the
+event thread and per-page script replies. It copies no frames. Listeners copy BGRA pixels before
+returning and acknowledge the frame after the app has taken it. A weak handle and Cleaner release a
+page even without destroy. The default engine keeps its own network, cookie, file and request policy.
+The listener has a weak view reference before native creation, so an immediate profile-store failure
+can post the crash to the main looper before the page ID enters the lookup table.
+Its main looper, bridge thread and outstanding evaluation failure callbacks stay in its `Mac`.
 
-The guest's `Web` sends HTML bytes from loadData, loadDataWithBaseURL, data URLs and the guest's own
-readable HTML files to a fresh WKWebView. The document base for WebKit is always `about:blank`.
-The app's callbacks keep its requested address. The opt-in uses the native backend's closed network
-configuration throughout. There is no call to nativeOpen, no cookie import and no JavaScript interface.
-Navigation requests are refused. Requests reaching the file or content task handler are failed without
-opening a file. `--no-network` remains a separate switch for the rest of the APK.
+`--engine art --webview offline` requires macOS 14 or newer on Apple Silicon, a login session and
+`runtime/libwebview.dylib` beside the ART jar. No discovery from app classes, properties or PATH.
+The guest Web sends bytes from loadData, loadDataWithBaseURL, data URLs and guest-readable HTML
+files to a new page. An explicit HTTPS base with a valid host and no credentials on macOS gives the
+in-memory document its origin. Other bases use `about:blank`. The history address is independent.
+The bytes always go through WebKit's in-memory loader. The ART adapter has no nativeOpen binding.
+It refuses navigations and file and content tasks, and imports no cookies.
+Use `--no-network` for the rest of the APK. Without opt-in, ART keeps its portable WebText path.
 
-The event thread copies a BGRA snapshot before freeing the native buffer, then posts to the guest main
-looper. Only one picture per page can await that looper. Loading, the first visible picture and outstanding
-evaluateJavascript results count towards settle. A new document closes its predecessor. Destroy releases
-the page immediately and a Cleaner covers views the guest abandoned. The page supports initial script
-settings, evaluateJavascript, taps and resizing. No subresource requests to the app or internet,
-JavaScript interfaces, WebView text entry, page accessibility, scrolling, dialogs or browser navigation yet.
-For a headless check use `--headless --no-network --webview offline --activity dev.apksim.composeapp.WebViewActivity`
-with the Compose fixture. The title, progress, JavaScript dimensions and four corner colors were checked
-on macOS, with the unsupported bridge returning null. `WebViewTest` checks a scripted and a script-disabled
-page, JavaScript evaluation, a tap that changes the pixels, resizing and load completion.
+In offline mode `Packages` reports the adapter as `com.android.webview` version `1.0-apksim`.
+`WebControllers` keeps service worker settings and a client for each VM. Workers never run.
+Tracing records at most 1,024 local navigation timestamps, without URLs or page contents.
+There are no Chromium events. The plain markup renderer advertises no browser package.
+AndroidX loads the kit's `SupportLibReflectionUtil` in the guest. In offline mode the converter
+shares the algorithmic darkening preference with each view's framework settings.
+For apps targeting API 33 or later, an explicitly dark view theme and opt-in let WebKit
+apply its native dark palette to unstyled HTML. The isolated script runs after loading,
+so the first paint may be light. Authored styles and color schemes take precedence.
+An unresolved theme is light. Custom elements and visible shadow roots suppress the
+override, including when added later. Changes made only through CSSOM or a closed
+shadow root attached to an existing ordinary element can go undetected.
+This does not implement Chromium's general recoloring of styled pages.
+
+The ART kit's `CookieManager` lives in each guest VM, separately from the page provider.
+`flush()` writes app cookies, including session cookies, through `AtomicFile` to the guest data
+directory in the same tab-separated format as the default runtime. They survive an orderly restart
+with a data slot, and `--fresh` clears that slot. Deleting cookies updates the file. Guest paths
+never refer to a host browser store. Setting a cookie on the manager does not set one in WebKit.
+`CookieManagerTest` covers host and path parsing, UTF-8 size, secure origins, callback delivery,
+expiration, loading and removal.
+
+The guest main looper handles input replies, client callbacks and pictures. Settle tracks loads,
+first visible paint, evaluations and input through the corresponding picture or unchanged frame.
+Each new document gets its own handle. Queued replies from an older one cannot update it.
+`ArtJsBridge` exposes public non-static annotated DEX methods on the next script-enabled document,
+checking the document number and method again on a per-view guest HandlerThread. Its Looper
+dispatches work posted by guest methods and quits on destroy. An override without the
+annotation hides the inherited method. Calls are synchronous from JavaScript. Trust the whole page
+and the app. A bridge method runs as the guest and can exercise the app's permissions. Browser
+navigation, subresources, dialogs, page accessibility and full IME and fling behavior remain open.
+
+`BrowserProviderTest` checks frame ownership and bridge filtering without native code. `WebViewTest`
+runs with `APKSIM_TEST_ART_WEBVIEW=1` in scripts/art-check.py. On Mac the guest page, input, script
+settings and loopback refusal were checked headless. Relative image, fetch and navigation attempts from
+a document given an HTTPS base must leave the local test listener untouched. An evaluation before
+navigation creates an empty document with no history entry or load callbacks. An explicit `about:blank`
+load gets ordinary page callbacks. With the Compose debug APK present the test also
+calls its annotated Bridge and checks removal on reload. For an app check on either engine use
+`--headless --no-network --activity dev.apksim.composeapp.WebViewActivity` and the Compose APK.
+ART also needs `--engine art --webview offline`.
 
 ## The parts
 - `SimRunner.addLazyShadows` replaces three shadows, named as strings: `WebViewShadows$ShadowSimWebSettings` (the user agent), `$ShadowSimWebView` (no methods of its
@@ -148,6 +184,9 @@ dropped, or a drag would jump back. `window.scrollY` is a whole number of CSS pi
   `wrap_content`: `getScrollY` then ran a whole view past the end.
 - `overflow: hidden` or `clip` on the root, or on the body where the root has none, keeps a finger and the wheel from the page, not
   `scrollTo` (`ways`). The body's own overflow is the document's then: with `overflow: auto` on it a drag scrolled nothing.
+  As on a phone for a page as wide as the screen. One that is wider a phone shows smaller, and there a finger moves over the picture whatever `overflow` says, unless both the root and the body are `hidden`; here no page is shown smaller.
+  An app's `scrollTo` moves such a page here; on a phone the View says that it has and the page stays.
+- **How far a finger moves the page** is the finger's way less the touch slop, each time the same. On a phone the same drag of 200 dp gave 447 and 498 px in two runs, so there is no number to copy. A turn of the wheel is 64 dp on both.
 - A page with `scroll-snap` stops elsewhere than it was told. The View takes that place once no finger or fling moves it
   (`rest`); taken after every step, a slow drag would never leave the first place.
 - A finger a parent took, or whose document went, scrolls and flings nothing with the answers that still come
@@ -171,10 +210,11 @@ An `inputmode` counts for text, `search`, a password, a `textarea` and a `conten
 `SupportsInputModeAttribute`). A field that was a password once is one still, also where the page showed it before its first focus (`types` in `PageScripts` watches
 that), but a script that makes and changes an element before it is in the page, or does so in a shadow root, is not seen. A recording leaves such a field out whatever
 its `inputmode` (`password`). The keyboard comes with the focus, also where the same field had it a moment ago (`again`), not with a change of the field. Of 101 kinds and changes compared with that phone the `inputType`
-is another for the six date, time and colour fields alone: no text fields there, and here they take text for want of a picker ("Date, time and colour" below). Not done: Next
-is offered within a form only, where a device also goes on between fields outside of any, to a `<select>`, and not past a submit button. Its text is
+is another for the six date, time and colour fields alone: no text fields there, and here they take text for want of a picker ("Date, time and colour" below).
+Next is Chromium's (`beside`, `NextFocusableElementForImeAndAutofill`): on the way of the Tab key, `tabindex` included, the first field, `contenteditable` or `<select>` of the same form, or of none where the field has none. What is disabled, read-only,
+unseen or no field is passed over, and a button that submits ends the way, in a form or not. All 33 pages compared with that phone say the same. Unlike a device's, it does not go into or out of a frame or a shadow root. The field's text is
 a copy, changed at once by its own edits and by the page's when no input is on its way. A commit has `keydown` and `keyup` 229 around
-it, and "\n" is Enter. The keyboard is asked for when a field gets the focus and the page has had a touch or key, and again
+it, and "\n" is Enter. A key that comes to the page itself has `keydown`, `keypress` and `keyup` on both; one that is injected on a phone goes through its keyboard app first, which may put the text in instead, and then there is no `keypress`. The keyboard is asked for when a field gets the focus and the page has had a touch or key, and again
 by a tap on it; it is hidden when no field has the focus, unless another view has it by then. An edit is always followed by the
 page's own text (`apksimReport`'s `edited`), as `maxlength` or a script may have left it out. `deleteSurroundingText` selects and deletes
 each side in the page (`apksimDelete`): the selection stays, and a count of any size costs no more than the text there is.
@@ -622,7 +662,7 @@ elements without knowing of pages. It was one empty view before.
   from what is known of Chromium's code: compare with a device before changing it.
 - A view that was never in a window but was measured and laid out has a picture too (an app that draws a receipt by
   itself), but a moment after `onPageFinished`: drawn within that call it is still empty.
-- Touch and pointer events of a finger are not trusted ones; a page that asks `isTrusted` of them sees it. A second tap is a click of
+- Touch and pointer events of a finger, and the `keydown` and `keyup` 229 around an input method's text, are not trusted here, though they are on a phone: a page that asks `isTrusted` of them sees it, and WebKit lets no script change it. A second tap is a click of
   its own, not `dblclick`. `matchMedia('(pointer: coarse)')` and `hover` answer for a Mac's mouse.
 - A frame of another origin gets the click and the keys, not the touch events, and nothing scrolls in it by a drag.
 - The tree ("The tree"): what is in a frame of another origin (the frame itself is there, empty), text of CSS `::before` and `::after`, list markers, tables' rows and columns
@@ -690,6 +730,9 @@ Measured on one Mac (macOS 26.1, 2026-12-22), 822x1782:
 `JavaScriptSandbox.isSupported()` looks only at the WebView package's version, which `InstallState.standInWebView` gives, and then binds
 `org.chromium.android_webview.js_sandbox.service.JsSandboxService0` in it. On a Mac `JsSandbox` is that service (issue 1378): scripts, no pages.
 On Linux there is no engine: the bind is refused, with one line that says so, and `isSupported()` stays true, as other apps read the same version.
+A beamed instance (`apksim beam`, `APKSIM_BEAM_SANDBOX=1`) has no `JavaScriptSandbox` either: its sandbox lets only the launcher's own few
+programs start (#1646), and the engine is not one of them. The bind is refused in the same way, at once, though the line it logs says the
+engine "is missing". Not done: letting that sandbox start the engine, which would widen what a beamed app can run.
 
 - **An isolate is a process**, `apksim-jsengine` (`native/jsengine.c`), which runs JavaScriptCore and talks to its worker thread
   (`apksim-js-isolate-N`) over its standard input and output. A device's service is a process too. In apksim's own process a script could not
@@ -727,7 +770,7 @@ On Linux there is no engine: the bind is refused, with one line that says so, an
   `WASM_FROM_ARRAY_BUFFER` (one flag for awaited promises, named data and WebAssembly from it), `ISOLATE_MAX_HEAP_SIZE_LIMIT`, `ISOLATE_CLIENT`,
   `CONSOLE_MESSAGING` and `MESSAGE_PORTS`. The library leaves them out, so a heap limit an app sets is not kept and a promise gives an empty string.
 - **What a script can reach:** the language. There is no `fetch`, timer, file or module loader in the context. The engine inherits the app's
-  own sandbox (`--no-network`, beam), and starts with only `TZ` in its environment. Each isolate takes the device's zone
+  own sandbox (`--no-network`), and starts with only `TZ` in its environment. Each isolate takes the device's zone
   when it starts. JavaScriptCore takes region names. A whole-hour offset goes by its tz database name (`GMT+05:00` as
   `Etc/GMT-5`), because macOS 27's does not take the `GMT` form: it falls back to the Mac's zone (and answers UTC for `GMT+05`, without minutes). A fractional offset like `GMT+05:30` falls back to the Mac's zone. Use a region such as `Asia/Kolkata` instead.
   Script locale defaults come from the Mac, independently of `--locale`.
@@ -738,7 +781,7 @@ On Linux there is no engine: the bind is refused, with one line that says so, an
 - Error texts begin as V8's do (`Uncaught Error: boom`), then have JavaScriptCore's stack. The wording after `Uncaught SyntaxError: ` is JavaScriptCore's.
 
 `scripts/jsengine-check.py` (a Mac; in CI's `mac-native`): the engine alone, a launch that loads no sandbox service, and `JavaScriptSandboxTest` with the
-library itself in the ordinary sandbox, with `--no-network` and as beamed. It submits one descriptor concurrently
+library itself in the ordinary sandbox and with `--no-network`, and that a beamed app is refused. It submits one descriptor concurrently
 (including one just read by `CREATOR`), forces `EMFILE`, rejects a large answer without reading its Parcel
 and reconnects after desktop teardown both before and after service death. `LinkedSandboxActivity` runs
 separately with `--peer`. It delays the library's first write, reads the three-million-byte answer and submits

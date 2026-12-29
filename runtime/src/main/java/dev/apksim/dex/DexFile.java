@@ -31,6 +31,7 @@ public final class DexFile {
   private final Shared shared;
 
   private static final class Shared {
+    volatile Boolean namesArtMembers;
     volatile String[] strings;
     volatile MethodRef[] methods;
     volatile FieldRef[] fields;
@@ -302,8 +303,16 @@ public final class DexFile {
 
   /** The access flags of the method the class declares itself, or -1 when it declares none of that name and descriptor. */
   public int methodAccess(int def, String name, String descriptor) {
+    Declaration m = declared(def, name, descriptor);
+    return m == null ? -1 : m.access();
+  }
+
+  record Declaration(int access, int code) {}
+
+  /** A method declared by the class itself, with its code offset (zero for a method without code). */
+  Declaration declared(int def, String name, String descriptor) {
     int data = i32(classDefOffset(def) + 24);
-    if (data == 0) return -1;
+    if (data == 0) return null;
     Cursor cur = new Cursor(data);
     int sf = cur.uleb();
     int inf = cur.uleb();
@@ -318,12 +327,30 @@ public final class DexFile {
       for (int i = 0; i < n; i++) {
         idx += cur.uleb();
         int access = cur.uleb();
-        cur.uleb();
+        int code = cur.uleb();
         MethodRef m = method(idx);
-        if (m.name().equals(name) && m.descriptor().equals(descriptor)) return access & 0xffff;
+        if (m.name().equals(name) && m.descriptor().equals(descriptor)) return new Declaration(access & 0xffff, code);
       }
     }
-    return -1;
+    return null;
+  }
+
+  /**
+   * Whether the class declares this method as a static {@code ()J} that does nothing but return
+   * {@code System.nanoTime()}: React Native's {@code SystemClock.nanoTime()}, whatever R8 named it. Three instructions
+   * and nothing else, which is what D8 and R8 write for it; anything more (arithmetic, a lock, a handler, another call)
+   * is some other method.
+   */
+  boolean wrapsNanoTime(Declaration method, String descriptor) {
+    if (!"()J".equals(descriptor) || (method.access() & 0x8) == 0) return false; // ACC_STATIC
+    int c = method.code();
+    if (c == 0 || u16(c + 6) != 0 || i32(c + 12) != 5) return false; // no code, try ranges, or another length
+    int i = c + 16;
+    if (u16(i) != 0x0071 || u16(i + 4) != 0) return false; // invoke-static {}
+    int register = u16(i + 6) & 0xff00;
+    if (u16(i + 6) != (register | 0x0b) || u16(i + 8) != (register | 0x10)) return false; // move-result-wide, return-wide
+    MethodRef m = method(u16(i + 2));
+    return "Ljava/lang/System;".equals(m.owner()) && "nanoTime".equals(m.name()) && "()J".equals(m.descriptor());
   }
 
   /** Whether class definition {@code def} lists the class {@code member} (an internal name) in its MemberClasses. */
@@ -461,6 +488,16 @@ public final class DexFile {
       if (c < 0) lo = mid + 1; else if (c > 0) hi = mid - 1; else return true;
     }
     return false;
+  }
+
+  /** A private field of ART's MethodHandle. Here and not in HiddenApis, because art.jar has this class without that one. */
+  static final String ART_MEMBER = "artFieldOrMethod";
+
+  /** Whether the file may hold the library that {@code HiddenApis} answers for: asked once for all views of the file. */
+  boolean namesArtMembers() {
+    Boolean b = shared.namesArtMembers;
+    if (b == null) shared.namesArtMembers = b = hasStringStarting(ART_MEMBER);
+    return b;
   }
 
   /** Compares the start of string {@code idx} with {@code prefix} by UTF-16 values: 0 if the string starts with it. */

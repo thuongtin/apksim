@@ -93,6 +93,7 @@ option	value	cli	serve	beam	mcp	note
 --pooled	flag	yes	no: test runs only	no: test runs only	no: test runs only	
 --prepare	flag	yes	no: fills the caches, runs nothing	no: fills the caches, runs nothing	no: fills the caches, runs nothing	with --instrument, the pair's
 --precise-waits	value	yes	no: test runs only	no: test runs only	no: test runs only	
+--prop	value	yes	yes	no: a debug build may take its backend's address from one, and a page is not to change that	yes	repeatable, default engine only
 --realtime-clock	flag	yes	no: test runs only	no: test runs only	no: test runs only	
 --rec	value	yes	yes	yes	server-only	
 --rec-checkpoint	value	yes	no: undecided	no: undecided	no: undecided	
@@ -132,7 +133,7 @@ option	value	cli	serve	beam	mcp	note
 --video	value	yes	yes	yes	yes	
 --wifi	value	yes	yes	yes	yes	
 --wifi-signal	value	yes	yes	yes	yes	
---webview	value	yes	no: local ART WebKit adapter	no: local ART WebKit adapter	no: native adapter	trusted offline pages on macOS
+--webview	value	yes	no: local ART browser adapter	no: local ART browser adapter	no: native adapter	trusted offline pages on macOS
 --window	value	yes	no: serve runs its instances headless	server-only	no: the MCP server has its own window argument	with --instrument: a window that only watches the tests (issue 881)
 --window-cascade	value	yes	no: places the Mac window	no: places the Mac window	no: places the Mac window	
 --window-x	value	yes	no: positions the Mac window	no: positions the Mac window	no: positions the Mac window	

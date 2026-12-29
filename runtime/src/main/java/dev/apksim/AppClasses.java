@@ -1007,7 +1007,8 @@ final class AppClasses {
       answer = enumConstant(cls, rest.substring(0, colon), rest.substring(colon + 1));
     } else {
       var sh = shape(cls, rest.substring(0, paren), rest.substring(paren));
-      answer = sh == null ? null : sh.superclass() + "\n" + String.join("\n", sh.interfaces()) + "\n" + sh.access();
+      answer = sh == null ? null
+          : sh.superclass() + "\n" + String.join("\n", sh.interfaces()) + "\n" + sh.access() + "\n" + sh.wrapsNanoTime();
     }
     if (answer == null) return -1;
     java.util.zip.CRC32 crc = new java.util.zip.CRC32();

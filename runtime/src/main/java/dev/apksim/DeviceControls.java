@@ -114,7 +114,6 @@ final class DeviceControls {
   private static final int TAG_STATUS_BAR = 40;
   private static final int TAG_NAV_BAR = 41;
   private static final int TAG_LAYOUT_BOUNDS = 28;
-  private boolean layoutBounds;
   private static final int TAG_SHOW_TAPS = 58;
   private static final int TAG_BIOMETRICS_ENROLLED = 25;
   private static final int TAG_APPEARANCE = 8;
@@ -458,7 +457,8 @@ final class DeviceControls {
     boolean web = scheme.equals("http") || scheme.equals("https");
     if (!web && !scheme.equals("mailto")) return false;
     boolean noNetwork = Boolean.getBoolean("apksim.loopbackOnly");
-    boolean window = HostOs.MAC && !SimWindow.isHeadless() && !noNetwork;  // one that may open something on the Mac
+    // One that may open something on the Mac.
+    boolean window = HostOs.MAC && !SimWindow.isHeadless() && !noNetwork && !BeamSandbox.ON;
     if (web && ownBrowser() && !noNetwork) {
       String no = InstanceBrowser.unavailableReason();
       if (no == null) {
@@ -473,13 +473,9 @@ final class DeviceControls {
     }
     Uri redirect = web ? signInRedirect(uri) : null;
     if (redirect != null && window && signIn(uri, redirect)) return true;
-    // No window to open a browser from (apksim serve), or a sign-in this Mac cannot wait for: the tab watching this
-    // instance shows the link, and its user pastes the final address back as `open URL` (HostLinks).
-    if (web && (!window || redirect != null) && HostLinks.offer(uri.toString(), redirect == null ? null : redirect.toString())) {
-      System.err.println("[apksim] link handed to the watching tab: " + uri.getScheme() + "://" + uri.getAuthority()
-          + (redirect != null ? " (a sign-in, back to " + redirect.getScheme() + "://)" : ""));
-      return true;
-    }
+    // The tab handles links for serve and Beam (even with a hidden or detached window), and sign-ins the Mac cannot
+    // wait for. Its user can paste the final address back as `open URL` (HostLinks).
+    if (web && (!window || redirect != null) && HostLinks.handOver(uri.normalizeScheme().toString(), redirect == null ? null : redirect.toString())) return true;
     if (noNetwork) {
       System.err.println("[apksim] link not opened: --no-network, and a browser or a mail app would go around it ("
           + scheme + ":" + (web ? "//" + uri.getAuthority() : "...") + ")");
@@ -548,9 +544,12 @@ final class DeviceControls {
     });
   }
 
-  /** Whether a web link is for the instance's own browser: a tab's instance (it has no window) gives its links to the tab. */
+  /**
+   * Whether a web link is for the instance's own browser: a tab's instance (it has no window) gives its links to the tab,
+   * and a beamed one may start no program.
+   */
   private static boolean ownBrowser() {
-    return HostOs.MAC && (!SimWindow.isHeadless() || !HostLinks.forTab());
+    return HostOs.MAC && !BeamSandbox.ON && (!SimWindow.isHeadless() || !HostLinks.forTab());
   }
 
   /** A web link opened for a result, which a page never gives: CLOSED runs when it ends. False: no browser of its own. */
@@ -1267,6 +1266,7 @@ final class DeviceControls {
         return permissions.run(a);
       }
       case "reveal" -> {
+        if (BeamSandbox.ON) return Answers.failed("error: reveal is unavailable in Beam");
         // A control command is answered with how it went (Host.answer); the menu and code on the main thread cannot
         // wait for that, and reveal() logs a failure.
         reveal();
@@ -1286,10 +1286,9 @@ final class DeviceControls {
         if (a.length >= 2 && a[1].equals("taps")) return showTaps(a.length > 2 ? a[2] : null);
         // debug layout on|off: Developer options' "Show layout bounds" (views and Compose).
         if (a.length < 3 || !a[1].equals("layout") || !a[2].matches("on|off|toggle")) return Answers.failed("usage: debug layout on|off|toggle, debug taps [on|off|toggle]");
-        boolean on = a[2].equals("toggle") ? !layoutBounds : a[2].equals("on");
-        layoutBounds = on;
-        SimWindow.setMenuState(TAG_LAYOUT_BOUNDS, on);
-        org.robolectric.shadows.ShadowSystemProperties.override("debug.layout", String.valueOf(on));
+        boolean on = a[2].equals("toggle") ? !layoutBounds() : a[2].equals("on");
+        SysProps.set("debug.layout", String.valueOf(on));
+        showLayoutBounds();
         int compose = 0;
         int missed = 0;
         for (android.view.View root : rootViews()) {
@@ -1978,6 +1977,16 @@ final class DeviceControls {
     SimWindow.setMenuState(TAG_CELLULAR, Radios.cellular);
   }
 
+  /** Whether new windows show layout bounds: debug.layout as Android reads it for views ("1" and "true"), whoever set it. */
+  private static boolean layoutBounds() {
+    return android.sysprop.DisplayProperties.debug_layout().orElse(false);
+  }
+
+  /** Debug > Show Layout Bounds' check mark. */
+  static void showLayoutBounds() {
+    SimWindow.setMenuState(TAG_LAYOUT_BOUNDS, layoutBounds());
+  }
+
   /** The window's title: the APK and the device it runs on, with the display's size while it is being resized. */
   void showTitle() {
     Device d = Device.current();
@@ -1992,6 +2001,7 @@ final class DeviceControls {
     SimWindow.setMenuState(TAG_STATUS_BAR, SystemBars.statusBar(d));
     SimWindow.setMenuState(TAG_NAV_BAR, SystemBars.navBar(d));
     SimWindow.setMenuState(TAG_SLOW_ANIMATIONS, ValueAnimator.getDurationScale() > 1f);  // --anim-scale 10
+    showLayoutBounds();  // --prop debug.layout=true, or one kept from the process before
     showRadios();
     String skin = Skinning.name();
     SimWindow.setMenuState(SimWindow.TAG_SKIN_FIRST, skin == null);

@@ -30,9 +30,10 @@
   - Upstream's ART engine now runs `app-processes-check.sh`. There it leaves out what only the default engine does
     (the fork's jobs, peers, early notifications, identity at attach): `PROCESSES_CHECK_ART` in the script, `--ez art
     true` for the fixture. The default engine runs all of it.
-  - The ART engine removes its Binder folder under `/private/tmp` as it exits: the sockets left in it kept
-    `deleteOnExit` from removing it. A `kill -9` of the app still leaves it. `scripts/jsengine-check.py` without `--out`
-    keeps its folder only when it failed. Both were found by `scripts/check-temp-files.py` (the fork's).
+  - The ART engine leaves no Binder folder under `/private/tmp` behind, however it ends. Since the sync to 1aeb571f4
+    upstream does this itself (`ArtBinders`), so the fork's own cleanup in `art/Main.java` is gone;
+    `scripts/art-processes-check.py` asserts it. `scripts/jsengine-check.py` without `--out` keeps its folder only when
+    it failed. Both were found by `scripts/check-temp-files.py` (the fork's).
 - Touches:
   - Upstream files changed:
     - `art/src/dev/apksim/art/Main.java`, `scripts/art-sandbox.sh`, `scripts/jsengine-check.py`
