@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "elfloader.h"
+#include "javathread.h"
 
 typedef struct {
   uint32_t width, height, layers, format;
@@ -59,22 +60,11 @@ static int threw(JNIEnv *env) {
   return 1;
 }
 
-static pthread_key_t attached_key;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static int have_methods;
-static void detach_thread(void *unused) {
-  (void)unused;
-  (*vm)->DetachCurrentThread(vm);
-}
-static JNIEnv *thread_env(void) {
-  JNIEnv *env = NULL;
-  if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
-  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
-  pthread_setspecific(attached_key, (void *)1);
-  return env;
-}
+// A thread the JVM never saw is attached at its first call, until it ends.
+static JNIEnv *thread_env(void) { return java_env(vm); }
 static void find_methods(void) {
-  pthread_key_create(&attached_key, detach_thread);
   JNIEnv *env = thread_env();
   if (!env) return;
 #define FRAME "Ldev/apksim/video/GraphicFrame;"

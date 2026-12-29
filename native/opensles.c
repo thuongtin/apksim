@@ -164,6 +164,7 @@ static int transfer(JNIEnv *env, Object *o, jmethodID m, uint32_t offset, uint32
 
 // The end of a thread of apksim's. A callback of the app's may have attached it itself, which java_env does not see.
 static void thread_done(void) {
+  java_run_app_destructors();  // of what a callback of the app's left on this thread
   if (vm) (*vm)->DetachCurrentThread(vm);
 }
 

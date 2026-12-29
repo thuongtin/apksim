@@ -13,6 +13,7 @@
 
 #include "app_exception.h"
 #include "elfloader.h"
+#include "javathread.h"
 
 static JavaVM *vm;
 // The JVM's function table. A thread's (*env) may be one the app put there, whose variadic functions expect Android's
@@ -21,18 +22,6 @@ static const struct JNINativeInterface_ *jni;
 static jclass helper;
 static jmethodID m_begin, m_end, m_async_begin, m_async_end, m_counter;
 static atomic_int atrace_on = 0;
-static pthread_key_t attach_key;
-static pthread_once_t attach_key_once = PTHREAD_ONCE_INIT;
-
-static void detach_native_thread(void *arg) {
-  (void)arg;
-  if (vm) (*vm)->DetachCurrentThread(vm);
-}
-
-static void init_attach_key(void) {
-  pthread_key_create(&attach_key, detach_native_thread);
-}
-
 JNIEXPORT void JNICALL Java_dev_apksim_NativeTrace_nativeSetEnabled(JNIEnv *env, jclass c, jboolean on) {
   (void)env;
   (void)c;
@@ -43,7 +32,6 @@ void atrace_init(void *jenv) {
   JNIEnv *env = jenv;
   if (helper) return;
   jni = *env;
-  pthread_once(&attach_key_once, init_attach_key);
   jni->GetJavaVM(env, &vm);
   jclass c = jni->FindClass(env, "dev/apksim/NativeTrace");
   if (!c) {
@@ -75,7 +63,7 @@ static JNIEnv *acquire_env(void) {
   if (r == JNI_EDETACHED) {
     JavaVMAttachArgs args = {JNI_VERSION_1_6, "native-atrace", NULL};
     if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, &args) == JNI_OK) {
-      pthread_setspecific(attach_key, (void *)1);
+      java_detach_at_end(vm);
       return env;
     }
   }

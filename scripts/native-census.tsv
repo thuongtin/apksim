@@ -1094,7 +1094,7 @@ execv	c	host-same	host-same
 execve	c	host-same	host-same
 execvp	c	host-same	host-same
 execvpe	c	missing	host-same
-exit	c	host-same	host-same
+exit	c	shim	host-same
 exp	m	host-same	host-same
 exp2	m	host-same	host-same
 exp2f	m	host-same	host-same

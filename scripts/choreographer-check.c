@@ -20,6 +20,9 @@ static int fake_gettime(clockid_t id, struct timespec *t) {
 #endif
 #include "alooper.c"
 
+// javathread.h's on a Mac, from bionic.c, which is not built here: there are no keys of an app's.
+void bionic_run_key_destructors(void) {}
+
 // ---------------------------------------------------------------- NativeVsync's answers
 static int64_t display_period, anchor = 1000000123456;  // the followed display's; a period of 0 is no display
 static int cap = 120, hosted = 0;

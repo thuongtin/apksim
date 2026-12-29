@@ -990,14 +990,49 @@ static int s_once(_Atomic int *once, void (*fn)(void)) {
   return 0;
 }
 
+// The destructors of the app's pthread keys, by the key (a small number on a Mac), and whether this thread is in exit().
+enum { APP_KEYS = 1024, DESTRUCTOR_ROUNDS = 4 };  // Android's PTHREAD_DESTRUCTOR_ITERATIONS
+typedef void (*Destructor)(void *);
+static _Atomic(Destructor) app_destructors[APP_KEYS];
+static __thread int in_exit;
+
+// What pthread does for the app's keys as a thread ends, done earlier, for a thread apksim is about to detach: on a Mac
+// that happens before any key's destructor (javathread.h), and theirs may use a JNIEnv the app kept. Not under exit(),
+// which runs no destructor of a key.
+void bionic_run_key_destructors(void) {
+  if (in_exit) return;
+  for (int round = 0; round <= DESTRUCTOR_ROUNDS; round++) {
+    int any = 0;
+    for (int k = 0; k < APP_KEYS; k++) {
+      Destructor d = atomic_load(&app_destructors[k]);
+      void *value = d ? pthread_getspecific((pthread_key_t)k) : NULL;
+      if (!value) continue;
+      pthread_setspecific((pthread_key_t)k, NULL);
+      // What the last round left is dropped, as on a device: pthread would run it after the detach.
+      if (round < DESTRUCTOR_ROUNDS) d(value), any = 1;
+    }
+    if (!any) return;
+  }
+}
+
+static void s_exit(int status) {
+  in_exit = 1;
+  exit(status);
+}
+
 // Android pthread_key_t is int; Apple's is unsigned long.
 static int s_key_create(int *k, void (*d)(void *)) {
   pthread_key_t key;
-  int r = pthread_key_create(&key, (void (*)(void *))DBT_ENTRY(d));  // signals are off in a thread that ends: no fault to go by
+  Destructor entry = (Destructor)DBT_ENTRY(d);  // signals are off in a thread that ends: no fault to go by
+  int r = pthread_key_create(&key, entry);
+  if (!r && key < APP_KEYS) atomic_store(&app_destructors[key], entry);
   *k = (int)key;
   return r;
 }
-static int s_key_delete(int k) { return pthread_key_delete((pthread_key_t)(unsigned)k); }
+static int s_key_delete(int k) {
+  if ((unsigned)k < APP_KEYS) atomic_store(&app_destructors[k], NULL);
+  return pthread_key_delete((pthread_key_t)(unsigned)k);
+}
 static void *s_getspecific(int k) { return pthread_getspecific((pthread_key_t)(unsigned)k); }
 static int s_setspecific(int k, const void *v) { return pthread_setspecific((pthread_key_t)(unsigned)k, v); }
 
@@ -2405,7 +2440,7 @@ static const Entry table[] = {
     E("__pread64_chk", s_pread_chk), E("__pwrite64_chk", s_pwrite_chk), E("__readlinkat_chk", s_readlinkat_chk), E("__mempcpy_chk", s_mempcpy_chk),
     E("__memrchr_chk", s_memrchr_chk), E("__getcwd_chk", s_getcwd_chk), E("__umask_chk", s_umask_chk),
     E("__gnu_strerror_r", s_gnu_strerror_r), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
-    E("__cxa_finalize", s_cxa_finalize), E("__cxa_atexit", s_cxa_atexit), E("__cxa_thread_atexit_impl", s_cxa_thread_atexit),
+    E("__cxa_finalize", s_cxa_finalize), E("exit", s_exit), E("__cxa_atexit", s_cxa_atexit), E("__cxa_thread_atexit_impl", s_cxa_thread_atexit),
     E("dladdr", s_dladdr), E("dl_iterate_phdr", s_dl_iterate_phdr),
     E("__loader_dladdr", s_dladdr), E("__loader_dl_iterate_phdr", s_dl_iterate_phdr),
 };

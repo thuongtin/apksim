@@ -29,6 +29,7 @@
 
 #include "app_exception.h"
 #include "elfloader.h"
+#include "javathread.h"
 
 typedef void *EGLDisplay, *EGLConfig, *EGLSurface, *EGLContext;
 typedef unsigned EGLBoolean;
@@ -98,24 +99,8 @@ static int threw(JNIEnv *env, const char *fn) {
   return 1;
 }
 
-// A thread the JVM never saw (an engine's raster thread) is attached at its first call and detached when it ends.
-static pthread_key_t attached_key;
-static pthread_once_t attached_once = PTHREAD_ONCE_INIT;
-static void detach_thread(void *unused) {
-  (void)unused;
-  (*vm)->DetachCurrentThread(vm);
-}
-static void make_key(void) { pthread_key_create(&attached_key, detach_thread); }
-
-static JNIEnv *env_for_call(void) {
-  JNIEnv *env = NULL;
-  if (!vm || !helper) return NULL;
-  if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK) return env;
-  pthread_once(&attached_once, make_key);
-  if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, NULL) != JNI_OK) return NULL;
-  pthread_setspecific(attached_key, (void *)1);
-  return env;
-}
+// A thread the JVM never saw (an engine's raster thread) is attached at its first call, until it ends.
+static JNIEnv *env_for_call(void) { return vm && helper ? java_env(vm) : NULL; }
 
 // ---------------------------------------------------------------- the library
 static char library_dir[1024];  // the folder; "" for the system's (Linux) or none
@@ -396,7 +381,8 @@ typedef struct WinSurface {
 static size_t yv12_chroma_stride(int width) { return ALIGN16(ALIGN16(width) / 2); }
 
 static Window *windows;
-static int ignored_format;  // the last one setBuffersGeometry did not take
+static int32_t ignored[32];  // the formats setBuffersGeometry did not take and has said so of
+static size_t ignored_count;
 static WinSurface *surfaces;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int bitmap_bgra = -1;  // whether a Bitmap's bytes run B, G, R, A here (NativeWindows.bgra)
@@ -628,14 +614,20 @@ static int32_t w_set_geometry(Window *w, int32_t width, int32_t height, int32_t 
   // Both or neither, as libnativewindow: a size of 0 is the window's own again.
   w->fixed_w = width && height ? width : 0;
   w->fixed_h = width && height ? height : 0;
+  int report = 0;
   // 0 is the Surface's own again.
   if (!format || format == WINDOW_FORMAT_RGBA_8888 || format == WINDOW_FORMAT_RGBX_8888 || format == WINDOW_FORMAT_RGB_565 ||
       format == FORMAT_YV12)
     w->format = format;
-  else if (format != ignored_format)  // once: a player asks before every frame
-    fprintf(stderr, "[apksim] ANativeWindow_setBuffersGeometry: format 0x%x is not supported, the window keeps its own\n",
-            ignored_format = format);
+  else {  // each once, however they alternate: a player asks before every frame
+    size_t i = 0;
+    while (i < ignored_count && ignored[i] != format) i++;
+    if (i == ignored_count && ignored_count < sizeof ignored / sizeof *ignored) ignored[ignored_count++] = format, report = 1;
+  }
   pthread_mutex_unlock(&lock);
+  // Outside the lock: stderr may be a pipe nobody is reading yet, and every window call takes it.
+  if (report)
+    fprintf(stderr, "[apksim] ANativeWindow_setBuffersGeometry: format 0x%x is not supported, the window keeps its own\n", format);
   return 0;
 }
 
@@ -693,10 +685,16 @@ static int32_t w_take(Window *w, WindowBuffer *out, void *dirty) {
   return 0;
 }
 
+// Locking and posting hold a reference of their own: the app's last release on another thread meanwhile leaves the window
+// and its buffers to the call, which frees them as it returns.
 static int32_t w_lock(Window *w, WindowBuffer *out, void *dirty) {
-  if (!window_find(w) || !out || !w_turn(w, W_FREE, W_BUSY)) return -EINVAL;
-  int32_t r = w_take(w, out, dirty);
-  w_turn(w, W_BUSY, r ? W_FREE : W_LOCKED);
+  if (!out || !window_use(w)) return -EINVAL;
+  int32_t r = -EINVAL;
+  if (w_turn(w, W_FREE, W_BUSY)) {
+    r = w_take(w, out, dirty);
+    w_turn(w, W_BUSY, r ? W_FREE : W_LOCKED);
+  }
+  w_release(w);
   return r;
 }
 
@@ -707,10 +705,12 @@ static inline uint8_t clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : (uint8_
 static void yv12_pixels(const Window *w, int swap) {
   int width = w->bits_w, height = w->bits_h;
   size_t stride = ALIGN16(width), chroma = yv12_chroma_stride(width);
-  const uint8_t *vs = w->bits + stride * height, *us = vs + chroma * ((height + 1) / 2);
+  const uint8_t *vs = w->bits + stride * height, *us = vs + chroma * height / 2;  // half a row in for an odd height (AOSP)
   int red = swap ? 2 : 0;
+  int last = height > 1 ? height / 2 - 1 : 0;  // the last chroma row: an odd height's last line has none of its own
   for (int y = 0; y < height; y++) {
-    const uint8_t *luma = w->bits + stride * y, *v = vs + chroma * (y / 2), *u = us + chroma * (y / 2);
+    int row = y / 2 < last ? y / 2 : last;
+    const uint8_t *luma = w->bits + stride * y, *v = vs + chroma * row, *u = us + chroma * row;
     uint8_t *out = w->posted + (size_t)width * y * 4;
     for (int x = 0; x < width; x++, out += 4) {
       int c = 298 * (luma[x] - 16) + 128, d = u[x / 2] - 128, e = v[x / 2] - 128;
@@ -762,12 +762,16 @@ static int32_t w_post(JNIEnv *env, Window *w) {
 }
 
 static int32_t w_unlock_and_post(Window *w) {
-  if (!window_find(w) || !w_turn(w, W_LOCKED, W_BUSY)) return -EINVAL;
-  JNIEnv *env = env_for_call();
-  jthrowable app = hold(env);
-  int32_t r = env ? w_post(env, w) : -EINVAL;
-  let_go(env, app);
-  w_turn(w, W_BUSY, W_FREE);
+  if (!window_use(w)) return -EINVAL;
+  int32_t r = -EINVAL;
+  if (w_turn(w, W_LOCKED, W_BUSY)) {
+    JNIEnv *env = env_for_call();
+    jthrowable app = hold(env);
+    if (env) r = w_post(env, w);
+    let_go(env, app);
+    w_turn(w, W_BUSY, W_FREE);
+  }
+  w_release(w);
   return r;
 }
 

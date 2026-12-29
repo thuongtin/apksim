@@ -1605,6 +1605,9 @@ instance.data_lock = told"""
     t.run("delete", other, "--yes")
 
 
+UNWRITABLE = "cannot be written to (it is read-only or locked), so nothing is deleted"
+
+
 def delete_races(t, home, state, new):
     """A `delete` that a `start`, a `backup` or a second `delete` runs into, and one that was cut short. Each moment that
     chance would seldom hit is forced."""
@@ -1783,22 +1786,87 @@ instance.MODULE.NAME = stop"""
             until(at("held").exists)
             t.run("delete", new(name="other"), "--yes")
             check(f"a leftover whose {what} in use is left", all(p.exists() for p in kept), left(iid))
+            r = t.run("delete", iid, "--yes")
+            check("and its own delete says in words that it is in use", r.returncode == 1 and "Errno" not in r.stderr
+                  and f"{iid}: what is left of its data is in use, so nothing is deleted" in r.stderr
+                  and all(p.exists() for p in kept), (r.returncode, r.stderr))
         finally:
             at("finish").touch()
             holder.communicate(timeout=60)
         t.run("delete", new(name="other"), "--yes")
         check("and goes with the next delete of any instance", left(iid) == [] and not any(p.exists() for p in parts), left(iid))
 
-    # A folder of instances that cannot be written: the instance cannot leave it, so nothing of it is deleted.
-    iid, parts = filled()
+    # A folder that something of the instance has to leave cannot be written: nothing of it is deleted. An earlier delete
+    # emptied what it could and then failed on the folder itself.
+    for where in ("instances", "cache/data/p.app", "browser/p.app"):
+        iid, parts = filled()
+        locked = home if where == "instances" else state / where
+        mode = stat.S_IMODE(os.lstat(locked).st_mode)
+        locked.chmod(0o500)
+        try:
+            r = t.run("delete", iid, "--yes")
+        finally:
+            locked.chmod(mode)
+        check(f"a delete with {where} read-only says so and deletes nothing",
+              r.returncode == 1 and f"{locked} {UNWRITABLE}" in r.stderr and "Errno" not in r.stderr
+              and (home / iid / "instance.json").is_file() and all((p / "kept").exists() for p in parts),
+              (r.stderr, [str(p) for p in parts if not (p / "kept").exists()]))
+        # The same of what a delete that was cut short left: the next one, of this id or of another, leaves it whole.
+        os.rename(home / iid, home / f".deleted-{iid}")
+        locked.chmod(0o500)
+        try:
+            r = t.run("delete", iid, "--yes")
+        finally:
+            locked.chmod(mode)
+        left_over = [p for p in parts[:3]] + [home / f".deleted-{iid}" / "backup"]
+        check(f"and so does finishing one with {where} read-only",
+              r.returncode == 1 and UNWRITABLE in r.stderr and all((p / "kept").exists() for p in left_over),
+              (r.stderr, [str(p) for p in left_over if not (p / "kept").exists()]))
+        r = t.run("delete", iid, "--yes")
+        check("which the next delete does once it can be written", r.returncode == 0 and left(iid) == []
+              and not any(p.exists() for p in parts), (r.returncode, r.stderr, left(iid)))
+
+    # The instance's own folder read-only, or locked (`chflags uchg`, a Mac's): said in words, before a lock file is made.
+    lockers = [("read-only", lambda p: p.chmod(0o500), lambda p: p.chmod(0o700))]
+    if sys.platform == "darwin":
+        lockers.append(("locked", lambda p: os.chflags(p, stat.UF_IMMUTABLE), lambda p: os.chflags(p, 0)))
+    for how, lock, unlock in lockers:
+        iid, parts = filled()
+        lock(home / iid)
+        try:
+            r = t.run("delete", iid, "--yes")
+        finally:
+            unlock(home / iid)
+        check(f"a delete of an instance whose folder is {how} says so and deletes nothing",
+              r.returncode == 1 and f"{home / iid} {UNWRITABLE}" in r.stderr and "Errno" not in r.stderr
+              and all((p / "kept").exists() for p in parts), (r.returncode, r.stderr))
+        t.run("delete", iid, "--yes")
+
+    # A half deleted instance goes the way of an Android emulator instance's delete, which asks the same first.
+    iid = new(name="half")
+    (home / iid / "instance.json").unlink()
     home.chmod(0o500)
     try:
         r = t.run("delete", iid, "--yes")
     finally:
         home.chmod(0o700)
-    check("where the instance's folder cannot be moved, nothing of it is deleted",
-          r.returncode == 1 and "not all deleted" in r.stderr and all((p / "kept").exists() for p in parts), (r.stderr, left(iid)))
+    check("a delete of a folder alone, where it cannot leave instances/, says so and leaves it as it was",
+          r.returncode == 1 and f"{home} {UNWRITABLE}" in r.stderr and "Errno" not in r.stderr and (home / iid).is_dir()
+          and not (home / iid / "copy.lock").exists(), (r.returncode, r.stderr, left(iid)))
     t.run("delete", iid, "--yes")
+
+    # A leftover whose id has an instance again: what is found by the id is that instance's.
+    clear()
+    iid, parts = filled()
+    gone = home / f".deleted-{iid}"
+    shutil.copytree(home / iid, gone)
+    t.run("delete", new(name="other"), "--yes")
+    check("a delete of another instance leaves the data of an id that has an instance, whatever was left under that id",
+          (home / iid / "instance.json").is_file() and all((p / "kept").exists() for p in parts) and (gone / "backup/kept").exists(),
+          (left(iid), [str(p) for p in parts if not (p / "kept").exists()]))
+    r = t.run("delete", iid, "--yes")
+    check("and the delete of that instance takes the leftover with it", r.returncode == 0 and left(iid) == []
+          and not any(p.exists() for p in parts), (r.returncode, r.stderr, left(iid)))
 
     # Two deletes that wait for one push.
     clear()

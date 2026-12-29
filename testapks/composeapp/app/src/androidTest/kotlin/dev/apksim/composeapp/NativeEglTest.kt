@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import android.view.SurfaceView
 import android.view.TextureView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -96,10 +97,49 @@ class NativeEglTest {
   // A software video player's frames (ijkplayer's kind): YV12 planes of the picture's size, the geometry set
   // again before each. The sizes include one whose stride is padded (578).
   @Test fun yv12FramesReachTheTextureView() = onTexture { view, surface ->
-    for ((w, h) in listOf(1080 to 1920, 576 to 1024, 578 to 1024)) {
+    // A device refuses some odd sizes, where the U plane starts half a chroma row in: they are apksim's to check.
+    val odd = if (apksim) listOf(64 to 33, 65 to 33, 576 to 1023) else emptyList()
+    // The odd ones first: no picture of another size is left on the view for their last line to be read from.
+    for ((w, h) in odd + listOf(1080 to 1920, 576 to 1024, 578 to 1024)) {
       assertEquals("${w}x$h", "ok", EglFixture.yv12(surface, w, h))
-      awaitQuarters(view, Color.BLUE)
+      awaitQuarters(view, Color.BLUE, toTheLastLine = h % 2 == 1)  // that line has no chroma row of its own
     }
+  }
+
+  // apksim only: its log line for a window format it does not take.
+  @Test fun aWindowFormatItDoesNotTakeIsReportedOnceAndOutsideTheLock() = onTexture { _, surface ->
+    assumeTrue(apksim)
+    assertEquals("ok", EglFixture.formatLog(surface))
+  }
+
+  // apksim only, since it stops a post halfway: a release of the last reference while another thread posts the window's
+  // buffer leaves the window, and the buffer, to that call.
+  @Test fun aWindowReleasedDuringAPostLastsUntilThePostReturns() = onTexture { _, surface ->
+    assumeTrue(apksim)
+    val open = Class.forName("dev.apksim.NativeWindows").getDeclaredField("OPEN").apply { isAccessible = true }.get(null) as Collection<*>
+    fun opened(): Any? = synchronized(open) {
+      open.firstOrNull { w -> w!!.javaClass.getDeclaredField("surface").apply { isAccessible = true }.get(w) === surface }
+    }
+    val window = EglFixture.windowOf(surface)
+    val java = opened()
+    assertTrue("no window", window != 0L && java != null)
+    var posted = false
+    val poster = Thread({ posted = EglFixture.postFrame(window) }, "poster")
+    // A post hands its picture over under the Java window's monitor: holding it keeps the post there. A release on this
+    // thread gets past it, as the monitor is this thread's.
+    synchronized(java!!) {
+      poster.start()
+      val deadline = SystemClock.elapsedRealtime() + 20_000
+      while (!(poster.state == Thread.State.BLOCKED && poster.stackTrace.any { it.className == "dev.apksim.NativeWindows" })) {
+        assertTrue("the post never reached NativeWindows: ${poster.stackTrace.joinToString()}", SystemClock.elapsedRealtime() < deadline)
+        Thread.yield()
+      }
+      EglFixture.release(window)
+      assertTrue("the window was closed while another thread was posting it", opened() === java)
+    }
+    poster.join(20_000)
+    assertTrue("the post failed", !poster.isAlive && posted)
+    assertTrue("the window was not closed once the post returned", opened() == null)
   }
 
   // The same on a SurfaceTexture the app made and gave the view.
@@ -431,18 +471,19 @@ class NativeEglTest {
     }
   }
 
-  /** Waits until the view shows [rest] with its top left quarter red. */
-  private fun awaitQuarters(view: TextureView, rest: Int) {
-    val deadline = SystemClock.elapsedRealtime() + 20_000
+  /** Waits until the view shows [rest] with its top left quarter red, [toTheLastLine] also in the bottom row of pixels. */
+  private fun awaitQuarters(view: TextureView, rest: Int, toTheLastLine: Boolean = false) {
     var seen = ""
-    while (SystemClock.elapsedRealtime() < deadline) {
+    // Ten seconds by count: apksim's clock stands still while a test sleeps on the main thread.
+    repeat(200) {
       var bitmap: Bitmap? = null
       InstrumentationRegistry.getInstrumentation().runOnMainSync { bitmap = view.bitmap }
       val b = bitmap
       if (b != null) {
         val w = b.width
         val h = b.height
-        val at = listOf(b.getPixel(w / 4, h / 4), b.getPixel(w * 3 / 4, h / 4), b.getPixel(w / 4, h * 3 / 4), b.getPixel(w * 3 / 4, h * 3 / 4))
+        val at = mutableListOf(b.getPixel(w / 4, h / 4), b.getPixel(w * 3 / 4, h / 4), b.getPixel(w / 4, h * 3 / 4), b.getPixel(w * 3 / 4, h * 3 / 4))
+        if (toTheLastLine) at += listOf(b.getPixel(w / 4, h - 1), b.getPixel(w * 3 / 4, h - 1))
         b.recycle()
         if (near(at[0], Color.RED) && at.drop(1).all { near(it, rest) }) return
         seen = at.joinToString { "#%08x".format(it) }
