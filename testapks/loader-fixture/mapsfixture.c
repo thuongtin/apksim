@@ -18,6 +18,12 @@
 typedef struct { uintptr_t lo, hi; char prot[5]; unsigned long offset, inode; char name[1024]; } Line;
 typedef struct { Line *line; int n; } Map;
 static char err[600];
+
+// apksim's dladdr and dl_iterate_phdr give a library's name alone, its maps lines the file's path, which can be opened.
+static const char *base_name(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash ? slash + 1 : path;
+}
 #define FAIL(...) do { snprintf(err, sizeof err, __VA_ARGS__); return err; } while (0)
 
 // A system call of the library's own, as code that goes round libc makes it.
@@ -84,7 +90,7 @@ static int library(struct dl_phdr_info *i, size_t size, void *data) {
     if (p->p_type != PT_LOAD || !p->p_filesz) continue;
     uintptr_t at = i->dlpi_addr + p->p_vaddr;
     const Line *l = line_of(s->m, (void *)at);
-    if (!l || strcmp(l->name, i->dlpi_name) || l->offset + (at - l->lo) != p->p_offset || !l->inode) {
+    if (!l || strcmp(base_name(l->name), base_name(i->dlpi_name)) || l->offset + (at - l->lo) != p->p_offset || !l->inode) {
       snprintf(err, sizeof err, "%s: segment %d at %lx, offset %lx, is in %lx-%lx %s %lx %lu %s", i->dlpi_name, k, at, (long)p->p_offset, l ? l->lo : 0, l ? l->hi : 0,
                l ? l->prot : "", l ? l->offset : 0, l ? l->inode : 0, l ? l->name : "no line");
       s->bad = err;
@@ -131,7 +137,7 @@ static const char *check(void) {
   Dl_info self;
   if (!dladdr((void *)check, &self)) FAIL("dladdr");
   const Line *code = line_of(&m, (void *)check), *own = line_of(&m, &data);
-  if (!code || strcmp(code->prot, "r-xp") || strcmp(code->name, self.dli_fname)) FAIL("the code: %s %s", code ? code->prot : "none", code ? code->name : "");
+  if (!code || strcmp(code->prot, "r-xp") || strcmp(base_name(code->name), base_name(self.dli_fname))) FAIL("the code: %s %s", code ? code->prot : "none", code ? code->name : "");
   if (!own || strcmp(own->prot, "rw-p")) FAIL("the data: %s", own ? own->prot : "none");
   free(m.line);
 

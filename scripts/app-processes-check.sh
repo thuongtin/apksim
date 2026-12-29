@@ -16,8 +16,12 @@ LOG="$(mktemp)"
 CONFIG="$(mktemp -d)"
 trap 'kill "$PID" 2>/dev/null; rm -rf "$LOG" "$CONFIG"' EXIT
 echo "--fresh" > "$CONFIG/defaults.conf"  # emptied again as another process starts, the data would go under the app
-PROCESS_NAMED=named-marker PROCESS_UNPASSED=unpassed APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless --audio mute --no-sim --processes declared --permissions grant --clock 2024-02-03T04:05:06Z --control auto --data-slots processcheck \
-  --peer "$PEERS/legacy-http-declared.apk" --peer "$PEERS/legacy-http-old.apk" \
+# Options the ART engine does not have; art-processes-check.py sets PROCESSES_CHECK_ART to leave them out.
+# It also leaves out what the fixture and the checks below ask of the default engine only.
+OWN=(--audio mute --no-sim --peer "$PEERS/legacy-http-declared.apk" --peer "$PEERS/legacy-http-old.apk")
+FIXTURE_ART=() JOBS_LISTED=3
+[[ -z "${PROCESSES_CHECK_ART:-}" ]] || { OWN=() FIXTURE_ART=(--ez art true) JOBS_LISTED=2; }
+PROCESS_NAMED=named-marker PROCESS_UNPASSED=unpassed APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless ${OWN[@]+"${OWN[@]}"} ${FIXTURE_ART[@]+"${FIXTURE_ART[@]}"} --processes declared --permissions grant --clock 2024-02-03T04:05:06Z --control auto --data-slots processcheck \
   --env "PROCESS_GIVEN=given = with spaces" --env PROCESS_NAMED --env "ROOT=the app's own" \
   --broadcast "dev.apksim.processes.SHELL;es:text=sent" "$APK" > "$LOG" 2>&1 &
 PID=$!
@@ -28,7 +32,7 @@ for _ in $(seq 1 720); do
 done
 grep -oE "Processes: (PASS|FAIL|DONE).*" "$LOG" | sed 's/^Processes: //'
 FAILED=0
-grep -q 'Processes: PASS peers at onCreate: 2$' "$LOG" || { FAILED=1; echo "FAIL both processes must see both peers"; }
+[[ -n "${PROCESSES_CHECK_ART:-}" ]] || grep -q 'Processes: PASS peers at onCreate: 2$' "$LOG" || { FAILED=1; echo "FAIL both processes must see both peers"; }
 grep -qE "Processes: DONE ([0-9]+)/\1$" "$LOG" || { FAILED=1; echo "--- log"; tail -40 "$LOG"; }
 PORT="$(sed -nE 's/^\[apksim\] control port ([0-9]+).*/\1/p' "$LOG" | head -1)"
 reaches() {  # NAME, COMMAND, what the fixture's line must have, which line (CAMERA in :remote)
@@ -44,7 +48,7 @@ reaches() {  # NAME, COMMAND, what the fixture's line must have, which line (CAM
 }
 for _ in $(seq 1 20); do python3 "$HERE/drive.py" "$PORT" "jobs" | grep -q " running" && break; sleep 0.25; done
 JOBS="$(python3 "$HERE/drive.py" "$PORT" "tabshell full $(printf 'dumpsys jobscheduler' | base64)" | sed -nE 's/.*-> ok 0 (.*)/\1/p' | base64 -d)"
-if [[ "$(grep -c "Service: .*RemoteJob" <<< "$JOBS") $(grep -c "Tracking: RUNNING" <<< "$JOBS")" == "3 1" && "$JOBS" == *"Namespace: apart"* ]]; then echo "PASS dumpsys tells a running job from one with its number in another namespace"
+if [[ "$(grep -c "Service: .*RemoteJob" <<< "$JOBS") $(grep -c "Tracking: RUNNING" <<< "$JOBS")" == "$JOBS_LISTED 1" && "$JOBS" == *"Namespace: apart"* ]]; then echo "PASS dumpsys tells a running job from one with its number in another namespace"
 else FAILED=1; echo "FAIL dumpsys jobscheduler: $JOBS"; fi
 reaches "a revoked permission" "permission revoke CAMERA" ":remote false"
 reaches "a granted permission" "permission grant CAMERA" ":remote true"
@@ -57,8 +61,8 @@ reaches "the animation scale" "animscale 0" " anim=0.0 " "$DEVICE"
 reaches "the clock" "clock 2031-01-02T03:04:05Z" " year=2031" "$DEVICE"
 reaches "going offline" "network offline" " network=off " "$DEVICE"
 reaches "settings put" "tabshell full $(printf 'settings put global process_check 5' | base64)" " setting=5 " "$DEVICE"
-python3 "$HERE/drive.py" "$PORT" "sensor steps 5" "sensor steps +7" "sensor tilt +10 20" \
-  "biometrics auto" "biometrics unenroll" "biometrics enroll" > /dev/null
+python3 "$HERE/drive.py" "$PORT" "sensor steps 5" "sensor steps +7" "sensor tilt +10 20" > /dev/null
+BIOMETRICS="$(python3 "$HERE/drive.py" "$PORT" "biometrics auto" "biometrics unenroll" "biometrics enroll" 2>&1)"
 sleep 1
 if grep -q "remote\] .*control .*sensor steps 12$" "$LOG"; then echo "PASS a step count that was added to reaches the other process"
 else FAILED=1; echo "FAIL steps: $(grep "sensor steps" "$LOG" | tail -3)"; fi
@@ -83,7 +87,11 @@ for _ in $(seq 1 40); do  # the new process is told of them one by one, as this 
   [ "$(grep -c "remote\] .*control .*biometrics enroll$" "$LOG")" -lt 2 ] || break
   sleep 0.25
 done
-if [ "$(grep -c "remote\] .*control .*biometrics enroll$" "$LOG")" = 2 ] && [ "$(grep -c "remote\] .*control .*biometrics auto$" "$LOG")" = 1 ]; then
+if [[ "$BIOMETRICS" == *"error: not supported by the art engine: biometrics"* ]]; then
+  # The ART engine's device has no fingerprint reader. It must say so, and tell the other processes nothing.
+  if grep -q "remote\] .*control .*biometrics" "$LOG"; then FAILED=1; echo "FAIL a refused biometrics command reached the other process"
+  else echo "PASS this engine has no biometrics command, and says so"; fi
+elif [ "$(grep -c "remote\] .*control .*biometrics enroll$" "$LOG")" = 2 ] && [ "$(grep -c "remote\] .*control .*biometrics auto$" "$LOG")" = 1 ]; then
   echo "PASS and not an automatic match that an unenroll ended"
 else FAILED=1; echo "FAIL biometrics: $(grep "biometrics" "$LOG" | tail -8)"; fi
 reaches "a later change" "network online" " network=on " "$DEVICE"
@@ -93,6 +101,7 @@ answers() {  # NAME, COMMAND, what the answer must have
 }
 answers "the other process's jobs are listed" "jobs" "[:remote] 77: .RemoteJob"
 answers "one of its jobs runs when asked" "jobs run 77" "[:remote] ran job 77"
+if [[ -z "${PROCESSES_CHECK_ART:-}" ]]; then
 # A job of this process's that runs in :remote and asks there to be run again: still pending here, and run again.
 job79() { python3 "$HERE/drive.py" "$PORT" "jobs" | tr ';' '\n' | grep -E '(^|->) *79: '; }
 answers "a job of the other process runs" "jobs run 79" "ran job 79"
@@ -111,6 +120,7 @@ N="$(grep -c "PEER in .*remote PeerReceiver exported" "$LOG")"
 if [ "$N" = 1 ]; then echo "PASS once, not as the ones of its class that are registered there"; else FAILED=1; echo "FAIL it got it $N times"; fi
 answers "one to the package is not for its receiver that is not exported" "$(peer package)" "ok 0"
 answers "nor one without the permission for one that asks for it" "$(peer guarded)" "ok 0"
+fi
 # The end of airplane mode gives the conditions from before it back, and does nothing where it is not on: a process that
 # starts after either must find conditions, not `airplane-off`, which are none.
 AIRPLANE_OFF="tabshell full $(printf 'cmd connectivity airplane-mode disable' | base64)"

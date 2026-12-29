@@ -34,7 +34,7 @@ On [Windows](windows.md) run locally in PowerShell without Docker or WSL.
 In another terminal, use Python 3 to drive the same activity on either platform.
 
 ```bash
-python3 scripts/drive.py 7400 'type Hello' 'keyboard soft on' 'keyboard show' 'tap-text Check keyboard' nodes stats 'shot screen.png' quit
+python3 scripts/drive.py 7400 'type Hello' 'keyboard soft on' 'keyboard show' 'tap-text Check keyboard' nodes stats 'shot /tmp/screen.png' quit
 ```
 
 On Windows the Python command may be `python`. The APK's click listener reads the keyboard insets and updates
@@ -60,10 +60,32 @@ fail the run. A fresh guest normally starts for each method. Tests with class fi
 The main looper can be driven by Espresso. UiAutomator can inspect views and virtual
 nodes, rotate the display, and send keys and gestures. Espresso can inject Back while it drives
 the main looper. UiAutomation can capture the display and returns null if a secure window is visible.
-Gaps remain in AndroidX test APIs,
-accessibility events, runner listeners and Test Storage. Use the default
-engine for worker pools, coverage, recordings and failure bundles. Instrumentation takes seed files
-but does not write to a persistent slot.
+Gaps remain in AndroidX test APIs and accessibility events. Instrumentation takes seed files but
+does not write to a persistent slot.
+
+Each fresh test guest inherits `--timezone`, `--clock` and `--anim-scale`. Launch broadcasts run after application
+startup. A bundle's `repro.sh` uses the recorded options and skips new defaults. On macOS an ignored saved
+`--no-sandbox` stays ignored during replay.
+
+ART instrumentation supports the following reporting and scheduling options.
+
+- `--bundles DIR` with `--bundles-on`, `--bundles-max` and `--bundles-redact` ([CI bundles](ci-bundles.md))
+- `--coverage DIR` ([coverage](coverage.md)). Selected code runs interpreted, so it is slower. A line that
+  only loops to itself counts once.
+- `--workers N`, `--isolate`, `--shards` and `--recycle-tests` of `apksim instrument` ([workers](workers.md))
+- AndroidX Test Storage files and test arguments. Use `--test-outputs DIR` for the storage root.
+  Output files go under `DIR/googletest/test_outputfiles`. The default root is `cache/test-outputs`
+  in the state folder. Use a dedicated directory without symbolic links.
+- JUnit run listeners named by `-e listener` or added by the runner's `onCreate`. Each guest is a run of its own,
+  so a listener usually hears a run start and finish around every test, as under Android Test Orchestrator.
+  A missing or throwing listener cancels the run with `INSTRUMENTATION_CODE: 0` and a diagnostic.
+  Tests keep their individual results.
+
+`bundle-check.py`, `coverage-check.py`, `workers-check.py` and `observer-gate.py` take `--engine art`. Test movies,
+`--record-deps`, exit marks, early reaping and `--rec` need the default engine, and an ART run with one of them stops
+with an error. A bundle's `looper.txt` lists the activity stack without the queued messages.
+When a redaction pattern matches the reproduction command, `repro.sh` omits the command and exits 1.
+Redaction covers text, so check screenshots separately before sharing a bundle.
 
 Use `--location LAT,LNG` for a simulated fix before application startup. Over control, use
 `location LAT LNG`, `location run`, `location bike`, `location drive`, `location` or `location none`.
@@ -76,7 +98,8 @@ GPX files, Play services and pending-intent subscriptions are outside this imple
 Run `sensor list` to see the simulated hardware and current values. Try `sensor tilt -45 0`,
 `sensor light 300`, `sensor proximity near` or `sensor reset`. Set initial values with
 `--sensor light=300 --sensor tilt=-45:0`. The guest sees sensors for its device profile and
-permissions. SensorEventListener callbacks run on their handler. There is no direct channel,
+permissions. The legacy `getSensors()` mask follows the active catalog. The simulated sensors have
+no persistent per-app ID. SensorEventListener callbacks run on their handler. There is no direct channel,
 dynamic sensor or legacy SensorListener support. A hinge sensor reports a flat display.
 
 The simulated phone has no SIM. With phone state permission the app sees an out-of-service
@@ -88,7 +111,8 @@ A trusted local [service plugin](../examples/service-plugin/README.md) can regis
 bound services before the application starts. Repeat `--plugin FILE.jar` for several. The portable
 API uses a shared descriptor and primitive Binder requests on both engines. The optional ART
 adapter supports a small subset of Android APIs used by existing plugins. A plugin runs as host
-code and can access host files and the network even when the guest runs offline.
+code. On a Mac [the sandbox](#the-mac-sandbox) limits it as it does the engine, so it is offline when the launch is.
+Elsewhere it can access host files and the network even when the guest runs offline.
 
 For an interactive instance add `--adb auto` to a launch. Connect adb to the printed loopback port.
 Try `adb shell input tap 100 200`, `adb exec-out screencap -p`, `adb shell uiautomator dump` or
@@ -127,7 +151,7 @@ with the Android SDK if the debug APK is missing. Then run
 In another shell, tap the floating button, save a place, rename the first trip in SQLite and capture a screenshot.
 
 ```bash
-python3 scripts/drive.py 7400 'tap-text Add' 'tap-text Save Item 1' 'tap-text Trips' 'tap-text Rename' nodes 'shot trips.png' stats quit
+python3 scripts/drive.py 7400 'tap-text Add' 'tap-text Save Item 1' 'tap-text Trips' 'tap-text Rename' nodes 'shot /tmp/trips.png' stats quit
 ```
 
 The app's Kotlin code runs from the APK, including event handlers, filters, database operations and state
@@ -159,7 +183,9 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   use the same scroll position as the text. Icons tinted from a color selector use its themed default color
   when the app requests a single color.
 - The [device probe](conformance.md) checks 4,105 answers from the app and activity against
-  an API 37 emulator. In the Mac run, 3,557 matched and 548 differed. The reasons are in
+  an API 37 emulator. On the Mac, 3,542 matched exactly, up from 3,505. Differences fell from
+  548 to 511. Both runs also had 52 missing and 36 extra child getters because the parent object
+  was unavailable on one side. These count toward neither matches nor differences. The reasons are in
   `testapks/composeapp/device-probe-art-known.tsv`. This is a separate comparison from
   `scripts/art-parity.py`, which compares ART directly with the default engine. Run the comparison
   again with `--network-profile offline` to see which differences depend on the reported network.
@@ -179,7 +205,11 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   Menus, dialogs, bottom sheets, date pickers and `AndroidView` work in the apps tried. Taps, flings and animations take real
   time, so wait for a change before checking for it. Compose costs time and memory here: see [Measuring it](#measuring-it).
 - `android.os.FileObserver` reports changes the app makes to its own files. Windows added through `WindowManager` must belong
-  to an activity. Overlays above other apps are refused, as without the permission on a phone.
+  to an activity. Its dialogs share its activity token. A panel needs a parent window token.
+  Overlays above other apps are refused, as without the permission on a phone.
+- The built-in keyboard offers one layout for the device locale. A focused window can have an active
+  input method without a text editor. Dialogs can request the soft keyboard before they open.
+  The battery broadcast and BatteryManager report a full battery on mains power.
 - Like the default engine, ART treats a requested permission from another app as granted at install time
   when its protection level is unknown. The other app and its data remain unavailable. Unknown Android
   permissions stay denied.
@@ -202,9 +232,19 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   use Linux thread IDs when available and distinct guest IDs elsewhere.
 - `Parcel` carries every type a phone's does, Parcelable classes, bundles, binders and descriptors among them, up to
   16 MiB each. `Binder`, `Messenger`, bound and started services, broadcasts, content providers and pending intents
-  work inside the app. There are no other apps to call.
+  work inside the app. With `--processes declared`, services, providers and receivers run in the processes named by
+  `android:process`. Each starts on demand in a headless JVM and exits with the app. Activities stay in the default
+  process. A remote `JobService` can pick up work enqueued while it runs. On retry, unfinished items come
+  before new work. Cancellation and replacement stop the previous run. The remote service receives
+  its content triggers and deadline status and can request a retry after losing connectivity.
+  Deleting a notification channel clears its posts for processes that start later too. A notification
+  larger than 8 MiB as a Parcel or 16 MiB with encoded attachments stays in the posting process.
+  Smaller posts transfer separately at startup.
+  The default is `--processes one`. Instrumentation requires that mode.
+  See the [process implementation and limits](internals/app-processes.md#the-art-engine-devapksimartartprocesses).
 - Activities go through their manifest: aliases, launch modes, results, stacks, saved state, configuration changes and
-  `recreate`. The `recreate` command rebuilds the whole stack, including stopped activities. A call to
+  `recreate`. At startup, `--activity` checks the default resource value when an activity or alias uses
+  `android:enabled="@bool/..."`. The `recreate` command rebuilds the whole stack, including stopped activities. A call to
   `Activity.recreate()` from the app rebuilds only that activity.
   The control command `home` puts the app behind the home screen, stopped with its state saved, `resume`
   brings it back, and `process-death` makes the activity again as after Android ended the process. While the app is
@@ -301,15 +341,17 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   integers, booleans and colors with default, language, region and SDK qualifiers. Asset reads are capped
   at 8 MiB per file. Try `--locale pt-BR testapks/locale-fixture/locale-fixture.apk` to see the application
   log its localized greeting and finish.
-- **Use trusted APKs only.** The interpreter lacks Android's verifier and process isolation. It bypasses the
-  default engine's sandbox. Guest files, SQLite databases and preferences live for one launch unless
+- **Use trusted APKs only.** The interpreter lacks Android's verifier and process isolation. On a Mac the launcher runs it
+  in [a sandbox](#the-mac-sandbox). On Linux run it in a container. On Windows nothing confines it. Guest files, SQLite databases and preferences live for one launch unless
   you choose `--data-slots NAME`. ART keeps its own files separate from the default runtime.
   Use `--fresh` to start that slot empty and `--data-file` or `--sdcard-file` for initial files.
-  The app's files may take 1 GiB in 100,000 entries. Large ones are kept in temporary files. Host JNI has unrestricted host access.
+  The app's files may take 1 GiB in 100,000 entries. Large ones are kept in temporary files. Host JNI has your account's
+  access to the host, on a Mac less what the sandbox denies.
   The control client can write a screenshot to a path on the host. Use a token on a shared machine.
 - Only `--engine art`, on the command line or in a named saved config that a launch picks with `--config`, selects
   this engine. `apksim instance`, the manager app and opening a file from Finder use the default engine. Each ART
-  launch says that it runs outside the sandbox. `--device` sets the screen only, and says so: the app sees this
+  launch says where it runs: on a Mac in [its own sandbox](#the-mac-sandbox), not the default engine's, and elsewhere, or with
+  a typed `--no-sandbox`, outside any sandbox. `--device` sets the screen only, and says so: the app sees this
   engine's own identity.
 - The engine's JVM gets the same variables of the shell as the default engine's. The app sees fewer: a fixed Android
   environment (`ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_STORAGE`, Android's `PATH` and a few more, without the default
@@ -318,18 +360,63 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   run by `am instrument` over `--adb`. `APKSIM_BROWSER_PROXY` is ignored with a line that says so: this engine has no
   browser, and nothing of it goes through a proxy.
 - Supported launch options include `--activity NAME`, `--ez KEY true|false`, `--device NAME`, `--appearance light|dark`, `--font-scale FACTOR`, `--soft-keyboard`, `--permissions ask|screen|grant|deny`, `--headless`, `--shot FILE`,
-  `--exit-after-first-frame`, `--control PORT|auto`, `--control-token-file FILE` and `--timeout SEC`.
+  `--processes one|declared`, `--timezone ZONE`, `--clock TIME`, `--anim-scale N`, `--no-activity`, `--broadcast INTENT`,
+  `--exit-after-first-frame`, `--control PORT|auto`, `--control-token-file FILE`, `--no-sandbox` and `--timeout SEC`.
+  `--no-activity` starts the application headlessly, with adb and control available on request. Commands such as `back`
+  return an error until an activity opens. Omit `--activity`, `--ez`, `--shot`, `--exit-after-first-frame` and
+  `--instrument` in this mode.
   There is no host autofill. For an offline run, leave native code disabled or explicitly select
   `--allow-native --translate-arm64 --no-network`. This combination forces the Java interpreter for guest
   ARM64 libraries and excludes host JNI. There is no standby, translation cache or dependency on the normal runtime's jars.
 - Control listens on IPv4 loopback. Try `ping`, `ui tree`, `ui find text=Save`, `settle`, `config`, `display`, `device tablet`, `rotate`, `appearance dark`, `fontscale 1.3`, `network offline`, `frames`, `fps`, `activity`, `stack`, `nodes`, `viewtree`, `insets`, `tap X Y`, `tap-text LABEL`,
-  `drag X Y X2 Y2`, `hover X Y` (the mouse with no button down), `pinch CX CY FROM TO`, `key NAME [COUNT] [ctrl|shift|alt|meta]`, `type TEXT`, `keyboard status`, `back`, `backgesture start X Y left|right`, `backgesture progress X Y P`, `backgesture cancel|commit`, `recreate`, `home`, `resume`, `process-death`, `logcat on|off`, `shot FILE`, `redraw`, `stats` and `quit`.
+  `drag X Y X2 Y2`, `hover X Y` (the mouse with no button down), `pinch CX CY FROM TO`, `key NAME [COUNT] [ctrl|shift|alt|meta]`, `type TEXT`, `keyboard status`, `back`, `backgesture start X Y left|right`, `backgesture progress X Y P`, `backgesture cancel|commit`, `recreate`, `home`, `resume`, `process-death`, `lock`, `unlock`, `timezone ZONE`, `clock TIME`, `animscale N`, `jobs [run ID]`, `services`, `logcat on|off`, `shot FILE`, `redraw`, `stats` and `quit`.
   `backgesture` is a back swipe: an app that opted in to platform back gets its progress, and `start` answers where Back
   would go (`target=app|activity|home`).
   `redraw` draws the current screen and answers with a checksum of its pixels, without writing a file.
   `open URI` can deliver a matching scheme to the current exported singleTop activity. It does not
   open a host browser. Prefix a command with `checked` to get an explicit `ok` or `failed`. Exit status is 0 for completion,
   2 for invalid options, input or unsupported APIs, 10 for an uncaught guest exception and 124 for a timeout.
+
+## The Mac sandbox
+
+The macOS launcher runs ART and its child processes under `sandbox-exec` by default. The same restrictions
+apply to host JNI libraries and plugins.
+
+- **Reads.** ART can read the JDK, macOS system files, engine options, runtime files and class archive.
+  It can read the APK and files you supply with `--instrument`, `--plugin`, `--network replay`,
+  `--control-token-file` and `APKSIM_ART_FFMPEG`. With `--adb` it can read the Android SDK build tools.
+  The rest of the checkout, home folders, mounted volumes and temporary folders are private.
+- **Writes.** Each launch gets its own temporary folder, normally removed on exit. `--data-slots NAME` lets the
+  app read and write that package's slots with that name. The launcher protects its options and class archive.
+- **Test artifacts.** During instrumentation, ART can read and write the folders you name with
+  `--bundles` and `--coverage`, and the `googletest` folder under `--test-outputs` (by default under
+  `cache/test-outputs` in the state folder). Use dedicated directories, for example `work/reports` in a checkout.
+- **Screenshots.** `--shot FILE` grants write access to that file. Choose a regular file or a new name.
+  Symlinks are refused. With `--control`, save `.png` files in existing folders under `/tmp` or in the state
+  folder's `screenshots` directory (`work/screenshots` in a checkout).
+- **Network.** `--no-network` and `--network replay` block outbound connections, including loopback.
+  With `--processes declared`, offline processes exchange Binder calls and pipes over Unix sockets private to the launch.
+  Online launches can reach servers on your Mac and network, including other simulators' control ports.
+  The sandbox blocks Unix sockets such as those of SSH agents and container engines.
+
+The sandbox also restricts opening applications, sending Apple events, accessing the clipboard, signaling
+other processes, changing preferences and typing into the terminal that started the launch.
+
+Only an explicit `--no-sandbox` flag on the command line turns this off. A saved flag is ignored.
+If macOS refuses to start a sandbox inside an existing one, the launch fails. Paths containing quotes,
+backslashes or line breaks are unsupported.
+
+**Use trusted APKs and plugins only.** These limits still apply.
+
+- Host JNI and plugins can read inherited environment variables and standard streams. Keep credentials out of them.
+- Other macOS services remain reachable. File metadata may be visible to code that guesses a path.
+  The network restrictions leave incoming connections available for control and adb.
+- With `--webview offline`, WebKit processes run under Apple's sandbox. Content rules keep the page offline.
+- An APK claiming another app's package name can access its named slots.
+- Tools that start the JAR directly with `java`, such as `scripts/art-ready.py`, run outside the launcher sandbox.
+
+`python3 scripts/art-sandbox-check.py` checks file and network access from a shell, an app's native method
+and a plugin, with and without the sandbox.
 
 ## Measuring it
 
@@ -507,9 +594,10 @@ The early finishes are the Kotlin reflection and locale fixtures and an activity
 The launch-priority fixture contains a manifest and resources without executable code.
 Three exceptions come from native libraries disabled in this check, one from an activity
 that needs extras from its caller, and one from a library fixture that checks a setting
-supplied only by the default runtime. NativeActivityTest exercises the native-only fixture
-separately with ARM64 interpretation enabled. See the JSON report for the first
-failure of each target.
+supplied only by the default runtime. The resource-only fixture now selects `.High` in the manifest check.
+In a separate offline run with `--allow-native --translate-arm64`, all three native targets drew a first
+frame. NativeSurfaceActivity's 32×24 software buffer filled the TextureView with the expected red and green
+quadrants. The native EGL half still has no display.
 
 ## Recent issue reproductions
 

@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import re
 import shlex
 import shutil
@@ -57,6 +58,7 @@ class Target:
     dylib: bool = True
     msun: bool = False  # links build-msun.sh's archive of native/msun
     sign: str = ""  # an identifier: signed ad hoc with the hardened runtime
+    entitlements: tuple[str, ...] = ()  # of a program (single-source targets): signed by nobody, with these
 
 
 # The two programs that start outside the app's sandbox ignore DYLD_* variables even where the hardened runtime does
@@ -160,6 +162,17 @@ TARGETS = (
             "-framework", "WebKit",
             "-framework", "Carbon",
         ),
+    ),
+    # androidx.javascriptengine's isolates (dev.apksim.webview.JsSandbox): a process each, started when an app makes one.
+    Target(
+        "apksim-jsengine",
+        ("jsengine.c",),
+        ("-O2", "-Wall"),
+        # JavaScriptCore compiles nothing in a program without the entitlement, which makes scripts several times slower.
+        ("-framework", "JavaScriptCore", "-Wl,-no_adhoc_codesign"),
+        jni=False,
+        dylib=False,
+        entitlements=("com.apple.security.cs.allow-jit",),
     ),
     # Warm launches (Standby.java): the standby's socket hand-off and the launcher's client.
     Target("libstandby.dylib", ("standby.c",), ("-O2",)),
@@ -716,7 +729,7 @@ def main() -> int:
                     final_out,
                     src,
                 ]
-                recipe_hash = sha256_json([*canonical_argv, t.sign] if t.sign else canonical_argv)
+                recipe_hash = sha256_json([*canonical_argv, *([t.sign] if t.sign else []), *t.entitlements])
                 up_to_date = False
                 prev_stamp = read_stamp(stamp_path)
                 if not clean and os.path.isfile(final_out):
@@ -858,6 +871,16 @@ def main() -> int:
                     return ("single", t.output, False, None)
                 if t.sign:
                     rc, _ = run_compiler(["codesign", "-f", "-s", "-", "-o", "runtime", "-i", t.sign, staged_out])
+                    if rc != 0:
+                        return ("single", t.output, False, None)
+                if t.entitlements:
+                    plist = os.path.join(dep_dir, f".{t.output}.plist.tmp.{pid}")
+                    register_temp(plist)
+                    with open(plist, "wb") as f:
+                        plistlib.dump(dict.fromkeys(t.entitlements, True), f)
+                    rc, _ = run_compiler(["codesign", "--sign", "-", "--identifier", t.output, "--entitlements", plist, staged_out])
+                    os.unlink(plist)
+                    unregister_temp(plist)
                     if rc != 0:
                         return ("single", t.output, False, None)
                 try:

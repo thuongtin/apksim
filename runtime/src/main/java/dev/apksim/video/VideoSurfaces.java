@@ -22,6 +22,7 @@ public final class VideoSurfaces {
 
   private static final class Entry {
     final View view;
+    final TakenSurface window;  // only for Window.takeSurface
     volatile Bitmap picture;
     /** Reads a newer picture than [picture], which its producer has not read yet ({@link #unread}), or null. */
     volatile java.util.function.Supplier<Bitmap> unread;
@@ -47,8 +48,9 @@ public final class VideoSurfaces {
     /** Not the view's, which the app can clear (View.getHandler): with the post gone, [posted] would stay set for good. */
     final Handler main = new Handler(Looper.getMainLooper());
 
-    Entry(View view) {
+    Entry(View view, TakenSurface window) {
       this.view = view;
+      this.window = window;
     }
   }
 
@@ -154,7 +156,11 @@ public final class VideoSurfaces {
   }
 
   static void attach(SurfaceTexture surface, View view) {
-    attach(surface, new Entry(view));
+    attach(surface, view, null);
+  }
+
+  static void attach(SurfaceTexture surface, View view, TakenSurface window) {
+    attach(surface, new Entry(view, window));
   }
 
   /**
@@ -165,7 +171,7 @@ public final class VideoSurfaces {
    * one from setSurfaceTexture (the mUpdateSurface branch).
    */
   static void attachGiven(SurfaceTexture surface, TextureView view) {
-    Entry e = new Entry(view);
+    Entry e = new Entry(view, null);
     e.given = true;
     long turn = turn();
     surface.setDefaultBufferSize(view.getWidth(), view.getHeight());
@@ -206,6 +212,12 @@ public final class VideoSurfaces {
   /** As {@link #detach(SurfaceTexture)}, unless another view shows [surface] by now. */
   static void detach(SurfaceTexture surface, View view) {
     if (viewOf(surface) == view) detach(surface);
+  }
+
+  /** Window attributes for native render threads, without walking the view hierarchy off its thread. */
+  public static TakenSurface windowOf(SurfaceTexture surface) {
+    Entry e = surface == null ? null : ENTRIES.get(surface);
+    return e == null ? null : e.window;
   }
 
   static void detach(SurfaceTexture surface) {
@@ -394,7 +406,7 @@ public final class VideoSurfaces {
     return null;
   }
 
-  /** The view showing [surface] (a TextureView or a SurfaceView), or null. */
+  /** The view showing [surface] (a TextureView, a SurfaceView or the root of a window, {@link TakenSurface}), or null. */
   public static View viewOf(SurfaceTexture surface) {
     Entry e = surface == null ? null : ENTRIES.get(surface);
     return e == null ? null : e.view;

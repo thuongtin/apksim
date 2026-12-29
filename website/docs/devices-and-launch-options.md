@@ -162,10 +162,9 @@ Read each finding as a prediction for the path that uses that feature.
   BLE and biometrics findings include the relevant controls. Cronet and Ktor CIO bypass the network tap.
   Bundled SQLite bypasses framework SQL recording. A Play Services or WebView reference may come from
   unused library code. An unresolved function import can let the library load but fail when called. An
-  enabled activity that is, or extends, `android.app.NativeActivity` has partial non-graphics lifecycle
-  support: surface and input-queue callbacks are not dispatched, and `AConfiguration_*`, the `ANativeActivity_*`
-  helpers and Vulkan are unsupported (native EGL/GLES and `ANativeWindow_*` are available to native code on
-  Apple Silicon and in the Linux image); a library or import failure is still reported separately.
+  enabled activity that is, or extends, `android.app.NativeActivity` has partial support. The default runtime
+  delivers lifecycle and `ANativeWindow` surface callbacks and implements the `ANativeActivity_*` helpers.
+  `AInputQueue`, `AConfiguration_*` and Vulkan are unsupported. Library and import failures appear separately.
   Components explicitly disabled with `android:enabled="false"` (or a disabled application) are ignored
   (resource-valued flags are not resolved).
   A library that uses Vulkan, which apksim does not have, is named: apps that fall back to OpenGL ES or the CPU run.
@@ -504,7 +503,7 @@ rate (a [named device](#devices)'s is at most N). It is the biggest saving for m
 | Option | Effect |
 |---|---|
 | `--no-network` | Only localhost (127.0.0.1 and ::1) is reachable: not this Mac's own address on a network, and no other host name resolves. What listens on localhost still answers, a local proxy included. macOS only, enforced by the sandbox (not with `--no-sandbox`); in a Linux container use `docker run --network none` |
-| `--no-sandbox` | Run without the `sandbox-exec` profile (macOS) |
+| `--no-sandbox` | Run without the `sandbox-exec` profile (macOS). With `--engine art` only when typed, not from saved options |
 | `--google-sign-in FILE` | Native Google sign-in for your own project's apps, with your OAuth client in FILE (source checkout, experimental; [Google sign-in](google-sign-in.md)) |
 | `--network record\|replay FILE` | Record the app's HTTP(S) into a HAR file, or answer from one with no backend ([below](network-overview.md)) |
 | `--network-profile NAME` | Start with `offline`, `3g`, `lossy`, `latency:MS` or `bandwidth:KBPS` |

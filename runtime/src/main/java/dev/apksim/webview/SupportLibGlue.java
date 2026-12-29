@@ -1,7 +1,11 @@
 package dev.apksim.webview;
 
 import android.webkit.WebSettings;
+import android.webkit.WebView;
+import dev.apksim.HostOs;
+import dev.apksim.WebViews;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
 
 /**
  * The WebView application's half of androidx.webkit (issue 1326). The library casts each handler here to an interface of
@@ -9,11 +13,13 @@ import java.lang.reflect.InvocationHandler;
  * when its methods return: the library asks for the list, and calls nothing of a feature that is not in it.
  */
 public final class SupportLibGlue {
-  /**
-   * ALGORITHMIC_DARKENING: the library says it is there from Android 13 on, and then needs the WebView's half to set it.
-   * Every other feature it finds in the framework it also calls there.
-   */
-  private static final String[] FEATURES = {"ALGORITHMIC_DARKENING"};
+  // AndroidX gates MULTI_PROFILE on isMultiProcessEnabled(). Only WKWebView has separate stores here: not the instance's
+  // own Chromium, which the same bridge serves.
+  private static final boolean PROFILES = HostOs.MAC && WebViews.webKit() && System.getProperty("apksim.runtime") != null
+      && java.nio.file.Files.isRegularFile(HostOs.runtimeLib("libwebview"));
+  private static final String[] FEATURES = PROFILES
+      ? new String[] {"ALGORITHMIC_DARKENING", "MULTI_PROCESS_QUERY", "MULTI_PROFILE"}
+      : new String[] {"ALGORITHMIC_DARKENING"};
 
   private SupportLibGlue() {}
 
@@ -32,6 +38,18 @@ public final class SupportLibGlue {
   public static InvocationHandler factory() {
     return (self, method, args) -> switch (method.getName()) {
       case "getSupportedFeatures" -> FEATURES.clone();
+      case "getStatics" -> (InvocationHandler) (s, m, a) -> {
+        if (m.getName().equals("isMultiProcessEnabled")) return PROFILES;
+        throw missing(m.getName());
+      };
+      case "getProfileStore" -> {
+        if (!PROFILES) throw missing(method.getName());
+        yield WebProfile.store();
+      }
+      case "createWebView" -> {
+        if (!PROFILES) throw missing(method.getName());
+        yield ((SimWebView) Proxy.getInvocationHandler(((WebView) args[0]).getWebViewProvider())).boundary();
+      }
       case "getWebkitToCompatConverter" -> converter();
       default -> throw missing(method.getName());
     };
@@ -57,7 +75,7 @@ public final class SupportLibGlue {
     };
   }
 
-  private static UnsupportedOperationException missing(String method) {
+  static UnsupportedOperationException missing(String method) {
     return new UnsupportedOperationException("apksim's WebView has no " + method + " for androidx.webkit");
   }
 }

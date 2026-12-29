@@ -164,6 +164,14 @@ final class PageProxyCheck {
       same("HTTP/1.1 405 Method Not Allowed", () -> ask(s, "GET http://h1.localhost:" + plain + "/a HTTP/1.1\r\nProxy-Authorization: Basic " + basic(proxy.password()) + "\r\n"), "anything but CONNECT");
     }
 
+    try (Socket s = new Socket(InetAddress.getLoopbackAddress(), proxy.port())) {
+      s.setSoTimeout(5000);
+      String target = "h1.localhost:" + plain;
+      same("HTTP/1.1 407 Proxy Authentication Required", () -> ask(s, connect(target, "7-" + proxy.user(), "wrong")), "a profile still needs the password");
+      same("HTTP/1.1 200 Connection established", () -> ask(s, connect(target, "7-" + proxy.user(), proxy.password())), "a named store on the same proxy");
+      same("200 /named", () -> http(s, "/named"), "the named store reaches the server");
+    }
+
     System.out.println("== protocols");
     same("200 HTTP_1_1 /a", () -> get(page, "https://h1.localhost:" + h1 + "/a"), "https, a server without h2");
     same("200 HTTP_2 /b", () -> get(page, "https://h2.localhost:" + h2 + "/b"), "https, a server with h2");
@@ -863,7 +871,27 @@ final class PageProxyCheck {
     check(sent.toString().equals("first") && !c.closed(), "after a fast reply only the first request went to the server: " + sent);
   }
 
+  private static void profileMemory() {
+    String url = "https://example.test/target";
+    for (String mark : new String[] {null, "view.0"}) {
+      PageReader.Memory memory = new PageReader.Memory();
+      PageProxy.Ask first = new PageProxy.Ask("GET", url, mark, Map.of(), 0);
+      PageProxy.Ask other = new PageProxy.Ask("GET", url, mark, Map.of(), 7);
+      memory.leads(other, url + "#part");
+      memory.failed(other);
+      check(!memory.ledTo(first) && !memory.justLeft(first), "another profile cannot consume a redirect or retry");
+      memory.leads(other, url);
+      memory.failed(other);
+      memory.leads(first, url + "#part");
+      memory.failed(first);
+      memory.anew(0, url);
+      check(!memory.ledTo(first) && !memory.justLeft(first), "an explicit load clears its own redirect and retry");
+      check(memory.ledTo(other) && memory.justLeft(other), "another profile keeps its redirect and retry");
+    }
+  }
+
   private static void asked() throws Exception {
+    profileMemory();
     Net.configure();
     proxy = PageProxy.start(false, false, h -> h.equals("hsts.localhost"));
     int h1 = tls(servers, "h1.localhost", null, PageProxyCheck::http1), h2 = tls(servers, "h2.localhost", "h2", (s, in, out) -> H2RuleCheck.serve(s));
@@ -1136,7 +1164,12 @@ final class PageProxyCheck {
   }
 
   private static String connect(String target, String password) {
-    return "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\nProxy-Authorization: Basic " + basic(password) + "\r\n";
+    return connect(target, proxy.user(), password);
+  }
+
+  private static String connect(String target, String user, String password) {
+    String encoded = Base64.getEncoder().encodeToString((user + ":" + password).getBytes(StandardCharsets.US_ASCII));
+    return "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\nProxy-Authorization: Basic " + encoded + "\r\n";
   }
 
   /** Sends a head (without its empty line) and reads one; the status line. */

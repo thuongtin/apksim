@@ -26,7 +26,7 @@ public final class WebViews {
    * {@code com.apple.nsurlsessiond} up, and that sandbox keeps the app from it (network.md "What --no-network holds").
    * {@code -Dapksim.webview=false}: neither.
    */
-  static boolean webKit() {
+  public static boolean webKit() {
     String wanted = System.getProperty("apksim.webview", "");
     return hasWebKit() && !Boolean.getBoolean("apksim.beamSandbox") && !wanted.equals("false") && proxy() == null && !NO_NETWORK
         && (wanted.equals("webkit") || System.getProperty("apksim.instrument") != null || !HostOs.MAC);

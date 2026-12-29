@@ -2363,37 +2363,6 @@ static int s_dl_iterate_phdr(int (*cb)(APhdrInfo *, size_t, void *), void *data)
   return 0;
 }
 
-#ifdef __APPLE__
-// For /proc/self/maps (devicepaths.c, "The memory map"): which library's file the memory at [at] is a copy of, by the
-// name above, up to [end]. Not what the loader put beside one (its code's banks, its thread pointer's page), nor .bss.
-typedef struct { const char *name; uint64_t offset, dev, ino; } MapsFile;
-static int maps_name(uintptr_t at, uintptr_t *end, MapsFile *f) {
-  typedef struct { uint32_t type, flags; uint64_t offset, vaddr, paddr, filesz, memsz, align; } Phdr;
-  Module *m = elf_modules();  // (not elf_module_for, which takes the translator's code for the library's)
-  uintptr_t to = UINTPTR_MAX;
-  for (; m && !(at >= m->base && at < m->base + m->size); m = m->next) if (m->base > at && m->base < to) to = m->base;
-  if (!m) return *end = to, 0;
-  to = UINTPTR_MAX;
-  const Phdr *in = NULL;
-  uintptr_t from = 0;
-  for (const Phdr *p = m->phdr, *e = p + m->phnum; p < e; p++) {
-    uintptr_t lo = (m->base + p->vaddr) & ~(uintptr_t)4095, hi = (m->base + p->vaddr + p->filesz + 4095) & ~(uintptr_t)4095;
-    if (p->type != 1 /* PT_LOAD */ || !p->filesz) continue;
-    if (lo > at && lo < to) to = lo;
-    if (at >= lo && at < hi && lo >= from) in = p, from = lo;  // the later one, where two share a page
-  }
-  if (!in) return *end = to < m->base + m->size ? to : m->base + m->size, 0;
-  uintptr_t hi = (m->base + in->vaddr + in->filesz + 4095) & ~(uintptr_t)4095;
-  *end = to < hi ? to : hi;
-  *f = (MapsFile){m->name, (in->offset & ~4095ull) + (at - from), m->file_dev, m->file_ino};
-  return 1;
-}
-__attribute__((constructor)) static void name_maps(void) {
-  void (*set)(int (*)(uintptr_t, uintptr_t *, MapsFile *)) = (void (*)(int (*)(uintptr_t, uintptr_t *, MapsFile *)))dlsym(RTLD_DEFAULT, "apksim_maps_namer");
-  if (set) set(maps_name);
-}
-#endif
-
 // ---------------------------------------------------------------- symbol table
 
 typedef struct { const char *name; void *fn; } Entry;
@@ -2886,6 +2855,8 @@ void *bionic_lookup(const char *name) {
   if (atrace) return atrace;
   void *gl = nativegl_lookup(name);
   if (gl) return gl;
+  void *na = nativeactivity_lookup(name);
+  if (na) return na;
   void *shared = sharedmem_lookup(name);
   if (shared) return shared;
   void *p = bionic_libc_lookup(name);

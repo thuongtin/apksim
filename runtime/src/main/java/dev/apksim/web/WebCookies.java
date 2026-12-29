@@ -28,7 +28,7 @@ final class WebCookies implements ShadowSimCookieManager.Pages {
   /** On the engine's writing thread, before its first page: its store becomes the app's. */
   static void fill(WebEngine engine) {
     // From here on a cookie the app sets is sent too, after the ones there are: this thread sends them.
-    ShadowSimCookieManager.share(new WebCookies(engine));
+    ShadowSimCookieManager.share(null, new WebCookies(engine));
   }
 
   /** The engine's cookies into the app's file. */

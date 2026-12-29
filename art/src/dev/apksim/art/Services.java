@@ -44,6 +44,8 @@ final class Services {
   private final Map<Obj, Running> byService = new IdentityHashMap<>();
   private final Map<Object, Client> clients = new IdentityHashMap<>();
   private final List<Waiting> waiting = new ArrayList<>();
+  // The service record keeps the first Intent per filter even if its waiting client unbinds.
+  private final Map<String, Map<Intents.Filter, Bound>> pendingBinds = new LinkedHashMap<>();
 
   private Services(Vm vm) { this.vm = vm; }
 
@@ -65,6 +67,8 @@ final class Services {
     Obj service = Factory.make(vm, Kind.SERVICE, name, intent);
     Running made = new Running(name, service);
     synchronized (this) {
+      var pending = pendingBinds.remove(name);
+      if (pending != null) made.bound.putAll(pending);
       running.put(name, made);
       byService.put(service, made);
     }
@@ -95,6 +99,10 @@ final class Services {
   }
 
   Obj start(Obj peer, boolean foreground) {
+    if (vm.processes != null) {
+      Obj remote = vm.processes.startService(peer, foreground);
+      if (remote != null) return remote;
+    }
     Info info = resolve(peer);
     if (info == null) return null;
     Obj intent = Intents.copy(peer);
@@ -106,6 +114,23 @@ final class Services {
       vm.call(r.service, "onStartCommand", "(" + INTENT + "II)I", intent, 0, id);
     });
     return Component.peer(component);
+  }
+
+  /** Starts a service on behalf of another process, marking it started before returning. */
+  void startFromRemote(Obj peer, boolean foreground) {
+    Info info = resolve(peer);
+    if (info == null) return;
+    Obj intent = Intents.copy(peer);
+    java.util.concurrent.CompletableFuture<Void> marked = new java.util.concurrent.CompletableFuture<>();
+    vm.framework.loopers.postMain(() -> {
+      Running r = create(info.name(), intent);
+      r.started = true;
+      int id = ++r.lastStart;
+      marked.complete(null);
+      vm.call(r.service, "onStartCommand", "(" + INTENT + "II)I", intent, 0, id);
+    });
+    try { marked.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+    catch (Exception ignored) {}
   }
 
   /** The service of a job, kept until release(). On the main thread. */
@@ -132,10 +157,28 @@ final class Services {
   }
 
   boolean stop(Obj intent) {
+    if (vm.processes != null) {
+      Boolean remote = vm.processes.stopService(intent);
+      if (remote != null) return remote;
+    }
+    return stopLocal(intent);
+  }
+
+  boolean stopLocal(Obj intent) {
     Info info = resolve(intent);
     Running r;
     synchronized (this) { r = info == null ? null : running.get(info.name()); }
     return r != null && r.started && stop(r, -1);
+  }
+
+  synchronized String describe() {
+    if (running.isEmpty()) return "";
+    StringBuilder sb = new StringBuilder();
+    for (Running r : running.values()) {
+      if (sb.length() > 0) sb.append('\n');
+      sb.append(r.name).append(r.started ? " started" : " bound");
+    }
+    return sb.toString();
   }
 
   /** Destroy a service that nobody started or holds with BIND_AUTO_CREATE. */
@@ -180,6 +223,15 @@ final class Services {
         return true;
       }
     }
+    if (vm.processes != null && vm.processes.bindService(peer, connection, flags, executor)) return true;
+    return bindLocal(peer, connection, flags, executor);
+  }
+
+  /** A binding of another process ({@link ArtProcesses}), in place of its ServiceConnection. */
+  interface Listener { void heard(int what, Object binder); }
+  static final int CONNECTED = 40, DISCONNECTED = 41, DIED = 42, NULL = 43;
+
+  boolean bindLocal(Obj peer, Object connection, long flags, Object executor) {
     Info info = resolve(peer);
     if (info == null) return refused(connection);
     Obj intent = Intents.copy(peer);
@@ -190,7 +242,12 @@ final class Services {
       synchronized (this) {
         if (!clients.containsKey(connection)) return; // unbound before it was connected
         r = running.get(info.name());
-        if (r == null && !create) { waiting.add(new Waiting(info.name(), intent, connection, executor)); return; }
+        if (r == null && !create) {
+          pendingBinds.computeIfAbsent(info.name(), k -> new LinkedHashMap<>())
+              .computeIfAbsent(Intents.of(intent).filter(), k -> new Bound(intent));
+          waiting.add(new Waiting(info.name(), intent, connection, executor));
+          return;
+        }
       }
       if (r == null) r = create(info.name(), intent);
       connect(r, intent, connection, executor, create);
@@ -210,7 +267,7 @@ final class Services {
     }
     if (!b.asked) {
       b.asked = true;
-      b.binder = vm.call(r.service, "onBind", "(" + INTENT + ")" + BINDER, intent);
+      b.binder = vm.call(r.service, "onBind", "(" + INTENT + ")" + BINDER, b.intent);
     } else if (b.unbound && b.rebind) vm.call(r.service, "onRebind", "(" + INTENT + ")V", intent);
     b.unbound = false;
     tell(link, b.binder, false);
@@ -219,6 +276,10 @@ final class Services {
   /** What the connection hears of its service. One that has this binder of the service already hears nothing. */
   private void tell(Link link, Object binder, boolean dead) {
     Object to = link.connection;
+    if (to instanceof Listener client) { // each of its own connections hears of it as below
+      client.heard(dead ? DIED : binder == null ? NULL : CONNECTED, dead ? null : binder);
+      return;
+    }
     Obj name = name(link.running);
     String one = "(" + Component.TYPE + ")V";
     Tasks.execute(vm, link.executor, () -> {
@@ -241,12 +302,29 @@ final class Services {
   }
 
   void unbind(Object connection) {
+    boolean remote = vm.processes != null && vm.processes.unbindService(connection);
     Client client;
     synchronized (this) {
       client = clients.remove(connection);
       waiting.removeIf(w -> w.connection == connection);
     }
-    if (client == null) throw new Vm.Thrown(new IllegalArgumentException("Service not registered: " + connection));
+    if (client == null) {
+      if (remote) return;
+      throw new Vm.Thrown(new IllegalArgumentException("Service not registered: " + connection));
+    }
+    unbindClient(client);
+  }
+
+  void unbindLocal(Object connection) {
+    Client client;
+    synchronized (this) {
+      client = clients.remove(connection);
+      waiting.removeIf(w -> w.connection == connection);
+    }
+    if (client != null) unbindClient(client);
+  }
+
+  private void unbindClient(Client client) {
     vm.framework.loopers.postMain(() -> {
       for (Link link : List.copyOf(client.links)) {
         link.bound.links.remove(link);

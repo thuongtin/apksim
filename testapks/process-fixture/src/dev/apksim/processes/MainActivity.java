@@ -88,6 +88,8 @@ public class MainActivity extends Activity {
   }
 
   private void checks() {
+    // The ART engine does not have what this fork added to the default one: app-processes-check.sh leaves it out there.
+    boolean own = !getIntent().getBooleanExtra("art", false);
     try {
       String pkg = getPackageName(), pid = String.valueOf(Process.myPid()), uid = String.valueOf(Process.myUid());
       App.mark = "set in the default process";
@@ -135,8 +137,10 @@ public class MainActivity extends Activity {
       same(":remote getRunningAppProcesses in attachBaseContext", pkg + ":remote", () -> remote.ask("runningProcessAtAttach"));
       same("the processes have the same splits", App.fact(this, "splits"), () -> remote.ask("splits"));
       same("the processes share a uid", uid, () -> remote.ask("uid"));
-      same("the device, SIM, Android ID and permission at attach", App.atAttach, () -> remote.ask("atAttach"));
-      same("peers at onCreate: " + App.peersAtCreate, String.valueOf(App.peersAtCreate), () -> remote.ask("peers"));
+      if (own) {
+        same("the device, SIM, Android ID and permission at attach", App.atAttach, () -> remote.ask("atAttach"));
+        same("peers at onCreate: " + App.peersAtCreate, String.valueOf(App.peersAtCreate), () -> remote.ask("peers"));
+      }
       same("Application.onCreate ran once there", "1", () -> remote.ask("created"));
       same("the caller is this process", pid + " " + uid, () -> remote.ask("caller"));
       same("a call runs on a binder thread", "false", () -> remote.ask("main thread"));
@@ -243,18 +247,20 @@ public class MainActivity extends Activity {
       becomes("notifyChange there, observed here", "there 3", () -> observer.heard + " " + observer.times);
       same("and once there", "there 3", () -> remote.ask("observed"));
       var jobs = getSystemService(android.app.job.JobScheduler.class);
-      // Before any other job of either scheduler runs elsewhere, so that both count their runs from the same start.
-      SharedJob.schedule(this, 30, null);
-      remote.ask("shared job");
-      becomes("two processes' jobs in a third at once both finish: this one's", "[]", () -> jobs.getAllPendingJobs().toString());
-      becomes("and :remote's", "0", () -> remote.ask("pending"));
-      Process.killProcess(pid("dev.apksim.jobs"));
-      becomes("that process ends", false, () -> names().contains("dev.apksim.jobs"));
-      SharedJob.schedule(this, 32, "from main");
-      becomes("a job with work runs where it was enqueued: here", pkg + " from main", () -> SharedJob.ran);
-      remote.ask("shared work");
-      becomes("and in :remote", pkg + ":remote from remote", () -> remote.ask("shared ran"));
-      same("not in the process its service declares", false, () -> names().contains("dev.apksim.jobs"));
+      if (own) {
+        // Before any other job of either scheduler runs elsewhere, so that both count their runs from the same start.
+        SharedJob.schedule(this, 30, null);
+        remote.ask("shared job");
+        becomes("two processes' jobs in a third at once both finish: this one's", "[]", () -> jobs.getAllPendingJobs().toString());
+        becomes("and :remote's", "0", () -> remote.ask("pending"));
+        Process.killProcess(pid("dev.apksim.jobs"));
+        becomes("that process ends", false, () -> names().contains("dev.apksim.jobs"));
+        SharedJob.schedule(this, 32, "from main");
+        becomes("a job with work runs where it was enqueued: here", pkg + " from main", () -> SharedJob.ran);
+        remote.ask("shared work");
+        becomes("and in :remote", pkg + ":remote from remote", () -> remote.ask("shared ran"));
+        same("not in the process its service declares", false, () -> names().contains("dev.apksim.jobs"));
+      }
       job("scheduled");
       becomes("a job runs in the process its service declares", pkg + ":remote scheduled 1", () -> remote.ask("job"));
       becomes("and is over here", "[]", () -> jobs.getAllPendingJobs().toString());
@@ -263,7 +269,9 @@ public class MainActivity extends Activity {
       job("instead");
       becomes("the one scheduled in its place meanwhile runs after it", pkg + ":remote instead 3", () -> remote.ask("job"));
       becomes("once", "[]", () -> jobs.getAllPendingJobs().toString());
-      same("and the run it replaced was told to stop", "slow", () -> remote.ask("job stopped"));
+      if (own) {
+        same("and the run it replaced was told to stop", "slow", () -> remote.ask("job stopped"));
+      }
       same("stopService", true, () -> stopService(new Intent(this, RemoteService.class)));
       startService(new Intent(this, RemoteService.class).putExtra("text", "short"));
       same("stopService right after startService", true, () -> stopService(new Intent(this, RemoteService.class)));
@@ -333,29 +341,31 @@ public class MainActivity extends Activity {
       Process.killProcess(newPid);
       becomes("killProcess ends another process of the app", false, () -> names().contains(pkg + ":remote"));
 
-      // The next :remote posts from its provider, before it has attached, while this process's main thread is free.
-      java.io.File early = new java.io.File(getFilesDir(), "early-post");
-      early.createNewFile();
-      NotificationManager last = getSystemService(NotificationManager.class);
-      // Cancelled as soon as it is here, which is while the process that posted it has yet to attach.
-      Thread withdraw = new Thread(() -> {
-        for (int i = 0; i < 2000 && !RemoteService.notifications(this).contains("31 Withdrawn"); i++) {
-          android.os.SystemClock.sleep(10);
-        }
-        last.cancel(31);
-      });
-      withdraw.start();
-      App.ask(this, "remote", "pid");
-      early.delete();
-      withdraw.join();
-      becomes("one cancelled here before its process attached is gone there", false, () -> App.ask(this, "remote", "notifications").contains("31 Withdrawn"));
-      becomes("a notification posted before the process attached", true, () -> RemoteService.notifications(this).contains("30 Early"));
-      last.cancel(30);
-      becomes("and cancelled here, is gone there", false, () -> App.ask(this, "remote", "notifications").contains("30 Early"));
+      if (own) {
+        // The next :remote posts from its provider, before it has attached, while this process's main thread is free.
+        java.io.File early = new java.io.File(getFilesDir(), "early-post");
+        early.createNewFile();
+        NotificationManager last = getSystemService(NotificationManager.class);
+        // Cancelled as soon as it is here, which is while the process that posted it has yet to attach.
+        Thread withdraw = new Thread(() -> {
+          for (int i = 0; i < 2000 && !RemoteService.notifications(this).contains("31 Withdrawn"); i++) {
+            android.os.SystemClock.sleep(10);
+          }
+          last.cancel(31);
+        });
+        withdraw.start();
+        App.ask(this, "remote", "pid");
+        early.delete();
+        withdraw.join();
+        becomes("one cancelled here before its process attached is gone there", false, () -> App.ask(this, "remote", "notifications").contains("31 Withdrawn"));
+        becomes("a notification posted before the process attached", true, () -> RemoteService.notifications(this).contains("30 Early"));
+        last.cancel(30);
+        becomes("and cancelled here, is gone there", false, () -> App.ask(this, "remote", "notifications").contains("30 Early"));
 
-      // Upstream's case needs a :remote that is yet to start.
-      Process.killProcess(Integer.parseInt(App.ask(this, "remote", "pid")));
-      becomes("that :remote ends too", false, () -> names().contains(pkg + ":remote"));
+        // Upstream's case needs a :remote that is yet to start.
+        Process.killProcess(Integer.parseInt(App.ask(this, "remote", "pid")));
+        becomes("that :remote ends too", false, () -> names().contains(pkg + ":remote"));
+      }
 
       getFileStreamPath("early").createNewFile();
       Link earlyLink = new Link();
@@ -416,19 +426,21 @@ public class MainActivity extends Activity {
         getFileStreamPath("ran" + id).delete();
       }
       getFileStreamPath("ended").delete();
-      for (String marker : new String[] {"creating", "cancelled", "created", "again"}) getFileStreamPath(marker).delete();
-      getFileStreamPath("holdcreate").createNewFile();
-      job(80, "early");
-      becomes("a job's service is being made there", true, () -> getFileStreamPath("creating").exists());
-      jobs.cancel(80);
-      getFileStreamPath("cancelled").createNewFile();
-      becomes("and has been made", true, () -> getFileStreamPath("created").exists());
-      Thread.sleep(500);  // onStartJob would follow at once
-      same("a stop that comes while the service is made is not lost", false, () -> App.ask(this, "remote", "job ran").contains(" early "));
-      var again = new android.os.PersistableBundle();
-      again.putString("text", "again");
-      jobs.schedule(new android.app.job.JobInfo.Builder(79, new ComponentName(this, RemoteJob.class)).setExtras(again)
-          .setMinimumLatency(3_600_000).setBackoffCriteria(3_600_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
+      if (own) {
+        for (String marker : new String[] {"creating", "cancelled", "created", "again"}) getFileStreamPath(marker).delete();
+        getFileStreamPath("holdcreate").createNewFile();
+        job(80, "early");
+        becomes("a job's service is being made there", true, () -> getFileStreamPath("creating").exists());
+        jobs.cancel(80);
+        getFileStreamPath("cancelled").createNewFile();
+        becomes("and has been made", true, () -> getFileStreamPath("created").exists());
+        Thread.sleep(500);  // onStartJob would follow at once
+        same("a stop that comes while the service is made is not lost", false, () -> App.ask(this, "remote", "job ran").contains(" early "));
+        var again = new android.os.PersistableBundle();
+        again.putString("text", "again");
+        jobs.schedule(new android.app.job.JobInfo.Builder(79, new ComponentName(this, RemoteJob.class)).setExtras(again)
+            .setMinimumLatency(3_600_000).setBackoffCriteria(3_600_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
+      }
       var apart = new android.os.PersistableBundle();
       apart.putString("text", "holds");
       ComponentName service = new ComponentName(this, RemoteJob.class);

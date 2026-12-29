@@ -61,6 +61,13 @@ public final class WebViewShadows {
     }
   }
 
+  private static WebProfile.Locations locations;
+
+  private static synchronized WebProfile.Locations locations() {
+    if (locations == null) locations = new WebProfile.Locations();
+    return locations;
+  }
+
   /** Makes the WebViews, with the settings bridge; the rest (cookies, storage) goes on being Robolectric's, or an empty answer. */
   private static WebViewFactoryProvider factory() {
     WebViewFactoryProvider empty = ReflectionHelpers.createDeepProxy(WebViewFactoryProvider.class);
@@ -70,6 +77,7 @@ public final class WebViewShadows {
           case "createWebView" -> SimWebView.provider((WebView) args[0], (WebView.PrivateAccess) args[1]);
           case "getStatics" -> statics;
           case "getWebViewClassLoader" -> SupportLibGlue.LOADER;
+          case "getGeolocationPermissions" -> locations();
           case "getServiceWorkerController" -> SimServiceWorkers.get();
           case "getTracingController" -> SimTracing.get();
           default -> method.invoke(empty, args);
@@ -87,6 +95,8 @@ public final class WebViewShadows {
 
   /** What an app set for the whole process goes with its test (SimRunner's resetState). */
   public static void reset() {
+    locations = null;
+    WebProfile.reset();
     SimServiceWorkers.reset();
     SimTracing.reset();
   }

@@ -103,6 +103,7 @@ public class RemoteService extends Service {
             return "done";
           case "notifications at start": return App.notificationsAtStart;
           case "notifications": return notifications(RemoteService.this);
+          case "large content intent": return DeepNotifications.replace(RemoteService.this);
           case "channel": return App.channel(RemoteService.this);
           case "heard": return heard;
           case "job": return RemoteJob.ran;
@@ -112,6 +113,9 @@ public class RemoteService extends Service {
           case "shared ran": return SharedJob.ran;
           case "pending":
             return String.valueOf(getSystemService(android.app.job.JobScheduler.class).getAllPendingJobs().size());
+          case "job events": return RemoteJob.events;
+          case "deliveries": return RemoteJob.deliveries;
+          case "added": RemoteJob.added.countDown(); return "ok";
           case "schedule":
             // Far off, for scripts/app-processes-check.sh to see.
             getSystemService(android.app.job.JobScheduler.class).schedule(new android.app.job.JobInfo.Builder(77,

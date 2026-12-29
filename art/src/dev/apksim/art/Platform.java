@@ -121,7 +121,7 @@ final class Platform {
       case Services.TYPE, Services.WORK, "Landroid/content/Context$BindServiceFlags;" -> Services.call(vm, owner, method, self, args);
       case PendingIntents.TYPE, PendingIntents.SENDER -> PendingIntents.call(vm, owner, method, self, args);
       case GuestAlarms.MANAGER, GuestAlarms.INFO -> GuestAlarms.call(vm, owner, method, self, args);
-      case Processes.MANAGER, Processes.MEMORY, Processes.PROCESS, Processes.LOCK, Processes.OPS, Processes.USER, Processes.USAGE,
+      case Processes.MANAGER, Processes.POWER, Processes.MEMORY, Processes.PROCESS, Processes.LOCK, Processes.OPS, Processes.USER, Processes.USAGE,
           Processes.DEBUG, Processes.BATTERY, Processes.TASK, "Landroid/app/ActivityManager$AppTask;" -> Processes.call(vm, owner, method, self, args);
       case Jobs.BUILDER, Jobs.INFO, Jobs.TRIGGER, Jobs.PARAMS, Jobs.SERVICE, Jobs.ITEM, Jobs.SCHEDULER -> Jobs.call(vm, owner, method, self, args);
       case "Landroid/app/SearchManager;" -> method.equals("getSearchableInfo(Landroid/content/ComponentName;)Landroid/app/SearchableInfo;")
@@ -129,6 +129,7 @@ final class Platform {
       case Locations.MANAGER -> Locations.call(vm, method, self, args);
       case AsyncTasks.TYPE -> AsyncTasks.call(vm, method, self, args);
       case Keyboards.INFO -> Keyboards.invoke(vm, self, method, args);
+      case Keyboards.SUBTYPE -> Keyboards.subtype(vm, self, method, args);
       case FileWatch.TYPE -> FileWatch.invoke(vm, self, method, args);
       case MediaSessions.SESSION, MediaSessions.CALLBACK, MediaSessions.TOKEN, MediaSessions.CONTROLLER, MediaSessions.CONTROLS, MediaSessions.WATCHER,
           MediaSessions.PLAYBACK, MediaSessions.STATES, MediaSessions.MANAGER, MediaSessions.METADATA, MediaSessions.METADATA_BUILDER ->

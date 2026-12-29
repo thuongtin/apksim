@@ -259,7 +259,9 @@ static const char *(*call_named(const char *name))(void) {
 static void prepare(JNIEnv *env, jobject asset_manager, jobject surface) {
   (*env)->GetJavaVM(env, &java);
   assets = AAssetManager_fromJava(env, (*env)->NewGlobalRef(env, asset_manager));
-  if (!window) window = ANativeWindow_fromSurface(env, surface);
+  // Each test brings its own Surface and releases it: a window kept from an earlier one has no size, as on a device.
+  if (window) ANativeWindow_release(window);
+  window = ANativeWindow_fromSurface(env, surface);
   ANativeWindow_setBuffersGeometry(window, 32, 24, 0);
 }
 

@@ -17,6 +17,12 @@ instructions. A translated bundled SQLite driver executed opens, prepares and st
 These paths have no external networking or accelerated EGL display. Host JNI remains incompatible
 with `--no-network`. An explicit `--translate-arm64` prevents host fallback. Worker shutdown frees the thread's stack and TLS.
 
+`ArmWindow` keeps a native producer's requested buffer size separate from the consumer's. A zero pair
+restores the surface dimensions. The lock reports the chosen format and stride. On post, `GuestSurface`
+scales a fixed buffer to the current size and treats RGBX as opaque. A producer following the surface
+still loses a frame if it resized during drawing. `ArmLibcTest` checks sizes, format reset, pixels,
+invalid requests, lock exclusion and guest memory after release. Native EGL still has no display.
+
 During idle trim, `ArmMemory` releases full pages read from immutable files. Writable subpages keep
 the entire page resident, even after protection changes back to read-only. To let workers finish an
 in-flight read, the page table gets a new entry with the same backing and protection while existing
@@ -120,6 +126,12 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   The loader refuses that layout. `scripts/native-irelative-check.sh` tests two resolvers, a packed build
   and the refusal. The negative case builds at -O0 and checks the relocation with llvm-readelf.
   NDK 29 at -O2 folded its call to a constant. Named IFUNC imports are outside this path.
+- On the Mac, `protect_read_only` removes write access from pages used only by read-only LOADs. A failed `mprotect`
+  goes through the same cleanup as an executable protection failure, before `publish_map`, resolvers or constructors.
+  `native-irelative-check.sh` links `refuseprotect.c` into the test runner as a dylib to refuse that call, check the
+  list for `/proc/self/maps` stayed empty and load the same library again.
+  Before publication the loader records the VM objects of anonymous copies and privately patched file mappings so a remapped page
+  does not inherit the file offset of the code it replaced (storage-and-device.md, "maps").
 - **Where an import is looked up** (`import_scope`, `resolve` in `elfloader.c`): as bionic does it, in the global group (the libraries
   loaded so far that were linked with `-z global`, DF_1_GLOBAL, the oldest first; for a plugin's library the app's too, as bionic's `create_namespace` gives
   a new namespace its parent's `get_shared_group`), then in the local group of the library whose load brought this one (it and its DT_NEEDED
@@ -1060,11 +1072,26 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   pointers; `onSaveInstanceState` copies the returned buffer into a `byte[]` and frees it; content rect passes an
   `ARect`; `unloadNativeCode` calls `onDestroy`, deletes the refs and frees the state (libraries are never dlclosed);
   `getDlError` returns and clears the thread-local error, and Java-side loader errors are kept in the shadow field.
-  Surface and input-queue natives are no-ops: the activity is never handed an `ANativeWindow` or `AInputQueue`
-  (once per run `loadNativeCode` names that missing window through `KnownGaps.note`); native EGL/GLES and
-  `ANativeWindow_*` exist for an APK's own code on Apple Silicon and in the Linux image (nativegl.c), while
-  `AConfiguration_*`, the `ANativeActivity_*` helpers and Vulkan remain missing, so a winit/Vulkan NativeActivity
-  still draws nothing. Fixture `testapks/nativeactivity-fixture` and `scripts/nativeactivity-check.py` check load, create,
+  For a window taken with `Window.takeSurface`, `ShadowSimViewRootImpl` supplies a Surface during relayout
+  (rendering.md, `TakenSurface`). ViewRootImpl calls the framework's `SurfaceHolder.Callback2` on the main thread.
+  `onSurfaceCreatedNative` takes a reference through nativegl.c's `ANativeWindow_fromSurface` and holds it through
+  `onNativeWindowDestroyed`. A change for the same surface delivers `onNativeWindowResized`, including the first
+  change after creation. A replacement ends the old window before announcing the new one. Redraw uses the current
+  window. An app thread may hold its own reference across a stop, but even fixed-size buffers cannot be locked
+  after the queue closes. ViewRootImpl reuses its Java Surface for the next queue, so a taken window keeps only
+  its original SurfaceTexture. `ANativeWindow_toSurface` gives each caller a separately releasable wrapper of
+  that texture (null once closed). The wrapper's shadow holds the texture until release or collection. With
+  only the weak handle table, a collection after the last native release let `fromSurface` mistake it for a
+  Surface with no target and lock a 1x1 buffer. The texture remembers it belonged to a window after detach,
+  without keeping the view. `fromSurface` finds the same window while held and a disconnected queue after
+  Home, even if only the wrapper survived. Other kinds of Surface still use the Java object's identity.
+  The five `ANativeActivity_*` helpers share nativegl.c's attachment for native threads. They take a reference to
+  the live activity under a mutex, release the mutex before calling Java, and post finish, window format, window
+  flags (add and remove as a mask) or show/hide IME to the main looper. Queued work checks NativeActivity's
+  own mDestroyed field, even when the app's subclass declares a field of the same name.
+  `AInputQueue` callbacks remain no-ops (`KnownGaps.note`), and `AConfiguration_*` and Vulkan remain missing.
+  Fixture `testapks/nativeactivity-fixture` and `scripts/nativeactivity-check.py` check load, create, window callback
+  order and thread, posted pixels across Home and rotation, Surface round trips, late posts and swaps, all five helpers,
   the main lifecycle, focus, content-rect, configuration, low-memory, saved state across a recreate, and the
   `getDlError` message (issue 1144). `apksim compat` reports enabled NativeActivity activities and aliases
   targeting one as a partial `native-activity` finding (a launcher one is worded as such), with the limits above.
@@ -1476,6 +1503,24 @@ native code (issues 899 and 1010), which makes its context and draws into a view
   (before, they were freed under it; a device's `Surface` lives on in its Java object). The other calls on a window hold none: they read two fields and return.
   `ANativeWindow_lock` gives memory of ours (RGBA, RGBX, 565, YV12) and `unlockAndPost` a picture to the view (`VideoSurfaces`, as a decoded video frame), so `shot`, recordings
   and streams have it. No GLES library is needed for these. The picture is one that nobody reads (rendering.md "Window surfaces").
+  A disconnected queue has size zero. `unlockAndPost` checks before converting even a buffer locked while live,
+  and `eglSwapBuffers` before reading back even a still-current pbuffer (`EGL_BAD_SURFACE`). Both also check
+  `NativeWindows.post`'s result in case the queue closed since, including while waiting for a vsync.
+  Java's `eglGetCurrentSurface` and the NDK's both use `window_handle` to recover the native window from
+  the driver's pbuffer. Both APIs hold the same counted reference through `swap_window`, so Java can deliver
+  a native window's frame too. When the app bound a different read surface, `read_frame` temporarily
+  binds the draw pbuffer for reading and restores the original read surface before posting. A failure of
+  either bind aborts the swap with the driver's error. A Java destroy unlinks the window and drops its reference as the NDK does
+  (rendering.md, "Window surfaces").
+- *A read pbuffer destroyed while current* must survive that temporary bind. Otherwise the driver frees it
+  when the swap changes to the draw pbuffer and rejects the restore. For a split binding drawing to a native
+  window, `bind_buffers` records the read handle under the shared GL lock. `destroy_buffer` defers the driver's
+  destroy even when another thread asks. A second destroy or an app bind using that handle fails with
+  `EGL_BAD_SURFACE`. A successful app rebind, `eglReleaseThread` or thread exit finishes the destroy. The last
+  `eglTerminate` clears the handles and leaves disposal to the driver. Each thread that used such a binding
+  keeps one record until exit. Java's calls use the same functions through `nativegl_java_binding`.
+  This covers native draw windows. Java-created draw windows have their own readback in `EglWindow`, and
+  other operations on the retired pbuffer, such as a query before unbinding, still reach the driver.
 - *YV12 is what a software video player asks for* (`setBuffersGeometry` with `HAL_PIXEL_FORMAT_YV12`, 0x32315659, not one of the NDK's three). It was
   ignored and answered 0, so the window stayed RGBA_8888, a player that looks saw another format on every frame, and the video was black. The buffer is
   Android's layout (Y, then V, then U; `stride` the width rounded up to 16, the chroma stride half of that rounded up to 16; U starts chroma stride * height / 2 after V,

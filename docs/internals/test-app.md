@@ -7,6 +7,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `DeviceProbe` (`--jvm -Ddev.apksim.testapp.device_probe=true`; only then) logs what the app reads of its device in attachBaseContext, onCreate and
   its first activity, for `scripts/check-device-identity.py`: Build, SystemProperties, native code (`libloaderfixture.so`), the runtime,
   /proc and /sys, memory, display, battery and `System.getProperty`. `RuntimeNamesTest` has the last in test runs.
+- `apksim://edittext?strip=N` reports an N-pixel scroll viewport above a focused field that still reports
+  its full bounds. `mcp-check.py` checks reads, waits and clear at zero, four and five pixels. With
+  `?move=clear|letter|line` a text watcher advances to a second editor on clear, the first character or
+  a line break. The rest of a replacement must never arrive in that editor. With `?window=dialog`
+  the editor keeps local focus while a non-modal dialog receives keys. Clearing or replacing must leave the editor alone.
 - `testapks/arm64-fixture` uses two guest threads, two ARM64-only ELF libraries and a JNI callback.
   `scripts/art-arm64-check.py` checks the displayed total and ABI. Its `build.sh` uses SDK 36, a JDK
   and NDK clang targeting API 26. Linux can also use Zig 0.13 via `ZIG` and `JAVA_HOME`.
@@ -94,9 +99,21 @@ collection delete to a fresh relative path and the IDs it inserted. The delete m
 folder and a one-byte `b2.bin` in another folder intact. The test cleans up by item URI even on failure.
 
 ## The WebView tests
+`apksim://webview?profile=NAME&url=URL` selects an AndroidX profile before the first load, or shows that profiles are unavailable.
+`webview-check.py` uses this for cookie persistence across launches, since instrumentation gives each test a fresh data directory.
+
 `WebViewPageTest`, `WebViewFilesTest`, `WebViewInputTest`, `WebViewInterceptTest`, `WebViewLocalhostTest`, `WebViewNavigationTest`, `WebViewTreeTest` and `WebViewNetworkTest` in `src/androidTest` skip themselves without the `-e` arguments
 `scripts/webview-check.py` gives them (CI's Linux WebView run in `scripts/ci-tests.sh` gives them for all but `WebViewNetworkTest` and four video and part tests): they need a Mac's WebKit or the Linux image's WebKitGTK, and the last the servers of `scripts/webview-fixture.py`. `noNetworkForAnyAddress` and `noNetworkWhereTheAppMayAnswer` need an app
 without the INTERNET permission; the check makes one of the test app by changing that name in its binary manifest.
+
+`JavaScriptSandboxTest` (androidx.javascriptengine, no page) runs one test everywhere: it connects, or on Linux is refused at once. The others need `-e jsengine true`,
+which `scripts/jsengine-check.py` gives. That check also launches `LinkedSandboxActivity` with `--peer` (ignored
+under instrumentation) to test delayed script input and a large result with another app installed. A caller
+also duplicates both ends by number, replaces readers and writers with `Os.dup2` and submits a fixed-length
+script after consuming a header. Copies start before a second thread creates the first linked pipe and
+alternates a descriptor between that empty pipe and a nonempty file. The 600 concurrent copies by
+number, by descriptor and via Parcel must agree with their own
+`fstat`. Before the fix a copy of the pipe reported a final size of zero.
 
 ## The Android upgrade suite
 `src/androidTest/kotlin/dev/apksim/composeapp/upgrade/` (and its `upg_*` resources) is for moving the runtime to
@@ -182,7 +199,8 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
   apart from the test app because that one is the startup cache's training workload. Its `build.sh` also makes a variant
   whose application names its process and a test APK (one class, on the runtime's JUnit); all three are committed.
   `expected.txt` has what a device gives, from the platform's documentation: not compared with an emulator yet.
-  `scripts/manifest-fixture-check.sh`.
+  `scripts/manifest-fixture-check.sh`. With `-e checkDevice true` the class rule test also checks the clock, time
+  zone and animation scale passed by `art-automation-check.py`, in a direct run and in a recycled worker.
 - `testapks/back-fixture`: an app not opted in to platform back (targetSdk 28), its launcher activity with an
   AutoCompleteTextView's dropdown open (its onKeyPreIme logs the Back it gets), and a `Second` activity opted in by its own
   attribute, with an onBackPressed override. Its `build.sh` makes `back-fixture.apk`, committed. `scripts/back-fixture-check.sh`.
@@ -199,8 +217,21 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
   the activity renamed), kept by the rules Expo's modules have. Built by its `build.sh` (kotlinc and its own libraries, R8,
   aapt2; unsigned), the APK committed. `scripts/kotlin-reflect-check.sh` (translator-and-caches.md "Kotlin's metadata").
 - `testapks/nativeactivity-fixture`: a no-DEX `android.app.NativeActivity` app whose small arm64-v8a/x86_64 library
-  logs the create and lifecycle callbacks, recreates once (saved state), then finishes; built by its `build.sh`, the APK
-  committed. `scripts/nativeactivity-check.py` (native.md "nativeactivity.c").
+  logs the create and lifecycle callbacks, recreates once (saved state), then finishes. Its four aliases select a
+  separate library so the original entry point also runs in the standalone interpreter. `.Lifecycle` draws on
+  redraw, changes format and flags, recreates and finishes from a worker. `.Window` draws on a worker, toggles
+  the keyboard and keeps a window, a locked buffer and a Java Surface across Home. Its green background turns
+  blue for a landscape buffer. On a second Home it requests collection and tries the saved Java Surface
+  alone, including its software, hardware and wide-gamut Canvas locks. `.Egl` makes a native window current.
+  Java gets and binds it, then swaps a green frame with a red pbuffer bound for reading. Two
+  `memory critical` commands trigger the next frames. A worker destroys the current read pbuffer before
+  Java swaps blue. Java binds and destroys another before the NDK swaps yellow. Each checks the bindings
+  and that the pbuffer is gone after rebind or thread release. Java destroys the window after Home.
+  `.JavaEgl` starts EGL from Java before a native extension fails, creates its window with EGL14 through JNI
+  and tries two failures with different errors in both orders. Both aliases swap
+  through the NDK, EGL14 and EGL10 before and after teardown and try creating a new window on a retained
+  wrapper. Built by its `build.sh`, the APK committed.
+  `scripts/nativeactivity-check.py` (native.md "nativeactivity.c").
 - `testapks/gaps-fixture`: an app that declares what apksim ignores (other processes, an isolated service, a shared user
   id) and does one thing apksim lacks per `gapsfixture://NAME` link or `--feature gapsfixture.NAME`: `web-url`, `web-file`,
   `web-post`..., `sms`, `recorder`, `missing`, `crash` (a native crash after missing functions), `syscall` (its own `svc #1`, which the loader does not rewrite),
