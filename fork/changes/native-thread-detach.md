@@ -12,6 +12,7 @@
   - Upstream files changed:
     - `native/alooper.c`, `assets.c`, `atrace.c`, `hwbuffer.c`, `nativegl.c`
     - `native/bionic.c` (the keys' destructors and `exit`), `opensles.c`, `scripts/native-census.tsv`, `native/native_census.h`
+    - `scripts/choreographer-check.c` (stands in for `bionic.c`)
     - `scripts/ci-changes.sh`, `native-loader-check.sh`
     - `testapks/loader-fixture/build.sh`
     - `docs/internals/native.md`
