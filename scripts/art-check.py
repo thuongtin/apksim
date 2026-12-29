@@ -70,7 +70,7 @@ def test_jar(tmp):
     tests.append("FaultsTest")
     tests.append("UnsafeTest")
     tests.append("SoundTest")
-    tests += ["JobsTest", "BluetoothTest", "HarReplayTest", "TrafficProfileTest"]
+    tests += ["JobsTest", "ServedJobTest", "BluetoothTest", "HarReplayTest", "TrafficProfileTest"]
     tests += ["LocationTest", "NotificationPolicyTest", "SensorControlsTest"]
     tests += ["MediaSessionTest", "MediaSamplesTest"]
     tests.append("LooperTest")
