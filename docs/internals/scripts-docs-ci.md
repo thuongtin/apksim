@@ -104,11 +104,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `EchoService` over `DesktopBinders` (distinct caller virtual UID, `clearCallingIdentity`/
   `restoreCallingIdentity`, 1,000-call microbenchmark printing idle MiB and mean µs/call,
   `FLAG_ONEWAY`, bidirectional callback `IBinder`, pipe `ParcelFileDescriptor`, `linkToDeath`),
-  `PrivateService` `SecurityException`, `startService`/`stopService`, `PublicProvider` and
+  `PrivateService` `SecurityException`, services and activities behind normal, signature and system
+  permissions (Alpha is signed with one key, Beta and Gamma with another), a custom Parcelable
+  through provider `call` and an ordered broadcast's result, the owner of a binder sent in an Intent or a result, `startService`/`stopService`, `PublicProvider` and
   `PrivateProvider` (`SecurityException`, `grantUriPermission`, `revokeUriPermission`, cross-app
   Intent `FLAG_GRANT_READ_URI_PERMISSION`), broadcasts (`RECEIVER_EXPORTED` vs
   `RECEIVER_NOT_EXPORTED`, `setPackage`, manifest `<receiver>`), and guest `JobScheduler`
-  (default and `sync` namespaces, automatic tick, `jobs` and `jobs run PKG ID`).
+  (default and `sync` namespaces, which the service is told, automatic tick, `jobs` and `jobs run PKG ID`).
 - `python3 scripts/shared-jvm-check.py --tasks` compiles `scripts/shared-jvm/tasks/` (`TasksApp`)
   and links two packages (Alpha, Beta), checking distinct `getTaskId()`, package-scoped
   `ActivityManager.getAppTasks()`, `documentLaunchMode` (`intoExisting` and `always`),
@@ -488,7 +490,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `check-app-environment.sh` (CI quick check: which of the shell's variables an app's process gets, for each way the
   launcher starts one, on a stand-in install with made-up variables; and the launcher's list against every `getenv` in
   the runtime and `native/`),
-  `runner-hook-check.py` (CI quick check: the self-hosted runners' job-started hook, `runner-job-started.sh`, on 48 made-up events, forks, `main` and
+  `runner-hook-check.py` (CI quick check: the self-hosted runners' job-started hook, `runner-job-started.sh`, on 73 made-up events, forks, `main` and
   other jobs among them; a refusal must kill the process that stands for the runner's worker; about 5 s),
   `check-gnu-tools.sh` (CI quick check, issue 1113: GNU's tools ahead of macOS's in PATH, as with Homebrew coreutils'
   `gnubin`. Fails on a BSD-only call through PATH in any script, workflow or runtime class (`stat -f`, `cp -c`, `date -r`,
@@ -1268,6 +1270,24 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   to be let start, a change of who may write); `gh workflow run outside-approval.yml` does not wait for that. A bot's pull request counts as outside. Two
   open pull requests with the same head commit share one status, which waits while either does. Not covered:
   whoever is on the ruleset's bypass list can still merge without it.
+
+  `.github/workflows/agent-review.yml`: sets the `agent-review` commit status (`scripts/agent-review.py`, `--self-test` in
+  the quick checks): an agent reviewed the pull request's current change and left nothing serious open, so whoever
+  approves it can look at its scope and fit alone. `scripts/agent-review.py post` writes the receipt, a comment with the
+  commit, the verdict and the findings' counts and notes. `.github/review-policy.json` says whose count: an owner's for
+  every pull request, a listed contributor's for their own, and Codex's app for all, from the state it keeps in its
+  summary comment. Files under `owner_only` (CI, releases, the sandbox, agent instructions, these rules) take an owner's receipt. A receipt holds for
+  the change, not the commit: after a rebase the two diffs are compared without line numbers, and a file main left
+  alone must come out the same. A diff too large for GitHub to serve, a binary file main changed too, or another base
+  branch needs a new review, and so does going back to an older main. A pull request GitHub gave no answer about keeps its status, and the run fails. With `enforce` false the status always
+  passes and its text says "Not required yet" and what is missing. To require it: set `enforce` to true, and once every
+  open pull request has the status, add it to the ruleset.
+  A script that a workflow starts to run with a secret or a write token belongs in `owner_only`; nothing checks that.
+  Not covered: a receipt proves who posted it and for which commit, not that the review was good or which model ran it,
+  so no model is recorded. A pull request's author can resolve Codex's threads, and that may be all Codex goes by;
+  anybody may also be able to ask Codex for a narrow review. In a file main changed as well, a change moved between two places that look
+  alike is not noticed. Two open pull requests with the same head commit share one status, which waits while either
+  does. A changed base branch is noticed at the next run, within half an hour. If Codex changes its summary's format, its reviews stop counting.
   `.github/workflows/visual-diff.yml` (`goldens`) holds only the guard for committed goldens, which labelling a pull
   request runs again; the screens are drawn by `ci.yml`'s `visual-diff` (docs/visual-diff.md, `scripts/ci-visual-diff.sh`).
   `.github/actions/linux-build` keeps two things in Actions' cache, whole, under a hash of what they are made of: the
@@ -1467,6 +1487,30 @@ As on the Mac, the condition in the workflow is only routing. What keeps forks o
 once on the real runner that it refuses (docs/startup-gate.md "Check the hook once", with this machine's labels), and copy
 it again whenever it changes.
 
+### Image jobs on a self-hosted machine
+
+A second variable, `LINUX_IMAGE_RUNNER` (JSON, a label or a list), sends `ci.yml`'s `linux-minified` and the legs `app` and
+`suites` of `linux` to a self-hosted x86_64 Linux machine with Docker: first attempts of pull requests from this repository's own
+branches only, and never a tag's. Another attempt uses GitHub's runners. Unset, nothing changes.
+
+```bash
+gh variable set LINUX_IMAGE_RUNNER --body '["apksim-image"]'   # labels no other runner carries
+gh variable delete LINUX_IMAGE_RUNNER                          # back to ubuntu-latest
+```
+
+- **Labels of its own.** GitHub gives a job to any runner that has all the job's labels: a runner with
+  `self-hosted, Linux, X64, docker` would take `LINUX_RUNNER`'s jobs too, and its hook would kill them. Register it without
+  the default labels (`config.sh --no-default-labels --labels apksim-image`, or a just-in-time configuration with only that label).
+- **A machine of its own.** Docker makes a job root, so nothing inside the guest protects anything: a new virtual machine for
+  each job, kept off its host and the network from outside it. An empty file `image-jobs` beside the installed hook makes
+  `scripts/runner-job-started.sh` let through these jobs and no others; without it, it refuses them.
+- **It needs** Docker, `zstd`, `curl`, `python3`, a JDK 17 or later as `JAVA_HOME` (`app` compiles the JVM client outside the image)
+  and the Android SDK's `adb` with `ANDROID_HOME`, 8 GB of memory for `suites`
+  (a peak of 7.3 GB was measured; 4.1 for `app`, 1.1 for `linux-minified`), and a connection that fetches 830 MB for each job in about a minute.
+- **Why these.** They are among the longest legs. On a 20-thread desktop their checks took 4.5 minutes (`app`, GitHub's 6.8), 4.5 (`suites`, 5.9)
+  and 5.0 (`linux-minified`, 5.2), and loading the image 1 rather than 0.6. What is saved is mostly the wait for a runner.
+  `timing` and `test-cpu-gate` compare times and were not tried there; `build` holds a token that writes packages.
+
 ## Agent review and PR workflow
 
 Local tool-use rules for agents reviewing diffs, tracking pull requests and running local scripts (without changing
@@ -1565,12 +1609,14 @@ crown's button, the list, Back, the callbacks the app gets, and the last activit
 `WEAR_NOTIFICATIONS=1` reads and answers the app's notifications there instead, `WEAR_ONGOING=1` follows its ongoing activities, and `WEAR_TILES=1` swipes through its tiles and widgets, with the tile host.
 
 `scripts/wear-complication-check.sh APK OUT [IMAGE]` asks the fixture's complications for their data (wear-complications.md), in part `wear`.
+`scripts/wear-watch-face-check.sh APK FORMATFACE.apk OUT [IMAGE]` shows its watch face and one without code (wear-watch-faces.md) after the tiles, with the same tile host;
+`wear-watch-face-pixels.py` reads its screenshots.
 
 `scripts/notification-reply-check.sh APK OUT [IMAGE]` replies to the fixture's notifications and presses their actions, on a watch and on a
 phone. A broadcast's reply leaves the app behind the home screen, an activity's brings it back. It is in part `wear` too, for the fixture.
 
 `scripts/build-tile-host.sh` builds the tile host APK (wear-tiles.md) and `scripts/wear-tile-check.sh APK OUT [IMAGE]` drives the
-fixture's tiles and widget with it, the last check of part `wear`; `wear-tile-pixels.py` reads its two screenshots. The `minified` job builds the
+fixture's tiles and widget with it, after the complications; `wear-tile-pixels.py` reads its two screenshots. The `minified` job builds the
 APK with the fixture and puts it in the same cache entry and `wearapp` artifact, as the image does not ship it, and
 `ci-smoke.sh` names it with `WEAR_TILE_HOST`. It has a `gradle.properties` of its own too: in CI, R8 ran out of Metaspace
 with Gradle's default, and the build hung until the job's time was up.

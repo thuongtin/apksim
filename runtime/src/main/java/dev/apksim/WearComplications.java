@@ -70,11 +70,30 @@ final class WearComplications {
   }
 
   /** A ComplicationData as it is in a parcel: its number among the types, and its fields. */
-  private record Data(int type, Bundle fields) {}
+  record Data(int type, Bundle fields) {}
+
+  /** D as a parcel has it, its texts made by the ComplicationText that LOADER has. */
+  static Data data(ComplicationData d, ClassLoader loader) {
+    return new Data(d.getType(), d.toWire(text -> {
+      Parcel p = Parcel.obtain();
+      try {
+        p.writeBundle(text);
+        p.setDataPosition(0);
+        return (Parcelable) ((Parcelable.Creator<?>) Class.forName(PACKAGE + "ComplicationText", true, loader)
+            .getField("CREATOR").get(null)).createFromParcel(p);
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException(e);
+      } finally {
+        p.recycle();
+      }
+    }));
+  }
 
   private static int nextId = 1;
-  /** The complication that is active, or null. */
+  /** The complication that the command shows, or null. */
   private static Active current;
+  /** Every active one: that, and those on the watch face ({@link WearWatchFaces}). Main thread. */
+  private static final List<Active> ACTIVE = new ArrayList<>();
 
   private WearComplications() {}
 
@@ -104,9 +123,7 @@ final class WearComplications {
           return Answers.failed("error: " + e.getMessage());
         }
         if (current != null) current.end();
-        current = new Active(app, source, type, nextId++);
-        answerUpdateRequests();
-        current.bind();
+        current = activate(app, source, type, null);
         return "ok " + current.name.flattenToShortString() + " " + type;
       }
       case "status" -> {
@@ -145,17 +162,18 @@ final class WearComplications {
       ComponentName source = i.getParcelableExtra(PACKAGE + "EXTRA_PROVIDER_COMPONENT");
       int[] ids = i.getIntArrayExtra(PACKAGE + "EXTRA_COMPLICATION_IDS");
       main.post(() -> {
-        if (current == null || !current.name.equals(source)) return;
-        if (all || ids != null && Arrays.stream(ids).anyMatch(id -> id == current.id)) current.updateRequested();
+        for (Active a : ACTIVE) {
+          if (!a.name.equals(source)) continue;
+          if (all || ids != null && Arrays.stream(ids).anyMatch(id -> id == a.id)) a.updateRequested();
+        }
       });
     };
     ComplicationsManager.setHost(new ComplicationsManager.Host() {
       @Override
       public void active(Executor executor, OutcomeReceiver<List<ActiveComplicationConfig>, Throwable> receiver) {
         main.post(() -> {
-          Active a = current;
-          List<ActiveComplicationConfig> active = a == null ? List.of()
-              : List.of(new ActiveComplicationConfig(new ComplicationSlotConfig(a.id, a.name, TYPES.get(a.type))));
+          List<ActiveComplicationConfig> active = ACTIVE.stream()
+              .map(a -> new ActiveComplicationConfig(new ComplicationSlotConfig(a.id, a.name, TYPES.get(a.type)))).toList();
           executor.execute(() -> receiver.onResult(active));
         });
       }
@@ -163,8 +181,9 @@ final class WearComplications {
       @Override
       public void update(int id, ComplicationData data, Executor executor, OutcomeReceiver<Void, Throwable> receiver) {
         main.post(() -> {
-          Active a = current;
-          Throwable refused = a == null || a.id != id ? ComplicationsManager.notActive(id) : a.updated(data);
+          Active to = null;
+          for (Active a : ACTIVE) if (a.id == id) to = a;
+          Throwable refused = to == null ? ComplicationsManager.notActive(id) : to.updated(data);
           executor.execute(() -> {
             if (refused == null) receiver.onResult(null);
             else receiver.onError(refused);
@@ -172,6 +191,60 @@ final class WearComplications {
         });
       }
     });
+  }
+
+  private static Active activate(Application app, ServiceInfo source, String type, Runnable changed) {
+    Active a = new Active(app, source, type, nextId++, changed);
+    ACTIVE.add(a);
+    answerUpdateRequests();
+    a.bind();
+    return a;
+  }
+
+  /**
+   * SOURCE, named as for `complication show` or one of the watch's own, for a slot of the watch face that takes ACCEPTED, the numbers of types in the slot's
+   * own order: with TYPE, or the first of them the source has. CHANGED runs when it has data. Throws IllegalArgumentException.
+   */
+  static Filled forSlot(Application app, String source, String type, int[] accepted, Runnable changed) {
+    String fits = typeForSlot(app, source, type, accepted);
+    if (WearSystemComplications.has(source)) return WearSystemComplications.fill(app, source, fits, changed);
+    return activate(app, find(app, source), fits, changed);
+  }
+
+  /** The type that {@link #forSlot} would ask SOURCE for. Throws as it does, and asks for nothing. */
+  static String typeForSlot(Application app, String source, String type, int[] accepted) {
+    if (WearSystemComplications.has(source)) return WearSystemComplications.typeForSlot(source, type, accepted);
+    ServiceInfo s;
+    try {
+      s = find(app, source);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException(e.getMessage() + "; the watch has " + WearSystemComplications.list());
+    }
+    return fitting(name(s).flattenToShortString(), types(s), type == null ? null : type(s, type), accepted);
+  }
+
+  /** TYPE if a slot that takes ACCEPTED does, or without one the first of those that SOURCE, which has the types HAS, can give. */
+  static String fitting(String source, List<String> has, String type, int[] accepted) {
+    List<String> takes = List.of(typeNames(accepted).split(","));
+    if (type != null) {
+      if (takes.contains(type)) return type;
+      throw new IllegalArgumentException("the slot does not take " + type + ", but " + String.join(", ", takes));
+    }
+    for (String t : takes) if (has.contains(t)) return t;
+    throw new IllegalArgumentException("the slot takes " + String.join(", ", takes) + ", and " + source + " has " + String.join(", ", has));
+  }
+
+  static int typeNumber(String name) {
+    return TYPES.get(name);
+  }
+
+  /** The names of the types with these numbers. */
+  static String typeNames(int[] numbers) {
+    StringBuilder b = new StringBuilder();
+    for (int number : numbers) TYPES.forEach((name, n) -> {
+      if (n == number) b.append(b.length() == 0 ? "" : ",").append(name);
+    });
+    return b.toString();
   }
 
   private static String usage() {
@@ -242,10 +315,8 @@ final class WearComplications {
   }
 
   /** One slot of the watch face, filled by one source. Main thread, but for what the source's answer arrives on. */
-  private static final class Active {
-    final Application app;
+  static final class Active extends Filled {
     final ComponentName name;
-    final String type;
     final int id;
     private final int periodS;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -260,8 +331,6 @@ final class WearComplications {
     private boolean updating;
     private int requests;
     private int answers;
-    /** The last data. A source that answers null keeps it. */
-    private Data data;
     private String error;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -313,16 +382,15 @@ final class WearComplications {
           }
           answered();
           answers++;
-          if (read[0] != null) data = read[0];
+          if (read[0] != null) show(read[0]);
         });
         return true;
       }
     };
 
-    Active(Application app, ServiceInfo source, String type, int id) {
-      this.app = app;
+    Active(Application app, ServiceInfo source, String type, int id, Runnable changed) {
+      super(app, type, changed);
       this.name = WearComplications.name(source);
-      this.type = type;
       this.id = id;
       this.periodS = source.metaData.getInt(PACKAGE + "UPDATE_PERIOD_SECONDS", 0);
     }
@@ -359,26 +427,14 @@ final class WearComplications {
     Throwable updated(ComplicationData d) {
       Data read;
       try {
-        read = new Data(d.getType(), d.toWire(text -> {
-          Parcel p = Parcel.obtain();
-          try {
-            p.writeBundle(text);
-            p.setDataPosition(0);
-            return (Parcelable) ((Parcelable.Creator<?>) Class.forName(PACKAGE + "ComplicationText", true, app.getClassLoader())
-                .getField("CREATOR").get(null)).createFromParcel(p);
-          } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-          } finally {
-            p.recycle();
-          }
-        }));
+        read = WearComplications.data(d, app.getClassLoader());
       } catch (RuntimeException | LinkageError e) {
         fail("its data cannot be read: " + e);
         return e;
       }
       answered();
       answers++;
-      data = read;
+      show(read);
       return null;
     }
 
@@ -414,9 +470,11 @@ final class WearComplications {
     }
 
     /** The user, or another watch face, has no use for it any more. */
+    @Override
     void end() {
       if (provider != null && activated) send(ON_DEACTIVATED, false);
       ended = true;
+      ACTIVE.remove(this);
       main.removeCallbacksAndMessages(null);
       provider = null;
       if (bound) app.unbindService(connection);
@@ -424,8 +482,8 @@ final class WearComplications {
     }
 
     String tap(Runnable show) {
-      if (data == null) return Answers.failed("error: there is no data to tap" + (error == null ? "" : ": " + error));
-      Data shown = now(data);
+      if (data() == null) return Answers.failed("error: there is no data to tap" + (error == null ? "" : ": " + error));
+      Data shown = now(data());
       if (!valid(shown)) return Answers.failed("error: its data is not valid at this time, so a watch face shows nothing to tap");
       PendingIntent tap = shown.fields.getParcelable("TAP_ACTION");
       if (tap == null) return Answers.failed("error: its data has no tap action");
@@ -458,16 +516,63 @@ final class WearComplications {
       System.err.println("[apksim] complication " + name.flattenToShortString() + " " + type + ": " + error);
     }
 
+    @Override
     String status() {
       StringBuilder b = new StringBuilder(name.flattenToShortString()).append(' ').append(type).append(' ');
       if (error != null) return b.append("error: ").append(error).toString();
       if (waiting) return b.append("loading").toString();
       b.append("shown requests=").append(requests).append(" answers=").append(answers);
-      if (data == null) return b.append(" nothing: it answered that there is no update").toString();
-      return b.append(describe(now(data))).toString();
+      if (data() == null) return b.append(" nothing: it answered that there is no update").toString();
+      return b.append(describe()).toString();
+    }
+
+  }
+
+  /** What is in a slot: a source of the app's ({@link Active}), or one of the watch's own ({@link WearSystemComplications}). Main thread. */
+  abstract static class Filled {
+    final Application app;
+    final String type;
+    private final Runnable changed;
+    /** The last data. A source that answers null keeps it. */
+    private Data data;
+
+    /** CHANGED runs when it has data. */
+    Filled(Application app, String type, Runnable changed) {
+      this.app = app;
+      this.type = type;
+      this.changed = changed;
+    }
+
+    /** One line, for the command's answer. */
+    abstract String status();
+
+    /** The slot has no use for it any more. */
+    abstract void end();
+
+    final Data data() {
+      return data;
+    }
+
+    final void show(Data d) {
+      data = d;
+      if (changed != null) changed.run();
+    }
+
+    /** The data as a ComplicationData in a parcel, for the watch face's copy of that class. Null without data. */
+    Parcel parcel() {
+      if (data == null) return null;
+      Parcel p = Parcel.obtain();
+      p.writeInt(data.type);
+      p.writeBundle(data.fields);
+      p.setDataPosition(0);
+      return p;
     }
 
     /** What a watch face would draw at this moment, as KEY=VALUE words, each with a space before it. */
+    final String describe() {
+      return describe(now(data));
+    }
+
     private String describe(Data d) {
       StringBuilder b = new StringBuilder();
       Bundle f = d.fields;
@@ -534,13 +639,13 @@ final class WearComplications {
     }
 
     /** A watch face draws D only from its start time to its end time. */
-    private boolean valid(Data d) {
+    final boolean valid(Data d) {
       long now = SimClock.currentTimeMillis();
       return now >= d.fields.getLong("START_TIME", 0) && now <= d.fields.getLong("END_TIME", Long.MAX_VALUE);
     }
 
     /** The timeline's entry for this moment, the one valid for the shortest time as there may be several, or else D itself. */
-    private Data now(Data d) {
+    final Data now(Data d) {
       Parcelable[] entries = d.fields.getParcelableArray("TIMELINE");
       if (entries == null) return d;
       long now = Math.floorDiv(SimClock.currentTimeMillis(), 1000L), shortest = Long.MAX_VALUE;

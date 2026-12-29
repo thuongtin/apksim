@@ -67,7 +67,7 @@ class SlotStateActivity : ComponentActivity() {
       Text("typed: $typed")
       Text("storage: ${storage()}")
       // Where the app is told its external storage is, as a device answers (not the host folder that backs it).
-      Text("paths: ${Environment.getExternalStorageDirectory().path} ${getExternalFilesDir(null)?.canonicalPath}")
+      Text("paths: ${Environment.getExternalStorageDirectory().path} ${getExternalFilesDir(null)?.canonicalPath} ${externalCacheDir?.canonicalPath}")
       Text("fileops: $fileStatus")
       Text("media: $media")
       // A hardware state node read straight from /sys, as a camera privacy cover's app does (--sysfs, `sysfs` command).
@@ -203,7 +203,7 @@ class SlotStateActivity : ComponentActivity() {
     val inside = download.path == File(root, Environment.DIRECTORY_DOWNLOADS).path
     val own = getExternalFilesDir(null)
     val ownState = own?.let {
-      Environment.getExternalStorageState(it) + if (Environment.isExternalStorageEmulated(it)) " emulated" else ""
+      Environment.getExternalStorageState(it) + if (Environment.isExternalStorageEmulated(it) && externalCacheDir!!.let { c -> c.isDirectory && Environment.isExternalStorageEmulated(c) }) " emulated" else ""
     }
     return "${Environment.getExternalStorageState()}, Download ${if (inside) "inside" else "outside"} /sdcard, " +
         "app folder $ownState, manager ${manager()}"

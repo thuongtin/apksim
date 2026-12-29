@@ -12,6 +12,7 @@ import android.content.ServiceConnection;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Parcel;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.service.notification.StatusBarNotification;
@@ -91,6 +92,13 @@ public class MainActivity extends Activity {
       String pkg = getPackageName(), pid = String.valueOf(Process.myPid()), uid = String.valueOf(Process.myUid());
       App.mark = "set in the default process";
       same("the default process has the package's name", pkg, App::getProcessName);
+      same("Application.getProcessName in static initializer", pkg, () -> App.PROCESS_AT_CLINIT);
+      same("ActivityThread.currentProcessName in static initializer", pkg, () -> App.AT_CURRENT_AT_CLINIT);
+      same("ActivityThread.getProcessName in static initializer", pkg, () -> App.AT_GET_AT_CLINIT);
+      same("Application.getProcessName in constructor", pkg, () -> App.processAtInit);
+      same("ActivityThread.currentProcessName in constructor", pkg, () -> App.atCurrentAtInit);
+      same("ActivityThread.getProcessName in constructor", pkg, () -> App.atGetAtInit);
+      same("getRunningAppProcesses in attachBaseContext", pkg, () -> App.runningProcessAtAttach);
       same(":remote's provider answered Application.onCreate", pkg + ":remote", () -> App.remoteAtStart);
       same("and a provider's onCreate here", pkg + ":remote", () -> LocalProvider.remoteAtCreate);
       same("a provider in :remote is not this process's", false, () -> pid.equals(App.ask(this, "remote", "pid")));
@@ -116,6 +124,15 @@ public class MainActivity extends Activity {
       same("the service and the provider share a process", remotePid, () -> App.ask(this, "remote", "pid"));
       same("the service's process name", pkg + ":remote", () -> remote.ask("process"));
       same("Process.myProcessName", pkg + ":remote", () -> remote.ask("myProcessName"));
+      same(":remote Application.getProcessName in static initializer", pkg + ":remote", () -> remote.ask("processAtClinit"));
+      same(":remote Process.myProcessName in static initializer", pkg + ":remote", () -> remote.ask("myProcessAtClinit"));
+      same(":remote ActivityThread.currentProcessName in static initializer", pkg + ":remote", () -> remote.ask("atCurrentAtClinit"));
+      same(":remote ActivityThread.getProcessName in static initializer", pkg + ":remote", () -> remote.ask("atGetAtClinit"));
+      same(":remote Application.getProcessName in constructor", pkg + ":remote", () -> remote.ask("processAtInit"));
+      same(":remote Process.myProcessName in constructor", pkg + ":remote", () -> remote.ask("myProcessAtInit"));
+      same(":remote ActivityThread.currentProcessName in constructor", pkg + ":remote", () -> remote.ask("atCurrentAtInit"));
+      same(":remote ActivityThread.getProcessName in constructor", pkg + ":remote", () -> remote.ask("atGetAtInit"));
+      same(":remote getRunningAppProcesses in attachBaseContext", pkg + ":remote", () -> remote.ask("runningProcessAtAttach"));
       same("the processes have the same splits", App.fact(this, "splits"), () -> remote.ask("splits"));
       same("the processes share a uid", uid, () -> remote.ask("uid"));
       same("the device, SIM, Android ID and permission at attach", App.atAttach, () -> remote.ask("atAttach"));
@@ -166,6 +183,15 @@ public class MainActivity extends Activity {
       same("does not run here", "none", () -> RemoteService.heard);
       PendingIntent.getBroadcast(this, 1, new Intent(this, RemoteReceiver.class).putExtra("text", "pending"),
           PendingIntent.FLAG_IMMUTABLE).send();
+      same("a PendingIntent of an app that only writes its number is none", "null and what follows", () -> {
+        Parcel p = Parcel.obtain(), theirs = Parcel.obtain();
+        PendingIntent.writePendingIntentOrNullToParcel(PendingIntent.getBroadcast(this, 1, new Intent(this, RemoteReceiver.class), PendingIntent.FLAG_IMMUTABLE), p);
+        p.setDataPosition(0);
+        theirs.writeInt(p.readInt());
+        theirs.writeString("what follows");
+        theirs.setDataPosition(0);
+        return PendingIntent.readPendingIntentOrNullFromParcel(theirs) + " and " + theirs.readString();
+      });
       becomes("a PendingIntent's broadcast", pkg + ":remote pending", () -> remote.ask("heard"));
       sendBroadcast(new Intent(Intent.ACTION_VIEW).setClass(this, RemoteReceiver.class).putExtra("text", "view"));
       becomes("an explicit one with an action of Android's", pkg + ":remote view", () -> remote.ask("heard"));
@@ -248,12 +274,24 @@ public class MainActivity extends Activity {
       Thread.sleep(300);
       same("starts no process", false, () -> names().contains("dev.apksim.third"));
       Link third = new Link();
+      AtomicReference<IRemote> thirdRef = new AtomicReference<>();
       same("a process with a name of its own", "dev.apksim.third", () -> {
         bindService(new Intent(this, ThirdService.class), third, BIND_AUTO_CREATE);
-        return IRemote.Stub.asInterface((IBinder) third.next()).ask("process");
+        IRemote t = IRemote.Stub.asInterface((IBinder) third.next());
+        thirdRef.set(t);
+        return t.ask("process");
       });
+      same("third Application.getProcessName in static initializer", "dev.apksim.third", () -> thirdRef.get().ask("processAtClinit"));
+      same("third Application.getProcessName in constructor", "dev.apksim.third", () -> thirdRef.get().ask("processAtInit"));
       same("and connects the binding that waited", true, () -> waits.next() instanceof IBinder);
       becomes("the running processes", "[" + pkg + ", " + pkg + ":remote, dev.apksim.third]", () -> names().toString());
+      String expectedImportances = "{" + pkg + "=" + ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+          + ", " + pkg + ":remote=" + ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE
+          + ", dev.apksim.third=" + ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE + "}";
+      becomes("running process importances here", expectedImportances, () -> App.runningImportances(this));
+      becomes("running process importances in :remote", expectedImportances, () -> remote.ask("runningImportances"));
+      same("getMyMemoryState in :remote", pkg + ":remote " + ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
+          () -> remote.ask("myMemoryState"));
       bindService(new Intent(this, ThirdService.class), third, BIND_AUTO_CREATE);
       Thread.sleep(500);
       same("a second bind of a connection calls nothing back", "[]", third.events::toString);
@@ -314,12 +352,29 @@ public class MainActivity extends Activity {
       becomes("a notification posted before the process attached", true, () -> RemoteService.notifications(this).contains("30 Early"));
       last.cancel(30);
       becomes("and cancelled here, is gone there", false, () -> App.ask(this, "remote", "notifications").contains("30 Early"));
+
+      // Upstream's case needs a :remote that is yet to start.
+      Process.killProcess(Integer.parseInt(App.ask(this, "remote", "pid")));
+      becomes("that :remote ends too", false, () -> names().contains(pkg + ":remote"));
+
+      getFileStreamPath("early").createNewFile();
+      Link earlyLink = new Link();
+      bindService(new Intent(this, RemoteService.class), earlyLink, BIND_AUTO_CREATE);
+      becomes("a channel :remote makes before it is attached", "theirs", () -> App.channel(this));
+      IRemote starting = IRemote.Stub.asInterface((IBinder) earlyLink.next());
+      App.channel(this, "ours");
+      becomes("and what this process changes of it later, there", "ours", () -> starting.ask("channel"));
+      unbindService(earlyLink);
       job("ends after");
       becomes("a job that ends its process once it has finished", "[]", () -> jobs.getAllPendingJobs().toString());
+      getFileStreamPath("failed").delete();
+      job(7, "fails once");
+      becomes("a job that throws as it starts", true, () -> getFileStreamPath("failed").exists());
       job("ends its process");
       Thread.sleep(5000);
-      same("one that ends it before is still to be done", 1, () -> jobs.getAllPendingJobs().size());
-      becomes("and is after its backoff", "[]", () -> jobs.getAllPendingJobs().toString());
+      same("one that throws is still to be done", true, () -> jobs.getPendingJob(7) != null);
+      same("one that ends its process before it has finished too", true, () -> jobs.getPendingJob(5) != null);
+      becomes("and both are after their backoff", "[]", () -> jobs.getAllPendingJobs().toString());
       var extras = new android.os.PersistableBundle();
       extras.putString("text", "ends its process");
       jobs.schedule(new android.app.job.JobInfo.Builder(6, new ComponentName(this, RemoteJob.class)).setExtras(extras)
@@ -328,6 +383,23 @@ public class MainActivity extends Activity {
       Thread.sleep(5000);
       becomes("and runs again after its backoff, not a day later", false, () -> getFileStreamPath("ended").exists());
       jobs.cancel(6);
+      job(8, "ends its process");
+      becomes("a job that ends its process", true, () -> getFileStreamPath("ended").exists());
+      Thread.sleep(1500);  // until it waits for its backoff, 10 s
+      job(8, "another");
+      same("a new one with its number does not wait for that", true, () -> {
+        for (int i = 0; i < 120 && jobs.getPendingJob(8) != null; i++) Thread.sleep(50);
+        return jobs.getPendingJob(8) == null;
+      });
+      getFileStreamPath("ended").delete();
+      var apart = new android.os.PersistableBundle();
+      apart.putString("text", "holds");
+      ComponentName service = new ComponentName(this, RemoteJob.class);
+      jobs.schedule(new android.app.job.JobInfo.Builder(78, service).setMinimumLatency(3_600_000).build());
+      jobs.forNamespace("apart").schedule(new android.app.job.JobInfo.Builder(78, service).setExtras(apart).setMinimumLatency(1).build());
+      peer("exported", new Intent(this, PeerReceiver.class));
+      peer("package", new Intent("dev.apksim.processes.PING").setPackage(pkg));
+      peer("guarded", new Intent(this, GuardedReceiver.class));
     } catch (Throwable e) {
       total++;
       Log.i(TAG, "FAIL the checks ended", e);
@@ -343,20 +415,27 @@ public class MainActivity extends Activity {
     Link link = new Link();
     bindService(new Intent(this, RemoteService.class), link, BIND_AUTO_CREATE);
     try {
+      boolean first = true;
       while (true) {
-        IRemote remote = IRemote.Stub.asInterface((IBinder) link.next());
+        IRemote remote = nextRemote(link);
         try {
+          if (!first) Log.i(TAG, "REATTACHED :remote " + remote.ask("pid"));
+          first = false;
           remote.ask("schedule");
           Log.i(TAG, "DEVICE at start " + remote.ask("device at start"));
-          for (String camera = "", device = ""; ; Thread.sleep(50)) {
-            String now = "CAMERA in :remote " + remote.ask("camera"), there = "DEVICE in :remote " + remote.ask("device");
+          for (String camera = "", device = "", importance = ""; ; Thread.sleep(50)) {
+            String now = "CAMERA in :remote " + remote.ask("camera");
+            String there = "DEVICE in :remote " + remote.ask("device");
+            String imp = "IMPORTANCE in :remote " + remote.ask("runningImportances");
             if (!now.equals(camera)) Log.i(TAG, now);
             if (!there.equals(device)) Log.i(TAG, there);
+            if (!imp.equals(importance)) Log.i(TAG, imp);
             camera = now;
             device = there;
+            importance = imp;
           }
         } catch (android.os.DeadObjectException e) {
-          link.next();  // disconnected; it is connected again
+          // nextRemote() waits for the reconnected IBinder after disconnected
         }
       }
     } catch (android.os.RemoteException | InterruptedException e) {
@@ -364,11 +443,33 @@ public class MainActivity extends Activity {
     }
   }
 
+  private static IRemote nextRemote(Link link) throws InterruptedException {
+    for (; ; ) {
+      Object event = link.next();
+      if (event instanceof IBinder b) return IRemote.Stub.asInterface(b);
+      if (event == null) throw new IllegalStateException("timed out waiting for :remote");
+    }
+  }
+
+  /** Logs INTENT as another app's instance hands it to the system process (SystemLink), for the script to send back. */
+  private static void peer(String text, Intent intent) {
+    intent.putExtra("text", text).putExtra("dev.apksim.system.senderPackage", "dev.apksim.another")
+        .putExtra("dev.apksim.system.senderUid", 10_999);
+    android.os.Parcel p = android.os.Parcel.obtain();
+    intent.writeToParcel(p, 0);
+    Log.i(TAG, "PEER " + text + " " + java.util.Base64.getEncoder().encodeToString(p.marshall()));
+    p.recycle();
+  }
+
   /** Job 5, of another process's service, now. */
   private void job(String text) {
+    job(5, text);
+  }
+
+  private void job(int id, String text) {
     var extras = new android.os.PersistableBundle();
     extras.putString("text", text);
-    getSystemService(android.app.job.JobScheduler.class).schedule(new android.app.job.JobInfo.Builder(5, new ComponentName(this, RemoteJob.class))
+    getSystemService(android.app.job.JobScheduler.class).schedule(new android.app.job.JobInfo.Builder(id, new ComponentName(this, RemoteJob.class))
         .setExtras(extras).setMinimumLatency(1).setBackoffCriteria(10_000, android.app.job.JobInfo.BACKOFF_POLICY_LINEAR).build());
   }
 
