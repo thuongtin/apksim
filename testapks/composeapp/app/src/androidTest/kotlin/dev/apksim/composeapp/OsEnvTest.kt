@@ -4,6 +4,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import org.junit.After
@@ -14,6 +15,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -76,6 +78,32 @@ class OsEnvTest {
       assertFalse(Os.getenv("HOME") == home)
       assertFalse((Os.getenv("PATH") ?: "").split(':').any { it == home || it.startsWith("$home/") })
       assertFalse(EnvFixture.getenv("HOME") == home)
+    }
+  }
+
+  @Test
+  fun javaSeesWhatNativeCodeSees() {
+    val environ = Os.environ().associate { it.substringBefore('=') to it.substringAfter('=') }
+    assertEquals(environ, System.getenv())
+    for (name in listOf("HOME", "SHELL", "PATH", "TMPDIR", "USER", "LOGNAME", "APKSIM_HOME", "APKSIM_SCRATCH")) {
+      assertEquals(name, Os.getenv(name), System.getenv(name))
+    }
+    val name = track("APKSIM_OS_ENV_JAVA")
+    Os.setenv(name, "set", true)
+    assertEquals("set", System.getenv(name))
+    assertEquals("set", System.getenv()[name])
+    assertThrows(UnsupportedOperationException::class.java) { (System.getenv() as MutableMap<String, String>)["X"] = "1" }
+  }
+
+  /** With `-e envGiven DIR`, in a launch that passes these with --env (scripts/native-loader-check.sh). */
+  @Test
+  fun aValuePassedOnPurposeArrivesWhole() {
+    val given = InstrumentationRegistry.getArguments().getString("envGiven")
+    assumeTrue("no -e envGiven", given != null)
+    for ((name, value) in listOf("ANDROID_SDK_ROOT" to given, "SHELL" to "$given/sh", "PATH" to "$given:/usr/bin:/bin")) {
+      assertEquals(name, value, System.getenv(name))
+      assertEquals(name, value, Os.getenv(name))
+      assertEquals(name, value, EnvFixture.getenv(name))
     }
   }
 

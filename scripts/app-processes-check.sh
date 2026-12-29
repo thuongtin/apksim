@@ -41,7 +41,7 @@ reaches() {  # NAME, COMMAND, what the fixture's line must have, which line (CAM
 }
 for _ in $(seq 1 20); do python3 "$HERE/drive.py" "$PORT" "jobs" | grep -q " running" && break; sleep 0.25; done
 JOBS="$(python3 "$HERE/drive.py" "$PORT" "tabshell full $(printf 'dumpsys jobscheduler' | base64)" | sed -nE 's/.*-> ok 0 (.*)/\1/p' | base64 -d)"
-if [[ "$(grep -c "Service: .*RemoteJob" <<< "$JOBS") $(grep -c "Tracking: RUNNING" <<< "$JOBS")" == "2 1" && "$JOBS" == *"Namespace: apart"* ]]; then echo "PASS dumpsys tells a running job from one with its number in another namespace"
+if [[ "$(grep -c "Service: .*RemoteJob" <<< "$JOBS") $(grep -c "Tracking: RUNNING" <<< "$JOBS")" == "3 1" && "$JOBS" == *"Namespace: apart"* ]]; then echo "PASS dumpsys tells a running job from one with its number in another namespace"
 else FAILED=1; echo "FAIL dumpsys jobscheduler: $JOBS"; fi
 reaches "a revoked permission" "permission revoke CAMERA" ":remote false"
 reaches "a granted permission" "permission grant CAMERA" ":remote true"
@@ -86,6 +86,16 @@ answers() {  # NAME, COMMAND, what the answer must have
 }
 answers "the other process's jobs are listed" "jobs" "[:remote] 77: .RemoteJob"
 answers "one of its jobs runs when asked" "jobs run 77" "[:remote] ran job 77"
+# A job of this process's that runs in :remote and asks there to be run again: still pending here, and run again.
+job79() { python3 "$HERE/drive.py" "$PORT" "jobs" | tr ';' '\n' | grep -E '(^|->) *79: '; }
+answers "a job of the other process runs" "jobs run 79" "ran job 79"
+for _ in $(seq 1 80); do grep -q "job 79 is due again" "$LOG" && break; sleep 0.25; done
+if [[ "$(job79)" == *"79: .RemoteJob"* && "$(job79)" != *running* ]]; then echo "PASS one that asked there to be run again waits here"
+else FAILED=1; echo "FAIL jobFinished(true) in the other process: $(python3 "$HERE/drive.py" "$PORT" jobs)"; fi
+python3 "$HERE/drive.py" "$PORT" "jobs run 79" > /dev/null
+for _ in $(seq 1 80); do [[ -z "$(job79)" ]] && break; sleep 0.25; done
+if [[ -z "$(job79)" ]]; then echo "PASS and is over once a run there does not ask"
+else FAILED=1; echo "FAIL job 79 is still pending: $(job79)"; fi
 peer() { sed -nE "s/.*Processes: PEER $1 ([A-Za-z0-9+/=]+)$/system broadcast \\1/p" "$LOG" | tail -1; }  # another app's, as `apksim os` hands it over
 answers "another app's broadcast to an exported receiver of the other process" "$(peer exported)" "ok 1"
 reaches "it" "ping" "remote PeerReceiver exported" "PEER in"

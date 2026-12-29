@@ -1,6 +1,6 @@
 # An app gets a list of environment variables, not the launching shell's
 
-- PR: #2
+- PR: #2, #162
 - Why: an app reads its process's whole environment (`System.getenv`, `environ`, `/proc/self/environ`), and that was the
   environment of the shell or CI job that started apksim, with the tokens those export.
 - Behavior to keep:
@@ -16,7 +16,11 @@
     deletes; the app gets neither the variables nor a file left behind.
   - The environment `Os.getenv`, `Os.environ` and native `getenv` show an app has no `APKSIM_*` name, not the Mac's
     account name, and no folder or `PATH` entry under the Mac's home, although the JVM's own has some of them
-    (`OsEnv.dropMacValues`). Java's `System.getenv` still shows what `app_env_ok` lets through.
+    (`OsEnv.dropMacValues`). The app code's `System.getenv` shows the same environment
+    (`MethodTranslator`); reflection, `ProcessBuilder.environment()` and the libraries that keep the host's
+    `System.getProperty` (Mockito, MockK, Byte Buddy, Objenesis) still see the JVM's.
+  - What `--env`, `APKSIM_PASS_ENV` or beam's `config env` passes on purpose is not cut: the launcher names those
+    variables, never their values, in `-Dapksim.env.given`.
   - `--spawn-standby` boots no standby while `APKSIM_PASS_ENV` is set, except beam's.
 - Touches:
   - Upstream files changed:
@@ -28,7 +32,11 @@
     - `runtime/src/main/java/dev/apksim/ApkDownloader.java`: `curlEnvironment`, given to `curl`
     - `runtime/src/main/java/dev/apksim/Standby.java`: a restart does not repeat `-Dapksim.downloadEnv`
     - `runtime/src/main/java/dev/apksim/DownloadAuthCheck.java`: `curl` goes through the shell's proxy
-    - `runtime/src/main/java/dev/apksim/OsEnv.java`: `initialSnapshot` calls `dropMacValues`
+    - `runtime/src/main/java/dev/apksim/OsEnv.java`: `initialSnapshot` calls `dropMacValues` and puts back the given
+      values; `appEnvironment` and `getenv` are public
+    - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: app code's `System.getenv` calls `OsEnv`
+    - `runtime/src/main/java/dev/apksim/AppProcesses.java`: `env.given` among the shared options
+    - `scripts/native-loader-check.sh`: the `given` run
     - `runtime/src/main/java/dev/apksim/AppProperties.java`: `hostProperty`, and `user.name` in `hosts`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/OsEnvTest.kt`
     - `scripts/launch-options.tsv`: the `--env` row

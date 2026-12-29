@@ -544,10 +544,11 @@ static void warn_text(int with_errno, const char *f, AVaList *v) {
   errno = saved;
 }
 static int *s_errno(void);
+static void s_exit(int status);
 void impl_warn(const char *f, AVaList *v) { s_errno(); warn_text(1, f, v); }
 void impl_warnx(const char *f, AVaList *v) { warn_text(0, f, v); }
-void impl_err(int status, const char *f, AVaList *v) { impl_warn(f, v); exit(status); }
-void impl_errx(int status, const char *f, AVaList *v) { impl_warnx(f, v); exit(status); }
+void impl_err(int status, const char *f, AVaList *v) { impl_warn(f, v); s_exit(status); }
+void impl_errx(int status, const char *f, AVaList *v) { impl_warnx(f, v); s_exit(status); }
 THUNK(warn_thunk, 1, impl_warn)
 THUNK(warnx_thunk, 1, impl_warnx)
 THUNK(err_thunk, 2, impl_err)

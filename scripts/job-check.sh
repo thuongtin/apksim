@@ -9,7 +9,9 @@
 # as its run ends, while it runs (told to stop), over a periodic one that has run, and with work in hand (which goes on to
 # the new job), and from the old service's onCreate, or another thread while
 # that runs (the old job never starts). A launch and not an --instrument test, because jobs do not run in a test
-# run. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
+# run. Then with its "Retrying jobs" row: jobFinished(true) keeps the job for its backoff (in a namespace, periodic, with
+# work in hand; not one cancelled or replaced), and a WorkManager worker that returns retry() runs again, one that
+# succeeds does not. Run it by hand on the Mac after a change to jobs: no CI job runs it. docs/internals/control-commands.md, "Background
 # work".
 #   scripts/job-check.sh [APP.apk]
 set -euo pipefail
@@ -93,4 +95,41 @@ if [[ "$ok" != 1 ]]; then
 else
   echo "ok   replaced: $WANT"
 fi
+# Jobs that ask to run again: jobFinished(true), each after an hour's backoff unless `jobs run` says so.
+retried() {  # WHAT, the row's text
+  local i
+  for i in $(seq 30); do
+    sleep 0.5
+    alive
+    if drive nodes | grep -qF "$2"; then echo "ok   $1: $2"; return 0; fi
+  done
+  echo "FAIL $1: wanted \"$2\", got: $(drive nodes | grep -o 'retried: [^"]*' | head -1); jobs: $(drive jobs | tail -1)"
+  grep -E "job |jobs" "$LOG" | tail -12
+  FAILED=1
+}
+for _ in $(seq 8); do
+  drive nodes | grep -q "retried: " && break
+  drive 'swipe 411 1300 411 700 300' 'wait 700' > /dev/null
+done
+drive 'tap-text Retrying jobs' 'wait 1000' > /dev/null
+retried "first runs" "retried: now 1, space 1, daily 1, work 1, cancel 1, replace 2, again 1, once 1, held Alps 1"
+# WorkManager's own jobs are numbered from 0, in a namespace; a retry is a new one, which is due by the wall clock.
+pending() { drive jobs | sed 's/.*-> //' | tr ';' '\n' | sed 's/^ *//'; }
+for id in 20 21 22 23; do
+  pending | grep -qE "^(\[[^]]*\] )?$id: " || { echo "FAIL job $id is not pending after jobFinished(true)"; FAILED=1; }
+done
+if pending | grep -qE "^24: "; then echo "FAIL job 24 was cancelled and is still pending"; FAILED=1; fi
+if pending | grep -qE "^25: "; then echo "FAIL job 25's replacement is still pending: it waited for the old run's backoff"; FAILED=1; fi
+WORKER="$(pending | sed -nE 's/^(\[[^]]*\] )?([0-9]+): .*SystemJobService.*/\2/p' | head -1)"
+[[ -n "$WORKER" ]] || { echo "FAIL no WorkManager job waits for the retry: $(pending)"; FAILED=1; }
+drive "clock $(($(date +%s) * 1000 + 7200000))" 'jobs run 20' 'jobs run 21' 'jobs run 22' 'jobs run 23' > /dev/null
+[[ -z "$WORKER" ]] || drive "jobs run $WORKER" > /dev/null
+drive 'clock real' > /dev/null
+retried "second runs" "retried: now 2, space 2, daily 2, work 2, cancel 1, replace 2, again 2, once 1, held Alps 1 + Alps 2"
+sleep 0.5
+for id in 20 21 23; do
+  if pending | grep -qE "^(\[[^]]*\] )?$id: "; then echo "FAIL job $id is still pending after succeeding"; FAILED=1; fi
+done
+pending | grep -qE "^22: " || { echo "FAIL the periodic job 22 is gone"; FAILED=1; }
+if pending | grep -q "SystemJobService"; then echo "FAIL a WorkManager job is still pending: $(pending)"; FAILED=1; fi
 exit "${FAILED:-0}"

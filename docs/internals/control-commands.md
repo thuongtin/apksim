@@ -217,8 +217,12 @@ of the same id since then waits for that run to stop and has its own work. Sched
 JobSchedulerService does: a run that is on gets onStopJob, the new job runs once with its latency and period counted from
 then, and the old run's work, what it held first, is the new job's; only an enqueue with an unchanged JobInfo leaves the
 job and its run alone. Replaced while the service's onCreate runs (by it or by another thread), the old job is neither
-started nor stopped, as on a device that has not bound it yet: the run begins before the service is made. Not done: a reschedule asked for with jobFinished or onStopJob. `scripts/job-check.sh` checks it (by hand on the Mac, not in
-CI). Alarms fire on the simulated clock
+started nor stopped, as on a device that has not bound it yet: the run begins before the service is made. A run that ends with `jobFinished(params, true)` is due again after
+the job's linear or exponential backoff, up to the platform's maximum (`BackgroundWork.backOff`, which a job run in
+another process uses too), with the work it had not completed; `jobs run ID` brings it sooner. A job cancelled or
+replaced meanwhile is not. `onStopJob`'s answer is not used: the only stop of a run here is the app's own cancel or
+replacement, after which a device does not reschedule either. `scripts/job-check.sh` checks it (by hand on the Mac,
+not in CI). Alarms fire on the simulated clock
 (Robolectric's auto-schedule) and reach manifest receivers. Those set for a time of day (RTC, RTC_WAKEUP,
 setAlarmClock) fire from Host's loop once `SimClock` reaches them, so within its 250 ms idle sleep
 (`TimeZones.ShadowSimAlarmManager.fireWallClockAlarms`; Robolectric posts them at their time since 1970 minus

@@ -9,12 +9,15 @@
 #include <android/native_window_jni.h>
 #include <android/sensor.h>
 #include <android/trace.h>
+#include <err.h>
 #include <jni.h>
 #include <pthread.h>
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -361,4 +364,51 @@ JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_detachesOfARe
   if (made) pthread_join(thread, NULL);
   *java = real_vm;
   return made ? atomic_load(&detaches) : -1;
+}
+
+// ---- the process ends from a thread the NDK call attached ----
+// The destructor of a key needs a lock the leaving thread holds. A device runs no key's destructor under exit(), so the
+// process ends; run there, it never would.
+static pthread_key_t leaving_key;
+static pthread_mutex_t leaving_lock = PTHREAD_MUTEX_INITIALIZER;
+static void leaving_destructor(void *value) {
+  (void)value;
+  pthread_mutex_lock(&leaving_lock);
+  pthread_mutex_unlock(&leaving_lock);
+}
+
+static void leave_va(int how_v, ...) {
+  va_list args;
+  va_start(args, how_v);
+  if (how_v) verr(7, "leaving by %s", args);
+  verrx(7, "leaving by %s", args);
+}
+
+static void *leaving(void *arg) {
+  const char *how = arg;
+  if (asset()) return NULL;
+  pthread_setspecific(leaving_key, arg);
+  pthread_mutex_lock(&leaving_lock);
+  if (!strcmp(how, "exit")) exit(7);
+  if (!strcmp(how, "err")) err(7, "leaving by %s", how);
+  if (!strcmp(how, "errx")) errx(7, "leaving by %s", how);
+  if (!strcmp(how, "verr")) leave_va(1, how);
+  if (!strcmp(how, "verrx")) leave_va(0, how);
+  pthread_mutex_unlock(&leaving_lock);
+  return NULL;
+}
+
+// Ends the process with status 7 by the named call; returns only with what went wrong.
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_leaveFromAThread(JNIEnv *env, jobject self,
+    jstring how, jobject asset_manager, jobject surface) {
+  static char chosen[8];
+  const char *chars = (*env)->GetStringUTFChars(env, how, NULL);
+  snprintf(chosen, sizeof chosen, "%s", chars);
+  (*env)->ReleaseStringUTFChars(env, how, chars);
+  prepare(env, asset_manager, surface);
+  pthread_key_create(&leaving_key, leaving_destructor);
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, leaving, chosen)) return (*env)->NewStringUTF(env, "pthread_create failed");
+  pthread_join(thread, NULL);
+  return (*env)->NewStringUTF(env, "the process did not end");
 }

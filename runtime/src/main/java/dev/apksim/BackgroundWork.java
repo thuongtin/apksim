@@ -59,6 +59,7 @@ final class BackgroundWork {
   private final Map<JobKey, Away> runningAway = new HashMap<>();
   /** The reverse: by the run's number, another process's jobs that run here, and what to call once each has finished. */
   private final Map<Long, ForAnother> forOthers = Collections.synchronizedMap(new LinkedHashMap<>());
+  private final Set<Long> startingForOthers = new HashSet<>(), stoppedEarly = new HashSet<>();  // main thread
   /** How often in a row JOB's process ended before the job did: another job with its id starts anew. */
   private record Failures(JobInfo job, int count) {}
   private final Map<JobKey, Failures> failures = new HashMap<>();
@@ -339,31 +340,46 @@ final class BackgroundWork {
   static void runForAnother(long number, JobInfo j, String namespace, Consumer<Boolean> done) {
     BackgroundWork w = of(RuntimeEnvironment.getApplication());
     RunningJob job = null;
+    // Making the service and starting it run what waits for the main looper, which can be this run's stop.
+    w.startingForOthers.add(number);
     try {
       ServiceController<? extends Service> c = w.create(j);
       // A run of no package: this process's own scheduler may have a job of the same id, and its work is not this run's.
       job = new RunningJob(w.app.getPackageName(), j.getId(), c, ShadowSimJobScheduler.startRun(null, null, j.getId()));
+      // Cancelled before the service was there to be told: as on a device, never started.
+      if (w.stoppedEarly.remove(number)) {
+        w.startingForOthers.remove(number);
+        done.accept(true);
+        job.destroy();
+        return;
+      }
       System.err.println("[apksim] job " + j.getId() + " runs in " + j.getService().getShortClassName());
       job.start(j, parameters(j, namespace, job));
     } catch (ReflectiveOperationException | RemoteException | RuntimeException e) {
       System.err.println("[apksim] job " + j.getId() + " failed: " + e);
+      w.startingForOthers.remove(number);
+      w.stoppedEarly.remove(number);
       done.accept(false);
       if (job != null) job.destroy();
       return;
     }
     ForAnother run = new ForAnother(job, done);
+    w.startingForOthers.remove(number);
+    if (w.stoppedEarly.remove(number)) job.stop();
     if (job.finished) ended(run);
     else w.forOthers.put(number, run);
   }
 
   /** The job was cancelled where it is scheduled. Main thread. */
   static void stopForAnother(long number) {
-    ForAnother run = of(RuntimeEnvironment.getApplication()).forOthers.get(number);
+    BackgroundWork w = of(RuntimeEnvironment.getApplication());
+    ForAnother run = w.forOthers.get(number);
     if (run != null) run.job().stop();
+    else if (w.startingForOthers.contains(number)) w.stoppedEarly.add(number);
   }
 
   private static void ended(ForAnother run) {
-    run.done().accept(true);  // first: onDestroy may end the process
+    run.done().accept(!run.job().reschedule);  // first: onDestroy may end the process
     run.job().destroy();
   }
 
@@ -371,7 +387,7 @@ final class BackgroundWork {
   static synchronized void tellFinished() {
     if (current == null) return;
     for (var e : current.forOthersSnapshot()) {
-      if (e.getValue().job().finished && current.forOthers.remove(e.getKey(), e.getValue())) e.getValue().done().accept(true);
+      if (e.getValue().job().finished && current.forOthers.remove(e.getKey(), e.getValue())) e.getValue().done().accept(!e.getValue().job().reschedule);
     }
   }
 
@@ -390,25 +406,41 @@ final class BackgroundWork {
       finished(key, run);
       System.err.println("[apksim] job " + key.id() + " finished");
     } else {
-      // As JobSchedulerService.getRescheduleJobForFailureLocked.
-      Failures before = failures.get(key);
-      int n = before == null ? 1 : before.count() + 1;
-      failures.put(key, new Failures(j, n));
-      long wait = j.getInitialBackoffMillis();
-      wait = j.getBackoffPolicy() == JobInfo.BACKOFF_POLICY_LINEAR ? wait * n : (long) Math.scalb((double) wait, n - 1);
-      long again = SystemClock.uptimeMillis() + Math.min(wait, JobInfo.MAX_BACKOFF_DELAY_MILLIS);
-      if (j.isPeriodic()) {
-        lastRun.put(key, again - j.getIntervalMillis());
-      } else {
-        lastRun.remove(key);
-        firstSeen.put(key, again - j.getMinLatencyMillis());
-      }
+      backOff(key, j);
     }
     ShadowSimJobScheduler.endRun(run);
   }
 
+  /**
+   * The job, still pending, waits for its backoff before it is due again, longer each time in a row: as
+   * JobSchedulerService.getRescheduleJobForFailureLocked. For a run that asked for it (jobFinished) or did not happen.
+   */
+  private void backOff(JobKey key, JobInfo j) {
+    Failures before = failures.get(key);
+    int n = before == null ? 1 : before.count() + 1;
+    failures.put(key, new Failures(j, n));
+    long wait = j.getInitialBackoffMillis();
+    wait = j.getBackoffPolicy() == JobInfo.BACKOFF_POLICY_LINEAR ? wait * n : (long) Math.scalb((double) wait, n - 1);
+    wait = Math.min(wait, JobInfo.MAX_BACKOFF_DELAY_MILLIS);
+    long again = SystemClock.uptimeMillis() + wait;
+    if (j.isPeriodic()) {
+      lastRun.put(key, again - j.getIntervalMillis());
+    } else {
+      lastRun.remove(key);
+      firstSeen.put(key, again - j.getMinLatencyMillis());
+    }
+    System.err.println("[apksim] job " + key.id() + " is due again in " + wait / 1000 + " s");
+  }
+
   private void finished(JobKey key, RunningJob job) {
-    finished(key, job.run);
+    JobInfo j = ShadowSimJobScheduler.getPendingJob(key.pkg(), key.namespace(), key.id());
+    boolean again = job.reschedule && j != null && !ShadowSimJobScheduler.isCancelled(job.run);
+    if (again) {
+      backOff(key, j);
+    } else {
+      failures.remove(key);
+      finished(key, job.run);
+    }
     job.destroy();
     System.err.println("[apksim] job " + key.id() + (job.stopping ? " stopped: cancelled" : " finished"));
   }
@@ -450,6 +482,7 @@ final class BackgroundWork {
     private JobParameters params;
     private IJobService binder;  // null for a JobService
     private boolean stopping;
+    private boolean reschedule;  // jobFinished asked for another run; written before finished
 
     RunningJob(String pkg, int id, ServiceController<? extends Service> service, ShadowSimJobScheduler.Run run) {
       this.pkg = pkg;
@@ -494,10 +527,15 @@ final class BackgroundWork {
       finished = true;
     }
 
-    /** Work the job left undone goes with it, as on a device. */
-    private synchronized void finish() {
+    /**
+     * Work the job left undone goes with it, as on a device; with AGAIN the job stays, and what the run held waits for its
+     * next one. A run being stopped was cancelled, so what it asks counts for nothing.
+     */
+    private synchronized void finish(boolean again) {
       if (finished) return;
-      ShadowSimJobScheduler.dropWork(run);
+      reschedule = again && !stopping;
+      if (reschedule) ShadowSimJobScheduler.requeueWork(run);
+      else ShadowSimJobScheduler.dropWork(run);
       finished = true;
     }
 
@@ -513,17 +551,17 @@ final class BackgroundWork {
 
     @Override
     public void acknowledgeStartMessage(int jobId, boolean workOngoing) {
-      if (!workOngoing) finish();
+      if (!workOngoing) finish(false);
     }
 
     @Override
-    public void jobFinished(int jobId, boolean reschedule) {
-      finish();
+    public void jobFinished(int jobId, boolean wantsReschedule) {
+      finish(wantsReschedule);
     }
 
     @Override
     public void handleAbandonedJob(int jobId) {
-      finish();
+      finish(false);
     }
 
     /** The next piece of work, or null; with none left and none in hand, the job is over without a jobFinished. */

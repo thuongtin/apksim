@@ -9,6 +9,21 @@ public class RemoteJob extends JobService {
   static volatile String ran = "none", stopped = "none";
   private static final java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
 
+  /** With "holdcreate" there, waits here until the default process has cancelled the job and its stop had time to come. */
+  @Override
+  public void onCreate() {
+    super.onCreate();
+    if (!getFileStreamPath("holdcreate").delete()) return;
+    try {
+      getFileStreamPath("creating").createNewFile();
+      for (int i = 0; i < 400 && !getFileStreamPath("cancelled").exists(); i++) android.os.SystemClock.sleep(25);
+      android.os.SystemClock.sleep(1000);  // the stop is sent at the default process's next tick: nothing here tells of it
+      getFileStreamPath("created").createNewFile();
+    } catch (java.io.IOException e) {
+      ran = e.toString();
+    }
+  }
+
   @Override
   public boolean onStartJob(JobParameters p) {
     String text = p.getExtras().getString("text");
@@ -33,7 +48,15 @@ public class RemoteJob extends JobService {
     new Thread(() -> {
       if ("slow".equals(text)) android.os.SystemClock.sleep(1000);
       if ("holds".equals(text)) android.os.SystemClock.sleep(8000);
-      jobFinished(p, false);
+      boolean again = false;
+      if ("again".equals(text)) {
+        try {
+          again = getFileStreamPath("again").createNewFile();  // the first run only
+        } catch (java.io.IOException e) {
+          ran = e.toString();
+        }
+      }
+      jobFinished(p, again);
       if ("ends after".equals(text)) Process.killProcess(Process.myPid());
     }).start();
     return true;
