@@ -196,7 +196,9 @@ def compose(folder, apks, native):
         env = (package + "OsEnvTest", "aValuePassedOnPurposeArrivesWhole")
         ids = suite("art", folder, "-e", "class", "#".join(env), "-e", "envGiven", given, app=app, test=test, count=1,
                     launch=("--no-network", "--allow-native", "--translate-arm64", "--env", f"ANDROID_SDK_ROOT={given}",
-                            "--env", f"SHELL={given}/sh", "--env", f"PATH={given}:/usr/bin:/bin"))
+                            "--env", f"SHELL={given}/sh", "--env", f"PATH={given}:/usr/bin:/bin", "--env", f"HOME={given}",
+                            "--env", f"XDG_CONFIG_HOME={given}/config", "--env", f"ANDROID_HOME={given}/sdk",
+                            "--env", f"UNDER_HOME={given}/x y"))
         if ids != {env}:
             raise AssertionError(("unexpected native environment test identity", ids))
         print("a passed environment reaches native code on ART")
