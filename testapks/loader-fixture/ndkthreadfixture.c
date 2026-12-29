@@ -7,10 +7,14 @@
 #include <android/looper.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
+#include <android/sensor.h>
 #include <android/trace.h>
 #include <jni.h>
 #include <pthread.h>
+#include <SLES/OpenSLES.h>
+#include <SLES/OpenSLES_Android.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -76,6 +80,155 @@ static const char *own(void) {
   return window_size();
 }
 
+static const char *sensors(void) {
+  ASensorManager *m = ASensorManager_getInstanceForPackage("dev.apksim.composeapp");
+  if (!ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_ACCELEROMETER)) return "no accelerometer";
+  return NULL;
+}
+
+// ---- an env the library keeps for the cleanup its thread runs as it ends ----
+// A device keeps the thread attached until the library's own DetachCurrentThread, so the env it kept serves every
+// destructor before that: all four rounds of a pthread key's, and a thread_local's.
+extern int __cxa_thread_atexit_impl(void (*)(void *), void *, void *);
+extern void *__dso_handle;
+
+enum { AFTER, BEFORE, REATTACH, ATTACHED_FIRST };
+typedef struct {
+  int mode, round, ours;  // ours: the NDK call attached the thread, which apksim then has to detach
+  JNIEnv *env;
+  const char *(*call)(void);
+} Kept;
+
+static pthread_key_t kept_key;
+static pthread_once_t kept_once = PTHREAD_ONCE_INIT;
+static _Atomic(const char *) kept_fault;
+static _Atomic int kept_rounds;
+
+static void fault(const char *what) {
+  const char *none = NULL;
+  atomic_compare_exchange_strong(&kept_fault, &none, what);
+}
+
+// Fails rather than crashes where the thread was detached under the library. Asked only of a thread the NDK call attached:
+// on a Mac, GetEnv no longer knows one the library attached itself in a pthread key's destructor, whatever apksim does.
+static void use(const Kept *k) {
+  JNIEnv *env = k->env, *now = NULL;
+  if (k->ours && ((*java)->GetEnv(java, (void **)&now, JNI_VERSION_1_6) != JNI_OK || now != env)) {
+    fault("the thread was detached while the library still held its env");
+    return;
+  }
+  for (int i = 0; i < 20; i++) {
+    jstring s = (*env)->NewStringUTF(env, "kept");
+    if (!s) return fault("NewStringUTF failed");
+    jobject g = (*env)->NewGlobalRef(env, s);
+    (*env)->DeleteGlobalRef(env, g);
+    (*env)->DeleteLocalRef(env, s);
+  }
+}
+
+static void kept_destructor(void *value) {
+  Kept *k = value;
+  int round = k->round++;
+  atomic_fetch_add(&kept_rounds, 1);
+  if (k->mode == REATTACH) {
+    // Detached in the first round; the calls of the later ones work without the library's env.
+    if (!round) {
+      use(k);
+      (*java)->DetachCurrentThread(java);
+    } else if (k->call()) {
+      fault("an NDK call failed in a destructor");
+    }
+  } else {
+    use(k);
+  }
+  if (round < 3) {
+    pthread_setspecific(kept_key, k);
+    return;
+  }
+  if (k->mode != REATTACH && (*java)->DetachCurrentThread(java) != JNI_OK) fault("DetachCurrentThread failed");
+}
+
+static void kept_local(void *value) { use(value); }
+
+static void make_kept_key(void) { pthread_key_create(&kept_key, kept_destructor); }
+
+static void keep(Kept *k) {
+  if (k->mode == ATTACHED_FIRST) (*java)->AttachCurrentThread(java, &k->env, NULL);
+  if (k->mode == BEFORE) {
+    pthread_setspecific(kept_key, k);
+    __cxa_thread_atexit_impl(kept_local, k, &__dso_handle);
+  }
+  if (k->call()) fault("an NDK call failed");
+  JNIEnv *attached = NULL;
+  k->ours = k->mode != ATTACHED_FIRST && (*java)->GetEnv(java, (void **)&attached, JNI_VERSION_1_6) == JNI_OK;
+  if ((*java)->AttachCurrentThread(java, &k->env, NULL) != JNI_OK) return fault("AttachCurrentThread failed");
+  if (k->mode != BEFORE) {
+    pthread_setspecific(kept_key, k);
+    __cxa_thread_atexit_impl(kept_local, k, &__dso_handle);
+  }
+}
+
+static void *keeper(void *arg) {
+  keep(arg);
+  return NULL;
+}
+
+// The same from a callback of OpenSL ES, on a thread that is not the library's.
+static _Atomic int sl_kept;
+static void sl_done(SLAndroidSimpleBufferQueueItf q, void *context) {
+  (void)q;
+  if (!atomic_exchange(&sl_kept, 1)) keep(context);
+}
+
+static const char *sles_callback(Kept *k) {
+  SLObjectItf engine, mix, player;
+  SLEngineItf e;
+  if (slCreateEngine(&engine, 0, NULL, 0, NULL, NULL) || (*engine)->Realize(engine, SL_BOOLEAN_FALSE) ||
+      (*engine)->GetInterface(engine, SL_IID_ENGINE, &e) || (*e)->CreateOutputMix(e, &mix, 0, NULL, NULL) ||
+      (*mix)->Realize(mix, SL_BOOLEAN_FALSE))
+    return "no OpenSL ES engine";
+  SLDataLocator_AndroidSimpleBufferQueue buffers = {SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, 2};
+  SLDataFormat_PCM pcm = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_16, SL_PCMSAMPLEFORMAT_FIXED_16,
+                          SL_PCMSAMPLEFORMAT_FIXED_16, SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
+  SLDataSource source = {&buffers, &pcm};
+  SLDataLocator_OutputMix out = {SL_DATALOCATOR_OUTPUTMIX, mix};
+  SLDataSink sink = {&out, NULL};
+  const SLInterfaceID ids[] = {SL_IID_BUFFERQUEUE};
+  const SLboolean required[] = {SL_BOOLEAN_TRUE};
+  SLPlayItf play;
+  SLAndroidSimpleBufferQueueItf queue;
+  static short silence[320];
+  if ((*e)->CreateAudioPlayer(e, &player, &source, &sink, 1, ids, required) ||
+      (*player)->Realize(player, SL_BOOLEAN_FALSE) || (*player)->GetInterface(player, SL_IID_PLAY, &play) ||
+      (*player)->GetInterface(player, SL_IID_BUFFERQUEUE, &queue) || (*queue)->RegisterCallback(queue, sl_done, k) ||
+      (*play)->SetPlayState(play, SL_PLAYSTATE_PLAYING) || (*queue)->Enqueue(queue, silence, sizeof silence))
+    return "no OpenSL ES player";
+  for (int i = 0; i < 5000 && !atomic_load(&sl_kept); i++) usleep(1000);
+  (*player)->Destroy(player);
+  (*mix)->Destroy(mix);
+  (*engine)->Destroy(engine);
+  return atomic_load(&sl_kept) ? NULL : "no OpenSL ES callback";
+}
+
+// ---- apksim detaches a thread once, however often it attached it ----
+static const struct JNIInvokeInterface *real_vm;
+static pthread_t watched;
+static _Atomic int detaches;
+static jint counting_detach(JavaVM *vm) {
+  if (pthread_equal(pthread_self(), watched)) atomic_fetch_add(&detaches, 1);
+  return real_vm->DetachCurrentThread(vm);
+}
+static void *reattached(void *unused) {
+  (void)unused;
+  watched = pthread_self();
+  for (int i = 0; i < 20; i++) {
+    window_size();
+    real_vm->DetachCurrentThread(java);  // the library's own, which is not counted
+  }
+  window_size();
+  return NULL;
+}
+
 typedef struct {
   const char *(*call)(void);
   const char *result;
@@ -91,7 +244,7 @@ static const struct {
   const char *name;
   const char *(*call)(void);
 } CALLS[] = {{"assets", asset}, {"window", window_size}, {"buffer", buffer}, {"choreographer", choreographer},
-             {"trace", trace}, {"own", own}};
+             {"trace", trace}, {"own", own}, {"sensors", sensors}};
 
 static const char *(*call_named(const char *name))(void) {
   for (size_t i = 0; i < sizeof CALLS / sizeof *CALLS; i++)
@@ -153,4 +306,59 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_keepEnding
   pthread_detach(thread);
   for (int i = 0; i < 10000 && atomic_load(&ended) < 50; i++) usleep(1000);
   return (*env)->NewStringUTF(env, atomic_load(&ended) >= 50 ? "ok" : "the threads did not run");
+}
+
+// "ok", or what went wrong: threads that keep an env and use it in their cleanup as they end (the modes above), after
+// the named call, or ("sles") on the thread that runs an OpenSL ES callback.
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_keptEnv(JNIEnv *env, jobject self,
+    jstring name, jint mode, jobject asset_manager, jobject surface) {
+  const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+  int callback = !strcmp(chars, "sles");
+  const char *(*call)(void) = callback ? asset : call_named(chars);
+  (*env)->ReleaseStringUTFChars(env, name, chars);
+  if (!call) return (*env)->NewStringUTF(env, "no such call");
+  prepare(env, asset_manager, surface);
+  pthread_once(&kept_once, make_kept_key);
+  atomic_store(&kept_fault, NULL);
+  atomic_store(&kept_rounds, 0);
+  int threads = callback ? 1 : THREADS;
+  static Kept kept[THREADS];
+  for (int i = 0; i < threads; i++) {
+    kept[i] = (Kept){mode, 0, 0, NULL, call};
+    if (callback) {
+      atomic_store(&sl_kept, 0);
+      const char *e = sles_callback(&kept[i]);
+      if (e) return (*env)->NewStringUTF(env, e);
+    } else {
+      pthread_t thread;
+      if (pthread_create(&thread, NULL, keeper, &kept[i])) return (*env)->NewStringUTF(env, "pthread_create failed");
+      pthread_join(thread, NULL);
+    }
+  }
+  // The thread of a player ends after Destroy returns.
+  for (int i = 0; i < 5000 && atomic_load(&kept_rounds) < 4 * threads; i++) usleep(1000);
+  if (atomic_load(&kept_fault)) return (*env)->NewStringUTF(env, atomic_load(&kept_fault));
+  if (atomic_load(&kept_rounds) != 4 * threads) {
+    char what[64];
+    snprintf(what, sizeof what, "%d destructor rounds of %d", atomic_load(&kept_rounds), 4 * threads);
+    return (*env)->NewStringUTF(env, what);
+  }
+  return (*env)->NewStringUTF(env, "ok");
+}
+
+// How often apksim detached a thread it had to attach again and again, as that thread ended.
+JNIEXPORT jint JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_detachesOfAReattachedThread(JNIEnv *env,
+    jobject self, jobject asset_manager, jobject surface) {
+  prepare(env, asset_manager, surface);
+  static struct JNIInvokeInterface counting;
+  real_vm = *java;
+  counting = *real_vm;
+  counting.DetachCurrentThread = counting_detach;
+  atomic_store(&detaches, 0);
+  *java = &counting;
+  pthread_t thread;
+  int made = !pthread_create(&thread, NULL, reattached, NULL);
+  if (made) pthread_join(thread, NULL);
+  *java = real_vm;
+  return made ? atomic_load(&detaches) : -1;
 }

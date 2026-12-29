@@ -102,7 +102,7 @@ for pair in arm64-v8a:aarch64 x86_64:x86_64; do
   "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libslesfixture.so"
   # NDK calls from threads that end afterwards (ndkthreadfixture.c); API 26 has AHardwareBuffer.
   "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \
-    -o "$OUT/$abi/libndkthreadfixture.so" "$HERE/ndkthreadfixture.c" -landroid
+    -o "$OUT/$abi/libndkthreadfixture.so" "$HERE/ndkthreadfixture.c" -landroid -lOpenSLES
   "$BIN/llvm-strip" --strip-unneeded "$OUT/$abi/libndkthreadfixture.so"
   # libandroid's sensors (sensorfixture.c).
   "$BIN/clang" --target="$arch-linux-android29" -O2 -fPIC -shared -Wall -Werror -Wl,-z,max-page-size=16384 -Wl,--build-id=none \

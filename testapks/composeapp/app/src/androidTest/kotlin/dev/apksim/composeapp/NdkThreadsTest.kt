@@ -46,6 +46,46 @@ class NdkThreadsTest {
     assertTrue("$more Java threads stayed after 30 native threads calling $call ended", more < 10)
   }
 
+  // A library that attaches (again) and keeps the env for its cleanup: the thread stays attached until the library's own
+  // DetachCurrentThread, in the fourth round of a pthread key's destructor.
+  private fun keptEnvServesTheCleanup(mode: Int, vararg calls: String, noThreadStays: Boolean = true) {
+    for (call in calls) {
+      onSurface { surface ->
+        val before = Thread.getAllStackTraces().keys.toSet()
+        assertEquals(call, "ok", NdkThreadFixture.keptEnv(call, mode, assets, surface))
+        if (!noThreadStays) return@onSurface
+        var more = 0
+        for (i in 1..100) {
+          more = (Thread.getAllStackTraces().keys - before).size
+          if (more < 10) break
+          Thread.sleep(50)
+        }
+        assertTrue("$call: $more Java threads stayed", more < 10)
+      }
+    }
+  }
+
+  private val calls = arrayOf("assets", "window", "buffer", "choreographer", "trace", "sensors", "sles")
+
+  @Test fun anEnvKeptAfterAnNdkCallServesTheCleanup() = tracing { keptEnvServesTheCleanup(0, *calls) }
+
+  @Test
+  fun cleanupRegisteredBeforeTheFirstNdkCallHasTheEnvToo() = tracing { keptEnvServesTheCleanup(1, *calls) }
+
+  @Test fun aDestructorThatDetachesAndCallsTheNdkAgain() = keptEnvServesTheCleanup(2, "assets", "window", "sensors")
+
+  // apksim did not attach this one, and so does not detach it: on a Mac it stays.
+  @Test
+  fun aThreadTheLibraryAttachedBeforeTheNdkCall() = keptEnvServesTheCleanup(3, "assets", noThreadStays = false)
+
+  @Test
+  fun aThreadAttachedAgainAndAgainIsDetachedOnce() = onSurface { surface ->
+    val detaches = NdkThreadFixture.detachesOfAReattachedThread(assets, surface)
+    assertTrue("$detaches detaches", detaches in 0..1)
+  }
+
+  @Test fun afterSensors() = leaveNoJavaThread("sensors")
+
   @Test fun afterAnAsset() = leaveNoJavaThread("assets")
 
   @Test fun afterAWindow() = leaveNoJavaThread("window")
@@ -54,19 +94,21 @@ class NdkThreadsTest {
 
   @Test fun afterAChoreographer() = leaveNoJavaThread("choreographer")
 
-  @Test
-  fun afterATraceSection() {
+  // A trace section calls into Java only while somebody traces.
+  private fun tracing(block: () -> Unit) {
     fun shell(command: String) {
       val fd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
       ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
     }
     shell("atrace --async_start app")
     try {
-      leaveNoJavaThread("trace")
+      block()
     } finally {
       shell("atrace --async_stop")
     }
   }
+
+  @Test fun afterATraceSection() = tracing { leaveNoJavaThread("trace") }
 
   @Test fun aLibraryThatAttachesItsThreadItselfKeepsIt() = leaveNoJavaThread("own")
 

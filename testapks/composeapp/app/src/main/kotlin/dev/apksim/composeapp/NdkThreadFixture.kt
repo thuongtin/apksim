@@ -12,6 +12,12 @@ object NdkThreadFixture {
   /** "ok", or what went wrong: 30 threads that each make [call] and end. */
   external fun endedThreads(call: String, assets: AssetManager, surface: Surface): String
 
+  /** "ok", or what went wrong: threads that use an env they kept as they end, attached in the order of [mode]. */
+  external fun keptEnv(call: String, mode: Int, assets: AssetManager, surface: Surface): String
+
+  /** How often apksim detaches, at its end, a thread it attached again and again. */
+  external fun detachesOfAReattachedThread(assets: AssetManager, surface: Surface): Int
+
   /** Starts threads that call the NDK and end for as long as the process lasts. */
   external fun keepEnding(assets: AssetManager, surface: Surface): String
 }
