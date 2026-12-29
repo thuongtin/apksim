@@ -45,6 +45,7 @@ ALL_TARGETS = [
     "libsimaudio.dylib",
     "libaudioenc.dylib",
     "libwebview.dylib",
+    "apksim-jsengine",
     "libstandby.dylib",
     "apksim-client",
     "libheaptrim.dylib",
@@ -60,8 +61,8 @@ ALL_TARGETS = [
     "apksim-open",
 ]
 
-NON_JNI_TARGETS = {"libglcache.dylib", "apksim-client", "libloopback.dylib", "apksim-shell", "apksim-app", "apksim-browser",
-                   "apksim-open"}
+NON_JNI_TARGETS = {"libglcache.dylib", "apksim-client", "libloopback.dylib", "apksim-jsengine", "apksim-shell", "apksim-app",
+                   "apksim-browser", "apksim-open"}
 
 ALL_SOURCES = [
     "simwindow.m", "canvas.m", "agentsession.m",
@@ -71,7 +72,7 @@ ALL_SOURCES = [
     "msaaresolve.c", "externaltex.c", "hwbuffer.c", "assets.c", "alooper.c",
     "atrace.c", "sharedmem.c", "crashnotes.c", "rawsyscalls.c", "nativeactivity.c",
     "gpushader.m", "glcache.m", "videotoolbox.m", "h264enc.m", "audio.m", "opusenc.m",
-    "webview.m", "standby.c", "apksim-client.c", "heaptrim.c", "sharedsurface.m",
+    "webview.m", "jsengine.c", "standby.c", "apksim-client.c", "heaptrim.c", "sharedsurface.m",
     "threadqos.c", "hwuipatch.c", "loopback.c", "devicepaths.c", "expatparser.c",
     "shell.m", "surfaceclient.m", "open.m",
     "bionic_quad.c", "bionic_ifaces.c", "bionic_names.c", "fileobserver.c", "opensles.c", "sensors.c",
@@ -285,7 +286,7 @@ def run_suite_a() -> None:
 
         write_exec(os.path.join(fake_bin, "xcrun"), FAKE_XCRUN)
         write_exec(os.path.join(fake_bin, "clang"), FAKE_CLANG)
-        write_exec(os.path.join(fake_bin, "codesign"), "#!/bin/sh\nexit 0\n")
+        write_exec(os.path.join(fake_bin, "codesign"), "#!/bin/sh\nexit 0\n")  # the stand-in's output is no program
         write_exec(os.path.join(repo, "scripts", "build-msun.sh"), FAKE_MSUN)
         shutil.copy2(os.path.join(ROOT, "scripts", "browser-engine.tsv"), os.path.join(repo, "scripts", "browser-engine.tsv"))
         os.makedirs(os.path.join(repo, "native", "msun"))
@@ -320,7 +321,7 @@ def run_suite_a() -> None:
             "surfaceclient.m": ['#include "surfaceclient.h"'],
             "browser.m": ['#include "browser_engine.h"'],
         }
-        non_jni_srcs = {"glcache.m", "apksim-client.c", "loopback.c", "shell.m", "surfaceclient.m", "open.m", "apksim-app.c", "browser.m"}
+        non_jni_srcs = {"glcache.m", "apksim-client.c", "loopback.c", "jsengine.c", "shell.m", "surfaceclient.m", "open.m", "apksim-app.c", "browser.m"}
         for s in ALL_SOURCES:
             lines = list(includes.get(s, []))
             if s not in includes and s not in non_jni_srcs:
@@ -362,15 +363,15 @@ def run_suite_a() -> None:
         # 1. Clean initial build
         r, calls = run_build()
         check(r.returncode == 0, f"clean build exits 0 (rc={r.returncode}, stderr={r.stderr.strip()})")
-        check(all(os.path.isfile(os.path.join(runtime_dir, t)) for t in ALL_TARGETS), "clean build produces all 22 targets")
-        check(len(calls) == 60, f"clean build runs 60 compiler/linker invocations (got {len(calls)})")
+        check(all(os.path.isfile(os.path.join(runtime_dir, t)) for t in ALL_TARGETS), "clean build produces all 23 targets")
+        check(len(calls) == 61, f"clean build runs 61 compiler/linker invocations (got {len(calls)})")
         check(not temp_files_in(runtime_dir), "clean build leaves no temp files in work/runtime")
         inodes0 = snapshot_inodes(runtime_dir)
 
         # 2. Unchanged rebuild
         r, calls = run_build()
         check(r.returncode == 0 and len(calls) == 0, f"unchanged rebuild runs 0 invocations (got {len(calls)})")
-        check(snapshot_inodes(runtime_dir) == inodes0, "unchanged rebuild preserves all 22 output inodes")
+        check(snapshot_inodes(runtime_dir) == inodes0, "unchanged rebuild preserves all 23 output inodes")
 
         # 3. Single-source edit (single-file target) + atomic rename check via open fd
         old_threadqos_path = os.path.join(runtime_dir, "libthreadqos.dylib")
@@ -447,23 +448,23 @@ def run_suite_a() -> None:
 
         r, calls = run_build(extra_env={"APKSIM_NATIVE_CFLAGS": "-DEXTRA_FLAG=1"})
         link_calls = [c for c in calls if c["mode"] == "link"]
-        check(r.returncode == 0 and len(calls) == 60, f"APKSIM_NATIVE_CFLAGS change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"APKSIM_NATIVE_CFLAGS change rebuilds all (got {len(calls)})")
         check(bool(link_calls) and all("-DEXTRA_FLAG=1" in c["flags"] for c in link_calls),
               "APKSIM_NATIVE_CFLAGS is also passed to multi-file link steps")
         r, calls = run_build(extra_env={"APKSIM_NATIVE_CFLAGS": "-DEXTRA_FLAG=1"})
         check(r.returncode == 0 and len(calls) == 0, f"repeated build with same flag does 0 work (got {len(calls)})")
 
         r, calls = run_build(extra_env={"FAKE_SDK_VERSION": "26.2"})
-        check(r.returncode == 0 and len(calls) == 60, f"SDK version change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"SDK version change rebuilds all (got {len(calls)})")
         r, calls = run_build(extra_env={"FAKE_SDK_PATH": os.path.join(td, "sdk-26.2")})
-        check(r.returncode == 0 and len(calls) == 60, f"SDK path change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"SDK path change rebuilds all (got {len(calls)})")
         r, calls = run_build(extra_env={"FAKE_CC_VERSION": "Fake clang version 18.0.0\nInstalledDir: /fake/toolchain/usr/bin"})
-        check(r.returncode == 0 and len(calls) == 60, f"compiler version change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"compiler version change rebuilds all (got {len(calls)})")
 
         alt_cc = os.path.join(fake_bin, "alt-clang")
         shutil.copy2(os.path.join(fake_bin, "clang"), alt_cc)
         r, calls = run_build(extra_env={"APKSIM_NATIVE_CC": alt_cc})
-        check(r.returncode == 0 and len(calls) == 60, f"APKSIM_NATIVE_CC override rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"APKSIM_NATIVE_CC override rebuilds all (got {len(calls)})")
 
         # Return to base env and test in-script recipe change for one target
         r, _ = run_build()
@@ -509,9 +510,9 @@ def run_suite_a() -> None:
 
         # 9. --clean and FORCE=1
         r, calls = run_build(extra_args=("--clean",))
-        check(r.returncode == 0 and len(calls) == 60, f"--clean forces all 60 invocations (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"--clean forces all 61 invocations (got {len(calls)})")
         r, calls = run_build(extra_env={"FORCE": "1"})
-        check(r.returncode == 0 and len(calls) == 60, f"FORCE=1 forces all 60 invocations (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 61, f"FORCE=1 forces all 61 invocations (got {len(calls)})")
 
         # 10. Forced compiler failure (single-file + sibling edit)
         inodes_pre_fail = snapshot_inodes(runtime_dir)
@@ -619,7 +620,7 @@ def run_suite_a() -> None:
         r, _ = run_build(extra_args=("--clean",))
         clean_hashes = snapshot_hashes(runtime_dir)
         check(r.returncode == 0 and inc_hashes == clean_hashes,
-              "all 22 incremental outputs match a fresh clean build byte-for-byte (stand-in)")
+              "all 23 incremental outputs match a fresh clean build byte-for-byte (stand-in)")
 
 
 def nm_exports(path: str) -> str:
@@ -669,7 +670,7 @@ def run_suite_b_macos() -> None:
         r = run_real("--verbose")
         check(r.returncode == 0, f"macOS real clean build exits 0 (rc={r.returncode})")
         rebuilt_lines = [l for l in r.stdout.splitlines() if l.startswith("rebuilt")]
-        check(len(rebuilt_lines) == 22, f"macOS real clean build rebuilds all 22 targets (got {len(rebuilt_lines)})")
+        check(len(rebuilt_lines) == 23, f"macOS real clean build rebuilds all 23 targets (got {len(rebuilt_lines)})")
         inodes0 = snapshot_inodes(runtime_dir)
 
         # 2. Unchanged real rebuild
@@ -742,7 +743,7 @@ def run_suite_b_macos() -> None:
         check(r.returncode == 0, "macOS real clean reference build exits 0")
         clean_symbols = {t: nm_exports(os.path.join(runtime_dir, t)) for t in ALL_TARGETS}
         mismatches = [t for t in ALL_TARGETS if inc_symbols[t] != clean_symbols[t]]
-        check(not mismatches, f"macOS real nm -gU exported symbols match clean build for all 22 targets (mismatches={mismatches})")
+        check(not mismatches, f"macOS real nm -gU exported symbols match clean build for all 23 targets (mismatches={mismatches})")
 
 
 def main() -> int:

@@ -46,7 +46,7 @@ class ProcMapsTest {
     }
     for (lines in listOf(maps.readLines(), pieces.toString().trimEnd('\n').split("\n"))) {
       assertEquals(emptyList<String>(), lines.filterNot { line.matches(it) })
-      assertTrue("the library's lines", lines.count { it.endsWith(" libmapsfixture.so") } >= 2)
+      assertTrue("the library's lines", lines.count { it.endsWith("/libmapsfixture.so") } >= 2)
     }
     if (mac) {
       // What runs the app is in it as it is, under its own name, and no folder of the Mac's user.

@@ -20,6 +20,12 @@ shadows, and a texture's colors before and after ticks, scrolling, removal, resi
 It also drives dialog and keyboard steps. The tests use the fixture's software drawing branches.
 The default engine's HWUI and partial-frame checks below remain separate.
 
+`DeviceStateTest` checks that an activity and its dialogs share an activity token and each decor has
+a distinct window token. Panels need the latter. A dialog may request the keyboard through its decor
+before it opens. The request takes effect when its editor gains window focus. `Overlay` keeps a separate
+parent for views in transition and propagates attachment with the host. A missing numeric animator
+property logs a warning. Changing the name, target class or value type requires a fresh lookup.
+
 ### Software ES 2
 
 `ActivityManager.getDeviceConfigurationInfo()` reports the ES 2.0 context version even before EGL
@@ -49,7 +55,7 @@ sample app's `GlesTest.drawsATriangleIntoAPbuffer` needs `--allow-native --trans
 on ART because it also reads the GL version from the APK's JNI library.
 
 ## Code notes
-- The host draws into its own surface. ViewRootImpl never gets a valid surface on which to
+- The host draws into its own surface. An ordinary hardware window has no valid ViewRootImpl surface on which to
   submit its frame commit callbacks. Before each main-looper hardware window's `dispatchOnDraw`,
   take its one-shot list on the main thread (matching `ViewRootImpl.performDraw()` calling
   `captureFrameCommitCallbacks()` before `draw()`). A pending callback forces a raster even in
@@ -81,6 +87,12 @@ on ART because it also reads the GL version from the APK's JNI library.
   within the noise. `presentLock` makes choosing, copying and handing over one step, because a lock screen is presented
   from another thread than the app's frames. `scripts/window-surfaces-check.sh` checks it without a window. A hidden window's frames are still
   copied and committed (about 0.3 ms of CPU a frame): the canvas's preview and a window shown again read them.
+- `Window.takeSurface` (NativeActivity, issue 1144) leaves layout to the framework and drawing to the app.
+  `TakenSurface` transfers a Surface backed by a fresh SurfaceTexture into the root's Surface, registers the
+  decor with `VideoSurfaces` and publishes the relayout size and format before the callbacks. The software
+  window node draws the latest picture in place of the decor, clearing dirty flags as View.draw would.
+  Hiding or destroying the surface detaches its entry and releases the texture. See native.md for ownership
+  and `scripts/nativeactivity-check.py` for pixels from native code.
 - `SharedSurface` (`surfacewatch NAME`, `native/sharedsurface.m`): after `SimWindow.present`, the frame is copied into a free surface of a ring of four IOSurfaces whose Mach rights went to a host on the same Mac; the host's client is `native/surfaceclient.m`. The raster thread only copies and queues: a writer thread sends. A surface is reused only after the host's `r SEQ` and while no process has it in use; otherwise the frame is dropped and the writer asks for the screen again after 8 ms, backing off to 250 ms, until a surface is free. A watch the instance ends (host not reading, ring refused) closes its connection. docs/shared-surfaces.md.
 - `SharedFrames` (`framewatch FILE`): the same after it, with a mapped file of four buffers in place of the IOSurfaces, so it runs on Linux and a JVM host needs no native code (`ApksimInstance.rawFrames`). No other process can hold a buffer unseen, so a dropped frame is asked for again at the next release, not on a timer. The file is written with zeros before it is mapped: a full disk is then an error that ends the watch, not a fault in the copy. The home and lock screens go to it too (`DeviceControls.streamHidden`), which `surfacewatch` does not get. docs/shared-frames.md. While the app is hidden only the home or lock screen goes to a watch (`placeholder`, `hidden`; `FrameStream` has the same): a `shot` then draws a black frame once the idle trim has taken the surface, which `client-check.sh` checks reaches neither. Not done: the Mac window, `surfacewatch` and the flight recorder still take that frame.
 - `gpu/`: AGSL → Metal. `AgslTranslator` puts uniforms and functions in one MSL struct. `TrackedRuntimeShader`
@@ -396,7 +408,23 @@ way to swap (a library's own `eglSwapBuffers`) can end there too. Windows native
   and with the library's own framebuffer left bound. When the native thread itself calls `eglSwapBuffers`,
   `nativegl.c` calls the same `EglWindow.beforeSwap` and, on success, `swapped` on that thread. The first Java window
   registers those callbacks. Its first pbuffer remains the app's handle through resizes. Native binds and queries
-  resolve the current pbuffer, and `eglGetCurrentSurface` translates it back. Neither lock is held across Java calls.
+  resolve the current pbuffer, and `eglGetCurrentSurface` translates it back. In the other direction, EGL14
+  (also EGL10) asks `Gl.windowHandle` for the native window behind a current pbuffer. A bind or query resolves
+  that handle back to its pbuffer, while a swap or destroy goes to the window's owner in `nativegl.c`.
+  For a native draw window with a separate read pbuffer, the driver's destroy waits until the app
+  releases the binding. `Gl.Native.replacement` routes Java's bind, destroy and thread release through
+  the same bookkeeping as native EGL (native.md, "Native EGL").
+  Neither lock is held across Java calls.
+- *Taken windows* (issue 1144): after Home the pbuffer may still be current, but the original queue is gone.
+  A new `eglCreateWindowSurface` on a retained wrapper returns `EGL_NO_SURFACE` and sets `EGL_BAD_NATIVE_WINDOW`
+  before a pbuffer can be allocated. The 1x1 default is only for a standalone texture. On a Java window
+  `beforeSwap` checks after pacing and `swapped` checks again after readback. Both return `EGL_NO_SURFACE`
+  on detach. EGL14 lets the driver report `EGL_BAD_SURFACE` for that handle and native EGL sets the same error
+  for a Java handle. A shim failure clears any older driver error when it happens. Even an extension
+  that needs no driver of its own (`eglGetNativeClientBufferANDROID`) resolves the EGL functions on
+  failure, since Java may have used the library before native EGL did. At `eglGetError`, a driver
+  failure therefore came later. `nativegl.c`'s `take_error` consumes both on that thread and reports only
+  the latest failure, whichever of EGL14, EGL10 or native EGL asks first.
 - *eglTerminate* closes the display's windows only when its last user leaves (native.md: the count is Java's and native code's
   together), whichever side that is (`e_terminate`, `NativeWindows.displayEnded`). `GlesTest.aViewsWindowOutlivesAnotherUsersEglTerminate`,
   `NativeEglTest.javasWindowGoesWithTheDisplayNativeCodeEnds`.
@@ -532,3 +560,9 @@ while Win.traverse defers drawing and frame commit callbacks. Re-enabling it wak
 main thread. UiAutomation.takeScreenshot renders the windows there, handing the guest
 its own frame buffer. It declines the whole capture if a shown window has FLAG_SECURE.
 FrameworkTest checks the callback, pixel contents and secure case.
+
+### ART property animation timing
+
+ART's `ValueAnimator` reads the guest animation scale for its duration, start delay, play time and reverse position.
+The public duration stays in animation time. A scale of zero finishes on the next frame. `DeviceStateTest` checks
+zero, half and double duration. Live duration-scale listener callbacks are still missing.

@@ -69,7 +69,7 @@ page, JavaScript evaluation, a tap that changes the pixels, resizing and load co
 **What androidx.webkit asks** (issue 1326). The library counts a feature as supported when the framework or the WebView has it, then
 calls the one that has it. Three things behind that were null, so an app that asked first still ended:
 - `WebView.getWebViewClassLoader()`. The library loads `org.chromium.support_lib_glue.SupportLibReflectionUtil` from it, the way into the WebView's half
-  (`SupportLibGlue`): handlers it casts to its own copies of Chromium's boundary interfaces, so methods go by name. Listed is `ALGORITHMIC_DARKENING` alone: "there" from Android 13 on, but
+  (`SupportLibGlue`): handlers it casts to its own copies of Chromium's boundary interfaces, so methods go by name. All providers list `ALGORITHMIC_DARKENING`: "there" from Android 13 on, but
   called only in the WebView's half. A feature is added to `SupportLibGlue.FEATURES` with its methods, never by itself. The class is in the runtime's jar under Chromium's name, so an app that looks for it in its
   own loader finds it, which on a device it does not.
 - `ServiceWorkerController.getInstance()` (`SimServiceWorkers`): the settings are kept, nothing goes by them.
@@ -415,20 +415,50 @@ there is no page. A tap and a key do give a page that right, and the clipboard i
   restored or failed, has no item and starts at the top.
 - `saveState` writes addresses, titles and texts, not what forms had sent. `restoreState` loads the current entry. 50 entries at most, Chromium's number.
 
+## AndroidX profiles
+On the Mac's JVM provider `SupportLibGlue` lists `MULTI_PROFILE` and `MULTI_PROCESS_QUERY` together (issue 1524).
+AndroidX checks the latter before accepting the former. WKWebView renders in another process. Linux and the
+stand-in (including beam) list neither. `PROXY_OVERRIDE` and reverse bypass remain unsupported everywhere.
+
+- `WebProfile` answers the store and profile boundaries. Only requesting profiles reads the app's
+  `apksim-web-profiles` preferences. They map names to UUIDs for the cookie files. Default has no entry and
+  uses the ordinary managers. A loaded profile cannot be deleted, even after its views are destroyed. A name
+  from an earlier launch can be deleted before opening it. The library can keep its store handler across tests,
+  so that handler resolves the app each time.
+- `SimWebView.boundary` binds once, before a load, evaluation or profile query. Every replacement page uses
+  the same profile. `Mac.prepare` queues a new non-persistent WKWebsiteDataStore and fills its cookies only
+  at the first page. The native id is unique for the life of the process. An unknown id fails the page.
+- Each store takes the current proxy, including the closed one, with failover off and the same DNS check.
+  Opening the web checks every existing store again before changing the rules. No profile chooses its own
+  route. `PageProxy` and its restrictions are shared. Cookie policy, fill completion and the network process
+  identifier used to detect a lost jar belong to one store. Reset drops all of them.
+- As for Default, cache and DOM storage are in WebKit for the run. A second view of the same profile can fetch
+  a response that the first still has cached. WebStorage's management methods remain
+  stand-ins. Geolocation grants and service worker settings are separate but do not control pages.
+- `WebViewProviderTest` checks the boundaries and binding errors. `WebViewNetworkTest.profilesIsolateCookiesAndStorage`
+  checks cookie headers, script and server changes, local storage and cache between four views of one mapped
+  HTTPS origin. It skips providers without the feature. The Mac driver requires it and repeats the test with
+  `--no-network` and an unmapped address. The two reset tests reuse a profile name and origin in one JVM.
+  `webview-check.py` part `web` also opens the test app twice in one slot, checking different server cookies
+  for Default and two named profiles after the process ends.
+
 ## Cookies
-An app has one set of cookies: what it gives `CookieManager` is in its pages' requests, and a sign-in on a page is there for `getCookie`.
-- **Before the first web page** they are `ShadowSimCookieManager`'s list, so an app that only sets cookies starts no WebKit. `Mac.open` gives that list to
-  WebKit (`share`), ahead of what is loaded next. From then on a change goes to both, and what is read is read from WebKit first (`look`).
+Each profile has one set of cookies: what it gives `CookieManager` is in its pages' requests, and a sign-in on a page is there for `getCookie`.
+- **Before the first page** they are `ShadowSimCookieManager`'s list, so an app that only sets cookies starts no WebKit. `Mac.prepare` gives WebKit
+  that list and the acceptance policy before creating a page, including Default. Another profile may already have opened the network, and
+  even a text where `needsWeb` sees no request can send one. From then on a change goes to both, and reads ask WebKit first (`look`).
 - **They are read each time**, as nothing in WebKit says that a page has changed them: an observer of its store hears of one change and never again. A read takes under
   1 ms and waits for 250 ms at most (`COOKIES_MS`), then the list as last seen answers and stderr says so. WebKit answers in the order it was asked, loads
-  included, and its thread never calls into Java, so the app's main thread can wait for it.
+  included, and its thread never calls into Java, so the app's main thread can wait for it. The same limit includes waiting for other views'
+  rule lists or store setup (`whenReady`). Otherwise removal could miss a cookie set by a page. A read checks the store object before
+  querying and again at completion, since reset reuses id zero for a new Default store.
 - WebKit's network process has them in memory alone. When it has ended (`_networkProcessIdentifier`, private, is another), an empty answer is not taken for a
   sign-out: pages get the list as last seen, but for what they have set since. The first page after that may have gone without.
 - A cookie WebKit does not take, one without a name, stays the app's alone (`notInPages`).
 - To remove a cookie WebKit wants all of it: without `HttpOnly` it leaves such a one in place.
 - **`setAcceptCookie(false)`** is about pages, as in Chromium: they send none and set none, while `setCookie` and `getCookie` go on. With WebKit's policy "disallow" those
   there are would still be sent, so they are taken out, and given back with `true`.
-- **They last:** `flush()`, a page that has loaded and the app's end (`SlotDevice.flush`, not its check every 250 ms) write them to `apksim-cookies.tsv` in its data folder, those without a date too, as Android's
+- **They last:** `flush()`, a page that has loaded and the app's end (`SlotDevice.flush`, not its check every 250 ms) write them to `apksim-cookies.tsv` (named profiles: `apksim-cookies-UUID.tsv`) in its data folder, those without a date too, as Android's
   WebView does.
 - Callbacks come later, on the Looper of the thread that asked; without one it is an `IllegalStateException`.
 
@@ -478,7 +508,11 @@ An app has one set of cookies: what it gives `CookieManager` is in its pages' re
 (network.md "Read, once somebody asks"), from the first page of a client whose class has such a method of its own (`asks`) until the test's reset. An app without one is as before: a pipe, HTTP/2.
 - **Whose request it is:** all pages share the one proxy, so each view's rule list has one more rule, which puts the header `X-Apksim-View` with the view's random number on every request
   (`modify-headers`, whose patterns `_setActiveContentRuleListActionPatterns:` allows; private). Workers, `srcdoc` frames and synchronous requests have it as well. The proxy takes it out again.
-  Two kinds have none: a WebSocket, which is not asked about, and the `OPTIONS` before a request to another site, which goes to the only view there is, or one that asks and is at that `Origin`.
+  `PageRequests` checks that the marked view belongs to the connection's profile before calling its client.
+  For localhost, `PageHandled` takes the profile from the view and keeps it on redirects and downloads.
+  Two kinds have none: a WebSocket, which is not asked about, and the `OPTIONS` before a request to another site. The latter goes to the only
+  view in the connection's profile, or one in that profile that asks and is at that `Origin`. Two views of one origin in the same profile
+  are still indistinguishable for that preflight. `WebViewInterceptTest.eachViewAsksItsOwnClient` gives two profiles different allowed headers.
   The compile costs 7 to 14 ms, once a view that asks. A client that comes when its page is there already gets the mark into that page (`_updateWebpagePreferences:`, private). So that no page is without one, a view
   that asks opens the web with its first load, whatever that is.
 - **Who else sees the mark:** a host whose TLS is relayed because it is on WebKit's https-only list, as nobody can take it out there: a random number of this run and the view's. Not localhost, this Mac's own addresses,
@@ -626,7 +660,7 @@ In the Linux Docker image (`docker/Dockerfile`, `ARG ENABLE_WEBVIEW=1`), `SimRun
 ## Checks and costs
 `scripts/webview-check.py` (a Mac with somebody logged in; `skipped` elsewhere, so CI does not run it), over
 `WebViewPageTest` (28 tests, only with `-e webview true`), `WebViewInputTest` (44, the same), `WebViewNavigationTest` (25, the same),
-`WebViewInterceptTest` (17, the same), `WebViewLocalhostTest` (18, the same), `WebViewTreeTest` (12, the same), `WebViewNetworkTest` (58, with `-e webviewWeb PORT` and the servers of `scripts/webview-fixture.py`, on this machine) and the
+`WebViewInterceptTest` (17, the same), `WebViewLocalhostTest` (18, the same), `WebViewTreeTest` (12, the same), `WebViewNetworkTest` (63, with `-e webviewWeb PORT` and the servers of `scripts/webview-fixture.py`, on this machine) and the
 test app's screen `apksim://webview`. The lines the stand-in and the pages say: `known-gaps-check.py`.
 
 A page from memory is there at once, so 8 of `WebViewNavigationTest`'s cases need pages that take their time: with
@@ -651,3 +685,63 @@ Measured on one Mac (macOS 26.1, 2026-12-22), 822x1782:
   before and 816 after, warm 298 and 317, 88 MB both).
 - Each tap, key or drag: `settle` answers in 0.2 to 0.4 s, after a fling in up to 2 s. A page with the focus in a field and one without
   cost about 1% of a core at rest.
+
+## androidx.javascriptengine
+`JavaScriptSandbox.isSupported()` looks only at the WebView package's version, which `InstallState.standInWebView` gives, and then binds
+`org.chromium.android_webview.js_sandbox.service.JsSandboxService0` in it. On a Mac `JsSandbox` is that service (issue 1378): scripts, no pages.
+On Linux there is no engine: the bind is refused, with one line that says so, and `isSupported()` stays true, as other apps read the same version.
+
+- **An isolate is a process**, `apksim-jsengine` (`native/jsengine.c`), which runs JavaScriptCore and talks to its worker thread
+  (`apksim-js-isolate-N`) over its standard input and output. A device's service is a process too. In apksim's own process a script could not
+  always be stopped: JavaScriptCore's execution time limit (a private call) never fired in a chain of promise jobs or in a WebAssembly loop
+  (macOS 26.1), and a script that fills the memory would end the app. No JNI: nothing of an isolate lives in the JVM but its pipes and thread.
+- **Stopping** (`isolate.close()`, `sandbox.close()`, an unbind, the end of the app however it comes): the pipe closes, and the engine, which looks
+  every 20 ms while a script runs, ends itself. `destroyForcibly` is only quicker: a beamed app's sandbox denies signals to other processes.
+  The library answers its waiting evaluations itself then, so the service calls nobody back, as a device's does.
+  In a shared desktop each binding belongs to the caller. `DesktopIpc.teardown` ends that package's bindings even if a crash
+  prevented an unbind. The other guests keep theirs. The guest keeps its class loader for revival. AndroidX 1.1.1
+  resets its one-sandbox guard only on close (or a failed connection), so close the client held in
+  `JavaScriptSandbox$ConnectionSetup.mJsSandbox` before forgetting the instrumentation's connection. On service
+  death `killImmediatelyOnThread` unbinds without resetting the guard. `CLIENTS` keeps the owner of each
+  AndroidX connection by weak key so teardown can still close that client. A pending bind gets a disconnect
+  instead. A raw service connection needs no library cleanup.
+- **Files.** `RemoteFds.send` makes one duplicate per write. Two submissions can write the very same descriptor
+  before either calls transact. The copies share their position with the app, so read each slice by position, even
+  at offset zero. A pipe is read in order and can still be interrupted by closing the isolate. If the script ends before the declared length,
+  the library reports `DataInputException`. Even with `--peer`, the library's asynchronous script writer
+  (`androidx.javascriptengine.common.Utils`) and the service's result writer (`LocalSockets.localPipe`) need real
+  pipes. A caller can also submit its own `createPipe()`, even one made before binding. With peers this
+  stays a file another app can reopen. Its reader reports unknown size so AndroidX does not freeze the length
+  at submission. `LocalSockets.awaitScript` checks every 10 ms for the declared number of unread bytes
+  or the last local writer closing. The wait is interruptible. A consumed header no longer counts toward
+  the script. This tracks ParcelFileDescriptor copies including `fromFd`, not detached numbers, native duplicates or a
+  writer in another process. Recheck the writer and connection names at library upgrades. R8 can rename them.
+- **Answers.** The service can ignore an exception thrown by the app's callback. If it cannot prepare the result pipe
+  or send the answer, it disconnects the service so the library fails pending evaluations with `SandboxDeadException`.
+  Recycling the callback Parcel closes its unread duplicate even if the callback rejects the transaction.
+  Otherwise a large answer leaves `apksim-js-result` blocked even after service death.
+- **Memory:** past 1 GB of its own footprint the engine ends with status 9, and what waited in that isolate gets
+  `MEMORY_LIMIT_EXCEEDED`, on which the library ends the sandbox. A crash of the engine is `onServiceDisconnected`: the library fails
+  every evaluation in every isolate with `SandboxDeadException`. The service is not started again by itself, as Android would for a bind that stays.
+- **Features offered:** `ISOLATE_TERMINATION`, `EVALUATE_WITHOUT_TRANSACTION_LIMIT` and `EVALUATE_FROM_FD`. Not done:
+  `WASM_FROM_ARRAY_BUFFER` (one flag for awaited promises, named data and WebAssembly from it), `ISOLATE_MAX_HEAP_SIZE_LIMIT`, `ISOLATE_CLIENT`,
+  `CONSOLE_MESSAGING` and `MESSAGE_PORTS`. The library leaves them out, so a heap limit an app sets is not kept and a promise gives an empty string.
+- **What a script can reach:** the language. There is no `fetch`, timer, file or module loader in the context. The engine inherits the app's
+  own sandbox (`--no-network`, beam), and starts with only `TZ` in its environment. Each isolate takes the device's zone
+  when it starts. JavaScriptCore takes region names. A whole-hour offset goes by its tz database name (`GMT+05:00` as
+  `Etc/GMT-5`), because macOS 27's answers UTC for the `GMT` form. A fractional offset like `GMT+05:30` falls back to the Mac's zone. Use a region such as `Asia/Kolkata` instead.
+  Script locale defaults come from the Mac, independently of `--locale`.
+- **An ordinary launch** pays one string comparison, and only for a bind that names a component nobody else took (`TestActivities.bindHere`).
+  It is no `ExternalBinders` entry, so `hasEntries()` stays false; the class is loaded, and a process started, only for an app that binds it.
+- **Signing:** JavaScriptCore compiles nothing in a program without `allow-jit` (a loop of ten million turns took 2.6 s instead of 0.12 s, macOS 26.1), so `build-native.sh` signs the engine with it
+  and `sign-macos.py` keeps it.
+- Error texts begin as V8's do (`Uncaught Error: boom`), then have JavaScriptCore's stack. The wording after `Uncaught SyntaxError: ` is JavaScriptCore's.
+
+`scripts/jsengine-check.py` (a Mac; in CI's `mac-native`): the engine alone, a launch that loads no sandbox service, and `JavaScriptSandboxTest` with the
+library itself in the ordinary sandbox, with `--no-network` and as beamed. It submits one descriptor concurrently
+(including one just read by `CREATOR`), forces `EMFILE`, rejects a large answer without reading its Parcel
+and reconnects after desktop teardown both before and after service death. `LinkedSandboxActivity` runs
+separately with `--peer`. It delays the library's first write, reads the three-million-byte answer and submits
+a caller's pipe before writing its script in two parts. It repeats with both ends copied by number,
+replaces each end using `Os.dup2`, then reads a four-byte header before submitting a four-byte script
+while the writer stays open. `crossapp-check.py` also sends a pipe to the peer.

@@ -100,7 +100,8 @@ final class DataSlot implements AutoCloseable {
   }
 
   private void save() throws IOException {
-    Path tmp = Files.createTempFile(path.getParent(), "slot-", ".tmp");
+    // The Mac sandbox grants the named slots only, including while an image is being written.
+    Path tmp = Files.createTempFile(path.getParent(), path.getFileName() + "-", ".tmp");
     try {
       CRC32C checksum = new CRC32C();
       try (FileChannel file = FileChannel.open(tmp, WRITE, NOFOLLOW_LINKS);
@@ -122,6 +123,7 @@ final class DataSlot implements AutoCloseable {
     if (closed) return;
     closed = true;
     try {
+      if (vm.processes != null) vm.processes.beforeSave();
       vm.framework.database.closeConnections();
       save();
     } finally {

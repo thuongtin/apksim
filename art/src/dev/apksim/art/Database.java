@@ -134,8 +134,8 @@ final class Database implements AutoCloseable {
     return folder.resolve(++serial + ".db");
   }
 
-  /** The bytes of an open database, with what its write-ahead log still holds. */
-  void flush(Path host) {
+  /** Best effort for live file reads. A slot save needs the stronger guarantee below. */
+  void flush(Path host, boolean shared) {
     List<Db> users;
     synchronized (open) { users = open.stream().filter(db -> host.equals(db.host)).toList(); }
     for (Db db : users) {
@@ -145,6 +145,28 @@ final class Database implements AutoCloseable {
         try { db.primary.execute("PRAGMA wal_checkpoint(PASSIVE)"); } catch (Error ignored) {} // busy: as above
       }
       return;
+    }
+    if (!shared || !Files.exists(Path.of(host + "-wal"))) return;
+    // Another process of the app has it open, or had it when it was killed.
+    try (Connection log = connect(host.toString(), 2)) { log.execute("PRAGMA wal_checkpoint(PASSIVE)"); } catch (Error ignored) {}
+  }
+
+  /** A slot keeps only the main file. After every writer has stopped, let SQLite recover a
+   * killed child's rollback journal and require a complete checkpoint of any committed WAL. */
+  static void recoverForSave(Path host) throws IOException {
+    Path wal = Path.of(host + "-wal");
+    if (Files.notExists(wal) && Files.notExists(Path.of(host + "-journal"))) return;
+    try (Connection db = connect(host.toString(), 2)) {
+      // Opening alone need not read the file. The first read rolls back a hot journal.
+      db.one("PRAGMA main.schema_version", new Object[0], false);
+      if (!Files.notExists(wal)) {
+        // TRUNCATE reports busy in the result row, even when SQLite returned no error.
+        var rows = db.run("PRAGMA main.wal_checkpoint(TRUNCATE)").rows();
+        if (rows.size() != 1 || !Arrays.equals(rows.get(0), new Object[]{0L, 0L, 0L}))
+          throw new IOException("incomplete SQLite checkpoint for ART data slot");
+      }
+    } catch (Error e) {
+      throw new IOException("cannot recover SQLite database for ART data slot: " + e.getMessage(), e);
     }
   }
 
@@ -212,7 +234,8 @@ final class Database implements AutoCloseable {
     }
 
     private void journal(boolean log) {
-      primary.execute("PRAGMA journal_mode=" + (log ? "WAL" : "TRUNCATE"));
+      try { primary.execute("PRAGMA journal_mode=" + (log ? "WAL" : "TRUNCATE")); }
+      catch (Error e) { if (vm.processes == null || (e.code & 255) != 5) throw e; } // another process has it open: as it is
       wal = log;
     }
 

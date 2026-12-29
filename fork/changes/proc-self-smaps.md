@@ -7,6 +7,8 @@
   - One entry for the whole process, named `[rollup]`: the page size `Os.sysconf` says, and the memory as macOS counts it, with no
     swap, as `status` and `meminfo` say.
   - It names no library and no library's address. `/proc/self/maps` is still not there.
+  - With `--proc-maps` the file is upstream's full `smaps` instead (`proc-self-maps.md`), every way of opening it (`freopen`
+    included).
   - Nothing changes on Linux, where the kernel's file is read.
 - Touches:
   - Upstream files changed:

@@ -119,11 +119,9 @@ public final class Mac {
    * gets here has neither the proxy's threads nor its keys. What is asked of pages after this waits until they have it.
    */
   static synchronized void open(boolean internet) {
-    boolean first = !opening;
+    if (opening) return;
     opening = true;
-    if (first) nativeOpening();
-    shareCookies();  // after nativeOpening, before what is loaded next
-    if (!first) return;
+    nativeOpening();
     daemon(() -> {
       try {
         PageProxy p = PageProxy.start(NO_NETWORK, !internet, Mac::nativeOnlyItsOwn);
@@ -187,23 +185,19 @@ public final class Mac {
     return r == null ? null : r.get();
   }
 
-  static List<SimWebView> views() {
+  static List<SimWebView> views(long profile) {
     List<SimWebView> all = new ArrayList<>();
     for (WeakReference<SimWebView> r : views.values()) {
       SimWebView v = r.get();
-      if (v != null && !all.contains(v)) all.add(v);  // it has two pages while one is arriving
+      if (v != null && v.profileId() == profile && !all.contains(v)) all.add(v);  // it has two pages while one is arriving
     }
     return all;
   }
 
-  /** Before a page that may have cookies, which it can without a network too. */
-  static synchronized void shareCookies() {
-    left = true;
-    ShadowSimCookieManager.share(COOKIES);
-  }
-
   /** WebKit's cookies, for CookieManager, which has the same. */
-  private static final ShadowSimCookieManager.Pages COOKIES = new ShadowSimCookieManager.Pages() {
+  private static final Cookies COOKIES = new Cookies(0);
+
+  private record Cookies(long profile) implements ShadowSimCookieManager.Pages {
     @Override public boolean set(Cookie c) {
       return send(false, c);
     }
@@ -213,15 +207,15 @@ public final class Mac {
     }
 
     @Override public void accept(boolean accept) {
-      nativeAcceptCookies(accept);
+      nativeAcceptCookies(accept, profile);
     }
 
     @Override public void filled() {
-      nativeCookiesFilled();
+      nativeCookiesFilled(profile);
     }
 
     @Override public All all() {
-      String[] f = nativeCookies(COOKIES_MS);
+      String[] f = nativeCookies(COOKIES_MS, profile);
       if (f == null) return null;
       boolean lost = f.length % 8 == 1;
       if (lost) {
@@ -239,9 +233,9 @@ public final class Mac {
 
     private boolean send(boolean gone, Cookie c) {
       return nativeCookie(gone, c.name(), c.value(), c.hostOnly() ? c.domain() : "." + c.domain(), c.path(), c.secure(), c.httpOnly(), c.sameSite().equals("none") ? "" : c.sameSite(),
-          c.expiresAt() == Cookie.SESSION ? 0 : c.expiresAt() / 1000.0);
+          c.expiresAt() == Cookie.SESSION ? 0 : c.expiresAt() / 1000.0, profile);
     }
-  };
+  }
 
   /** How long CookieManager waits for WebKit's cookies, which take under 1 ms, before it answers with those it saw last. */
   private static final int COOKIES_MS = 250;
@@ -250,9 +244,10 @@ public final class Mac {
   private static boolean left;
 
   /** A web page has loaded: what it set is written down, by a thread that may wait for WebKit. */
-  static synchronized void saveCookies() {
+  static synchronized void saveCookies(WebProfile profile) {
     if (saver == null) saver = java.util.concurrent.Executors.newSingleThreadExecutor(r -> daemon(r, "apksim-webview-cookies"));
-    saver.execute(ShadowSimCookieManager::pageLoaded);
+    if (profile == null || profile.id == 0) saver.execute(ShadowSimCookieManager::pageLoaded);
+    else saver.execute(profile.cookies::flush);
   }
 
   /** Whether pages have the web by now, or will before what is asked of them next. */
@@ -273,9 +268,24 @@ public final class Mac {
   static Page create(SimWebView v, Object webView, int width, int height, int openWidth, boolean openHeight, float density, String userAgent, boolean dark,
       java.util.Set<String> handled, Page before) {
     long id = ids.getAndIncrement();
+    WebProfile profile = v.profile();
+    prepare(profile);
     views.put(id, new WeakReference<>(v));
-    nativeCreate(id, width, height, openWidth, openHeight, density, userAgent, dark, handled.toArray(new String[0]), before == null ? 0 : before.id());
+    nativeCreate(id, width, height, openWidth, openHeight, density, userAgent, dark, handled.toArray(new String[0]), before == null ? 0 : before.id(), v.profileId());
     return new Page(id, cleaner.register(webView, () -> end(id)));
+  }
+
+  /** Any page can use cookies, even a text whose script gives no hint that another profile has opened the web for it. */
+  private static synchronized void prepare(WebProfile profile) {
+    left = true;
+    if (profile == null || profile.id == 0) {
+      ShadowSimCookieManager.share(null, COOKIES);
+    } else if (!profile.prepared) {
+      long store = profile.id;
+      nativePrepareProfile(store);
+      profile.prepared = true;
+      ShadowSimCookieManager.share(profile.cookies, new Cookies(store));
+    }
   }
 
   private static void end(long id) {
@@ -467,14 +477,14 @@ public final class Mac {
   private static native boolean nativeOnlyItsOwn(String host);
 
   /** `domain` begins with a dot unless it is that host alone; `expires`: seconds since 1970, 0 for none. False: WebKit has no such cookie. */
-  private static native boolean nativeCookie(boolean gone, String name, String value, String domain, String path, boolean secure, boolean httpOnly, String sameSite, double expires);
+  private static native boolean nativeCookie(boolean gone, String name, String value, String domain, String path, boolean secure, boolean httpOnly, String sameSite, double expires, long profile);
 
-  private static native void nativeAcceptCookies(boolean accept);
+  private static native void nativeAcceptCookies(boolean accept, long profile);
 
-  private static native void nativeCookiesFilled();
+  private static native void nativeCookiesFilled(long profile);
 
   /** name, value, domain, path, "1" if secure, "1" if HttpOnly, SameSite, milliseconds since 1970 or "", of each; null before nativeCookiesFilled is through, or after `ms`; one more, first: the process that had those of before has ended. */
-  private static native String[] nativeCookies(int ms);
+  private static native String[] nativeCookies(int ms, long profile);
 
   private static native Object[] nativeNextEvent();
 
@@ -482,8 +492,10 @@ public final class Mac {
 
   private static native void nativeFrameDone(long id);
 
+  private static native void nativePrepareProfile(long profile);
+
   /** openWidth: pixels to lay the page out for where its view is as wide as the page, else 0. openHeight: as high as it. */
-  private static native void nativeCreate(long id, int width, int height, int openWidth, boolean openHeight, float density, String userAgent, boolean dark, String[] handled, long before);
+  private static native void nativeCreate(long id, int width, int height, int openWidth, boolean openHeight, float density, String userAgent, boolean dark, String[] handled, long before, long profile);
 
   private static native void nativeDestroy(long id);
 

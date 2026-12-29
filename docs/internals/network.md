@@ -257,16 +257,20 @@ its certificate). Any option turns it on; without one, the hooks cost one static
   JVM's heap also grew by 526 MB for a moment and now by 2).
   A range is kept only for an entry that can no longer change: not one with WebSocket messages, which still come,
   nor an unfinished one, which is made anew for each save. Nothing else of an entry may change once `add` has it. The
-  file is trusted only while its device, inode, size and both times are what they were after the rename, looked at
-  before the copy and after it: cut short, written over, replaced or deleted, everything is encoded again, as it is
-  when a copy fails. It is opened for the copy alone, so no descriptor stays open, and read rather than mapped
+  device, inode, size and both times are checked before and after the copy. Two same-size replacements within
+  a filesystem clock tick can reuse even the original inode. Each range therefore keeps the CRC32C of the bytes
+  encoded for it. The next save verifies each range while copying through a buffered stream and writes its own
+  commas. The stable sort preserves the relative order of retained entries. A changed stamp, checksum mismatch,
+  read failure or range out of order makes the save encode everything again. The file is opened for the copy
+  alone, so no descriptor stays open, and read rather than mapped
   (`transferTo` maps on the Mac, where a file cut short meanwhile is a fault), and not through a `FileChannel`, which an
   interrupted thread closes: an app that crashes on one still has its last exchanges saved. The recording's lock is held for the list
   of entries and the parts around them, not for the encoding, so the tap's `add` does not wait for a save. In a folder
   the sandbox lets no app read (Documents, Desktop) the file cannot be copied from, and each save encodes all of it. A
-  write of the same length within the file system's clock tick after a save (a few ms on Linux) would go unseen.
-  `scripts/check-har-save.sh` (`HarSaveCheck`, CI quick checks): random runs against the whole encoding, with the file
-  spoiled between saves and during them, and saves that fail.
+  checksum catches accidental changes and does not authenticate a recording.
+  `scripts/check-har-save.sh` (`HarSaveCheck`, CI quick checks) compares random runs with the whole encoding,
+  including failed saves and changes between saves and during the copy. It also simulates a same-size replacement
+  with matching metadata independently of the filesystem's timing. The original CI seed was `182674732706`.
 - `--network-unmatched fetch:OUT` (with `--network replay IN`; docs/network.md "Fetching what a recording lacks"): a
   request IN lacks is sent to the real server by the engine (`NetEngine.fetch`: its own connection, the system's DNS via
   `NetResolver.systemLookup`, `--network-host` honoured, the app's TLS factory), answered with `X-Apksim-Replay: fetched`
@@ -357,12 +361,15 @@ looking no name up itself in either case.
   connected to only then. A kept server connection that turns out to be closed is tried anew for a request without a body that is not a POST. An answer of the server's that is
   cut short, in its headers too, is a reset for the page here too. 256 KB of headers at most.
   - The header `X-Apksim-View` says which view asks, is handed to the `Asker` and taken out before anything goes on.
+    WKWebView omits it on CORS preflights. For a named store, `useProxy` prefixes the CONNECT username with the numeric store id
+    and a dash. `PageProxy.admitted` still requires the full random username and password. `Conn.profile` identifies the store even
+    on a reused connection. The view mark must belong to that store. Retry and redirect records include the store even when a mark is present. Default and SOCKS5 have id zero.
   - On Linux SOCKS5 connections, `X-Apksim-Post` carries `<proxy_password>:<form_id>` for `postUrl` and form resubmissions
     (since WebKitGTK's `webkit_web_view_load_request` sends GET): `PageReader` always strips the header, validates the
     128-bit proxy password and normalized origin, consumes the armed body once (`takePost`), and rewrites the request to `POST`;
     `webview_ext_linux.c` also strips `X-Apksim-Post` on redirects and non-document requests, and `Mac.reset()` clears armed posts.
   - Where a redirect of the server's leads is not asked about, as on a device, once per redirect; nor is the second try WebKit makes by itself of a request that failed, unless the page itself had given it up (`Memory`).
-    `anew(url)` says that the app itself wants that address again.
+    `anew(profile, url)` clears that profile’s redirects to the address and its pending retries. Other profiles keep theirs.
   - A connection from before is read from the next request on it (`Conn.over`), with a server connection of its own. Each direction sets `pageLast` before writing, as a reply can arrive before the write returns.
     On an HTTP/2 one the page is told to begin nothing more (`Frames`: a GOAWAY for the
     highest number there is, between two frames of the server's), so it opens another, and what is on its way there ends in peace.

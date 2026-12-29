@@ -202,7 +202,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `/proc/self/...` and `/proc/PID/...`, for the JDK's file calls (RandomAccessFile, FileReader, `File.exists`, `Files`) and native code's.
   A Mac has no /proc, so a startup-metrics library that reads its start from `/proc/self/stat` in Application.onCreate got
   FileNotFoundException, and an app that does not catch it died there; in the Linux image the file was the JVM's (named `java`, the host's uid, a start counted from the host's boot).
-  - On a Mac: `stat`, `status`, `comm`, `statm`, `cmdline`, `limits`, `io` and `smaps`, the folders `task` and `fd` (below), `/proc/meminfo` (what `getMemoryInfo` says, as at the process's start) and `/proc/cpuinfo`.
+  - On a Mac: `stat`, `status`, `comm`, `statm`, `cmdline`, `limits`, `io` and `smaps` (and `maps`, with `--proc-maps`), the folders `task` and `fd` (below), `/proc/meminfo` (what `getMemoryInfo` says, as at the process's start) and `/proc/cpuinfo`.
     Each open for reading gets a fresh text (CPU times, threads and memory are the process's now) in an unlinked file of the scratch folder; `stat`, `access`
     and `opendir` see a folder of empty files (`STATE/tmp/PID/device-proc`), as a device's /proc says 0 bytes.
   - `/proc/self/exe` (issue 1135) says `/system/bin/app_process64`, as every app process's does on a device, where an app may read and run that file (AOSP's
@@ -216,6 +216,50 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `libcfixture.c` `deviceFiles`, `ProcFilesTest.exeLeadsToAppProcess`, `aLinkToAProgramSaysWhatItWasGiven`. A link an app makes to a program keeps the target it was given (`map_target`), so on the Mac it leads nowhere, as it did before the folder was there. Not done: other programs of a device (`/system/bin/sh`), and starting this one; no app with Swift's Foundation was run.
   - `limits` (issue 1095) is Linux's table with the numbers native code's `getrlimit` gives (`bionic_sys.c`), so the six macOS has no such limit for are "unlimited".
     `io` has the bytes macOS counted to and from the disk (`proc_pid_rusage`); it does not count calls or the bytes they moved, so `rchar`, `wchar`, `syscr` and `syscw` are 0.
+  - `maps` is there only with `--proc-maps` (`-Dapksim.procMaps=true`; an experiment, off by default, this fork's; Mac only).
+    Some apps' native code reads the file without checking that it could be opened, which ends the process. Without the option there
+    is no `maps`, and `smaps` has one entry for the whole process, named `[rollup]` as the kernel names such a sum in `smaps_rollup`:
+    the page size (a large app takes it from the first `KernelPageSize` line and ended without one), and the resident and dirty memory
+    as macOS counts them, for what adds up the lines (no swap, as `status` and `meminfo` say; macOS's compressed memory is not in it).
+    It names no library and no address. Which pages other processes have too is not looked up, so all count as the process's own and
+    `Pss` is `Rss` (`ProcFilesTest.thereAreNoMadeUpMaps`, `smapsTellsThePageSizeAndTheMemory`). With the option, `maps` and `smaps`
+    are both the listing below. Of a host file outside the app's folders only the last part is told (but under `/System`, `/usr` and
+    `/dev`), as the folders name the Mac's user. (`ProcMapsTest`, `mapsfixture.c`; `native-loader-check.sh` runs it with the option.)
+  - With `--proc-maps`, `maps` and `smaps` (issue 1095, `maps_open` in `devicepaths.c`) list this process's memory regions. Each read-only open
+    (`open`, `openat`, `fopen`, raw `openat`, Java's file calls, names relative to `/proc/self`) takes a fresh snapshot.
+    `O_CREAT | O_EXCL` gets EEXIST even with `O_RDONLY`, as do `fopen` and `freopen` with `wx`. A failed `freopen` closes the original stream. An attempt to truncate gets EACCES through `proc_refuses_open`.
+    `freopen` and bionic's `freopen64` on ordinary streams reopen the snapshot through Darwin's `/dev/fd/N` so libc resets the stream.
+    A 16 KB buffer feeds an unlinked file, so a reader can seek back to the same text however long it is. The walk skips the pages
+    allocated for this open's buffers, preserving any adjoining pages the kernel put in the same region.
+    Other threads can map and unmap during the walk. The lines stay in order without overlaps but the snapshots are not atomic.
+    - Addresses and permissions come from `mach_vm_region_recurse`. For a file's direct offset to count, that answer and
+      `proc_pidinfo(PROC_PIDREGIONPATHINFO)` must agree on bounds, protections, inheritance, offset and file object, with no shadow
+      in either answer. A clean mapping at offset zero and a different mapping after a write can otherwise look alike.
+      After 16 retries a region with inconsistent answers has no name. Paths the app knows by device names have those names (`unmap`, `own_now`).
+    - The first write to a private file mapping (`MAP_PRIVATE`) puts an object for the changed pages before the file, and the region's offset is then one in that object, counted from 0: a mapping from 0x4000 said 0.
+      `maps_place` asks for a page nobody wrote to (`mach_vm_page_range_query`, `EXTERNAL`), in memory or not, whose offset (`mach_vm_page_info`) is the file's. Where every page of a region was written to, a neighbour with the
+      same object has it (`mprotect` split them after the write; 64 regions on at most). Not so: a private mapping every page of which was written to, a one-page one after its first write among them, or such a part of one that was split
+      before the write. No question to the kernel answers with its offset, so it is a line without a file (offset, device and inode 0), where a device keeps the name: a wrong offset would be believed.
+      The page's `object_id` must match the file's `pri_obj_id`. This works on macOS 26.1 but is undocumented.
+      After the page query, `maps_place` checks the bounds, object and offset again for both the original region and any neighbour
+      that supplied the offset. A different part of the same file can replace the neighbour while the original stays put.
+    - The path for **read-only `open` and `openat` with an absolute path** avoids locks and allocation through malloc so it can run
+      when a signal interrupts a holder of `proc_lock` or a call to malloc. This is tested in a host signal handler. Most handlers
+      installed by an app do not run here (native.md "Signals"). Relative paths can use `getcwd` and stdio can allocate.
+      The buffers are mapped for this open, numbers written by `digits`, links followed by `getattrlist` and the file named
+      `open.PID.N` without `mkstemp`. The two copies of the app's folder names have lock-free atomic bytes and a generation
+      count. Readers can take the previous copy while a writer is interrupted and retry if another thread reuses that copy (`own_set`, `own_now`).
+      Each `LazyPath` for the certificate authorities and time zones publishes its name and realpath together once (`publish_path`,
+      release/acquire). A reader that interrupts setup skips that path, as it does after a failed setup.
+    - An Android library is mostly in the loader's anonymous memory, so `elfloader.c` publishes each one (`ElfMap`, `native/elfmaps.h`: an atomic list, read without a lock, as a library is never unloaded) before its
+      constructors run. Its lines have the library's path under `nativeLibraryDir` and the offsets of its program headers, at the new address for data `--move-shared-data` moved. With 4 KB segments one Mac page can be on several lines.
+      The kernel's file offset wins where available. For anonymous copies and code the loader patched on every page it may have none.
+      At publication the loader records the VM objects behind both (`ElfBacking`). Only the same position in the same object still gets the header's offset,
+      even if protections split or join regions. A `MAP_FIXED` replacement with anonymous memory or a different page whose offset was lost to a write stays unnamed.
+      Permissions stay the kernel's. For them to be a device's, the loader takes write access from pages that only read-only segments use (`protect_read_only`), and fails the load before publication if that protection fails.
+    - `smaps` adds sizes from the kernel's page counts, and page by page for a part of a region. `Pss` divides by the kernel's reference count, and `Referenced` is `Rss`: estimates, both.
+    - Not so: a library's code in memory is not its file's, as the loader rewrites some of it (native.md), and macOS refuses to make it writable, so a library that finds code here in order to patch it still fails (issue 1289 has one such app).
+      The Mac's shared cache has no names, there are no `[heap]`, `[stack]` or `[anon:...]` names, and `smaps_rollup`, `map_files` and `task/TID/maps` are not there. The Linux image has the kernel's own files, where a loaded library has no name.
   - `task` (issue 1095, issue 1455; "Threads" in `devicepaths.c`) has a folder for each thread of the process, the JVM's and apksim's own among them, with `stat`,
     `status` and `comm`. Its name is the id `Process.myTid`, `Os.gettid` and native code's `gettid` give (`apksim_thread_id`): the host's own, but the process's for the
     Android main thread, as on a device (`myTid() == myPid()`). Before, `myTid` was the number Java gave the thread, `Os.gettid` 0, and native code had a third. On Linux, where the JVM's initial thread holds real kernel tid `pid` and Robolectric's Android main thread is a child thread (`apksim_main_thread != pid`), `libdevicepaths.so` swaps the two tids as an involution (`apksim_tid_swap`: `apksim_main_thread <-> pid`, guarded by `getpid() == main_pid` across `fork`) and sets the main thread's kernel `comm` with `prctl(PR_SET_NAME)` so `Process.myTid()`, `Os.gettid()`, native `gettid()` / `syscall(__NR_gettid)` / `syscall(__NR_set_tid_address)` / `pthread_gettid_np()` / `bionic_log`, `tgkill`/`tkill`/`rt_tgsigqueueinfo`, `timer_create` (`SIGEV_THREAD_ID`, libc and `SYS_timer_create`), `fcntl` (`F_SETOWN_EX`/`F_GETOWN_EX` with `F_OWNER_TID`, libc and `SYS_fcntl`), `syscall(SYS_perf_event_open)` (when `PERF_FLAG_PID_CGROUP` is clear), `setpriority`/`getpriority`/`ioprio_*`, `sched_*` (`sched_getaffinity`, `sched_setaffinity`, `sched_getparam`, `sched_setparam`, `sched_getscheduler`, `sched_setscheduler`, `sched_rr_get_interval`, and their syscall forms including `sched_setattr`/`sched_getattr`), arm64 raw `svc #0` (`rawsyscalls.c`: `gettid`, `set_tid_address`, `timer_create` with `SIGEV_THREAD_ID`, `fcntl` `F_SETOWN_EX`/`F_GETOWN_EX`, `tkill`/`tgkill`/`rt_tgsigqueueinfo`, `perf_event_open`, `sched_*`, `setpriority`/`getpriority`, `ioprio_*`, `/proc` `openat`/`readlinkat`, and PI `futex`), `/proc/self/task/<tid>`, `/proc/thread-self`, `/proc/<tid>`, and dirfd-relative `*at` / cwd-relative accesses to `/proc` all agree without colliding with or losing the JVM's initial thread; when that swap is active, PI futex syscalls (`FUTEX_LOCK_PI` and its kin in `bionic_linux.c`, shared by `syscall()` and arm64 raw `svc #0`) run in userspace in virtual-tid space (keying shared PI futexes without `FUTEX_PRIVATE_FLAG` by `(dev, ino, file_offset)` from `/proc/self/maps` so aliased `MAP_SHARED` mappings match as the kernel does). Limit: on Linux x86_64, libraries that execute raw inline `syscall` instructions directly (not rewritten there, unlike arm64 `rawsyscalls.c`) still see the kernel's real tid on the main thread; `APKSIM_DEVICE_PATHS=0` leaves the kernel ids unmapped; and forked children inspecting the parent (`ptrace`, `tgkill(parent, tid)`, `/proc/<parent>/task/<tid>`), cross-process PI futexes / `FUTEX_*_REQUEUE_PI`, `sigaltstack` `SS_ONSTACK` raw-dispatcher nesting, and hand-crafted thread CPU clock IDs (`(~tid << 3) | 6`) are tracked in #1625. Robolectric keeps thread priorities by id, so `ShadowSimProcess` hands it these; logcat's lines have them too. A thread's name is the one
@@ -250,23 +294,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - `Os.sysconf` also answers `_SC_PHYS_PAGES` and `_SC_AVPHYS_PAGES`, from the memory `getMemoryInfo` tells of. Native code's `sysconf` and `sysinfo` tell of the same figures as the `/proc/meminfo` served here on a Mac (`bionic_memory`); in the Linux image `sysconf` tells of a named device's (device-profiles.md) and otherwise of the host's, and `sysinfo` always of the host's.
   - The name in brackets is the last 15 characters of the process name, as the runtime sets it.
   - Not there on a Mac (ENOENT, as before): `/proc/stat`, `uptime`, `loadavg` and `version`, which SELinux refuses an app on a device (there: EACCES;
-    in the Linux image the host's can be read), the folders of other processes, which a device hides from an app too (its /proc is mounted with `hidepid=2`; it would show the app's own second process), and, though a device has it, `maps`. Native
-    hooking libraries take a library's load address and file offsets from `maps` and patch its code by them, and no true listing says here what they rely on: a loaded library is a copy in the
-    loader's own memory, whose code was rewritten as it loaded and whose data may have moved (native.md; `dl_iterate_phdr` tells of that), and macOS refuses to make its code writable. `dl_iterate_phdr` answers for the loaded libraries. The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
-  - With `--proc-maps` (`-Dapksim.procMaps=true`; an experiment, off by default; Mac only) `/proc/self/maps` is there: the process's regions as macOS lists them at the open
-    (`mach_vm_region_recurse`), in Linux's format, with the protection each has then. Some apps' native code reads the file and does not
-    check that it could be opened, which ends the process. Nothing is left out or renamed: the JVM, macOS's libraries, the JVM's `rwx` code
-    cache and the translator's code are in it. An app's library has the name `dladdr` and `dl_iterate_phdr` give, at the offsets, device and
-    inode of the file it was copied from (`maps_name` in `bionic.c`); its code is `r-x`, or `r--` where it is translated (`--translate-library`), and its first pages may be
-    `rw-`, as the loader leaves them. Its `.bss`, and what the loader put beside it, have no name. Of a host file outside the app's folders only the last part is told, as the folders
-    name the Mac's user. Memory macOS names no file for, such as parts of its shared cache, has none here. One open is one moment. An open took about
-    50 ms in the test app's process (393 lines, busy M-series Mac). A hooking library that patches by it still finds code it cannot make writable.
-    (`ProcMapsTest`, `mapsfixture.c`: by a system call of its own in 7-byte reads, stdio and Java; `native-loader-check.sh` runs it with the option.)
-  - `/proc/self/smaps` has one entry on a Mac, for the whole process, named `[rollup]` as the kernel names such a sum in `smaps_rollup`: the page size
-    (a large app takes it from the first `KernelPageSize` line and ended without one), and the resident and dirty memory as macOS counts
-    them, for what adds up the lines (no swap, as `status` and `meminfo` say; macOS's compressed memory is not in it). It names no library and no library's address, for the reason `maps` is not there. Which pages
-    other processes have too is not looked up, so all count as the process's own and `Pss` is `Rss`. `smaps_rollup` itself is not there
-    (`ProcFilesTest.smapsTellsThePageSizeAndTheMemory`).
+    in the Linux image the host's can be read), and the folders of other processes, which a device hides from an app too (its /proc is mounted with `hidepid=2`; it would show the app's own second process). The same goes for every other name (but native code's `/proc/self/auxv`, which bionic.c answers), `cgroup`, `oom_score_adj` and `/proc/sys/kernel/random/boot_id` among them (whether an app may read those on a device was not checked). Fields nothing here knows are 0. With `APKSIM_DEVICE_PATHS=0` only `cmdline` is served (`SysFiles`).
   - The processors' files (Mac only; Linux has its own): `/sys/devices/system/cpu` goes the same way as `/proc` (`kernels` in `devicepaths.c`; issue 1045; why,
     native.md), from the same moment and with the same refusals. `possible`, `present`, `online`, `offline`, `kernel_max` and `cpuN/topology/` (one package,
     no hyperthreads) hold their text, as it never changes: they are written in `device-proc/sys` at the first look at one of them, so a launch that reads
@@ -278,8 +306,12 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     Not there: `cpufreq` without a named device (Apple Silicon gives no such numbers; with one, `cpuinfo_min_freq` and `cpuinfo_max_freq`
     where they were measured), the current frequency, caches, `cpuidle`, the folders above `cpu`, and all of it with `APKSIM_DEVICE_PATHS=0`.
     A path relative to a folder's descriptor (`unlinkat` after `opendir`) is not refused, here and in `/proc`: it changes the instance's own copy.
-  - Checked by `ProcFilesTest`, `NativeLoaderTest#aLibraryReadsItsOwnProcessInProc` and `#aLibraryReadsItsLimitsOpenFilesAndThreadsInProc` (`hostfixture.c` `proc`, `procLists`) and the "proc:" and "open files:" lines of `apksim://slot`
+  - Checked by `ProcFilesTest`, `NativeLoaderTest#aLibraryReadsItsOwnProcessInProc`, `#aLibraryReadsItsLimitsOpenFilesAndThreadsInProc`, and `#aLibraryFindsItsMemoryInProc`, the two page fixtures' tests (`hostfixture.c` `proc`, `procLists`, `procMaps`, `maps4k`, `mapsMoved`) and the "proc:" and "open files:" lines of `apksim://slot`
     (`slot-check.sh`: a running instance's static initializer and `attachBaseContext`; `restart-check.py`: after a restart in place); on a Mac in CI by `native-loader-check.sh` (`mac-native`). Not compared with a device.
+    `scripts/native-maps-check.c` exercises private writes, remapping between kernel questions and over a published library,
+    scratch pages, exclusive creation and truncation by absolute and relative names, concurrent folder changes and lazy path setup,
+    and absolute opens in host signal handlers. On a device the library tests require a separate file only when the library was extracted.
+    An uncompressed library can be mapped directly from its APK.
 - `MediaStoreProvider`: MediaStore, the content provider `media`, over the files of `/sdcard` (in a test run,
   Robolectric's temp folder for it). Robolectric puts its `FakeMediaProvider` there (`robolectric.installFakeMediaProvider`,
   which `SimRunner` now turns off): random file names, a video refused in Downloads, no IS_PENDING, sizes or owners, so

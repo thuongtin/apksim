@@ -8,7 +8,8 @@
 # which they need for the rest, two of them in French, one with another locale and time zone, three in beam's sandbox,
 # NdkThreadsTest, NativeEglTest and one of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
 # (gl-cache-check.sh), and native code that overflows its stack (native-overflow-check.sh); first the stubs
-# (native-stubs-check.py), and the rule that keeps this Mac's own names from native code and from Java. Between the runs every test must have run: one that is skipped in all of them fails the check,
+# (native-stubs-check.py), /proc/self/maps after private writes and in signal handlers (native-maps-check.c), and the
+# rule that keeps this Mac's own names from native code and from Java. Between the runs every test must have run: one that is skipped in all of them fails the check,
 # but for NativeEglTest's with no GLES library. The Linux image runs the same classes in ci.yml's `suites` leg, on Linux's
 # shim; this is ci.yml's `mac-native` job.
 #   scripts/native-loader-check.sh [APP.apk TEST.apk]   (default: the test app's debug build and its androidTest APK)
@@ -43,6 +44,9 @@ clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/hostnames.c" -lresolv -o 
 echo "== tmpfile and thread signal masks"
 clang -O2 "$ROOT/scripts/native-tmpfile-check.c" -o "$OUT/tmpfile-check"
 APKSIM_TMPFILE_DIR="$OUT" DYLD_INSERT_LIBRARIES="$ROOT/work/runtime/libdevicepaths.dylib" "$OUT/tmpfile-check" || fail=1
+echo "== /proc/self/maps after private writes and in signal handlers"
+( source "$ROOT/scripts/jdk.sh"; clang -O2 -Wall -Werror -Wno-unused-function -I"$JDK/include" -I"$JDK/include/darwin" "$ROOT/scripts/native-maps-check.c" -o "$OUT/maps-check" ) &&
+  mkdir "$OUT/maps" && "$OUT/maps-check" "$OUT/maps" || fail=1
 echo "== FIFOs at a device path"
 (source "$ROOT/scripts/jdk.sh" && clang -O2 -Wall -Werror -I"$JDK/include" -I"$JDK/include/darwin" "$ROOT/scripts/native-devicepaths-check.c" -o "$OUT/devicepaths-check") || fail=1
 mkdir "$OUT/sdcard"
@@ -63,7 +67,8 @@ echo "== stubs and the census"
 python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^ok: ' "$OUT/stubs.txt" || true; fail=1; }
 run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest,dev.apksim.composeapp.FposTest"
 # The process's memory map, which only a launch that asks for it has.
-run maps dev.apksim.composeapp.ProcMapsTest -- --proc-maps
+run maps "dev.apksim.composeapp.ProcMapsTest,dev.apksim.composeapp.ProcFilesTest#mapsAndSmapsDescribeTheLoadedLibrary,dev.apksim.composeapp.ProcFilesTest#concurrentMapReadersHaveIndependentSnapshots" -- --proc-maps
+run maps-loader "$LOADER#aLibraryFindsItsMemoryInProc,$LOADER#theKernelsFilesAreThere,$LOADER#codeSharingAPageWithRelroLoadsAndRuns,$LOADER#writableDataSharingAPageWithCodeLoadsAndRuns" -- --proc-maps --move-shared-data
 "$ROOT/scripts/native-far-check.sh" || fail=1
 echo "== resource limit buffers"
 clang -O2 "$ROOT/testapks/loader-fixture/limits.c" -o "$OUT/limits"
@@ -115,6 +120,10 @@ run os "$OS.OsFilesTest,$OS.OsMemoryTest,$OS.OsDescriptorsTest,$OS.OsEnvTest"
 GIVEN="$(cd ~ && pwd)/apksim-env-given"
 run given "$OS.OsEnvTest#aValuePassedOnPurposeArrivesWhole" -e envGiven "$GIVEN" -- \
   --env "ANDROID_SDK_ROOT=$GIVEN" --env "SHELL=$GIVEN/sh" --env "PATH=$GIVEN:/usr/bin:/bin"
+# What --env and APKSIM_PASS_ENV pass reaches the app, and the rest of the calling shell does not (CHECK_CANARY).
+CHECK_NAMED="passed = CHECK_NAMED" CHECK_LISTED="passed = CHECK_LISTED" APKSIM_PASS_ENV=CHECK_LISTED CHECK_CANARY="kept out" \
+  run passed "$OS.OsEnvTest#whatTheLaunchPassesReachesTheAppAndNothingElse" -e envPassed CHECK_TYPED,CHECK_NAMED,CHECK_LISTED \
+  -e envCanary CHECK_CANARY -- --env "CHECK_TYPED=passed = CHECK_TYPED" --env CHECK_NAMED
 APKSIM_DEVICE_PATHS=0 run fstat "$OS.OsFilesTest#fstatTellsOfTheOpenFile"  # without devicepaths.c's /proc
 run statvfs "$OS.OsFilesTest#statvfsTellsOfTheFileSystem" -- --jvm -Dapksim.beamSandbox=true  # as StatFs hides the disk
 # Native EGL and windows, on ANGLE (dev.apksim.gl.Gl.libraryDir's folders).
