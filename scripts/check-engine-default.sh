@@ -79,11 +79,21 @@ hasnt "--engine art: not the default engine" "$out" "default-engine"
 has "--engine art says it has no sandbox" "$out" "outside apksim's sandbox"
 has "--engine art: what the engine reads stays" "$out" "APKSIM_OWNER=someone"
 hasnt "--engine art: the shell's other variables do not" "$out" "canary0-"
+hasnt "--engine art: no names of passed variables without any" "$out" "apksim.env.given"
 hasnt "--engine art: nothing about --device without it" "$out" "--device sets"
 out="$(run APKSIM_PASS_ENV=LEAK_TOKEN -- --engine art --device pixel-9 "$T/app.apk")"
 has "--engine art --device says what it does not set" "$out" "--device sets the screen only"
-has "--engine art says APKSIM_PASS_ENV is ignored" "$out" "APKSIM_PASS_ENV is ignored"
-hasnt "--engine art: APKSIM_PASS_ENV passes nothing" "$out" "canary0-"
+has "--engine art: APKSIM_PASS_ENV passes what it names" "$out" "LEAK_TOKEN=canary0-"
+has "--engine art: and tells the engine the name" "$out" "-Dapksim.env.given=LEAK_TOKEN"
+out="$(run APKSIM_OWNER=someone -- --engine art --env TYPED=a --env LEAK_TOKEN "$T/app.apk")"
+has "--engine art --env NAME=VALUE passes the value" "$out" "TYPED=a"
+has "--engine art --env NAME passes the shell's value" "$out" "LEAK_TOKEN=canary0-"
+has "--engine art --env: both names" "$out" "-Dapksim.env.given=TYPED,LEAK_TOKEN"
+has "--engine art --env: what the engine reads stays" "$out" "APKSIM_OWNER=someone"
+hasnt "--engine art --env: nothing else of the shell" "$out" "canary0-cloud"
+hasnt "--engine art: nothing about a proxy without one" "$out" "APKSIM_BROWSER_PROXY"
+out="$(run APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art "$T/app.apk")"
+has "--engine art says APKSIM_BROWSER_PROXY is ignored" "$out" "APKSIM_BROWSER_PROXY is ignored"
 
 # Nothing that opens an app for the user names another engine: instances, the manager app, Finder.
 if out="$(grep -rnE -- '--engine|art\.jar' scripts/instance.py scripts/finder.sh manager/Sources)"; then
@@ -98,10 +108,12 @@ source scripts/art-jdk.sh
 if [[ -r work/art.jar ]] && find_art_jdk "$ROOT" 2>/dev/null; then
   JAVA="${ART_JDK:+$ART_JDK/bin/}java"
   for opt in --data-slot --phone --no-sim --identity-seed --proc-maps --translate-library --google-sign-in \
-             --lock-display --window-cascade --env --no-sandbox; do
+             --lock-display --window-cascade --no-sandbox; do
     out="$("$JAVA" @art/jvm.options "-Dapksim.state=$T/state" -jar work/art.jar --headless "$opt" x "$T/app.apk" 2>&1)" && out="$out (exit 0)"
     has "the ART engine refuses $opt" "$out" "$opt: not supported by the art engine"
   done
+  out="$("$JAVA" @art/jvm.options "-Dapksim.state=$T/state" -jar work/art.jar --headless --env A=b "$T/app.apk" 2>&1)" && out="$out (exit 0)"
+  has "the ART engine takes --env only from the launcher" "$out" "--env is read by the apksim launcher"
 else
   echo "skip the ART engine's own refusals: no work/art.jar or JDK for it (scripts/build-art.sh)"
 fi

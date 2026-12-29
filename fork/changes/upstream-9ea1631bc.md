@@ -9,8 +9,11 @@
     launch picks with `--config`. Not a saved default, not an environment variable, not `apksim instance`, not the
     manager app, not opening a file from Finder. The manager does not offer it.
   - Each ART launch says on stderr that the engine is experimental and outside the sandbox; with `--device` it says that
-    only the screen is set; with `APKSIM_PASS_ENV` it says the variable is ignored. The fork's options that the engine
-    does not have (`--env`, `--data-slot`, `--phone`, `--no-sim` and the others) are refused, not dropped.
+    only the screen is set; with `APKSIM_BROWSER_PROXY` it says the variable is ignored. The fork's options that the
+    engine does not have (`--data-slot`, `--phone`, `--no-sim` and the others) are refused, not dropped.
+  - `--env` and `APKSIM_PASS_ENV` work on ART: the app gets what they pass, over ART's own Android environment, in
+    `System.getenv`, `Os`, `ProcessBuilder`, native `getenv`/`environ` and `am instrument` over `--adb`. Nothing else of
+    the shell reaches it, and `ANDROID_ROOT`, `ANDROID_DATA` and `ANDROID_STORAGE` stay Android's.
   - An ART engine's JVM gets the shell's variables by the same rule as the default engine's (`filter_app_env`), plus the
     names its own code reads.
   - `DeviceProfile` is upstream's record of a display, used by both engines, and holds the fork's values: whole dpi, the
@@ -37,18 +40,26 @@
     - `native/linux/jnibridge_linux.c`, `scripts/build-art-elf.sh`
     - `scripts/art-jdk.sh`: the class archive's temporary folder
     - `art/src/dev/apksim/art/SoftwareTriangles.java`: `glGetShaderSource`
+    - `art/src/dev/apksim/art/GuestSystem.java`, `ArmLibc.java`, `Main.java`, `AdbTests.java`: the variables the launch
+      passed (`apksim.env.given`)
+    - `scripts/art-automation-check.py`, `scripts/art-adb-install.py`,
+      `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/OsEnvTest.kt`: their checks
     - `scripts/art-check.py`: what the fork's `GlActivity` says on ART
     - `scripts/run-quick-checks.py`, `scripts/package-release.sh`, `scripts/ci-changes.sh`,
       `scripts/ci-changes-check.sh`, `scripts/launch-options.tsv`
     - `testapks/process-fixture/process-fixture.apk`: built again from the merged source
-    - `docs/art.md`, `docs/saved-options.md`, `docs/internals/scripts-docs-ci.md`, `docs/internals/test-app.md`
+    - `docs/art.md`, `docs/saved-options.md`, `docs/internals/scripts-docs-ci.md`, `docs/internals/test-app.md`,
+      `docs/internals/adb.md`, `docs/internals/launch.md`
   - New files of the fork:
     - `scripts/check-engine-default.sh`
 - Proof: after `scripts/build.sh`, `scripts/build-art.sh` and `scripts/train.sh`,
   `scripts/check-engine-default.sh`, `python3 scripts/check-device-identity.py`, `python3 scripts/instance-check.py`,
   `python3 scripts/check-launch-options.py`, `python3 scripts/check-temp-files.py`,
-  `python3 scripts/art-check.py`, `python3 scripts/run-quick-checks.py -j 4`. `scripts/build-art-elf.sh`
-  needs Linux and Docker: CI's ART job is what builds it.
+  `python3 scripts/art-check.py`, `python3 scripts/run-quick-checks.py -j 4`. With the sample built
+  (`testapks/composeapp`: `:app:assembleDebug :app:assembleDebugAndroidTest`) and `ANDROID_HOME` set,
+  `python3 scripts/art-automation-check.py --compose-apks testapks/composeapp/app/build/outputs/apk --allow-native` and
+  `python3 scripts/art-adb-install.py --compose-apks testapks/composeapp/app/build/outputs/apk`.
+  `scripts/build-art-elf.sh` needs Linux and Docker: CI's ART job is what builds it.
 - On upstream sync: when upstream adds a way to choose an engine (an instance's, the manager's, a saved default),
   `check-engine-default.sh` must still pass, or the change is the owner's call. A device value goes into
   `DeviceProfile` (the screen) or `DeviceFigures` and `devices.tsv` (who the device is).

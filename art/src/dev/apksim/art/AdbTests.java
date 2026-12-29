@@ -140,6 +140,10 @@ final class AdbTests {
         "-Djava.awt.headless=true", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
         "-jar", jar.toString(), "--headless", "--timeout", "90", "--no-network", "--permissions", launch.permissions,
         "--device", launch.device, "--locale", launch.locale, "--instrument", test.file.toString()));
+    // What the launch passed to the app, the tests' engine passes too (GuestSystem): values in its environment only.
+    Set<String> given = GuestSystem.given();
+    given.remove("");
+    if (!given.isEmpty()) cmd.add(1, "-Dapksim.env.given=" + String.join(",", given));
     boolean wait = false;
     for (int i = 0; i < args.size() - 1; i++) {
       String arg = args.get(i);
@@ -158,7 +162,8 @@ final class AdbTests {
     Process child = null;
     try {
       ProcessBuilder pb = new ProcessBuilder(cmd).directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
-      pb.environment().keySet().removeIf(k -> !Set.of("SYSTEMROOT", "WINDIR", "TMPDIR", "TEMP", "TMP").contains(k.toUpperCase(Locale.ROOT)));
+      pb.environment().keySet().removeIf(k -> !given.contains(k)
+          && !Set.of("SYSTEMROOT", "WINDIR", "TMPDIR", "TEMP", "TMP").contains(k.toUpperCase(Locale.ROOT)));
       synchronized (this) {
         if (closed || shell.closed) throw new IOException("device disconnected");
         active = child = pb.start();

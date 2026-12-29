@@ -310,8 +310,13 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
 - Only `--engine art`, on the command line or in a named saved config that a launch picks with `--config`, selects
   this engine. `apksim instance`, the manager app and opening a file from Finder use the default engine. Each ART
   launch says that it runs outside the sandbox. `--device` sets the screen only, and says so: the app sees this
-  engine's own identity. The app does not read the shell's environment, so `--env` is refused and `APKSIM_PASS_ENV`
-  is ignored with a line that says so; the engine's JVM gets the same variables as the default engine's.
+  engine's own identity.
+- The engine's JVM gets the same variables of the shell as the default engine's. The app sees fewer: a fixed Android
+  environment (`ANDROID_ROOT`, `ANDROID_DATA`, `ANDROID_STORAGE`, Android's `PATH` and a few more, without the default
+  engine's `HOME`, `LANG` or `TMPDIR`) and what the launch passes with `--env NAME`, `--env NAME=VALUE` or
+  `APKSIM_PASS_ENV="NAME NAME"`, in `System.getenv`, `Os`, `ProcessBuilder.environment()`, native `getenv` and a test
+  run by `am instrument` over `--adb`. `APKSIM_BROWSER_PROXY` is ignored with a line that says so: this engine has no
+  browser, and nothing of it goes through a proxy.
 - Supported launch options include `--activity NAME`, `--ez KEY true|false`, `--device NAME`, `--appearance light|dark`, `--font-scale FACTOR`, `--soft-keyboard`, `--permissions ask|screen|grant|deny`, `--headless`, `--shot FILE`,
   `--exit-after-first-frame`, `--control PORT|auto`, `--control-token-file FILE` and `--timeout SEC`.
   There is no host autofill. For an offline run, leave native code disabled or explicitly select

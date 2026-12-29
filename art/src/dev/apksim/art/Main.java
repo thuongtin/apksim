@@ -54,6 +54,11 @@ public final class Main {
         String value = args[i];
         switch (arg) {
           case "--engine" -> engine = value;
+          case "--env" -> {
+            // The launcher has checked it and put its value in this JVM (GuestSystem); without it, nothing was passed.
+            if (!GuestSystem.given().contains(value.split("=", 2)[0]))
+              throw new IllegalArgumentException("--env is read by the apksim launcher: run ./apksim --engine art");
+          }
           case "--jvm" -> {
             // instrument.py needs to distinguish runner results from a test's own sendStatus.
             if (!value.equals("-Dapksim.runnerStatusOnly=true"))

@@ -121,6 +121,9 @@ package includes it. Saved defaults cannot select an engine or pass ART intent e
 The config writer and reader reject native access, plugins and WebView options in saved files,
 including a second option after a flag (`scripts/check-launch-config.sh`). Bash dispatches
 after merging options and before standby, class path and sandbox setup. PowerShell dispatches before Docker.
+The ART exec filters the shell's variables with `filter_app_env`, keeps what `--env` and `APKSIM_PASS_ENV` pass and
+names it in `-Dapksim.env.given`; `GuestSystem` gives the app its fixed Android environment plus those, and no other
+variable of the JVM's (`check-engine-default.sh`, `art-automation-check.py --compose-apks`).
 The JAR is built separately with the existing binary manifest reader and DEX reader. No interpreter classes
 are on the default engine's path. Rebuild with `scripts/build-art.sh` or `scripts/build-art.ps1` after edits.
 

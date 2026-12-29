@@ -14,7 +14,7 @@ TEST = APP.with_name("manifest-fixture-test.apk")
 KEYBOARD = Path("testapks/keyboard-fixture/keyboard-fixture.apk")
 
 
-def suite(engine, folder, *options, app=APP, test=TEST, count=5, launch=("--no-network",)):
+def suite(engine, folder, *options, app=APP, test=TEST, count=5, launch=("--no-network",), shell=()):
     if test == TEST:
         options = (*options, "-e", "fixture", "given")
     xml = folder / "results.xml"
@@ -22,6 +22,7 @@ def suite(engine, folder, *options, app=APP, test=TEST, count=5, launch=("--no-n
     cmd = ["./apksim", "instrument", "--engine", engine, "--timings", "off", "--xml", xml,
            *options, app, test, "--", *launch, "--headless", "--timeout", "90"]
     env = os.environ.copy()
+    env.update(shell)
     if engine == "art":
         # A default for ordinary interactive launches must not break automation on the optional engine.
         (folder / "defaults.conf").write_text("--anim-scale 0.5\n")
@@ -72,6 +73,16 @@ def compose(folder, apks, native):
                     "-e", "networkReplay", "true", app=app, test=test, count=1, launch=("--network-profile", "offline"))
         if ids != {offline}:
             raise AssertionError((engine, "unexpected offline test identity", ids))
+        # What --env and APKSIM_PASS_ENV pass reaches the app on either runtime, and nothing else of the shell does.
+        passed = ("CHECK_TYPED", "CHECK_NAMED", "CHECK_LISTED")
+        env = (package + "OsEnvTest", "whatTheLaunchPassesReachesTheAppAndNothingElse")
+        shell = {name: f"passed = {name}" for name in passed[1:]}
+        ids = suite(engine, folder, "-e", "class", "#".join(env), "-e", "envPassed", ",".join(passed),
+                    "-e", "envCanary", "CHECK_CANARY", app=app, test=test, count=1,
+                    launch=("--no-network", "--env", "CHECK_TYPED=passed = CHECK_TYPED", "--env", "CHECK_NAMED"),
+                    shell={**shell, "APKSIM_PASS_ENV": "CHECK_LISTED", "CHECK_CANARY": "kept out"})
+        if ids != {env}:
+            raise AssertionError((engine, "unexpected environment test identity", ids))
         replay = {(package + "NetworkReplayTest", method) for method in (
             "okHttpGetsTheRecordedAnswer", "httpUrlConnectionGetsTheRecordedAnswer",
             "offlineFailsLookupsAndTakesTheNetworkAway", "p_aTestStartsOnline",
@@ -82,7 +93,7 @@ def compose(folder, apks, native):
                     launch=("--network", "replay", recording))
         if ids != replay:
             raise AssertionError((engine, "unexpected replay test identities", ids))
-    print(f"{len(selected) + len(replay) + 1} AndroidX tests passed on both runtimes, including Bluetooth, media and replay")
+    print(f"{len(selected) + len(replay) + 2} AndroidX tests passed on both runtimes, including Bluetooth, media and replay")
 
     if os.getenv("APKSIM_ART_FFMPEG"):
         frames = {(package + "MediaFilesTest", method) for method in (
@@ -104,6 +115,16 @@ def compose(folder, apks, native):
         if ids != gles:
             raise AssertionError(("unexpected GLES test identities", ids))
         print(f"{len(gles)} software GLES tests passed on ART")
+
+        # The same through the sample APK's own native code: getenv and environ.
+        given = str(folder / "sdk")
+        env = (package + "OsEnvTest", "aValuePassedOnPurposeArrivesWhole")
+        ids = suite("art", folder, "-e", "class", "#".join(env), "-e", "envGiven", given, app=app, test=test, count=1,
+                    launch=("--no-network", "--allow-native", "--translate-arm64", "--env", f"ANDROID_SDK_ROOT={given}",
+                            "--env", f"SHELL={given}/sh", "--env", f"PATH={given}:/usr/bin:/bin"))
+        if ids != {env}:
+            raise AssertionError(("unexpected native environment test identity", ids))
+        print("a passed environment reaches native code on ART")
 
 
 def mcp(folder):

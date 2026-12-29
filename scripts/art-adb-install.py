@@ -33,9 +33,60 @@ def fixtures(folder, signer):
     return folder / ("one" + app.name), folder / ("one" + test.name), folder / ("two" + test.name), test
 
 
+def passed_environment(adb, apks, folder):
+    """What --env passes reaches a test run over adb too, which has an engine of its own."""
+    app = apks / "debug/app-debug.apk"
+    test = apks / "androidTest/debug/app-debug-androidTest.apk"
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        port = reserved.getsockname()[1]
+    server = (adb, "-P", str(port))
+    log = folder / "env.log"
+    command = ["./apksim", "--engine", "art", "--headless", "--no-network", "--adb", "auto", "--timeout", "110",
+               "--env", "CHECK_TYPED=passed = CHECK_TYPED", app]
+    with log.open("wb") as stream:
+        sim = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT,
+                               env=os.environ | {"CHECK_CANARY": "kept in the shell", "APKSIM_NO_DEFAULTS": "1"})
+    try:
+        deadline = time.monotonic() + 40
+        while True:
+            messages = log.read_text(errors="replace")
+            device = re.search(r"adb device on localhost:(\d+)", messages)
+            if device and "first-frame" in messages:
+                break
+            if sim.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError(messages[-1200:])
+            time.sleep(0.05)
+        target = "127.0.0.1:" + device[1]
+        run(*server, "connect", target)
+        client = (*server, "-s", target)
+        shell = (*client, "shell")
+        reply = run(*client, "install", "-t", test, timeout=90)
+        if "Success" not in reply:
+            raise AssertionError(reply)
+        component = re.search(r"instrumentation:(\S+)", run(*shell, "pm", "list", "instrumentation"))[1]
+        method = "dev.apksim.composeapp.OsEnvTest#whatTheLaunchPassesReachesTheAppAndNothingElse"
+        output = run(*shell, "am", "instrument", "-w", "-r", "-e", "class", method, "-e", "envPassed", "CHECK_TYPED",
+                     "-e", "envCanary", "CHECK_CANARY", component, timeout=100)
+        # A skipped test also says OK (1 test): status -3 or -4 means it checked nothing.
+        if "OK (1 test)" not in output or re.search(r"INSTRUMENTATION_STATUS_CODE: -[34]", output):
+            raise AssertionError(output[-1500:])
+        run(*shell, "apksim", "quit")
+        if sim.wait(10) != 0:
+            raise AssertionError(log.read_text(errors="replace")[-500:])
+        print("--env reached an instrumentation run over adb")
+    finally:
+        if sim.poll() is None:
+            sim.kill()
+            sim.wait(5)
+        run(*server, "kill-server", ok=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar", type=Path, default=Path("work/art.jar"))
+    parser.add_argument("--compose-apks", type=Path,
+                        help="the sample's outputs/apk folder: also check that --env reaches a test run over adb")
     args = parser.parse_args()
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     if not sdk or not Path(sdk).is_absolute():
@@ -106,6 +157,8 @@ def main():
                 sim.kill()
                 sim.wait(5)
             run(*server, "kill-server", ok=False)
+        if args.compose_apks:
+            passed_environment(adb, args.compose_apks, folder)
 
 
 if __name__ == "__main__":

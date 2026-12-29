@@ -14,7 +14,23 @@ final class GuestSystem {
           + "/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin");
   private final Vm vm;
   private Properties properties;
-  private final Map<String, String> variables = new TreeMap<>(ENV);
+  private final Map<String, String> variables = start();
+
+  /** The names the launch passed on purpose (--env, APKSIM_PASS_ENV): the launcher gives their values to this JVM. */
+  static Set<String> given() {
+    return new LinkedHashSet<>(Arrays.asList(System.getProperty("apksim.env.given", "").split(",")));
+  }
+
+  /** ENV and what was passed. Android's three folders stay, as in the default engine (OsEnv). */
+  private static Map<String, String> start() {
+    Map<String, String> map = new TreeMap<>(ENV);
+    for (String name : given()) {
+      String value = name.isEmpty() ? null : System.getenv(name);
+      if (value != null) map.put(name, value);
+    }
+    for (String name : List.of("ANDROID_ROOT", "ANDROID_DATA", "ANDROID_STORAGE")) map.put(name, ENV.get(name));
+    return map;
+  }
 
   String variable(String name) { synchronized (variables) { return variables.get(name); } }
   Map<String, String> variables() { synchronized (variables) { return new TreeMap<>(variables); } }
@@ -197,9 +213,9 @@ final class GuestSystem {
 
     // The builder is plain data until start().
     t.on(BUILDER, "<init>([Ljava/lang/String;)V", (vm, self, a) -> {
-      ((Obj) self).data = new Command(new ArrayList<>(Arrays.asList((Object[]) a[0]))); return null; });
+      ((Obj) self).data = new Command(new ArrayList<>(Arrays.asList((Object[]) a[0])), vm.system.variables()); return null; });
     t.on(BUILDER, "<init>(Ljava/util/List;)V", (vm, self, a) -> {
-      ((Obj) self).data = new Command((List<?>) vm.bridge.toHost(a[0], List.class)); return null; });
+      ((Obj) self).data = new Command((List<?>) vm.bridge.toHost(a[0], List.class), vm.system.variables()); return null; });
     t.on(BUILDER, "command()Ljava/util/List;", (vm, self, a) -> ((Command) ((Obj) self).data).line);
     t.on(BUILDER, "command([Ljava/lang/String;)Ljava/lang/ProcessBuilder;", (vm, self, a) -> {
       ((Command) ((Obj) self).data).line = new ArrayList<>(Arrays.asList((Object[]) a[0])); return self; });
@@ -217,9 +233,9 @@ final class GuestSystem {
 
   private static final class Command implements Bridge.Internal {
     List<?> line;
-    final Map<String, String> environment = new HashMap<>(ENV);
+    final Map<String, String> environment;
     Object directory;
     int merged;
-    Command(List<?> line) { this.line = line; }
+    Command(List<?> line, Map<String, String> variables) { this.line = line; environment = new HashMap<>(variables); }
   }
 }

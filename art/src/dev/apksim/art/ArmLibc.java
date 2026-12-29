@@ -80,8 +80,9 @@ final class ArmLibc {
       case "stdout" -> mem.write(cell, 8, streams.standard + ArmStreams.SIZE);
       case "stderr" -> mem.write(cell, 8, streams.standard + 2 * ArmStreams.SIZE);
       case "environ" -> { // as it was at the start: this list does not follow setenv
-        long list = mem.allocate(8L * GuestSystem.ENV.size() + 8), at = list;
-        for (var pair : GuestSystem.ENV.entrySet()) { mem.write(at, 8, literal(pair.getKey() + "=" + pair.getValue())); at += 8; }
+        var now = rt.vm.system.variables();
+        long list = mem.allocate(8L * now.size() + 8), at = list;
+        for (var pair : now.entrySet()) { mem.write(at, 8, literal(pair.getKey() + "=" + pair.getValue())); at += 8; }
         mem.write(at, 8, 0);
         mem.write(cell, 8, list);
       }

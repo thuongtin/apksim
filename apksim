@@ -1360,6 +1360,17 @@ fi
 if [[ -n "$ART_NATIVE" && "$ENGINE" != art ]]; then
   echo "--allow-native requires --engine art and a trusted APK" >&2; exit 2
 fi
+# APKSIM_PASS_ENV="NAME NAME...": --env NAME for launches somebody else types (apksim serve's sessions, a CI job's, a
+# suite's). Not for a standby, which any app may take, nor a beamed instance (`apksim beam config env`).
+if [[ -n "${APKSIM_PASS_ENV:-}" && -z "$STANDBY_SOCK" && -z "${APKSIM_BEAM_SANDBOX:-}" ]]; then
+  IFS=$', \t\n' read -r -d '' -a PASS_NAMES <<< "$APKSIM_PASS_ENV" || true
+  for N in "${PASS_NAMES[@]+"${PASS_NAMES[@]}"}"; do
+    [[ "$N" != *=* ]] || { echo "APKSIM_PASS_ENV takes names, not values: ${N%%=*}" >&2; exit 2; }
+    # What --env says of a name wins.
+    for P in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "${P%%=*}" == "$N" ]] && continue 2; done
+    pass_env APKSIM_PASS_ENV "$N"
+  done
+fi
 # Optional engines read the merged options again, refusing any they do not implement. They never start a standby.
 if [[ -n "${ENGINE:-}" ]]; then
   [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]] && { echo "--engine $ENGINE: a beamed instance always runs in apksim" >&2; exit 2; }
@@ -1372,7 +1383,8 @@ if [[ -n "${ENGINE:-}" ]]; then
     case " ${CONF_ARGS[*]-} ${REST[*]-} " in
       *" --device "*) echo "[apksim] art: --device sets the screen only: the app sees this engine's own device identity" >&2 ;;
     esac
-    [[ -z "${APKSIM_PASS_ENV:-}" ]] || echo "[apksim] art: APKSIM_PASS_ENV is ignored: an ART app does not read the shell's environment" >&2
+    [[ -z "${APKSIM_BROWSER_PROXY:-}" ]] ||
+      echo "[apksim] art: APKSIM_BROWSER_PROXY is ignored: this engine has no browser of its own, and nothing of it goes through a proxy" >&2
     JAVA="${APKSIM_JAVA:-}"
     if [[ -z "$JAVA" ]]; then
       has_script art art-jdk.sh
@@ -1404,12 +1416,19 @@ if [[ -n "${ENGINE:-}" ]]; then
       ART_ARCHIVE=(-XX:ArchiveRelocationMode=0 "-XX:SharedArchiveFile=$STATE/cache/cds/art.jsa")
     fi
     # The shell's variables stay out of this JVM as out of the default engine's (app_env_ok): --allow-native code reads
-    # the process's own. The names added are what the engine itself reads (art/src).
+    # the process's own. What --env and APKSIM_PASS_ENV pass goes in, and its names (never the values) tell the engine
+    # what to give the app (GuestSystem). The names added are what the engine itself reads (art/src).
+    GIVEN_NAMES=""
+    for P in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do GIVEN_NAMES+="${P%%=*},"; done
+    ART_GIVEN=()
+    [[ -z "$GIVEN_NAMES" ]] || ART_GIVEN=("-Dapksim.env.given=${GIVEN_NAMES%,}")
+    # A PATH passed to the app is not where to look for Java.
+    [[ "$JAVA" != java ]] || JAVA="$(command -v java || echo java)"
     ENVP=(/usr/bin/env)
-    PASS_ENVS=(APKSIM_ART_FFMPEG APKSIM_JDK APKSIM_OWNER APKSIM_T0)
+    PASS_ENVS+=(APKSIM_ART_FFMPEG APKSIM_JDK APKSIM_OWNER APKSIM_T0)
     filter_app_env
     exec "${ENVP[@]}" "$JAVA" "@$ROOT/art/jvm.options" ${ART_ARCHIVE[@]+"${ART_ARCHIVE[@]}"} ${ART_NATIVE:+"@$ROOT/art/jvm-native.options"} \
-      ${ART_C2:+"@$ROOT/art/jvm-c2.options"} "-Dapksim.state=$STATE" -jar "$ROOT/work/art.jar" \
+      ${ART_C2:+"@$ROOT/art/jvm-c2.options"} "-Dapksim.state=$STATE" ${ART_GIVEN[@]+"${ART_GIVEN[@]}"} -jar "$ROOT/work/art.jar" \
       ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}
   fi
   [[ -n "${DEFAULT_PROFILE:-}" && -r "$DEFAULT_PROFILE" ]] && echo "[apksim] the default device profile ($DEFAULT_PROFILE) is not supported by the droidsim engine: left out (--device names one of droidsim's)" >&2
@@ -1605,17 +1624,6 @@ STANDBY_ON=""
 if [[ "$OS" == Darwin ]]; then [[ "${APKSIM_STANDBY:-1}" != 0 ]] && STANDBY_ON=1
 elif [[ "$OS" == Linux && ( "${APKSIM_STANDBY:-}" == 1 || "${APKSIM_STANDBY:-}" == cold ) ]]; then STANDBY_ON=1; fi
 WARM_OK="" COLD_OPT=""
-# APKSIM_PASS_ENV="NAME NAME...": --env NAME for launches somebody else types (apksim serve's sessions, a CI job's, a
-# suite's). Not for a standby, which any app may take, nor a beamed instance (`apksim beam config env`).
-if [[ -n "${APKSIM_PASS_ENV:-}" && -z "$STANDBY_SOCK" && -z "${APKSIM_BEAM_SANDBOX:-}" ]]; then
-  IFS=$', \t\n' read -r -d '' -a PASS_NAMES <<< "$APKSIM_PASS_ENV" || true
-  for N in "${PASS_NAMES[@]+"${PASS_NAMES[@]}"}"; do
-    [[ "$N" != *=* ]] || { echo "APKSIM_PASS_ENV takes names, not values: ${N%%=*}" >&2; exit 2; }
-    # What --env says of a name wins.
-    for P in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "${P%%=*}" == "$N" ]] && continue 2; done
-    pass_env APKSIM_PASS_ENV "$N"
-  done
-fi
 # The proxy of the instance's own browser (docs/internals/browser.md "Proxy"): everything it does goes through it or fails.
 [[ -n "${APKSIM_BROWSER_PROXY:-}" ]] && EXTRA+=("-Dapksim.browser.proxy=$APKSIM_BROWSER_PROXY")
 # Passwords typed while recording are kept, sealed to this key (apksim rec secrets on; Secrets.java).

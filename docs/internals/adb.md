@@ -458,6 +458,9 @@ host because the transport has no authentication.
 forwarding and isolation from identically numbered host ports. `ArmCRuntimeTest` covers translated TCP and Unix
 listeners. `python3 scripts/art-adb-install.py` uses a private adb server and signs temporary fixture copies with
 disposable keys. It checks rejection, replacement, a selected method, the unchanged running activity and uninstall.
+With `--compose-apks DIR` (the sample's `outputs/apk`) it also checks that `--env` reaches the tests: their engine is a
+second process with a cleared environment, to which `AdbTests` gives the passed variables and their names
+(`-Dapksim.env.given`).
 Checked on macOS with platform-tools, including PNG, XML, explicit activity launch, a 260000-byte push and pull,
 960000 bytes each way through both forward types and an offline test run.
 
