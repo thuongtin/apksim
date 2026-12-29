@@ -5,14 +5,19 @@ import android.system.OsConstants;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * android.system.Os's environment calls (LocalSockets.ShadowSimLinux): getenv, setenv, unsetenv and environ, over an
- * app-scoped environment. All four had no shadow and answered null or did nothing.
+ * app-scoped environment, which the app code's System.getenv reads too (MethodTranslator). apksim's own code, compiled
+ * by javac, keeps the process's.
  *
  * <p>The initial snapshot is taken lazily from {@link System#getenv()} (HotSpot's startup snapshot, never walking the
  * live C {@code char **environ} that host threads such as GTK in native/linux/webview_linux.c may reallocate) with
@@ -23,16 +28,24 @@ import java.util.Objects;
  * mutex-protected store so Java ({@code Os.*}) and loaded ELF code ({@code getenv}/{@code setenv}/{@code unsetenv}/
  * {@code putenv}/{@code clearenv}/{@code environ}) share one app-scoped environment.
  */
-final class OsEnv {
+public final class OsEnv {
   private OsEnv() {}
 
   private static final Object LOCK = new Object();
   private static LinkedHashMap<String, String> env;
   private static boolean nativeAttached;
 
+  /** The names the launch passed on purpose (--env, APKSIM_PASS_ENV, beam's config env): their values stay whole. */
+  private static Set<String> given() {
+    return new HashSet<>(Arrays.asList(System.getProperty("apksim.env.given", "").split(",")));
+  }
+
   private static LinkedHashMap<String, String> initialSnapshot() {
     LinkedHashMap<String, String> map = new LinkedHashMap<>(System.getenv());
+    Map<String, String> passed = new LinkedHashMap<>(map);
+    passed.keySet().retainAll(given());
     dropMacValues(map, AppProperties.hostProperty("user.home"), AppProperties.hostProperty("user.name"));
+    map.putAll(passed);
     // Match what Android's init gives every app process and what native/bionic_common.c supplies.
     map.put("ANDROID_ROOT", "/system");
     map.put("ANDROID_DATA", "/data");
@@ -42,7 +55,7 @@ final class OsEnv {
 
   /**
    * The launcher lets the JVM have the account's variables and apksim's switches (app_env_ok); an app's Os.getenv and
-   * native getenv do not get them. Only the computer's own values go, so what `--env NAME=VALUE` passed stays.
+   * native getenv do not get them. Only the computer's own values go (initialSnapshot puts back what was passed).
    */
   private static void dropMacValues(Map<String, String> map, String home, String user) {
     map.keySet().removeIf(name -> name.startsWith("APKSIM_"));
@@ -90,7 +103,18 @@ final class OsEnv {
     }
   }
 
-  static String getenv(String name) {
+  /** The app code's {@code System.getenv()}: unmodifiable, as Android's, and what Os.environ has now. */
+  public static Map<String, String> appEnvironment() {
+    Map<String, String> map = new LinkedHashMap<>();
+    for (String entry : environ()) {
+      int equals = entry.indexOf('=', 1);
+      if (equals > 0) map.put(entry.substring(0, equals), entry.substring(equals + 1));
+    }
+    return Collections.unmodifiableMap(map);
+  }
+
+  /** Android.system.Os.getenv, and the app code's {@code System.getenv(name)}. */
+  public static String getenv(String name) {
     Objects.requireNonNull(name, "name == null");
     if (invalidName(name)) return null;
     synchronized (LOCK) {

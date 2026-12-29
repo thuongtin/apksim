@@ -20,4 +20,7 @@ object NdkThreadFixture {
 
   /** Starts threads that call the NDK and end for as long as the process lasts. */
   external fun keepEnding(assets: AssetManager, surface: Surface): String
+
+  /** Ends the process with status 7 by [how] (exit, err, errx, verr, verrx) on a thread that made an NDK call. */
+  external fun leaveFromAThread(how: String, assets: AssetManager, surface: Surface): String
 }

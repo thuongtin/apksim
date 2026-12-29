@@ -31,6 +31,7 @@ import android.os.IBinder;
 import android.os.Process;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -367,7 +368,9 @@ final class GuestPackage {
     Class<?> appTasks = runtime("dev.apksim.AppTasks");
     int tid = (int) method(appTasks, "nextTaskId").invoke(null);
     Exception[] err = new Exception[1];
-    java.util.function.Supplier<Object> make = () -> {
+    // AppTasks.Make is package-private: only a proxy can implement it from here.
+    Class<?> makeType = runtime("dev.apksim.AppTasks$Make");
+    Object make = Proxy.newProxyInstance(makeType.getClassLoader(), new Class<?>[] {makeType}, (proxy, method, args) -> {
       try {
         Object c = attach(info, intent);
         c.getClass().getMethod("setup").invoke(c);
@@ -376,8 +379,8 @@ final class GuestPackage {
         err[0] = e;
         return null;
       }
-    };
-    Object c = method(appTasks, "startInTask", int.class, java.util.function.Supplier.class).invoke(null, tid, make);
+    });
+    Object c = method(appTasks, "startInTask", int.class, makeType).invoke(null, tid, make);
     if (err[0] != null) throw err[0];
     return c;
   }

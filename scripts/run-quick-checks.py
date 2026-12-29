@@ -55,6 +55,7 @@ CHECKS = [
     *([("App shells of a signed apksim-app", [sys.executable, "scripts/app-shell-check.py"])] if sys.platform == "darwin" else []),
     ("JVM client check", ["scripts/client-check.sh", "--no-launch"]),
     ("Call-site check", ["scripts/check-call-sites.sh"]),
+    ("Shared-JVM plugin signatures", ["scripts/check-shared-jvm-signatures.sh"]),
     ("Compat-table check", ["scripts/check-compat-table.sh"]),
     ("HWUI patch library check", [sys.executable, "scripts/hwui-patch-check.py"]),
     ("Class-cache siblings check", ["scripts/check-class-cache-siblings.sh"]),
