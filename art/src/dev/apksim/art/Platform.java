@@ -103,6 +103,7 @@ final class Platform {
   /** UNLISTED, whatever the method, for a type without a case here. */
   private static Object subject(Vm vm, String owner, String method, Obj self, Object[] args) {
     return switch (owner) {
+      case DeviceListeners.SERIAL, DeviceListeners.VCN -> DeviceListeners.call(vm, owner, method, self, args);
       case GuestUri.TYPE, GuestUri.BUILDER, GuestUri.MATCHER, GuestUri.IDS -> GuestUri.call(vm, owner, method, self, args);
       case Extras.BUNDLE, Extras.PERSISTABLE, "Landroid/os/BaseBundle;" -> Extras.call(vm, owner, method, self, args);
       case Intents.TYPE -> Intents.call(vm, owner, method, self, args);
@@ -148,7 +149,8 @@ final class Platform {
       case "Landroid/os/StrictMode$ThreadPolicy$Builder;", "Landroid/os/StrictMode$VmPolicy$Builder;" -> StrictModes.call(vm, owner, method, self);
       case Parcels.TYPE, Parcels.CREATOR, "Landroid/os/Parcelable$ClassLoaderCreator;" -> Parcels.call(vm, owner, method, self, args);
       case Binders.BINDER, Binders.IBINDER, Binders.MESSENGER, Binders.RECEIVER, Binders.CALLBACKS, Binders.UUID -> Binders.call(vm, owner, method, self, args);
-      case Configs.CONFIG, Configs.METRICS, Configs.DISPLAY, Configs.MODE, Configs.HDR, Configs.MANAGER, Configs.WINDOW, Configs.BOUNDS, Configs.UI, Configs.LOCALES ->
+      case Configs.CONFIG, Configs.METRICS, Configs.DISPLAY, Configs.MODE, Configs.HDR, Configs.PRODUCT, Configs.EDID,
+          Configs.MANAGER, Configs.WINDOW, Configs.BOUNDS, Configs.UI, Configs.LOCALES ->
           Configs.call(vm, owner, method, self, args);
       case "Landroid/util/SparseArray;", "Landroid/util/LongSparseArray;", "Landroid/util/SparseIntArray;", "Landroid/util/SparseLongArray;", "Landroid/util/SparseBooleanArray;" ->
           AndroidSparse.invoke(vm, self, method, args);

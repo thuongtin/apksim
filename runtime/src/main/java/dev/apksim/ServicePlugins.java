@@ -81,11 +81,25 @@ final class ServicePlugins {
     }
 
     @Override protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-      if (name.startsWith("android.") || name.startsWith("dev.apksim.plugin.")) {
+      if (name.startsWith("dev.apksim.plugin.") || platform(name)) {
         return ApksimPlugin.class.getClassLoader().loadClass(name);
       }
       return super.loadClass(name, resolve);
     }
+
+    /**
+     * Whether NAME is one of Android's beside the JDK's packages (but org.apache.http). The three under `android.` are libraries', so they
+     * come with whoever uses them.
+     */
+    private static boolean platform(String name) {
+      if (name.startsWith("android.support.") || name.startsWith("android.arch.") || name.startsWith("android.databinding.")) return false;
+      return name.startsWith("android.") || name.startsWith("dalvik.") || name.startsWith("javax.microedition.khronos.") || NAMED.contains(name);
+    }
+
+    /** By name, as libraries have more in these packages: org.json.XML, org.xmlpull.mxp1.MXParser. */
+    private static final Set<String> NAMED = Set.of("org.json.JSON", "org.json.JSONArray", "org.json.JSONException", "org.json.JSONObject",
+        "org.json.JSONStringer", "org.json.JSONTokener", "org.xmlpull.v1.XmlPullParser", "org.xmlpull.v1.XmlPullParserException",
+        "org.xmlpull.v1.XmlPullParserFactory", "org.xmlpull.v1.XmlSerializer", "org.xmlpull.v1.sax2.Driver");
   }
 
   static synchronized void install(Application app) {
@@ -104,7 +118,7 @@ final class ServicePlugins {
         if (type.getClassLoader() != loader) throw new IllegalArgumentException("reserved plugin class");
         ApksimPlugin plugin = type.asSubclass(ApksimPlugin.class).getConstructor().newInstance();
         active.add(plugin);
-        Context context = new Context(app, components, spec.lasting);
+        Context context = new Context(app, components, spec.lasting, active);
         try {
           plugin.onInstall(context);
         } finally {
@@ -134,25 +148,47 @@ final class ServicePlugins {
     }
   }
 
-  private static final class Context implements PluginContext {
+  static final class Context implements PluginContext {
     private final Application app;
     private final Set<ComponentName> components;
     private final Set<ComponentName> own = new HashSet<>();
     private final boolean lasting;
+    private final List<AutoCloseable> cleanup;
     private final Thread owner = Thread.currentThread();
     private boolean installing = true;
+    private PortableRuntimeRegistry portable;
 
-    Context(Application app, Set<ComponentName> components, boolean lasting) {
+    Context(Application app, Set<ComponentName> components, boolean lasting, List<AutoCloseable> cleanup) {
       this.app = app;
       this.components = components;
       this.lasting = lasting;
+      this.cleanup = cleanup;
     }
 
     @Override public Application application() { return app; }
 
-    private void checkInstall() {
+    void checkInstall() {
       if (Thread.currentThread() != owner || !installing) {
         throw new IllegalStateException("register services only during onInstall");
+      }
+    }
+
+    boolean isLasting() { return lasting; }
+
+    void reserveService(ComponentName component) {
+      if (!components.add(Objects.requireNonNull(component))) {
+        throw new IllegalArgumentException("duplicate plugin service " + component);
+      }
+    }
+
+    // Ineligible services still reserve their component, but cannot resume a bind from the last test.
+    void registeredService(ComponentName component) {
+      if (lasting) own.add(component);
+    }
+
+    void trackCleanup(AutoCloseable resource) {
+      synchronized (ServicePlugins.class) {
+        cleanup.add(resource);
       }
     }
 
@@ -164,15 +200,19 @@ final class ServicePlugins {
 
     @Override public void addBoundService(ComponentName component, Predicate<Intent> matcher, BoundServiceHandler handler) {
       checkInstall();
-      if (!components.add(Objects.requireNonNull(component))) {
-        throw new IllegalArgumentException("duplicate plugin service " + component);
-      }
+      reserveService(component);
       if (lasting) {
-        own.add(component);
         ExternalBinders.registerLasting(component, matcher, handler::onBind);
+        registeredService(component);
       } else {
         ExternalBinders.register(component, matcher, handler::onBind);
       }
+    }
+
+    @Override public dev.apksim.plugin.PortablePlugin.Registry portable() {
+      checkInstall();
+      if (portable == null) portable = new PortableRuntimeRegistry(app, this);
+      return portable;
     }
   }
 }

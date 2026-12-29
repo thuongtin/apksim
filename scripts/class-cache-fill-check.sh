@@ -51,7 +51,25 @@ grep -q 'INSTRUMENTATION_CODE: -1' "$OUT/t1.log" || fail "the test run did not e
 [[ "$(saved "$OUT/t1.log")" == 0 ]] || fail "the tests translated $(saved "$OUT/t1.log") classes"
 
 echo "== a pack cut short is filled again"
-P="$(find "$CLASSES" -name '*.pack' -size +100k | sort | head -1)"
+# The pack of the DEX file that defines the tests run here. A run says nothing of a pack it never loads from, and which pack
+# sorts first by name (the DEX file's CRC) changes with every build of the APKs.
+NAME="$(python3 - "$TEST" <<'PY'
+import re, struct, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for i in z.infolist():
+        if not re.fullmatch(r"classes\d*\.dex", i.filename): continue
+        d = z.read(i)
+        u4 = lambda at: struct.unpack_from("<I", d, at)[0]
+        strings, types, count, defs = u4(0x3C), u4(0x44), u4(0x60), u4(0x64)
+        for n in range(count):
+            at = u4(strings + 4 * u4(types + 4 * u4(defs + 32 * n)))  # a descriptor: its length, then its bytes
+            while d[at] & 0x80: at += 1
+            if d[at + 1:d.index(0, at + 1)] == b"Ldev/apksim/composeapp/HomeScreenTest;":
+                print("%08x-%d.pack" % (i.CRC, i.file_size))
+PY
+)"
+P="$(find "$CLASSES" -name "${NAME:-none}" -size +100k)"
+[[ -f "$P" ]] || fail "no pack of the tests' DEX file (${NAME:-no DEX file defines HomeScreenTest})"
 cp "$P" "$OUT/whole.pack"
 cut_short() { head -c 50000 "$OUT/whole.pack" > "$P.cut"; mv -f "$P.cut" "$P"; }
 cut_short

@@ -427,7 +427,8 @@ int bionic_keeps_output(int oldfd, int newfd) { return !bionic_in_child() && (ne
 // ---------------------------------------------------------------- system properties
 // The CPU's names, as Java's Build has them (DeviceIdentity.cpu): the ABI of the libraries this loader runs, and no 32-bit
 // one; the Android version; and what Java gives (ElfLoader.device: Build.VERSION's and the named device's), which comes
-// first. Every other name is absent. A prop_info is an entry of either table.
+// first. Over all of them, what --prop and setprop set (SysProps.java). Every other name is absent. A prop_info is an entry
+// of any of these, and each starts with its name.
 #ifdef __aarch64__
 #define ABI "arm64-v8a"
 #else
@@ -469,6 +470,32 @@ JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetDevice(JNIEnv *env, jc
   free(r);
 }
 
+// What --prop and setprop set. A caller may keep what find gave it for as long as it runs: an entry stays once made (a
+// cleared property reads "", as bionic's does), and a handle from a table above reads the newer value too.
+enum { PROP_NAME_SIZE = 32, PROP_VALUE_SIZE = 92 };  // PROP_NAME_MAX and PROP_VALUE_MAX: the size of a caller's buffers
+typedef struct Override {
+  const char *name;
+  char *value;  // under overrides_lock
+  uint32_t serial;
+  struct Override *next;
+} Override;
+static pthread_mutex_t overrides_lock = PTHREAD_MUTEX_INITIALIZER;
+static Override *overrides;
+
+static Override *override_locked(const char *name) {
+  for (Override *o = overrides; o; o = o->next) {
+    if (!strcmp(o->name, name)) return o;
+  }
+  return NULL;
+}
+static const Override *override_find(const char *name) {
+  if (!name) return NULL;
+  pthread_mutex_lock(&overrides_lock);
+  const Override *o = override_locked(name);
+  pthread_mutex_unlock(&overrides_lock);
+  return o;
+}
+
 // A caller may cache the handle from __system_property_find. Keep it stable, and publish only
 // the changing integer, not a new property table for every fold or density change.
 static const Property density = {"ro.sf.lcd_density", NULL};
@@ -479,7 +506,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetDensity(JNIEnv *env, j
   atomic_store(&display_dpi, dpi);
 }
 
-const void *bionic_property_find(const char *name) {
+static const void *table_property(const char *name) {
   if (name && !strcmp(name, density.name) && atomic_load(&display_dpi)) return &density;
   const Property *own = atomic_load(&device_properties);
   for (; name && own && own->name; own++) {
@@ -490,10 +517,25 @@ const void *bionic_property_find(const char *name) {
   }
   return NULL;
 }
+const void *bionic_property_find(const char *name) {
+  const Override *set = override_find(name);
+  return set ? (const void *)set : table_property(name);
+}
 // The readers take the NULL a caller should not pass them: Flutter's did, with find's answer for an absent name.
 int bionic_property_read(const void *pi, char *name, char *value) {
   const Property *p = pi;
-  if (name) strcpy(name, p ? p->name : "");
+  if (name) snprintf(name, PROP_NAME_SIZE, "%s", p ? p->name : "");
+  const Override *set = p ? override_find(p->name) : NULL;
+  if (set) {
+    pthread_mutex_lock(&overrides_lock);
+    const char *text = set->value;
+    // Only a ro. property's is this long, and only the callback gives it whole: bionic says so in its place.
+    if (strlen(text) >= PROP_VALUE_SIZE) text = "Must use __system_property_read_callback() to read";
+    int length = (int)strlen(text);
+    if (value) memcpy(value, text, (size_t)length + 1);
+    pthread_mutex_unlock(&overrides_lock);
+    return length;
+  }
   if (p == &density) return snprintf(value, value ? PROPERTY_MAX + 1 : 0, "%d", atomic_load(&display_dpi));
   if (value) strcpy(value, p ? p->value : "");
   return p ? (int)strlen(p->value) : 0;
@@ -507,13 +549,48 @@ int bionic_api_level(void) {
 }
 void bionic_property_read_callback(const void *pi, void (*cb)(void *, const char *, const char *, uint32_t), void *cookie) {
   const Property *p = pi;
-  if (p == &density && cb) {
+  if (!p || !cb) return;
+  const Override *set = override_find(p->name);
+  if (set) {
+    pthread_mutex_lock(&overrides_lock);
+    char *value = strdup(set->value);  // the callback may read or wait for another one
+    uint32_t serial = set->serial;
+    pthread_mutex_unlock(&overrides_lock);
+    if (value) cb(cookie, set->name, value, serial);
+    free(value);
+    return;
+  }
+  if (p == &density) {
     char value[PROPERTY_MAX + 1];
     int length = bionic_property_read(p, NULL, value);
     cb(cookie, p->name, value, (uint32_t)length << 24);
     return;
   }
-  if (p && cb) cb(cookie, p->name, p->value, (uint32_t)strlen(p->value) << 24);  // bionic keeps the length in the serial's top byte
+  cb(cookie, p->name, p->value, (uint32_t)strlen(p->value) << 24);  // bionic keeps the length in the serial's top byte
+}
+
+static char *bytes_to_cstr(JNIEnv *env, jbyteArray arr);
+JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetProperty(JNIEnv *env, jclass c, jbyteArray jname, jbyteArray jvalue) {
+  (void)c;
+  char *name = bytes_to_cstr(env, jname), *value = bytes_to_cstr(env, jvalue);
+  if (name && value) {
+    int tabled = table_property(name) != NULL;  // one of the tables' is cleared by an empty entry over it
+    pthread_mutex_lock(&overrides_lock);
+    Override *o = override_locked(name);
+    if (o) {
+      free(o->value);
+      o->value = value;
+      o->serial += 2;  // odd is bionic's mark of one being written
+      value = NULL;
+    } else if ((*value || tabled) && (o = malloc(sizeof *o))) {
+      *o = (Override){name, value, 2, overrides};
+      overrides = o;
+      name = value = NULL;
+    }
+    pthread_mutex_unlock(&overrides_lock);
+  }
+  free(name);
+  free(value);
 }
 
 // ---------------------------------------------------------------- liblog's levels
@@ -921,11 +998,12 @@ static pthread_cond_t log_came = PTHREAD_COND_INITIALIZER;
 
 #ifdef APKSIM_STANDALONE_ART
 // Each VM loads a private bridge. Publish before the first APK module's constructors run.
-static int art_main_tid;
+static int art_main_tid, art_pid;  // of the process the VM is in: a forked child names its parent's threads too
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeMainTid(JNIEnv *env, jclass owner, jint tid) {
+  art_pid = getpid();
   art_main_tid = tid;
 }
-int art_guest_tid(int tid) { return !art_main_tid ? tid : tid == art_main_tid ? getpid() : tid == getpid() ? art_main_tid : tid; }
+int art_guest_tid(int tid) { return !art_main_tid ? tid : tid == art_main_tid ? art_pid : tid == art_pid ? art_main_tid : tid; }
 #endif
 
 static int64_t log_thread(void) {

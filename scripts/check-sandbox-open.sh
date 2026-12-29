@@ -35,7 +35,21 @@ check() { if [[ "$2" == *"$3"* ]]; then echo "ok   $1"; else echo "FAIL $1: want
 # A folder the launcher runs as far as its sandbox (check-sandbox-writes.sh), with the helper.
 INST="$T/inst"
 mkdir -p "$INST/scripts" "$INST/work/runtime/lib" "$INST/work/lib" "$INST/work/jdk-24/Contents/Home/bin"
-printf '#!/bin/sh\n' > "$INST/work/jdk-24/Contents/Home/bin/java"; chmod +x "$INST/work/jdk-24/Contents/Home/bin/java"
+# The stand-in JVM is also the probe of what the sandbox lets a process do (`java --may OPERATION...`), and does nothing
+# otherwise: the JVM is the one program of this test's that the beam profile starts, so no interpreter would run there.
+cat > "$T/java.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+extern int sandbox_check(pid_t, const char *, int, ...);
+int main(int argc, char **argv) {
+  if (argc < 2 || strcmp(argv[1], "--may")) return 0;
+  for (int i = 2; i < argc; i++) printf("may %s: %s\n", argv[i], sandbox_check(getpid(), argv[i], 0) ? "refused" : "allowed");
+  return 0;
+}
+C
+JAVA="$INST/work/jdk-24/Contents/Home/bin/java"
+clang -O2 -Wall -Werror -o "$JAVA" "$T/java.c"
 cp scripts/use.sh "$INST/scripts/"
 # The test's script runs without the launcher's preloads: where DYLD_* variables reach a system command (no System
 # Integrity Protection, as on CI's Macs), dyld aborts /bin/sh, which is arm64e, on --no-network's arm64 library.
@@ -86,14 +100,6 @@ P
 }
 : > "$T/doc.apksimbait$$"
 
-# Whether the sandbox lets this process do an operation at all.
-cat > "$T/may.py" <<'PY'
-import ctypes, os, sys
-lib = ctypes.CDLL(None)
-for op in sys.argv[1:]:
-    print(f"may {op}: " + ("refused" if lib.sandbox_check(os.getpid(), op.encode(), 0) else "allowed"))
-PY
-
 # inside SCRIPT: runs it in the profile of a launch from the stand-in install.
 inside() { APKSIM_STANDBY=0 APKSIM_SANDBOX_TEST="$1" "$INST/apksim" ${FLAGS[@]+"${FLAGS[@]}"} "$T/app.apk" 2>&1 || true; }
 # The bait ran (it takes a moment after `open` returns) or did not (open refused: nothing to wait for).
@@ -117,7 +123,7 @@ for profile in default no-network beam; do
   out="$(inside "open -g -j \"$T/$profile-app.app\" 2>/dev/null && echo \"$profile-app: asked\"
 open -g -j -a \"$T/$profile-doc.app\" \"$T/doc.apksimbait$$\" 2>/dev/null && echo \"$profile-doc: asked\"
 if \"$LSREGISTER\" -f \"$H/$profile-register.app\" >/dev/null 2>&1; then echo \"register: done\"; else echo \"register: refused\"; fi
-/usr/bin/python3 -I \"$T/may.py\" lsopen appleevent-send job-creation")"
+\"$JAVA\" --may lsopen appleevent-send job-creation")"
   check "$profile: nor is an app registered for the Mac to open later" "$out" "register: refused"
   check "$profile: an app is not opened outside the sandbox" "$(ran "$out" "$profile-app")" "did not run"
   check "$profile: nor by opening a document with it" "$(ran "$out" "$profile-doc")" "did not run"

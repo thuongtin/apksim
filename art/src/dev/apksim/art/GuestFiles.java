@@ -383,7 +383,7 @@ final class GuestFiles {
     if (n.folder() || n.fixed) return null;
     if (n.host != null) return n.host;
     try {
-      java.nio.file.Path host = vm.framework.database.file();
+      java.nio.file.Path host = vm.framework.database.file(vm.processes);
       byte[] all = new byte[n.size];
       n.read(0, all, 0, n.size);
       java.nio.file.Files.write(host, all);
@@ -787,6 +787,9 @@ final class GuestFiles {
     return n.bytes;
   }
 
+  /** F_SETFL changes the status of the open file, including all its duplicates. */
+  static final class Append { volatile boolean enabled; }
+
   /** One open file: the position shared by its stream, its channel and its descriptor. */
   final class Cursor implements Closeable, Bridge.Internal {
     private Node node;
@@ -794,18 +797,22 @@ final class GuestFiles {
     final String path;
     private int remote; // the default process's number for it, when that keeps the file
     private int[] uses; // of that number, by duplicates
-    final boolean append, write;
+    final boolean write;
+    final Append status;
     boolean read = true;
     private GuestChannel channel;
+    private Closeable stream; // only for a channel borrowing a parcel stream's descriptor
+    private Set<Cursor> views; // such channels on this open file, possibly through different duplicates
 
     Cursor(String raw, boolean write, boolean append, boolean truncate) throws IOException {
       path = canonical(name(raw).path);
+      status = new Append();
+      status.enabled = append;
       ProcessFiles there = away(path);
       if (there != null) {
         this.write = write;
-        this.append = append;
         place = new int[1];
-        remote = there.open(path, write, append, truncate);
+        remote = there.open(path, write, truncate);
         uses = new int[]{1};
         node = new Node(false); // only its locks count
         tell(FileWatch.OPEN, path);
@@ -821,7 +828,6 @@ final class GuestFiles {
       node = n;
       place = new int[1];
       this.write = write;
-      this.append = append;
       if (truncate) resize(0);
       n.handles++;
       tell(FileWatch.OPEN, path);
@@ -836,10 +842,24 @@ final class GuestFiles {
       place = sharePosition ? from.place : new int[1];
       path = from.path;
       write = from.write;
-      append = from.append;
+      status = from.status;
       read = from.read;
       node.handles++;
       if ((remote = from.remote) != 0) (uses = from.uses)[0]++;
+    }
+
+    /** Borrow the file without acquiring another handle. The stream owns a single descriptor,
+     * while its duplicates share the position and status, including changes made after getChannel. */
+    private Cursor(Cursor from, Closeable stream, boolean input) {
+      this.stream = stream;
+      node = from.node;
+      remote = from.remote;
+      path = from.path;
+      place = from.place;
+      status = from.status;
+      read = input && from.read;
+      write = !input && from.write;
+      channel = new GuestChannel(this, read);
     }
 
     /** A file without a name. */
@@ -851,7 +871,7 @@ final class GuestFiles {
       place = new int[1];
       path = null;
       write = true;
-      append = false;
+      status = new Append();
     }
 
     private Node current() throws IOException {
@@ -875,10 +895,35 @@ final class GuestFiles {
     GuestChannel channel(boolean read) {
       synchronized (GuestFiles.this) { return channel == null ? channel = new GuestChannel(this, read) : channel; }
     }
+
+    private GuestChannel streamChannel(Obj stream, Descriptors.Fd fd, boolean input) throws IOException {
+      synchronized (GuestFiles.this) {
+        if (Beans.value(stream, "@channel", CHANNEL) instanceof GuestChannel cached) return cached;
+        Cursor view = new Cursor(this, (Closeable) stream.data, input);
+        if (fd.closed) view.channel.close();
+        else {
+          // A registered descriptor must not keep an abandoned adopting parcel alive through its stream.
+          if (views == null) views = Collections.newSetFromMap(new WeakHashMap<>());
+          views.add(view);
+        }
+        Beans.set(stream, "@channel", view.channel);
+        return view.channel;
+      }
+    }
+
     List<GuestChannel.Lock> locks() { return node == null ? List.of() : node.locks; }
     Object lock() { return GuestFiles.this; }
 
     @Override public void close() {
+      if (stream != null) {
+        synchronized (GuestFiles.this) {
+          if (node != null) node.locks.removeIf(lock -> lock.channel() == channel);
+          node = null;
+        }
+        Descriptors.Fd fd = Descriptors.descriptor(stream);
+        if (!fd.closed) Descriptors.close(vm, fd);
+        return;
+      }
       synchronized (GuestFiles.this) {
         if (node == null) return;
         node.locks.removeIf(lock -> lock.channel() == channel);
@@ -895,7 +940,9 @@ final class GuestFiles {
 
     int size() throws IOException { synchronized (GuestFiles.this) { return remote == 0 ? current().size : Objects.requireNonNullElse(stat(), current()).size; } }
 
-    void resize(long requested) throws IOException {
+    void resize(long requested) throws IOException { resize(requested, true); }
+
+    private void resize(long requested, boolean clampPosition) throws IOException {
       synchronized (GuestFiles.this) {
         Node n = current();
         if (!write) throw new IOException("Read only");
@@ -903,7 +950,7 @@ final class GuestFiles {
         if (remote != 0) {
           vm.processes.files.resize(remote, requested);
           tell(FileWatch.MODIFY, path);
-          if (place[0] > requested) place[0] = (int) requested;
+          if (clampPosition && place[0] > requested) place[0] = (int) requested;
           return;
         }
         if (requested > n.size && requested > LIMIT - used(n)) throw new IOException("write failed: ENOSPC (No space left on device)");
@@ -913,7 +960,7 @@ final class GuestFiles {
         n.size = size;
         n.modified = System.currentTimeMillis();
         tell(FileWatch.MODIFY, path);
-        if (place[0] > size) place[0] = size;
+        if (clampPosition && place[0] > size) place[0] = size;
       }
     }
 
@@ -935,22 +982,26 @@ final class GuestFiles {
       }
     }
 
-    void write(int at, byte[] buf, int off, int len) throws IOException {
+    // Return the end chosen by the file owner. Only sequential callers advance
+    // the shared position. An append may race other processes before this write.
+    int write(int at, byte[] buf, int off, int len) throws IOException {
       synchronized (GuestFiles.this) {
         Objects.checkFromIndexSize(off, len, buf.length);
         Node n = current();
         if (!write) throw new IOException("Read only");
-        if (len == 0) return;
+        if (len == 0) return at;
         if (remote != 0) {
-          vm.processes.files.write(remote, at, buf, off, len);
+          int end = vm.processes.files.write(remote, at, buf, off, len, status.enabled);
           tell(FileWatch.MODIFY, path);
-          return;
+          return end;
         }
+        if (status.enabled) at = n.size;
         long end = (long) at + len;
-        if (end > n.size) resize(end);
+        if (end > n.size) resize(end, false);
         n.write(at, buf, off, len);
         n.modified = System.currentTimeMillis();
         tell(FileWatch.MODIFY, path);
+        return (int) end;
       }
     }
 
@@ -987,9 +1038,7 @@ final class GuestFiles {
       @Override public void write(int value) throws IOException { write(new byte[]{(byte) value}, 0, 1); }
       @Override public void write(byte[] buf, int off, int len) throws IOException {
         synchronized (GuestFiles.this) {
-          if (append) place[0] = size();
-          Cursor.this.write(place[0], buf, off, len);
-          place[0] += len;
+          place[0] = Cursor.this.write(place[0], buf, off, len);
         }
       }
       @Override public void close() { Cursor.this.close(); }
@@ -1024,7 +1073,7 @@ final class GuestFiles {
   synchronized Cursor cursor(String path, boolean write, boolean append, boolean truncate) throws IOException { return new Cursor(path, write, append, truncate); }
   synchronized Cursor cursor(Cursor from) throws IOException { return new Cursor(from); }
 
-  /** Give the hub the append flag too, so it chooses EOF under its file lock on each write. */
+  /** Each write sends the current append flag so the hub can choose EOF under its file lock. */
   synchronized Cursor descriptor(String path, boolean read, boolean write, boolean append, boolean truncate, int offset)
       throws IOException {
     Cursor c = new Cursor(path, write, append, truncate);
@@ -1045,6 +1094,38 @@ final class GuestFiles {
     return true;
   }
 
+  /** Called after close or detach, outside the descriptor table lock. Never take the channel's
+   * close lock under the filesystem lock: a concurrent channel.close() takes them in reverse. */
+  static void invalidateChannels(Descriptors.Fd fd) {
+    if (fd.host != null) {
+      List<TestFileChannel> closing;
+      synchronized (fd) {
+        if (fd.testViews == null) return;
+        closing = new ArrayList<>(fd.testViews);
+        fd.testViews = null;
+      }
+      for (TestFileChannel channel : closing) {
+        try { channel.close(); } catch (IOException e) { throw new UncheckedIOException(e); }
+      }
+      return;
+    }
+    if (fd.file == null) return;
+    Cursor c = (Cursor) fd.file.data;
+    List<GuestChannel> closing;
+    synchronized (c.lock()) {
+      if (c.views == null) return;
+      closing = new ArrayList<>();
+      c.views.removeIf(view -> {
+        if (Descriptors.descriptor(view.stream) != fd) return false;
+        closing.add(view.channel);
+        return true;
+      });
+    }
+    for (GuestChannel channel : closing) {
+      try { channel.close(); } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+  }
+
   private static Cursor cursor(Object data) {
     return data instanceof Cursor c ? c : data instanceof Cursor.FileInput in ? in.cursor() : data instanceof Cursor.FileOutput out ? out.cursor() : null;
   }
@@ -1057,7 +1138,7 @@ final class GuestFiles {
         return self.data instanceof Cursor c ? bit(c.open()) : self.data instanceof Descriptors.End e ? bit(e.open()) : bit(!self.data.equals(""));
       // Contents are in this process already, so there is no later write to wait for.
       case "sync()V":
-        if (self.data instanceof Descriptors.Fd fd && !fd.closed) { fd.host.force(true); return null; }
+        if (self.data instanceof Descriptors.Fd fd && !fd.closed && fd.host != null) { fd.host.force(true); return null; }
         if (self.data instanceof Cursor c && c.open()) return null;
         throw new SyncFailedException("sync failed");
       default: throw new UnsupportedOperationException(DESCRIPTOR + "." + key);
@@ -1067,11 +1148,30 @@ final class GuestFiles {
   Object invoke(String owner, String name, String desc, String[] params, Object receiver, Object[] args) throws IOException {
     Obj self = (Obj) receiver;
     if (owner.equals(DESCRIPTOR)) return descriptor(self, name + desc);
-    if (name.equals("getChannel")) return Objects.requireNonNull(cursor(self.data)).channel(!owner.equals(OUT));
+    if (name.equals("getChannel")) {
+      boolean input = !owner.equals(OUT);
+      Descriptors.Fd fd = Descriptors.descriptor(self.data);
+      if (fd != null && fd.file != null) return ((Cursor) fd.file.data).streamChannel(self, fd, input);
+      if (fd != null && fd.host != null) synchronized (fd) {
+        if (Beans.value(self, "@channel", CHANNEL) instanceof TestFileChannel cached) return cached;
+        TestFileChannel view = new TestFileChannel(fd, (Closeable) self.data, input);
+        if (fd.closed) view.close();
+        else {
+          if (fd.testViews == null) fd.testViews = Collections.newSetFromMap(new WeakHashMap<>());
+          fd.testViews.add(view);
+        }
+        Beans.set(self, "@channel", view);
+        return view;
+      }
+      Cursor c = cursor(self.data);
+      if (c == null) throw new UnsupportedOperationException("getChannel on a stream without a guest file");
+      return c.channel(input);
+    }
     if (name.equals("getFD")) {
-      Obj fd = new Obj(DESCRIPTOR);
       Descriptors.Fd parcel = Descriptors.descriptor(self.data);
-      fd.data = parcel != null && parcel.host != null ? parcel : Objects.requireNonNull(cursor(self.data));
+      if (parcel != null) return parcel.handle();
+      Obj fd = new Obj(DESCRIPTOR);
+      fd.data = Objects.requireNonNull(cursor(self.data));
       return fd;
     }
     if (owner.equals(FILE)) {
@@ -1101,7 +1201,7 @@ final class GuestFiles {
     };
   }
 
-  private synchronized void open(String owner, Obj stream, String[] params, Object[] args) throws IOException {
+  private void open(String owner, Obj stream, String[] params, Object[] args) throws IOException {
     boolean write = owner.equals(OUT) || owner.equals(WRITER);
     if (params.length == 0) throw new UnsupportedOperationException(owner + ".<init>()V");
     java.nio.charset.Charset charset = StandardCharsets.UTF_8;
@@ -1112,11 +1212,14 @@ final class GuestFiles {
       else if (!owner.equals(RANDOM)) throw new UnsupportedOperationException(owner + ".<init>(" + String.join("", params) + ")V");
     }
     Object in = null, out = null;
+    // Only opening a path needs the filesystem lock. A descriptor may be a socket,
+    // whose looper can itself close a file under this lock during dup2.
     if (params[0].equals(DESCRIPTOR)) {
       Object fd = ((Obj) Objects.requireNonNull(args[0])).data;
-      if (fd instanceof Descriptors.Fd host) {
-        if (write) out = Descriptors.hostStream(vm, host, true);
-        else in = Descriptors.hostStream(vm, host, false);
+      if (args[0] instanceof Descriptors.Handle handle && !handle.owner.closed) fd = handle.owner;
+      if (fd instanceof Descriptors.Fd ownerFd) {
+        if (write) out = Descriptors.hostStream(vm, ownerFd, true);
+        else in = Descriptors.hostStream(vm, ownerFd, false);
       } else if (fd instanceof Cursor c) { in = c.input; out = c.output; }
       else if (fd instanceof InputStream end) in = end; // a pipe's
       else if (fd instanceof OutputStream end) out = end;
@@ -1124,7 +1227,7 @@ final class GuestFiles {
       else if (fd.equals("err")) out = vm.system.err;
       else if (fd.equals("in")) in = vm.system.in;
       if (write ? out == null : in == null) throw new UnsupportedOperationException("file stream over an unknown descriptor");
-    } else {
+    } else synchronized (this) {
       String path = params[0].equals(FILE) ? pathOf(Objects.requireNonNull(args[0])) : (String) Objects.requireNonNull(args[0]);
       if (owner.equals(RANDOM)) {
         String mode = (String) args[1];

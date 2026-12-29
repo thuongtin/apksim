@@ -112,7 +112,8 @@ as `?token=`, since a cross-site frame gets no SameSite cookie) and open its Web
 reuse a finished one for 5 minutes: `Catalog.sources`, keyed by a hash, issue 162) and answers its id at once (`GET /api/apps/ID` for its state, with the build's `sha256` once ready; a POST with a known `"sha256"` is answered `ready` without a fetch, the hash being the authorisation rather than the URL and headers);
 a session opened on it meanwhile shows `p downloading N%`); uploads may be chunked; catalog lines take ` -- ` launch
 options. Apps' launch options are limited to `Catalog.LAUNCH_OPTIONS` (activity, Build fields, settings...: nothing
-that touches files, ports or the JVM). Behind a reverse proxy (issue 143): `--trust-proxy` takes X-Forwarded-Host/-Proto
+that touches files, ports or the JVM). The beam agent also refuses those in `Catalog.SERVE_ONLY` (`--prop`, issue 1627: a debug build may take its backend's address
+from a property, which a page changes only with `--network-host` and an address the Mac's owner allowed) and leaves them out of `/beam/hello`. Behind a reverse proxy (issue 143): `--trust-proxy` takes X-Forwarded-Host/-Proto
 from a loopback peer as the browser's (Origin is checked against them, and the loopback Host check is skipped),
 `--public-origin URL` accepts that origin as serve's own and prints links with it, `--base-path /sim` serves everything
 under a prefix (a proxy that strips it works too); the page builds every URL relative to its folder, and the token
@@ -808,4 +809,6 @@ The server owner opts in with `apksim mcp --engine art --apps DIR`. The launcher
 guest networking. The client cannot select another engine, pass plugins or opt into native code.
 art_tools filters discovery and the handlers also check requests. Cursor, write claims, event
 history, recordings and Compose internals are unavailable. The server still uses a separate
-control token and a private output directory. This does not enable ART in serve or beam.
+control token and a private output directory. ART takes the remainder of a `shot` command
+as its path, so screenshots also work under `Library/Application Support`. The default
+engine still requires a path without whitespace. This does not enable ART in serve or beam.

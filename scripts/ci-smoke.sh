@@ -185,6 +185,9 @@ app_first_checks() {
   # Lazy external binder registration, PackageManager service discovery, multi-service & rebind tokens, and SimRunner teardown isolation (#1051).
   docker run --rm --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" \
     --entrypoint bash "$IMAGE" /checks/external-binders-check.sh /work/library-fixture.apk /opt/apksim
+  # Host-matching Build ABI fields, ro.product.cpu.* properties, and VMRuntime ISA before attachBaseContext (#1400).
+  docker run --rm --platform "$PLATFORM" -v "$ROOT/scripts:/checks:ro" \
+    --entrypoint bash "$IMAGE" /checks/check-device-abi.sh /opt/apksim
   # What apksim lacks is said when an app meets it: the manifest's declarations it ignores, the first WebView page, SMS or
   # recording, and a native crash's missing functions (testapks/gaps-fixture); an app that meets none hears nothing. --init:
   # abort() does not end a container's process 1 by its signal, and the status of a native crash is then 127, not 134.
@@ -1517,7 +1520,13 @@ device_show_taps() {
   docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 "$IMAGE" \
     /checks/show-taps-check.py app.apk --apksim apksim
 }
-device_notices_then_taps() { device_notices; device_show_taps; }
+device_props() {
+  # System properties (issue 1627): `--prop` before Application.onCreate at a cold and a warm launch, in Java and native
+  # code, setprop's rules, and what the processes of an `apksim maestro` run hand on.
+  docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 "$IMAGE" \
+    /checks/prop-check.py app.apk --apksim apksim
+}
+device_notices_then_taps() { device_notices; device_show_taps; device_props; }
 device_standby_and_pressure() {
   # A pool of standbys: several apps launched together all launch warm, each in a JVM of its own (APKSIM_STANDBYS).
   # --init: a JVM a standby became is not the script's child, and only PID 1 can reap it.

@@ -4,7 +4,9 @@
 - Why: upstream's 11 commits let `setprop` write Java's `SystemProperties`, route jobs to the process their service
   declares, and give Linux's main thread the process's id, where the fork had changed the same code.
 - Behavior to keep:
-  - `setprop` refuses `ro.*`, `gsm.*` and `persist.radio.*`: Java, native code and `/proc` go on saying the same device.
+  - `setprop` cannot change the device's identity: Java, native code and `/proc` go on saying the same device. Since the
+    sync to 1aeb571f4 a `ro.*` property is write-once (upstream's rule, which also reaches native code), so only one
+    with no value can be set; `gsm.*` and `persist.radio.*` are still refused (`upstream-1aeb571f4.md`).
   - A job with enqueued work runs in the process that enqueued it, which holds the work. Any other job runs in the process its
     service declares, a `JobServiceEngine` service too.
   - A run handed to another process has a number no other process gives (its pid is in it): two processes' first jobs
@@ -17,7 +19,7 @@
     also accepts it where it asks for HotSpot's `amd64`.
 - Touches:
   - Upstream files changed:
-    - `runtime/src/main/java/dev/apksim/AdbShell.java`: `identityProperty`
+    - `runtime/src/main/java/dev/apksim/AdbShell.java`: `phoneProperty` (was `identityProperty`)
     - `runtime/src/main/java/dev/apksim/BackgroundWork.java`, `AppProcesses.java`, `ShadowSimJobScheduler.java`: the
       two sides' job runs
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`: `hide`
@@ -33,6 +35,6 @@
 - Proof:
   `python3 scripts/run-quick-checks.py -j 4`, `scripts/adb-check.py`, `scripts/job-check.sh`,
   `scripts/app-processes-check.sh`, `scripts/native-loader-check.sh`, `scripts/check-translator.sh`.
-- On upstream sync: a new writer of system properties asks `identityProperty` first, unless the native properties
-  take the value too. `native_census.h` is generated (`scripts/native-census.py --update`), never merged by hand.
+- On upstream sync: a new writer of system properties goes through `SysProps`, which the native properties read
+  too, and keeps the simulated phone's keys refused (`PropSpec.parse`, `AdbShell.phoneProperty`). `native_census.h` is generated (`scripts/native-census.py --update`), never merged by hand.
 - Depends on: job-service-engine, declared-process-slot, device-identity.

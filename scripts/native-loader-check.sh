@@ -6,7 +6,7 @@
 # (android.os.FileObserver, on the same inotify) and NativeLogTest (liblog's
 # lines in logcat), the loader tests again with --move-shared-data, --skip-library and -Dapksim.nativeFallthrough=true,
 # which they need for the rest, two of them in French, one with another locale and time zone, three in beam's sandbox,
-# NdkThreadsTest, NativeEglTest and one of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
+# NdkThreadsTest, NativeEglTest and some of GlesTest (which need a GLES library on this Mac), the cache of ANGLE's shaders
 # (gl-cache-check.sh), and native code that overflows its stack (native-overflow-check.sh); first the stubs
 # (native-stubs-check.py), /proc/self/maps after private writes and in signal handlers (native-maps-check.c), and the
 # rule that keeps this Mac's own names from native code and from Java. Between the runs every test must have run: one that is skipped in all of them fails the check,
@@ -131,12 +131,14 @@ UNDER_HOME="$GIVEN/x y" XDG_CONFIG_HOME="$GIVEN/config" APKSIM_PASS_ENV=UNDER_HO
 CHECK_NAMED="passed = CHECK_NAMED" CHECK_LISTED="passed = CHECK_LISTED" APKSIM_PASS_ENV=CHECK_LISTED CHECK_CANARY="kept out" \
   run passed "$OS.OsEnvTest#whatTheLaunchPassesReachesTheAppAndNothingElse" -e envPassed CHECK_TYPED,CHECK_NAMED,CHECK_LISTED \
   -e envCanary CHECK_CANARY -- --env "CHECK_TYPED=passed = CHECK_TYPED" --env CHECK_NAMED
+run properties "$OS.LogTagTest#setpropReachesNativeCode"  # bionic_common.c's, as SysProps.java sets them
 APKSIM_DEVICE_PATHS=0 run fstat "$OS.OsFilesTest#fstatTellsOfTheOpenFile"  # without devicepaths.c's /proc
 run statvfs "$OS.OsFilesTest#statvfsTellsOfTheFileSystem" -- --jvm -Dapksim.beamSandbox=true  # as StatFs hides the disk
 # Native EGL and windows, on ANGLE (dev.apksim.gl.Gl.libraryDir's folders).
-# With GlesTest's case for what msaaresolve.c works around in Java's calls: Linux's run of that class has another library.
+# With some GlesTest cases, two of which say nothing on Linux, whose run of that class has another library: what
+# msaaresolve.c works around in Java's calls, and configs without alpha.
 GLES="$("$ROOT/scripts/gles.sh" "$ROOT" dir || true)"
-GLES_TESTS="dev.apksim.composeapp.GlesTest#aMultisampledFramebufferKeepsWhatIsDrawn,dev.apksim.composeapp.GlesTest#javaEglDrawsIntoAnImageReader,dev.apksim.composeapp.GlesTest#javaEglDrawsIntoAStandaloneSurfaceTexture,dev.apksim.composeapp.GlesTest#egl10RendersIntoAWindowSurfaceOfASurfaceTexture"
+GLES_TESTS="dev.apksim.composeapp.GlesTest#aMultisampledFramebufferKeepsWhatIsDrawn,dev.apksim.composeapp.GlesTest#javaEglDrawsIntoAnImageReader,dev.apksim.composeapp.GlesTest#javaEglDrawsIntoAStandaloneSurfaceTexture,dev.apksim.composeapp.GlesTest#egl10RendersIntoAWindowSurfaceOfASurfaceTexture,dev.apksim.composeapp.GlesTest#configsWithAndWithoutAlphaAreOffered"
 run egl "dev.apksim.composeapp.NativeEglTest${GLES:+,$GLES_TESTS}"
 echo "native EGL: ${GLES:-no GLES library on this Mac, so NativeEglTest was skipped}"
 if [[ -n "$GLES" ]]; then  # msaaresolve.c does its work for one build only, whose hash it has
@@ -164,6 +166,14 @@ never = {name(c) for c in cases} - ran - {
     "NativeLoaderTest.timerCreateAndFcntlSetownExDeliverToMainThread",  # Linux only: tests Linux timer_create(SIGEV_THREAD_ID) and fcntl(F_SETOWN_EX) TID swap
     "NativeLoaderTest.rawSyscallDispatcherIsReentrantAcrossSignals",  # Linux only: tests Linux arm64 raw_linux_svc reentrancy across signals
     "NativeLoaderTest.sharedPiFutexesMatchAcrossAliasedMappings",  # Linux only: macOS futex_pi keys by virtual address
+    # Linux only: the numbers of threads that the image swaps, and what macOS has not (fork's child, ptrace, shared PI futexes, a thread's CPU clock)
+    "NativeLoaderTest.aForkedChildReachesItsParentsMainThread",
+    "NativeLoaderTest.aPiFutexIsHeldAcrossProcesses",
+    "NativeLoaderTest.aRequeuedWaiterHasThePiFutex",
+    "NativeLoaderTest.aPiFutexOutlivesItsOwners",
+    "NativeLoaderTest.procCallsOfOnesOwnFindTheMainThread",
+    "NativeLoaderTest.aThreadsCpuClockIsMadeFromItsNumber",
+    "NativeLoaderTest.aHandlersRawCallKeepsTheSignalStack",
 }
 if not sys.argv[2]:
     never = {n for n in never if not n.startswith("NativeEglTest.")}

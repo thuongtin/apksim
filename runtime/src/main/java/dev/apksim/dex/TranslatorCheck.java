@@ -107,7 +107,8 @@ public final class TranslatorCheck {
 
   /**
    * A folder of classes.dex, classes2.dex...: one app over several DEX files, as R8 writes it, each class translated
-   * with the whole app's hierarchy (as AppClasses does) and run() of fixture.MultiImpl or fixture.Checks the check.
+   * with the whole app's hierarchy (as AppClasses does) and run() of fixture.MultiImpl (and of fixture.MultiTimers)
+   * or fixture.Checks the check.
    */
   private static boolean checkMulti(Path dir) throws Exception {
     java.util.List<Path> files;
@@ -134,7 +135,7 @@ public final class TranslatorCheck {
         return false;
       }
     };
-    ClassLoader loader = new ClassLoader(parent) {
+    var loader = new ClassLoader(parent) {
       @Override
       protected Class<?> findClass(String name) throws ClassNotFoundException {
         int[] at = index.get(name.replace('.', '/'));
@@ -148,8 +149,12 @@ public final class TranslatorCheck {
       int[] at = c.getClassLoader() == loader ? index.get(c.getName().replace('.', '/')) : null;
       return at == null ? null : new Hierarchy.Definition(dexes.get(at[0]), at[1]);
     });
+    // The fixture's own clock, before the parent's framework jar can answer for it, as in check().
+    if (index.containsKey("android/os/SystemClock")) loader.findClass("android.os.SystemClock");
     String checks = index.containsKey("fixture/MultiImpl") ? "fixture.MultiImpl" : "fixture.Checks";
     String failures = (String) loader.loadClass(checks).getMethod("run").invoke(null);
+    // On its own: the timer reads the fixture's clock only once translated (art-check.py interprets MultiImpl as it is).
+    if (index.containsKey("fixture/MultiTimers")) failures += loader.loadClass("fixture.MultiTimers").getMethod("run").invoke(null);
     if (index.containsKey(MOVED)) failures += hashesFollowConstructors(dexes, interfaces, runtimes, all);
     if (!failures.isEmpty()) {
       System.err.print("translator check failed: " + dir.getFileName() + "\n" + failures);

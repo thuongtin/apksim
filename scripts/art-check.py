@@ -62,11 +62,11 @@ def test_jar(tmp):
     java, javac = art_jdk.tool("java"), art_jdk.tool("javac")
     sources = list((ROOT / "art/test").rglob("*.java"))
     subprocess.run([javac, "--release", "17", "-encoding", "UTF-8", "-cp", JAR, "-d", tmp, *sources], check=True)
-    tests = ["ArmCpuTest", "ArmLoopTest", "ArmHotTest", "ArmCallsTest", "ArmElfTest", "ArmJniTest", "StartupApiTest", "FrameworkCompatibilityTest", "InterpreterTest", "VmTest", "FrameworkTest", "GuestFilesTest", "ResourcesTest", "ThreadTest", "GraphicsTest", "TextTest"]
+    tests = ["ArmCpuTest", "ArmLoopTest", "ArmHotTest", "ArmCallsTest", "ArmElfTest", "ArmJniTest", "StartupApiTest", "FrameworkCompatibilityTest", "InterpreterTest", "VmTest", "FrameworkTest", "GuestFilesTest", "ResourcesTest", "ThreadTest", "GraphicsTest", "EglMappingTest", "TextTest"]
     tests += ["RegionTest", "IdleTrimTest", "ClassArchiveTest", "StatsTest"]
     tests.append("FontsTest")
     tests.append("HostCodeTest")
-    tests += ["AdbTest", "DataSlotTest", "ParcelDescriptorTest", "ArtPipeTransferTest", "ParcelRoundTripTest", "GuestDexTest", "NativeActivityTest", "InstrumentationTest"]
+    tests += ["AdbTest", "DataSlotTest", "ParcelDescriptorTest", "DescriptorChannelTest", "DescriptorStatusTest", "ArtPipeTransferTest", "ParcelRoundTripTest", "GuestDexTest", "NativeActivityTest", "InstrumentationTest"]
     tests.append("FaultsTest")
     tests.append("UnsafeTest")
     tests.append("SoundTest")
@@ -75,7 +75,7 @@ def test_jar(tmp):
     tests += ["MediaSessionTest", "MediaSamplesTest"]
     tests.append("LooperTest")
     tests.append("FramePacingTest")
-    tests += ["WindowsTest", "DeviceStateTest"]
+    tests += ["WindowsTest", "DeviceStateTest", "BrowserProviderTest", "WebControllersTest"]
     if os.environ.get("APKSIM_TEST_ART_WEBVIEW") == "1":
         tests.append("WebViewTest")
     tests.append("StatesTest")
@@ -181,7 +181,10 @@ def launch(command, apk, tmp, *, idle=0, cycles=0, home=False):
                     send("checked settle 1 1000", "failed error: not settled")
                     send("checked settle bad", "failed error: usage:")
                     send("config", "mBounds=Rect(0, 0 - 822, 1782)")
-                    send("display", "refreshHz=60")
+                    send("maxfps", "maxfps 120")
+                    send("maxfps 30", "maxfps 30")
+                    send("display", "refreshHz=120")
+                    send("maxfps 120", "maxfps 120")
                     send("frames", "frames=")
                     send("fps", "fps=")
                     send("type64 /w==", "error:")
@@ -437,13 +440,14 @@ def surface_facts(cmd):
             "its GL10 has GL11 true, the same version true, no error false", "every glGetString answers true", "no log is null true",
             "onSurfaceChanged to the view's size true", "no error after a swap false",
             "60 frames paced by the display true", "shows what a real GL drew true"]
-    # Ten frames of the second activity take a second only at the 10 Hz the default engine is asked for.
+    # At 10 fps only watched window surfaces should wait for the display.
     for activity, want in (("GlActivity", ["GLSurfaceView made", *turn, "paused", *turn, "removed"]),
                            ("EglActivity", ["config draws into windows true, with ES 2 true, has an id true, its sizes add up true",
                                             "room for no config: true, 0", "ten frames for nobody take most of a second false",
-                                            "ten frames for a view's Surface take most of a second false",
-                                            "ten frames for its SurfaceHolder take most of a second false"])):
-        result = subprocess.run([*cmd, "--headless", "--no-network", "--timeout", "60", "--activity", "dev.apksim.replacedfixture/." + activity, apk],
+                                            "ten frames for a view's Surface take most of a second true",
+                                            "ten frames for its SurfaceHolder take most of a second true"])):
+        cap = ["--max-fps", "10"] if activity == "EglActivity" else []
+        result = subprocess.run([*cmd, "--headless", "--no-network", *cap, "--timeout", "60", "--activity", "dev.apksim.replacedfixture/." + activity, apk],
                                 capture_output=True, timeout=80)
         text = result.stderr.decode("utf-8", "replace")
         got = re.findall(r"^I/replacedfixture: (.*?)\r?$", text, re.M)
@@ -539,7 +543,7 @@ def view_drag(cmd):
 def bad_inputs(cmd, tmp):
     for flags in (["--translate-arm64"], ["--allow-native", "--no-network"], ["--ez", "flag", "yes"],
                   ["--ez", "flag"], ["--instrument", FOCUS], ["--activity", "Missing"], ["--device", "unsupported"],
-                  ["--control-token-file", tmp / "test token"], ["--timeout", "0"], ["-e", "class", "Missing"],
+                  ["--control-token-file", tmp / "test token"], ["--timeout", "0"], ["--max-fps", "0"], ["--max-fps", "121"], ["-e", "class", "Missing"],
                   ["--bluetooth", "maybe"], ["--ble", "invalid-peripheral"], ["--network", "record", tmp / "unsupported.har"],
                   ["--network", "replay", tmp / "missing.har"], ["--network-profile", "bandwidth:-1"], ["--permissions", "all"], ["--adb", "65536"], ["--adb", "auto", "--control", "auto", "--control-token-file", tmp / "test token"]):
         result = subprocess.run([*cmd, "--headless", *flags, FOCUS], capture_output=True, timeout=30)
@@ -630,7 +634,7 @@ def main():
             with zipfile.ZipFile(COMPOSE) as apk:
                 if "lib/arm64-v8a/libeglfixture.so" in apk.namelist():
                     from png_pixels import read_png
-                    # Native EGL has no display. The independent software producer draws a 32x24
+                    # The software EGL producer uses the upper half. The canvas producer draws a 32x24
                     # buffer into the TextureView in the lower half of the screen.
                     shot = tmp / "native surface.png"
                     result = subprocess.run([*cmd, "--headless", "--allow-native", "--translate-arm64", "--no-network",
