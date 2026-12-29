@@ -25,6 +25,8 @@
     and `bionic_linux.c` need under `-z defs`.
   - `native/linux/jnibridge_linux.c` installs the fork's table only in the default engine (`APKSIM_STANDALONE_ART`
     leaves it out).
+  - Nothing automatic checks the two items above: no CI job and no check builds `scripts/build-art-elf.sh`. Look at
+    both by hand at every sync.
   - The ART class archive is dumped in a subshell with its own EXIT trap, so a launch cut short leaves no temporary
     folder in the cache.
   - ART's software GL answers `glGetShaderSource`. The fork's replaced-class fixture asks it, and without it the GL
@@ -59,7 +61,7 @@
   (`testapks/composeapp`: `:app:assembleDebug :app:assembleDebugAndroidTest`) and `ANDROID_HOME` set,
   `python3 scripts/art-automation-check.py --compose-apks testapks/composeapp/app/build/outputs/apk --allow-native` and
   `python3 scripts/art-adb-install.py --compose-apks testapks/composeapp/app/build/outputs/apk`.
-  `scripts/build-art-elf.sh` needs Linux and Docker: CI's ART job is what builds it.
+  `scripts/build-art-elf.sh` needs Linux, and no CI job builds it.
 - On upstream sync: when upstream adds a way to choose an engine (an instance's, the manager's, a saved default),
   `check-engine-default.sh` must still pass, or the change is the owner's call. A device value goes into
   `DeviceProfile` (the screen) or `DeviceFigures` and `devices.tsv` (who the device is).

@@ -102,6 +102,16 @@ else
   ok "instances, the manager and Finder name no engine"
 fi
 
+# The commands that take --engine themselves (the launcher refuses one before their names) start on apksim's own.
+for cmd in mcp instrument maestro; do
+  lines="$(grep -F 'add_argument("--engine"' "scripts/$cmd.py" || true)"
+  if [[ -n "$lines" ]] && ! grep -qvF 'default="apksim"' <<< "$lines"; then
+    ok "apksim $cmd: the default engine unless --engine says otherwise"
+  else
+    bad "apksim $cmd: --engine does not default to apksim: $lines"
+  fi
+done
+
 # The engine's own refusals: what the launcher hands it and it does not do.
 JAVA=""
 source scripts/art-jdk.sh
