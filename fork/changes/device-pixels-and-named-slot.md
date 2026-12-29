@@ -16,6 +16,8 @@
     - `apksim`: `--data-slot`, its check beside `--data-slots`, `-Dapksim.dataSlot` among the options allowed warm
     - `native/simwindow.m`: `nativePresent`
     - `runtime/src/main/java/dev/apksim/Device.java`: the constructor's whole dpi, `turned`, `sized`
+    - `runtime/src/main/java/dev/apksim/DeviceProfile.java`: the same whole dpi, in the constructor and in the
+      `WxHpx@Ndpi` form, for the presets and custom sizes upstream moved there
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`: rotation, `device`, `size`, dark mode and font size set
       qualifiers through `DisplayPixels`
     - `runtime/src/main/java/dev/apksim/Exits.java`: `SLOT_HELD`
