@@ -53,7 +53,18 @@ final class Mp4Writer implements Closeable {
     }
   }
 
-  private final RandomAccessFile out;
+  /** On the standalone engine this is a guest file, so a path never crosses the process boundary. */
+  interface Output extends Closeable {
+    void setLength(long size) throws IOException;
+    void seek(long at) throws IOException;
+    void write(byte[] block) throws IOException;
+  }
+
+  private static final class FileOutput extends RandomAccessFile implements Output {
+    FileOutput(String path) throws IOException { super(path, "rw"); }
+  }
+
+  private final Output out;
   private final boolean threeGp;
   final List<Track> tracks = new ArrayList<>();
   int rotation;
@@ -64,8 +75,12 @@ final class Mp4Writer implements Closeable {
 
   /** The file stays the caller's descriptor's too: [path] is opened again beside it. */
   Mp4Writer(String path, boolean threeGp) throws IOException {
+    this(new FileOutput(path), threeGp);
+  }
+
+  Mp4Writer(Output output, boolean threeGp) {
     this.threeGp = threeGp;
-    out = new RandomAccessFile(path, "rw");
+    out = output;
   }
 
   static boolean takes(String mime) {
@@ -207,7 +222,7 @@ final class Mp4Writer implements Closeable {
     for (Track t : tracks) {
       Times x = new Times(t, start);
       times.add(x);
-      movie = Math.max(movie, x.emptyMs + Math.ceilDiv((x.duration - t.delay) * 1000, t.timescale()));
+      movie = Math.max(movie, x.emptyMs + -Math.floorDiv(-(x.duration - t.delay) * 1000, t.timescale()));
     }
     Out b = new Out();
     int moov = b.open("moov");
@@ -258,7 +273,7 @@ final class Mp4Writer implements Closeable {
 
   private void trak(Out b, int id, Track t, Times x, long now) {
     int scale = t.timescale();
-    long ms = Math.ceilDiv((x.duration - t.delay) * 1000, scale);  // as played: without the priming
+    long ms = -Math.floorDiv(-(x.duration - t.delay) * 1000, scale);  // as played: without the priming
     int trak = b.open("trak");
     int tkhd = b.full("tkhd", 0, 7);
     b.u32(now).u32(now).u32(id).u32(0).u32(x.emptyMs + ms).zero(8).u16(0).u16(0).u16(t.video() ? 0 : 0x100).u16(0);

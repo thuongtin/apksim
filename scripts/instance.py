@@ -77,7 +77,7 @@ PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
 LOCALE = re.compile(r"[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?")
 TIMEZONE = re.compile(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}")
 SIZE = re.compile(r"[0-9]{2,5}x[0-9]{2,5}(@[0-9.]{1,6}|px@[0-9.]{1,6}dpi)?")
-# The names Device.java and Fold.java know (scripts/instance-check.py compares them).
+# The names DeviceProfile.java and Fold.java know (scripts/instance-check.py compares them).
 DEVICES = ("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "watch-small", "watch-large", "auto",
            "galaxy-s25", "galaxy-s25-plus", "galaxy-s25-ultra", "galaxy-a56", "pixel-10-pro-fold", "galaxy-z-fold7",
            "galaxy-z-flip7", "galaxy-z-trifold")

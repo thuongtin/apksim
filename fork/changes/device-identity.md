@@ -45,7 +45,7 @@
     - `website/docs/devices-and-launch-options.md`, `website/pages/limitations.md`
   - New files of the fork:
     - `runtime/src/main/resources/dev/apksim/devices.tsv`
-    - `runtime/src/main/java/dev/apksim/DeviceProfile.java`, `AppRuntime.java`, `ShadowSimPowerProfile.java`
+    - `runtime/src/main/java/dev/apksim/DeviceFigures.java`, `AppRuntime.java`, `ShadowSimPowerProfile.java`
     - `scripts/check-device-identity.py`
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/RuntimeNamesTest.kt`
@@ -62,7 +62,7 @@
 - On upstream sync: upstream 1140 gives every launch its screen before `attachBaseContext`; the fork keeps that in
   `SimRunner.forLaunch`, by way of `DisplayPixels.launching` so that the pixels are exact. A test upstream adds that asks
   `System.getProperty("os.name")` for the Mac gets "Linux" here: use `System.getProperties().getProperty`. A new surface that tells of the device (a property, a `/proc` file, a shadow) takes its value from
-  `DeviceProfile` or `DeviceIdentity.properties`, not from a constant of its own. When the Android release changes, every
+  `DeviceFigures` or `DeviceIdentity.properties`, not from a constant of its own. When the Android release changes, every
   fingerprint and build value in `devices.tsv` is of the old one: look them up again or mark them `unpublished`.
   Rebuild `libloaderfixture.so` with `testapks/loader-fixture/build.sh`.
 - Depends on: `device-abi.md`

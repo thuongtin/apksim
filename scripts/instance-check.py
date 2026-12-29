@@ -598,10 +598,10 @@ def stand_in(tmp):
 
     # The device names it lists are the runtime's.
     java = ROOT / "runtime/src/main/java/dev/apksim"
-    names = re.findall(r'new Device\("([^"]+)"', (java / "Device.java").read_text()) + re.findall(r'new Spec\("([^"]+)"', (java / "Fold.java").read_text())
+    names = re.findall(r'new DeviceProfile\("([^"]+)"', (java / "DeviceProfile.java").read_text()) + re.findall(r'new Spec\("([^"]+)"', (java / "Fold.java").read_text())
     sys.path.insert(0, str(ROOT / "scripts"))
     import instance
-    check("its devices are Device.java's and Fold.java's", sorted(names) == sorted(instance.DEVICES), set(names) ^ set(instance.DEVICES))
+    check("its devices are DeviceProfile.java's and Fold.java's", sorted(names) == sorted(instance.DEVICES), set(names) ^ set(instance.DEVICES))
     for r in t.rows():
         if r.get("pid"):
             t.run("stop", r["id"], "--force", "--wait", "1")

@@ -125,7 +125,7 @@ public final class Main {
     Device device;
     try {
       device = Device.current();
-      DeviceProfile.launching();  // who it is, for adb's banner: before the framework is up, and again as the app starts
+      DeviceFigures.launching();  // who it is, for adb's banner: before the framework is up, and again as the app starts
     } catch (IllegalArgumentException e) {
       System.err.println("[apksim] --device: " + e.getMessage());
       Standby.halt(2);

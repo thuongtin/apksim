@@ -49,7 +49,7 @@ def check(ok, what):
 
 
 def table():
-    """{device: {key: (value, basis, source)}} and the listed sources, as DeviceProfile.read has them."""
+    """{device: {key: (value, basis, source)}} and the listed sources, as DeviceFigures.read has them."""
     devices, sources = {}, {}
     with open(TABLE, encoding="utf-8") as f:
         for line in f.read().split("\n"):

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run a Maestro test against an isolated, headless apksim device. Requires grpcio, adb and Maestro 2.2.0."""
+"""Run a Maestro test against an isolated headless device. Maestro 2.2.0, plus grpcio and adb for the default engine."""
 import argparse
 import asyncio
 import fcntl
 import hashlib
 import os
 import signal
+import subprocess
 from pathlib import Path
 import re
 import shutil
@@ -679,6 +680,30 @@ async def run(args):
             await device.stop()
 
 
+def run_art(parser, args):
+    """Run Maestro's Orchestra against ART directly, without a companion APK or an adb server."""
+    if not args.apk.is_file() or len(args.flow) != 1 or not Path(args.flow[0]).is_file():
+        parser.error("ART requires one APK and one Maestro YAML flow")
+    lib = args.client.resolve().parent
+    if not args.client.is_file() or not (lib / "maestro-cli-2.2.0.jar").is_file():
+        parser.error("ART requires Maestro 2.2.0 (use --client PATH/to/lib/maestro-client.jar)")
+    bundled = ROOT / "work/jre/bin"
+    java = os.getenv("APKSIM_JAVA") or (str(bundled / "java") if (bundled / "javac").is_file() else shutil.which("java"))
+    if not java:
+        parser.error("ART Maestro requires a JDK (java on PATH or APKSIM_JAVA)")
+    with tempfile.TemporaryDirectory(prefix="apksim-art-maestro-") as tmp:
+        cmd = [java, "-Djava.awt.headless=true", "-cp", str(lib / "*"), ROOT / "scripts/ArtMaestro.java",
+               ROOT / "apksim", args.apk.resolve(), Path(args.flow[0]).resolve(), Path(tmp).resolve()]
+        with subprocess.Popen(cmd, env=dict(os.environ, APKSIM_NO_DEFAULTS="1")) as runner:
+            previous = signal.signal(signal.SIGTERM, lambda *_: runner.terminate())
+            try:
+                return runner.wait()
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+                if runner.poll() is None:
+                    runner.terminate()
+
+
 def check(parser, args):
     """Everything missing at once: the Linux image has none of it (docs/linux-docker.md "Maestro in Docker")."""
     cli = shutil.which("maestro")
@@ -686,6 +711,8 @@ def check(parser, args):
         # The CLI on PATH has its own beside it; Maestro's installer puts both in ~/.maestro.
         beside = Path(cli).resolve().parent.parent / "lib/maestro-client.jar" if cli else None
         args.client = beside if beside and beside.is_file() else Path.home() / ".maestro/lib/maestro-client.jar"
+    if getattr(args, "engine", None) == "art":
+        return
     missing = [what for there, what in (
         (grpc, f"the grpcio package of {sys.executable} (python3 -m pip install grpcio in a virtual environment, "
                "or apt-get install python3-grpcio on Debian and Ubuntu)"),
@@ -711,6 +738,7 @@ def check(parser, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="apksim maestro", description=__doc__)
+    parser.add_argument("--engine", choices=("apksim", "art"), default="apksim")
     parser.add_argument("--client", type=Path, help="maestro-client.jar (default: the one of the maestro on PATH, else "
                                                     "~/.maestro/lib/maestro-client.jar)")
     parser.add_argument("--startup-cache", type=Path, help=argparse.SUPPRESS)  # the launcher's state folder, with its AOT cache
@@ -719,4 +747,4 @@ if __name__ == "__main__":
     parser.add_argument("flow", nargs=argparse.REMAINDER, help="flows or a folder of them, and options of maestro test")
     args = parser.parse_args()
     check(parser, args)
-    raise SystemExit(asyncio.run(run(args)))
+    raise SystemExit(run_art(parser, args) if args.engine == "art" else asyncio.run(run(args)))

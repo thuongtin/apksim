@@ -194,7 +194,7 @@ public final class DeviceSearch {
   private static List<Row> rows() {
     List<Row> out = new ArrayList<>();
     Map<String, String> presets = DeviceCatalog.presets();
-    Map<String, Map<String, DeviceProfile.Value>> profiles = DeviceProfile.read();
+    Map<String, Map<String, DeviceFigures.Value>> profiles = DeviceFigures.read();
     List<Row> catalogue = new ArrayList<>(26000);
     for (int i = 0; i < DeviceCatalog.SHARDS; i++) {
       Map<String, List<String[]>> codes = new HashMap<>();
@@ -232,7 +232,7 @@ public final class DeviceSearch {
         e.unusable(preset), e, preset, e.screen(preset), e.ramMin(), e.ramMax(), e.measured().containsKey("ro.build.fingerprint"));
   }
 
-  private static Row preset(String name, Map<String, DeviceProfile.Value> profile, Row same) {
+  private static Row preset(String name, Map<String, DeviceFigures.Value> profile, Row same) {
     Device d = Device.named(name);
     String model = text(profile, "ro.product.model"), mb = text(profile, "hw.mem.advertised.mb");
     int ram = mb.isEmpty() ? 0 : Integer.parseInt(mb);
@@ -244,11 +244,11 @@ public final class DeviceSearch {
 
   /** Whether the battery, the rate or the size is the device's own, and not assumed. */
   private static boolean figure(Row r, String key) {
-    return r.entry.figures().containsKey(key) || r.preset != null && !text(DeviceProfile.read().get(r.preset), key).isEmpty();
+    return r.entry.figures().containsKey(key) || r.preset != null && !text(DeviceFigures.read().get(r.preset), key).isEmpty();
   }
 
-  private static String text(Map<String, DeviceProfile.Value> profile, String key) {
-    DeviceProfile.Value v = profile.get(key);
+  private static String text(Map<String, DeviceFigures.Value> profile, String key) {
+    DeviceFigures.Value v = profile.get(key);
     return v == null ? "" : v.value();
   }
 
@@ -288,7 +288,7 @@ public final class DeviceSearch {
     List<String> names = args.stream().filter(a -> !a.equals("--json")).toList();
     if (names.size() != 1 || names.get(0).startsWith("--")) throw new Fail(USAGE, 2);
     String name = names.get(0);
-    Map<String, DeviceProfile.Value> profile = DeviceProfile.read().get(name);
+    Map<String, DeviceFigures.Value> profile = DeviceFigures.read().get(name);
     Row row;
     String run = name;  // what --device takes for exactly this, model code and all
     if (profile != null) {
@@ -305,7 +305,7 @@ public final class DeviceSearch {
         String preset = DeviceCatalog.preset(c.entry()), why = DeviceCatalog.unusable(c, preset);
         row = row(c.entry(), c.models(), preset).because(why);
         run = c.name(DeviceCatalog.chosen(c));
-        profile = why == null && DeviceCatalog.foldingPreset(c.entry()) != null ? DeviceProfile.read().get(preset) : DeviceCatalog.profile(c);
+        profile = why == null && DeviceCatalog.foldingPreset(c.entry()) != null ? DeviceFigures.read().get(preset) : DeviceCatalog.profile(c);
         if (why == null) {  // the screen as a launch gets it
           Device d = DeviceCatalog.device(name);
           row = row.on(new DeviceCatalog.Screen(d.widthPx(), d.heightPx(), Math.round(d.density() * 160)));
@@ -323,7 +323,7 @@ public final class DeviceSearch {
       o.key("fields").arr();
       profile.forEach((k, v) -> o.obj().kv("key", k).kv("value", known(v.value())).kv("basis", v.basis()).kv("source", v.source()).endObj());
       o.endArr().key("sources").obj();
-      profile.values().stream().map(DeviceProfile.Value::source).distinct().filter(sources::containsKey).forEach(s -> o.kv(s, sources.get(s)));
+      profile.values().stream().map(DeviceFigures.Value::source).distinct().filter(sources::containsKey).forEach(s -> o.kv(s, sources.get(s)));
       return o.endObj().endObj().b.toString();
     }
     StringBuilder out = new StringBuilder();
@@ -342,7 +342,7 @@ public final class DeviceSearch {
     profile.forEach((k, v) -> out.append(String.format("  %-34s %s  [%s]%n", k, v.value().isEmpty() ? "-" : v.value(),
         v.basis().equals(DeviceCatalog.ASSUMED) ? "assumed: not a figure of this device" : v.basis() + ", " + v.source())));
     line(out, "sources", "");
-    profile.values().stream().map(DeviceProfile.Value::source).distinct().filter(sources::containsKey)
+    profile.values().stream().map(DeviceFigures.Value::source).distinct().filter(sources::containsKey)
         .forEach(s -> out.append(String.format("  %-34s %s%n", s, sources.get(s))));
     return out.toString().stripTrailing();
   }

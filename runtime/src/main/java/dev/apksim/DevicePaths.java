@@ -104,8 +104,8 @@ public final class DevicePaths {
       int uid = android.os.Process.myUid();
       if (HostOs.MAC && Boolean.getBoolean("apksim.procMaps")) nativeProcMaps();  // --proc-maps
       nativeProcess(Storage.scratch().toAbsolutePath() + "/device-proc", name, uid, starts,
-          android.os.Process.getStartElapsedRealtime(), memory[0], memory[1], memory[2], DeviceProfile.processors(),
-          DeviceProfile.processorTable());
+          android.os.Process.getStartElapsedRealtime(), memory[0], memory[1], memory[2], DeviceFigures.processors(),
+          DeviceFigures.processorTable());
       processUid = uid;
       process = name;
     } catch (Throwable e) {

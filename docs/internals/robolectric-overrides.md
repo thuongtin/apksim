@@ -4,13 +4,17 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## Code notes
-- At the end of a Parcel, Android's `readInt()` returns 0 and leaves the position alone. OpenUDID writes an int,
-  sends a different Parcel to its service and reads the first one at its end in `onServiceConnected`. Robolectric's
-  `ShadowParcel.ByteBuffer.readValue` threw `UnreliableBehaviorError` there, ending the app during startup.
-  `patchParcelBuffer` in `scripts/relocate-libs.java` makes that one read of `failNextReadIfPastEnd` false. A write
-  or `appendFrom` now leaves the same end-of-data behaviour as reading the last item. Checks on items in the buffer
-  stay in place. `ParcelReadTest` checks both paths, the defaults, position and reread. Recheck the field at each
-  Robolectric upgrade.
+- A primitive Parcel read without enough bytes returns the default and leaves the cursor alone. OpenUDID
+  writes an int, sends a different Parcel to its service and reads the first one at its end in
+  `onServiceConnected`. Robolectric's `ShadowParcel.ByteBuffer.readValue` threw `UnreliableBehaviorError`
+  there. `patchParcelBuffer` in `scripts/relocate-libs.java` suppresses its missing-rewind assertion and
+  checks available bytes before `readPrimitive` and `readZeroes` (#1565, #1566). A seek past the end
+  moves just the cursor. The reported size includes that position until the next seek, without changing
+  the stored extent. `appendFrom` checks its source range against that extent, copies at the cursor and
+  keeps the suffix. A partial overwrite still fails the item consistency check if a full read fits.
+  `ShadowSimParcel` retains complete descriptor copies before releasing overwritten descriptors, including
+  overlapping copies within one Parcel. Recheck the private buffer fields on Robolectric upgrades.
+  Checks: `ParcelReadTest` and `scripts/art-issues.py --engine apksim --case Cursor`.
 - `RemoteBinders` (binder calls across apps, docs/multi-app.md phase 4) reads and fills Robolectric's Parcel by
   reflection on private names of `ShadowParcel`: `NATIVE_BYTE_BUFFER_REGISTRY`, `ByteBuffer.data`, `dataSize` and
   `writeItem`, and `FakeEncodedItem(int, Object)` with its `sizeBytes` and `value`. Re-check them at every Robolectric

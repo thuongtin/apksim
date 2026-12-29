@@ -396,7 +396,7 @@ public final class LocalSockets {
     /** Os.uname: as native code's (bionic_sys.c) and `adb shell uname`; Robolectric answers null. */
     @Implementation
     protected android.system.StructUtsname uname() {
-      return new android.system.StructUtsname("Linux", "localhost", DeviceProfile.kernel(), "#1 SMP PREEMPT",
+      return new android.system.StructUtsname("Linux", "localhost", DeviceFigures.kernel(), "#1 SMP PREEMPT",
           HostOs.apkAbi().equals("x86_64") ? "x86_64" : "aarch64");
     }
 
@@ -1004,7 +1004,7 @@ public final class LocalSockets {
       if (name == OsConstants._SC_CLK_TCK) return 100;
       if (name == OsConstants._SC_PAGESIZE || name == OsConstants._SC_PAGE_SIZE) return hostPage();
       if (name == OsConstants._SC_NPROCESSORS_CONF || name == OsConstants._SC_NPROCESSORS_ONLN) {
-        return DeviceProfile.processors();
+        return DeviceFigures.processors();
       }
       // The memory getMemoryInfo and /proc/meminfo tell of.
       if (name == OsConstants._SC_PHYS_PAGES) return ShadowSimActivityManager.memory()[0] / hostPage();

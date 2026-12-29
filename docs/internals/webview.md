@@ -19,6 +19,32 @@ no page and say so.
 **Pages have no dialogs yet, and `shouldInterceptRequest` is not called for this Mac's own addresses and sites WebKit takes only the real certificate for.** Each of these says so when an app meets it.
 Message ports are missing without a word ("Not done" below).
 
+## Standalone ART, offline pages on macOS
+
+A source build can opt into WebKit with `--engine art --webview offline`. This requires Apple Silicon,
+macOS 14 or newer, a logged-in session and the trusted `runtime/libwebview.dylib` beside the ART jar.
+The separate ART implementation of `dev.apksim.webview.Mac` uses that JNI interface and the shared
+`PageScripts`. It loads nothing native until explicitly requested. `Mac.require` checks the jar location
+and fails on unsupported hosts or missing libraries. Without the option ART keeps its portable text view.
+
+The guest's `Web` sends HTML bytes from loadData, loadDataWithBaseURL, data URLs and the guest's own
+readable HTML files to a fresh WKWebView. The document base for WebKit is always `about:blank`.
+The app's callbacks keep its requested address. The opt-in uses the native backend's closed network
+configuration throughout. There is no call to nativeOpen, no cookie import and no JavaScript interface.
+Navigation requests are refused. Requests reaching the file or content task handler are failed without
+opening a file. `--no-network` remains a separate switch for the rest of the APK.
+
+The event thread copies a BGRA snapshot before freeing the native buffer, then posts to the guest main
+looper. Only one picture per page can await that looper. Loading, the first visible picture and outstanding
+evaluateJavascript results count towards settle. A new document closes its predecessor. Destroy releases
+the page immediately and a Cleaner covers views the guest abandoned. The page supports initial script
+settings, evaluateJavascript, taps and resizing. No subresource requests to the app or internet,
+JavaScript interfaces, WebView text entry, page accessibility, scrolling, dialogs or browser navigation yet.
+For a headless check use `--headless --no-network --webview offline --activity dev.apksim.composeapp.WebViewActivity`
+with the Compose fixture. The title, progress, JavaScript dimensions and four corner colors were checked
+on macOS, with the unsupported bridge returning null. `WebViewTest` checks a scripted and a script-disabled
+page, JavaScript evaluation, a tap that changes the pixels, resizing and load completion.
+
 ## The parts
 - `SimRunner.addLazyShadows` replaces three shadows, named as strings: `WebViewShadows$ShadowSimWebSettings` (the user agent), `$ShadowSimWebView` (no methods of its
   own but the package query, so the framework's own `WebView` class runs) and `$ShadowSimWebViewFactory`, whose

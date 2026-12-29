@@ -107,6 +107,7 @@ DOCS_HIDDEN = {
     "roadmap.md",
     "api-levels.md",
     "startup-gate.md",
+    "art-ready.md",
     "test-cpu-gate.md",
     "conformance.md",
     "ci-testbed.md",

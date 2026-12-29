@@ -919,6 +919,15 @@ static size_t log_size;
 static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t log_came = PTHREAD_COND_INITIALIZER;
 
+#ifdef APKSIM_STANDALONE_ART
+// Each VM loads a private bridge. Publish before the first APK module's constructors run.
+static int art_main_tid;
+JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeMainTid(JNIEnv *env, jclass owner, jint tid) {
+  art_main_tid = tid;
+}
+int art_guest_tid(int tid) { return !art_main_tid ? tid : tid == art_main_tid ? getpid() : tid == getpid() ? art_main_tid : tid; }
+#endif
+
 static int64_t log_thread(void) {
   return bionic_gettid();
 }
