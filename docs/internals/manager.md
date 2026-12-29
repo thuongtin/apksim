@@ -94,6 +94,13 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   notice that is gone after 5 seconds, with the first reason only. What did work is said that way (`NoticeStack`).
   One box is open at a time; the next comes half a second after (`Questions`). Edits refused together are told together. An
   instance that the answer says nothing of counts as refused, so it is not taken off the list as deleted.
+- **A box that says what went wrong can be copied** (`Questions.copyButton`, both that box and the one about forcing a
+  stop): "Sao chép" (Shift-Command-C) puts the title and the whole text on the clipboard. Any button closes a SwiftUI
+  alert, so the box comes back half a second later: the failure is queued first again (`Store.tellAgain`), and the
+  question about forcing is asked again as nothing answered it. An alert does not scroll, and in a test one with 60 long
+  paths was 3500 points tall, so a text of more than 32 wrapped lines is shown without its middle (`Questions.shown`);
+  the end, where apksim says what to do, stays, and the copy has all of it. `ErrorBoxTests` use a pasteboard of their own
+  (`Interface.pasteboard`). Not checked: VoiceOver reading the boxes aloud, and Tab to the button with full keyboard access.
 - **The sentences of `instance.py` come in English and are shown in Vietnamese** (`CoreWords`). They have no code, and the
   apksim in use can be another version, so they are known by their words: a table of patterns, whose parts that are
   themselves sentences (`cannot save: [Errno 28] ...`) are looked up again. One that it does not know is shown as it
@@ -206,7 +213,7 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   (`remove_what_it_can`): the answer names each, the `.deleted-ID` folder stays while anything of the data does, and the
   same `delete` finishes once they are unlocked. No flag or list is taken off, and no link is followed (`locked_files`).
   The app no longer lists that instance, so what it says carries the command itself, with the apksim in use by its path
-  (`Launcher.runnable`): an install need not put one on the PATH. An alert's text cannot be selected to copy it.
+  (`Launcher.runnable`): an install need not put one on the PATH. The box has "Sao chép" for it (next rule).
   Such a folder (also what an earlier version's cut delete left) is removed only when no data and no backup is left for
   the id; otherwise `delete` refuses and names them. `instance-check.py` (`delete_races`) forces each moment. A lock
   order: `run.lock`, the folder's lock (`edit` takes it alone or under `run.lock`), `copy.lock`.

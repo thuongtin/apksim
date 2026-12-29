@@ -47,13 +47,17 @@ struct Questions: ViewModifier {
                     store.stop(ids, force: true)
                 }
                 Button("Để chạy tiếp", role: .cancel) { store.answered(question) }
+                // Nothing is answered, so it is asked again.
+                copyButton(question.title, question.why)
             } message: { question in
-                Text(question.why + "\n\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
+                Text(Self.shown(question.why) + "\n\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
             }
-            .box($interface.telling, \.title) { _ in
+            .box($interface.telling, \.title) { failure in
                 Button("Đóng") {}.keyboardShortcut(.defaultAction)
+                // A button closes an alert, so it is told again: copying is not reading.
+                copyButton(failure.title, failure.why) { store.tellAgain(failure) }
             } message: { failure in
-                Text(failure.why)
+                Text(Self.shown(failure.why))
             }
             // One that gets stuck, or fails, while a box is open is asked or told about after it. The pause lets that box go
             // away and its button do its work first, and keeps a second click from answering the next one.
@@ -63,6 +67,33 @@ struct Questions: ViewModifier {
                 let question = Question.force(store.stuck, in: store.library.instances)
                 if question.going.isEmpty { interface.telling = store.nextFailure() } else { interface.forcing = question }
             }
+    }
+
+    /// For every box that says what went wrong. It copies all of it, also what `shown` leaves out.
+    private func copyButton(_ title: String, _ why: String, then: @escaping () -> Void = {}) -> some View {
+        Button("Sao chép") {
+            interface.pasteboard.clearContents()
+            interface.pasteboard.setString("\(title)\n\(why)", forType: .string)
+            then()
+        }
+        .keyboardShortcut("c", modifiers: [.command, .shift])
+    }
+
+    /// An alert does not scroll: one with more than fits the screen loses its end and its buttons. So a very long text is
+    /// shown without its middle. The end stays, which is where apksim says what to do.
+    static func shown(_ text: String) -> String {
+        // Lines as the box wraps them, about 52 letters each.
+        var rows: [String] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            var rest = line
+            repeat {
+                rows.append(String(rest.prefix(52)))
+                rest = rest.dropFirst(52)
+            } while !rest.isEmpty
+            rows[rows.count - 1] += "\n"
+        }
+        guard rows.count > 32 else { return text }
+        return rows.prefix(14).joined() + "\n[... đã lược bớt, bấm \"Sao chép\" để lấy đủ ...]\n\n" + rows.suffix(16).joined().dropLast()
     }
 
     /// What deleting them takes away.
