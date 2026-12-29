@@ -7,7 +7,8 @@ import Testing
 /// The boxes that say what went wrong: their words can be copied whole. The window is never seen, and the clipboard is
 /// the test's own.
 @MainActor @Suite(.serialized) struct ErrorBoxTests {
-    private let store = Store(DemoBackend(count: 4), NoSettings()), interface = Interface()
+    private let backend = DemoBackend(count: 4), interface = Interface()
+    private let store: Store
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 800), styleMask: [.titled, .resizable],
                                   backing: .buffered, defer: true)
     /// Longer than a box holds, and what to do at its end.
@@ -16,6 +17,7 @@ import Testing
         + "Sau đó chạy lệnh này trong Terminal: `apksim instance delete i00000011aa --yes`"
 
     init() {
+        store = Store(backend, NoSettings())
         window.isReleasedWhenClosed = false
         interface.pasteboard = NSPasteboard.withUniqueName()
     }
@@ -80,13 +82,24 @@ import Testing
     }
 
     @Test func whatIsAskedAboutAStuckOneIsCopiedAndAskedAgain() async throws {
+        backend.stuck = true
         show()
         defer { close() }
-        try await wait { !store.library.instances.isEmpty }
-        interface.forcing = Question.force([store.library.instances[0].id: why], in: store.library.instances)
+        try await wait { store.library.instances.contains(where: \.canStop) }
+        let found = store.library.instances.first { $0.canStop }
+        let open = try #require(found)
+        store.stop([open.id])
         try await wait { button("Sao chép") != nil }
+        let asked = Question.force(store.stuck, in: store.library.instances)
+        #expect(asked.going.map(\.id) == [open.id])
         try #require(button("Sao chép")).performClick(nil)
-        #expect(copied?.hasSuffix("delete i00000011aa --yes`") == true)
+        #expect(copied == "\(asked.title)\n\(asked.why)")
+        // Nothing is answered, so it is asked again.
+        try await wait { interface.forcing == nil }
+        try await wait { interface.forcing != nil && button("Để chạy tiếp") != nil }
+        try #require(button("Để chạy tiếp")).performClick(nil)
+        try await wait { interface.forcing == nil && window.attachedSheet == nil }
+        #expect(store.stuck.isEmpty)
     }
 
     @Test func aLongTextLosesItsMiddleOnly() {

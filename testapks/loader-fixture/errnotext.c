@@ -1,7 +1,9 @@
 // Host-side probe of the text a library gets for an errno: bionic's words (libc/private/bionic_errdefs.h,
 // libc/bionic/strerror.cpp) by Android's numbers from strerror, strerror_l, both strerror_r's, perror and %m.
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -71,8 +73,6 @@ int main(int argc, char **argv) {
   // perror and %m say the errno the library has, which it may have set itself.
   for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) {
     int code = all[i].code;
-    // Android has no errno 41, and the Mac's 41 is one: the sync of the two copies of errno turns a stored 41 into it.
-    if (code == 41) continue;
     char got[256], want[256];
     *guest = code;
     print(got, sizeof got, "%s: %m", (long)"why", 0);
@@ -100,6 +100,30 @@ int main(int argc, char **argv) {
       is("errno after perror", code, code, after);
     }
   }
+  // A number the library stored stays that number, also one whose value the Mac gives to another errno: for %m, which
+  // says strerror's words for it, through the pointer it kept and through __errno() asked again.
+  for (int code = 1; code <= 133; code++) {
+    char got[256], want[256];
+    *guest = code;
+    print(got, sizeof got, "%m", 0, 0);
+    snprintf(want, sizeof want, "%s", str(code));
+    same("%m stored", code, want, got);
+    is("the kept pointer after %m", code, code, *guest);
+    is("__errno() again", code, code, *location());
+  }
+  // And a call that then fails with the Mac's number of that value is heard: Android's ELOOP (40) is the Mac's 62.
+  char loop[] = "/tmp/errnotext-XXXXXX";
+  int (*open_)(const char *, int, long) = lookup("open");
+  int made = mkstemp(loop);
+  if (!open_ || made < 0 || close(made) || unlink(loop) || symlink(loop, loop)) return 2;
+  *guest = 62;
+  is("open of a link to itself", ELOOP, -1, open_(loop, 0, 0));
+  unlink(loop);
+  char heard[128];
+  print(heard, sizeof heard, "%m", 0, 0);
+  same("%m after a failed open, with 62 stored before", 40, str(40), heard);
+  is("errno after that open", 40, 40, *guest);
+
   // %m takes no argument, has a string's width, precision and flags, and "%%m" is only text.
   char got[128];
   *guest = 11;

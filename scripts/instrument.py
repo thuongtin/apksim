@@ -2164,7 +2164,10 @@ def run(stack):
     global TEST_TIMEOUT, REAP_EARLY, EXIT_MARKS, ENGINE
     argv, passthrough = split_arguments(sys.argv[1:])
     hidden, carried = hide_env_values(passthrough)
-    if any(w.split("=")[0].startswith("--apk") for w in argv):
+    # The value as argparse reads it, so an abbreviation (`--ap`) counts too.
+    q = argparse.ArgumentParser(add_help=False)
+    q.add_argument("--apksim", nargs="?")
+    if q.parse_known_args(argv)[0].apksim:
         # Another --apksim (a container's) may not get this environment: it gets NAME=VALUE, as typed, and also for a
         # value a --suites run had already carried.
         passthrough = [w + "=" + os.environ["APKSIM_ENV_VALUE_" + w]

@@ -662,8 +662,6 @@ static const short errno_a2d[134] = {
     [115] = EINPROGRESS, [125] = ECANCELED,
 };
 
-static int a2d_errno(int a) { return a > 0 && a < 134 && errno_a2d[a] ? errno_a2d[a] : a; }
-
 // The reverse of errno_a2d, by host errno (lowest Android value wins, as a scan from 1 would): every errno read by
 // native code goes through it.
 static unsigned char errno_d2a[ELAST + 1];
@@ -674,7 +672,20 @@ __attribute__((constructor)) static void init_errno_d2a(void) {
   }
 }
 
-static int d2a_errno(int d) { return d > 0 && d <= ELAST && errno_d2a[d] ? errno_d2a[d] : d; }
+// An Android number the table has no host errno for, but whose value is one of the host's that means something else
+// (the Mac's 62 is ELOOP, Android's is ETIME), is kept in the host's errno out of the host's range: as it stands, it
+// would come back as the other number, and a host call failing with that one would look like no change.
+enum { ERRNO_KEPT = 0x10000 };
+
+static int a2d_errno(int a) {
+  if (a > 0 && a < 134 && errno_a2d[a]) return errno_a2d[a];
+  return a > 0 && a <= ELAST && errno_d2a[a] ? ERRNO_KEPT + a : a;
+}
+
+static int d2a_errno(int d) {
+  if (d > ERRNO_KEPT && d <= ERRNO_KEPT + ELAST) return d - ERRNO_KEPT;
+  return d > 0 && d <= ELAST && errno_d2a[d] ? errno_d2a[d] : d;
+}
 
 static __thread int t_errno, t_last;
 

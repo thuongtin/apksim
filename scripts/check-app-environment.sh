@@ -169,6 +169,9 @@ hasnt "the earlier value is on no command line" "$out" "canary1-"
 out="$(runner --apksim "$RUNNER/apksim" -- --env GIVEN=canary1-typed)"
 has "another --apksim (a container's) gets NAME=VALUE, as before" "$(grep '^launcher: ' <<< "$out")" \
   "$(grep '^launcher: ' <<< "$out" | grep -F -- '--env GIVEN=canary1-typed' || echo 'no value')"
+out="$(runner --ap="$RUNNER/apksim" -- --env GIVEN=canary1-typed)"
+has "also when --apksim is abbreviated" "$(grep '^launcher: ' <<< "$out")" \
+  "$(grep '^launcher: ' <<< "$out" | grep -F -- '--env GIVEN=canary1-typed' || echo 'no value')"
 
 # --suites: the command line's options come first, so a suite's own --env wins, also a bare one (the shell's value).
 printf 'shell: %s %s -- --env GIVEN\n' "$T/app.apk" "$T/test.apk" > "$T/suites.txt"

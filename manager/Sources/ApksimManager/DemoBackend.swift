@@ -8,6 +8,8 @@ import ManagerCore
     private var hear: (@MainActor (Heard) -> Void)?
     private var rng = SeededGenerator(seed: 11)
     private var made = 0
+    /// Whether a stop without force leaves an instance open (`--stuck`).
+    var stuck = Options.stuck
     private var catalogue = SampleDevices()
     private var library: [KeptAPK]
 
@@ -156,7 +158,7 @@ import ManagerCore
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome] {
         try await Task.sleep(for: .milliseconds(600))
         return ids.map { id in
-            if Options.stuck, !force {
+            if stuck, !force {
                 return Outcome(id: id, ok: false, error: "\(id) is still open: its app did not quit (--force ends its process)")
             }
             rows[id]?.state = "stopped"

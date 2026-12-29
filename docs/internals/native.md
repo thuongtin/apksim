@@ -883,8 +883,10 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   and errno as it was. The Mac's own would say its words for its numbers ("Undefined error: 0"). Checked by
   `testapks/loader-fixture/errnotext.c` in `scripts/native-loader-check.sh`. Not done: `%#m` (the errno's name) is printed
   as it stands, `strerrorname_np`, `error` and `error_at_line` are missing, the loader's own `dlerror` messages still
-  use the Mac's words, and Linux keeps glibc's. A stored errno 41, which Android does not use, is read by `perror` and
-  `%m` as the number the Mac's 41 translates to.
+  use the Mac's words, and Linux keeps glibc's. An Android number that the Mac has none for, and whose value the Mac
+  gives another error (62, which is ETIME to Android and ELOOP to the Mac; 41; others up to 106), is kept out of the
+  Mac's range while it is in the Mac's errno (`a2d_errno`), so it reads back as itself, also through `__errno()`, and a
+  Mac call that fails with that value still means the Mac's error.
 - Variadic functions on the Mac: every one the NDK declares, and every one taking a `va_list`, has an entry in
   `bionic.c` (`dprintf`, `asprintf`, the wide printf and scanf families, `err.h`, `execl*`, zlib's `gzprintf`, the log
   buffers), else it would be libSystem's, which reads its arguments from the stack. The scanf ones hand over as many

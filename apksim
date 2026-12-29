@@ -207,15 +207,15 @@ pass_env() {  # WHERE, NAME or NAME=VALUE: added to PASS_ENVS, or exit 2
   for p in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do [[ "${p%%=*}" == "$n" ]] || kept+=("$p"); done
   PASS_ENVS=("${kept[@]+"${kept[@]}"}" "$2")
 }
-# Puts the filter in front of ENVP, the `env` command that starts the JVM: `-u NAME` for each variable not listed above and
-# not passed on purpose. By name, so no value is on a command line; with env's -u rather than `unset`, which cannot
-# take a name no shell variable can have (npm's //registry/:_authToken) or an exported function.
 carried_env() {  # NAME: true, with ENV_CARRIER the variable that holds its value, when instrument.py carried one
   local re='^[A-Za-z_][A-Za-z0-9_]*$'
   [[ "$1" =~ $re ]] || return 1
   ENV_CARRIER="APKSIM_ENV_VALUE_$1"
   [[ -n "${!ENV_CARRIER+x}" ]]
 }
+# Puts the filter in front of ENVP, the `env` command that starts the JVM: `-u NAME` for each variable not listed above and
+# not passed on purpose. By name, so no value is on a command line; with env's -u rather than `unset`, which cannot
+# take a name no shell variable can have (npm's //registry/:_authToken) or an exported function.
 filter_app_env() {
   local kv n p keep seen="" drop=() given=()
   while IFS= read -r -d '' kv; do
