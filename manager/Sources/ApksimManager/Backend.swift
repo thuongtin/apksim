@@ -83,7 +83,14 @@ struct Refused: Error, LocalizedError {
         try await answer(["stop"] + ids + (force ? ["--force"] : []))
     }
 
-    func delete(_ ids: [String]) async throws -> [Outcome] { try await answer(["delete"] + ids + ["--yes"]) }
+    func delete(_ ids: [String]) async throws -> [Outcome] {
+        let outcomes: [Outcome] = try await answer(["delete"] + ids + ["--yes"])
+        return outcomes.map { outcome in
+            var outcome = outcome
+            outcome.error = outcome.error.map { Launcher.runnable($0, by: launcher) }
+            return outcome
+        }
+    }
 
     func push(_ id: String, _ files: [String]) async throws -> [PushOutcome] { try await answer(["push", id] + files) }
 

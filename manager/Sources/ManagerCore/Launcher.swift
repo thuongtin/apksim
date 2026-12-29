@@ -22,6 +22,14 @@ public enum Launcher {
             && FileManager.default.isExecutableFile(atPath: path)
     }
 
+    /// apksim's words with the commands in them made to run in Terminal as they are: with the apksim in use, since not
+    /// every install puts one on the PATH.
+    public static func runnable(_ text: String, by launcher: String) -> String {
+        var word = URL(filePath: launcher).path
+        if word.wholeMatch(of: #/[A-Za-z0-9_.\/+@-]+/#) == nil { word = "'" + word.replacing("'", with: "'\\''") + "'" }
+        return text.replacing("`apksim instance ", with: "`\(word) instance ")
+    }
+
     /// An app started from the Finder has a short PATH, without Homebrew's java and python3.
     public static func environment(_ base: [String: String]) -> [String: String] {
         var out = base

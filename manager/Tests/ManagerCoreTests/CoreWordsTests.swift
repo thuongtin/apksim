@@ -66,7 +66,7 @@ struct CoreWordsTests {
               /x/a: it is locked
             Unlock them (Finder's Get Info > Locked, or `chflags nouchg PATH`), then run `apksim instance delete i6e93b9331c --yes` again.
             """, of: "i6e93b9331c")
-            == "Chưa xóa hết. Các mục chưa xóa được:\n  /x/a: it is locked\nHãy bỏ khóa (Finder, Get Info, bỏ chọn Locked, hoặc `chflags nouchg PATH`; nếu access control list cấm xóa thì `chmod -N PATH`, cả trên thư mục chứa nó) rồi xóa lại")
+            == "Chưa xóa hết. Các mục chưa xóa được:\n  /x/a: it is locked\nHãy bỏ khóa (Finder, Get Info, bỏ chọn Locked, hoặc `chflags nouchg PATH`; nếu access control list cấm xóa thì `chmod -N PATH`, cả trên thư mục chứa nó). Sau đó chạy lệnh này trong Terminal: `apksim instance delete i6e93b9331c --yes`")
         // A path is put in as it is, also with what would stand for another part of the sentence in it.
         #expect(said("cannot read the APK /x/a@2x$2.zip: no APKs in it") == "Không đọc được APK /x/a@2x$2.zip: Bên trong không có APK nào")
     }

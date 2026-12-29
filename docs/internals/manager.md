@@ -205,6 +205,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   A file that may not be removed (`uchg`, an access control list) inside the data or the folder does not stop the rest
   (`remove_what_it_can`): the answer names each, the `.deleted-ID` folder stays while anything of the data does, and the
   same `delete` finishes once they are unlocked. No flag or list is taken off, and no link is followed (`locked_files`).
+  The app no longer lists that instance, so what it says carries the command itself, with the apksim in use by its path
+  (`Launcher.runnable`): an install need not put one on the PATH. An alert's text cannot be selected to copy it.
   Such a folder (also what an earlier version's cut delete left) is removed only when no data and no backup is left for
   the id; otherwise `delete` refuses and names them. `instance-check.py` (`delete_races`) forces each moment. A lock
   order: `run.lock`, the folder's lock (`edit` takes it alone or under `run.lock`), `copy.lock`.
