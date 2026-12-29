@@ -1,6 +1,6 @@
 # The ART engine hears a jobFinished called in onStartJob after onStartJob's answer
 
-- PR: thuongtin/apksim, the pull request that adds this entry
+- PR: #167, on thuongtin/apksim
 - Why: on `--engine art`, a `JobServiceEngine`'s `jobFinished(params, true)`, and any one from another process's job,
   ended the run while onStartJob was still running, so a job whose onStartJob then returned false ran again. A device
   has the answer first.

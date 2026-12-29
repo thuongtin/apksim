@@ -1,6 +1,6 @@
 # The words of the manager's error boxes can be copied
 
-- PR: #PR, on thuongtin/apksim
+- PR: #167, on thuongtin/apksim
 - Why: after a delete that left locked files, the box told the user to run a command in Terminal, but its text could not
   be copied, and the instance was gone from the list, so the box could not be opened again.
 - Behavior to keep:

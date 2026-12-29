@@ -1,6 +1,6 @@
 # Native code on the Mac gets bionic's words for errno
 
-- PR: thuongtin/apksim, the pull request that adds this entry
+- PR: #167, on thuongtin/apksim
 - Why: `strerror`, both `strerror_r`, `perror` and `%m` gave macOS's words ("Undefined error: 0" for errno 0), or
   printed `%m` as it stands.
 - Behavior to keep:

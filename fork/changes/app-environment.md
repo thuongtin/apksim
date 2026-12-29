@@ -1,6 +1,6 @@
 # An app gets a list of environment variables, not the launching shell's
 
-- PR: #2, #162, #165
+- PR: #2, #162, #165, #167
 - Why: an app reads its process's whole environment (`System.getenv`, `environ`, `/proc/self/environ`), and that was the
   environment of the shell or CI job that started apksim, with the tokens those export.
 - Behavior to keep:
