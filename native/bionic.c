@@ -2,6 +2,7 @@
 // same ABI and are found by name. Everything here differs: struct layouts, constants, errno numbers,
 // pthread object sizes, and variadic calling convention (Android passes varargs in registers; Apple
 // on the stack).
+#include <limits.h>
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -225,10 +226,13 @@ static int arg_kind(const Conversion *c) {
   return ARG_NONE;
 }
 
-// Digits at *f, held at a number no width or position reaches.
+// Digits at *f, held at INT_MAX (a precision that large is asked for on purpose, to get ENOMEM).
 static int format_number(const char **f) {
   int n = 0;
-  for (; **f >= '0' && **f <= '9'; (*f)++) n = n > 100000000 ? n : n * 10 + **f - '0';
+  for (; **f >= '0' && **f <= '9'; (*f)++) {
+    int digit = **f - '0';
+    n = n > (INT_MAX - digit) / 10 ? INT_MAX : n * 10 + digit;
+  }
   return n;
 }
 

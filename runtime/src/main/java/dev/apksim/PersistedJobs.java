@@ -257,7 +257,8 @@ final class PersistedJobs {
     long now = SimClock.currentTimeMillis();
     if (periodic) {
       b.setPeriodic(interval, flex);
-      // A clock set back since: no later than a period from now (JobStore).
+      // A clock set back since: no later than a period from now. A job waiting to be retried has no latest time
+      // (Long.MAX_VALUE), and JobStore moves that one too.
       if (latest > now + interval + flex) {
         latest = now + interval + flex;
         earliest = latest - flex;

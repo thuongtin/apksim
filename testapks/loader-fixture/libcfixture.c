@@ -502,6 +502,7 @@ static const char *check_positional(void) {
            "%20$.1f %19$d %18$.1f %17$d %16$.1f %15$d %14$.1f %13$d %12$.1f %11$d %10$.1f %9$d %8$.1f %7$d %6$.1f %5$d %4$.1f %3$d %2$.1f %1$d",
            1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5);
   if (strcmp(s, "10.5 10 9.5 9 8.5 8 7.5 7 6.5 6 5.5 5 4.5 4 3.5 3 2.5 2 1.5 1")) FAIL("positions past the registers gave \"%s\"", s);
+#ifdef __aarch64__  // on x86_64 the Linux host's long double is the x87's, not Android's quad: %Lf reads it wrong there
   snprintf(s, sizeof s, "%3$d %2$.3Lf %1$.2Lf %2$.1Lf", (long double)1.5, (long double)2.25, 5);
   if (strcmp(s, "5 2.250 1.50 2.2")) FAIL("positional long doubles gave \"%s\"", s);
   // Nine long doubles are one more than the registers hold.
@@ -509,6 +510,7 @@ static const char *check_positional(void) {
            (long double)3, (long double)4, (long double)5,
            (long double)6, (long double)7, (long double)8, (long double)9, 10);
   if (strcmp(s, "10 9 87654321")) FAIL("long doubles past the registers gave \"%s\"", s);
+#endif
   snprintf(s, sizeof s, "%2$lld %1$c %3$p %4$zu", 'x', 1234567890123LL, (void *)0x10, sizeof(int));
   if (strcmp(s, "1234567890123 x 0x10 4")) FAIL("positional sizes gave \"%s\"", s);
   wchar_t w[64];
@@ -518,7 +520,9 @@ static const char *check_positional(void) {
   free(heap);
   errno = EAGAIN;
   snprintf(s, sizeof s, "%2$d %m %1$d", 1, 2);
-  if (strcmp(s, "2 Try again 1")) FAIL("%%m among positions gave \"%s\"", s);
+  char wanted[128];
+  snprintf(wanted, sizeof wanted, "2 %s 1", strerror(EAGAIN));  // bionic's words on a Mac, glibc's on Linux
+  if (strcmp(s, wanted)) FAIL("%%m among positions gave \"%s\"", s);
   return "ok";
 }
 #pragma clang diagnostic pop
