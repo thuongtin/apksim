@@ -15,6 +15,10 @@
     takes upstream's hand-over.
   - ART stays opt-in (`upstream-9ea1631bc.md`), and its refusals are as before. Upstream's ART now takes
     `--processes declared` with `--instrument`.
+  - Known limit, from upstream's #1646: a beamed instance has no `JavaScriptSandbox`. Its sandbox starts only the
+    launcher's own programs, and `apksim-jsengine` is not one. The bind is refused at once, with no hang or crash. The
+    sync does not widen the sandbox, and `scripts/jsengine-check.py` expects the refusal in its beamed case
+    (`docs/internals/webview.md`).
   - A list of installed packages has both the fork's signers and upstream's left-out permission groups (`withoutGids`).
   - `scripts/prop-check.py` finds its standby by the key the launcher uses, which names the state folder when it is not
     the install's `work/`.
@@ -42,11 +46,13 @@
       `scripts/check-launch-config.sh`, `scripts/native-loader-check.sh`, `scripts/native-census.tsv`
     - `testapks/loader-fixture/build.sh` and its libraries, `testapks/translator-fixture`'s two DEX files,
       `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DeviceIdentityTest.kt`
+    - `scripts/jsengine-check.py`, `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/JavaScriptSandboxTest.kt`
   - New files of the fork: none
 - Proof: `python3 scripts/run-quick-checks.py -j 4`, `python3 scripts/prop-check.py APK`, `scripts/check-device-abi.sh`,
-  `scripts/check-host-links.sh`, `scripts/native-loader-check.sh`, `scripts/check-translator.sh`, the app suite
-  (`scripts/instrument.py`). Identity and data kept: instances made at 1b60e62cf give the same identity values, and
+  `scripts/check-host-links.sh`, `scripts/native-loader-check.sh`, `scripts/check-translator.sh`,
+  `python3 scripts/jsengine-check.py`,, the app suite (`scripts/instrument.py`). Identity and data kept: instances made at 1b60e62cf give the same identity values, and
   preferences, a database, cookies, `localStorage` and a Keystore key open, back up and restore (checked by hand).
 - On upstream sync: a new writer of system properties goes through `SysProps` and keeps the phone's keys refused. A new
-  `VMRuntime` answer goes into `ShadowSimVMRuntime`, not into a second shadow of the class.
+  `VMRuntime` answer goes into `ShadowSimVMRuntime`, not into a second shadow of the class. When upstream lets a
+  beamed app start the engine, take its beamed case in `scripts/jsengine-check.py` and drop the known limit.
 - Depends on: `device-identity.md`, `upstream-ebc8f9ea3.md`, `upstream-9ea1631bc.md`, `upstream-fb82a13fc.md`.

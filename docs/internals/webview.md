@@ -730,6 +730,9 @@ Measured on one Mac (macOS 26.1, 2026-12-22), 822x1782:
 `JavaScriptSandbox.isSupported()` looks only at the WebView package's version, which `InstallState.standInWebView` gives, and then binds
 `org.chromium.android_webview.js_sandbox.service.JsSandboxService0` in it. On a Mac `JsSandbox` is that service (issue 1378): scripts, no pages.
 On Linux there is no engine: the bind is refused, with one line that says so, and `isSupported()` stays true, as other apps read the same version.
+A beamed instance (`apksim beam`, `APKSIM_BEAM_SANDBOX=1`) has no `JavaScriptSandbox` either: its sandbox lets only the launcher's own few
+programs start (#1646), and the engine is not one of them. The bind is refused in the same way, at once, though the line it logs says the
+engine "is missing". Not done: letting that sandbox start the engine, which would widen what a beamed app can run.
 
 - **An isolate is a process**, `apksim-jsengine` (`native/jsengine.c`), which runs JavaScriptCore and talks to its worker thread
   (`apksim-js-isolate-N`) over its standard input and output. A device's service is a process too. In apksim's own process a script could not
@@ -767,7 +770,7 @@ On Linux there is no engine: the bind is refused, with one line that says so, an
   `WASM_FROM_ARRAY_BUFFER` (one flag for awaited promises, named data and WebAssembly from it), `ISOLATE_MAX_HEAP_SIZE_LIMIT`, `ISOLATE_CLIENT`,
   `CONSOLE_MESSAGING` and `MESSAGE_PORTS`. The library leaves them out, so a heap limit an app sets is not kept and a promise gives an empty string.
 - **What a script can reach:** the language. There is no `fetch`, timer, file or module loader in the context. The engine inherits the app's
-  own sandbox (`--no-network`, beam), and starts with only `TZ` in its environment. Each isolate takes the device's zone
+  own sandbox (`--no-network`), and starts with only `TZ` in its environment. Each isolate takes the device's zone
   when it starts. JavaScriptCore takes region names. A whole-hour offset goes by its tz database name (`GMT+05:00` as
   `Etc/GMT-5`), because macOS 27's does not take the `GMT` form: it falls back to the Mac's zone (and answers UTC for `GMT+05`, without minutes). A fractional offset like `GMT+05:30` falls back to the Mac's zone. Use a region such as `Asia/Kolkata` instead.
   Script locale defaults come from the Mac, independently of `--locale`.
@@ -778,7 +781,7 @@ On Linux there is no engine: the bind is refused, with one line that says so, an
 - Error texts begin as V8's do (`Uncaught Error: boom`), then have JavaScriptCore's stack. The wording after `Uncaught SyntaxError: ` is JavaScriptCore's.
 
 `scripts/jsengine-check.py` (a Mac; in CI's `mac-native`): the engine alone, a launch that loads no sandbox service, and `JavaScriptSandboxTest` with the
-library itself in the ordinary sandbox, with `--no-network` and as beamed. It submits one descriptor concurrently
+library itself in the ordinary sandbox and with `--no-network`, and that a beamed app is refused. It submits one descriptor concurrently
 (including one just read by `CREATOR`), forces `EMFILE`, rejects a large answer without reading its Parcel
 and reconnects after desktop teardown both before and after service death. `LinkedSandboxActivity` runs
 separately with `--peer`. It delays the library's first write, reads the three-million-byte answer and submits
