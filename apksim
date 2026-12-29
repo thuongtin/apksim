@@ -1430,6 +1430,13 @@ if [[ -n "${ENGINE:-}" ]]; then
     for P in "${PASS_ENVS[@]+"${PASS_ENVS[@]}"}"; do GIVEN_NAMES+="${P%%=*},"; done
     ART_GIVEN=()
     [[ -z "$GIVEN_NAMES" ]] || ART_GIVEN=("-Dapksim.env.given=${GIVEN_NAMES%,}")
+    # What a bundle's repro.sh says of each --env, as the default engine's does: the value left out.
+    ART_REPRO=""
+    for P in ${ENV_WORDS[@]+"${ENV_WORDS[@]}"}; do
+      [[ "$P" != *=* ]] || P="${P%%=*}=REDACTED"
+      ART_REPRO+="$P,"
+    done
+    [[ -z "$ART_REPRO" ]] || ART_GIVEN+=("-Dapksim.env.repro=${ART_REPRO%,}")
     # A PATH passed to the app is not where to look for Java.
     [[ "$JAVA" != java ]] || JAVA="$(command -v java || echo java)"
     ENVP=(/usr/bin/env)
