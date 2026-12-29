@@ -12,9 +12,11 @@ import org.robolectric.shadows.ShadowVMRuntime;
  */
 @Implements(className = "dalvik.system.VMRuntime", isInAndroidSdk = false)
 public class ShadowSimVMRuntime extends ShadowVMRuntime {
+  /** In running instances and test runs (issue 1400); the host's where the runtime was not told one. */
   @Implementation
   protected String vmInstructionSet() {
-    return getCurrentInstructionSet();
+    String isa = getCurrentInstructionSet();
+    return isa != null ? isa : HostOs.instructionSet();
   }
 
   @Implementation

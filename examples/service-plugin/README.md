@@ -47,12 +47,18 @@ the end of a test cut off is made again in the next one. Each test still gets a 
 services are registered anew. Statics stay, so reset them in `close`. Keep what the Binder answers with in a
 static, not in the instance, because the app may hold a Binder of an earlier instance. Set that up before
 `addBoundService`, which may make a waiting bind at once. A matcher may still be asked after `close`.
+Take `context.application()` anew in each `onInstall` and drop it in `close`, as each test has its own. A
+static initializer that throws in one test has failed for the rest of the run.
 [LastingService.java](../../scripts/service-plugin/LastingService.java) is a small one.
 
 Pass `--plugin FILE.jar` once per plugin in installation order. IDs and service components
 must be unique among the selected plugins. The first matching service wins. Bundle private
 dependencies in each JAR. Manifest `Class-Path` entries are rejected. The loader shares
-the JDK, Android and plugin API types. It does not add plugin classes to the APK class path.
+the JDK, the plugin API and Android's classes, those of `org.json` and `org.xmlpull` included.
+`android.support`, `android.arch` and `android.databinding` are libraries, so bundle them too.
+A bundled `org.json:json` gets Android's `JSONObject`, which has no `toMap()`, for example. Relocate
+that library to keep its own. The loader does not add plugin classes to
+the APK class path.
 
 Only use trusted local JARs. They execute inside the simulator process with its access
 to the app and host resources. Separate class loaders do not sandbox code. On a Mac they run in the launcher's
@@ -62,7 +68,14 @@ to return to ordinary launches. No registry, downloads or saved plugin settings 
 
 ## One service JAR on both engines
 
-For a package and a service using primitive Binder values, implement `PortablePlugin`.
+Implement [PortablePlugin](../../runtime/src/main/java/dev/apksim/plugin/PortablePlugin.java).
+Use `PackageSpec` to describe services, versions, application flags and DER signing certificates.
+A handler receives the component, action, URI, MIME type, flags, categories and supported extras.
+Read or write typed values using `Input` and `Output`, including arrays, bundles, interface tokens,
+callback binders and messages. Do not retain a transaction's borrowed input or output.
+Sharing an endpoint between two clients delays `onUnbind` until the last connection releases it.
+Returning the same instance after that invokes `onRebind`. Teardown invokes `onDestroy` once.
+Use `registry.host()` for operations after installation, including permissions and location updates.
 The [portable example](PortableGreeting.java) uses the same component, transaction code
 and response as Greeting. Its registry is valid during installation. A client must reconnect
 after test teardown, including when the plugin opts into a lasting class loader.
@@ -85,3 +98,29 @@ only on launches with plugins. Do not bundle either API or adapter classes in th
 Plugins are trusted host code. Android-specific plugins may need APIs outside the adapter's
 package, intent and Binder subset. Run `python3 scripts/art_plugin_check.py` with both
 runtimes built to check binding, transactions, teardown, reconnection and failed installs.
+
+## Offline pilots
+
+The shell builds for either engine compile [four JDK-only plugins](../../experimental/portable)
+into `work/experimental/`. Pass each file with `--plugin`. The same JAR works on both engines.
+The default engine keeps its Android-specific pilots for the existing experimental switches.
+
+| File | Checked client behavior |
+| --- | --- |
+| `portable-fused.jar` | Last and current location, listener and callback updates, two-update limit, fine and coarse permission checks and no fix |
+| `portable-wearable.jar` | Local node, empty connected list, local message delivery and rejection of an unknown node |
+| `portable-cloudmessaging.jar` | Messenger acknowledgement and offline `push sample=roundtrip` through the app's Firebase receiver and messaging service |
+| `portable-measure.jar` | With `--device watch`, Measure service discovery and heart rate capability reporting |
+
+These pilots have no paired watch transport, remote registration, cloud backend, or measurement
+stream. The default engine also has a built-in Health Services implementation. The fixture binds
+by explicit component to check the portable endpoint as well as calling AndroidX.
+
+With both runtimes built, Android SDK 37 and the Gradle dependencies cached, run from the checkout root.
+
+```bash
+for fixture in fusedloc wearable portable; do
+  testapks/composeapp/gradlew --offline -p testapks/$fixture-fixture -PlocationClient=21.4.0 assembleDebug
+done
+python3 scripts/portable-pilot-check.py
+```

@@ -120,6 +120,47 @@ def adb_shell(port, command):
                 send(b"OKAY", 1, remote, b"")
 
 
+def instrumentation(tmp):
+    test = FIXTURE.with_name("process-fixture-test.apk")
+    launch = [*CMD, "--processes", "declared", "--instrument", test, "--timeout", "60"]
+    offline = [*launch, "--no-network"]
+    listing = subprocess.run([*offline, "-e", "log", "true", FIXTURE], capture_output=True, text=True, timeout=70)
+    report("discovery lists both tests without starting a child",
+           listing.returncode == 0 and listing.stdout.count("INSTRUMENTATION_STATUS_CODE: 1") == 2
+           and not STARTED.search(listing.stderr), listing.stderr[-500:])
+    run = subprocess.run([*offline, FIXTURE], capture_output=True, text=True, timeout=70)
+    pids = {int(pid) for _, pid in STARTED.findall(run.stderr)}
+    report("two isolated guests each use a remote provider and bound service",
+           run.returncode == 0 and "OK (2 tests)" in run.stdout and len(pids) == 2 and not any(map(alive, pids)),
+           (run.stderr + run.stdout)[-1500:])
+
+    # The worker can stay up for hours. Check its children before closing its input or exiting the JVM.
+    log = tmp / "worker.log"
+    with log.open("wb") as out, subprocess.Popen([*offline, "--test-worker", FIXTURE], stdin=subprocess.PIPE,
+                                                 stdout=out, stderr=subprocess.STDOUT) as worker:
+        for number in (1, 2):
+            worker.stdin.write(f"UNIT check {number} 0\n".encode())
+            worker.stdin.flush()
+            marker = f"APKSIM_UNIT: check {number} "
+            until(lambda: marker in log.read_text() or worker.poll() is not None, 65)
+            output = log.read_text()
+            report(f"worker unit {number} ends with no child alive",
+                   marker in output and output.count("INSTRUMENTATION_STATUS_CODE: 0") == 2 * number
+                   and len(STARTED.findall(output)) == 2 * number and not children(worker.pid), output[-1200:])
+            if marker not in output:
+                break
+        worker.stdin.close()
+        report("multi-process worker exits cleanly", worker.wait(15) == 0, log.read_text()[-500:])
+
+    har = tmp / "instrument.har"
+    har.write_text('{"log":{"entries":[]}}')
+    for options in (["--coverage", tmp / "coverage"], ["--network", "replay", har]):
+        refused = subprocess.run([*launch, "--no-network", *options, FIXTURE], capture_output=True, text=True, timeout=30)
+        report("refuse incomplete multi-process test results with " + options[0],
+               refused.returncode == 2 and "multi-process instrumentation" in refused.stderr
+               and not STARTED.search(refused.stderr), refused.stderr[-500:])
+
+
 def no_activity(tmp):
     for args in (["--activity", ".Deep"], ["--ez", "key", "true"], ["--shot", tmp / "no.png"],
                  ["--exit-after-first-frame"], ["--instrument", FIXTURE]):
@@ -175,14 +216,30 @@ def screens(tmp):
 
 def ends(tmp):
     """However the app's default process ends, its others do."""
+    # Observe only this launch's private directory, even if several suites are running.
+    env = {"JAVA_TOOL_OPTIONS": "-Xlog:arguments"} if sys.platform == "darwin" else {}
+
+    def binder_closed(app, name):
+        if sys.platform == "darwin":
+            directory = re.search(r"-Dapksim\.art\.binderDir=(\S+)", app.log())
+            report(f"Binder directory removed after {name}", directory and not os.path.lexists(directory[1]),
+                   directory[1] if directory else "no Binder directory")
+
+    if sys.platform == "darwin":
+        app = App(tmp, "--processes", "declared", "--no-network", "--no-activity", "--activity", ".Deep", env=env)
+        report("offline launch rejects incompatible options",
+               app.process.wait(30) == 2 and "--no-activity cannot" in app.log(), app.log()[-500:])
+        binder_closed(app, "rejected options")
+
     def check(name, end, *options):
-        app = App(tmp, "--processes", "declared", "--no-network", *options, "--activity", ".Deep")
+        app = App(tmp, "--processes", "declared", "--no-network", *options, "--activity", ".Deep", env=env)
         app.says("PASS and the process goes on")
         others = app.others()
         end(app)
         app.process.wait(60)
         ok = until(lambda: not any(map(alive, others)), 10)
         report(f"no process is left after {name}", others and ok, f"{others}, {app.log()[-1500:]}")
+        binder_closed(app, name)
 
     check("quit", App.quit, "--control", "auto")
     check("SIGTERM", lambda app: app.process.terminate())
@@ -191,13 +248,14 @@ def ends(tmp):
     check("--timeout", lambda app: None, "--timeout", "8")
     # While the other JVM starts, before it has connected: at different points of that.
     for delay in 0, 0.03, 0.08:
-        app = App(tmp, "--processes", "declared", "--no-network", "--activity", ".Deep")
+        app = App(tmp, "--processes", "declared", "--no-network", "--activity", ".Deep", env=env)
         started = until(lambda: children(app.jvm()), 40)
         time.sleep(delay)
         pids = children(app.jvm())
         app.process.kill()
         app.process.wait()
         report(f"nor after kill -9 {int(delay * 1000)} ms into another's start", started and pids and until(lambda: not any(map(alive, pids)), 15), pids)
+        binder_closed(app, f"kill -9 at {int(delay * 1000)} ms")
     secrets = list(tmp.glob("apksim-art-proc-*"))
     report("no launch files left after killing the parent", not secrets, secrets)
 
@@ -278,6 +336,7 @@ if __name__ == "__main__":
             launcher.chmod(0o755)
             same = subprocess.run([ROOT / "scripts/app-processes-check.sh"], env=dict(os.environ, APKSIM=str(launcher), PROCESSES_CHECK_ART="1"))
             report("app-processes-check.sh", same.returncode == 0, "see above")
+        instrumentation(tmp)
         no_activity(tmp)
         screens(tmp)
         ends(tmp)

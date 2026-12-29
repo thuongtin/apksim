@@ -14,7 +14,7 @@ public final class ArtPipeTransferTest {
   private static final int MESSAGE = 1, REPLY = 2, TOO_LARGE = 3, BLOCK = 4;
   private final Vm client = new Vm(List.of(), "check.client"), server = new Vm(List.of(), "check.client");
   private final CountDownLatch blocked = new CountDownLatch(1), resume = new CountDownLatch(1);
-  private Obj replyWriter;
+  private Obj replyEnd;
 
   private static void await(CountDownLatch latch) {
     try {
@@ -29,6 +29,8 @@ public final class ArtPipeTransferTest {
       @Override public Object call(Vm vm, String key, Object[] words) {
         int code = (int) words[1];
         if (code == MESSAGE) {
+          vm.call(words[2], "enforceInterface", "(Ljava/lang/String;)V", "android.os.IMessenger");
+          if (Parcels.of(words[2]).readInt() != 1) throw new AssertionError("missing Messenger payload");
           Obj message = (Obj) Parcels.of(words[2]).readPlatform(vm, Loopers.MESSAGE);
           Obj writer = (Obj) Extras.values((Obj) message.fields.get("data")).get("writer");
           try { write(writer); } finally { Descriptors.release(vm, writer); }
@@ -37,7 +39,7 @@ public final class ArtPipeTransferTest {
           await(resume);
         } else {
           Parcels reply = Parcels.of(words[3]);
-          Parcels.write(vm, Descriptors.PFD, replyWriter, reply, 0);
+          Parcels.write(vm, Descriptors.PFD, replyEnd, reply, 0);
           if (code == TOO_LARGE) reply.setPosition(BinderLink.MAX_FRAME);
         }
         return 1;
@@ -129,21 +131,40 @@ public final class ArtPipeTransferTest {
         }
       });
       pipe(server, "large reply", false, writer -> {
-        replyWriter = writer;
+        replyEnd = writer;
         fails(() -> proxy.transact(TOO_LARGE, new Parcels(), null, 0));
       });
       pipe(server, "discarded reply", false, writer -> {
-        replyWriter = writer;
+        replyEnd = writer;
         proxy.transact(REPLY, new Parcels(), null, 0);
       });
       pipe(server, "reply", true, writer -> {
-        replyWriter = writer;
+        replyEnd = writer;
         try (Parcels reply = new Parcels()) {
           proxy.transact(REPLY, new Parcels(), reply, 0);
           Obj copy = (Obj) reply.readPlatform(client, Descriptors.PFD);
           try { write(copy); } finally { Descriptors.release(client, copy); }
         }
       });
+      // Binder must keep pumping an empty nonblocking reader until a later write.
+      Obj[] ends = Descriptors.pipeObjects(server);
+      try (Parcels reply = new Parcels()) {
+        replyEnd = ends[0];
+        var original = (Descriptors.Source) ((Descriptors.Fd) replyEnd.data).input;
+        original.nonblocking(true);
+        proxy.transact(REPLY, new Parcels(), reply, 0);
+        Obj copy = (Obj) reply.readPlatform(client, Descriptors.PFD);
+        try {
+          if (!original.nonblocking()) throw new AssertionError("relay changed guest flags");
+          Descriptors.release(server, ends[0]);
+          write(ends[1]);
+          Descriptors.release(server, ends[1]);
+          var source = (Descriptors.Source) ((Descriptors.Fd) copy.data).input;
+          long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+          while (source.available() == 0 && !source.ended() && System.nanoTime() < deadline) Thread.sleep(1);
+          if (source.available() != 1 || source.read() != 42) throw new AssertionError("lost delayed write");
+        } finally { Descriptors.release(client, copy); }
+      } finally { for (Obj end : ends) Descriptors.release(server, end); }
       // Leave one one-way transfer in the queue, then drop the connection before it can be decoded.
       proxy.transact(BLOCK, new Parcels(), null, BinderLink.ONEWAY);
       await(blocked);
@@ -159,8 +180,66 @@ public final class ArtPipeTransferTest {
     }
   }
 
+  /** A disconnected peer's one-way queue can outlive the connection. It must not outlive its test. */
+  private void finishGuest(boolean stubborn) throws Exception {
+    CountDownLatch interrupted = new CountDownLatch(1), exited = new CountDownLatch(1);
+    try (ArtProcesses local = ArtProcesses.createHub(client, Path.of("unused"), List.of());
+         ArtProcesses remote = ArtProcesses.createHub(server, Path.of("unused"), List.of())) {
+      client.processes = local;
+      server.processes = remote;
+      Obj target = server.allocate(Binders.BINDER);
+      target.data = new Dynamic.Target() {
+        @Override public boolean matches(String key) { return key.startsWith("transact("); }
+        @Override public Object call(Vm vm, String key, Object[] words) {
+          blocked.countDown();
+          try {
+            while (true) {
+              try { resume.await(); break; }
+              catch (InterruptedException e) {
+                interrupted.countDown();
+                if (!stubborn) break;
+              }
+            }
+            return 1;
+          } finally { exited.countDown(); }
+        }
+      };
+      Obj binder = local.binders.get(remote.binders.endpoint(), remote.binders.export(target));
+      ArtBinders.Proxy proxy = (ArtBinders.Proxy) binder.data;
+      CountDownLatch dying = new CountDownLatch(1), stopped = new CountDownLatch(1);
+      if (!stubborn) proxy.linkHostDeath(() -> {
+        dying.countDown();
+        try { resume.await(); }
+        catch (InterruptedException e) { stopped.countDown(); }
+      });
+      proxy.transact(BLOCK, new Parcels(), null, BinderLink.ONEWAY);
+      await(blocked);
+      try {
+        if (stubborn) remote.binders.close(); // the one-way executor is no longer in the live connections
+        try {
+          remote.finishGuest();
+          if (stubborn) throw new AssertionError("worker reused with a live callback");
+        } catch (IOException e) {
+          if (!stubborn || !e.getMessage().contains("callback")) throw e;
+        }
+        if (interrupted.getCount() != 0) throw new AssertionError("no shutdown interrupt");
+        if (!stubborn) {
+          if (exited.getCount() != 0) throw new AssertionError("callback still running");
+          await(dying);
+          local.finishGuest();
+          if (stopped.getCount() != 0) throw new AssertionError("death callback still running");
+        }
+      } finally {
+        resume.countDown();
+        await(exited);
+      }
+    }
+  }
+
   public static void main(String[] args) throws Exception {
     new ArtPipeTransferTest().run();
+    new ArtPipeTransferTest().finishGuest(false);
+    new ArtPipeTransferTest().finishGuest(true);
     System.out.println("ArtPipeTransferTest passed");
   }
 }

@@ -5,10 +5,15 @@ import dev.apksim.BinderLink.Wire;
 import dev.apksim.art.Vm.Obj;
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 /**
@@ -34,6 +39,7 @@ final class ArtBinders implements AutoCloseable {
     @Override protected Answer serve(Obj b, int handle, int code, int flags, byte[] payload, Caller who) {
       return ArtBinders.this.serve(b, handle, code, flags, payload, who);
     }
+    @Override protected void dispatch(Runnable task) { callback(task); }
     @Override protected void died(int port) { ArtBinders.this.died(port); }
     @Override protected void stream(long token, Wire s, DataInputStream in) throws IOException {
       Descriptors.End end = pipes.remove(token);
@@ -155,10 +161,10 @@ final class ArtBinders implements AutoCloseable {
     }
 
     private void run(Runnable told) {
-      Thread t = new Thread(() -> {
+      Thread t = new Thread(() -> callback(() -> {
         try { told.run(); }
         catch (Throwable e) { if (!closed) System.err.println("[apksim] a death recipient threw: " + e); }
-      }, "apksim-binder-died"); // not the pool: at the end of a run it takes nothing more
+      }), "apksim-binder-died"); // not the pool: at the end of a run it takes nothing more
       t.setDaemon(true);
       t.start();
     }
@@ -230,21 +236,98 @@ final class ArtBinders implements AutoCloseable {
     }
   }
 
+  // Tracking the live connections alone misses one-way work still draining after a disconnect,
+  // and a reentrant call may be running on its original caller instead of the pool.
+  private final Set<Thread> callbacks = new HashSet<>();
+  private boolean retiring;
+
+  void callback(Runnable task) {
+    Thread thread = Thread.currentThread();
+    boolean outer;
+    synchronized (callbacks) {
+      if (retiring) return;
+      outer = callbacks.add(thread);
+    }
+    try {
+      task.run();
+    } finally {
+      if (outer) synchronized (callbacks) {
+        callbacks.remove(thread);
+        if (callbacks.isEmpty()) callbacks.notifyAll();
+      }
+    }
+  }
+
+  void interruptCallbacks() {
+    synchronized (callbacks) {
+      retiring = true;
+      for (Thread thread : callbacks) thread.interrupt();
+    }
+  }
+
+  boolean awaitCallbacks(long deadline) throws InterruptedException {
+    link.pool.shutdownNow(); // close() has stopped admission and closed the connections
+    synchronized (callbacks) {
+      while (!callbacks.isEmpty()) {
+        long left = deadline - System.nanoTime();
+        if (left <= 0) return false;
+        TimeUnit.NANOSECONDS.timedWait(callbacks, left);
+      }
+    }
+    return link.pool.awaitTermination(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+  }
+
   @Override public void close() {
     closed = true;
     link.close();
     for (long token : pipes.keySet()) discardPipe(token);
     // A child can die without closing its listener. The hub closes last, after stopping its children.
-    Path dir = binderDirectory();
-    if (dir != null && vm.processes != null && !vm.processes.isOther()) {
-      try (var files = java.nio.file.Files.newDirectoryStream(dir, "[0-9]*")) {
-        for (Path file : files) {
-          if (java.nio.file.Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class,
-              java.nio.file.LinkOption.NOFOLLOW_LINKS).isOther()) java.nio.file.Files.deleteIfExists(file);
-        }
-      } catch (IOException ignored) {
-        // Another process may already have removed its socket.
+    if (vm.processes != null && !vm.processes.isOther()) removeSockets(false);
+  }
+
+  /** If a killed hub cannot run its shutdown hook, a surviving Mac child gets one last chance. */
+  static void parentLost() {
+    long owner = Long.getLong("apksim.art.binderOwner", -1L);
+    if (owner <= 1 || owner == ProcessHandle.current().pid()) return;
+    // EOF can precede reparenting to launchd. A failed connection alone is not proof of death.
+    for (int attempt = 0; attempt < 10; attempt++) {
+      if (ProcessHandle.current().parent().map(ProcessHandle::pid).orElse(-1L) == 1) {
+        removeSockets(true);
+        return;
       }
+      java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(2));
+    }
+  }
+
+  private static void removeSockets(boolean orphaned) {
+    Path dir = binderDirectory();
+    if (dir == null) return;
+    try {
+      // Only this launch's original directory, never a replacement or a link.
+      var attrs = Files.readAttributes(dir, "unix:ino,isDirectory,fileKey", LinkOption.NOFOLLOW_LINKS);
+      if (!Boolean.TRUE.equals(attrs.get("isDirectory"))
+          || !attrs.get("ino").equals(Long.getLong("apksim.art.binderInode"))) return;
+      try (var files = Files.newDirectoryStream(dir, "[0-9]*")) {
+        // Keep an orphan's unlinks relative to the open directory, even if the path changes.
+        // Older Mac JDKs lack this API. Leave recovery to the hub there.
+        SecureDirectoryStream<Path> opened = files instanceof SecureDirectoryStream<Path> s ? s : null;
+        if (opened == null && orphaned) return;
+        if (opened != null && !opened.getFileAttributeView(BasicFileAttributeView.class)
+            .readAttributes().fileKey().equals(attrs.get("fileKey"))) return;
+        for (Path file : files) {
+          if (!file.getFileName().toString().matches("[1-9][0-9]{0,9}")) continue;
+          try {
+            int mode = (int) Files.getAttribute(file, "unix:mode", LinkOption.NOFOLLOW_LINKS);
+            if ((mode & 0170000) != 0140000) continue; // S_IFSOCK
+            if (opened != null) opened.deleteFile(file.getFileName());
+            else Files.deleteIfExists(file);
+          } catch (java.nio.file.NoSuchFileException ignored) {} // a sibling got there first
+        }
+      }
+      if (orphaned && attrs.get("fileKey").equals(Files.getAttribute(dir, "basic:fileKey", LinkOption.NOFOLLOW_LINKS)))
+        Files.deleteIfExists(dir);
+    } catch (IOException ignored) {
+      // The directory may already be gone or still contain a file we must leave alone.
     }
   }
 
@@ -253,9 +336,15 @@ final class ArtBinders implements AutoCloseable {
   /** Carries a pipe's bytes between its end here and the socket to the process that has the other, until one closes. */
   private static void pump(Wire s, Descriptors.End end) {
     try (s; end) {
-      InputStream from = end instanceof InputStream in ? in : s.getInputStream();
-      OutputStream to = end instanceof OutputStream out ? out : s.getOutputStream();
-      from.transferTo(to);
+      // The transport waits for data and space even when a guest duplicate has O_NONBLOCK.
+      byte[] bytes = new byte[8192];
+      if (end instanceof Descriptors.Source source) {
+        OutputStream out = s.getOutputStream();
+        for (int n; (n = source.relayRead(bytes)) >= 0;) out.write(bytes, 0, n);
+      } else if (end instanceof Descriptors.Sink sink) {
+        InputStream in = s.getInputStream();
+        for (int n; (n = in.read(bytes)) >= 0;) sink.relayWrite(bytes, n);
+      }
     } catch (IOException ignored) {
       // Nobody reads any more: the end closes, and who writes to it is told.
     }
@@ -446,11 +535,12 @@ final class ArtBinders implements AutoCloseable {
       dos.writeLong(token);
       dos.writeBoolean(readEnd);
     } else {
+      if (fd.socket != null) throw new IOException("Cannot transfer a socket through Binder");
+      if (fd.file == null || fd.path == null) throw new IOException("Binder needs a named guest file");
       long offset = (long) vm.call(fd.file, "getFilePointer", "()J");
-      int mode = fd.mode != 0 ? fd.mode : 0x10000000;
       dos.writeByte(TAG_PFD_FILE);
-      dos.writeUTF(fd.path == null ? "" : fd.path);
-      dos.writeInt(mode);
+      dos.writeUTF(fd.path);
+      dos.writeInt(Descriptors.mode((GuestFiles.Cursor) fd.file.data));
       dos.writeLong(offset);
     }
   }

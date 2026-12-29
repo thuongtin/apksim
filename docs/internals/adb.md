@@ -188,9 +188,7 @@ another build too, though its key can be the same.
   back with none after a restart of its own, too.
   A plain install starts the launcher activity, which a device does not do, so that the window shows the new build.
 - Kept: the data slot, runtime permissions (`-g` grants all), `firstInstallTime`, the instrumentations installed beside
-  the app, `setprop` values (applied to `android.os.SystemProperties` before `Application.attachBaseContext`, with
-  non-numeric `getInt`/`getLong` returning the default via `ShadowSimSystemProperties`; also restored after test resets
-  under `--instrument`, but not handed over on an app's own self-restart in `Restarts` or to secondary processes in `AppProcesses`), `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again. `setprop` refuses `ro.*`, `gsm.*` and `persist.radio.*` (`AdbShell.identityProperty`, the fork's): it would change Java's `SystemProperties` and not the native properties.
+  the app, system properties (`setprop`, `--prop`: "System properties" below), `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again. `setprop` refuses the simulated phone's `gsm.*` and `persist.radio.*` keys (`AdbShell.phoneProperty`, the fork's), and `--prop` refuses the ones `--phone` answers (`PropSpec`).
 - The adb connections go on in the new process (`AdbServer.handOver`, `adopt`), so the serial never goes offline and
   the install's own stream gets its answer, `Success`, from the new instance once the build is loaded, just before the app's own code
   (`AdbServer.loaded`): a build that crashes as it starts is installed, as on a device, but the crash ends the instance, as any does.
@@ -208,7 +206,7 @@ another build too, though its key can be the same.
 - The next instance has no per-APK startup cache (`APK_AOT_OFF`; the cached classes are the old build's).
 - Checked: `scripts/adb-check.py --update APK UISERVER_APK [SERIAL]` (a running instance, in CI's image too; without SERIAL cold, warm and
   `--adb emulator` launches of its own, the refusals, a build that crashes as it starts, a restart that fails, `setprop` across `am force-stop` and updates), `split-fixture-check.sh`, `LogTagTest`. Not done: `testOnly`, `minSdkVersion` and missing-ABI checks, key rotation,
-  apps other than the running one, `adb install` in serve and beam sessions, `setprop` across an app's own restart (`Restarts`) or secondary processes (`AppProcesses`).
+  apps other than the running one, `adb install` in serve and beam sessions.
 
 **`am force-stop` of the app** (`Updates.stop`; agent-device's `open --relaunch` is this, then `am start`). A device ends
 the process and adb goes on; here a new process takes the old one's place, as for an install, with the build that runs
@@ -230,6 +228,43 @@ starts one. The command returns once that process has loaded the app, and the re
 - `--headless` and `--window` do the same; a window comes back where it was, empty until the start.
 - Checked: `scripts/adb-check.py --update`, on a build that was launched and on one adb installed; without SERIAL (so not in CI)
   also an archive and a folder of splits, a build with no launcher activity, and where it is refused.
+
+**System properties** (`SysProps`, issue 1627). One map holds what `--prop NAME=VALUE` gave the launch and `adb shell
+setprop` set since. What reads it:
+- `android.os.SystemProperties`: `SysProps.publish` puts them into Robolectric's shadow before the app's `Application` class is loaded (`SimTestEnvironment.setUpApplicationState`),
+  so its static initializer, constructor and `AppComponentFactory` read them, and again for each test
+  (a non-numeric value read as a number gives the default: `ShadowSimSystemProperties`).
+- `getprop`, `Log.isLoggable` (`log.tag.*`, `LogTags`), and the app's native code (`__system_property_get` and its siblings: native.md).
+- the `Build` fields Android fills from a property (`SysProps.buildField`: `ro.product.model` is `Build.MODEL`), as `DeviceIdentity` sets them.
+  `--build` and `--serial` win for the field, being about the field; the property reads as given. A later `setprop` changes no field, as on a device.
+  The fields are set just before `Application.attachBaseContext`, as `--build`'s are: a static initializer still sees the framework's.
+- The host's ABI (`ro.product.cpu.*`, `Build.SUPPORTED_*_ABIS`, `VMRuntime`'s instruction set; issue 1400) is a default under all of these:
+  `DeviceIdentity.seedBuildAndSerial` sets it just before `attachBaseContext` and publishes the map again after it. Checked by
+  `scripts/check-device-abi.sh`. Not done: a static initializer of the app's still reads Robolectric's `armeabi-v7a`, and native code reads
+  no ABI property unless `--prop` sets one.
+- `debug layout` (Show layout bounds) sets `debug.layout` through it. The menu's check mark follows the property as `DisplayProperties` reads it ("1", "true"), whoever set
+  it: `--prop`, the process before, `setprop`. As on a device, a `setprop` alone changes only windows made after it.
+
+The rules are init's (`PropSpec`, no Android types, so that `serve` checks a catalogue's options with it): a name of
+`[A-Za-z0-9_.@:-]` with single dots inside, a value of at most 91 bytes unless the name starts with `ro.`, and a `ro.`
+property set once. `--prop` counts as what the device booted with, so it may replace a `ro.` default, and `setprop`
+then may not. `ro.build.version.sdk*` is refused: the framework is API 37. Names whose device state has an option of its own
+(`persist.sys.timezone`, `persist.sys.locale`) are only the property, and the launch says so.
+`setprop` with another number of arguments than two is an error, as on a device (it took the first two before).
+
+How `--prop` travels: the launcher checks only the shape and passes `-Dapksim.prop.N`, an argument of its own in the
+NUL-separated hand-off, so no character in a value can end it or make another flag. The arguments go into `EXTRA` after the
+launcher's own looks at `"${EXTRA[*]}"`, where a value such as `-Dapksim.headless=false` would pass for an option. `Main` reads them after a warm launch's
+hand-off. The last option for a name wins, and `NAME=` takes away one from a saved configuration.
+
+What keeps them: `Updates` (install, force-stop) hands the map on, and the next process then ignores its command line's
+`--prop`, which are in the map or were changed since. A secondary process of `--processes declared` starts with
+what is set then. The processes of an `apksim maestro` run share a file ("Maestro" below). *Not done*: a restart of the app's own (`Restarts`)
+starts from the command line, so `--prop` is there and `setprop` values are not; a `setprop` does not reach a secondary process that already runs; native
+code has no `__system_property_set`, `_foreach` or `_wait`, and `_serial` and `_area_serial` stay 0, so code that caches a value by its serial misses a later `setprop`.
+
+Checked: `scripts/prop-check.py` (cold and warm, Java and native code, a value made of what shells and the launcher treat specially, the refusals, the maestro
+file; also in the image), `DeviceIdentityTest` with options (CI), `LogTagTest`, `HostAllowCheck` (serve yes, a page no), `maestro-link-check.py`, `adb-check.py --update`.
 
 ## ARTEMIS helper v2
 
@@ -522,7 +557,12 @@ runner. ShadowSimPackageManager supplies the instrumentation info AndroidJUnitRu
 The CLI forwards the same TCP port on host and device. Both live on the Mac, so a direct forward would connect
 back to the CLI in a loop. MaestroDriver adapts the translated grpcServer method in the tool's loader to bind
 Netty on an ephemeral loopback port and records the started server. AdbServer routes the requested device port
-there. Uninstall shuts down gRPC and interrupts the waiting test thread so a later run can start a new driver.
+there. The driver calls `NettyServerBuilder.forPort(port)` in 2.2.0 and 2.13.0 and, since it listens on loopback only,
+`forAddress(127.0.0.1:port)` in 2.14.0 (issue 1628): either argument is dropped for `MaestroDriver.address()`. A gRPC
+server that `grpcServer` sets up in another way (credentials, a second address or server) is refused with what it calls,
+as part of it would listen where the bridge did not choose. Only that method is checked: a listener opened elsewhere in the
+driver, or a plain socket, would go unnoticed. `scripts/check-maestro-driver.sh` (CI quick check, no Maestro) runs both shapes
+and the refusals against stand-ins for gRPC. Uninstall shuts down gRPC and interrupts the waiting test thread so a later run can start a new driver.
 Check with `maestro --device localhost:PORT test scripts/maestro-check.yaml` against the headless Compose app.
 The flow goes Home → Trips → Home and checks Trip note appears and disappears. No process reset or pm clear on a plain --adb connection.
 
@@ -551,6 +591,12 @@ carry out: maestro.py starts the app again at its launcher activity when the wor
 line, `[apksim] exit 0: the last activity, ...`. An app's "quit" button that calls `System.exit(0)` therefore counts as
 stopped, not left. After a restart a read (`viewHierarchy`, `deviceInfo`, `isWindowUpdating`, `screenshot`) that found the process gone is
 asked of the new process; any other call (a tap, text, a swipe) fails with the driver's status, as whether it was done is not known.
+System properties are the device's, so they outlive its processes (issue 1627). Each worker gets the run's `--prop` options and
+`-Dapksim.propsFile=HOME/system-properties`: the first one writes the options there, `setprop` rewrites the file (by rename), and a process that finds it
+starts from it in place of its options. `pm clear` leaves it. With no worker running, maestro.py answers a plain `setprop NAME VALUE` and `getprop NAME` from the file itself
+(`stopped_prop`, with `getprop`'s default too, and `AdbShell`'s quoting; a line with an operator or a redirection needs the app; a `debug.` or `log.tag.` name nobody set is empty, any other unset one needs the app, which may have a default; `setprop` refuses `ro.` names, whose write-once rule needs those defaults). The app can write the file, as it can call setprop, so the host does not follow a
+link there. maestro.py prints the run's `adb -s localhost:PORT`, whose proxy stays when a worker is replaced (a worker's own port does not). ART has no `--prop`:
+`apksim maestro --engine art --prop ...` is refused, as the engine's own option parser refuses it. By hand with Maestro: `scripts/maestro-prop-check.py`.
 The restart count starts again at `am force-stop` and `pm clear`, and a loop (a fourth restart within 60 s) is said on stdout. `scripts/maestro-link-check.py` (quick check, against a stand-in worker); the real thing by hand with
 `scripts/maestro-link.yaml`, run with 2.2.0 and 2.13.0 on a Mac. Not done:
 `am start -S` does not stop the app; a plain `--adb` device still ends with its app.
@@ -610,7 +656,8 @@ still owed. A test run keeps Robolectric's. Check with `python3 scripts/maestro-
 
 A grant made through an in-app dialog is not recorded by this path. The temporary listeners are loopback-only
 and unauthenticated, like the worker's adb port. This local check needs Maestro 2.2.0. `maestro-text.yaml` and `maestro-lifecycle.yaml` also passed with
-2.13.0 on a Mac, as did typing into a React Native `TextInput` (an open-source app) with both; no other version was run. The proxy handles the services this client uses, not arbitrary adb clients.
+2.13.0 on a Mac, as did typing into a React Native `TextInput` (an open-source app) with both. With 2.14.0 on a Mac
+`maestro-check.yaml`, `maestro-lifecycle.yaml`, `maestro-text.yaml`, `maestro-link.yaml` and `maestro-launch.yaml` passed; no other version was run. The proxy handles the services this client uses, not arbitrary adb clients.
 
 The temporary APKSIM_HOME has no startup cache, so the launcher passes its own state folder (`--startup-cache`, only
 when the cache there fits this install) and the script links `app.aot` and its two stamps. With no cache that fits, the

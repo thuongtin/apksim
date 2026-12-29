@@ -174,9 +174,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   volume repeat PIDs. `scripts/apk-cache-check.sh` checks it (CI: `ci-smoke.sh`).
 - `ClassCache`: translated classes kept between launches in `work/cache/classes/<runtime hash>/<dex crc>.pack`.
   An entry is used only while the "is X an interface?" answers it was translated with still hold, and the
-  hierarchy answers a retargeted super call or constructor used, the names of the enum constants its annotations hold, and whether its
-  outer class lists it (the translator's only inputs from other classes; the last three kinds each kept as 14
-  bits of a hash in two one-byte answers, so a changed hierarchy leaves a stale entry in use once in ~16,000).
+  hierarchy answers a retargeted super call, constructor or React Native timer's clock (below) used, the names of the enum
+  constants its annotations hold, and whether its outer class lists it (the translator's only inputs from other classes;
+  the hierarchy, enum and listing answers each kept as 14 bits of a hash in two one-byte answers, so a changed answer
+  leaves a stale entry in use once in ~16,000).
   `<package>.classes` lists what the app loaded, so worker threads pre-translate the classes of changed DEX files once
   the app asks for its first class. `--jvm -Dapksim.classCache=false` turns it off.
   *A pack* ("AXC2", `ClassCache.Pack`) is mapped, not read: its classes one after another, then a table of name hashes
@@ -398,9 +399,24 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   allowance. The next frame anchor resets it. Instrumentation has no Host anchor and keeps its existing clock.
   `scripts/worker-timer-check.sh` exercises both call sites during one main-thread turn.
   The match follows a relocated `react/modules/core/JavaTimerManager` and its own `react/common/SystemClock`.
+  R8 full mode can keep `createTimer` and rename the clock without inlining it (`G4.h.b()` in issue 1603; so 4 of the 6
+  React Native release builds looked at). So a static `()J` call in `createTimer` also counts when its target,
+  whatever its class is called, is `invoke-static System.nanoTime`, `move-result-wide`, `return-wide` and nothing else
+  (`DexFile.wrapsNanoTime`). The same class's `currentTimeMillis` and `uptimeMillis` wrappers run as they are. The
+  answer comes from the DEX files through `Hierarchy.Shape`, not from a translated or loaded class, so neither the
+  order of translation nor which DEX file has the clock matters, and it is part of the hierarchy answer's hash: a
+  cached `JavaTimerManager` is dropped when only its clock's DEX file changed (`scripts/TimerClockCacheCheck.java`, by
+  DEX file and by content). Only calls in `createTimer` of a `JavaTimerManager` ask. The per-APK AOT cache takes its
+  classes from the same translation.
+  Not covered, the call then runs as written: a wrapper that calls another wrapper, or that divides, locks, catches or
+  does anything else besides (`RenamedClock` in the fixture has each); a method that names a subclass of the one that
+  declares it; an instance method; a renamed `JavaTimerManager` (one of those 6 has it as `modules/core/d`), and a
+  `createTimer` renamed or inlined. A clock in no DEX file stays an unresolved call. As with the unrenamed clock, the
+  wrapper's class is not initialized by this call.
   In a video player, a relocated copy scheduled a 295 ms tap timer six days ahead of the frame clock. With both on uptime,
   tapping the video paused it, resumed it and paused it again. The D8 and R8 fixtures count both clock reads
-  and check that a different caller, method or wrapper namespace still uses host time.
+  and check that a different caller, method or wrapper namespace still uses host time: a clock still named
+  `react/common/SystemClock.nanoTime` counts only for its own copy, so its body is not asked.
   In React Native 0.86.3, repeating timers reschedule
   from the frame itself and idle callbacks already use Android uptime. To check the full path, use the
   [Expo example in #1055](https://github.com/aglose/apksim/issues/1055) and verify the rendered text contains
@@ -542,6 +558,26 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     Bytecode changes only in the classes that call the two methods (`translate-all.java`: 57 of the test app's 34,862
     classes, 70 of syncup's 27,429, exactly the callers). The test app's suite passes (1,034 tests, none failed).
     ART's rules are read from its source (android17-release), not compared on a device.
+- **HiddenApiBypass** (`dev.apksim.dex.HiddenApis`): LSPosed's AndroidHiddenApiBypass reaches the members ART hides from
+  reflection by reading ART's method and field tables out of memory with Unsafe. Its static initializer failed here
+  (`Unsafe.getUnsafe` is not there for reflection, and neither are ART's fields after it) with an
+  `ExceptionInInitializerError`, which `catch (Exception)` does not catch: in Obtainium, Flutter's plugin registrant
+  stopped at the plugin that uses it, every later plugin (sqflite, workmanager) had no implementation, and the
+  window stayed white. Nothing is hidden here, so `ClassTranslator` gives the library's methods bodies that call
+  `HiddenApis`, which is reflection with the library's own argument rules, and makes its initializer return where it would
+  throw. `invoke` and `newInstance` get the member there and call it in the library's own class, so `Class.forName`
+  through the library finds the classes of its loader (a plugin's `DexClassLoader`). What `getDeclaredMethod` and its like
+  hand out is not made accessible, as the library's is not. The class is known by two strings, as R8 renames it:
+  `getUnsafe` in its static initializer, and `artFieldOrMethod` in any direct method (the initializer up to version 6.1,
+  `readOffsetData` in 6.2). Its methods are known by their types. A DEX file without the second string costs one binary
+  search.
+  - **Not covered:** `getDeclaredMethods`, `getInstanceFields` and `getStaticFields` once R8 has renamed them, as all three
+    have the same types; any method whose types R8 changed or that it inlined, as it does where an app always passes the
+    same class (the call then fails with a NullPointerException, and 6.2's two field lists are empty); the library's other class, LSPass, which works another
+    way.
+  - **Checks:** `testapks/translator-fixture/hidden-apis.dex` (`scripts/check-translator.sh`, fails before the fix): code in
+    the library's shape, not the library. Versions 6.1 and 6.2 themselves, from the published AARs, by hand: a small caller
+    through D8 and through R8. Obtainium 1.7.4 has the library renamed by R8.
 
 - **`ThreadPoolExecutor.setCorePoolSize` above the pool's maximum** (`dev.apksim.ThreadPools`, issue 1194): the JDK throws
   IllegalArgumentException, Android took that check out for a library that sets the core size before the maximum

@@ -99,7 +99,7 @@ which view takes it), `window key CODE` (a press of a key of the Mac's keyboard 
 tab, or in canvas mode, it only hides the window),
 `animscale 10|1|0|toggle`, `memory [moderate|low|critical]`, `home`/`resume`, `lock`/`unlock` (a click on the window
 also returns), `open URL` (deep link into the app, `DeviceControls.link`: the activity a browser's intent (VIEW, BROWSABLE) resolves to, else, for a filter with DEFAULT but not BROWSABLE, the plain VIEW of `am start -a VIEW -d URL` (issue 1046: links kept for test automation or other apps answered "no activity in PKG handles URL"); `restart URL` resolves the same way; `adb-check.py` compares both with `am start`, with and without `-p`, on the test app's `apksim-qa://` links. A redirect from the Mac's sign-in session needs BROWSABLE, as from a browser; `am start -c android.intent.category.BROWSABLE` asks for one), `clipboard [set TEXT]`, `record start [file.mov|file.mp4]|stop|toggle` (Mac
-window only; a `.mp4` name gets MP4, else QuickTime; the last picture is held to the stop time, so the file lasts as long as the recording), `reveal`, `pinch CX CY FROM TO [ms]` (two fingers), `rotate left|right|portrait|landscape`,
+window only; a `.mp4` name gets MP4, else QuickTime; the last picture is held to the stop time, so the file lasts as long as the recording), `reveal` (the screenshots folder in the Finder; an error in Beam), `pinch CX CY FROM TO [ms]` (two fingers), `rotate left|right|portrait|landscape`,
 `zoom actual|fit|in|out` (window size only), `permission [allow|deny|grant NAME|revoke NAME|reset]`,
 `notifications [open N|KEY|last|clear|watch|shell|actions N|action KEY N|reply N TEXT|ongoing [N]|dismiss KEY]` (`Notifications`; for the system
 shell, `apksim os`: `watch` prints `[apksim] system: notifications` at each change to what is shown, `shell` answers
@@ -289,6 +289,10 @@ stops whatever the id, and the messaging service `push` binds is an instance of 
 `push key=value...` or `push {"data":{..},"notification":{..}}` delivers an FCM message as Play Services would: the
 c2dm RECEIVE broadcast to the app's FCM receiver, with the messaging service pre-bound (Robolectric connects a binding
 only to a registered binder). Checked with the owner's app: its messaging service posts the alert.
+ART's `Broadcasts.push` parses the payload with `PushPayload`, sets the sender, ID and timestamp and
+resolves a manifest receiver. The app's own receiver handles delivery. The portable cloud messaging
+plugin answers Messenger acknowledgements offline. The fixture checks both simple and JSON data
+messages in the foreground, without obtaining a token.
 `ble [add FILE|PRESET[:ADDR]|remove ADDR|all|rssi ADDR N|notify|set ADDR CHAR HEX|disconnect ADDR]` and `--ble FILE|PRESET`
 (`dev.apksim.ble`, docs/ble.md): scripted BLE peripherals that the framework's own BluetoothLeScanner and BluetoothGatt
 find and talk to (apksim answers their IBluetoothScan/IBluetoothGatt binders), in running instances and test runs
@@ -857,6 +861,16 @@ Locations enables simulated providers only when the caller supplies a location. 
 Settings and the feature list, issues fresh guest Location objects through the kit, and
 checks permissions on read and delivery. A route generation invalidates callbacks from
 a prior route. LocationTest uses a controlled clock to check movement and cancellation.
+
+## ART device service discovery
+
+The ART service table in `answers.txt` distinguishes a manager with no devices from a missing manager.
+Apps can enumerate serial ports, virtual companion devices and carrier network groups. None are attached.
+`DeviceListeners` tracks serial and VCN registrations per guest. VCN reports the initial
+`VCN_STATUS_CODE_NOT_CONFIGURED` on the supplied executor. No app has carrier privileges or an
+authorized VPN profile. The guest never reads host ports or changes host network settings.
+`FrameworkCompatibilityTest` checks typed and named lookup, duplicate registration, callbacks and
+rejected changes. The app and activity device probe checks enumeration against API 37.
 
 ## ART sensors and location
 

@@ -462,6 +462,7 @@ public class SimRunner extends RobolectricTestRunner {
       PhoneProfile.launching();
       ShadowSimProcess.starting(manifest);
       DeviceIdentity.beforeApplication();
+      SysProps.publish();  // --prop and setprop: before the static initializer of the app's Application
       Device.configured = false;
       DeviceSettings.seed();
       AdbServer.loaded();  // `adb install` of this build over another one: its answer, before the app's own code
