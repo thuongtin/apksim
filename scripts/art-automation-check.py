@@ -2,6 +2,7 @@
 """Exercise both public test runners and ART's offline MCP server. Run from the source root."""
 import argparse
 import base64
+import gzip
 import json
 import os
 from pathlib import Path
@@ -75,6 +76,38 @@ def unlisted(engine, app, test):
     if any("passed = " in line for line in lines):
         raise AssertionError((engine, "a value of --env is on the JVM's command line", next(x for x in lines if "passed = " in x)))
     print(f"{engine}: a value of --env is on no command line")
+
+
+def dependencies(folder, expected):
+    package = "dev/apksim/manifestfixture/"
+    rule = package + "ClassRuleArgumentsTest"
+    facts = package + "InstallFactsTest"
+    path = folder / "deps.json.gz"
+    baseline = None
+    for options in ((), ("--isolate", "-j", "2", "--reap-early", "2", "--exit-marks"),
+                    ("--shards", "2", "-j", "1"), ("--workers", "1", "--recycle-tests", "2")):
+        path.unlink(missing_ok=True)
+        if suite("art", folder, *options, "--record-deps", path) != expected:
+            raise AssertionError("recording changed the test results")
+        with gzip.open(path, "rt", encoding="utf-8") as stream:
+            doc = json.load(stream)
+        hits = {name: {doc["classes"][i] for i in indices} for name, indices in doc["tests"].items()}
+        if set(hits) != {"#".join(pair) for pair in expected} or doc["packages"] != ["dev/apksim/"]:
+            raise AssertionError(("wrong dependency map", options, hits))
+        for name, classes in hits.items():
+            owner = name.split("#")[0].replace(".", "/")
+            other = facts if owner == rule else rule
+            if owner not in classes or other in classes or package + "App" not in classes:
+                raise AssertionError(("cross-test attribution", name, classes))
+            if owner == rule and rule + "$1" not in classes:
+                raise AssertionError(("missing class fixture", name, classes))
+        if baseline is not None and hits != baseline:
+            raise AssertionError(("workers or shards changed the dependency map", hits, baseline))
+        baseline = hits
+    selected = suite("art", folder, "--affected-by", path, "--changed",
+                     "testapks/manifest-fixture/test/src/" + rule + ".java", "--shards", "1", count=1)
+    if selected != {pair for pair in expected if pair[0] == rule.replace("/", ".")}:
+        raise AssertionError(("wrong affected tests", selected))
 
 
 def compose(folder, apks, native):
@@ -231,6 +264,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=Path("work").resolve()) as tmp:
         folder = Path(tmp)
         expected = suite("apksim", folder)
+        dependencies(folder, expected)
         for opts in ((), ("--isolate", "-j", "1"), ("--shards", "2", "-j", "1")):
             if expected != suite("art", folder, *opts):
                 raise AssertionError("runners disagree on test identities")
