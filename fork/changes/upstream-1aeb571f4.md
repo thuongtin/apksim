@@ -24,6 +24,8 @@
     the install's `work/`.
   - `scripts/class-cache-fill-check.sh` cuts the pack of the DEX file that defines `HomeScreenTest`, not the pack that
     sorts first by name: with this sync's test APK that was a DEX file the run never loads from, and the check failed.
+  - `scripts/check-sandbox-open.sh` (the fork's) asks what its sandbox allows from its stand-in JVM, not from
+    `/usr/bin/python3`, which upstream's beam profile no longer starts.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AdbShell.java`
@@ -47,7 +49,7 @@
     - `scripts/maestro.py`, `scripts/maestro-link-check.py`
     - `scripts/prop-check.py`, `scripts/subsystem-audit.py`, `scripts/ci-changes.sh`, `scripts/ci-changes-check.sh`,
       `scripts/check-launch-config.sh`, `scripts/native-loader-check.sh`, `scripts/native-census.tsv`
-    - `scripts/class-cache-fill-check.sh`
+    - `scripts/class-cache-fill-check.sh`, `scripts/check-sandbox-open.sh`
     - `testapks/loader-fixture/build.sh` and its libraries, `testapks/translator-fixture`'s two DEX files,
       `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/DeviceIdentityTest.kt`
     - `scripts/jsengine-check.py`, `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/JavaScriptSandboxTest.kt`

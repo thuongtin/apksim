@@ -24,4 +24,6 @@
     - `scripts/check-sandbox-open.sh`, `scripts/check-mac-handoff.py`
 - Proof: `scripts/check-sandbox-open.sh`, `scripts/check-sandbox-writes.sh` and `scripts/check-mac-handoff.py`
 - On upstream sync: a new upstream feature that opens something on the Mac goes through `apksim-open` or runs outside the
-  app's process; do not take `(deny lsopen)` out of the base profile for it.
+  app's process; do not take `(deny lsopen)` out of the base profile for it. The beam profile starts only the launcher's
+  own programs (upstream's #1646), so what `check-sandbox-open.sh` runs in it goes through its stand-in JVM, not an
+  interpreter.
