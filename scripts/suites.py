@@ -130,6 +130,8 @@ class Suite:
             argv += tokens_of(changes)
         self.argv = [x.replace("{suite}", self.name) for x in argv]
         self.passthrough = [x.replace("{suite}", self.name) for x in common_options + options]
+        # The line's bare `--env NAME` is the shell's value: not what the command line's `--env NAME=VALUE` was carried in.
+        self.shell_env = {"APKSIM_ENV_VALUE_" + w for before, w in zip(options, options[1:]) if before == "--env" and "=" not in w}
         self.a = a = p.parse_args(self.argv)
         self.launcher = shlex.split(a.apksim or "")
         if a.isolate and a.j is None:
@@ -450,7 +452,8 @@ class Runner:
 
     def start(self, s):
         argv = [sys.executable, os.path.abspath(self.core.__file__), *s.argv, "--suite-report", self.report_of(s)]
-        p = subprocess.Popen(argv + (["--"] + s.passthrough if s.passthrough else []), env=self.env, stdin=subprocess.DEVNULL,
+        env = {k: v for k, v in self.env.items() if k not in s.shell_env}
+        p = subprocess.Popen(argv + (["--"] + s.passthrough if s.passthrough else []), env=env, stdin=subprocess.DEVNULL,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
 
         def relay():

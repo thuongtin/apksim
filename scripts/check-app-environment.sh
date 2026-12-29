@@ -170,6 +170,17 @@ out="$(runner --apksim "$RUNNER/apksim" -- --env GIVEN=canary1-typed)"
 has "another --apksim (a container's) gets NAME=VALUE, as before" "$(grep '^launcher: ' <<< "$out")" \
   "$(grep '^launcher: ' <<< "$out" | grep -F -- '--env GIVEN=canary1-typed' || echo 'no value')"
 
+# --suites: the command line's options come first, so a suite's own --env wins, also a bare one (the shell's value).
+printf 'shell: %s %s -- --env GIVEN\n' "$T/app.apk" "$T/test.apk" > "$T/suites.txt"
+printf 'common: %s %s\n' "$T/app.apk" "$T/test.apk" >> "$T/suites.txt"
+: > "$T/seen"
+env -i PATH="$PATH" HOME="$T/home" TMPDIR="$T/tmp" SEEN="$T/seen" python3 "$RUNNER/scripts/instrument.py" \
+  --suites "$T/suites.txt" --prepare off -- --env GIVEN=canary1-common >"$T/err" 2>&1 || true
+out="$(cat "$T/seen")"
+has "--suites: a suite's bare --env NAME is the shell's, over the common value" "$out" "carried: none"
+has "and a suite without one has the common value" "$out" "carried: canary1-common"
+hasnt "which is on no command line" "$(grep -e '^runner: ' -e '^launcher: ' <<< "$out")" "canary1-"
+
 # droidsim's engine refuses --env by name, so it is handed no value: its process's arguments show in `ps` too.
 mkdir -p "$T/bin"; printf '#!/bin/bash\necho "engine: $*"\n' > "$T/bin/python3"; chmod +x "$T/bin/python3"
 out="$(launch PATH="$T/bin:$PATH" -- --engine droidsim --env GIVEN=canary1-typed "$T/app.apk")"
