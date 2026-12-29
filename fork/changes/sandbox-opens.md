@@ -11,6 +11,7 @@
     goes through `DeviceControls.handToMac`, never `/usr/bin/open` or LaunchServices, which do nothing there; commands
     that run outside it (`apksim trace`, the manager app) still use them
   - nothing waits for the helper on the main thread, and a refusal is said with the helper's own reason
+  - a beamed instance answers `reveal` with `error: reveal is unavailable in Beam`, without starting the helper
 - Touches:
   - Upstream files changed:
     - `apksim`: the sandbox profile
@@ -22,7 +23,8 @@
   - New files of the fork:
     - `native/open.m`
     - `scripts/check-sandbox-open.sh`, `scripts/check-mac-handoff.py`
-- Proof: `scripts/check-sandbox-open.sh`, `scripts/check-sandbox-writes.sh` and `scripts/check-mac-handoff.py`
+- Proof: `scripts/check-sandbox-open.sh`, `scripts/check-sandbox-writes.sh`, `scripts/check-mac-handoff.py` and
+  `python3 scripts/beam-check.py --only sandbox <test APK>`
 - On upstream sync: a new upstream feature that opens something on the Mac goes through `apksim-open` or runs outside the
   app's process; do not take `(deny lsopen)` out of the base profile for it. The beam profile starts only the launcher's
   own programs (upstream's #1646), so what `check-sandbox-open.sh` runs in it goes through its stand-in JVM, not an
