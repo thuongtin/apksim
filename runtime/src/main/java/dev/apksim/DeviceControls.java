@@ -797,7 +797,7 @@ final class DeviceControls {
     if ((notifications != null || LazySystemServices.isLoaded("notification")) && !AppProcesses.other()) notifications().tick();
     followShowTaps();
     if (wearHome != null) wearHome.tick();
-    if (DesktopIpc.active || BackgroundWork.used(app) || LazySystemServices.isLoaded("jobscheduler")) background().tick();
+    if (DesktopIpc.active || BackgroundWork.used(app) || LazySystemServices.isLoaded("jobscheduler") || ShadowSimJobScheduler.restored()) background().tick();
     if (SimWindow.isHeadless()) return;
     if (clipboard == null) {
       clipboard = (ClipboardManager) app.getSystemService(android.content.Context.CLIPBOARD_SERVICE);

@@ -424,6 +424,37 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Running instances only (seeded in `AppDataSlot` after `SlotDevice.take`). The test app's `apksim://slot` shows
   `/sys/devices/apksim-test/state` ("sysfs: 1") with a Reread button.
 
+## Persisted jobs
+
+A job scheduled with `setPersisted(true)` outlives the app, as it outlives a restart of a device (`PersistedJobs`, the
+fork's): closing the app and opening it on the same data is the restart. It is loaded once the package manager has the
+app and before any of its code, so `getPendingJob` and `getAllPendingJobs` see it in `Application.onCreate`, and it runs
+when it is due even if that run of the app never asks for the JobScheduler. Other jobs end with the process.
+
+The rules are those of AOSP `android-17.0.0_r1` (`JobSchedulerService`, `JobStore`, `JobInfo`, `JobStatus`):
+
+- Persisting needs `RECEIVE_BOOT_COMPLETED` (IllegalArgumentException), and `JobInfo.build` refuses it with a network
+  specifier, content triggers, transient extras or clip data. A work item with an Intent cannot be enqueued for a
+  persisted job, and one job holds at most 100,000 work items.
+- Kept: the job's id, service, namespace, priority, bias, flags, trace and debug tags, network capabilities, transports
+  and byte estimates, constraints, period and flex, backoff, extras, and its work (executing first, then pending, with
+  delivery counts). Work items with an Intent or a URI grant are not written. The count of failures is not kept.
+- The delay and the deadline are kept as wall clock times. A time that passed while the app was closed is due at once; a
+  periodic job more than a period and a flex ahead (the clock was set back) is brought to a period from now. A job
+  that was waiting for its backoff keeps the delay and loses its deadline.
+- A job whose service the installed version no longer declares is dropped.
+
+The file is `<slot>.device/jobs`, so `--fresh`, `ctl.py erase`, `apksim serve`'s clean-up, instance backup and restore
+and instance delete cover it, the app never sees it, and two packages cannot mix. It is replaced whole (a temporary file
+renamed over it), off the main thread 100 ms after a change and once more as the app exits, and removed with the last
+persisted job. A file that is damaged, cut short, of another version or another package's is ignored with one line on
+stderr, and the app opens. Test runs have no slot and keep nothing, so one test's job never reaches the next.
+
+Not done: jobs scheduled by a secondary process (`--processes declared`) or by another app in the manager's shared JVM
+are not saved; a kill in the 100 ms after a change loses that change; a restored job's deadline is stored but, as for
+every job here, does not force a run before the delay and constraints allow it; the ART engine (`art/Jobs.java`) keeps
+its jobs as interpreter objects and persists none of them. Checked by `scripts/job-persist-check.sh`.
+
 ## Data slots in the standalone DEX interpreter
 
 `--engine art --data-slots NAME` takes the first unlocked `NAME-N` starting at zero. `DataSlot`

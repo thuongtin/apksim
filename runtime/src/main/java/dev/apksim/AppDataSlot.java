@@ -47,6 +47,7 @@ public final class AppDataSlot {
   static void packageInstalled() {
     if (System.getProperty("apksim.package") == null || TestActivities.testRun() && RunnerApplication.probing) return;
     InstallState.beforeApplication();
+    PersistedJobs.load();
   }
 
   private static void take() throws Exception {
