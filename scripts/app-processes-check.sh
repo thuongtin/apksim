@@ -3,6 +3,8 @@
 # from its default process, what a device guarantees across an app's processes, and logs each. Run here with --processes
 # declared and a saved launch option that only the launch itself may take, where all must pass. A permission granted and
 # revoked later, changes to the device (theme, locale, network, settings...) and one that --broadcast sends must reach the other process, and no process may be left once the app has quit.
+# What --env passes is every process's, on no command line, and jobs of the other process may call jobFinished inside
+# onStartJob.
 # Usage: app-processes-check.sh [FIXTURE_APK [PEER_DIR]]     (APKSIM=LAUNCHER, a built checkout's by default)
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,8 +16,9 @@ LOG="$(mktemp)"
 CONFIG="$(mktemp -d)"
 trap 'kill "$PID" 2>/dev/null; rm -rf "$LOG" "$CONFIG"' EXIT
 echo "--fresh" > "$CONFIG/defaults.conf"  # emptied again as another process starts, the data would go under the app
-APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless --audio mute --no-sim --processes declared --permissions grant --clock 2024-02-03T04:05:06Z --control auto --data-slots processcheck \
+PROCESS_NAMED=named-marker PROCESS_UNPASSED=unpassed APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless --audio mute --no-sim --processes declared --permissions grant --clock 2024-02-03T04:05:06Z --control auto --data-slots processcheck \
   --peer "$PEERS/legacy-http-declared.apk" --peer "$PEERS/legacy-http-old.apk" \
+  --env "PROCESS_GIVEN=given = with spaces" --env PROCESS_NAMED --env "ROOT=the app's own" \
   --broadcast "dev.apksim.processes.SHELL;es:text=sent" "$APK" > "$LOG" 2>&1 &
 PID=$!
 for _ in $(seq 1 720); do
@@ -62,6 +65,10 @@ else FAILED=1; echo "FAIL steps: $(grep "sensor steps" "$LOG" | tail -3)"; fi
 if grep -q "remote\] .*control .*sensor tilt +10 20$" "$LOG"; then echo "PASS a tilt with a sign reaches it as it is"
 else FAILED=1; echo "FAIL tilt: $(grep "sensor tilt" "$LOG" | tail -3)"; fi
 REMOTE="$(sed -nE 's/^\[apksim\] process [^ ]*:remote started, pid ([0-9]+),.*/\1/p' "$LOG" | tail -1)"
+# What --env passed is on no command line, which anyone on the Mac can read with ps.
+ARGS="$(ps -ww -o command= -p "$REMOTE")"
+if [[ "$ARGS" == *apksim* && "$ARGS" != *given\ =\ with* && "$ARGS" != *named-marker* ]]; then echo "PASS the other process's command line has no value of --env"
+else FAILED=1; echo "FAIL the other process's command line: $ARGS"; fi
 kill -9 "$REMOTE"  # the watcher's binding starts it again
 WANT="zone=Asia/Tokyo anim=0.0 setting=5 network=off year=2031"
 for _ in $(seq 1 240); do

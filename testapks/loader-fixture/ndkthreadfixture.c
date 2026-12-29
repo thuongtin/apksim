@@ -10,6 +10,7 @@
 #include <android/sensor.h>
 #include <android/trace.h>
 #include <err.h>
+#include <errno.h>
 #include <jni.h>
 #include <pthread.h>
 #include <SLES/OpenSLES.h>
@@ -390,9 +391,10 @@ static void *leaving(void *arg) {
   pthread_setspecific(leaving_key, arg);
   pthread_mutex_lock(&leaving_lock);
   if (!strcmp(how, "exit")) exit(7);
-  if (!strcmp(how, "err")) err(7, "leaving by %s", how);
+  // err and verr add errno's words: bionic's "Success" for 0, and "Try again" where the Mac's words differ.
+  if (!strcmp(how, "err")) { errno = 0; err(7, "leaving by %s", how); }
   if (!strcmp(how, "errx")) errx(7, "leaving by %s", how);
-  if (!strcmp(how, "verr")) leave_va(1, how);
+  if (!strcmp(how, "verr")) { errno = EAGAIN; leave_va(1, how); }
   if (!strcmp(how, "verrx")) leave_va(0, how);
   pthread_mutex_unlock(&leaving_lock);
   return NULL;

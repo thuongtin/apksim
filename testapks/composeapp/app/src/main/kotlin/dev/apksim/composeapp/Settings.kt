@@ -241,6 +241,7 @@ fun BackgroundAndKeys() {
     })
     Text("replaced: $replaced", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     RetryingJobs()
+    FinishingJobs()
   }
 }
 

@@ -73,8 +73,10 @@ The shell has your app's rights: `cat`, `echo`, `getprop`, `hostname`, `id`, `lo
 `chmod`, `df`, `date`, `env` and `grep`. There are no pipes, shell variables or command substitution.
 
 These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code
-(`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, `java.io.File`
-on your computer's paths and `System.getenv`.
+(`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, and
+`java.io.File` on your computer's paths. Your app's `System.getenv` does not show your computer's account (its user name,
+home folder and `PATH` entries under it), but `ProcessBuilder.environment()`, reflection and `/proc/self/environ` show
+the environment apksim's process has.
 
 ## One process per app
 

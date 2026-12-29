@@ -1,6 +1,6 @@
 # An app gets a list of environment variables, not the launching shell's
 
-- PR: #2, #162
+- PR: #2, #162, #165
 - Why: an app reads its process's whole environment (`System.getenv`, `environ`, `/proc/self/environ`), and that was the
   environment of the shell or CI job that started apksim, with the tokens those export.
 - Behavior to keep:
@@ -11,6 +11,8 @@
   - If the variables cannot be listed, the launch stops with status 2 rather than start unfiltered.
   - `--env NAME`, `--env NAME=VALUE` (the last of a name wins) and `APKSIM_PASS_ENV="NAME NAME"` pass more, and such a
     launch is cold. A standby and a beamed instance do not take `APKSIM_PASS_ENV`.
+  - What a launch passes reaches every process of the app (`--processes declared`), by the environment.
+  - The JVM of `--engine art` has no `--env` value among its arguments.
   - `--env NAME` and the filter itself put no value on a command line, and a bundle's `repro.sh` leaves out the
     values of `--env NAME=VALUE`.
   - A URL launch's `curl` still gets the shell's proxy and certificate variables, through a 0600 file that `Main`
@@ -27,7 +29,9 @@
   - Upstream files changed:
     - `apksim`: new `app_env_ok`, `pass_env` and `filter_app_env`, called just before the `exec` that starts the JVM;
       the `--env` option, `APKSIM_PASS_ENV`, `--spawn-standby`, the `repro.sh` redaction, the options that allow a warm
-      launch, and `DL_ENV` for a URL launch
+      launch, and `DL_ENV` for a URL launch; the arguments of the ART `exec` without the `--env` pairs; `refuse_engine`
+      says where `--engine` goes
+    - `scripts/art-automation-check.py`, `scripts/check-engine-default.sh`: the ART checks
     - `runtime/src/main/java/dev/apksim/Main.java`: `takeDownloadEnvironment`, and `takeLines`, now shared with the
       `--header` file
     - `runtime/src/main/java/dev/apksim/ApkDownloader.java`: `curlEnvironment`, given to `curl`
@@ -36,7 +40,8 @@
     - `runtime/src/main/java/dev/apksim/OsEnv.java`: `initialSnapshot` calls `dropMacValues` and puts back the given
       values; `appEnvironment` and `getenv` are public
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: app code's `System.getenv` calls `OsEnv`
-    - `runtime/src/main/java/dev/apksim/AppProcesses.java`: `env.given` among the shared options
+    - `runtime/src/main/java/dev/apksim/AppProcesses.java`: `env.given` among the shared options, and the values as
+      `APKSIM_APP_ENV_*` for another process (`scripts/app-processes-check.sh`)
     - `scripts/native-loader-check.sh`: the `given` run
     - `runtime/src/main/java/dev/apksim/AppProperties.java`: `hostProperty`, and `user.name` in `hosts`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/OsEnvTest.kt`

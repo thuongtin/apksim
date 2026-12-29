@@ -123,7 +123,11 @@ including a second option after a flag (`scripts/check-launch-config.sh`). Bash 
 after merging options and before standby, class path and sandbox setup. PowerShell dispatches before Docker.
 The ART exec filters the shell's variables with `filter_app_env`, keeps what `--env` and `APKSIM_PASS_ENV` pass and
 names it in `-Dapksim.env.given`; `GuestSystem` gives the app its fixed Android environment plus those, and no other
-variable of the JVM's (`check-engine-default.sh`, `art-automation-check.py --compose-apks`).
+variable of the JVM's (`check-engine-default.sh`, `art-automation-check.py --compose-apks`). The `--env` pairs are left
+off the ART JVM's arguments, which `ps` shows to anyone on the Mac: the values are in its environment, as with the default
+engine. `--engine droidsim` still hands them to its engine as arguments, and `apksim instrument` (scripts/instrument.py)
+keeps them on its own command line for the whole suite. Before an `exec` reaches the JVM, `sandbox-exec` and `env` have
+`NAME=VALUE` among their arguments for that moment, as the launcher's own command line did when it was typed.
 The JAR is built separately with the existing binary manifest reader and DEX reader. No interpreter classes
 are on the default engine's path. Rebuild with `scripts/build-art.sh` or `scripts/build-art.ps1` after edits.
 

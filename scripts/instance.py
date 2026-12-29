@@ -55,6 +55,7 @@ import select
 import shutil
 import signal
 import socket
+import stat
 import string
 import struct
 import subprocess
@@ -1744,15 +1745,63 @@ def data_left(iid):
     return [p for p in found if p.is_dir() and os.path.realpath(p) == str(p)]
 
 
+def remove_what_it_can(path):
+    """ctl.remove_tree, but what refuses does not keep the rest: (name, error) of each thing that could not be removed."""
+    try:
+        ctl.remove_tree(path)
+        return []
+    except OSError:
+        pass
+    stuck = []
+
+    def note(_, name, error):
+        error = error if isinstance(error, BaseException) else error[1]  # onexc passes it, onerror exc_info
+        if not isinstance(error, FileNotFoundError) and error.errno != errno.ENOTEMPTY:  # not empty: what is in it says why
+            stuck.append((name, error))
+
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": note})
+    if not stuck and os.path.lexists(path):
+        stuck.append((path, OSError(errno.ENOTEMPTY, os.strerror(errno.ENOTEMPTY), str(path))))
+    return stuck
+
+
+def left_behind(iid, stuck):
+    """What a `delete` says of the things it could not remove, and how to go on. It takes off no flag and no list."""
+    held = stat.UF_IMMUTABLE | stat.UF_APPEND | stat.SF_IMMUTABLE | stat.SF_APPEND
+    said = []
+    for name, error in stuck:
+        line = f"{printable(name)}: {error.strerror}"
+        for p in (name, os.path.dirname(name)):  # itself, or the folder it is in
+            try:
+                if getattr(os.lstat(p), "st_flags", 0) & held:
+                    line = f"{printable(p)}: it is locked"
+                    break
+            except OSError:
+                pass
+        if line not in said:
+            said.append(line)
+    more = [f"and {len(said) - 8} more"] if len(said) > 8 else []
+    return Refused("\n  ".join([f"{iid}: not all deleted. These could not be removed:", *said[:8], *more]) +
+                   "\nUnlock them (Finder's Get Info > Locked, or `chflags nouchg PATH`; where an access control list forbids "
+                   f"deleting, `chmod -N PATH`, also on the folder it is in), then run `apksim instance delete {iid} --yes` again.")
+
+
+def unfinished(iid, e):
+    """What a `delete` says for an OSError: of a file it may not touch, in words."""
+    if isinstance(e, PermissionError) and e.filename:
+        return left_behind(iid, [(os.fsdecode(e.filename), e)])
+    return Refused(f"{iid}: not all deleted: {printable(e)}")
+
+
 def remove_data(folders):
-    for p in folders:
-        if p.is_dir():
-            ctl.remove_tree(p)
+    """What could not be removed of these, as remove_what_it_can says it."""
+    stuck = [s for p in folders if p.is_dir() for s in remove_what_it_can(p)]
     for p in folders:
         try:
             p.parent.rmdir()  # the package's folder, when this was its last slot
         except OSError:
             pass
+    return stuck
 
 
 def writable(iid, folder):
@@ -1776,8 +1825,14 @@ def throw_away(d, data=()):
     if gone.is_dir() and not gone.is_symlink():
         ctl.remove_tree(gone)  # of an earlier delete of this id, which finish_delete left while the id had an instance
     os.rename(d, gone)
-    remove_data(data)
-    ctl.remove_tree(gone)  # with its backup, where a folder can be read-only as the app made it
+    remove_gone(d.name, gone, data)
+
+
+def remove_gone(iid, gone, data):
+    """The data, then the folder, which stays while any data does: the next delete finds what is left through it."""
+    stuck = remove_data(data) or remove_what_it_can(gone)  # with its backup, where a folder can be read-only as the app made it
+    if stuck:
+        raise left_behind(iid, stuck)
 
 
 def finish_delete(gone):
@@ -1803,10 +1858,11 @@ def finish_delete(gone):
         for slot in {p.with_name(iid) for p in left if p.parent.parent.name != "browser"}:
             try:
                 held += ctl.hold(str(slot))
-            except BlockingIOError:
+            except OSError as e:
+                if e.filename:  # its lock file cannot be opened: locked, not in use
+                    raise
                 raise Refused(f"{iid}: what is left of its data is in use, so nothing is deleted: try again later") from None
-        remove_data(left)
-        ctl.remove_tree(gone)
+        remove_gone(iid, gone, left)
         remove_shells(iid)
         return True
     finally:
@@ -1823,7 +1879,7 @@ def delete_emulator(d, m):
         with deleting(d):
             throw_away(d)
     except OSError as e:
-        raise Refused(f"{m['id']}: not all deleted: {printable(e)}") from None
+        raise unfinished(m["id"], e) from None
     finally:
         os.close(lock)
 
@@ -1858,7 +1914,7 @@ def delete(iid):
             if not finish_delete(gone):
                 raise Refused(f"no instance {iid}: it is being deleted")
         except OSError as e:
-            raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
+            raise unfinished(iid, e) from None
         return
     d = folder(iid)
     writable(iid, d)  # its lock files are made in it
@@ -1879,7 +1935,9 @@ def delete(iid):
     try:
         try:
             data = ctl.hold(str(slot))
-        except (BlockingIOError, PermissionError):
+        except (BlockingIOError, PermissionError) as e:
+            if e.filename:  # its lock file cannot be opened: locked, not in use
+                raise
             raise Refused(f"{iid}: its data is in use: stop it first") from None
         browser = browser_locks(kept)
         parts = (slot, slot.with_name(slot.name + ".device"), kept)
@@ -1888,7 +1946,7 @@ def delete(iid):
             throw_away(d, parts)
         remove_shells(iid)
     except OSError as e:
-        raise Refused(f"{iid}: not all deleted: {printable(e)}") from None
+        raise unfinished(iid, e) from None
     finally:
         for fd in (*data, *browser, pushed, lock):
             os.close(fd)
@@ -2215,7 +2273,7 @@ def main(argv):
                 codes[iid] = e.code
             return str(e)
         except OSError as e:  # a full disk, or deleted meanwhile
-            return f"{printable(iid)}: {printable(e)}"
+            return str(unfinished(iid, e)) if a.cmd == "delete" else f"{printable(iid)}: {printable(e)}"
 
     of_apks = a.cmd in ("add-apk", "delete-apk")
     wanted = list(dict.fromkeys(a.apk if a.cmd == "add-apk" else a.id))

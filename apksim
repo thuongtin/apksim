@@ -186,6 +186,8 @@ app_env_ok() {
     APKSIM_SANDBOXED|APKSIM_BEAM_SANDBOX|APKSIM_BEAM_LOOPBACK|APKSIM_SCRATCH|APKSIM_PRELOADED|APKSIM_DEVICE_PATHS) ;;
     APKSIM_STANDBY_TIGHT|APKSIM_MAPPED_RESOURCES|APKSIM_MAPPED_CLASS_PATH|APKSIM_HEAP_TRIM|APKSIM_AOT_BASE) ;;
     APKSIM_T0|APKSIM_GLES_DIR|APKSIM_H264_ENCODER|APKSIM_FOLD_DEBUG|APKSIM_FOLD_FRAMES) ;;
+    # What --env passed, on its way to one of the app's other processes (AppProcesses, OsEnv).
+    APKSIM_APP_ENV_*) ;;
     *) return 1 ;;
   esac
 }
@@ -304,7 +306,7 @@ start_training() {
 refuse_engine() {
   local what="$1" a; shift
   for a in "$@"; do
-    [[ "$a" == --engine ]] && { echo "apksim $what: not supported by the droidsim engine or the art engine" >&2; exit 2; }
+    [[ "$a" == --engine ]] && { echo "apksim $what: not supported by the droidsim engine or the art engine (--engine goes with a plain launch: apksim --engine droidsim APP.apk, or --engine art)" >&2; exit 2; }
   done
   return 0
 }
@@ -882,6 +884,7 @@ ART_TRANSLATE=""
 ART_EXTRAS=""
 ENGINE=""  # not one from the environment: only --engine chooses another
 PASS_ENVS=()  # --env and APKSIM_PASS_ENV: what of the environment this launch passes to its app
+ENV_WORDS=()  # the words that followed --env, to leave out of the art engine's command line
 DATA_SLOT="" DATA_SLOTS=""
 while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
   case "$1" in
@@ -928,6 +931,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
       [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--env is not for a beamed instance: apksim beam config env" >&2; exit 2; }
       pass_env --env "$2"
       [[ "$2" == *=* || -n "${!2+x}" ]] || echo "[apksim] --env $2: not set here, so not passed" >&2
+      ENV_WORDS+=("$2")
       shift 2 ;;
     --exit-after-first-frame) EXTRA+=("-Dapksim.exitAfterFirstFrame=true"); shift ;;
     --control) EXTRA+=("-Dapksim.control=$2"); shift 2 ;;
@@ -1427,9 +1431,21 @@ if [[ -n "${ENGINE:-}" ]]; then
     ENVP=(/usr/bin/env)
     PASS_ENVS+=(APKSIM_ART_FFMPEG APKSIM_JDK APKSIM_OWNER APKSIM_T0)
     filter_app_env
+    # The --env pairs stay off the engine's command line, which `ps` shows for as long as it runs: their values are in
+    # its environment (above) and their names in -Dapksim.env.given.
+    ART_ARGS=() ART_SKIP=""
+    ART_ALL=(${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"})
+    for ((ART_I = 0; ART_I < ${#ART_ALL[@]}; ART_I++)); do
+      if [[ -n "$ART_SKIP" ]]; then ART_SKIP=""; continue; fi
+      if [[ "${ART_ALL[ART_I]}" == --env ]]; then
+        for ART_W in ${ENV_WORDS[@]+"${ENV_WORDS[@]}"}; do [[ "${ART_ALL[ART_I+1]-}" == "$ART_W" ]] && ART_SKIP=1; done
+        [[ -z "$ART_SKIP" ]] || continue
+      fi
+      ART_ARGS+=("${ART_ALL[ART_I]}")
+    done
     exec "${ENVP[@]}" "$JAVA" "@$ROOT/art/jvm.options" ${ART_ARCHIVE[@]+"${ART_ARCHIVE[@]}"} ${ART_NATIVE:+"@$ROOT/art/jvm-native.options"} \
       ${ART_C2:+"@$ROOT/art/jvm-c2.options"} "-Dapksim.state=$STATE" ${ART_GIVEN[@]+"${ART_GIVEN[@]}"} -jar "$ROOT/work/art.jar" \
-      ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}
+      ${ART_ARGS[@]+"${ART_ARGS[@]}"}
   fi
   [[ -n "${DEFAULT_PROFILE:-}" && -r "$DEFAULT_PROFILE" ]] && echo "[apksim] the default device profile ($DEFAULT_PROFILE) is not supported by the droidsim engine: left out (--device names one of droidsim's)" >&2
   exec python3 -I "$ROOT/scripts/droidsim-engine.py" "$STATE" ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}

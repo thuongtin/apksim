@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 APP = Path("testapks/manifest-fixture/manifest-fixture.apk")
@@ -34,6 +35,46 @@ def suite(engine, folder, *options, app=APP, test=TEST, count=5, launch=("--no-n
     if len(cases) != count or len(ids) != count or any(c.find(tag) is not None for c in cases for tag in ("failure", "error", "skipped")):
         raise AssertionError(xml.read_text()[-2000:])
     return ids
+
+
+def unlisted(engine, app, test):
+    """A value passed with --env reaches the app and is on no command line, which any user of the machine can read."""
+    typed = "passed = CHECK_TYPED"
+    # Run directly: the launcher execs the JVM, so this process's command line is the JVM's.
+    cmd = ["./apksim", "--engine", engine, "--headless", "--no-network", "--timeout", "90", "--env", f"CHECK_TYPED={typed}",
+           "--env", "CHECK_NAMED", "--instrument", test, "-e", "class",
+           "dev.apksim.composeapp.OsEnvTest#whatTheLaunchPassesReachesTheAppAndNothingElse",
+           "-e", "envPassed", "CHECK_TYPED,CHECK_NAMED", "-e", "envCanary", "CHECK_CANARY", "-e", "note", "two words", app]
+    env = os.environ.copy()
+    env.update(CHECK_NAMED="passed = CHECK_NAMED", CHECK_CANARY="kept out")
+    env.pop("APKSIM_PASS_ENV", None)
+    lines = set()
+    with tempfile.TemporaryFile("w+") as out:
+        child = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, env=env)
+        try:
+            deadline = time.monotonic() + 120
+            while child.poll() is None:
+                if time.monotonic() > deadline:
+                    raise AssertionError((engine, "the environment test did not end"))
+                line = subprocess.run(["ps", "-ww", "-o", "ucomm=,command=", "-p", str(child.pid)],
+                                      capture_output=True, text=True).stdout.strip()
+                # The JVM's only: before it, the launcher, sandbox-exec and env carry what was typed until they exec.
+                if line.startswith("java ") and "-Dapksim." in line:
+                    lines.add(line)
+                time.sleep(0.02)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+        out.seek(0)
+        said = out.read()
+    if child.returncode != 0 or "OK (1 test)" not in said:
+        raise AssertionError((engine, "the app did not read what --env passed", child.returncode, said[-3000:]))
+    if not lines or not any("two words" in line for line in lines):
+        raise AssertionError((engine, "the JVM's command line was not seen", lines))
+    if any("passed = " in line for line in lines):
+        raise AssertionError((engine, "a value of --env is on the JVM's command line", next(x for x in lines if "passed = " in x)))
+    print(f"{engine}: a value of --env is on no command line")
 
 
 def compose(folder, apks, native):
@@ -73,6 +114,7 @@ def compose(folder, apks, native):
                     "-e", "networkReplay", "true", app=app, test=test, count=1, launch=("--network-profile", "offline"))
         if ids != {offline}:
             raise AssertionError((engine, "unexpected offline test identity", ids))
+        unlisted(engine, app, test)
         # What --env and APKSIM_PASS_ENV pass reaches the app on either runtime, and nothing else of the shell does.
         passed = ("CHECK_TYPED", "CHECK_NAMED", "CHECK_LISTED")
         env = (package + "OsEnvTest", "whatTheLaunchPassesReachesTheAppAndNothingElse")
