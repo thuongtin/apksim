@@ -102,6 +102,10 @@ struct QuestionTests {
         let first = "Hết chỗ trên ổ đĩa: '/x/i0001/stopping'"
         #expect(why(full(1), all) == first)
         #expect(why(full(8), all) == "Quay 1, Quay 2, Quay 3, Quay 4, Quay 5 và 3 instance khác: \(first) (lỗi của Quay 1, các instance kia tương tự)")
+        // What is copied has each one's own path and name, also past the five the box names.
+        let copied = Question.force(full(8), in: all).whole.split(separator: "\n").map(String.init)
+        #expect(copied == (1...8).map { "Quay \($0): Hết chỗ trên ổ đĩa: '/x/i000\($0)/stopping'" })
+        #expect(Question.force(full(1), in: all).whole == first)
         // Another error stays a reason of its own, and one without a path is everybody's as it is.
         let mixed = full(2).merging(["i0003": "i0003: [Errno 5] Input/output error", "i0004": "i0004: [Errno 5] Input/output error"]) { $1 }
         #expect(why(mixed, all) == "Quay 1, Quay 2: \(first) (lỗi của Quay 1, các instance kia tương tự)\nQuay 3, Quay 4: [Errno 5] Input/output error")
