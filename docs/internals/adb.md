@@ -188,7 +188,7 @@ another build too, though its key can be the same.
   back with none after a restart of its own, too.
   A plain install starts the launcher activity, which a device does not do, so that the window shows the new build.
 - Kept: the data slot, runtime permissions (`-g` grants all), `firstInstallTime`, the instrumentations installed beside
-  the app, system properties (`setprop`, `--prop`: "System properties" below), `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again. `setprop` refuses the simulated phone's `gsm.*` and `persist.radio.*` keys (`AdbShell.phoneProperty`, the fork's), and `--prop` refuses the ones `--phone` answers (`PropSpec`).
+  the app, system properties (`setprop`, `--prop`: "System properties" below), `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again. `setprop` refuses the simulated phone's `gsm.*` and `persist.radio.*` keys (`AdbShell.phoneProperty`, the fork's), and so does `--prop` (`PropSpec.ofPhone`, one rule for both).
 - The adb connections go on in the new process (`AdbServer.handOver`, `adopt`), so the serial never goes offline and
   the install's own stream gets its answer, `Success`, from the new instance once the build is loaded, just before the app's own code
   (`AdbServer.loaded`): a build that crashes as it starts is installed, as on a device, but the crash ends the instance, as any does.
@@ -237,11 +237,11 @@ setprop` set since. What reads it:
 - `getprop`, `Log.isLoggable` (`log.tag.*`, `LogTags`), and the app's native code (`__system_property_get` and its siblings: native.md).
 - the `Build` fields Android fills from a property (`SysProps.buildField`: `ro.product.model` is `Build.MODEL`), as `DeviceIdentity` sets them.
   `--build` and `--serial` win for the field, being about the field; the property reads as given. A later `setprop` changes no field, as on a device.
-  The fields are set just before `Application.attachBaseContext`, as `--build`'s are: a static initializer still sees the framework's.
+  The fields are set before the app's `Application` class is loaded (`DeviceIdentity.beforeApplication`), as `--build`'s are,
+  so its static initializer reads them too.
 - The host's ABI (`ro.product.cpu.*`, `Build.SUPPORTED_*_ABIS`, `VMRuntime`'s instruction set; issue 1400) is a default under all of these:
-  `DeviceIdentity.seedBuildAndSerial` sets it just before `attachBaseContext` and publishes the map again after it. Checked by
-  `scripts/check-device-abi.sh`. Not done: a static initializer of the app's still reads Robolectric's `armeabi-v7a`, and native code reads
-  no ABI property unless `--prop` sets one.
+  `DeviceIdentity.cpu` sets it at the same point, so a static initializer of the app's reads it, and native code reads it
+  without `--prop`. Checked by `scripts/check-device-abi.sh`.
 - `debug layout` (Show layout bounds) sets `debug.layout` through it. The menu's check mark follows the property as `DisplayProperties` reads it ("1", "true"), whoever set
   it: `--prop`, the process before, `setprop`. As on a device, a `setprop` alone changes only windows made after it.
 

@@ -34,4 +34,19 @@ class InstalledPackagesTest {
     @Suppress("DEPRECATION")
     assertNotNull(pm.getPackageInfo(context.packageName, PackageManager.GET_GIDS).gids)
   }
+
+  /** Asking who holds a permission, without GET_GIDS, takes nothing from what is answered later with it. */
+  @Test
+  @Suppress("DEPRECATION")
+  fun askingForPermissionHoldersKeepsGroupIds() {
+    val pm = context.packageManager
+    fun own() = pm.getPackageInfo(context.packageName, PackageManager.GET_GIDS).gids?.toList()
+    val before = own()
+    assertNotNull(before)
+    val held = pm.getPackagesHoldingPermissions(arrayOf(android.Manifest.permission.INTERNET), 0)
+    assertNull(held.single { it.packageName == context.packageName }.gids)
+    assertEquals(before, own())
+    val listed = pm.getInstalledPackages(PackageManager.GET_GIDS).single { it.packageName == context.packageName }
+    assertEquals(before, listed.gids?.toList())
+  }
 }
