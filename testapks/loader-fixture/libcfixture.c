@@ -483,6 +483,46 @@ static int call_vdprintf(int fd, const char *f, ...) {
 }
 
 #pragma clang diagnostic ignored "-Wformat-truncation"
+// bionic's "%1$d": arguments by position, each read once by the type its conversions give it, then used in any order.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat"
+static const char *check_positional(void) {
+  char s[256];
+  if (snprintf(s, sizeof s, "%2$s %1$s", "world", "hello") != 11 || strcmp(s, "hello world")) FAIL("positional strings gave \"%s\"", s);
+  snprintf(s, sizeof s, "%1$d %1$d %1$#x %%", 7);
+  if (strcmp(s, "7 7 0x7 %")) FAIL("a repeated position gave \"%s\"", s);
+  snprintf(s, sizeof s, "%1$*2$d|%4$-*3$s|%5$.*6$f|%1$*7$d|", 42, 6, 5, "ab", 3.14159, 2, -4);
+  if (strcmp(s, "    42|ab   |3.14|42  |")) FAIL("positional widths gave \"%s\"", s);
+  snprintf(s, sizeof s, "%2$-5d|%1$05d|%3$+.3d|", 3, 4, 5);
+  if (strcmp(s, "4    |00003|+005|")) FAIL("flags after a position gave \"%s\"", s);
+  snprintf(s, sizeof s, "%1$d %3$d", 1, 2, 3);
+  if (strcmp(s, "1 3")) FAIL("a position nothing names gave \"%s\"", s);
+  // Past the registers, both kinds, last first.
+  snprintf(s, sizeof s,
+           "%20$.1f %19$d %18$.1f %17$d %16$.1f %15$d %14$.1f %13$d %12$.1f %11$d %10$.1f %9$d %8$.1f %7$d %6$.1f %5$d %4$.1f %3$d %2$.1f %1$d",
+           1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5);
+  if (strcmp(s, "10.5 10 9.5 9 8.5 8 7.5 7 6.5 6 5.5 5 4.5 4 3.5 3 2.5 2 1.5 1")) FAIL("positions past the registers gave \"%s\"", s);
+  snprintf(s, sizeof s, "%3$d %2$.3Lf %1$.2Lf %2$.1Lf", (long double)1.5, (long double)2.25, 5);
+  if (strcmp(s, "5 2.250 1.50 2.2")) FAIL("positional long doubles gave \"%s\"", s);
+  // Nine long doubles are one more than the registers hold.
+  snprintf(s, sizeof s, "%10$d %9$.0Lf %8$.0Lf%7$.0Lf%6$.0Lf%5$.0Lf%4$.0Lf%3$.0Lf%2$.0Lf%1$.0Lf", (long double)1, (long double)2,
+           (long double)3, (long double)4, (long double)5,
+           (long double)6, (long double)7, (long double)8, (long double)9, 10);
+  if (strcmp(s, "10 9 87654321")) FAIL("long doubles past the registers gave \"%s\"", s);
+  snprintf(s, sizeof s, "%2$lld %1$c %3$p %4$zu", 'x', 1234567890123LL, (void *)0x10, sizeof(int));
+  if (strcmp(s, "1234567890123 x 0x10 4")) FAIL("positional sizes gave \"%s\"", s);
+  wchar_t w[64];
+  if (swprintf(w, 64, L"%2$ls %1$d %3$.2f %1$*4$d|", 5, L"w", 1.5, 3) != 13 || wcscmp(w, L"w 5 1.50   5|")) FAIL("positional swprintf");
+  char *heap = NULL;
+  if (asprintf(&heap, "%2$s=%1$d", 3, "n") != 3 || !heap || strcmp(heap, "n=3")) FAIL("positional asprintf");
+  free(heap);
+  errno = EAGAIN;
+  snprintf(s, sizeof s, "%2$d %m %1$d", 1, 2);
+  if (strcmp(s, "2 Try again 1")) FAIL("%%m among positions gave \"%s\"", s);
+  return "ok";
+}
+#pragma clang diagnostic pop
+
 static const char *check_variadics(const char *dir) {
   wchar_t w[64];
   // More arguments than registers, integers and doubles mixed.
@@ -533,7 +573,7 @@ static const char *check_variadics(const char *dir) {
   unlink(path);
   errno = 0;
   if (execl("/no/such/program", "program", "one", "two", (char *)NULL) != -1 || errno != ENOENT) FAIL("execl: errno %d", errno);
-  return "ok";
+  return check_positional();
 }
 
 // A Java method of 100 ints, called by JNI's variadic function: some Kotlin constructors take more.

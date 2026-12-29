@@ -2794,7 +2794,7 @@ strdup	c	host-same	host-same
 strerror	c	shim	host-same
 strerror_l	c	shim	shim
 strerror_r	c	shim	shim
-strerrorname_np	c	missing	host-same
+strerrorname_np	c	shim	host-same
 strftime	c	shim	shim
 strftime_l	c	shim	shim
 strlcat	c	host-same	shim

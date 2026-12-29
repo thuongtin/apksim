@@ -886,12 +886,20 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   (`bionic.c`), which is `libc/private/bionic_errdefs.h` and `libc/bionic/strerror.cpp` of `android-17.0.0_r1`: "Success"
   for 0, "Unknown error N" for a number without words (41, 58, 134, negative), ERANGE and what fits for a short buffer,
   and errno as it was. The Mac's own would say its words for its numbers ("Undefined error: 0"). Checked by
-  `testapks/loader-fixture/errnotext.c` in `scripts/native-loader-check.sh`. Not done: `%#m` (the errno's name) is printed
-  as it stands, `strerrorname_np`, `error` and `error_at_line` are missing, the loader's own `dlerror` messages still
+  `testapks/loader-fixture/errnotext.c` in `scripts/native-loader-check.sh`. `%#m` and `strerrorname_np` give the name
+  from the same header (`%#m` the number where there is none). `error` and `error_at_line` are missing, the loader's own `dlerror` messages still
   use the Mac's words, and Linux keeps glibc's. An Android number that the Mac has none for, and whose value the Mac
   gives another error (62, which is ETIME to Android and ELOOP to the Mac; 41; others up to 106), is kept out of the
   Mac's range while it is in the Mac's errno (`a2d_errno`), so it reads back as itself, also through `__errno()`, and a
-  Mac call that fails with that value still means the Mac's error.
+  Mac call that fails with that value still means the Mac's error. The other way, every Mac error that Android has under
+  the same name reads as Android's number (`errno_a2d`), and one that Android lacks as the nearest (`errno_nearest`:
+  ENOATTR as ENODATA, EPROCLIM as EAGAIN, EBADEXEC as ENOEXEC and so on), so that no Mac number reaches the app as
+  another error.
+- Positional arguments (`%2$s`, `%1$*3$d`) work in every printf-style function of the shim, wide ones included, as in
+  bionic's `vfprintf.cpp`: the format is read once for the type of each position (`read_positional`, a position no
+  conversion names counts as an int), then the arguments are taken in order. As bionic with `_FORTIFY_SOURCE` off for
+  apps does not allow it, `%n` aborts with "%n not allowed on Android". Not done: a conversion of a number longer than
+  511 bytes is cut.
 - Variadic functions on the Mac: every one the NDK declares, and every one taking a `va_list`, has an entry in
   `bionic.c` (`dprintf`, `asprintf`, the wide printf and scanf families, `err.h`, `execl*`, zlib's `gzprintf`, the log
   buffers), else it would be libSystem's, which reads its arguments from the stack. The scanf ones hand over as many
