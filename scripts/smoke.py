@@ -216,7 +216,7 @@ def main():
         if args.out is None:
             parent = state / "smoke"
             parent.mkdir(parents=True, exist_ok=True)
-            args.out = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+            args.out = Path(tempfile.mkdtemp(prefix="run-", dir=parent))  # temp: the report, which the user reads after the run
         else:
             new_report(args.out)
         (args.out / "logs").mkdir()

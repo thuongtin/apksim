@@ -25,6 +25,7 @@
     - `scripts/art-sandbox.sh`: the sandbox's rules for both sides, and the trap that removes the header file
     - `scripts/art-check.py`, `scripts/ci-changes.sh`, `scripts/package-release.sh`, `docker/scripts.list`,
       `docs/art.md`
+    - `scripts/smoke.py`: the report folder's line says it stays (`# temp:`), for the fork's temporary files check
   - New files of the fork: none
 - Proof: after `scripts/build.sh`, `scripts/build-native.sh`, `scripts/build-art.sh` and `scripts/train.sh`,
   `scripts/check-engine-default.sh`, `python3 scripts/art-check.py` (JDK 24), `python3 scripts/run-quick-checks.py -j 4`
