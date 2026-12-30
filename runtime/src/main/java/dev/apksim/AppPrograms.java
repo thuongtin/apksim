@@ -30,6 +30,10 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.time.temporal.IsoFields;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.SocketFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -269,6 +273,7 @@ final class AppPrograms {
     }
   }
 
+  /** As a device's (bionic's) strftime, with its modifiers: {@code - _ 0} for a number's padding, {@code ^ #} for case. */
   private static String strftime(String format, ZonedDateTime t) {
     StringBuilder out = new StringBuilder();
     for (int i = 0; i < format.length(); i++) {
@@ -278,6 +283,11 @@ final class AppPrograms {
         continue;
       }
       char f = format.charAt(++i);
+      char modifier = 0;
+      while ("-_0^#".indexOf(f) >= 0 && i + 1 < format.length()) {
+        modifier = f;
+        f = format.charAt(++i);
+      }
       if (f == ':' && i + 1 < format.length() && format.charAt(i + 1) == 'z') {
         i++;
         String z = strftime("%z", t);
@@ -290,52 +300,72 @@ final class AppPrograms {
         continue;
       }
       int day = t.getDayOfWeek().getValue(), yday = t.getDayOfYear(), hour12 = (t.getHour() + 11) % 12 + 1;
+      int year = t.getYear(), week = t.get(IsoFields.WEEK_BASED_YEAR);
+      char m = modifier;
       out.append(switch (f) {
-        case 'a' -> DateTimeFormatter.ofPattern("EEE", Locale.US).format(t);
-        case 'A' -> DateTimeFormatter.ofPattern("EEEE", Locale.US).format(t);
-        case 'b', 'h' -> DateTimeFormatter.ofPattern("MMM", Locale.US).format(t);
-        case 'B' -> DateTimeFormatter.ofPattern("MMMM", Locale.US).format(t);
+        case 'a' -> cased(DateTimeFormatter.ofPattern("EEE", Locale.US).format(t), m);
+        case 'A' -> cased(DateTimeFormatter.ofPattern("EEEE", Locale.US).format(t), m);
+        case 'b', 'h' -> cased(DateTimeFormatter.ofPattern("MMM", Locale.US).format(t), m);
+        case 'B' -> cased(DateTimeFormatter.ofPattern("MMMM", Locale.US).format(t), m);
         case 'c' -> strftime("%a %b %e %T %Y", t);
-        case 'C' -> String.format("%02d", t.getYear() / 100);
-        case 'd' -> String.format("%02d", t.getDayOfMonth());
+        case 'C' -> number(year / 100, '0', 2, m);
+        case 'd' -> number(t.getDayOfMonth(), '0', 2, m);
         case 'D', 'x' -> strftime("%m/%d/%y", t);
-        case 'e' -> String.format("%2d", t.getDayOfMonth());
+        case 'e' -> number(t.getDayOfMonth(), ' ', 2, m);
         case 'F' -> strftime("%Y-%m-%d", t);
-        case 'g' -> String.format("%02d", t.get(IsoFields.WEEK_BASED_YEAR) % 100);
-        case 'G' -> Integer.toString(t.get(IsoFields.WEEK_BASED_YEAR));
-        case 'H' -> String.format("%02d", t.getHour());
-        case 'I' -> String.format("%02d", hour12);
-        case 'j' -> String.format("%03d", yday);
-        case 'k' -> String.format("%2d", t.getHour());
-        case 'l' -> String.format("%2d", hour12);
-        case 'm' -> String.format("%02d", t.getMonthValue());
-        case 'M' -> String.format("%02d", t.getMinute());
+        case 'g' -> number(week % 100, '0', 2, m);
+        // A year's two halves are padded one by one, as bionic writes it.
+        case 'G' -> number(week / 100, '0', 2, m) + number(week % 100, '0', 2, m);
+        case 'H' -> number(t.getHour(), '0', 2, m);
+        case 'I' -> number(hour12, '0', 2, m);
+        case 'j' -> number(yday, '0', 3, m);
+        case 'k' -> number(t.getHour(), ' ', 2, m);
+        case 'l' -> number(hour12, ' ', 2, m);
+        case 'm' -> number(t.getMonthValue(), '0', 2, m);
+        case 'M' -> number(t.getMinute(), '0', 2, m);
         case 'n' -> "\n";
         case 'N' -> String.format("%09d", t.getNano());
-        case 'p' -> t.getHour() < 12 ? "AM" : "PM";
+        case 'p' -> cased(t.getHour() < 12 ? "AM" : "PM", m);
         case 'P' -> t.getHour() < 12 ? "am" : "pm";
         case 'r' -> strftime("%I:%M:%S %p", t);
         case 'R' -> strftime("%H:%M", t);
         case 's' -> Long.toString(t.toEpochSecond());
-        case 'S' -> String.format("%02d", t.getSecond());
+        case 'S' -> number(t.getSecond(), '0', 2, m);
         case 't' -> "\t";
         case 'T', 'X' -> strftime("%H:%M:%S", t);
         case 'u' -> Integer.toString(day);
-        case 'U' -> String.format("%02d", (yday + 6 - day % 7) / 7);
-        case 'V' -> String.format("%02d", t.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR));
+        case 'U' -> number((yday + 6 - day % 7) / 7, '0', 2, m);
+        case 'V' -> number(t.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR), '0', 2, m);
         case 'w' -> Integer.toString(day % 7);
-        case 'W' -> String.format("%02d", (yday + 6 - (day - 1)) / 7);
-        case 'y' -> String.format("%02d", t.getYear() % 100);
-        case 'Y' -> Integer.toString(t.getYear());
+        case 'W' -> number((yday + 6 - (day - 1)) / 7, '0', 2, m);
+        case 'y' -> number(year % 100, '0', 2, m);
+        case 'Y' -> number(year / 100, '0', 2, m) + number(year % 100, '0', 2, m);
         case 'z' -> {
           int s = t.getOffset().getTotalSeconds(), a = Math.abs(s) / 60;
-          yield String.format("%c%02d%02d", s < 0 ? '-' : '+', a / 60, a % 60);
+          yield (s < 0 ? "-" : "+") + number(a / 60 * 100 + a % 60, '0', 4, m);
         }
-        case 'Z' -> abbreviation(t);
+        case 'Z' -> cased(abbreviation(t), m);
         case '%' -> "%";
         default -> "%" + f;
       });
     }
+    return out.toString();
+  }
+
+  /** [n] in [width] places filled with [fill], unless a modifier asks for none, blanks or zeros. */
+  private static String number(int n, char fill, int width, char modifier) {
+    if (modifier == '_') fill = ' ';
+    else if (modifier == '0') fill = '0';
+    String digits = Integer.toString(n);
+    return modifier == '-' ? digits : String.valueOf(fill).repeat(Math.max(0, width - digits.length())) + digits;
+  }
+
+  /** A name under {@code ^} (capitals) or {@code #} (each letter's case swapped). */
+  private static String cased(String name, char modifier) {
+    if (modifier == '^') return name.toUpperCase(Locale.ROOT);
+    if (modifier != '#') return name;
+    StringBuilder out = new StringBuilder(name.length());
+    for (char c : name.toCharArray()) out.append(Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c));
     return out.toString();
   }
 
@@ -423,7 +453,9 @@ final class AppPrograms {
         String regex = o.has('F') ? Pattern.quote(p) : regex(p, o.has('E'));
         if (o.has('w')) regex = "(?<![A-Za-z0-9_])(?:" + regex + ")(?![A-Za-z0-9_])";
         try {
-          g.patterns.add(Pattern.compile(regex, o.has('i') ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0));
+          // A line ends at its \n alone: the \r of a CRLF file is a character of it, to `.` and before `$`.
+          int flags = Pattern.UNIX_LINES | Pattern.DOTALL | (o.has('i') ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
+          g.patterns.add(Pattern.compile(regex, flags));
         } catch (PatternSyntaxException e) {
           return sh.error("grep: bad regex '" + p + "': " + e.getDescription(), 2);
         }
@@ -787,12 +819,17 @@ final class AppPrograms {
   // ---------------------------------------------------------------- ping
 
   /** The ports a connection is tried on: what a host that answers the Internet has open, or refuses at once. */
-  private static final int[] PORTS = {443, 80, 53};
+  private static final int[] PORTS = {443, 80};
+  /**
+   * For the device's own DNS servers alone: a network that redirects port 53 to a resolver of its own answers there for
+   * any address, a dead one too.
+   */
+  private static final int[] DNS_PORTS = {443, 80, 53};
 
   /**
    * iputils' output, from TCP connections made as the app's own are ({@link Net#connect}): an app has no raw or ICMP
    * socket here, and this way offline, airplane mode, latency and loss apply to it as to the app. A refused connection
-   * is an answer. No other path to the network than the app's sockets.
+   * is an answer, and a host that answers ICMP alone does not. No other path to the network than the app's sockets.
    */
   static int ping(AppExec.Shell sh, List<String> args) throws Exception {
     Options o;
@@ -851,9 +888,10 @@ final class AppPrograms {
     sh.print(address instanceof Inet4Address ? "PING " + host + " (" + ip + ") " + size + "(" + (size + 28) + ") bytes of data.\n"
         : "PING " + host + "(" + ip + ") " + size + " data bytes\n");
     sh.out().flush();
+    int[] ports = dnsServer(app, address) ? DNS_PORTS : PORTS;
     long began = System.nanoTime();
     long end = deadline > 0 ? began + deadline * 1_000_000_000L : Long.MAX_VALUE;
-    int sent = 0, received = 0, port = 0;
+    int sent = 0, received = 0;
     double min = Double.MAX_VALUE, max = 0, sum = 0, squares = 0;
     while (!sh.killed() && (count == 0 || sent < count) && System.nanoTime() < end) {
       long t0 = System.nanoTime();
@@ -863,13 +901,10 @@ final class AppPrograms {
         ms = 0.05;
       } else if (!Net.offline()) {
         long left = Math.max(1, Math.min((long) (wait * 1000), (end - t0) / 1_000_000));
-        for (int p : port != 0 ? new int[] {port} : PORTS) {
-          if (sh.killed()) break;
-          ms = probe(sh, address, p, (int) Math.min(left, Integer.MAX_VALUE));
-          if (ms >= 0) {
-            port = p;
-            break;
-          }
+        Answer answer = first(sh, address, ports, (int) Math.min(left, Integer.MAX_VALUE));
+        if (answer != null) {
+          ms = answer.ms();
+          ports = new int[] {answer.port()};  // the later packets ask where one was heard
         }
       }
       if (ms >= 0) {
@@ -902,12 +937,88 @@ final class AppPrograms {
     return received > 0 ? 0 : 1;
   }
 
+  /** Whether the app's network names [address] as one of its DNS servers. */
+  private static boolean dnsServer(android.app.Application app, InetAddress address) {
+    android.net.ConnectivityManager cm = app == null ? null : app.getSystemService(android.net.ConnectivityManager.class);
+    android.net.LinkProperties link = cm == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
+    return link != null && link.getDnsServers().contains(address);
+  }
+
+  /** The port that answered, and how long it took to. */
+  private record Answer(int port, double ms) {}
+
+  /**
+   * The first of [ports] to answer within [timeout] ms, one deadline for them all, or null. A port is given a head start
+   * over the next one, so that a host that answers at once is asked on one port; the connections still open when one
+   * answers are closed, and their threads have ended when this returns.
+   */
+  private static Answer first(AppExec.Shell sh, InetAddress address, int[] ports, int timeout) throws Exception {
+    long now = System.nanoTime(), end = now + timeout * 1_000_000L, next = now;
+    long headStart = Math.min(1000, Math.max(1, timeout / 4)) * 1_000_000L;
+    var answers = new LinkedBlockingQueue<Answer>();
+    Set<Socket> open = ConcurrentHashMap.newKeySet();
+    AtomicBoolean over = new AtomicBoolean();
+    List<Thread> threads = new ArrayList<>();
+    int heard = 0;
+    try {
+      while (heard < ports.length && (now = System.nanoTime()) < end) {
+        if (threads.size() < ports.length && (threads.size() == heard || now >= next)) {
+          int port = ports[threads.size()];
+          int left = (int) Math.max(1, (end - now) / 1_000_000);
+          Thread t = new Thread(() -> {
+            double ms = -1;
+            try {
+              ms = probe(sh, address, port, left, open, over);
+            } catch (IOException e) {
+              // no socket: no answer on this port
+            } finally {
+              answers.add(new Answer(port, ms));
+            }
+          }, "apksim-ping");
+          t.setDaemon(true);
+          t.start();
+          threads.add(t);
+          next = now + headStart;
+        }
+        Answer a = answers.poll((threads.size() < ports.length ? Math.min(next, end) : end) - now, TimeUnit.NANOSECONDS);
+        if (a == null) continue;
+        if (a.ms() >= 0) return a;
+        heard++;
+      }
+      return null;
+    } finally {
+      over.set(true);
+      for (Socket s : open) {
+        try {
+          s.close();
+        } catch (IOException ignored) {
+          // it is going away anyway
+        }
+      }
+      threads.forEach(Thread::interrupt);  // latency is a sleep
+      boolean interrupted = false;
+      for (Thread t : threads) {
+        while (t.isAlive()) {
+          try {
+            t.join();
+          } catch (InterruptedException e) {
+            interrupted = true;
+          }
+        }
+      }
+      if (interrupted) Thread.currentThread().interrupt();
+    }
+  }
+
   /** The milliseconds a connection took to be answered, or -1 for none. */
-  private static double probe(AppExec.Shell sh, InetAddress address, int port, int timeout) throws IOException {
+  private static double probe(AppExec.Shell sh, InetAddress address, int port, int timeout, Set<Socket> open,
+      AtomicBoolean over) throws IOException {
     long t0 = System.nanoTime();
     try (Socket s = Net.createSocket(SocketFactory.getDefault())) {
       sh.hold(s);  // destroy() closes it: an interrupt does not end a connect
       try {
+        open.add(s);
+        if (over.get()) return -1;
         Net.connect(s, new InetSocketAddress(address, port), timeout);
       } finally {
         sh.release(s);

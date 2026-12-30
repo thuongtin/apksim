@@ -907,7 +907,11 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
   iputils' wording, and report an unknown option or bad syntax on stderr. They run nothing on the Mac:
   - `ping` connects over TCP through `dev.apksim.net.Net`, so the app's INTERNET permission, the network profile,
     airplane mode and the proxy answer as they do for its own connections. A refused connection counts as a reply. The
-    `ttl` is made up.
+    `ttl` is made up. It is TCP, not ICMP, so a host that answers ICMP alone counts as not answering.
+  - `ping` tries ports 443 and 80, and 53 only for a DNS server the app's network names: a network that redirects port
+    53 to its own resolver answered for dead hosts. One `-W` covers all the ports: the next is started after a quarter
+    of it (at most 1 s), the first answer closes the others, and their threads (`apksim-ping`) end with the packet. An
+    attempt closed because another port answered can show in `network failures`.
   - `df` prints the simulated device's figures (128 GB, half free, `ShadowSimStatFs.BEAM_TOTAL`), not `StatFs`'s, which
     outside Beam are the Mac's disk's.
   - `env` lists what the app's process starts with (`OsEnv`), and `chmod` changes only files of the app.
@@ -922,7 +926,7 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
   `pm list features` answer on the reading thread, so a main thread blocked on the output gets it.
 - The app's `sh` skips comments as a shell does (`#` at the start of a word, outside quotes, so a `#!` line too).
 - The app's `sh` has pipes between these commands, `$VAR` and `${VAR}`, `$?` and globs over the folders the app can
-  read (`AppScript`). Not done: command substitution (`$(...)` and backticks refuse the script with status 2), the other
+  read (`AppScript`); `$PWD` is the folder the command runs in. Not done: command substitution (`$(...)` and backticks refuse the script with status 2), the other
   expansions, and most programs. Single quotes keep text as it is.
 - `logcat`'s words are split as getopt splits them (`-dv time`, `-t5`; `LogcatOptions`, adb shell's too). `-f`, `-S`,
   `-p`, `-P` and an unknown option are refused with status 1; `-h` prints a usage line; `-G` and `-L` do nothing, and

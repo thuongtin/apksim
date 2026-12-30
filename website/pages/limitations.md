@@ -73,7 +73,7 @@ The shell has your app's rights: `cat`, `chmod`, `date`, `df`, `echo`, `env`, `g
 `log`, `logcat`, `ls`, `mkdir`, `pidof`, `ping`, `pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`,
 `which`, `whoami`. Any other program throws the `IOException` Android throws for a program that is not found. `sh -c`
 has pipes, variables (`$VAR`, `${VAR}`, `$?`) and globs, but no command substitution. `ping` follows your app's network
-permission and the network conditions you set, `df` shows the simulated device's disk, and `ls` shows fixed permissions
+permission and the network conditions you set over TCP (a host that answers only ICMP counts as not answering), `df` shows the simulated device's disk, and `ls` shows fixed permissions
 even after a `chmod`.
 
 These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code

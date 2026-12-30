@@ -273,6 +273,8 @@ public class MainActivity extends Activity {
     programs(r, files);
     long left = Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("apksim-app-exec")).count();
     say("threads", "0", String.valueOf(left), "");
+    long pings = Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("apksim-ping")).count();
+    say("pingThreads", "0", String.valueOf(pings), "");
     System.out.println("SHELL done|0||");
   }
 
@@ -285,6 +287,7 @@ public class MainActivity extends Activity {
       Files.write(new File(g, "b.txt").toPath(), "beta two\n".getBytes(StandardCharsets.UTF_8));
       Files.write(new File(g, ".hidden.txt").toPath(), "hidden beta\n".getBytes(StandardCharsets.UTF_8));
       Files.write(new File(g, "sub/c.txt").toPath(), "c beta\n".getBytes(StandardCharsets.UTF_8));
+      Files.write(new File(files, "crlf.txt").toPath(), "one\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8));
     } catch (IOException e) {
       Log.e("ShellFixture", "files", e);
     }
@@ -355,6 +358,11 @@ public class MainActivity extends Activity {
         {"pingOption", "ping -z 127.0.0.1"},
         {"pingNowhere", "ping"},
         {"pingRange", "ping -c 0 127.0.0.1"},
+        {"pingSlow", "ping -c 2 -i 0.2 -W 1 192.0.2.1"},
+        {"pingDeadline", "ping -c 5 -i 0.2 -W 10 -w 2 192.0.2.1"},
+        {"grepCrlf", "grep -c 'one$' crlf.txt; grep -c 'one.$' crlf.txt"},
+        {"pwd", "echo $PWD; cd g; echo \"${PWD}\""},
+        {"dateModifiers", "date -u -d '2026-03-04 05:06:07' '+%-d %-m %_H %0e %^a %#a %-j %_j %-I %^B %-y %#p %_m,%-z'"},
     };
     for (String[] s : scripts) run("p." + s[0], () -> r.exec(new String[] {"sh", "-c", s[1]}, null, files));
     run("p.direct", () -> r.exec("ping -c 1 127.0.0.1"));
@@ -385,7 +393,7 @@ public class MainActivity extends Activity {
       BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
       lines.readLine();  // about to connect, or already told there is no network
       p.destroy();
-      say("p.pingDropped", threadsEnd("apksim-app-exec") ? "ended" : "running", "", "");
+      say("p.pingDropped", threadsEnd("apksim-app-exec") && threadsEnd("apksim-ping") ? "ended" : "running", "", "");
     } catch (Exception e) {
       say("p.pingDropped", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
     }

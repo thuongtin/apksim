@@ -774,6 +774,7 @@ public final class AppExec {
       return switch (name) {
         case "?" -> String.valueOf(last);
         case "$" -> String.valueOf(android.os.Process.myPid());
+        case "PWD" -> variables.containsKey(name) ? variables.get(name) : shell.cwd();  // where this command runs
         default -> variables.get(name);
       };
     }

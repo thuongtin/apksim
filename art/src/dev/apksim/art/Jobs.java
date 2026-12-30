@@ -231,19 +231,24 @@ final class Jobs {
     long now = vm.framework.now();
     if (number(info, "periodic") != 0) window(job, now);
     else {
-      job.earliest = now + time(info, "MinimumLatency");
+      job.earliest = after(now, time(info, "MinimumLatency"));
       // A deadline of 0 is one too: whether it was set is what counts.
-      job.latest = get(info, "OverrideDeadline", null) != null ? now + time(info, "OverrideDeadline") : Long.MAX_VALUE;
+      job.latest = get(info, "OverrideDeadline", null) != null ? after(now, time(info, "OverrideDeadline")) : Long.MAX_VALUE;
     }
     pending.put(key, job);
     consider(job);
     return 1;
   }
 
+  /** A time of the app's can be as large as a long holds: the sum stays there, not wrapped round into the past. */
+  private static long after(long start, long delay) {
+    return delay > Long.MAX_VALUE - start ? Long.MAX_VALUE : start + delay;
+  }
+
   /** A periodic job runs once in the last FLEX of each interval. */
   private static void window(Job job, long start) {
-    job.latest = start + interval(job.info);
-    job.earliest = job.latest - flex(job.info);
+    job.latest = job.periodEnd = after(start, interval(job.info));
+    job.earliest = after(start, interval(job.info) - flex(job.info));
   }
 
   private Obj network(Obj info) {
@@ -316,7 +321,7 @@ final class Jobs {
     for (Job job : pending.values()) {
       if (triggers(job.info).stream().noneMatch(t -> ((GuestContent.Registration) ((Obj) t).data).matches((GuestUri) uri.data))) continue;
       job.uris.add(uri);
-      job.earliest = Math.max(job.earliest, vm.framework.now() + Math.max(0L, (long) get(job.info, "TriggerContentUpdateDelay", 0L)));
+      job.earliest = Math.max(job.earliest, after(vm.framework.now(), Math.max(0L, (long) get(job.info, "TriggerContentUpdateDelay", 0L))));
       if (job.params == null) consider(job);
     }
   }
@@ -458,8 +463,8 @@ final class Jobs {
         else if (number(job.info, "periodic") != 0) {
           job.failures = 0;
           long now = vm.framework.now();
-          // A job that backed off has no deadline: the period it was in still ends where it did.
-          window(job, Math.max(job.latest == Long.MAX_VALUE ? job.periodEnd : job.latest, now));
+          // Not latest: a job that backed off has none, while the period it was in still ends where it did.
+          window(job, Math.max(job.periodEnd, now));
           consider(job);
         }
         else if (!job.work.isEmpty()) { job.earliest = 0; consider(job); }
@@ -507,11 +512,10 @@ final class Jobs {
   }
 
   private void retry(Job job) {
-    long first = Math.max(10_000L, (long) get(job.info, "backoff", 30_000L));
+    long first = Math.min(MAX_BACKOFF, Math.max(10_000L, (long) get(job.info, "backoff", 30_000L)));  // so neither step overflows
     int n = ++job.failures;
     long wait = (int) get(job.info, "backoffPolicy", 1) == 0 ? first * n : first << Math.min(n - 1, 20);
     job.earliest = vm.framework.now() + Math.min(wait, MAX_BACKOFF);
-    if (job.latest != Long.MAX_VALUE) job.periodEnd = job.latest;
     job.latest = Long.MAX_VALUE;
     consider(job);
   }

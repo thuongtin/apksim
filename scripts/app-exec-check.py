@@ -23,7 +23,7 @@ PACKAGE = "dev.apksim.shellfixture"
 
 
 def launch(apksim, port, state, log, last, *options, apk=APK):
-    """What the fixture said, by name, waiting until it has said [last]."""
+    """What the fixture said, by name, waiting until it has said [last]; `network failures` goes to LOG.failures."""
     env = dict(os.environ, APKSIM_HOME=str(state), APKSIM_STANDBY="0")
     with log.open("w") as out:
         run = subprocess.Popen([apksim, "--headless", "--control", str(port), *options, str(apk)], env=env, stdout=out,
@@ -34,6 +34,9 @@ def launch(apksim, port, state, log, last, *options, apk=APK):
             time.sleep(0.3)
     finally:
         try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as control:
+                control.sendall(b"network failures\n")
+                log.with_suffix(".failures").write_text(control.makefile().readline())
             with socket.create_connection(("127.0.0.1", port), timeout=10) as control:
                 control.sendall(b"quit\n")
                 control.recv(100)
@@ -63,6 +66,9 @@ def main() -> int:
 
     offline = launch(apksim, port, state, state / "app-exec-offline.log", "done", "--network-profile", "offline",
                      "--clock", "2024-02-03T04:05:06Z")
+    # Every connect is slower than any -W here, so none answers: what is measured is how long ping takes to say so.
+    slow = launch(apksim, port, state, state / "app-exec-slow.log", "done", "--network-profile", "latency:30000")
+    tried = (state / "app-exec-slow.failures").read_text()
     denied = launch(apksim, port, state, state / "app-exec-nonet.log", "done", apk=NO_NETWORK_APK)
 
     failures = []
@@ -226,6 +232,25 @@ def main() -> int:
     check("p.pingUnknown", "2", "", lit("ping: unknown host nowhere.invalid\n"), of=offline)
     check("p.pingStopped", "143", "read=true", "")
     check("p.pingLocal", "2", "", lit("ping: socket: Operation not permitted\n"), of=denied)
+    for name, packets in (("p.pingSlow", "2"), ("p.pingDeadline", r"\d")):
+        check(name, "1", r"PING .*" + packets + r" packets transmitted, 0 received, 100% packet loss.*", "", of=slow)
+        took = re.search(r"packet loss, time (\d+)ms", slow.get(name, ("", "", ""))[1])
+        ok = took is not None and int(took[1]) < 3000  # -c 2 -W 1, and -w 2: two seconds, whatever the ports tried
+        print("ok  " if ok else "FAIL", name, "in time", took and took[1])
+        if not ok:
+            failures.append(name + " time")
+    check("p.pingDropped", "ended", "", "", of=slow)
+    check("pingThreads", "0", "0", "", of=slow)
+    # 192.0.2.1 is no DNS server of the device's: a network that redirects port 53 would answer for it.
+    ok = "port 443" in tried and "port 53" not in tried
+    print("ok  " if ok else "FAIL", "ports ping tries")
+    if not ok:
+        print("     got", tried)
+        failures.append("ping ports")
+    check("p.grepCrlf", "0", lit("0\n1\n"), "")
+    check("p.pwd", "0", r"(/data/(data|user/0)/dev\.apksim\.shellfixture/files)\n\1/g\n", "")
+    check("p.dateModifiers", "0", lit("4 3  5 04 WED wED 63  63 5 MARCH 26 am  3,+0\n"), "")
+    check("pingThreads", "0", "0", "")
     # Nothing of the Mac: no program's answer names its user or a folder of theirs.
     mine = [w for w in (str(Path.home()), os.environ.get("USER", ""), socket.gethostname().split(".")[0]) if len(w) > 2]
     leaked = sorted(n for n, v in said.items() if n.startswith("p.") and any(w in v[1] + v[2] for w in mine))

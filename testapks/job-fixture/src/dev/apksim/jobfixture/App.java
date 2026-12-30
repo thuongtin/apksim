@@ -86,6 +86,16 @@ public class App extends Application {
     jobs.schedule(job(36).setMinimumLatency(13_000).build());  // runs after 35's backoff is over
     jobs.schedule(job(37).setPersisted(true).setRequiresCharging(true).setOverrideDeadline(7_200_000).build());
     jobs.schedule(job(38).setPersisted(true).setRequiresCharging(true).setOverrideDeadline(36_000_000).build());
+    // Times as large as a long holds: they stay in the future, they do not wrap round into the past.
+    jobs.schedule(job(39).setOverrideDeadline(Long.MAX_VALUE).build());
+    jobs.schedule(job(40).setMinimumLatency(Long.MAX_VALUE).setOverrideDeadline(1_500).build());
+    jobs.schedule(job(41).setPeriodic(Long.MAX_VALUE).build());  // runs once: its next period never comes
+    // Asks to run again every time: forced twice, its second backoff is twice the first, and still ahead.
+    jobs.schedule(job(42).setBackoffCriteria(Long.MAX_VALUE, JobInfo.BACKOFF_POLICY_LINEAR).build());
+    Uri changes = Uri.parse("content://settings/system/jobfixture");
+    jobs.schedule(job(43).addTriggerContentUri(new JobInfo.TriggerContentUri(changes, 0))
+        .setTriggerContentUpdateDelay(Long.MAX_VALUE).build());
+    getContentResolver().notifyChange(changes, null);
     say("scheduled");
   }
 

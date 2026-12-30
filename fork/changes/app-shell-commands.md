@@ -7,7 +7,9 @@
   - No program of the Mac runs, and nothing of the Mac shows: `df` prints the simulated 128 GB disk, `env` what the
     app's process starts with and what it was given, `chmod` changes only the app's files.
   - `ping` goes through `dev.apksim.net.Net`: INTERNET, the network profile, airplane mode and the proxy answer as for
-    the app's own connections.
+    the app's own connections. It goes over TCP, so a host that answers ICMP alone counts as not answering. One `-W`
+    covers every port tried, and port 53 is tried only on a DNS server the app's network names.
+  - A `grep` line ends at `\n` alone, `$PWD` is the command's folder, and `date` takes bionic's `- _ 0 ^ #`.
   - `sh -c` has pipes, `$VAR`, `${VAR}`, `$?` and globs. A bad option or bad syntax is a message and a status, never a
     Java exception.
 - Touches:

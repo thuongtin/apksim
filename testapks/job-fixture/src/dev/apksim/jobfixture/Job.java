@@ -19,6 +19,7 @@ public class Job extends JobService {
         + (p.getJobId() < 30 ? "" : p.isOverrideDeadlineExpired() ? " expired" : " in time"));
     boolean again = p.getJobId() == 35 && !retried;
     retried |= again;
+    again |= p.getJobId() == 42;
     jobFinished(p, again);
     return true;
   }

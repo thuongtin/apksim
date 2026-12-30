@@ -5,6 +5,8 @@
 - Behavior to keep:
   - At the deadline the job runs whatever its latency and constraints, told `isOverrideDeadlineExpired()`; a job that
     backed off has none; a persisted one's passes by the wall clock while the app is closed. The ART engine too.
+  - On ART a time too large to add to the clock (`Long.MAX_VALUE` as a latency, deadline, period, backoff or content
+    delay) stays in the far future (`Jobs.after`), not wrapped into the past.
   - On ART a periodic job that ran after backing off waits for the end of the period it was in (`Jobs.finished`):
     counting from `Long.MAX_VALUE` overflowed, so it never ran again, or with a deadline, over and over.
 - Touches:
