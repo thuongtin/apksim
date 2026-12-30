@@ -438,6 +438,12 @@ a copy of `apksim-app` (`native/apksim-app.c`: `java` loaded in-process with the
 `Contents/MacOS/java`, links the JDK's libjli beside it, swaps it for JAVA in CMD, adds `-Dapksim.shell`, and execs. PID,
 stdio, environment, signals and exit status are the launcher's as before.
 
+**The window's title** is the app's label in the device's language and the instance's name, then the device:
+`MacIdentity.windowName`, which `Main`, the viewer and a locale change (`DeviceControls`) use. An APK without a label
+goes by its file's name. It was the file's name (`studio.xapk - Pixel...`). `nativeOpen` and `nativeSetTitle` copy the
+title as UTF-16: an app's name with an emoji is not valid UTF-8 in JNI's modified form, and a nil title raises in
+`-[NSWindow setTitle:]`. Checked by `scripts/mac-identity-check.py` with `window title`.
+
 **The Dock's label is the .app folder's name**, not `CFBundleName`: with `shells/N.app` it showed "0", "1", "2" while
 `lsappinfo` and `localizedName` said the app's name (found by review; the earlier check read only those two). So the
 folder is renamed for each APK. `MacIdentity` sends the name, bundle ID and icon to a process outside the sandbox, which

@@ -401,6 +401,14 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 120 && jobs.getPendingJob(8) != null; i++) Thread.sleep(50);
         return jobs.getPendingJob(8) == null;
       });
+      if (own) {  // the ART engine counts charging as met
+        var late = new android.os.PersistableBundle();
+        late.putString("text", "deadline");
+        jobs.schedule(new android.app.job.JobInfo.Builder(9, new ComponentName(this, RemoteJob.class)).setExtras(late)
+            .setRequiresCharging(true).setOverrideDeadline(500).build());
+        becomes("a job in :remote runs at its deadline and is told it expired", "expired true",
+            () -> App.ask(this, "remote", "job events"));
+      }
       // What --env passes is every process's; what it does not pass stays out of every process.
       for (String[] v : new String[][] {{"PROCESS_GIVEN", "given = with spaces"}, {"PROCESS_NAMED", "named-marker"}, {"ROOT", "the app's own"}}) {
         same("--env " + v[0] + " here", v[1], () -> System.getenv(v[0]));

@@ -275,18 +275,17 @@ static void put_exponent(Text *t, char letter, int exp, int least) {
   put_text(t, s, snprintf(s, sizeof s, "%c%c%0*d", letter, exp < 0 ? '-' : '+', least, abs(exp)));
 }
 
-/** What printf writes for the quad at q with this conversion (in memory to free; *len its length; NULL when it cannot be
- *  made). prec < 0: none given. */
-char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, char conv, int *len) {
+/** What printf writes for the quad at q with this conversion, without a width, which is bionic.c's (in memory to free;
+ *  *len its length; NULL when it cannot be made). prec < 0: none given. */
+char *quad_print(const uint64_t q[2], const char *flags, int prec, char conv, int *len) {
   int negative = q[1] >> 63, biased = (int)(q[1] >> 48 & 0x7fff), upper = conv < 'a';
-  int left = strchr(flags, '-') != NULL, zero = strchr(flags, '0') != NULL && !left, alt = strchr(flags, '#') != NULL;
+  int alt = strchr(flags, '#') != NULL;
   u128 m = (u128)(q[1] & 0xffffffffffffull) << 64 | q[0];
   Text t = {0};  // without sign and padding
   const char *prefix = "";
   conv |= 32;
   if (biased == 0x7fff) {
     if (m) negative = 0, flags = "";
-    zero = 0;
     put_text(&t, m ? upper ? "NAN" : "nan" : upper ? "INF" : "inf", 3);
   } else if (conv == 'a') {
     prefix = upper ? "0X" : "0x";
@@ -341,14 +340,10 @@ char *quad_print(const uint64_t q[2], const char *flags, int width, int prec, ch
     free(s);
   }
   const char *sign = negative ? "-" : strchr(flags, '+') ? "+" : strchr(flags, ' ') ? " " : "";
-  long pad = (long)width - (long)(strlen(sign) + strlen(prefix) + t.n);
   Text out = {0};
-  if (!left && !zero) put(&out, ' ', pad);
   put_text(&out, sign, (long)strlen(sign));
   put_text(&out, prefix, (long)strlen(prefix));
-  if (zero) put(&out, '0', pad);
   put_text(&out, t.s, (long)t.n);
-  if (left) put(&out, ' ', pad);
   free(t.s);
   if (t.failed || out.failed) {
     free(out.s);

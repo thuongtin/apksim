@@ -541,6 +541,77 @@ static const char *check_positional(void) {
 }
 #pragma clang diagnostic pop
 
+// Fields longer than any buffer a formatter might use, up to and past what an int counts: bionic writes every byte and
+// returns the length, or -1 with ENOMEM. Zeros and padding past INT_MAX cost nothing into a small buffer.
+static const char *check_long_fields(void) {
+  if (strcmp(strerror(EAGAIN), "Try again")) return "ok";  // apksim's printf only: on Linux these are glibc's to answer
+  static char s[20000];
+  int (*volatile p)(char *, size_t, const char *, ...) = snprintf;  // the compiler refuses some of these formats
+#define LONG(format, value, length, start, end)                                                                  \
+  do {                                                                                                           \
+    memset(s, '?', sizeof s);                                                                                    \
+    int n_ = p(s, sizeof s, format, value);                                                                      \
+    if (n_ != (length) || (int)strlen(s) != n_ || strncmp(s, start, strlen(start)) || strcmp(s + n_ - strlen(end), end)) \
+      FAIL("printf(\"%s\") returned %d, wrote %zu: \"%.40s\"", format, n_, strlen(s), s);                         \
+  } while (0)
+  LONG("%.600f", 1.0, 602, "1.000", "000");
+  LONG("%0700d", 5, 700, "000", "005");
+  LONG("%-700d|", -5, 701, "-5  ", "  |");
+  LONG("%+.600d", 5, 601, "+000", "005");
+  LONG("%#.600x", 255, 602, "0x000", "0ff");
+  LONG("%#0700x", 255, 700, "0x000", "0ff");
+  LONG("%.600e", 1.5, 606, "1.5000", "000e+00");
+  LONG("%#.600g", 2.0, 601, "2.000", "000");
+  LONG("%.600g", 0.5, 3, "0.5", "0.5");
+  LONG("%1000.2f", -1e300, 1000, "   ", ".00");
+  LONG("%0600f", -__builtin_inf(), 600, "   ", " -inf");
+  LONG("%600s", "x", 600, "   ", "  x");
+  LONG("%.1100f", 0x1p-1074, 1102, "0.000", "625" "00000000000000000000000000");
+  errno = 0;
+  if (p(NULL, 0, "%.600f", 1e300) != 902) FAIL("%%.600f of 1e300");
+#define MOST(format, value)                                                                        \
+  do {                                                                                             \
+    memset(s, '?', 32);                                                                            \
+    int n_ = p(s, 16, format, value);                                                              \
+    if (n_ != INT_MAX || strlen(s) != 15 || s[16] != '?') FAIL("printf(\"%s\") returned %d", format, n_); \
+  } while (0)
+#define TOO_MUCH(format, value)                                                        \
+  do {                                                                                 \
+    errno = 0;                                                                         \
+    int n_ = p(s, 16, format, value);                                                  \
+    if (n_ != -1 || errno != ENOMEM) FAIL("printf(\"%s\") returned %d, errno %d", format, n_, errno); \
+  } while (0)
+  MOST("%.2147483647d", 7);
+  MOST("%2147483647d", 7);
+  MOST("%-2147483647s", "x");
+  MOST("%.2147483645f", 0.5);
+  MOST("%#.2147483646g", 1.5);
+  TOO_MUCH("%.2147483647f", 1.0);
+  TOO_MUCH("%.2147483647e", 1.0);
+  TOO_MUCH("%.2147483647a", 1.0);
+  TOO_MUCH("%#.2147483647g", 1.5);
+  TOO_MUCH("%2147483647d!", 7);
+  TOO_MUCH("!%2147483647s", "x");
+  TOO_MUCH("%99999999999d", 7);
+  TOO_MUCH("%.99999999999f", 1.0);
+  if (p(s, 16, "%.2147483647g|%.2147483647s", 1.5, "ab") != 6 || strcmp(s, "1.5|ab")) FAIL("INT_MAX with nothing to add gave \"%s\"", s);
+  wchar_t w[16];
+  if (swprintf(w, 16, L"%.2147483647d", 7) != -1 || swprintf(w, 16, L"%2147483647d", 7) != -1) FAIL("wide printf of INT_MAX characters was not -1");
+  errno = 0;
+  if (swprintf(w, 16, L"%.2147483647f", 1.0) != -1 || errno != ENOMEM) FAIL("wide printf past INT_MAX: errno %d", errno);
+#ifdef __aarch64__  // Android's quad long double
+  LONG("%.600Lf", 1.0L, 602, "1.000", "000");
+  LONG("%0700Lf", -1.5L, 700, "-000", "1.500000");
+  LONG("%.17100Lf", __LDBL_DENORM_MIN__, 17102, "0.000", "000");
+  if (s[2 + 16493] != '5') FAIL("the last decimal of the least long double is %c", s[2 + 16493]);
+  MOST("%.2147483645Lf", 0.5L);
+  TOO_MUCH("%#.2147483647Lg", 1.0L);
+  TOO_MUCH("%.2147483647Lf", 1.5L);
+  if (p(s, 16, "%.2147483647Lg", 1.5L) != 3 || strcmp(s, "1.5")) FAIL("%%.2147483647Lg gave \"%s\"", s);
+#endif
+  return "ok";
+}
+
 static const char *check_variadics(const char *dir) {
   wchar_t w[64];
   // More arguments than registers, integers and doubles mixed.
@@ -591,6 +662,8 @@ static const char *check_variadics(const char *dir) {
   unlink(path);
   errno = 0;
   if (execl("/no/such/program", "program", "one", "two", (char *)NULL) != -1 || errno != ENOENT) FAIL("execl: errno %d", errno);
+  const char *fields = check_long_fields();
+  if (strcmp(fields, "ok")) return fields;
   return check_positional();
 }
 

@@ -138,7 +138,8 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
 
 - `testapks/shell-fixture` (`build.sh`, the APK is committed) runs programs the ways an app can (`Runtime.exec`,
   `ProcessBuilder`, a method reference, a lambda, `sh -c`, `sh` fed on stdin, `logcat` then `destroy`) and prints
-  `SHELL name|exit|stdout|stderr` lines, for `scripts/app-exec-check.py`.
+  `SHELL name|exit|stdout|stderr` lines, for `scripts/app-exec-check.py`. `shell-fixture-nonet.apk` is the same without
+  the INTERNET permission.
 - `testapks/vpn-fixture` runs a Java `VpnService` packet loop and relays UDP through a protected socket or the
   app's UID bypass. It declares the service in `:vpn` so `scripts/vpn-live-check.sh` can also check the VPN opt-out
   with `--processes declared` (app-processes.md). Its `build.sh` rebuilds the committed APK.

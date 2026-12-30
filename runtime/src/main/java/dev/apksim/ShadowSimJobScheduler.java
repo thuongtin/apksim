@@ -45,6 +45,10 @@ import org.robolectric.util.ReflectionHelpers;
  * through JobParameters.dequeueWork. It goes when the job is cancelled; what the job's {@link Run} holds by then is that
  * run's until it stops, so work enqueued under the id again is not mixed with it.
  *
+ * <p>And each job's override deadline, on the uptime clock as the service's (elapsed realtime, which setting the wall
+ * clock does not move). A periodic job has none that counts, and a job that backed off has lost its own
+ * (JobSchedulerService.getRescheduleJobForFailureLocked).
+ *
  * <p>Scheduling a job's id again replaces the job, as the service does (cancelJobImplLocked, "job rescheduled by app"): a
  * run that is on is stopped, and its work, what it held first, is the new job's. Only work enqueued with an unchanged
  * JobInfo leaves the job and its run alone.
@@ -95,6 +99,10 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   private record Restored(JobInfo job, long notBefore) {}
 
   private static final Map<Key, Restored> RESTORED = new HashMap<>();
+  /** The uptime a job's override deadline passes at. Guarded by JOBS. */
+  private record Deadline(JobInfo job, long at) {}
+
+  private static final Map<Key, Deadline> DEADLINES = new HashMap<>();
   private static volatile boolean restored;
 
   @RealObject private JobSchedulerImpl real;
@@ -107,6 +115,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       SCHEDULINGS.clear();
       WINDOWS.clear();
       RESTORED.clear();
+      DEADLINES.clear();
       restored = false;
       cancelRuns(s -> true);
     }
@@ -302,6 +311,8 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
           WINDOWS.put(key, new Window(job.hasEarlyConstraint() ? now + job.getMinLatencyMillis() : 0,
               job.hasLateConstraint() ? now + job.getMaxExecutionDelayMillis() : Long.MAX_VALUE));
         }
+        if (!job.isPeriodic() && job.hasLateConstraint()) deadline(key, job, job.getMaxExecutionDelayMillis());
+        else DEADLINES.remove(key);
         PersistedJobs.changed();
       }
     }
@@ -477,8 +488,24 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   /** The job waits {@code millis} to run again (its backoff), with no deadline any more. */
   static void backedOff(String pkg, String namespace, int id, long millis) {
     synchronized (JOBS) {
-      WINDOWS.put(new Key(new JobScope(pkg, namespace), id), new Window(SimClock.currentTimeMillis() + millis, Long.MAX_VALUE));
+      Key key = new Key(new JobScope(pkg, namespace), id);
+      WINDOWS.put(key, new Window(SimClock.currentTimeMillis() + millis, Long.MAX_VALUE));
+      DEADLINES.remove(key);
       PersistedJobs.changed();
+    }
+  }
+
+  /** Under JOBS: the job's deadline passes {@code millis} from now. */
+  private static void deadline(Key key, JobInfo job, long millis) {
+    long now = SystemClock.uptimeMillis();
+    DEADLINES.put(key, new Deadline(job, now + Math.min(millis, Long.MAX_VALUE - now)));
+  }
+
+  /** Whether the job's override deadline has passed: it then runs whatever its constraints and latency say. */
+  static boolean deadlineExpired(String pkg, String namespace, JobInfo job) {
+    synchronized (JOBS) {
+      Deadline d = DEADLINES.get(new Key(new JobScope(pkg, namespace), job.getId()));
+      return d != null && d.job() == job && SystemClock.uptimeMillis() >= d.at();
     }
   }
 
@@ -506,6 +533,8 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
         if (s.job().isPeriodic()) {
           long wait = Math.max(s.earliest() - SimClock.currentTimeMillis(), 0);
           RESTORED.put(key, new Restored(s.job(), SystemClock.uptimeMillis() + wait));
+        } else if (s.latest() != Long.MAX_VALUE) {  // by the wall clock: one that passed while the app was closed is due
+          deadline(key, s.job(), Math.max(s.latest() - SimClock.currentTimeMillis(), 0));
         }
         if (!s.work().isEmpty()) {
           Work w = new Work();

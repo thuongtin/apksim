@@ -270,9 +270,113 @@ public class MainActivity extends Activity {
     logcat(r, "shLogcat", "sh", "-c", "X=1 exec logcat -s ShellFixture");
     run("pipeline", () -> ProcessBuilder.startPipeline(java.util.List.of(
         new ProcessBuilder("logcat"), new ProcessBuilder("su"))).get(0));
+    programs(r, files);
     long left = Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("apksim-app-exec")).count();
     say("threads", "0", String.valueOf(left), "");
     System.out.println("SHELL done|0||");
+  }
+
+  /** ping, df, date, env, grep and chmod, and the pipes, variables and patterns of {@code sh -c}. */
+  private void programs(Runtime r, File files) {
+    File g = new File(files, "g");
+    new File(g, "sub").mkdirs();
+    try {
+      Files.write(new File(g, "a.txt").toPath(), "alpha\nbeta\nGamma 12\n".getBytes(StandardCharsets.UTF_8));
+      Files.write(new File(g, "b.txt").toPath(), "beta two\n".getBytes(StandardCharsets.UTF_8));
+      Files.write(new File(g, ".hidden.txt").toPath(), "hidden beta\n".getBytes(StandardCharsets.UTF_8));
+      Files.write(new File(g, "sub/c.txt").toPath(), "c beta\n".getBytes(StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      Log.e("ShellFixture", "files", e);
+    }
+    String[][] scripts = {
+        {"pipe", "echo one two | grep -o two"},
+        {"pipeStatus", "true | false; echo $?; false | true; echo $?"},
+        {"pipeThree", "cat g/a.txt | grep a | grep -c ."},
+        {"pipeWaits", "sleep 0 | echo ok"},
+        {"pipeClosed", "logcat | grep -m 1 -c ."},
+        {"expand", "A=one; echo $A ${A}x \"$A\" '$A' \\$A [$NOPE]"},
+        {"split", "B='x  y'; echo $B; echo \"$B\""},
+        {"status", "false; echo $?; echo ${?}"},
+        {"ownAssignment", "C=1 env | grep ^C="},
+        {"notExported", "C=1; env | grep -c ^C="},
+        {"exported", "export C=2; env | grep ^C="},
+        {"glob", "echo g/*.txt g/?.txt g/[b].txt"},
+        {"globQuoted", "echo 'g/*' \"g/*\" g/\\*"},
+        {"globNone", "echo g/*.zip /Users/* ../../*"},
+        {"globPipe", "cat g/[ab].txt | grep -c beta"},
+        {"openPipe", "echo a |"},
+        {"pipeFirst", "| echo a"},
+        {"quote", "echo 'a"},
+        {"expansion", "echo ${A:-x}"},
+        {"grepNumbers", "grep -n a g/a.txt"},
+        {"grepCount", "grep -ic gamma g/a.txt"},
+        {"grepExtended", "grep -E '^(al|be)' g/a.txt"},
+        {"grepInverted", "grep -v -e alpha -e beta g/a.txt"},
+        {"grepOnly", "grep -o '[0-9]\\+' g/a.txt"},
+        {"grepContext", "grep -A1 alpha g/a.txt"},
+        {"grepTree", "grep -r beta g"},
+        {"grepNames", "grep -l beta g/*.txt"},
+        {"grepNone", "grep zzz g/a.txt"},
+        {"grepMissing", "grep x nope"},
+        {"grepOption", "grep -Z a g/a.txt"},
+        {"grepLong", "grep --color a g/a.txt"},
+        {"grepRegex", "grep '\\(' g/a.txt"},
+        {"grepOutside", "grep a /etc/passwd /data/data/com.android.settings/x"},
+        {"df", "df /data"},
+        {"dfHuman", "df -h"},
+        {"dfMissing", "df nope"},
+        {"dfOption", "df -Z"},
+        {"dateYear", "date +%Y"},
+        {"dateEpoch", "date -u -d @0"},
+        {"dateFormat", "date -u -d '2026-03-04 05:06:07' '+%F %T %j %s %z %:z %%'"},
+        {"dateIso", "date -u -d @0 -Iseconds"},
+        {"dateSet", "date -u -s @0"},
+        {"dateBad", "date -u -d nonsense"},
+        {"dateOption", "date -k"},
+        {"env", "env"},
+        {"envAlone", "env -i A=b"},
+        {"envRuns", "env -i A=1 sh -c 'echo $A'"},
+        {"envUnset", "env -u PATH | grep -c ^PATH="},
+        {"envOption", "env -q"},
+        {"envMissing", "env nope"},
+        {"chmod", "echo x > c.sh; chmod 600 c.sh; chmod -v +x c.sh; chmod -v u=rw c.sh; chmod -c 600 c.sh"},
+        {"chmodTakes", "chmod 000 c.sh; cat c.sh; echo $?; chmod 600 c.sh; cat c.sh"},
+        {"chmodSystem", "chmod 777 /system/bin/sh"},
+        {"chmodMissing", "chmod 600 nope"},
+        {"chmodMode", "chmod 999 c.sh"},
+        {"chmodOperands", "chmod c.sh"},
+        {"pingLocal", "ping -c 2 -i 0.2 127.0.0.1"},
+        {"pingQuiet", "ping -q -c 1 localhost"},
+        {"pingAway", "ping -c 1 -W 1 192.0.2.1"},
+        {"pingUnknown", "ping -c 1 nowhere.invalid"},
+        {"pingOption", "ping -z 127.0.0.1"},
+        {"pingNowhere", "ping"},
+        {"pingRange", "ping -c 0 127.0.0.1"},
+    };
+    for (String[] s : scripts) run("p." + s[0], () -> r.exec(new String[] {"sh", "-c", s[1]}, null, files));
+    run("p.direct", () -> r.exec("ping -c 1 127.0.0.1"));
+    run("p.builderEnv", () -> {
+      ProcessBuilder b = new ProcessBuilder("env");
+      b.environment().put("APP_SET", "yes");
+      return b.start();
+    });
+    run("p.givenEnv", () -> r.exec(new String[] {"env"}, new String[] {"ONLY=this"}));
+    run("p.copiedEnv", () -> {
+      java.util.List<String> given = new java.util.ArrayList<>(java.util.List.of("MINE=1"));
+      System.getenv().forEach((k, v) -> given.add(k + "=" + v));
+      return r.exec(new String[] {"env"}, given.toArray(new String[0]));
+    });
+    try {
+      Process p = r.exec("ping -i 0.2 127.0.0.1");
+      BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+      boolean read = lines.readLine() != null && lines.readLine() != null;
+      p.destroy();
+      boolean ended = p.waitFor(5, TimeUnit.SECONDS);
+      say("p.pingStopped", ended ? String.valueOf(p.exitValue()) : "running", "read=" + read, "");
+    } catch (Exception e) {
+      say("p.pingStopped", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+    }
+    new File(files, "c.sh").delete();
   }
 
   private void run(String name, Start start) {

@@ -232,7 +232,8 @@ final class Jobs {
     if (number(info, "periodic") != 0) window(job, now);
     else {
       job.earliest = now + time(info, "MinimumLatency");
-      job.latest = time(info, "OverrideDeadline") > 0 ? now + time(info, "OverrideDeadline") : Long.MAX_VALUE;
+      // A deadline of 0 is one too: whether it was set is what counts.
+      job.latest = get(info, "OverrideDeadline", null) != null ? now + time(info, "OverrideDeadline") : Long.MAX_VALUE;
     }
     pending.put(key, job);
     consider(job);
@@ -270,7 +271,7 @@ final class Jobs {
     for (Job job : pending.values()) {
       if (number(job.info, "RequiredNetworkType") == 0) continue;
       if (job.params == null) consider(job);
-      else if (!networkMet(job.info)) {
+      else if (!networkMet(job.info) && vm.framework.now() < job.latest) {  // past its deadline it runs without one
         Obj params = job.params;
         vm.framework.loopers.postMain(() -> {
           Obj runner, service;
@@ -301,7 +302,8 @@ final class Jobs {
     job.alarm = null;
     long now = vm.framework.now();
     boolean waits = !triggers(job.info).isEmpty() && job.uris.isEmpty();
-    long at = waits || !met(job.info) ? job.latest : job.earliest;
+    // The override deadline (latest) does not wait for the latency either.
+    long at = waits || !met(job.info) ? job.latest : Math.min(job.earliest, job.latest);
     if (at == Long.MAX_VALUE) return; // until content or a constraint changes
     Obj task = Tasks.of(() -> run(job));
     job.alarm = task;
@@ -327,7 +329,7 @@ final class Jobs {
       params = job.params = vm.allocate(PARAMS);
       params.data = job;
       triggered = new Triggered(List.copyOf(job.uris),
-          number(job.info, "periodic") == 0 && vm.framework.now() >= job.latest && !met(job.info) ? 1 : 0);
+          number(job.info, "periodic") == 0 && vm.framework.now() >= job.latest ? 1 : 0);
       triggered.apply(params);
       job.uris.clear();
     }

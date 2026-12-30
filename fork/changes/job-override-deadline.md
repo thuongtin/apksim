@@ -1,0 +1,17 @@
+# A job runs at its override deadline
+
+- PR: #170, on thuongtin/apksim
+- Why: `setOverrideDeadline` was saved and never used, so a job waiting for charging or idle did not run.
+- Behavior to keep:
+  - At the deadline the job runs whatever its latency and constraints, told `isOverrideDeadlineExpired()`; a job that
+    backed off has none; a persisted one's passes by the wall clock while the app is closed. The ART engine too.
+- Touches:
+  - Upstream files changed:
+    - `runtime/src/main/java/dev/apksim/ShadowSimJobScheduler.java`: `DEADLINES`, `deadlineExpired`
+    - `runtime/src/main/java/dev/apksim/BackgroundWork.java`: `runJobs`, `runJob`, `parameters`, `runForAnother`
+    - `runtime/src/main/java/dev/apksim/AppProcesses.java`: a run in another process carries the flag
+    - `art/src/dev/apksim/art/Jobs.java`: the same
+    - `scripts/job-persist-check.sh`, `testapks/job-fixture/`
+- Proof: `scripts/job-persist-check.sh` (after `scripts/build-art.sh`).
+- On upstream sync: drop this change when upstream passes the proof without it.
+- Depends on: none.

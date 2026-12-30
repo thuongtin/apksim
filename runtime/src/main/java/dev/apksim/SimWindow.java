@@ -467,6 +467,13 @@ final class SimWindow {
     return headless ? "headless" : nativeWindowState();
   }
 
+  /** The title AppKit has for the window. */
+  static String windowTitle() {
+    return headless ? "headless" : nativeWindowTitle();
+  }
+
+  private static native String nativeWindowTitle();
+
   private static native void nativeWindowMode(int mode);
 
   private static native String nativeWindowState();

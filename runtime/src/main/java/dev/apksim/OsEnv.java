@@ -46,7 +46,8 @@ public final class OsEnv {
     return new HashSet<>(Arrays.asList(System.getProperty("apksim.env.given", "").split(",")));
   }
 
-  private static LinkedHashMap<String, String> initialSnapshot() {
+  /** What the app's process starts with: the host's variables without the computer's own values. */
+  static LinkedHashMap<String, String> initialSnapshot() {
     LinkedHashMap<String, String> map = new LinkedHashMap<>(System.getenv());
     Map<String, String> passed = new LinkedHashMap<>(map);
     passed.keySet().retainAll(given());

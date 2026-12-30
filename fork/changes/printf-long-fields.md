@@ -1,0 +1,14 @@
+# printf writes long numbers whole
+
+- PR: #170, on thuongtin/apksim
+- Why: a conversion of a number past 511 bytes was cut, and a precision of `INT_MAX` crashed with SIGBUS.
+- Behavior to keep:
+  - Every byte and the true length, narrow, wide and long double, as bionic; -1 with `ENOMEM` past `INT_MAX`. The short
+    path is as fast as before.
+- Touches:
+  - Upstream files changed:
+    - `native/bionic.c`, `native/bionic_quad.c`, `native/elfloader.h`
+    - `testapks/loader-fixture/libcfixture.c`, `testapks/composeapp/app/src/main/jniLibs/` (`libloaderfixture.so`)
+- Proof: `testapks/composeapp` `NativeLoaderTest#variadicFunctionsReadTheirArguments` through `scripts/instrument.py`.
+- On upstream sync: drop this change when upstream passes the proof without it.
+- Depends on: none.

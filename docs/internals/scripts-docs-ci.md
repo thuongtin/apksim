@@ -517,7 +517,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `app-shell-check.py` (quick check on the Mac, `mac-native` and the release's `package`: what `apksim-client shell` puts in
   a shell when `apksim-app` is signed as a release is, ad hoc, with a stand-in JDK; mac-window.md),
   `mac-identity-check.py` (by hand on a Mac with the Android SDK: the name, folder, bundle and icon an instance has in macOS,
-  its Dock label and what a sandboxed app can do to the shells, with APKs it builds; mac-window.md),
+  its Dock label, the window's title and what a sandboxed app can do to the shells, with APKs it builds; mac-window.md),
   `instance-check.py` (CI quick check: `apksim instance` with a stand-in for the launcher, an `import` cut short by each
   signal among the cases; `--real APK` by hand on a Mac),
   `app_data.py` (used by `instance.py` for `backup`, `restore` and `import`: copies of a slot that are compared with it, SQLite
@@ -845,8 +845,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `job-persist-check.sh` (run by hand on the Mac, in no CI job: persisted jobs over closing the app and opening it on
   the same data, after `kill -9`, a new version installed with `adb install` and `am force-stop` (spoken to the
   instance's own adb server, no adb binary), a refused `am force-stop` (the jobs stay), with a new version of it, a damaged, cut and other-version file, `--fresh`
-  and a manifest without the boot permission, by the fixture in testapks/job-fixture, in a temporary `APKSIM_HOME`,
-  without standbys),
+  and a manifest without the boot permission, then the override deadline live, restored and on the ART engine (after
+  `build-art.sh`), by the fixture in testapks/job-fixture, in a temporary `APKSIM_HOME`, without standbys),
   `legacy-http-check.sh` (CI quick check, with `--launch` on the Mac, and `--launch-only` in ci-smoke's app leg: the shared
   library `org.apache.http.legacy`, statically through `legacy-http.java`, which also makes the jar for `build.sh`, and by
   launching `testapks/legacy-http-fixture`, on the Mac also with a per-APK AOT cache, whose classes it verifies;

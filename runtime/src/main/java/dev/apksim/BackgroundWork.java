@@ -39,7 +39,7 @@ import org.robolectric.shadows.ShadowAlarmManager;
  * services (startService, startForegroundService), JobScheduler jobs (and so WorkManager's SystemJobService), and
  * alarms (on the elapsedRealtime clock Robolectric fires them itself once {@link #enableAlarms} is on, on the wall clock
  * TimeZones.ShadowSimAlarmManager does). Jobs run when their delay has passed; network and battery constraints count as
- * met, charging and idle ones wait for `jobs run [PKG] ID`.
+ * met, charging and idle ones wait for `jobs run [PKG] ID` or the job's override deadline.
  */
 final class BackgroundWork {
   record JobKey(String pkg, String namespace, int id) {}
@@ -267,10 +267,13 @@ final class BackgroundWork {
       }
       long seen = firstSeen.computeIfAbsent(key, k -> now);
       Long last = lastRun.get(key);
+      // At its override deadline a job runs whatever it asked for (JobStatus.isReady); nothing here plays Doze, a
+      // standby bucket's quota or a background restriction, which the deadline does not override.
+      boolean expired = ShadowSimJobScheduler.deadlineExpired(key.pkg(), key.namespace(), j);
       boolean due = j.isPeriodic()
           ? last == null ? now >= ShadowSimJobScheduler.notBefore(key.pkg(), key.namespace(), j) : now - last >= j.getIntervalMillis()
-          : last == null && now - seen >= j.getMinLatencyMillis();
-      boolean waits = j.isRequireCharging() || j.isRequireDeviceIdle();
+          : last == null && (expired || now - seen >= j.getMinLatencyMillis());
+      boolean waits = !expired && (j.isRequireCharging() || j.isRequireDeviceIdle());
       boolean forced = forceId >= 0 && j.getId() == forceId && (forcePkg == null || forcePkg.equals(pj.pkg()));
       if (!forced && (!due || waits)) continue;
       String ran = runJob(key, j);
@@ -280,10 +283,11 @@ final class BackgroundWork {
   }
 
   private String runJob(JobKey key, JobInfo j) {
+    boolean expired = ShadowSimJobScheduler.deadlineExpired(key.pkg(), key.namespace(), j);
     // Work enqueued for a job is held by this process's scheduler, so a job with work runs here.
     if (AppProcesses.on && !ShadowSimJobScheduler.hasWork(key.pkg(), key.namespace(), key.id())) {
       Away away = new Away(ShadowSimJobScheduler.startRun(key.pkg(), key.namespace(), key.id()));
-      away.stop = AppProcesses.runJob(j, key.namespace(), done -> endedAway(key, j, done));
+      away.stop = AppProcesses.runJob(j, key.namespace(), expired, done -> endedAway(key, j, done));
       if (away.stop != null) {
         lastRun.put(key, SystemClock.uptimeMillis());
         runningAway.put(key, away);
@@ -308,7 +312,7 @@ final class BackgroundWork {
         job.destroy();
         return "ran job " + j.getId();
       }
-      JobParameters p = parameters(j, key.namespace(), job);
+      JobParameters p = parameters(j, key.namespace(), expired, job);
       lastRun.put(key, SystemClock.uptimeMillis());
       System.err.println("[apksim] job " + j.getId() + " runs in " + key.pkg() + "/" + j.getService().getShortClassName());
       runningJobs.put(key, job);
@@ -333,13 +337,13 @@ final class BackgroundWork {
   }
 
   /** [namespace]: the one of the JobScheduler it was scheduled with (forNamespace), null for the default one. */
-  private static JobParameters parameters(JobInfo j, String namespace, IBinder callback) {
-    return new JobParameters(callback, namespace, j.getId(), j.getExtras(), j.getTransientExtras(), j.getClipData(), 0, false,
+  private static JobParameters parameters(JobInfo j, String namespace, boolean expired, IBinder callback) {
+    return new JobParameters(callback, namespace, j.getId(), j.getExtras(), j.getTransientExtras(), j.getClipData(), 0, expired,
         j.isExpedited(), j.isUserInitiated(), null, null, null);
   }
 
   /** A job of another process's scheduler whose service this one declares; DONE once it has finished, with false when it did not start. Main thread. */
-  static void runForAnother(long number, JobInfo j, String namespace, Consumer<Boolean> done) {
+  static void runForAnother(long number, JobInfo j, String namespace, boolean expired, Consumer<Boolean> done) {
     BackgroundWork w = of(RuntimeEnvironment.getApplication());
     RunningJob job = null;
     // Making the service and starting it run what waits for the main looper, which can be this run's stop.
@@ -356,7 +360,7 @@ final class BackgroundWork {
         return;
       }
       System.err.println("[apksim] job " + j.getId() + " runs in " + j.getService().getShortClassName());
-      job.start(j, parameters(j, namespace, job));
+      job.start(j, parameters(j, namespace, expired, job));
     } catch (ReflectiveOperationException | RemoteException | RuntimeException e) {
       System.err.println("[apksim] job " + j.getId() + " failed: " + e);
       w.startingForOthers.remove(number);

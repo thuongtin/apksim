@@ -5,6 +5,7 @@
 # version (each kept until new jobs are saved, then as jobs.unreadable), --fresh, and an app without
 # RECEIVE_BOOT_COMPLETED. Also a process killed right after it scheduled, `adb install`, which restarts the process and
 # keeps the jobs, and `am force-stop`, which cancels them unless it is refused (both over apksim's own adb port, spoken from Python). In an APKSIM_HOME of its own, so no saved data is touched.
+# Last, the override deadline of JobInfo, live, restored from the file, and on the ART engine.
 #   scripts/job-persist-check.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,9 +45,11 @@ launch() {  # APK (a name in testapks/job-fixture, or a path) [OPTION...]
   local apk="$1"; shift
   [[ "$apk" == /* ]] || apk="$APKS/$apk"
   : > "$LOG"
-  "$ROOT/apksim" --headless --audio mute --control "$PORT" "$@" "$apk" >> "$LOG" 2>&1 &
+  local quiet=(--audio mute)
+  [[ " $* " != *" --engine art "* ]] || quiet=()  # the ART engine takes no --audio, and reads its value as an argument
+  "$ROOT/apksim" --headless ${quiet[@]+"${quiet[@]}"} --control "$PORT" "$@" "$apk" >> "$LOG" 2>&1 &
   APP=$!
-  seen "first-frame" || { fail "$apk did not start"; exit 1; }
+  seen "first-frame" || { fail "$apk did not start"; tail -20 "$LOG"; exit 1; }
 }
 says() {  # WHAT, the line
   if seen "$2"; then echo "ok   $1"; else fail "$1: wanted \"$2\""; fi
@@ -220,4 +223,39 @@ says "a refused am force-stop keeps the jobs" "jobfixture: pending [ $ONE $TWO $
 launch job-fixture-noboot.apk --env JOBS=noboot
 says "persisting needs RECEIVE_BOOT_COMPLETED" "jobfixture: no permission refused: Requested job cannot be persisted without holding android.permission.RECEIVE_BOOT_COMPLETED permission"
 quit
+
+# setOverrideDeadline: at its deadline a job runs although its constraints or its latency are not met, and is told so.
+# Job 36 has no constraint and a latency longer than 35's backoff: once it has run, 35 has had its chance to run again.
+launch job-fixture.apk --fresh --env JOBS=deadline
+says "scheduled with deadlines" "jobfixture: scheduled"
+says "a deadline overrides charging" "jobfixture: run 30 expired"
+says "a deadline overrides the minimum latency" "jobfixture: run 31 expired"
+says "a deadline overrides device idle" "jobfixture: run 32 expired"
+says "a job run before its deadline is not told it expired" "jobfixture: run 33 in time"
+says "a job that asks to run again" "jobfixture: run 35 expired"
+says "time passes its backoff" "jobfixture: run 36 in time"
+says_not "without a deadline, charging holds a job" "jobfixture: run 34"
+if [[ "$(grep -c "jobfixture: run 35" "$LOG")" == 1 ]]; then echo "ok   a job backed off has no deadline any more"
+else fail "job 35 ran again: $(grep "run 35" "$LOG" | tr '\n' ' ')"; fi
+drive 'jobs run 35' > /dev/null
+says "nor is it told one expired" "jobfixture: run 35 in time"
+says_not "a persisted job waits for its deadline" "jobfixture: run 37"
+quit
+# Opened again three hours later by the wall clock: the two hour deadline has passed, the ten hour one has not.
+launch job-fixture.apk --clock "$(($(date +%s) * 1000 + 10800000))"
+says "a restored job whose deadline passed meanwhile runs" "jobfixture: run 37 expired"
+drive 'wait 1500' > /dev/null
+says_not "one whose deadline is still ahead waits" "jobfixture: run 38"
+quit
+
+# The ART engine schedules jobs of its own (art/src/dev/apksim/art/Jobs.java); it counts charging as met.
+if [[ -f "$ROOT/work/art.jar" ]]; then
+  launch job-fixture.apk --engine art --fresh --env JOBS=deadline
+  says "ART: a deadline overrides the minimum latency" "jobfixture: run 31 expired"
+  says "ART: a deadline overrides device idle" "jobfixture: run 32 expired"
+  says "ART: a job run before its deadline is not told it expired" "jobfixture: run 33 in time"
+  quit
+else
+  fail "no work/art.jar for the ART engine's jobs: scripts/build-art.sh"
+fi
 exit "$FAILED"

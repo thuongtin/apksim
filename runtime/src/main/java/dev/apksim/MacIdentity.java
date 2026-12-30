@@ -1,7 +1,10 @@
 package dev.apksim;
 
 import android.app.Application;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -309,11 +312,7 @@ final class MacIdentity {
   private static void describe(String label, String pkg) {
     String n = clean(label);
     if (n.isEmpty()) n = pkg.isEmpty() ? "Android app" : clean(pkg);
-    suffix = "";
-    if (!instance.isEmpty()) {
-      String owner = clean(System.getProperty("apksim.owner", ""));
-      if (!owner.isEmpty() && !owner.equals(n)) suffix = " \u00b7 " + owner;
-    }
+    suffix = ownName(n);
     name = n;
     StringBuilder id = new StringBuilder("dev.apksim.app");
     for (String part : new String[] {pkg, instance}) {
@@ -321,6 +320,46 @@ final class MacIdentity {
       if (!part.isEmpty()) id.append('.').append(part.replaceAll("[^A-Za-z0-9.-]", "-"));
     }
     bundleId = id.toString();
+  }
+
+  /** What follows the app's name for an instance of the manager's: its own name, which the launcher passes as owner. */
+  private static String ownName(String app) {
+    if (System.getProperty("apksim.instanceId", "").isEmpty()) return "";
+    String owner = clean(System.getProperty("apksim.owner", ""));
+    return owner.isEmpty() || owner.equals(app) ? "" : " \u00b7 " + owner;
+  }
+
+  /**
+   * The app's name in the window's title before the app is there: the label {@link #prepare} read from the APK or kept
+   * from the last launch, else {@code file}, the APK's file name.
+   */
+  static String windowName(String file) {
+    String label = clean(cached.getProperty("label", ""));
+    return label.isEmpty() ? file + ownName(file) : label + ownName(label);
+  }
+
+  /**
+   * The same once the app is there, from the framework, so in the language of its resources: the application's label,
+   * else its launcher activity's, else the file's name.
+   */
+  static String windowName(Application app, String file) {
+    String label = "";
+    try {
+      PackageManager pm = app.getPackageManager();
+      ApplicationInfo info = app.getApplicationInfo();
+      if (info.labelRes != 0 || info.nonLocalizedLabel != null) {
+        label = clean(String.valueOf(info.loadLabel(pm)));
+      } else {
+        Intent main = pm.getLaunchIntentForPackage(app.getPackageName());
+        ResolveInfo r = main == null ? null : pm.resolveActivity(main, 0);
+        if (r != null && (r.activityInfo.labelRes != 0 || r.activityInfo.nonLocalizedLabel != null)) {
+          label = clean(String.valueOf(r.activityInfo.loadLabel(pm)));
+        }
+      }
+    } catch (RuntimeException e) {
+      // The file's name serves.
+    }
+    return label.isEmpty() ? file + ownName(file) : label + ownName(label);
   }
 
   /** One line of text that XML takes: no control, format (bidi overrides) or unpaired characters, and not endless. */

@@ -915,8 +915,11 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   3 times slower, and log lines all come through here. A conversion with a `*` that takes no argument (`%*5d`, `%**d`,
   where the number after it, or the second `*`, wins) is rebuilt too: given the bytes, the host read an argument nobody
   passed. As bionic with `_FORTIFY_SOURCE` off for
-  apps does not allow it, `%n` aborts with "%n not allowed on Android". Not done: a conversion of a number longer than
-  511 bytes is cut.
+  apps does not allow it, `%n` aborts with "%n not allowed on Android". A field or precision above 128 takes a
+  second path (`format_number`, `put_number`, and `quad_print` for long doubles) that writes every byte and returns the
+  length, as bionic; past `INT_MAX` the answer is -1 with `ENOMEM`. Numbers longer than 511 bytes were cut, and a
+  precision of `INT_MAX` crashed with SIGBUS. The short path's time did not change (144 ns for `%d %s %.2f` before and
+  after). `libcfixture.c` `check_long_fields`.
 - Variadic functions on the Mac: every one the NDK declares, and every one taking a `va_list`, has an entry in
   `bionic.c` (`dprintf`, `asprintf`, the wide printf and scanf families, `err.h`, `execl*`, zlib's `gzprintf`, the log
   buffers), else it would be libSystem's, which reads its arguments from the stack. The scanf ones hand over as many

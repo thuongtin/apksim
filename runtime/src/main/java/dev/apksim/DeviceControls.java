@@ -1428,9 +1428,11 @@ final class DeviceControls {
         // path); with MS as a live drag over that much real time; with "fill" to that size whatever the display's shape,
         // as full screen does (--lock-display).
         // window front|show|background|minimize|hide: how the window shows itself (--window); window: its state;
+        // window title: the title macOS has for it;
         // window float on|off|toggle: Window > Float on Top (--float-on-top).
         // window close: as its close button (while a stream viewer is attached it only hides: apksim beam).
         if (a.length == 1) return SimWindow.windowState();
+        if (a.length == 2 && a[1].equals("title")) return SimWindow.windowTitle();
         if (a[1].equals("close")) return SimWindow.close() ? "ok" : Answers.failed("no window");
         if (a[1].equals("click") && a.length == 4) {
           // window click X Y: a click at a point of the window's content (points, top left), through the window.
@@ -1453,7 +1455,7 @@ final class DeviceControls {
         int mode = SimWindow.mode(a[1]);
         if (mode >= 0) return SimWindow.setMode(mode) ? "ok" : Answers.failed("no window");
         String[] wh = a[1].split("x");
-        if (wh.length != 2) return Answers.failed("usage: window [WxH (points) [MS|fill]|front|show|background|minimize|hide|float on|off|toggle]");
+        if (wh.length != 2) return Answers.failed("usage: window [WxH (points) [MS|fill]|title|front|show|background|minimize|hide|float on|off|toggle]");
         int ms = a.length < 3 ? 0 : a[2].equals("fill") ? -1 : Integer.parseInt(a[2]);
         return SimWindow.dragResize(Integer.parseInt(wh[0]), Integer.parseInt(wh[1]), ms);
       }
@@ -1989,10 +1991,10 @@ final class DeviceControls {
     SimWindow.setMenuState(TAG_LAYOUT_BOUNDS, layoutBounds());
   }
 
-  /** The window's title: the APK and the device it runs on, with the display's size while it is being resized. */
+  /** The window's title: the app's name and the device it runs on, with the display's size while it is being resized. */
   void showTitle() {
     Device d = Device.current();
-    SimWindow.setTitle(System.getProperty("apksim.windowTitle", "apksim") + " - " + d.name()
+    SimWindow.setTitle(MacIdentity.windowName(app, System.getProperty("apksim.windowTitle", "apksim")) + " - " + d.name()
         + " " + d.widthDp() + "\u00d7" + d.heightDp() + " dp");
     for (int i = 0; i < DEVICE_MENU.length; i++) SimWindow.setMenuState(TAG_DEVICE_FIRST + i, DEVICE_MENU[i].equals(d.name()));
     SimWindow.setMenuState(TAG_DEVICE_PIXEL_FOLD, d.name().equals("pixel-10-pro-fold"));
@@ -2186,6 +2188,7 @@ final class DeviceControls {
   /** The `locale` change: the locale applied, then the configuration change delivered (see configurationChanged). */
   private String changeLocale(String tag, Configuration before) {
     applyLocale(tag);
+    showTitle();  // the app's name in the new language
     return configurationChanged(before);
   }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks, on a Mac, that a running instance goes by its APK's name and icon (dev.apksim.MacIdentity, apksim-client
-shell): what LaunchServices says of the process, and the bundle it was given.
+shell): what LaunchServices says of the process, the bundle it was given, and its window's title.
 
 Usage: mac-identity-check.py [--checkout DIR] [--port N]
 
@@ -31,17 +31,21 @@ def sdk_tool():
     return aapt[-1], jar[-1]
 
 
-def build(tmp, out, package, label):
+def build(tmp, out, package, label, french=None):
     aapt, jar = sdk_tool()
     d = tempfile.mkdtemp(dir=tmp)  # temp: inside tmp, which main() removes
     os.makedirs(d + "/res/values")
     xml = label.replace("&", "&amp;").replace("<", "&lt;").replace("\\", "\\\\").replace('"', '\\"').replace("'", "\\'")
     with open(d + "/res/values/strings.xml", "w") as f:
         f.write(f'<resources><string name="app_name">{xml}</string></resources>')
+    if french:
+        os.makedirs(d + "/res/values-fr")
+        with open(d + "/res/values-fr/strings.xml", "w") as f:
+            f.write(f'<resources><string name="app_name">{french}</string></resources>')
     with open(d + "/AndroidManifest.xml", "w") as f:
         f.write(f"""<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
-  <application android:label="@string/app_name" android:hasCode="false">
+  <application {'android:label="@string/app_name"' if label else ''} android:hasCode="false">
     <activity android:name="android.app.Activity" android:exported="true"><intent-filter>
       <action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/>
     </intent-filter></activity></application></manifest>""")
@@ -115,6 +119,21 @@ class Instance:
     def text(self):
         self.log.seek(0)
         return self.log.read()
+
+    def control(self, command):
+        """One command's answer on the control port."""
+        with socket.create_connection(("127.0.0.1", self.port), 30) as s:
+            s.sendall((command + "\n").encode())
+            return s.makefile(encoding="utf-8").readline().rstrip("\n")
+
+    def titled(self, app):
+        """Waits for the window's title to be the app's name then the device's; answers (matched, the last title)."""
+        end = time.time() + 30
+        while True:
+            title = unicodedata.normalize("NFC", self.control("window title"))
+            if title.startswith(app + " - ") or time.time() > end:
+                return title.startswith(app + " - "), title
+            time.sleep(0.1)
 
     def quit(self):
         try:
@@ -246,6 +265,25 @@ def main():
               os.path.basename(cp) == shown.replace("/", "-").replace(":", "-") + ".app"
               and os.path.dirname(os.path.dirname(os.path.realpath(cp))) == os.path.realpath(home) + "/shells", cp)
         c.quit()
+
+        # The window's title: the app's name in the device's language, never the file's where there is a label.
+        three, bare = tmp + "/three.apk", tmp + "/unnamed.apk"
+        build(tmp, three, "dev.apksim.identity.three", "Weather", french="Météo")
+        build(tmp, bare, "dev.apksim.identity.bare", "")
+        t = start(three)
+        check("the window is titled by the app's label", *t.titled("Weather"))
+        t.control("locale fr-FR")
+        check("and by its new language's", *t.titled("Météo"))
+        t.quit()
+        t = start(three, "--locale", "fr-FR")
+        check("--locale titles the window in that language", *t.titled("Météo"))
+        t.quit()
+        t = start(three, APKSIM_INSTANCE_ID="i0000000009", APKSIM_OWNER="Máy thử")
+        check("an instance's window has its own name too", *t.titled("Weather \u00b7 Máy thử"))
+        t.quit()
+        t = start(bare)
+        check("an app without a label goes by its file's name", *t.titled("unnamed.apk"))
+        t.quit()
 
         # No shell to be had: the app starts as before, and says so.
         shutil.rmtree(home + "/shells", ignore_errors=True)
