@@ -45,7 +45,10 @@ final class InstallState {
     standInWebView(app);  // and for the WebView's version (crash reporters, device info)
     MediaStoreProvider.install(app);  // a system provider: there before the app's own start
     DeviceDocuments.register(app);
-    if (AppProcesses.on) AppProcesses.slotTaken();
+    if (AppProcesses.on) {
+      AppProcesses.slotTaken();
+      if (AppProcesses.other()) RemoteProviders.ownElsewhere(app, PickedFiles.info(app));  // picked in the default process
+    }
     installProviders(app);
     if (AppProcesses.on) AppProcesses.ready();
   }

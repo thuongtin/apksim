@@ -51,6 +51,7 @@ final class AdbShell {
       if (line.startsWith("am start -d ")) return view(app, line.substring(12));
       if (line.equals("ping")) return "pong";
       if (line.equals("package")) return pkg;
+      if (line.equals("biometrics") || line.startsWith("biometrics ")) return Commands.device(app.vm, "biometrics", line.substring(10).trim());
       if (line.equals("bluetooth") || line.startsWith("bluetooth ")) return Commands.device(app.vm, "bluetooth", line.substring(9).trim());
       if (line.equals("health") || line.startsWith("health ")) return HealthConnect.of(app.vm).command(app.vm, line.substring(6).trim());
       if (line.equals("ble") || line.startsWith("ble ")) {
@@ -214,7 +215,21 @@ final class AdbShell {
       case "apksim" -> {
         // No command with a host path, and no implicit access to future control verbs.
         switch (verb) {
-          case "ping", "quit", "device", "sensor", "thermal", "bluetooth", "ble", "health", "location", "network", "locale", "rotate", "appearance", "fontscale", "config", "display", "frames", "fps", "ui", "settle", "type64", "package", "stats", "activity", "stack", "nodes", "viewtree", "insets", "redraw",
+          case "camera" -> {
+            String trimmed = args.trim();
+            if (trimmed.equals("image") || trimmed.startsWith("image ")) {
+              if (!Camera.enabled(app.vm)) return Camera.of(app.vm).command(trimmed) + "\n";
+              String path = trimmed.length() > 5 ? trimmed.substring(6).trim() : "";
+              if (path.isEmpty()) return "error: usage: camera image PATH\n";
+              try (InputStream in = control == null ? app.vm.storage.contents(path) : location(path).open()) {
+                return Camera.of(app.vm).image(path, in) + "\n";
+              } catch (IOException e) {
+                return "error: cannot read an image from " + path + "\n";
+              }
+            }
+            return Camera.of(app.vm).command(trimmed) + "\n";
+          }
+          case "ping", "quit", "device", "sensor", "thermal", "bluetooth", "biometrics", "ble", "health", "location", "network", "locale", "rotate", "appearance", "fontscale", "config", "display", "frames", "fps", "ui", "settle", "type64", "package", "stats", "activity", "stack", "nodes", "viewtree", "insets", "redraw",
               "tap", "tap-text", "swipe", "drag", "touch", "pinch", "wheel", "hover", "key", "type",
               "keyboard", "permission", "back", "backgesture", "home", "resume", "lock", "unlock", "recreate", "process-death",
               "open", "logcat" -> { return command(String.join(" ", a.subList(1, n))) + "\n"; }
@@ -263,7 +278,11 @@ final class AdbShell {
         String answer = command(request);
         return request.equals("network wifi") ? answer + "\n" : "";
       }
+      case "appwidget" -> {
+        if (verb.equals("grantbind")) return "";
+      }
       case "pm" -> {
+        if (verb.equals("set-app-links") && AppLinks.set(app.vm, a)) return "";
         if (verb.equals("list") && n >= 3 && a.get(2).equals("instrumentation"))
           return AdbTests.of(app.vm).list(a.subList(3, n));
         if (verb.equals("grant") || verb.equals("revoke") || verb.equals("path")) {

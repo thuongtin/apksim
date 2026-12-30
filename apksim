@@ -403,7 +403,7 @@ Common options (each is listed with its values in the README, "Devices and launc
                                 (experimental, repeatable)
   --proc-maps                   macOS: /proc/self/maps is there, with this process's real memory (experimental)
   --identity-seed NAME          the values made up from the data slot's name (serial, phone, network) as in the slot NAME
-  --webview offline             ART: render local HTML with a trusted installed browser adapter
+  --webview offline|on          ART: render local or online pages with the macOS browser adapter
   --plugin FILE.jar             load a trusted local service plugin (experimental, repeatable, cold launch)
   --experimental-gms-location   opt-in source-checkout GMS Fused Location pilot (getLastLocation(), getCurrentLocation(),
                                 requestLocationUpdates() with a listener or callback; #1011)
@@ -928,7 +928,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
       [[ $# -ge 4 && -n "$2" && "$2" != -* && -n "$EZ_OK" ]] || {
         echo "--ez takes KEY true|false before the APK" >&2; exit 2; }
       ART_EXTRAS=1; shift 3 ;;
-    --webview) ART_WEBVIEW=1; shift 2 ;;
+    --webview) ART_WEBVIEW="${2:-1}"; shift 2 ;;
     --allow-native) ART_NATIVE=1; shift ;;
     --translate-arm64) ART_TRANSLATE=1; shift ;;
     --engine)
@@ -1365,7 +1365,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
   esac
 done
 if [[ -n "$ART_WEBVIEW" && "$ENGINE" != art ]]; then
-  echo "--webview offline requires --engine art" >&2; exit 2
+  echo "--webview requires --engine art" >&2; exit 2
 fi
 if [[ -n "$ART_EXTRAS" && "$ENGINE" != art ]]; then
   echo "--ez requires --engine art" >&2; exit 2
@@ -1403,8 +1403,14 @@ if [[ -n "${ENGINE:-}" ]]; then
     case " ${CONF_ARGS[*]-} ${REST[*]-} " in
       *" --device "*) echo "[apksim] art: --device sets the screen only: the app sees this engine's own device identity" >&2 ;;
     esac
-    [[ -z "${APKSIM_BROWSER_PROXY:-}" ]] ||
+    if [[ -n "${APKSIM_BROWSER_PROXY:-}" ]]; then
+      # --webview on loads pages with the Mac's WebKit, which connects directly. With a proxy set WebKit never starts.
+      [[ "$ART_WEBVIEW" != on || -n "${NO_NET:-}" ]] || {
+        echo "--webview on: APKSIM_BROWSER_PROXY is set, and this engine's pages would connect past it: unset it, or use --webview offline" >&2
+        exit 2
+      }
       echo "[apksim] art: APKSIM_BROWSER_PROXY is ignored: this engine has no browser of its own, and nothing of it goes through a proxy" >&2
+    fi
     JAVA="${APKSIM_JAVA:-}"
     if [[ -z "$JAVA" ]]; then
       has_script art art-jdk.sh
@@ -1759,7 +1765,8 @@ if [[ -n "${REPLAY:-}" ]]; then
   mkdir -p "$STATE/tmp"
   # The plan goes through a variable, not a file: its first line is the passwords to type, if any, and a file in STATE
   # could be read by any running app. printf is a builtin, so they are in no process's arguments either.
-  PLAN="$("$JAVA" -XX:+UseSerialGC -Xmx512m -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -Dapksim.state="$STATE" \
+  # (A warning of Java's own goes to standard output, unless told otherwise: it would be taken for the plan's first line.)
+  PLAN="$("$JAVA" -Xlog:disable -Xlog:all=warning:stderr -XX:+UseSerialGC -Xmx512m -XX:TieredStopAtLevel=1 -Djava.awt.headless=true -Dapksim.state="$STATE" \
     -cp "$ROOT/work/apksim.jar" dev.apksim.ReplayPlan "$@")" || exit $?
   # (Taken apart with expansions: a here-string is a file in the temp folder.)
   TYPED="${PLAN%%$'\n'*}"; PLAN="${PLAN#*$'\n'}"

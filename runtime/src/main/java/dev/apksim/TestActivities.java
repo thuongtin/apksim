@@ -550,6 +550,7 @@ public final class TestActivities {
 
   /** The class name of {@code a}'s component, which its own class may not be (ActivityController.launch). */
   static String componentClassName(Activity a) {
+    if (a instanceof AwayActivity) return AwayActivity.className(a);  // the one it stands for
     ActivityController<?> c = controller(a);
     return c != null ? c.componentClassName() : a.getClass().getName();
   }
@@ -876,6 +877,7 @@ public final class TestActivities {
     @SuppressWarnings("rawtypes")
     public <T extends Activity> void attachController(ActivityController controller) {
       super.attachController(controller);
+      if (realActivity instanceof AwayActivity a) a.unseen();
       AppTasks.attached(realActivity, controller);
     }
 

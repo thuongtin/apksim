@@ -29,7 +29,7 @@ KEYBOARD = ROOT / "testapks/keyboard-fixture/keyboard-fixture.apk"
 GAPS = ROOT / "testapks/gaps-fixture/gaps-fixture.apk"
 SLOTS = "cache/art-data/pkg-dev.apksim.keyboardfixture"
 
-# Both read APKSIM_PROBES: LABEL|KIND|TARGET lines, and print "probe LABEL ok" or "probe LABEL refused".
+# Both read SANDBOX_PROBES: LABEL|KIND|TARGET lines, and print "probe LABEL ok" or "probe LABEL refused".
 NATIVE = r'''
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -61,7 +61,7 @@ static int attempt(char kind, const char *target) {
   return ok;
 }
 JNIEXPORT jint JNICALL Java_dev_apksim_gapsfixture_Main_00024Native_syscall(JNIEnv *env, jclass owner) {
-  char *lines = strdup(getenv("APKSIM_PROBES")), *line;
+  char *lines = strdup(getenv("SANDBOX_PROBES")), *line;
   while ((line = strsep(&lines, "\n"))) {
     char *label = strsep(&line, "|"), *kind = strsep(&line, "|");
     fprintf(stderr, "probe %s %s\n", label, attempt(*kind, line) ? "ok" : "refused");
@@ -78,7 +78,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 public class SandboxProbe implements PortablePlugin {
   @Override public void install(Registry registry) {
-    for (String line : System.getenv("APKSIM_PROBES").split("\n")) {
+    for (String line : System.getenv("SANDBOX_PROBES").split("\n")) {
       String[] p = line.split("[|]", 3);
       String answer = "ok";
       try {
@@ -265,7 +265,11 @@ def check_shell(b):
           b.shell({"movie": outputs["movie"], "bundle": outputs["bundle"], "reports": outputs["coverage"], "file": denied["ssh"]},
                   "--instrument", KEYBOARD, "--jvm", f"-Dapksim.bundles={home / 'reports'}",
                   "--jvm", f"-Dapksim.record.dir={home / 'movies'}",
-                  "--jvm", f"-Dapksim.coverage.dir={home / 'cov'}", "--jvm", f"-Dapksim.plugin.1={home / '.ssh/id'}"), None)
+                  "--jvm", f"-Dapksim.coverage.dir={home / 'cov'}"), None)
+    # The fork takes a plugin from --plugin only (fork/changes/plugin-only-by-name.md), so this one does not launch.
+    run = b.run("--jvm", f"-Dapksim.plugin.1={home / '.ssh/id'}", env={"APKSIM_SANDBOX_TEST": "echo started"})
+    check(run.returncode == 2 and "cannot select a plugin" in run.stderr and "started" not in run.stdout, run.stderr)
+    print("ok   a plugin property through --jvm does not launch")
     for path in (home, state, ROOT, state / "cache", state / "autofill", ROOT / "work"):
         run = b.run("--instrument", KEYBOARD, "--bundles", path, env={"APKSIM_SANDBOX_TEST": "echo started"})
         check(run.returncode == 2 and "dedicated test output" in run.stderr, f"broad test folder: {path}: {run.stderr}")
@@ -330,7 +334,9 @@ def check_outputs(b):
                          (("--shot", b.home / 'a") (x.png'), KEYBOARD), (("--shot", b.home / "a\nb.png"), KEYBOARD),
                          ((), hostile / "a.apk"), ((), leads)):
         run = b.run(*options, apk=apk, env={"APKSIM_SANDBOX_TEST": "echo started"})
-        check(run.returncode == 2 and "started" not in run.stdout and run.stderr.startswith("apksim: "), (options, apk, run.stdout, run.stderr))
+        # The fork's launcher says that the engine is experimental before it gets to the sandbox's refusal.
+        said = "".join(line for line in run.stderr.splitlines(True) if not line.startswith("[apksim] art: "))
+        check(run.returncode == 2 and "started" not in run.stdout and said.startswith("apksim: "), (options, apk, run.stdout, run.stderr))
     print("ok   links to apksim's files, its own files, folders and quotes in names are refused before the launch")
 
 
@@ -388,7 +394,9 @@ def check_app(b):
               "w-cds": ("w", b.state / "cache/cds/art.jsa"), "w-slot": ("w", b.state / "cache/art-data/pkg-other.app/alpha-0.bin"),
               "unix": ("u", b.link / "s")}
     def environment(cases):
-        return {"APKSIM_PROBES": "\n".join(f"{label}|{kind}|{target}" for label, (kind, target) in cases.items())}
+        # The fork keeps the shell's variables from the engine's JVM (app_env_ok), so the probes are passed by name.
+        return {"SANDBOX_PROBES": "\n".join(f"{label}|{kind}|{target}" for label, (kind, target) in cases.items()),
+                "APKSIM_PASS_ENV": "SANDBOX_PROBES"}
 
     env = environment(probes)
 

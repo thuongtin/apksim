@@ -43,7 +43,12 @@ For a page replacement, pending script callbacks receive JSON null once. Destroy
 discards them. `WebViewTest` exercises reentrant loads and late script replies. It never uses the host browser’s cookie store.
 Use `--no-network` for the rest of the APK. Without opt-in, ART keeps its portable WebText path.
 
-In offline mode `Packages` reports the adapter as `com.android.webview` version `1.0-apksim`.
+When `runtime/libwebview.dylib` is installed on macOS (or `--webview offline|on` is active), `Packages`
+reports the adapter as `com.android.webview` version `1.0-apksim` and `android.software.webview`.
+`--webview on` routes `http`/`https` `WKURLSchemeTask` requests and RFC 6455 WebSockets through
+`WebTransport`/`WebRequests`/`WebSockets` while keeping WebKit's direct network proxy closed.
+That transport knows no `APKSIM_BROWSER_PROXY`, so the launcher refuses `--webview on` while it is set, unless
+`--no-network` is too: as on the default engine, no page goes past a proxy (`scripts/check-engine-default.sh`).
 `WebControllers` keeps service worker settings and a client for each VM. Workers never run.
 Tracing records at most 1,024 local navigation timestamps, without URLs or page contents.
 There are no Chromium events. The plain markup renderer advertises no browser package.
@@ -629,6 +634,9 @@ elements without knowing of pages. It was one empty view before.
 - *Who makes it*: `PageScripts.TREE`, a walk over the document in the world of our own scripts (`Mac.evaluate(..., watch)`), which a page cannot see or
   change, at most 5000 elements. Same-origin frames and open shadow roots are in it. WebKit's own accessibility tree was not used: it is asked across processes, element
   by element, and its roles are the Mac's.
+- A closed `<details>` is walked for its first `<summary>` and the elements `checkVisibility()` says are drawn; its bare
+  text is left out. macOS 15's WebKit appears to give that text boxes (inferred from the release package check on
+  `macos-15`, which passed on macOS 26). Text the page's CSS forces visible there is not told.
 - Before the tree crosses to Java, the page limits its strings to 65,536 UTF-16 code units each and 1,048,576 in all,
   apart from the fixed class, role and input type names. A cut leaves a surrogate pair whole. An id or URL that does not fit is omitted.
   These limits bound the text transferred, not the size of the DOM or the work of computing a label.

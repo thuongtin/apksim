@@ -15,10 +15,10 @@ APKS = ROOT / "testapks/composeapp/app/build/outputs/apk"
 PACKAGE = "dev.apksim.composeapp."
 
 
-def run_group(command, cwd, env, name, methods, declared=False, flags=()):
+def run_group(command, cwd, env, name, methods, declared=False, flags=(), network=False):
     expected = {(PACKAGE + cls, method) for cls, tests in methods.items() for method in tests.split()}
     selector = ",".join(sorted(cls + "#" + method for cls, method in expected))
-    cmd = [*command, "--headless", "--no-network", "--timeout", "120",
+    cmd = [*command, "--headless", *(() if network else ("--no-network",)), "--timeout", "120",
            "--instrument", APKS / "androidTest/debug/app-debug-androidTest.apk", "-e", "class", selector]
     if declared:
         cmd.extend(["--processes", "declared"])
@@ -47,7 +47,6 @@ def suite(args, check):
                                     "sendCharacterSyncAndKeyDownUpEditTheFocusedEditText",
     })
     check("UI Automation and windows", {
-        "conformance.UiAutomatorConformanceTest": "setTextFillsAField aScrollEventsSourceIsTheScrolledView pressBackClosesADialog",
         "CoveredWindowsTest": "withNoDialogTheActivityIsReported aFullScreenDialogHidesTheActivity "
                               "aPopupOpenedBeforeAFullScreenDialogIsCoveredToo aPopupOpenedAfterAFullScreenDialogStaysUnderIt "
                               "aSmallModalDialogHidesTheActivity aNonModalDialogLeavesTheActivityReported "
@@ -58,6 +57,144 @@ def suite(args, check):
                          "aFilterGetsAnEventThatComesLater aWaitGivesAWorkerTheTimeItNeeds "
                          "aTapOnAViewStillSlidingInLandsOnIt looksAtAScreenThatNeverStopsAnimating",
     }, flags=("-e", "uiaEngine", "true"))
+    check("UI Automator conformance", {
+        "conformance.UiAutomatorConformanceTest": (
+            "aClickByTextLands setTextFillsAField scrollUntilFindsARowFarDown "
+            "aScrollEventsSourceIsTheScrolledView untilGoneWaitsForARemoval pressBackClosesADialog "
+            "theDisplaySizeIsTheAppsDisplay setOrientationLeftTurnsTheActivity "
+            "theHierarchyDumpHasTheTexts executeShellCommandReturnsItsOutput"),
+    }, flags=("-e", "uiaEngine", "true"))
+    # Each swipe short of a list's end waits out UiAutomator's second for the end's event, as on a phone,
+    # so the RecyclerView ones need a time limit of their own on GitHub's Mac.
+    check("UI Automator RecyclerView scrolling", {
+        "conformance.UiAutomatorConformanceTest": (
+            "scrollUntilFindsARecyclerViewRowFarDown scrollUntilGoesThroughTallRecyclerViewItems"),
+    }, flags=("-e", "uiaEngine", "true"))
+    check("AndroidX activity and fragment conformance", {
+        "conformance.ActivityConformanceTest": (
+            "backGoesToTheLastAddedEnabledCallback registeringForAResultAfterStartThrows "
+            "recreateKeepsTheViewModelAndItsSavedState closingTheScenarioClearsViewModels "
+            "savedStateRegistryProviderRoundTrips fullyDrawnReporterCallsItsListenersWhenTheLastReporterLeaves "
+            "lifecycleEventsArriveInOrder rootWindowInsetsExistAfterLayout recreateSavesStateAfterStop "
+            "recreateUsesAppComponentFactoryForConstructorInjectedActivity"),
+        "conformance.FragmentConformanceTest": (
+            "createdStateDestroysTheView recreateRestoresArgumentsAndState backPopsTheBackStack "
+            "fragmentResultReachesItsListener fragmentResultWaitsForStarted dialogFragmentShowsAndBackDismissesIt "
+            "childFragmentFollowsItsParent nonCancelableDialogIgnoresBack backCallbackFollowsTheViewLifecycle"),
+    })
+    check("AndroidX lifecycle and navigation conformance", {
+        "conformance.LifecycleConformanceTest": (
+            "processLifecycleIsResumedWithAnActivity processLifecycleStopsAfterItsDelay "
+            "repeatOnLifecycleRestartsItsBlock lifecycleScopeEndsWithTheActivity "
+            "withStartedWaitsForStarted currentStateFlowFollowsTheLifecycle"),
+        "conformance.NavigationConformanceTest": (
+            "fragmentNavigationAndBack popUpToInclusiveReplacesTheStart deepLinkReachesItsDestination "
+            "fragmentBackStackSurvivesRecreate resultThroughSavedStateHandle navigateUpPops"),
+        "conformance.NavigationComposeConformanceTest": (
+            "composeNavigationKeepsSaveableStateAcrossBack predictiveBackCancelledThenCompleted"),
+        "conformance.RotationConformanceTest": "aRotationWhileStoppedDoesNotPauseAgain",
+    })
+    check("AndroidX Compose UI and Foundation conformance", {
+        "conformance.ComposeUiConformanceTest": (
+            "positionInWindowFollowsOffsetAndDensity compositionLocalsMatchResources aRequestedFocusTakesKeyEvents "
+            "aLongPressIsNotATap derivedStateRecomposesOnlyOnChange anAndroidViewTakesClicks "
+            "systemBarInsetsMatchTheView backHandlerTakesBackWhileEnabled lifecycleOwnerIsTheActivityResumed "
+            "anAnimationFollowsThePausedClock saveableStateIsRestored "
+            "anImeActionRunsTheKeyboardAction windowInfoContainerSizeIsTheWindows"),
+        "conformance.ComposeFoundationConformanceTest": (
+            "scrollToIndexMakesItFirstVisible aSwipeFlingsAndSettles keyedItemsKeepStateWhenReordered "
+            "aPagerSwipeSettlesOnTheNextPage animateScrollToPageEndsThere typedTextReachesTheState "
+            "aClickEmitsPressAndRelease performScrollToMovesTheScrollState"),
+    })
+    check("AndroidX Material 3 conformance", {
+        "conformance.Material3ConformanceTest": (
+            "aSnackbarActionIsReported aShortSnackbarTimesOut aDropdownItemIsPickedAndTheMenuCloses "
+            "backDismissesADropdownMenu aSliderFollowsDragAndSemantics switchAndCheckboxToggle "
+            "anAlertDialogConfirms aBottomSheetShowsAndHides aTabRowSelectsTheClickedTab "
+            "aTooltipShowsAndHides aPullDownRefreshes aSwipeDismisses aDrawerClosesOnAScrimTap "
+            "aMenuInsideADialogTakesClicks"),
+    })
+    check("AndroidX Espresso and RecyclerView conformance", {
+        "conformance.EspressoConformanceTest": (
+            "typeTextAndClick anIdlingResourceHoldsEspresso onIdleDoesNotWaitForADelayedPost "
+            "onDataClicksARowOffScreen aSpinnerDropdownIsAPlatformPopup aDialogsButtonsAreInItsRoot "
+            "scrollToReachesAFarButton missingAndAmbiguousMatches intentsStubAndRecordStarts replaceTextSetsTheField"),
+        "conformance.RecyclerViewConformanceTest": (
+            "onlyVisibleRowsAreBound espressoScrollsToAndClicksARow aSwipeFlingsAndSettles "
+            "smoothScrollEndsOnTheRow submitListCommitsOnTheMainThread aRemovalAnimationFinishes "
+            "itemTouchHelperSwipeDismisses scrollPositionSurvivesRecreate aGridSpanLookupLaysOutRows "
+            "anAccessibilityScrollPagesTheList aSwipeOnANestedListScrollsOnlyIt"),
+    })
+    check("AndroidX threading and Room conformance", {
+        "conformance.ChoreographerThreadConformanceTest": (
+            "aThreadsChoreographerHasFrameAfterFrame threadsAndTheMainThreadHaveTheirFramesSideBySide "
+            "aThreadThatRunsLateKeepsHavingFrames aThreadThatEndsWithAFrameAskedForLeavesTheOthersTheirs"),
+        "conformance.LatchConformanceTest": (
+            "aTimedAwaitSeesAPostToTheMainThread aTimedAwaitSeesADelayedPost anUntimedAwaitSeesAPostToTheMainThread "
+            "aLatchNobodyCountsDownTimesOut aWorkerCountingDownEndsTheWait anInterruptEndsTheWait "
+            "fullyDrawnReporterListenerAwaited aWorkerEndsTheWaitDuringAnEndlessFrameLoop "
+            "aWaitTimesOutDuringAnEndlessFrameLoop aWorkerEndsTheWaitWhileARunnableRepostsItself"),
+        "conformance.RoomConformanceTest": (
+            "aBlockingQueryFromTheTestBodyWorks aBlockingQueryOnTheMainThreadThrows "
+            "aBlockingQueryInALifecycleCallbackThrows aBlockingQueryInRunOnUiThreadThrows "
+            "suspendInsertsAndQueries aFlowQueryEmitsAgainAfterAnInsert anInvalidationObserverHearsAWrite "
+            "aTransactionRollsBackOnException aFileDatabaseKeepsItsRowsAcrossReopen "
+            "aMigrationRunsWhenAnOlderVersionIsOpened aDestructiveFallbackStartsEmpty aMissingMigrationThrows"),
+    })
+    check("AndroidX DataStore, Animator, and WorkManager conformance", {
+        "conformance.DataStoreConformanceTest": (
+            "anEditIsReadBack dataEmitsEachEdit aNewStoreOnTheFileReadsWhatTheLastWrote "
+            "twoActiveStoresOnOneFileFail aFailedEditLeavesTheOldValue aCorruptFileThrowsWithoutAHandler "
+            "aCorruptFileIsReplacedByTheHandler theDelegateIsOneStorePerProcess"),
+        "conformance.ValueAnimatorConformanceTest": (
+            "anInfiniteRepeatCountReadsBackAsInfinite anInfiniteAnimatorKeepsRepeating"),
+        "conformance.WorkManagerConformanceTest": (
+            "aOneTimeRequestSucceedsWithItsOutput aChainPassesOutputOn aFailureFailsItsDependents "
+            "aRetryRunsAgainAfterItsBackoff uniqueWorkKeepKeepsTheFirst uniqueWorkReplaceCancelsTheFirst "
+            "cancellingStopsACoroutineWorker unmetConstraintsKeepWorkEnqueued anInitialDelayHoldsTheWorkFirst"),
+    })
+    check("Core framework lifecycle, focus, and broadcasts", {
+        "FinishLifecycleTest": (
+            "closeWithAParkInOnStopDestroysOnceAfterTheStop moveToDestroyedWithAParkInOnStopDestroysOnceAfterTheStop "
+            "finishInOnResumeWaitsForTheResumeToEnd closeAfterFinishDestroysOnce finishAndRemoveTaskDestroysOnce "
+            "recreateInOnResumeWaitsForTheResumeToEnd aStartForTheActivityInOnResumeWaitsForTheResumeToEnd "
+            "backOnALauncherRootInOnPauseWaitsForThePauseToEnd"),
+        "DialogFocusTest": (
+            "aDialogTakesTheFocusAndGivesItBack aWindowDyingInItsTraversalIsNotGivenTheFocus "
+            "aWindowBeingRemovedIsNotGivenTheFocus aDialogShownBeforeTheActivitysWindowIsAboveIt"),
+        "BroadcastQueueTest": (
+            "twoPlainBroadcastsAreBothDelivered twoOrderedBroadcastsAreBothDelivered "
+            "orderedBroadcastsAfterAStickyOneReachTheirResultReceivers "
+            "aPlainBroadcastAheadOfAnOrderedOneLeavesItsResultAlone anExplicitBroadcastReachesOnlyItsComponent"),
+    })
+    check("Core framework IME and compat", {
+        "InputConnectionTest": (
+            "theFocusedViewHasOneOpenConnection restartInputAsksAgain "
+            "aDialogsEditorTakesTheConnectionAndGivesItBack aViewThatGoesClosesItsConnection"),
+        "InputMethodManagerTest": (
+            "listsDefaultKeyboardSubtypeAndShortcutMap isActiveIsTrueWhenAnActivityWindowHasFocus "
+            "aFocusedTextFieldIsTheCurrentFocusAndAcceptsText"),
+        "CompatChangeTest": (
+            "changeEnabledSinceTheAppsTargetIsOn changeEnabledSinceALaterTargetIsOff disabledChangeIsOff "
+            "uidAndPackageOverloadsAgree compatCommandListsWhatWasAsked chmodAppliesTheMode "
+            "gapsCommandAnswers hiddenApiExemptionsIsNotAGap"),
+    })
+    check("App journeys upgrade (part 1)", {
+        "upgrade.AppJourneyUpgradeTest": (
+            "searchAndTheSavedFilterNarrowTheListTogether recreationKeepsTheCounterTheSearchTheFilterAndTheSavedPlaces "
+            "recreationForgetsWhatIsOnlyRemembered aHalfFilledBookingAndItsDialogSurviveRecreation "
+            "aDateTypedThenPickedOnTheCalendar theBudgetSliderFollowsTheFingerToBothEnds "
+            "theStepperStopsAtItsLimitsAndOneTransportIsChosen bookingFromTheEndOfThePageShowsASnackbar "
+            "theListKeepsItsPlaceWhileAPageIsOpen"),
+    })
+    check("App journeys upgrade (part 2)", {
+        "upgrade.AppJourneyUpgradeTest": (
+            "theLastRowScrollsClearOfTheFabAndTheNavigationBar "
+            "theMenuFollowsWhatThereIsToClear aRenamedTripIsThereForTheNextActivity "
+            "aHardwareKeyboardEditsTheTripNote anInputMethodComposesTheSearch "
+            "aNightConfigurationPaintsTheDarkPalette eachCaptureShowsTheContentSetLast "
+            "landscapeHasARailAndAGridAndPortraitTheBarAgain controlsHaveRolesStatesAndLabels"),
+    })
     check("Activity stack", {
         "StackWindowsTest": "aTaskSentToTheBackShowsNoWindow aTaskBroughtBackShowsItsWindow "
                             "aStoppedActivityRotatedAndResumedShowsItsWindow onlyTheTopActivitysWindowIsShown "
@@ -85,6 +222,12 @@ def suite(args, check):
         "OnceOnlyProviderTest": "theProviderIsInstalledForTheFirstTest theProviderIsStillInstalledForTheNextTest",
     }, declared=True)
 
+    check("Biometrics without enrollment", {
+        "BiometricsTest": "noSecureLockMeansNoFingerprint",
+    })
+    check("Biometrics with enrollment", {
+        "BiometricsTest": "anEnrolledFingerprintMeansASecureLock theConfirmCredentialIntentOfASecureLockCanBeStarted",
+    }, flags=("--biometrics", "enrolled", "-e", "biometrics", "enrolled"))
     check("Device identity at launch", {
         "DeviceIdentityTest": (
             "theSerialIsTheShellsAndIsRefusedToTheApp "
@@ -112,15 +255,70 @@ def suite(args, check):
         "SlotStateTest": "f_aShellFontScaleUpdatesTheSettingAndObservers",
     })
     check("Guest system services", {
-        "SystemServiceManagersTest": "aBlobIsWrittenFromAnOffset aCommittedBlobIsReadAndLeased "
-                                     "aBlobWithAnotherDigestIsRefused theSdkSandboxLoadsNothingAndKeepsTheAppsInterfaces",
-        "PermissionGuardsTest": "contactKeysNeedReadContacts telecomAndSubscriptionsFollowReadPhoneState",
+        "SystemServiceManagersTest": (
+            "theGameServiceTakesAnAppsState appLinksListTheManifestsWebHosts appLinksTakeTheShellsVerification "
+            "midiHasNoDevicesAndTakesCallbacks aConversationKeepsItsStatusesWhileItsShortcutLasts "
+            "lightsAreNotAnAppsToSet aBlobIsWrittenFromAnOffset aCommittedBlobIsReadAndLeased "
+            "aBlobWithAnotherDigestIsRefused theSecurityStateIsTheBuilds "
+            "theSdkSandboxLoadsNothingAndKeepsTheAppsInterfaces theDeviceLockAnswersOnlyItsOwnApp "
+            "aFileOperationWithoutPrivateComputeStorageFails aHintSessionTakesReportsUntilClosed"),
+        "PermissionGuardsTest": (
+            "telephonyAnswersFollowReadPhoneState line1NumberFollowsReadPhoneNumbers "
+            "overlappingTelephonyCallsDoNotLeakAGrant networkTypesAcceptReadBasicPhoneState "
+            "phoneAccountFollowsReadPhoneNumbersFromTarget31 placeCallAcceptsManageOwnCallsOnly "
+            "telephonyFollowsInstallAndMaestroRestart telecomAndSubscriptionsFollowReadPhoneState "
+            "ownSelfManagedPhoneAccountsNeedManageOwnCalls bluetoothAdapterGettersNeedConnectOrScan "
+            "passwordComplexityNeedsItsPermission contactKeysNeedReadContacts "
+            "advancedProtectionNeedsItsPermission biometricCanAuthenticateNeedsUseBiometric"),
         "NoSimTelephonyTest": "noSimAnswersAreConsistentAndNonNull",
         "BleAdvertisingTest": "extendedAdvertisingLoopsBackToExtendedScans",
     })
+    check("App tasks, widgets, keystore, and display details", {
+        "AppTaskTest": (
+            "theTaskIsTheActivitys theTaskIsThereInOnCreate excludeFromRecentsIsInTheTasksIntent "
+            "finishAndRemoveTaskDestroysTheActivities taskRemovalGivesNewTaskId appTaskRemovalGivesNewTaskId "
+            "aLaunchAfterTheLastActivityFinishedIsANewTask aLaunchRightAfterTheLastActivityFinishedIsANewTask "
+            "recreateKeepsTheTask"),
+        "AppWidgetTest": (
+            "theManifestsWidgetsAreInstalled aBoundWidgetIsUpdatedDrawnClickedAndDeleted "
+            "aHostHearsWhatItMissedWhileItDidNotListen allHostsAreDeletedAtOnce "
+            "aWidgetIsUpdatedOnceItsSettingsAreDone aListsRowsComeFromItsServiceAndChange "
+            "bitmapsOverTheLimitAreRefused aDisabledProviderIsNotInstalledUntilItIsEnabled "
+            "aProviderChangesItsInfoWhileItRuns aPreviewIsKeptUntilItIsRemoved"),
+        "KeyStoreTest": (
+            "theDefaultKeyStoreTypeIsBksAndLoads androidKeyStoreSecretKeyEntryRoundTripsWithoutPassword "
+            "androidKeyStorePrivateKeyEntryRoundTripsWithoutPassword "
+            "androidKeyStoreSetEntryImportsSecretKeyAndTrustedCertificate "
+            "androidKeyStorePrivateKeyKeepsItsCertificateChainAndIsFoundByIt "
+            "keystoreKeysWorkWithTheWorkaroundProvidersCiphers "
+            "aKeyNoCipherTakesIsRefusedAndAKeyOneTakesWorks"),
+        "DisplayDetailsTest": "theModeCanBeNamed theShapeCoversTheDisplay",
+    })
+    check("Watch display details", {
+        "DisplayDetailsTest": "aSquareDisplayStartsUpright",
+    }, flags=("--device", "watch"))
     check("Simulated location", {
         "LocationUpdatesTest": "movingFixHasSpeedAndBearing requestUpdatesAndFlushOnExecutor",
     })
+    check("Simulated camera disabled", {
+        "CameraTest": "theCameraFeaturesFollowTheOption aCameraAppIsThereOnlyWithACamera cameraManagerListsABackAndAFrontCameraOrNone",
+    }, flags=("--camera", "off", "-e", "camera", "off"))
+    # Recorder surface test depends on MediaRecorder; encoder surface runs on macOS ARM64 below.
+    check("Simulated camera", {
+        "CameraTest": (
+            "recordingProfilesMatchTheFakeCameras theCameraFeaturesFollowTheOption "
+            "aCameraAppIsThereOnlyWithACamera cameraManagerListsABackAndAFrontCameraOrNone "
+            "switchingCameraOffAndBackToPatternRecoversInSameSession "
+            "availabilityCallbacksReportEveryCameraThenOpenAndClose openingTheCameraNeedsThePermission "
+            "aPreviewFillsAnOpaqueReaderAndASurfaceTexture "
+            "aRepeatingRequestFillsAnImageReaderWithChangingFrames "
+            "cameraXBindsAPreviewAndAnAnalysisAndGetsFrames "
+            "cameraXBindsAPreviewThatRequiresAFourByThreeSize "
+            "cameraXAnalysesFramesAtARequiredFourByThreeSize"),
+    }, flags=("--camera", "fake", "-e", "camera", "fake"))
+    check("Simulated camera left-open cleanup", {
+        "CameraLeftOpenTest": "a_leavesACameraAndACallbackOpen b_findsEveryCameraFree c_openedAgainInOnOpenedIsOpen",
+    }, flags=("--camera", "fake", "-e", "camera", "fake", "-e", "apksimShareClass", "true"))
     check("Sensor registration and device controls", {
         "SensorsTest": (
             "aPhoneListsTheEmulatorsSensors theFeaturesFollowTheSensors "
@@ -196,6 +394,24 @@ def suite(args, check):
             "p_sessionDurationsLeaveOutAwakeAndPauses h_theSeededWeek "
             "r_seedOwnershipAndShellEdits q_preexistingUnrelatedRecordsSurviveSetupSkipAndTeardown"),
     }, flags=("--health", "week", "-e", "healthSeed", "week"))
+    if platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64"):
+        check("Media codecs", {
+            "MediaCodecsTest": (
+                "anAacEncodersPacketsAreTheSoundThatWentIn anAacDecoderSaysWhatAQueuedConfigurationGives "
+                "anAacEncoderTakesFloats anAacEncoderKeepsToItsBitRate "
+                "anAacEncoderWorksWithCallbacksAndItsPacketsMakeAFile "
+                "anOpusFileIsHeard anOpusFileInWebMIsHeard anOpusDecoderGoesOnFromASeek "
+                "aWebMsPicturesAreDecoded anH264EncodersPicturesAreTheOnesThatWentIn "
+                "anH264EncoderMakesKeyFramesWhenItShould anH264EncoderKeepsToItsBitRate "
+                "theListSaysWhatTheEncodersDo everySoundSettingListedOpensAndTheOthersDoNot "
+                "everyPictureSettingListedOpensAndTheOthersDoNot anEncoderCanBeStoppedAndUsedAgain "
+                "whatACanvasDrawsInAnEncodersSurfaceIsEncoded aDrawingThreadWaitsForAnEncoderNobodyEmpties "
+                "anInputSurfaceIsForAnEncoderConfiguredForOne aDecodersPicturesGoIntoAnEncodersSurface "
+                "aViewShowsAPictureWithoutARotationAsItIs"),
+        })
+        check("Simulated camera encoder", {
+            "CameraTest": "aCameraSessionWritesToAnEncodersSurface",
+        }, flags=("--camera", "fake", "-e", "camera", "fake"))
     if args.descriptors:
         check("Guest descriptor ownership", {
             "DescriptorOwnershipTest": (
@@ -259,6 +475,37 @@ def suite(args, check):
                                    "againAfterTheDeviceWasReset serviceWorkerSettingsStartAfresh darkeningIsKeptForEachView "
                                    "profilesAreChosenOnceAndOwnTheirManagers",
         }, flags=("--webview", "offline"))
+        check("WebView accessibility tree", {
+            "WebViewTreeTest": "aPageIsToldAsOnADevice aPasswordStaysMaskedWhateverItsRole whatIsHiddenIsNotTold "
+                               "framesAndShadowRootsAreInIt aFormsFieldsMayHaveTheNamesOfItsProperties "
+                               "aLargePageHasABoundedTree theTreeFollowsThePage whatIsScrolledAwayHasNoArea "
+                               "anAccessibilityClickActivatesThePage actionsReachThePage uiAutomatorFindsAndTaps "
+                               "aNodeOfThePageBeforeIsNoneOfThisOne",
+        }, flags=("--webview", "offline", "-e", "webview", "true"))
+        check("WebView local files and providers", {
+            "WebViewFilesTest": "aPageFromAssetsHasItsParts linksReloadAndBackStayAmongAssets "
+                                "aTextWithTheAddressOfAssetsHasThem whatIsNotThereIsAnError "
+                                "filesAreForAnAppThatAllowsThem contentIsTheProviders aProvidersVideoPlays "
+                                "aLargeFileArrivesWholeAndIsLetGo otherPagesHaveNoFiles",
+        }, flags=("--webview", "offline", "-e", "webview", "true"))
+        check("WebView request interception", {
+            "WebViewInterceptTest": "aPageAndItsPartsAreTheApps anAnswerWithNothingInItIsAnError "
+                                    "whatIsLeftAloneFailsOnce oneSlowAnswerHoldsUpNoOther anAnswerCanBeAStream "
+                                    "eachViewAsksItsOwnClient anotherSitesAnswerNeedsItsWord whatIsPostedCanBeAnswered "
+                                    "aVideoIsTheAppsToo aPartOfAnAnswer aPartTheAppSaysItself theOlderMethodIsAskedToo "
+                                    "aClientThatComesLaterIsAsked thePageThereIsAskedAboutToo aTextsLinkIsAskedAbout "
+                                    "filesAreAskedAbout",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
+    if getattr(args, "online_webview", False):
+        check("WebView localhost", {
+            "WebViewLocalhostTest": "aPageAndItsPartsAreTheApps backAndForward whatIsPostedCanBeAnswered "
+                                    "aVideoSeeks whatIsNotThereFails aServerIsAskedForTheRest filesAreSentWhole "
+                                    "aPageGoesElsewhereAndIsLedBack whatNobodyWaitsForEnds anAppsStreamIsClosedOnce "
+                                    "aFileIsForTheDownloadListener aLoadWithoutAPageLeavesTheOneThereIs "
+                                    "aPageGoesToTheAppsByItself aClientSetAfterTheLoadIsAsked "
+                                    "twoLoadsInOneTurnEndWithTheSecond aClientAfterARefusedLoad "
+                                    "whatIsTooMuchOrGivenUpIsSaid eachViewHasItsOwn",
+        }, flags=("--webview", "on", "-e", "webview", "true"), network=True)
 
 
 if __name__ == "__main__":
@@ -266,6 +513,7 @@ if __name__ == "__main__":
     parser.add_argument("--descriptors", action="store_true", help="exercise guest Java and translated ARM64 file ownership")
     parser.add_argument("--graphics", action="store_true", help="translate the trusted sample's ARM64 GLES library")
     parser.add_argument("--webview", action="store_true", help="exercise local pages using the offline macOS adapter")
+    parser.add_argument("--online-webview", action="store_true", help="exercise online localhost WebView pages on macOS")
     parser.add_argument("--art-install", type=Path, metavar="DIR", help="run the installed macOS release in a fresh home")
     args = parser.parse_args()
     if args.art_install:

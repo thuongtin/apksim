@@ -21,7 +21,7 @@ public final class Main {
   private final java.util.List<String> health = new java.util.ArrayList<>();
   private final java.util.List<String> peripherals = new java.util.ArrayList<>();
   private final java.util.List<String> peripheralArgs = new java.util.ArrayList<>();
-  private String serial;
+  private String serial, biometrics, camera = "off", cameraSizes;
   private boolean explicitFontScale, explicitAnimScale;
   private final java.util.List<String> settings = new java.util.ArrayList<>();
   private final java.util.List<String> build = new java.util.ArrayList<>();
@@ -29,7 +29,9 @@ public final class Main {
   private final java.util.List<String> features = new java.util.ArrayList<>();
   private final java.util.List<String> sensors = new java.util.ArrayList<>();
   private final java.util.List<String> broadcasts = new java.util.ArrayList<>();
-  private boolean fresh, soft, offlineWebView, noRelaunch, listening;
+  private final java.util.List<String> networkHosts = new java.util.ArrayList<>();
+  private String networkTrust;
+  private boolean fresh, soft, nativeWebView, onlineWebView, noRelaunch, listening;
   private Connectivity.Profile profile = Connectivity.Profile.ONLINE;
   private int nightMode = 1;
   private float fontScale = 1, animScale = 1;
@@ -51,7 +53,7 @@ public final class Main {
     return n;
   }
 
-  private void parse(String[] args) {
+  void parse(String[] args) {
     // The launcher has expanded defaults. Replaying them a second time could change the test or turn an
     // ignored, saved --no-sandbox into an explicit opt-out. Keep option values verbatim, even lookalikes.
     var replayArgs = new java.util.ArrayList<String>();
@@ -125,9 +127,12 @@ public final class Main {
           case "--data-file" -> dataFiles.add(value);
           case "--sdcard-file" -> sdcardFiles.add(value);
           case "--webview" -> {
-            if (!value.equals("offline")) throw new IllegalArgumentException("--webview takes offline");
-            offlineWebView = true;
+            if (!value.equals("offline") && !value.equals("on")) throw new IllegalArgumentException("--webview takes offline or on");
+            onlineWebView = value.equals("on");
+            nativeWebView = true;
           }
+          case "--network-host" -> networkHosts.add(value);
+          case "--network-trust" -> networkTrust = value.startsWith("inline:") ? value : Path.of(value).toAbsolutePath().toString();
           case "--plugin" -> plugins.add(Path.of(value).toAbsolutePath());
           case "--adb" -> adbPort = value.equals("auto") ? 0 : number(value, 65535);
           case "--instrument" -> {
@@ -180,6 +185,10 @@ public final class Main {
           case "--font-scale" -> { fontScale = DisplayControls.scale(value); explicitFontScale = true; }
           case "--setting" -> { DeviceSettings.validateSetting(value); settings.add(value); }
           case "--location" -> location = value;
+          case "--biometrics" -> {
+            if (!value.equals("enrolled") && !value.equals("auto")) throw new IllegalArgumentException("--biometrics takes enrolled or auto");
+            biometrics = value;
+          }
           case "--bluetooth" -> bluetooth = switch (value) {
             case "on" -> true;
             case "off" -> false;
@@ -200,6 +209,8 @@ public final class Main {
             recording = Path.of(args[i]).toAbsolutePath();
           }
           case "--network-profile" -> profile = Connectivity.Profile.parse(value);
+          case "--camera" -> camera = value;
+          case "--camera-sizes" -> cameraSizes = value;
           case "--feature" -> features.add(value);
           case "--build" -> build.add(value);
           case "--serial" -> serial = value;
@@ -251,7 +262,7 @@ public final class Main {
       if (!word.isEmpty()) replayArgs.addAll(replayArgs.size() - 1, java.util.List.of("--env", word));
     }
     reproArgs = java.util.List.copyOf(replayArgs);
-    identity = new DeviceIdentity(features, build, serial);
+    identity = new DeviceIdentity(features, build, serial, biometrics, new Camera.Options(camera, cameraSizes));
     if (!engine.equals("art")) throw new IllegalArgumentException("expected --engine art");
     if (translateArm && !allowNative) throw new IllegalArgumentException("--translate-arm64 requires --allow-native");
     if (noNetwork) profile = profile.blockedLaunch(testApk == null ? null : System.getProperty(AdbTests.RADIO_PROPERTY));
@@ -279,6 +290,8 @@ public final class Main {
     if (testApk != null && (!Files.isRegularFile(testApk) || port >= 0 || adbPort >= 0 || shot != null ||
         activity != null || once || !launchFlags.isEmpty()))
       throw new IllegalArgumentException("--instrument needs a local test APK and cannot be combined with interactive or first-frame options");
+    if (!onlineWebView && (!networkHosts.isEmpty() || networkTrust != null))
+      throw new IllegalArgumentException("--network-host and --network-trust require --webview on in the art engine");
     if (token != null && adbPort >= 0) throw new IllegalArgumentException("--adb cannot enforce --control-token-file");
     if (token != null && port < 0) throw new IllegalArgumentException("--control-token-file needs --control");
   }
@@ -288,10 +301,19 @@ public final class Main {
                      java.util.List<String> data, java.util.List<String> sdcard, boolean bluetooth,
                      java.util.List<String> peripherals, java.util.List<String> health, HarReplay replay, String clock, String timezone,
                      float animScale, java.util.List<String> broadcasts, int maxFps, DeviceIdentity identity,
-                     java.util.List<String> settings, boolean explicitFontScale, boolean explicitAnimScale) {
+                     java.util.List<String> settings, boolean explicitFontScale, boolean explicitAnimScale,
+                     java.util.List<String> networkHosts, String networkTrust) {
     Environment(boolean soft, int nightMode, float fontScale, String location, java.util.List<String> sensors,
                 java.util.List<String> data, java.util.List<String> sdcard) {
-      this(soft, nightMode, fontScale, location, sensors, data, sdcard, true, java.util.List.of(), java.util.List.of(), null, null, null, 1, java.util.List.of(), 120, DeviceIdentity.DEFAULT, java.util.List.of(), false, false);
+      this(soft, nightMode, fontScale, location, sensors, data, sdcard, true, java.util.List.of(), java.util.List.of(), null, null, null, 1, java.util.List.of(), 120, DeviceIdentity.DEFAULT, java.util.List.of(), false, false, java.util.List.of(), null);
+    }
+
+    Environment(boolean soft, int nightMode, float fontScale, String location, java.util.List<String> sensors,
+                java.util.List<String> data, java.util.List<String> sdcard, boolean bluetooth,
+                java.util.List<String> peripherals, java.util.List<String> health, HarReplay replay, String clock, String timezone,
+                float animScale, java.util.List<String> broadcasts, int maxFps, DeviceIdentity identity,
+                java.util.List<String> settings, boolean explicitFontScale, boolean explicitAnimScale) {
+      this(soft, nightMode, fontScale, location, sensors, data, sdcard, bluetooth, peripherals, health, replay, clock, timezone, animScale, broadcasts, maxFps, identity, settings, explicitFontScale, explicitAnimScale, java.util.List.of(), null);
     }
 
     void initialize(Vm vm, Connectivity.Profile profile) {
@@ -301,6 +323,11 @@ public final class Main {
       identity.initialize(vm);
       profile.initialize(vm);
       HarReplay.install(vm, replay);
+      for (String host : networkHosts) vm.webTransport.map(host);
+      if (networkTrust != null) {
+        try { vm.webTransport.trust(networkTrust); }
+        catch (Exception e) { throw new IllegalArgumentException("--network-trust: " + e.getMessage(), e); }
+      }
       Bluetooth.initial(vm, bluetooth);
       for (String device : peripherals) {
         String result = Bluetooth.ble(vm, "add " + device);
@@ -420,12 +447,13 @@ public final class Main {
       settings.addAll(AdbTests.readSettings(System.in));
     Environment environment = new Environment(soft, nightMode, fontScale, location, sensors, dataFiles, sdcardFiles,
         bluetooth, peripherals, health, recording == null ? null : HarReplay.load(recording), clockSpec, timezone, animScale, broadcasts, maxFps, identity,
-        java.util.List.copyOf(settings), explicitFontScale, explicitAnimScale);
+        java.util.List.copyOf(settings), explicitFontScale, explicitAnimScale, java.util.List.copyOf(networkHosts), networkTrust);
+    boolean allowWebNet = onlineWebView && !noNetwork && recording == null;
     if (testApk != null) {
-      if (offlineWebView) dev.apksim.webview.Mac.require();
+      if (nativeWebView) dev.apksim.webview.Mac.require(onlineWebView, allowWebNet);
       TestBundles.Config bundleConfig = bundlesDir == null ? null
           : new TestBundles.Config(bundlesDir, bundlesAll, bundlesMax, java.util.List.copyOf(bundlesRedact), reproArgs);
-      var options = new InstrumentationRun.Options(bundleConfig, coverageDir, testOutputs, testWorker, pooled, running, offlineWebView,
+      var options = new InstrumentationRun.Options(bundleConfig, coverageDir, testOutputs, testWorker, pooled, running, nativeWebView,
           declaredProcesses ? childBaseFlags() : null, movieDir == null ? null
               : new TestMovies.Config(movieDir, movieMode.equals("all"), movieWidth, movieHeight, movieFps));
       int code = InstrumentationRun.run(apk, testApk, arguments, locale, device, permissions, profile, allowNative,
@@ -477,17 +505,17 @@ public final class Main {
       }
       environment = new Environment(soft, nightMode, fontScale, location, sensors, java.util.List.of(), java.util.List.of(),
           bluetooth, peripherals, health, recording == null ? null : HarReplay.load(recording), clockSpec, timezone, animScale, broadcasts, maxFps, identity,
-          java.util.List.of(), true, true);
+          java.util.List.of(), true, true, java.util.List.copyOf(networkHosts), networkTrust);
     } else {
       if (declaredProcesses && manifest.hasSecondaryProcesses()) vm.processes = ArtProcesses.createHub(vm, apk, childBaseFlags());
     }
-    if (offlineWebView) {
-      dev.apksim.webview.Mac.require();
-      vm.offlineWebView = true;
+    if (nativeWebView) {
+      dev.apksim.webview.Mac.require(onlineWebView, onlineWebView && !noNetwork && recording == null);
+      vm.nativeWebView = true;
     }
     // A thread's failure ends the app also while its main thread waits for something, perhaps for that thread.
     vm.threads.fatal = t -> die(vm, t);
-    vm.resources.configure(apk, locale);
+    vm.resources.configure(apk, archive.index(), locale);
     environment.initialize(vm, profile);
     if (adbPort >= 0) AdbListeners.enable(vm);
     // One process runs one app. Its library formats and compares with the app's locale.
@@ -506,7 +534,7 @@ public final class Main {
     app.device(device);
     try (Database databases = app.database;
          AutoCloseable data = restarts.enter(vm, child ? null : slots, fresh,
-             !noRelaunch && !once && !allowNative && !offlineWebView && plugins.isEmpty()
+             !noRelaunch && !once && !allowNative && !nativeWebView && plugins.isEmpty()
                  && vm.processes == null && adbPort < 0 && recording == null);
          GuestThreads threads = vm.threads;
          ServicePlugins installed = plugins.isEmpty() ? null : ServicePlugins.open(vm, plugins);
@@ -616,7 +644,7 @@ public final class Main {
         }
       }
     } finally {
-      if (offlineWebView) dev.apksim.webview.Mac.reset();
+      if (nativeWebView) dev.apksim.webview.Mac.reset();
       if (Boolean.getBoolean("apksim.art.exitStats"))
         System.err.println("[apksim] exit-stats " + answer(vm, "stats"));
     }
@@ -653,13 +681,16 @@ public final class Main {
       flags.add("--network-profile");
       flags.add(profile.shape().spec());
     }
-    if (offlineWebView) { flags.add("--webview"); flags.add("offline"); }
+    if (nativeWebView) { flags.add("--webview"); flags.add(onlineWebView ? "on" : "offline"); }
+    for (String host : networkHosts) { flags.add("--network-host"); flags.add(host); }
+    if (networkTrust != null) { flags.add("--network-trust"); flags.add(networkTrust); }
     flags.add("--max-fps");
     flags.add(Integer.toString(maxFps));
     if (allowNative) flags.add("--allow-native");
     if (translateArm) flags.add("--translate-arm64");
     if (!bluetooth) { flags.add("--bluetooth"); flags.add("off"); }
     identity.appendTo(flags);
+    if (biometrics != null) { flags.add("--biometrics"); flags.add(biometrics); }
     for (String spec : health) { flags.add("--health"); flags.add(spec); }
     for (String p : peripheralArgs) { flags.add("--ble"); flags.add(p); }
     if (recording != null) { flags.add("--network"); flags.add("replay"); flags.add(recording.toAbsolutePath().toString()); }
