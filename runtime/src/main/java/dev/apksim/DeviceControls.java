@@ -530,6 +530,8 @@ final class DeviceControls {
    * else to tell).
    */
   CompletableFuture<String> reveal() {
+    // Host.answer calls this without going through run(), so the beam refusal is said here too.
+    if (BeamSandbox.ON) return CompletableFuture.completedFuture(Answers.failed("error: reveal is unavailable in Beam"));
     CompletableFuture<String> shown;
     try {
       shown = handToMac("reveal", mediaDir().getParent().toString(), 3);  // well under the ANR's 5 s

@@ -53,7 +53,7 @@ last call, then what reached the screen per display vsync, GPU fallbacks by reas
 `audio [on|mute]` (sound or silence now, open AudioTracks included; off is launch only) and `video [on|blank]` (next codec),
 `maxfps [N]` (frame rate cap, 1-120; see media.md "Per-instance costs"), `animscale N` (animation speed, any time),
 `vsync [PERIOD_US SHIFT_US|off]` (pace to a viewer's display: see `Host`).
-`tap-text TEXT` (a tap at the centre of the first element showing or described by TEXT, whatever the letters' case: `tapped X,Y` or `not found: TEXT`; the whole text or
+`tap-text TEXT` (a tap at the centre of the first on-screen element showing or described by TEXT, skipping offscreen/clipped-out nodes, whatever the letters' case: `tapped X,Y` or `not found: TEXT`; the whole text or
 description first, wherever it is on the screen, then a whole line of one (a Flutter bottom tab is "Send", line break, "Tab 2 of 3"), then a field's hint, which
 is all an empty Flutter field has; never a part of a line: `Nodes.centreOf`, `ui-inspect-check.py` on `apksim://labels`) and
 `autofill [on|off|fill FIELDS]` (`Autofill`: the saved sign-in's state, or a sign-in handed over as URL-encoded
@@ -105,7 +105,7 @@ window only; a `.mp4` name gets MP4, else QuickTime; the last picture is held to
 shell, `apksim os`: `watch` prints `[apksim] system: notifications` at each change to what is shown, `shell` answers
 base64 of a JSON array with each one's key, texts, time, ongoing, progress, small icon as a white 48 px PNG, color,
 action titles and whether it pops up as a heads-up; `action` sends an action's intent, `dismiss` cancels one that is
-not ongoing and sends its deleteIntent; docs/multi-app.md. `actions` lists the numbered actions and what those with a
+not ongoing and sends its deleteIntent, and with the last of a group its summary goes too, as when `open` takes that one away; docs/multi-app.md. `actions` lists the numbered actions and what those with a
 RemoteInput take, `reply` sends TEXT with the first of those, as typed or, when it is one of the choices, as picked; the log has its length only, as for `type`; an app whose
 PendingIntent is FLAG_IMMUTABLE gets no text, and the answer says so; `ongoing` lists a watch app's ongoing activities with their status now, and with a number taps one (wear-home.md); a watch has the WearableExtender's actions in place of the others;
 `last` is the newest of those shown: not one taken back, nor a group's summary beside its group, and none without the notification permission;
@@ -303,6 +303,36 @@ messages in the foreground, without obtaining a token.
 (`dev.apksim.ble`, docs/ble.md): scripted BLE peripherals that the framework's own BluetoothLeScanner and BluetoothGatt
 find and talk to (apksim answers their IBluetoothScan/IBluetoothGatt binders), in running instances and test runs
 (`BleTest`; `scripts/ble-check.py` drives `apksim://ble`).
+In ART, BlePeripheralInput reads a launcher file or a guest file opened by UiAutomation
+(up to 1 MiB). The control socket accepts presets or inline JSON. BlePeripheral validates
+the entire batch before BleScanner installs it. Advertisement filters and ScanFilter.matches
+use the same masks. BleScanner delivers results to callbacks or PendingIntents.
+Stopping a callback scan posts its last partial batch if permissions still allow delivery.
+A PendingIntent scan cancels without a final flush. After a scripted peripheral hangs up,
+an autoConnect client waits one advertising interval to reconnect.
+BleGatt keeps values on the peripheral and subscriptions, MTU and PHY on the connection.
+Connection priority requests need connect permission. On a live link they post
+onConnectionUpdated with an interval in 1.25 ms units and a latency in events.
+High uses 6 and 0, low power uses 80 and 2, and balanced and DCK use 36 and 0.
+The supervision timeout is 500 units of 10 ms. Delayed replies belong to the link
+that requested them. Disconnecting before delivery
+discards the reply even if the same client reconnects. Pairing can be interrupted by
+removal or a power cycle. BluetoothTest covers scripted timelines, filters and the input
+limit. The guest BleTest exercises permissions, callbacks, bonding and timeouts.
+BleAdvertising shares five slots between legacy and extended advertising. BleParameters and
+BleAdvertisingData validate settings and encode payloads. The guest BleAdvertisingTest follows
+a 48-byte manufacturer payload into an extended scan, then disables and stops the set.
+
+ART's HealthConnect holds app records and a bounded change log per VM. HealthSeeds takes
+inline JSON or the week preset. The control socket, adb and UiAutomation all use the same
+in-memory store. Apply seeds after the guest clock and time zone, before app creation.
+Only launch records carry the seed marker in health list. Both launch records and shell
+additions belong to the simulator, so a guest app cannot delete either as its own.
+HealthAggregates splits sums across half-open intervals and excludes awake and paused time.
+The HealthConnectTest group in art-guest-check.py requires every selected method to pass,
+including seeded reads and the check that an app cannot remove another origin's data.
+No slot persistence, shared store between processes, medical records or host file input.
+
 `google-account [status|list|url|pick EMAIL|add|cancel|remove EMAIL]` (`GoogleSignInPilot.command`, only with
 `--google-sign-in FILE`; docs/google-sign-in.md): the sign-in on the screen and the slot's accounts. `url` gives the address a
 browser would open, on this channel only: it is never logged.
@@ -323,7 +353,7 @@ groups; no priority lists) with the platform's permission checks (`HealthConnect
 category); an open filter end the framework filled from the real clock is moved by SimClock's offset (`openEnd`).
 Health permissions are runtime permissions (InstallState, `permission grant health.X`), and `ShadowSimPackageManager`
 keeps the app's PackageInfo GRANTED flags for them in step with its grants, which AndroidX's getGrantedPermissions
-reads. `HealthConnectTest` (19; all but three apksim-only ones pass on an API 36 emulator), `apksim://health`
+reads. `HealthConnectTest` (20 tests, including four that require apksim), `apksim://health`
 (`HealthActivity`, ci-smoke.sh, with the week preset's stability across clocks).
 Only a ready store can queue a save. An empty `health add` does nothing, even before the first read. A failed
 read clears partial records and blocks access until `Health.reset`, so neither seed reconciliation nor a later
@@ -414,6 +444,14 @@ NONE at launch; `addThermalStatusListener(Executor, listener)` registers (Robole
 overload, and the real one threw "Thermal status listener failed to set"), is called at once with the status and again on
 each `thermal` change, and `getCurrentThermalStatus` agrees (`apksim://system-sources` has a "thermal" line). `getThermalHeadroomThresholds` gives the
 API 37 emulator's values, and `getThermalHeadroom` the threshold of the current status (0.9 with none), so the two agree.
+ART's SystemSensorManager shares the first handler looper across each listener's registrations.
+An on-change sensor captures its initial reading at registration. SensorControlsTest covers
+the listener limit and handle lookup. ShortcutTest checks in-memory pins, dynamic removal,
+disabled shortcuts and launcher success callbacks.
+ART keeps Thermal per VM and forwards the command to declared processes. It queues changes
+under a lock, then submits callbacks outside it so inline executors can reenter. ThermalTest
+and ServiceAnswersTest exercise both engines through UiAutomation. ART's Ime and Keyboards
+expose the active layout in the shortcut map and identify the input method by component.
 `sensor [list|accel X Y Z|gyro X Y Z|tilt PITCH ROLL|shake [MS]|light LUX|proximity near|far|CM|pressure HPA|humidity PCT|temperature C|steps N|+N|heart-rate BPM|off|worn yes|no|reset|NAME off|on]`
 and `--sensor NAME=VALUE` (repeatable; `accel=0:9.8:0`, `tilt=-45:0`; `-Dapksim.sensors`, kept by warm launches) (`Sensors`): SensorManager's sensors, which
 Robolectric's ShadowSensorManager has none of (an app coroutine awaiting a first sensor value hung silently: issue 96's
@@ -546,7 +584,7 @@ watch face's slot asks; see wear-complications.md. `show` answers at once too; `
 `shown requests=N answers=N` and the data in words: `text="..." title="..." description="..." value=N min=N max=N target=N icon small-image large-image tap`.
 `watchface [status|list|show COMPONENT|FACE.apk|set SLOT [SOURCE [TYPE]]|style [SETTING=OPTION]|remove]` (`WearWatchFaces`): a watch face of the app's, drawn as a
 watch does; see wear-watch-faces.md. `show` answers at once; `watchface` then says `loading`, `error: WHY`, or `shown` and each slot with where it is, the
-types it takes and what `complication` says of its source. SOURCE is one of the app's or `battery`, `date`, `time`, `day-of-week`, `day-and-date`, `world-clock`, `notifications`, `steps`, `heart-rate`. `set SLOT` alone empties the slot. `show FACE.apk`, a face in the Watch Face Format, needs a runtime for those as the app (wear-watch-faces.md). `style` alone lists the settings, the chosen option starred.
+types it takes and what `complication` says of its source. SOURCE is one of the app's or `battery`, `date`, `time`, `day-of-week`, `day-and-date`, `world-clock`, `notifications`, `steps`, `heart-rate`. `set SLOT` alone empties the slot. `show FACE.apk`, a face in the Watch Face Format, needs a runtime for those as the app, or as a package that a plugin adds (wear-watch-faces.md). `style` alone lists the settings, the chosen option starred.
 `bars [status on|off|toggle] [nav gesture|buttons|off|toggle]` (`SystemBars`; `buttons`: three-button navigation, a
 48 dp bar as a Pixel's, which Robolectric's THREE_BUTTON_NAVIGATION would make 56 dp on any display taller than 600 dp,
 so apksim gives SystemUi a behaviour of its own (a proxy: bottom, or the side of a phone turned sideways), and
@@ -646,6 +684,21 @@ that list the keys they know, as `mcp.py` did, add these two). Resource-name loo
 non-zero type byte) so dynamic non-resource view ids (`View.generateViewId()`, React Native Fabric view tags, `0`, `-1`,
 small negative ints) do not reach `CppAssetManager2.FindEntry` and spam stderr with `Invalid ID 0x...`
 (`scripts/check-resource-ids.sh`, `ui-inspect-check.py`).
+Accessibility screen bounds (`Nodes`, `Selector`, `UiDump`, `A11yAudit`, `Journey`, `ScreenReader`, `ScreenReaderTree`,
+`Autofill`, `InspectCompose`) read through `Nodes.boundsInScreen` (`Nodes.normalizeBounds`), which collapses inverted
+rectangles (`left > right` or `top > bottom`, produced when `View.mapRectFromViewToWindowCoords` clamps a view scrolled
+completely past an ancestor's edge) to `[0,0,0,0]`. `Nodes.Node.onScreen` (`Nodes.isBoundsOnScreen`, `Nodes.hostClip`)
+treats empty bounds, bounds wholly outside the display, and virtual nodes outside their clipping ancestors (respecting
+`clipChildren=false` wrappers and explicit `clipBounds`) as offscreen (`offscreen` in `nodes` and `ui find`, omitted
+from `visible=true`, `nodes tree`'s `v` flag, `a11y`, `ScreenReader`, `Journey`, and `tap-text`). `UiDump` and
+`ShadowSimUiAutomation.ShadowSimInteractionClient` (across `findAccessibilityNodeInfoByAccessibilityId`,
+`findAccessibilityNodeInfosByText`, `findAccessibilityNodeInfosByViewId`, `findFocus`, and `focusSearch`) apply the
+inverted-bound collapse and empty/off-display visibility check without `Nodes`'s virtual-host ancestor clip: `UiDump`
+omits invisible, WebView `AccessibilityNodeInfo.offscreen`, empty, and off-display children, while
+`ShadowSimInteractionClient` marks empty or off-display nodes invisible except for WebView nodes carrying
+`AccessibilityNodeInfo.offscreen` (kept visible so UiAutomation can scroll them into view, webview.md)
+(`scripts/check-clipped-bounds.sh`, `apksim://inspect?scrollClip=1` in `ui-inspect-check.py`, `adb-check.py`, and
+`UiAutomatorTest`).
 `ui find SELECTOR [limit=N]` (`Selector`, issue 836): the accessibility nodes of the windows `nodes` reads that meet every
 `KEY=VALUE` word, as `{"count":N,"nodes":[...]}`, the first N (20) in `nodes` order, each with its `ui tree` id (as
 `nodes tree ids`), `bounds`, `text`/`desc`/`hint`/`resId`/`testTag` when set, `role`, `actions`, `clickable`, `enabled`,
@@ -866,7 +919,9 @@ DisplayControls applies device, rotate, locale, fontscale and appearance through
 Locations enables simulated providers only when the caller supplies a location. It updates
 Settings and the feature list, issues fresh guest Location objects through the kit, and
 checks permissions on read and delivery. A route generation invalidates callbacks from
-a prior route. LocationTest uses a controlled clock to check movement and cancellation.
+a prior route. The first fix uses the route start time for both its position and bearing.
+Later fixes use elapsed time since that start. LocationTest advances the clock between reads
+to check the initial bearing, subsequent movement and cancellation.
 
 ## ART device service discovery
 
@@ -878,6 +933,25 @@ authorized VPN profile. The guest never reads host ports or changes host network
 `FrameworkCompatibilityTest` checks typed and named lookup, duplicate registration, callbacks and
 rejected changes. The app and activity device probe checks enumeration against API 37.
 
+The device lights service enforces CONTROL_DEVICE_LIGHTS. Without a default assistant, screen
+context access is unavailable. Web app installation reads the guest enable_webapp_minter setting
+and reports a missing installer through the caller's executor. The Protected Audience managers and
+their test helpers are discoverable. Unsupported operations report an error through the supplied
+executor. There is no ad auction or audience store. BLE scanner workers never inherit guest thread
+locals, so constructing a worker cannot invoke guest childValue under the scanner lock.
+
+The guest clock drives the on/off patterns in `Vibrations`. A device change can remove the motor.
+State callbacks check privileged access on delivery. `VibrationsTest` exercises repeating effects,
+cancellation, callbacks, haptic feedback and device changes. `Wallpaper` keeps separate static home
+and lock images in the guest. Setting images and suggesting dimensions check `SET_WALLPAPER` and
+`SET_WALLPAPER_HINTS` independently. `WallpaperTest` covers reads, crops, colors and change callbacks.
+Neither service accesses desktop hardware or user settings.
+
+`Blobs` commits a copy of the session file so a retained writer cannot alter a verified blob.
+`BlobsTest` checks that a read-only duplicate stays read-only and the executor receives a boxed result.
+`ContactKeysTest` checks permission changes and redaction of non-owner queries. `SdkSandboxTest`
+checks the app's local registry and the errors delivered to its executor when no SDK is loaded.
+
 ## ART sensors and location
 
 `SensorControls` connects the device profile, permissions and controls to the guest
@@ -885,7 +959,7 @@ SensorManager. It caches feature names until a profile change or a sensor is add
 The launcher accepts repeated `--sensor NAME=VALUE` settings before each app starts, including
 a fresh instrumentation guest. The control socket and the guest ADB shell both accept
 `sensor` and `location`. No host hardware is read.
-Each registration has its own handler. TestLooperManager hides pending future sample timers
+Registrations share the listener's first looper and keep separate timers. TestLooperManager hides pending future sample timers
 when peeking because hardware samples do not occupy a real app's queue before arrival.
 Due events and messages remain in order. SensorControlsTest checks listeners, timing, device
 changes and permissions. SensorsTest also exercises Espresso during continuous redraws.
@@ -893,3 +967,7 @@ changes and permissions. SensorsTest also exercises Espresso during continuous r
 LocationTest checks a phone with GPS and passive providers but no initial fix. LocationManager
 queues current requests until a fix or a 30-second timeout. The epoch on a queued reading
 prevents an old fix from being delivered after `location none`. A TV starts without providers.
+LocationUpdatesTest checks speed, bearing and flush delivery for a LocationRequest through
+the guest's shell. LocationTest checks expiration, cancellation and update limits. The current
+and observed fixes in ServicePlugins carry the same motion fields. ServicePluginTest checks
+a moving fix, a stationary one and listener cleanup on both plugin adapters.

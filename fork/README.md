@@ -5,7 +5,7 @@ one file for each change of behavior the fork carries, so that whoever brings in
 still be true afterwards, and how to prove it. Git shows which lines differ; it does not say why, or what a conflict
 must not lose.
 
-- Last upstream commit synced: `1aeb571f46a7cb77e29196a281374bc046600d69` (2026-12-29, 15 commits after fb82a13fc)
+- Last upstream commit synced: `f1838f079482e68e12c94809ba72c66eeb461a28` (2026-12-30, 6 commits after 1aeb571f4)
 
 That is `git merge-base origin/main upstream/main`, with `upstream` a remote for aglose/apksim.
 
@@ -100,3 +100,5 @@ One line each: the change, its pull request, the sync that dropped it, and why.
   write-once, in native code too. The fork still refuses the simulated phone's `gsm.` and `persist.radio.` keys.
 - The ART engine removes its Binder sockets and folder in `art/Main.java` (part of #164): dropped in the sync to
   1aeb571f4, upstream's `ArtBinders` does it, also after a `kill -9`. `scripts/art-processes-check.py` passes.
+- The known limit that a beamed instance has no `JavaScriptSandbox`, and `jsengine-check.py` expecting the refusal (part of
+  #166): dropped in the sync to f1838f079, upstream's #1674 lets a beamed instance start the engine.

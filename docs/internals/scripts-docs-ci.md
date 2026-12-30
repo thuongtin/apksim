@@ -1639,7 +1639,7 @@ gh variable delete LINUX_IMAGE_RUNNER                          # back to ubuntu-
 - **A machine of its own.** Docker makes a job root, so nothing inside the guest protects anything: a new virtual machine for
   each job, kept off its host and the network from outside it. An empty file `image-jobs` beside the installed hook makes
   `scripts/runner-job-started.sh` let through these jobs and no others; without it, it refuses them.
-- **It needs** Docker, `zstd`, `curl`, `python3`, a JDK 17 or later as `JAVA_HOME` (`app` compiles the JVM client outside the image)
+- **It needs** Docker, `zstd`, `curl`, `python3`, a JDK 17 or later as `JAVA_HOME` (`app` compiles the JVM client outside the image; `linux-minified` fetches a JDK 25 for its plugin)
   and the Android SDK's `adb` with `ANDROID_HOME`, 8 GB of memory for `suites`
   (a peak of 7.3 GB was measured; 4.1 for `app`, 1.1 for `linux-minified`), and a connection that fetches 830 MB for each job in about a minute.
 - **Why these.** They are among the longest legs. On a 20-thread desktop their checks took 4.5 minutes (`app`, GitHub's 6.8), 4.5 (`suites`, 5.9)
@@ -1744,7 +1744,9 @@ crown's button, the list, Back, the callbacks the app gets, and the last activit
 `WEAR_NOTIFICATIONS=1` reads and answers the app's notifications there instead, `WEAR_ONGOING=1` follows its ongoing activities, and `WEAR_TILES=1` swipes through its tiles and widgets, with the tile host.
 
 `scripts/wear-complication-check.sh APK OUT [IMAGE]` asks the fixture's complications for their data (wear-complications.md), in part `wear`.
-`scripts/wear-watch-face-check.sh APK FORMATFACE.apk OUT [IMAGE]` shows its watch face and one without code (wear-watch-faces.md) after the tiles, with the same tile host;
+`scripts/wear-watch-face-check.sh APK FORMATFACE.apk OUT [IMAGE]` shows its watch face and one without code (wear-watch-faces.md) after the tiles, with the same tile host,
+and `scripts/format-runtime-plugin-check.sh WEAR.apk APK FORMATFACE.apk OUT [IMAGE]` the latter with a plugin's runtime (4 s; it compiles
+`scripts/format-runtime-plugin/` first, so it needs a JDK, with the image too);
 `wear-watch-face-pixels.py` reads its screenshots.
 
 `scripts/notification-reply-check.sh APK OUT [IMAGE]` replies to the fixture's notifications and presses their actions, on a watch and on a
@@ -1794,6 +1796,8 @@ profile, from an app's JNI method and from a plugin, and each again with `--no-s
 checks native opt-in, offline ARM64 translation, outputs, slot isolation during saves and a read-only release with its
 class archive. With the Compose sample it checks SQLite and the offline WebView (logged-in session and WebKit library
 needed). The sample holds its WebView until the page finishes and JavaScript returns the screen dimensions.
+For `--ble` the sandbox check reads a relative JSON file and checks that its sibling
+and writes to the file stay blocked.
 The Mac job also runs the ART variants of the worker, bundle, coverage and observer checks with the sample test APKs.
 The sandbox check runs a failure bundle's replay command with changed defaults and checks the original sandbox holds.
 On a Mac scripts/art-adb-install.py also uses the sandboxed launcher unless `--jar` names a jar.
@@ -1820,7 +1824,14 @@ tests. They check a triangle and JNI version query, a SurfaceTexture window, dis
 pbuffers. The check requires all four XML identities and rejects skips.
 `scripts/art-guest-check.py` runs the debug Compose instrumentation headless and offline.
 It checks every expected method and rejects missing, skipped, duplicate and unfinished tests.
-The provider check requires the second process to start. Add `--graphics` or `--descriptors`
+The location tests use injected coordinates on ART. The default engine has no location
+command during instrumentation. The sensor group checks 16 device and listener cases.
+The thermal and audio group checks listener delivery, thermal headroom, call routing and volume limits.
+Four Bluetooth groups cover 26 BleTest cases and a masked advertising filter test.
+Run the connection timeouts separately from reconnection because ART waits in real time
+and each instrumentation group has a 120 second limit.
+The provider check requires the second process to start. Five service checks exercise guest
+blob sessions and leases, SDK sandbox interface registration and contact read permissions. Add `--graphics` or `--descriptors`
 for the trusted sample's translated ARM64 code and `--webview` for local pages, guest cookies
 and provider APIs on a Mac with WebKit. The Mac package job adds `--art-install DIR`
 and runs all three groups with the bundled Java in an isolated home. Keep the test class

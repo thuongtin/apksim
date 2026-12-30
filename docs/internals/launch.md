@@ -3,6 +3,16 @@
 Agent reference notes, moved out of AGENTS.md so they are read only when needed. A section another doc or a
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
+## ART launch identity
+
+DeviceIdentity validates build overrides and applies them to each AndroidContext before guest code.
+The launch, test discovery and each test VM share the declarations. They parse separate ABI arrays.
+Declared secondary processes and adb instrumentation inherit the options. Packages applies feature
+overrides after the device defaults. The device identity group in art-guest-check.py checks the
+startup values and typed Build fields. The serial stays unavailable unless explicitly set.
+BuildProperties snapshots the corresponding system properties before an app can mutate ABI arrays.
+The kit's SystemProperties and AdbShell share that snapshot. BuildPropertiesTest covers both paths.
+
 ## The launcher
 - `--plugin FILE.jar` is a local option, repeated in order. The launcher gives each absolute path its own
   `apksim.plugin.N` property, outside the standby hand-off list, and skips per-APK AOT. Never extend the JVM
@@ -146,7 +156,11 @@ are on the default engine's path. Rebuild with `scripts/build-art.sh` or `script
   integer or boolean. For `--activity`, keep the default values of `android:enabled` references on activities and
   aliases, even those without filters. `Main` selects the component after closing the APK and before installing the
   device resolver. `ResourcesTest` checks both launch paths and the switch to device resources on the code-free
-  launch-priority fixture.
+  launch-priority fixture. Its selected `.High` class is absent, so launching still fails. For a package
+  declaring `android:hasCode="false"`, `Apk.launchTarget` allows the framework's Activity and NativeActivity.
+  An alias keeps its component name while the check uses the target class. `ResourcesTest` launches the
+  no-DEX `testapks/framework-activity` alias, checks the themed background pixel and rejects a missing class.
+  Rebuild its APK with `testapks/framework-activity/build.sh` and build-tools 36.0.0.
   `Apk` reads small DEX entries directly and streams larger
   ones to temporary delete-on-close mappings. `Vm` resolves guest classes on demand, owns static initialization
   state and dispatches methods across DEX files. `Interpreter` executes code units in register frames with

@@ -28,6 +28,9 @@ final class AndroidContext {
   private static final String ACCESSIBILITY = "Landroid/view/accessibility/AccessibilityManager;";
   private static final int UID = Processes.UID;
   private final Vm vm;
+  DeviceIdentity identity = DeviceIdentity.DEFAULT;
+  Map<String, Object> buildFields = Map.of();
+  Map<String, String> buildProperties = Map.of();
   final GuestContent content = new GuestContent();
   final String pkg;
   final Permissions permissions;
@@ -58,7 +61,19 @@ final class AndroidContext {
   synchronized Obj instance(String descriptor) {
     Obj known = objects.get(descriptor);
     if (known != null) return known;
-    objects.put(descriptor, known = vm.allocate(descriptor));
+    if (descriptor.equals(SensorControls.MANAGER)) {
+      known = vm.construct("Landroid/hardware/SystemSensorManager;");
+      objects.put(descriptor, known);
+      return known;
+    }
+    if (descriptor.equals("Landroid/hardware/lights/LightsManager;")) {
+      // Use a framework context for the privileged device-light service, independent of
+      // the app's ContextWrapper overrides and the unprivileged input-device manager.
+      known = vm.construct("Landroid/hardware/lights/SystemLightsManager;", CONTEXT_ONLY, vm.allocate(Contexts.TYPE));
+      objects.put(descriptor, known);
+      return known;
+    }
+    objects.put(descriptor, known = vm.allocate(Vibrations.implementation(descriptor)));
     if (Kit.has(descriptor) && known.type.equals(descriptor)) { // DEX code, made with the application or with nothing
       if (vm.definition(descriptor).methods.containsKey(vm.key("<init>", CONTEXT_ONLY)))
         vm.call(known, "<init>", CONTEXT_ONLY, vm.framework.app != null ? vm.framework.app : vm.allocate("Landroid/content/Context;"));
@@ -81,6 +96,15 @@ final class AndroidContext {
   }
 
   static Object field(Vm vm, FieldRef f, Object receiver) {
+    if (receiver == null && (f.owner().equals("Landroid/os/Build;") || f.owner().equals("Landroid/os/Build$VERSION;"))) {
+      AndroidContext context = vm.framework.context;
+      String name = f.owner().equals("Landroid/os/Build;") ? f.name() : "VERSION." + f.name();
+      // The fork's rule, as in the default engine: only an app that targets less than 28 reads the serial here.
+      if (name.equals("SERIAL") && context.identity.serial() != null && vm.framework.manifest.targetSdk() < 28)
+        return context.identity.serial();
+      Object override = context.buildFields.get(name);
+      if (override != null) return override;
+    }
     Object own = Hosts.get(f.owner(), receiver instanceof Obj o ? o : null, f.name());
     if (own != Hosts.NONE) return own;
     if (receiver == null && f.type().equals("Landroid/util/Property;") && f.owner().equals("Landroid/view/View;"))
@@ -434,8 +458,10 @@ final class AndroidContext {
         if (method.startsWith("has")) return extension == null ? 0 : 1;
         return extension;
       }
+      case "Landroid/os/Build;.getRadioVersion()Ljava/lang/String;" -> { return buildFields.get("RADIO"); }
+      // Refused as on a device, with --serial too: it is the shell's (AdbShell's getprop).
       case "Landroid/os/Build;.getSerial()Ljava/lang/String;" ->
-          throw new Vm.Thrown(new SecurityException("no privileged phone state permission"));
+          throw new Vm.Thrown(new SecurityException("getSerial: the app does not meet the requirements to access device identifiers."));
       case "Landroid/view/inspector/WindowInspector;.getGlobalWindowViews()Ljava/util/List;" -> {
         var views = new java.util.ArrayList<Obj>();
         for (Win window : vm.framework.windows.all) if (!window.removed) views.add(window.root.peer);
