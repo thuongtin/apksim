@@ -5,6 +5,8 @@
 - Behavior to keep:
   - At the deadline the job runs whatever its latency and constraints, told `isOverrideDeadlineExpired()`; a job that
     backed off has none; a persisted one's passes by the wall clock while the app is closed. The ART engine too.
+  - On ART a periodic job that ran after backing off waits for the end of the period it was in (`Jobs.finished`):
+    counting from `Long.MAX_VALUE` overflowed, so it never ran again, or with a deadline, over and over.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/ShadowSimJobScheduler.java`: `DEADLINES`, `deadlineExpired`
@@ -12,6 +14,6 @@
     - `runtime/src/main/java/dev/apksim/AppProcesses.java`: a run in another process carries the flag
     - `art/src/dev/apksim/art/Jobs.java`: the same
     - `scripts/job-persist-check.sh`, `testapks/job-fixture/`
-- Proof: `scripts/job-persist-check.sh` (after `scripts/build-art.sh`).
+- Proof: `scripts/job-persist-check.sh` and `scripts/art-processes-check.py` (after `scripts/build-art.sh`).
 - On upstream sync: drop this change when upstream passes the proof without it.
 - Depends on: none.

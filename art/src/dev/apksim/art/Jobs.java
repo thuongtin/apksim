@@ -79,7 +79,7 @@ final class Jobs {
     final Key key;
     final Obj info;
     final Remote remote;
-    long earliest, latest;
+    long earliest, latest, periodEnd;
     int failures;
     java.util.function.IntConsumer stopRemote;
     Obj alarm, params, service, runner; // runner: the service itself, or the binder of its JobServiceEngine
@@ -455,7 +455,13 @@ final class Jobs {
         }
         job.dispatched.clear();
         if (again) retry(job);
-        else if (number(job.info, "periodic") != 0) { job.failures = 0; window(job, Math.max(job.latest, vm.framework.now())); consider(job); }
+        else if (number(job.info, "periodic") != 0) {
+          job.failures = 0;
+          long now = vm.framework.now();
+          // A job that backed off has no deadline: the period it was in still ends where it did.
+          window(job, Math.max(job.latest == Long.MAX_VALUE ? job.periodEnd : job.latest, now));
+          consider(job);
+        }
         else if (!job.work.isEmpty()) { job.earliest = 0; consider(job); }
         else pending.remove(job.key);
       }
@@ -505,6 +511,7 @@ final class Jobs {
     int n = ++job.failures;
     long wait = (int) get(job.info, "backoffPolicy", 1) == 0 ? first * n : first << Math.min(n - 1, 20);
     job.earliest = vm.framework.now() + Math.min(wait, MAX_BACKOFF);
+    if (job.latest != Long.MAX_VALUE) job.periodEnd = job.latest;
     job.latest = Long.MAX_VALUE;
     consider(job);
   }
