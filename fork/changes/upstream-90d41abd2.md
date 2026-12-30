@@ -1,6 +1,6 @@
 # Bring in upstream through 90d41abd2, with activities in their processes beside the fork's launch by name
 
-- PR: #170, on thuongtin/apksim
+- PR: #171, on thuongtin/apksim
 - Why: upstream's 12 commits run an activity in the process it declares (`--processes declared`), keep a `Parcel` as
   bytes, let a plugin draw tiles, show a watch face as the watch's own, hide a closed `details` in a WebView tree and
   give the opt-in ART engine biometrics, codecs, a camera and online WebView pages. The stand-in for an activity of
