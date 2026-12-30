@@ -43,6 +43,7 @@ final class Web extends Box.Absolute {
   private final WebInput webInput;
   private final WebField webField;
   private final WebSockets webSockets;
+  private final WebMessages webMessages;
   private final WebHistory webHistory = new WebHistory();
   private final List<Entry> textHistory = new ArrayList<>();
   private int at = -1, color = 0xffffffff;
@@ -54,6 +55,7 @@ final class Web extends Box.Absolute {
     webInput = new WebInput(this);
     webField = new WebField(this);
     webSockets = new WebSockets(this);
+    webMessages = new WebMessages(this);
   }
 
   @Override void styled(Attrs a) { focusable = focusInTouch = true; super.styled(a); }
@@ -344,12 +346,17 @@ final class Web extends Box.Absolute {
         vm.call(bridgeThread, "getLooper", "()Landroid/os/Looper;"));
   }
 
-  private void updateBusy() {
+  void updateBusy() {
     if (browser == null) return;
     boolean drawn = drawPage();
-    boolean inputPending = (!inputCallbacks.isEmpty() || drawn && receivedPicture < expectedPicture)
-        && System.nanoTime() - lastInputSentAt < LOST_NANOS;
-    Mac.busy(browser.id(), loading && (drawn || !served) || !evaluations.isEmpty() || inputPending || drawn && !painted);
+    boolean hardBusy = loading && (drawn || !served) || !evaluations.isEmpty() || drawn && !painted;
+    if (hardBusy) {
+      Mac.busy(browser.id(), Long.MAX_VALUE);
+      return;
+    }
+    boolean inputPending = !inputCallbacks.isEmpty() || drawn && receivedPicture < expectedPicture;
+    long until = Math.max(inputPending ? lastInputSentAt + LOST_NANOS : 0L, webField.awaitingFrameUntil());
+    Mac.busy(browser.id(), until > System.nanoTime() ? until : 0L);
   }
 
   @Override Object getAccessibilityNodeProvider() {
@@ -419,7 +426,7 @@ final class Web extends Box.Absolute {
     sentOpenWidth = openWidth();
     sentOpenHeight = openHeight();
     boolean dark = isDarkTheme();
-    PageListener listener = new PageListener();
+    PageListener listener = new PageListener(vm, this);
     browser = provider.createPage(new BrowserProvider.PageSpec(w, h, sentOpenWidth, sentOpenHeight,
         density(), userAgent(), dark, Set.of(), 0, store(profileCookies)), listener);
     listener.owner = browser;
@@ -435,6 +442,7 @@ final class Web extends Box.Absolute {
     if (tree != null) tree.reset();
     webInput.reset();
     webField.reset();
+    webMessages.clearDocument();
     BrowserProvider.Page old = browser;
     browser = null;
     if (old != null) old.close();
@@ -482,7 +490,7 @@ final class Web extends Box.Absolute {
   }
 
   private boolean internet() { return vm.framework.context.permission("android.permission.INTERNET") == 0; }
-  private boolean reaches() { return Mac.artTasks() && (Mac.online() && internet() || asks()); }
+  private boolean reaches() { return Mac.artTasks() && (internet() || asks()); }
   private static boolean webScheme(String s) { return s.equals("http") || s.equals("https"); }
   private static boolean fetched(String s) { return webScheme(s) || WebRequests.local(s); }
 
@@ -542,6 +550,10 @@ final class Web extends Box.Absolute {
     catch (java.io.IOException e) { return null; }
     String objects = bridge.script(provider.bridgePrefix(), jsEnabled());
     if (objects != null) startBridge();
+    if (jsEnabled()) {
+      String mp = webMessages.script(provider.bridgePrefix(), webMessages.nextGen());
+      objects = objects == null ? mp : objects + ";" + mp;
+    }
     if (Mac.artTasks()) {
       String extra = Mac.BODIES + ";" + WebSockets.script(provider.bridgePrefix(), webSockets.nextGen());
       objects = objects == null ? extra : objects + ";" + extra;
@@ -693,7 +705,7 @@ final class Web extends Box.Absolute {
     int load = loads;
     if (client != null) vm.call(client, "doUpdateVisitedHistory", "(" + WEB + S + "Z)V", peer, of, errorAgain ? 1 : 0);
     if (load != loads || destroyed) return;
-    String name = WebErrors.title(vm.resources.locale());
+    String name = WebErrors.title(vm.system.locale());
     title = name;
     if (webHistory.current() != null) webHistory.current().title = name;
     if (!name.equals(errorOver) && chrome != null) vm.call(chrome, "onReceivedTitle", "(" + WEB + S + ")V", peer, title);
@@ -828,19 +840,29 @@ final class Web extends Box.Absolute {
 
   // ---- PageListener (events from native/webview.m) ----
 
-  private final class PageListener implements BrowserProvider.Listener {
+  private static final class PageListener implements BrowserProvider.Listener {
+    private final Vm vm;
+    private final java.lang.ref.WeakReference<Web> ref;
     volatile BrowserProvider.Page owner;
 
+    PageListener(Vm vm, Web web) {
+      this.vm = vm;
+      this.ref = new java.lang.ref.WeakReference<>(web);
+    }
+
     @Override public void onFrame(long id, int w, int h, long seq, ByteBuffer pixels, Runnable done) {
+      Web web = ref.get();
+      if (web == null) { done.run(); return; }
       BufferedImage image = Mac.copyBgra(w, h, pixels);
       vm.framework.loopers.postMain(() -> {
         try {
-          if (browser == null || browser.id() != id) return;
-          picture = image;
-          if (!loading) painted = true;
-          receivedPicture = Math.max(receivedPicture, seq);
-          updateBusy();
-          invalidate();
+          Web current = ref.get();
+          if (current == null || current.browser == null || current.browser.id() != id) return;
+          current.picture = image;
+          if (!current.loading) current.painted = true;
+          current.receivedPicture = Math.max(current.receivedPicture, seq);
+          current.updateBusy();
+          current.invalidate();
         } finally {
           done.run();
         }
@@ -848,47 +870,69 @@ final class Web extends Box.Absolute {
     }
 
     @Override public void onEvent(long id, int type, long[] n, String[] s) {
+      Web web = ref.get();
+      if (web == null) {
+        if (type == BrowserProvider.EV_BRIDGE && owner != null) owner.answerBridge(n[2], null);
+        if (type == BrowserProvider.EV_TASK_GONE) WebRequests.gone(n[2]);
+        return;
+      }
       switch (type) {
-        case BrowserProvider.EV_TASK -> WebRequests.startFile(Web.this, n[2], s[0], s[1], n[3] != 0);
-        case BrowserProvider.EV_WEB_TASK -> WebRequests.startWeb(Web.this, id, n[2], s, n[3] != 0, n[4] != 0);
+        case BrowserProvider.EV_TASK -> WebRequests.startFile(web, n[2], s[0], s[1], n[3] != 0);
+        case BrowserProvider.EV_WEB_TASK -> WebRequests.startWeb(web, id, n[2], s, n[3] != 0, n[4] != 0);
         case BrowserProvider.EV_TASK_GONE -> WebRequests.gone(n[2]);
-        case BrowserProvider.EV_FETCH -> WebRequests.downloadFile(Web.this, id, s);
+        case BrowserProvider.EV_FETCH -> WebRequests.downloadFile(web, id, s);
         case BrowserProvider.EV_BRIDGE -> {
           if (s.length > 0 && s[0].startsWith("{\"k\":\"ws\"")) {
             if (owner != null) owner.answerBridge(n[2], "");
             Map<String, Object> msg = BrowserJson.parseObject(s[0]);
             vm.framework.loopers.postMain(() -> {
-              if (browser == owner && !destroyed) webSockets.handle(msg);
+              Web current = ref.get();
+              if (current != null && current.browser == owner && !current.destroyed) current.webSockets.handle(msg);
             });
             return;
           }
-          if (bridgeHandler == null || browser != owner) {
+          if (s.length > 0 && s[0].startsWith("{\"k\":\"mp\"")) {
+            if (owner != null) owner.answerBridge(n[2], "");
+            Map<String, Object> msg = BrowserJson.parseObject(s[0]);
+            String origin = s.length > 1 && s[1] != null ? s[1] : "null";
+            boolean mainFrame = n.length <= 3 || n[3] != 0;
+            long frameToken = n.length > 4 ? n[4] : 0;
+            vm.framework.loopers.postMain(() -> {
+              Web current = ref.get();
+              if (current != null && current.browser == owner && !current.destroyed) current.webMessages.handle(msg, origin, mainFrame, frameToken);
+            });
+            return;
+          }
+          if (web.bridgeHandler == null || web.browser != owner) {
             if (owner != null) owner.answerBridge(n[2], null);
             return;
           }
-          Tasks.post(vm, bridgeHandler, () -> {
+          Tasks.post(vm, web.bridgeHandler, () -> {
             String reply = null;
             try {
-              if (owner != null && browser == owner) reply = bridge.call(s[0]);
+              Web current = ref.get();
+              if (current != null && owner != null && current.browser == owner) reply = current.bridge.call(s[0]);
             } finally {
               if (owner != null) owner.answerBridge(n[2], reply);
             }
           });
         }
         default -> vm.framework.loopers.postMain(() -> {
-          if (browser != null && browser.id() == id) event(type, n, s);
+          Web current = ref.get();
+          if (current != null && current.browser != null && current.browser.id() == id) current.event(owner, type, n, s);
         });
       }
     }
+  }
 
-    private void event(int type, long[] n, String[] s) {
-      if (type == BrowserProvider.EV_ERROR && pendingDownload != null) {
-        Runnable then = pendingDownload;
-        pendingDownload = null;
-        event(type, n, s);
-        then.run();
-        return;
-      }
+  private void event(BrowserProvider.Page owner, int type, long[] n, String[] s) {
+    if (type == BrowserProvider.EV_ERROR && pendingDownload != null) {
+      Runnable then = pendingDownload;
+      pendingDownload = null;
+      event(owner, type, n, s);
+      then.run();
+      return;
+    }
       switch (type) {
         case BrowserProvider.EV_STATE -> {
           reportProgress((int) n[2]);
@@ -911,6 +955,7 @@ final class Web extends Box.Absolute {
         }
         case BrowserProvider.EV_COMMITTED -> {
           webSockets.closeAll();
+          webMessages.onCommit(s.length > 0 ? s[0] : null);
           webInput.reset();
           webField.reset();
           if (tree != null) tree.reset();
@@ -1071,7 +1116,6 @@ final class Web extends Box.Absolute {
         default -> {}
       }
     }
-  }
 
   private void size(int w, int h) {
     if (w == contentWidth && h == contentHeight) return;
@@ -1755,6 +1799,112 @@ final class Web extends Box.Absolute {
     return (Object[]) vm.callStatic("Landroid/webkit/WebMessagePort;", "pair", "()[Landroid/webkit/WebMessagePort;");
   }
 
+  void postWebMessage(Obj message, Obj targetOrigin) {
+    webMessages.postWebMessage(message, targetOrigin);
+  }
+
+  void postPortMessage(int gen, int portId, String data, Object[] ports) {
+    webMessages.postToJs(gen, portId, data, ports);
+  }
+
+  void closePortInJs(int gen, int portId) {
+    webMessages.closeInJs(gen, portId);
+  }
+
+  void addWebMessageListener(String name, String[] rules, Obj handler) {
+    webMessages.addListener(name, rules, handler);
+  }
+
+  void removeWebMessageListener(String name) {
+    webMessages.removeListener(name);
+  }
+
+  void replyWebMessage(int gen, String name, String data) {
+    webMessages.replyListener(gen, name, data);
+  }
+
+  int currentMessageGen() { return webMessages.currentGen(); }
+
+  Obj createPrintDocumentAdapter() {
+    return createPrintDocumentAdapter("default");
+  }
+
+  Obj createPrintDocumentAdapter(String documentName) {
+    String name = documentName == null || documentName.isEmpty() ? "default" : documentName;
+    Obj adapter = vm.valueObject("Landroid/print/PrintDocumentAdapter;");
+    adapter.data = new Dynamic.Target() {
+      @Override public boolean matches(String key) {
+        return key.equals("onStart()V") || key.equals("onFinish()V")
+            || key.startsWith("onLayout(") || key.startsWith("onWrite(");
+      }
+
+      @Override public Object call(Vm guest, String key, Object[] words) {
+        if (key.equals("onStart()V") || key.equals("onFinish()V")) return null;
+        if (key.startsWith("onLayout(")) {
+          Obj cancel = words[3] instanceof Obj o ? o : null;
+          Obj cb = words[4] instanceof Obj o ? o : null;
+          if (cb == null) return null;
+          if (cancel != null && (int) guest.call(cancel, "isCanceled", "()Z") != 0) {
+            guest.call(cb, "onLayoutCancelled", "()V");
+            return null;
+          }
+          if (destroyed) {
+            guest.call(cb, "onLayoutFailed", "(Ljava/lang/CharSequence;)V", "WebView destroyed");
+            return null;
+          }
+          Obj builder = guest.construct("Landroid/print/PrintDocumentInfo$Builder;", "(Ljava/lang/String;)V", name);
+          guest.call(builder, "setContentType", "(I)Landroid/print/PrintDocumentInfo$Builder;", 0);
+          guest.call(builder, "setPageCount", "(I)Landroid/print/PrintDocumentInfo$Builder;", 1);
+          Obj info = (Obj) guest.call(builder, "build", "()Landroid/print/PrintDocumentInfo;");
+          guest.call(cb, "onLayoutFinished", "(Landroid/print/PrintDocumentInfo;Z)V", info, 1);
+          return null;
+        }
+        if (key.startsWith("onWrite(")) {
+          Obj dest = words[2] instanceof Obj o ? o : null;
+          Obj cancel = words[3] instanceof Obj o ? o : null;
+          Obj cb = words[4] instanceof Obj o ? o : null;
+          if (cb == null) return null;
+          if (cancel != null && (int) guest.call(cancel, "isCanceled", "()Z") != 0) {
+            guest.call(cb, "onWriteCancelled", "()V");
+            return null;
+          }
+          if (destroyed || dest == null) {
+            guest.call(cb, "onWriteFailed", "(Ljava/lang/CharSequence;)V", destroyed ? "WebView destroyed" : "Missing destination");
+            return null;
+          }
+          try {
+            Obj pdf = guest.construct("Landroid/graphics/pdf/PdfDocument;");
+            int pw = Math.max(1, width > 0 ? width : 612);
+            int ph = Math.max(1, height > 0 ? height : 792);
+            Obj pageBuilder = guest.construct("Landroid/graphics/pdf/PdfDocument$PageInfo$Builder;", "(III)V", pw, ph, 1);
+            Obj pageInfo = (Obj) guest.call(pageBuilder, "create", "()Landroid/graphics/pdf/PdfDocument$PageInfo;");
+            Obj pageObj = (Obj) guest.call(pdf, "startPage", "(Landroid/graphics/pdf/PdfDocument$PageInfo;)Landroid/graphics/pdf/PdfDocument$Page;", pageInfo);
+            Obj canvas = (Obj) guest.call(pageObj, "getCanvas", "()Landroid/graphics/Canvas;");
+            onDraw(canvas);
+            guest.call(pdf, "finishPage", "(Landroid/graphics/pdf/PdfDocument$Page;)V", pageObj);
+            Obj fd = (Obj) guest.call(dest, "getFileDescriptor", "()Ljava/io/FileDescriptor;");
+            Obj fos = guest.construct("Ljava/io/FileOutputStream;", "(Ljava/io/FileDescriptor;)V", fd);
+            try {
+              guest.call(pdf, "writeTo", "(Ljava/io/OutputStream;)V", fos);
+            } finally {
+              guest.call(fos, "flush", "()V");
+              guest.call(pdf, "close", "()V");
+            }
+            Object allPages = guest.callField("Landroid/print/PageRange;", "ALL_PAGES", "Landroid/print/PageRange;");
+            Object[] written = (Object[]) Interpreter.newArray(guest, "[Landroid/print/PageRange;", 1);
+            written[0] = allPages;
+            guest.call(cb, "onWriteFinished", "([Landroid/print/PageRange;)V", (Object) written);
+          } catch (RuntimeException e) {
+            guest.call(cb, "onWriteFailed", "(Ljava/lang/CharSequence;)V", e.getMessage() == null ? e.toString() : e.getMessage());
+          }
+          return null;
+        }
+        return null;
+      }
+    };
+    return adapter;
+  }
+
   void addJavascriptInterface(Object o, String name) {
     if (vm.nativeWebView && o instanceof Obj target && name != null && !destroyed) bridge.add(name, target);
   }
@@ -1799,9 +1949,16 @@ final class Web extends Box.Absolute {
     if (browser != null && !destroyed && jsEnabled()) browser.evaluate(script, false, null);
   }
 
+  void evalInFrame(long frameToken, String expectedOrigin, String script) {
+    if (browser == null || destroyed || !jsEnabled()) return;
+    if (Mac.profiles()) Mac.evaluateInFrame(browser.id(), frameToken, expectedOrigin, script);
+    else browser.evaluate(script, false, null);
+  }
+
   void destroy() {
     destroyed = true;
     webSockets.closeAll();
+    webMessages.closeAll();
     closePage();
     bridge.clear();
     if (bridgeThread != null) vm.call(bridgeThread, "quitSafely", "()Z");

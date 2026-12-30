@@ -2,8 +2,10 @@
 """Additional ART AndroidX checks. Build the debug Compose app and its test APK first."""
 import argparse
 from functools import partial
+import json
 import platform
 import runpy
+import sys
 import tempfile
 from pathlib import Path
 import subprocess
@@ -15,7 +17,23 @@ APKS = ROOT / "testapks/composeapp/app/build/outputs/apk"
 PACKAGE = "dev.apksim.composeapp."
 
 
-def run_group(command, cwd, env, name, methods, declared=False, flags=(), network=False):
+def run_group(command, cwd, env, name, methods, declared=False, flags=(), network=False, fixture=False):
+    if fixture:
+        with tempfile.TemporaryDirectory(prefix="art-web-fixture-") as td:
+            out = Path(td)
+            proc = subprocess.Popen([sys.executable, "-I", str(ROOT / "scripts/webview-fixture.py"), str(out)],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            try:
+                ports = json.loads(proc.stdout.readline())
+                hosts = {"plain": ports["http"], "web": ports["https"], "xn--bcher-kva": ports["https"],
+                         "other": ports["https"], "bad": ports["bad"], "refused": 1}
+                host_flags = tuple(a for h, p in hosts.items() for a in ("--network-host", f"{h}.apksim.test=127.0.0.1:{p}"))
+                extra = (*host_flags, "--network-trust", str(out / "cert.pem"), "-e", "webviewWeb", str(ports["http"]))
+                run_group(command, cwd, env, name, methods, declared=declared, flags=(*flags, *extra), network=network, fixture=False)
+                return
+            finally:
+                proc.stdin.close()
+                proc.wait(timeout=10)
     expected = {(PACKAGE + cls, method) for cls, tests in methods.items() for method in tests.split()}
     selector = ",".join(sorted(cls + "#" + method for cls, method in expected))
     cmd = [*command, "--headless", *(() if network else ("--no-network",)), "--timeout", "120",
@@ -46,6 +64,16 @@ def suite(args, check):
                                     "sendStringSyncTypesIntoTheFocusedEditText backKeyGoesToTheFocusedFrameworkDialog "
                                     "sendCharacterSyncAndKeyDownUpEditTheFocusedEditText",
     })
+    check("Real-time clock and swipe", {
+        "RealTimeClockTest": (
+            "aBannerThatClosesItselfAfter5sIsShownUntilThen elapsedRealtimeMovesWhileTheMainThreadPollsIt "
+            "concurrentSleepsOverlap aWorkersTimeIsNeverAheadOfTheMainThreads "
+            "anIdleWaitsForAFewSlowFrames eachIdleWaitsForItsOwnLayout "
+            "aLaunchWaitsForItsFirstFrameWhileAWorkerAnswers asyncPostsFromAWorkerDoNotBreakActivityLaunch"),
+        "RealTimeSwipeTest": (
+            "aSwipeOverAnEndlessAnimationReturns aSwipeOverA16msHandlerTickerReturns "
+            "aSwipeOverAPostFromEachFrameReturns"),
+    }, flags=("--realtime-clock", "-e", "realtimeClock", "true"))
     check("UI Automation and windows", {
         "CoveredWindowsTest": "withNoDialogTheActivityIsReported aFullScreenDialogHidesTheActivity "
                               "aPopupOpenedBeforeAFullScreenDialogIsCoveredToo aPopupOpenedAfterAFullScreenDialogStaysUnderIt "
@@ -296,14 +324,88 @@ def suite(args, check):
     })
     check("Watch display details", {
         "DisplayDetailsTest": "aSquareDisplayStartsUpright",
+        "WearAmbientTest": "sdkVersionAndPhoneFeatureGuard ambientManagerLifecycleNoDupDestroyAndReset",
     }, flags=("--device", "watch"))
+    check("Foldables (phone)", {
+        "FoldTest": "aDeviceThatDoesNotFoldReportsNoFold",
+    })
+    check("Foldables (open)", {
+        "FoldTest": "openItReportsAFlatVerticalFoldAcrossTheMiddle halfOpenReachesARunningActivityAndTheNextTestStartsOpenAgain",
+    }, flags=("--device", "pixel-10-pro-fold", "-e", "fold", "open"))
+    check("Foldables (closed)", {
+        "FoldTest": "closedTheCoverDisplayHasNoFold",
+    }, flags=("--device", "pixel-10-pro-fold", "--fold", "closed", "-e", "fold", "closed"))
+    check("System bars, touch mode, pinch, and wear ambient", {
+        "SystemBarsTest": "barsTheDeviceLacksHaveNoInsets threeButtonNavigationIsA48dpBar hidingSystemBarsTakesTheirInsetsAway legacyFullscreenFlagsHideTheBars",
+        "TouchModeTest": "noViewIsFocusedWhenTheScreenOpensOrComesBack focusIsNotAlwaysAssignedForThisAppsTarget",
+        "TouchModeInputTest": "aClickableTakesRequestFocusOnlyOutOfTouchMode keyboardModeCarriesIntoADialog uiDeviceClickReentersTouchMode espressoKeysLeaveTouchModeAndClicksEnterIt espressoClickInAPopupWindowReentersTouchMode anInjectedKeyLeavesTouchModeInEveryWindow composeTestInputLeavesTouchModeAlone aLaterActivityStartsInTheDisplaysMode setInTouchModeReachesOpenWindows",
+        "PinchTest": "pinchOpenEndsWithBothFingersLifted pinchCloseEndsWithBothFingersLifted",
+        "WearAmbientTest": "sdkVersionAndPhoneFeatureGuard ambientManagerLifecycleNoDupDestroyAndReset",
+    })
+    check("System sources", {
+        "SystemSourcesTest": (
+            "networkStatsService everySourceAnswers wifiSignalLevelsAreADevicesZeroToFour "
+            "apksimWifiIsAConnectedDevicesWifi offlineWifiIsDisconnected aStartupProviderReadsTheBattery "
+            "requestNetworkGetsOneNetwork aRequestNothingSatisfiesTimesOut anExpiredRequestIsNotSatisfiedLater "
+            "aRequestSatisfiedBeforeItsDeadlineOnABusyHandlerNeverExpires aSatisfiedRequestSurvivesALossPastItsDeadline "
+            "offlineAndOnlineBeforeTheFirstCallbackArriveInOrder goingOfflineFromOnAvailableKeepsTheOrder "
+            "theBatteryIsAStickyBroadcast offlineTheStickyConnectivityBroadcastSaysSo "
+            "aCallbackWithoutAHandlerArrivesWhileTheMainThreadWaits"),
+    }, network=True)
+    check("Proc files", {
+        "ProcFilesTest": (
+            "theFilesAreThereBeforeTheApplicationIsMade everyWayOfOpeningItReadsTheSameProcess "
+            "theStartTimeIsTheProcesss theCpuTimeGrowsWithWork statusStatmAndCommAgreeWithTheFramework "
+            "procSelfIsThisProcesssFolder exeLeadsToAppProcess aLinkToAProgramSaysWhatItWasGiven "
+            "theMachinesMemoryAndProcessorsCanBeRead nothingThereCanBeWritten aCopyHoldsWhatAReadDoes "
+            "sysconfTellsOfTheSameMemory aFileThatNoDeviceHasIsNotFound theLimitsAreATable "
+            "theBytesReadAndWrittenAreCounted anOpenFileIsListedWithItsPath lookingAtTheOpenFilesChangesNothing "
+            "theThreadsAreListedByTheirIds thereIsNoThreadZero aThreadsPriorityIsFoundByItsId "
+            "aPriorityOutOfRangeIsTheNearest aThreadsFolderIsInProcToo osStatTellsALinkFromWhatItLeadsTo"),
+    })
     check("Simulated location", {
         "LocationUpdatesTest": "movingFixHasSpeedAndBearing requestUpdatesAndFlushOnExecutor",
     })
+    check("Network stack, TLS, and CA folders", {
+        "ConnectivityTest": "theActiveNetworkIsValidated",
+        "TlsAlpnTest": "platformTlsSocketsAreSupportedAndTakeAlpn",
+        "TrustManagerExtensionsTest": (
+            "wrapsTheDefaultTrustManagerAndReturnsTheChainToItsAnchor rejectsAnUntrustedChain "
+            "acceptsGenericTlsAuthTypeForDefaultTrustManager rejectsAnUntrustedChainWithGenericTlsAuthType "
+            "genericTlsAcceptsEcAndEnciphermentOnlyRsaLeaves aSigningOnlyLeafPassesWithTheRsaAuthType "
+            "callsATrustManagersOwnHostOverload callsATrustManagersOwnOcspOverload "
+            "passesOnTheExceptionsOfATrustManagersOwnOverload rejectsANullTrustManager"),
+        "CaFolderTest": "theSystemsFolderHasTheRoots theConscryptModulesFolderHasTheRoots neitherFolderCanBeChanged",
+    })
+    check("Network radios, details, and traffic stats", {
+        "TrafficStatsTest": "countersAreNonNegativeAndIncrementOnSocketTraffic",
+        "RadiosTest": (
+            "a_wifiOffWithoutMobileDataLeavesNoNetwork b_mobileDataTakesOverWhenWifiGoesOff "
+            "c_theWifiSignalReachesWifiInfoCapabilitiesAndRssiChanged d_wifiStateChangedSaysDisablingThenDisabled "
+            "e_svcAndCmdSwitchTheRadiosAsOnADevice f_theAppsOwnSetWifiEnabledSwitchesIt "
+            "z_eachTestStartsWithTheLaunchRadios"),
+        "NetworkDetailsTest": (
+            "a_theLeaseIsTheWifiNetworks b_bandwidthFollowsTheConditions "
+            "c_mobileDataHasItsOwnDetails d_scanResultsNeedLocationAndWifi"),
+    }, network=True)
+    check("Network launch radios", {
+        "RadiosTest": "y_theLaunchOptionsSetTheRadios",
+    }, flags=("--cellular", "on", "--wifi-signal", "level:1", "-e", "radios", "launch"), network=True)
+    check("Network replay", {
+        "NetworkReplayTest": (
+            "okHttpGetsTheRecordedAnswer httpUrlConnectionGetsTheRecordedAnswer "
+            "offlineFailsLookupsAndTakesTheNetworkAway p_aTestStartsOnline "
+            "anUnmatchedRequestIsAnswered599AndListed"),
+    }, flags=("--network", "replay", ROOT / "testapks/composeapp/app/src/androidTest/network/greeting.har",
+              "-e", "networkReplay", "true"), network=True)
+    check("Network replay offline start", {
+        "NetworkReplayTest": "startsOfflineWhenTheProfileSaysSo",
+    }, flags=("--network", "replay", ROOT / "testapks/composeapp/app/src/androidTest/network/greeting.har",
+              "--network-profile", "offline", "-e", "networkReplay", "true", "-e", "networkProfile", "offline"), network=True)
     check("Simulated camera disabled", {
         "CameraTest": "theCameraFeaturesFollowTheOption aCameraAppIsThereOnlyWithACamera cameraManagerListsABackAndAFrontCameraOrNone",
     }, flags=("--camera", "off", "-e", "camera", "off"))
-    # Recorder surface test depends on MediaRecorder; encoder surface runs on macOS ARM64 below.
+    # Recorder and encoder surface tests run on macOS ARM64 below.
     check("Simulated camera", {
         "CameraTest": (
             "recordingProfilesMatchTheFakeCameras theCameraFeaturesFollowTheOption "
@@ -394,6 +496,52 @@ def suite(args, check):
             "p_sessionDurationsLeaveOutAwakeAndPauses h_theSeededWeek "
             "r_seedOwnershipAndShellEdits q_preexistingUnrelatedRecordsSurviveSetupSkipAndTeardown"),
     }, flags=("--health", "week", "-e", "healthSeed", "week"))
+    check("Simulated microphone and audio capture", {
+        "MicrophoneTest": (
+            "aFileIsHeardOnceThenSilence channelsAreMixedAndCopied aFileIsResampledToTheRecordersRate "
+            "floatsBytesAndDirectBuffersHoldTheSameSound readsKeepTheMicrophonesPace "
+            "stopEndsABlockedReadAndStartBeginsAgain startRightAfterStopDoesNotKeepABlockedRead "
+            "aBufferThatIsNotDirectGetsNothing offIsSilenceAndABadFileChangesNothing"),
+        "AudioRecordProbeTest": (
+            "syntheticPatternAssertionRejectsSilenceAndWrongPatterns "
+            "syntheticMicrophoneEndToEndAcceptance"),
+        "VisualizerTest": "captureSizeRangeIsNeverNull maxCaptureRateIsPositive captureSizeIsValidatedAndReadBack",
+    }, flags=("--mic", "synthetic", "-e", "mic", "synthetic"))
+    check("Media playback, files, and capture", {
+        "MediaPlayerParamsTest": (
+            "anAppReadsAndSetsTheSpeedInOnPrepared theSpeedMovesThePositionAndTheEnd "
+            "aNewSpeedGoesOnFromThePositionReached seekAndReprepareKeepTheRate "
+            "startingAgainWhilePlayingChangesNothing speedZeroPausesAndStartResumesAtTheSpeedBefore "
+            "fieldsNotSetKeepTheirValue statesWithoutAPlayerThrowAndResetForgets "
+            "unsupportedValuesThrowAndChangeNothing anAudioTrackKeepsItsParams "
+            "aMediaSyncHasParams aShortLoopKeepsPlaying syncParamsAreKeptUntilPlaybackStarts"),
+        "MediaFilesTest": (
+            "anExtractorGivesAnMp4sTracksAndSamples aSourceThatIsNotThereThrows "
+            "countsAndLengthsAFileCannotHoldAreNotBelieved whatAMuxerWritesComesBackAsItWentIn"),
+        "MediaCaptureTest": (
+            "microphoneWritesTimedAacToAnMp4 syncReturnsAudioAndAnchorsTimeAtItsPresentationTimestamp"),
+    })
+    check("Media HTTP sources", {
+        "MediaCaptureTest": (
+            "httpHeadersAndMovieBytesReachAllThreeReaders prepareAsyncWaitsForTheServerOffTheCallingThread "
+            "failedHttpDownloadReportsAnErrorDuringPreparation"),
+    }, network=True)
+    check("Writable MediaStore", {
+        "MediaStoreTest": (
+            "aPendingDownloadIsHiddenUntilItIsPublished aNameThatIsTakenGetsANumberAndAMissingExtensionItsTypes "
+            "renamingAndMovingTakeTheFileAlong selectionsSortOrdersAndLimits eachCollectionTakesItsOwnTypesAndFolders "
+            "aRewrittenItemIsOfALaterGeneration aSavedPictureHasItsSizeAndAThumbnail "
+            "observersHearOfAnItemFromInsertToDelete aFileWrittenWithoutMediaStoreIsListedOnceScanned "
+            "anItemWhoseFileWasRewrittenByPathIsReadAgain anItemWhoseFileWasRenamedInCaseByPathHasTheNewName "
+            "anItemWhoseFileWasDeletedByPathIsGone aFileAddedByPathIsListedAlsoAfterAnotherItemWasOpened "
+            "aTrashedItemIsHiddenButNotGone namesThatDifferOnlyInCaseAreTheSameName "
+            "filesThatDifferOnlyInCaseAreListedOnce aBrokenVideoIsListedAndHoldsUpNothing "
+            "theSharedStorageIsMounted"),
+        "MediaStoreTargetTest": (
+            "invalidItemQuery invalidItemUpdate invalidItemUpdateWithBundle invalidItemDelete "
+            "invalidItemDeleteWithBundle downloadsWithSlash imagesWithSlash validItemsAndCollectionsKeepTheirScope "
+            "internalRead internalWrite internalThumbnail internalMutationsIgnoreOwnershipOfAnExternalPicture"),
+    })
     if platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64"):
         check("Media codecs", {
             "MediaCodecsTest": (
@@ -407,10 +555,19 @@ def suite(args, check):
                 "everyPictureSettingListedOpensAndTheOthersDoNot anEncoderCanBeStoppedAndUsedAgain "
                 "whatACanvasDrawsInAnEncodersSurfaceIsEncoded aDrawingThreadWaitsForAnEncoderNobodyEmpties "
                 "anInputSurfaceIsForAnEncoderConfiguredForOne aDecodersPicturesGoIntoAnEncodersSurface "
-                "aViewShowsAPictureWithoutARotationAsItIs"),
+                "aViewShowsAPictureWithoutARotationAsItIs "
+                "whatOpenGlDrawsInAnEncodersSurfaceIsEncodedAtItsTimes "
+                "aPersistentSurfaceGoesFromOneEncoderToTheNext "
+                "aWindowMadeBeforeAnEncoderHasItsSurfaceDrawsWholePictures "
+                "whatOpenGlDrawsForAMediaRecorderIsInItsMovie"),
+            "MediaCaptureTest": "surfaceFramesMakeADecodableMovie",
+            "MediaFilesTest": (
+                "indexedPicturesAreInPresentationOrder indexedPicturesAcrossAKeyFrameMatchSeparateReads "
+                "aRetrieverReadsAMoviesFactsAndAPicture"),
+            "MediaStoreTest": "aVideoSavedToDownloadsHasItsFactsAndPlaysFromItsUri theOldCallsGiveTheSavedPicture",
         })
-        check("Simulated camera encoder", {
-            "CameraTest": "aCameraSessionWritesToAnEncodersSurface",
+        check("Simulated camera encoder and recorder", {
+            "CameraTest": "aCameraSessionWritesToAnEncodersSurface aCameraSessionWritesToTheRecorderSurface",
         }, flags=("--camera", "fake", "-e", "camera", "fake"))
     if args.descriptors:
         check("Guest descriptor ownership", {
@@ -427,7 +584,60 @@ def suite(args, check):
                 "anAdoptedSocketIsClosed anApksDescriptorIsDetachedForNativeCode theCloseListenerIsToldOfADetach "
                 "appendedDescriptorOutlivesBothParcels discardedParcelDataReleasesUnreadWriters "
                 "theOffsetGoesWithTheDescriptor twoTransfersOfOneDescriptorAreIndependent"),
+            "ProcFilesTest": "mapsAndSmapsDescribeTheLoadedLibrary",
         }, flags=("--allow-native", "--translate-arm64"))
+        check("OS files, memory, crypto and file watching", {
+            "CipherTest": "aesGcmCanBeSetUpAgainWithTheSameKeyAndIv",
+            "OsFilesTest": (
+                "statOfNothingFails statTellsOfTheFileItself lstatTellsOfTheLink fstatTellsOfTheOpenFile "
+                "statvfsTellsOfTheFileSystem openFollowsItsFlags openOfAMissingFileMakesNoneByItself "
+                "aFolderIsOpenedAndSynced aDescriptorIsUsedAsItWasOpened aFileIsReplacedThroughATemporaryOne "
+                "renameMovesOrFails removeRemoves mkdirMakesOneFolder theFoldersOfAContextAreMade "
+                "theExternalFoldersOfAnAppAreInItsOwn mkfifoMakesAPipe accessTellsWhatMayBeDone sendfileCopies "
+                "aFileIsCopiedWhole anInterruptedThreadKeepsItsFiles aFullPipeStopsSendfile aPipeIsCopied "
+                "aPipeCarriesBytes readvAndWritevUseEveryBuffer spaceIsAllocated "
+                "allocatingLeavesWhatAnotherThreadWritesPastIt externalStorageIsTheSameFiles "
+                "theProcessesFilesAreJavas anErrorSaysWhatItIs"),
+            "OsLinuxFdTest": (
+                "lseekMovesFileDescriptorForSetCurEnd lseekRejectsNegativeOffsetAndInvalidWhence "
+                "ftruncateShrinksAndExtendsWithoutMovingPosition preadPwriteAndSyncWorkOnOffsets"),
+            "OsMemoryTest": (
+                "aSharedMappingIsTheFile aPrivateMappingKeepsItsChanges aLaterPageIsMapped "
+                "anonymousMemoryIsEmptyAndTheApps wrongArgumentsAreRefused aReadOnlySharedMemoryIsNotMappedToWrite"),
+            "FileObserverTest": "missingParentDoesNotPreventAnotherWatch",
+        })
+        check("Native descriptors, environment, logcat, bitmaps and inotify", {
+            "OsDescriptorsTest": (
+                "aClosedDescriptorIsClosed aNativeDescriptorIsClosed openAndCloseLeaveNothingOpen "
+                "aStreamsDescriptorIsClosedOnce aClosedStreamsDescriptorIsNotClosedAgain "
+                "aParcelFileDescriptorsOwnIsClosed whatIoUtilsClosedStaysOneClose standardOutputStaysOpen "
+                "aDuplicateSharesTheOpenFileAndOutlivesIt dup2TakesTheNumberAsked fcntlAsksAndSets "
+                "aPipeEndsWhenItsWriterIsClosed aWriteToAPipeNobodyReadsIsEpipe aNonBlockingPipeSaysTryAgain "
+                "aParcelHasADescriptorOfItsOwn aReadersDescriptorOutlivesTheParcel aRecycledParcelLetsGo "
+                "anAdoptedParcelFileDescriptorGoesThroughAParcel aParcelFileDescriptorSentAndClosedIsRead "
+                "aSentSharedMemoryOutlivesItsMaker aSharedMemorysProtectionGoesWithItsCopies aFileIsNoSharedMemory "
+                "aDroppedSharedMemoryClosesOnlyItsOwn anImagesExifIsReadByDescriptor "
+                "closesOfManyThreadsHitTheirOwnFiles"),
+            "OsEnvTest": (
+                "androidDefaultsArePresentAndAligned setGetAndOverwriteEnvironmentVariables "
+                "environReflectsSetAndUnset unsetenvOfMissingVariableSucceeds invalidNamesAndNullsAreRejected "
+                "nativeAndJavaShareAppScopedEnvironment concurrentReadAndWriteStayConsistent"),
+            "InotifyTest": (
+                "aFoldersFilesAreToldOf watchesAreOneForEachFileAndEnd theDescriptorReadsAsLinuxs "
+                "manyFilesAtOnce aFileCutShorterIsModified quickRenamesAreToldAsTheyWere "
+                "aFullQueueSaysThatEventsAreLost"),
+            "NativeLogTest": (
+                "nativeLinesStandInLogcatInTheOrderTheyWereWritten nativeLinesHaveTheThreadJavasHave "
+                "nativeLinesHaveTheTimeAndTheProcess"),
+            "NativeBitmapTest": (
+                "infoDescribesEachConfig lockedPixelsAreRgbaAndPremultiplied writesReachJavaAfterTheUnlock "
+                "otherConfigsKeepTheirLayout rgba1010102IsOnePackedWordPerPixel copiesOneLockedBitmapIntoAnother "
+                "nestedLocksShareThePixels threadsLockingOneBitmapKeepEveryWrite dataSpacesFollowTheColorSpace "
+                "compressEncodesTheLockedPixels"),
+        }, flags=("--allow-native", "--translate-arm64"))
+        check("Native --skip-library", {
+            "NativeLoaderTest": "aSkippedLibraryIsALinkErrorNamingItsEntry",
+        }, flags=("--allow-native", "--translate-arm64", "--skip-library", "pagefixtureskipped", "-e", "skipLibrary", "true"))
     if args.graphics:
         check("Java and ARM graphics", {
             "SurfaceProducerTest": "aCanvasDrawsIntoAReader aReaderNothingDrewIntoHasNoImage aClosedReaderHasNoImage "
@@ -496,6 +706,65 @@ def suite(args, check):
                                     "aClientThatComesLaterIsAsked thePageThereIsAskedAboutToo aTextsLinkIsAskedAbout "
                                     "filesAreAskedAbout",
         }, flags=("--webview", "on", "-e", "webview", "true"))
+        check("WebView input (touch and frames)", {
+            "WebViewInputTest": "aTapIsATouchAndAClick onlyATouchIsAUserActivation aPageThatTakesTheTouchHasNoClick "
+                                "aTapThatLeadsToAnotherPage aFieldWithoutItsPickerSaysSo aLinkAsksTheApp aTapInAFrame "
+                                "fieldsInAFrame fieldsInAFrameOfAnotherOrigin fieldsInAFrameOfAnotherOriginsFrame "
+                                "theKeyboardOfAFrameOfAnotherOrigin theFingerThatLiftsLast "
+                                "aLongPressIsTheAppsOrThePages twoFingers aDragScrollsThePage",
+        }, flags=("--webview", "offline", "--soft-keyboard", "-e", "webview", "true"))
+        check("WebView input (scroll and gestures)", {
+            "WebViewInputTest": "aFlingGoesOnAndATouchStopsIt aPageStillDrawsDuringFastScrolling "
+                                "anElementOfThePageScrolls touchActionAndPreventDefaultKeepTheFinger "
+                                "theAppAndThePageScroll theWheel aViewWithThePagesHeightStopsAtTheEnd "
+                                "aViewWithThePagesHeightTakesTaps aPageThatLocksItsScrolling "
+                                "aPageWithPlacesOfItsOwnToStop aFingerTakenAwayScrollsNoMore "
+                                "aFingerHoldsWhatTheOneBeforeWouldFling aSwipeIsNoUserActivation "
+                                "aParentMayTakeTheFinger aPageWithoutScripts",
+        }, flags=("--webview", "offline", "--soft-keyboard", "-e", "webview", "true"))
+        check("WebView input (keys and IME)", {
+            "WebViewInputTest": "keysTypeInTheField aPageThatTakesAKeyHasNoText whatThePageHasNoUseForComesBack "
+                                "tabLeavesThePageAtItsEnd theFieldSaysWhatItTakes aFieldOrItsFormSaysWhatIsCapital "
+                                "aFieldIsWhatItsTypeSays aPasswordThatIsShownIsOneStill "
+                                "theKeyboardComesWithTheFocusNotWithAChange anInputMethodEditsTheField "
+                                "nextIsTheFieldTheTabKeyGoesTo anInputMethodDeletesAroundTheCursor "
+                                "thePageHasTheLastWord theKeyboardComesAndGoesWithTheField "
+                                "theKeyboardOfAnotherViewStays theViewsFocusIsThePages theClipboardIsTheDevices "
+                                "aSelectIsADialog aTapIsDrawnOnceItIsSettled aTapIsDrawnInThePageAfterOneThatEnded "
+                                "aPageThatNeverAnswersHoldsNobodyUp",
+        }, flags=("--webview", "offline", "--soft-keyboard", "-e", "webview", "true"))
+        mac_major = int(platform.mac_ver()[0].split(".")[0]) if platform.system() == "Darwin" and platform.mac_ver()[0] else 0
+        # On macOS 15 Sequoia (Safari 18 WebKit), history.back() from a blob:null/... page to about:blank
+        # terminates the WebContent process (EV_CRASHED -> net::ERR_FAILED). It passes on macOS 26+.
+        check("WebView navigation (callbacks and history)", {
+            "WebViewNavigationTest": "callbacksComeInChromiumsOrder "
+                                     + ("theAppIsAskedAsAndroidAsks " if mac_major >= 26 else "")
+                                     + "aPlaceInAPageFromMemoryIsNotAsked aFrameIsAskedForOnlyWhereItIsNoWebAddress "
+                                     + "aNavigationTheAppTakesLeavesThePageAsItWas backWithoutANetwork "
+                                     + "theAppLoadsFromWithinTheQuestion",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
+        check("WebView navigation (lifecycle and stopped loads)", {
+            "WebViewNavigationTest": "aViewThatGoesAnswersWhatIsOpen aViewThatIsForgottenAnswersWhatIsOpen "
+                                     "aPageThatChangesItsMindSettles aPageThatIsRefusedAnAddressWhileItLoadsSettles "
+                                     "theAppGoesToAPlaceInThePage aStoppedLoadIsThereOrIsNot",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
+        # A group's tests share one --timeout, which all of these together exceed: hence three groups, the two long
+        # loops of loads apart.
+        check("WebView navigation (load races)", {
+            "WebViewNavigationTest": "aRefusedLoadEndsTheOneBefore aStoppedLoadLeavesNoPlaceBehind "
+                                     "aLoadThatNeverStartsIsAnError theLastOfManyLoadsIsThere "
+                                     "aPagesOwnReloadOfWhatTheAppLoadedIsAsked",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
+        check("WebView navigation (a load as another ends)", {
+            "WebViewNavigationTest": "aLoadAsAnotherEndsIsStillTheAppsOwn",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
+        check("WebView navigation (error pages)", {
+            "WebViewNavigationTest": "aFailedLoadHasAnErrorPage theAppsOwnErrorPageStays "
+                                     "aFallbackThatAlsoFailsHasItsOwnErrorPage "
+                                     "returningFromAnErrorRestoresTheTitleToTheApp "
+                                     "aViewDestroyedInAFailedLoadIsSilent aRestoredErrorPageHasItsTitleSaid "
+                                     "theErrorPageIsNamedInTheAppsLanguage",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
     if getattr(args, "online_webview", False):
         check("WebView localhost", {
             "WebViewLocalhostTest": "aPageAndItsPartsAreTheApps backAndForward whatIsPostedCanBeAnswered "
@@ -506,6 +775,40 @@ def suite(args, check):
                                     "twoLoadsInOneTurnEndWithTheSecond aClientAfterARefusedLoad "
                                     "whatIsTooMuchOrGivenUpIsSaid eachViewHasItsOwn",
         }, flags=("--webview", "on", "-e", "webview", "true"), network=True)
+        check("WebView network (requests and redirects)", {
+            "WebViewNetworkTest": "aPageArrives aPageFromAssetsUsesTheWeb theWebIsNotLedToTheAppsFiles "
+                                  "theAppIsAskedOnEveryHop anHttpErrorIsAPageToo anHttpStatusThatIsNoneIsHeard "
+                                  "reloadTwiceStaysOnThePage aLoadFromWithinTheEndOfAnotherCanBeStopped "
+                                  "nothingAndAFileLeaveThePageThere aPageThatGoesToAFileWhileItLoadsEnds "
+                                  "reloadWithoutAPageLoadsAgain aFailureHasAndroidsNameForIt aPageThatBreaksOffStays "
+                                  "aServerThatNeverAnswersHoldsNobodyUp whatAPageAsksFor aFormIsPostedOnce",
+        }, flags=("--webview", "on"), network=True, fixture=True)
+        check("WebView network (forms, moves, and cookies)", {
+            "WebViewNetworkTest": "aFormThatFailsWasAPost aFormForANewWindowIsPosted anAddressIsSentAsABrowserSendsIt "
+                                  "aTextMayNameTheWeb aTextMayNameWhatIsBesideIt aScriptMayNameWhatIsBesideIt "
+                                  "aPageMovesWhileALinkLoads aPageChangesItsAddress aNewWindowIsThisView "
+                                  "reloadIsOfThePageThatIsThere theUserAgentIsAnAndroidWebViews "
+                                  "profilesIsolateCookiesAndStorage clearingCookiesWaitsForAnotherViewsRules "
+                                  "defaultHasCookiesAfterANamedPage defaultCanRefuseCookiesAfterANamedPage",
+        }, flags=("--webview", "on"), network=True, fixture=True)
+        check("WebView network (cookies and history)", {
+            "WebViewNetworkTest": "aProfileWithoutAnInterceptorDoesNotBorrowOne theAppsCookiesAreThePages "
+                                  "aTextHasTheCookiesOfItsAddress aPagesCookiesAreTheApps removedCookiesAreGoneFromPages "
+                                  "pagesHaveNoCookiesInAnAppThatAcceptsNone noneIsSentFromTheStartToo "
+                                  "aScriptsCookieIsThereForTheCallAfterIt theAppGoesBackAndForward "
+                                  "aPageGoneBackToIsWhereItWas textsAndFailuresHaveTheirPlace "
+                                  "thePagesOwnHistoryIsTheApps aFormIsNotSentAgainByGoingBack "
+                                  "aFormsAnswerCanMoveInItself aFailureInTheFormsPlaceIsNoForm aTitleStaysWithItsEntry",
+        }, flags=("--webview", "on"), network=True, fixture=True)
+        check("WebView network (headers, downloads, and intercept)", {
+            "WebViewNetworkTest": "aStoppedMoveLeavesTheListAlone backOverATextToAPlaceInOnePage "
+                                  "theListIsClearedSavedAndRestored theAppPosts theAppsHeadersGoWithItsPage "
+                                  "theAppsHeadersStayOnItsSite aTextMayHaveAFileToFetch aFileIsTheAppsToFetch "
+                                  "whatTheAppLeavesIsTheServers aRedirectIsAskedAboutOnce "
+                                  "aSecondViewIsAskedAboutAServerTheFirstHas whatFailsSaysWhyOnce "
+                                  "aServerOfThisMachineIsNotAskedAbout aPageThatIsAskedAboutIsTheSamePage "
+                                  "aTestLeavesNothingForTheNext norTheNextForThisOne",
+        }, flags=("--webview", "on"), network=True, fixture=True)
 
 
 if __name__ == "__main__":

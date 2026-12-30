@@ -17,20 +17,46 @@ final class KitNatives {
     if (owner.equals("Landroid/media/MediaCodec;")) return MediaCodecPeer.call(vm, key, a);
     if (owner.equals("Landroid/media/MediaMuxer;")) return MediaOutput.call(vm, key, a);
     if (owner.equals("Landroid/media/MediaExtractor;")) return MediaSamples.call(vm, key, a);
+    if (owner.equals("Landroid/media/AudioRecord;")) return Microphone.call(vm, key, a);
     if (owner.equals(MEMORY)) {
       ArmMemory mem = memory(vm, a[0]);
       synchronized (mem) { return access(mem, key, a); }
     }
     if (owner.equals(Biometrics.REQUEST) || owner.equals(Biometrics.FINGERPRINT)) return Biometrics.of(vm).nativeCall(key, a);
     if (owner.equals(SensorControls.MANAGER)) return SensorControls.call(vm, key, a);
+    if (owner.equals(ArtFold.EXTENSIONS)) return ArtFold.of(vm).nativeCall(vm, key, a);
     if (owner.equals(GuestOs.OS)) return GuestOs.call(vm, key, a);
+    if (owner.equals("Landroid/os/SharedMemory;")) return sharedMemory(vm, key, a);
     return switch (owner + "." + key) {
       case "Landroid/os/SystemProperties;.configured(Ljava/lang/String;)Ljava/lang/String;" ->
-          vm.framework.context.buildProperties.get((String) Interpreter.identity(a[0]));
+          ArtProps.of(vm).get(vm, (String) Interpreter.identity(a[0]));
       case Web.GLUE + ".profiles()Z" -> vm.nativeWebView && Mac.profiles() ? 1 : 0;
       case Web.GLUE + ".managers(Ljava/lang/String;)[Ljava/lang/Object;" -> Web.managers(vm, (String) Interpreter.identity(a[0]));
       case Web.GLUE + ".profile(Landroid/webkit/WebView;Ljava/lang/String;)Ljava/lang/reflect/InvocationHandler;" ->
           ((Web) ((Vm.Obj) a[0]).data).profile((String) Interpreter.identity(a[1]));
+      case Web.GLUE + ".addWebMessageListener(Landroid/webkit/WebView;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/reflect/InvocationHandler;)V" -> {
+        Object[] raw = (Object[]) a[2];
+        String[] rules = raw == null ? null : new String[raw.length];
+        if (raw != null) for (int i = 0; i < raw.length; i++) rules[i] = (String) Interpreter.identity(raw[i]);
+        ((Web) ((Vm.Obj) a[0]).data).addWebMessageListener((String) Interpreter.identity(a[1]), rules, (Vm.Obj) a[3]);
+        yield null;
+      }
+      case Web.GLUE + ".removeWebMessageListener(Landroid/webkit/WebView;Ljava/lang/String;)V" -> {
+        ((Web) ((Vm.Obj) a[0]).data).removeWebMessageListener((String) Interpreter.identity(a[1]));
+        yield null;
+      }
+      case Web.GLUE + ".replyWebMessage(Landroid/webkit/WebView;ILjava/lang/String;Ljava/lang/String;)V" -> {
+        ((Web) ((Vm.Obj) a[0]).data).replyWebMessage((int) a[1], (String) Interpreter.identity(a[2]), (String) Interpreter.identity(a[3]));
+        yield null;
+      }
+      case "Landroid/webkit/WebMessagePort;.nativePost(Landroid/webkit/WebView;IILjava/lang/String;[Landroid/webkit/WebMessagePort;)V" -> {
+        ((Web) ((Vm.Obj) a[0]).data).postPortMessage((int) a[1], (int) a[2], (String) Interpreter.identity(a[3]), (Object[]) a[4]);
+        yield null;
+      }
+      case "Landroid/webkit/WebMessagePort;.nativeClose(Landroid/webkit/WebView;II)V" -> {
+        ((Web) ((Vm.Obj) a[0]).data).closePortInJs((int) a[1], (int) a[2]);
+        yield null;
+      }
       case "Landroid/webkit/CookieManager;.policy(Z)V" -> { Mac.accept(vm, Web.store(a[0]), (int) a[1] != 0); yield null; }
       case "Landroid/webkit/CookieManager;.filled()V" -> { Mac.filled(vm, Web.store(a[0])); yield null; }
       case "Landroid/webkit/CookieManager;.snapshot()[Ljava/lang/String;" -> Mac.cookies(vm, Web.store(a[0]));
@@ -52,6 +78,7 @@ final class KitNatives {
         yield null;
       }
       case "Landroid/provider/MediaStore;.canManageMedia(Landroid/content/Context;)Z" -> vm.framework.context.permission("android.permission.MANAGE_MEDIA") == 0 ? 1 : 0;
+      case "Landroid/provider/MediaStore;.generation(Ljava/lang/String;)J" -> GuestMedia.generation(vm, (String) Interpreter.identity(a[0]));
       case Jobs.ENGINE + ".finished(" + Jobs.PARAMS + "Z)V" -> { Jobs.of(vm).jobFinished((Vm.Obj) a[0], (int) a[1] != 0); yield null; }
       case Connectivity.MANAGER + ".wifiConnected()Z", Connectivity.WIFI + ".online()Z" ->
           Connectivity.radios(vm).wifiConnected() ? 1 : 0;
@@ -59,6 +86,7 @@ final class KitNatives {
       case Connectivity.MANAGER + ".mobileConnected()Z" -> Connectivity.radios(vm).mobileConnected() ? 1 : 0;
       case Connectivity.WIFI + ".enabled()Z" -> Connectivity.radios(vm).wifi() ? 1 : 0;
       case Connectivity.WIFI + ".signal()I" -> Connectivity.radios(vm).signal();
+      case Connectivity.WIFI + ".setEnabled(Z)Z" -> Connectivity.setWifiFromApp(vm, (int) a[0] != 0) ? 1 : 0;
       case Connectivity.MANAGER + ".permitted()V" -> { Connectivity.permitted(vm); yield null; }
       case "Landroid/icu/text/DateTimePatternGenerator;.pattern(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;" -> pattern(Locale.forLanguageTag((String) a[0]), (String) a[1]);
       case "Landroid/icu/text/CompactDecimalFormat;.compact(Ljava/lang/String;ZLjava/lang/String;I)Ljava/lang/String;" -> {
@@ -100,6 +128,34 @@ final class KitNatives {
       case "Landroid/media/ImageWriter;.post(Landroid/view/Surface;[BII)V" -> { ((GuestSurface) ((Vm.Obj) a[0]).data).post((byte[]) a[1], (int) a[2], (int) a[3]); yield null; }
       default -> throw new UnsupportedOperationException("kit native " + owner + "." + key);
     };
+  }
+
+  private static Object sharedMemory(Vm vm, String key, Object[] a) {
+    final String pfd = Descriptors.PFD;
+    return switch (key) {
+      case "createFd(I)" + pfd -> Descriptors.wrapShared(vm, new Descriptors.SharedRegion((int) a[0]));
+      case "isSharedFd(" + pfd + ")Z" -> sharedBlock(a[0]) != null ? 1 : 0;
+      case "bytesFd(" + pfd + ")[B" -> {
+        Descriptors.SharedBlock b = sharedBlock(a[0]);
+        yield b == null ? null : b.bytes;
+      }
+      case "protectFd(" + pfd + ")I" -> {
+        Descriptors.SharedBlock b = sharedBlock(a[0]);
+        yield b == null ? 0 : b.protection();
+      }
+      case "setProtectFd(" + pfd + "I)Z" -> {
+        Descriptors.SharedBlock b = sharedBlock(a[0]);
+        yield b != null && b.setProtect((int) a[1]) ? 1 : 0;
+      }
+      default -> throw new UnsupportedOperationException("SharedMemory." + key);
+    };
+  }
+
+  private static Descriptors.SharedBlock sharedBlock(Object pfd) {
+    if (pfd instanceof Vm.Obj o && o.data instanceof Descriptors.Fd fd && !fd.closed && fd.input instanceof Descriptors.SharedBlock b && b.open()) {
+      return b;
+    }
+    return null;
   }
 
   private static Object access(ArmMemory mem, String key, Object[] a) {

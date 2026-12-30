@@ -28,12 +28,15 @@ instrument.py
 journey.py
 kept_apks.py
 media_push.py
+layout.html
+layout.py
 launch-config.sh
 launch-options.tsv
 maestro.py
 mcp.py
 phone_profile.py
 pr-evidence.py
+smoke.py
 snapshot.py
 so-imports.py
 subsystem-audit.py

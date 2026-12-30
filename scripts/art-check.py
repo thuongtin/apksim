@@ -71,18 +71,18 @@ def test_jar(tmp):
     tests.append("FaultsTest")
     tests.append("UnsafeTest")
     tests.append("SoundTest")
-    tests += ["JobsTest", "ServedJobTest", "WifiTest", "TelephonyTest", "DevicePolicyTest", "BiometricsTest", "BluetoothTest", "HarReplayTest", "TrafficProfileTest"]
-    tests += ["BlobsTest", "ContactKeysTest", "SdkSandboxTest", "AdServicesTest", "DeviceServicesTest"]
+    tests += ["JobsTest", "ServedJobTest", "WifiTest", "TelephonyTest", "DevicePolicyTest", "BiometricsTest", "BluetoothTest", "HarReplayTest", "TrafficProfileTest", "GuestNetworkParityTest"]
+    tests += ["BlobsTest", "ContactKeysTest", "SdkSandboxTest", "AdServicesTest", "DeviceServicesTest", "NativeParityTest"]
     tests += ["LocationTest", "VibrationsTest", "WallpaperTest", "NotificationPolicyTest", "SensorControlsTest", "ShortcutTest", "CameraTest"]
-    tests += ["MediaSessionTest", "MediaSamplesTest", "MediaCodecParityTest"]
+    tests += ["MediaSessionTest", "MediaSamplesTest", "MediaCodecParityTest", "AudioMediaParityTest"]
     tests.append("LooperTest")
     tests.append("FramePacingTest")
-    tests += ["WindowsTest", "InputEventTest", "DeviceStateTest", "DeviceSettingsTest", "BuildPropertiesTest", "BrowserProviderTest", "WebControllersTest", "WebOnlineTest"]
+    tests += ["WindowsTest", "InputEventTest", "DeviceStateTest", "DeviceSettingsTest", "BuildPropertiesTest", "WindowChromeParityTest", "BrowserProviderTest", "WebControllersTest", "WebOnlineTest"]
     if os.environ.get("APKSIM_TEST_ART_WEBVIEW") == "1":
         tests.append("WebViewTest")
     tests.append("StatesTest")
     tests += ["ShaderTest", "BitmapTest", "DrawingTest", "MeasuresTest", "PlatformDrawablesTest", "ScratchTest"]
-    tests += ["RouteTest", "ClassBytesTest", "StartupConformanceTest"]
+    tests += ["RouteTest", "ClassBytesTest", "StartupConformanceTest", "ToolingParityTest"]
     if COMPOSE.exists():
         tests.append("TimerTest")
     if sqlite:
@@ -548,7 +548,7 @@ def bad_inputs(cmd, tmp):
                   ["--ez", "flag"], ["--instrument", FOCUS], ["--activity", "Missing"], ["--device", "unsupported"],
                   ["--control-token-file", tmp / "test token"], ["--timeout", "0"], ["--max-fps", "0"], ["--max-fps", "121"], ["-e", "class", "Missing"],
                   ["--bluetooth", "maybe"], ["--biometrics", "maybe"], ["--ble", "invalid-peripheral"], ["--health", "unknown"],
-                  ["--network", "record", tmp / "unsupported.har"],
+                  ["--network", "bogus", tmp / "unsupported.har"],
                   ["--network", "replay", tmp / "missing.har"], ["--network-profile", "bandwidth:-1"], ["--permissions", "all"], ["--adb", "65536"], ["--adb", "auto", "--control", "auto", "--control-token-file", tmp / "test token"]):
         result = subprocess.run([*cmd, "--headless", *flags, FOCUS], capture_output=True, timeout=30)
         check(result.returncode == 2, (flags, result.stderr))

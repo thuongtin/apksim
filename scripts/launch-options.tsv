@@ -93,7 +93,7 @@ option	value	cli	serve	beam	mcp	note
 --pooled	flag	yes	no: test runs only	no: test runs only	no: test runs only	
 --prepare	flag	yes	no: fills the caches, runs nothing	no: fills the caches, runs nothing	no: fills the caches, runs nothing	with --instrument, the pair's
 --precise-waits	value	yes	no: test runs only	no: test runs only	no: test runs only	
---prop	value	yes	yes	no: a debug build may take its backend's address from one, and a page is not to change that	yes	repeatable, default engine only
+--prop	value	yes	yes	no: a debug build may take its backend's address from one, and a page is not to change that	yes	repeatable
 --realtime-clock	flag	yes	no: test runs only	no: test runs only	no: test runs only	
 --rec	value	yes	yes	yes	server-only	
 --rec-checkpoint	value	yes	no: undecided	no: undecided	no: undecided	
@@ -114,7 +114,7 @@ option	value	cli	serve	beam	mcp	note
 --setting	value	yes	yes	yes	yes	
 --shot	value	yes	no: writes a file	no: writes a file	no: writes a file	
 --skin	value	yes	yes	yes	no: undecided	
---skip-library	value	yes	no: undecided	no: undecided	no: undecided	
+--skip-library	value	yes	no: undecided	no: undecided	no: undecided	supported on both engines
 --snapshot	flag	yes	no: screenshot-test mode, not an app launch	no: screenshot-test mode, not an app launch	no: screenshot-test mode, not an app launch	
 --soft-keyboard	flag	yes	yes	yes	yes	
 --start-activities	flag	yes	no: test runs only	no: test runs only	no: test runs only	

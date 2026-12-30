@@ -1,6 +1,6 @@
 # printf writes long numbers whole
 
-- PR: #170, on thuongtin/apksim
+- PR: #170 and #172, on thuongtin/apksim
 - Why: a conversion of a number past 511 bytes was cut, and a precision of `INT_MAX` crashed with SIGBUS.
 - Behavior to keep:
   - Every byte and the true length, narrow, wide and long double, as bionic; -1 with `ENOMEM` past `INT_MAX`. The short

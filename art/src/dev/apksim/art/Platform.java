@@ -105,6 +105,7 @@ final class Platform {
     if (owner.startsWith(Camera.P) && !CameraKeys.handles(owner)) return Camera.call(vm, owner, method, self, args);
     if (owner.startsWith(HealthConnect.H)) return HealthConnect.call(vm, owner, method, self, args);
     return switch (owner) {
+      case "Landroid/os/Trace;" -> ArtTracer.call(vm, method, args);
       case Motion.PROPERTIES -> Motion.properties(method, self, args);
       case Compat.CHANGES, Compat.COMPAT -> Compat.call(vm, method, args);
       case HardwareBuffers.TYPE -> HardwareBuffers.call(vm, owner, method, self, args);
@@ -113,7 +114,8 @@ final class Platform {
       case SystemManagers.HINT, SystemManagers.SESSION, SystemManagers.ADVANCED, SystemManagers.HASH,
           SystemManagers.SECURITY, SystemManagers.LOCK, SystemManagers.MIDI, SystemManagers.PCC, SystemManagers.KEYSTORE,
           SystemManagers.TETHER, SystemManagers.TRANSLATION, SystemManagers.RANGING, SystemManagers.IPSEC,
-          SystemManagers.BUG, SystemManagers.CHOOSER, SystemManagers.PEOPLE -> SystemManagers.call(vm, owner, method, self, args);
+          SystemManagers.BUG, SystemManagers.CHOOSER, SystemManagers.PEOPLE,
+          SystemManagers.TEXT_SERVICES, SystemManagers.SPELL_CHECKER_INFO, SystemManagers.TRANSLATION_MGR, SystemManagers.PACKAGE_INSTALLER -> SystemManagers.call(vm, owner, method, self, args);
       case FileOperations.MANAGER -> FileOperations.call(vm, method, args);
       case AppLinks.MANAGER -> AppLinks.call(vm, method, args);
       case "Landroid/adservices/adid/AdIdManager;", "Landroid/adservices/appsetid/AppSetIdManager;",
