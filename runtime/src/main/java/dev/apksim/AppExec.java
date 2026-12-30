@@ -3,6 +3,7 @@ package dev.apksim;
 import dev.apksim.dex.ArtAccess;
 import java.lang.reflect.Method;
 
+import java.io.Closeable;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -359,7 +360,10 @@ public final class AppExec {
       if (words.isEmpty() && raw.indexOf('$') >= 0) return true;
       words.add(AppScript.literal(AppScript.fields(raw, n -> "", false).get(0)));
     }
-    return !words.isEmpty() && waits(words);
+    if (words.isEmpty()) return false;
+    // A nested shell's script made of variables is only known when it runs: it may be any.
+    if ("sh".equals(name(words.get(0))) && command.words.stream().anyMatch(w -> w.indexOf('$') >= 0)) return true;
+    return waits(words);
   }
 
   // ---------------------------------------------------------------- the app's files
@@ -436,6 +440,16 @@ public final class AppExec {
 
     boolean killed() {
       return process.killed;
+    }
+
+    /** What a destroyed process closes, so that a call blocked on it returns. */
+    void hold(Closeable c) throws IOException {
+      process.held.add(c);
+      if (process.killed) c.close();
+    }
+
+    void release(Closeable c) {
+      process.held.remove(c);
     }
 
     private void open(InputStream in, OutputStream out, OutputStream err, AppProcess process) {
@@ -826,7 +840,7 @@ public final class AppExec {
 
     /** The files an unquoted pattern names, among what the app may list; the word as written where it names none. */
     private void glob(String field, List<String> words) throws IOException {
-      String[] segments = field.split("/", -1);
+      String[] segments = segments(field);
       if (java.util.Arrays.stream(segments).allMatch(s -> AppScript.pattern(s) == null)) {
         words.add(AppScript.literal(field));
         return;
@@ -859,6 +873,31 @@ public final class AppExec {
         if (p != null && Files.exists(p, LinkOption.NOFOLLOW_LINKS)) words.add(path);
       }
       if (words.size() == before) words.add(AppScript.literal(field));
+    }
+
+    /** The path's segments. A slash that was quoted keeps its mark no longer: it separates them all the same. */
+    private static String[] segments(String field) {
+      List<String> all = new ArrayList<>();
+      StringBuilder one = new StringBuilder();
+      for (int i = 0; i < field.length(); i++) {
+        char c = field.charAt(i);
+        if (c == '\\' && i + 1 < field.length()) {
+          char next = field.charAt(++i);
+          if (next != '/') {
+            one.append(c).append(next);
+            continue;
+          }
+          c = next;
+        }
+        if (c == '/') {
+          all.add(one.toString());
+          one.setLength(0);
+        } else {
+          one.append(c);
+        }
+      }
+      all.add(one.toString());
+      return all.toArray(String[]::new);
     }
 
     /** A subshell for a pipeline's command: what it sets and where it goes stays its own. */
@@ -1121,6 +1160,7 @@ public final class AppExec {
     final Pipe stdin, stdout, stderr;
     private final CountDownLatch done = new CountDownLatch(1);
     volatile boolean killed;
+    final Set<Closeable> held = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private int status;
     private boolean ended;
     private Thread thread;
@@ -1187,6 +1227,13 @@ public final class AppExec {
         killed = true;
       }
       end(128 + signal);
+      for (Closeable c : held) {
+        try {
+          c.close();
+        } catch (IOException ignored) {
+          // it is going away anyway
+        }
+      }
       if (thread != null) thread.interrupt();
     }
 

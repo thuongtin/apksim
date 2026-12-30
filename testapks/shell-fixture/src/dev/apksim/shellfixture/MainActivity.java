@@ -302,6 +302,9 @@ public class MainActivity extends Activity {
         {"exported", "export C=2; env | grep ^C="},
         {"glob", "echo g/*.txt g/?.txt g/[b].txt"},
         {"globQuoted", "echo 'g/*' \"g/*\" g/\\*"},
+        {"globQuotedDir", "D=" + g + "; echo \"$D\"/a*.txt \"g/\"b*.txt"},
+        {"grepInterval", "grep -E 'a{1,3}' g/a.txt | grep -c 'a\\{1,3\\}'"},
+        {"dateNow", "date -u +%s"},
         {"globNone", "echo g/*.zip /Users/* ../../*"},
         {"globPipe", "cat g/[ab].txt | grep -c beta"},
         {"openPipe", "echo a |"},
@@ -376,7 +379,34 @@ public class MainActivity extends Activity {
     } catch (Exception e) {
       say("p.pingStopped", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
     }
+    // destroy() ends a ping that is still connecting, not just its Process.
+    try {
+      Process p = r.exec("ping -c 1 -W 60 192.0.2.1");
+      BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
+      lines.readLine();  // about to connect, or already told there is no network
+      p.destroy();
+      say("p.pingDropped", threadsEnd("apksim-app-exec") ? "ended" : "running", "", "");
+    } catch (Exception e) {
+      say("p.pingDropped", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+    }
+    // A nested script made of a variable may be anything: exec() returns before it has ended.
+    try {
+      Process p = r.exec(new String[] {"sh", "-c", "CMD=logcat; sh -c \"$CMD\""});
+      boolean alive = p.isAlive();
+      p.destroy();
+      say("p.nestedWaits", alive ? "alive" : "ended", "", "");
+    } catch (Exception e) {
+      say("p.nestedWaits", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+    }
     new File(files, "c.sh").delete();
+  }
+
+  private static boolean threadsEnd(String name) throws InterruptedException {
+    for (int i = 0; i < 100; i++) {
+      if (Thread.getAllStackTraces().keySet().stream().noneMatch(t -> t.getName().equals(name))) return true;
+      Thread.sleep(50);
+    }
+    return false;
   }
 
   private void run(String name, Start start) {

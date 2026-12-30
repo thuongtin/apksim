@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.time.temporal.IsoFields;
+import javax.net.SocketFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -226,7 +227,7 @@ final class AppPrograms {
       if (i < 0) return sh.error("date: bad -I: " + iso, 1);
       format = new String[] {"%F", "%FT%H%:z", "%FT%R%:z", "%FT%T%:z", "%FT%T,%N%:z"}[i];
     }
-    Instant at = Instant.ofEpochMilli(System.currentTimeMillis());
+    Instant at = Instant.ofEpochMilli(SimClock.currentTimeMillis());
     String set = o.value('s');
     if (!o.operands.isEmpty()) {
       String operand = o.operands.get(0);
@@ -640,7 +641,7 @@ final class AppPrograms {
       } else if (c == '$') {
         out.append(extended || i + 1 == p.length() || p.startsWith("\\)", i + 1) || p.startsWith("\\|", i + 1) ? "$" : "\\$");
       } else {
-        out.append(Character.isLetterOrDigit(c) ? "" : "\\").append(c);
+        out.append(Character.isLetterOrDigit(c) || c == ',' ? "" : "\\").append(c);  // {1,3}
       }
       start = opens;
     }
@@ -863,7 +864,8 @@ final class AppPrograms {
       } else if (!Net.offline()) {
         long left = Math.max(1, Math.min((long) (wait * 1000), (end - t0) / 1_000_000));
         for (int p : port != 0 ? new int[] {port} : PORTS) {
-          ms = probe(address, p, (int) Math.min(left, Integer.MAX_VALUE));
+          if (sh.killed()) break;
+          ms = probe(sh, address, p, (int) Math.min(left, Integer.MAX_VALUE));
           if (ms >= 0) {
             port = p;
             break;
@@ -901,10 +903,15 @@ final class AppPrograms {
   }
 
   /** The milliseconds a connection took to be answered, or -1 for none. */
-  private static double probe(InetAddress address, int port, int timeout) throws IOException {
+  private static double probe(AppExec.Shell sh, InetAddress address, int port, int timeout) throws IOException {
     long t0 = System.nanoTime();
-    try (Socket s = new Socket()) {
-      Net.connect(s, new InetSocketAddress(address, port), timeout);
+    try (Socket s = Net.createSocket(SocketFactory.getDefault())) {
+      sh.hold(s);  // destroy() closes it: an interrupt does not end a connect
+      try {
+        Net.connect(s, new InetSocketAddress(address, port), timeout);
+      } finally {
+        sh.release(s);
+      }
     } catch (SocketTimeoutException e) {
       return -1;
     } catch (ConnectException e) {

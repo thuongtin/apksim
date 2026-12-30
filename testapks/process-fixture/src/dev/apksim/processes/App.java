@@ -134,6 +134,7 @@ public class App extends Application {
     switch (what) {
       case "process": return getProcessName();
       case "job ran": return RemoteJob.ran;
+      case "job events": return RemoteJob.events;
       case "myProcessName": return android.os.Build.VERSION.SDK_INT >= 33 ? Process.myProcessName() : getProcessName();
       case "processAtClinit": return PROCESS_AT_CLINIT;
       case "myProcessAtClinit": return MY_PROCESS_AT_CLINIT;

@@ -271,7 +271,8 @@ final class Jobs {
     for (Job job : pending.values()) {
       if (number(job.info, "RequiredNetworkType") == 0) continue;
       if (job.params == null) consider(job);
-      else if (!networkMet(job.info) && vm.framework.now() < job.latest) {  // past its deadline it runs without one
+      // Past its override deadline a job runs without one; a periodic job's latest is the end of its period, not that.
+      else if (!networkMet(job.info) && (number(job.info, "periodic") != 0 || vm.framework.now() < job.latest)) {
         Obj params = job.params;
         vm.framework.loopers.postMain(() -> {
           Obj runner, service;

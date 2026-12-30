@@ -370,6 +370,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       JOBS.remove(s);
       WORK.keySet().removeIf(k -> k.scope().equals(s));
+      DEADLINES.keySet().removeIf(k -> k.scope().equals(s));
       cancelRuns(s::equals);
       PersistedJobs.changed();
     }
@@ -444,6 +445,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       Map<Integer, JobInfo> m = JOBS.get(s);
       if (m != null && m.remove(id) != null && m.isEmpty()) JOBS.remove(s);
       WORK.remove(new Key(s, id));
+      DEADLINES.remove(new Key(s, id));
       Run run = RUNS.remove(new Key(s, id));
       if (run != null) run.cancelled = true;
       PersistedJobs.changed();
@@ -455,6 +457,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     synchronized (JOBS) {
       JOBS.keySet().removeIf(s -> pkg.equals(s.pkg()));
       WORK.keySet().removeIf(k -> pkg.equals(k.scope().pkg()));
+      DEADLINES.keySet().removeIf(k -> pkg.equals(k.scope().pkg()));
       cancelRuns(s -> pkg.equals(s.pkg()));
       PersistedJobs.changed();
     }

@@ -61,7 +61,8 @@ def main() -> int:
     said = launch(apksim, port, state, log, "done")
     built = launch(apksim, port, state, state / "app-exec-build.log", "flags", "--build", "TYPE=userdebug")
 
-    offline = launch(apksim, port, state, state / "app-exec-offline.log", "done", "--network-profile", "offline")
+    offline = launch(apksim, port, state, state / "app-exec-offline.log", "done", "--network-profile", "offline",
+                     "--clock", "2024-02-03T04:05:06Z")
     denied = launch(apksim, port, state, state / "app-exec-nonet.log", "done", apk=NO_NETWORK_APK)
 
     failures = []
@@ -194,6 +195,11 @@ def main() -> int:
     # toybox prints the header whatever becomes of the operands
     check("p.dfMissing", "1", r"Filesystem +1K-blocks +Used +Available +Use% +Mounted on\n", lit("df: 'nope': No such file or directory\n"))
     check("p.dateYear", "0", r"20\d\d\n", "")
+    check("p.dateNow", "0", r"17069\d{5}\n", "", of=offline)  # the --clock of that launch, not the Mac's
+    check("p.globQuotedDir", "0", r"/\S+/files/g/a\.txt g/b\.txt\n", "")
+    check("p.grepInterval", "0", lit("3\n"), "")
+    check("p.pingDropped", "ended", "", "")
+    check("p.nestedWaits", "alive", "", "")
     check("p.dateSet", "1", lit("Thu Jan  1 00:00:00 UTC 1970\n"), lit("date: cannot set date: Operation not permitted\n"))
     check("p.envMissing", "127", "", r"env: .*nope.*\n")
     check("p.env", "0", r"(?=.*PATH=/product/bin:)(?=.*ANDROID_ROOT=/system\n).*", "")
