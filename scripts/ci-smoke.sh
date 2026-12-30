@@ -1366,12 +1366,14 @@ if [[ -f "$wear" || "${SMOKE_WEAR:-}" == required ]]; then  # CI: a lost artifac
   [[ -f "$tiles" ]] || tiles="$ROOT/work/runtime/wear-tile-host.apk"
   if [[ -f "$tiles" || "${SMOKE_WEAR:-}" == required ]]; then
     WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-tile-check.sh" "$wear" "$OUT/wear-tile" "$IMAGE"
+    WEAR_TILE_HOST="$tiles" "$ROOT/scripts/renderer-plugin-check.sh" "$wear" "$OUT/wear-renderer-plugin" "$IMAGE"
     WEAR_TILES=1 WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-home-check.sh" "$wear" "$OUT/wear-home-tiles" "$IMAGE"
     # Without the face's APK, the complication check above has said so.
     if [[ -f "$face" || "${SMOKE_WEAR:-}" == required ]]; then
       format="${face/%watchface-debug.apk/formatface-debug.apk}"
       format="${format/watchface\/build/formatface/build}"
       WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-watch-face-check.sh" "$face" "$format" "$OUT/wear-watch-face" "$IMAGE"
+      WEAR_HOME=1 WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-watch-face-check.sh" "$face" "$format" "$OUT/wear-watch-face-home" "$IMAGE"
       WEAR_TILE_HOST="$tiles" "$ROOT/scripts/format-runtime-plugin-check.sh" "$wear" "$face" "$format" "$OUT/wear-format-runtime" "$IMAGE"
       WEAR_TILE_HOST="$tiles" "$ROOT/scripts/format-runtime-plugin-check.sh" "$format" "$face" "$format" "$OUT/wear-format-runtime-itself" "$IMAGE"
     fi

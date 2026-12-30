@@ -96,10 +96,11 @@ refresh rate (no more than `--max-fps`) are the device's too.
 - **Tiles and widgets** (from a source checkout, after `scripts/build-tile-host.sh`): `tile list` names the app's tiles and Wear widgets, and `tile show COMPONENT` draws one as a watch does. A widget is shown in the container it prefers, or in the one you name: `tile show COMPONENT small` (or `large`, or `tile`). Taps, screenshots and `nodes` work on it, and an activity it opens goes above it. `tile` says whether it is shown or why not, `tile refresh` asks for it again, `tile remove` takes it away as the user can. Start with `--no-activity` to run the tile alone.
 - **Watch face and apps:** with `--launcher`, `home`, Back on the last screen and the crown's button lead to a watch face and a list of
     the app's launcher activities, which can be tapped, scrolled and read as any screen. `key STEM_PRIMARY` then goes to the
-    system rather than the app. `launcher` says what is in front (`app`, `face`, `apps`, `notifications`, `tiles`) and `launcher face|apps|notifications|tiles` goes there.
+    system rather than the app. `launcher` says what is in front (`app`, `face`, `apps`, `notifications`, `tiles`, `faces`) and `launcher face|apps|notifications|tiles|faces` goes there.
     A swipe up on the face shows the app's notifications, which can be opened, answered and dismissed.
     A workout, timer or call that is an ongoing activity (`androidx.wear.ongoing`) is on the face and above the apps, with its status.
     A swipe to the left on the face leads to the app's tiles and widgets, where a source checkout has built what draws them (`scripts/build-tile-host.sh`).
+    A finger that stays on the face leads to the app's own watch faces, and a tap on one puts it there. It needs what draws them too.
 - **Complications:** `complication list` names the app's data sources and the types each has. `complication show COMPONENT [TYPE]`
     asks one for its data as a watch face does, and `complication` prints it: `text="7:30" title="Alarm" tap`. `complication tap`
     does what a tap on it does, `complication refresh` asks again, and so does the app's own request for an update. Start with `--no-activity` to test it alone.
@@ -230,7 +231,7 @@ fictional, deterministic phone identity (IMEI, SIM, carrier, subscriptions), sav
 | `--activity PKG/.Act\|.Act\|CLASS` | Start this activity instead of the manifest's first launcher one, as `am start -n` would |
 | `--no-activity` | Start the app's process with no activity: what an app of services alone runs as |
 | `--launcher` | On a watch, leaving the app shows a watch face and the list of its apps (no effect on other devices) |
-| `--processes one\|declared` | `declared` runs the app's `android:process` services, receivers and providers in processes of their own ([limits](limitations.md#processes-of-their-own)); `one`, the default, runs them in the app's |
+| `--processes one\|declared` | `declared` runs the app's `android:process` activities, services, receivers and providers in processes of their own ([limits](limitations.md#processes-of-their-own)); `one`, the default, runs them in the app's |
 | `--peer OTHER.apk` | Another app on this app's device, in its PackageManager from its first line (repeatable) |
 | `--engine apksim\|art\|droidsim` | [`art`](art.md) runs the experimental DEX interpreter for trusted APKs. The Apple Silicon macOS package includes it. Robolectric remains the default. `droidsim` runs the app in the simulator of Google's Android CLI, which you install yourself, with the options and control commands it has an equivalent for ([Google's droidsim as the engine](droidsim-engine.md)) |
 | `--allow-native` | The optional `art` engine may load [JNI libraries](art-jni.md) with full host access. Use only for a trusted APK. With `--no-network`, also pass `--translate-arm64` to keep native code inside the interpreter. |
@@ -563,7 +564,7 @@ under `/sdcard` and change or delete Settings values. Neither is backed up or re
 
 | Option | Effect |
 |---|---|
-| `--plugin FILE.jar` | Load a [trusted local service plugin](https://github.com/aglose/apksim/tree/main/examples/service-plugin) in this process (experimental, repeatable, cold launch). Works with `--instrument`. Only on the local command line, outside saved configs, serve, Beam and MCP |
+| `--plugin FILE.jar` | Load a [trusted local service plugin](https://github.com/aglose/apksim/tree/main/examples/service-plugin) in this process (experimental, repeatable, cold launch). It can also draw the app's Wear tiles and widgets in place of apksim. Works with `--instrument`. Only on the local command line, outside saved configs, serve, Beam and MCP |
 | `--instrument TEST.apk` | Run a test APK against the app ([below](instrumented-tests.md)) |
 | `-e KEY VALUE` | An instrumentation argument (`class`, `package`, or any your tests read) |
 | `--realtime-clock` | In test runs, the clock follows real time instead of skipping idle time. Needed for an app that asks for frames without end from its start, such as one with a frame-rate monitor |

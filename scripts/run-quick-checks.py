@@ -185,6 +185,8 @@ CHECKS = [
     ("The fork's record of its changes", [sys.executable, "scripts/check-fork-changes.py"]),
     ("The fork's record: self-test", [sys.executable, "scripts/check-fork-changes.py", "--self-test"]),
     ("Agent reviews of pull requests", [sys.executable, "scripts/agent-review.py", "--self-test"]),
+    ("Whose turn a pull request is", [sys.executable, "scripts/pr-turns.py", "--self-test"]),
+    ("Merging documentation pull requests", [sys.executable, "scripts/pr-merge-docs.py", "--self-test"]),
 ]
 
 

@@ -14,18 +14,20 @@ import java.util.*;
 /** The native methods of art/kit: locale and character data that Android's ICU has and the JDK keeps under other names, and the device's state. */
 final class KitNatives {
   static Object call(Vm vm, String owner, String key, Object[] a) {
+    if (owner.equals("Landroid/media/MediaCodec;")) return MediaCodecPeer.call(vm, key, a);
     if (owner.equals("Landroid/media/MediaMuxer;")) return MediaOutput.call(vm, key, a);
     if (owner.equals("Landroid/media/MediaExtractor;")) return MediaSamples.call(vm, key, a);
     if (owner.equals(MEMORY)) {
       ArmMemory mem = memory(vm, a[0]);
       synchronized (mem) { return access(mem, key, a); }
     }
+    if (owner.equals(Biometrics.REQUEST) || owner.equals(Biometrics.FINGERPRINT)) return Biometrics.of(vm).nativeCall(key, a);
     if (owner.equals(SensorControls.MANAGER)) return SensorControls.call(vm, key, a);
     if (owner.equals(GuestOs.OS)) return GuestOs.call(vm, key, a);
     return switch (owner + "." + key) {
       case "Landroid/os/SystemProperties;.configured(Ljava/lang/String;)Ljava/lang/String;" ->
           vm.framework.context.buildProperties.get((String) Interpreter.identity(a[0]));
-      case Web.GLUE + ".profiles()Z" -> vm.offlineWebView && Mac.profiles() ? 1 : 0;
+      case Web.GLUE + ".profiles()Z" -> vm.nativeWebView && Mac.profiles() ? 1 : 0;
       case Web.GLUE + ".managers(Ljava/lang/String;)[Ljava/lang/Object;" -> Web.managers(vm, (String) Interpreter.identity(a[0]));
       case Web.GLUE + ".profile(Landroid/webkit/WebView;Ljava/lang/String;)Ljava/lang/reflect/InvocationHandler;" ->
           ((Web) ((Vm.Obj) a[0]).data).profile((String) Interpreter.identity(a[1]));
@@ -86,17 +88,13 @@ final class KitNatives {
         out[times.length] = times;
         yield out;
       }
-      case "Landroid/media/MediaCodec;.available()Z" -> dev.apksim.video.FrameReader.available() ? 1 : 0;
-      case "Landroid/media/MediaCodec;.decode(Z[BIIII)[[I" -> {
-        try {
-          yield dev.apksim.video.FrameReader.group((int) a[0] != 0, (byte[]) a[1], (int) a[2], (int) a[3], (int) a[4], (int) a[5]);
-        } catch (java.io.IOException e) { throw new Vm.Thrown(new IllegalStateException("Video decode failed", e)); }
-      }
       case "Landroid/media/MediaPlayer;.postCanvas(Landroid/view/Surface;Landroid/graphics/Canvas;J)V" -> {
         ((GuestSurface) ((Vm.Obj) a[0]).data).unlock(a[1], (long) a[2]);
         yield null;
       }
       case "Landroid/media/ImageReader$Pixels;.buffer(Ljava/nio/ByteBuffer;IIIJ)Landroid/hardware/HardwareBuffer;" -> HardwareBuffers.image(vm, a);
+      case "Landroid/media/CamcorderProfile;.dimensions(I)[I" ->
+          Camera.enabled(vm) && ((int) a[0] == 0 || (int) a[0] == 1) ? Camera.of(vm).sizes.clone() : new int[0];
       case "Landroid/media/ImageReader;.open(II)Landroid/view/Surface;" -> Textures.reader(vm, a[0], (int) a[1], (int) a[2]);
       case "Landroid/media/ImageWriter;.size(Landroid/view/Surface;)J" -> a[0] instanceof Vm.Obj s && s.data instanceof GuestSurface to && to.valid() ? (long) to.width() << 32 | to.height() : 0L;
       case "Landroid/media/ImageWriter;.post(Landroid/view/Surface;[BII)V" -> { ((GuestSurface) ((Vm.Obj) a[0]).data).post((byte[]) a[1], (int) a[2], (int) a[3]); yield null; }

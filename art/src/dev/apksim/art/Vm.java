@@ -88,6 +88,7 @@ final class Vm {
   private final DexLinks[] links;
   private volatile DexLinks[] path;
   private final Map<String, DexClass> classes = new ConcurrentHashMap<>();
+  private final Set<String> absentClasses = ConcurrentHashMap.newKeySet();
   private final Map<String, TypeLink> types = new ConcurrentHashMap<>();
   // Methods by descriptor, then name: a lookup from the framework builds no string.
   private final Map<String, Map<String, MethodKey>> keys = new ConcurrentHashMap<>();
@@ -105,8 +106,9 @@ final class Vm {
   HarReplay replay;
   /** Whether a socket may use the host network. False under --no-network and replay. */
   volatile boolean network = true;
-  boolean offlineWebView;
+  boolean nativeWebView;
   boolean networkAllowed = true; // launch policy, independent of the radios a command can switch
+  final WebTransport webTransport = new WebTransport();
   final GuestNio nio = new GuestNio(this);
   /** Classes made at run time (java.lang.reflect.Proxy) with their interfaces. */
   final Map<String, String[]> proxies = new ConcurrentHashMap<>();
@@ -175,6 +177,7 @@ final class Vm {
   void replacePath(List<DexLinks> entries) {
     entries.add(links[links.length - 1]); // The framework kit is never replaceable by a guest path.
     path = entries.toArray(DexLinks[]::new);
+    absentClasses.clear();
   }
 
   DexLinks links(DexFile dex) {
@@ -298,6 +301,7 @@ final class Vm {
     }
     if (HostApi.boot(target) && Core.assignable(actual, target)) return true;
     if (HostApi.boot(actual)) return false;
+    if (instrumentation != null && InstrumentationApi.isRunner(actual)) return assignable("Landroid/app/Instrumentation;", target);
     if (GuestLoaders.handles(actual)) return GuestLoaders.assignable(actual, target);
     for (String iface : Hierarchy.interfaces(actual)) if (assignable(iface, target)) return true;
     String parent = Hierarchy.parent(actual);
@@ -322,7 +326,8 @@ final class Vm {
     }
     if (descriptor.startsWith("Ljava/") && !HostApi.onAndroid(descriptor))
       throw new Thrown(new NoClassDefFoundError(binaryName(descriptor)));
-    return descriptor.startsWith("Landroid/") || descriptor.startsWith(XML) || descriptor.startsWith(NoGpu.KHRONOS) ? new Peer(this, descriptor) : new Obj(descriptor);
+    return descriptor.startsWith("Landroid/") || descriptor.startsWith(XML) || descriptor.startsWith(NoGpu.KHRONOS)
+        || descriptor.equals(SystemManagers.INFLATER) ? new Peer(this, descriptor) : new Obj(descriptor);
   }
 
   Obj construct(String descriptor) {
@@ -353,7 +358,8 @@ final class Vm {
 
   static boolean platform(String type) {
     return type.startsWith("Landroid/") && !type.startsWith("Landroid/support/") && !Kit.has(type)
-        || type.startsWith(XML) && !Kit.has(type) || type.startsWith(NoGpu.KHRONOS);
+        || type.startsWith(XML) && !Kit.has(type) || type.startsWith(NoGpu.KHRONOS)
+        || type.equals(SystemManagers.INFLATER);
   }
 
   private static final Map<String, Boolean> LIBRARY = new ConcurrentHashMap<>();
@@ -385,8 +391,10 @@ final class Vm {
       DexClass raced = classes.putIfAbsent(type, made);
       return raced == null ? made : raced;
     }
+    if (absentClasses.contains(type)) return null;
     boolean kit = Kit.has(type); // An app cannot replace a platform class with one of its own.
-    for (DexLinks l : path) {
+    DexLinks[] current = path;
+    for (DexLinks l : current) {
       if (kit != (l == links[links.length - 1])) continue;
       int index = l.dex.classDefIndex(internal);
       if (index < 0) continue;
@@ -394,6 +402,7 @@ final class Vm {
       DexClass raced = classes.putIfAbsent(d.type, d);
       return raced == null ? d : raced;
     }
+    if (path == current) absentClasses.add(type);
     return null;
   }
 
@@ -418,6 +427,7 @@ final class Vm {
     if (platform(type)) return Hierarchy.parent(type);
     DexClass d = definition(type);
     if (d == null) {
+      if (instrumentation != null && InstrumentationApi.isRunner(type)) return "Landroid/app/Instrumentation;";
       if (GuestLoaders.handles(type)) return GuestLoaders.parent(type);
       return proxies.containsKey(type) ? "Ljava/lang/reflect/Proxy;" : Core.superType(type);
     }
@@ -620,6 +630,7 @@ final class Vm {
       if (args[i] instanceof Obj o && o.data instanceof String text && o.type.equals("Ljava/lang/String;")) args[i] = text;
       p += wide(k.params[i]) ? 2 : 1;
     }
+    if (owner.equals(SystemManagers.INFLATER)) owner = Layouts.INFLATER;
     if (instrumentation != null && InstrumentationApi.handles(owner))
       return instrumentation.invoke(this, owner, k, receiver, args);
     if (receiver instanceof Obj obj && obj.data instanceof Dynamic.Proto && Handles.object(key)) owner = obj.type; // a MethodType is a value

@@ -73,6 +73,11 @@ final class Loopers {
 
   private Loop current() { return (Loop) ((GuestThreads.State) vm.threads.current().data).looper; }
   Obj mainLooper() { return main.looper; }
+  Obj mainHandler() {
+    Obj h = new Obj(HANDLER);
+    h.data = main;
+    return h;
+  }
   Obj mainExecutor() { return executor; }
   /** The calling thread's looper, or null. */
   Obj looper() { return current() == null ? null : current().looper; }
@@ -124,6 +129,12 @@ final class Loopers {
     }; }
 
     public Object call(Vm vm, String method, Object[] args) {
+      if (method.equals("peekWhen()Ljava/lang/Long;") && vm.framework.dirty) {
+        InstrumentationApi.main(vm, () -> {
+          if (!vm.framework.finished() && vm.framework.awaitsTraversal()) vm.framework.idleTurn(true);
+          return null;
+        });
+      }
       synchronized (main) {
         if (acquired != this) throw new Vm.Thrown(new RuntimeException("TestLooperManager already released"));
         switch (method) {

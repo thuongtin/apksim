@@ -42,7 +42,7 @@ final class Dumpsys {
       Activity a = c.get();
       String state = ViewTree.flag(a, "mFinished") ? "finishing" : ViewTree.flag(a, "mResumed") ? "resumed"
           : ViewTree.flag(a, "mStopped") ? "stopped" : "paused";
-      out.add(c.componentClassName() + "=" + state);
+      out.add(AwayActivity.componentOf(c) + "=" + state);
     }
     return out.isEmpty() ? "none" : String.join("; ", out);
   }
