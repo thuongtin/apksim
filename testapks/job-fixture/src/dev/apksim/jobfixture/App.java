@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.os.PersistableBundle;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -96,7 +97,24 @@ public class App extends Application {
     jobs.schedule(job(43).addTriggerContentUri(new JobInfo.TriggerContentUri(changes, 0))
         .setTriggerContentUpdateDelay(Long.MAX_VALUE).build());
     getContentResolver().notifyChange(changes, null);
+    // Through a Parcel, as a job crosses to another process: no deadline stays none, and one of 0 stays one.
+    jobs.schedule(parceled(job(44).setRequiresCharging(true).build()));
+    jobs.schedule(parceled(job(45).setMinimumLatency(3_600_000).build()));
+    jobs.schedule(parceled(job(46).addTriggerContentUri(
+        new JobInfo.TriggerContentUri(Uri.parse("content://settings/system/jobfixture46"), 0)).build()));
+    jobs.schedule(parceled(job(47).setRequiresCharging(true).setOverrideDeadline(0).build()));
     say("scheduled");
+  }
+
+  private static JobInfo parceled(JobInfo job) {
+    Parcel p = Parcel.obtain();
+    try {
+      job.writeToParcel(p, 0);
+      p.setDataPosition(0);
+      return JobInfo.CREATOR.createFromParcel(p);
+    } finally {
+      p.recycle();
+    }
   }
 
   private JobInfo.Builder job(int id) {

@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.SocketFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -522,7 +523,8 @@ final class AppPrograms {
     InputStream in = new BufferedInputStream(from);
     int before = number(o, 'B', number(o, 'C', 0)), after = number(o, 'A', number(o, 'C', 0)), max = number(o, 'm', Integer.MAX_VALUE);
     boolean context = before > 0 || after > 0, counting = o.has('c'), listing = o.has('l') || o.has('L');
-    ArrayDeque<byte[]> held = new ArrayDeque<>();
+    ArrayDeque<Held> held = new ArrayDeque<>();
+    long offset = 0;  // of the next line, in bytes
     int count = 0, line = 0, trailing = 0, last = 0;
     boolean binary = false;
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -537,8 +539,10 @@ final class AppPrograms {
       line++;
       if (binary && o.has('I')) return;
       byte[] raw = bytes.toByteArray();
+      long at = offset;
+      offset += raw.length + (b < 0 ? 0 : 1);
       String text = new String(raw, StandardCharsets.UTF_8);
-      List<String> matches = count < max ? matches(g, text) : null;
+      List<int[]> matches = count < max ? matches(g, text) : null;
       boolean selected = count < max && (matches == null) == o.has('v');
       if (selected) {
         count++;
@@ -551,20 +555,31 @@ final class AppPrograms {
         }
         if (context && g.printed && (last == 0 || line - held.size() > last + 1)) g.sh.print("--\n");
         int n = line - held.size();
-        while (!held.isEmpty()) emit(g, name, n++, '-', held.poll());
+        while (!held.isEmpty()) {
+          Held h = held.poll();
+          emit(g, name, n++, h.at, '-', h.text);
+        }
         if (o.has('o')) {
-          if (matches != null) for (String m : matches) emit(g, name, line, ':', m.getBytes(StandardCharsets.UTF_8));
+          if (matches != null) {
+            // A byte of no UTF-8 sequence reads as one U+FFFD, which would be written as three.
+            boolean exact = Arrays.equals(text.getBytes(StandardCharsets.UTF_8), raw);
+            for (int[] m : matches) {
+              byte[] ahead = (exact ? text.substring(0, m[0]) : text.substring(0, m[0]).replace('\ufffd', '?'))
+                  .getBytes(StandardCharsets.UTF_8);
+              emit(g, name, line, at + ahead.length, ':', text.substring(m[0], m[1]).getBytes(StandardCharsets.UTF_8));
+            }
+          }
         } else {
-          emit(g, name, line, ':', raw);
+          emit(g, name, line, at, ':', raw);
         }
         last = line;
         trailing = after;
       } else if (trailing > 0) {
-        if (!counting && !o.has('o')) emit(g, name, line, '-', raw);
+        if (!counting && !o.has('o')) emit(g, name, line, -1, '-', raw);  // toybox gives these no offset
         last = line;
         trailing--;
       } else if (before > 0) {
-        held.add(raw);
+        held.add(new Held(raw, at));
         if (held.size() > before) held.poll();
       }
     }
@@ -576,8 +591,10 @@ final class AppPrograms {
     }
   }
 
-  private static void emit(Grep g, String name, int line, char mark, byte[] text) throws IOException {
-    g.sh.print((g.names ? name + mark : "") + (g.o.has('n') ? "" + line + mark : ""));
+  private record Held(byte[] text, long at) {}
+
+  private static void emit(Grep g, String name, int line, long at, char mark, byte[] text) throws IOException {
+    g.sh.print((g.names ? name + mark : "") + (g.o.has('n') ? "" + line + mark : "") + (g.o.has('b') && at >= 0 ? "" + at + mark : ""));
     g.sh.out().write(text);
     g.sh.print("\n");
     g.sh.out().flush();
@@ -585,10 +602,10 @@ final class AppPrograms {
   }
 
   /** The matched parts of a line, leftmost first, or null where no pattern matches it. */
-  private static List<String> matches(Grep g, String text) {
+  private static List<int[]> matches(Grep g, String text) {
     List<Matcher> all = g.patterns.stream().map(p -> p.matcher(text)).toList();
-    if (g.o.has('x')) return all.stream().anyMatch(Matcher::matches) ? List.of(text) : null;
-    List<String> found = null;
+    if (g.o.has('x')) return all.stream().anyMatch(Matcher::matches) ? List.of(new int[] {0, text.length()}) : null;
+    List<int[]> found = null;
     for (int from = 0; from <= text.length(); ) {
       int start = -1, end = -1;
       for (Matcher m : all) {
@@ -600,7 +617,7 @@ final class AppPrograms {
       if (start < 0) break;
       if (found == null) found = new ArrayList<>();
       if (!g.o.has('o')) break;
-      if (end > start) found.add(text.substring(start, end));
+      if (end > start) found.add(new int[] {start, end});
       from = end > start ? end : end + 1;
     }
     return found;

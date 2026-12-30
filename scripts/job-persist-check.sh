@@ -255,6 +255,12 @@ drive 'jobs run 35' > /dev/null
 says "nor is it told one expired" "jobfixture: run 35 in time"
 says_not "a persisted job waits for its deadline" "jobfixture: run 37"
 long_times ""
+parceled() {  # PREFIX: jobs 44 to 47 went through a Parcel before they were scheduled
+  says "${1}a parceled job with a deadline of 0 runs at once" "jobfixture: run 47 expired"
+  says_not "${1}a parceled job without a deadline waits for its latency" "jobfixture: run 45"
+}
+parceled ""
+says_not "a parceled job without a deadline waits for charging" "jobfixture: run 44"
 quit
 # Opened again three hours later by the wall clock: the two hour deadline has passed, the ten hour one has not.
 launch job-fixture.apk --clock "$(($(date +%s) * 1000 + 10800000))"
@@ -270,6 +276,8 @@ if [[ -f "$ROOT/work/art.jar" ]]; then
   says "ART: a deadline overrides device idle" "jobfixture: run 32 expired"
   says "ART: a job run before its deadline is not told it expired" "jobfixture: run 33 in time"
   long_times "ART: "
+  parceled "ART: "  # job 44 runs there: that engine counts charging as met
+  says_not "ART: a parceled job without a deadline waits for its content" "jobfixture: run 46"  # the default engine has no content triggers
   says_not "ART: a content delay of Long.MAX_VALUE is waited for" "jobfixture: run 43"
   quit
 else

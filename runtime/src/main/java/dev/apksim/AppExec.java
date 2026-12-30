@@ -18,6 +18,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -111,10 +112,22 @@ public final class AppExec {
     env.put("ASEC_MOUNTPOINT", "/mnt/asec");
     env.put("DOWNLOAD_CACHE", "/data/cache");
     env.put("TMPDIR", "/data/data/" + AdbShell.pkg() + "/cache");
-    // What the launch passed to the app on purpose (--env) is its programs' too.
-    for (String name : OsEnv.given()) {
-      String value = name.isEmpty() ? null : OsEnv.getenv(name);
-      if (value != null) env.put(name, value);
+    // Then what the app has made of its own environment: what the launch passed on purpose (--env), what it set and
+    // what it removed (Os, or setenv in its native code). The rest of its table is the Mac's and stays behind.
+    Map<String, String> initial = OsEnv.initialSnapshot(), now = OsEnv.appEnvironment();
+    Set<String> own = new HashSet<>(OsEnv.given());
+    own.addAll(OsEnv.changed());
+    initial.forEach((name, value) -> {
+      if (!value.equals(now.get(name))) own.add(name);
+    });
+    now.keySet().stream().filter(name -> !initial.containsKey(name)).forEach(own::add);
+    String inherited = initial.get("PATH");
+    for (String name : own) {
+      String value = now.get(name);
+      if (value == null) env.remove(name);
+      // A PATH built on the one the app started with is built on the device's.
+      else if (name.equals("PATH") && inherited != null && !inherited.isEmpty()) env.put(name, value.replace(inherited, env.getOrDefault(name, "")));
+      else env.put(name, value);
     }
     return env;
   }

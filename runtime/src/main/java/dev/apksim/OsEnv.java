@@ -34,6 +34,7 @@ public final class OsEnv {
   private static final Object LOCK = new Object();
   private static LinkedHashMap<String, String> env;
   private static boolean nativeAttached;
+  private static final Set<String> CHANGED = new HashSet<>();
 
   /**
    * In one of the app's other processes (--processes declared), what the launch passed arrives under this prefix and the
@@ -107,6 +108,7 @@ public final class OsEnv {
   /** Restores the initial app-scoped snapshot between tests (SimRunner.SimTestEnvironment.resetState). */
   static void reset() {
     synchronized (LOCK) {
+      CHANGED.clear();
       if (nativeAttached) {
         ElfLoader.nativeEnvInit(pack(initialSnapshot()));
       } else {
@@ -138,6 +140,16 @@ public final class OsEnv {
     }
   }
 
+  /**
+   * The names Os.setenv wrote or Os.unsetenv removed, whatever they hold now: what a program the app starts takes from
+   * the app (AppExec), with what differs from {@link #initialSnapshot}.
+   */
+  static Set<String> changed() {
+    synchronized (LOCK) {
+      return new HashSet<>(CHANGED);
+    }
+  }
+
   static void setenv(String name, String value, boolean overwrite) throws ErrnoException {
     Objects.requireNonNull(name, "name == null");
     Objects.requireNonNull(value, "value == null");
@@ -145,6 +157,7 @@ public final class OsEnv {
     int nul = value.indexOf('\0');
     String clean = nul >= 0 ? value.substring(0, nul) : value;
     synchronized (LOCK) {
+      if (overwrite || getenv(name) == null) CHANGED.add(name);
       if (nativeAttached) {
         int err = ElfLoader.nativeSetenv(
             name.getBytes(StandardCharsets.UTF_8), clean.getBytes(StandardCharsets.UTF_8), overwrite);
@@ -160,6 +173,7 @@ public final class OsEnv {
     Objects.requireNonNull(name, "name == null");
     if (invalidName(name)) throw new ErrnoException("unsetenv", OsConstants.EINVAL);
     synchronized (LOCK) {
+      CHANGED.add(name);
       if (nativeAttached) {
         int err = ElfLoader.nativeUnsetenv(name.getBytes(StandardCharsets.UTF_8));
         if (err != 0) throw new ErrnoException("unsetenv", err);

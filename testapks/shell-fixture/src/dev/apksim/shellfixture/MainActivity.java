@@ -3,6 +3,8 @@ package dev.apksim.shellfixture;
 import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
+import android.system.Os;
+import android.system.ErrnoException;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -288,6 +290,9 @@ public class MainActivity extends Activity {
       Files.write(new File(g, ".hidden.txt").toPath(), "hidden beta\n".getBytes(StandardCharsets.UTF_8));
       Files.write(new File(g, "sub/c.txt").toPath(), "c beta\n".getBytes(StandardCharsets.UTF_8));
       Files.write(new File(files, "crlf.txt").toPath(), "one\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8));
+      Files.write(new File(files, "bytes.txt").toPath(), "\u0111 match\nplain\nxx match \u00e9 match\ntail\n".getBytes(StandardCharsets.UTF_8));
+      // A byte of no UTF-8 sequence ahead of a match.
+      Files.write(new File(files, "raw.txt").toPath(), "xx\u00e9match\n".getBytes(StandardCharsets.ISO_8859_1));
     } catch (IOException e) {
       Log.e("ShellFixture", "files", e);
     }
@@ -362,6 +367,8 @@ public class MainActivity extends Activity {
         {"pingDeadline", "ping -c 5 -i 0.2 -W 10 -w 2 192.0.2.1"},
         {"grepCrlf", "grep -c 'one$' crlf.txt; grep -c 'one.$' crlf.txt"},
         {"pwd", "echo $PWD; cd g; echo \"${PWD}\""},
+        {"grepBytes", "grep -b match bytes.txt; grep -bo match bytes.txt; grep -bnH xx bytes.txt;"
+            + " grep -b -B1 -A1 plain bytes.txt; grep -bc match bytes.txt; grep -abo match raw.txt"},
         {"dateModifiers", "date -u -d '2026-03-04 05:06:07' '+%-d %-m %_H %0e %^a %#a %-j %_j %-I %^B %-y %#p %_m,%-z'"},
     };
     for (String[] s : scripts) run("p." + s[0], () -> r.exec(new String[] {"sh", "-c", s[1]}, null, files));
@@ -377,6 +384,18 @@ public class MainActivity extends Activity {
       System.getenv().forEach((k, v) -> given.add(k + "=" + v));
       return r.exec(new String[] {"env"}, given.toArray(new String[0]));
     });
+    // What the app changes in its own environment is its programs' too, and the Mac's PATH it started with is not.
+    try {
+      Os.setenv("APP_TOKEN", "value", true);
+      Os.setenv("PATH", "/data/local/tmp:" + Os.getenv("PATH"), true);
+      Os.unsetenv("ANDROID_DATA");
+      Os.unsetenv("ANDROID_BOOTLOGO");
+    } catch (ErrnoException e) {
+      say("p.osEnv", "errno", e.getMessage(), "");
+    }
+    String changed = "echo \"[$APP_TOKEN] [$ANDROID_DATA] [$ANDROID_BOOTLOGO] $PATH\"";
+    run("p.osEnv", () -> r.exec(new String[] {"sh", "-c", changed}));
+    run("p.osEnvBuilder", () -> new ProcessBuilder("sh", "-c", changed).start());
     try {
       Process p = r.exec("ping -i 0.2 127.0.0.1");
       BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));

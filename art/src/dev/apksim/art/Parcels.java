@@ -629,6 +629,8 @@ final class Parcels implements AutoCloseable {
     p.writeLong((long) f.getOrDefault("interval", 0L));
     p.writeLong((long) f.getOrDefault("flex", 0L));
     p.writeLong((long) f.getOrDefault("MinimumLatency", 0L));
+    // Whether it was set goes with it: setOverrideDeadline(0) runs a job at once, no deadline at all never does (Jobs).
+    p.writeInt(f.containsKey("OverrideDeadline") ? 1 : 0);
     p.writeLong((long) f.getOrDefault("OverrideDeadline", 0L));
     p.writeLong((long) f.getOrDefault("backoff", 30_000L));
     p.writeInt((int) f.getOrDefault("backoffPolicy", 1));
@@ -676,7 +678,9 @@ final class Parcels implements AutoCloseable {
     Beans.set(info, "interval", readLong());
     Beans.set(info, "flex", readLong());
     Beans.set(info, "MinimumLatency", readLong());
-    Beans.set(info, "OverrideDeadline", readLong());
+    boolean deadline = readInt() != 0;
+    long at = readLong();
+    if (deadline) Beans.set(info, "OverrideDeadline", at);
     Beans.set(info, "backoff", readLong());
     Beans.set(info, "backoffPolicy", readInt());
     Beans.set(info, "RequiredNetworkType", readInt());

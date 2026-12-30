@@ -248,6 +248,12 @@ def main() -> int:
         print("     got", tried)
         failures.append("ping ports")
     check("p.grepCrlf", "0", lit("0\n1\n"), "")
+    # -b counts bytes: of the line, or with -o of the match; trailing context has none (toybox).
+    check("p.grepBytes", "0", lit("0:\u0111 match\n15:xx match \u00e9 match\n" "3:match\n18:match\n27:match\n"
+                                  "bytes.txt:3:15:xx match \u00e9 match\n" "0-\u0111 match\n9:plain\nxx match \u00e9 match\n"
+                                  "2\n" "3:match\n"), "")
+    for name in ("p.osEnv", "p.osEnvBuilder"):
+        check(name, "0", r"\[value\] \[\] \[\] /data/local/tmp:/(product|apex|system)[^\n]*/system/bin[^\n]*\n", "")
     check("p.pwd", "0", r"(/data/(data|user/0)/dev\.apksim\.shellfixture/files)\n\1/g\n", "")
     check("p.dateModifiers", "0", lit("4 3  5 04 WED wED 63  63 5 MARCH 26 am  3,+0\n"), "")
     check("pingThreads", "0", "0", "")

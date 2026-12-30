@@ -914,7 +914,12 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
     attempt closed because another port answered can show in `network failures`.
   - `df` prints the simulated device's figures (128 GB, half free, `ShadowSimStatFs.BEAM_TOTAL`), not `StatFs`'s, which
     outside Beam are the Mac's disk's.
-  - `env` lists what the app's process starts with (`OsEnv`), and `chmod` changes only files of the app.
+  - `env` lists the device's variables and what the app's environment got since: `--env`, what it set or removed with
+    `Os` or native `setenv` (compared with `OsEnv.initialSnapshot`, plus the names `Os` wrote). A `PATH` built on the
+    one the app started with is built on the device's. The rest of the app's table comes from the Mac and is not passed
+    on. Not seen: a native `unsetenv` of a device variable the app's table never had (`ANDROID_BOOTLOGO`).
+  - `grep -b` counts bytes as toybox's: of the line, or with `-o` of the match, and none on trailing context.
+  - `chmod` changes only files of the app.
   - Not checked against a real device's output.
 - A command that ends runs on the thread that started it, before `start` returns. `logcat` that goes on, `sleep`, `cat`
   (a file of any size then goes through a 64 KiB pipe as it is read) and `sh`
