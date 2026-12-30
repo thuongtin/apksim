@@ -1374,7 +1374,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `package` when its `route-*` job finds a temporary repository label for that PR, head, job, run and attempt.
   Without a match within a minute the job uses GitHub. `scripts/check-fork-routing.py` runs each lookup with a
   stand-in for GitHub, including a late reservation and fallback. The guest hook checks the approval before checkout. The persistent hook still refuses all forks.
-  `mac-native` (by default on `macos-15`; after `build`, for its APKs; on pull requests only when `native/`,
+  `mac-native` (by default on `macos-15`; after `build`, for its APKs; its later checks run after one that fails too; on pull requests only when `native/`,
   the Java of the loader, `/proc`, file descriptors, `android.system.Os`, `JsSandbox` or GLES (`gl/Gl`; `loader_re` and `jsengine_re` in scripts/ci-changes.sh list the classes), the fixture libraries or their tests, MediaCodec's encoders, indexed video retrieval, `XmlSaxTest`
   or the standalone engine and its tests (see “Cross-engine checks”) change, always on `main`; not required): `setup.sh --no-train`
   with no SDK in sight, as release.yml's `package` job builds, then `native-loader-check.sh` (with `NativeEglTest` and
@@ -1428,6 +1428,28 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   anybody may also be able to ask Codex for a narrow review. In a file main changed as well, a change moved between two places that look
   alike is not noticed. Two open pull requests with the same head commit share one status, which waits while either
   does. A changed base branch is noticed at the next run, within half an hour. If Codex changes its summary's format, its reviews stop counting.
+
+  `scripts/pr-turns.py` lists every open pull request by whose turn it is (an owner to decide, an agent, the author, CI)
+  and what they have to do, the longest wait first; `--json` for scripts. It only reads, keeps no state and judges no gate
+  itself: the required checks come from the ruleset, the approval and the review from the two statuses above, whose
+  texts its `--self-test` takes from the scripts that set them. Why: of 60 pull requests merged up to 29 December 2026 the
+  owner's took 3.9 hours from opening to merge in the median and contributors' 42.5, 32 of them before the last CI run
+  began, in rounds of review and pushes; of the 32 open that day some waited days with nobody aware that it was their turn.
+  An owner's comment newer than the author's last push or word counts as a question to the author, whatever it says. A
+  required check missing 3 hours after the push counts as stuck.
+  `pr-turns.py since N` is for the second look: git brings the commit an owner last approved, reviewed or commented on to
+  the main the branch starts from now (`git merge-tree`, in a folder of its own, no checkout), and the diff from there to
+  the head is what the author did. Files whose conflicts somebody resolved are shown against both sides, so a line of
+  main's that was dropped is seen, then named and shown once more since that look, as taking what git left would show nothing. A plain comment names no commit, so it counts only when no approval,
+  review or receipt does, and the head it was about is told by when GitHub first ran something on it: a commit's own dates
+  are its author's word. Control characters in a title or diff are spelled out (`<U+001B>`), as they could hide a line. **An approval is not carried over a
+  rebase**, on purpose: in 13 pairs of an approved commit and the head that was merged, 12 had conflicts to resolve and
+  the other an edit, so neither this comparison nor `agent-review.py`'s would have kept one.
+
+  `scripts/pr-merge-docs.py` says which of the owners' pull requests are ready and change only documentation pages, and
+  with `--merge` merges them, as the project squashes and only at the commit it looked at. It asks for more than the ruleset: every job on the head passed (`docs.yml`'s build is not
+  required), and an owner's receipt, evaluated then and not read from the status; a review by Codex alone is not enough.
+  Nothing runs it by itself.
   `.github/workflows/visual-diff.yml` (`goldens`) holds only the guard for committed goldens, which labelling a pull
   request runs again; the screens are drawn by `ci.yml`'s `visual-diff` (docs/visual-diff.md, `scripts/ci-visual-diff.sh`).
   `.github/actions/linux-build` keeps two things in Actions' cache, whole, under a hash of what they are made of: the
@@ -1752,7 +1774,7 @@ crown's button, the list, Back, the callbacks the app gets, and the last activit
 `scripts/wear-watch-face-check.sh APK FORMATFACE.apk OUT [IMAGE]` shows its watch face and one without code (wear-watch-faces.md) after the tiles, with the same tile host,
 and `scripts/format-runtime-plugin-check.sh WEAR.apk APK FORMATFACE.apk OUT [IMAGE]` the latter with a plugin's runtime (4 s; it compiles
 `scripts/format-runtime-plugin/` first, so it needs a JDK, with the image too);
-`wear-watch-face-pixels.py` reads its screenshots.
+`wear-watch-face-pixels.py` reads its screenshots. `WEAR_HOME=1 scripts/wear-watch-face-check.sh` picks the face on the watch itself (wear-home.md) instead.
 
 `scripts/notification-reply-check.sh APK OUT [IMAGE]` replies to the fixture's notifications and presses their actions, on a watch and on a
 phone. A broadcast's reply leaves the app behind the home screen, an activity's brings it back. It is in part `wear` too, for the fixture.
@@ -1762,6 +1784,8 @@ fixture's tiles and widget with it, after the complications; `wear-tile-pixels.p
 APK with the fixture and puts it in the same cache entry and `wearapp` artifact, as the image does not ship it, and
 `ci-smoke.sh` names it with `WEAR_TILE_HOST`. It has a `gradle.properties` of its own too: in CI, R8 ran out of Metaspace
 with Gradle's default, and the build hung until the job's time was up.
+`scripts/renderer-plugin-check.sh APK OUT [IMAGE]` (part `wear`, 7 s) has a plugin draw some of them (external-binders.md "A renderer for tiles and
+widgets"). It compiles `scripts/renderer-plugin/` first, so it needs a JDK, with the image too.
 
 ## Slot regression probe
 
@@ -1835,6 +1859,7 @@ The thermal and audio group checks listener delivery, thermal headroom, call rou
 Four Bluetooth groups cover 26 BleTest cases and a masked advertising filter test.
 Run the connection timeouts separately from reconnection because ART waits in real time
 and each instrumentation group has a 120 second limit.
+The RecyclerView `scrollUntil` tests are a group apart for the same limit: each swipe waits for UiAutomator's event.
 The provider check requires the second process to start. Five service checks exercise guest
 blob sessions and leases, SDK sandbox interface registration and contact read permissions. Add `--graphics` or `--descriptors`
 for the trusted sample's translated ARM64 code and `--webview` for local pages, guest cookies

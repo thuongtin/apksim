@@ -114,6 +114,13 @@ has "--engine art --env: and the app's value is in its environment" "$out" "TYPE
 hasnt "--engine art: nothing about a proxy without one" "$out" "APKSIM_BROWSER_PROXY"
 out="$(art APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art "$T/app.apk")"
 has "--engine art says APKSIM_BROWSER_PROXY is ignored" "$out" "APKSIM_BROWSER_PROXY is ignored"
+refused "--engine art --webview on with APKSIM_BROWSER_PROXY" "would connect past it" \
+  APKSIM_SANDBOX_TEST= APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art --webview on "$T/app.apk"
+for opts in '--webview offline' '--webview on --no-network'; do
+  # shellcheck disable=SC2086
+  has "--engine art $opts starts with APKSIM_BROWSER_PROXY" \
+    "$(art APKSIM_BROWSER_PROXY=http://127.0.0.1:9 -- --engine art $opts "$T/app.apk")" "ART-JAVA"
+done
 
 # Nothing that opens an app for the user names another engine: instances, the manager app, Finder.
 if out="$(grep -rnE -- '--engine|art\.jar' scripts/instance.py scripts/finder.sh manager/Sources)"; then

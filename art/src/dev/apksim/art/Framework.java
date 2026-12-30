@@ -34,6 +34,7 @@ final class Framework {
 
   /** What to start: null info for a system screen, or without a manifest. */
   record Start(Obj intent, ArtManifest.Info info, int request, Screen from) {}
+  int lastTaskId;
   final ArrayDeque<Start> pending = new ArrayDeque<>();
   final ArrayDeque<Screen> closing = new ArrayDeque<>();
   final Loopers loopers;
@@ -88,7 +89,9 @@ final class Framework {
   int modeType() { return tv ? 4 : profile.watch() ? 6 : profile.auto() ? 3 : 1; }
   boolean tv, noActivity;
   int width = 822, height = 1782;
-  boolean dirty, ime, soft, logs = true;
+  volatile boolean dirty;
+  boolean ime, soft, logs = true;
+  private boolean inFrame;
   volatile boolean drawingEnabled = true;
   int frames;
   final AtomicInteger nextViewId = new AtomicInteger(1);
@@ -127,7 +130,9 @@ final class Framework {
   }
 
   /** Input focus moved in a window. */
-  void focusChanged(Win win) { if (ime && !input.wanted()) keyboard(false); }
+  void focusChanged(Win win) {
+    if (win == windows.active || windows.active == null && win == windows.top()) input.focusChanged();
+  }
 
   void application(String descriptor) {
     app = descriptor == null ? vm.construct(APPLICATION)
@@ -236,11 +241,13 @@ final class Framework {
     Obj activity = Factory.make(vm, ArtManifest.Kind.ACTIVITY, name, launch.intent);
     if (!vm.isInstance(activity, ACTIVITY)) throw new IllegalArgumentException("Not an Activity: " + target);
     Screen screen = new Screen(this, activity, launch.intent);
+    screen.task = replaced == null ? AppTask.join(this, screen) : replaced.task;
     screen.info = info;
     screen.request = launch.request;
     screen.caller = launch.from;
     screen.retained = retained;
     screen.lifecycle.kept = kept;
+    lastStarted = screen;
     if (replaced == null) stack.push(screen);
     else replace(replaced, screen);
     vm.call(activity, "attachBaseContext", "(Landroid/content/Context;)V", vm.allocate("Landroid/content/Context;"));
@@ -252,7 +259,7 @@ final class Framework {
       vm.call(activity, "onPostCreate", "(Landroid/os/Bundle;)V", saved);
       resume(screen);
     }
-    if (old != null && !screen.finishing && (manifest == null || !manifest.dialog(target))) {
+    if (old != null && !screen.finishing && !screen.translucent() && (manifest == null || !manifest.dialog(target))) {
       // An opaque window also covers activities left visible below a floating one.
       for (Screen below : List.copyOf(stack)) if (below != screen && below.started) stop(below);
     }
@@ -352,9 +359,11 @@ final class Framework {
     stop(screen);
     screen.lifecycle.run("Destroy", null);
     screen.closeWindows();
+    if (Camera.enabled(vm)) Camera.of(vm).destroy(screen);
     prompts.finished(screen);
   }
 
+  Screen lastStarted;
   boolean finished() { return !noActivity && stack.isEmpty(); }
   int frames() { return frames; }
 
@@ -398,13 +407,20 @@ final class Framework {
   /** A turn that ends with everything drawn, for a command whose answer has to include its effect. */
   void tick() { turn(true); }
 
+  boolean awaitsTraversal() {
+    if (inFrame || !dirty || stack.isEmpty()) return false;
+    for (Win w : windows.shown()) if (!w.removed && (w.first || w.layoutRequested || w.insetsDirty)) return true;
+    return false;
+  }
+
   /** Tests on the UI thread cannot leave a first traversal to the blocked main loop.
    * Give it one display opportunity without drawing twice per vsync or draining animations.
    * A simulated clock only advances when its driver asks it to. */
   void idleTurn(boolean sharedThread) {
+    if (inFrame) return;
     int before = frames;
     turn();
-    if (!sharedThread || clock != wallClock || before != frames || !dirty || stack.isEmpty()) return;
+    if (inFrame || clock != wallClock || before != frames || !dirty || stack.isEmpty()) return;
     long left;
     while ((left = nextFrameNs - nowNanos()) > 0) {
       if (Thread.currentThread().isInterrupted()) return;
@@ -414,6 +430,7 @@ final class Framework {
   }
 
   private void turn(boolean drawNow) {
+    if (inFrame) return;
     AppRestarts.check(vm);
     long nowNs = nowNanos();
     long frameNs = frameNanos();
@@ -440,7 +457,9 @@ final class Framework {
       held = false;
       lastFrameNs = nowNs;
       nextFrameNs = nextVsync(nowNs);
-      windows.frame();
+      inFrame = true;
+      try { windows.frame(); }
+      finally { inFrame = false; }
       TestMovies movies = vm.movies;
       if (movies != null) movies.capture(windows);
     }
