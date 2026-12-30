@@ -11,6 +11,8 @@ public struct Question: Hashable, Sendable {
     public private(set) var title = ""
     /// Why the ones it would force did not stop.
     public private(set) var why = ""
+    /// `why` with each one's own words, to copy.
+    public private(set) var whole = ""
     private let called: [String: String]
 
     public static func delete(_ ids: Set<String>, in all: [Instance]) -> Question {
@@ -42,7 +44,9 @@ public struct Question: Hashable, Sendable {
     public static func force(_ stuck: [String: String], in all: [Instance]) -> Question {
         var question = Question(Set(stuck.keys), all) { _ in true }
         question.title = "\(question.counted(question.going)) chưa dừng"
-        question.why = Reasons.text(question.going.map { ($0.id, question.name($0), stuck[$0.id] ?? "") })
+        let told = question.going.map { ($0.id, question.name($0), stuck[$0.id] ?? "") }
+        question.why = Reasons.text(told)
+        question.whole = Reasons.whole(told)
         return question
     }
 
@@ -123,10 +127,13 @@ public struct Question: Hashable, Sendable {
 public struct Failure: Hashable, Sendable {
     public let title: String
     public let why: String
+    /// What is copied: `why`, or where that has one line for several instances, each one's name and own words.
+    public let whole: String
 
     public init(title: String, why: String) {
         self.title = title
         self.why = why
+        whole = why
     }
 
     /// `verb`: "Không xóa được", say. `reasons` are what apksim said of each that failed, of the `count` it was asked to do.
@@ -138,6 +145,7 @@ public struct Failure: Hashable, Sendable {
         let told = reasons.map { ($0.key, called[$0.key] ?? $0.key, $0.value) }
         title = "\(verb) " + (told.count == 1 ? told[0].1 : told.count == count ? "\(count) instance" : "\(told.count) trong \(count) instance")
         why = Reasons.text(told)
+        whole = Reasons.whole(told)
     }
 }
 
@@ -162,6 +170,13 @@ enum Reasons {
 
     static func some(_ names: [String]) -> String {
         names.prefix(5).joined(separator: ", ") + (names.count > 5 ? " và \(names.count - 5) instance khác" : "")
+    }
+
+    /// Each one's name and why, nothing left out. One alone is only why, as in `text`.
+    static func whole(_ all: [(id: String, name: String, why: String)]) -> String {
+        if all.count == 1 { return CoreWords.said(all[0].why, of: all[0].id) }
+        return all.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map { "\($0.name): \(CoreWords.said($0.why, of: $0.id))" }.joined(separator: "\n")
     }
 
     /// A line for each reason with the names it is about. Reasons that differ only by the instance's own id, in a path

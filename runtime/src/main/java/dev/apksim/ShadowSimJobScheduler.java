@@ -1,5 +1,6 @@
 package dev.apksim;
 
+import android.Manifest;
 import android.app.JobSchedulerImpl;
 import android.app.job.IJobCallback;
 import android.app.job.JobInfo;
@@ -8,11 +9,14 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.app.job.JobWorkItem;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.util.ArrayMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -80,6 +84,19 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   private static final Map<Key, Long> SCHEDULINGS = new HashMap<>();  // guarded by JOBS
   private static long schedulings;
 
+  /** MAX_NUM_PERSISTED_JOB_WORK_ITEMS of AOSP 17. */
+  private static final int MAX_PERSISTED_WORK = 100_000;
+
+  /** The wall clock times a persisted job may first run in; 0 and Long.MAX_VALUE for none. Guarded by JOBS. */
+  private record Window(long earliest, long latest) {}
+
+  private static final Map<Key, Window> WINDOWS = new HashMap<>();
+  /** A restored periodic job: not before this uptime does it first run. Guarded by JOBS. */
+  private record Restored(JobInfo job, long notBefore) {}
+
+  private static final Map<Key, Restored> RESTORED = new HashMap<>();
+  private static volatile boolean restored;
+
   @RealObject private JobSchedulerImpl real;
 
   /** Between tests (SimTestEnvironment.resetState). */
@@ -88,6 +105,9 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       JOBS.clear();
       WORK.clear();
       SCHEDULINGS.clear();
+      WINDOWS.clear();
+      RESTORED.clear();
+      restored = false;
       cancelRuns(s -> true);
     }
   }
@@ -140,6 +160,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       if (next == null) return null;
       next.bumpDeliveryCount();
       run.executing.put(next.getWorkId(), next);
+      PersistedJobs.changed();
       return next;
     }
   }
@@ -150,7 +171,9 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
    */
   static boolean completeWork(Run run, int workId) {
     synchronized (JOBS) {
-      return run.executing.remove(workId) != null || run.cancelled;
+      boolean held = run.executing.remove(workId) != null;
+      if (held) PersistedJobs.changed();
+      return held || run.cancelled;
     }
   }
 
@@ -215,6 +238,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   static void dropWork(Run run, int mark) {
     synchronized (JOBS) {
       run.executing.clear();
+      PersistedJobs.changed();
       Work w = run.cancelled ? null : WORK.get(run.key);
       if (w == null) return;
       w.pending.removeIf(item -> item.getWorkId() < mark);
@@ -236,6 +260,10 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   @Override
   public int schedule(JobInfo job) {
     String myPkg = pkg();
+    if (job.isPersisted() && !holdsBootPermission(myPkg)) {
+      throw new IllegalArgumentException("Requested job cannot be persisted without holding"
+          + " android.permission.RECEIVE_BOOT_COMPLETED permission");
+    }
     synchronized (JOBS) {
       int count = 0;
       for (Map.Entry<JobScope, Map<Integer, JobInfo>> e : JOBS.entrySet()) {
@@ -248,6 +276,16 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
     return add(job);
   }
 
+  private static boolean holdsBootPermission(String pkg) {
+    try {
+      String[] asked = RuntimeEnvironment.systemContext.getPackageManager()
+          .getPackageInfo(pkg, PackageManager.GET_PERMISSIONS).requestedPermissions;
+      return asked != null && Arrays.asList(asked).contains(Manifest.permission.RECEIVE_BOOT_COMPLETED);
+    } catch (PackageManager.NameNotFoundException e) {
+      return false;
+    }
+  }
+
   /** Robolectric's answer (a test can make jobs fail), and the job in the shared list if it was taken. */
   private int add(JobInfo job) {
     int result = super.schedule(job);
@@ -255,7 +293,16 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       JobScope s = scope();
       synchronized (JOBS) {
         JOBS.computeIfAbsent(s, k -> new LinkedHashMap<>()).put(job.getId(), job);
-        replaced(new Key(s, job.getId()));
+        Key key = new Key(s, job.getId());
+        replaced(key);
+        long now = SimClock.currentTimeMillis();
+        if (job.isPeriodic()) {
+          WINDOWS.put(key, window(job, now));
+        } else {
+          WINDOWS.put(key, new Window(job.hasEarlyConstraint() ? now + job.getMinLatencyMillis() : 0,
+              job.hasLateConstraint() ? now + job.getMaxExecutionDelayMillis() : Long.MAX_VALUE));
+        }
+        PersistedJobs.changed();
       }
     }
     return result;
@@ -264,7 +311,13 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   @Implementation
   @Override
   public int enqueue(JobInfo job, JobWorkItem work) {
+    if (work != null && job.isPersisted() && work.getIntent() != null) {
+      throw new IllegalArgumentException("Cannot persist JobWorkItems with Intents");
+    }
     synchronized (JOBS) {  // so that the job does not start before its work is there
+      if (work != null && job.isPersisted() && SystemLimits.ON && workCount(new Key(scope(), job.getId())) >= MAX_PERSISTED_WORK) {
+        throw new IllegalStateException("Apps may not persist more than " + MAX_PERSISTED_WORK + " JobWorkItems per job");
+      }
       JobInfo same = getPendingJob(job.getId());
       int result = job.equals(same) ? super.schedule(job) : schedule(job);  // unchanged: the job stays, only work is added
       if (result == JobScheduler.RESULT_SUCCESS && work != null) {
@@ -272,6 +325,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
         JobWorkItem queued = copy(work);
         queued.setWorkId(w.nextId++);
         w.pending.add(queued);
+        PersistedJobs.changed();
       }
       return result;
     }
@@ -306,6 +360,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       JOBS.remove(s);
       WORK.keySet().removeIf(k -> k.scope().equals(s));
       cancelRuns(s::equals);
+      PersistedJobs.changed();
     }
   }
 
@@ -380,6 +435,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       WORK.remove(new Key(s, id));
       Run run = RUNS.remove(new Key(s, id));
       if (run != null) run.cancelled = true;
+      PersistedJobs.changed();
     }
   }
 
@@ -389,7 +445,102 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
       JOBS.keySet().removeIf(s -> pkg.equals(s.pkg()));
       WORK.keySet().removeIf(k -> pkg.equals(k.scope().pkg()));
       cancelRuns(s -> pkg.equals(s.pkg()));
+      PersistedJobs.changed();
     }
+  }
+
+  // ---------------------------------------------------------------- persisted jobs
+
+  /** A periodic job's next run: in the last flex of a period from {@code now}. */
+  private static Window window(JobInfo job, long now) {
+    long latest = now + job.getIntervalMillis();
+    return new Window(latest - job.getFlexMillis(), latest);
+  }
+
+  /** Under JOBS. */
+  private static int workCount(Key key) {
+    Work w = WORK.get(key);
+    Run run = RUNS.get(key);
+    return (w == null ? 0 : w.pending.size()) + (run == null ? 0 : run.executing.size());
+  }
+
+  /** A run of a periodic job is over: the one after it is what a restart waits for. */
+  static void periodDone(String pkg, String namespace, int id) {
+    synchronized (JOBS) {
+      JobInfo j = getPendingJob(pkg, namespace, id);
+      if (j == null || !j.isPeriodic()) return;
+      WINDOWS.put(new Key(new JobScope(pkg, namespace), id), window(j, SimClock.currentTimeMillis()));
+      PersistedJobs.changed();
+    }
+  }
+
+  /** The job waits {@code millis} to run again (its backoff), with no deadline any more. */
+  static void backedOff(String pkg, String namespace, int id, long millis) {
+    synchronized (JOBS) {
+      WINDOWS.put(new Key(new JobScope(pkg, namespace), id), new Window(SimClock.currentTimeMillis() + millis, Long.MAX_VALUE));
+      PersistedJobs.changed();
+    }
+  }
+
+  /** Whether jobs came from the file: they run whether or not this run of the app asks for the JobScheduler. */
+  static boolean restored() {
+    return restored;
+  }
+
+  /** The uptime before which a restored periodic job does not run; 0 for any other job. */
+  static long notBefore(String pkg, String namespace, JobInfo job) {
+    synchronized (JOBS) {
+      Restored r = RESTORED.get(new Key(new JobScope(pkg, namespace), job.getId()));
+      return r != null && r.job() == job ? r.notBefore() : 0;
+    }
+  }
+
+  static void restore(String pkg, List<PersistedJobs.Saved> saved) {
+    synchronized (JOBS) {
+      for (PersistedJobs.Saved s : saved) {
+        JobScope scope = new JobScope(pkg, s.namespace());
+        Key key = new Key(scope, s.job().getId());
+        JOBS.computeIfAbsent(scope, k -> new LinkedHashMap<>()).put(key.id(), s.job());
+        SCHEDULINGS.put(key, ++schedulings);
+        WINDOWS.put(key, new Window(s.earliest(), s.latest()));
+        if (s.job().isPeriodic()) {
+          long wait = Math.max(s.earliest() - SimClock.currentTimeMillis(), 0);
+          RESTORED.put(key, new Restored(s.job(), SystemClock.uptimeMillis() + wait));
+        }
+        if (!s.work().isEmpty()) {
+          Work w = new Work();
+          for (JobWorkItem item : s.work()) {
+            item.setWorkId(w.nextId++);
+            w.pending.add(item);
+          }
+          WORK.put(key, w);
+        }
+        restored = true;
+      }
+    }
+  }
+
+  /** The package's persisted jobs, each with the work a run of it holds ahead of what waits. */
+  static List<PersistedJobs.Saved> persisted(String pkg) {
+    List<PersistedJobs.Saved> out = new ArrayList<>();
+    synchronized (JOBS) {
+      for (Map.Entry<JobScope, Map<Integer, JobInfo>> e : JOBS.entrySet()) {
+        if (!e.getKey().pkg().equals(pkg)) continue;
+        for (JobInfo j : e.getValue().values()) {
+          if (!j.isPersisted()) continue;
+          Key key = new Key(e.getKey(), j.getId());
+          List<JobWorkItem> work = new ArrayList<>();
+          Run run = RUNS.get(key);
+          if (run != null) run.executing.values().stream().sorted(Comparator.comparingInt(JobWorkItem::getWorkId)).forEach(work::add);
+          Work w = WORK.get(key);
+          if (w != null) work.addAll(w.pending);
+          work.removeIf(item -> item.getIntent() != null || item.getGrants() != null);
+          Window window = WINDOWS.get(key);
+          out.add(new PersistedJobs.Saved(e.getKey().namespace(), j, window.earliest(), window.latest(), work));
+        }
+      }
+    }
+    return out;
   }
 
   /**

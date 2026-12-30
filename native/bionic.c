@@ -2,6 +2,7 @@
 // same ABI and are found by name. Everything here differs: struct layouts, constants, errno numbers,
 // pthread object sizes, and variadic calling convention (Android passes varargs in registers; Apple
 // on the stack).
+#include <limits.h>
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -185,7 +186,138 @@ int bionic_strerror_r(int code, char *buf, size_t n) {
   errno = saved;
   return (size_t)length >= n ? ERANGE : 0;  // ERANGE is 34 on both
 }
+// bionic's __sys_error_names (the same bionic_errdefs.h): strerrorname_np and %#m.
+static const char *const bionic_error_names[] = {
+  "0", "EPERM", "ENOENT", "ESRCH", "EINTR", "EIO", "ENXIO", "E2BIG", "ENOEXEC", "EBADF", "ECHILD", "EAGAIN", "ENOMEM",
+  "EACCES", "EFAULT", "ENOTBLK", "EBUSY", "EEXIST", "EXDEV", "ENODEV", "ENOTDIR", "EISDIR", "EINVAL", "ENFILE",
+  "EMFILE", "ENOTTY", "ETXTBSY", "EFBIG", "ENOSPC", "ESPIPE", "EROFS", "EMLINK", "EPIPE", "EDOM", "ERANGE", "EDEADLK",
+  "ENAMETOOLONG", "ENOLCK", "ENOSYS", "ENOTEMPTY", "ELOOP", NULL, "ENOMSG", "EIDRM", "ECHRNG", "EL2NSYNC", "EL3HLT",
+  "EL3RST", "ELNRNG", "EUNATCH", "ENOCSI", "EL2HLT", "EBADE", "EBADR", "EXFULL", "ENOANO", "EBADRQC", "EBADSLT", NULL,
+  "EBFONT", "ENOSTR", "ENODATA", "ETIME", "ENOSR", "ENONET", "ENOPKG", "EREMOTE", "ENOLINK", "EADV", "ESRMNT",
+  "ECOMM", "EPROTO", "EMULTIHOP", "EDOTDOT", "EBADMSG", "EOVERFLOW", "ENOTUNIQ", "EBADFD", "EREMCHG", "ELIBACC",
+  "ELIBBAD", "ELIBSCN", "ELIBMAX", "ELIBEXEC", "EILSEQ", "ERESTART", "ESTRPIPE", "EUSERS", "ENOTSOCK", "EDESTADDRREQ",
+  "EMSGSIZE", "EPROTOTYPE", "ENOPROTOOPT", "EPROTONOSUPPORT", "ESOCKTNOSUPPORT", "EOPNOTSUPP", "EPFNOSUPPORT",
+  "EAFNOSUPPORT", "EADDRINUSE", "EADDRNOTAVAIL", "ENETDOWN", "ENETUNREACH", "ENETRESET", "ECONNABORTED", "ECONNRESET",
+  "ENOBUFS", "EISCONN", "ENOTCONN", "ESHUTDOWN", "ETOOMANYREFS", "ETIMEDOUT", "ECONNREFUSED", "EHOSTDOWN",
+  "EHOSTUNREACH", "EALREADY", "EINPROGRESS", "ESTALE", "EUCLEAN", "ENOTNAM", "ENAVAIL", "EISNAM", "EREMOTEIO",
+  "EDQUOT", "ENOMEDIUM", "EMEDIUMTYPE", "ECANCELED", "ENOKEY", "EKEYEXPIRED", "EKEYREVOKED", "EKEYREJECTED",
+  "EOWNERDEAD", "ENOTRECOVERABLE", "ERFKILL", "EHWPOISON",
+};
+static const char *bionic_strerrorname_np(int code) {
+  return code >= 0 && code < (int)(sizeof bionic_error_names / sizeof *bionic_error_names) ? bionic_error_names[code] : NULL;
+}
 static int app_errno(void);  // the errno the library has, by Android's number
+static void fortify_refuse(const char *what);
+
+// One conversion of a printf format, parsed as bionic's vfprintf does: flags, "*", "n$" and lengths in the order given.
+typedef struct {
+  char flags[8], length[8], conv;
+  int width, prec;      // as written; prec is -1 for none
+  int wstar, pstar;     // the width or the precision is an argument
+  int warg, parg, arg;  // 1-based argument indexes: of the "*"s, and of the value
+} Conversion;
+
+enum { ARG_GR, ARG_FP, ARG_QUAD, ARG_NONE };
+enum { MAX_ARGS = 65536 };  // a position past this fails the call
+
+static int arg_kind(const Conversion *c) {
+  if (c->conv && strchr("diuxXopcCsSn", c->conv)) return ARG_GR;
+  if (c->conv && strchr("fFeEgGaA", c->conv)) return strchr(c->length, 'L') ? ARG_QUAD : ARG_FP;
+  return ARG_NONE;
+}
+
+// Digits at *f, held at INT_MAX (a precision that large is asked for on purpose, to get ENOMEM).
+static int format_number(const char **f) {
+  int n = 0;
+  for (; **f >= '0' && **f <= '9'; (*f)++) {
+    int digit = **f - '0';
+    n = n > (INT_MAX - digit) / 10 ? INT_MAX : n * 10 + digit;
+  }
+  return n;
+}
+
+// Parses what follows a '%' at f. next is the argument the following one takes; positional is set for an "n$".
+static const char *parse_conversion(const char *f, Conversion *c, int *next, int *positional) {
+  memset(c, 0, sizeof *c);
+  c->prec = -1;
+  size_t flags = 0, length = 0;
+  for (;;) {
+    char ch = *f;
+    if (ch && strchr("-+ #0'", ch)) {
+      if (!strchr(c->flags, ch)) c->flags[flags++] = ch;
+      f++;
+    } else if (ch >= '1' && ch <= '9') {
+      int n = format_number(&f);
+      if (*f == '$') *next = n, *positional = 1, f++;
+      else c->width = n, c->wstar = 0;
+    } else if (ch == '*' || (ch == '.' && f[1] == '*')) {
+      int precision = ch == '.';
+      f += precision ? 2 : 1;
+      const char *after = f;
+      int n = format_number(&after), index;
+      if (after != f && *after == '$') index = n, *positional = 1, f = after + 1;
+      else index = (*next)++;
+      if (precision) c->pstar = 1, c->parg = index;
+      else c->wstar = 1, c->warg = index;
+    } else if (ch == '.') {
+      f++;
+      int n = format_number(&f);
+      if (*f == '$') *next = n, *positional = 1, f++;
+      else c->prec = n, c->pstar = 0;
+    } else if (ch && strchr("hlqjztL", ch)) {
+      if (length < sizeof c->length - 1) c->length[length++] = ch;
+      f++;
+    } else {
+      break;
+    }
+  }
+  c->conv = *f;
+  if (*f) f++;
+  if (arg_kind(c) != ARG_NONE) c->arg = (*next)++;
+  return f;
+}
+
+// The arguments: taken from the list in order, or, for a format with "n$", all read first by the types the whole format
+// gives each position (a position nothing names counts as an int, as in bionic).
+typedef union { uint64_t q[2]; double d; } Argument;
+
+// -1: a position out of range, or no memory. *table stays NULL for a format without "n$".
+static int read_positional(const char *fmt, AVaList *v, Argument **table, int *count) {
+  Conversion c;
+  int next = 1, positional = 0, most = 0;
+  for (const char *f = strchr(fmt, '%'); f; f = strchr(f, '%')) {
+    f = parse_conversion(f + 1, &c, &next, &positional);
+    int used[3] = {c.wstar ? c.warg : 1, c.pstar ? c.parg : 1, arg_kind(&c) != ARG_NONE ? c.arg : 1};
+    for (int i = 0; i < 3; i++) {
+      if (used[i] < 1 || used[i] > MAX_ARGS) return positional ? -1 : 0;
+    }
+    if (c.wstar && c.warg > most) most = c.warg;
+    if (c.pstar && c.parg > most) most = c.parg;
+    if (arg_kind(&c) != ARG_NONE && c.arg > most) most = c.arg;
+  }
+  if (!positional || !most) return 0;
+  unsigned char *kinds = calloc((size_t)most, 1);  // ARG_GR
+  *table = calloc((size_t)most, sizeof **table);
+  if (!kinds || !*table) {
+    free(kinds);
+    free(*table);
+    *table = NULL;
+    return -1;
+  }
+  next = 1;
+  for (const char *f = strchr(fmt, '%'); f; f = strchr(f, '%')) {
+    f = parse_conversion(f + 1, &c, &next, &positional);
+    if (arg_kind(&c) != ARG_NONE) kinds[c.arg - 1] = (unsigned char)arg_kind(&c);
+  }
+  for (int i = 0; i < most; i++) {
+    if (kinds[i] == ARG_QUAD) va_quad(v, (*table)[i].q);
+    else if (kinds[i] == ARG_FP) (*table)[i].d = va_fp(v);
+    else (*table)[i].q[0] = va_gr(v);
+  }
+  free(kinds);
+  *count = most;
+  return 0;
+}
 
 /** Host vsnprintf over an AAPCS argument list: formats one conversion at a time. wide: for a wide format (as UTF-8). */
 static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide) {
@@ -201,6 +333,14 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
     }                                               \
     n += len_;                                      \
   } while (0)
+  Argument *table = NULL;
+  int count = 0, next = 1, positional = 0;
+  if (strchr(fmt, '$') && read_positional(fmt, v, &table, &count)) {
+    if (out && cap) out[0] = 0;
+    bionic_set_errno(ENOMEM);
+    return -1;
+  }
+#define ARG_WORD(index) (table ? table[(index) - 1].q[0] : va_gr(v))
   while (*fmt) {
     if (*fmt != '%') {
       const char *e = strchr(fmt, '%');
@@ -209,104 +349,108 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
       fmt += l;
       continue;
     }
-    char spec[64];
-    int si = 0;
-    spec[si++] = *fmt++;
-    int left = 0, text_width = 0, text_prec = -1;  // the last two for a_string
-    while (*fmt && strchr("-+ #0'", *fmt) && si < 40) left |= *fmt == '-', spec[si++] = *fmt++;
-    int width = 0, prec = 0, has_w = 0, has_p = 0;
-    if (*fmt == '*') {
-      width = (int)va_gr(v);
+    const char *start = fmt;
+    Conversion c;
+    fmt = parse_conversion(fmt + 1, &c, &next, &positional);
+    char conv = c.conv;
+    if (!conv) break;
+    int width = 0, prec = 0, left = strchr(c.flags, '-') != NULL;
+    int text_width = c.width, text_prec = c.prec;  // for a_string
+    if (c.wstar) {
+      width = (int)ARG_WORD(c.warg);
       text_width = width;
       if (width < 0) left = 1, text_width = -width;
-      has_w = 1;
-      spec[si++] = '*';
-      fmt++;
+    }
+    if (c.pstar) {
+      prec = (int)ARG_WORD(c.parg);
+      text_prec = prec;
+    }
+    // The host's conversion: the app's as written, which costs next to nothing (every log line comes through here).
+    // Rebuilt where the host would not take it: with positions, too long, a number past an int's, or a '*' that takes
+    // no argument here ("%*5d"), for which the host would read one nobody passed.
+    char spec[48];
+    size_t written = (size_t)(fmt - start);
+    int stars = 0;
+    for (size_t i = 1; i < written; i++) stars += start[i] == '*';
+    if (written < sizeof spec && stars == c.wstar + c.pstar && c.width != INT_MAX && c.prec != INT_MAX && !(positional && memchr(start, '$', written))) {
+      memcpy(spec, start, written);
+      spec[written] = 0;
     } else {
-      while (*fmt >= '0' && *fmt <= '9' && si < 50) text_width = text_width * 10 + *fmt - '0', spec[si++] = *fmt++;
+      int si = snprintf(spec, sizeof spec, "%%%s", c.flags);
+      if (c.wstar) spec[si++] = '*';
+      else if (c.width) si += snprintf(spec + si, sizeof spec - si, "%d", c.width);
+      if (c.pstar) si += snprintf(spec + si, sizeof spec - si, ".*");
+      else if (c.prec >= 0) si += snprintf(spec + si, sizeof spec - si, ".%d", c.prec);
+      snprintf(spec + si, sizeof spec - si, "%s%c", c.length, conv);
     }
-    if (*fmt == '.') {
-      spec[si++] = *fmt++;
-      text_prec = 0;
-      if (*fmt == '*') {
-        prec = (int)va_gr(v);
-        text_prec = prec;
-        has_p = 1;
-        spec[si++] = '*';
-        fmt++;
-      } else {
-        while (*fmt >= '0' && *fmt <= '9' && si < 55) text_prec = text_prec * 10 + *fmt - '0', spec[si++] = *fmt++;
-      }
-    }
-    int lng = 0, isL = 0, isl = 0;
-    while (*fmt && strchr("hlqjztL", *fmt)) {
-      if (*fmt == 'l') isl = 1;
-      if (*fmt == 'l' || *fmt == 'q' || *fmt == 'j' || *fmt == 'z' || *fmt == 't') lng = 1;
-      if (*fmt == 'L') isL = 1;
-      spec[si++] = *fmt++;
-    }
-    char conv = *fmt ? *fmt++ : 0;
-    if (!conv) break;
-    spec[si++] = conv;
-    spec[si] = 0;
-    int w;
+    int lng = strpbrk(c.length, "lqjzt") != NULL, isl = strchr(c.length, 'l') != NULL, w;
 #define CALL(val)                                                                            \
-  (has_w && has_p   ? snprintf(tmp, sizeof tmp, spec, width, prec, val)                      \
-   : has_w          ? snprintf(tmp, sizeof tmp, spec, width, val)                            \
-   : has_p          ? snprintf(tmp, sizeof tmp, spec, prec, val)                             \
-                    : snprintf(tmp, sizeof tmp, spec, val))
+  (c.wstar && c.pstar ? snprintf(tmp, sizeof tmp, spec, width, prec, val)                    \
+   : c.wstar          ? snprintf(tmp, sizeof tmp, spec, width, val)                          \
+   : c.pstar          ? snprintf(tmp, sizeof tmp, spec, prec, val)                           \
+                      : snprintf(tmp, sizeof tmp, spec, val))
     switch (conv) {
       case '%':
         EMIT("%", 1);
-        continue;
-      case 'm': {  // bionic's: the words of errno, no argument, with a string's width and precision
-        if (strchr(spec, '#')) {  // %#m, the errno's name, is not done
-          EMIT(spec, si);
-          break;
-        }
+        break;
+      case 'm': {  // bionic's: errno's words, or with '#' its name, no argument, as a string; a number with no name as %d
         char words[256];
-        bionic_strerror_r(caller_errno, words, sizeof words);
+        const char *said = words;
+        if (strchr(c.flags, '#')) {
+          said = bionic_strerrorname_np(caller_errno);
+          if (!said) {
+            char *hash = strchr(spec, '#');
+            memmove(hash, hash + 1, strlen(hash));
+            spec[strlen(spec) - strlen(c.length) - 1] = 0;
+            strcat(spec, "d");
+            w = CALL(caller_errno);
+            EMIT(tmp, w < (int)sizeof tmp ? w : (int)sizeof tmp - 1);
+            break;
+          }
+        } else {
+          bionic_strerror_r(caller_errno, words, sizeof words);
+        }
         size_t len;
-        char *text = a_string(words, 0, 0, text_width, text_prec, left, wide, &len);
+        char *text = a_string(said, 0, 0, text_width, text_prec, left, wide, &len);
         EMIT(text, len);
         free(text);
         break;
       }
       case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'p': {
-        uint64_t x = va_gr(v);
+        uint64_t x = ARG_WORD(c.arg);
         if (conv == 'p' || lng) w = CALL((long)x);
         else w = CALL((int)x);
         EMIT(tmp, w < (int)sizeof tmp ? w : (int)sizeof tmp - 1);
         break;
       }
       case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A': {
-        if (isL) {
+        if (strchr(c.length, 'L')) {
           uint64_t q[2];
-          va_quad(v, q);
-          char flags[48];
-          size_t n_flags = strspn(spec + 1, "-+ #0'");
-          memcpy(flags, spec + 1, n_flags);
-          strcpy(flags + n_flags, left ? "-" : "");
+          if (table) memcpy(q, table[c.arg - 1].q, sizeof q);
+          else va_quad(v, q);
+          char flags[16];
+          snprintf(flags, sizeof flags, "%s%s", c.flags, left ? "-" : "");
           int len;
           char *text = quad_print(q, flags, text_width, text_prec, conv, &len);
           if (!text) {
             if (out && cap) out[n < cap ? n : cap - 1] = 0;
             bionic_set_errno(ENOMEM);
+            free(table);
             return -1;
           }
           EMIT(text, len);
           free(text);
           break;
-        } else {
-          w = CALL(va_fp(v));
         }
+        double d = table ? table[c.arg - 1].d : va_fp(v);
+        w = CALL(d);
         EMIT(tmp, w < (int)sizeof tmp ? w : (int)sizeof tmp - 1);
         break;
       }
       case 'c': case 'C': case 's': case 'S': {
         // Formatted here: the host would read wide text with its own locale, and a %.*s up to its NUL.
         int one = conv == 'c' || conv == 'C';
-        uint64_t x = va_gr(v);
+        uint64_t x = ARG_WORD(c.arg);
         wchar_t wc = (wchar_t)x;
         char nc = (char)x;
         int is_wide = isl || conv == 'C' || conv == 'S';
@@ -321,16 +465,16 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
         free(text);
         break;
       }
-      case 'n': {
-        int *p = (int *)va_gr(v);
-        if (p) *p = (int)n;
+      case 'n':
+        fortify_refuse("%n not allowed on Android");
         break;
-      }
       default:
-        EMIT(spec, si);
+        EMIT(start, (size_t)(fmt - start));
         break;
     }
   }
+#undef ARG_WORD
+  free(table);
   if (out && cap) out[n < cap ? n : cap - 1] = 0;
   return (int)n;
 }
@@ -655,20 +799,39 @@ static const short errno_a2d[134] = {
     [18] = EXDEV, [19] = ENODEV, [20] = ENOTDIR, [21] = EISDIR, [22] = EINVAL, [23] = ENFILE, [24] = EMFILE, [25] = ENOTTY,
     [26] = ETXTBSY, [27] = EFBIG, [28] = ENOSPC, [29] = ESPIPE, [30] = EROFS, [31] = EMLINK, [32] = EPIPE, [33] = EDOM,
     [34] = ERANGE, [35] = EDEADLK, [36] = ENAMETOOLONG, [37] = ENOLCK, [38] = ENOSYS, [39] = ENOTEMPTY, [40] = ELOOP,
-    [61] = ENODATA, [71] = EPROTO, [75] = EOVERFLOW, [84] = EILSEQ, [88] = ENOTSOCK, [89] = EDESTADDRREQ, [90] = EMSGSIZE,
-    [91] = EPROTOTYPE, [92] = ENOPROTOOPT, [93] = EPROTONOSUPPORT, [95] = EOPNOTSUPP, [97] = EAFNOSUPPORT, [98] = EADDRINUSE,
-    [99] = EADDRNOTAVAIL, [100] = ENETDOWN, [101] = ENETUNREACH, [103] = ECONNABORTED, [104] = ECONNRESET, [105] = ENOBUFS,
-    [106] = EISCONN, [107] = ENOTCONN, [110] = ETIMEDOUT, [111] = ECONNREFUSED, [113] = EHOSTUNREACH, [114] = EALREADY,
-    [115] = EINPROGRESS, [125] = ECANCELED,
+    [42] = ENOMSG, [43] = EIDRM, [60] = ENOSTR, [61] = ENODATA, [62] = ETIME, [63] = ENOSR, [66] = EREMOTE, [67] = ENOLINK,
+    [71] = EPROTO, [72] = EMULTIHOP, [74] = EBADMSG, [75] = EOVERFLOW, [84] = EILSEQ, [87] = EUSERS, [88] = ENOTSOCK,
+    [89] = EDESTADDRREQ, [90] = EMSGSIZE, [91] = EPROTOTYPE, [92] = ENOPROTOOPT, [93] = EPROTONOSUPPORT,
+    [94] = ESOCKTNOSUPPORT, [95] = EOPNOTSUPP, [96] = EPFNOSUPPORT, [97] = EAFNOSUPPORT, [98] = EADDRINUSE,
+    [99] = EADDRNOTAVAIL, [100] = ENETDOWN, [101] = ENETUNREACH, [102] = ENETRESET, [103] = ECONNABORTED,
+    [104] = ECONNRESET, [105] = ENOBUFS, [106] = EISCONN, [107] = ENOTCONN, [108] = ESHUTDOWN, [109] = ETOOMANYREFS,
+    [110] = ETIMEDOUT, [111] = ECONNREFUSED, [112] = EHOSTDOWN, [113] = EHOSTUNREACH, [114] = EALREADY,
+    [115] = EINPROGRESS, [116] = ESTALE, [122] = EDQUOT, [125] = ECANCELED, [130] = EOWNERDEAD, [131] = ENOTRECOVERABLE,
+};
+
+// The Mac's errnos Android has no number for, as the nearest one it has: none may reach the app as it stands, where its
+// value is another error. They go one way only (errno_a2d keeps the number's own Mac errno).
+// ENOTCAPABLE, the Mac's 107: macOS 15's SDK, which CI and releases build with, ends at 106 and has no name for it.
+enum { HOST_ENOTCAPABLE = 107, HOST_ELAST = ELAST > HOST_ENOTCAPABLE ? ELAST : HOST_ENOTCAPABLE };
+
+static const struct { int host, android; } errno_nearest[] = {
+    {ENOTSUP, 95 /* EOPNOTSUPP, which Android's ENOTSUP is */}, {EPROCLIM, 11}, {EBADRPC, 71}, {ERPCMISMATCH, 71},
+    {EPROGUNAVAIL, 93}, {EPROGMISMATCH, 93}, {EPROCUNAVAIL, 38}, {EFTYPE, 22}, {EAUTH, 13}, {ENEEDAUTH, 13},
+    {EPWROFF, 5}, {EDEVERR, 5}, {EBADEXEC, 8}, {EBADARCH, 8}, {ESHLIBVERS, 80}, {EBADMACHO, 8}, {ENOATTR, 61},
+    {ENOPOLICY, 22}, {EQFULL, 105}, {HOST_ENOTCAPABLE, 1},
 };
 
 // The reverse of errno_a2d, by host errno (lowest Android value wins, as a scan from 1 would): every errno read by
 // native code goes through it.
-static unsigned char errno_d2a[ELAST + 1];
+static unsigned char errno_d2a[HOST_ELAST + 1];
 
 __attribute__((constructor)) static void init_errno_d2a(void) {
   for (int a = 133; a > 0; a--) {
-    if (errno_a2d[a] > 0 && errno_a2d[a] <= ELAST) errno_d2a[errno_a2d[a]] = (unsigned char)a;
+    if (errno_a2d[a] > 0 && errno_a2d[a] <= HOST_ELAST) errno_d2a[errno_a2d[a]] = (unsigned char)a;
+  }
+  for (size_t i = 0; i < sizeof errno_nearest / sizeof *errno_nearest; i++) {
+    int host = errno_nearest[i].host;
+    if (!errno_d2a[host]) errno_d2a[host] = (unsigned char)errno_nearest[i].android;
   }
 }
 
@@ -679,12 +842,12 @@ enum { ERRNO_KEPT = 0x10000 };
 
 static int a2d_errno(int a) {
   if (a > 0 && a < 134 && errno_a2d[a]) return errno_a2d[a];
-  return a > 0 && a <= ELAST && errno_d2a[a] ? ERRNO_KEPT + a : a;
+  return a > 0 && a <= HOST_ELAST && errno_d2a[a] ? ERRNO_KEPT + a : a;
 }
 
 static int d2a_errno(int d) {
-  if (d > ERRNO_KEPT && d <= ERRNO_KEPT + ELAST) return d - ERRNO_KEPT;
-  return d > 0 && d <= ELAST && errno_d2a[d] ? errno_d2a[d] : d;
+  if (d > ERRNO_KEPT && d <= ERRNO_KEPT + HOST_ELAST) return d - ERRNO_KEPT;
+  return d > 0 && d <= HOST_ELAST && errno_d2a[d] ? errno_d2a[d] : d;
 }
 
 static __thread int t_errno, t_last;
@@ -1052,11 +1215,11 @@ static int s_rwlock_destroy(void *l) {
   }
   return 0;
 }
-static int s_rwlock_rdlock(void *l) { return pthread_rwlock_rdlock(host_rwlock(l)); }
-static int s_rwlock_wrlock(void *l) { return pthread_rwlock_wrlock(host_rwlock(l)); }
+static int s_rwlock_rdlock(void *l) { return d2a_errno(pthread_rwlock_rdlock(host_rwlock(l))); }
+static int s_rwlock_wrlock(void *l) { return d2a_errno(pthread_rwlock_wrlock(host_rwlock(l))); }
 static int s_rwlock_tryrdlock(void *l) { return d2a_errno(pthread_rwlock_tryrdlock(host_rwlock(l))); }
 static int s_rwlock_trywrlock(void *l) { return d2a_errno(pthread_rwlock_trywrlock(host_rwlock(l))); }
-static int s_rwlock_unlock(void *l) { return pthread_rwlock_unlock(host_rwlock(l)); }
+static int s_rwlock_unlock(void *l) { return d2a_errno(pthread_rwlock_unlock(host_rwlock(l))); }
 
 static int s_once(_Atomic int *once, void (*fn)(void)) {
   int expect = 0;
@@ -1106,7 +1269,7 @@ static int s_key_create(int *k, void (*d)(void *)) {
   int r = pthread_key_create(&key, entry);
   if (!r && key < APP_KEYS) atomic_store(&app_destructors[key], entry);
   *k = (int)key;
-  return r;
+  return d2a_errno(r);  // out of keys is EAGAIN, another number on a Mac
 }
 static int s_key_delete(int k) {
   if ((unsigned)k < APP_KEYS) atomic_store(&app_destructors[k], NULL);
@@ -2251,6 +2414,10 @@ static void fortify_fatal(const char *fn, size_t n, size_t c) {
   fprintf(stderr, "F/libc: FORTIFY: %s: prevented %zu-byte access past a %zu-byte buffer\n", fn, n, c);
   abort();
 }
+static void fortify_refuse(const char *what) {
+  fprintf(stderr, "F/libc: FORTIFY: %s\n", what);
+  abort();
+}
 static void *s_memchr_chk(const void *s, int ch, size_t n, size_t c) {
   if (n > c) fortify_fatal("memchr", n, c);
   return memchr(s, ch, n);
@@ -2487,7 +2654,7 @@ static const Entry table[] = {
     E("__pwrite_chk", s_pwrite_chk), E("__readlink_chk", s_readlink_chk),
     E("__pread64_chk", s_pread_chk), E("__pwrite64_chk", s_pwrite_chk), E("__readlinkat_chk", s_readlinkat_chk), E("__mempcpy_chk", s_mempcpy_chk),
     E("__memrchr_chk", s_memrchr_chk), E("__getcwd_chk", s_getcwd_chk), E("__umask_chk", s_umask_chk),
-    E("__gnu_strerror_r", s_gnu_strerror_r), E("perror", s_perror), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
+    E("strerrorname_np", bionic_strerrorname_np), E("__gnu_strerror_r", s_gnu_strerror_r), E("perror", s_perror), E("__assert2", s_assert2), E("__get_h_errno", s_get_h_errno),
     E("__cxa_finalize", s_cxa_finalize), E("exit", s_exit), E("__cxa_atexit", s_cxa_atexit), E("__cxa_thread_atexit_impl", s_cxa_thread_atexit),
     E("dladdr", s_dladdr), E("dl_iterate_phdr", s_dl_iterate_phdr),
     E("__loader_dladdr", s_dladdr), E("__loader_dl_iterate_phdr", s_dl_iterate_phdr),

@@ -114,7 +114,8 @@ with the first are counted in both.
 - An activity declared in another process runs in the default one, and so does any that a service there starts. Its screen
   would have to come from that process, as `apksim os` shows an app's.
 - Alarms and jobs belong to the process that makes them: they end with it, another process's JobScheduler does not list or
-  cancel them, and two processes that schedule the same id have a job each. Cancelling a PendingIntent, or
+  cancel them, and two processes that schedule the same id have a job each. Only the default process's persisted jobs
+  are saved (storage-and-device.md "Persisted jobs"). Cancelling a PendingIntent, or
   changing its extras, does not reach the copies other processes were given, and an old copy sent back brings the old extras.
 - A notification detached from its foreground service (`STOP_FOREGROUND_DETACH`) still goes when the service's process ends. One
   over 8 MB as a Parcel stays in its process, with a line in the log.

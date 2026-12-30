@@ -1830,6 +1830,7 @@ final class ArtProcesses implements AutoCloseable {
   private final class ServedJob implements Jobs.Remote {
     final Client client;
     private Obj params;
+    private Integer stopped; // a stop that came before start had the parameters
     private final Runnable onDeath = () -> vm.framework.loopers.postMain(() -> stop(Jobs.CANCELLED));
 
     ServedJob(Client client) { this.client = client; }
@@ -1838,10 +1839,14 @@ final class ArtProcesses implements AutoCloseable {
       servedJobs.put(client, this);
       if (client.node.data instanceof ArtBinders.Proxy proxy) proxy.linkHostDeath(onDeath);
       params = Jobs.of(vm).runForAnother(info, namespace, triggered, this);
+      if (stopped != null) stop(stopped);
     }
 
+    /** On the main looper. A turn of it from inside onStartJob can deliver a stop while start is still running. */
     void stop(int reason) {
-      if (servedJobs.get(client) == this) Jobs.of(vm).stopForAnother(params, reason);
+      if (servedJobs.get(client) != this) return;
+      if (params != null) Jobs.of(vm).stopForAnother(params, reason);
+      else if (stopped == null) stopped = reason; // as on a phone, the first stop is the one that counts
     }
 
     private Parcels requestRun() {

@@ -842,6 +842,11 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   are not put away, and from `onCreate` or another thread while it runs, then its Retrying jobs row: jobs that ask to be
   run again with `jobFinished`, and a WorkManager worker that answers `retry`, brought forward with a moved clock and
   `jobs run`; a launch, because jobs do not run in a test run),
+  `job-persist-check.sh` (run by hand on the Mac, in no CI job: persisted jobs over closing the app and opening it on
+  the same data, after `kill -9`, a new version installed with `adb install` and `am force-stop` (spoken to the
+  instance's own adb server, no adb binary), a refused `am force-stop` (the jobs stay), with a new version of it, a damaged, cut and other-version file, `--fresh`
+  and a manifest without the boot permission, by the fixture in testapks/job-fixture, in a temporary `APKSIM_HOME`,
+  without standbys),
   `legacy-http-check.sh` (CI quick check, with `--launch` on the Mac, and `--launch-only` in ci-smoke's app leg: the shared
   library `org.apache.http.legacy`, statically through `legacy-http.java`, which also makes the jar for `build.sh`, and by
   launching `testapks/legacy-http-fixture`, on the Mac also with a per-APK AOT cache, whose classes it verifies;
