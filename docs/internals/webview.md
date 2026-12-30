@@ -47,6 +47,8 @@ When `runtime/libwebview.dylib` is installed on macOS (or `--webview offline|on`
 reports the adapter as `com.android.webview` version `1.0-apksim` and `android.software.webview`.
 `--webview on` routes `http`/`https` `WKURLSchemeTask` requests and RFC 6455 WebSockets through
 `WebTransport`/`WebRequests`/`WebSockets` while keeping WebKit's direct network proxy closed.
+That transport knows no `APKSIM_BROWSER_PROXY`, so the launcher refuses `--webview on` while it is set, unless
+`--no-network` is too: as on the default engine, no page goes past a proxy (`scripts/check-engine-default.sh`).
 `WebControllers` keeps service worker settings and a client for each VM. Workers never run.
 Tracing records at most 1,024 local navigation timestamps, without URLs or page contents.
 There are no Chromium events. The plain markup renderer advertises no browser package.

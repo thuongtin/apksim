@@ -510,7 +510,8 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   engine's `HOME`, `LANG` or `TMPDIR`) and what the launch passes with `--env NAME`, `--env NAME=VALUE` or
   `APKSIM_PASS_ENV="NAME NAME"`, in `System.getenv`, `Os`, `ProcessBuilder.environment()`, native `getenv` and a test
   run by `am instrument` over `--adb`. `APKSIM_BROWSER_PROXY` is ignored with a line that says so: this engine has no
-  browser, and nothing of it goes through a proxy.
+  browser, and nothing of it goes through a proxy. With it set, `--webview on` is refused (not with `--no-network`):
+  its pages would connect past the proxy. `--webview offline` runs.
 - Supported launch options include `--activity NAME`, `--ez KEY true|false`, `--device NAME`, `--appearance light|dark`, `--font-scale FACTOR`, `--soft-keyboard`, `--permissions ask|screen|grant|deny`, `--headless`, `--shot FILE`,
   `--build FIELD=VALUE`, `--serial VALUE`, `--feature NAME[=false]`, `--setting TABLE:KEY=VALUE`,
   `--max-fps N`, `--processes one|declared`, `--timezone ZONE`, `--clock TIME`, `--anim-scale N`, `--no-activity`, `--broadcast INTENT`,
