@@ -275,8 +275,8 @@ static void put_exponent(Text *t, char letter, int exp, int least) {
   put_text(t, s, snprintf(s, sizeof s, "%c%c%0*d", letter, exp < 0 ? '-' : '+', least, abs(exp)));
 }
 
-/** What printf writes for the quad at q with this conversion, without a width, which is bionic.c's (in memory to free;
- *  *len its length; NULL when it cannot be made). prec < 0: none given. */
+/** What printf writes for the quad at q with this conversion, without a width, which is bionic.c's (in memory to free,
+ *  ending in a NUL; *len its length without it; NULL when it cannot be made). prec < 0: none given. */
 char *quad_print(const uint64_t q[2], const char *flags, int prec, char conv, int *len) {
   int negative = q[1] >> 63, biased = (int)(q[1] >> 48 & 0x7fff), upper = conv < 'a';
   int alt = strchr(flags, '#') != NULL;
@@ -349,6 +349,7 @@ char *quad_print(const uint64_t q[2], const char *flags, int prec, char conv, in
     free(out.s);
     return NULL;
   }
+  out.s[out.n] = 0;  // put leaves room for it
   *len = (int)out.n;
   return out.s;
 }
