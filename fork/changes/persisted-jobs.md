@@ -8,10 +8,15 @@
     other jobs are gone.
   - AOSP 17's rules: `RECEIVE_BOOT_COMPLETED`, no work item with an Intent, at most 100,000 items, delay and deadline as
     wall clock times, a job whose service is gone dropped.
-  - A damaged, cut or other-version file is ignored and the app opens; `--fresh` clears the jobs; test runs keep none.
+  - A damaged, cut or other-version file is ignored and the app opens; closing the app leaves it, and the next save keeps
+    it as `jobs.unreadable`. `--fresh` clears the jobs; test runs keep none.
+  - `am force-stop` cancels the app's jobs, on disk too; other restarts of the process keep the persisted ones.
+- Limits: a job of a service declared disabled and enabled at run time is dropped at the next open; going back to an
+  older apksim and then forward brings back the jobs last saved.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/ShadowSimJobScheduler.java`
+    - `runtime/src/main/java/dev/apksim/AdbShell.java`
     - `runtime/src/main/java/dev/apksim/BackgroundWork.java`
     - `runtime/src/main/java/dev/apksim/DeviceControls.java`
     - `runtime/src/main/java/dev/apksim/AppDataSlot.java`

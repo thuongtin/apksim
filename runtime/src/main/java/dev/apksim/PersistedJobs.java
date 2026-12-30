@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -35,7 +36,8 @@ import org.robolectric.RuntimeEnvironment;
  *
  * <p>What is kept is what AOSP 17's JobStore writes: the job, its work (not items with an Intent or a URI grant) and the
  * window it may first run in as wall clock times. Not how often it has failed. The file is replaced whole, off the main
- * thread, shortly after a change and once more on the way out. One that is damaged or of another version is ignored.
+ * thread, shortly after a change and once more on the way out. One that is damaged or of another version is ignored, and
+ * stays where it is until there are jobs to save: it is then set aside as {@code jobs.unreadable}.
  */
 final class PersistedJobs {
   private static final String FILE = "jobs";
@@ -50,6 +52,7 @@ final class PersistedJobs {
   private static volatile ScheduledExecutorService writer;
   private static volatile Path file;  // null: nothing is kept
   private static byte[] written;  // guarded by the class
+  private static boolean unreadable;  // guarded by the class: the file holds what this launch could not read
 
   /** Once the package manager has the app and before its code runs: what an earlier run left, and keeping it from now. */
   static synchronized void load() {
@@ -57,12 +60,16 @@ final class PersistedJobs {
     String pkg = System.getProperty("apksim.package");
     if (dir == null || pkg == null || AppProcesses.other()) return;
     file = dir.resolve(FILE);
+    written = null;
+    unreadable = false;
     try {
       written = Files.readAllBytes(file);
       ShadowSimJobScheduler.restore(pkg, usable(pkg, parse(pkg, written)));
     } catch (NoSuchFileException e) {
-      written = null;
+      // None saved.
     } catch (IOException | RuntimeException e) {
+      written = null;  // so that no job to save leaves the file as it is
+      unreadable = true;
       System.err.println("[apksim] persisted jobs ignored: " + file + ": " + e);
     }
   }
@@ -96,6 +103,10 @@ final class PersistedJobs {
       if (now == null) {
         Files.deleteIfExists(file);
       } else {
+        if (unreadable) {  // another version's jobs, say: one copy, replaced by the next unreadable file
+          Files.move(file, file.resolveSibling(FILE + ".unreadable"), StandardCopyOption.REPLACE_EXISTING);
+          unreadable = false;
+        }
         SlotDevice.publish(file, now);
       }
       written = now;

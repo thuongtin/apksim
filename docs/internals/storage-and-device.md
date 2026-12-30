@@ -448,10 +448,18 @@ The file is `<slot>.device/jobs`, so `--fresh`, `ctl.py erase`, `apksim serve`'s
 and instance delete cover it, the app never sees it, and two packages cannot mix. It is replaced whole (a temporary file
 renamed over it), off the main thread 100 ms after a change and once more as the app exits, and removed with the last
 persisted job. A file that is damaged, cut short, of another version or another package's is ignored with one line on
-stderr, and the app opens. Test runs have no slot and keep nothing, so one test's job never reaches the next.
+stderr, and the app opens. It stays as it is while the app has no job of its own to save; the first save sets it aside as
+`jobs.unreadable` (one copy, replaced by the next such file). Test runs have no slot and keep nothing, so one test's job
+never reaches the next.
+
+`am force-stop` cancels the app's jobs, the persisted ones and their file too, as `JobSchedulerService` does on
+`ACTION_PACKAGE_RESTARTED`. No other restart of the process does: the jobs come back in the new one.
 
 Not done: jobs scheduled by a secondary process (`--processes declared`) or by another app in the manager's shared JVM
-are not saved; a kill in the 100 ms after a change loses that change; a restored job's deadline is stored but, as for
+are not saved; a kill in the 100 ms after a change loses that change; a job is dropped when its service is declared
+`android:enabled="false"` and the app enables it at run time, because that enabled state does not outlive the process; an
+older apksim neither reads nor removes the file, so going back to a newer one brings back the jobs as they were last
+saved, also ones since run or cancelled; a restored job's deadline is stored but, as for
 every job here, does not force a run before the delay and constraints allow it; the ART engine (`art/Jobs.java`) keeps
 its jobs as interpreter objects and persists none of them. Checked by `scripts/job-persist-check.sh`.
 

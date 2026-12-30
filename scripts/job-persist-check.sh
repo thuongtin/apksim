@@ -2,17 +2,23 @@
 # Checks that the jobs an app scheduled with setPersisted(true) are still there when it is closed and opened again on the
 # same data (PersistedJobs), as after a restart of a phone, and that the others are not: each launch is a real process
 # that ends with `quit`. Then a later version of the app without one job's service, a damaged file, a file of another
-# version, --fresh, and an app without RECEIVE_BOOT_COMPLETED. In an APKSIM_HOME of its own, so no saved data is touched.
+# version (each kept until new jobs are saved, then as jobs.unreadable), --fresh, and an app without
+# RECEIVE_BOOT_COMPLETED. Also a process killed right after it scheduled, `adb install`, which restarts the process and
+# keeps the jobs, and `am force-stop`, which cancels them (both over apksim's own adb port, spoken from Python). In an APKSIM_HOME of its own, so no saved data is touched.
 #   scripts/job-persist-check.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APKS="$ROOT/testapks/job-fixture"
 PORT="${PORT:-7433}"
-if nc -z 127.0.0.1 "$PORT" 2>/dev/null; then echo "job-persist-check: port $PORT is in use (PORT=...)" >&2; exit 2; fi
+ADB=$((PORT + 1))
+for p in "$PORT" "$ADB"; do
+  if nc -z 127.0.0.1 "$p" 2>/dev/null; then echo "job-persist-check: port $p is in use (PORT=...)" >&2; exit 2; fi
+done
 TMP="$(mktemp -d)"
 export APKSIM_HOME="$TMP/state" APKSIM_CONFIG_DIR="$TMP/config"
 LOG="$TMP/log"
 FILE="$APKSIM_HOME/cache/data/dev.apksim.jobfixture/default.device/jobs"
+export APKSIM_STANDBY=0  # or a standby of the temporary APKSIM_HOME would outlive the check
 APP=
 FAILED=0
 drive() { python3 "$ROOT/scripts/drive.py" "$PORT" "$@"; }
@@ -37,7 +43,7 @@ launch() {  # APK [OPTION...]
   quit
   local apk="$1"; shift
   : > "$LOG"
-  "$ROOT/apksim" --headless --audio mute --control "$PORT" "$@" "$APKS/$apk" > "$LOG" 2>&1 &
+  "$ROOT/apksim" --headless --audio mute --control "$PORT" "$@" "$APKS/$apk" >> "$LOG" 2>&1 &
   APP=$!
   seen "first-frame" || { fail "$apk did not start"; exit 1; }
 }
@@ -46,6 +52,49 @@ says() {  # WHAT, the line
 }
 says_not() {  # WHAT, text
   if grep -qF "$2" "$LOG"; then fail "$1: not wanted \"$2\""; else echo "ok   $1"; fi
+}
+
+device() {  # SERVICE [FILE]: what `adb shell` or `adb install` asks of the instance's adb port
+  python3 - "$ADB" "$@" <<'PY'
+import os, socket, struct, sys
+
+def packet(cmd, a0, a1, data=b""):
+    c = struct.unpack("<I", cmd)[0]
+    return struct.pack("<IIIIII", c, a0, a1, len(data), sum(data) & 0xffffffff, c ^ 0xffffffff) + data
+
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=20) as s:
+    stream = s.makefile("rb")
+
+    def read():
+        head = stream.read(24)
+        if len(head) < 24:  # the process that served the stream is gone, as after a restart
+            sys.exit(0)
+        cmd, a0, _, size, _, _ = struct.unpack("<IIIIII", head)
+        return struct.pack("<I", cmd), a0, stream.read(size)
+
+    s.sendall(packet(b"CNXN", 0x01000001, 256 * 1024, b"host::\0"))
+    read()
+    service, send = sys.argv[2], b""
+    if len(sys.argv) > 3:
+        with open(sys.argv[3], "rb") as f:
+            send = f.read()
+        service += f" -S {os.path.getsize(sys.argv[3])}"
+    s.sendall(packet(b"OPEN", 1, 0, f"{service}\0".encode()))
+    sent = 0
+    while True:
+        cmd, remote, data = read()
+        if cmd == b"OKAY" and sent < len(send):  # the stream is open, or took the last piece
+            s.sendall(packet(b"WRTE", 1, remote, send[sent:sent + 65536]))
+            sent += 65536
+        elif cmd == b"WRTE":
+            sys.stdout.write(data.decode(errors="replace"))
+            s.sendall(packet(b"OKAY", 1, remote))
+        elif cmd == b"CLSE":
+            break
+PY
+}
+same() {  # WHAT, FILE, FILE
+  if cmp -s "$2" "$3"; then echo "ok   $1"; else fail "$1: $(ls -l "$(dirname "$FILE")" 2>&1 | tr '\n' ' ')"; fi
 }
 
 ONE='1:.Job persisted earliest=4q latest=8q backoff=linear/40 extras=Alps u:\n<&>,7,2,true'
@@ -84,30 +133,76 @@ says "a job whose service the new version lacks is dropped" "jobfixture: pending
 says "the others stay" "$NS"
 quit
 
-printf 'not a jobs file' > "$FILE"
-launch job-fixture.apk
-says "a file of garbage is ignored and the app opens" "jobfixture: pending [ ]"
+# A file that cannot be read stays as it is while there is nothing to save, and is set aside, not overwritten, when
+# there is: one copy.
+ignored() {  # WHAT: with an unreadable file in place
+  cp "$FILE" "$TMP/unreadable"
+  launch job-fixture.apk
+  says "$1 is ignored and the app opens" "jobfixture: pending [ ]"
+  quit
+  same "$1 is still there after the app was closed" "$TMP/unreadable" "$FILE"
+  launch job-fixture.apk --env JOBS=schedule
+  says "scheduled over $1" "jobfixture: scheduled"
+  quit
+  same "$1 is kept aside when new jobs are saved" "$TMP/unreadable" "$FILE.unreadable"
+  local n
+  n=$(find "$(dirname "$FILE")" -name 'jobs*' | wc -l | tr -d ' ')
+  if [[ "$n" == 2 ]]; then echo "ok   one file set aside"; else fail "one file set aside: $n files named jobs*"; fi
+}
 
-launch job-fixture.apk --env JOBS=schedule
-says "scheduled again" "jobfixture: scheduled"
-quit
+printf 'not a jobs file' > "$FILE"
+ignored "a file of garbage"
+
 SIZE=$(wc -c < "$FILE")
 head -c $((SIZE - 7)) "$FILE" > "$TMP/short" && cp "$TMP/short" "$FILE"
-launch job-fixture.apk
-says "a file cut short is ignored" "jobfixture: pending [ ]"
+ignored "a file cut short"
 
-launch job-fixture.apk --env JOBS=schedule
-says "scheduled a third time" "jobfixture: scheduled"
-quit
 # The version is the int after the four bytes that name the file.
 printf '\000\000\000\143' | dd of="$FILE" bs=1 seek=4 conv=notrunc 2> /dev/null
+ignored "a file of another version"
 launch job-fixture.apk
-says "a file of another version is ignored" "jobfixture: pending [ ]"
+# Job 7, which has no constraint, may still be there: it goes once it has run.
+says "the jobs saved after it come back" "jobfixture: pending [ $ONE $TWO $FIVE "
 
-launch job-fixture.apk --env JOBS=schedule
-says "scheduled a fourth time" "jobfixture: scheduled"
 launch job-fixture.apk --fresh
 says "--fresh starts without jobs" "jobfixture: pending [ ]"
+
+# Killed, so nothing is written on the way out: what a change wrote is what is left.
+launch job-fixture.apk --env JOBS=schedule
+says "scheduled before a kill" "jobfixture: scheduled"
+last= now= steady=0
+for _ in $(seq 100); do  # until the file is there and no longer changes
+  now=$(cksum "$FILE" 2>/dev/null || true)
+  if [[ -n "$now" && "$now" == "$last" ]]; then steady=$((steady + 1)); else steady=0; fi
+  [[ "$steady" -ge 5 ]] && break
+  last="$now"
+  sleep 0.2
+done
+kill -9 "$APP"
+wait "$APP" 2>/dev/null || true
+APP=
+launch job-fixture.apk
+says "the jobs of a killed process are there" "jobfixture: pending [ $ONE $TWO $FIVE "
+
+says "job 7 ran" "jobfixture: run 7"
+drive 'wait 500' > /dev/null
+: > "$LOG"
+launch job-fixture.apk --adb "$ADB"
+says "pending before adb install" "jobfixture: pending [ $ONE $TWO $FIVE $GONE ]"
+drive 'wait 500' > /dev/null
+: > "$LOG"
+# Another build of the app, which lacks GoneJob: the same one again restarts nothing.
+device "exec:cmd package 'install'" "$APKS/job-fixture-update.apk" > /dev/null || true
+says "adb install restarts the process and keeps the jobs" "jobfixture: pending [ $ONE $TWO $FIVE ]"
+seen "first-frame" || fail "no activity after adb install"
+drive 'wait 500' > /dev/null
+: > "$LOG"
+device "shell:am force-stop dev.apksim.jobfixture" > /dev/null || true
+says "am force-stop cancels the app's jobs" "jobfixture: pending [ ]"
+if [[ ! -e "$FILE" ]]; then echo "ok   and their file"; else fail "am force-stop left the jobs file"; fi
+quit
+launch job-fixture.apk
+says "they do not come back" "jobfixture: pending [ ]"
 
 launch job-fixture-noboot.apk --env JOBS=noboot
 says "persisting needs RECEIVE_BOOT_COMPLETED" "jobfixture: no permission refused: Requested job cannot be persisted without holding android.permission.RECEIVE_BOOT_COMPLETED permission"

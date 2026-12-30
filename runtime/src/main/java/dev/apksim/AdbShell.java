@@ -1175,6 +1175,12 @@ final class AdbShell {
           return 0;
         }
         boolean stop = op.equals("force-stop") && app;
+        if (stop) {
+          // A device cancels a force-stopped app's jobs (JobSchedulerService, ACTION_PACKAGE_RESTARTED), the persisted
+          // ones too: gone from the file before the new process reads it. No other restart does this.
+          ShadowSimJobScheduler.cancelForPackage(pkg());
+          PersistedJobs.flush();
+        }
         if (stop && stopped()) return 0;
         // Maestro's driver runs in this process and would end with it, and a status fails its stopApp: told, and left alone.
         boolean maestro = LiveInstrumentation.running(Packages.MAESTRO_TEST) != null;
