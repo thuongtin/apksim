@@ -37,6 +37,9 @@
       `typeIndex`
     - `art/src/dev/apksim/video/MacCodecs.java`: `Avc.parameters` and the parameter sets of its key frames
     - `scripts/app-processes-check.sh`, `scripts/art-processes-check.py`, `scripts/ci-changes.sh`
+    - `scripts/art-sandbox-check.py`: a plugin property through `--jvm` is refused here (`plugin-only-by-name.md`),
+      so the check asks for the refusal instead of passing it to a launch. It also reads the sandbox's refusals past
+      the fork's warning on stderr, and passes its probes through `APKSIM_PASS_ENV` (`upstream-9ea1631bc.md`)
     - `testapks/loader-fixture/loaderfixture.c`, `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libloaderfixture.so`,
       `testapks/composeapp/app/src/main/jniLibs/x86_64/libloaderfixture.so`: the libraries built again from the source
     - `testapks/process-fixture/process-fixture.apk`, `testapks/process-fixture/src/dev/apksim/processes/App.java`,
@@ -45,14 +48,14 @@
   - New files of the fork: none
 - Proof: after `scripts/build.sh`, `scripts/build-native.sh`, `scripts/build-art.sh` and `scripts/train.sh`,
   `scripts/app-processes-check.sh`, `scripts/check-engine-default.sh`, `scripts/native-loader-check.sh`,
-  `python3 scripts/art-check.py`, `python3 scripts/art-processes-check.py` (JDK 24),
+  `python3 scripts/art-check.py`, `python3 scripts/art-processes-check.py`, `python3 scripts/art-sandbox-check.py` (JDK 24),
   `python3 scripts/health-store-check.py APK`, `python3 scripts/run-quick-checks.py -j 4` and the app suite
   (`scripts/instrument.py`).
 - On upstream sync: a new place that asks an activity controller for its class or component name asks
   `AwayActivity.componentOf` (or `TestActivities.componentClassName` for the activity). The ART refusal may go when
   upstream's ART pages go through `APKSIM_BROWSER_PROXY`.
 - Depends on: `upstream-9ea1631bc.md`, `webview-engine.md`, `declared-process-slot.md`, `app-environment.md`,
-  `activity-by-component-name.md`, `recorder-tracks-avc.md`.
+  `activity-by-component-name.md`, `recorder-tracks-avc.md`, `plugin-only-by-name.md`.
 
 Two limits that came with upstream and the fork does not change: with `--processes declared`, what a process other
 than the default one writes to cookies or to Health Connect ends with it, so a `WebView` sign-in in an activity of

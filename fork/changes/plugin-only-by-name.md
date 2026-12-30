@@ -18,6 +18,7 @@
   - Upstream files changed:
     - `apksim`: the `case` after `PLUGIN_COUNT=0`, and `--jvm`
     - `scripts/check-launch-config.sh`: `no_plugin`
+    - `scripts/art-sandbox-check.py`: "raw JVM properties grant no file access" expects the refusal
     - `docs/internals/launch.md`: `--plugin`
     - `docs/internals/scripts-docs-ci.md`: `check-launch-config.sh`
 - Proof: the second after `scripts/build.sh` and `scripts/train.sh`:

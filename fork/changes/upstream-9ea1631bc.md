@@ -42,6 +42,8 @@
     - `runtime/src/main/java/dev/apksim/dex/DexFile.java`, `runtime/src/main/java/dev/apksim/video/Mp4Writer.java`
     - `native/linux/jnibridge_linux.c`, `scripts/build-art-elf.sh`
     - `scripts/art-jdk.sh`: the class archive's temporary folder
+    - `scripts/art-sandbox-check.py`: a refusal of the sandbox comes after the launch's warning on stderr, and its probes
+      reach the engine through `APKSIM_PASS_ENV`
     - `art/src/dev/apksim/art/SoftwareTriangles.java`: `glGetShaderSource`
     - `art/src/dev/apksim/art/GuestSystem.java`, `ArmLibc.java`, `Main.java`, `AdbTests.java`: the variables the launch
       passed (`apksim.env.given`)
