@@ -5,6 +5,7 @@ import apksim.relocated.com.google.common.collect.Table;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.Reader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
@@ -548,6 +549,7 @@ final class SlotDevice {
    */
   static synchronized void close() {
     flush();
+    PersistedJobs.close();
     dir = null;
     lastSettings = null;
   }
@@ -628,6 +630,7 @@ final class SlotDevice {
   static synchronized void flush() {
     if (AppProcesses.other()) return;  // only the default process owns the shared slot
     saveClock();
+    PersistedJobs.flush();
     Runnable write = cookies;
     if (write != null) write.run();
     flushSettings();
@@ -813,12 +816,28 @@ final class SlotDevice {
 
   /** Flush the encoded text before syncing. Never lose the original ENOSPC to a cleanup failure. */
   private static void publish(Path file, boolean sync, Contents write) throws IOException {
+    replace(file, sync, bytes -> {
+      var out = new BufferedWriter(new OutputStreamWriter(bytes, StandardCharsets.UTF_8));
+      write.to(out);
+      out.flush();
+    });
+  }
+
+  private interface Bytes {
+    void to(OutputStream out) throws IOException;
+  }
+
+  /** The file whole, or as it was: written beside it, synced and renamed into place. */
+  static void publish(Path file, byte[] body) throws IOException {
+    replace(file, true, out -> out.write(body));
+  }
+
+  private static void replace(Path file, boolean sync, Bytes write) throws IOException {
     Path tmp = file.resolveSibling(file.getFileName() + Storage.tmpTag());
     FileChannel channel = FileChannel.open(tmp, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
     try {
-      try (channel; var out = new BufferedWriter(new OutputStreamWriter(Channels.newOutputStream(channel), StandardCharsets.UTF_8))) {
+      try (channel; var out = Channels.newOutputStream(channel)) {
         write.to(out);
-        out.flush();
         if (sync) channel.force(true);
       }
       Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);

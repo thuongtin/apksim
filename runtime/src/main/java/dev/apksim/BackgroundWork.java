@@ -127,7 +127,7 @@ final class BackgroundWork {
 
   void tick() {
     if (!services.isEmpty()) BoundServices.of(app).inOrder(this::stoppedThemselves);
-    if (DesktopIpc.active || LazySystemServices.isLoaded("jobscheduler")) runJobs(null, -1);
+    if (DesktopIpc.active || LazySystemServices.isLoaded("jobscheduler") || ShadowSimJobScheduler.restored()) runJobs(null, -1);
     for (var e : forOthersSnapshot()) {
       if (e.getValue().job().finished && forOthers.remove(e.getKey(), e.getValue())) ended(e.getValue());
     }
@@ -267,7 +267,9 @@ final class BackgroundWork {
       }
       long seen = firstSeen.computeIfAbsent(key, k -> now);
       Long last = lastRun.get(key);
-      boolean due = j.isPeriodic() ? last == null || now - last >= j.getIntervalMillis() : last == null && now - seen >= j.getMinLatencyMillis();
+      boolean due = j.isPeriodic()
+          ? last == null ? now >= ShadowSimJobScheduler.notBefore(key.pkg(), key.namespace(), j) : now - last >= j.getIntervalMillis()
+          : last == null && now - seen >= j.getMinLatencyMillis();
       boolean waits = j.isRequireCharging() || j.isRequireDeviceIdle();
       boolean forced = forceId >= 0 && j.getId() == forceId && (forcePkg == null || forcePkg.equals(pj.pkg()));
       if (!forced && (!due || waits)) continue;
@@ -429,6 +431,7 @@ final class BackgroundWork {
       lastRun.remove(key);
       firstSeen.put(key, again - j.getMinLatencyMillis());
     }
+    ShadowSimJobScheduler.backedOff(key.pkg(), key.namespace(), key.id(), wait);
     System.err.println("[apksim] job " + key.id() + " is due again in " + wait / 1000 + " s");
   }
 
@@ -456,6 +459,8 @@ final class BackgroundWork {
       ShadowSimJobScheduler.cancelUnlessWorkWaits(primary ? app.getSystemService(JobScheduler.class) : null, run);
       firstSeen.remove(key);
       lastRun.remove(key);
+    } else {
+      ShadowSimJobScheduler.periodDone(key.pkg(), key.namespace(), key.id());
     }
   }
 

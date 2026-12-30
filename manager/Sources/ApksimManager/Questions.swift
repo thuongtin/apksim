@@ -48,14 +48,14 @@ struct Questions: ViewModifier {
                 }
                 Button("Để chạy tiếp", role: .cancel) { store.answered(question) }
                 // Nothing is answered, so it is asked again.
-                copyButton(question.title, question.why)
+                copyButton(question.title, question.whole)
             } message: { question in
                 Text(Self.shown(question.why) + "\n\nBuộc dừng có thể mất dữ liệu app chưa kịp ghi.")
             }
             .box($interface.telling, \.title) { failure in
                 Button("Đóng") {}.keyboardShortcut(.defaultAction)
                 // A button closes an alert, so it is told again: copying is not reading.
-                copyButton(failure.title, failure.why) { store.tellAgain(failure) }
+                copyButton(failure.title, failure.whole) { store.tellAgain(failure) }
             } message: { failure in
                 Text(Self.shown(failure.why))
             }
@@ -70,10 +70,10 @@ struct Questions: ViewModifier {
     }
 
     /// For every box that says what went wrong. It copies all of it, also what `shown` leaves out.
-    private func copyButton(_ title: String, _ why: String, then: @escaping () -> Void = {}) -> some View {
+    private func copyButton(_ title: String, _ whole: String, then: @escaping () -> Void = {}) -> some View {
         Button("Sao chép") {
             interface.pasteboard.clearContents()
-            interface.pasteboard.setString("\(title)\n\(why)", forType: .string)
+            interface.pasteboard.setString("\(title)\n\(whole)", forType: .string)
             then()
         }
         .keyboardShortcut("c", modifiers: [.command, .shift])

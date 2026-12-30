@@ -69,6 +69,27 @@ import Testing
         #expect(store.failures.isEmpty)
     }
 
+    /// The box stays short, with one line for reasons alike and none past the fifth kind. What it copies has each one's.
+    @Test func whatIsCopiedHasEveryInstancesOwnWords() async throws {
+        show()
+        defer { close() }
+        try await wait { store.library.instances.count == 4 }
+        let ids = (1...9).map { "i000000000\($0)" }
+        let reasons = Dictionary(uniqueKeysWithValues: ids.enumerated().map { n, id in
+            (id, n < 3 ? "Chạy lệnh `apksim instance delete \(id) --yes`" : "lỗi số \(n)")
+        })
+        store.tell(Failure("Không xóa được", reasons, of: 9, in: []))
+        try await wait { button("Sao chép") != nil }
+        try #require(button("Sao chép")).performClick(nil)
+        let text = try #require(copied)
+        for (n, id) in ids.enumerated() {
+            let reason = n < 3 ? "Chạy lệnh `apksim instance delete \(id) --yes`" : "lỗi số \(n)"
+            #expect(text.contains("\(id): \(reason)"), "\(id)")
+        }
+        try await wait { interface.telling != nil && button("Đóng") != nil }
+        try #require(button("Đóng")).performClick(nil)
+    }
+
     @Test func theKeyboardCopies() async throws {
         show()
         defer { close() }

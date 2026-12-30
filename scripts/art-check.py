@@ -71,7 +71,7 @@ def test_jar(tmp):
     tests.append("FaultsTest")
     tests.append("UnsafeTest")
     tests.append("SoundTest")
-    tests += ["JobsTest", "WifiTest", "TelephonyTest", "DevicePolicyTest", "BiometricsTest", "BluetoothTest", "HarReplayTest", "TrafficProfileTest"]
+    tests += ["JobsTest", "ServedJobTest", "WifiTest", "TelephonyTest", "DevicePolicyTest", "BiometricsTest", "BluetoothTest", "HarReplayTest", "TrafficProfileTest"]
     tests += ["BlobsTest", "ContactKeysTest", "SdkSandboxTest", "AdServicesTest", "DeviceServicesTest"]
     tests += ["LocationTest", "VibrationsTest", "WallpaperTest", "NotificationPolicyTest", "SensorControlsTest", "ShortcutTest", "CameraTest"]
     tests += ["MediaSessionTest", "MediaSamplesTest", "MediaCodecParityTest"]

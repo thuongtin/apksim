@@ -95,7 +95,8 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
   One box is open at a time; the next comes half a second after (`Questions`). Edits refused together are told together. An
   instance that the answer says nothing of counts as refused, so it is not taken off the list as deleted.
 - **A box that says what went wrong can be copied** (`Questions.copyButton`, both that box and the one about forcing a
-  stop): "Sao chép" (Shift-Command-C) puts the title and the whole text on the clipboard. Any button closes a SwiftUI
+  stop): "Sao chép" (Shift-Command-C) puts the title and the whole text on the clipboard: for several instances, where the box
+  groups alike reasons and shows a few, every instance's own name and words (`Question.whole`). Any button closes a SwiftUI
   alert, so the box comes back half a second later: the failure is queued first again (`Store.tellAgain`), and the
   question about forcing is asked again as nothing answered it. An alert does not scroll, and in a test one with 60 long
   paths was 3500 points tall, so a text of more than 32 wrapped lines is shown without its middle (`Questions.shown`);

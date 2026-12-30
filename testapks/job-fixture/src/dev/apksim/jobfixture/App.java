@@ -1,0 +1,120 @@
+package dev.apksim.jobfixture;
+
+import android.app.Application;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
+import android.app.job.JobWorkItem;
+import android.content.ClipData;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.PersistableBundle;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * What scripts/job-persist-check.sh reads: the jobs pending as onCreate sees them, then, with the environment variable
+ * JOBS (--env JOBS=...), what it schedules.
+ */
+public class App extends Application {
+  @Override
+  public void onCreate() {
+    super.onCreate();
+    String mode = System.getenv("JOBS");
+    if ("quiet".equals(mode)) return;  // a launch that never asks for the JobScheduler
+    JobScheduler jobs = getSystemService(JobScheduler.class);
+    say("pending " + describe(jobs, jobs.getAllPendingJobs()));
+    say("pending in ns " + describe(jobs.forNamespace("ns"), jobs.forNamespace("ns").getAllPendingJobs()));
+    if ("schedule".equals(mode)) schedule(jobs);
+    if ("noboot".equals(mode)) {
+      refused("no permission", () -> jobs.schedule(job(1).setPersisted(true).setMinimumLatency(3_600_000).build()));
+    }
+  }
+
+  private void schedule(JobScheduler jobs) {
+    PersistableBundle extras = new PersistableBundle();
+    extras.putString("city", "Alps \u00fc\n<&>");
+    extras.putInt("n", 7);
+    extras.putLongArray("longs", new long[] {1, 2});
+    PersistableBundle nested = new PersistableBundle();
+    nested.putBoolean("yes", true);
+    extras.putPersistableBundle("nested", nested);
+
+    jobs.schedule(job(1).setPersisted(true).setMinimumLatency(3_600_000).setOverrideDeadline(7_200_000)
+        .setBackoffCriteria(40_000, JobInfo.BACKOFF_POLICY_LINEAR).setExtras(extras).build());
+    jobs.schedule(job(2).setPersisted(true).setPeriodic(3_600_000, 600_000).build());
+    jobs.schedule(job(3).setMinimumLatency(3_600_000).build());
+    jobs.forNamespace("ns").schedule(job(4).setPersisted(true).setRequiresCharging(true).setRequiresBatteryNotLow(true)
+        .setRequiresStorageNotLow(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).build());
+    JobInfo work = job(5).setPersisted(true).setMinimumLatency(3_600_000).build();
+    for (String city : new String[] {"Andes", "Tokyo"}) {
+      PersistableBundle piece = new PersistableBundle();
+      piece.putString("city", city);
+      jobs.enqueue(work, new JobWorkItem.Builder().setExtras(piece).build());
+    }
+    jobs.schedule(job(6).setPersisted(true).setMinimumLatency(3_600_000).build());
+    jobs.cancel(6);
+    jobs.schedule(job(7).setPersisted(true).setMinimumLatency(8_000).build());
+    jobs.schedule(new JobInfo.Builder(8, new ComponentName(this, getPackageName() + ".GoneJob"))
+        .setPersisted(true).setMinimumLatency(3_600_000).build());
+
+    Bundle held = new Bundle();
+    held.putString("k", "v");
+    refused("transient", () -> jobs.schedule(job(20).setPersisted(true).setMinimumLatency(1).setTransientExtras(held).build()));
+    refused("clip", () -> jobs.schedule(job(21).setPersisted(true).setMinimumLatency(1)
+        .setClipData(ClipData.newPlainText("a", "b"), 0).build()));
+    refused("trigger", () -> jobs.schedule(job(22).setPersisted(true)
+        .addTriggerContentUri(new JobInfo.TriggerContentUri(Uri.parse("content://settings/system"), 0)).build()));
+    refused("intent work", () -> jobs.enqueue(job(23).setPersisted(true).setMinimumLatency(3_600_000).build(),
+        new JobWorkItem(new Intent("dev.apksim.jobfixture.WORK"))));
+    say("scheduled");
+  }
+
+  private JobInfo.Builder job(int id) {
+    return new JobInfo.Builder(id, new ComponentName(this, Job.class));
+  }
+
+  private static void refused(String what, Runnable schedule) {
+    try {
+      schedule.run();
+      say(what + " was taken");
+    } catch (IllegalArgumentException e) {
+      say(what + " refused: " + e.getMessage());
+    }
+  }
+
+  private static String describe(JobScheduler jobs, List<JobInfo> pending) {
+    List<JobInfo> sorted = new ArrayList<>(pending);
+    sorted.sort(Comparator.comparingInt(JobInfo::getId));
+    StringBuilder out = new StringBuilder("[");
+    for (JobInfo j : sorted) {
+      out.append(' ').append(j.getId()).append(':').append(j.getService().getShortClassName());
+      if (jobs.getPendingJob(j.getId()) == null) out.append(" (getPendingJob null)");
+      if (j.isPersisted()) out.append(" persisted");
+      if (j.isPeriodic()) out.append(" periodic=").append(j.getIntervalMillis() / 1000).append('/').append(j.getFlexMillis() / 1000);
+      // Rounded to a quarter hour: what is left of the hour or two, by the wall clock.
+      if (j.getMinLatencyMillis() > 60_000) out.append(" earliest=").append(Math.round(j.getMinLatencyMillis() / 900_000.0)).append('q');
+      if (j.getMaxExecutionDelayMillis() > 60_000) out.append(" latest=").append(Math.round(j.getMaxExecutionDelayMillis() / 900_000.0)).append('q');
+      if (j.getBackoffPolicy() == JobInfo.BACKOFF_POLICY_LINEAR) out.append(" backoff=linear/").append(j.getInitialBackoffMillis() / 1000);
+      if (j.isRequireCharging()) out.append(" charging");
+      if (j.isRequireBatteryNotLow()) out.append(" batteryNotLow");
+      if (j.isRequireStorageNotLow()) out.append(" storageNotLow");
+      if (j.getRequiredNetwork() != null) out.append(" network=").append(j.getNetworkType());
+      if (!j.getExtras().isEmpty()) out.append(" extras=").append(extras(j.getExtras()));
+    }
+    return out.append(" ]").toString();
+  }
+
+  static String extras(PersistableBundle b) {
+    PersistableBundle nested = b.getPersistableBundle("nested");
+    long[] longs = b.getLongArray("longs");
+    return (b.getString("city") + "," + b.getInt("n") + (longs == null ? "" : "," + longs.length)
+        + (nested == null ? "" : "," + nested.getBoolean("yes"))).replace("\n", "\\n").replace("\u00fc", "u:");
+  }
+
+  static void say(String what) {
+    System.out.println("jobfixture: " + what);
+  }
+}

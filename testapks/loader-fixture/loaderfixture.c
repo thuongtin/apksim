@@ -1877,6 +1877,22 @@ static const char *check_pshared(void) {
   if (pthread_rwlock_init(&rw, &r) || pthread_rwlock_rdlock(&rw) || pthread_rwlock_unlock(&rw)) FAIL("a shared lock did not lock");
   pthread_rwlock_destroy(&rw);
   pthread_rwlockattr_destroy(&r);
+
+  // The pthread calls answer with the number itself, which must be Android's too, not only errno's.
+  pthread_rwlock_t mine = PTHREAD_RWLOCK_INITIALIZER;
+  if (pthread_rwlock_wrlock(&mine)) FAIL("pthread_rwlock_wrlock");
+  int again = pthread_rwlock_rdlock(&mine);
+  if (again != EDEADLK) FAIL("reading a lock this thread writes: %d, not EDEADLK", again);
+  again = pthread_rwlock_wrlock(&mine);
+  if (again != EDEADLK) FAIL("writing a lock this thread writes: %d, not EDEADLK", again);
+  pthread_rwlock_unlock(&mine);
+  pthread_rwlock_destroy(&mine);
+
+  static pthread_key_t keys[4096];
+  int made = 0, full = 0;
+  while (made < 4096 && !(full = pthread_key_create(&keys[made], NULL))) made++;
+  while (made) pthread_key_delete(keys[--made]);
+  if (full != EAGAIN) FAIL("a key past the last one: %d, not EAGAIN", full);
   return "ok";
 }
 
