@@ -1335,9 +1335,10 @@ typedef void (*Destructor)(void *);
 static _Atomic(Destructor) app_destructors[APP_KEYS];
 static __thread int in_exit;
 
-// What pthread does for the app's keys as a thread ends, done earlier, for a thread apksim is about to detach: on a Mac
-// that happens before any key's destructor (javathread.h), and theirs may use a JNIEnv the app kept. Not under exit(),
-// which runs no destructor of a key.
+// What pthread does for the app's keys as a thread ends, done earlier: on a Mac a key's destructor comes after HotSpot's
+// thread-local storage is gone, so one that calls into Java crashed, and one that detaches the thread, as Android's
+// guide to JNI has it, did nothing. s_setspecific has this run while that storage is there; javathread.h also runs it
+// before apksim detaches a thread. Not under exit(), which runs no destructor of a key.
 void bionic_run_key_destructors(void) {
   if (in_exit) return;
   for (int round = 0; round <= DESTRUCTOR_ROUNDS; round++) {
@@ -1373,7 +1374,22 @@ static int s_key_delete(int k) {
   return pthread_key_delete((pthread_key_t)(unsigned)k);
 }
 static void *s_getspecific(int k) { return pthread_getspecific((pthread_key_t)(unsigned)k); }
-static int s_setspecific(int k, const void *v) { return pthread_setspecific((pthread_key_t)(unsigned)k, v); }
+// The first value a thread gives a key with a destructor registers the run above, once for good: whichever way the app got
+// its JavaVM, and whether it attaches the thread before this, after it, again and again, or only in the destructor.
+extern void _tlv_atexit(void (*fn)(void *), void *arg);
+static __thread int keys_end;
+static void keys_before_storage(void *unused) {
+  (void)unused;
+  bionic_run_key_destructors();
+}
+static int s_setspecific(int k, const void *v) {
+  int r = pthread_setspecific((pthread_key_t)(unsigned)k, v);
+  if (v && !keys_end && !r && (unsigned)k < APP_KEYS && atomic_load(&app_destructors[k])) {
+    keys_end = 1;
+    _tlv_atexit(keys_before_storage, NULL);
+  }
+  return r;
+}
 
 // pthread_attr_t: holds the settings until pthread_create (Android's is 56 bytes on arm64). Android's constants:
 // PTHREAD_CREATE_DETACHED is 1 (Apple's 2), SCHED_OTHER 0, PTHREAD_SCOPE_SYSTEM 0.

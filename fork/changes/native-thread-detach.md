@@ -26,7 +26,7 @@
 - Choice: the library's key destructors run before apksim detaches, rather than leaving a thread the library attached
   "again" for good. Reproduced first (a kept `env` used in a key destructor ended the process), then fixed this way, as
   `bionic.c` already wraps `pthread_key_create`. `thread_local` destructors put no order on it, as apksim on a Mac runs
-  none. A thread the library attached before its first NDK call is left as before this change. Linux is unchanged.
+  none. A thread the library attached before its first NDK call: native-attached-thread-end.md. Linux is unchanged.
 - Proof: `NdkThreadsTest`.
 - On upstream sync: a new attach in upstream's native code goes through `java_env` too.
 - Depends on: opensl-es.md (`javathread.h`).

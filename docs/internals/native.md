@@ -1272,8 +1272,17 @@ thread's end. A player's thread left one Java thread behind each (200 players: 1
   nor under `err`, `errx`, `verr` or `verrx`, which end through it: a destructor run there, on the exiting thread, waits
   for ever for a lock that thread holds (`scripts/native-exit-check.sh`, one run for each call).
   C++ `thread_local` destructors have no order to keep here: apksim on a Mac does not run them
-  (`__cxa_thread_atexit_impl` only returns 0). Not done: a thread the library attached itself before its first NDK call
-  answers `EDETACHED` to `GetEnv` in a key's destructor, as before this.
+  (`__cxa_thread_atexit_impl` only returns 0).
+- A thread the library attached itself, and detaches in a key's destructor as Android's guide to JNI has it, had the same
+  trouble without any NDK call: the detach did nothing, so each thread left a Java thread, and a destructor that made a
+  Java object crashed in `HandleMark::initialize` once the thread's allocation buffer was full. So `s_setspecific`
+  registers the same run of the destructors with `_tlv_atexit`, at the first value a thread gives a key that has one.
+  There rather than at `AttachCurrentThread`: every library shares HotSpot's own `JavaVM`, which an app can get in many
+  ways, compare and replace, and which is left as it is; it covers a destructor that attaches the thread itself; and the
+  rounds stay four in all. A thread the library never detaches stays a Java thread, as before (ART would abort the app).
+  Checked: `NdkThreadsTest`, translated too. Per call, M-series Mac, five runs before and after: `GetEnv` 2.7-3.3 and
+  2.7-3.6 ns, attach with detach 13.5-15.2 and 12.9-20.3 us (its code is untouched), `pthread_setspecific` 1.4-1.5 and
+  2.4-2.8 ns.
 - `java_hold` and `java_throw_again` around the calls a caller of the app's makes: its pending exception stays pending, and
   JNI is not called with one.
 - `hwbuffer.c`, `nativegl.c`, `assets.c`, `alooper.c` (`env_until_it_ends`) and `atrace.c` attach the same way. With their
