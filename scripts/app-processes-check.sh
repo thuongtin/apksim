@@ -20,9 +20,25 @@ trap 'kill "$PID" 2>/dev/null; rm -rf "$LOG" "$CONFIG"' EXIT
 echo "--fresh" > "$CONFIG/defaults.conf"  # emptied again as another process starts, the data would go under the app
 # Options the ART engine does not have; art-processes-check.py sets PROCESSES_CHECK_ART to leave them out.
 # It also leaves out what the fixture and the checks below ask of the default engine only.
-OWN=(--audio mute --no-sim --peer "$PEERS/legacy-http-declared.apk" --peer "$PEERS/legacy-http-old.apk")
-FIXTURE_ART=() JOBS_LISTED=3
+OWN=(--audio mute --no-sim)
+FIXTURE_ART=() JOBS_LISTED=3 FAILED=0
 [[ -z "${PROCESSES_CHECK_ART:-}" ]] || { OWN=() FIXTURE_ART=(--ez art true) JOBS_LISTED=2; }
+# Every process sees the declared companions at onCreate. A launch of its own: with --peer the app is one beside others, as
+# under `apksim os`, and then does not bring its own task to the front, which is checked below.
+if [[ -z "${PROCESSES_CHECK_ART:-}" ]]; then
+  APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless "${OWN[@]}" --peer "$PEERS/legacy-http-declared.apk" \
+    --peer "$PEERS/legacy-http-old.apk" --processes declared --permissions grant --data-slots processcheck "$APK" > "$LOG" 2>&1 &
+  PID=$!
+  for _ in $(seq 1 720); do
+    grep -qE "Processes: (PASS|FAIL) peers at onCreate" "$LOG" && break
+    kill -0 "$PID" 2>/dev/null || break
+    sleep 0.25
+  done
+  if grep -q 'Processes: PASS peers at onCreate: 2$' "$LOG"; then echo "PASS both processes see both peers"
+  else FAILED=1; echo "FAIL both processes must see both peers"; tail -20 "$LOG"; fi
+  kill "$PID" 2>/dev/null
+  wait "$PID" 2>/dev/null
+fi
 PROCESS_NAMED=named-marker PROCESS_UNPASSED=unpassed APKSIM_CONFIG_DIR="$CONFIG" APKSIM_LOGCAT=1 "$LAUNCHER" --headless ${OWN[@]+"${OWN[@]}"} ${FIXTURE_ART[@]+"${FIXTURE_ART[@]}"} --processes declared --permissions grant --clock 2024-02-03T04:05:06Z --control auto --data-slots processcheck \
   --env "PROCESS_GIVEN=given = with spaces" --env PROCESS_NAMED --env "ROOT=the app's own" \
   --broadcast "dev.apksim.processes.SHELL;es:text=sent" ${ACTIVITIES_HERE:+--ez activities_here true} "$APK" > "$LOG" 2>&1 &
@@ -33,8 +49,6 @@ for _ in $(seq 1 720); do
   sleep 0.25
 done
 grep -oE "Processes: (PASS|FAIL|DONE).*" "$LOG" | sed 's/^Processes: //'
-FAILED=0
-[[ -n "${PROCESSES_CHECK_ART:-}" ]] || grep -q 'Processes: PASS peers at onCreate: 2$' "$LOG" || { FAILED=1; echo "FAIL both processes must see both peers"; }
 grep -qE "Processes: DONE ([0-9]+)/\1$" "$LOG" || { FAILED=1; echo "--- log"; tail -40 "$LOG"; }
 kill -0 "$PID" 2>/dev/null || { echo "app-processes-check: FAILED, the app has ended"; exit 1; }
 PORT="$(sed -nE 's/^\[apksim\] control port ([0-9]+).*/\1/p' "$LOG" | head -1)"

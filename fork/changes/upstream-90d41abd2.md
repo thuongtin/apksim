@@ -14,6 +14,9 @@
   - `--env` values reach an app's other processes in the environment, never on a command line.
   - On ART, `--webview on` is refused while `APKSIM_BROWSER_PROXY` is set, unless `--no-network` is too: no page goes
     past a proxy. Without `--webview on` the launch says that the variable is ignored, as before.
+  - `scripts/app-processes-check.sh` asks that every process see both `--peer` companions in a launch of its own: with
+    `--peer` an app is one beside others, as under `apksim os`, and does not bring its own task to the front, which
+    upstream's step of the same script checks.
   - Without `--processes declared`, `--plugin`, `--launcher` or `--engine art`, nothing of these features runs.
 - Touches:
   - Upstream files changed:
