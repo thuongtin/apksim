@@ -894,10 +894,14 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   Mac call that fails with that value still means the Mac's error. The other way, every Mac error that Android has under
   the same name reads as Android's number (`errno_a2d`), and one that Android lacks as the nearest (`errno_nearest`:
   ENOATTR as ENODATA, EPROCLIM as EAGAIN, EBADEXEC as ENOEXEC and so on), so that no Mac number reaches the app as
-  another error.
+  another error. The pthread functions return their number instead of setting errno, and it is translated the same way
+  (`d2a_errno`): the rwlock ones gave the Mac's EDEADLK (11, Android's EAGAIN) and `pthread_key_create` its EAGAIN (35,
+  Android's EDEADLK) (`loaderfixture.c` `pshared`).
 - Positional arguments (`%2$s`, `%1$*3$d`) work in every printf-style function of the shim, wide ones included, as in
   bionic's `vfprintf.cpp`: the format is read once for the type of each position (`read_positional`, a position no
-  conversion names counts as an int), then the arguments are taken in order. As bionic with `_FORTIFY_SOURCE` off for
+  conversion names counts as an int), then the arguments are taken in order. A conversion without positions reaches the
+  host's `snprintf` with its bytes as written; rebuilding each one took 2 to 4 more host calls and made a plain format
+  3 times slower, and log lines all come through here. As bionic with `_FORTIFY_SOURCE` off for
   apps does not allow it, `%n` aborts with "%n not allowed on Android". Not done: a conversion of a number longer than
   511 bytes is cut.
 - Variadic functions on the Mac: every one the NDK declares, and every one taking a `va_list`, has an entry in

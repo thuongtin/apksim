@@ -365,14 +365,21 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
       prec = (int)ARG_WORD(c.parg);
       text_prec = prec;
     }
-    // The host's conversion, without the positions.
+    // The host's conversion: the app's as written, which costs next to nothing (every log line comes through here).
+    // Rebuilt where the host would not take it: with positions, too long, or a number past an int's.
     char spec[48];
-    int si = snprintf(spec, sizeof spec, "%%%s", c.flags);
-    if (c.wstar) spec[si++] = '*';
-    else if (c.width) si += snprintf(spec + si, sizeof spec - si, "%d", c.width);
-    if (c.pstar) si += snprintf(spec + si, sizeof spec - si, ".*");
-    else if (c.prec >= 0) si += snprintf(spec + si, sizeof spec - si, ".%d", c.prec);
-    snprintf(spec + si, sizeof spec - si, "%s%c", c.length, conv);
+    size_t written = (size_t)(fmt - start);
+    if (written < sizeof spec && c.width != INT_MAX && c.prec != INT_MAX && !(positional && memchr(start, '$', written))) {
+      memcpy(spec, start, written);
+      spec[written] = 0;
+    } else {
+      int si = snprintf(spec, sizeof spec, "%%%s", c.flags);
+      if (c.wstar) spec[si++] = '*';
+      else if (c.width) si += snprintf(spec + si, sizeof spec - si, "%d", c.width);
+      if (c.pstar) si += snprintf(spec + si, sizeof spec - si, ".*");
+      else if (c.prec >= 0) si += snprintf(spec + si, sizeof spec - si, ".%d", c.prec);
+      snprintf(spec + si, sizeof spec - si, "%s%c", c.length, conv);
+    }
     int lng = strpbrk(c.length, "lqjzt") != NULL, isl = strchr(c.length, 'l') != NULL, w;
 #define CALL(val)                                                                            \
   (c.wstar && c.pstar ? snprintf(tmp, sizeof tmp, spec, width, prec, val)                    \
@@ -1202,11 +1209,11 @@ static int s_rwlock_destroy(void *l) {
   }
   return 0;
 }
-static int s_rwlock_rdlock(void *l) { return pthread_rwlock_rdlock(host_rwlock(l)); }
-static int s_rwlock_wrlock(void *l) { return pthread_rwlock_wrlock(host_rwlock(l)); }
+static int s_rwlock_rdlock(void *l) { return d2a_errno(pthread_rwlock_rdlock(host_rwlock(l))); }
+static int s_rwlock_wrlock(void *l) { return d2a_errno(pthread_rwlock_wrlock(host_rwlock(l))); }
 static int s_rwlock_tryrdlock(void *l) { return d2a_errno(pthread_rwlock_tryrdlock(host_rwlock(l))); }
 static int s_rwlock_trywrlock(void *l) { return d2a_errno(pthread_rwlock_trywrlock(host_rwlock(l))); }
-static int s_rwlock_unlock(void *l) { return pthread_rwlock_unlock(host_rwlock(l)); }
+static int s_rwlock_unlock(void *l) { return d2a_errno(pthread_rwlock_unlock(host_rwlock(l))); }
 
 static int s_once(_Atomic int *once, void (*fn)(void)) {
   int expect = 0;
@@ -1256,7 +1263,7 @@ static int s_key_create(int *k, void (*d)(void *)) {
   int r = pthread_key_create(&key, entry);
   if (!r && key < APP_KEYS) atomic_store(&app_destructors[key], entry);
   *k = (int)key;
-  return r;
+  return d2a_errno(r);  // out of keys is EAGAIN, another number on a Mac
 }
 static int s_key_delete(int k) {
   if ((unsigned)k < APP_KEYS) atomic_store(&app_destructors[k], NULL);

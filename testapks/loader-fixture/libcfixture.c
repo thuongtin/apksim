@@ -513,6 +513,9 @@ static const char *check_positional(void) {
 #endif
   snprintf(s, sizeof s, "%2$lld %1$c %3$p %4$zu", 'x', 1234567890123LL, (void *)0x10, sizeof(int));
   if (strcmp(s, "1234567890123 x 0x10 4")) FAIL("positional sizes gave \"%s\"", s);
+  // Without positions the host is given the conversion as written; one too long for that is rebuilt.
+  snprintf(s, sizeof s, "%000000000000000000000000000000000000000000000000000000005d|", 3);
+  if (strcmp(s, "00003|")) FAIL("a long conversion gave \"%s\"", s);
   wchar_t w[64];
   if (swprintf(w, 64, L"%2$ls %1$d %3$.2f %1$*4$d|", 5, L"w", 1.5, 3) != 13 || wcscmp(w, L"w 5 1.50   5|")) FAIL("positional swprintf");
   char *heap = NULL;
