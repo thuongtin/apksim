@@ -24,7 +24,7 @@ translator-and-caches.md.
 - **A shadow an app can call** reads the field `RuntimeEnvironment.application`, null in the Application's constructor and
   static initializers. `RuntimeEnvironment.getApplication()` makes the Application when there is none, so there it calls
   that constructor again until the stack overflows.
-- **A beamed instance** may start only `env`, `java`, `jspawnhelper` and `/bin/cp`, and no other Mac app (docs/beam.md
+- **A beamed instance** may start only `env`, `java`, `jspawnhelper`, `/bin/cp` and `apksim-jsengine`, and no other Mac app (docs/beam.md
   "The beam sandbox"). Anything else an instance runs fails there, and CI does not run Beam: `scripts/beam-check.py`.
 - **Threads:** name every thread apksim starts `apksim-...` (`Crashes` takes any other for the app's). One that a person's
   eyes wait for (it draws or presents frames) calls `ThreadQos.ui()` as it starts.

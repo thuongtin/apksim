@@ -19,11 +19,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
+private fun onApksim() = Build.FINGERPRINT == "robolectric" || Build.FINGERPRINT.startsWith("apksim/standalone/")
+
 /**
  * The device's serial, system features and Build fields, set before Application.onCreate (apksim's --serial,
  * --feature, --build, --prop). Without them the serial is a device-like default; with them (CI runs this class with
  * `-e serial S -e feature F -e model M` and the same launch options) it is exactly what was given, for adb's shell: an
  * app is refused it, as on a device. apksim only: the shell of a device has another serial.
+ * ART has a serial only with --serial.
  */
 @RunWith(AndroidJUnit4::class)
 @SuppressLint("HardwareIds", "MissingPermission")
@@ -35,7 +38,7 @@ class DeviceIdentityTest {
 
   @Before
   fun onApksimOnly() {
-    assumeTrue("apksim's device identity", Build.FINGERPRINT == "robolectric")
+    assumeTrue("apksim's device identity", onApksim())
   }
 
   @Test
@@ -53,6 +56,7 @@ class DeviceIdentityTest {
     }
     val serial = shell("getprop ro.serialno")
     val expected = args.getString("serial")
+    assumeTrue("ART has a serial only with --serial", expected != null || Build.FINGERPRINT == "robolectric")
     if (expected != null) {
       assertEquals(expected, serial)
     } else {
@@ -117,5 +121,20 @@ class DeviceIdentityTest {
     assertEquals(args.getString("model"), Build.MODEL)
     assertEquals("", systemProperty("debug.apksim.cleared"))
     assertNull(PropertyFixture.read("debug.apksim.cleared"))
+  }
+}
+
+/** Separate from the default identity suite, which also runs without these overrides. */
+@RunWith(AndroidJUnit4::class)
+class BuildOverridesTest {
+  @Test
+  fun buildTimeAndSecurityPatchHaveTheirDeclaredTypes() {
+    assumeTrue("apksim's Build overrides", onApksim())
+    val args = InstrumentationRegistry.getArguments()
+    val time = args.getString("buildTime")
+    val patch = args.getString("securityPatch")
+    assumeTrue("set TIME and VERSION.SECURITY_PATCH at launch", time != null && patch != null)
+    assertEquals(time!!.toLong(), Build.TIME)
+    assertEquals(patch, Build.VERSION.SECURITY_PATCH)
   }
 }

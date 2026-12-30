@@ -289,17 +289,20 @@ final class Processes {
       case MEMORY -> { return method.equals("<init>()V") ? null : Platform.MISSING; }
       case PROCESS -> { return process(vm, method, a); }
       case POWER -> {
-        // The device keeps THERMAL_STATUS_NONE. Deliver the initial status on the supplied executor.
         switch (method) {
+          case "getCurrentThermalStatus()I" -> { return Thermal.of(vm).status(); }
+          case "getThermalHeadroom(I)F" -> { return Float.floatToRawIntBits(Thermal.of(vm).headroom()); }
+          case "getThermalHeadroomThresholds()Ljava/util/Map;" -> { return Thermal.thresholds(); }
           case "addThermalStatusListener(" + THERMAL + ")V",
                "addThermalStatusListener(Ljava/util/concurrent/Executor;" + THERMAL + ")V" -> {
             Object listener = a[a.length - 1];
             if (listener == null || a[0] == null) throw new Vm.Thrown(new NullPointerException());
-            Tasks.execute(vm, a.length == 1 ? null : a[0], () -> vm.call(listener, "onThermalStatusChanged", "(I)V", 0));
+            Thermal.of(vm).add(a.length == 1 ? null : a[0], listener);
             return null;
           }
           case "removeThermalStatusListener(" + THERMAL + ")V" -> {
             if (a[0] == null) throw new Vm.Thrown(new NullPointerException());
+            Thermal.of(vm).remove(a[0]);
             return null;
           }
         }
@@ -364,7 +367,7 @@ final class Processes {
         // On mains with a full battery, like the sticky ACTION_BATTERY_CHANGED.
         switch (method) {
           case "getIntProperty(I)I" -> {
-            return switch ((int) a[0]) { case 1 -> 4_000_000; case 2, 3 -> 0; case 4 -> 100; case 6 -> 5; default -> Integer.MIN_VALUE; };
+            return switch ((int) a[0]) { case 1 -> 4_000_000; case 2, 3 -> 0; case 4 -> 100; case 6 -> 5; default -> vm.framework.targetSdk() < 28 ? 0 : Integer.MIN_VALUE; };
           }
           case "getLongProperty(I)J" -> { return switch ((int) a[0]) { case 1 -> 4_000_000L; case 2, 3 -> 0L; case 4 -> 100L; case 6 -> 5L; default -> Long.MIN_VALUE; }; }
           case "getStringProperty(I)" + S -> { return null; }

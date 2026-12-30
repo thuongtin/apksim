@@ -16,6 +16,8 @@
     - `testapks/composeapp/app/src/main/AndroidManifest.xml`: their services
     - `testapks/process-fixture`: the same in another process, and `process-fixture.apk`
     - `scripts/app-processes-check.sh`
+    - `scripts/adb-check.py`: the longer Settings tab scrolls its Background button under the app bar, so the check
+      scrolls back to it
     - `docs/internals/control-commands.md`, `docs/internals/app-processes.md`
   - New files of the fork:
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/FinishJobs.kt`

@@ -87,7 +87,7 @@ class JavaScriptSandboxTest {
     val sandbox = try {
       connect()
     } catch (e: ExecutionException) {
-      // Linux, or a beamed app: no engine. The library is told at once, and its next try is refused in the same way.
+      // Linux: no engine. The library is told at once, and its next try is refused in the same way.
       assertTrue("$e", simulated && e.message!!.contains("bindService() returned false"))
       assertTrue(assertThrows(ExecutionException::class.java) { connect() }.message!!.contains("bindService() returned false"))
       assertFalse("refused where there is an engine", InstrumentationRegistry.getArguments().getString("jsengine") == "true")

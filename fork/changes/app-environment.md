@@ -35,7 +35,9 @@
       the `--env` option, `APKSIM_PASS_ENV`, `--spawn-standby`, the `repro.sh` redaction, the options that allow a warm
       launch, and `DL_ENV` for a URL launch; the arguments of the ART `exec` without the `--env` pairs; `refuse_engine`
       says where `--engine` goes
-    - `scripts/art-automation-check.py`, `scripts/check-engine-default.sh`, `scripts/bundle-check.py`: the ART checks
+    - `scripts/art-automation-check.py`, `scripts/check-engine-default.sh`, `scripts/bundle-check.py`: the ART checks.
+      The run of `aValuePassedOnPurposeArrivesWhole` in `art-automation-check.py` passes the same seven variables as
+      the one in `native-loader-check.sh`: the test asserts them all
     - `art/src/dev/apksim/art/Main.java`: `reproArgs` takes the `--env` words from `-Dapksim.env.repro`
     - `runtime/src/main/java/dev/apksim/Main.java`: `takeDownloadEnvironment`, and `takeLines`, now shared with the
       `--header` file

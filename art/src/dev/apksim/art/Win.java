@@ -9,6 +9,8 @@ final class Win {
   final Vm vm;
   final Framework fw;
   final Widget root;
+  private final Obj looper;
+  private boolean hiddenRoot;
   final Lp.Window params;
   /** The activity this window belongs to. */
   final Screen owner;
@@ -30,6 +32,7 @@ final class Win {
     this.fw = fw;
     vm = fw.vm;
     this.root = root;
+    looper = fw.loopers.looper();
     this.params = params;
     this.owner = owner;
     if (root.parent != null || root.attachedTo != null)
@@ -41,10 +44,13 @@ final class Win {
   }
 
   Obj rootPeer() {
-    if (rootPeer == null) rootPeer = new WinRoot(this).peer();
-    return rootPeer;
+    if (rootImpl == null) rootImpl = new WinRoot(this);
+    return rootImpl.peer();
   }
-  private Obj rootPeer;
+  private WinRoot rootImpl;
+  int transformHint;
+  java.awt.geom.Area touchable;
+  int[] childInsets;
   Obj observer() {
     if (observer == null) observer = Observers.make(vm);
     return observer;
@@ -69,12 +75,26 @@ final class Win {
   boolean focusable() { return visible && (params.flags & 8) == 0; }
   void show(boolean on) {
     if (visible == on) return;
+    if (!on) fw.windows.flushMovie();
     visible = on;
-    if (attached()) root.dispatchWindowVisibilityChanged(on ? 0 : 8);
+    onOwner(() -> {
+      if (owner != null && params.type < 2000) {
+        if (!on && root.visibility == 0) { hiddenRoot = true; root.applyVisibility(4); }
+        else if (on && hiddenRoot) {
+          hiddenRoot = false;
+          if (root.visibility == 4) root.setVisibility(0);
+        }
+      }
+      if (attached()) root.dispatchWindowVisibilityChanged(on ? 0 : 8);
+    });
     if (on) layoutRequested = true;
     fw.windows.refocus();
     fw.invalidate();
   }
+  // An explicit visibility request transfers ownership back to the app even if it
+  // requests the same INVISIBLE state we applied while hiding the window.
+  void rootVisibilitySet() { hiddenRoot = false; }
+  boolean hiddenByWindow() { return hiddenRoot && root.visibility == 4 && attached(); }
   boolean attached() { return !first && !removed; }
   void requestLayout() { layoutRequested = true; fw.invalidate(); }
   /** The layout parameters are new. */
@@ -150,13 +170,21 @@ final class Win {
   }
 
   /** One frame: attach, insets, measure, layout, listeners and draw callbacks. */
-  void traverse() {
+  void traverse(MovieFrames movie) {
     if (first) {
       root.attach(true);
       if (removed) return;
       observers().attached(true);
       root.resolveRtl();
       insetsDirty = true;
+    }
+    // The display's installation orientation is natural. Hints are buffer transform
+    // bits, not Surface.ROTATION_* ordinals, and must be current before onSizeChanged and onLayout.
+    int hint = switch (fw.rotation) { case 1 -> 4; case 2 -> 3; case 3 -> 7; default -> 0; };
+    if (hint != transformHint) {
+      transformHint = hint;
+      if (rootImpl != null) rootImpl.transformChanged();
+      if (removed) return;
     }
     int ime = focused ? fw.imeInset() : 0;
     if (ime != lastIme) { lastIme = ime; insetsDirty = true; layoutRequested = true; }
@@ -186,6 +214,8 @@ final class Win {
         if (focus == null && params.type < 1000 && (!fw.windows.touchMode || fw.targetSdk() < 28)) root.restoreDefaultFocus();
       }
     }
+    if (owner != null && phone == owner.window && owner.nativeActivity != null)
+      owner.nativeActivity.layout(width, height);
     for (Surfaces.Sized s : List.copyOf(sized)) s.sized();
     if (scrolled) { scrolled = false; observers().scrolled(); }
     boolean skip = observers().dispatchOnPreDraw();
@@ -193,14 +223,16 @@ final class Win {
     if (skip) { fw.held = true; return; } // tried again at the next frame
     if (!fw.drawingEnabled) return;
     observers().dispatchOnDraw();
-    Drawing.refresh(root);
+    Drawing.refresh(root, movie);
     if (phone != null) phone.drawn();
     observers().committed();
     root.locate(x, y);
   }
   private boolean assigned;
 
-  void draw(GuestCanvas c) { 
+  void draw(GuestCanvas c) { draw(c, null); }
+
+  void draw(GuestCanvas c, MovieFrames movie) {
     if (!visible || root.visibility != 0 || width == 0) return;
     if ((params.flags & 2) != 0 && params.dimAmount > 0)
       c.draw(new java.awt.Rectangle(0, 0, fw.width, fw.height), new GuestCanvas.Ink(Math.round(255 * Math.min(1, params.dimAmount)) << 24));
@@ -212,17 +244,29 @@ final class Win {
         c.saveLayer(null, ink, null);
       }
       c.concat(java.awt.geom.AffineTransform.getTranslateInstance(x, y));
-      Drawing.child(root, c);
+      if (owner != null && phone == owner.window && owner.nativeActivity != null)
+        owner.nativeActivity.draw(c, width, height);
+      else if (movie != null) Drawing.replay(root, c, movie);
+      else Drawing.child(root, c);
     } finally { while (c.saveCount() > count) c.restore(); }
+  }
+
+  // Secondary windows can be owned by a HandlerThread waiting on the main thread.
+  private void onOwner(Runnable task) {
+    if (looper == null || looper == fw.loopers.looper()) task.run();
+    else fw.loopers.post(looper, Loopers.task(task), 0);
   }
 
   void close() {
     if (removed) return;
     removed = true;
     if (focused) focused(false);
-    root.attach(false);
-    if (observer != null) observers().attached(false);
-    root.attachedTo = null;
+    onOwner(() -> {
+      root.attach(false);
+      if (observer != null) observers().attached(false);
+      root.attachedTo = null;
+      if (rootImpl != null) rootImpl.detached();
+    });
   }
 
   // ---- focus ----
