@@ -165,7 +165,8 @@ def window(egl=False):
         return [line[len(PREFIX):] for line in log.read_text(errors="replace").splitlines() if line.startswith(PREFIX)]
 
     def wait(event, count):
-        """Whether the fixture has said [event] that many times, within 40 s."""
+        """Whether the fixture has said [event] that many times, within 40 s. A check of what a command made the fixture
+        say waits for the last of it: an image's output reaches the log after the command has been answered."""
         end = time.monotonic() + 40
         while time.monotonic() < end and app.poll() is None:
             if sum(e == event for e in events()) >= count:
@@ -213,16 +214,19 @@ def window(egl=False):
                   *shows("egl.png", 822, 1782, solid=(0, 255, 0)))
             drive(port, "memory critical")
             pending = ["read destroyed", "live Java swap taken", "destroyed read still current", "read released"]
+            wait(pending[-1], 1)
             check("a Java swap preserves both bindings after another thread destroys the current read pbuffer",
                   events()[len(live):] == pending, "\n".join(events()))
             check("the swap with a destroyed read pbuffer delivers a new blue frame",
                   *shows("egl-pending.png", 822, 1782, solid=(0, 0, 255)))
             drive(port, "memory critical")
             pending.append("Java read released")
+            wait(pending[-1], 1)
             check("the NDK can swap after Java destroys the read pbuffer, which expires at thread release",
                   events()[len(live):] == pending, "\n".join(events()))
             check("the native swap delivers a new yellow frame", *shows("egl-native.png", 822, 1782, solid=(255, 255, 0)))
             drive(port, "home")
+            wait("Java destroyed window", 1)
             late = events()[len(live) + len(pending):]
             check("NDK, EGL14 and EGL10 swaps of the current NDK window fail once each after Home",
                   late[:3] == ["late swap refused", "late Java swap refused", "late EGL10 swap refused"], "\n".join(late))
@@ -239,17 +243,22 @@ def window(egl=False):
         collect_after = time.monotonic() + 3.2
         port = asked if asked != "auto" else re.search(r"control port (\d+)", log.read_text())[1]
         check("ANativeActivity_showSoftInput raises the soft keyboard", *keyboard("on, showing"))
+        wait("roundtrip live", 1)
         check("releasing one Java Surface leaves another on the same live native window",
               "roundtrip live" in events(), "\n".join(events()))
         drive(port, "home")
+        wait("pending post refused", 1)
         check("a buffer locked before Home cannot be posted after teardown",
               "pending post refused" in events(), "\n".join(events()))
+        wait("late frame refused", 1)
         check("a frame drawn after onNativeWindowDestroyed, by a thread that kept the window, is refused",
               "late frame refused" in events() and "late frame taken" not in events(), "\n".join(events()))
         drive(port, "resume")
         check("the activity gets another window when it is back", wait("frames 2", 2), "\n".join(events()))
+        wait("roundtrip disconnected", 1)
         check("neither a saved Surface nor a new one from the retained window reaches the replacement",
               "roundtrip disconnected" in events(), "\n".join(events()))
+        wait("retained window disconnected", 1)
         check("a retained window cannot draw to the replacement surface",
               "retained window disconnected" in events(), "\n".join(events()))
         check("ANativeActivity_hideSoftInput takes the soft keyboard down", *keyboard("on, hidden"))
@@ -257,6 +266,7 @@ def window(egl=False):
         before = len(events())
         drive(port, "rotate landscape")
         check("the turned screen shows it at the new size", *shows("window-landscape.png", 1782, 822))
+        wait("window-redraw w=1782 h=822 fmt=4", 1)
         turned = events()[before:]
         check("the resize and redraw callbacks both see the landscape window",
               [e for e in turned if e.startswith("window-")] ==
