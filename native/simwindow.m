@@ -1130,14 +1130,21 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetAppIcon(JNIEnv *env, j
   });
 }
 
+// A title is an app's name: copied as UTF-16, because an emoji (a supplementary character) is not valid UTF-8 in JNI's
+// modified UTF-8, stringWithUTF8String: would give nil, and a window raises on a nil title.
+static NSString *titleString(JNIEnv *env, jstring title) {
+  const jchar *u = (*env)->GetStringChars(env, title, NULL);
+  NSString *ns = [NSString stringWithCharacters:u length:(NSUInteger)(*env)->GetStringLength(env, title)];
+  (*env)->ReleaseStringChars(env, title, u);
+  return ns;
+}
+
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeOpen(JNIEnv *env, jclass c, jint w, jint h, jfloat scale, jstring title, jint xOffset, jint mode) {
   devW = w;
   devH = h;
   deviceScale = openScale = scale;
   for (int i = 0; i < SURFACES_AT_OPEN; i++) surfaces[i] = makeSurface(w, h);
-  const char *t = (*env)->GetStringUTFChars(env, title, NULL);
-  NSString *ns = [NSString stringWithUTF8String:t];
-  (*env)->ReleaseStringUTFChars(env, title, t);
+  NSString *ns = titleString(env, title);
   onMain(^{
     openWindow(w, h, scale, ns, xOffset, mode);
     [NSApp run];
@@ -1583,10 +1590,22 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeResize(JNIEnv *env, jclas
 }
 
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetTitle(JNIEnv *env, jclass c, jstring title) {
-  const char *t = (*env)->GetStringUTFChars(env, title, NULL);
-  NSString *ns = [NSString stringWithUTF8String:t];
-  (*env)->ReleaseStringUTFChars(env, title, t);
+  NSString *ns = titleString(env, title);
   onMain(^{ simWindow.title = ns; canvasChanged(); });
+}
+
+JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeWindowTitle(JNIEnv *env, jclass c) {
+  __block NSString *title = @"no window";
+  dispatch_semaphore_t done = dispatch_semaphore_create(0);
+  onMain(^{
+    if (simWindow) title = [simWindow.title copy];
+    dispatch_semaphore_signal(done);
+  });
+  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC))) return (*env)->NewStringUTF(env, "main thread busy");
+  jchar u[512];
+  NSUInteger n = MIN(title.length, (NSUInteger)512);
+  [title getCharacters:u range:NSMakeRange(0, n)];
+  return (*env)->NewString(env, u, (jsize)n);
 }
 
 // The status bar clock shows this zone (an IANA name), as the device's own clock would.

@@ -900,10 +900,29 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
   property a `Build` field is read from, what the app's `Build` reads (`DeviceIdentity.asBuild`; adb shell's `getprop`
   is unchanged), `pm`, `settings` and `logcat` only read, and `cat`, `ls`, `rm`, `mkdir`, `touch` and redirects reach
   the app's data folder and `/sdcard` (a symlink out of them is refused). A data path is printed as the device's.
-- A program the shell lacks (`su`, `ping`, `grep`) is `IOException: Cannot run program "su": error=2, No such file or
-  directory`; `which su` finds nothing. A change of behaviour: `ping`, `chmod`, `df`, `date`, `env` and `grep`, which a
-  phone has, used to run as the Mac's programs and now are that `IOException`. One a device has but an app may not use (`am`, `input`, `screencap`...) exits 255
+- A program the shell lacks (`su`) is `IOException: Cannot run program "su": error=2, No such file or
+  directory`; `which su` finds nothing. One a device has but an app may not use (`am`, `input`, `screencap`...) exits 255
   with a `SecurityException` on stderr.
+- `ping`, `df`, `date`, `env`, `grep` and `chmod` (`AppPrograms`) answer with their common options in toybox's and
+  iputils' wording, and report an unknown option or bad syntax on stderr. They run nothing on the Mac:
+  - `ping` connects over TCP through `dev.apksim.net.Net`, so the app's INTERNET permission, the network profile,
+    airplane mode and the proxy answer as they do for its own connections. A refused connection counts as a reply. The
+    `ttl` is made up. It is TCP, not ICMP, so a host that answers ICMP alone counts as not answering.
+  - `ping` tries ports 443 and 80, and 53 only for a DNS server the app's network names: a network that redirects port
+    53 to its own resolver answered for dead hosts. One `-W` covers all the ports: the next is started after a quarter
+    of it (at most 1 s), the first answer closes the others, and their threads (`apksim-ping`) end with the packet. An
+    attempt closed because another port answered can show in `network failures`.
+  - `df` prints the simulated device's figures (128 GB, half free, `ShadowSimStatFs.BEAM_TOTAL`), not `StatFs`'s, which
+    outside Beam are the Mac's disk's.
+  - `env` lists the device's variables and what the app's environment got since: `--env`, what it set or removed with
+    `Os` or native `setenv` (compared with `OsEnv.initialSnapshot`, plus the names `Os` wrote). A `PATH` built on the
+    one the app started with is built on the device's, unless that one came from `--env`. The rest of the app's table comes from the Mac and is not passed
+    on. Not seen: a native `unsetenv` of a device variable the app's table never had (`ANDROID_BOOTLOGO`).
+  - `grep -o` takes the longest of a pattern's alternatives, as POSIX (`a|ab` on `ab`), looking at most 256
+    characters past Java's match. Without `|` the match is Java's.
+  - `grep -b` counts bytes as toybox's: of the line, or with `-o` of the match, and none on trailing context.
+  - `chmod` changes only files of the app.
+  - Not checked against a real device's output.
 - A command that ends runs on the thread that started it, before `start` returns. `logcat` that goes on, `sleep`, `cat`
   (a file of any size then goes through a 64 KiB pipe as it is read) and `sh`
   reading their input run on an `apksim-app-exec` thread until they end or are destroyed (exit 143, or 137 forcibly).
@@ -913,9 +932,9 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
   that ends closes its input, and the one before it then exits 141, as of SIGPIPE, at its next write. `settings get` and
   `pm list features` answer on the reading thread, so a main thread blocked on the output gets it.
 - The app's `sh` skips comments as a shell does (`#` at the start of a word, outside quotes, so a `#!` line too).
-- Not done: pipes, variables, command substitution, globs and most programs. The app's `sh` refuses a script or line
-  with a variable, `$(...)` or backticks outside a comment (status 2, `AppScript`); single quotes keep them as text.
-  The environment an app sets is ignored.
+- The app's `sh` has pipes between these commands, `$VAR` and `${VAR}`, `$?` and globs over the folders the app can
+  read (`AppScript`); `$PWD` is the folder the command runs in. Not done: command substitution (`$(...)` and backticks refuse the script with status 2), the other
+  expansions, and most programs. Single quotes keep text as it is.
 - `logcat`'s words are split as getopt splits them (`-dv time`, `-t5`; `LogcatOptions`, adb shell's too). `-f`, `-S`,
   `-p`, `-P` and an unknown option are refused with status 1; `-h` prints a usage line; `-G` and `-L` do nothing, and
   `--buffer-size` without a value prints the size as `-g` does.

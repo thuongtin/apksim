@@ -554,7 +554,7 @@ final class FlightRecorder {
     if (a[0].equals("screenreader") && (a.length == 1 || a[1].equals("status") || a[1].equals("focus")
         || a[1].equals("traversal") || a[1].equals("log") || a[1].equals("outline"))) return;  // read-only / visual queries
     // A click or a key through the window: what it did is recorded as input; repeating the command would do it twice.
-    if (a[0].equals("window") && a.length > 1 && (a[1].equals("click") || a[1].equals("key"))) return;
+    if (a[0].equals("window") && a.length > 1 && (a[1].equals("click") || a[1].equals("key") || a[1].equals("title"))) return;
     List<String> args = new ArrayList<>(List.of(a));
     if (a[0].equals("skin") && a.length == 2 && !a[1].equals("off")) {
       // The skin's shape and kind with its name: a replay where it is not stored applies them (DeviceControls).

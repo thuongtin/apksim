@@ -239,8 +239,19 @@ rebuilds the stack from the top down, keeping each activity's position and redir
 A covered activity's `onCreate` can launch another screen, so recreating only the top could leave a different page
 visible. `FrameworkTest` checks the stopped caller, its result link and the separate one-activity `Activity.recreate()`.
 
+`window title` answers the simulator window's title as AppKit has it (`no window` without one), for
+`scripts/mac-identity-check.py`.
+
+A job's override deadline (`setOverrideDeadline`, `ShadowSimJobScheduler.deadlineExpired`): once it passes, the job runs
+whatever its latency, charging or idle constraint says, and `JobParameters.isOverrideDeadlineExpired()` is true
+(android-17.0.0_r1 `JobStatus.isReady`). It is on the uptime clock. A job that backed off has no deadline any more
+(`JobSchedulerService.getRescheduleJobForFailureLocked`). A persisted job keeps it by the wall clock, so one that passed
+while the app was closed is due at the next launch. The ART engine does this too, and counts charging as met. Not done:
+a periodic job's run is never told its deadline expired; Doze, standby-bucket quotas and background restrictions, which a
+deadline does not override on a device, are not simulated. Checked by `scripts/job-persist-check.sh`.
+
 Background work (`BackgroundWork`): started services run (and stop on stopSelf), JobScheduler jobs run once their
-delay passes (charging/idle ones wait for `jobs run ID`; WorkManager rides on this), in a JobService or in any service
+delay passes (charging/idle ones wait for `jobs run ID` or the override deadline; WorkManager rides on this), in a JobService or in any service
 whose onBind answers with a JobServiceEngine's binder (JobIntentService), and take the work enqueued for them with
 `JobParameters.dequeueWork`. The service reads the namespace a job was scheduled in from `getJobNamespace()`. A job cancelled while it runs gets onStopJob and may still complete the work it holds; a job
 of the same id since then waits for that run to stop and has its own work. Scheduling an id again replaces the job, as

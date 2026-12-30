@@ -3,6 +3,7 @@ package dev.apksim;
 import dev.apksim.dex.ArtAccess;
 import java.lang.reflect.Method;
 
+import java.io.Closeable;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -17,8 +18,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -43,8 +47,9 @@ public final class AppExec {
   private AppExec() {}
 
   /** Programs that answer. */
-  private static final Set<String> PROGRAMS = Set.of("cat", "echo", "false", "getprop", "hostname", "id", "log", "logcat",
-      "ls", "mkdir", "pidof", "pm", "ps", "pwd", "rm", "settings", "sh", "sleep", "touch", "true", "uname", "which", "whoami");
+  private static final Set<String> PROGRAMS = Set.of("cat", "chmod", "date", "df", "echo", "env", "false", "getprop", "grep",
+      "hostname", "id", "log", "logcat", "ls", "mkdir", "pidof", "ping", "pm", "ps", "pwd", "rm", "settings", "sh", "sleep",
+      "touch", "true", "uname", "which", "whoami");
 
   /** Programs a device has that need the shell's or root's rights: they start and are refused. */
   private static final Set<String> REFUSED = Set.of("am", "atrace", "cmd", "dumpsys", "input", "monkey", "perfetto",
@@ -81,11 +86,81 @@ public final class AppExec {
 
   public static Process exec(Runtime r, String[] argv, String[] env, File dir) throws IOException {
     java.util.Objects.requireNonNull(r);
-    return start(new ProcessBuilder(argv.clone()).directory(dir));
+    return start(new ProcessBuilder(argv.clone()).directory(dir), null, environment(env));
   }
 
   public static Process start(ProcessBuilder b) throws IOException {
-    return start(b, null);
+    return start(b, null, environment(b.environment()));
+  }
+
+  // ---------------------------------------------------------------- the environment
+
+  /** What a device gives every app's process. */
+  private static Map<String, String> deviceEnvironment() {
+    Map<String, String> env = new LinkedHashMap<>();
+    env.put("PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin"
+        + ":/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin");
+    env.put("ANDROID_BOOTLOGO", "1");
+    env.put("ANDROID_ROOT", "/system");
+    env.put("ANDROID_ASSETS", "/system/app");
+    env.put("ANDROID_DATA", "/data");
+    env.put("ANDROID_STORAGE", "/storage");
+    env.put("ANDROID_ART_ROOT", "/apex/com.android.art");
+    env.put("ANDROID_I18N_ROOT", "/apex/com.android.i18n");
+    env.put("ANDROID_TZDATA_ROOT", "/apex/com.android.tzdata");
+    env.put("EXTERNAL_STORAGE", "/sdcard");
+    env.put("ASEC_MOUNTPOINT", "/mnt/asec");
+    env.put("DOWNLOAD_CACHE", "/data/cache");
+    env.put("TMPDIR", "/data/data/" + AdbShell.pkg() + "/cache");
+    // Then what the app has made of its own environment: what the launch passed on purpose (--env), what it set and
+    // what it removed (Os, or setenv in its native code). The rest of its table is the Mac's and stays behind.
+    Map<String, String> initial = OsEnv.initialSnapshot(), now = OsEnv.appEnvironment();
+    Set<String> own = new HashSet<>(OsEnv.given());
+    own.addAll(OsEnv.changed());
+    initial.forEach((name, value) -> {
+      if (!value.equals(now.get(name))) own.add(name);
+    });
+    now.keySet().stream().filter(name -> !initial.containsKey(name)).forEach(own::add);
+    // The Mac's PATH, unless the launch passed one (--env): that one is the programs' as written.
+    String inherited = OsEnv.given().contains("PATH") ? null : initial.get("PATH");
+    for (String name : own) {
+      String value = now.get(name);
+      if (value == null) env.remove(name);
+      // A PATH built on the one the app started with is built on the device's.
+      else if (name.equals("PATH") && inherited != null && !inherited.isEmpty()) env.put(name, value.replace(inherited, env.getOrDefault(name, "")));
+      else env.put(name, value);
+    }
+    return env;
+  }
+
+  /**
+   * A program's environment: the device's, or what the app gave in its place. A ProcessBuilder's starts as this
+   * process's, the Mac's: an entry the app did not change is not passed on, one it removed is removed.
+   */
+  private static Map<String, String> environment(Map<String, String> given) {
+    Map<String, String> host = System.getenv(), seen = OsEnv.initialSnapshot(), env = deviceEnvironment();
+    if (host.keySet().stream().noneMatch(given::containsKey)) env.clear();  // cleared
+    else host.keySet().stream().filter(k -> !given.containsKey(k)).forEach(env::remove);
+    given.forEach((k, v) -> {
+      if (!v.equals(host.get(k)) && !v.equals(seen.get(k))) env.put(k, v);
+    });
+    return env;
+  }
+
+  /** {@code Runtime.exec}'s envp, which replaces the environment; null inherits it. */
+  private static Map<String, String> environment(String[] envp) {
+    Map<String, String> device = deviceEnvironment();
+    if (envp == null) return device;
+    Map<String, String> env = new LinkedHashMap<>(), seen = OsEnv.initialSnapshot();
+    for (String entry : envp) {
+      int eq = entry.indexOf('=');
+      if (eq <= 0) continue;
+      String key = entry.substring(0, eq), value = entry.substring(eq + 1);
+      // A copy of this process's own entry (the app read System.getenv) stays the device's.
+      if (value.equals(System.getenv(key)) || value.equals(seen.get(key))) value = device.get(key);
+      if (value != null) env.put(key, value);
+    }
+    return env;
   }
 
   /** {@code target.invoke(receiver, args)} where the app reflected on that call itself, {@code target} starting a program. */
@@ -102,7 +177,7 @@ public final class AppExec {
     boolean started = false;
     try {
       for (ProcessBuilder b : builders) {
-        Process p = start(b, feed);
+        Process p = start(b, feed, environment(b.environment()));
         feed = p.getInputStream();
         all.add(p);
       }
@@ -170,7 +245,7 @@ public final class AppExec {
     return all.toArray();
   }
 
-  private static Process start(ProcessBuilder b, InputStream feed) throws IOException {
+  private static Process start(ProcessBuilder b, InputStream feed, Map<String, String> env) throws IOException {
     List<String> argv = new ArrayList<>(b.command());
     for (String a : argv) java.util.Objects.requireNonNull(a);
     String program = argv.get(0);  // IndexOutOfBoundsException for an empty command, as ProcessBuilder.start
@@ -184,7 +259,7 @@ public final class AppExec {
     argv.set(0, name);
     // A running instance keeps the log from the first logcat on: from here, not from when the command's thread starts.
     if (argv.stream().anyMatch(a -> a.contains("logcat"))) AdbLog.install();
-    Shell shell = new Shell(dir == null ? "/" : deviceName(dir.getAbsolutePath()));
+    Shell shell = new Shell(dir == null ? "/" : deviceName(dir.getAbsolutePath()), env);
     AppProcess p = new AppProcess(waits(argv));
 
     ProcessBuilder.Redirect from = b.redirectInput(), to = b.redirectOutput(), errors = b.redirectError();
@@ -274,16 +349,35 @@ public final class AppExec {
     String name = name(argv.get(0));
     if (name == null) return false;
     return switch (name) {
-      case "sleep" -> true;
+      case "sleep", "ping" -> true;
       case "logcat" -> !AdbShell.logcatEnds(args);
       // Its input has no end of its own, and a file of any size goes through the pipe as the reader takes it.
-      case "cat" -> true;
+      case "cat", "grep", "env" -> true;
       case "sh" -> {
         int c = args.indexOf("-c");
-        yield c < 0 || c + 1 >= args.size() || AdbShell.parse(AppScript.uncommented(args.get(c + 1))).stream().anyMatch(cmd -> waits(cmd.args));
+        if (c < 0 || c + 1 >= args.size()) yield true;
+        try {
+          yield AppScript.parse(AppScript.uncommented(args.get(c + 1))).stream().anyMatch(AppExec::waits);
+        } catch (AppScript.Refused e) {
+          yield false;  // it says so and ends
+        }
       }
       default -> false;
     };
+  }
+
+  /** {@link #waits(List)} of a command as written: a program named by a variable may be any. */
+  private static boolean waits(AppScript.Command command) {
+    List<String> words = new ArrayList<>();
+    for (String raw : command.words) {
+      if (words.isEmpty() && (AppScript.assignment(raw) || raw.equals("exec"))) continue;
+      if (words.isEmpty() && raw.indexOf('$') >= 0) return true;
+      words.add(AppScript.literal(AppScript.fields(raw, n -> "", false).get(0)));
+    }
+    if (words.isEmpty()) return false;
+    // A nested shell's script made of variables is only known when it runs: it may be any.
+    if ("sh".equals(name(words.get(0))) && command.words.stream().anyMatch(w -> w.indexOf('$') >= 0)) return true;
+    return waits(words);
   }
 
   // ---------------------------------------------------------------- the app's files
@@ -303,7 +397,7 @@ public final class AppExec {
   }
 
   /** A device path or a host path of the app's own folders (what getFilesDir gives it), as the device names it. */
-  private static String deviceName(String path) {
+  static String deviceName(String path) {
     String p = AdbShell.Paths.normalize(path, "/");
     String pkg = AdbShell.pkg();
     String data = "/data/data/" + pkg, sd = DevicePaths.ROOT;
@@ -331,17 +425,57 @@ public final class AppExec {
     private OutputStream err;
     private AppProcess process;
     private int exit;
+    private int last;  // $?
+    private final Map<String, String> variables;
+    private final Set<String> exported;
 
-    private Shell(String cwd) {
+    private Shell(String cwd, Map<String, String> env) {
       start = cwd;
+      variables = new LinkedHashMap<>(env);
+      exported = new LinkedHashSet<>(env.keySet());
     }
 
-    private int run(List<String> argv, InputStream in, OutputStream out, OutputStream err, AppProcess process) throws Exception {
+    /** A copy of the exported variables: what a program or a child shell starts with. */
+    Map<String, String> environment() {
+      Map<String, String> env = new LinkedHashMap<>();
+      for (String k : exported) {
+        if (variables.containsKey(k)) env.put(k, variables.get(k));
+      }
+      return env;
+    }
+
+    String cwd() {
+      return shell.cwd();
+    }
+
+    OutputStream out() {
+      return out;
+    }
+
+    boolean killed() {
+      return process.killed;
+    }
+
+    /** What a destroyed process closes, so that a call blocked on it returns. */
+    void hold(Closeable c) throws IOException {
+      process.held.add(c);
+      if (process.killed) c.close();
+    }
+
+    void release(Closeable c) {
+      process.held.remove(c);
+    }
+
+    private void open(InputStream in, OutputStream out, OutputStream err, AppProcess process) {
       this.in = in;
       this.out = out;
       this.err = err;
       this.process = process;
       shell = new AdbShell(out, in, () -> process.killed).forApp(this, start);
+    }
+
+    private int run(List<String> argv, InputStream in, OutputStream out, OutputStream err, AppProcess process) throws Exception {
+      open(in, out, err, process);
       int status = shell.command(argv);
       return status == AdbShell.EXIT ? exit : status;
     }
@@ -368,6 +502,10 @@ public final class AppExec {
     }
 
     /** Why a path is not there for the app. */
+    String missing(String path) {
+      return missing(path, shell.cwd());
+    }
+
     private String missing(String path, String cwd) {
       String dev = deviceName(AdbShell.Paths.normalize(path, cwd));
       return dev.equals("/") || under(dev, "/data") != null || under(dev, "/storage") != null || under(dev, "/mnt") != null
@@ -392,8 +530,26 @@ public final class AppExec {
           List<String> options = LogcatOptions.options(args);
           return options.contains("-c") || options.contains("--clear") ? 0 : null;
         }
+        case "ping" -> {
+          return AppPrograms.ping(this, args);
+        }
+        case "df" -> {
+          return AppPrograms.df(this, args);
+        }
+        case "date" -> {
+          return AppPrograms.date(this, args);
+        }
+        case "env" -> {
+          return AppPrograms.env(this, args);
+        }
+        case "grep" -> {
+          return AppPrograms.grep(this, args);
+        }
+        case "chmod" -> {
+          return AppPrograms.chmod(this, args);
+        }
         case "exit" -> {
-          exit = args.isEmpty() ? shell.lastStatus() : number(args.get(0));
+          exit = args.isEmpty() ? last : number(args.get(0));
           return AdbShell.EXIT;
         }
         case "id" -> {
@@ -452,12 +608,12 @@ public final class AppExec {
       }
     }
 
-    private int print(String s) throws IOException {
+    int print(String s) throws IOException {
       out.write(s.getBytes(StandardCharsets.UTF_8));
       return 0;
     }
 
-    private int error(String s, int status) throws IOException {
+    int error(String s, int status) throws IOException {
       err.write((s + "\n").getBytes(StandardCharsets.UTF_8));
       return status;
     }
@@ -557,7 +713,7 @@ public final class AppExec {
     }
 
     private int sh(List<String> args) throws Exception {
-      Shell child = new Shell(shell.cwd());
+      Shell child = new Shell(shell.cwd(), environment());
       int c = args.indexOf("-c");
       if (c >= 0) {
         if (c + 1 >= args.size()) return error("/system/bin/sh: -c requires an argument", 2);
@@ -574,11 +730,7 @@ public final class AppExec {
 
     /** Runs a script, or with none the lines of the input until it ends or says exit. */
     private int lines(String script, InputStream in, OutputStream out, OutputStream err, AppProcess process) throws Exception {
-      this.in = in;
-      this.out = out;
-      this.err = err;
-      this.process = process;
-      shell = new AdbShell(out, in, () -> process.killed).forApp(this, start);
+      open(in, out, err, process);
       if (script != null) {
         int status = script(script);
         return status == AdbShell.EXIT ? exit : status;
@@ -595,7 +747,7 @@ public final class AppExec {
         String text = line.toString(StandardCharsets.UTF_8);
         line.reset();
         // A line with no command (the end of the input, a blank one) leaves the last status.
-        if (AdbShell.parse(AppScript.uncommented(text)).stream().anyMatch(command -> !command.args.isEmpty())) status = script(text);
+        if (commands(text)) status = script(text);
         if (status == AdbShell.EXIT) return exit;
         out.flush();
         if (b < 0) break;
@@ -603,10 +755,270 @@ public final class AppExec {
       return status;
     }
 
+    private static boolean commands(String text) {
+      try {
+        return !AppScript.parse(AppScript.uncommented(text)).isEmpty();
+      } catch (AppScript.Refused e) {
+        return true;
+      }
+    }
+
     private int script(String text) throws Exception {
-      String code = AppScript.uncommented(text);
-      String no = AppScript.unsupported(code);
-      return no == null ? shell.run(code) : error("/system/bin/sh: " + no + " not supported here", 2);
+      List<AppScript.Command> all;
+      try {
+        all = AppScript.parse(AppScript.uncommented(text));
+      } catch (AppScript.Refused e) {
+        return last = error("/system/bin/sh: " + e.getMessage(), e.status);
+      }
+      int status = 0;
+      for (int i = 0, end; i < all.size(); i = end) {
+        end = i + 1;
+        while (end < all.size() && all.get(end).after.equals("|")) end++;
+        String after = all.get(i).after;
+        if (process.killed) return AdbShell.EXIT;
+        if (after.equals("&&") && status != 0 || after.equals("||") && status == 0) continue;
+        status = end == i + 1 ? one(all.get(i)) : pipeline(all.subList(i, end));
+        if (status == AdbShell.EXIT) return status;
+        last = status;
+      }
+      return status;
+    }
+
+    private String value(String name) {
+      return switch (name) {
+        case "?" -> String.valueOf(last);
+        case "$" -> String.valueOf(android.os.Process.myPid());
+        case "PWD" -> variables.containsKey(name) ? variables.get(name) : shell.cwd();  // where this command runs
+        default -> variables.get(name);
+      };
+    }
+
+    /** A word as one string: an assignment's value, a redirection's file. */
+    private String word(String raw) {
+      return AppScript.literal(AppScript.fields(raw, this::value, false).get(0));
+    }
+
+    /** One command: its words expanded, its assignments made, then run. */
+    private int one(AppScript.Command c) throws Exception {
+      int n = 0;
+      while (n < c.words.size() && AppScript.assignment(c.words.get(n))) n++;
+      Map<String, String> assigned = new LinkedHashMap<>();
+      for (String raw : c.words.subList(0, n)) {
+        int eq = raw.indexOf('=');
+        // An assignment sees those before it; the command's words below do not.
+        String value = AppScript.literal(AppScript.fields(raw.substring(eq + 1),
+            name -> assigned.containsKey(name) ? assigned.get(name) : value(name), false).get(0));
+        assigned.put(raw.substring(0, eq), value);
+      }
+      List<String> words = new ArrayList<>();
+      for (String raw : c.words.subList(n, c.words.size())) {
+        boolean whole = !words.isEmpty() && words.get(0).equals("export") && AppScript.assignment(raw);
+        if (whole) words.add(word(raw));
+        else for (String field : AppScript.fields(raw, this::value, true)) glob(field, words);
+      }
+      List<AdbShell.Redirect> redirects = new ArrayList<>();
+      for (AppScript.Redirect r : c.redirects) {
+        redirects.add(new AdbShell.Redirect(r.fd(), r.path() == null ? null : word(r.path()), r.append(), r.copy()));
+      }
+      if (words.isEmpty()) {
+        variables.putAll(assigned);
+        return shell.appCommand(words, redirects);
+      }
+      Map<String, String> saved = new LinkedHashMap<>(variables);
+      Set<String> savedExports = new LinkedHashSet<>(exported);
+      variables.putAll(assigned);
+      exported.addAll(assigned.keySet());
+      String first = words.get(0);
+      if (first.equals("export") || first.equals("unset")) {
+        for (String a : words.subList(1, words.size())) {
+          int eq = a.indexOf('=');
+          String key = eq < 0 ? a : a.substring(0, eq);
+          if (first.equals("unset")) {
+            variables.remove(key);
+            exported.remove(key);
+          } else if (!key.startsWith("-")) {
+            if (eq >= 0) variables.put(key, a.substring(eq + 1));
+            exported.add(key);
+          }
+        }
+        return shell.appCommand(List.of("true"), redirects);
+      }
+      try {
+        return shell.appCommand(words, redirects);
+      } finally {
+        if (n > 0) {
+          // What stood before the command was for it alone.
+          variables.clear();
+          variables.putAll(saved);
+          exported.clear();
+          exported.addAll(savedExports);
+        }
+      }
+    }
+
+    /** The files an unquoted pattern names, among what the app may list; the word as written where it names none. */
+    private void glob(String field, List<String> words) throws IOException {
+      String[] segments = segments(field);
+      if (java.util.Arrays.stream(segments).allMatch(s -> AppScript.pattern(s) == null)) {
+        words.add(AppScript.literal(field));
+        return;
+      }
+      List<String> found = List.of("");
+      for (int i = 0; i < segments.length && !found.isEmpty(); i++) {
+        java.util.regex.Pattern pattern = AppScript.pattern(segments[i]);
+        List<String> next = new ArrayList<>();
+        for (String prefix : found) {
+          String before = i == 0 ? "" : prefix + "/";
+          if (pattern == null) {
+            next.add(before + AppScript.literal(segments[i]));
+            continue;
+          }
+          Path dir = file(i == 0 ? "." : prefix.isEmpty() ? "/" : prefix, shell.cwd());
+          if (dir == null || !Files.isDirectory(dir)) continue;
+          boolean hidden = segments[i].startsWith(".") || segments[i].startsWith("\\.");
+          try (var s = Files.list(dir)) {
+            s.map(p -> p.getFileName().toString()).filter(f -> (hidden || !f.startsWith(".")) && pattern.matcher(f).matches())
+                .sorted().forEach(f -> next.add(before + f));
+          } catch (java.nio.file.AccessDeniedException e) {
+            // nothing of it then
+          }
+        }
+        found = next;
+      }
+      int before = words.size();
+      for (String path : found) {
+        Path p = file(path, shell.cwd());
+        if (p != null && Files.exists(p, LinkOption.NOFOLLOW_LINKS)) words.add(path);
+      }
+      if (words.size() == before) words.add(AppScript.literal(field));
+    }
+
+    /** The path's segments. A slash that was quoted keeps its mark no longer: it separates them all the same. */
+    private static String[] segments(String field) {
+      List<String> all = new ArrayList<>();
+      StringBuilder one = new StringBuilder();
+      for (int i = 0; i < field.length(); i++) {
+        char c = field.charAt(i);
+        if (c == '\\' && i + 1 < field.length()) {
+          char next = field.charAt(++i);
+          if (next != '/') {
+            one.append(c).append(next);
+            continue;
+          }
+          c = next;
+        }
+        if (c == '/') {
+          all.add(one.toString());
+          one.setLength(0);
+        } else {
+          one.append(c);
+        }
+      }
+      all.add(one.toString());
+      return all.toArray(String[]::new);
+    }
+
+    /** A subshell for a pipeline's command: what it sets and where it goes stays its own. */
+    private Shell child() {
+      Shell child = new Shell(shell.cwd(), variables);
+      child.exported.clear();
+      child.exported.addAll(exported);
+      child.last = last;
+      return child;
+    }
+
+    private int stage(AppScript.Command c, InputStream in, OutputStream out, OutputStream err, AppProcess process) throws Exception {
+      open(in, out, err, process);
+      int status = one(c);
+      out.flush();
+      return status == AdbShell.EXIT ? exit : status;
+    }
+
+    /**
+     * {@code a | b}: the status is the last command's. Commands that all end by themselves run one after the other on
+     * this thread, which may be the main one; any that waits makes each a thread, joined by a device's pipe.
+     */
+    private int pipeline(List<AppScript.Command> stages) throws Exception {
+      int count = stages.size();
+      InputStream from = in;
+      OutputStream to = shell.output();
+      if (stages.stream().noneMatch(AppExec::waits)) {
+        int status = 0;
+        for (int i = 0; i < count; i++) {
+          ByteArrayOutputStream held = i < count - 1 ? new ByteArrayOutputStream() : null;
+          status = child().stage(stages.get(i), from, held != null ? held : to, err, process);
+          if (held != null) from = new java.io.ByteArrayInputStream(held.toByteArray());
+        }
+        return status;
+      }
+      int[] status = new int[count];
+      Thread[] threads = new Thread[count];
+      List<Pipe> pipes = new ArrayList<>();
+      for (int i = 0; i < count; i++) {
+        AppScript.Command c = stages.get(i);
+        Shell child = child();
+        Pipe pipe = i < count - 1 ? new Pipe(PIPE) : null;
+        InputStream source = from;
+        OutputStream target = pipe != null ? pipe.writer : to, errors = err;
+        int n = i;
+        threads[i] = new Thread(() -> {
+          status[n] = 1;
+          try {
+            status[n] = child.stage(c, source, target, errors, process);
+          } catch (InterruptedException e) {
+            status[n] = 143;
+          } catch (Crashes.AppCrash crash) {
+            throw crash;
+          } catch (Exception e) {
+            if (pipe != null && pipe.broken()) {
+              status[n] = 141;  // SIGPIPE
+            } else if (!process.killed) {
+              try {
+                errors.write(("/system/bin/sh: " + (e instanceof IOException io ? why(io) : e.getClass().getSimpleName()) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+              } catch (IOException ignored) {
+                // the reader has closed it
+              }
+            }
+          } finally {
+            if (pipe != null) pipe.close();
+            if (n > 0) pipes.get(n - 1).closeReader();
+          }
+        }, "apksim-app-exec");
+        threads[i].setDaemon(true);
+        if (pipe != null) {
+          pipes.add(pipe);
+          from = pipe.reader;
+        }
+      }
+      for (Thread t : threads) t.start();
+      try {
+        for (Thread t : threads) t.join();
+      } catch (InterruptedException e) {
+        for (Thread t : threads) t.interrupt();
+        for (Pipe p : pipes) p.discard();
+        throw e;
+      }
+      return status[count - 1];
+    }
+
+    /** A program {@code env} starts, with that environment. */
+    int spawn(Map<String, String> env, List<String> words) throws Exception {
+      String name = name(words.get(0));
+      if (name == null || !PROGRAMS.contains(name) && !REFUSED.contains(name)) {
+        return error("env: exec " + words.get(0) + ": No such file or directory", 127);
+      }
+      Shell child = new Shell(shell.cwd(), env);
+      child.open(in, out, err, process);
+      int status = child.shell.appCommand(words, List.of());
+      return status == AdbShell.EXIT ? child.exit : status;
+    }
+
+    /** The host file a program reads at {@code path}, the process's own /proc included. */
+    Path readable(String path) throws IOException {
+      String dev = AdbShell.Paths.normalize(path, shell.cwd());
+      // The process's own /proc, which DevicePaths answers on a Mac; a Linux host's /proc would be the host's.
+      return dev.startsWith("/proc/") && DevicePaths.servesProc() ? Path.of(dev) : file(path, shell.cwd());
     }
 
     private int ls(List<String> args) throws IOException {
@@ -670,10 +1082,8 @@ public final class AppExec {
           }
           continue;
         }
-        String dev = AdbShell.Paths.normalize(f, shell.cwd());
-        // The process's own /proc, which DevicePaths answers on a Mac; a Linux host's /proc would be the host's.
-        Path p = dev.startsWith("/proc/") && DevicePaths.servesProc() ? Path.of(dev) : file(f, shell.cwd());
-        if (dev.equals("/dev/null")) continue;
+        Path p = readable(f);
+        if (AdbShell.Paths.normalize(f, shell.cwd()).equals("/dev/null")) continue;
         if (p != null && Files.isDirectory(p)) {
           status = error("cat: " + f + ": Is a directory", 1);
           continue;
@@ -768,6 +1178,7 @@ public final class AppExec {
     final Pipe stdin, stdout, stderr;
     private final CountDownLatch done = new CountDownLatch(1);
     volatile boolean killed;
+    final Set<Closeable> held = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private int status;
     private boolean ended;
     private Thread thread;
@@ -834,6 +1245,13 @@ public final class AppExec {
         killed = true;
       }
       end(128 + signal);
+      for (Closeable c : held) {
+        try {
+          c.close();
+        } catch (IOException ignored) {
+          // it is going away anyway
+        }
+      }
       if (thread != null) thread.interrupt();
     }
 
@@ -891,6 +1309,14 @@ public final class AppExec {
 
     synchronized boolean broken() {
       return broken;
+    }
+
+    synchronized void closeReader() {
+      broken = !closed;
+      closed = true;
+      chunks.clear();
+      held = head = 0;
+      notifyAll();
     }
 
     synchronized void close() {
@@ -989,13 +1415,7 @@ public final class AppExec {
 
       @Override
       public void close() {
-        synchronized (Pipe.this) {
-          broken = !closed;
-          closed = true;
-          chunks.clear();
-          held = head = 0;
-          Pipe.this.notifyAll();
-        }
+        closeReader();
       }
     };
   }

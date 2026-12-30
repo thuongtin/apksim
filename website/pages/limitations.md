@@ -69,10 +69,12 @@ On a Mac an app cannot look up the Mac by name: [this Mac’s own names](network
 ## Commands your app runs
 
 apksim answers `Runtime.exec` and `ProcessBuilder` with a small simulated shell, not with your computer's programs.
-The shell has your app's rights: `cat`, `echo`, `getprop`, `hostname`, `id`, `log`, `logcat`, `ls`, `mkdir`, `pidof`,
-`pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`, `which`, `whoami`. Any other program throws the
-`IOException` Android throws for a program that is not found, including ones a phone does have, such as `ping`,
-`chmod`, `df`, `date`, `env` and `grep`. There are no pipes, shell variables or command substitution.
+The shell has your app's rights: `cat`, `chmod`, `date`, `df`, `echo`, `env`, `getprop`, `grep`, `hostname`, `id`,
+`log`, `logcat`, `ls`, `mkdir`, `pidof`, `ping`, `pm`, `ps`, `pwd`, `rm`, `settings`, `sh`, `sleep`, `touch`, `uname`,
+`which`, `whoami`. Any other program throws the `IOException` Android throws for a program that is not found. `sh -c`
+has pipes, variables (`$VAR`, `${VAR}`, `$?`) and globs, but no command substitution. `ping` follows your app's network
+permission and the network conditions you set over TCP (a host that answers only ICMP counts as not answering), `df` shows the simulated device's disk, and `ls` shows fixed permissions
+even after a `chmod`.
 
 These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code
 (`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, and

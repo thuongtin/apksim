@@ -86,7 +86,7 @@ int bionic_utf8(char *out, uint32_t c);
 
 // The text of a %s, %ls, %c or %lc, padded to its width, in memory to free; *len is its bytes. The precision bounds
 // what is read of the string. In a wide format (wide) width and precision count characters, else bytes.
-static char *a_string(const void *p, int is_wide, int one, int width, int prec, int left, int wide, size_t *len) {
+static char *a_string(const void *p, int is_wide, int one, int width, int prec, int wide, size_t *len, size_t *pad) {
   if (!p) p = "(null)", is_wide = 0;
   size_t units = 0, bytes = 0;  // units: what width and precision count
   char *text;
@@ -116,13 +116,8 @@ static char *a_string(const void *p, int is_wide, int one, int width, int prec, 
     text = malloc(bytes + 1);
     memcpy(text, s, bytes);
   }
-  size_t pad = width > 0 && (size_t)width > units ? (size_t)width - units : 0;
-  if (pad) {
-    text = realloc(text, bytes + pad + 1);
-    if (!left) memmove(text + pad, text, bytes);
-    memset(left ? text + bytes : text, ' ', pad);
-  }
-  *len = bytes + pad;
+  *pad = width > 0 && (size_t)width > units ? (size_t)width - units : 0;  // the caller's: it may be INT_MAX of them
+  *len = bytes;
   return text;
 }
 
@@ -214,6 +209,7 @@ typedef struct {
   char flags[8], length[8], conv;
   int width, prec;      // as written; prec is -1 for none
   int wstar, pstar;     // the width or the precision is an argument
+  int past;             // a number in it is past an int's
   int warg, parg, arg;  // 1-based argument indexes: of the "*"s, and of the value
 } Conversion;
 
@@ -226,12 +222,17 @@ static int arg_kind(const Conversion *c) {
   return ARG_NONE;
 }
 
-// Digits at *f, held at INT_MAX (a precision that large is asked for on purpose, to get ENOMEM).
-static int format_number(const char **f) {
+// Digits at *f, held at INT_MAX; *past (when given) is set for a number beyond it, which bionic refuses.
+static int format_number(const char **f, int *past) {
   int n = 0;
   for (; **f >= '0' && **f <= '9'; (*f)++) {
     int digit = **f - '0';
-    n = n > (INT_MAX - digit) / 10 ? INT_MAX : n * 10 + digit;
+    if (n > (INT_MAX - digit) / 10) {
+      n = INT_MAX;
+      if (past) *past = 1;
+    } else {
+      n = n * 10 + digit;
+    }
   }
   return n;
 }
@@ -247,21 +248,21 @@ static const char *parse_conversion(const char *f, Conversion *c, int *next, int
       if (!strchr(c->flags, ch)) c->flags[flags++] = ch;
       f++;
     } else if (ch >= '1' && ch <= '9') {
-      int n = format_number(&f);
+      int n = format_number(&f, &c->past);
       if (*f == '$') *next = n, *positional = 1, f++;
       else c->width = n, c->wstar = 0;
     } else if (ch == '*' || (ch == '.' && f[1] == '*')) {
       int precision = ch == '.';
       f += precision ? 2 : 1;
       const char *after = f;
-      int n = format_number(&after), index;
+      int n = format_number(&after, NULL), index;
       if (after != f && *after == '$') index = n, *positional = 1, f = after + 1;
       else index = (*next)++;
       if (precision) c->pstar = 1, c->parg = index;
       else c->wstar = 1, c->warg = index;
     } else if (ch == '.') {
       f++;
-      int n = format_number(&f);
+      int n = format_number(&f, &c->past);
       if (*f == '$') *next = n, *positional = 1, f++;
       else c->prec = n, c->pstar = 0;
     } else if (ch && strchr("hlqjztL", ch)) {
@@ -319,20 +320,77 @@ static int read_positional(const char *fmt, AVaList *v, Argument **table, int *c
   return 0;
 }
 
+// A printf field of any size, without ever holding its padding or its run of zeros in memory: a width of INT_MAX or a
+// precision of INT_MAX costs no more than the bytes the caller's buffer takes.
+static void fill(char *out, size_t cap, size_t *n, char c, size_t count) {
+  if (out && *n < cap) memset(out + *n, c, count < cap - *n ? count : cap - *n);
+  *n += count;
+}
+static void append(char *out, size_t cap, size_t *n, const char *s, size_t len) {
+  if (out && *n < cap) memcpy(out + *n, s, len < cap - *n ? len : cap - *n);
+  *n += len;
+}
+
+// Past these no conversion has digits other than 0: a double's decimals end within 1074, a quad's within 16494.
+enum { SHORT_FIELD = 128, INT_DIGITS = 128, DOUBLE_DIGITS = 1100, QUAD_DIGITS = 17000 };
+
+// One numeric conversion with a long width or precision, or a long double: the digits are made with the precision held
+// at what has any, and the zeros and the padding are written here. -1: more than an int counts, or no memory.
+static int put_number(char *out, size_t cap, size_t *n, const Conversion *c, char conv, int width, int prec, int left,
+                      const uint64_t *word, double d, const uint64_t *quad) {
+  int floating = strchr("fFeEgGaA", conv) != NULL, alt = strchr(c->flags, '#') != NULL;
+  int limit = quad ? QUAD_DIGITS : floating ? DOUBLE_DIGITS : INT_DIGITS;
+  int held = prec > limit ? limit : prec;
+  size_t zeros = prec > limit ? (size_t)(prec - limit) : 0, len;
+  char spec[48], fixed[2048], *body = fixed, *made = NULL;
+  int si = snprintf(spec, sizeof spec, "%%%s", c->flags);
+  if (held >= 0) si += snprintf(spec + si, sizeof spec - si, ".%d", held);
+  snprintf(spec + si, sizeof spec - si, "%s%c", c->length, conv);
+  if (quad) {
+    int length;
+    body = made = quad_print(quad, c->flags, held, conv, &length);
+    if (!made) return -1;
+    len = (size_t)length;
+  } else if (floating) {
+    len = (size_t)snprintf(fixed, sizeof fixed, spec, d);
+  } else if (conv == 'p' || strpbrk(c->length, "lqjzt")) {
+    len = (size_t)snprintf(fixed, sizeof fixed, spec, (long)*word);
+  } else {
+    len = (size_t)snprintf(fixed, sizeof fixed, spec, (int)*word);
+  }
+  size_t head = len && strchr("+- ", body[0]) ? 1 : 0;
+  int finite = !floating || !strchr("iInN", body[head]);
+  if (finite && body[head] == '0' && (body[head + 1] | 32) == 'x') head += 2;
+  // Where the zeros the precision still asks for go: before a number's digits, before a float's exponent or at its end.
+  size_t at = head;
+  if (floating) {
+    const char *marks = (conv | 32) == 'a' ? "pP" : (conv | 32) == 'f' ? "" : "eE";
+    at = head + strcspn(body + head, marks);
+    if (!finite || ((conv | 32) == 'g' && !alt)) zeros = 0;
+  }
+  size_t total = len + zeros, pad = width > 0 && (size_t)width > total ? (size_t)width - total : 0;
+  if (*n + total + pad > INT_MAX) {
+    free(made);
+    return -1;
+  }
+  int zero_pad = !left && finite && strchr(c->flags, '0') && (floating || prec < 0);
+  if (!left && !zero_pad) fill(out, cap, n, ' ', pad);
+  append(out, cap, n, body, head);
+  if (zero_pad) fill(out, cap, n, '0', pad);
+  append(out, cap, n, body + head, at - head);
+  fill(out, cap, n, '0', zeros);
+  append(out, cap, n, body + at, len - at);
+  if (left) fill(out, cap, n, ' ', pad);
+  free(made);
+  return 0;
+}
+
 /** Host vsnprintf over an AAPCS argument list: formats one conversion at a time. wide: for a wide format (as UTF-8). */
 static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide) {
   size_t n = 0;
   int caller_errno = app_errno();  // %m's, before anything here can change it
   char tmp[512];
-#define EMIT(s, l)                                  \
-  do {                                              \
-    size_t len_ = (l);                              \
-    if (out && n < cap) {                           \
-      size_t k_ = len_ < cap - n ? len_ : cap - n;  \
-      memcpy(out + n, (s), k_);                     \
-    }                                               \
-    n += len_;                                      \
-  } while (0)
+#define EMIT(s, l) append(out, cap, &n, (s), (l))
   Argument *table = NULL;
   int count = 0, next = 1, positional = 0;
   if (strchr(fmt, '$') && read_positional(fmt, v, &table, &count)) {
@@ -354,10 +412,12 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
     fmt = parse_conversion(fmt + 1, &c, &next, &positional);
     char conv = c.conv;
     if (!conv) break;
+    if (c.past) goto too_long;
     int width = 0, prec = 0, left = strchr(c.flags, '-') != NULL;
     int text_width = c.width, text_prec = c.prec;  // for a_string
     if (c.wstar) {
       width = (int)ARG_WORD(c.warg);
+      if (width == INT_MIN) goto too_long;
       text_width = width;
       if (width < 0) left = 1, text_width = -width;
     }
@@ -365,6 +425,9 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
       prec = (int)ARG_WORD(c.parg);
       text_prec = prec;
     }
+    int precision = text_prec < 0 ? -1 : text_prec;
+    // A short field goes through the host's conversion whole (tmp holds any of them); a long one is put together here.
+    int longer = text_width > SHORT_FIELD || precision > SHORT_FIELD;
     // The host's conversion: the app's as written, which costs next to nothing (every log line comes through here).
     // Rebuilt where the host would not take it: with positions, too long, a number past an int's, or a '*' that takes
     // no argument here ("%*5d"), for which the host would read one nobody passed.
@@ -398,29 +461,48 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
         const char *said = words;
         if (strchr(c.flags, '#')) {
           said = bionic_strerrorname_np(caller_errno);
+          if (!said && longer) {
+            uint64_t number = (uint64_t)caller_errno;
+            Conversion d = c;
+            d.length[0] = 0;
+            char *hash = strchr(d.flags, '#');
+            memmove(hash, hash + 1, strlen(hash));
+            if (put_number(out, cap, &n, &d, 'd', text_width, precision, left, &number, 0, NULL)) goto too_long;
+            break;
+          }
           if (!said) {
             char *hash = strchr(spec, '#');
             memmove(hash, hash + 1, strlen(hash));
             spec[strlen(spec) - strlen(c.length) - 1] = 0;
             strcat(spec, "d");
             w = CALL(caller_errno);
-            EMIT(tmp, w < (int)sizeof tmp ? w : (int)sizeof tmp - 1);
+            EMIT(tmp, w);
             break;
           }
         } else {
           bionic_strerror_r(caller_errno, words, sizeof words);
         }
-        size_t len;
-        char *text = a_string(said, 0, 0, text_width, text_prec, left, wide, &len);
+        size_t len, pad;
+        char *text = a_string(said, 0, 0, text_width, text_prec, wide, &len, &pad);
+        if (n + len + pad > INT_MAX) {
+          free(text);
+          goto too_long;
+        }
+        if (!left) fill(out, cap, &n, ' ', pad);
         EMIT(text, len);
+        if (left) fill(out, cap, &n, ' ', pad);
         free(text);
         break;
       }
       case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'p': {
         uint64_t x = ARG_WORD(c.arg);
+        if (longer) {
+          if (put_number(out, cap, &n, &c, conv, text_width, precision, left, &x, 0, NULL)) goto too_long;
+          break;
+        }
         if (conv == 'p' || lng) w = CALL((long)x);
         else w = CALL((int)x);
-        EMIT(tmp, w < (int)sizeof tmp ? w : (int)sizeof tmp - 1);
+        EMIT(tmp, w);
         break;
       }
       case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A': {
@@ -428,23 +510,16 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
           uint64_t q[2];
           if (table) memcpy(q, table[c.arg - 1].q, sizeof q);
           else va_quad(v, q);
-          char flags[16];
-          snprintf(flags, sizeof flags, "%s%s", c.flags, left ? "-" : "");
-          int len;
-          char *text = quad_print(q, flags, text_width, text_prec, conv, &len);
-          if (!text) {
-            if (out && cap) out[n < cap ? n : cap - 1] = 0;
-            bionic_set_errno(ENOMEM);
-            free(table);
-            return -1;
-          }
-          EMIT(text, len);
-          free(text);
+          if (put_number(out, cap, &n, &c, conv, text_width, precision, left, NULL, 0, q)) goto too_long;
           break;
         }
         double d = table ? table[c.arg - 1].d : va_fp(v);
+        if (longer) {
+          if (put_number(out, cap, &n, &c, conv, text_width, precision, left, NULL, d, NULL)) goto too_long;
+          break;
+        }
         w = CALL(d);
-        EMIT(tmp, w < (int)sizeof tmp ? w : (int)sizeof tmp - 1);
+        EMIT(tmp, w);
         break;
       }
       case 'c': case 'C': case 's': case 'S': {
@@ -459,9 +534,15 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
           EMIT(s, strlen(s));
           break;
         }
-        size_t len;
-        char *text = a_string(!one ? (const void *)x : is_wide ? (void *)&wc : &nc, is_wide, one, text_width, text_prec, left, wide, &len);
+        size_t len, pad;
+        char *text = a_string(!one ? (const void *)x : is_wide ? (void *)&wc : &nc, is_wide, one, text_width, text_prec, wide, &len, &pad);
+        if (n + len + pad > INT_MAX) {
+          free(text);
+          goto too_long;
+        }
+        if (!left) fill(out, cap, &n, ' ', pad);
         EMIT(text, len);
+        if (left) fill(out, cap, &n, ' ', pad);
         free(text);
         break;
       }
@@ -472,11 +553,18 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
         EMIT(start, (size_t)(fmt - start));
         break;
     }
+    if (n > INT_MAX) goto too_long;
   }
 #undef ARG_WORD
+  if (n > INT_MAX) goto too_long;
   free(table);
   if (out && cap) out[n < cap ? n : cap - 1] = 0;
   return (int)n;
+too_long:  // bionic's answer to more than an int counts
+  free(table);
+  if (out && cap) out[n < cap ? n : cap - 1] = 0;
+  bionic_set_errno(ENOMEM);
+  return -1;
 }
 static int a_vsnprintf(char *out, size_t cap, const char *fmt, AVaList *v) { return a_format(out, cap, fmt, v, 0); }
 
@@ -676,8 +764,17 @@ static int s_vscanf(const char *f, AVaList *v) { AVaList c = *v; return impl_sca
 char *bionic_narrow(const wchar_t *w);                // bionic_wchar.c: in memory to free
 size_t bionic_widen(wchar_t *out, const char *s);     // characters, without the NUL; out may be NULL
 int impl_swprintf(wchar_t *out, size_t cap, const wchar_t *f, AVaList *v) {
-  int n;
-  char *format = bionic_narrow(f), *text = a_text(format, v, 1, &n);
+  char *format = bionic_narrow(f);
+  AVaList count = *v;
+  int n = a_format(NULL, 0, format, &count, 1);
+  if (n < 0) {
+    free(format);
+    return -1;
+  }
+  // No more of it than cap characters can take: a width can ask for gigabytes to fill a few.
+  size_t most = cap < (size_t)n / 4 ? cap * 4 : (size_t)n;
+  char *text = malloc(most + 1);
+  if (text) a_format(text, most + 1, format, v, 1);
   free(format);
   if (!text) return -1;
   size_t chars = bionic_widen(NULL, text);

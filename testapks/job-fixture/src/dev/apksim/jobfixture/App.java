@@ -9,6 +9,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.os.PersistableBundle;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -28,6 +29,7 @@ public class App extends Application {
     say("pending " + describe(jobs, jobs.getAllPendingJobs()));
     say("pending in ns " + describe(jobs.forNamespace("ns"), jobs.forNamespace("ns").getAllPendingJobs()));
     if ("schedule".equals(mode)) schedule(jobs);
+    if ("deadline".equals(mode)) deadlines(jobs);
     if ("noboot".equals(mode)) {
       refused("no permission", () -> jobs.schedule(job(1).setPersisted(true).setMinimumLatency(3_600_000).build()));
     }
@@ -70,6 +72,49 @@ public class App extends Application {
     refused("intent work", () -> jobs.enqueue(job(23).setPersisted(true).setMinimumLatency(3_600_000).build(),
         new JobWorkItem(new Intent("dev.apksim.jobfixture.WORK"))));
     say("scheduled");
+  }
+
+  /** Jobs with setOverrideDeadline: 30 to 32 and 35 run at it although what they ask for is not there. */
+  private void deadlines(JobScheduler jobs) {
+    jobs.schedule(job(30).setRequiresCharging(true).setOverrideDeadline(1_500).build());
+    jobs.schedule(job(31).setMinimumLatency(3_600_000).setOverrideDeadline(1_500).build());
+    jobs.schedule(job(32).setRequiresDeviceIdle(true).setOverrideDeadline(1_500).build());
+    jobs.schedule(job(33).setOverrideDeadline(3_600_000).build());
+    jobs.schedule(job(34).setRequiresCharging(true).build());
+    // Asks to run again: after its backoff it has no deadline, so charging holds it once more.
+    jobs.schedule(job(35).setRequiresCharging(true).setOverrideDeadline(1_500)
+        .setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR).build());
+    jobs.schedule(job(36).setMinimumLatency(13_000).build());  // runs after 35's backoff is over
+    jobs.schedule(job(37).setPersisted(true).setRequiresCharging(true).setOverrideDeadline(7_200_000).build());
+    jobs.schedule(job(38).setPersisted(true).setRequiresCharging(true).setOverrideDeadline(36_000_000).build());
+    // Times as large as a long holds: they stay in the future, they do not wrap round into the past.
+    jobs.schedule(job(39).setOverrideDeadline(Long.MAX_VALUE).build());
+    jobs.schedule(job(40).setMinimumLatency(Long.MAX_VALUE).setOverrideDeadline(1_500).build());
+    jobs.schedule(job(41).setPeriodic(Long.MAX_VALUE).build());  // runs once: its next period never comes
+    // Asks to run again every time: forced twice, its second backoff is twice the first, and still ahead.
+    jobs.schedule(job(42).setBackoffCriteria(Long.MAX_VALUE, JobInfo.BACKOFF_POLICY_LINEAR).build());
+    Uri changes = Uri.parse("content://settings/system/jobfixture");
+    jobs.schedule(job(43).addTriggerContentUri(new JobInfo.TriggerContentUri(changes, 0))
+        .setTriggerContentUpdateDelay(Long.MAX_VALUE).build());
+    getContentResolver().notifyChange(changes, null);
+    // Through a Parcel, as a job crosses to another process: no deadline stays none, and one of 0 stays one.
+    jobs.schedule(parceled(job(44).setRequiresCharging(true).build()));
+    jobs.schedule(parceled(job(45).setMinimumLatency(3_600_000).build()));
+    jobs.schedule(parceled(job(46).addTriggerContentUri(
+        new JobInfo.TriggerContentUri(Uri.parse("content://settings/system/jobfixture46"), 0)).build()));
+    jobs.schedule(parceled(job(47).setRequiresCharging(true).setOverrideDeadline(0).build()));
+    say("scheduled");
+  }
+
+  private static JobInfo parceled(JobInfo job) {
+    Parcel p = Parcel.obtain();
+    try {
+      job.writeToParcel(p, 0);
+      p.setDataPosition(0);
+      return JobInfo.CREATOR.createFromParcel(p);
+    } finally {
+      p.recycle();
+    }
   }
 
   private JobInfo.Builder job(int id) {

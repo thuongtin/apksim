@@ -4,7 +4,8 @@
     scripts/app-exec-check.py STATE_DIR [APKSIM]
 
 testapks/shell-fixture runs programs the ways an app can and prints what each said; this launches it headless with
-STATE_DIR as APKSIM_HOME and checks every line, then once more with --build TYPE=userdebug for Build's flags.
+STATE_DIR as APKSIM_HOME and checks every line, then once more with --build TYPE=userdebug for Build's flags, offline for
+ping, and without the INTERNET permission (shell-fixture-nonet.apk).
 APP_EXEC_PORT moves the control port (default 7460).
 """
 import os
@@ -17,14 +18,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 APK = ROOT / "testapks/shell-fixture/shell-fixture.apk"
+NO_NETWORK_APK = ROOT / "testapks/shell-fixture/shell-fixture-nonet.apk"
 PACKAGE = "dev.apksim.shellfixture"
 
 
-def launch(apksim, port, state, log, last, *options):
-    """What the fixture said, by name, waiting until it has said [last]."""
+def launch(apksim, port, state, log, last, *options, apk=APK):
+    """What the fixture said, by name, waiting until it has said [last]; `network failures` goes to LOG.failures."""
     env = dict(os.environ, APKSIM_HOME=str(state), APKSIM_STANDBY="0")
     with log.open("w") as out:
-        run = subprocess.Popen([apksim, "--headless", "--control", str(port), *options, str(APK)], env=env, stdout=out,
+        run = subprocess.Popen([apksim, "--headless", "--control", str(port), *options, str(apk)], env=env, stdout=out,
                                stderr=subprocess.STDOUT)
     try:
         end = time.time() + 90
@@ -32,6 +34,9 @@ def launch(apksim, port, state, log, last, *options):
             time.sleep(0.3)
     finally:
         try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as control:
+                control.sendall(b"network failures\n")
+                log.with_suffix(".failures").write_text(control.makefile().readline())
             with socket.create_connection(("127.0.0.1", port), timeout=10) as control:
                 control.sendall(b"quit\n")
                 control.recv(100)
@@ -59,14 +64,23 @@ def main() -> int:
     said = launch(apksim, port, state, log, "done")
     built = launch(apksim, port, state, state / "app-exec-build.log", "flags", "--build", "TYPE=userdebug")
 
+    offline = launch(apksim, port, state, state / "app-exec-offline.log", "done", "--network-profile", "offline",
+                     "--clock", "2024-02-03T04:05:06Z")
+    # Every connect is slower than any -W here, so none answers: what is measured is how long ping takes to say so.
+    slow = launch(apksim, port, state, state / "app-exec-slow.log", "done", "--network-profile", "latency:30000")
+    tried = (state / "app-exec-slow.failures").read_text()
+    denied = launch(apksim, port, state, state / "app-exec-nonet.log", "done", apk=NO_NETWORK_APK)
+    given = launch(apksim, port, state, state / "app-exec-path.log", "done", "--env", "PATH=/data/local/tmp:/system/bin")
+
     failures = []
 
-    def check(name, status, out=None, err=None):
-        got = said.get(name)
+    def check(name, status, out=None, err=None, of=said):
+        got = of.get(name)
         ok = got is not None and got[0] == status and all(
             want is None or re.fullmatch(want, text, re.S) for want, text in ((out, got[1]), (err, got[2])))
         print("ok  " if ok else "FAIL", name)
         if not ok:
+            print("     got", got)
             failures.append(name)
 
     uid = r"uid=1\d{4}\(u0_a\d+\) gid=1\d{4}\(u0_a\d+\) groups=.*context=u:r:untrusted_app:s0\n"
@@ -93,9 +107,10 @@ def main() -> int:
     check("logcat -d -f out.log", "1", "logcat: -f is not supported here; redirect the output instead\n", "")
     check("logcat -G1M", "0", "", "")
     check("logcat -dz", "1", "logcat: Unknown option '-z'\n", "")
-    for name, what in (("variables", "variables"), ("substitution", "command substitution"),
-                       ("backticks", "command substitution"), ("commentThenVariable", "variables")):
+    for name, what in (("substitution", "command substitution"), ("backticks", "command substitution")):
         check(name, "2", "", f"/system/bin/sh: {what} not supported here\n")
+    check("variables", "0", "0\n", "")
+    check("commentThenVariable", "0", "\n", "")
     check("comment", "0", "hi\n", "")
     check("scriptComments", "0", "hi\n", "")
     check("logcat --buffer-size", "0", r"main: ring buffer is .*\n", "")
@@ -142,6 +157,119 @@ def main() -> int:
     for name in ("logcat", "shLogcat"):
         check(name, "143", "read=true alive=true early=false ended=true after=false", "")
     check("pipeline", "IOException", r'Cannot run program "su": error=2, No such file or directory')
+    lit = re.escape
+    for name, status, out in (
+            ("pipe", "0", "two\n"), ("pipeStatus", "0", "1\n0\n"), ("pipeThree", "0", "3\n"), ("pipeWaits", "0", "ok\n"),
+            ("pipeClosed", "0", "1\n"), ("expand", "0", "one onex one $A $A []\n"), ("split", "0", "x y\nx  y\n"),
+            ("status", "0", "1\n0\n"), ("ownAssignment", "0", "C=1\n"), ("notExported", "1", "0\n"),
+            ("exported", "0", "C=2\n"), ("glob", "0", "g/a.txt g/b.txt g/a.txt g/b.txt g/b.txt\n"),
+            ("globQuoted", "0", "g/* g/* g/*\n"), ("globNone", "0", "g/*.zip /Users/* ../../*\n"), ("globPipe", "0", "2\n"),
+            ("grepNumbers", "0", "1:alpha\n2:beta\n3:Gamma 12\n"), ("grepCount", "0", "1\n"),
+            ("grepExtended", "0", "alpha\nbeta\n"), ("grepInverted", "0", "Gamma 12\n"), ("grepOnly", "0", "12\n"),
+            ("grepContext", "0", "alpha\nbeta\n"),
+            ("grepTree", "0", "g/.hidden.txt:hidden beta\ng/a.txt:beta\ng/b.txt:beta two\ng/sub/c.txt:c beta\n"),
+            ("grepNames", "0", "g/a.txt\ng/b.txt\n"), ("grepNone", "1", ""),
+            ("dateEpoch", "0", "Thu Jan  1 00:00:00 UTC 1970\n"),
+            ("dateFormat", "0", "2026-03-04 05:06:07 063 1772600767 +0000 +00:00 %\n"),
+            ("dateIso", "0", "1970-01-01T00:00:00+00:00\n"), ("envAlone", "0", "A=b\n"), ("envRuns", "0", "1\n"),
+            ("envUnset", "1", "0\n"), ("givenEnv", "0", "ONLY=this\n")):
+        check("p." + name, status, lit(out), "")
+    sh = "/system/bin/sh: "
+    for name, status, err in (
+            ("openPipe", "1", sh + "syntax error: 'end of file' unexpected\n"),
+            ("pipeFirst", "1", sh + "syntax error: '|' unexpected\n"), ("quote", "1", sh + "no closing quote\n"),
+            ("expansion", "2", sh + "this parameter expansion is not supported here\n"),
+            ("grepMissing", "2", "grep: nope: No such file or directory\n"),
+            ("grepOption", "2", 'grep: Unknown option \'Z\' (see "grep --help")\n'),
+            ("grepLong", "2", 'grep: Unknown option \'color\' (see "grep --help")\n'),
+            ("dfOption", "1", 'df: Unknown option \'Z\' (see "df --help")\n'),
+            ("dateOption", "1", 'date: Unknown option \'k\' (see "date --help")\n'),
+            ("dateBad", "1", "date: bad date 'nonsense'\n"),
+            ("envOption", "125", 'env: Unknown option \'q\' (see "env --help")\n'),
+            ("chmodMissing", "1", "chmod: nope: No such file or directory\n"),
+            ("chmodMode", "1", "chmod: bad mode '999'\n"),
+            ("chmodOperands", "1", 'chmod: Needs 2 arguments (see "chmod --help")\n'),
+            ("pingOption", "2", "ping: invalid option -- 'z'\n"),
+            ("pingNowhere", "1", "ping: usage error: Destination address required\n"),
+            ("pingRange", "1", "ping: invalid argument: '0': out of range\n"),
+            ("pingUnknown", "2", "ping: unknown host nowhere.invalid\n")):
+        check("p." + name, status, "", lit(err))
+    check("p.grepRegex", "2", "", r"grep: bad regex '\\\(': .*\n")
+    check("p.grepOutside", "2", "", r"grep: /etc/passwd: .*\ngrep: /data/data/com.android.settings/x: .*\n")
+    header = r"Filesystem +1K-blocks +Used +Available +Use% +Mounted on\n"
+    check("p.df", "0", header + r"/dev/block/dm-6 +(\d+) +(\d+) +\2 +50% /data\n", "")
+    check("p.dfHuman", "0", r"Filesystem +Size +Used +Avail +Use% +Mounted on\n(\S+ +[\d.]+G +[\d.]+G +[\d.]+G +50% \S+\n){2}", "")
+    # toybox prints the header whatever becomes of the operands
+    check("p.dfMissing", "1", r"Filesystem +1K-blocks +Used +Available +Use% +Mounted on\n", lit("df: 'nope': No such file or directory\n"))
+    check("p.dateYear", "0", r"20\d\d\n", "")
+    check("p.dateNow", "0", r"17069\d{5}\n", "", of=offline)  # the --clock of that launch, not the Mac's
+    check("p.globQuotedDir", "0", r"/\S+/files/g/a\.txt g/b\.txt\n", "")
+    check("p.grepInterval", "0", lit("3\n"), "")
+    check("p.pingDropped", "ended", "", "")
+    check("p.nestedWaits", "alive", "", "")
+    check("p.dateSet", "1", lit("Thu Jan  1 00:00:00 UTC 1970\n"), lit("date: cannot set date: Operation not permitted\n"))
+    check("p.envMissing", "127", "", r"env: .*nope.*\n")
+    check("p.env", "0", r"(?=.*PATH=/product/bin:)(?=.*ANDROID_ROOT=/system\n).*", "")
+    check("p.builderEnv", "0", r"(?=.*APP_SET=yes\n)(?=.*ANDROID_ROOT=/system\n).*", "")
+    check("p.copiedEnv", "0", r"(?=.*MINE=1\n)(?=.*PATH=/product/bin:).*", "")
+    modes = ("mode of 'c.sh' changed from 0600 (rw-------) to 0700 (rwx------)\n"
+             "mode of 'c.sh' changed from 0700 (rwx------) to 0600 (rw-------)\n")
+    check("p.chmod", "0", lit(modes), "")
+    check("p.chmodTakes", "0", lit("1\nx\n"), lit("cat: c.sh: Permission denied\n"))
+    check("p.chmodSystem", "1", "", r"chmod: /system/bin/sh: (No such file or directory|Operation not permitted)\n")
+    pinged = (r"PING 127\.0\.0\.1 \(127\.0\.0\.1\) 56\(84\) bytes of data\.\n"
+              r"(64 bytes from 127\.0\.0\.1: icmp_seq=\d ttl=64 time=[\d.]+ ms\n){2}"
+              r"\n--- 127\.0\.0\.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time \d+ms\n"
+              r"rtt min/avg/max/mdev = [\d./]+ ms\n")
+    check("p.pingLocal", "0", pinged, "")
+    check("p.pingLocal", "0", pinged, "", of=offline)
+    check("p.pingQuiet", "0", r"PING localhost .*\n\n--- localhost ping statistics ---\n1 packets transmitted, 1 received.*", "")
+    check("p.direct", "0", r"PING .* 1 received.*", "")
+    # What a documentation address answers is the host's network's to say: only the form is checked.
+    away = said.get("p.pingAway", ("", "", ""))
+    check("p.pingAway", away[0] if away[0] in ("0", "1") else "0 or 1",
+          r"PING 192\.0\.2\.1 .*1 packets transmitted, [01] received, (0|100)% packet loss.*", "")
+    check("p.pingAway", "2", "", lit("ping: connect: Network is unreachable\n"), of=offline)
+    check("p.pingUnknown", "2", "", lit("ping: unknown host nowhere.invalid\n"), of=offline)
+    check("p.pingStopped", "143", "read=true", "")
+    check("p.pingLocal", "2", "", lit("ping: socket: Operation not permitted\n"), of=denied)
+    for name, packets in (("p.pingSlow", "2"), ("p.pingDeadline", r"\d")):
+        check(name, "1", r"PING .*" + packets + r" packets transmitted, 0 received, 100% packet loss.*", "", of=slow)
+        took = re.search(r"packet loss, time (\d+)ms", slow.get(name, ("", "", ""))[1])
+        ok = took is not None and int(took[1]) < 3000  # -c 2 -W 1, and -w 2: two seconds, whatever the ports tried
+        print("ok  " if ok else "FAIL", name, "in time", took and took[1])
+        if not ok:
+            failures.append(name + " time")
+    check("p.pingDropped", "ended", "", "", of=slow)
+    check("pingThreads", "0", "0", "", of=slow)
+    # 192.0.2.1 is no DNS server of the device's: a network that redirects port 53 would answer for it.
+    ok = "port 443" in tried and "port 53" not in tried
+    print("ok  " if ok else "FAIL", "ports ping tries")
+    if not ok:
+        print("     got", tried)
+        failures.append("ping ports")
+    check("p.grepCrlf", "0", lit("0\n1\n"), "")
+    # -b counts bytes: of the line, or with -o of the match; trailing context has none (toybox).
+    check("p.grepBytes", "0", lit("0:\u0111 match\n15:xx match \u00e9 match\n" "3:match\n18:match\n27:match\n"
+                                  "bytes.txt:3:15:xx match \u00e9 match\n" "0-\u0111 match\n9:plain\nxx match \u00e9 match\n"
+                                  "2\n" "3:match\n"), "")
+    check("p.grepLongLine", "0", lit("1048576\n1048576\n"), "")
+    # POSIX takes the longest match at a place, within one pattern's alternatives too.
+    check("p.grepLongest", "0", lit("ab\nab\nxabcd\n0:ab\n"), "")
+    check("p.assignSees", "0", lit("one/two\n[]\none\nG=1\n"), "")
+    # A PATH the launch passed is the programs' as written.
+    check("p.path", "0", lit("/data/local/tmp:/system/bin\n"), "", of=given)
+    for name in ("p.osEnv", "p.osEnvBuilder"):
+        check(name, "0", r"\[value\] \[\] \[\] /data/local/tmp:/(product|apex|system)[^\n]*/system/bin[^\n]*\n", "")
+    check("p.pwd", "0", r"(/data/(data|user/0)/dev\.apksim\.shellfixture/files)\n\1/g\n", "")
+    check("p.dateModifiers", "0", lit("4 3  5 04 WED wED 63  63 5 MARCH 26 am  3,+0\n"), "")
+    check("pingThreads", "0", "0", "")
+    # Nothing of the Mac: no program's answer names its user or a folder of theirs.
+    mine = [w for w in (str(Path.home()), os.environ.get("USER", ""), socket.gethostname().split(".")[0]) if len(w) > 2]
+    leaked = sorted(n for n, v in said.items() if n.startswith("p.") and any(w in v[1] + v[2] for w in mine))
+    print("ok  " if not leaked else "FAIL", "nothing of the Mac in the programs' output", *leaked)
+    if leaked:
+        failures.append("leaked")
     check("threads", "0", "0", "")
     check("done", "0")
     if failures:

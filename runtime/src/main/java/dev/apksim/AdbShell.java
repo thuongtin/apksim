@@ -191,6 +191,17 @@ final class AdbShell {
     return status;
   }
 
+  /** One command of app code's script, its words already expanded (AppExec), with its redirections. */
+  int appCommand(List<String> args, List<Redirect> redirects) throws Exception {
+    Command c = new Command();
+    c.args.addAll(args);
+    c.redirects.addAll(redirects);
+    int status = appExec(c);
+    out.flush();
+    if (status != EXIT) last = status;
+    return status;
+  }
+
   /**
    * One command of the app's sh, which has two streams: its redirections apply left to right, and one that cannot be
    * opened, like a file the command itself cannot read, fails this command alone.

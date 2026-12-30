@@ -189,13 +189,15 @@ public final class Main {
     if (!Boolean.getBoolean("apksim.headless") || System.getProperty("apksim.testWindow") != null) {
       MacIdentity.prepare(targetArg, update, displayName);
     }
+    // The window's title goes by the app's name, not the file's (DeviceControls.showTitle, once the app is there).
+    String appName = MacIdentity.windowName(displayName);
     SimWindow.open(device.widthPx(), device.heightPx(), device.density(),
-        displayName + " - " + device.name() + " " + device.widthDp() + "\u00d7" + device.heightDp() + " dp");
+        appName + " - " + device.name() + " " + device.widthDp() + "\u00d7" + device.heightDp() + " dp");
     // `--window MODE` with --instrument (issue 881): a window that only shows the test run's screen; the run stays
     // headless (SimWindow.openViewer).
     String testWindow = System.getProperty("apksim.testWindow");
     if (testApk != null && testWindow != null && !Boolean.getBoolean("apksim.instrument.log")
-        && !SimWindow.openViewer(device.widthPx(), device.heightPx(), device.density(), displayName + " - tests", testWindow)) {
+        && !SimWindow.openViewer(device.widthPx(), device.heightPx(), device.density(), appName + " - tests", testWindow)) {
       System.err.println("[apksim] --window with --instrument: no window here (a Mac's); the tests run headless");
     }
     // From here the launch is what a person waits for (the window, if any, is open: a process has its role by now).

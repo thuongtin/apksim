@@ -915,7 +915,7 @@ final class AppProcesses {
    * declares: null when that is this one, else what tells that process to stop it. DONE hears on the main thread that it
    * has finished, or false that its process ended first or did not start, or that the job did not.
    */
-  static Runnable runJob(JobInfo job, String namespace, Consumer<Boolean> done) {
+  static Runnable runJob(JobInfo job, String namespace, boolean expired, Consumer<Boolean> done) {
     Away a = away(new Intent().setComponent(job.getService()));
     if (a == null) return null;
     JobRun run = new JobRun(jobNumber(), done);
@@ -928,6 +928,7 @@ final class AppProcesses {
         Parcel data = request();
         data.writeTypedObject(job, 0);
         data.writeString(namespace);
+        data.writeInt(expired ? 1 : 0);
         data.writeStrongBinder(JobEnds.ONE);
         data.writeLong(run.number);
         call(node, JOB, data).recycle();
@@ -1802,9 +1803,10 @@ final class AppProcesses {
         case JOB -> {
           JobInfo job = data.readTypedObject(JobInfo.CREATOR);
           String namespace = data.readString();
+          boolean expired = data.readInt() != 0;
           IBinder ends = data.readStrongBinder();
           long number = data.readLong();
-          main.post(() -> BackgroundWork.runForAnother(number, job, namespace, finished -> later(defaultName(), () -> {
+          main.post(() -> BackgroundWork.runForAnother(number, job, namespace, expired, finished -> later(defaultName(), () -> {
             Parcel run = request();
             run.writeLong(number);
             run.writeInt(finished ? 1 : 0);
