@@ -916,8 +916,10 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
     outside Beam are the Mac's disk's.
   - `env` lists the device's variables and what the app's environment got since: `--env`, what it set or removed with
     `Os` or native `setenv` (compared with `OsEnv.initialSnapshot`, plus the names `Os` wrote). A `PATH` built on the
-    one the app started with is built on the device's. The rest of the app's table comes from the Mac and is not passed
+    one the app started with is built on the device's, unless that one came from `--env`. The rest of the app's table comes from the Mac and is not passed
     on. Not seen: a native `unsetenv` of a device variable the app's table never had (`ANDROID_BOOTLOGO`).
+  - `grep -o` takes the longest of a pattern's alternatives, as POSIX (`a|ab` on `ab`), looking at most 256
+    characters past Java's match. Without `|` the match is Java's.
   - `grep -b` counts bytes as toybox's: of the line, or with `-o` of the match, and none on trailing context.
   - `chmod` changes only files of the app.
   - Not checked against a real device's output.

@@ -562,11 +562,16 @@ final class AppPrograms {
         if (o.has('o')) {
           if (matches != null) {
             // A byte of no UTF-8 sequence reads as one U+FFFD, which would be written as three.
-            boolean exact = Arrays.equals(text.getBytes(StandardCharsets.UTF_8), raw);
+            boolean exact = !o.has('b') || Arrays.equals(text.getBytes(StandardCharsets.UTF_8), raw);
+            long byteAt = at;  // the offset of the character done in text: counted on from match to match
+            int done = 0;
             for (int[] m : matches) {
-              byte[] ahead = (exact ? text.substring(0, m[0]) : text.substring(0, m[0]).replace('\ufffd', '?'))
-                  .getBytes(StandardCharsets.UTF_8);
-              emit(g, name, line, at + ahead.length, ':', text.substring(m[0], m[1]).getBytes(StandardCharsets.UTF_8));
+              if (o.has('b')) {
+                String ahead = text.substring(done, m[0]);
+                byteAt += (exact ? ahead : ahead.replace('\ufffd', '?')).getBytes(StandardCharsets.UTF_8).length;
+                done = m[0];
+              }
+              emit(g, name, line, byteAt, ':', text.substring(m[0], m[1]).getBytes(StandardCharsets.UTF_8));
             }
           }
         } else {
@@ -609,9 +614,11 @@ final class AppPrograms {
     for (int from = 0; from <= text.length(); ) {
       int start = -1, end = -1;
       for (Matcher m : all) {
-        if (m.find(from) && (start < 0 || m.start() < start || m.start() == start && m.end() > end)) {
+        if (!m.find(from) || start >= 0 && m.start() > start) continue;
+        int to = g.o.has('o') && m.pattern().pattern().indexOf('|') >= 0 ? longest(m.pattern(), text, m.start(), m.end()) : m.end();
+        if (start < 0 || m.start() < start || to > end) {
           start = m.start();
-          end = m.end();
+          end = to;
         }
       }
       if (start < 0) break;
@@ -621,6 +628,21 @@ final class AppPrograms {
       from = end > start ? end : end + 1;
     }
     return found;
+  }
+
+  /** How far past Java's match a longer alternative is looked for, so a long line costs no more than its matches. */
+  private static final int LONGER = 256;
+
+  /**
+   * Where the longest match at {@code start} ends: POSIX takes it, Java the first alternative that matches
+   * (grep -Eo 'a|ab'). {@code end} is where Java's match ends.
+   */
+  private static int longest(Pattern p, String text, int start, int end) {
+    Matcher m = p.matcher(text).useTransparentBounds(true).useAnchoringBounds(false);
+    for (int to = Math.min(text.length(), end + LONGER); to > end; to--) {
+      if (m.region(start, to).matches()) return to;
+    }
+    return end;
   }
 
   private static int number(Options o, char c, int otherwise) {

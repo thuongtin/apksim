@@ -291,6 +291,10 @@ public class MainActivity extends Activity {
       Files.write(new File(g, "sub/c.txt").toPath(), "c beta\n".getBytes(StandardCharsets.UTF_8));
       Files.write(new File(files, "crlf.txt").toPath(), "one\r\ntwo\r\n".getBytes(StandardCharsets.UTF_8));
       Files.write(new File(files, "bytes.txt").toPath(), "\u0111 match\nplain\nxx match \u00e9 match\ntail\n".getBytes(StandardCharsets.UTF_8));
+      // Many matches in one line: finding where each starts must not read the line over again.
+      byte[] many = new byte[1 << 20];
+      java.util.Arrays.fill(many, (byte) 'a');
+      Files.write(new File(files, "long.txt").toPath(), many);
       // A byte of no UTF-8 sequence ahead of a match.
       Files.write(new File(files, "raw.txt").toPath(), "xx\u00e9match\n".getBytes(StandardCharsets.ISO_8859_1));
     } catch (IOException e) {
@@ -369,7 +373,10 @@ public class MainActivity extends Activity {
         {"pwd", "echo $PWD; cd g; echo \"${PWD}\""},
         {"grepBytes", "grep -b match bytes.txt; grep -bo match bytes.txt; grep -bnH xx bytes.txt;"
             + " grep -b -B1 -A1 plain bytes.txt; grep -bc match bytes.txt; grep -abo match raw.txt"},
+        {"grepLongest", "echo xabab | grep -Eo 'a|ab'; echo xabcd | grep -Eo 'x(a|ab)(c|cd)?'; echo ab | grep -Eob 'a$|ab|b'"},
+        {"assignSees", "A=one B=$A/two; echo $B; C=$B D=$C echo [$D]; A=x E=$A true; echo $A; F=1 G=$F env | grep '^G='"},
         {"dateModifiers", "date -u -d '2026-03-04 05:06:07' '+%-d %-m %_H %0e %^a %#a %-j %_j %-I %^B %-y %#p %_m,%-z'"},
+        {"grepLongLine", "grep -o a long.txt | grep -c .; grep -ob a long.txt | grep -c ."}
     };
     for (String[] s : scripts) run("p." + s[0], () -> r.exec(new String[] {"sh", "-c", s[1]}, null, files));
     run("p.direct", () -> r.exec("ping -c 1 127.0.0.1"));
@@ -384,6 +391,7 @@ public class MainActivity extends Activity {
       System.getenv().forEach((k, v) -> given.add(k + "=" + v));
       return r.exec(new String[] {"env"}, given.toArray(new String[0]));
     });
+    run("p.path", () -> r.exec(new String[] {"sh", "-c", "echo $PATH"}));
     // What the app changes in its own environment is its programs' too, and the Mac's PATH it started with is not.
     try {
       Os.setenv("APP_TOKEN", "value", true);

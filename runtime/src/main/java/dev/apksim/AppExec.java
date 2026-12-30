@@ -121,7 +121,8 @@ public final class AppExec {
       if (!value.equals(now.get(name))) own.add(name);
     });
     now.keySet().stream().filter(name -> !initial.containsKey(name)).forEach(own::add);
-    String inherited = initial.get("PATH");
+    // The Mac's PATH, unless the launch passed one (--env): that one is the programs' as written.
+    String inherited = OsEnv.given().contains("PATH") ? null : initial.get("PATH");
     for (String name : own) {
       String value = now.get(name);
       if (value == null) env.remove(name);
@@ -804,7 +805,10 @@ public final class AppExec {
       Map<String, String> assigned = new LinkedHashMap<>();
       for (String raw : c.words.subList(0, n)) {
         int eq = raw.indexOf('=');
-        assigned.put(raw.substring(0, eq), word(raw.substring(eq + 1)));
+        // An assignment sees those before it; the command's words below do not.
+        String value = AppScript.literal(AppScript.fields(raw.substring(eq + 1),
+            name -> assigned.containsKey(name) ? assigned.get(name) : value(name), false).get(0));
+        assigned.put(raw.substring(0, eq), value);
       }
       List<String> words = new ArrayList<>();
       for (String raw : c.words.subList(n, c.words.size())) {

@@ -70,6 +70,7 @@ def main() -> int:
     slow = launch(apksim, port, state, state / "app-exec-slow.log", "done", "--network-profile", "latency:30000")
     tried = (state / "app-exec-slow.failures").read_text()
     denied = launch(apksim, port, state, state / "app-exec-nonet.log", "done", apk=NO_NETWORK_APK)
+    given = launch(apksim, port, state, state / "app-exec-path.log", "done", "--env", "PATH=/data/local/tmp:/system/bin")
 
     failures = []
 
@@ -252,6 +253,12 @@ def main() -> int:
     check("p.grepBytes", "0", lit("0:\u0111 match\n15:xx match \u00e9 match\n" "3:match\n18:match\n27:match\n"
                                   "bytes.txt:3:15:xx match \u00e9 match\n" "0-\u0111 match\n9:plain\nxx match \u00e9 match\n"
                                   "2\n" "3:match\n"), "")
+    check("p.grepLongLine", "0", lit("1048576\n1048576\n"), "")
+    # POSIX takes the longest match at a place, within one pattern's alternatives too.
+    check("p.grepLongest", "0", lit("ab\nab\nxabcd\n0:ab\n"), "")
+    check("p.assignSees", "0", lit("one/two\n[]\none\nG=1\n"), "")
+    # A PATH the launch passed is the programs' as written.
+    check("p.path", "0", lit("/data/local/tmp:/system/bin\n"), "", of=given)
     for name in ("p.osEnv", "p.osEnvBuilder"):
         check(name, "0", r"\[value\] \[\] \[\] /data/local/tmp:/(product|apex|system)[^\n]*/system/bin[^\n]*\n", "")
     check("p.pwd", "0", r"(/data/(data|user/0)/dev\.apksim\.shellfixture/files)\n\1/g\n", "")
