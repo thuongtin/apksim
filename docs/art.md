@@ -398,7 +398,8 @@ The same APK also has a View-based screen at `--activity SecondActivity` and a t
   fit within 640 by 640 pixels. Seeking and frame timing are approximate. Slow decoding can skip frames.
   On Apple Silicon Macs, `MediaCodecList` and `MediaCodec` use VideoToolbox and AudioToolbox directly
   (no FFmpeg required) for H.264 decode and encode (buffer and `Surface` input, sync and async callbacks),
-  HEVC decode, VP9 decode, AAC decode and encode, and Opus decode. On Linux and Windows, optional FFmpeg
+  HEVC decode, VP9 decode, AAC decode and encode, and Opus decode. A `video-bitrate` change on a running
+  H.264 encoder of an average bit rate starts again at a key frame. On Linux and Windows, optional FFmpeg
   enables software H.264 and HEVC `Surface` decoding. Persistent input surfaces, `MediaRecorder` encoding
   and DRM remain unavailable.
   Pass `--camera fake` or `--camera fake=IMAGE` (with optional `--camera-sizes`) for simulated back and

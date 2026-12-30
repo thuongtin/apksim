@@ -236,8 +236,10 @@ public abstract class MacCodecs implements AutoCloseable {
   }
 
   private static final class Avc extends MacCodecs {
-    final int w, h, interval, color;
-    int sinceKey;
+    final int w, h, interval, color, fps, nativeProfile;
+    final boolean constant;
+    int sinceKey, kbps;
+    byte[] first, told;
     boolean sync = true;
     long last = Long.MIN_VALUE;
     Avc(int w, int h, int bitrate, int fps, int interval, int profile, int color, boolean constant) {
@@ -245,16 +247,31 @@ public abstract class MacCodecs implements AutoCloseable {
       this.h = h;
       this.interval = interval;
       this.color = color;
-      int nativeProfile = switch (profile) { case 1 -> 2; case 2 -> 4; case 8 -> 8; default -> 1; };
+      this.fps = fps;
+      this.constant = constant;
+      nativeProfile = switch (profile) { case 1 -> 2; case 2 -> 4; case 8 -> 8; default -> 1; };
+      kbps = kbps(bitrate);
+      own(open(bitrate), H264Encoder::nativeClose);
+    }
+    private static int kbps(int bitrate) { return Math.max(100, Math.min(100000, bitrate / 1000)); }
+    private long open(int bitrate) {
       int standard = color == 0x7f000789 ? 1 : 0;
-      own(H264Encoder.nativeOpenYuv(w, h, bitrate, fps, nativeProfile, constant, false, standard, standard, standard),
-          H264Encoder::nativeClose);
+      return H264Encoder.nativeOpenYuv(w, h, bitrate, fps, nativeProfile, constant, false, standard, standard, standard);
     }
     @Override public synchronized void parameters(boolean request, int bitrate) {
       if (handle == 0) throw new IllegalStateException();
       sync |= request;
-      if (bitrate > 0 && !H264Encoder.nativeSetBitrate(handle, Math.max(100, Math.min(100000, bitrate / 1000))))
-        throw new IllegalArgumentException("Cannot set bitrate");
+      if (bitrate <= 0 || kbps(bitrate) == kbps) return;
+      if (!H264Encoder.nativeSetBitrate(handle, kbps(bitrate))) {
+        // The Mac's encoder takes a new average rate only with a new session, which starts at a key frame (h264enc.m).
+        // The old one goes once the new one is open.
+        long next = open(kbps(bitrate) * 1000);
+        if (next == 0) throw new IllegalArgumentException("Cannot set bitrate");
+        super.cleanup.clean();
+        own(next, H264Encoder::nativeClose);
+        sync = true;
+      }
+      kbps = kbps(bitrate);
     }
     private boolean key() { return sync || interval > 0 && sinceKey >= interval; }
     @Override void input(byte[] data, long pts, int flags) {
@@ -294,12 +311,16 @@ public abstract class MacCodecs implements AutoCloseable {
         int pps = next(unit, 6), slices = next(unit, pps + 5);
         if (slices == unit.length || (unit[5] & 31) != 7 || (unit[pps + 4] & 31) != 8)
           throw new IllegalStateException("No AVC parameter sets");
+        byte[] headers = Arrays.copyOfRange(unit, 1, slices);
         if (csd[0] == null) {
           csd[0] = Arrays.copyOfRange(unit, 1, pps);
           csd[1] = Arrays.copyOfRange(unit, pps, slices);
-          ready.add(new Packet(pts, 2, Arrays.copyOfRange(unit, 1, slices), null));
+          first = told = headers;
+          ready.add(new Packet(pts, 2, headers, null));
         }
-        offset = slices;
+        // Parameter sets stay in front of a key frame that differs from the output format, and once on the way back.
+        if (Arrays.equals(headers, first) && Arrays.equals(headers, told)) offset = slices;
+        told = headers;
       }
       sinceKey++;
       ready.add(new Packet(pts, unit[0], Arrays.copyOfRange(unit, offset, unit.length), null));

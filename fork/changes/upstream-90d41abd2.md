@@ -17,6 +17,10 @@
   - `scripts/app-processes-check.sh` asks that every process see both `--peer` companions in a launch of its own: with
     `--peer` an app is one beside others, as under `apksim os`, and does not bring its own task to the front, which
     upstream's step of the same script checks.
+  - On ART, `video-bitrate` on a running H.264 encoder of an average bit rate opens a new session at a key frame,
+    with the parameter sets in front of a key frame that differs from the output format, as `SimEncoder` does. The
+    fork's `nativeSetBitrate` refuses such a change in place (`recorder-tracks-avc.md`), which upstream's encoder
+    for ART does not expect.
   - Without `--processes declared`, `--plugin`, `--launcher` or `--engine art`, nothing of these features runs.
 - Touches:
   - Upstream files changed:
@@ -31,6 +35,7 @@
     - `runtime/src/main/java/dev/apksim/AppProcesses.java`: both sides' shared names and fields
     - `runtime/src/main/java/dev/apksim/dex/DexFile.java`: the fork's `declared` and `javaPackages`, upstream's
       `typeIndex`
+    - `art/src/dev/apksim/video/MacCodecs.java`: `Avc.parameters` and the parameter sets of its key frames
     - `scripts/app-processes-check.sh`, `scripts/art-processes-check.py`, `scripts/ci-changes.sh`
     - `testapks/loader-fixture/loaderfixture.c`, `testapks/composeapp/app/src/main/jniLibs/arm64-v8a/libloaderfixture.so`,
       `testapks/composeapp/app/src/main/jniLibs/x86_64/libloaderfixture.so`: the libraries built again from the source
@@ -47,7 +52,7 @@
   `AwayActivity.componentOf` (or `TestActivities.componentClassName` for the activity). The ART refusal may go when
   upstream's ART pages go through `APKSIM_BROWSER_PROXY`.
 - Depends on: `upstream-9ea1631bc.md`, `webview-engine.md`, `declared-process-slot.md`, `app-environment.md`,
-  `activity-by-component-name.md`.
+  `activity-by-component-name.md`, `recorder-tracks-avc.md`.
 
 Two limits that came with upstream and the fork does not change: with `--processes declared`, what a process other
 than the default one writes to cookies or to Health Connect ends with it, so a `WebView` sign-in in an activity of
