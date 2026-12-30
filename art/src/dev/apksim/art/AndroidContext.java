@@ -459,6 +459,15 @@ final class AndroidContext {
         return extension;
       }
       case "Landroid/os/Build;.getRadioVersion()Ljava/lang/String;" -> { return buildFields.get("RADIO"); }
+      case "Landroid/os/Build;.getFingerprintedPartitions()Ljava/util/List;" -> {
+        String fp = String.valueOf(buildFields.getOrDefault("FINGERPRINT", "apksim/standalone/generic:17/ART/1:user/test-keys"));
+        long time = (long) buildFields.getOrDefault("TIME", 1_700_000_000_000L);
+        java.util.List<Obj> list = new java.util.ArrayList<>(3);
+        for (String part : new String[]{"system", "vendor", "product"}) {
+          list.add(Beans.make(vm, "Landroid/os/Build$Partition;", "name", part, "fingerprint", fp, "timeMillis", time));
+        }
+        return list;
+      }
       // Refused as on a device, with --serial too: it is the shell's (AdbShell's getprop).
       case "Landroid/os/Build;.getSerial()Ljava/lang/String;" ->
           throw new Vm.Thrown(new SecurityException("getSerial: the app does not meet the requirements to access device identifiers."));
@@ -540,6 +549,32 @@ final class AndroidContext {
       case "Landroid/os/Environment;.getExternalStorageDirectory()Ljava/io/File;" -> {
         return vm.storage.file("/storage/emulated/0");
       }
+      case "Landroid/app/usage/NetworkStatsManager;.querySummaryForDevice(ILjava/lang/String;JJ)Landroid/app/usage/NetworkStats$Bucket;",
+           "Landroid/app/usage/NetworkStatsManager;.querySummaryForUser(ILjava/lang/String;JJ)Landroid/app/usage/NetworkStats$Bucket;" -> {
+        return vm.allocate("Landroid/app/usage/NetworkStats$Bucket;");
+      }
+      case "Landroid/app/usage/NetworkStatsManager;.querySummary(ILjava/lang/String;JJ)Landroid/app/usage/NetworkStats;",
+           "Landroid/app/usage/NetworkStatsManager;.queryDetails(ILjava/lang/String;JJ)Landroid/app/usage/NetworkStats;",
+           "Landroid/app/usage/NetworkStatsManager;.queryDetailsForUid(ILjava/lang/String;JJI)Landroid/app/usage/NetworkStats;",
+           "Landroid/app/usage/NetworkStatsManager;.queryDetailsForUidTag(ILjava/lang/String;JJII)Landroid/app/usage/NetworkStats;",
+           "Landroid/app/usage/NetworkStatsManager;.queryDetailsForUidTagState(ILjava/lang/String;JJIII)Landroid/app/usage/NetworkStats;" -> {
+        return vm.allocate("Landroid/app/usage/NetworkStats;");
+      }
+      case "Landroid/app/usage/NetworkStats;.hasNextBucket()Z",
+           "Landroid/app/usage/NetworkStats;.getNextBucket(Landroid/app/usage/NetworkStats$Bucket;)Z" -> { return 0; }
+      case "Landroid/app/usage/NetworkStats;.close()V" -> { return null; }
+      case "Landroid/app/usage/NetworkStats$Bucket;.getRxBytes()J",
+           "Landroid/app/usage/NetworkStats$Bucket;.getTxBytes()J",
+           "Landroid/app/usage/NetworkStats$Bucket;.getRxPackets()J",
+           "Landroid/app/usage/NetworkStats$Bucket;.getTxPackets()J",
+           "Landroid/app/usage/NetworkStats$Bucket;.getStartTimeStamp()J",
+           "Landroid/app/usage/NetworkStats$Bucket;.getEndTimeStamp()J" -> { return 0L; }
+      case "Landroid/app/usage/NetworkStats$Bucket;.getUid()I",
+           "Landroid/app/usage/NetworkStats$Bucket;.getTag()I",
+           "Landroid/app/usage/NetworkStats$Bucket;.getState()I",
+           "Landroid/app/usage/NetworkStats$Bucket;.getMetered()I",
+           "Landroid/app/usage/NetworkStats$Bucket;.getRoaming()I",
+           "Landroid/app/usage/NetworkStats$Bucket;.getDefaultNetworkStatus()I" -> { return 0; }
     }
     throw new UnsupportedOperationException(owner + "." + method);
   }

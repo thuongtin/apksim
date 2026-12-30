@@ -690,7 +690,7 @@ class Widget extends Traits implements Hosts.Peer {
   boolean isInEditMode() { return false; }
   boolean isHardwareAccelerated() { return attached; }
   void saveAttributeDataForStyleable(Obj c, int[] s, Obj a, Obj t, int x, int y) {} // recorded only with debug_view_attributes set
-  int getSourceLayoutResId() { return 0; }
+  int getSourceLayoutResId() { return sourceLayout; }
   int getExplicitStyle(int attr) { return 0; }
   boolean isShown() {
     for (View v = this; v != null; v = v.parent) if (v.visibility != 0) return false;
@@ -1488,7 +1488,10 @@ class Widget extends Traits implements Hosts.Peer {
     win.focus(this, direction, rect);
     return true;
   }
-  boolean requestFocusFromTouch() { return takeFocus(130, null); }
+  boolean requestFocusFromTouch() {
+    if (vm.framework.windows.touchMode) vm.framework.windows.touchMode(false);
+    return takeFocus(130, null);
+  }
   boolean restoreDefaultFocus() { return requestFocus(130); }
   void clearFocus() {
     Win win = attachedWin();

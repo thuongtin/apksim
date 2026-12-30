@@ -87,7 +87,9 @@ final class Framework {
   int rotation, dpi = Configs.DPI;
   float fontScale = 1, animScale = 1;
   int modeType() { return tv ? 4 : profile.watch() ? 6 : profile.auto() ? 3 : 1; }
-  boolean tv, noActivity;
+  boolean tv, noActivity, snapshot, recordAttributes, realtimeClock;
+  String launchDescriptor;
+  java.util.Map<String, Boolean> launchFlags = java.util.Map.of();
   int width = 822, height = 1782;
   volatile boolean dirty;
   boolean ime, soft, logs = true;
@@ -157,6 +159,8 @@ final class Framework {
 
   /** The first activity, by the descriptor of its manifest name, which may be an alias. */
   void launch(String descriptor, java.util.Map<String, Boolean> flags) {
+    launchDescriptor = descriptor;
+    launchFlags = flags == null ? java.util.Map.of() : java.util.Map.copyOf(flags);
     if (app == null) application(null);
     String name = descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
     ArtManifest.Info info = manifest == null ? null : manifest.component(false, name);
@@ -402,6 +406,39 @@ final class Framework {
     return ns <= 0 ? 0 : (ns + 999_999L) / 1_000_000L;
   }
 
+  long nextSettleDelay() {
+    long nowNs = nowNanos();
+    boolean due = dirty && !stack.isEmpty() && frameDue(nowNs);
+    if (due || modalAttached || !pending.isEmpty() || !closing.isEmpty() || !stack.isEmpty() && !behind.away && stack.element().recreate) return 0;
+    long delayNs = Math.min(animators.delayNanos(nowNs), loopers.delayForSettleNanos(nowNs));
+    if (dirty && !stack.isEmpty()) delayNs = Math.min(delayNs, Math.max(0, nextFrameNs - nowNs));
+    if (held) {
+      long heldDue = lastFrameNs == Long.MIN_VALUE ? nowNs : lastFrameNs + frameNanos();
+      delayNs = Math.min(delayNs, Math.max(0, heldDue - nowNs));
+    }
+    return delayNs <= 0 ? 0 : (delayNs + 999_999L) / 1_000_000L;
+  }
+
+  /** Destroys every activity on the stack and starts the launcher (or deep link) fresh. */
+  String restartFresh(String url) {
+    behind.away = false;
+    pending.clear();
+    closing.clear();
+    while (!stack.isEmpty()) {
+      Screen top = stack.peek();
+      top.finishing = true;
+      destroy(top);
+    }
+    if (url != null && !url.isBlank()) {
+      String r = AdbShell.view(this, url.trim());
+      if (r.startsWith("error:")) return r;
+      return "ok";
+    }
+    if (launchDescriptor == null) return "error: no launcher activity";
+    launch(launchDescriptor, launchFlags);
+    return "ok";
+  }
+
   /** A turn of the main loop: what is due now, and a frame when the display is ready for one. */
   void turn() { turn(false); }
   /** A turn that ends with everything drawn, for a command whose answer has to include its effect. */
@@ -458,10 +495,23 @@ final class Framework {
       lastFrameNs = nowNs;
       nextFrameNs = nextVsync(nowNs);
       inFrame = true;
+      boolean trace = ArtTracer.enabled;
+      if (trace) {
+        ArtTracer.beginSection("apksim", "Host.render");
+        ArtTracer.beginSection("apksim", "HwRenderer.draw");
+      }
       try { windows.frame(); }
-      finally { inFrame = false; }
+      finally {
+        inFrame = false;
+        if (trace) {
+          ArtTracer.endSection("apksim");
+          ArtTracer.endSection("apksim");
+          ArtTracer.counter("apksim", "apksim.frames", frames);
+        }
+      }
       TestMovies movies = vm.movies;
       if (movies != null) movies.capture(windows);
+      if (ArtRecorder.screenOn && vm.recorder != null) vm.recorder.onFrame(this);
     }
     AppRestarts.check(vm);
   }
@@ -600,9 +650,9 @@ final class Framework {
     if (GuestText.handles(owner))
       return GuestText.invoke(vm, owner, self, method, a);
     if (owner.equals(WindowEdges.EDGES) || owner.equals(WindowEdges.BUILDER) || owner.equals(WindowEdges.TYPE)
-        || owner.equals(INSETS)) {
+        || owner.equals(WindowEdges.CUTOUT) || owner.equals(WindowEdges.CORNER) || owner.equals(INSETS)) {
       Object bounds = self == null ? Platform.MISSING : InsetBounds.call(vm, owner, method, self, a);
-      return bounds != Platform.MISSING ? bounds : WindowEdges.invoke(owner, self, method, a, ime);
+      return bounds != Platform.MISSING ? bounds : WindowEdges.invoke(vm, owner, self, method, a, ime);
     }
     if (method.equals("getSystemService(Ljava/lang/String;)Ljava/lang/Object;") && "layout_inflater".equals(a[0])) return Layouts.own(vm, self);
     if (method.equals("getLayoutInflater()Landroid/view/LayoutInflater;")
@@ -669,19 +719,30 @@ final class Framework {
       return bit(logs && (int) a[1] >= 4);
     if (owner.equals("Landroid/util/Log;") && method.equals("getStackTraceString(Ljava/lang/Throwable;)Ljava/lang/String;"))
       return stackTrace(a[0]);
-    if (owner.equals("Landroid/util/Log;") && name.matches("[vdiwe]") && a.length >= 2) {
-      boolean hasMsg = descriptor.startsWith("(Ljava/lang/String;Ljava/lang/String;");
-      boolean hasThrow = descriptor.endsWith("Ljava/lang/Throwable;)I");
-      if (logs || vm.bundles != null) {
-        String level = name.toUpperCase(Locale.ROOT);
-        String tag = String.valueOf(a[0]);
-        String msg = hasMsg ? String.valueOf(a[1]) : "";
-        String st = hasThrow ? stackTrace(a[a.length - 1]) : null;
-        if (vm.bundles != null) vm.bundles.log(level, tag, msg, st);
-        if (logs) {
-          System.err.println(level + "/" + tag + ": " + msg);
-          if (st != null) System.err.print(st);
-        }
+    if (owner.equals("Landroid/util/Log;") && (name.matches("[vdiwe]") || name.equals("wtf") || name.equals("println")) && a.length >= 2) {
+      String level;
+      String tag;
+      String msg;
+      String st = null;
+      if (name.equals("println") && a.length >= 3) {
+        int p = (int) a[0];
+        level = p <= 2 ? "V" : p == 3 ? "D" : p == 4 ? "I" : p == 5 ? "W" : p == 6 ? "E" : "F";
+        tag = String.valueOf(a[1]);
+        msg = String.valueOf(a[2]);
+      } else {
+        boolean hasMsg = descriptor.startsWith("(Ljava/lang/String;Ljava/lang/String;");
+        boolean hasThrow = descriptor.endsWith("Ljava/lang/Throwable;)I");
+        level = name.equals("wtf") ? "F" : name.toUpperCase(Locale.ROOT);
+        tag = String.valueOf(a[0]);
+        msg = hasMsg ? String.valueOf(a[1]) : "";
+        st = hasThrow ? stackTrace(a[a.length - 1]) : null;
+      }
+      GuestLog.of(vm).add(level.charAt(0), tag, st != null ? (msg.isEmpty() ? st : msg + "\n" + st) : msg, vm.threads.tid());
+      if (vm.bundles != null) vm.bundles.log(level, tag, msg, st);
+      if (ArtRecorder.logcatOn && vm.recorder != null) vm.recorder.recordLog(level, tag, msg, st);
+      if (logs) {
+        System.err.println(level + "/" + tag + ": " + msg);
+        if (st != null) System.err.print(st);
       }
       return 0;
     }

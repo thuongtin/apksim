@@ -108,6 +108,7 @@ final class Vm {
   volatile boolean network = true;
   boolean nativeWebView;
   boolean networkAllowed = true; // launch policy, independent of the radios a command can switch
+  final GuestNetwork net = new GuestNetwork(this);
   final WebTransport webTransport = new WebTransport();
   final GuestNio nio = new GuestNio(this);
   /** Classes made at run time (java.lang.reflect.Proxy) with their interfaces. */
@@ -116,6 +117,8 @@ final class Vm {
   InstrumentationApi instrumentation; // installed only for --instrument
   TestBundles bundles; // installed only for --instrument --bundles
   volatile TestMovies movies;
+  volatile ArtRecorder recorder;
+  volatile ArtWatchdog watchdog;
   TestDependencies dependencies; // only while recording affected tests
   TestCoverage coverage; // installed only for --instrument --coverage
   ArtProcesses processes; // non-null only for --processes declared or --process FILE

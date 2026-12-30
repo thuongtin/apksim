@@ -20,7 +20,11 @@ final class SystemManagers {
       TETHER = "Landroid/net/TetheringManager;", TRANSLATION = "Landroid/view/translation/UiTranslationManager;",
       RANGING = "Landroid/ranging/RangingManager;", IPSEC = "Landroid/net/IpSecManager;",
       BUG = "Landroid/os/BugreportManager;", CHOOSER = "Landroid/service/chooser/ChooserManager;",
-      PEOPLE = "Landroid/app/people/PeopleManager;";
+      PEOPLE = "Landroid/app/people/PeopleManager;",
+      TEXT_SERVICES = "Landroid/view/textservice/TextServicesManager;",
+      SPELL_CHECKER_INFO = "Landroid/view/textservice/SpellCheckerInfo;",
+      TRANSLATION_MGR = "Landroid/view/translation/TranslationManager;",
+      PACKAGE_INSTALLER = "Landroid/content/pm/PackageInstaller;";
 
   private SystemManagers() {}
 
@@ -112,6 +116,34 @@ final class SystemManagers {
         }
       }
       case PEOPLE -> { return vm.state(People.class, ignored -> new People()).call(vm, name, a); }
+      case TEXT_SERVICES -> {
+        if (name.equals("getEnabledSpellCheckerInfos")) {
+          return new ArrayList<>(List.of(vm.framework.context.instance(SPELL_CHECKER_INFO)));
+        }
+        return Platform.MISSING;
+      }
+      case SPELL_CHECKER_INFO -> {
+        if (name.equals("getComponent")) {
+          return Component.peer(new Component("com.android.spellchecker", "com.android.spellchecker.SpellCheckerService"));
+        }
+        if (name.equals("loadLabel")) return "Spell Checker";
+        return Platform.MISSING;
+      }
+      case TRANSLATION_MGR -> {
+        if (name.equals("getOnDeviceTranslationSettingsActivityIntent")) {
+          Obj intent = (Obj) vm.construct(Intents.TYPE, "(Ljava/lang/String;)V", "android.settings.TRANSLATION_SETTINGS");
+          return vm.callStatic(PendingIntents.TYPE, "getActivity",
+              "(Landroid/content/Context;ILandroid/content/Intent;I)" + PendingIntents.TYPE,
+              vm.framework.app, 0, intent, 0x04000000);
+        }
+        return Platform.MISSING;
+      }
+      case PACKAGE_INSTALLER -> {
+        if (name.equals("getDeveloperVerificationServiceProvider")) {
+          return Component.peer(new Component("com.android.packageinstaller", "com.android.packageinstaller.DeveloperVerificationService"));
+        }
+        return Platform.MISSING;
+      }
     }
     throw new Vm.Thrown(new UnsupportedOperationException(owner + "." + method));
   }
