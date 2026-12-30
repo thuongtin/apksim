@@ -453,7 +453,10 @@ stderr, and the app opens. It stays as it is while the app has no job of its own
 never reaches the next.
 
 `am force-stop` cancels the app's jobs, the persisted ones and their file too, as `JobSchedulerService` does on
-`ACTION_PACKAGE_RESTARTED`. No other restart of the process does: the jobs come back in the new one.
+`ACTION_PACKAGE_RESTARTED`. The process it starts cancels them (`AppDataSlot.packageInstalled`), before the app's code,
+so a force-stop that is refused (no restart here, or the launched file has changed since) or fails leaves them. One of an
+app already stopped, which starts nothing, cancels them where it is. No other restart of the process does: the jobs come
+back in the new one.
 
 Not done: jobs scheduled by a secondary process (`--processes declared`) or by another app in the manager's shared JVM
 are not saved; a kill in the 100 ms after a change loses that change; a job is dropped when its service is declared

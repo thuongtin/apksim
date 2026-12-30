@@ -844,7 +844,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `jobs run`; a launch, because jobs do not run in a test run),
   `job-persist-check.sh` (run by hand on the Mac, in no CI job: persisted jobs over closing the app and opening it on
   the same data, after `kill -9`, a new version installed with `adb install` and `am force-stop` (spoken to the
-  instance's own adb server, no adb binary), with a new version of it, a damaged, cut and other-version file, `--fresh`
+  instance's own adb server, no adb binary), a refused `am force-stop` (the jobs stay), with a new version of it, a damaged, cut and other-version file, `--fresh`
   and a manifest without the boot permission, by the fixture in testapks/job-fixture, in a temporary `APKSIM_HOME`,
   without standbys),
   `legacy-http-check.sh` (CI quick check, with `--launch` on the Mac, and `--launch-only` in ci-smoke's app leg: the shared

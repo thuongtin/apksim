@@ -10,7 +10,8 @@
     wall clock times, a job whose service is gone dropped.
   - A damaged, cut or other-version file is ignored and the app opens; closing the app leaves it, and the next save keeps
     it as `jobs.unreadable`. `--fresh` clears the jobs; test runs keep none.
-  - `am force-stop` cancels the app's jobs, on disk too; other restarts of the process keep the persisted ones.
+  - `am force-stop` cancels the app's jobs, on disk too; other restarts of the process, and a
+    refused `am force-stop`, keep the persisted ones.
 - Limits: a job of a service declared disabled and enabled at run time is dropped at the next open; going back to an
   older apksim and then forward brings back the jobs last saved.
 - Touches:

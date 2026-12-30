@@ -48,6 +48,11 @@ public final class AppDataSlot {
     if (System.getProperty("apksim.package") == null || TestActivities.testRun() && RunnerApplication.probing) return;
     InstallState.beforeApplication();
     PersistedJobs.load();
+    // am force-stop: its jobs are cancelled here, in the process it starts, before any of the app's code.
+    if (Restarts.stopId() != null) {
+      ShadowSimJobScheduler.cancelForPackage(System.getProperty("apksim.package"));
+      PersistedJobs.flush();
+    }
   }
 
   private static void take() throws Exception {

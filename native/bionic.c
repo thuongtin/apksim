@@ -366,10 +366,13 @@ static int a_format(char *out, size_t cap, const char *fmt, AVaList *v, int wide
       text_prec = prec;
     }
     // The host's conversion: the app's as written, which costs next to nothing (every log line comes through here).
-    // Rebuilt where the host would not take it: with positions, too long, or a number past an int's.
+    // Rebuilt where the host would not take it: with positions, too long, a number past an int's, or a '*' that takes
+    // no argument here ("%*5d"), for which the host would read one nobody passed.
     char spec[48];
     size_t written = (size_t)(fmt - start);
-    if (written < sizeof spec && c.width != INT_MAX && c.prec != INT_MAX && !(positional && memchr(start, '$', written))) {
+    int stars = 0;
+    for (size_t i = 1; i < written; i++) stars += start[i] == '*';
+    if (written < sizeof spec && stars == c.wstar + c.pstar && c.width != INT_MAX && c.prec != INT_MAX && !(positional && memchr(start, '$', written))) {
       memcpy(spec, start, written);
       spec[written] = 0;
     } else {
@@ -808,20 +811,23 @@ static const short errno_a2d[134] = {
 
 // The Mac's errnos Android has no number for, as the nearest one it has: none may reach the app as it stands, where its
 // value is another error. They go one way only (errno_a2d keeps the number's own Mac errno).
+// ENOTCAPABLE, the Mac's 107: macOS 15's SDK, which CI and releases build with, ends at 106 and has no name for it.
+enum { HOST_ENOTCAPABLE = 107, HOST_ELAST = ELAST > HOST_ENOTCAPABLE ? ELAST : HOST_ENOTCAPABLE };
+
 static const struct { int host, android; } errno_nearest[] = {
     {ENOTSUP, 95 /* EOPNOTSUPP, which Android's ENOTSUP is */}, {EPROCLIM, 11}, {EBADRPC, 71}, {ERPCMISMATCH, 71},
     {EPROGUNAVAIL, 93}, {EPROGMISMATCH, 93}, {EPROCUNAVAIL, 38}, {EFTYPE, 22}, {EAUTH, 13}, {ENEEDAUTH, 13},
     {EPWROFF, 5}, {EDEVERR, 5}, {EBADEXEC, 8}, {EBADARCH, 8}, {ESHLIBVERS, 80}, {EBADMACHO, 8}, {ENOATTR, 61},
-    {ENOPOLICY, 22}, {EQFULL, 105}, {ENOTCAPABLE, 1},
+    {ENOPOLICY, 22}, {EQFULL, 105}, {HOST_ENOTCAPABLE, 1},
 };
 
 // The reverse of errno_a2d, by host errno (lowest Android value wins, as a scan from 1 would): every errno read by
 // native code goes through it.
-static unsigned char errno_d2a[ELAST + 1];
+static unsigned char errno_d2a[HOST_ELAST + 1];
 
 __attribute__((constructor)) static void init_errno_d2a(void) {
   for (int a = 133; a > 0; a--) {
-    if (errno_a2d[a] > 0 && errno_a2d[a] <= ELAST) errno_d2a[errno_a2d[a]] = (unsigned char)a;
+    if (errno_a2d[a] > 0 && errno_a2d[a] <= HOST_ELAST) errno_d2a[errno_a2d[a]] = (unsigned char)a;
   }
   for (size_t i = 0; i < sizeof errno_nearest / sizeof *errno_nearest; i++) {
     int host = errno_nearest[i].host;
@@ -836,12 +842,12 @@ enum { ERRNO_KEPT = 0x10000 };
 
 static int a2d_errno(int a) {
   if (a > 0 && a < 134 && errno_a2d[a]) return errno_a2d[a];
-  return a > 0 && a <= ELAST && errno_d2a[a] ? ERRNO_KEPT + a : a;
+  return a > 0 && a <= HOST_ELAST && errno_d2a[a] ? ERRNO_KEPT + a : a;
 }
 
 static int d2a_errno(int d) {
-  if (d > ERRNO_KEPT && d <= ERRNO_KEPT + ELAST) return d - ERRNO_KEPT;
-  return d > 0 && d <= ELAST && errno_d2a[d] ? errno_d2a[d] : d;
+  if (d > ERRNO_KEPT && d <= ERRNO_KEPT + HOST_ELAST) return d - ERRNO_KEPT;
+  return d > 0 && d <= HOST_ELAST && errno_d2a[d] ? errno_d2a[d] : d;
 }
 
 static __thread int t_errno, t_last;

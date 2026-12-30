@@ -516,6 +516,17 @@ static const char *check_positional(void) {
   // Without positions the host is given the conversion as written; one too long for that is rebuilt.
   snprintf(s, sizeof s, "%000000000000000000000000000000000000000000000000000000005d|", 3);
   if (strcmp(s, "00003|")) FAIL("a long conversion gave \"%s\"", s);
+  // A '*' that takes no argument: a number after it wins, or a second one does. apksim's printf only (a Mac's, known by
+  // bionic's words for an error): on Linux these are glibc's to answer.
+  if (!strcmp(strerror(EAGAIN), "Try again")) {
+    int (*volatile plain)(char *, size_t, const char *, ...) = snprintf;  // the compiler refuses these formats
+    plain(s, sizeof s, "%*5d|%d", 10, 42);
+    if (strcmp(s, "   10|42")) FAIL("a number after '*' gave \"%s\"", s);
+    plain(s, sizeof s, "%**d|%d", 4, 7, 42);
+    if (strcmp(s, "   7|42")) FAIL("two '*' gave \"%s\"", s);
+    plain(s, sizeof s, "%*3.1f|%d", 2.5, 42);
+    if (strcmp(s, "2.5|42")) FAIL("a number after '*' before %%f gave \"%s\"", s);
+  }
   wchar_t w[64];
   if (swprintf(w, 64, L"%2$ls %1$d %3$.2f %1$*4$d|", 5, L"w", 1.5, 3) != 13 || wcscmp(w, L"w 5 1.50   5|")) FAIL("positional swprintf");
   char *heap = NULL;

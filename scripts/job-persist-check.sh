@@ -4,7 +4,7 @@
 # that ends with `quit`. Then a later version of the app without one job's service, a damaged file, a file of another
 # version (each kept until new jobs are saved, then as jobs.unreadable), --fresh, and an app without
 # RECEIVE_BOOT_COMPLETED. Also a process killed right after it scheduled, `adb install`, which restarts the process and
-# keeps the jobs, and `am force-stop`, which cancels them (both over apksim's own adb port, spoken from Python). In an APKSIM_HOME of its own, so no saved data is touched.
+# keeps the jobs, and `am force-stop`, which cancels them unless it is refused (both over apksim's own adb port, spoken from Python). In an APKSIM_HOME of its own, so no saved data is touched.
 #   scripts/job-persist-check.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,11 +39,12 @@ seen() {  # TEXT: waits for a line of the app or of apksim
   done
   return 1
 }
-launch() {  # APK [OPTION...]
+launch() {  # APK (a name in testapks/job-fixture, or a path) [OPTION...]
   quit
   local apk="$1"; shift
+  [[ "$apk" == /* ]] || apk="$APKS/$apk"
   : > "$LOG"
-  "$ROOT/apksim" --headless --audio mute --control "$PORT" "$@" "$APKS/$apk" >> "$LOG" 2>&1 &
+  "$ROOT/apksim" --headless --audio mute --control "$PORT" "$@" "$apk" >> "$LOG" 2>&1 &
   APP=$!
   seen "first-frame" || { fail "$apk did not start"; exit 1; }
 }
@@ -203,6 +204,18 @@ if [[ ! -e "$FILE" ]]; then echo "ok   and their file"; else fail "am force-stop
 quit
 launch job-fixture.apk
 says "they do not come back" "jobfixture: pending [ ]"
+
+# Refused, because the file the instance was launched from is another by now: the app is not stopped, so its jobs stay.
+cp "$APKS/job-fixture.apk" "$TMP/app.apk"
+launch "$TMP/app.apk" --adb "$ADB" --env JOBS=schedule
+says "scheduled before a refused force-stop" "jobfixture: scheduled"
+cp "$APKS/job-fixture-update.apk" "$TMP/app.apk"
+said=$(device "shell:am force-stop dev.apksim.jobfixture" || true)
+if [[ "$said" == *"what it was launched from has changed"* ]]; then echo "ok   am force-stop is refused"
+else fail "am force-stop was not refused: $said"; fi
+quit
+launch job-fixture.apk
+says "a refused am force-stop keeps the jobs" "jobfixture: pending [ $ONE $TWO $FIVE "
 
 launch job-fixture-noboot.apk --env JOBS=noboot
 says "persisting needs RECEIVE_BOOT_COMPLETED" "jobfixture: no permission refused: Requested job cannot be persisted without holding android.permission.RECEIVE_BOOT_COMPLETED permission"
