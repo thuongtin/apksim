@@ -94,6 +94,7 @@ run sles-mic-translated "$SLES#aRecorderFillsItsQueue" -e mic synthetic -- --mic
 # are still ending.
 NDKT=dev.apksim.composeapp.NdkThreadsTest
 run ndkthreads "$NDKT"
+run ndkthreads-translated "$NDKT" -- --translate-library libndkthreadfixture.so
 run ndkthreads-quit "$NDKT#theProcessQuitsWhileNativeThreadsEnd" -e ndkQuit true
 "$ROOT/scripts/native-exit-check.sh" "$APP" "$TEST" || fail=1
 # libandroid's sensors, whose events come through the thread's looper.

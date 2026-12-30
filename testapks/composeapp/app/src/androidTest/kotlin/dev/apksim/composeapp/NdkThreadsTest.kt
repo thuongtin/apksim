@@ -12,7 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Native threads that called the NDK leave no Java thread once they have ended. */
+/** Native threads that called the NDK, or attached themselves, leave no Java thread once they have ended. */
 @RunWith(AndroidJUnit4::class)
 class NdkThreadsTest {
   // The fault was a Mac's: apksim on Linux detaches as a device does, and its shim lacks some of these calls.
@@ -34,33 +34,29 @@ class NdkThreadsTest {
     }
   }
 
-  private fun leaveNoJavaThread(call: String) = onSurface { surface ->
+  // [block] ends 30 native threads. Other Java threads may start meanwhile: a few more are not its.
+  private fun noThreadStays(what: String, block: () -> Unit) {
     val before = Thread.getAllStackTraces().keys.toSet()
-    assertEquals("ok", NdkThreadFixture.endedThreads(call, assets, surface))
+    block()
     var more = 0
     for (i in 1..100) {
       more = (Thread.getAllStackTraces().keys - before).size
       if (more < 10) break
       Thread.sleep(50)
     }
-    assertTrue("$more Java threads stayed after 30 native threads calling $call ended", more < 10)
+    assertTrue("$more Java threads stayed after 30 native threads ended: $what", more < 10)
+  }
+
+  private fun leaveNoJavaThread(call: String) = onSurface { surface ->
+    noThreadStays(call) { assertEquals("ok", NdkThreadFixture.endedThreads(call, assets, surface)) }
   }
 
   // A library that attaches (again) and keeps the env for its cleanup: the thread stays attached until the library's own
   // DetachCurrentThread, in the fourth round of a pthread key's destructor.
-  private fun keptEnvServesTheCleanup(mode: Int, vararg calls: String, noThreadStays: Boolean = true) {
+  private fun keptEnvServesTheCleanup(mode: Int, vararg calls: String) {
     for (call in calls) {
       onSurface { surface ->
-        val before = Thread.getAllStackTraces().keys.toSet()
-        assertEquals(call, "ok", NdkThreadFixture.keptEnv(call, mode, assets, surface))
-        if (!noThreadStays) return@onSurface
-        var more = 0
-        for (i in 1..100) {
-          more = (Thread.getAllStackTraces().keys - before).size
-          if (more < 10) break
-          Thread.sleep(50)
-        }
-        assertTrue("$call: $more Java threads stayed", more < 10)
+        noThreadStays(call) { assertEquals(call, "ok", NdkThreadFixture.keptEnv(call, mode, assets, surface)) }
       }
     }
   }
@@ -74,9 +70,44 @@ class NdkThreadsTest {
 
   @Test fun aDestructorThatDetachesAndCallsTheNdkAgain() = keptEnvServesTheCleanup(2, "assets", "window", "sensors")
 
-  // apksim did not attach this one, and so does not detach it: on a Mac it stays.
+  @Test fun aThreadTheLibraryAttachedBeforeTheNdkCall() = keptEnvServesTheCleanup(3, "assets")
+
+  // A thread the library attaches itself and detaches in a pthread key's destructor, as the NDK's JNI tips say to. Its
+  // threads have been joined, so what is still a Java thread then stays one.
+  private fun ownThreadsLeaveNone(how: String) = onSurface { surface ->
+    noThreadStays(how) {
+      assertEquals("ok", NdkThreadFixture.ownThreads(how, ThreadGroup("own-group"), assets, surface))
+    }
+    val stayed = Thread.getAllStackTraces().keys.count { it.name == "own-attached" }
+    assertEquals("Java threads that stayed after 30 native threads ended", 0, stayed)
+  }
+
+  @Test fun aKeysDestructorDetachesItsThread() = ownThreadsLeaveNone("attach")
+
+  @Test fun aKeysDestructorDetachesItsDaemonThread() = ownThreadsLeaveNone("daemon")
+
+  /** The process ended here: the JVM no longer knew the thread that asked it for memory. */
+  @Test fun aKeysDestructorAllocatesInJava() = ownThreadsLeaveNone("allocates")
+
+  @Test fun aKeysValueSetBeforeTheThreadIsAttached() = ownThreadsLeaveNone("key-first")
+
+  @Test fun aThreadAttachedAgainAndAgainIsCleanedUpOnce() = ownThreadsLeaveNone("again")
+
+  @Test fun aThreadAttachedAfterAnNdkCall() = ownThreadsLeaveNone("ndk-first")
+
+  @Test fun aKeysDestructorThatCallsTheNdkOnceDetached() = ownThreadsLeaveNone("ndk")
+
+  @Test fun aKeysDestructorThatAttachesItsThread() = ownThreadsLeaveNone("attaches")
+
+  @Test fun aKeysDestructorThatSetsItsValueAgainRunsFourTimes() = ownThreadsLeaveNone("resets")
+
   @Test
-  fun aThreadTheLibraryAttachedBeforeTheNdkCall() = keptEnvServesTheCleanup(3, "assets", noThreadStays = false)
+  fun aJavaThreadsKeysAreCleanedUpAfterIt() {
+    val thread = Thread { NdkThreadFixture.setOnAJavaThread() }
+    thread.start()
+    thread.join()
+    assertEquals("ok", NdkThreadFixture.afterTheJavaThread())
+  }
 
   @Test
   fun aThreadAttachedAgainAndAgainIsDetachedOnce() = onSurface { surface ->

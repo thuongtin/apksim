@@ -98,7 +98,7 @@ extern void *__dso_handle;
 
 enum { AFTER, BEFORE, REATTACH, ATTACHED_FIRST };
 typedef struct {
-  int mode, round, ours;  // ours: the NDK call attached the thread, which apksim then has to detach
+  int mode, round;
   JNIEnv *env;
   const char *(*call)(void);
 } Kept;
@@ -113,11 +113,10 @@ static void fault(const char *what) {
   atomic_compare_exchange_strong(&kept_fault, &none, what);
 }
 
-// Fails rather than crashes where the thread was detached under the library. Asked only of a thread the NDK call attached:
-// on a Mac, GetEnv no longer knows one the library attached itself in a pthread key's destructor, whatever apksim does.
+// Fails rather than crashes where the thread was detached under the library.
 static void use(const Kept *k) {
   JNIEnv *env = k->env, *now = NULL;
-  if (k->ours && ((*java)->GetEnv(java, (void **)&now, JNI_VERSION_1_6) != JNI_OK || now != env)) {
+  if ((*java)->GetEnv(java, (void **)&now, JNI_VERSION_1_6) != JNI_OK || now != env) {
     fault("the thread was detached while the library still held its env");
     return;
   }
@@ -163,8 +162,6 @@ static void keep(Kept *k) {
     __cxa_thread_atexit_impl(kept_local, k, &__dso_handle);
   }
   if (k->call()) fault("an NDK call failed");
-  JNIEnv *attached = NULL;
-  k->ours = k->mode != ATTACHED_FIRST && (*java)->GetEnv(java, (void **)&attached, JNI_VERSION_1_6) == JNI_OK;
   if ((*java)->AttachCurrentThread(java, &k->env, NULL) != JNI_OK) return fault("AttachCurrentThread failed");
   if (k->mode != BEFORE) {
     pthread_setspecific(kept_key, k);
@@ -212,6 +209,134 @@ static const char *sles_callback(Kept *k) {
   (*mix)->Destroy(mix);
   (*engine)->Destroy(engine);
   return atomic_load(&sl_kept) ? NULL : "no OpenSL ES callback";
+}
+
+// ---- a thread the library attaches itself, whose pthread key's destructor detaches it: the NDK's own advice ----
+#define OWN_NAME "own-attached"
+#define OWN_ROUNDS 4  // PTHREAD_DESTRUCTOR_ITERATIONS
+typedef struct {
+  const char *how;
+  JNIEnv *env;
+  int rounds;
+} Own;
+static pthread_key_t own_key;
+static pthread_once_t own_once = PTHREAD_ONCE_INIT;
+static _Atomic(const char *) own_fault;
+static _Atomic int own_rounds;
+static jobject own_group;
+
+static int own_is(const Own *o, const char *how) { return !strcmp(o->how, how); }
+static void own_failed(const char *what) {
+  const char *none = NULL;
+  atomic_compare_exchange_strong(&own_fault, &none, what);
+}
+
+static JNIEnv *own_attach(int daemon) {
+  JNIEnv *env = NULL;
+  JavaVMAttachArgs args = {JNI_VERSION_1_6, OWN_NAME, own_group};
+  jint r = daemon ? (*java)->AttachCurrentThreadAsDaemon(java, &env, &args) : (*java)->AttachCurrentThread(java, &env, &args);
+  if (r != JNI_OK) own_failed("the thread was not attached");
+  return r == JNI_OK ? env : NULL;
+}
+
+static void own_detach(void) {
+  JNIEnv *env = NULL;
+  if ((*java)->DetachCurrentThread(java) != JNI_OK) own_failed("DetachCurrentThread failed");
+  if ((*java)->GetEnv(java, (void **)&env, JNI_VERSION_1_6) != JNI_EDETACHED) own_failed("a detached thread has an env");
+}
+
+// The thread is still the one the library attached, with the name, the group and the kind it asked for.
+static void own_check(JNIEnv *env, int daemon) {
+  JNIEnv *now = NULL;
+  if ((*java)->GetEnv(java, (void **)&now, JNI_VERSION_1_6) != JNI_OK || now != env)
+    return own_failed("the thread is not attached in its key's destructor");
+  jclass type = (*env)->FindClass(env, "java/lang/Thread");
+  jobject thread = (*env)->CallStaticObjectMethod(env, type,
+      (*env)->GetStaticMethodID(env, type, "currentThread", "()Ljava/lang/Thread;"));
+  jstring name = (*env)->CallObjectMethod(env, thread, (*env)->GetMethodID(env, type, "getName", "()Ljava/lang/String;"));
+  jobject group = (*env)->CallObjectMethod(env, thread,
+      (*env)->GetMethodID(env, type, "getThreadGroup", "()Ljava/lang/ThreadGroup;"));
+  const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+  if (strcmp(chars, OWN_NAME)) own_failed("the thread lost its name");
+  (*env)->ReleaseStringUTFChars(env, name, chars);
+  if (!(*env)->IsSameObject(env, group, own_group)) own_failed("the thread lost its group");
+  if ((*env)->CallBooleanMethod(env, thread, (*env)->GetMethodID(env, type, "isDaemon", "()Z")) != daemon)
+    own_failed("the thread is not the kind it was attached as");
+}
+
+// More than any thread's allocation buffer: the JVM has to give this thread a new one, for which it asks who it is.
+// Nothing is asked first, so where the JVM no longer knows the thread, the process ends here.
+static void own_allocate(JNIEnv *env) {
+  for (int i = 0; i < 4096; i++) {
+    jstring s = (*env)->NewStringUTF(env, "as the thread ends");
+    jbyteArray a = (*env)->NewByteArray(env, 8192);
+    if (!s || !a) return own_failed("nothing was allocated");
+    (*env)->DeleteLocalRef(env, a);
+    (*env)->DeleteLocalRef(env, s);
+  }
+}
+
+static void own_destructor(void *value) {
+  Own *o = value;
+  atomic_fetch_add(&own_rounds, 1);
+  int round = ++o->rounds;
+  if (own_is(o, "java")) {  // a Java thread, which the JVM itself has detached by now
+    JNIEnv *env = NULL;
+    if ((*java)->GetEnv(java, (void **)&env, JNI_VERSION_1_6) != JNI_EDETACHED) own_failed("a Java thread that ended has an env");
+  } else if (own_is(o, "attaches")) {
+    JNIEnv *env = own_attach(0);
+    if (!env) return;
+    own_allocate(env);
+    own_check(env, 0);
+    own_detach();
+  } else if (own_is(o, "allocates")) {
+    own_allocate(o->env);
+    own_detach();
+  } else if (own_is(o, "ending")) {  // the process may be ending too: nothing is checked
+    (*o->env)->NewStringUTF(o->env, "as the thread ends");
+    (*java)->DetachCurrentThread(java);
+    free(o);
+  } else if (own_is(o, "resets")) {
+    // Sets its value again each time, for ever: it is asked four times, and still attached in the last.
+    own_check(o->env, 0);
+    pthread_setspecific(own_key, o);
+    if (round == OWN_ROUNDS) own_detach();
+  } else {
+    own_check(o->env, own_is(o, "daemon"));
+    own_detach();
+    if (own_is(o, "ndk") && asset()) own_failed("an NDK call failed in a destructor");  // which attaches the thread again
+  }
+}
+
+static void make_own_key(void) { pthread_key_create(&own_key, own_destructor); }
+
+static void *own_thread(void *arg) {
+  Own *o = arg;
+  if (own_is(o, "ndk-first")) {
+    if (asset()) own_failed("an NDK call failed");
+    (*java)->DetachCurrentThread(java);
+  }
+  if (own_is(o, "again")) {
+    for (int i = 0; i < 5; i++) {
+      if (!own_attach(i & 1)) return NULL;
+      own_detach();
+    }
+  }
+  if (own_is(o, "key-first") || own_is(o, "attaches")) pthread_setspecific(own_key, o);
+  if (own_is(o, "attaches")) return NULL;
+  if (!(o->env = own_attach(own_is(o, "daemon")))) return NULL;
+  if (!own_is(o, "key-first")) pthread_setspecific(own_key, o);
+  return NULL;
+}
+
+static jstring own_result(JNIEnv *env, int rounds) {
+  char what[64];
+  const char *fault = atomic_load(&own_fault);
+  if (fault) return (*env)->NewStringUTF(env, fault);
+  int ran = atomic_load(&own_rounds);
+  if (ran == rounds) return (*env)->NewStringUTF(env, "ok");
+  snprintf(what, sizeof what, "%d destructor calls, not %d", ran, rounds);
+  return (*env)->NewStringUTF(env, what);
 }
 
 // ---- apksim detaches a thread once, however often it attached it ----
@@ -283,14 +408,65 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_endedThrea
   return (*env)->NewStringUTF(env, "ok");
 }
 
+// "ok", or what went wrong: THREADS threads, one after the other, which the library attaches in a group of its own and
+// detaches in a pthread key's destructor. All have ended, destructors and all, when this returns.
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_ownThreads(JNIEnv *env, jobject self, jstring how,
+    jobject group, jobject asset_manager, jobject surface) {
+  char chosen[16];
+  const char *chars = (*env)->GetStringUTFChars(env, how, NULL);
+  snprintf(chosen, sizeof chosen, "%s", chars);
+  (*env)->ReleaseStringUTFChars(env, how, chars);
+  prepare(env, asset_manager, surface);
+  own_group = (*env)->NewGlobalRef(env, group);
+  pthread_once(&own_once, make_own_key);
+  atomic_store(&own_fault, NULL);
+  atomic_store(&own_rounds, 0);
+  for (int i = 0; i < THREADS; i++) {
+    Own o = {chosen, NULL, 0};
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, own_thread, &o)) return (*env)->NewStringUTF(env, "pthread_create failed");
+    pthread_join(thread, NULL);
+  }
+  (*env)->DeleteGlobalRef(env, own_group);
+  own_group = NULL;
+  return own_result(env, !strcmp(chosen, "resets") ? THREADS * OWN_ROUNDS : THREADS);
+}
+
+// The same key on the calling thread, a Java one; then whether its destructor ran once that thread had ended.
+JNIEXPORT void JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_setOnAJavaThread(JNIEnv *env, jobject self) {
+  static Own o;
+  (*env)->GetJavaVM(env, &java);
+  pthread_once(&own_once, make_own_key);
+  atomic_store(&own_fault, NULL);
+  atomic_store(&own_rounds, 0);
+  o = (Own){"java", env, 0};
+  pthread_setspecific(own_key, &o);
+}
+JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_afterTheJavaThread(JNIEnv *env, jobject self) {
+  for (int i = 0; i < 10000 && !atomic_load(&own_rounds); i++) usleep(1000);  // Thread.join returns before they run
+  return own_result(env, 1);
+}
+
 static _Atomic int ended;
 static void *brief(void *unused) {
   (void)unused;
+  // Every other one is attached by the library, and detached as it ends.
+  static _Atomic int turn;
+  if (atomic_fetch_add(&turn, 1) & 1) {
+    Own *o = malloc(sizeof *o);
+    *o = (Own){"ending", NULL, 0};
+    if ((o->env = own_attach(0))) pthread_setspecific(own_key, o);
+  }
   asset();
   window_size();
   trace();
   atomic_fetch_add(&ended, 1);
   return NULL;
+}
+static void *stay(void *unused) {  // attached for as long as the process lasts
+  own_attach(1);
+  for (;;) pause();
+  return unused;
 }
 static void *churn(void *unused) {
   (void)unused;
@@ -302,12 +478,15 @@ static void *churn(void *unused) {
   return NULL;
 }
 
-// Threads that call the NDK and end without stopping, for as long as the process lasts: it quits among them. Returns
-// once some have ended.
+// Threads that call the NDK and end without stopping, for as long as the process lasts, and one that stays attached: it
+// quits among them. Returns once some have ended.
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_keepEnding(JNIEnv *env, jobject self,
     jobject asset_manager, jobject surface) {
   prepare(env, asset_manager, surface);
+  pthread_once(&own_once, make_own_key);
   pthread_t thread;
+  if (pthread_create(&thread, NULL, stay, NULL)) return (*env)->NewStringUTF(env, "pthread_create failed");
+  pthread_detach(thread);
   if (pthread_create(&thread, NULL, churn, NULL)) return (*env)->NewStringUTF(env, "pthread_create failed");
   pthread_detach(thread);
   for (int i = 0; i < 10000 && atomic_load(&ended) < 50; i++) usleep(1000);
@@ -330,7 +509,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_NdkThreadFixture_keptEnv(JN
   int threads = callback ? 1 : THREADS;
   static Kept kept[THREADS];
   for (int i = 0; i < threads; i++) {
-    kept[i] = (Kept){mode, 0, 0, NULL, call};
+    kept[i] = (Kept){mode, 0, NULL, call};
     if (callback) {
       atomic_store(&sl_kept, 0);
       const char *e = sles_callback(&kept[i]);

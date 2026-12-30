@@ -333,7 +333,7 @@ static void thread_ended(void *unused) {
   unsigned (*release)(void) = (unsigned (*)(void))((GlesProc)get_proc)("eglReleaseThread");
   if (release) release();
   gles_unlock();
-  get_string = NULL;  // for the destructors of the app's own keys, which come after
+  get_string = NULL;  // the destructors of the app's own keys have run by now, with its context current (bionic.c)
 }
 __attribute__((constructor)) static void make_current_key(void) {
   if (pthread_key_create(&current_key, thread_ended)) current_key = 0;
