@@ -14,6 +14,8 @@
   - On ART, a device profile gives the build, features and permissions from the same file as on the default engine,
     `--device` still sets the screen only, and `Build.getSerial()` is refused as before.
   - ART's `getprop` answers the simulated serial among its defaults, so `setprop` treats it as set.
+  - On ART, `mmap` with `MAP_FIXED` writes the dirty pages of the shared file mappings it replaces to their files
+    first, as `munmap` does, so the writes are not lost.
   - `apksim smoke` and `apksim layout` refuse `--engine`, and are in the release package and `docker/scripts.list`.
 - Touches:
   - Upstream files changed:
@@ -22,6 +24,8 @@
     - `art/src/dev/apksim/art/Main.java`: the header file is deleted once read
     - `art/src/dev/apksim/art/DeviceIdentity.java`, `AndroidContext.java`, `KitNatives.java`, `AdbShell.java`,
       `ArmLibc.java`: both sides' code
+    - `art/src/dev/apksim/art/GuestMemory.java`: the flush before `MAP_FIXED` replaces a mapping, and its case in
+      `art/test/dev/apksim/art/NativeParityTest.java`
     - `scripts/art-sandbox.sh`: the sandbox's rules for both sides, and the trap that removes the header file
     - `scripts/art-check.py`, `scripts/ci-changes.sh`, `scripts/package-release.sh`, `docker/scripts.list`,
       `docs/art.md`

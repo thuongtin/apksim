@@ -84,6 +84,22 @@ public final class NativeParityTest {
     expect((byte) 1, vec[0]);
     vm.callStatic("Landroid/system/Os;", "munmap", "(JJ)V", addr, 4096L);
 
+    // MAP_FIXED over a written MAP_SHARED file mapping keeps the write in the file.
+    String mapped = base + "/mapped.bin";
+    Obj file = (Obj) vm.callStatic("Landroid/system/Os;", "open", "(" + S + "II)Ljava/io/FileDescriptor;",
+        mapped, 2 | 64, 0600); // O_RDWR | O_CREAT
+    vm.callStatic("Landroid/system/Os;", "ftruncate", "(Ljava/io/FileDescriptor;J)V", file, 4096L);
+    String mmap = "(JJIILjava/io/FileDescriptor;J)J";
+    long view = (long) vm.callStatic("Landroid/system/Os;", "mmap", mmap, 0L, 4096L, 3, 1, file, 0L);
+    gm.putByte(view, (byte) 0x33);
+    vm.callStatic("Landroid/system/Os;", "mmap", mmap, view, 4096L, 3, 1 | 16, file, 0L); // same file again
+    expect((byte) 0x33, gm.getByte(view));
+    gm.putByte(view + 1, (byte) 0x44);
+    vm.callStatic("Landroid/system/Os;", "mmap", mmap, view, 4096L, 3, 2 | 16 | 32, null, 0L); // anonymous
+    long again = (long) vm.callStatic("Landroid/system/Os;", "mmap", mmap, 0L, 4096L, 1, 1, file, 0L);
+    expect((byte) 0x33, gm.getByte(again));
+    expect((byte) 0x44, gm.getByte(again + 1));
+
     Obj shm = (Obj) vm.callStatic("Landroid/os/SharedMemory;", "create", "(" + S + "I)Landroid/os/SharedMemory;", "t", 4096);
     Obj dup = (Obj) vm.call(shm, "getFdDup", "()Landroid/os/ParcelFileDescriptor;");
     Obj fd = (Obj) vm.call(dup, "getFileDescriptor", "()Ljava/io/FileDescriptor;");

@@ -85,6 +85,10 @@ final class GuestMemory {
     long aligned = alignUp(byteCount);
     if (aligned <= 0 || aligned > (256L << 20)) return -ENOMEM;
 
+    // MAP_FIXED drops what is mapped there, and only the old region knows its dirty pages: write them
+    // out first, before the new mapping may read the same file.
+    if (fixed) syncRange(address, aligned);
+
     byte[] data = null;
     Descriptors.SharedBlock block = null;
     GuestFiles.Node fileNode = null;
@@ -145,6 +149,14 @@ final class GuestMemory {
     r.backingOffset = block != null ? (int) offset : 0;
     regions.put(at, r);
     return at;
+  }
+
+  private void syncRange(long address, long aligned) {
+    var floor = regions.floorEntry(address);
+    long from = floor != null && floor.getValue().end() > address ? floor.getKey() : address;
+    for (Region r : regions.subMap(from, true, address + aligned, false).values()) {
+      try { r.sync(); } catch (IOException ignored) {}
+    }
   }
 
   private void unmapRange(long address, long aligned, boolean sync) {
