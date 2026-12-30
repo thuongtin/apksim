@@ -365,7 +365,7 @@ static int put_number(char *out, size_t cap, size_t *n, const Conversion *c, cha
   size_t at = head;
   if (floating) {
     const char *marks = (conv | 32) == 'a' ? "pP" : (conv | 32) == 'f' ? "" : "eE";
-    at = head + strcspn(body + head, marks);
+    while (at < len && !strchr(marks, body[at])) at++;  // never past len
     if (!finite || ((conv | 32) == 'g' && !alt)) zeros = 0;
   }
   size_t total = len + zeros, pad = width > 0 && (size_t)width > total ? (size_t)width - total : 0;
