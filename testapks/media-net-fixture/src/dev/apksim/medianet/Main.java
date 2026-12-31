@@ -10,6 +10,7 @@ public class Main extends Activity {
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    Log.i("MediaNet", App.early);
     MediaPlayer player = new MediaPlayer();
     try {
       player.setDataSource(System.getenv("MEDIA_URL"));

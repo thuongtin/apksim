@@ -39,6 +39,7 @@
   - New files of the fork:
     - `scripts/fork-media-net-check.py`, `testapks/media-net-fixture/AndroidManifest.xml`,
       `testapks/media-net-fixture/build.sh`, `testapks/media-net-fixture/media-net-fixture.apk`,
+      `testapks/media-net-fixture/src/dev/apksim/medianet/App.java`,
       `testapks/media-net-fixture/src/dev/apksim/medianet/Main.java`
     - `testapks/loader-fixture/stringfixture.c`,
       `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/StringFixture.kt`: the test of the dropped JNI

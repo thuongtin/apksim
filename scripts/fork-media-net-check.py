@@ -3,7 +3,8 @@
 
     scripts/fork-media-net-check.py [LAUNCHER]
 
-testapks/media-net-fixture prepares a MediaPlayer on $MEDIA_URL, a server of this script's: it must see no request."""
+testapks/media-net-fixture opens $MEDIA_URL, a server of this script's, from its Application's constructor
+(MediaExtractor) and then from its activity (MediaPlayer): both fail, the server sees no request, and the app starts."""
 import http.server
 import os
 import pathlib
@@ -33,7 +34,10 @@ run = subprocess.run([LAUNCHER, "--headless", "--audio", "mute", "--env", f"MEDI
                       "--exit-after-first-frame", str(APK)],
                      env=env, capture_output=True, text=True, errors="replace", timeout=180)
 out = run.stdout + run.stderr
-refused = "MediaNet" in out and "failed: java.io.IOException" in out
-print(("ok   " if refused else "FAIL ") + "MediaPlayer.prepare fails" + ("" if refused else f": {out[-3000:]}"))
+early = "constructor failed: java.io.IOException" in out
+print(("ok   " if early else "FAIL ") + "MediaExtractor fails in the Application's constructor" + ("" if early else f": {out[-3000:]}"))
+late = ": failed: java.io.IOException" in out
+print(("ok   " if late else "FAIL ") + "MediaPlayer.prepare fails" + ("" if late else f": {out[-3000:]}"))
+refused = early and late
 print(("ok   " if not asked else "FAIL ") + f"the server saw no request: {asked}")
 sys.exit(0 if refused and not asked else 1)
