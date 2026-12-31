@@ -1,6 +1,6 @@
 # After a crash apksim asks nothing, suggests no other engine and opens nothing
 
-- PR: #PRNUM on thuongtin/apksim
+- PR: #176 on thuongtin/apksim
 - Why: upstream asks a person at a terminal, after a crash that looks like apksim's, whether to run the app on the ART
   engine or to file an issue at aglose/apksim in a browser. The fork's owner wants neither: a crash stays on this
   computer, and no path leads to the ART engine without `--engine art`.

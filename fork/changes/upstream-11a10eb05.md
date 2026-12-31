@@ -1,6 +1,6 @@
 # Bring in upstream through 11a10eb05, with crashes, the network and intents as the fork keeps them
 
-- PR: #PRNUM, on thuongtin/apksim
+- PR: #176, on thuongtin/apksim
 - Why: upstream's 52 commits add sound from `MediaPlayer`, `SoundPool` and `AudioTrack`, `PdfRenderer`, a phone home
   screen behind `--launcher`, `WebView` dialogs, service plugins, ART standbys and crash questions. The fork had changed
   many of the same places.
