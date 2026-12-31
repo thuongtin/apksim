@@ -50,6 +50,7 @@
     - `native/simwindow.m`, `native/gpushader.m`, `native/sharedsurface.m`, `native/devicepaths.c`, `native/heaptrim.c`,
       `native/standby.c`, `native/sharedmem.c`, `native/bionic_common.c`, `native/nativegl.c`, `native/jnibridge.c`,
       `native/linux/jnibridge_linux.c`, `native/jniclasses.h`: text through `hoststrings.h`
+    - `scripts/native-devicepaths-check.c`: its stand-in JNI table answers in UTF-16
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`,
       `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DocumentsActivity.kt`: two tests and a share button
     - `docs/internals/native.md`, `docs/internals/scripts-docs-ci.md`
