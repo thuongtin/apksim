@@ -25,6 +25,15 @@
     (`DeviceControls.takeDisplay`): the fork makes a display with the `Device`'s own pixels.
   - One shadow for `JsResult` and `JsPromptResult` on both `WebView` engines, upstream's: the fork's `ShadowPlainJs*`
     did the same and are gone.
+  - JNI text in an app's native code is as on ART (from the dropped `jni-strings.md`, now upstream's `jnistrings.h`):
+    `GetStringUTFChars`, `GetStringUTFLength` and `GetStringUTFRegion` write 4 bytes for a surrogate pair, and
+    `NewStringUTF` and `ThrowNew` read them. NUL and half a pair are as in HotSpot. The JDK's own libraries still get
+    HotSpot's form. Not done: `FindClass` and the member lookups read a name in HotSpot's form only.
+  - Android's own libraries (`libandroid_runtime`, `librobolectric-nativeruntime`) get ART's form too: they are Android
+    code and pass the text on as a file name, so a database whose path has an emoji opens.
+  - apksim's host code never takes text that is not fixed ASCII through `GetStringUTFChars` or `NewStringUTF`: the form
+    they answer changes when the app's first library replaces the JNI table, and `stringWithUTF8String:` returns nil for
+    HotSpot's (sharing an emoji ended the process). It uses `native/hoststrings.h`, which goes through UTF-16.
 - Touches:
   - Upstream files changed:
     - `apksim`: the ART branch (`APKSIM_ART_SAID`, `art_warm`, the environment filter), the offer after a crash
@@ -38,9 +47,16 @@
     - `scripts/build-native.sh`, `scripts/build-native-check.py`: the targets and invocations of both sides
     - `scripts/art-sandbox.sh`, `scripts/app-processes-check.sh`, `scripts/art-processes-check.py`, `scripts/ci-changes.sh`,
       `scripts/package-release.sh`, `scripts/run-quick-checks.py`, `scripts/art-sandbox-check.py`
+    - `native/simwindow.m`, `native/gpushader.m`, `native/sharedsurface.m`, `native/devicepaths.c`, `native/heaptrim.c`,
+      `native/standby.c`, `native/sharedmem.c`, `native/bionic_common.c`, `native/nativegl.c`, `native/jnibridge.c`,
+      `native/linux/jnibridge_linux.c`, `native/jniclasses.h`: text through `hoststrings.h`
+    - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`,
+      `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DocumentsActivity.kt`: two tests and a share button
+    - `docs/internals/native.md`, `docs/internals/scripts-docs-ci.md`
     - `runtime/src/main/java/dev/apksim/SimRunner.java`, `runtime/src/main/java/dev/apksim/web/WebShadows.java`: the
       shadows of the fork that upstream's replace
   - New files of the fork:
+    - `native/hoststrings.h`, `scripts/host-strings-check.py`
     - `scripts/fork-media-net-check.py`, `testapks/media-net-fixture/AndroidManifest.xml`,
       `testapks/media-net-fixture/build.sh`, `testapks/media-net-fixture/media-net-fixture.apk`,
       `testapks/media-net-fixture/res/raw/tone.wav`,
@@ -53,6 +69,9 @@
   `scripts/fork-media-net-check.py`, `scripts/check-engine-default.sh`, `scripts/build-native-check.py`,
   `scripts/stub-census.sh`, `scripts/app-processes-check.sh`,
   `python3 scripts/art-check.py` (JDK 24), `python3 scripts/run-quick-checks.py -j 4` and the app suite
-  (`scripts/instrument.py`), with `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp` and `NdkThreadsTest`.
-- On upstream sync: drop the `INTERNET` check when upstream's `MediaHttp` asks for it itself.
+  (`scripts/instrument.py`), with `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp`, `hostCodeTakesPathsOutsideTheBmp`, `databasePathsOutsideTheBmp` and
+  `NdkThreadsTest`; on a Mac, `scripts/host-strings-check.py`.
+- On upstream sync: drop the `INTERNET` check when upstream's `MediaHttp` asks for it itself. A new host JNI function of
+  upstream's that takes or returns text uses `hoststrings.h`; drop that rule's changes when upstream's host code does the
+  same and the two tests and the check pass without them.
 - Depends on: `upstream-96cb7a050.md`, `no-crash-questions.md`, `simulated-phone-identity.md`, `app-environment.md`.

@@ -35,6 +35,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   Settings lists and switches, declines and confirms accessibility, checks the app after Back and the size and focus
   of the PiP guide through recreation and process death, and cancels and accepts a runtime permission dialog.
   A second session in the same slot (`--restored`) checks both grants at launch.
+- `python3 scripts/host-strings-check.py` (Mac, by hand; needs the test app's APK) shares text with an emoji after the
+  app loaded a library, and passes when the app is still there: `simwindow.m`'s share menu takes the text (native.md,
+  "apksim's host code takes text through UTF-16"). It opens a background window with that menu.
 - `python3 scripts/shared-jvm-check.py` (Mac, by hand) compares the keyboard and focus fixtures on one
   Host and on two. It builds a temporary local service plugin from `scripts/shared-jvm/` with the checkout's
   JDK and links test resources into temporary APKs with the local Android SDK's aapt2. With

@@ -226,15 +226,6 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   launch says that none of them loads and which build to use, and the exit line of a crash over one says it again
   (`ElfLoader.refusal`), and such a crash comes without the line that suggests another engine. A device that runs 64-bit apps alone, as the one here, refuses to
   install such an app (INSTALL_FAILED_NO_MATCHING_ABIS), and one with the app's ABI too runs it; here it starts, since some get far without them. Checked by `check-exit-statuses.sh` and `split-fixture-check.sh`.
-- **JNI's UTF-8 is ART's, not HotSpot's** (`jnistrings.h`, in both bridges): `GetStringUTFChars`, `GetStringUTFLength`
-  and `GetStringUTFRegion` write a character outside the BMP (an emoji) as one 4-byte sequence, and `NewStringUTF` and
-  `ThrowNew` read one, where HotSpot follows the JNI specification: a surrogate pair of 3 bytes each, and no 4-byte sequence read. App
-  code hands these strings to whatever takes UTF-8 (a JSON writer, a font shaper, a file name), and there an emoji in a
-  video editor's caption came back as six U+FFFD. The rest is alike in both: a NUL is C0 80, half a pair keeps its 3
-  bytes. `GetStringUTFRegion` converts by itself, since the app's buffer may be of the shorter length. The JDK's own
-  libraries, which share the table and hand such strings back to the JVM, get HotSpot's form (told by the caller's
-  address, asked only when there is a pair). Text HotSpot reads otherwise than ART but for a 4-byte sequence (bytes that are
-  no UTF-8 at all) stays HotSpot's. `stringfixture.c` / `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp`.
 - **`FindClass` and `NewObjectArray` are ART's, not HotSpot's** (`jniclasses.h`, in both bridges): HotSpot's initialize
   the class, ART's leave it as it is. `FindClass` (`s_find_class`, `ElfLoader.findFromNative`) asks the loader of the
   class whose native method calls. In `JNI_OnLoad` that is the library's loader, but for a native method `JNI_OnLoad`
@@ -270,6 +261,14 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   `FromReflectedField` work natively on any thread (including attached native threads) without further interception.
   Other `FileDescriptor` fields on ART (`ownerId`, `releaseLock`, `NO_OWNER`) have no OpenJDK counterpart and still
   throw `NoSuchFieldError`. Checked by `fdfieldfixture.c` (`libfdfieldfixture.so`) / `FileDescriptorFieldTest`.
+- **apksim's host code takes text through UTF-16** (`hoststrings.h`): what `GetStringUTFChars` and `NewStringUTF` answer in
+  apksim's own dylibs depends on whether the app has loaded a library (and on the platform), and neither form is what macOS
+  wants: HotSpot's two surrogates are no UTF-8, so `[NSString stringWithUTF8String:]` returned nil, and sharing text with an
+  emoji ended the process in `nativeShare`. `host_utf8`, `host_string`, `host_throw` and, in Objective-C, `host_nsstring` and
+  `host_jstring` go through `GetStringChars` and `NewString`, which nothing replaces. `GetStringUTFChars` stays only for
+  text that is ASCII by its nature (a class or method name compared with another of the same form, a locale tag, a GL
+  function's name). A new host function that takes a path, a title or anything a user or an app wrote uses these. Checked by
+  `NativeLoaderTest.hostCodeTakesPathsOutsideTheBmp`, `databasePathsOutsideTheBmp` and `scripts/host-strings-check.py`.
 - **JNI's UTF calls are ART's for the APK's libraries** (`jnistrings.h`, in both bridges; issue 1694): JNI's text is modified
   UTF-8, where a character above U+FFFF is two surrogates of three bytes each. That is all HotSpot knows; ART
   (`art/runtime/jni/jni_internal.cc`) also reads the four bytes of standard UTF-8, and `GetStringUTFChars`,
@@ -287,17 +286,22 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   String, for which ART returns JNI_ERR (both throw NoSuchMethodError). Not done: an abstract type, at which HotSpot's
   `ThrowNew` crashes with any text; ART throws InstantiationException.
   The host's libraries share the table and keep HotSpot's answers (the JDK's `Class.forName` gives the JVM a class name by
-  `GetStringUTFRegion`). Who calls (`jni_guest_call`) is asked only for a string in which the two differ, as a tail call takes
+  `GetStringUTFRegion`), all but Android's own, `libandroid_runtime` and `librobolectric-nativeruntime` (`jni_android_call`):
+  they are Android code that passes the text on, and SQLite opens a path as they give it, so a database named with an emoji
+  failed once the app had loaded a library. An app that loads none has HotSpot's table there, and such a path still fails.
+  Who calls (`jni_guest_call`) is asked only for a string in which the two differ, as a tail call takes
   a stack walk on Linux. That walk sees the app's native method on top for a host library the method called too, so such a
   library gets ART's answers there and HotSpot's on the Mac. apksim's own code that passes on the app's text (`assets.c`,
-  `atrace.c`, `nativeactivity.c`) therefore calls `app_new_string` and `app_string_chars` (`jniutf.h`), ART's on both. `GetStringUTFRegion` never lets HotSpot write such text for the app: the buffer may have the room
+  `atrace.c`, `nativeactivity.c`) therefore calls `app_new_string` and `app_string_chars` (`jniutf.h`), ART's on both, and
+  they call through the table HotSpot had, never the app's. `GetStringUTFRegion` never lets HotSpot write such text for the app: the buffer may have the room
   `GetStringUTFLength` said, which is ART's.
   Cost on an M-series Mac, best of 15 rounds, HotSpot's -> ours in ns, for 11 ASCII letters / 1000 CJK characters:
   `NewStringUTF` 91 -> 98 / 2930 -> 3340, `GetStringUTFChars` 59 -> 58 / 1410 -> 1480, `GetStringUTFRegion` 32 -> 38 /
   1060 -> 1210, `GetStringUTFLength` 36 -> 61 / 420 -> 800 (one more call for the length, and a look at the chars if it differs).
   Checked by `utffixture.c` (`libloaderfixture.so`) / `NativeLoaderTest.jniTextHasFourByteCharacters`,
   `jniTextInATailCallHasFourByteCharacters`, `jniTextThatIsNoUtf8IsReadAsArtReadsIt`, `thrownMessagesHaveFourByteCharacters`,
-  `thrownMessagesThatAreNoUtf8AreReadAsArtReadsThem` and `theHostsJniTextIsUnchanged`, and
+  `thrownMessagesThatAreNoUtf8AreReadAsArtReadsThem` and `theHostsJniTextIsUnchanged`, `stringfixture.c` /
+  `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp`, and
   `assetsReadThroughLibandroid` opens and lists an asset with an emoji in its name.
 - `System.load(path)` from the app's own code loads the file there when it is a library of this machine's and not one of
   the extracted ones; anything else is looked up in the APK by its file name, as all paths were before.
