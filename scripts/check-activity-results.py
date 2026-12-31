@@ -11,6 +11,8 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
+import threading
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "testapks/result-fixture/result-fixture.apk"
@@ -29,8 +31,56 @@ def calls(late=("cover focus true", "cover focus false", "cover focus true", "co
                      # Late: its dialog is made on another looper 500 ms after its stop, and apksim hides it there; Cover, which
                      # had the focus, has it back at its check (3 s). An engine that never gives it to the dialog says so in [late].
                      *late,
-                     "resume 8", "done"])
+                     "resume 8",
+                     # Two started in one go: the last one is on top, and both answer the one that started them, once it is
+                     # started again.
+                     "in front 2", "in front 1", "resume 8", "two answered 2 started 1 started",
+                     # The same with no history: the last one covers the other, which is gone then.
+                     "in front 4", "resume 8", "done"])
     return expected
+
+
+def check(command, cwd, env, expected):
+    result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45)
+    if result.returncode:
+        raise SystemExit(result.stdout[-4000:])
+    actual = re.findall(r"^I/ResultCheck: (.+)$", result.stdout, re.MULTILINE)
+    if actual != expected:
+        raise SystemExit("\n".join(difflib.unified_diff(expected, actual, "expected", "actual", lineterm="")))
+
+
+def peered(launcher, apk, cwd, env):
+    """Another app's answer that comes while one of the app's own waits: it is not the first one the activity hears of."""
+    peer = ROOT / "testapks/process-fixture/process-fixture.apk"
+    process = subprocess.Popen(launcher + ["--no-autofill", "--no-network", "--control", "auto", "--peer", str(peer),
+                                           "--activity", "dev.apksim.resultfixture.Client$Peered", apk],
+                               cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    killer = threading.Timer(60, process.kill)
+    killer.start()
+    port, log, heard = None, [], []
+    try:
+        for line in process.stdout:
+            log.append(line)
+            if m := re.search(r"\[apksim\] control port (\d+)", line):
+                port = m[1]
+            elif m := re.match(r"\[apksim\] system: start (\d+) ", line):
+                subprocess.run([sys.executable, ROOT / "scripts/drive.py", port, "settle", f"system result {m[1]} -1 -", "settle", "back"],
+                               check=True, stdout=subprocess.DEVNULL)
+            elif m := re.match(r"I/ResultCheck: peered result (\d+)", line):
+                heard.append(int(m[1]))
+                if len(heard) == 2:
+                    break
+    finally:
+        if port and process.poll() is None:
+            subprocess.run([sys.executable, ROOT / "scripts/drive.py", port, "quit"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process.stdout.close()
+        try:
+            process.wait(20)
+        except subprocess.TimeoutExpired:
+            process.kill()
+        killer.cancel()
+    if heard != [61, 62]:
+        raise SystemExit("".join(log[-40:]) + f"peered: results {heard}, not [61, 62]")
 
 
 def main():
@@ -42,17 +92,23 @@ def main():
     else:
         shutil.copy(FIXTURE, ROOT / "work/result-fixture.apk")
         launcher, apk, cwd = ["./apksim", "--headless"], "work/result-fixture.apk", ROOT
-    result = subprocess.run(
-        launcher + ["--no-autofill", "--no-network", apk],
-        cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45,
-    )
-    if result.returncode:
-        raise SystemExit(result.stdout[-4000:])
-    actual = re.findall(r"^I/ResultCheck: (.+)$", result.stdout, re.MULTILINE)
-    expected = calls()
-    if actual != expected:
-        raise SystemExit("\n".join(difflib.unified_diff(expected, actual, "expected", "actual", lineterm="")))
-    print("Activity results: finish-time data and callback order passed in six cases including dialog focus and nested finish.")
+    check(launcher + ["--no-autofill", "--no-network", apk], cwd, env, calls())
+    # What waits for an activity comes before the intent it is started again with, and with two starts in one go of which
+    # nothing takes the second, that one's cancel waits as the other's result does. startActivities opens the last on top.
+    # One of no history is gone from under the last of its starts, also when the first ended itself.
+    check(launcher + ["--no-autofill", "--no-network", "--activity", "dev.apksim.resultfixture.Client$Again", apk], cwd, env,
+          ["again result 41 -1", "again new intent", "in front 5", "again result 43 started 0", "again result 42 started -1",
+           "in front 7", "in front 6", "in front 8", "done"])
+    # Every start is of the intent as it was then, whatever the app does with its object after the call: two starts with one
+    # object, for a result, from a fragment, from the application's context, startActivities. Then one of no history under two
+    # starts, of which the first is see-through and of no history too: both are gone from under the last.
+    check(launcher + ["--no-autofill", "--no-network", "--activity", "dev.apksim.resultfixture.Client$Same", apk], cwd, env,
+          ["twin 22 []", "in front 21 [a, b]", "in front 23", "same result 51 -1", "in front 24", "same fragment result 52 -1",
+           "in front 25", "in front 26", "in front 27", "done"])
+    if not os.environ.get("APKSIM"):  # its control port is not to be reached in a container
+        peered(launcher, apk, cwd, env)
+    print("Activity results: finish-time data and callback order passed, including dialog focus, nested finish, two starts at once, "
+          "a start of a running activity and intents used again after a start.")
 
 
 if __name__ == "__main__":

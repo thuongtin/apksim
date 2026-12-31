@@ -34,6 +34,8 @@ public final class Sdk {
     public static final WearApiVersion WEAR_BAKLAVA_0 = new WearApiVersion();
     public static final WearApiVersion WEAR_BAKLAVA_1 = new WearApiVersion();
     public static final WearApiVersion WEAR_CINNAMON_BUN_0 = new WearApiVersion();
+    public static final WearApiVersion WEAR_CINNAMON_BUN_1 = new WearApiVersion();
+    public static final WearApiVersion WEAR_CINNAMON_BUN_2 = new WearApiVersion();
 
     public static WearApiVersion lookup(String requiredVersion) {
       return null;
@@ -51,7 +53,7 @@ public final class Sdk {
   public static <T> T getWearManager(Context context, Class<T> type) {
     if (!context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH)) return null;
     if (type == AmbientManager.class) return type.cast(AmbientManager.INSTANCE);
-    if (type == ComplicationsManager.class) return type.cast(ComplicationsManager.INSTANCE);
+    if (type == ComplicationsManager.class) return type.cast(new ComplicationsManager());
     if (type == TilesManager.class) return type.cast(TilesManager.INSTANCE);
     return null;
   }

@@ -292,6 +292,22 @@ final class AppClasses {
    * that take and give no objects, as ART asks of them. Read in the DEX file that has the class for its loader.
    */
   static String criticalNatives(Class<?> c) {
+    Definition at = definition(c);
+    if (at == null) return null;
+    StringBuilder b = new StringBuilder();
+    for (DexFile.MethodRef m : at.dex.methodsAnnotated(at.def, "dalvik/annotation/optimization/CriticalNative")) {
+      String d = m.descriptor();
+      if (d.indexOf('L') >= 0 || d.indexOf('[') >= 0 || (at.dex.methodAccess(at.def, m.name(), d) & 0x8) == 0) continue;
+      b.append(m.name()).append(d).append('\n');
+    }
+    return b.isEmpty() ? null : b.toString();
+  }
+
+  /** Where a class of the app's is defined: a view of its DEX file for this thread, and the class definition. */
+  record Definition(DexFile dex, int def) {}
+
+  /** The one of an app's class, in the DEX file that has it for its loader, or null: not the app's. */
+  static Definition definition(Class<?> c) {
     ClassLoader of = c.getClassLoader();
     if (of == null) return null;
     String name = c.getName().replace('.', '/');
@@ -305,15 +321,7 @@ final class AppClasses {
     if (all == null) return null;
     for (AppClasses a : all) {
       int[] at = a.find(name);
-      if (at == null) continue;
-      DexFile dex = a.dexView(at[0]);
-      StringBuilder b = new StringBuilder();
-      for (DexFile.MethodRef m : dex.methodsAnnotated(at[1], "dalvik/annotation/optimization/CriticalNative")) {
-        String d = m.descriptor();
-        if (d.indexOf('L') >= 0 || d.indexOf('[') >= 0 || (dex.methodAccess(at[1], m.name(), d) & 0x8) == 0) continue;
-        b.append(m.name()).append(d).append('\n');
-      }
-      return b.isEmpty() ? null : b.toString();
+      if (at != null) return new Definition(a.dexView(at[0]), at[1]);
     }
     return null;
   }
@@ -970,9 +978,9 @@ final class AppClasses {
   }
 
   /**
-   * The cache's key for a hierarchy question: {@code NUL class NUL method descriptor}, or {@code NUL enum NUL field:type} for
-   * the name of the constant a field holds, or {@code NUL class NUL ;member} for whether it lists the member; the same with
-   * a NUL after it holds the next bits of the answer's hash ({@link #shapeAnswer}).
+   * The cache's key for a hierarchy question: {@code NUL class NUL member} ({@link #member}), or {@code NUL enum NUL
+   * =field:type} for the name of the constant a field holds, or {@code NUL class NUL ;member} for whether it lists the
+   * member; the same with a NUL after it holds the next bits of the answer's hash ({@link #shapeAnswer}).
    */
   private static final char HIERARCHY = '\0';
 
@@ -992,23 +1000,28 @@ final class AppClasses {
   /** Each hierarchy question's {@link #shapeHash}: its two keys are checked together, for every class read from a pack. */
   private final ConcurrentHashMap<String, Long> shapeHashes = new ConcurrentHashMap<>();
 
-  /** A hash (32 bits) of the answer to a hierarchy question ({@link #HIERARCHY}), or -1 for none. */
+  /** A member as a hierarchy question has it: {@code name(args)ret}, or {@code name:type} for a field. No DEX name has either sign. */
+  private static String member(String name, String descriptor) {
+    return descriptor.charAt(0) == '(' ? name + descriptor : name + ':' + descriptor;
+  }
+
+  /** A hash (32 bits) of the answer to a hierarchy question ({@code NUL class NUL member}, see {@link #member}), or -1 for none. */
   private long shapeHash(String question) {
     int sep = question.indexOf(HIERARCHY, 1);
     String cls = question.substring(1, sep);
     String rest = question.substring(sep + 1);
-    int paren = rest.indexOf('(');
     String answer;
     if (rest.startsWith(";")) {
       Boolean lists = listsMember(cls, rest.substring(1));
       answer = lists == null ? null : lists.toString();
-    } else if (paren < 0) {
+    } else if (rest.startsWith("=")) {
       int colon = rest.indexOf(':');
-      answer = enumConstant(cls, rest.substring(0, colon), rest.substring(colon + 1));
+      answer = enumConstant(cls, rest.substring(1, colon), rest.substring(colon + 1));
     } else {
-      var sh = shape(cls, rest.substring(0, paren), rest.substring(paren));
-      answer = sh == null ? null
-          : sh.superclass() + "\n" + String.join("\n", sh.interfaces()) + "\n" + sh.access() + "\n" + sh.wrapsNanoTime();
+      int colon = rest.indexOf(':'), at = colon >= 0 ? colon : rest.indexOf('(');
+      var sh = shape(cls, rest.substring(0, at), rest.substring(colon >= 0 ? at + 1 : at));
+      answer = sh == null ? null : sh.superclass() + "\n" + String.join("\n", sh.interfaces()) + "\n" + sh.access()
+          + "\n" + sh.wrapsNanoTime() + "\n" + sh.isPublic();
     }
     if (answer == null) return -1;
     java.util.zip.CRC32 crc = new java.util.zip.CRC32();
@@ -1204,14 +1217,14 @@ final class AppClasses {
       }, new dev.apksim.dex.Hierarchy() {
         @Override
         public Shape of(String cls, String name, String desc) {
-          asked(cls, name + desc);
+          asked(cls, member(name, desc));
           return shape(cls, name, desc);
         }
 
         @Override
         public String enumConstant(String cls, String field, String fieldType) {
           if (cls.startsWith("java/lang/")) return null; // most annotations' own: never an app's class
-          asked(cls, field + ":" + fieldType);
+          asked(cls, "=" + field + ":" + fieldType);
           return AppClasses.this.enumConstant(cls, field, fieldType);
         }
 

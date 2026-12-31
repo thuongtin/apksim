@@ -1,5 +1,6 @@
 package dev.apksim.composeapp
 
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.SurfaceTexture
 import android.icu.util.ULocale
 import android.icu.util.VersionInfo
@@ -748,6 +749,9 @@ class NativeLoaderTest {
 
   @Test fun stackGuardIsStableOnEveryThread() = assertEquals("ok", LoaderFixture.check("stackGuard"))
 
+  // A constructor may start a thread and wait for it, and that thread use the library's thread-local variables.
+  @Test fun aConstructorsThreadHasThreadLocals() = assertEquals("ok", LoaderFixture.check("tls-in-constructor"))
+
   @Test fun threadLocalsArePerThreadAndKeepRegisters() = assertEquals("ok", LoaderFixture.check("tls"))
 
   @Test fun mutexesWorkAtFourModEight() = assertEquals("ok", LoaderFixture.check("mutex"))
@@ -1056,7 +1060,7 @@ class NativeLoaderTest {
     // With extractNativeLibs=false a device maps the APK itself. Still check the addresses and all the file operations.
     val dir = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo.nativeLibraryDir
     val named = mac || (!apksim && java.io.File(dir, "libloaderfixture.so").isFile)
-    assertEquals("ok", libc(if (named) "procMapsNamed" else "procMaps"))
+    assertEquals("ok", libc(if (mac) "procMapsMac" else if (named) "procMapsNamed" else "procMaps"))
   }
 
   // A thread that native code named from another, which macOS cannot do itself, and that Java's setName then names.
@@ -1239,6 +1243,13 @@ class NativeLoaderTest {
 
   @Test fun signalfdReadsBlockedSignals() = assertEquals("ok", libc("signalfd"))
 
+  // Not on a Mac, where a fork gives the memory of a library that is written to after it another object of the kernel's,
+  // and /proc/self/maps then has no name for it: aLibraryFindsItsMemoryInProc fails in the same process.
+  @Test fun aForkedChildHasNoSignalsOfItsParents() {
+    assumeTrue(!mac)
+    assertEquals("ok", libc("forkedSignals"))
+  }
+
   // On a device the process's other threads block none of these, and one of them would take the signal.
   @Test fun aSignalToTheProcessWaitsForItsSender() {
     assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
@@ -1281,8 +1292,46 @@ class NativeLoaderTest {
   // false, as on a device (issue 812 read the arguments the other way round).
   @Test fun isAssignableFromFollowsTheJniSpec() = assertEquals("ok", LoaderFixture.check("assignable"))
 
+  // ART's NewStringUTF takes the four bytes standard UTF-8 has for an emoji, and its GetStringUTF* calls give them. HotSpot's
+  // know modified UTF-8 only, and every emoji between an Expo module and JavaScript was lost (issue 1694).
+  @Test fun jniTextHasFourByteCharacters() = assertEquals("ok", LoaderFixture.check("utf"))
+
+  // As the last call of a native method, which leaves JNI no return address in the library.
+  @Test fun jniTextInATailCallHasFourByteCharacters() {
+    assertEquals("\uD83D\uDE00", LoaderFixture.emoji())
+    assertEquals(6, LoaderFixture.utfLength("a\uD83D\uDE00z"))
+  }
+
+  // On a device CheckJNI, which a debuggable app has, ends the process here.
+  @Test fun jniTextThatIsNoUtf8IsReadAsArtReadsIt() {
+    assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
+    assertEquals("ok", LoaderFixture.check("utfInvalid"))
+  }
+
+  // ART makes the message with NewStringUTF; HotSpot reads modified UTF-8 only here too (issue 1711).
+  @Test fun thrownMessagesHaveFourByteCharacters() {
+    assertEquals("ok", LoaderFixture.check("utfThrow"))
+    val thrown = assertThrows(IllegalStateException::class.java) { LoaderFixture.throwEmoji(IllegalStateException::class.java) }
+    assertEquals("\uD83D\uDE00", thrown.message)
+  }
+
+  // CheckJNI again.
+  @Test fun thrownMessagesThatAreNoUtf8AreReadAsArtReadsThem() {
+    assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
+    assertEquals("ok", LoaderFixture.check("utfThrowInvalid"))
+  }
+
+  // The host's own libraries share the JNI table and keep modified UTF-8: the JDK's Class.forName hands the JVM a name so.
+  @Test fun theHostsJniTextIsUnchanged() {
+    LoaderFixture.emoji()  // the table is the app's from its first native library on
+    val name = "dev.apksim.\uD83D\uDE00"
+    val error = assertThrows(ClassNotFoundException::class.java) { Class.forName(name, false, String::class.java.classLoader) }
+    assertTrue(error.message, error.message!!.replace('/', '.').contains(name))
+  }
+
   // The APK's assets through AAssetManager_*/AAsset_*/AAssetDir_* (Flutter's engine reads flutter_assets so), on the
-  // test's thread and on a native thread: lengths, buffer, read, seek, a folder's files, a stored asset's descriptor.
+  // test's thread and on a native thread: lengths, buffer, read, seek, a folder's files, a stored asset's descriptor,
+  // an asset with an emoji in its name.
   @Test fun assetsReadThroughLibandroid() =
     assertEquals("ok", LoaderFixture.assets(InstrumentationRegistry.getInstrumentation().targetContext.assets))
 
@@ -1747,5 +1796,38 @@ class NativeLoaderTest {
     assertEquals("a pair of 3 bytes each", "x😀", StringFixture.make(byteArrayOf(0x78, -0x13, -0x60, -0x43, -0x13, -0x48, -0x80)))
     assertThrows(StringIndexOutOfBoundsException::class.java) { StringFixture.region("x😀y", 2, 3, 1) }
     assertEquals("a method named outside the BMP", 7, StringFixture.`𐐷`())
+  }
+
+  // With a library loaded, apksim replaces the JNI table and only the app's libraries get ART's UTF-8 from it: the code
+  // on the host's side of the app (the loader here, Android's own libraries) must still take text outside the BMP both
+  // ways. A library's path and the loader's error are apksim's; a database's path is libandroid_runtime's.
+  @Test fun hostCodeTakesPathsOutsideTheBmp() {
+    StringFixture.chars("x")
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val copy = File(context.filesDir, "host-😀.so")
+    File(context.applicationInfo.nativeLibraryDir, "libstringfixture.so").copyTo(copy, overwrite = true)
+    System.load(copy.path)
+    val bad = File(context.filesDir, "bad-😀.so").apply { writeText("not a library") }
+    val error = assertThrows(UnsatisfiedLinkError::class.java) { System.load(bad.path) }
+    assertTrue(error.message, "bad-😀.so" in error.message!!)
+    copy.delete()
+    bad.delete()
+  }
+
+  @Test fun databasePathsOutsideTheBmp() {
+    StringFixture.chars("x")
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val file = File(context.filesDir, "host-😀.db")
+    SQLiteDatabase.deleteDatabase(file)
+    SQLiteDatabase.openOrCreateDatabase(file, null).use {
+      it.execSQL("create table t(s text)")
+      it.execSQL("insert into t values(?)", arrayOf<Any>("é😀"))
+    }
+    assertTrue("no ${file.name} in ${context.filesDir.list()?.toList()}", file.name in context.filesDir.list()!!)
+    SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+      assertEquals(file.path, db.path)
+      db.rawQuery("select s from t", null).use { assertTrue(it.moveToFirst()); assertEquals("é😀", it.getString(0)) }
+    }
+    SQLiteDatabase.deleteDatabase(file)
   }
 }

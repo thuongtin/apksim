@@ -22,6 +22,7 @@
 // process runs (/system/bin/app_process64, where /proc/self/exe leads), and Android's fonts (/system/fonts and
 // /system/etc/fonts.xml, nativeFonts), certificate authorities (ca_path), time zones (tz_path) and ICU data (icu_path), which native code reads by path.
 #include <jni.h>
+#include "hoststrings.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -3049,9 +3050,9 @@ static int made_ready(jmethodID method, LazyPath *path) {
   if (env && !(*env)->ExceptionCheck(env)) {
     jstring made = (*env)->CallStaticObjectMethodA(env, ca_class, method, NULL);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
-    const char *f = made ? (*env)->GetStringUTFChars(env, made, NULL) : NULL;
+    char *f = host_utf8(env, made);
     publish_path(path, f);
-    if (f) (*env)->ReleaseStringUTFChars(env, made, f);
+    free(f);
     if (made) (*env)->DeleteLocalRef(env, made);
   }
   if (attached) (*ca_vm)->DetachCurrentThread(ca_vm);
@@ -3070,9 +3071,9 @@ JNIEXPORT jboolean JNICALL Java_dev_apksim_DevicePaths_nativeMap(JNIEnv *env, jc
     active = 0;
     return JNI_TRUE;
   }
-  const char *f = (*env)->GetStringUTFChars(env, folder, NULL);
+  char *f = host_utf8(env, folder);
   if (!f) return JNI_FALSE;
-  const char *k = skeleton ? (*env)->GetStringUTFChars(env, skeleton, NULL) : NULL;
+  char *k = host_utf8(env, skeleton);
   active = 0;
   jboolean ok = JNI_FALSE;
   if (set_folder(f, host, &host_len, host_real, &host_real_len)) {
@@ -3081,8 +3082,8 @@ JNIEXPORT jboolean JNICALL Java_dev_apksim_DevicePaths_nativeMap(JNIEnv *env, jc
     active = 1;
     ok = JNI_TRUE;
   }
-  if (k) (*env)->ReleaseStringUTFChars(env, skeleton, k);
-  (*env)->ReleaseStringUTFChars(env, folder, f);
+  free(k);
+  free(f);
   return ok;
 }
 
@@ -3099,8 +3100,8 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
                                                                  jlong startMs, jlong total, jlong available, jlong mfree, jint cpus,
                                                                  jlongArray processors) {
   remember(env, c);
-  const char *f = (*env)->GetStringUTFChars(env, folder, NULL);
-  const char *s = f ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+  char *f = host_utf8(env, folder);
+  char *s = f ? host_utf8(env, name) : NULL;
   if (s) {
     pthread_mutex_lock(&proc_lock);
     snprintf(app_name, sizeof app_name, "%s", s);
@@ -3145,9 +3146,9 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeProcess(JNIEnv *env, jc
     pthread_mutex_unlock(&proc_lock);
     __sync_synchronize();
     proc_on = ready;
-    (*env)->ReleaseStringUTFChars(env, name, s);
+    free(s);
   }
-  if (f) (*env)->ReleaseStringUTFChars(env, folder, f);
+  free(f);
 }
 
 // Unlike the JVM's nanoTime origin, this is the same in cold launches and standby processes.
@@ -3174,10 +3175,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jc
   char *now[OWN_MAX] = {0};
   for (int i = 0; i < OWN_MAX && i < OWN_TREES + 1 + n; i++) {
     jstring s = i == 0 ? data : i == 1 ? made : i == 2 ? tmp : (jstring)(*env)->GetObjectArrayElement(env, apks, i - OWN_TREES - 1);
-    const char *t = s ? (*env)->GetStringUTFChars(env, s, NULL) : NULL;
-    if (!t) continue;
-    now[i] = strdup(t);
-    (*env)->ReleaseStringUTFChars(env, s, t);
+    now[i] = host_utf8(env, s);
   }
   pthread_mutex_lock(&proc_lock);
   own_set(now);
@@ -3191,10 +3189,10 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jc
 /** The system's fonts are the files of [folder] (absolute, existing, with fonts.xml in it) from now on. */
 JNIEXPORT jboolean JNICALL Java_dev_apksim_DevicePaths_nativeFonts(JNIEnv *env, jclass c, jstring folder) {
   remember(env, c);
-  const char *f = (*env)->GetStringUTFChars(env, folder, NULL);
+  char *f = host_utf8(env, folder);
   if (!f) return JNI_FALSE;
   int ok = set_folder(f, fonts, &fonts_len, fonts_real, &fonts_real_len);
-  (*env)->ReleaseStringUTFChars(env, folder, f);
+  free(f);
   __sync_synchronize();
   fonts_on = ok;
   return ok ? JNI_TRUE : JNI_FALSE;

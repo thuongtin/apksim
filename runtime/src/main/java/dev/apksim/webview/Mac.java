@@ -449,6 +449,10 @@ public final class Mac {
             nativeAnswer(key, result);
           }
         });
+        case EV_DIALOG -> {
+          if (v == null) nativeAnswer(key, null);
+          else onMain(() -> v.event(type, n, s));
+        }
         case EV_POLICY -> {
           if (!dev.apksim.HostOs.MAC && s.length > 3) {
             savePost(id, n[2], s[0], s[3].isEmpty() ? new byte[0] : java.util.Base64.getDecoder().decode(s[3]));
@@ -501,6 +505,9 @@ public final class Mac {
   static native void nativeDestroy(long id);
 
   static native void nativeResize(long id, int width, int height, int openWidth, boolean openHeight, float density);
+
+  /** With the next resize; webview_linux.c alone has it. */
+  static native void nativeRoom(long id, boolean enough);
 
   static native void nativeShown(long id, boolean shown);
 

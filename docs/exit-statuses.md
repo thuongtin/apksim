@@ -42,9 +42,10 @@ ABI too, and one that runs 64-bit apps alone, as apksim does, refuses it (`INSTA
 and says at launch which ABIs it has and which build to use; when it crashes over one of those libraries, the exit line says
 which ABI that library has and which build to use, as for any library built for another CPU.
 
-When an app ends before its first frame for a reason that is likely apksim's (a missing class or method, or a native crash
-after a missing function), one more line suggests trying it with Google's simulator, `--engine droidsim`. A run with that
-option ends with droidsim's statuses, not these ([droidsim as the engine](droidsim-engine.md)).
+When an app ends for a reason that is likely apksim's (a missing class or method, or, before the first frame, a native crash
+after a missing function), one more line suggests Google's simulator, `--engine droidsim`, when it ends before its first frame (this fork never suggests `--engine art` after a crash)
+([crash reports](crash-reports.md)). A run with `--engine droidsim`
+ends with droidsim's statuses, not these ([droidsim as the engine](droidsim-engine.md)).
 
 ## `--timeout SEC`
 

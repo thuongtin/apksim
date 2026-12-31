@@ -5,7 +5,7 @@ one file for each change of behavior the fork carries, so that whoever brings in
 still be true afterwards, and how to prove it. Git shows which lines differ; it does not say why, or what a conflict
 must not lose.
 
-- Last upstream commit synced: `96cb7a0500d0892d66a3af0a3af9e96e7fe9b033` (2026-12-30, 6 commits after 90d41abd2)
+- Last upstream commit synced: `11a10eb05f2a33b8900989af461fd69fdce5ec27` (2026-12-31, 52 commits after 96cb7a050)
 
 That is `git merge-base origin/main upstream/main`, with `upstream` a remote for aglose/apksim.
 
@@ -102,3 +102,5 @@ One line each: the change, its pull request, the sync that dropped it, and why.
   1aeb571f4, upstream's `ArtBinders` does it, also after a `kill -9`. `scripts/art-processes-check.py` passes.
 - The known limit that a beamed instance has no `JavaScriptSandbox`, and `jsengine-check.py` expecting the refusal (part of
   #166): dropped in the sync to f1838f079, upstream's #1674 lets a beamed instance start the engine.
+- JNI strings outside the BMP are UTF-8 (#138): dropped in the sync to 11a10eb05, upstream has it (its 1712 and 1728,
+  `native/jnistrings.h`). `NativeLoaderTest.jniStringsAreUtf8OutsideTheBmp` and `stringfixture.c` stay.

@@ -87,10 +87,10 @@ enum {
 static const char *WATCH_WORLD = "apksim";
 
 static const char *PAGE_FACTS_FMT =
-    "(function(){var d=document.documentElement,b=document.body;if(!d)return'0\\n0\\n'+(document.title||'');"
+    "(function(){var d=document.documentElement,b=document.body;if(!d)return'0\\n0\\n0\\n'+(document.title||'');"
     "var y=window.scrollY,h=d.scrollHeight;if(h<=%s)h=Math.max(d.getBoundingClientRect().bottom,"
     "b?b.getBoundingClientRect().bottom:0)+y;if(window.apksimScrolled)apksimScrolled();"
-    "return d.scrollWidth+'\\n'+Math.ceil(h)+'\\n'+(document.title||'')})()";
+    "return d.scrollWidth+'\\n'+Math.ceil(h)+'\\n'+window.innerHeight+'\\n'+(document.title||'')})()";
 
 // ---------------------------------------------------------------- event queue
 
@@ -529,6 +529,14 @@ struct SimView {
   uint64_t look_turn;
   uint64_t frames;
   int64_t content_w, content_h;
+  gboolean old_facts;  // what is being told is of the page before
+  gboolean leaving;  // it just fitted at the view's height: the next height is the one without it
+  gboolean stays_giant;  // that one is longer than the view again, so its height depends on the view's: no more switching
+  gboolean room, next_room;  // the view's last layout was as high as the page; next_room: what the next resize brings
+  int left;  // how often it fitted at the view's height lately. A page that changes a while after its window does would go on for good
+  double left_at;
+  gboolean by_view;  // the page has another height at the view's: with more room it is asked for its own again
+  gboolean remeasure;  // it was laid out for the view's height, and is measured once it no longer is
 };
 
 static SimView *view_find(int64_t id) {
@@ -603,6 +611,37 @@ static void map_error(GError *err, const char **out_domain, int64_t *out_code) {
 }
 
 // ---------------------------------------------------------------- snapshot / picture
+
+#define WINDOW_SIDE 4096  // of the X display: a window is no larger
+#define MOST_LEFT 3
+
+static gboolean view_is_longer(SimView *v);
+
+/**
+ * A page longer than the view that asks it for its height (there is no more room), or than a picture can be: it is laid out for
+ * the view's height and scrolls in it, and a picture is of what it has scrolled to. A view as high as SimWebView.drawnHeight
+ * goes may be longer than that itself. One CSS pixel more is rounding. For a view of open width the window is as wide as the
+ * display: a wider page is pictured whole, or its right side would be missing.
+ */
+static gboolean view_is_giant(SimView *v) {
+  double d = v->density > 0 ? v->density : 1.0f;
+  double h = v->content_h * d;
+  if (!v->open_height) return FALSE;
+  if (h > 16000.0) return TRUE;
+  if (MAX(v->width_px, v->height_px) > WINDOW_SIDE) return FALSE;  // the window is smaller: pictured whole, or its end would be missing
+  if (v->left > MOST_LEFT) return FALSE;  // it does not settle: pictured whole from its top until the next page or width
+  if (v->stays_giant) return v->open_width <= 0;  // (at open width: pictured whole, as below)
+  return !v->room && view_is_longer(v);
+}
+
+/** Whether the page is longer than its view is now. Where there is room (SimView.room) it just grew, and its view is about to. */
+static gboolean view_is_longer(SimView *v) {
+  double d = v->density > 0 ? v->density : 1.0f;
+  double h = v->content_h * d;
+  if (v->open_width > 0 && v->content_w * d > v->open_width + d) return FALSE;
+  int drawn = MIN(16384, (16 << 20) / CLAMP(v->width_px, 1, 16384));
+  return v->height_px > 0 && v->height_px < drawn && h > v->height_px + d;
+}
 
 static gboolean snapshot_timer_cb(gpointer data);
 static gboolean still_timer_cb(gpointer data);
@@ -752,7 +791,7 @@ static gboolean snapshot_timer_cb(gpointer data) {
   ctx->force = v->force_frame;
   v->force_frame = FALSE;
   ctx->input = v->input_done;
-  WebKitSnapshotRegion region = (v->open_height && v->content_h * v->density <= 16000.0)
+  WebKitSnapshotRegion region = (v->open_height && !view_is_giant(v))
       ? WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT : WEBKIT_SNAPSHOT_REGION_VISIBLE;
   webkit_web_view_get_snapshot(v->web, region, WEBKIT_SNAPSHOT_OPTIONS_NONE,
                                NULL, on_snapshot_ready, ctx);
@@ -787,11 +826,29 @@ static void view_changed(SimView *v) {
 
 // ---------------------------------------------------------------- page facts (title, content size)
 
+static void apply_size(SimView *v);
+static void measure_cb(SimView *v, const char *title, int64_t cw, int64_t ch, void *arg);
+
 typedef struct FactsCtx {
   int64_t view_id;
   void (*cb)(SimView *v, const char *title, int64_t w, int64_t h, void *arg);
   void *arg;
+  uint64_t doc_gen;
+  int tries;
 } FactsCtx;
+
+static void facts_send(SimView *v, FactsCtx *ctx);
+
+static gboolean facts_again_cb(gpointer data) {
+  FactsCtx *ctx = (FactsCtx *)data;
+  SimView *v = view_find(ctx->view_id);
+  if (v && !v->destroyed) facts_send(v, ctx);
+  else {
+    free(ctx->arg);
+    free(ctx);
+  }
+  return FALSE;
+}
 
 static void on_facts_msg_done(GObject *obj, GAsyncResult *res, gpointer data) {
   FactsCtx *ctx = (FactsCtx *)data;
@@ -801,7 +858,7 @@ static void on_facts_msg_done(GObject *obj, GAsyncResult *res, gpointer data) {
   SimView *v = view_find(ctx->view_id);
   if (v && !v->destroyed) {
     char *title = strdup("");
-    int64_t cw = 0, ch = 0;
+    int64_t cw = 0, ch = 0, inner = 0;
     if (reply) {
       const char *s = "";
       GVariant *params = webkit_user_message_get_parameters(reply);
@@ -809,49 +866,90 @@ static void on_facts_msg_done(GObject *obj, GAsyncResult *res, gpointer data) {
       if (s && s[0]) {
         const char *nl1 = strchr(s, '\n');
         const char *nl2 = nl1 ? strchr(nl1 + 1, '\n') : NULL;
-        if (nl1 && nl2) {
+        const char *nl3 = nl2 ? strchr(nl2 + 1, '\n') : NULL;
+        if (nl3) {
           cw = strtoll(s, NULL, 10);
           ch = strtoll(nl1 + 1, NULL, 10);
           free(title);
-          title = strdup(nl2 + 1);
+          inner = strtoll(nl2 + 1, NULL, 10);
+          title = strdup(nl3 + 1);
         }
       }
     }
-    ctx->cb(v, title, cw, ch, ctx->arg);
+    gboolean here = ctx->doc_gen == v->doc_gen;
+    // The window's new size reaches the page in its own time: until then this is the height at the size it had.
+    if (here && v->remeasure && v->open_height && inner > 2 && ctx->tries++ < 100) {
+      free(title);
+      if (reply) g_object_unref(reply);
+      g_timeout_add(10, facts_again_cb, ctx);
+      return;
+    }
+    if (here && inner > 0) v->remeasure = FALSE;
+    v->old_facts = !here;
+    if (here || ctx->cb != measure_cb) ctx->cb(v, title, cw, ch, ctx->arg);  // else the size of the page before
     free(title);
   }
   if (reply) g_object_unref(reply);
   free(ctx);
 }
 
-static void view_facts(SimView *v, void (*cb)(SimView *, const char *, int64_t, int64_t, void *), void *arg) {
+static void facts_send(SimView *v, FactsCtx *ctx) {
   char *script = g_strdup_printf(PAGE_FACTS_FMT, v->open_height ? "0" : "window.innerHeight");
-  FactsCtx *ctx = malloc(sizeof(FactsCtx));
-  ctx->view_id = v->ident;
-  ctx->cb = cb;
-  ctx->arg = arg;
   WebKitUserMessage *msg = webkit_user_message_new("eval", g_variant_new("(ssb)", WATCH_WORLD, script, FALSE));
   webkit_web_view_send_message_to_page(v->web, msg, NULL, on_facts_msg_done, ctx);
   g_free(script);
 }
 
+static void view_facts(SimView *v, void (*cb)(SimView *, const char *, int64_t, int64_t, void *), void *arg) {
+  FactsCtx *ctx = calloc(1, sizeof(FactsCtx));
+  ctx->view_id = v->ident;
+  ctx->cb = cb;
+  ctx->doc_gen = v->doc_gen;
+  ctx->arg = arg;
+  facts_send(v, ctx);
+}
+
+static void view_measure(SimView *v);
+
+/** The page's size. What it was laid out for changes with view_is_giant, and after a view's height it is asked once more. */
+static void view_content(SimView *v, int64_t cw, int64_t ch) {
+  if (v->old_facts || v->tap_resized) return;  // (the window is higher for a tap: finish_tap_click_cb asks again)
+  if (cw == v->content_w && ch == v->content_h) {
+    v->leaving = FALSE;
+    return;
+  }
+  gboolean was_giant = view_is_giant(v);
+  v->content_w = cw;
+  v->content_h = ch;
+  gboolean is_giant = view_is_giant(v);
+  if (v->leaving && (is_giant || view_is_longer(v))) {
+    v->stays_giant = TRUE;
+    is_giant = view_is_giant(v);
+  }
+  v->leaving = was_giant && !is_giant;
+  v->by_view = was_giant && is_giant;
+  if (v->leaving) {
+    double now = now_sec();
+    v->left = now - v->left_at < 5 ? v->left + 1 : 1;
+    v->left_at = now;
+  }
+  if (was_giant == is_giant) return;
+  apply_size(v);
+  if (was_giant) {
+    v->remeasure = TRUE;
+    view_measure(v);
+  }
+}
+
 static void measure_cb(SimView *v, const char *title, int64_t cw, int64_t ch, void *arg) {
   (void)title;
   (void)arg;
-  if (cw == v->content_w && ch == v->content_h) return;
-  gboolean was_giant = v->open_height && v->content_h * v->density > 16000.0;
-  v->content_w = cw;
-  v->content_h = ch;
-  gboolean is_giant = v->open_height && v->content_h * v->density > 16000.0;
-  if (was_giant != is_giant) {
-    float d = v->density > 0 ? v->density : 1.0f;
-    int w = v->open_width > 0 ? v->open_width : (v->width_px > 0 ? v->width_px : 1);
-    int h = is_giant ? (v->height_px > 0 ? v->height_px : (int)ceilf(d)) : (int)ceilf(d);
-    if (w > 4096) w = 4096;
-    if (h > 4096) h = 4096;
-    gtk_widget_set_size_request(v->window, w, h);
-    gtk_window_resize(GTK_WINDOW(v->window), w, h);
+  if (v->tap_resized) return;
+  if (cw == v->content_w && ch == v->content_h) {
+    v->leaving = FALSE;
+    return;
   }
+  view_content(v, cw, ch);
   emit0(EV_SIZE, v->ident, cw, ch, 0);
 }
 
@@ -1257,11 +1355,19 @@ static gboolean view_superseded(SimView *v) {
 
 static void install_user_scripts(SimView *v, const char *bridge_js, const char *place_js);
 
+/** Tells the app's side the size that is kept, which is not one measured of the page before or during a tap. */
+static void kept_size(SimView *v, int64_t *cw, int64_t *ch) {
+  view_content(v, *cw, *ch);
+  if ((v->old_facts || v->tap_resized) && v->content_h > 0) {
+    *cw = v->content_w;
+    *ch = v->content_h;
+  }
+}
+
 static void finished_facts_cb(SimView *v, const char *title, int64_t cw, int64_t ch, void *arg) {
   char *url = (char *)arg;
   if (!v->destroyed && !view_superseded(v)) {
-    v->content_w = cw;
-    v->content_h = ch;
+    kept_size(v, &cw, &ch);
     emit2(EV_FINISHED, v->ident, cw, ch, 0, url, title);
     v->force_frame = TRUE;
     view_changed(v);
@@ -1421,6 +1527,16 @@ static void on_load_changed(WebKitWebView *wv, WebKitLoadEvent ev, gpointer data
     WebKitBackForwardList *bfl = webkit_web_view_get_back_forward_list(wv);
     v->last_bfl_item = webkit_back_forward_list_get_current_item(bfl);
     v->doc_gen++;
+    // The next page is measured as a first one is: at the view's height, 100vh and a footer would stay longer than the view.
+    // So is one after a page that settled on being pictured whole: without that, it counts as longer than the view, whose window is not as high.
+    gboolean was_giant = view_is_giant(v);
+    v->leaving = v->stays_giant = v->by_view = FALSE;
+    v->left = 0;
+    if (was_giant || view_is_giant(v)) {
+      v->content_w = v->content_h = 0;
+      v->remeasure = TRUE;
+      apply_size(v);
+    }
     tag_item_doc_gen(v->last_bfl_item, v->doc_gen);
     if (v->place_active) {
       v->place_active = FALSE;
@@ -1975,33 +2091,43 @@ static gboolean on_script_dialog(WebKitWebView *wv, WebKitScriptDialog *dialog, 
   SimView *v = (SimView *)data;
   if (v->destroyed) return TRUE;
   WebKitScriptDialogType dt = webkit_script_dialog_get_dialog_type(dialog);
-  if (dt == WEBKIT_SCRIPT_DIALOG_ALERT) {
-    emit1(EV_DIALOG, v->ident, 0, 0, 0, "alert");
-    return TRUE;
-  }
-  if (dt == WEBKIT_SCRIPT_DIALOG_CONFIRM || dt == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
+  if (dt == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM) {
     webkit_script_dialog_confirm_set_confirmed(dialog, FALSE);
-    emit1(EV_DIALOG, v->ident, 0, 0, 0, "confirm");
+    emit1(EV_DIALOG, v->ident, 0, 0, 0, "beforeunload");
     return TRUE;
   }
-  if (dt == WEBKIT_SCRIPT_DIALOG_PROMPT) {
-    const char *msg = webkit_script_dialog_get_message(dialog);
-    if (!msg || !bridge_prefix || !g_str_has_prefix(msg, bridge_prefix)) {
-      webkit_script_dialog_prompt_set_text(dialog, NULL);
-      emit1(EV_DIALOG, v->ident, 0, 0, 0, "prompt");
-      return TRUE;
-    }
-    int64_t call_id = next_call_id++;
-    BridgeCall *bc = malloc(sizeof(BridgeCall));
-    bc->view_id = v->ident;
-    bc->dialog = webkit_script_dialog_ref(dialog);
-    int64_t *kp = malloc(sizeof(int64_t));
-    *kp = call_id;
-    g_hash_table_insert(bridge_calls, kp, bc);
+  const char *msg = webkit_script_dialog_get_message(dialog);
+  if (!msg) msg = "";
+  int64_t call_id = next_call_id++;
+  BridgeCall *bc = malloc(sizeof(BridgeCall));
+  bc->view_id = v->ident;
+  bc->dialog = webkit_script_dialog_ref(dialog);  // the page's script waits until it is closed
+  int64_t *kp = malloc(sizeof(int64_t));
+  *kp = call_id;
+  g_hash_table_insert(bridge_calls, kp, bc);
+  const char *uri = webkit_web_view_get_uri(v->web);
+  char *said[4] = {"prompt", (char *)(uri ? uri : ""), (char *)msg, ""};
+  if (dt != WEBKIT_SCRIPT_DIALOG_PROMPT) {
+    said[0] = dt == WEBKIT_SCRIPT_DIALOG_ALERT ? "alert" : "confirm";
+    emit_v(EV_DIALOG, v->ident, call_id, 0, 0, 4, said);
+  } else if (bridge_prefix && g_str_has_prefix(msg, bridge_prefix)) {
     emit1(EV_BRIDGE, v->ident, call_id, 0, 0, msg + strlen(bridge_prefix));
-    return TRUE;
+  } else {
+    const char *text = webkit_script_dialog_prompt_get_default_text(dialog);
+    if (text) said[3] = (char *)text;
+    emit_v(EV_DIALOG, v->ident, call_id, 0, 0, 4, said);
   }
   return TRUE;
+}
+
+// NULL: cancelled. Frees the call.
+static void answer_dialog(BridgeCall *bc, const char *result) {
+  WebKitScriptDialogType dt = webkit_script_dialog_get_dialog_type(bc->dialog);
+  if (dt == WEBKIT_SCRIPT_DIALOG_PROMPT) webkit_script_dialog_prompt_set_text(bc->dialog, result);
+  else if (dt == WEBKIT_SCRIPT_DIALOG_CONFIRM) webkit_script_dialog_confirm_set_confirmed(bc->dialog, result != NULL);
+  webkit_script_dialog_close(bc->dialog);
+  webkit_script_dialog_unref(bc->dialog);
+  free(bc);
 }
 
 typedef struct ResCtx {
@@ -2151,6 +2277,7 @@ static void view_next_input(SimView *v) {
 }
 
 static void queue_input(SimView *v, InputItem *item) {
+  if (v->left <= MOST_LEFT) v->left = 0;  // what the user does may well make it fit, again and again
   item->next = NULL;
   if (v->in_tail) v->in_tail->next = item;
   else v->in_head = item;
@@ -2829,11 +2956,11 @@ static void apply_size(SimView *v) {
   int w = v->open_width > 0 ? v->open_width : (v->width_px > 0 ? v->width_px : 1);
   // For wrap_content / open_height views, keep the layout viewport at 1 CSS px tall (as Chromium and macOS's
   // _setFixedLayoutSize do) so 100vh / height:100% pages never grow in a feedback loop; snapshots use FULL_DOCUMENT
-  // unless the document exceeds 16000 device px, where we size to the clamped viewport and capture VISIBLE.
-  gboolean giant = v->open_height && v->content_h * d > 16000.0;
+  // unless the document is longer than the view or 16000 device px (view_is_giant): then the viewport is the view, and VISIBLE.
+  gboolean giant = view_is_giant(v);
   int h = (v->open_height && !giant) ? (int)ceilf(d) : (v->height_px > 0 ? v->height_px : 1);
-  if (w > 4096) w = 4096;
-  if (h > 4096) h = 4096;
+  if (w > WINDOW_SIDE) w = WINDOW_SIDE;
+  if (h > WINDOW_SIDE) h = WINDOW_SIDE;
   gtk_widget_set_size_request(v->window, w, h);
   gtk_window_resize(GTK_WINDOW(v->window), w, h);
   webkit_web_view_set_zoom_level(v->web, (gdouble)d);
@@ -2928,6 +3055,7 @@ static void do_create_ready(void *arg) {
   v->open_width = a->open_width;
   v->open_height = a->open_height;
   v->density = a->density > 0 ? a->density : 1.0f;
+  v->room = v->next_room = TRUE;  // (SimWebView.make)
   v->java_script = TRUE;
   v->decisions = g_hash_table_new_full(g_int64_hash, g_int64_equal, free, free_decision_item);
   v->forms = g_hash_table_new_full(g_int64_hash, g_int64_equal, free, NULL);
@@ -3026,17 +3154,14 @@ static void do_destroy_ready(void *arg) {
   v->destroyed = TRUE;
   g_hash_table_remove(views, &ident);
 
-  // Close any pending @JavascriptInterface prompt dialogs owned by this view.
+  // Close what this view's page still waits for: a @JavascriptInterface call, or a dialog.
   GHashTableIter it;
   gpointer k, val;
   g_hash_table_iter_init(&it, bridge_calls);
   while (g_hash_table_iter_next(&it, &k, &val)) {
     BridgeCall *bc = (BridgeCall *)val;
     if (bc->view_id == ident) {
-      webkit_script_dialog_prompt_set_text(bc->dialog, NULL);
-      webkit_script_dialog_close(bc->dialog);
-      webkit_script_dialog_unref(bc->dialog);
-      free(bc);
+      answer_dialog(bc, NULL);
       g_hash_table_iter_remove(&it);
     }
   }
@@ -3114,12 +3239,28 @@ static void do_resize_ready(void *arg) {
   ResizeArg *a = (ResizeArg *)arg;
   SimView *v = view_find(a->ident);
   if (v && !v->destroyed) {
+    // The page's own size comes back as the view's: its width in a view of open width, its height a pixel or two off by rounding.
+    gboolean wider = a->open_width > 0 ? v->open_width != a->open_width : v->open_width > 0 || v->width_px != MAX(a->w, 1);
+    gboolean was_giant = view_is_giant(v);
+    if (wider || abs(v->height_px - MAX(a->h, 1)) > ceilf(v->density)) v->leaving = v->stays_giant = FALSE;
+    // At another width it may be another page (@media), whatever its height was due to.
+    gboolean more_room = was_giant && (wider || (v->by_view && a->h - v->height_px > ceilf(v->density)));
+    if (wider) v->left = 0;
+    v->room = v->next_room;
     v->width_px = a->w > 0 ? a->w : 1;
     v->height_px = a->h > 0 ? a->h : 1;
     v->open_width = a->open_width;
+    gboolean opened = a->open_height && !v->open_height;
     v->open_height = a->open_height;
     if (a->density > 0) v->density = a->density;
+    if (opened || more_room) {  // as for a page's first measurement: what is known is its height at the view's
+      v->leaving = v->stays_giant = v->by_view = FALSE;
+      v->content_w = v->content_h = 0;
+      v->remeasure = TRUE;
+    }
     apply_size(v);
+    if (view_is_giant(v)) v->remeasure = FALSE;
+    else if (was_giant) v->remeasure = TRUE;
     v->force_frame = TRUE;
     view_measure(v);
     view_changed(v);
@@ -3145,6 +3286,23 @@ typedef struct BoolArg {
   int64_t ident;
   gboolean val;
 } BoolArg;
+
+static void do_room_ready(void *arg) {
+  BoolArg *a = (BoolArg *)arg;
+  SimView *v = view_find(a->ident);
+  if (v && !v->destroyed) v->next_room = a->val;
+  free(a);
+}
+
+static void do_room(void *arg) { when_ready(do_room_ready, arg); }
+
+JNIEXPORT void JNICALL Java_dev_apksim_webview_Mac_nativeRoom(JNIEnv *env, jclass c, jlong ident, jboolean enough) {
+  (void)env; (void)c;
+  BoolArg *a = calloc(1, sizeof(BoolArg));
+  a->ident = (int64_t)ident;
+  a->val = enough ? TRUE : FALSE;
+  on_gtk(do_room, a);
+}
 
 static void do_shown_ready(void *arg) {
   BoolArg *a = (BoolArg *)arg;
@@ -3680,7 +3838,7 @@ static void stop_facts_cb(SimView *v, const char *title, int64_t cw, int64_t ch,
   (void)arg;
   if (v->destroyed) return;
   emit1(EV_STATE, v->ident, 0, 0, 0, title);
-  v->content_w = cw; v->content_h = ch;
+  kept_size(v, &cw, &ch);
   emit0(EV_SIZE, v->ident, cw, ch, 0);
 }
 
@@ -4110,10 +4268,7 @@ static void do_answer(void *arg) {
   AnswerArg *a = (AnswerArg *)arg;
   BridgeCall *bc = g_hash_table_lookup(bridge_calls, &a->call_id);
   if (bc) {
-    webkit_script_dialog_prompt_set_text(bc->dialog, a->result);
-    webkit_script_dialog_close(bc->dialog);
-    webkit_script_dialog_unref(bc->dialog);
-    free(bc);
+    answer_dialog(bc, a->result);
     g_hash_table_remove(bridge_calls, &a->call_id);
   }
   free(a->result);
@@ -4307,6 +4462,14 @@ typedef struct TapResizeReplyCtx {
 
 static uint64_t next_tap_seq = 1;
 
+/** The window as it was before a tap, and what the page's size came to meanwhile. */
+static void end_tap_size(SimView *v) {
+  v->tap_resized = FALSE;
+  if (v->open_height && !view_is_giant(v)) v->remeasure = TRUE;
+  apply_size(v);
+  view_measure(v);
+}
+
 static void free_pending_tap(SimView *v) {
   if (v->pending_tap_click_id) {
     g_source_remove(v->pending_tap_click_id);
@@ -4340,10 +4503,7 @@ static gboolean finish_tap_click_cb(gpointer data) {
         v->pending_tap_click_id = 0;
       }
     }
-    if (v->tap_resized) {
-      v->tap_resized = FALSE;
-      apply_size(v);
-    }
+    if (v->tap_resized) end_tap_size(v);
     after_page(v, "true", c->item, c->answer, NULL);
   } else {
     cleanup_tap_data(c->item);

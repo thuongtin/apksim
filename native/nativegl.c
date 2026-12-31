@@ -29,6 +29,7 @@
 
 #include "app_exception.h"
 #include "elfloader.h"
+#include "hoststrings.h"
 #include "javathread.h"
 
 typedef void *EGLDisplay, *EGLConfig, *EGLSurface, *EGLContext;
@@ -132,11 +133,9 @@ static int java_string(jmethodID method, char *out, size_t size) {
   if (!env) return 0;
   jthrowable app = hold(env);
   jstring s = (*env)->CallStaticObjectMethodA(env, helper, method, NULL);
-  const char *chars = threw(env, "native EGL") || !s ? NULL : (*env)->GetStringUTFChars(env, s, NULL);
-  if (chars) {
-    strlcpy(out, chars, size);
-    (*env)->ReleaseStringUTFChars(env, s, chars);
-  }
+  char *chars = threw(env, "native EGL") ? NULL : host_utf8(env, s);
+  if (chars) strlcpy(out, chars, size);
+  free(chars);
   if (s) (*env)->DeleteLocalRef(env, s);
   let_go(env, app);
   return chars != NULL;

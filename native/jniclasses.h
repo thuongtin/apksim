@@ -4,6 +4,7 @@
 // linux/jnibridge_linux.c) include this file. HotSpot's FromReflectedMethod and FromReflectedField still initialize.
 #pragma once
 #include <jni.h>
+#include "hoststrings.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -65,7 +66,7 @@ static void run_onload(JNIEnv *env, JavaVM *vm, Module *m, jobject loader) {
     (*env)->ExceptionClear(env);
   }
   jclass error = (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError");
-  if (error) (*env)->ThrowNew(env, error, why);
+  if (error) host_throw(env, error, why);  // [why] names the library
 }
 
 // Puts both into table, a copy of jvm, HotSpot's, which stays as it is. False, and the table is as it was, if anything is missing.

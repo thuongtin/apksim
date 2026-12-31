@@ -6,7 +6,7 @@ import java.util.Arrays;
 
 /**
  * Platform calls by subject. Each subject file answers the exact methods of its types and returns MISSING for
- * anything else, so a call nobody implements still ends the run with its name. To add a subject, write a file
+ * anything else, so a call nobody implements is named (ArtGaps says which of them end the run). To add a subject, write a file
  * with {@code static Object call(Vm, String owner, String method, Obj self, Object[] args)} and list its types
  * in {@link #subject}, or in {@link Route} when it decides by itself which types are its own. A call on a subclass also
  * finds what its platform superclasses and interfaces declare.
@@ -154,6 +154,7 @@ final class Platform {
           "Landroid/content/res/AssetFileDescriptor$AutoCloseOutputStream;" -> Descriptors.call(vm, owner, method, self, args);
       case Broadcasts.TYPE, Broadcasts.RESULT -> Broadcasts.call(vm, owner, method, self, args);
       case Services.TYPE, Services.WORK, "Landroid/content/Context$BindServiceFlags;" -> Services.call(vm, owner, method, self, args);
+      case "Landroid/view/ScrollFeedbackProvider;" -> method.startsWith("createProvider(") ? vm.allocate(owner) : null;
       case PendingIntents.TYPE, PendingIntents.SENDER -> PendingIntents.call(vm, owner, method, self, args);
       case GuestAlarms.MANAGER, GuestAlarms.INFO -> GuestAlarms.call(vm, owner, method, self, args);
       case Processes.MANAGER, Processes.POWER, Processes.MEMORY, Processes.PROCESS, Processes.LOCK, Processes.OPS, Processes.USER, Processes.USAGE,

@@ -26,6 +26,9 @@ def host_same():
 
 # The JVM's own table, kept before an app could replace a thread's: jnibridge*.c's, atrace.c's and jniclasses.h's.
 JVMS_TABLE = {"jni_orig", "jni", "jni_classes.jvm"}
+# artbridge.c (ART engine): every env there is HotSpot's own. The app is handed the engine's stubs as its JNIEnv, so it
+# has no way to replace that table.
+JVMS_ENV_ONLY = {"native/artbridge.c"}
 VARIADIC_JNI = re.compile(r"([\w.\]]+)\s*\)?\s*->\s*((?:Call\w*Method|NewObject)V?)\s*\(")
 # Literals too, so that the /* of a "*/*" starts no comment.
 COMMENT_OR_LITERAL = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""", re.S)
@@ -47,7 +50,8 @@ def jni_table_checks(check):
     check("a variadic JNI call is seen", [s for s in wrong if not variadic_jni(s)], [])
     check("and nothing else is", [s for s in right if variadic_jni(s)], [])
     sources = sorted(p for p in (ROOT / "native").rglob("*") if p.suffix in (".c", ".h", ".m", ".mm", ".cc", ".cpp"))
-    found = [f"{p.relative_to(ROOT)}:{n}" for p in sources for n in variadic_jni(p.read_text())]
+    found = [f"{p.relative_to(ROOT)}:{n}" for p in sources if p.relative_to(ROOT).as_posix() not in JVMS_ENV_ONLY
+             for n in variadic_jni(p.read_text())]
     check(f"no variadic JNI call through *env in native/ ({len(sources)} files)", found, [])
 
 

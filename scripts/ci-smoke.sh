@@ -118,6 +118,7 @@ known = (  # open gaps: a default an app could notice (no apostrophes here: macO
     # here protects a window from a screen share, but a listener an app adds itself is not told either.
     "SurfaceControl.nativeAddTransactionCommittedListener(",
     "libcore.io.AsynchronousCloseMonitor.signalBlockedThreads(",  # a thread blocked on a descriptor another closes stays so; here a file (the diff command)
+    "SurfaceControl.nativeAddTransactionCommittedListener(",  # committed listener never runs; ViewRootImpl calls it when detaching a password field
 )
 if out.startswith("no unshadowed") or out.startswith("not counted"):
     sys.exit(0)
@@ -180,6 +181,8 @@ app_first_checks() {
   # The shared library org.apache.http.legacy, for the apps that ask for it only.
   cp "$ROOT"/testapks/legacy-http-fixture/legacy-http-*.apk "$OUT/"
   APKSIM="docker run --rm --platform $PLATFORM -v $OUT:/work $IMAGE" "$ROOT/scripts/legacy-http-check.sh" --launch-only
+  # The home screen behind the app: icons and shortcuts (docs/internals/phone-home.md).
+  "$ROOT/scripts/phone-home-check.sh" "$APK" "$OUT/phone-home" "$IMAGE"
   # The JVM client (client/) starts the image's launcher and drives it, on the image's JRE.
   "$ROOT/scripts/client-check.sh" --image "$IMAGE"
   # Lazy external binder registration, PackageManager service discovery, multi-service & rebind tokens, and SimRunner teardown isolation (#1051).
@@ -818,7 +821,7 @@ echo "Fragment replace with animations settled in ${ms:-?} ms"
 [[ -n "$ms" ]] && (( ms < 2000 )) && grep -q 'fragment: 2' <<<"$out" \
   || { echo "an animated fragment replace did not settle in time: $out" >&2; exit 1; }
 # The framework MediaPlayer over an asset's descriptor, as an app plays a sound effect (issue 488): a source nobody
-# registered plays silently for its file's own duration (MediaProbe) rather than ending the app.
+# registered plays for its file's own duration (MediaProbe) rather than ending the app.
 out=$(drive 'open apksim://mediaplayer?src=mp3.mp3' 'wait 3000' 'nodes')
 done_ms=$(grep -oE 'mp3.mp3 duration 1000 ms, completed after [0-9]+' <<<"$out" | grep -oE '[0-9]+$')
 echo "MediaPlayer: mp3.mp3 completed after ${done_ms:-?} ms"
@@ -1376,6 +1379,13 @@ if [[ -f "$wear" || "${SMOKE_WEAR:-}" == required ]]; then  # CI: a lost artifac
       WEAR_HOME=1 WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-watch-face-check.sh" "$face" "$format" "$OUT/wear-watch-face-home" "$IMAGE"
       WEAR_TILE_HOST="$tiles" "$ROOT/scripts/format-runtime-plugin-check.sh" "$wear" "$face" "$format" "$OUT/wear-format-runtime" "$IMAGE"
       WEAR_TILE_HOST="$tiles" "$ROOT/scripts/format-runtime-plugin-check.sh" "$format" "$face" "$format" "$OUT/wear-format-runtime-itself" "$IMAGE"
+      if command -v adb >/dev/null; then  # not in the arm64 job
+        WEAR_TILE_HOST="$tiles" "$ROOT/scripts/wear-debug-surface-check.sh" "$wear" "$face" "$OUT/wear-debug-surface" "$IMAGE"
+      elif [[ "${SMOKE_WEAR:-}" == required && "$(uname -m)" == x86_64 ]]; then
+        echo "wear-debug-surface-check: no adb on PATH" >&2; exit 1
+      else
+        echo "wear-debug-surface-check: skipped (no adb)"
+      fi
     fi
   else
     echo "wear-tile-check, wear-watch-face-check: skipped (no $tiles: scripts/build-tile-host.sh builds it)"
@@ -1417,6 +1427,10 @@ echo "Capped at $cap fps: $capped"
 cp "$ROOT/testapks/media-fixture/clip.h264" "$ROOT/testapks/media-fixture/clip.h265" "$OUT/"
 python3 "$ROOT/scripts/video-check.py" "$PORT" --clips /work ${VIDEO_CHECK_ARGS:-} | tee "$OUT/video-check.log"
 drive 'tap 130 1690' 'wait 500' >/dev/null
+# A listener of `audiowatch` hears a long AudioTrack write as it plays, not once the call has returned.
+heard="$(drive 'selftest long-write')"
+echo "$heard"
+[[ "$heard" == *" ok"* ]] || { echo "a long AudioTrack write did not reach the listener as it played" >&2; exit 1; }
 # Touch moves and wheel events that queue up are merged at dispatch; downs, ups and typed text are not (issue 450).
 python3 "$ROOT/scripts/input-merge-check.py" "$PORT"
 # Back, keys and text sent before and after an `open` reach the screen they were sent to (issue 1178).
@@ -1486,6 +1500,10 @@ device_net_cache_crossapp() {
   cp "$ROOT"/testapks/legacy-http-fixture/legacy-http-{declared,old}.apk "$OUT/"
   docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint bash -e APKSIM=apksim "$IMAGE" \
     /checks/app-processes-check.sh process-fixture.apk .
+  # MediaPlayer is heard, each format at its own pitch (issue 1665).
+  cp "$ROOT/testapks/sound-fixture/sound-fixture.apk" "$OUT/sound-fixture.apk"
+  docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 "$IMAGE" \
+    /checks/sound-check.py apksim
   # Cross-app activities and services (docs/multi-app.md phases 3 and 4): the test app and the peer fixture, each in an
   # instance of its own, with crossapp-check.py as their system process: package visibility, a result across apps, a
   # refused activity, a pending result across a task switch that must arrive once; the peer's AIDL service bound and

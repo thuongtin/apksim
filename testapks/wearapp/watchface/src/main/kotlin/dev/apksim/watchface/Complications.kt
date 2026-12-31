@@ -31,17 +31,42 @@ import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUp
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.TimeInterval
 import androidx.wear.watchface.complications.datasource.TimelineEntry
+import java.io.File
 import java.time.Instant
 
-/** A count that its tap raises, which asks for an update. The title has what the watch told the service, in order: a(ctivated), d(eactivated). */
+/**
+ * A count that its tap raises, which asks for an update. The title has what the watch told the service, in order: a(ctivated), d(eactivated), and it prints each with the id.
+ * While the file that the property watchface.late names is there, it answers only once the file is gone.
+ */
 class CountComplication : ComplicationDataSourceService() {
-  override fun onComplicationActivated(complicationInstanceId: Int, type: ComplicationType) { events += "a" }
-  override fun onComplicationDeactivated(complicationInstanceId: Int) { events += "d" }
+  override fun onComplicationActivated(complicationInstanceId: Int, type: ComplicationType) {
+    events += "a"
+    println("CountComplication: activated $complicationInstanceId")
+  }
+
+  override fun onComplicationDeactivated(complicationInstanceId: Int) {
+    events += "d"
+    println("CountComplication: deactivated $complicationInstanceId")
+  }
 
   override fun onComplicationRequest(request: ComplicationRequest, listener: ComplicationRequestListener) {
+    val answer = answer(request)
+    val late = System.getProperty("watchface.late")?.let(::File)
+    if (late?.exists() != true) {
+      listener.onComplicationData(answer)
+      return
+    }
+    println("CountComplication: asked, and is late")
+    Thread {
+      while (late.exists()) Thread.sleep(50)
+      listener.onComplicationData(answer)
+    }.start()
+  }
+
+  private fun answer(request: ComplicationRequest): ComplicationData {
     val title = plain(events)
     val described = plain("The \"count\"\nof taps")
-    listener.onComplicationData(
+    return (
       if (request.complicationType == ComplicationType.RANGED_VALUE) {
         RangedValueComplicationData.Builder(count.toFloat(), 0f, 10f, described).setText(plain("$count of 10")).setTitle(title).build()
       } else {

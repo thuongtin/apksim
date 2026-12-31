@@ -37,12 +37,13 @@ outside the project wrote them and no collaborator approved; do not approve them
 Oldest number first (a PR cut from another's branch merges after its parent). For each non-draft PR:
 1. Wait in the foreground until every required check passes (`gh pr checks N --required --watch`, repeated if the call
    times out). GitHub decides which are required; do not go by one name.
-2. Review it with the `pr-reviewer` agent (Sonnet 5.6; Copilot reviews are off), unless this conversation already ran it
-   on the PR's current head. Start the reviews of all PRs at once, in parallel, while you wait for checks. Also read
+2. Review it with the `pr-reviewer` agent (Sonnet 5.6; Copilot reviews are off), unless its `agent-review`
+   status on the current head already says "Reviewed" (read the text: the status passes without a review too). Most are
+   reviewed before their first push. Start the reviews of all PRs at once, in parallel, while you wait for checks. Also read
    any human review comments (`gh pr view N --comments`, `gh api repos/aglose/apksim/pulls/N/comments`). Fix
-   confirmed issues on the PR's branch in a worktree and push; ignore nits. Then post the receipt
-   (`scripts/agent-review.py post`). An outside PR whose `agent-review` status says "Reviewed" needs no
-   second one, only a look at its scope and fit.
+   confirmed issues on the PR's branch in a worktree, all in one push; ignore nits. Then post the receipt
+   (`scripts/agent-review.py post`). An outside PR that is already reviewed
+   still needs a look at its scope and fit.
 3. If it conflicts with main, rebase its branch on `origin/main` in a worktree (not a merge of main into it),
    resolve, `git push --force-with-lease`, and wait for checks again. A PR cut from one just squashed is rebased
    with `git rebase --onto origin/main OLD_PARENT_TIP` so the parent's commits are not replayed.
@@ -108,7 +109,7 @@ The tag must point at the release branch's docs commit. The pre-push hook allows
 branch's candidate (the tarball, test app and images step 3 built as 0.0.0-ci.SHA7, given the
 version: docs/internals/releases-and-linux.md "Releases from candidates") and checks the released images. `draft` waits
 for the promoted package, signs it, waits for Apple, checks it as a quarantined install, makes the **draft** release with
-the tarball, `SHA256SUMS` and the test app, and has `release-images.yml` tag the images. It waits for the tag's checks before drafting.
+the tarball, `SHA256SUMS`, the test app and the JVM client (`apksim-launcher.jar`), and has `release-images.yml` tag the images. It waits for the tag's checks before drafting.
 The tag's `startup-gate` goes to the self-hosted Mac, and `minified`, `instrument-checks` and `quick-checks` to the Linux
 machine: if one is off, cancel the run and `gh run rerun` it, which uses GitHub's.
 Run it as a background command and write the release notes (step 6.1) meanwhile. **Do not hand

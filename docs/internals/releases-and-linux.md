@@ -11,7 +11,7 @@ images. The manual throughput workflow uses the image's own copy.
 The Mac package includes the standalone interpreter behind `--engine art`. The default launch still uses
 Robolectric. After jlink, `scripts/build-art.sh --package` builds `art.jar` (including SQLite), `art-plugin.jar`
 and `art-plugin-api.jar` directly into the staged `work/`. The three JVM option files live in `art/`. Offline
-WebView uses `work/runtime/libwebview.dylib`. Maestro can run the shipped `scripts/ArtMaestro.java` with
+WebView uses `work/runtime/libwebview.dylib` and native ARM64 libraries `work/runtime/libartelf.dylib`. Maestro can run the shipped `scripts/ArtMaestro.java` with
 the linked JDK's compiler and a user's local Maestro jars. Explicit `APKSIM_JAVA` or `APKSIM_JDK` overrides
 still work for the engine. The installed JDK takes precedence over `JAVA_HOME`.
 
@@ -98,6 +98,19 @@ A snapshot run's state folder is inside the real one (`scripts/snapshot.py`, `-D
 the inner folder, wherever the real one is, and no option reopens `instances`, `app.aot`, `testapp-*`, training's files,
 `cache/cds` or `cache/maestro-classes` there. So the flight recorder's `secrets` and the screenshots folder, both found
 beside the outer `cache/`, cannot be written from such a run.
+
+### The JVM client
+
+`package-release.sh` also runs `scripts/build-client.sh` and puts `apksim-launcher.jar` (docs/jvm-client.md) beside the
+tarball, so the jar is built once, from the candidate's commit (`client/` is not in `INERT`, so its source is the tag's),
+and goes wherever the test app goes: the `dist` artifact, `promote-release.py mac` (which checks its hash and copies its bytes),
+`notarize-release.sh` (which checks it and lists it again in `SHA256SUMS`; it is Java classes alone, with nothing to sign), and
+the one `gh release create --draft` of whichever path makes the draft: `release-local.sh`, `promoted-draft` or `draft`. Nothing
+adds it afterwards. A draft without it is incomplete to `release-local.sh`. Its name has no version, as
+nothing in it does, so promoting does not rename it and `releases/latest/download/apksim-launcher.jar` works.
+`APKSIM_PACKAGE_DIR_ONLY=1` leaves it out. The `package` job runs `client-check.sh --jar` with it against the installed release.
+`startup-gate.yml` checks all of its anchor's `SHA256SUMS`, so it fetches the jar too: a file added to the list must be added
+there first, or the gate fails once such a release becomes the anchor. Releases up to 0.111.0 have no jar.
 
 ### Local Developer ID signing and notarization
 
@@ -206,11 +219,11 @@ on exit. With only `codesign --keychain`, the first 0.99.0 run found the identit
 but failed signing Conscrypt with “The specified item could not be found in the keychain”. The certificate
 chain lookup uses the search list even with an explicit identity. Only the signing step receives those secrets. Missing credentials or a rejected submission stop the tag.
 
-`scripts/notarize-release.sh VERSION dist` checks both hashes, unpacks the promoted or rebuilt tarball, signs
+`scripts/notarize-release.sh VERSION dist` checks the hashes of its three files, unpacks the promoted or rebuilt tarball, signs
 and submits it, then repacks it and updates SHA256SUMS. A fresh step runs the same script with `--verify` to
 check the final archive, including all tickets, and launch the test APK headlessly through a symlink with quarantine
 and a read-only installation, then `--check-java signed`. Only `notarized-dist` feeds either draft job. The tap uses `--tickets` on the
-published download without the test APK. PRs, main builds and manual dry runs have no signing step;
+published download without the test APK and the JVM client. PRs, main builds and manual dry runs have no signing step;
 the `package` job signs a copy ad hoc and tests that (above), and runs `--check-java ad-hoc`, so a missing entitlement fails before a tag.
 
 ### Releases from candidates

@@ -1322,29 +1322,29 @@ android.graphics.pdf.PdfDocumentProxy	addPageAnnotation	(ILandroid/graphics/pdf/
 android.graphics.pdf.PdfDocumentProxy	addPageObject	(ILandroid/graphics/pdf/component/PdfPageObject;)I	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	clickOnPage	(III)Ljava/util/List;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	cloneWithoutSecurity	(I)Z	unshadowed	internal
-android.graphics.pdf.PdfDocumentProxy	createFromFd	(ILjava/lang/String;)Landroid/graphics/pdf/models/jni/LoadPdfResult;	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	destroy	()V	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	getFormType	()I	unshadowed	public
+android.graphics.pdf.PdfDocumentProxy	createFromFd	(ILjava/lang/String;)Landroid/graphics/pdf/models/jni/LoadPdfResult;	shadowed-by dev.apksim.ShadowSimPdfDocument	public
+android.graphics.pdf.PdfDocumentProxy	destroy	()V	shadowed-by dev.apksim.ShadowSimPdfDocument	public
+android.graphics.pdf.PdfDocumentProxy	getFormType	()I	shadowed-by dev.apksim.ShadowSimPdfDocument	public
 android.graphics.pdf.PdfDocumentProxy	getFormWidgetInfo	(II)Landroid/graphics/pdf/models/FormWidgetInfo;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getFormWidgetInfo	(III)Landroid/graphics/pdf/models/FormWidgetInfo;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getFormWidgetInfos	(I[I)Ljava/util/List;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getPageAltText	(I)Ljava/util/List;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getPageAnnotations	(I)Ljava/util/List;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getPageGotoLinks	(I)Ljava/util/List;	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	getPageHeight	(I)I	unshadowed	public
+android.graphics.pdf.PdfDocumentProxy	getPageHeight	(I)I	shadowed-by dev.apksim.ShadowSimPdfDocument	public
 android.graphics.pdf.PdfDocumentProxy	getPageLinks	(I)Landroid/graphics/pdf/models/jni/LinkRects;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getPageObjects	(I)Ljava/util/List;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	getPageText	(I)Ljava/lang/String;	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	getPageWidth	(I)I	unshadowed	public
+android.graphics.pdf.PdfDocumentProxy	getPageWidth	(I)I	shadowed-by dev.apksim.ShadowSimPdfDocument	public
 android.graphics.pdf.PdfDocumentProxy	getTopPageObjectAtPosition	(ILandroid/graphics/PointF;[I)Landroid/util/Pair;	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	isPdfLinearized	()Z	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	releasePage	(I)V	unshadowed	public
+android.graphics.pdf.PdfDocumentProxy	isPdfLinearized	()Z	shadowed-by dev.apksim.ShadowSimPdfDocument	public
+android.graphics.pdf.PdfDocumentProxy	releasePage	(I)V	shadowed-by dev.apksim.ShadowSimPdfDocument	public
 android.graphics.pdf.PdfDocumentProxy	removePageAnnotation	(II)Z	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	removePageObject	(II)Z	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	render	(ILandroid/graphics/Bitmap;IIII[FIIZ)Z	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	retainPage	(I)V	unshadowed	public
+android.graphics.pdf.PdfDocumentProxy	render	(ILandroid/graphics/Bitmap;IIII[FIIZ)Z	shadowed-by dev.apksim.ShadowSimPdfDocument	public
+android.graphics.pdf.PdfDocumentProxy	retainPage	(I)V	shadowed-by dev.apksim.ShadowSimPdfDocument	public
 android.graphics.pdf.PdfDocumentProxy	saveToFd	(I)Z	unshadowed	public
-android.graphics.pdf.PdfDocumentProxy	scaleForPrinting	()Z	unshadowed	public
+android.graphics.pdf.PdfDocumentProxy	scaleForPrinting	()Z	shadowed-by dev.apksim.ShadowSimPdfDocument	public
 android.graphics.pdf.PdfDocumentProxy	searchPageText	(ILjava/lang/String;)Landroid/graphics/pdf/models/jni/MatchRects;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	selectPageText	(ILandroid/graphics/pdf/models/jni/SelectionBoundary;Landroid/graphics/pdf/models/jni/SelectionBoundary;)Landroid/graphics/pdf/models/jni/PageSelection;	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	setFormFieldSelectedIndices	(II[I)Ljava/util/List;	unshadowed	public
@@ -2093,7 +2093,7 @@ android.media.MediaPlayer	native_setOutputDevice	(I)Z	shadowed-by dev.apksim.vid
 android.media.MediaPlayer	native_setRetransmitEndpoint	(Ljava/lang/String;I)I	unshadowed	internal
 android.media.MediaPlayer	native_setup	(Ljava/lang/Object;Landroid/os/Parcel;I)V	unshadowed	internal
 android.media.MediaPlayer	setLooping	(Z)V	shadowed-by dev.apksim.video.ShadowSimMediaPlayer	public
-android.media.MediaPlayer	setNextMediaPlayer	(Landroid/media/MediaPlayer;)V	unshadowed	public
+android.media.MediaPlayer	setNextMediaPlayer	(Landroid/media/MediaPlayer;)V	shadowed-by dev.apksim.video.ShadowSimMediaPlayer	public
 android.media.MediaPlayer	setParameter	(ILandroid/os/Parcel;)Z	unshadowed	internal
 android.media.MediaPlayer	setPlaybackParams	(Landroid/media/PlaybackParams;)V	shadowed-by dev.apksim.video.ShadowSimMediaPlayer	public
 android.media.MediaPlayer	setSyncParams	(Landroid/media/SyncParams;)V	shadowed-by dev.apksim.video.ShadowSimMediaPlayer	public
@@ -2156,21 +2156,21 @@ android.media.RemoteDisplay	nativeListen	(Ljava/lang/String;Ljava/lang/String;)J
 android.media.RemoteDisplay	nativePause	(J)V	unshadowed	internal
 android.media.RemoteDisplay	nativeResume	(J)V	unshadowed	internal
 android.media.ResampleInputStream	fir21	([BI[BII)V	unshadowed	internal
-android.media.SoundPool	_load	(Ljava/io/FileDescriptor;JJI)I	unshadowed	internal
-android.media.SoundPool	_mute	(Z)V	unshadowed	internal
-android.media.SoundPool	_play	(IFFIIFI)I	shadowed-by org.robolectric.shadows.ShadowSoundPool	internal
-android.media.SoundPool	_setVolume	(IFF)V	unshadowed	internal
-android.media.SoundPool	autoPause	()V	unshadowed	public
-android.media.SoundPool	autoResume	()V	unshadowed	public
-android.media.SoundPool	native_release	()V	unshadowed	internal
-android.media.SoundPool	native_setup	(ILjava/lang/Object;Ljava/lang/String;)I	unshadowed	internal
-android.media.SoundPool	pause	(I)V	unshadowed	public
-android.media.SoundPool	resume	(I)V	unshadowed	public
-android.media.SoundPool	setLoop	(II)V	unshadowed	public
-android.media.SoundPool	setPriority	(II)V	unshadowed	public
-android.media.SoundPool	setRate	(IF)V	unshadowed	public
-android.media.SoundPool	stop	(I)V	unshadowed	public
-android.media.SoundPool	unload	(I)Z	unshadowed	public
+android.media.SoundPool	_load	(Ljava/io/FileDescriptor;JJI)I	shadowed-by dev.apksim.video.ShadowSimSoundPool	internal
+android.media.SoundPool	_mute	(Z)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	internal
+android.media.SoundPool	_play	(IFFIIFI)I	shadowed-by dev.apksim.video.ShadowSimSoundPool	internal
+android.media.SoundPool	_setVolume	(IFF)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	internal
+android.media.SoundPool	autoPause	()V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	autoResume	()V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	native_release	()V	shadowed-by dev.apksim.video.ShadowSimSoundPool	internal
+android.media.SoundPool	native_setup	(ILjava/lang/Object;Ljava/lang/String;)I	shadowed-by dev.apksim.video.ShadowSimSoundPool	internal
+android.media.SoundPool	pause	(I)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	resume	(I)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	setLoop	(II)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	setPriority	(II)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	setRate	(IF)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	stop	(I)V	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
+android.media.SoundPool	unload	(I)Z	shadowed-by dev.apksim.video.ShadowSimSoundPool	public
 android.media.ToneGenerator	getAudioSessionId	()I	unshadowed	public
 android.media.ToneGenerator	native_finalize	()V	unshadowed	internal
 android.media.ToneGenerator	native_setup	(IILjava/lang/String;)V	unshadowed	internal

@@ -45,8 +45,11 @@ final class Framework {
   private final java.util.concurrent.atomic.AtomicBoolean posted = new java.util.concurrent.atomic.AtomicBoolean();
   /** A pre-draw listener has cancelled the last frame, as Flutter's does until its engine has drawn. It is tried again at the next one. */
   boolean held;
-  // Share System.nanoTime() with guest java.lang.System and translated CLOCK_MONOTONIC.
-  private final LongSupplier wallClock = () -> System.nanoTime() / 1_000_000L;
+  // System.nanoTime(), which guest java.lang.System and translated CLOCK_MONOTONIC have, and what a test run skipped.
+  private final LongSupplier wallClock = () -> wallNanos() / 1_000_000L;
+  /** A test run's clock skips time in which the app has nothing to do. The guest's System.nanoTime does not. */
+  boolean skipsIdle;
+  private final java.util.concurrent.atomic.AtomicLong skippedNs = new java.util.concurrent.atomic.AtomicLong();
   final int displayHz = 120;
   volatile int maxFps = displayHz;
   private long lastFrameNs = Long.MIN_VALUE, nextFrameNs = Long.MIN_VALUE;
@@ -89,7 +92,7 @@ final class Framework {
   int modeType() { return tv ? 4 : profile.watch() ? 6 : profile.auto() ? 3 : 1; }
   boolean tv, noActivity, snapshot, recordAttributes, realtimeClock;
   String launchDescriptor;
-  java.util.Map<String, Boolean> launchFlags = java.util.Map.of();
+  java.util.Map<String, ?> launchFlags = java.util.Map.of();
   int width = 822, height = 1782;
   volatile boolean dirty;
   boolean ime, soft, logs = true;
@@ -99,9 +102,12 @@ final class Framework {
   final AtomicInteger nextViewId = new AtomicInteger(1);
   volatile boolean modalAttached;
   final Behind behind = new Behind(this);
+  final ArtLauncher launcher;
 
   Framework(Vm vm, String packageName) {
     this.vm = vm;
+    this.launcher = new ArtLauncher(this);
+    gaps = new ArtGaps(vm);
     Views.hosts();
     windows = new Windows(this);
     commands = new Commands(this);
@@ -158,20 +164,28 @@ final class Framework {
   }
 
   /** The first activity, by the descriptor of its manifest name, which may be an alias. */
-  void launch(String descriptor, java.util.Map<String, Boolean> flags) {
+  void launch(String descriptor, java.util.Map<String, ?> flags) {
     launchDescriptor = descriptor;
     launchFlags = flags == null ? java.util.Map.of() : java.util.Map.copyOf(flags);
     if (app == null) application(null);
     String name = descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
     ArtManifest.Info info = manifest == null ? null : manifest.component(false, name);
     Obj intent = info != null && name.equals(manifest.launcherName()) ? Intents.launcher(name, context.pkg) : Intents.explicit(context.pkg, name);
-    flags.forEach((key, value) -> vm.call(intent, "putExtra", "(Ljava/lang/String;Z)Landroid/content/Intent;", key, bit(value)));
+    launchFlags.forEach((key, value) -> {
+      if (value instanceof Boolean b) vm.call(intent, "putExtra", "(Ljava/lang/String;Z)Landroid/content/Intent;", key, bit(b));
+      else vm.call(intent, "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", key, value);
+    });
     start(new Start(intent, info, -1, null), null, null, null);
     tick();
   }
 
   void pause(Screen s) {
     if (s.resumed) {
+      if (s.remote != null) {
+        if (!s.remoteEnded) vm.processes.screen(s, "pause", null, 0, 0);
+        s.resumed = false;
+        return;
+      }
       if (s.leaving) {
         s.leaving = false;
         vm.call(s.activity, "onUserInteraction", "()V");
@@ -185,6 +199,11 @@ final class Framework {
 
   void stop(Screen s) {
     if (s.started) {
+      if (s.remote != null) {
+        if (!s.remoteEnded) vm.processes.screen(s, "stop", null, 0, 0);
+        s.started = false;
+        return;
+      }
       // An activity that may come back is asked for its state: before onStop until Android 9, after it since.
       boolean early = targetSdk() < 28;
       if (early) save(s);
@@ -203,7 +222,7 @@ final class Framework {
 
   /** An activity that was stopped is shown again. */
   void restart(Screen s) {
-    if (s.started || s.finishing) return;
+    if (s.started || s.finishing || s.remote != null) return;
     vm.call(s.activity, "onRestart", "()V");
     s.lifecycle.run("Start", null);
     s.started = true;
@@ -213,13 +232,22 @@ final class Framework {
   /** Everyone whom the system tells that memory is wanted. */
   List<Object> trimmed() {
     List<Object> all = new ArrayList<>(List.of(app));
-    for (Screen s : stack) all.add(s.activity);
+    for (Screen s : stack) if (s.remote == null) all.add(s.activity);
     all.addAll(componentCallbacks);
     return all;
   }
 
   void resume(Screen s) {
     if (!s.finishing) {
+      if (s.remote != null) {
+        while (!s.results.isEmpty()) {
+          Result r = s.results.remove();
+          vm.processes.screen(s, "result", r.data, r.request, r.code);
+        }
+        vm.processes.screen(s, "resume", null, 0, 0);
+        s.resumed = s.started = true;
+        return;
+      }
       s.saved = null;
       deliver(s);
       s.lifecycle.run("Resume", null);
@@ -242,7 +270,8 @@ final class Framework {
     String target = "L" + name.replace('.', '/') + ";";
     Screen old = replaced == null ? stack.peek() : null;
     if (old != null) pause(old);
-    Obj activity = Factory.make(vm, ArtManifest.Kind.ACTIVITY, name, launch.intent);
+    boolean remote = vm.processes != null && vm.processes.away(info);
+    Obj activity = remote ? new Obj(target) : Factory.make(vm, ArtManifest.Kind.ACTIVITY, name, launch.intent);
     if (!vm.isInstance(activity, ACTIVITY)) throw new IllegalArgumentException("Not an Activity: " + target);
     Screen screen = new Screen(this, activity, launch.intent);
     screen.task = replaced == null ? AppTask.join(this, screen) : replaced.task;
@@ -254,14 +283,20 @@ final class Framework {
     lastStarted = screen;
     if (replaced == null) stack.push(screen);
     else replace(replaced, screen);
-    vm.call(activity, "attachBaseContext", "(Landroid/content/Context;)V", vm.allocate("Landroid/content/Context;"));
-    screen.lifecycle.run("Create", saved);
-    if (!screen.finishing) {
-      screen.lifecycle.run("Start", null);
-      screen.started = true;
-      if (saved != null) vm.call(activity, "onRestoreInstanceState", "(Landroid/os/Bundle;)V", saved);
-      vm.call(activity, "onPostCreate", "(Landroid/os/Bundle;)V", saved);
-      resume(screen);
+    if (remote) {
+      screen.started = screen.resumed = true;
+      vm.processes.launch(screen);
+    } else {
+      if (vm.processes != null) screen.processId = replaced == null ? vm.processes.creatingScreen : replaced.processId;
+      vm.call(activity, "attachBaseContext", "(Landroid/content/Context;)V", vm.allocate("Landroid/content/Context;"));
+      screen.lifecycle.run("Create", saved);
+      if (!screen.finishing) {
+        screen.lifecycle.run("Start", null);
+        screen.started = true;
+        if (saved != null) vm.call(activity, "onRestoreInstanceState", "(Landroid/os/Bundle;)V", saved);
+        vm.call(activity, "onPostCreate", "(Landroid/os/Bundle;)V", saved);
+        resume(screen);
+      }
     }
     if (old != null && !screen.finishing && !screen.translucent() && (manifest == null || !manifest.dialog(target))) {
       // An opaque window also covers activities left visible below a floating one.
@@ -269,6 +304,7 @@ final class Framework {
     }
     dirty = true;
     if (tv) windows.touchMode = false;
+    if (vm.processes != null && (remote || old != null && old.remote != null)) vm.processes.processStateChanged();
     return screen;
   }
 
@@ -297,6 +333,7 @@ final class Framework {
   }
 
   private void recreate(Screen screen) {
+    if (screen.remote != null) { screen.recreate = false; return; }
     boolean covered = stack.element() != screen, visible = screen.started;
     pause(screen);
     stop(screen);
@@ -335,6 +372,10 @@ final class Framework {
     boolean foreground = stack.peek() == screen;
     pause(screen);
     stack.remove(screen);
+    if (screen.remote != null) {
+      if (!screen.remoteEnded) vm.processes.screen(screen, "destroy", null, 0, 0);
+      screen.remoteEnded = true;
+    } else if (screen.processId != 0) vm.processes.event(screen, true);
     if (screen.request >= 0) {
       Screen caller = screen.caller != null ? screen.caller : stack.peek();
       if (caller != null && !caller.finishing) caller.results.add(new Result(screen.request, screen.result, screen.resultData));
@@ -342,7 +383,8 @@ final class Framework {
     if (foreground) {
       ime = false;
       Screen next = stack.peek();
-      if (next != null && !next.finishing && !behind.away) {
+      // A child waits for the hub to deliver the result and choose the next activity.
+      if (next != null && !next.finishing && !behind.away && (vm.processes == null || !vm.processes.isOther())) {
         if (next.recreate) recreate(next); // its configuration changed while it was covered
         else {
           // A stopped activity uncovered under a floating one returns to paused through
@@ -361,17 +403,24 @@ final class Framework {
       dirty = true;
     }
     stop(screen);
-    screen.lifecycle.run("Destroy", null);
-    screen.closeWindows();
-    if (Camera.enabled(vm)) Camera.of(vm).destroy(screen);
+    if (vm.processes != null) vm.processes.processStateChanged();
+    if (!screen.remoteEnded) {
+      screen.lifecycle.run("Destroy", null);
+      screen.closeWindows();
+      if (Camera.enabled(vm)) Camera.of(vm).destroy(screen);
+    }
     prompts.finished(screen);
+    if (stack.isEmpty() && launcher.enabled()) launcher.showDefault();
   }
 
   Screen lastStarted;
-  boolean finished() { return !noActivity && stack.isEmpty(); }
+  boolean finished() { return !noActivity && !launcher.enabled() && stack.isEmpty(); }
   int frames() { return frames; }
+  final FramePace pace = new FramePace();
 
   BufferedImage render() {
+    if (launcher.isShown()) return launcher.render();
+    if (plugins != null && plugins.showingWear()) return plugins.renderWear(width, height);
     return windows.render();
   }
 
@@ -390,14 +439,16 @@ final class Framework {
 
   long nextDelayNanos() {
     long nowNs = nowNanos();
-    boolean due = dirty && !stack.isEmpty() && frameDue(nowNs);
+    boolean hasSurface = !stack.isEmpty() || launcher.isShown();
+    boolean due = dirty && hasSurface && frameDue(nowNs);
     if (due || modalAttached || !pending.isEmpty() || !closing.isEmpty() || !stack.isEmpty() && !behind.away && stack.element().recreate) return 0;
     long delayNs = Math.min(animators.delayNanos(nowNs), loopers.delayNanos(nowNs));
-    if (dirty && !stack.isEmpty()) delayNs = Math.min(delayNs, Math.max(0, nextFrameNs - nowNs));
+    if (dirty && hasSurface) delayNs = Math.min(delayNs, Math.max(0, nextFrameNs - nowNs));
     if (held) {
       long heldDue = lastFrameNs == Long.MIN_VALUE ? nowNs : lastFrameNs + frameNanos();
       delayNs = Math.min(delayNs, Math.max(0, heldDue - nowNs));
     }
+    if (delayNs > 2 * frameNanos()) pace.idle();
     return delayNs;
   }
 
@@ -408,10 +459,11 @@ final class Framework {
 
   long nextSettleDelay() {
     long nowNs = nowNanos();
-    boolean due = dirty && !stack.isEmpty() && frameDue(nowNs);
+    boolean hasSurface = !stack.isEmpty() || launcher.isShown();
+    boolean due = dirty && hasSurface && frameDue(nowNs);
     if (due || modalAttached || !pending.isEmpty() || !closing.isEmpty() || !stack.isEmpty() && !behind.away && stack.element().recreate) return 0;
     long delayNs = Math.min(animators.delayNanos(nowNs), loopers.delayForSettleNanos(nowNs));
-    if (dirty && !stack.isEmpty()) delayNs = Math.min(delayNs, Math.max(0, nextFrameNs - nowNs));
+    if (dirty && hasSurface) delayNs = Math.min(delayNs, Math.max(0, nextFrameNs - nowNs));
     if (held) {
       long heldDue = lastFrameNs == Long.MIN_VALUE ? nowNs : lastFrameNs + frameNanos();
       delayNs = Math.min(delayNs, Math.max(0, heldDue - nowNs));
@@ -419,9 +471,10 @@ final class Framework {
     return delayNs <= 0 ? 0 : (delayNs + 999_999L) / 1_000_000L;
   }
 
-  /** Destroys every activity on the stack and starts the launcher (or deep link) fresh. */
-  String restartFresh(String url) {
+  void closeAll() {
+    launcher.leave();
     behind.away = false;
+    behind.locked = false;
     pending.clear();
     closing.clear();
     while (!stack.isEmpty()) {
@@ -429,6 +482,11 @@ final class Framework {
       top.finishing = true;
       destroy(top);
     }
+  }
+
+  /** Destroys every activity on the stack and starts the launcher (or deep link) fresh. */
+  String restartFresh(String url) {
+    closeAll();
     if (url != null && !url.isBlank()) {
       String r = AdbShell.view(this, url.trim());
       if (r.startsWith("error:")) return r;
@@ -459,9 +517,10 @@ final class Framework {
     turn();
     if (inFrame || clock != wallClock || before != frames || !dirty || stack.isEmpty()) return;
     long left;
+    if (skipsIdle) skip(nextFrameNs - nowNanos());
     while ((left = nextFrameNs - nowNanos()) > 0) {
       if (Thread.currentThread().isInterrupted()) return;
-      java.util.concurrent.locks.LockSupport.parkNanos(left);
+      java.util.concurrent.locks.LockSupport.parkNanos(Pacing.step(left));
     }
     turn();
   }
@@ -469,7 +528,8 @@ final class Framework {
   private void turn(boolean drawNow) {
     if (inFrame) return;
     AppRestarts.check(vm);
-    long nowNs = nowNanos();
+    long nowNs = nowNanos(), began = System.nanoTime();
+    int before = frames;
     long frameNs = frameNanos();
     if (held && (lastFrameNs == Long.MIN_VALUE || nowNs >= lastFrameNs + frameNs)) dirty = true;
     if (posted.getAndSet(false)) dirty = true;
@@ -483,12 +543,13 @@ final class Framework {
       } else if (!pending.isEmpty()) Launches.run(this, pending.remove());
       else if (!closing.isEmpty()) destroy(closing.remove());
       else if (!stack.isEmpty() && stack.element().recreate && !behind.away) recreate(stack.element());
-      else if (!loopers.dispatchNanos(nowNanos(), frames == 0 && dirty)) break;
+      else if (!loopers.dispatchNanos(nowNanos(), frames == 0 && dirty && !stack.isEmpty())) break;
       AppRestarts.check(vm);
     }
     nowNs = nowNanos();
     if (!finished()) dirty |= animators.animateNanos(nowNs);
-    if (dirty && !stack.isEmpty() && (drawNow || frameDue(nowNs))) {
+    // Callbacks have their own vsync: nextFrameNs is past it when the last draw came late.
+    if (dirty && (!stack.isEmpty() || launcher.isShown()) && (drawNow || frameCallbacks.ran || frameDue(nowNs))) {
       frames++;
       dirty = false;
       held = false;
@@ -500,7 +561,7 @@ final class Framework {
         ArtTracer.beginSection("apksim", "Host.render");
         ArtTracer.beginSection("apksim", "HwRenderer.draw");
       }
-      try { windows.frame(); }
+      try { if (!launcher.isShown()) windows.frame(); }
       finally {
         inFrame = false;
         if (trace) {
@@ -509,16 +570,64 @@ final class Framework {
           ArtTracer.counter("apksim", "apksim.frames", frames);
         }
       }
+      Screen top = stack.peek();
+      if (top != null && top.processId != 0 && top.remote == null && top.started) vm.processes.event(top, false);
       TestMovies movies = vm.movies;
       if (movies != null) movies.capture(windows);
       if (ArtRecorder.screenOn && vm.recorder != null) vm.recorder.onFrame(this);
     }
+    pace.turn(began, System.nanoTime(), before != frames);
     AppRestarts.check(vm);
   }
 
   LongSupplier clock = wallClock;
+  boolean usesWallClock() { return clock == wallClock; }
   long now() { return clock.getAsLong(); }
-  long nowNanos() { return clock == wallClock ? System.nanoTime() : clock.getAsLong() * 1_000_000L; }
+  private long wallNanos() { return System.nanoTime() + skippedNs.get(); }
+  long nowNanos() { return clock == wallClock ? wallNanos() : clock.getAsLong() * 1_000_000L; }
+
+  boolean skipped() { return skippedNs.get() != 0; }
+
+  void skip(long ns) {
+    if (ns <= 0) return;
+    skippedNs.addAndGet(ns);
+    loopers.clockMoved();
+  }
+
+  /** SystemClock.sleep. The test's thread skips from one thing due to the next, so all of them run at their time;
+   * the main thread, which nothing can run on meanwhile, skips it all. Any other thread waits for the time to come.
+   * So does UiAutomator between two looks at the screen: it waits for the app, whose workers need real time. */
+  void sleep(long ms) throws InterruptedException {
+    if (!skipsIdle || clock != wallClock) { Thread.sleep(ms); return; }
+    long end = nowNanos() + Math.min(ms, Long.MAX_VALUE / 4_000_000L) * 1_000_000L;
+    if (vm.threads.isMain()) skip(end - nowNanos());
+    else if (InstrumentationApi.isTester(vm) && !polls()) {
+      boolean interrupted = Thread.interrupted(); // which ends no SystemClock.sleep
+      try { while (nowNanos() < end) {
+        Object moved = InstrumentationApi.main(vm, () -> {
+          boolean held = loopers.held();
+          if (!held && !finished()) turn();
+          long left = end - nowNanos(), next = held ? left : Math.min(left, Math.min(nextDelayNanos(), loopers.othersDelayNanos(nowNanos())));
+          skip(next);
+          return next > 0;
+        }, end - nowNanos());
+        if (moved == null) return; // The main thread was busy all the time, perhaps with waiting for this one.
+        if (!(boolean) moved) java.util.concurrent.locks.LockSupport.parkNanos(100_000L);
+        interrupted |= Thread.interrupted();
+      } } finally { if (interrupted) Thread.currentThread().interrupt(); }
+    } else loopers.sleepUntil(end);
+  }
+  private boolean polls() {
+    for (StackTraceElement at : vm.stack.trace(Thread.currentThread())) {
+      String type = at.getClassName();
+      if (!type.startsWith("androidx.test.uiautomator.")) continue;
+      type = type.substring(26);
+      if (type.equals("WaitMixin") || type.equals("UiObject") && at.getMethodName().startsWith("wait")
+          || type.equals("UiObject") && at.getMethodName().equals("findAccessibilityNodeInfo")) return true;
+    }
+    return false;
+  }
+
   static View view(Object peer) { return (View) ((Obj) peer).data; }
   static int bit(boolean value) { return value ? 1 : 0; }
   static String text(Object value) { return Objects.toString(Vm.ref(value), ""); }
@@ -541,13 +650,28 @@ final class Framework {
     return out.toString();
   }
 
+  /** Calls of the platform that nothing here implements. */
+  final ArtGaps gaps;
+
   Object invoke(String owner, MethodKey called, Object receiver, Object[] a) {
-    Resources.Scope scope = vm.resources.scoped && receiver instanceof Obj self ? Contexts.scope(vm, self) : null;
-    if (scope == null) return answer(owner, called, receiver, a);
-    Resources.Entered before = vm.resources.enter(scope);
+    try {
+      return inScope(owner, called, receiver, a);
+    } catch (UnsupportedOperationException e) {
+      Obj self = receiver instanceof Obj guest ? guest : null;
+      if (!gaps.covers(e, owner, called, self)) throw e;
+      return gaps.answer(owner, called, self);
+    }
+  }
+
+  private Object inScope(String owner, MethodKey called, Object receiver, Object[] a) {
+    Resources.Scope scope = vm.resources.scoped && receiver instanceof Obj self ? Contexts.scope(vm, self, called.name) : null;
+    if (scope == null && !(vm.resources.scoped && receiver instanceof Obj self && vm.resources.entered() && Contexts.host(vm, self, called.name)))
+      return answer(owner, called, receiver, a);
+    Resources.Entered before = scope == null ? vm.resources.enterOwn() : vm.resources.enter(scope);
     try {
       Object result = answer(owner, called, receiver, a);
-      if (result instanceof Obj made && (made.type.equals(Themes.THEME) || made.type.equals(Themes.ARRAY))) Contexts.keep(made, scope);
+      if (result instanceof Obj made && (made.type.equals(Themes.ARRAY) || made.type.equals(Themes.THEME) && Contexts.owns((Obj) receiver, called.name, made)))
+        Contexts.keep(made, scope);
       return result;
     } finally {
       vm.resources.leave(before);
@@ -564,7 +688,7 @@ final class Framework {
       told.addAll(Services.of(vm).all());
       for (Object to : told) vm.call(to, "onConfigurationChanged", "(" + Configs.CONFIG + ")V", config);
       for (Screen screen : new ArrayList<>(stack)) {
-        if (screen.finishing) continue;
+        if (screen.finishing || screen.remote != null) continue;
         int handled = screen.info == null ? 0 : screen.info.configChanges();
         if ((mask & ~handled) == 0) vm.call(screen.activity, "onConfigurationChanged", "(" + Configs.CONFIG + ")V", config);
         else screen.recreate = true;
@@ -578,7 +702,7 @@ final class Framework {
 
   private Object answer(String owner, MethodKey called, Object receiver, Object[] a) {
     // The key's own strings have their hash codes, which every switch below asks for.
-    String name = called.name, descriptor = called.descriptor, method = called.key;
+    String name = called.name, descriptor = called.descriptor, method = called.text();
     Obj self = (Obj) receiver;
     if (owner.equals(NativeActivity.TYPE)) {
       if (name.equals("<init>")) return null;
@@ -779,7 +903,7 @@ final class Framework {
       case "Landroid/os/SystemClock;" -> {
         if (method.equals("sleep(J)V")) {
           try {
-            Thread.sleep(Math.max(0, (long) a[0]));
+            sleep(Math.max(0, (long) a[0]));
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
           }
@@ -807,6 +931,11 @@ final class Framework {
 
   String command(String line) throws IOException { return commands.command(line); }
 
-  String nodes() { return finished() ? "" : windows.nodes(); }
+  String nodes() {
+    if (launcher.isShown()) return launcher.nodes();
+    Screen top = stack.peek();
+    if (top != null && top.remote != null && !top.remoteEnded) return vm.processes.control(top, "nodes", "nodes");
+    return finished() ? "" : windows.nodes();
+  }
 
 }

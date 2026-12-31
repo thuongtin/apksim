@@ -1,13 +1,24 @@
 package dev.apksim.art;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * JVM classes for calls between compiled methods. A call shape is the erased descriptor, each word being int, long or
  * Object. For each there is an abstract class with a typed call method, and an adapter that packs the arguments into
  * register arrays for a target that is not compiled. They depend on no guest class, so all VMs in a process share them.
+ *
+ * <p>The build writes those that apps share (shapes.txt) into art.jar, and so into the class archive: a launch of a large Compose app
+ * needs 280, and defining their classes took a tenth of its time.
  */
 final class CallShapes {
   static final String PACKAGE = "dev/apksim/art/", CODE = PACKAGE + "CallCode", TARGET = PACKAGE + "CallTarget",
@@ -17,6 +28,23 @@ final class CallShapes {
   /** One shape. Words beyond what a JVM call can pass have none, and such methods stay interpreted. */
   record Shape(String kinds, char returns, String internal, String descriptor, Class<?> adapter) {}
   private static final Map<String, Shape> SHAPES = new HashMap<>();
+  /** The shapes whose classes come with the engine. A jar put together without the build's step has the list alone. */
+  private static final Set<String> SHIPPED = Set.copyOf(listed());
+
+  private static List<String> listed() {
+    try (InputStream in = CallShapes.class.getResourceAsStream("shapes.txt")) {
+      return in == null ? List.of() : new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().toList();
+    } catch (IOException e) { throw new UncheckedIOException(e); }
+  }
+
+  /** Run by the build: writes the listed shapes' classes below a folder. */
+  public static void main(String[] args) throws IOException {
+    for (String id : listed()) {
+      Made f = files(id.substring(0, id.length() - 2), id.charAt(id.length() - 1), id);
+      Files.write(Path.of(args[0], f.name + ".class"), f.shape);
+      Files.write(Path.of(args[0], f.adapter + ".class"), f.adapt);
+    }
+  }
 
   private CallShapes() {}
 
@@ -40,10 +68,65 @@ final class CallShapes {
   private static String jvm(char kind) { return kind == 'L' ? OBJECT : String.valueOf(kind); }
 
   private static Shape define(String kinds, char returns, String id) {
+    String desc = descriptor(kinds, returns), name = PACKAGE + "CallShape$" + id;
+    if (SHIPPED.contains(id)) {
+      try {
+        return new Shape(kinds, returns, name, desc, Class.forName((PACKAGE + "CallAdapter$" + id).replace('/', '.'), true, CallShapes.class.getClassLoader()));
+      } catch (ClassNotFoundException e) {
+        // Made here, as any other.
+      }
+    }
+    Made f = files(kinds, returns, id);
+    try {
+      LOOKUP.defineClass(f.shape);
+      return new Shape(kinds, returns, name, desc, LOOKUP.defineClass(f.adapt));
+    } catch (IllegalAccessException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static String descriptor(String kinds, char returns) {
     StringBuilder d = new StringBuilder("(");
     for (int i = 0; i < kinds.length(); i++) d.append(jvm(kinds.charAt(i)));
-    String desc = d.append(')').append(jvm(returns)).toString();
-    String name = PACKAGE + "CallShape$" + id, adapter = PACKAGE + "CallAdapter$" + id;
+    return d.append(')').append(jvm(returns)).toString();
+  }
+
+  static final String LINK = "L" + PACKAGE + "MethodLink;";
+  /** The descriptor of {@code virtual} and {@code fixed}: the arguments, then the link. */
+  static String through(String desc) { return desc.replace(")", LINK + ")"); }
+
+  /**
+   * A static method that finds the code of a link, for its receiver if it is virtual, and calls it. Compiled code calls
+   * these where it does not know the method: written out at each such call, the same took a sixth of all compiled code.
+   */
+  private static void through(ClassBytes shape, boolean virtual, String kinds, char returns, String desc) {
+    String name = shape.name;
+    int last = 0;
+    for (int i = 0; i < kinds.length(); i++) last += kinds.charAt(i) == 'J' ? 2 : 1;
+    ClassBytes.Code c = shape.new Code(last + 1);
+    if (virtual) {
+      c.local(0x19, 0);
+      c.local(0x19, last);
+      c.invoke(0xb8, PACKAGE + "Rt", "target", "(" + OBJECT + LINK + ")L" + CODE + ";");
+    } else {
+      c.local(0x19, last);
+      c.invoke(0xb6, PACKAGE + "MethodLink", "staticCode", "()L" + CODE + ";");
+    }
+    c.type(0xc0, name);
+    for (int i = 0, at = 0; i < kinds.length(); i++) {
+      char k = kinds.charAt(i);
+      c.local(k == 'L' ? 0x19 : k == 'J' ? 0x16 : 0x15, at);
+      at += k == 'J' ? 2 : 1;
+    }
+    c.invoke(0xb6, name, "call", desc);
+    c.op(switch (returns) { case 'V' -> 0xb1; case 'I' -> 0xac; case 'J' -> 0xad; default -> 0xb0; });
+    shape.method(ClassBytes.STATIC, virtual ? "virtual" : "fixed", through(desc), c);
+  }
+
+  private record Made(String name, byte[] shape, String adapter, byte[] adapt) {}
+
+  private static Made files(String kinds, char returns, String id) {
+    String desc = descriptor(kinds, returns), name = PACKAGE + "CallShape$" + id, adapter = PACKAGE + "CallAdapter$" + id;
 
     ClassBytes shape = new ClassBytes(name, CODE, ClassBytes.SUPER | ClassBytes.ABSTRACT);
     shape.constructor();
@@ -66,6 +149,8 @@ final class CallShapes {
     if (returns != 'L') c.op(1);
     c.op(0xb0);
     shape.method(0, "enter", "([J" + REFS + ")" + OBJECT, c);
+    if (kinds.startsWith("L")) through(shape, true, kinds, returns, desc);
+    through(shape, false, kinds, returns, desc);
 
     ClassBytes adapt = new ClassBytes(adapter, name, ClassBytes.SUPER | ClassBytes.FINAL);
     adapt.constructor();
@@ -107,21 +192,24 @@ final class CallShapes {
       }
     }
     adapt.method(0, "call", desc, c);
-    try {
-      LOOKUP.defineClass(shape.finish());
-      return new Shape(kinds, returns, name, desc, LOOKUP.defineClass(adapt.finish()));
-    } catch (IllegalAccessException e) {
-      throw new IllegalStateException(e);
-    }
+    return new Made(name, shape.finish(), adapter, adapt.finish());
   }
 
   /** A compiled method's class, initialized, with its constants handed over by the caller. */
   static CallCode instance(byte[] file) { return create(hidden(file)); }
 
+  /** Whether compiled methods may stay for good, as in a process that runs one app. A standby's warm-up app may
+   * not, nor a test run's, which has many guests: a class that stays keeps its constants, and by them the guest. */
+  static volatile boolean lasting = true;
+
+  static MethodHandles.Lookup.ClassOption[] options() {
+    return lasting ? new MethodHandles.Lookup.ClassOption[] {MethodHandles.Lookup.ClassOption.STRONG} : new MethodHandles.Lookup.ClassOption[0];
+  }
+
   /** STRONG shares the engine's class loader data: a class loader's worth of metaspace less for each method. */
   static Class<?> hidden(byte[] file) {
     try {
-      return LOOKUP.defineHiddenClass(file, true, MethodHandles.Lookup.ClassOption.STRONG).lookupClass();
+      return LOOKUP.defineHiddenClass(file, true, options()).lookupClass();
     } catch (IllegalAccessException e) {
       throw new IllegalStateException(e);
     }

@@ -1370,7 +1370,7 @@ const char *check_traceme(void);
 const char *check_proc(void);
 const char *check_proc_lists(const char *folder);
 const char *check_page_maps(const char *name);
-const char *check_proc_maps(const char *folder, int named);
+const char *check_proc_maps(const char *folder, int named, int by_kernel);
 const char *check_main_tid(void);
 const char *check_java_names_last(JNIEnv *env);
 const char *check_text(const char *dir);
@@ -1581,6 +1581,7 @@ const char *check_signal_masks(void);
 const char *check_signal_queue(void);
 const char *check_signalfd(void);
 const char *check_process_signals(void);
+const char *check_forked_signals(void);
 const char *check_block_all(int block);
 const char *check_thread_end(void);
 const char *check_thread_number(void);
@@ -1610,8 +1611,9 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "procLists")    ? check_proc_lists(dir)
                   : !strcmp(name, "maps4k")       ? check_page_maps("libpagefixture4k.so")
                   : !strcmp(name, "mapsMoved")    ? check_page_maps("libpagefixturenorelro.so")
-                  : !strcmp(name, "procMaps")     ? check_proc_maps(dir, 0)
-                  : !strcmp(name, "procMapsNamed") ? check_proc_maps(dir, 1)
+                  : !strcmp(name, "procMaps")     ? check_proc_maps(dir, 0, 1)
+                  : !strcmp(name, "procMapsNamed") ? check_proc_maps(dir, 1, 1)
+                  : !strcmp(name, "procMapsMac")  ? check_proc_maps(dir, 1, 0)
                   : !strcmp(name, "mainTid")      ? check_main_tid()
                   : !strcmp(name, "javaNames")    ? check_java_names_last(env)
                   : !strcmp(name, "text")         ? check_text(dir)
@@ -1630,6 +1632,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "signalQueue")  ? check_signal_queue()
                   : !strcmp(name, "signalfd")     ? check_signalfd()
                   : !strcmp(name, "processSignals") ? check_process_signals()
+                  : !strcmp(name, "forkedSignals") ? check_forked_signals()
                   : !strcmp(name, "blockAll")     ? check_block_all(1)
                   : !strcmp(name, "unblockAll")   ? check_block_all(0)
                   : !strcmp(name, "dlopen")       ? check_dlopen(dir)

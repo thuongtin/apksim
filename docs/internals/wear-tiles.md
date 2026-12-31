@@ -52,7 +52,7 @@ for one of the system's files, so an app that targets API 34 does not stop it fo
 - With `--launcher` a tile is on the watch's own screens instead, beside the watch face, and no activity (wear-home.md, "Tiles").
 - Showing another tile, or Back, sends leave and unbinds, no more: the user still has the tile, and an app may delete its
   settings when one is removed. It keeps its id, and the add event is sent the first time only: when its service is there, so one that
-  could not be bound is still to be added by the next `tile show`. `tile remove` is the user
+  could not be bound is still to be added by the next `tile show`. `tile remove [COMPONENT]` is the user
   taking it away.
 - **A failure is shown.** A tile's service that returns a failed future answers nothing (its library logs it, tag
   `TileService`; one that throws from `onTileRequest` itself crashes the app, as the library does not catch it). After 10 s the screen says "Tile error: no answer to the tile request...", `tile` answers it
@@ -139,3 +139,20 @@ every rounded button was square.
   `ProcessLifecycleOwner` calls the app visible, which on a watch they do not. A state the tile was given by a click is lost
   when the activity is made again (a new locale, font scale).
 - `tile` in a test run (`--instrument`), which has no control channel of its own.
+
+### ART renderer plugins
+
+With a plugin installed, the watch's `Sdk.getWearManager` can return a TilesManager. The adapter
+snapshots the ids, providers and containers the app has been told were added and returns those
+through the caller's executor. Closing a view preserves its entry. Removing the tile drops it.
+`scripts/art-renderer-check.py` uses a renderer that has yet to request a widget document. Glance finds no cached
+container and requests a refresh through TileUpdateRequesterService. The check also sends a widget
+update through the renderer's Binder.
+See external-binders.md for the supported view API.
+
+## ART launcher
+
+ART's `ArtWearWidgets` binds the Glance service and reads the Remote Compose document.
+The built-in player draws container backgrounds, rounded corners and text, and dispatches
+pending-intent taps. More complex canvas, vector and bitmap operations need a plugin renderer.
+Build the Wear APK before running `LauncherTest` to exercise the widget fixture.

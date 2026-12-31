@@ -5,8 +5,8 @@
 # APKSIM_PACKAGE_DIR_ONLY=1: OUTDIR/apksim-VERSION-macos-arm64 as a folder instead of the tarball, to put inside another
 # app (the manager) or to measure. That folder has the test app in it.
 # Usage: scripts/package-release.sh VERSION [OUTDIR]   (after scripts/setup.sh, or its steps without training)
-# Writes OUTDIR/apksim-VERSION-macos-arm64.tar.gz and OUTDIR/apksim-testapp-VERSION.apk (default OUTDIR: dist) and
-# prints their SHA-256.
+# Writes OUTDIR/apksim-VERSION-macos-arm64.tar.gz, OUTDIR/apksim-testapp-VERSION.apk and OUTDIR/apksim-launcher.jar, the
+# JVM client (docs/jvm-client.md; default OUTDIR: dist), and prints their SHA-256.
 # An installed release keeps what it writes in its state folder (~/Library/Application Support/apksim on a Mac), not in
 # its own folder (see the launcher), so the folder can be read-only, as under Homebrew.
 set -euo pipefail
@@ -17,7 +17,7 @@ fail() { echo "package-release.sh: $*" >&2; exit 1; }
 source "$ROOT/scripts/jdk.sh"
 [[ "$(jdk_major "$JDK")" == 24 ]] || fail "$JDK is not a JDK 24 (the startup cache needs 24)"
 for f in work/apksim.jar work/runtime/apksim-client work/runtime/apksim-app work/runtime/libsimwindow.dylib work/runtime/libandroid_runtime.dylib \
-         work/runtime/apksim-browser work/runtime/apksim-open work/runtime/libwebview.dylib work/runtime/apksim-jsengine work/runtime/icu/icudt.dat work/runtime/optional/org.apache.http.legacy.jar; do
+         work/runtime/apksim-browser work/runtime/apksim-open work/runtime/libwebview.dylib work/runtime/libpdf.dylib work/runtime/libartmetal.dylib work/runtime/libartelf.dylib work/runtime/apksim-jsengine work/runtime/icu/icudt.dat work/runtime/optional/org.apache.http.legacy.jar; do
   [[ -e "$ROOT/$f" ]] || fail "$f is missing: run scripts/setup.sh first"
 done
 TESTAPK="$ROOT/testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk"
@@ -162,5 +162,9 @@ else
   tar -C "$STAGE" -czf "$TAR.tmp" "$NAME"
 fi
 mv -f "$TAR.tmp" "$TAR"
-(cd "$OUTDIR" && shasum -a 256 "$NAME.tar.gz" "apksim-testapp-$VERSION.apk")
+# The JVM client, a release file of its own: a program that drives an installed apksim needs no checkout. It holds no
+# version, so its name has none and releases/latest/download/apksim-launcher.jar stays one address.
+"$ROOT/scripts/build-client.sh"
+cp "$ROOT/work/dist/apksim-launcher.jar" "$OUTDIR/apksim-launcher.jar"
+(cd "$OUTDIR" && shasum -a 256 "$NAME.tar.gz" "apksim-testapp-$VERSION.apk" apksim-launcher.jar)
 du -h "$TAR" | cut -f1

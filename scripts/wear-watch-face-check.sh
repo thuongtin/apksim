@@ -57,6 +57,8 @@ start() {
   echo "wear-watch-face-check: no answer on the control channel ($log)" >&2
   exit 1
 }
+# The log so far is in $out/runtime.log, for a container too.
+logged() { if [[ -n "$image" ]]; then docker logs "$name" >"$out/runtime.log" 2>&1; fi; }
 start runtime.log "${args[@]}" "$shots/wear.apk"
 
 # expect WHAT TEXT CMD...: the commands' answers, which must hold TEXT.
@@ -88,6 +90,30 @@ looks() {
   done
   printf 'wear-watch-face-check: %s: %s\n' "$what" "$got" >&2
   exit 1
+}
+# says TEXT: the app prints it, within 15 s.
+says() {
+  for _ in $(seq 1 60); do
+    logged
+    if grep -Fq -- "$1" "$out/runtime.log"; then return; fi
+    sleep 0.25
+  done
+  echo "wear-watch-face-check: the app never said \"$1\"" >&2
+  exit 1
+}
+# slots IDS TIMES: CountComplication has begun at least TIMES, in IDS slots, and ended in each before it began there again.
+slots() {
+  logged
+  python3 - "$out/runtime.log" "$@" <<'PY'
+import re, sys
+told = re.findall(r"CountComplication: (activated|deactivated) (\d+)", open(sys.argv[1], errors="replace").read())
+on, ids = set(), []
+for what, slot in told:
+    if (what == "activated") == (slot in on): sys.exit(f"wear-watch-face-check: {what} {slot} out of turn in {told}")
+    (on.add if what == "activated" else on.remove)(slot)
+    if what == "activated": ids.append(slot)
+if len(set(ids)) != int(sys.argv[2]) or len(ids) < int(sys.argv[3]): sys.exit(f"wear-watch-face-check: not {sys.argv[2]} ids of CountComplication in {told}")
+PY
 }
 
 # Built again with another colour, and with the size and the time of the file before.
@@ -159,8 +185,11 @@ if [[ -n "${WEAR_HOME:-}" ]]; then
   expect 'the lock screen' '-> ok' 'lock' 'unlock' 'wait 500' home
   looks unlocked 004000 0000FF left bottom
   # Behind the lock screen it is shown in an activity too. That one's end takes nothing from the watch's own.
-  expect 'the face in an activity' 'FaceActivity' lock 'watchface show PlainFace' unlock 'wait 1000' stack
+  expect 'the face in an activity' 'FaceActivity' lock 'watchface show PlainFace' unlock stack
+  until_it 'its complication' '.CountComplication SHORT_TEXT shown requests=1' watchface
   expect 'taking that away' 'watchface -> dev.apksim.watchface/.PlainFace shown' 'watchface remove' 'wait 1000' home 'wait 500' watchface
+  # To its source the two were two slots, and only the other's has ended.
+  slots 2 3
   expect 'a source for the one that stays' '-> ok' 'watchface set 101 battery'
   until_it 'its level' 'battery LONG_TEXT shown' watchface
   expect 'none again' '-> ok' 'watchface set 101'
@@ -319,11 +348,26 @@ until_it 'the slots of that style' 'slot 102 off SHORT_TEXT; slot 103 [' watchfa
 looks recreated 004000 004000 left right bottom
 expect 'the first style' '-> ok' 'watchface style slots=unread'
 until_it 'the battery again' 'slot 102 [182,395][272,440] SHORT_TEXT: battery SHORT_TEXT shown' watchface
+# To its source each slot is the one it was: an id for each of the two it was in, and an end before each new beginning.
+expect 'its source chosen again' '-> ok' 'watchface set 100 CountComplication'
+until_it 'asked once' '.CountComplication SHORT_TEXT shown requests=1' watchface
+slots 2 6
 # A display that asks for something else of an ambient screen: the face draws the bar in white for it.
 expect 'burn-in' '-> ok' 'ambient on burnin'
 looks burnin 000000 FFFFFF left right bottom
 expect 'and back' '-> ok' 'ambient off'
 looks after 004000 004000 left right bottom
+# A source that is replaced while it still has to answer: its late update is for its other slot, and not for the source that has its place.
+expect 'one source in two slots' '-> ok' 'watchface set 101 CountComplication'
+until_it 'shown in both' '; slot 101 [250,295][363,386] LONG_TEXT,SHORT_TEXT: dev.apksim.watchface/.CountComplication SHORT_TEXT shown' watchface
+touch "$out/late"
+expect 'one more, late' '-> ok' 'tap 150 340'
+says 'CountComplication: asked, and is late'
+expect 'another in one of them' '-> ok' 'watchface set 101 ClockComplication'
+until_it 'its data' '.ClockComplication LONG_TEXT shown requests=1 answers=1 text="in ' watchface
+rm "$out/late"
+until_it 'the late update' '.CountComplication SHORT_TEXT shown requests=1 answers=2 text="2"' watchface
+expect 'not in the other slot' '.ClockComplication LONG_TEXT shown requests=1 answers=1 text="in ' 'wait 500' watchface
 expect 'an emptied slot' '-> ok' 'watchface set 101'
 looks emptied 004000 004000 left bottom
 # A command that is handled in the same turn as `remove`, before the face's activity is destroyed: both wait behind the screenshots.
@@ -342,16 +386,6 @@ PY
 [[ "$got" == *$'\nok\nerror: no watch face is shown'* || "$got" == *$'\nok\nok' ]] || { printf 'wear-watch-face-check: a style right after remove:\n%s\n' "$got" >&2; exit 1; }
 expect 'taking it away' 'watchface -> no watch face' 'wait 500' watchface
 # A face that tells of itself only once it was taken away: it is released all the same.
-# says TEXT: the app prints it, within 15 s.
-says() {
-  for _ in $(seq 1 60); do
-    if [[ "$shots" == /work ]]; then docker logs "$name" >"$out/runtime.log" 2>&1; fi
-    if grep -Fq -- "$1" "$out/runtime.log"; then return; fi
-    sleep 0.25
-  done
-  echo "wear-watch-face-check: the app never said \"$1\"" >&2
-  exit 1
-}
 touch "$out/late"
 expect 'one that is late' '-> ok' 'watchface show PlainFace'
 says 'late face: made'
@@ -365,7 +399,9 @@ looks new 400000 400000 left bottom
 expect 'no such file' 'error: no file' 'watchface show no-such.apk'
 expect 'an APK that is no such face' 'error: ' "watchface show $shots/tile-host.apk"
 expect 'the face that was there' '.PlainFace shown' watchface
-expect 'a face without code' '-> ok dev.apksim.formatface' "watchface show $shots/format.apk"
+mkdir -p "$out/a folder"
+cp "$out/format.apk" "$out/a folder/a face.apk"
+expect 'a face without code' '-> ok dev.apksim.formatface' "watchface show $shots/a folder/a face.apk"
 looks format 000040 00FFFF
 expect 'its name' 'watchface -> dev.apksim.formatface shown' watchface
 expect 'ambient' '-> ok' 'ambient on'
@@ -382,6 +418,19 @@ expect 'the same file, other contents' '-> ok dev.apksim.formatface' "watchface 
 looks format-rebuilt 000040 FF8000
 expect 'the other face' '-> ok' 'watchface show .PlainFace'
 looks last 400000 400000 left bottom
+# One that the control service has no answer for is a wallpaper after 20 s. It hears of changes only, and that its surface has gone as another face takes its place.
+expect 'a wallpaper' '-> ok' 'watchface show BareFace'
+until_it 'no answer for it yet' '.BareFace loading' watchface
+looks bare 0000FF 0000FF
+expect 'hidden and back' '-> ok' home 'wait 500' 'watchface show BareFace' 'wait 16000'
+until_it 'why it is no more than that' '.BareFace shown (its control service gave no face in 20 s)' watchface
+expect 'its style' 'error: the watch face has no style: its control service gave no face in 20 s' 'watchface style'
+expect 'another in its place' '-> ok' 'watchface show .PlainFace'
+says 'BareFace: destroyed'
+until_it 'which is as ever' '.PlainFace shown;' watchface
+told="$(sed -n 's/^BareFace: //p' "$out/runtime.log" | paste -sd, -)"
+[[ "$told" == "surface created,visible true,visible false,visible true,visible false,surface destroyed,destroyed" ]] ||
+  { echo "wear-watch-face-check: BareFace was told: $told" >&2; exit 1; }
 drive quit >/dev/null
 # The replay has a data slot of its own, and the copy of the APK in the recorded one is gone since it was built again.
 stop

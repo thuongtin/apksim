@@ -1144,6 +1144,15 @@ final class AdbShell {
           return 1;
         }
         print("Broadcasting: " + describe(in) + "\n");
+        // One for the watch's system UI, which is not the app's to get.
+        if (in.getAction() != null && in.getAction().startsWith(WearDebugSurface.PREFIX) && in.getComponent() == null && in.getPackage() == null
+            && DeviceControls.watchLauncher()) {
+          String answer = WearDebugSurface.answer(app(), in);
+          if (answer != null) {
+            print("Broadcast completed: " + answer + "\n");
+            return 0;
+          }
+        }
         // Ordered, with a result receiver, as `am broadcast` sends it: a receiver's setResultCode/setResultData come back
         // (the Android CLI asks its instrumentation server for its version and socket this way).
         // One at a time from the threads' side (issue 412): two ordered broadcasts in flight to one registered receiver
@@ -1284,6 +1293,7 @@ final class AdbShell {
         || (in.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0);
     boolean front = onMain(() -> {
       app().startActivity(in);
+      AppTasks.requested(in, app());  // the start is of a copy, and the task is found by the object
       return !delivered && !TestActivities.testRun() && AppTasks.bringsToFront(in, cls, ri.activityInfo);
     });
     if (!front) return target;
@@ -2617,11 +2627,21 @@ final class AdbShell {
       else if (o.equals("--windows")) windows = true;
       else if (!o.startsWith("-")) file = o;
     }
-    if (!TestActivities.testRun() && !Looper.getMainLooper().isCurrentThread()) ShadowSimUiAutomation.liveSettle(1000);
+    if (!TestActivities.testRun() && !Looper.getMainLooper().isCurrentThread() && !Host.awayInFront) ShadowSimUiAutomation.liveSettle(1000);
     awaitTree();
     boolean c = compressed;
     boolean w = windows;
-    String xml = onMain(() -> UiDump.xml(c, w));
+    String xml;
+    if (Host.awayInFront) {  // the process that has the screen by then answers, be it this one
+      xml = control(AwayCommands.UI_DUMP, String.valueOf(c), String.valueOf(w));
+      if (xml != null && !xml.startsWith("<")) {
+        if (!xml.contains("no windows")) {
+          print("ERROR: could not get the UI hierarchy: " + xml + "\n");
+          return 1;
+        }
+        xml = null;
+      }
+    } else xml = onMain(() -> UiDump.xml(c, w));
     if (xml == null) {
       print("ERROR: null root node returned by UiTestAutomationBridge.\n");
       return 1;
@@ -2807,7 +2827,7 @@ final class AdbShell {
   }
 
   /** Control commands in a test run, where there is no Host or device controls: what a test's shell calls reach. */
-  private static String testRunControl(String[] a) {
+  private static String testRunControl(String[] a) throws Exception {
     switch (a[0]) {
       case "animscale" -> {
         DeviceControls.setAnimatorScale(app(), a.length < 2 ? 1f : Float.parseFloat(a[1]));
@@ -2880,6 +2900,7 @@ final class AdbShell {
         return "ok";
       }
       default -> {
+        if (Main.HAS_PLUGINS && a[0].equals("plugin")) return onMain(() -> ServicePlugins.command(a));
         return "error: " + a[0] + " is not available in a test run";
       }
     }

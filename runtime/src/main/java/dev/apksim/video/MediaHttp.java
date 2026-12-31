@@ -1,8 +1,11 @@
 package dev.apksim.video;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.media.MediaHTTPConnection;
 import android.os.Binder;
 import android.os.IBinder;
+import dev.apksim.PermissionGuards;
 import dev.apksim.net.Net;
 import java.io.File;
 import java.io.IOException;
@@ -37,6 +40,11 @@ public class MediaHttp extends org.robolectric.shadows.ShadowBinder {
   private static MediaInput download(String path, Map<String, String> headers, List<HttpCookie> cookies,
       MediaHttp owner) throws IOException {
     if (!accepts(path)) throw new IOException("Expected an HTTP media URL");
+    // A device's socket() fails without the permission; this process's does not.
+    // context() does not make the Application: an app may open a source from its constructor.
+    if (PermissionGuards.context().checkSelfPermission(Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED) {
+      throw new IOException("Permission denied (missing INTERNET permission?)");
+    }
     long start = System.nanoTime();
     HttpURLConnection c = (HttpURLConnection) Net.openConnection(new URL(path));
     try {

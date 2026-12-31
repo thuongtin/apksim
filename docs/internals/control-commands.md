@@ -12,9 +12,17 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 
 ## Control commands
 
+ART `audiowatch` switches an authenticated control connection to PCM after `ok audiowatch`.
+`AudioFeed` sends `u PRESENTED_US TRACK RATE CHANNELS BASE64` for each voice as its samples
+play. Each listener has a separate sender and a bounded queue of 128 pieces. A slow connection
+loses its oldest pieces. Closing it, restarting the guest or quitting releases the subscription.
+`stream off` and `stream on` pause and resume delivery. The JVM client uses `audio()`.
+
 `CommandLog`, `drive.py` and `ctl.py` hide the endpoint of `system bound ID ENDPOINT HANDLE` because it
 includes the key that admits a connection to another app's Binder server. `ControlCheck` and
 `scripts/control-echo-check.py` cover this, including `checked system bound`.
+
+`plugin ID [ARGS...]` is a `--plugin` JAR's own command (`PluginContext.addCommand`, external-binders.md "Local service plugins").
 
 For the optional interpreter's subset see docs/art.md. Its `Stats.read` reports `frames`, `heapUsedMb`,
 `footprintMb`, `cpuMs` and `pid` in the default engine's units, plus `engine=art`, loaded guest classes and
@@ -45,6 +53,7 @@ drag landed up to ~50 px apart before. On a screen slower than 120 fps the moves
 position and size, and only what differs from a plain view: invisible/gone, alpha, translate, z, scale, rotation,
 click/longclick listeners, focus; `[compose]` marks an AndroidComposeView and `[AndroidView]` the holders of its
 AndroidViews; the reply joins lines with `; `, FILE gets them as lines, `adb shell apksim viewtree` prints lines),
+`selftest long-write` (a blocking AudioTrack write of 1.2 s reaches an `audiowatch` listener as it plays, whole and in order; media.md),
 `selftest gpu` (checks the fallback decisions on an isolated recording and a View, also in CPU-only mode),
 `selftest external-binders` (checks `ExternalBinders` lazy allocation, synthetic package merging, `PackageManager` service discovery, multi-service and rebind tokens, null-binder refusal, and `clear()`; `scripts/external-binders-check.sh`),
 `insets` (system bar insets the app sees), `slop` (gesture thresholds), `frames` (frame-interval percentiles since the
@@ -58,7 +67,7 @@ description first, wherever it is on the screen, then a whole line of one (a Flu
 is all an empty Flutter field has; never a part of a line: `Nodes.centreOf`, `ui-inspect-check.py` on `apksim://labels`) and
 `autofill [on|off|fill FIELDS]` (`Autofill`: the saved sign-in's state, or a sign-in handed over as URL-encoded
 `Label=value&...&submit=Button`, logged by length only; media.md "Video", at its end): serve and beam tabs may send both.
-`gaps` (`Gaps`, see robolectric-overrides.md): framework natives with no shadow that this process called, outside the baseline of harmless ones; then `known gap: ...` per known gap this run met (`KnownGaps`: the manifest's ignored declarations, WebView pages without an engine or what they lack, SMS, MediaRecorder).
+`gaps` (`Gaps`, see robolectric-overrides.md): framework natives with no shadow that this process called, outside the baseline of harmless ones; then `known gap: ...` per known gap this run met (`KnownGaps`: the manifest's ignored declarations, what WebView pages lack, SMS, MediaRecorder). On ART (`ArtGaps`): the framework methods and fields without an implementation there, each with how often it was called; the call got an empty answer.
 `gaps services [on|off|all|reset]` (`ServiceReport`, robolectric-overrides.md "The service report"): per system service, the calls the app made on its manager and who answered, with the answers that look like a default; `on` starts counting (off by default).
 `profile [save|startup|counts FILE]` (`ProfileRecorder`; with `--record-profile FILE`): the Baseline Profile being recorded, docs/baseline-profile.md "Commands"; one of the commands the ANR watchdog takes for Host's own work.
 `trace [status | start [FILE] [--samples [MS]] | stop [FILE]]` (`trace/PerfettoTracer`; also `--trace FILE [--trace-samples]`): starts/stops in-process Perfetto tracing (`android.os.Trace`, `com.android.internal.dev.perfetto.sdk.PerfettoTrace`, native `ATrace_*`, `Host`/`HwRenderer` spans, optional runnable-thread stack samples) and writes a `.perfetto-trace` protobuf (recording.md); host-owned in `Watchdog`.
@@ -135,7 +144,9 @@ data", `RadiosTest`),
 `biometrics [enroll|unenroll|match|nomatch|cancel]` (enrolled, KeyguardManager's `isDeviceSecure` and `isKeyguardSecure` are
 true as well, `ShadowSimKeyguardManager`, `BiometricsTest`: a device takes a fingerprint only with a PIN, pattern or password
 set. Not done: the PIN screen. `createConfirmDeviceCredentialIntent` is the framework's, an intent for Settings, as on any
-secure device, and a running instance answers a start of it for a result RESULT_CANCELED; a test run only records it), `bluetooth [on|off|toggle]` (`Bluetooth`: the adapter, on at
+secure device, and a running instance answers a start of it for a result RESULT_CANCELED; a test run only records it. Identity Check is never on, in either
+engine: `canAuthenticate(IDENTITY_CHECK)`, which androidx.biometric asks, answers BIOMETRIC_ERROR_IDENTITY_CHECK_NOT_ACTIVE, and beside
+other authenticators the bit asks for nothing), `bluetooth [on|off|toggle]` (`Bluetooth`: the adapter, on at
 launch as an emulator boots, `--bluetooth off` otherwise; each switch, the app's own BluetoothAdapter.enable()/disable()
 included (`ShadowSimBluetoothAdapter`, allowed at any targetSdk as Robolectric allowed it), goes TURNING_ON then ON, or
 TURNING_OFF then OFF, with an ACTION_STATE_CHANGED broadcast for each and Settings.Global `bluetooth_on` following
@@ -581,10 +592,12 @@ or other Wear SDK managers but `ComplicationsManager`, wear-complications.md). T
 already covers the SDK classes outside `dev/apksim`. `--device watch|watch-small|watch-large`: round
 (qualifier `round`), UI_MODE_TYPE_WATCH, `android.hardware.type.watch`, no bars; `FrameStream.roundMask` clears the corners of
 streamed frames and default `shot` / first-frame `--shot` captures (unless `shot --raw`). Not done: a round mask in the Mac window.
-`tile [status|list|show COMPONENT [large|small|tile]|refresh|remove]` (`WearTiles`): a Wear OS tile or Wear widget of the app's, bound and drawn as a watch does; see wear-tiles.md. `show` takes a
+`tile [status|list|show COMPONENT [large|small|tile]|refresh|add COMPONENT|remove [COMPONENT]]` (`WearTiles`): a Wear OS tile or Wear widget of the app's, bound and drawn as a watch does; see wear-tiles.md. `show` takes a
 component as `--activity` does, for a widget also its container, and answers at once; `tile` then says `loading`, `shown requests=N renders=N` or `error: WHY`.
-`launcher [status|face|apps|notifications|tiles|faces]` (`WearHome`, on a watch started with `--launcher`): the watch face, the list of apps, the notifications, the tiles or the choice of watch faces, in front of the
-stopped app; `launcher` answers `app` or one of them. See wear-home.md.
+`launcher [status|face|apps|notifications|tiles|faces|list|open WHAT]` (`WearHome`, on a watch started with `--launcher`): the watch face, the list of apps, the notifications, the tiles or the choice of watch faces, in front of the
+stopped app; `launcher` answers `app` or one of them. `launcher list` numbers the apps in that list, and `launcher open N|COMPONENT|LABEL` starts one as a tap on it does.
+See wear-home.md. On a phone with `--launcher` (`PhoneHome`) it is `launcher [status|home|apps|list|info|open WHAT|shortcut ID]`: the home screen with its icons,
+the list of apps, both as JSON (`info`), and starting one of the app's shortcuts. See phone-home.md.
 `watch [step-goal N]` (`dev.apksim.wear.WatchState`): on a watch, whether it is worn, the heart rate, the steps of the
 step goal, and ambient or interactive. `sensor` and `ambient` set those; the step goal, which nothing else has, is set here
 (10000 at launch and in each test). `WatchState` is for what the system draws from them, a watch face or a complication; the
@@ -703,15 +716,18 @@ Accessibility screen bounds (`Nodes`, `Selector`, `UiDump`, `A11yAudit`, `Journe
 rectangles (`left > right` or `top > bottom`, produced when `View.mapRectFromViewToWindowCoords` clamps a view scrolled
 completely past an ancestor's edge) to `[0,0,0,0]`. `Nodes.Node.onScreen` (`Nodes.isBoundsOnScreen`, `Nodes.hostClip`)
 treats empty bounds, bounds wholly outside the display, and virtual nodes outside their clipping ancestors (respecting
-`clipChildren=false` wrappers and explicit `clipBounds`) as offscreen (`offscreen` in `nodes` and `ui find`, omitted
-from `visible=true`, `nodes tree`'s `v` flag, `a11y`, `ScreenReader`, `Journey`, and `tap-text`). `UiDump` and
-`ShadowSimUiAutomation.ShadowSimInteractionClient` (across `findAccessibilityNodeInfoByAccessibilityId`,
-`findAccessibilityNodeInfosByText`, `findAccessibilityNodeInfosByViewId`, `findFocus`, and `focusSearch`) apply the
-inverted-bound collapse and empty/off-display visibility check without `Nodes`'s virtual-host ancestor clip: `UiDump`
-omits invisible, WebView `AccessibilityNodeInfo.offscreen`, empty, and off-display children, while
-`ShadowSimInteractionClient` marks empty or off-display nodes invisible except for WebView nodes carrying
-`AccessibilityNodeInfo.offscreen` (kept visible so UiAutomation can scroll them into view, webview.md)
-(`scripts/check-clipped-bounds.sh`, `apksim://inspect?scrollClip=1` in `ui-inspect-check.py`, `adb-check.py`, and
+`clipChildren=false` wrappers and transforming explicit `clipBounds` via `View.mapRectFromViewToScreenCoords`) as
+offscreen (`offscreen` in `nodes` and `ui find`, omitted from `visible=true`, `nodes tree`'s `v` flag, `a11y`,
+`ScreenReader`, `Journey`, and `tap-text`; `Autofill` prefers on-screen matches and falls back to an off-screen direct
+match when none is on screen, media.md). `UiDump` and `ShadowSimUiAutomation.ShadowSimInteractionClient`
+(across `findAccessibilityNodeInfoByAccessibilityId`, `findAccessibilityNodeInfosByText`,
+`findAccessibilityNodeInfosByViewId`, `findFocus`, and `focusSearch`) apply the inverted-bound collapse and
+empty/off-display visibility check without `Nodes`'s virtual-host ancestor clip: `UiDump` omits invisible, WebView
+`AccessibilityNodeInfo.offscreen`, empty, and off-display children, while `ShadowSimInteractionClient` marks empty or
+off-display nodes invisible except for WebView nodes carrying `AccessibilityNodeInfo.offscreen` (kept visible so
+UiAutomation can scroll them into view, webview.md) (`scripts/check-clipped-bounds.sh`,
+`apksim://inspect?scrollClip=1`, `apksim://login?clipped=1`, and `apksim://login?belowFold=1` in `ui-inspect-check.py`,
+`adb-check.py`, and
 `UiAutomatorTest`).
 `ui find SELECTOR [limit=N]` (`Selector`, issue 836): the accessibility nodes of the windows `nodes` reads that meet every
 `KEY=VALUE` word, as `{"count":N,"nodes":[...]}`, the first N (20) in `nodes` order, each with its `ui tree` id (as
@@ -750,7 +766,7 @@ check) uses temporary slots and holds a lock across processes in checkout, insta
 `scripts/ctl.py list` / `ctl.py [@PID|@PORT|@APKNAME] CMD [ARGS] [';' CMD...]` finds running instances by themselves
 (each writes `work/tmp/<pid>/control.port`, and `launch.info` with APK, device and launch owner); `--control auto` takes a free port.
 `ctl.py` (for a chain of commands) and `drive.py` print the length instead of the text of `type`, `type64`, `paste64`, `replace64`, `autofill fill`,
-`devpush` (not its package), the last word (the extras) of `system deliver|result|bind|broadcast`, a `key` that types, `clipboard set` and `auth`: the instance's
+`devpush` (not its package), `plugin` (not its ID), the last word (the extras) of `system deliver|result|bind|broadcast`, a `key` that types, `clipboard set` and `auth`: the instance's
 own log line (`CommandLog`) hides the same ones. A `key` that types (`CommandLog.typingKey`: letters, digits, symbols, Space, the number pad,
 Shift and Alt; the flight recorder's rule for a password field too) is `key (1 characters)`, its modifiers left out, since a password also comes a key at a
 time: UiAutomation's `injectInputEvent` (Maestro's `inputText`) and `adb shell input keyevent` (issue 1129). A line a key tells the length, as `type` does.
@@ -922,7 +938,9 @@ of a view), `InspectCompose` (layout nodes by reflection, the accessibility stan
 The optional interpreter uses its own main queue. Each settle request tracks frames, future
 callbacks, WebKit loading and optionally a stable node tree independently. Other clients can
 still issue commands while one waits. Frames and fps count framework draws on the guest clock.
-They do not measure frames presented by a host display.
+They do not measure frames presented by a host display. `renderer` (`Gpu.status`) says what draws windows, AGSL and OpenGL ES, why
+it is software, the GPU's counters, and `surfaceFrames`: the buffers that surfaces took, which is where to count Flutter's or a game's
+frames (`frames` is the UI's own and says nothing about them).
 
 NodeSelector parses and matches the same ui find arguments in both engines. In ART, Inspection
 walks visible windows and their accessible nodes, retaining weak view keys for stable IDs.

@@ -134,6 +134,37 @@ for reconnection. `LastingEligibility` alternates both kinds of refusal with suc
   to reset them. A Binder the app kept belongs to the earlier instance, so state both need goes in a static.
 - It is a choice of the plugin's, and not the rule for all, so that the others start every test with fresh statics whatever `close` does.
 
+**Other apps' activities (`PluginContext.addActivity`).** A sign-in or payment screen is an activity of another app, so its start was
+cancelled in a running app, and only recorded in a test run. `ServicePlugins.startActivity` takes such a start where Robolectric's
+Instrumentation gets it (`TestActivities`), because only there is it known which activity or fragment asked. The plugin's handler runs on the
+main thread after the call. Its answer goes to `onActivityResult`, or to the ActivityResult API over it.
+- A start that names or resolves to an activity of the app is never offered, nor one that another app takes, on the shared desktop (while its apps launch too) or run by
+  the system (`Host.appStarts`: the app's own PackageManager may not see that app). A test run still records the start, and a blocking
+  `ActivityMonitor` of the test, or Espresso's `intending`, comes first.
+- `startIntentSenderForResult` is answered too. Robolectric's `PendingIntent` does not say which activity sends it, so
+  `ServicePlugins.SENDING` does. A `PendingIntent.send()` has nobody to answer.
+- Both intents go through a `Parcel`, as between two processes, so each side reads a library's `Parcelable` as its own copy of the class.
+- The handler and the answer wait until no activity is inside a lifecycle transition (`ActivityController.whenSettled`).
+- A start with `FLAG_ACTIVITY_FORWARD_RESULT` answers the activity that started the one handing on, in another app on the shared desktop too.
+  `Host` takes that request over (`ServicePlugins.forward`) before it ends the activity in between, whose finish would answer it as cancelled. A test run has no such requests.
+  A request that came from another app of the system (`system deliver`) is handed on the same way, by its token.
+- A start for a result with `FLAG_ACTIVITY_NEW_TASK` gets its cancelled answer at once, as Android gives it, and the plugin's leads nowhere. A forwarded one too.
+  Not so without a plugin: `Host.updateActivityStack` keeps such a request for the app's own activities, except on the shared desktop.
+- Permission requests, activity starts too, stay with `--permissions` and the dialog.
+- The answer finds the activity after a `recreate` or `process-death` too.
+- An answer after the plugins are closed is dropped, so a test hears nothing of the one before.
+- Not done: the app's activity stays resumed behind the stand-in, where a device would pause or stop it, and an answer
+  while the app is in the background comes at once, not on its return. A platform fragment's `startIntentSenderForResult` is not offered, and the app's other processes (`--processes declared`) have no plugins.
+
+**Control commands (`PluginContext.addCommand`).** What a developer does with a simulated service (deliver this push message, decline the next
+payment) is a control command, `plugin ID [ARGS...]`. Under the plugin's id, as a name of its own could be one that apksim gets later, and in a
+test run would have hidden apksim's own that only a running app answers. `Host.runCommand` answers it, and `AdbShell.testRunControl` in a test
+run, both on the main thread, and it goes with its plugin before the next test. As apksim cannot know what a plugin's command does, it runs
+after the input sent before it (`Host.afterInput`), as `open` does, and counts as a write under `claim`. An exception, or a class missing from
+the JAR, is a failed answer and not a crash of the app. The log has its class and frames but not its text, which may quote an argument. After
+`am force-stop` the app stays stopped until a command starts an activity (`scripts/service-plugin/stopped.py`), one started later than the
+command's answer aside. Not done: the flight recorder does not keep these commands, so a replay does not repeat them.
+
 `scripts/build.sh` writes the API classes to `work/plugin-api.jar` for plugin authors. See the
 [example](../../examples/service-plugin/) for the format, build and `scripts/service-plugin-check.sh`.
 
@@ -142,9 +173,17 @@ for reconnection. `LastingEligibility` alternates both kinds of refusal with suc
 An explicit `--plugin` opens the sibling `work/art-plugin.jar` in a loader private to the run.
 `dev.apksim.art.ServicePlugins` has no dependency on host Android types. The adapter in `art/plugin/`
 supplies the API 1 interfaces and a small Android API for Java plugins. Each selected JAR has its own
-loader with the JDK platform as parent. Only Android and plugin API types are shared. This isolates
+loader with the JDK platform as parent. The adapter shares Android and plugin API types and the public Android JSON classes by name.
+The build compiles the kit's JSON sources into the adapter only. Libraries in `android.support`,
+`android.arch`, `android.databinding` and extra classes such as `org.json.XML` stay private. This isolates
 dependencies. Plugin code is trusted host Java and can use host files and networking even if the
 guest runs with `--no-network`.
+
+On ART, `PluginContext.addControlCommand` registers a fallback verb and
+`addActivityResultHandler` registers an ordered handler for unresolved external activities.
+Both registrations close after install and are cleared at reset. The adapter converts Intent fields
+and extras through the service bridge. The main queue delivers a reply to the original caller.
+`ArtExtensions` and `ServicePluginTest` check the JSON loader, command precedence and results over four guests.
 
 `Framework.application` installs the plugins after attach and before providers. `Packages` and
 `Services` consult the same registry that a Java plugin sees. Discovery calls the matcher, binding
@@ -193,6 +232,7 @@ needed when a renderer takes every tile. `TileRenderers` holds them; without a p
   not at "draw this layout", because renderers such as AndroidX's `TileUiClient` do the asking themselves.
 - apksim keeps which tile is shown, the `tile` command, input, screenshots, whether the service has heard that it was added (`bind`'s `added`), and
   the requests for an update, which it passes on. `WearTiles` talks to the tile host through the same interface.
+- `tile remove COMPONENT` of a tile that is not on the screen opens a `Tile` for it and calls only `remove`, without `bind`: the service still hears of it.
 - `widgetUpdates` is the service a widget's app binds to send new content. The app keeps it when the widget is off the screen, so it outlives the `Tile`.
   Without one the bind is refused, and Glance Wear (alpha25) throws in the app.
 - What a renderer throws when apksim calls it is in `tile`'s answer and in the tile's place on the screen, and the app goes on. After
@@ -201,4 +241,17 @@ needed when a renderer takes every tile. `TileRenderers` holds them; without a p
 
 `scripts/renderer-plugin-check.sh` runs a small one, `scripts/renderer-plugin/Renderers.java`.
 Not done: a renderer in the app's other processes. A plugin's code shares the JDK's, Android's and the API's classes only, so it brings its own AndroidX.
-The standalone interpreter shows no tiles, and refuses `addTileRenderer` with an `UnsupportedOperationException`.
+On ART, `WearRenderers` keeps the active tile or face in the plugin adapter. The renderer can bind its
+own app's explicit service, with the guest's original Parcel storage. A widget update endpoint survives
+closing the view until another one replaces it. Tile ids and registrations are scoped to the guest.
+The adapter measures and lays out the view tree, clips drawing and dispatches taps front to back. It reports failures in the
+status and on screen. The optional `WatchFaceRenderer` reads bounded entries under `res/` during open.
+Only the launched APK and files explicitly supplied with `--watchface-apk` are selectable by direct control.
+A bound WallpaperService can supply the surface when the registered renderers decline. WallpaperView
+keeps the posted frame between draws and delivers surface, visibility and touch events. The separate
+format runtime fixture uses PathClassLoader to instantiate a WatchFaceRuntimeService. The adapter
+checks the DEX superclass chain and delays construction until the resource package is known. PluginWallpaper
+then runs the service and its AndroidX CanvasRenderer2 in a new network-disabled Vm, with the selected
+face's resources. Closing the surface releases shared assets, threads and databases. Only a read-only
+runtime APK on the launch list is accepted. AndroidX control Binder transactions, asynchronous creation
+and complication layers are outside this path.

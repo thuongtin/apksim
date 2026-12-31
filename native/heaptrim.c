@@ -16,6 +16,7 @@
 // off rather than reading the wrong memory. Java checks the sizes read against Runtime.totalMemory() before arming.
 #define _GNU_SOURCE  // RTLD_DEFAULT, MADV_DONTNEED on glibc
 #include <jni.h>
+#include "hoststrings.h"
 #include <jvmti.h>
 #include <dlfcn.h>
 #include <stdatomic.h>
@@ -238,6 +239,14 @@ JNIEXPORT void JNICALL Java_dev_apksim_HeapTrim_nativeReleaseRefBase(JNIEnv *env
   static atomic_int resolved;
   if (!atomic_load_explicit(&resolved, memory_order_acquire)) {
     void *sym = dlsym(RTLD_DEFAULT, "_ZNK7android7RefBase9decStrongEPKv");
+#ifndef __APPLE__
+    // The JVM loads libraries RTLD_LOCAL, which RTLD_DEFAULT does not search on Linux: ask the library itself. The JVM keeps it loaded.
+    void *lib = sym ? NULL : dlopen("libandroid_runtime.so", RTLD_LAZY | RTLD_NOLOAD);
+    if (lib) {
+      sym = dlsym(lib, "_ZNK7android7RefBase9decStrongEPKv");
+      dlclose(lib);
+    }
+#endif
     atomic_store_explicit(&cached, (uintptr_t)sym, memory_order_relaxed);
     atomic_store_explicit(&resolved, 1, memory_order_release);
   }
@@ -273,16 +282,29 @@ JNIEXPORT jint JNICALL Java_dev_apksim_HeapTrim_nativeSysctlInt(JNIEnv *env, jcl
 JNIEXPORT jint JNICALL Java_dev_apksim_HeapTrim_nativeCopyfileClone(JNIEnv *env, jclass cls, jstring jfrom, jstring jto) {
 #ifdef __APPLE__
   if (!jfrom || !jto) return -1;
-  const char *from = (*env)->GetStringUTFChars(env, jfrom, NULL);
-  const char *to = (*env)->GetStringUTFChars(env, jto, NULL);
+  char *from = host_utf8(env, jfrom);
+  char *to = host_utf8(env, jto);
   int r = -1;
   if (from && to) {
     r = copyfile(from, to, NULL, COPYFILE_CLONE | COPYFILE_RECURSIVE | COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC);
   }
-  if (from) (*env)->ReleaseStringUTFChars(env, jfrom, from);
-  if (to) (*env)->ReleaseStringUTFChars(env, jto, to);
+  free(from);
+  free(to);
   return (jint)r;
 #else
   return -1;
 #endif
+}
+
+// The same for the ART engine (art/src/dev/apksim/art/HeapPages.java), which has no class of the default engine's.
+JNIEXPORT jlong JNICALL Java_dev_apksim_art_HeapPages_nativeInit(JNIEnv *env, jclass cls) {
+  return Java_dev_apksim_HeapTrim_nativeInit(env, cls);
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_art_HeapPages_nativeArm(JNIEnv *env, jclass cls, jboolean on) {
+  Java_dev_apksim_HeapTrim_nativeArm(env, cls, on);
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_art_HeapPages_nativeMallocTrim(JNIEnv *env, jclass cls) {
+  Java_dev_apksim_HeapTrim_nativeMallocTrim(env, cls);
 }

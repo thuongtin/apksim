@@ -10,6 +10,21 @@ public final class FramePacingTest {
 
   private static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
 
+  private static void pace() {
+    FramePace pace = new FramePace();
+    long ms = 1_000_000, period = 8_333_333, at = 0;
+    check(pace.read(period).equals("no frames in a row"), "frames before any");
+    for (int i = 0; i <= 98; i++, at += period) pace.turn(at, at + 2 * ms, true);
+    pace.turn(at, at + 3 * ms, false); // a message before the next frame is that frame's work
+    pace.turn(at + 25 * ms, at + 32 * ms, true); // one frame is late, and took 10 ms in all
+    pace.idle();
+    pace.turn(at + 900 * ms, at + 902 * ms, true); // the first after a pause is not late
+    String said = pace.read(period);
+    check(said.startsWith("in a row 99: ") && said.contains("p50=8.3ms p95=8.3ms p99=33.3ms max=33.3ms, on 120 Hz pace: 98%")
+        && said.contains("work p50=2.0ms p95=2.0ms p99=10.0ms, within a frame: 98%"), said);
+    check(pace.read(period).equals("no frames in a row"), "the count starts again");
+  }
+
   private static void pacing(Framework app) throws Exception {
     app.turn();
     now += 500;
@@ -103,6 +118,40 @@ public final class FramePacingTest {
     check(app.frames() == before + 2, "lost the pending traversal");
   }
 
+  /** A draw that came after the next vsync leaves that vsync its frame: callbacks, then a draw. */
+  private static void late(Framework app) {
+    Vm vm = app.vm;
+    now = 20_031;
+    app.invalidate();
+    app.tick();
+    Object clock = vm.callStatic(FrameCallbacks.CHOREOGRAPHER, "getInstance", "()" + FrameCallbacks.CHOREOGRAPHER);
+    Obj callback = new Obj("Landroid/view/Choreographer$FrameCallback;");
+    int[] called = {0};
+    callback.data = new Dynamic.Target() {
+      public boolean matches(String key) { return key.equals("doFrame(J)V"); }
+      public Object call(Vm ignored, String key, Object[] words) {
+        if (called[0]++ > 0) {
+          app.invalidate();
+          return null;
+        }
+        vm.call(clock, "postFrameCallback", "(" + callback.type + ")V", callback);
+        app.loopers.postMain(() -> {
+          now = 20_068;
+          app.invalidate();
+        });
+        return null;
+      }
+    };
+    vm.call(clock, "postFrameCallback", "(" + callback.type + ")V", callback);
+    now = 20_034;
+    int before = app.frames();
+    app.turn();
+    check(called[0] == 1 && app.frames() == before + 1, "the late frame was not drawn");
+    app.turn();
+    check(called[0] == 2, "the frame after a late one did not run");
+    check(app.frames() == before + 2, "the frame after a late one was not drawn");
+  }
+
   /** Setting the value a second time must not ask for a frame, and a new value must. */
   private static void once(Framework app, Obj target, String name, String type, Object value, Object other) {
     Vm vm = app.vm;
@@ -149,6 +198,7 @@ public final class FramePacingTest {
   }
 
   public static void main(String[] args) throws Exception {
+    pace();
     Path file = Path.of("testapks/graphics-fixture/graphics-fixture.apk");
     var apk = Apk.read(file);
     Vm vm = new Vm(apk.files(), apk.manifest().packageName());
@@ -158,6 +208,7 @@ public final class FramePacingTest {
     vm.framework.launch("Landroid/app/Activity;");
     pacing(vm.framework);
     order(vm.framework);
+    late(vm.framework);
     unchanged(vm.framework);
     System.out.println("frame pacing checks passed");
     // A real-time benchmark is informative locally, but cannot gate CI on host load.

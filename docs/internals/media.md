@@ -37,7 +37,7 @@ two key frames. The class also has two tests restricted to Robolectric by their 
 
 ART MediaPlayer presents local video to a Surface on a Handler, using the extractor's presentation
 index and batches of at most eight frames scaled to fit within 640 by 640. VideoView uses this player.
-Prepare checks the first frame, including when no Surface is attached. Playback is silent and decoding
+Prepare checks the first frame, including when no Surface is attached. Decoding
 can block the looper. Seeking selects the nearest picture without distinguishing sync modes.
 
 With the decoder configured, MediaCodecList exposes the two synchronous Surface decoders that
@@ -49,6 +49,29 @@ boolean overload uses the sample presentation time converted to nanoseconds.
 Flush drops outstanding buffers and queued pictures. No secure, async, encoder or raw output mode.
 Run MediaSamplesTest both with APKSIM_ART_FFMPEG unset and with a trusted FFmpeg path to check
 discovery, errors, playback pixels, seek and completion, extractor-to-codec output and buffer ownership.
+
+ART audio uses one `AudioMixer` per guest. The guest submits accepted AudioTrack writes, decodes
+SoundPool samples on load (the completion callback is posted), and feeds MediaPlayer from its
+extractor in order. The queue targets 1.25 seconds at normal speed or 262,144 frames, whichever
+comes first. Only a seek drops earlier PCM. When a guest callback runs late, real-time completion
+and looping wait for the remaining audio to drain. Virtual clocks still complete at guest time.
+`AudioMediaParityTest` stalls the guest looper past the end of a short AAC clip and a WAV longer
+than the queue. A WebM's `DiscardPadding` is left out of each Opus block, and Opus of several streams is not heard, as in the default
+runtime (`opusBlocks`). SoundPool reports such a file as a failed load, where the default runtime loads it as a silent sound. The mixer makes a 10 ms block at a time and makes up for late wakes, up to 90 ms on a speaker (its ring holds
+100 ms) and 1 s in silence. A voice has no sound in blocks that were due before it began, or began again after a seek.
+Listeners get the time a block was due. `lateMixer` in the same test holds the thread back. Only the mixer thread opens, writes and releases
+the CoreAudio output in `libsimaudio`. A test tap sees the mixed 48 kHz stereo PCM before output
+even when headless. Missing speakers leave the guest clocks running. Playback rate uses nearest
+sample resampling, without pitch correction. Ogg support is Opus only. MP3 and ADTS frame offsets
+use the same sample table as MP4. For MediaRecorder, the kit drains simulated input periodically,
+at pause and at stop. A mic switch encodes the previous source up to the switch even if the looper
+was busy. The JVM client's `audio()` receives each voice before stereo mixing, at its effective
+sample rate. The mixer copies the source range consumed each turn, so a blocking write longer
+than the track buffer reaches listeners in order while the writer is still waiting.
+`AudioMediaParityTest` checks a 57,600-frame ramp, the MediaSync startup lock and overdue player
+events. Pass the debug composeapp APK to also check decoded asset and raw resource playback.
+`SoundTest` supplies a host output snapshot, including an empty list, and checks routing.
+`AudioMediaParityTest` plays back synthetic and WAV recordings after switching the mic off.
 
 On macOS ARM64, ART also exposes `MediaCodec` video/audio encoders and decoders (`MacCodecs` / `MediaCodecPeer`),
 persistent encoder input surfaces (`MediaCodec.createPersistentInputSurface`, `setInputSurface`), and `MediaRecorder`
@@ -274,8 +297,7 @@ reach PhoneWindow's default handling, which hands them to MediaSessionManager: `
 adjustSuggestedStreamVolume on the activity's volume control stream (STREAM_MUSIC when it set none), as a device's
 media session service does for a phone playing media. Not done: volumes start at max on every launch (a device keeps them), the default stream is always
 STREAM_MUSIC (a device picks by what is active), the scale is linear in the index (a device maps it through a dB curve), no
-volume panel is drawn, a remote session's VolumeProvider is not called, and MediaPlayer and SoundPool play nothing
-anyway. Test runs keep Robolectric's volumes and its silent keys. `scripts/audio-tap-check.py` checks it: peak level
+volume panel is drawn, and a remote session's VolumeProvider is not called. Test runs keep Robolectric's volumes and its silent keys. `scripts/audio-tap-check.py` checks it: peak level
 at 15, 5 and 0 of 15, muted and unmuted. `--jvm -Dapksim.mute=true` keeps the timing
 and plays silence; `--audio off` turns sound and the audio decoders off (`--audio mute`, `--jvm -Dapksim.mute=true` and
 `-Dapksim.audio=false` still work). `--video blank|off` and `video on|blank`: see "Per-instance costs". Bitmaps here are BGRA in memory (Skia's macOS order),
@@ -290,22 +312,22 @@ formats (RGB_565, ALPHA_8, RGBA_F16) are the same on both. Not covered: these ca
 The framework `MediaPlayer` (`ShadowSimMediaPlayer`, issue 488): a data source nobody registered
 with Robolectric's addMediaInfo() (path, Uri, fd + offset + length, AssetFileDescriptor, MediaDataSource) gets the
 duration its container gives (`MediaProbe`: WAV, MP3 by Xing/Info less the LAME delay and padding or by CBR, ADTS
-frames, MP4/M4A mvhd, Ogg Vorbis/Opus, FLAC; else 1 s, as for a MediaDataSource, whose reader is never
-called) and plays silently, so onPrepared and onCompletion come on time; Robolectric threw "Don't know what to do
+frames, MP4/M4A mvhd, Ogg Vorbis/Opus, FLAC, WebM; else 1 s; a MediaDataSource is read while preparing, unless it does
+not know its size) and plays, heard in a running instance ("Sound of MediaPlayer and SoundPool"), so onPrepared and onCompletion come on time; Robolectric threw "Don't know what to do
 with dataSource" and the app died. A local file that cannot be opened throws FileNotFoundException, as on a device.
 Sources this class registered are probed again at each call (Robolectric's keys are coarse), one registered by anyone
 else is left alone. The probe reads the app's descriptor in place, never closes it, and clears an interrupt flag for
 the read (an interrupted channel read would close the app's descriptor). A movie's `getVideoWidth`/`Height` come from
-its container once prepared, turned as it says. No sound and no picture. A `VideoView` runs its own code over it (issue
+its container once prepared, turned as it says. No picture. A `VideoView` runs its own code over it (issue
 898), so a video is prepared, reports its position and completes on time (`scripts/replaced-class-check.sh`).
 In test runs a local source the probe can read (a file, a content Uri of MediaStore or the app's own provider) plays the same way; one it cannot (a
-MediaDataSource, garbage) stays Robolectric's error, and `addMediaInfo`/`addException` still win; SoundPool is still
-Robolectric's. `apksim://mediaplayer?src=NAME` (`ci-smoke.sh`), `scripts/check-media-probe.sh` (CI, `MediaProbeCheck`).
+MediaDataSource, garbage) stays Robolectric's error, and `addMediaInfo`/`addException` still win.
+`apksim://mediaplayer?src=NAME` (`ci-smoke.sh`), `scripts/check-media-probe.sh` (CI, `MediaProbeCheck`).
 
 `getPlaybackParams` returned null and an app that read the speed crashed in `onPrepared` (issue 1633).
 `ShadowSimMediaPlayer` now returns a copy and merges just the fields set by `setPlaybackParams`. It counts the position
 at the requested speed and scales the wait for Robolectric's next playback event (`postEventDelayed`). Preparation
-and seek callbacks keep their own timing. Pitch and the audio modes are stored only because playback is silent.
+and seek callbacks keep their own timing. Pitch and the audio modes are stored only.
 
 `MediaPlayerParamsTest` follows the Android documentation, CTS's `MediaPlayerTest` and AOSP's native code on
 `main` (`mediaplayer.cpp`, `android_media_MediaPlayer.cpp`, `NuPlayer`, `NuPlayerDriver` and `NuPlayerRenderer`).
@@ -327,6 +349,51 @@ It has run on apksim only.
 - `getSyncParams` also returned null. Before the first start the player keeps the sync fields (default tolerance
   0.044) and the last call's optional frame rate hint. From the first start it reports defaults and rejects
   changes with IllegalArgumentException for a non-default sync source and IllegalStateException otherwise.
+
+### Sound of MediaPlayer and SoundPool
+
+Both made no sound (issue 1665): Robolectric's MediaPlayer is a clock, and its SoundPool only notes what was played and never
+says that a sound has loaded, so a game that waits for `OnLoadCompleteListener` played none. In a running instance they are now
+heard, on the Mac's output and by a listener of `audiowatch` (a serve tab), as an AudioTrack is:
+
+- `SoundReader` gives a file as PCM from any place in it: WAV (8 to 32 bit, float), MP3 and ADTS (`MediaProbe.frames`; LAME's
+  delay and padding are cut, as what an MP4, Ogg Opus or a WebM's Opus (`DiscardPadding`, in the middle of a file too) holds after its own end is, and the lead-in an MP4's edit list leaves out), the AAC, MP3 or Opus of the MP4 family, Ogg Opus, a WebM's Opus, and Ogg Vorbis. The codecs are `SimAudio`'s, as
+  MediaCodec's are. More than two channels are mixed into two (Opus with more is silent).
+- `Vorbis` is the codec in Java: AudioToolbox has none, and the Linux image's libavcodec is built without it. Compared with
+  FFmpeg on six files (8 to 48 kHz, 1, 2 and 6 channels, quality -1 to 9, clicks for the short blocks): no sample differs by more
+  than 1. 6 s of stereo take under 0.1 s, the first time. Floor type 0 (encoders before 1.0) is refused.
+- `MediaSound` is a player's sound. The player's clock leads; the sound begins at the place it is told and runs beside it, on a
+  thread that lives while it plays. A loop runs through and is as long as the
+  player's clock has it (a codec's padding is cut, a movie's shorter sound is followed by silence), a pause is heard within 60 ms, and at the end what is left is played out, for
+  half a second at most, or until the same player starts another sound. A track that begins later than its file, or has a hole in it, is silent there. One thread at a time reads an app's
+  MediaDataSource, and one more waits for it, however often the player starts while that reader is stuck. It keeps one track number for `audiowatch` until the player is released: a number released is never heard
+  again by a listener of Opus (`OpusTap`).
+- `ShadowSimSoundPool` decodes each sound once (the first megabyte, as a device) and mixes the pool's streams at 48 kHz into one
+  output, on a thread that ends a second after the last stream. Its packets follow one another whatever their times, as in AOSP's
+  `Sound.cpp`: loops, rates, volumes, priorities, `maxStreams`, autoPause.
+- `SoundOut` is the output of both, CoreAudio's or `VirtualOut`'s clock, with the stream's volume (`StreamGains`) and `--audio mute`.
+
+A pool decodes a sound when it is loaded. Otherwise nothing is decoded or mixed while nobody could hear it: on Linux without a
+listener, or on a Mac under `--audio mute` without one, a player and a pool are clocks, and a listener that comes later hears them from where they then are. A test run and `--audio off` have no such
+sound; a pool's listener is called there too, and `play` gives a stream.
+
+The sound follows the speed the player keeps (above), and its pitch rises with it. `setNextMediaPlayer` starts the next
+player at the end, and `MediaPlayer.create(context, R.raw.x)`, which comes as an `android.resource://` path, is opened with
+the app's resolver.
+
+Checked by `scripts/sound-check.py` (`ci-smoke.sh`): `testapks/sound-fixture` plays a tone of another pitch in each format,
+and the pitch, length and level of what `audiowatch` gives are compared, for a loop, pause, seek, speed, volume, a next
+player, a voice call's stream, a loop's exact length, a late track, one with a hole, one that ends early and a slow MediaDataSource too, and for a
+SoundPool's sound, its rate, loop and the loop's exact length, autoPause, autoResume, stop, priorities, a place that is held until its sound has played (with a listener, without, and when it leaves), and a mix louder than 16 bits hold until its volume is applied (`setVolume` and the calls for one stream's pause, rate
+and loop are not checked). `MediaProbeCheck` has Vorbis's transform and seek, an Ogg Vorbis that was cropped, an MP4 cut to begin 13 hours in, a loop at 20 times the speed, where a
+codec's sound begins and ends and where a seek lands (MP3 of a low bit rate, AAC, Opus in an MP4 and laced in a WebM), an Opus header's gain, an Ogg Opus shorter than its first packet, 25 minutes of AAC
+without a hole, a WebM's end and lead-in, and a hole after a late start, and that a WebM's
+length is read without its samples (unless its header has none, as in a live recording).
+
+Not done: FLAC, AMR, MIDI, MP1 and MP2, ADPCM, A-law and mu-law WAV, Opus of more than two channels or of several streams, and Vorbis in a WebM (silent, with a line in the log); a MediaDataSource of unknown
+size (silent, 1 s long); a speed changes the pitch too, whatever
+`PlaybackParams.setPitch` says, and one that leaves under 1000 samples a second plays faster than the clock; VolumeShaper, aux effects and equalizers.
+Each start and seek of an MP3 or ADTS file walks its frames again from the beginning. A SoundPool resamples linearly, and a sound of a format not decoded plays silently, as loaded. A MediaPlayer's first sound in a process begins up to 0.2 s late, as its classes load.
 
 Two Robolectric timing fixes matter here. Calling `start()` again while playing used to rewind to the last start.
 Each turn of a loop scheduled the next end twice, so a 100 ms loop occupied the main thread after about twenty
@@ -352,7 +419,7 @@ answers for its source as before. An Ogg file's Opus is read too (`OggOpus`: a v
 from the granule positions less the lead-in; `scripts/check-media-probe.sh` has the odd files), and a WebM's Opus, VP8, VP9 and AV1 tracks (`WebM`: laced blocks and the unknown
 lengths of a live recording too; formats as AOSP's MatroskaExtractor gives them, so a file without a duration says 0). VP8 and AV1 have
 no decoder here. Not done: other containers (an extractor finds no tracks in MP3, Ogg Vorbis, MPEG-TS; Matroska's H.264, HEVC, AAC and Vorbis
-tracks are left out; MediaMetadataRetriever and MediaPlayer know nothing of WebM),
+tracks are left out; MediaMetadataRetriever knows nothing of WebM),
 a muxer keeps Robolectric's bare samples for WebM, Ogg and HEIF, and for AMR, H.263, AV1 and Opus tracks in an MP4;
 stderr says so once), encrypted samples,
 `getImageAtIndex`, embedded pictures. `MediaFilesTest` in the suite (tracks, samples, a round trip through the muxer, a
@@ -432,7 +499,7 @@ Recording and synchronisation (issue 940):
   `setDataSource` for the extractor and retriever, and during playback preparation for MediaPlayer
   (`prepareAsync` runs it on `apksim-media-download`, reset and release discard late results).
   The limit is 256 MiB, with a 30 s deadline checked between reads. No live streams, ranges, native shared memory or redirects with app headers
-  or cookies. MediaPlayer still plays silently and without pictures.
+  or cookies. MediaPlayer still has no pictures.
 - `MediaCaptureTest` reads recorded sound, decodes a Canvas recording, checks MediaSync's audio callback
   and clock, and serves a movie with a required header on loopback. `CameraTest` checks profiles and
   Camera2 recording with `--camera fake`. A separate Mac check sent one decoded H.264 picture through
@@ -551,7 +618,11 @@ with the audio clock, and seek. Drops with sound on (0-7%) came from the stream:
 segment joins (logcat: "Unexpected audio track timestamp discontinuity") and Media3 moves its clock to match.
 Apps that sign in on every cold start can be signed in by apksim itself (`Autofill.java`): it reads
 `work/autofill/<package>.properties` (mode 600, written by the owner), finds fields by their label/placeholder in
-the accessibility tree, fills them, checks they stuck, presses `submit`, and logs field names only; the `autofill` command answers
+the accessibility tree, fills them, checks they stuck, presses `submit`, and logs field names only. Field and submit
+matching prefer on-screen nodes (direct text/hint/description, placeholder, or label above a field) and fall back to an
+off-screen direct match when no on-screen match is present, so clipped duplicates ahead of the visible form are skipped
+(`apksim://login?clipped=1`) while a form whose only field or submit button sits below the fold still signs in
+(`apksim://login?belowFold=1`; both checked in `ui-inspect-check.py`). The `autofill` command answers
 where it is (`waiting`, `filling`, `done: filled A, B; pressed X`, `gave up: ...`, `disarmed`, `idle: ...`, or none
 saved / `--no-autofill`), `autofill off` stops it looking if nothing is typed yet, and `autofill on` has it look again
 for 10 s (nothing else re-arms it: a `restart` alone does not). `crawl.py --autofill` sees each start's sign-in through
@@ -719,6 +790,8 @@ the app opens one, WebRTC only in APKs that have it, network hooks one static re
 - `video/AudioTap` (`audiowatch`, issue 532): the app's AudioTrack output as 16-bit PCM `u PRESENTED_US TRACK RATE
   CHANNELS BASE64` lines for a serve tab that asked (`/ws?audio=stream`, `Session.watchAudio`; docs/serve.md "Sound";
   `scripts/audio-tap-check.py`, `serve-audio-check.py`), or Opus packets, `o ...` lines, for a listener that sent
-  `audiowatch opus` (`OpusTap`, `OpusEncoder`, `Resampler`: serve-and-beam.md "Opus"). On the Linux image the tracks run on `video/VirtualOut`, a clock with no sound device (issue 545): the head moves at the track's rate from `play()`, writes take what fits the buffer and a blocking one waits for room, so the tap and a player's pacing see the Mac's timing; running instances only (test runs and `--audio off` keep Robolectric's); `-Dapksim.virtualAudio=true` uses it on a Mac; `scripts/check-virtual-out.sh` (CI). The image's AAC/MP3 decoders are libavcodec's (issue 548), so a player's compressed audio reaches the tap too.
+  `audiowatch opus` (`OpusTap`, `OpusEncoder`, `Resampler`: serve-and-beam.md "Opus"). A blocking write
+  that has to wait for room goes to the output in pieces of 20 ms if someone listens when it starts: its samples are handed over once a write returns, which
+  for one longer than the track's buffer was after they had been heard (`selftest long-write`, in ci-smoke's timing leg). On the Linux image the tracks run on `video/VirtualOut`, a clock with no sound device (issue 545): the head moves at the track's rate from `play()`, writes take what fits the buffer and a blocking one waits for room, so the tap and a player's pacing see the Mac's timing; running instances only (test runs and `--audio off` keep Robolectric's); `-Dapksim.virtualAudio=true` uses it on a Mac; `scripts/check-virtual-out.sh` (CI). The image's AAC/MP3 decoders are libavcodec's (issue 548), so a player's compressed audio reaches the tap too.
 - `Cameras`, `camera/` (`FakeCamera`, `Scene`, `ShadowSimCameraCaptureSession`, `ShadowSimImageReader`,
   `ShadowSimCameraManager`): the simulated cameras (`--camera fake`, see "Camera").

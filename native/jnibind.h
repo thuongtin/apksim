@@ -62,9 +62,8 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_ElfLoader_nativeJavaSymbols(JNIEnv *en
 }
 
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeBind(JNIEnv *env, jclass c, jlong handle, jclass target, jstring jname, jstring jsig, jstring jsym) {
-  // RegisterNatives is HotSpot's and reads its modified UTF-8, not ART's (jnistrings.h).
-  const char *name = jni_orig->GetStringUTFChars(env, jname, NULL);
-  const char *sig = jni_orig->GetStringUTFChars(env, jsig, NULL);
+  const char *name = (*env)->GetStringUTFChars(env, jname, NULL);
+  const char *sig = (*env)->GetStringUTFChars(env, jsig, NULL);
   const char *sym = (*env)->GetStringUTFChars(env, jsym, NULL);
   void *fn = elf_find((Module *)handle, sym);
   if (fn) {

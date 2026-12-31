@@ -97,6 +97,7 @@ final class ArmJni {
 
     // A guest address valid during the native call. Never return the host buffer's pointer.
     long direct(ByteBuffer buffer) {
+      if (mem.host != null) return mem.host.address(buffer); // its own memory, for as long as the buffer lives
       if (direct == null) direct = new IdentityHashMap<>();
       Direct existing = direct.get(buffer);
       if (existing != null) return existing.address;
@@ -111,6 +112,7 @@ final class ArmJni {
 
     long newDirect(long address, long capacity) {
       if (address == 0 || capacity < 0 || capacity > ArmMemory.LIMIT) return 0;
+      if (mem.host != null) return local(mem.host.buffer(address, capacity));
       byte[] bytes = capacity == 0 ? new byte[0] : mem.get(address, (int) capacity);
       ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length).put(bytes).flip();
       if (direct == null) direct = new IdentityHashMap<>();
@@ -386,7 +388,13 @@ final class ArmJni {
       Object made = message == null && ArmMembers.find(vm, type, "<init>", "()V", false, false) != null
           ? vm.construct(type, "()V") : vm.construct(type, "(Ljava/lang/String;)V", message);
       return made;
-    } catch (Vm.Thrown failed) { return failed.value; }
+    } catch (Vm.Thrown failed) {
+      return failed.value;
+    } catch (UnsupportedOperationException e) {
+      // As ART: a type without such a constructor is not made, and that is what is thrown.
+      if (!(type + ".<init>(Ljava/lang/String;)V").equals(e.getMessage())) throw e;
+      return new NoSuchMethodError("no non-static method \"" + type + ".<init>(Ljava/lang/String;)V\"");
+    }
   }
 
   long call(int slot, ArmCpu cpu, Refs refs) {

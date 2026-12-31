@@ -37,6 +37,10 @@ CHECKS = [
     ("adb sync SEND", ["scripts/check-adb-push.sh"]),
     ("apksim avd", ["scripts/check-avd.sh"]),
     ("Subsystem audit", [sys.executable, "scripts/subsystem-audit-check.py"]),
+    # Starts an app, which the Linux quick-checks job cannot: it builds no native libraries.
+    *([("MediaPlayer keeps to the INTERNET permission (fork)", [sys.executable, "scripts/fork-media-net-check.py"])]
+      if sys.platform == "darwin" else []),
+    ("Crash reports stay on this computer (fork)", [sys.executable, "scripts/fork-crash-check.py"]),
     ("Known gaps", [sys.executable, "scripts/known-gaps-check.py", "--static"]),
     ("journey.py check", [sys.executable, "scripts/journey-start-check.py"]),
     ("Smoke reports", [sys.executable, "scripts/smoke-check.py"]),

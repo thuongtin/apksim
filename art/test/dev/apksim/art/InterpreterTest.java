@@ -19,12 +19,37 @@ public final class InterpreterTest {
     if (!Objects.equals(expected, actual)) throw new AssertionError("expected " + expected + ", got " + actual);
   }
 
+  /** One key for each name and descriptor, whichever thread asks first and however often the table grows. */
+  private static void methodKeys() throws Exception {
+    MethodKey.Table table = new MethodKey.Table();
+    MethodKey[][] seen = new MethodKey[4][20_000];
+    Thread[] threads = new Thread[seen.length];
+    for (int t = 0; t < threads.length; t++) {
+      MethodKey[] mine = seen[t];
+      (threads[t] = new Thread(() -> {
+        for (int i = 0; i < mine.length; i++) mine[i] = table.key("name" + i / 3, i % 3 == 0 ? "()V" : i % 3 == 1 ? "(IJ)V" : "(I" + "J".repeat(i % 50) + ")V");
+      })).start();
+    }
+    for (Thread t : threads) t.join();
+    for (int i = 0; i < seen[0].length; i++) for (MethodKey[] s : seen) {
+      if (s[i] != seen[0][i]) throw new AssertionError("two keys for " + s[i]);
+      if (!s[i].text().equals(s[i].name + s[i].descriptor) || !s[i].name.equals("name" + i / 3)) throw new AssertionError("wrong key " + s[i]);
+    }
+    expect(true, table.key("wait", "(J)V").intrinsic && table.key("getClass", "()Ljava/lang/Class;").intrinsic);
+    expect(false, table.key("wait", "(I)V").intrinsic || table.key("name0", "()V").intrinsic);
+  }
+
+  private static boolean thrown(Runnable r) {
+    try { r.run(); return false; } catch (RuntimeException e) { return true; }
+  }
+
   public static void main(String[] args) throws Exception {
     // 6,000 calls with array updates, then 40-parameter range invokes inside <clinit> and two overloads.
     for (String file : List.of("long-block.dex", "wide-calls.dex")) {
       Vm vm = new Vm(List.of(fixture(file)), "fixture");
       expect("", vm.callStatic("Lfixture/Checks;", "run", "()Ljava/lang/String;"));
       if (vm.instructions() < 6000) throw new AssertionError("missing instruction counts");
+      expect(true, vm.stack.current().clean()); // the words of its calls
       vm.trim();
       expect("", vm.callStatic("Lfixture/Checks;", "run", "()Ljava/lang/String;"));
     }
@@ -46,13 +71,12 @@ public final class InterpreterTest {
     Vm vm = new Vm(List.of(fixture("fixture-d8-debug.dex")), "fixture");
     // Loading a class or reading stats must not parse the signatures of all its unused methods.
     DexClass shapes = vm.definition("Lfixture/Shapes;");
-    var keys = Vm.class.getDeclaredField("keys");
-    keys.setAccessible(true);
     String unused = "(Ljava/util/ArrayList;J)J";
     vm.instructions();
-    expect(false, ((java.util.Map<?, ?>) keys.get(vm)).containsKey(unused));
+    expect(false, vm.keys.knows(unused));
     vm.trim();
     MethodKey times = vm.key("sizeTimes", unused);
+    methodKeys();
     // A hash match must still check the complete name and parameter list.
     expect("sizeTimes".hashCode(), "sizeTimfT".hashCode());
     expect(null, shapes.methods.get(vm.key("sizeTimfT", unused)));
@@ -60,9 +84,14 @@ public final class InterpreterTest {
     vm.trim();
     expect(target, shapes.methods.get(times));
     expect(null, shapes.methods.get(vm.key("sizeTimes", "()V")));
-    expect(true, vm.bridgeMethods("Lfixture/Shapes;").containsKey(times.key));
+    expect(true, vm.bridgeMethods("Lfixture/Shapes;").containsKey(times.text()));
     Object impl = vm.construct("Lfixture/SuperCall3$Impl;");
     expect("impl+k", vm.call(impl, "who", "()Ljava/lang/String;"));
+    expect("impl+k", vm.call(impl, "who", "()Ljava/lang/String;"));
+    for (int i = 0; i < 2; i++) { // the second answer comes from the table of names, which has misses too
+      expect(null, thrown(() -> vm.call(impl, "nobody", "()V")) ? null : "a method that is not there");
+      expect(true, vm.stack.current().clean());
+    }
     Object klass = vm.classObject(vm.type(impl));
     Object who = vm.call(klass, "getDeclaredMethod", "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;",
         "who", new Object[0]);
@@ -176,7 +205,7 @@ public final class InterpreterTest {
     String prefix = vm.framework.context.sourceDir() + "!/lib/arm64-v8a/";
     String owner = "Ljava/lang/System;", signature = "(Ljava/lang/String;)V";
     try (var workers = vm.threads) {
-      vm.natives.enable(Path.of("testapks/arm64-fixture/arm64-fixture.apk"), true);
+      NativeWay.enable(vm, Path.of("testapks/arm64-fixture/arm64-fixture.apk"));
       vm.callStatic(owner, "load", signature, prefix + "liboffset.so");
       for (String path : List.of("liboffset.so", "/tmp/liboffset.so", prefix + "lib../offset.so")) {
         try {

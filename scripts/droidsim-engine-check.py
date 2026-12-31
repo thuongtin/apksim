@@ -337,8 +337,9 @@ def check_hint():
     check("the line is the same in Java, C and the launcher", line == native == launcher and "--engine droidsim" in line, (line, native, launcher))
     jdk = subprocess.run(["bash", "-c", 'ROOT="$1"; source "$ROOT/scripts/jdk.sh"; echo "$JDK"', "-", ROOT], stdout=subprocess.PIPE,
                          universal_newlines=True).stdout.strip()
-    p = subprocess.run([jdk + "/bin/java", "-cp", os.path.join(ROOT, "work/apksim.jar"), "dev.apksim.EngineHintCheck"],
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    with tempfile.TemporaryDirectory(prefix="apksim-engine-") as tmp:
+        p = subprocess.run([jdk + "/bin/java", "-Djava.io.tmpdir=" + tmp, "-cp", os.path.join(ROOT, "work/apksim.jar"),
+                            "dev.apksim.EngineHintCheck"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
     print(p.stdout, end="")
     check("which failures name the engine", p.returncode == 0)
 

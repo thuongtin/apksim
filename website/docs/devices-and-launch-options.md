@@ -69,6 +69,11 @@ refresh rate (no more than `--max-fps`) are the device's too.
 - **It is not proof of a device:** graphics, sensors and camera are still apksim's, and nothing here answers Play Integrity
     or hardware attestation ([Limitations](limitations.md)).
 
+**Home screen:** with `--launcher`, `home` and Back on the last screen lead to a home screen with the app's icons, on phones,
+foldables and tablets. A swipe up shows the list of its apps, and a long press on an icon its shortcuts. Shortcuts the app pins are
+beside the icons. `launcher` says what is in front (`app`, `home`, `apps`), `launcher home|apps` goes there, `launcher open 1` starts an
+app, `launcher shortcut ID` a shortcut, and `launcher info` lists both as JSON.
+
 **Watches** (`watch`, `watch-small`, `watch-large`):
 
 - **What the app sees:** `isScreenRound`, watch UI mode and `android.hardware.type.watch`.
@@ -93,14 +98,17 @@ refresh rate (no more than `--max-fps`) are the device's too.
 - **Steps and goal:** `watch` says whether the watch is worn, the heart rate, the steps and the step goal, and `watch step-goal 8000` sets the goal (10000 at launch).
 - **Weather:** a client of Wear OS's weather provider gets a fixed fair day. `watch weather rain temp 8` changes it, `watch weather hour 3 snow` and
     `watch weather day 1 cloudy high 12 low 5` set the forecast, and `watch weather off` answers that there is none. Nothing is fetched.
-- **Tiles and widgets** (from a source checkout, after `scripts/build-tile-host.sh`): `tile list` names the app's tiles and Wear widgets, and `tile show COMPONENT` draws one as a watch does. A widget is shown in the container it prefers, or in the one you name: `tile show COMPONENT small` (or `large`, or `tile`). Taps, screenshots and `nodes` work on it, and an activity it opens goes above it. `tile` says whether it is shown or why not, `tile refresh` asks for it again, `tile remove` takes it away as the user can. Start with `--no-activity` to run the tile alone.
+- **Tiles and widgets** (from a source checkout, after `scripts/build-tile-host.sh`): `tile list` names the app's tiles and Wear widgets, and `tile show COMPONENT` draws one as a watch does. A widget is shown in the container it prefers, or in the one you name: `tile show COMPONENT small` (or `large`, or `tile`). Taps, screenshots and `nodes` work on it, and an activity it opens goes above it. `tile` says whether it is shown or why not, `tile refresh` asks for it again, `tile remove [COMPONENT]` takes it away as the user can, and `tile add COMPONENT` puts it back. Start with `--no-activity` to run the tile alone.
 - **Watch face and apps:** with `--launcher`, `home`, Back on the last screen and the crown's button lead to a watch face and a list of
     the app's launcher activities, which can be tapped, scrolled and read as any screen. `key STEM_PRIMARY` then goes to the
     system rather than the app. `launcher` says what is in front (`app`, `face`, `apps`, `notifications`, `tiles`, `faces`) and `launcher face|apps|notifications|tiles|faces` goes there.
+    `launcher list` names the apps in the list and `launcher open 1` starts one, as a tap does.
     A swipe up on the face shows the app's notifications, which can be opened, answered and dismissed.
     A workout, timer or call that is an ongoing activity (`androidx.wear.ongoing`) is on the face and above the apps, with its status.
     A swipe to the left on the face leads to the app's tiles and widgets, where a source checkout has built what draws them (`scripts/build-tile-host.sh`).
     A finger that stays on the face leads to the app's own watch faces, and a tap on one puts it there. It needs what draws them too.
+    The [adb commands for tiles](https://developer.android.com/training/wearables/tiles/debug) work then: `DEBUG_SURFACE` with `add-tile` and `remove-tile`, and
+    `DEBUG_SYSUI` with `show-tile`. So do those Android Studio sends for watch faces and complications ([adb](adb-device.md)).
 - **Complications:** `complication list` names the app's data sources and the types each has. `complication show COMPONENT [TYPE]`
     asks one for its data as a watch face does, and `complication` prints it: `text="7:30" title="Alarm" tap`. `complication tap`
     does what a tap on it does, `complication refresh` asks again, and so does the app's own request for an update. Start with `--no-activity` to test it alone.
@@ -108,7 +116,8 @@ refresh rate (no more than `--max-fps`) are the device's too.
     app's faces and `watchface show COMPONENT` draws one. Taps, screenshots and `ambient on|off` work on it. `watchface` says whether it is
     shown and what is in each complication slot, `watchface set SLOT SOURCE` puts one of the app's own complications there, or one of the watch's
     (`battery`, `date`, `time`, `day-of-week`, `day-and-date`, `world-clock`, `notifications`, `steps`, `heart-rate`), and
-    `watchface style SETTING=OPTION` changes the style. `watchface remove` takes it away. A face in the Watch Face
+    `watchface style SETTING=OPTION` changes the style. `watchface remove` takes it away. With `--launcher` the face `watchface show`
+    names takes the place of the plain clock on the watch's own screens, and `watchface remove` brings the clock back. A face in the Watch Face
     Format, which has no code, is drawn by a runtime app for that format, which apksim does not have: launch one that you may use with
     `--device watch --no-activity`, and `watchface show FACE.apk`. A `--plugin` can bring the runtime instead, beside any app.
 - **Shape:** On round watches, `shot watch.png` and first-frame `--shot watch.png` save a PNG with transparent
@@ -230,12 +239,12 @@ fictional, deterministic phone identity (IMEI, SIM, carrier, subscriptions), sav
 |---|---|
 | `--activity PKG/.Act\|.Act\|CLASS` | Start this activity instead of the manifest's first launcher one, as `am start -n` would |
 | `--no-activity` | Start the app's process with no activity: what an app of services alone runs as |
-| `--launcher` | On a watch, leaving the app shows a watch face and the list of its apps (no effect on other devices) |
+| `--launcher` | Leaving the app shows a home screen with its icons and shortcuts, or on a watch a watch face and the list of its apps |
 | `--processes one\|declared` | `declared` runs the app's `android:process` activities, services, receivers and providers in processes of their own ([limits](limitations.md#processes-of-their-own)); `one`, the default, runs them in the app's |
 | `--peer OTHER.apk` | Another app on this app's device, in its PackageManager from its first line (repeatable) |
 | `--engine apksim\|art\|droidsim` | [`art`](art.md) runs the experimental DEX interpreter for trusted APKs. The Apple Silicon macOS package includes it. Robolectric remains the default. `droidsim` runs the app in the simulator of Google's Android CLI, which you install yourself, with the options and control commands it has an equivalent for ([Google's droidsim as the engine](droidsim-engine.md)) |
-| `--allow-native` | The optional `art` engine may load [JNI libraries](art-jni.md) with full host access. Use only for a trusted APK. With `--no-network`, also pass `--translate-arm64` to keep native code inside the interpreter. |
-| `--translate-arm64` | Force the ARM64 library slice with `--engine art --allow-native`. ARM64-only APKs select this automatically on macOS, Linux amd64 and Windows x64. |
+| `--allow-native` | The optional `art` engine may load [JNI libraries](art-jni.md) with full host access, on a Mac inside its sandbox. An Apple silicon Mac runs the APK's ARM64 libraries on its processor. Use only for a trusted APK. With `--no-network`, also pass `--translate-arm64` to keep native code inside the interpreter. |
+| `--translate-arm64` | Interpret the ARM64 libraries with `--engine art --allow-native`, without access to the host. ARM64-only APKs select this automatically on Linux amd64 and Windows x64, and on a Mac when a library cannot run natively. |
 | `--no-relaunch-on-exit` | An app that restarts its own process ends the instance instead of being launched again ([App restarts](restart.md)) |
 
 **`--activity`** takes an activity that is exported or not, named by package and class, as `.Act`, by its full
@@ -510,7 +519,7 @@ rate (a [named device](#devices)'s is at most N). It is the biggest saving for m
 | Option | Effect |
 |---|---|
 | `--skip-library NAME` | The app's `System.loadLibrary(NAME)` throws `UnsatisfiedLinkError`, as for a library the APK lacks, for an SDK whose native part is optional and that catches it. Repeatable |
-| `--move-shared-data` | macOS: load a 4 KB-aligned native library whose writable data shares a 16 KB page with its code by moving that data (experimental). Without it such a library fails with a catchable `UnsatisfiedLinkError` |
+| `--move-shared-data` | macOS: load a 4 KB-aligned native library whose writable data shares a 16 KB page with its code by moving that data (experimental). Without it such a library fails with a catchable `UnsatisfiedLinkError`. With `--engine art` the whole app's libraries are then interpreted |
 | `--translate-library NAME` | macOS: run the app's library `NAME` (its file name, `libfoo.so`) through a translator, so that its code in memory stays as its file has it (experimental). For a library that checks its own code, or that keeps values in the register x18. Slower than running it as it is. Repeatable |
 | `--proc-maps` | macOS: `/proc/self/maps` exists and lists this process's real memory at each open (experimental). Without it there is no such file |
 

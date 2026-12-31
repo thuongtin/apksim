@@ -479,6 +479,30 @@ saved, also ones since run or cancelled; a restored job's deadline is stored but
 every job here, does not force a run before the delay and constraints allow it; the ART engine (`art/Jobs.java`) keeps
 its jobs as interpreter objects and persists none of them. Checked by `scripts/job-persist-check.sh`.
 
+## Resources on ART
+
+`Resources` reads values, `Table` one `resources.arsc`, `Themes` the attributes.
+
+- **Sets.** The app has one APK (`Source`). An `AssetManager` that the app makes has its own list (`Assets`), which
+  `addAssetPath` fills: plug-ins, skins and Compose previews read other APKs this way. Of two that have a resource the first added
+  gives it, of two that have an asset file the last. A string's index names its table too: each table starts at a base of its own.
+- **Scopes.** Resources for another configuration, density or set carry a `Scope`. `Framework.inScope` puts the receiver's in force
+  for the time of a call (`Resources.enter`, `leave`), so code further in asks `vm.resources` and gets the right values. A theme and an
+  array keep theirs (`Contexts.keep`). A call on a view is in no scope: what takes a resource's ID there uses `Contexts.within` or
+  the theme (`Attrs.drawable`).
+- **An app's own `getResources`** (AppCompat, a library's wrapper) is asked only for the calls that Android answers with it
+  (`Contexts.READS`). Asking earlier makes the resources too early, and AppCompat then refuses the night's configuration.
+- **Merged styles** are kept for the last three configurations. The current one is compared, not hashed: hashing the
+  configuration for each lookup cost 3 % of a launch.
+- **A theme copied to resources with other APKs** (`setTo`) keeps the platform's attributes whose values mean something there: no
+  reference to the other APK and none of its strings.
+- **Nine-patches** of a lower density keep their pixels and are enlarged when drawn, from target 28 as on Android, so that the
+  fixed edge's colour does not run into the stretched middle.
+- **The platform's strings** that an app can name are in `framework.zip` in every language (55 KB), its other texts in English only.
+  The languages are written as sparse types, which list the few entries they have.
+- Checked by `ResourcesUpgradeTest` and `ThemesUpgradeTest`, and by 16 apps' first screens against the build before.
+- Not done: overlays, `ResourcesLoader`, the layout as a value's source (`getSourceResourceId` answers the default for an attribute of the tag).
+
 ## Data slots in the standalone DEX interpreter
 
 `--engine art --data-slots NAME` takes the first unlocked `NAME-N` starting at zero. `DataSlot`
@@ -514,7 +538,9 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   `apksim.cacheRoot`, the folder the slots are in); another that does not exist throws IllegalArgumentException, as `statvfs` failing does on a
   device (Robolectric: zeros). `getBlockCount()` and the other int getters stop at `Integer.MAX_VALUE` (8 TB). A beamed app sees a 128 GB device, half of
   it free, always: a web site's APK must not learn the size of the visitor's disk nor follow its free space (`Os.statvfs` and `Os.fstatvfs` say the same; only in part: `java.io.File`'s getTotalSpace and getFreeSpace, and native `statvfs`, still show the host's).
-  Not done: `StorageStatsManager`.
+- `ShadowSimStorageStatsManager` (and the kit's `StorageStatsManager` on ART): the volume's size is `StatFs("/data")`'s, and the app's own figures are its
+  APK, its data folders and its caches, counted when asked. Another package's or the whole user's throws SecurityException, as without usage access.
+  `ShadowSimTextToSpeech` (and the kit's `TextToSpeech`): no speech engine, so `onInit` gets ERROR, which Robolectric never sent. `PlatformAnswersTest`.
 - `ShadowSimFileObserver`: `android.os.FileObserver`'s own Java code runs, on inotify (native.md, `bionic_inotify.c`; Linux: the kernel's), where Robolectric's shadow watched with
   the JDK's `WatchService`. That one knows create, delete and modify: an observer that asks for CLOSE_WRITE, MOVED_TO or MOVED_FROM alone threw
   `IllegalArgumentException: No events to register` from `startWatching`, one on a folder not made yet threw `NoSuchFileException` (a device watches nothing and says nothing), and on a Mac,
@@ -628,3 +654,21 @@ without install times. New installations use the slot name,
 user 0 and the sorted, length-prefixed signing certificates from the package reader. Unsigned fixtures use
 their package name instead. This scopes a simulated setting, not a signature verification or access decision.
 Test runs keep their fixed value. Restore the .device folder with the app's data, not just the app directory.
+
+## XML on ART
+
+`GuestDocuments` gives an app the JDK's parsers and transformer, less what they would do for this process:
+- **External DTDs and entities** are not fetched, as Android's parsers fetch none, and XInclude and a DOM factory's attributes are
+  refused as Android's factories refuse them.
+- **A stylesheet cannot call Java** (`FEATURE_SECURE_PROCESSING`; JDK 17 allows it by default). The `javax.xml.accessExternal*`
+  properties in `art/jvm.options` refuse what a document or stylesheet names.
+- **What has only an address** (an `InputSource`, `StreamSource` or `StreamResult`, also from an app's `URIResolver`) keeps it until it is
+  read or written, and is then opened through the app's storage and network (`opened`, `source`, `result`), so network replay
+  sees it. A reader the app wrote gets the address as it is, whatever its scheme. A filter it
+  wrote over one of the JDK's gets an opened stream where the address leads to one. What `TransformerHandler.setResult` opens is not closed.
+- **`SchemaFactory`** finds nothing, as on Android, unless the app brings Xerces. The default engine's works.
+- `android.sax` is the kit's.
+
+Checked by `JavaxXmlTest`, with a stylesheet that calls Java only on the JDK. Not done: `LSParser.parseURI` and
+`LSSerializer.writeToURI` (DOM level 3) still open addresses themselves, inside the Mac sandbox; and Android's own classes and words
+(`org.apache.harmony.xml`, expat's messages and columns), which about 25 of the sample's tests ask for (`scripts/art-suite-known.txt`).

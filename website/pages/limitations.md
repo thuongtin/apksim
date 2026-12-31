@@ -51,6 +51,7 @@ This page is about apksim, the open-source project at [github.com/aglose/apksim]
 | **Microphone** | Simulated for `AudioRecord` and `MediaRecorder` (`--mic FILE.wav`), never the Mac's own. Without `--mic`, `MediaRecorder` writes silent AAC audio. |
 | **Processes (`android:process`)** | One process per app by default: activities, services and receivers declared in another process run in the app's one process; a content provider declared in another process is not created. `--processes declared` runs them apart. See [One process per app](#one-process-per-app). |
 | **File watches** | `FileObserver` skips missing watch directories. A watch on another directory in the same list can still deliver events. On a Mac, file events can take several seconds to arrive. |
+| **PDF files** | On a Mac, `PdfRenderer` opens PDFs, with a password too, and draws their pages with the system's PDFKit, so text edges differ slightly from a device's. Reading a page's text, links, annotations and form fields (Android 15 and later) and writing PDFs with `PdfDocument` do not work. The Linux image has no PDF library: `PdfRenderer`'s constructor throws there. |
 | **Drawing into a Surface yourself** | `lockCanvas`, `lockHardwareCanvas` and `HardwareRenderer` work on the Surface of a SurfaceView, a TextureView, an `ImageReader` and a `SurfaceTexture`. On a Mac, the bytes of an `ImageReader` image that `lockHardwareCanvas`, `HardwareRenderer`, native code's OpenGL or a video decoder drew have blue first: `Bitmap.copyPixelsFromBuffer` reads them correctly, code that reads the bytes itself sees red and blue swapped. Frames that Java or Kotlin code draws with `EGL14` into an `ImageReader`'s or a `SurfaceTexture`'s Surface do not arrive. A producer does not wait for a free buffer, a frame is dropped instead; only one that draws into a video encoder's Surface waits, and native code's OpenGL that is ahead of a view's display. |
 | **`GLSurfaceView` and `VideoView`** | A `GLSurfaceView` calls its renderer at the display's rate, and shows what it draws with `--gles on`; without it the view stays blank, as nothing is drawn. The same goes for an app's own EGL code on a `TextureView` or `SurfaceView`, as long as Java or Kotlin makes the context and calls `eglSwapBuffers`: native code can draw in between. (On an Apple Silicon Mac a library's own EGL shows its frames too, also without `--gles on`: see native code below.) In test runs (`--instrument`) only a `TextureView` shows its frames: a `SurfaceView` or `GLSurfaceView` gets no surface there. A `VideoView` prepares, reports its position and completes on time, without picture or sound. Media3 (ExoPlayer) shows video. |
 | **Large ARM64 libraries** | Libraries using raw system calls can span more than 128 MiB when every patched site can reach a thunk before or after the image. Both banks identify the calling module for signal registration. |
@@ -99,7 +100,7 @@ Unless you ask for [processes of their own](#processes-of-their-own), an app run
 
 - starts when something first calls it (one of its activities opens, a start or bind of its service, a call to its provider, a broadcast for its receiver) and takes about half a second to start on a Mac, a second on Linux;
 - runs `Application.onCreate`, and has its own statics, native libraries and process id;
-- shares the app's files, user id, permissions and clipboard. The path of the data folder differs between processes, but each can open the other's.
+- shares the app's files, user id, permissions and clipboard (but for a copy over 4 MB). The path of the data folder differs between processes, but each can open the other's.
 
 If a process ends, its bindings are disconnected, those with `BIND_AUTO_CREATE` are then connected to a new one, and its binders are dead. `ActivityManager.getRunningAppProcesses()` lists the processes that run.
 
@@ -107,7 +108,9 @@ Cookies and Health Connect records written by a secondary process are lost when 
 
 With `--engine art`, activities stay in the default process. Otherwise an activity of another process shows on the app's screen like any other and takes touches, keys, Back, intents and results. If its process ends, it closes, and the activity that started it for a result gets `RESULT_CANCELED`. If it was the only one and its process crashed, apksim ends with status 10, as for any crash.
 
-What does not work yet: for an activity of another process, commands that read the screen's content (`nodes`, `tap-text`, `ui tree`, `wait`) find nothing, `settle` does not wait for it, `recreate` does not make it again, a new display size or rotation does not reach it, and a permission it asks for is only answered by `--permissions grant` or `deny`. `shot`, `tap` and `type` work. A job runs in the process its service declares (one with work enqueued by `JobScheduler.enqueue` runs in the process that enqueued it), but alarms and jobs belong to the process that made them: they are lost when it ends, and another process's `JobScheduler` does not list them. Its notifications are shown with the app's others, and a `PendingIntent` can be passed between processes. Control commands and `settings put` that change the theme, locale, font scale, time zone, clock, network, location or sensors reach every process, and `ContentResolver.notifyChange` reaches the observers in each; a new display size or a setting the app itself changes stays in the process it was made in. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`), `apksim os` and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
+Control commands that read the screen (`nodes`, `tap-text`, `ui tree`, `wait`, `settle`) are answered by the process that shows it, and `rotate`, `size`, `device` and `fold` reach every process.
+
+What does not work yet: for an activity of another process, `screenreader`, `debug layout`, `events`, the ARTEMIS accessibility helper, `autofill fill`, the drawn software keyboard and replaying a recording. A job runs in the process its service declares (one with work enqueued by `JobScheduler.enqueue` runs in the process that enqueued it), but alarms and jobs belong to the process that made them: they are lost when it ends, and another process's `JobScheduler` does not list them. Its notifications are shown with the app's others, and a `PendingIntent` can be passed between processes. Control commands and `settings put` that change the theme, locale, font scale, time zone, clock, network, location or sensors reach every process, and `ContentResolver.notifyChange` reaches the observers in each; a setting the app itself changes stays in the process it was made in. An ordered broadcast reaches other processes as a plain one. `--network record` cannot be combined with it. Test runs (`--instrument`), `apksim os` and web app sessions still use one process ([#877](https://github.com/aglose/apksim/issues/877)).
 
 `android:isolatedProcess` services run in that process too, and `Process.isIsolated()` is false. `android:sharedUserId` is ignored: no other app shares this one's user id or files.
 
@@ -144,9 +147,9 @@ has not been tried.
 The extractor and retriever download the file during `setDataSource`, so call it off the UI thread.
 MediaPlayer downloads during preparation. Use `prepareAsync()` on the UI thread. The limit is 256 MiB.
 Redirects with caller-supplied headers or cookies are unsupported. The same format limits as local files
-apply. Framework MediaPlayer reports size, duration and playback position without playing sound or
-drawing frames. Playback speed changes the position and completion time. Pitch and audio modes are
-stored only. A device's audio output can reject speeds that apksim accepts, such as 8×. Before the
+apply. Framework MediaPlayer plays sound but draws no frames. It and `SoundPool` play WAV, MP3,
+AAC (ADTS, MP4), Opus and Ogg Vorbis; other formats, FLAC and AMR among them, stay silent. MediaPlayer's playback speed changes the position,
+the completion time and the pitch. The pitch and audio modes an app asks for are stored only. A device's audio output can reject speeds that apksim accepts, such as 8×. Before the
 first start, a device can briefly start and pause the player to seek or to prepare it again, so its
 speed then reads 0. apksim skips this and reads 1. Sync settings apply only until playback starts.
 AudioTrack keeps its playback parameters but plays at normal speed.
@@ -219,6 +222,7 @@ An `--instrument` run on an Apple Silicon Mac with macOS 14 or later shows pages
 - A file, a PDF too, or an `<a download>` link calls the app's `DownloadListener`, also for `blob:` and `data:` addresses. The page stays.
 - Pages from the app load with their parts: `file:///android_asset/`, `file:///android_res/`, the app's files if `setAllowFileAccess` is on, and `content:` addresses.
 - `shouldInterceptRequest` is asked about a page, its parts, `fetch`, frames and workers, so pages an app answers itself (`WebViewAssetLoader`) load, without the `INTERNET` permission too.
+- `alert`, `confirm` and `prompt` ask the app's `WebChromeClient`, or else show Android's own dialog, and the page waits for the answer.
 - Copy and paste in a page use the simulated device's clipboard.
 - The page's elements are in `nodes`, `tap-text`, `ui tree`, `uiautomator dump` and UiAutomator, with their HTML ids as resource ids.
   Password fields show bullets even when the page gives them another ARIA role. The app's sign-in (`autofill`) ignores the page
@@ -241,8 +245,11 @@ What does not work yet there:
 - **Pinch to zoom, and selecting text** with a long press. A double tap is two clicks.
 - **Frames from other sites** are empty in `nodes` and for UiAutomator: tap in them by coordinates.
 - **Very long pages.** A `WebView` as high as its page, in a `ScrollView` for example, is drawn for its first 16,384 pixels at most.
+- **Pages longer than a `wrap_content` view, on Linux.** When the view has no room to be as high as its page, the page is laid out for the view's height and scrolls in it.
+  `100vh` is then the view's height; in a view that is as high as its page it is next to nothing. A page that a script makes short again, without a new load, can keep the view too high if its height depends on the view's (`100vh`, `@media (min-height)`).
+  In a `HorizontalScrollView`, a page wider than the display and longer than the view shows only its top (above 16,000 pixels it scrolls, and its right side is missing). A page that fits in height but is wider than its view is drawn from its left edge, wherever it has scrolled to.
 - **Drawing a page that is in no window** (to make an image of it) works a moment after `onPageFinished`, not within it.
-- **`alert`, `confirm` and `prompt`** are dismissed at once.
+- **`beforeunload`.** `WebChromeClient.onJsBeforeUnload` is not called. With `--engine art`, a dialog the `WebChromeClient` leaves alone is dismissed, without Android's own.
 - **Algorithmic darkening, service worker settings and tracing.** `WebSettingsCompat.setAlgorithmicDarkeningAllowed`, `ServiceWorkerController` and `TracingController` can be called and keep what they are given, but a page without a dark theme of its own stays light, service workers do not follow their settings, and a trace has no events.
 
 In an `--instrument` run, pages require a WebKit version on which apksim can turn off DNS prefetching or verify that the proxy prevents it. This includes macOS 15.7.7.

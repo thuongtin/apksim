@@ -29,7 +29,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 /**
  * Wear OS complications: the `complication` control command. On a watch the system binds an app's
@@ -95,6 +97,14 @@ final class WearComplications {
   /** Every active one: that, and those on the watch face ({@link WearWatchFaces}). Main thread. */
   private static final List<Active> ACTIVE = new ArrayList<>();
 
+  /**
+   * What each of the app's managers was told is active, by id. An update has the id only, which is the slot's: this says which source it is for.
+   * Main thread.
+   */
+  private static final Map<ComplicationsManager, Map<Integer, Told>> TOLD = new WeakHashMap<>();
+
+  private record Told(ComponentName source, String type) {}
+
   private WearComplications() {}
 
   /** SHOW brings the app back if it is hidden, as after `home`. */
@@ -123,7 +133,7 @@ final class WearComplications {
           return Answers.failed("error: " + e.getMessage());
         }
         if (current != null) current.end();
-        current = activate(app, source, type, null);
+        current = activate(app, source, type, newId(), null);
         return "ok " + current.name.flattenToShortString() + " " + type;
       }
       case "status" -> {
@@ -170,8 +180,9 @@ final class WearComplications {
     };
     ComplicationsManager.setHost(new ComplicationsManager.Host() {
       @Override
-      public void active(Executor executor, OutcomeReceiver<List<ActiveComplicationConfig>, Throwable> receiver) {
+      public void active(ComplicationsManager by, Executor executor, OutcomeReceiver<List<ActiveComplicationConfig>, Throwable> receiver) {
         main.post(() -> {
+          TOLD.put(by, ACTIVE.stream().collect(Collectors.toMap(a -> a.id, a -> new Told(a.name, a.type))));
           List<ActiveComplicationConfig> active = ACTIVE.stream()
               .map(a -> new ActiveComplicationConfig(new ComplicationSlotConfig(a.id, a.name, TYPES.get(a.type)))).toList();
           executor.execute(() -> receiver.onResult(active));
@@ -179,10 +190,13 @@ final class WearComplications {
       }
 
       @Override
-      public void update(int id, ComplicationData data, Executor executor, OutcomeReceiver<Void, Throwable> receiver) {
+      public void update(ComplicationsManager by, int id, ComplicationData data, Executor executor, OutcomeReceiver<Void, Throwable> receiver) {
         main.post(() -> {
           Active to = null;
           for (Active a : ACTIVE) if (a.id == id) to = a;
+          // The answer of a source that was replaced meanwhile is not for the one that has the slot now. A manager that was not told of the id names no source.
+          Told told = TOLD.getOrDefault(by, Map.of()).get(id);
+          if (told != null && to != null && !told.equals(new Told(to.name, to.type))) to = null;
           Throwable refused = to == null ? ComplicationsManager.notActive(id) : to.updated(data);
           executor.execute(() -> {
             if (refused == null) receiver.onResult(null);
@@ -193,8 +207,13 @@ final class WearComplications {
     });
   }
 
-  private static Active activate(Application app, ServiceInfo source, String type, Runnable changed) {
-    Active a = new Active(app, source, type, nextId++, changed);
+  /** For a slot that has had none: what the sources know it by. */
+  static int newId() {
+    return nextId++;
+  }
+
+  private static Active activate(Application app, ServiceInfo source, String type, int id, Runnable changed) {
+    Active a = new Active(app, source, type, id, changed);
     ACTIVE.add(a);
     answerUpdateRequests();
     a.bind();
@@ -203,12 +222,12 @@ final class WearComplications {
 
   /**
    * SOURCE, named as for `complication show` or one of the watch's own, for a slot of the watch face that takes ACCEPTED, the numbers of types in the slot's
-   * own order: with TYPE, or the first of them the source has. CHANGED runs when it has data. Throws IllegalArgumentException.
+   * own order: with TYPE, or the first of them the source has. ID is the slot's, whatever is in it ({@link #newId}). CHANGED runs when it has data. Throws IllegalArgumentException.
    */
-  static Filled forSlot(Application app, String source, String type, int[] accepted, Runnable changed) {
+  static Filled forSlot(Application app, String source, String type, int[] accepted, int id, Runnable changed) {
     String fits = typeForSlot(app, source, type, accepted);
     if (WearSystemComplications.has(source)) return WearSystemComplications.fill(app, source, fits, changed);
-    return activate(app, find(app, source), fits, changed);
+    return activate(app, find(app, source), fits, id, changed);
   }
 
   /** The type that {@link #forSlot} would ask SOURCE for. Throws as it does, and asks for nothing. */
@@ -284,6 +303,11 @@ final class WearComplications {
     String type = asked.toUpperCase(Locale.ROOT);
     if (declared.contains(type)) return type;
     throw new IllegalArgumentException(name(s).flattenToShortString() + " has no " + type + "; it declares " + String.join(", ", declared));
+  }
+
+  /** The whole name of the app's source ASKED, as `complication show` takes one. Throws IllegalArgumentException. */
+  static ComponentName named(Application app, String asked) {
+    return name(find(app, asked));
   }
 
   /** COMPONENT as `tile show` takes one: PKG/.Source, .Source, a full class name, or a simple name only one source has. */

@@ -49,7 +49,10 @@ final class Bitmaps {
   /** What is left of a recycled bitmap: it still answers its size. */
   record Gone(int width, int height) {}
 
-  static int[] pixels(BufferedImage image) { return ((DataBufferInt) image.getRaster().getDataBuffer()).getData(); }
+  static int[] pixels(BufferedImage image) {
+    if (image instanceof GpuFrame.Layer layer) return layer.pixels();
+    return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+  }
 
   static BufferedImage image(Object bitmap) {
     if (bitmap == null) throw new Vm.Thrown(new NullPointerException("bitmap"));
@@ -58,6 +61,8 @@ final class Bitmaps {
     throw new Vm.Thrown(new RuntimeException("Canvas: trying to use a recycled bitmap " + bitmap));
   }
 
+  /** Its pixels were written in place. */
+  static void changed(BufferedImage image) { if (image instanceof Pixels p) p.generation++; }
   static boolean mutable(BufferedImage image) { return !(image instanceof Pixels p) || p.mutable; }
   static int density(BufferedImage image) { return image instanceof Pixels p ? p.density : 0; }
   static boolean alphaOnly(BufferedImage image) { return image instanceof Pixels p && p.config.equals("ALPHA_8"); }
@@ -541,7 +546,7 @@ final class Bitmaps {
         Resources.Value value = vm.resources.resolve((int) a[1], 0);
         if (value == null || value.type() != 3) return null;
         String path = vm.resources.string(value.data());
-        InputStream in = path.endsWith(".xml") ? null : vm.resources.classResource(path);
+        InputStream in = path.endsWith(".xml") ? null : vm.resources.content(value.data());
         return decode(vm, in, options, vm.resources.density((int) a[1]), null);
       }
       default -> throw new UnsupportedOperationException("Landroid/graphics/BitmapFactory;." + method);
@@ -557,6 +562,11 @@ final class Bitmaps {
 
   /** Decode as BitmapFactory: a density to scale from, an integer reduction, and the results in the options. */
   private static Obj decode(Vm vm, InputStream in, Obj options, int resourceDensity, Rectangle region) {
+    return decode(vm, in, options, resourceDensity, region, false);
+  }
+
+  /** With whole patches, a nine-patch for a lower density keeps its pixels: it is enlarged when it is drawn. */
+  private static Obj decode(Vm vm, InputStream in, Obj options, int resourceDensity, Rectangle region, boolean wholePatches) {
     if (options != null) {
       Beans.set(options, "outWidth", -1);
       Beans.set(options, "outHeight", -1);
@@ -582,7 +592,7 @@ final class Bitmaps {
         Beans.set(options, "inTargetDensity", to);
       }
       if (from > 0) p.density = from;
-      if (from > 0 && to > 0 && from != to && (int) option(options, "inScaled", 1) != 0) {
+      if (from > 0 && to > 0 && from != to && (int) option(options, "inScaled", 1) != 0 && !(wholePatches && p.patch != null && to > from)) {
         float k = (float) to / from;
         Patch patch = p.patch;
         p = scaled(p, Math.max(1, (int) (p.getWidth() * k + .5f)), Math.max(1, (int) (p.getHeight() * k + .5f)), true);
@@ -612,7 +622,7 @@ final class Bitmaps {
 
   /** An image file of the package, scaled to the display. Null when it is not one. */
   static Obj resource(Vm vm, byte[] bytes, int density) {
-    return decode(vm, new java.io.ByteArrayInputStream(bytes), null, density, null);
+    return decode(vm, new java.io.ByteArrayInputStream(bytes), null, density, null, vm.framework.targetSdk() >= 28);
   }
 
   private static void describe(Vm vm, Obj options, Images.Info info, int w, int h) {
@@ -720,7 +730,11 @@ final class Bitmaps {
   }
 
   static void patch(GuestCanvas canvas, BufferedImage image, Patch patch, Rectangle2D into, GuestCanvas.Ink ink) {
-    double unit = density(image) > 0 && canvas.density() > 0 ? (double) canvas.density() / density(image) : 1;
+    patch(canvas, image, patch, into, ink, density(image) > 0 && canvas.density() > 0 ? (double) canvas.density() / density(image) : 1);
+  }
+
+  /** The unit is how large a pixel of the parts that do not stretch becomes. */
+  static void patch(GuestCanvas canvas, BufferedImage image, Patch patch, Rectangle2D into, GuestCanvas.Ink ink, double unit) {
     double[][] x = Patch.cells(patch.x, image.getWidth(), into.getWidth(), unit), y = Patch.cells(patch.y, image.getHeight(), into.getHeight(), unit);
     for (int j = 0; j + 1 < y[0].length; j++) for (int i = 0; i + 1 < x[0].length; i++) {
       double w = x[0][i + 1] - x[0][i], h = y[0][j + 1] - y[0][j], dw = x[1][i + 1] - x[1][i], dh = y[1][j + 1] - y[1][j];

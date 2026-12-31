@@ -5,7 +5,7 @@
   `apksim --stop-standbys` (which `apksim use` and `install.sh` run too) sent a signal to whatever process had the number.
 - Behavior to keep:
   - A process a `.pid` file names gets a signal only when its command line is a standby's for that socket: `apksim --standby
-    SOCK`, or the JVM's `-Dapksim.standby=SOCK`, a space in the path or not. One that only names the socket's log does not.
+    SOCK`, or the JVM's `-Dapksim.standby=SOCK` (`-Dapksim.art.standby=SOCK` for the ART engine's), a space in the path or not. One that only names the socket's log does not.
   - When `ps` does not say what a process that is there runs, it gets no signal, its socket and `.pid` stay, and a line on
     stderr says so. The exit status is still 0.
   - Standbys of the folder, those of a pool and of a crawl's workers, are stopped, and their sockets and `.pid` files go, as

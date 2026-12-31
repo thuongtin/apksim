@@ -38,11 +38,13 @@ start() {
 # A standby as the launcher starts one, and as it is from then on: `bash APKSIM --standby SOCK`, then the JVM.
 standby() { : > "$1"; start "$1.pid" "$T/apksim" --standby "$1" --no-network; }
 jvm() { : > "$1"; start "$1.pid" "$T/java" -Xshare:auto "-Dapksim.standby=$1" dev.apksim.Main; }
+artjvm() { : > "$1"; start "$1.pid" "$T/java" -Xshare:auto "-Dapksim.art.standby=$1" -jar art.jar; }
 running() { kill -0 "$1" 2>/dev/null; }
 
 standby "$T/s/apksim-standby-n-1.sock"; POOL=$PID
 jvm "$T/s/apksim-standby-s-1.sock"; JVM=$PID
 standby "$T/s/apksim-standby-nw3-0.sock"; WORKER=$PID
+artjvm "$T/s/apksim-standby-a-0.sock"; ART=$PID
 # The numbers of standbys that are gone, now those of processes that are none, one of them with the socket's name on its
 # command line (its log is read), and of another socket's standby.
 start "$T/other.pid" "$T/other"; OTHER=$PID
@@ -66,15 +68,16 @@ stopped() { # WHAT PID: its number is said, and it ends, which can take a while 
 stopped "a pool's standby" "$POOL"
 stopped "one whose JVM runs" "$JVM"
 stopped "a worker's standby" "$WORKER"
+stopped "an ART engine's standby" "$ART"
 running "$OTHER" && ok "a process that has a dead standby's number is left alone" || bad "a process that has a dead standby's number was ended"
 running "$READER" && ok "so is one that reads the standby's log" || bad "a process that reads the standby's log was ended"
 running "$ELSEWHERE" && ok "and the standby of another socket" || bad "the standby of another socket was ended"
-lines=3 want=""
+lines=4 want=""
 if [[ -r /proc/self/cmdline ]]; then
-  stopped "a standby that ps does not know" "$UNKNOWN"; lines=4
+  stopped "a standby that ps does not know" "$UNKNOWN"; lines=5
 else
   running "$UNKNOWN" && ok "a process that ps says nothing of is left alone" || bad "a process that ps says nothing of was ended"
-  lines=4 want="apksim-standby-n-2.sock apksim-standby-n-2.sock.pid"
+  lines=5 want="apksim-standby-n-2.sock apksim-standby-n-2.sock.pid"
   [[ "$out" == *"not stopped: process $UNKNOWN "*"$SILENT"* ]] && ok "which is said" || bad "it does not say so: $out"
 fi
 [[ "$(wc -l <<< "$out")" -eq $lines ]] && ok "nothing else is said" || bad "it printed: $out"

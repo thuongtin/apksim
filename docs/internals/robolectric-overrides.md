@@ -115,7 +115,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   "Class.method(desc)"); every other site is bound as before. `gaps` (control, `adb shell apksim gaps`, `executeShellCommand("apksim gaps")`)
   lists them, most called first, one per line (joined `; `); `Exits.log` (every exit, crashes too) adds `[apksim] gaps: N unshadowed
   framework natives called: A xN, ... (apksim gaps)` when N > 0; `AppInfo.load` resets the counts per launch.
-  The baseline (`runtime/src/main/resources/dev/apksim/gaps-baseline.txt`, sorted `Class.method(desc)`): 87 natives
+  The baseline (`runtime/src/main/resources/dev/apksim/gaps-baseline.txt`, sorted `Class.method(desc)`): 90 natives
   that are harmless as defaults (Trace, Binder, Parcel fds, Perfetto, VMRuntime (`setHiddenApiExemptions` among them: Media3's
   player calls it at startup; `CompatChangeTest.hiddenApiExemptionsIsNotAGap`), SurfaceControl, BLASTBufferQueue,
   MotionEvent, input channels, XmlBlock flag info, OsConstantsHolder, finalizers, FileObserver's own thread, which ends at once as Robolectric's shadow watches instead), taken from the test app's session
@@ -775,7 +775,8 @@ first call on the manager then crashed. The answers below were compared with an 
   `pm set-app-links` recorded for them: `AppLinks`, docs/internals/adb.md), midi (no devices), people (conversation
   statuses), lights (none), hardware_properties, security_state (patch levels, kernel), serial (no ports), blob_store,
   sdk_sandbox (no sandbox to load into: the documented load error), device_lock, pcc_sandbox, file, uri_grants,
-  media_communication, credential. `reset()` drops them between tests.
+  media_communication, credential, profiling_service (triggers are taken and never fire; a profile
+  asked for fails with `ERROR_FAILED_EXECUTING`). `reset()` drops them between tests.
 - `SimBlobStore` is a working blob store: sessions, the digest check on commit, leases and their quota. Blobs are temporary
   files that live as long as the process and are not shared between instances.
 - `ServiceAnswers` holds the shadows for managers whose answer is not a binder's: performance hints (sessions are accepted
@@ -794,6 +795,8 @@ first call on the manager then crashed. The answers below were compared with an 
   AOSP (android16-release), not compared with a device; `CredentialServiceTest` states them. Not done: a credential
   provider the app itself brings (`CredentialProviderService`) is not asked, and passkeys and passwords cannot be
   saved.
+  `ShadowSimProfiling` gives `ProfilingFrameworkInitializer` its service manager, which a device's
+  `ActivityThread.initializeMainlineModules` sets and Robolectric does not: Crashlytics did not start without it.
 - `SystemFeatures` lists `android.software.midi` and `android.software.device_lock` for handhelds, as the emulator does, and
   `android.software.credentials` for handhelds and watches, as AOSP's `handheld_core_hardware.xml` and `wearable_core_hardware.xml` do.
 - Left null: `app_search` (the platform's document index is not simulated; a service that failed every session would be no

@@ -229,11 +229,18 @@ final class ImageDrawables {
     private int[] pad;
     private boolean mirror;
     Nine() {}
-    Nine(Obj bitmap, Bitmaps.Patch patch) { this.bitmap = bitmap; this.patch = patch; }
+    private int target; // the density it is drawn at, or 0: that of its bitmap
+    Nine(Obj bitmap, Bitmaps.Patch patch, int target) { this.bitmap = bitmap; this.patch = patch; this.target = target; }
 
-    @Override int width() { return bitmap == null ? -1 : Bitmaps.image(bitmap).getWidth(); }
-    @Override int height() { return bitmap == null ? -1 : Bitmaps.image(bitmap).getHeight(); }
-    @Override int[] padding() { return pad != null ? pad : patch == null ? null : patch.pad(); }
+    private float scale() {
+      int from = bitmap == null || target == 0 ? 0 : Bitmaps.density(Bitmaps.image(bitmap));
+      return from == 0 ? 1 : (float) target / from;
+    }
+    private int scaled(int size) { return (int) (size * scale() + .5f); }
+
+    @Override int width() { return bitmap == null ? -1 : scaled(Bitmaps.image(bitmap).getWidth()); }
+    @Override int height() { return bitmap == null ? -1 : scaled(Bitmaps.image(bitmap).getHeight()); }
+    @Override int[] padding() { return pad != null ? pad : patch == null ? null : java.util.Arrays.stream(patch.pad()).map(this::scaled).toArray(); }
     @Override void draw(GuestCanvas c) {
       Ink ink = ink(0xff000000);
       c.save();
@@ -243,13 +250,14 @@ final class ImageDrawables {
         m.scale(-1, 1);
         c.concat(m);
       }
-      Bitmaps.patch(c, Bitmaps.image(bitmap), patch, rect(), ink);
+      if (target == 0 || c.density() != 0) Bitmaps.patch(c, Bitmaps.image(bitmap), patch, rect(), ink);
+      else Bitmaps.patch(c, Bitmaps.image(bitmap), patch, rect(), ink, scale());
       c.restore();
     }
     @Override boolean mirrored() { return mirror; }
     @Override int opacity() { return alpha == 255 && Bitmaps.image(bitmap) instanceof Bitmaps.Pixels p && !p.alpha ? -1 : -3; }
     @Override Drawables copy() {
-      Nine n = new Nine(bitmap, patch);
+      Nine n = new Nine(bitmap, patch, target);
       n.pad = pad;
       n.mirror = mirror;
       return n.like(this);
@@ -259,6 +267,7 @@ final class ImageDrawables {
       if (!(source.data instanceof Nine n)) throw new Vm.Thrown(new RuntimeException("<nine-patch> requires a valid 9-patch source image"));
       bitmap = n.bitmap;
       patch = n.patch;
+      target = n.target;
       mirror = xml.flag("autoMirrored", false);
       xml.common(this);
     }

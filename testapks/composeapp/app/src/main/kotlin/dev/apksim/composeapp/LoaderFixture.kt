@@ -13,14 +13,14 @@ object LoaderFixture {
 
   external fun glVersion(): String?
 
-  /** One of stackGuard, tls, mutex, cond, threadAttr, barrier, setjmp, zlib, ioctl, rtldNext, assignable, looperThread, looperJava*. */
+  /** One of stackGuard, tls, mutex, cond, threadAttr, barrier, setjmp, zlib, ioctl, rtldNext, assignable, utf, utfInvalid, utfThrow, utfThrowInvalid, looperThread, looperJava*. */
   external fun check(name: String): String
 
   /**
    * Bionic calls whose structs, constants or calling convention differ from the host's, in [dir] (a writable folder):
    * uname, statfs, times, termios, sigaltstack, rlimits, multibyte, files, signals, variadics, wideText, dlopen, numbers, locale, glob, text, longCall,
    * transfers, processors, kernelFiles, ownMemory, walk, fts, ftsDevice, sharedMemory, signalMasks, signalQueue,
-   * signalfd, processSignals; `blockAll` and `unblockAll` change the calling thread's signal mask; `unimplemented`
+   * signalfd, processSignals, forkedSignals; `blockAll` and `unblockAll` change the calling thread's signal mask; `unimplemented`
    * says "none" when dlopen finds none of the system libraries apksim has nothing of.
    */
   external fun checkLibc(name: String, dir: String): String
@@ -116,6 +116,18 @@ object LoaderFixture {
   external fun overloaded(callback: Callback?): String
 
   external fun overloaded(n: Int): String
+
+  /** U+1F600 from NewStringUTF, as the native method's last call: a jump, which leaves no return address of the library's. */
+  external fun emoji(): String
+
+  /** GetStringUTFLength of [s], as [emoji] calls it. */
+  external fun utfLength(s: String): Int
+
+  /** ThrowNew of a [type] with U+1F600 for its message, as [emoji] calls it. */
+  external fun throwEmoji(type: Class<out Throwable>): Int
+
+  /** What ThrowNew makes though its constructor is private (utffixture.c finds it by name). */
+  class PrivateException private constructor(message: String) : RuntimeException(message)
 
   /** The app's assets under loader-fixture/ read through libandroid's AAssetManager_* and AAsset_*. */
   external fun assets(am: AssetManager): String

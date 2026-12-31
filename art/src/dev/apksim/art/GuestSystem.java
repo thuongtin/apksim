@@ -54,7 +54,7 @@ final class GuestSystem {
   volatile java.util.function.IntConsumer exit = status -> {
     System.out.flush();
     System.err.println("[apksim] the app called System.exit(" + status + ")");
-    Runtime.getRuntime().exit(status);
+    Standby.exit(status);
   };
 
   // Null until the app chooses one, then independent of the resource configuration.
@@ -174,7 +174,7 @@ final class GuestSystem {
         (vm, self, a) -> "lib" + Objects.requireNonNull((String) a[0]) + ".so");
     t.on(SYSTEM, "nanoTime()J", (vm, self, a) -> System.nanoTime());
     t.on(SYSTEM, "currentTimeMillis()J", (vm, self, a) -> vm.currentTimeMillis());
-    t.on(SYSTEM, "identityHashCode(Ljava/lang/Object;)I", (vm, self, a) -> System.identityHashCode(Interpreter.identity(a[0])));
+    t.on(SYSTEM, "identityHashCode(Ljava/lang/Object;)I", (vm, self, a) -> Header.hash(Interpreter.identity(a[0])));
     t.on(SYSTEM, "arraycopy(Ljava/lang/Object;ILjava/lang/Object;II)V", (vm, self, a) -> {
       Interpreter.arrayCopy(vm, a[0], (int) a[1], a[2], (int) a[3], (int) a[4]);
       return null;

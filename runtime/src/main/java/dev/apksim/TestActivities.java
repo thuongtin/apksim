@@ -922,6 +922,21 @@ public final class TestActivities {
     @Override
     public void startIntentSenderForResult(android.content.IntentSender sender, int requestCode, Intent fillIn, int flagsMask, int flagsValues,
         int extraFlags, Bundle options) throws android.content.IntentSender.SendIntentException {
+      if (!Main.HAS_PLUGINS) {
+        sendForResult(sender, requestCode, fillIn, flagsMask, flagsValues, extraFlags, options);
+        return;
+      }
+      Activity before = ServicePlugins.SENDING.get();
+      ServicePlugins.SENDING.set(realActivity);
+      try {
+        sendForResult(sender, requestCode, fillIn, flagsMask, flagsValues, extraFlags, options);
+      } finally {
+        ServicePlugins.SENDING.set(before);
+      }
+    }
+
+    private void sendForResult(android.content.IntentSender sender, int requestCode, Intent fillIn, int flagsMask, int flagsValues,
+        int extraFlags, Bundle options) throws android.content.IntentSender.SendIntentException {
       if (fillIn == null || !(sender instanceof org.robolectric.fakes.RoboIntentSender robo)) {
         super.startIntentSenderForResult(sender, requestCode, fillIn, flagsMask, flagsValues, extraFlags, options);
         return;
@@ -2275,10 +2290,34 @@ public final class TestActivities {
       return ExternalBinders.BOUND;
     }
 
+    /**
+     * INTENT as the app sends it: a device writes it to a parcel inside the call, so what the app does to its object
+     * afterwards (starts another activity with it, clears a list among its extras) changes nothing. The host reads the
+     * start later, and Robolectric keeps the app's own object. The containers are copied; a Parcelable or Serializable
+     * inside them is still the app's own, as it was: only a parcel would make a new one, and it would have to be able to
+     * write every extra an app has. In a test run the start is only recorded, and stays the object the test may look for.
+     */
+    private static Intent sent(Intent intent) {
+      if (intent == null || testRun()) return intent;
+      return copyOf(intent);
+    }
+
+    private static Intent copyOf(Intent intent) {
+      Intent copy = new Intent(intent);  // its categories, ClipData and selector too
+      Bundle extras = copy.getExtras();
+      return extras == null ? copy : copy.replaceExtras(extras.deepCopy());
+    }
+
     @Implementation
     @Override
     protected Instrumentation.ActivityResult execStartActivity(Context who, IBinder contextThread, IBinder token,
-        Activity target, Intent intent, int requestCode, Bundle options) {
+        Activity target, Intent asked, int requestCode, Bundle options) {
+      Intent intent = sent(asked);
+      Activity from = target != null ? target : Main.HAS_PLUGINS ? ServicePlugins.SENDING.get() : null;
+      if (Main.HAS_PLUGINS && !testRun()) {
+        Cameras.checkCapturePermission(who, intent);
+        if (ServicePlugins.startActivity(who, from, null, intent, requestCode)) return null;
+      }
       // Host shows a notice for general Settings. Wi-Fi and package-scoped requests have no stand-in, so
       // callers can catch ActivityNotFoundException (issue 504). Tests keep recorded starts.
       if (!testRun() && requestCode < 0 && intent.getComponent() == null
@@ -2288,11 +2327,14 @@ public final class TestActivities {
         throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
       }
       Cameras.checkCapturePermission(who, intent);
-      Instrumentation.ActivityResult r = super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
+      Instrumentation.ActivityResult r = Main.HAS_PLUGINS && testRun()
+          ? ServicePlugins.afterMonitors(self, () -> super.execStartActivity(who, contextThread, token, target, intent, requestCode, options),
+              () -> ServicePlugins.startActivity(who, from, null, intent, requestCode))
+          : super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
       Restarts.started(intent);  // running instances: a start just before an exit is the app restarting (issue 658)
       AppTasks.requested(intent, who);
       if (testRun() && requestCode < 0) {
-        Intent copy = new Intent(intent);
+        Intent copy = copyOf(intent);
         AppTasks.requested(copy, who);
         post(() -> ActivityController.whenSettled(() -> deliverToRunning(copy)));  // not inside a pause or stop
       }
@@ -2303,9 +2345,15 @@ public final class TestActivities {
     @Implementation
     @Override
     protected Instrumentation.ActivityResult execStartActivity(Context who, IBinder contextThread, IBinder token,
-        String target, Intent intent, int requestCode, Bundle options) {
+        String target, Intent asked, int requestCode, Bundle options) {
+      Intent intent = sent(asked);
       Cameras.checkCapturePermission(who, intent);
-      Instrumentation.ActivityResult r = super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
+      Activity from = who instanceof Activity a ? a : null;
+      if (Main.HAS_PLUGINS && !testRun() && ServicePlugins.startActivity(who, from, target, intent, requestCode)) return null;
+      Instrumentation.ActivityResult r = Main.HAS_PLUGINS && testRun()
+          ? ServicePlugins.afterMonitors(self, () -> super.execStartActivity(who, contextThread, token, target, intent, requestCode, options),
+              () -> ServicePlugins.startActivity(who, from, target, intent, requestCode))
+          : super.execStartActivity(who, contextThread, token, target, intent, requestCode, options);
       Restarts.started(intent);
       AppTasks.requested(intent, who);
       Permissions.asked(who, target, intent, requestCode);

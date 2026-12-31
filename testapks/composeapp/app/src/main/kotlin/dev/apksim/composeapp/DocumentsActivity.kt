@@ -60,6 +60,8 @@ class DocumentsActivity : androidx.activity.ComponentActivity() {
             Text("saved: $saved")
             Button({ share.launch(chooser("trip report words")) }, Modifier.padding(top = 12.dp)) { Text("Share report") }
             Button({ share.launch(chooser(null)) }) { Text("Share nothing") }
+            // With a native library loaded, the share menu's text goes through apksim's replaced JNI table (scripts/host-strings-check.py).
+            Button({ StringFixture.chars("x"); share.launch(chooser("trip 😀 words")) }) { Text("Share emoji") }
             Text("shared: $shared")
             Button({ shareFromThread() }) { Text("Share from a thread") }
             Text("from a thread: $fromThread of $THREAD_SHARES")

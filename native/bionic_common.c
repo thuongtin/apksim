@@ -25,6 +25,7 @@
 #endif
 
 #include "elfloader.h"
+#include "hoststrings.h"
 #include "ndk_returns.h"
 
 // TODO (December 2026): remove it, its reader (ElfLoader, the launcher's list) and bionic_host_has one release after the
@@ -444,9 +445,9 @@ static Property *_Atomic device_properties;  // up to one without a name; an old
 enum { PROPERTY_MAX = 91 };                  // PROP_VALUE_MAX less the 0: what a caller's buffer has room for
 
 static char *java_text(JNIEnv *env, jstring s, size_t most) {
-  const char *u = s ? (*env)->GetStringUTFChars(env, s, NULL) : NULL;
+  char *u = host_utf8(env, s);
   char *copy = u ? strndup(u, most) : NULL;
-  if (u) (*env)->ReleaseStringUTFChars(env, s, u);
+  free(u);
   return copy;
 }
 

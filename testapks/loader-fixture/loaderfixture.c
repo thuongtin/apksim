@@ -212,6 +212,25 @@ static void *tls_thread(void *p) {
   return NULL;
 }
 
+// A constructor that waits for its thread, whose use of a thread-local variable is the library's first. Two seconds at most.
+static _Atomic long in_constructor;
+static long after_constructor;
+static void *first_tls(void *p) {
+  in_constructor = tls_shared;
+  return p;
+}
+__attribute__((constructor)) static void waits_for_tls(void) {
+  pthread_t t;
+  if (pthread_create(&t, NULL, first_tls, NULL)) return;
+  for (int i = 0; i < 2000 && !in_constructor; i++) usleep(1000);
+  after_constructor = in_constructor;
+  pthread_detach(t);
+}
+static const char *check_tls_in_constructor(void) {
+  if (after_constructor != 42) FAIL("the constructor's thread read %ld in its two seconds, want 42", after_constructor);
+  return "ok";
+}
+
 static const char *check_tls(void) {
   enum { N = 4 };
   pthread_barrier_t barrier;
@@ -2064,6 +2083,20 @@ static const char *assets_on(AAssetManager *am) {
   d = AAssetManager_openDir(am, "loader-fixture/no-such-folder");  // an empty folder (NULL allowed too)
   if (d && AAssetDir_getNextFileName(d)) FAIL("a missing folder listed a file");
   if (d) AAssetDir_close(d);
+
+  // A name with four-byte UTF-8, in and out.
+  a = AAssetManager_open(am, "loader-fixture/sub/\xF0\x9F\x98\x80.ogg", AASSET_MODE_BUFFER);
+  if (!a) FAIL("an asset with an emoji in its name does not open");
+  fd = AAsset_openFileDescriptor64(a, &start64, &len64);
+  if (fd < 0) FAIL("an asset with an emoji in its name gave no file descriptor");
+  close(fd);
+  if (len64 != AAsset_getLength64(a)) FAIL("its descriptor's length is %lld", (long long)len64);
+  AAsset_close(a);
+  d = AAssetManager_openDir(am, "loader-fixture/sub");
+  int emoji = 0;
+  for (const char *n; d && (n = AAssetDir_getNextFileName(d));) emoji += !strcmp(n, "\xF0\x9F\x98\x80.ogg");
+  if (d) AAssetDir_close(d);
+  if (emoji != 1) FAIL("openDir listed the emoji's name %d times", emoji);
   return "ok";
 }
 static void *assets_thread(void *am) { return (void *)assets_on(am); }
@@ -2221,12 +2254,15 @@ JNIEXPORT jclass JNICALL Java_dev_apksim_composeapp_LoaderFixture_loadBy(
   }
 }
 
+const char *check_utf(JNIEnv *env), *check_utf_invalid(JNIEnv *env), *check_utf_throw(JNIEnv *env), *check_utf_throw_invalid(JNIEnv *env);  // utffixture.c
+
 JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_check(JNIEnv *env, jobject self, jstring jname) {
   (void)self;
   const char *name = (*env)->GetStringUTFChars(env, jname, NULL);
   const char *r = !strcmp(name, "stackGuard") ? check_stack_guard()
                   : !strcmp(name, "table")    ? check_table()
                   : !strcmp(name, "tls")      ? check_tls()
+                  : !strcmp(name, "tls-in-constructor") ? check_tls_in_constructor()
                   : !strcmp(name, "mutex")    ? check_mutex()
                   : !strcmp(name, "cond")     ? check_cond()
                   : !strcmp(name, "threadAttr") ? check_thread_attr()
@@ -2250,6 +2286,10 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_check(JNIEnv 
                   : !strcmp(name, "ioctl")    ? check_ioctl()
                   : !strcmp(name, "rtldNext") ? check_rtld_next()
                   : !strcmp(name, "assignable") ? check_assignable(env)
+                  : !strcmp(name, "utf")      ? check_utf(env)
+                  : !strcmp(name, "utfInvalid") ? check_utf_invalid(env)
+                  : !strcmp(name, "utfThrow") ? check_utf_throw(env)
+                  : !strcmp(name, "utfThrowInvalid") ? check_utf_throw_invalid(env)
                   : !strcmp(name, "looperThread") ? check_looper_thread()
                   : !strcmp(name, "looperLatencyStart") ? looper_latency_start()
                   : !strcmp(name, "looperLatency") ? looper_latency()
