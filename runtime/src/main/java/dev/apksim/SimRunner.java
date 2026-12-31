@@ -934,8 +934,6 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.webkit.JsPromptResult", "dev.apksim.webview.WebViewShadows$ShadowSimJsResult", "0"},
       {"android.webkit.JsResult", "dev.apksim.webview.WebViewShadows$ShadowSimJsResult", "0"},
       {"android.webkit.CookieManager", "dev.apksim.ShadowSimCookieManager", "0"},
-      {"android.webkit.JsResult", "dev.apksim.web.WebShadows$ShadowPlainJsResult", "0"},
-      {"android.webkit.JsPromptResult", "dev.apksim.web.WebShadows$ShadowPlainJsPromptResult", "0"},
       {"android.hardware.input.InputManagerGlobal", "dev.apksim.ShadowSimInputManagerGlobal", "0"},
       {"android.view.inputmethod.InputMethodManager", "dev.apksim.ShadowSimInputMethodManager", "0"},
       {"android.telephony.SmsManager", "dev.apksim.ShadowKnownGaps$ShadowAnnouncedSmsManager", "0"},

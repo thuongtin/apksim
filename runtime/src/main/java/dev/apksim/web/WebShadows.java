@@ -56,13 +56,6 @@ public final class WebShadows {
   @Implements(WebSettings.class)
   public static class ShadowPlainWebSettings {}
 
-  /** The framework's own: Robolectric's cancel() only notes the call, and the page would wait for its answer for ever. */
-  @Implements(android.webkit.JsResult.class)
-  public static class ShadowPlainJsResult {}
-
-  @Implements(android.webkit.JsPromptResult.class)
-  public static class ShadowPlainJsPromptResult extends ShadowPlainJsResult {}
-
   /** Between tests. */
   public static void resetEngine() {
     WebEngine.reset();

@@ -2128,6 +2128,9 @@ final class DeviceControls {
     float density = Float.parseFloat(a[3]);
     int pxW = Integer.parseInt(a[4]), pxH = Integer.parseInt(a[5]), turned = Integer.parseInt(a[6]);
     Device to = new Device(a[1], a[2], Math.round(pxW / density), Math.round(pxH / density), density);
+    // The default process's pixels, as they are: whole dp do not always give them back (a folding Pixel's displays), and
+    // the display here is made with the Device's own pixels (DisplayPixels).
+    if (to.widthPx() != pxW || to.heightPx() != pxH) to = new Device(a[1], a[2], to.widthDp(), to.heightDp(), density, pxW, pxH);
     Fold.State state = Fold.State.valueOf(a[8]);
     float angle = Float.parseFloat(a[9]);
     boolean folds = state != Fold.state() || angle != Fold.angle();
