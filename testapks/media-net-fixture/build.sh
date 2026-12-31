@@ -9,7 +9,8 @@ ANDROID_JAR="$SDK/platforms/android-36/android.jar"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/classes" "$OUT/dex"
-"$BT/aapt2" link -o "$OUT/media-net-fixture.apk" -I "$ANDROID_JAR" --manifest "$HERE/AndroidManifest.xml"
+"$BT/aapt2" compile -o "$OUT/res.zip" --dir "$HERE/res"
+"$BT/aapt2" link -o "$OUT/media-net-fixture.apk" -I "$ANDROID_JAR" --manifest "$HERE/AndroidManifest.xml" "$OUT/res.zip"
 javac --release 17 -nowarn -cp "$ANDROID_JAR" -d "$OUT/classes" $(find "$HERE/src" -name "*.java")
 (cd "$OUT/classes" && jar cf "$OUT/in.jar" .)
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$OUT/dex" "$OUT/in.jar"

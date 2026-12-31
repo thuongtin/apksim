@@ -11,6 +11,8 @@ public class Main extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
     Log.i("MediaNet", App.early);
+    Log.i("MediaNet", App.resource);
+    Log.i("MediaNet", App.storage);
     MediaPlayer player = new MediaPlayer();
     try {
       player.setDataSource(System.getenv("MEDIA_URL"));

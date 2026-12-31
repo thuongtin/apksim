@@ -201,7 +201,9 @@ final class ServicePlugins {
     if (activities.isEmpty() || "android.content.pm.action.REQUEST_PERMISSIONS".equals(intent.getAction())) return false;
     boolean forward = (intent.getFlags() & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0;
     if (forward && requestCode >= 0) return false;  // which Android refuses
-    Application app = RuntimeEnvironment.getApplication();
+    // Neither makes the Application, which may be starting this from its attachBaseContext.
+    android.content.Context app = PermissionGuards.context();
+    String self = android.app.ActivityThread.currentPackageName();
     ComponentName c = intent.getComponent();
     String owner = c != null ? c.getPackageName() : null;
     if (owner == null) {
@@ -209,7 +211,7 @@ final class ServicePlugins {
       if (r != null && r.activityInfo != null) owner = r.activityInfo.packageName;
     }
     String caller = who == null ? "" : who.getPackageName();
-    if (app.getPackageName().equals(owner) || beside != null && beside.test(caller, intent) || Host.appStarts(caller, intent)) return false;
+    if (self != null && self.equals(owner) || beside != null && beside.test(caller, intent) || Host.appStarts(caller, intent)) return false;
     for (Outside o : activities) {
       Intent started = received(intent, o.handler.getClass().getClassLoader());
       try {

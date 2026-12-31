@@ -1,5 +1,6 @@
 package dev.apksim.video;
 
+import dev.apksim.PermissionGuards;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
@@ -19,7 +20,6 @@ import java.nio.channels.FileChannel;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
@@ -301,12 +301,12 @@ public class ShadowSimMediaPlayer extends ShadowMediaPlayer {
   }
 
   private static int duration(String path) throws IOException {
-    if (resource(path)) return uriDuration(RuntimeEnvironment.getApplication(), Uri.parse(path));
+    if (resource(path)) return uriDuration(PermissionGuards.context(), Uri.parse(path));
     return local(path) ? pathDuration(filePath(path)) : -1;
   }
 
   private static MediaInput input(String path) throws IOException {
-    if (resource(path)) return MediaInput.uri(RuntimeEnvironment.getApplication(), Uri.parse(path));
+    if (resource(path)) return MediaInput.uri(PermissionGuards.context(), Uri.parse(path));
     return MediaInput.local(path) ? MediaInput.path(path) : null;
   }
 

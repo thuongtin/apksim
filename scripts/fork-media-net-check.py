@@ -4,7 +4,9 @@
     scripts/fork-media-net-check.py [LAUNCHER]
 
 testapks/media-net-fixture opens $MEDIA_URL, a server of this script's, from its Application's constructor
-(MediaExtractor) and then from its activity (MediaPlayer): both fail, the server sees no request, and the app starts."""
+(MediaExtractor) and then from its activity (MediaPlayer): both fail, the server sees no request, and the app starts.
+It also opens a media resource from the constructor and reads its storage figures from attachBaseContext, neither of which may
+make the Application."""
 import http.server
 import os
 import pathlib
@@ -38,6 +40,12 @@ early = "constructor failed: java.io.IOException" in out
 print(("ok   " if early else "FAIL ") + "MediaExtractor fails in the Application's constructor" + ("" if early else f": {out[-3000:]}"))
 late = ": failed: java.io.IOException" in out
 print(("ok   " if late else "FAIL ") + "MediaPlayer.prepare fails" + ("" if late else f": {out[-3000:]}"))
-refused = early and late
+more = True
+for name, line in (("opening a resource from the constructor does not stop the app", "I/MediaNet: resource: "),
+                   ("attachBaseContext reads the storage figures", "storage: code true")):
+    found = line in out
+    more = more and found
+    print(("ok   " if found else "FAIL ") + name + ("" if found else f": {out[-3000:]}"))
+refused = early and late and more
 print(("ok   " if not asked else "FAIL ") + f"the server saw no request: {asked}")
 sys.exit(0 if refused and not asked else 1)

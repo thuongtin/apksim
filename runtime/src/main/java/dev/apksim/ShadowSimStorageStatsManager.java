@@ -1,8 +1,8 @@
 package dev.apksim;
 
-import android.app.Application;
 import android.app.usage.StorageStats;
 import android.app.usage.StorageStatsManager;
+import android.content.Context;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.os.Process;
 import android.os.StatFs;
@@ -11,9 +11,9 @@ import android.os.storage.StorageManager;
 import java.io.File;
 import java.io.IOException;
 import java.util.UUID;
-import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.RealObject;
 import org.robolectric.shadows.ShadowStorageStatsManager;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -23,6 +23,13 @@ import org.robolectric.util.ReflectionHelpers;
  */
 @Implements(StorageStatsManager.class)
 public class ShadowSimStorageStatsManager extends ShadowStorageStatsManager {
+  // The caller's own Context: an app may ask from attachBaseContext, where RuntimeEnvironment has no Application yet.
+  @RealObject private StorageStatsManager real;
+
+  private Context context() {
+    return ReflectionHelpers.getField(real, "mContext");
+  }
+
   private static void check(UUID volume) throws IOException {
     if (!StorageManager.UUID_DEFAULT.equals(volume)) throw new IOException("Failed to find storage device for UUID " + volume);
   }
@@ -49,7 +56,7 @@ public class ShadowSimStorageStatsManager extends ShadowStorageStatsManager {
   @Override
   protected StorageStats queryStatsForPackage(UUID volume, String name, UserHandle user) throws NameNotFoundException, IOException {
     check(volume);
-    Application app = RuntimeEnvironment.getApplication();
+    Context app = context();
     if (!app.getPackageName().equals(name)) {
       app.getPackageManager().getApplicationInfo(name, 0);
       throw refused();
@@ -61,7 +68,7 @@ public class ShadowSimStorageStatsManager extends ShadowStorageStatsManager {
   protected StorageStats queryStatsForUid(UUID volume, int uid) throws IOException {
     check(volume);
     if (uid != Process.myUid()) throw refused();
-    return own(RuntimeEnvironment.getApplication());
+    return own(context());
   }
 
   @Implementation
@@ -71,7 +78,7 @@ public class ShadowSimStorageStatsManager extends ShadowStorageStatsManager {
     throw refused();
   }
 
-  private static StorageStats own(Application app) {
+  private static StorageStats own(Context app) {
     StorageStats stats = ReflectionHelpers.callConstructor(StorageStats.class);
     File outside = app.getExternalFilesDir(null);
     long external = size(app.getExternalCacheDir());

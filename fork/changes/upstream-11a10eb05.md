@@ -7,6 +7,8 @@
 - Behavior to keep:
   - `MediaPlayer` opens no `http` or `https` URL for an app without the `INTERNET` permission. The app's other Java
     sockets still do not ask for it.
+  - `MediaPlayer` (a resource or a URL) and `StorageStatsManager` ask for no Context with `getApplication()`: an app may
+    call them from its Application's constructor or `attachBaseContext`, where that runs the constructor again.
   - Native code reads the `Build` fields of the simulated device as Java does (`SysProps.buildToNative` after the fork's
     `buildFields`).
   - A launch with `--env` or `APKSIM_PASS_ENV` takes no ART standby: its environment was fixed at its start.
@@ -29,6 +31,8 @@
     - `runtime/src/main/java/dev/apksim/video/MediaHttp.java`: the permission
     - `runtime/src/main/java/dev/apksim/DeviceIdentity.java`, `AppClasses.java`, `Host.java`, `DeviceControls.java`,
       `ActivityResults.java`, `Crashes.java`: both sides' code
+    - `runtime/src/main/java/dev/apksim/video/ShadowSimMediaPlayer.java`, `runtime/src/main/java/dev/apksim/ShadowSimStorageStatsManager.java`,
+      `runtime/src/main/java/dev/apksim/ServicePlugins.java`: no `getApplication()` before the app is made
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: the fork's `isOwn` in upstream's new call
     - `native/assets.c`, `atrace.c`, `bionic.c`, `elfloader.c`, `apksim-client.c`, `jnistrings.h`: both sides' code
     - `scripts/build-native.sh`, `scripts/build-native-check.py`: the targets and invocations of both sides
@@ -39,6 +43,7 @@
   - New files of the fork:
     - `scripts/fork-media-net-check.py`, `testapks/media-net-fixture/AndroidManifest.xml`,
       `testapks/media-net-fixture/build.sh`, `testapks/media-net-fixture/media-net-fixture.apk`,
+      `testapks/media-net-fixture/res/raw/tone.wav`,
       `testapks/media-net-fixture/src/dev/apksim/medianet/App.java`,
       `testapks/media-net-fixture/src/dev/apksim/medianet/Main.java`
     - `testapks/loader-fixture/stringfixture.c`,
