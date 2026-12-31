@@ -16,6 +16,9 @@
     - `runtime/src/main/java/dev/apksim/CrashReport.java`: `ASKS`, in `report` and `after`
     - `runtime/src/main/java/dev/apksim/EngineHint.java`: `OFFERS_ART`, the line that says the crash is kept
     - `art/src/dev/apksim/art/CrashRecord.java`: its line
+    - `runtime/src/main/java/dev/apksim/EngineHintCheck.java`: this fork does not name ART
+    - `scripts/check-app-environment.sh`: `BROWSER` is not passed, its only reader is never reached
+    - `scripts/droidsim-engine-check.py`: `EngineHintCheck` gets a temporary folder
     - `scripts/run-quick-checks.py`: the fork's check in place of `scripts/crash-offer-check.py`
     - `docs/crash-reports.md`
   - New files of the fork:

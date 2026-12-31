@@ -63,7 +63,9 @@ static int attempt(char kind, const char *target) {
   return ok;
 }
 JNIEXPORT jint JNICALL Java_dev_apksim_gapsfixture_Main_00024Native_syscall(JNIEnv *env, jclass owner) {
-  char *lines = strdup(getenv("SANDBOX_PROBES")), *line;
+  const char *given = getenv("SANDBOX_PROBES");
+  if (!given) given = getenv("APKSIM_APP_ENV_SANDBOX_PROBES");  /* a waiting JVM's: see check_app */
+  char *lines = strdup(given), *line;
   while ((line = strsep(&lines, "\n"))) {
     char *label = strsep(&line, "|"), *kind = strsep(&line, "|");
     fprintf(stderr, "probe %s %s\n", label, attempt(*kind, line) ? "ok" : "refused");
@@ -507,7 +509,10 @@ def check_app(b):
                   and ("inside the sandbox" in run.stderr) == (not options), run.stderr[-1500:])
         print("ok   ARM64 Android libraries on the processor, in the sandbox and without it")
         check_android_library(b, arm, folder, probes)
-    check_standby(b, apk, cases={**probes, "lsopen": ("l", "-")}, environment=environment)
+    # A waiting JVM takes no --env or APKSIM_PASS_ENV launch, and the launcher keeps only its own names from the
+    # environment a standby starts with: the probes go in under one of those.
+    check_standby(b, apk, cases={**probes, "lsopen": ("l", "-")},
+                  environment=lambda cases: {"APKSIM_APP_ENV_SANDBOX_PROBES": environment(cases)["SANDBOX_PROBES"]})
 
 
 def check_android_library(b, arm, folder, probes):

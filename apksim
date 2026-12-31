@@ -824,7 +824,7 @@ if [[ "${1:-}" == --stop-standbys ]]; then
   # This folder's standbys (they also quit after an hour unused, or when work/apksim.jar or work/app.aot change).
   # Ends the standby on socket $1. One that was killed leaves its .pid, and the number may be another process's by now:
   # only one whose command line is a standby's for that socket, `apksim --standby SOCK` as it starts and the JVM's
-  # -Dapksim.standby=SOCK from then on, is sent a signal. A process that is there and whose command line cannot be read
+  # -Dapksim.standby=SOCK (the ART engine's: -Dapksim.art.standby=SOCK) from then on, is sent a signal. A process that is there and whose command line cannot be read
   # may be the standby: it keeps its files, so that it is still found by the next launch and by this command.
   stop_standby() {
     local pid="" cmd="" name="${1##*/}"
@@ -840,7 +840,7 @@ if [[ "${1:-}" == --stop-standbys ]]; then
         fi
       fi
       case "$cmd " in
-        *"/apksim --standby "*"/$name "* | *" -Dapksim.standby="*"/$name "*)
+        *"/apksim --standby "*"/$name "* | *" -Dapksim.standby="*"/$name "* | *" -Dapksim.art.standby="*"/$name "*)
           if kill "$pid" 2>/dev/null; then echo "stopped standby $pid"; fi ;;
       esac
     fi

@@ -203,9 +203,10 @@ hasnt "but no value of it" "$out" "canary1-"
 #   APKSIM_SHELLS: the client's, where a standby's app shell is (the launcher exports it just before the client).
 #   CI, OPUSENC_MIN_SNR: read by checks, not by an instance.
 #   DISPLAY: the Linux WebView's X server (native/linux/webview_linux.c), which starts an Xvfb of its own without one.
+#   BROWSER: CrashReport's opening of an issue page, which this fork never reaches (fork/changes/no-crash-questions.md).
 #   ANDROID_ROOT: the app's own native code asks for it, and the shim answers /system (bionic_common.c, a comment).
 LIST=" $(sed -n '/^app_env_ok()/,/^}/p' apksim | sed 's/#.*//' | grep -oE '[A-Za-z_][A-Za-z0-9_]*[|)]' | tr -d '|)' | tr '\n' ' ') "
-NOT_PASSED=" ANDROID_ROOT APKSIM_COLD_WHY_LOG APKSIM_RESTART APKSIM_SECRETS_KEY_FILE APKSIM_SHELLS APKSIM_TMPFILE_DIR CI DISPLAY DYLD_INSERT_LIBRARIES OPUSENC_MIN_SNR "
+NOT_PASSED=" ANDROID_ROOT APKSIM_COLD_WHY_LOG BROWSER APKSIM_RESTART APKSIM_SECRETS_KEY_FILE APKSIM_SHELLS APKSIM_TMPFILE_DIR CI DISPLAY DYLD_INSERT_LIBRARIES OPUSENC_MIN_SNR "
 missing=""
 for V in $(grep -rhoE 'getenv\("[A-Za-z_0-9]+"\)' --include='*.java' --include='*.c' --include='*.m' --include='*.h' --include='*.cpp' --exclude-dir=serve runtime/src/main/java native \
     | sed 's/.*"\(.*\)".*/\1/' | sort -u); do

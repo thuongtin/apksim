@@ -10,6 +10,10 @@
   - Native code reads the `Build` fields of the simulated device as Java does (`SysProps.buildToNative` after the fork's
     `buildFields`).
   - A launch with `--env` or `APKSIM_PASS_ENV` takes no ART standby: its environment was fixed at its start.
+    `scripts/art-sandbox-check.py` gives a waiting JVM its probes as `APKSIM_APP_ENV_SANDBOX_PROBES`, which the
+    launcher keeps.
+  - `--stop-standbys` ends ART standbys too, whose JVM names its socket `-Dapksim.art.standby`
+    (`stop-standbys-by-name.md`).
   - `libartelf.dylib` is built with the sources the fork added to the bionic shim.
   - `intent` extras of the fork and upstream's `--watchface-apk` both reach the ART engine, and a test activity that gets
     no result is answered `RESULT_CANCELED`.
@@ -29,7 +33,7 @@
     - `native/assets.c`, `atrace.c`, `bionic.c`, `elfloader.c`, `apksim-client.c`, `jnistrings.h`: both sides' code
     - `scripts/build-native.sh`, `scripts/build-native-check.py`: the targets and invocations of both sides
     - `scripts/art-sandbox.sh`, `scripts/app-processes-check.sh`, `scripts/art-processes-check.py`, `scripts/ci-changes.sh`,
-      `scripts/package-release.sh`, `scripts/run-quick-checks.py`
+      `scripts/package-release.sh`, `scripts/run-quick-checks.py`, `scripts/art-sandbox-check.py`
     - `runtime/src/main/java/dev/apksim/SimRunner.java`, `runtime/src/main/java/dev/apksim/web/WebShadows.java`: the
       shadows of the fork that upstream's replace
   - New files of the fork:

@@ -60,7 +60,7 @@ final class EngineHintCheck {
       java.nio.file.Files.createFile(root.resolve(name));
     }
     System.setProperty("apksim.root", root.toString());
-    check("ART where there is one, drawn or not", EngineHint.ART.equals(EngineHint.of(ours[0])));
+    check("this fork does not name ART, even where there is one", EngineHint.of(ours[0]) == null);
     check("but not for a library that does not load", EngineHint.of(new UnsatisfiedLinkError("libx.so: no f")) == null);
     EngineHint.silence();
     check("nothing once silenced", EngineHint.of(ours[0]) == null);
