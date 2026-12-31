@@ -94,7 +94,7 @@ final class EnumNames {
         }
         default -> forget(regs, op, a, at);
       }
-      int len = ClassHash.unitsOf(op);
+      int len = DexUnits.of(op);
       if (len == 0) return found;
       pc += len;
     }

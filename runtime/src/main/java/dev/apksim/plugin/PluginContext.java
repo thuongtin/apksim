@@ -12,6 +12,18 @@ import java.util.function.Predicate;
 public interface PluginContext {
   Application application();
 
+  /** Optional ART extension. Built-in commands take precedence. The handler receives the argument string. */
+  default void addControlCommand(String verb, java.util.function.Function<String, String> handler) {
+    throw new UnsupportedOperationException("custom control commands");
+  }
+
+  record ActivityReply(int code, Intent data) {}
+
+  /** Optional ART extension. Answer an unresolved external startActivityForResult. Return null to decline. */
+  default void addActivityResultHandler(java.util.function.Function<Intent, ActivityReply> handler) {
+    throw new UnsupportedOperationException("external activity results");
+  }
+
   /** Make a simulated package and its services visible to PackageManager. */
   void addPackage(PackageInfo info, List<ResolveInfo> services);
 
@@ -28,4 +40,22 @@ public interface PluginContext {
    * all the launch's plugins.
    */
   void addTileRenderer(TileRenderer renderer);
+
+  /**
+   * Answers the app's starts of an activity that is not its own, with startActivityForResult or without a result. The matcher sees every
+   * such start but permission requests and those that a test blocks or stubs, and the first handler that matches has it. A matcher that throws doesn't
+   * match. For PackageManager to know the activity, name it in {@link PackageInfo#activities} of a package added.
+   */
+  void addActivity(Predicate<Intent> matcher, ActivityHandler handler);
+
+  /**
+   * Answers the control command {@code plugin ID [ARGS...]}, ID being this plugin's, sent as any other (--control, ctl.py,
+   * {@code adb shell apksim plugin ID ...}) or from a test with UiAutomation.executeShellCommand. Once per plugin.
+   */
+  void addCommand(CommandHandler handler);
+
+  /** Optional ART host for a plugin that renders a Watch Face Format resource package. */
+  default void addWatchFaceRenderer(WatchFaceRenderer renderer) {
+    throw new UnsupportedOperationException("watch face renderer");
+  }
 }

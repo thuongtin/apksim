@@ -26,7 +26,7 @@ public interface TileRenderer {
   interface Request {
     /**
      * The screen's context, with the app's resources: the tile's activity, or the watch's home screen, whose package name is the launcher's.
-     * The app's package is {@link #service}'s.
+     * The app's package is {@link #service}'s. For a tile that is not on the screen, of which only {@link Tile#remove} is called, it is the application.
      */
     Context context();
 
@@ -87,7 +87,10 @@ public interface TileRenderer {
      */
     IBinder widgetUpdates() throws Exception;
 
-    /** The user took it away: tell the service, then release everything. {@link #close} does not follow. */
+    /**
+     * The user took it away: tell the service, then release everything. {@link #close} does not follow. Of a tile that is not on the
+     * screen it is the only call, without {@link #bind}: bind the service only to tell it that.
+     */
     void remove() throws Exception;
 
     /** It is not on the screen any more, though the user still has it: unbind and release everything. */

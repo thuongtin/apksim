@@ -44,6 +44,8 @@ public interface BrowserProvider {
   interface Page extends AutoCloseable {
     long id();
     void resize(int width, int height, int openWidth, boolean openHeight, float density);
+    /** Before a resize: whether the view was laid out as high as its page, so there is room for it. Of use where a page that has no room is laid out otherwise (Linux). */
+    default void room(boolean enough) {}
     void shown(boolean visible);
     void transparent(boolean transparent);
     void focus(boolean focused);
@@ -58,6 +60,7 @@ public interface BrowserProvider {
     void text(long token, int what, String text, int start, int length);
     void command(long token, String name, String clip);
     void key(long token, boolean down, int code, String text, int modifiers, boolean repeat, String command, String clip);
+    /** The answer to EV_BRIDGE, or to an EV_DIALOG with a call: null is cancelled, else what was typed or "". */
     void answerBridge(long callId, String jsonResult);
     @Override void close();
   }

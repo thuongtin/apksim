@@ -9,7 +9,7 @@ import java.util.Base64;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * The app's audio for a browser tab (issue 532): what AudioTracks play ({@link ShadowSimAudioTrack}) is copied, as 16-bit
+ * The app's audio for a browser tab (issue 532): what AudioTracks ({@link ShadowSimAudioTrack}) and MediaPlayers and SoundPools ({@link SoundOut}) play is copied, as 16-bit
  * little-endian PCM in chunks of at most 20 ms, to the control connections that sent `audiowatch` (`apksim serve`'s
  * session). Nothing is copied while no one listens, and a listener that cannot keep up loses chunks, never the app's
  * output. A line per chunk: {@code u PRESENTED_US TRACK RATE CHANNELS BASE64}; PRESENTED_US is epoch microseconds, the
@@ -57,16 +57,28 @@ public final class AudioTap {
     boolean any = false;
     for (Listener l : LISTENERS) any |= l.on;
     active = any;
+    AudioTap.class.notifyAll();
+  }
+
+  /** Waits for a listener, or for half a second (the Mac's own output may be unmuted meanwhile); false once [still] is. */
+  static synchronized boolean awaitListener(java.util.function.BooleanSupplier still) throws InterruptedException {
+    if (still.getAsBoolean() && !active) AudioTap.class.wait(500);
+    return still.getAsBoolean();
+  }
+
+  /** Something an {@link #awaitListener} asks about has changed. */
+  static synchronized void wake() {
+    AudioTap.class.notifyAll();
   }
 
   /** The control connection's `audiowatch [opus]`: chunks go out until the watcher hangs up. */
   public static void serve(String[] args, BufferedReader in, PrintWriter out) {
     boolean opus = args.length > 1 && args[1].equals("opus") && OpusEncoder.works();
-    out.println("ok audiowatch");
     Listener l = new Listener(out);
     l.opus = opus;
     LISTENERS.add(l);
     recount();
+    out.println("ok audiowatch");  // it misses nothing from here on
     Thread sender = new Thread(() -> {
       try {
         while (true) {

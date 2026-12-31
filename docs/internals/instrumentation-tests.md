@@ -527,7 +527,7 @@ resource numbers, multibyte and variadic functions and dlopen's failures (`libcf
 `process_vm_readv` and `nftw` (`processorfixture.c`), `<fts.h>` (`ftsfixture.c`), which library's `JNI_OnLoad` runs when the loaded one has none (`onloaddepsfixture.c`), what a `JNI_OnLoad` that fails does to the load (`onloadresultfixture.c`),
 imports nothing implements and GL in Java's context (`missingfixture.c`, `glesfixture.c`, a library of their own), inotify (`inotifyfixture.c`, its own library, run by `InotifyTest`), the interfaces and socket addresses (`netfixture.c`, its own library, run by `DeviceNetTest`), native EGL and windows (`eglfixture.c`, its own library, run by `NativeEglTest`: skipped
 on a Mac without a GLES library, never in the Linux images), JNI `IsAssignableFrom`'s argument order (`assignable`), a library that replaces the thread's JNI function table
-(`hookedjnifixture.c`, its own library), NDK calls with an exception of the app's pending (`pendingfixture.c`, its own library), JNI's UTF-8 functions (`stringfixture.c`, its own library), native methods of a class in a `java` package, by export and by `RegisterNatives` (`javapackagefixture.c`, its own library, run by `JavaPackageTest`), the device's ICU (`icufixture.c`, its own library; Mac only) and a plugin's own under those names (`ownicufixture.c`, `DexLoadingTest`), and `onloadfixture.c`'s pair (a library loaded
+(`hookedjnifixture.c`, its own library), NDK calls with an exception of the app's pending (`pendingfixture.c`, its own library), JNI's UTF-8 functions (`stringfixture.c`, its own library), its UTF calls and `ThrowNew` (`utffixture.c`), native methods of a class in a `java` package, by export and by `RegisterNatives` (`javapackagefixture.c`, its own library, run by `JavaPackageTest`), the device's ICU (`icufixture.c`, its own library; Mac only) and a plugin's own under those names (`ownicufixture.c`, `DexLoadingTest`), and `onloadfixture.c`'s pair (a library loaded
 first as another's DT_NEEDED, then by the app: its JNI_OnLoad must run; `nativeLibraryDir` and `mapLibraryName` as
 Android's). It is
 built for API 29, so it also has Android's own RELR tags (`DT_ANDROID_RELR`, which the NDK writes for API 28-29
@@ -1104,6 +1104,46 @@ loses events after the 1,024-event prefix reports overflow if nothing matched in
 `Text.editKey` uses the text locale's word iterator for Ctrl with Left or Right. Shift keeps the
 selection anchor. The JDK and Android ICU can choose different boundaries.
 
+**ART: tests share an app, and one that fails there gets its own.** `InstrumentationRun` keeps the guest from test to test and
+class to class: starting an app for each took over half of a large app's run. After each test `leave` closes its activities; a guest is
+replaced when that fails, when a heap pool is over half full after a collection, and for a class with class fixtures
+(their static state starts and ends with the class). `LeftBehindTest` covers both kinds and a test that always fails. What an earlier test left behind must fail no test, so a failure in a
+used guest is not told: the test runs once more in a new one ("failed after other tests or skipped time: again in an app of its
+own, in real time"). The same goes for a failure after skipped time (below), which a worker thread may have needed. A test
+that passes only because of an earlier one is not found, as on a phone. Runtime
+permissions go back to what they were before the first test (`Permissions.keep`), as on the default engine: a test that asks for
+one that an earlier test was given would skip itself, and a skipped test is not run again. A guest for each test stays with `-e apksimFreshApp true`,
+with dependency records, service plugins, a network replay and declared processes. The sample's 2,090 tests have the same results
+either way, with 5 run again, for 236 CPU seconds instead of 362.
+
+**ART: the test clock skips idle time** (`Framework.skipsIdle`, off with `--realtime-clock` and with declared processes, which share
+an uptime). Uptime is `System.nanoTime` plus what was skipped, so it runs on by itself and jumps only where a test waits:
+`TestLooperManager.next` (Espresso and Compose) goes to the next message if that is due within a second (their own timeouts lie
+further ahead), a frame that a test on the main thread waits for is due at once, and `SystemClock.sleep` on the test's thread goes from one
+due thing to the next, on any looper, until its time is over. A sleep on the main thread skips all of it; any other thread waits for
+the time to come. UiAutomator's own polls (`WaitMixin`, `UiObject`) sleep for real, since they wait for the app's workers
+(`UiaEngineTest#aWaitGivesAWorkerTheTimeItNeeds`). While the test's thread computes or sits in a latch, time is real: an
+animation does not run ahead of it. No time is skipped where a failed test has no second run (a class with class fixtures, a replay,
+dependency records, service plugins). A crash of the app during a skipped sleep fails the test even if the test catches everything. `SkippedTimeTest`, both engines; `BleTest`'s 40 s wait takes 5 s.
+With both, a large app's three suites went from 73, 243 and 437 s to 36, 44 and 187 s (the default engine: 9, 20 and 76 s; what
+is left is the engine's own work in a new process, not waiting).
+
+**ART: nothing left of a finished guest.** A run makes many `Vm`s in one process, so whatever
+keeps a finished one fills the heap: the sample's suite ran out about every 110 tests, and its process started again. Four
+things kept them. Compiled methods were `ClassOption.STRONG` hidden classes, which live as long as the engine and whose constants
+name the guest (`CallShapes.lasting` is false in a test run, as it was in a standby). The main thread's `GuestStack` frames
+were in a thread local (weak now). The JDK's cleaner has a single-thread executor until its `shutdown()` is called, which
+`shutdownNow()` is not. And the main thread's state in the ARM64 libraries' runtime (`ArmRuntime.State`) was in a thread local,
+which showed only with an app whose tests run native code: a large app's processes ran out of 544 MB after 25 tests (weak now;
+12 tests leave 109 MB of heap where they left 1.1 GB; `HostArmTest`). After 100 tests 32 to 43 MB are in use, where 60 tests had left 329 MB, and no process ends
+early any more (15 did, in 20 minutes with four shards; eight shards now take under 3). To find the next one: a heap dump shows no path to a guest that only a
+class holds (its loader, class data and compiled code are not in it), so compare `GC.class_histogram`'s `dev.apksim.art.Vm`
+with what the dump reaches. `scripts/art-suite-check.py` fails when a process dies.
+
+**An APK that tests itself** (a library's test APK, whose `<instrumentation>` targets its own package) is given as both the app and the
+test APK, by one path or as two copies. ART adds its DEX files once: twice, each class was a duplicate and no test was found
+(`manifest-fixture-self-test.apk` in `InstrumentationTest`).
+
 With the debug Compose APKs built, `python3 scripts/art-guest-check.py` checks the identity and
 outcome of each selected AndroidX test and verifies a child process starts for the remote provider.
 On Apple Silicon use `--graphics --descriptors --webview` for translated GLES, file ownership and offline WebKit
@@ -1139,6 +1179,10 @@ and their virtual providers, dispatches input and can rotate the single display.
 dialog keeps its decor attached and gives window focus back to the activity.
 InstrumentationTest exercises these paths when both Compose APKs are available. The simple
 event listener does not reproduce the system accessibility service's entire event stream.
+
+`Instrumentation.runOnMainSync` is a message at the back of the main queue on ART too, unless the test holds the queue
+(`TestLooperManager`). It ran at once, ahead of what was queued: Compose steps its test clock in it, and a state the test had just
+written was told to Compose after the step (`ComposeBlockingReadTest`).
 
 ## Standalone ART permission tests
 

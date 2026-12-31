@@ -36,6 +36,7 @@ option	value	cli	serve	beam	mcp	note
 --engine	value	yes	no: a session's streaming and controls are apksim's own	no: a session's streaming, sandbox and controls are apksim's own	server-only	optional DEX interpreter (docs/art.md) or the user's Android CLI (docs/droidsim-engine.md)
 --env	value	yes	no: reads the host's environment; the operator's APKSIM_PASS_ENV names what sessions get	no: the Mac's owner sets them, apksim beam config env	no: reads the host's environment; APKSIM_PASS_ENV in the server's names what apps get	an environment variable for the app
 --exit-after-first-frame	flag	yes	no: a one-shot script mode	no: a one-shot script mode	no: a one-shot script mode	
+--es	pair	yes	no: art only	no: art only	no: art only	string extra for the art launch intent
 --ez	pair	yes	no: art only	no: art only	no: art only	boolean extra for the art launch intent
 --feature	value	yes	yes	yes	yes	
 --float-on-top	flag	yes	no: places the Mac window	no: places the Mac window	no: places the Mac window	
@@ -50,7 +51,7 @@ option	value	cli	serve	beam	mcp	note
 --health	value	yes	no: reads a host file	no: reads a host file	no: reads a host file	
 --instrument	value	yes	no: test runs only	no: test runs only	no: test runs only	
 --jvm	value	yes	no: the beam agent's own (its build cache)	server-only	no: changes the JVM	
---launcher	flag	yes	no: a session is one app, with no system beside it	no: a session is one app, with no system beside it	no: a session is one app, with no system beside it	a watch's face and list of apps behind the app (docs/internals/wear-home.md)
+--launcher	flag	yes	no: a session is one app, with no system beside it	no: a session is one app, with no system beside it	no: a session is one app, with no system beside it	the home screen behind the app, or a watch's face and list of apps (docs/internals/phone-home.md, wear-home.md)
 --locale	value	yes	yes	yes	yes	as a session option on serve and beam
 --location	value	yes	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; an app on serve or beam sets it with the `location` command	no: a device profile field; mcp has the `location` command	
 --lock-display	flag	yes	no: about the Mac window	no: about the Mac window	no: about the Mac window	
@@ -124,7 +125,7 @@ option	value	cli	serve	beam	mcp	note
 --test-outputs	value	yes	no: writes files	no: writes files	no: writes files	
 --test-worker	flag	yes	no: test runs only	no: test runs only	no: test runs only	
 --timeout	value	yes	no: the session's own limit	no: the session's own limit	no: the session's own limit	
---translate-arm64	flag	yes	no: local JNI	no: local JNI	no: local JNI	force ARM64 on the art engine with --allow-native
+--translate-arm64	flag	yes	no: local JNI	no: local JNI	no: local JNI	interpret ARM64 libraries on the art engine with --allow-native
 --timezone	value	yes	yes	yes	yes	
 --trace	value	yes	no: writes a file	no: writes a file	no: writes a file	Perfetto .perfetto-trace output file (docs/internals/recording.md)
 --trace-samples	flag	yes	no: only with --trace	no: only with --trace	no: only with --trace	runnable-thread stack samples alongside --trace
@@ -133,6 +134,7 @@ option	value	cli	serve	beam	mcp	note
 --video	value	yes	yes	yes	yes	
 --wifi	value	yes	yes	yes	yes	
 --wifi-signal	value	yes	yes	yes	yes	
+--watchface-apk	value	yes	no: local ART resource APK	no: local ART resource APK	no: local ART resource APK	watch face plugin resources
 --webview	value	yes	no: local ART browser adapter	no: local ART browser adapter	no: native adapter	offline or online pages on macOS
 --window	value	yes	no: serve runs its instances headless	server-only	no: the MCP server has its own window argument	with --instrument: a window that only watches the tests (issue 881)
 --window-cascade	value	yes	no: places the Mac window	no: places the Mac window	no: places the Mac window	
@@ -145,3 +147,4 @@ option	value	cli	serve	beam	mcp	note
 --processes	value	yes	no: a session is one process, which its limits count	no: a session is one process, in its own sandbox	no: experimental, one run at a time from the command line	docs/internals/app-processes.md
 --profile-hot	value	yes	no: only with --record-profile (writes files)	no: only with --record-profile (writes files)	no: only with --record-profile (writes files)	
 --experimental-gms-wearable	flag	yes	no: experimental opt-in pilot	no: experimental opt-in pilot	no: experimental opt-in pilot	issue 1026 / 1054 GMS Wearable pilot
+--renderer	value	yes	no: art engine only	no: art engine only	no: art engine only	ART canvas backend: auto, metal or software

@@ -179,6 +179,8 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   // Instrumented tests: jUnit rules and runners
+  compileOnly(project(":plugin-part"))  // for MissingFixture
+  androidTestCompileOnly(project(":plugin-part"))  // Pong, which is in neither APK: a class an app names and lacks
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)

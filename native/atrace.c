@@ -14,6 +14,7 @@
 #include "app_exception.h"
 #include "elfloader.h"
 #include "javathread.h"
+#include "jniutf.h"
 
 static JavaVM *vm;
 // The JVM's function table. A thread's (*env) may be one the app put there, whose variadic functions expect Android's
@@ -90,7 +91,7 @@ static void s_atrace_begin_section(const char *section_name) {
   jthrowable app;
   JNIEnv *env = enter(&app);
   if (!env) return;
-  jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
+  jstring name = app_new_string_by(jni, env, section_name ? section_name : "");
   if (name) {
     jvalue args[] = {{.l = name}};
     jni->CallStaticVoidMethodA(env, helper, m_begin, args);
@@ -113,7 +114,7 @@ static void s_atrace_begin_async_section(const char *section_name, int32_t cooki
   jthrowable app;
   JNIEnv *env = enter(&app);
   if (!env) return;
-  jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
+  jstring name = app_new_string_by(jni, env, section_name ? section_name : "");
   if (name) {
     jvalue args[] = {{.l = name}, {.i = (jint)cookie}};
     jni->CallStaticVoidMethodA(env, helper, m_async_begin, args);
@@ -127,7 +128,7 @@ static void s_atrace_end_async_section(const char *section_name, int32_t cookie)
   jthrowable app;
   JNIEnv *env = enter(&app);
   if (!env) return;
-  jstring name = jni->NewStringUTF(env, section_name ? section_name : "");
+  jstring name = app_new_string_by(jni, env, section_name ? section_name : "");
   if (name) {
     jvalue args[] = {{.l = name}, {.i = (jint)cookie}};
     jni->CallStaticVoidMethodA(env, helper, m_async_end, args);
@@ -141,7 +142,7 @@ static void s_atrace_set_counter(const char *counter_name, int64_t counter_value
   jthrowable app;
   JNIEnv *env = enter(&app);
   if (!env) return;
-  jstring name = jni->NewStringUTF(env, counter_name ? counter_name : "counter");
+  jstring name = app_new_string_by(jni, env, counter_name ? counter_name : "counter");
   if (name) {
     jvalue args[] = {{.l = name}, {.j = (jlong)counter_value}};
     jni->CallStaticVoidMethodA(env, helper, m_counter, args);

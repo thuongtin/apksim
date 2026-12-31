@@ -42,7 +42,7 @@ enum {                 // the same numbers in Mac.java
   EV_EVAL = 8,         // callback | json
   EV_FRAME = 9,        // width, height, EV_INPUT's count when it was taken (pixels: BGRA premultiplied, freed by nativeFree)
   EV_SIZE = 10,        // content width, height (CSS px)
-  EV_DIALOG = 11,      // | alert, confirm or prompt
+  EV_DIALOG = 11,      // call | alert, confirm or prompt, address, message, default text, "frame" when it is not the page's own
   EV_CRASHED = 12,      // 1: no page could be made | why
   EV_BLOCKED = 13,      // | url
   EV_STOPPED = 14,      // nativeStop's token | url
@@ -1971,14 +1971,21 @@ static NSString *methodOf(id load) {
   done(nil);
 }
 
+// The page's script waits until Java answers (nativeAnswer): nil is cancelled.
+- (void)dialog:(NSString *)type says:(NSString *)message text:(NSString *)text of:(WKFrameInfo *)frame then:(void (^)(NSString *))done {
+  long long k = nextCall++;
+  calls[@(k)] = [done copy];
+  callOwner[@(k)] = @(ident);
+  NSString *at = frame.request.URL.absoluteString ?: web.URL.absoluteString ?: @"";
+  emit(EV_DIALOG, ident, k, 0, 0, @[type, at, message ?: @"", text ?: @"", frame && !frame.isMainFrame ? @"frame" : @""]);
+}
+
 - (void)webView:(WKWebView *)w runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))done {
-  emit(EV_DIALOG, ident, 0, 0, 0, @[@"alert"]);
-  done();
+  [self dialog:@"alert" says:message text:nil of:frame then:^(NSString *answer) { done(); }];
 }
 
 - (void)webView:(WKWebView *)w runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))done {
-  emit(EV_DIALOG, ident, 0, 0, 0, @[@"confirm"]);
-  done(NO);
+  [self dialog:@"confirm" says:message text:nil of:frame then:^(NSString *answer) { done(answer != nil); }];
 }
 
 static NSString *frameOrigin(WKFrameInfo *frame) {
@@ -2005,8 +2012,7 @@ static NSString *urlOrigin(NSURL *url) {
 - (void)webView:(WKWebView *)w runJavaScriptTextInputPanelWithPrompt:(NSString *)prompt defaultText:(NSString *)defaultText
     initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSString *))done {
   if (![prompt hasPrefix:bridgePrefix]) {
-    emit(EV_DIALOG, ident, 0, 0, 0, @[@"prompt"]);
-    done(nil);
+    [self dialog:@"prompt" says:prompt text:defaultText of:frame then:done];
     return;
   }
   // A @JavascriptInterface or WebMessages call: carry the frame's real origin and main-frame bit from WebKit.
@@ -2454,6 +2460,18 @@ JNIEXPORT void JNICALL Java_dev_apksim_webview_Mac_nativePrepareProfile(JNIEnv *
       if (whyNot) pagesAreReady();
       else namesAreKept(store->data, ^{ pagesAreReady(); });
     });
+  });
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_webview_Mac_nativeClearStorage(JNIEnv *env, jclass c, jlong profile) {
+  onMain(^{
+    PageStore *store = storeFor(profile);
+    if (!store || !store->data) return;
+    NSSet<NSString *> *types = [NSSet setWithObjects:
+        WKWebsiteDataTypeLocalStorage, WKWebsiteDataTypeSessionStorage,
+        WKWebsiteDataTypeIndexedDBDatabases, WKWebsiteDataTypeWebSQLDatabases,
+        WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, nil];
+    [store->data removeDataOfTypes:types modifiedSince:[NSDate distantPast] completionHandler:^{}];
   });
 }
 

@@ -93,13 +93,28 @@ Processes then call each other directly.
   draws, never one that a frame may still be rasterized from (`AwayActivity.Picture.show`), and unmaps the file as the stand-in is destroyed. The other process lets go of it with its last activity (`AwayActivities.ended`). A frame is for the activity in front as it is recorded (`AwayActivities.drawn`), not as it is ready, and says whether what is below shows, by the theme the activity has then. So a no-history activity that starts one there finishes with its first picture, if that covers it (`AwayActivity.covers`). It also says which others of the process are in it and whether they cover what is below, as one of them may never have a frame of its own (`AwayActivity.ready`). There is one dim layer, as in one process: a picture has its process's in it, so that one hears when a window above dims (`AwayActivity.dimmer`). One that a newer one overtakes is dropped, never the last. Until the first one the activity below stays in view, paused, and a launch has had no first frame yet (`Host.awaitsPicture`: `--shot`, `--exit-after-first-frame`), and it shows
   around a dialog.
 - Their input: Back, keys, text and the wheel go to the process as the window's own events (`Host.goesAway`), touches as the stand-in's view gets them. A frame also says where the activity's windows take touches (`Host.awayTakes`: nowhere with `FLAG_NOT_TOUCHABLE` or before its first picture, only inside with `FLAG_NOT_TOUCH_MODAL`): others go to what is below the stand-in, and windows with `FLAG_WATCH_OUTSIDE_TOUCH` hear of them (`Host.OUTSIDE`; those of the process that gets the touch from that process itself). In the process, what is asked after input waits until that input is done (`Host.awayActivities`), so an activity has all that was typed as it pauses. Keys do not: a device gives no window below the focused activity the focus either (`DisplayContent.mFindFocusedWindow`).
+- The commands that read or act on what is shown (`AwayCommands.theirs`: `nodes`, `tap-text`, `ui`, `ui-tree`, `viewtree`, `windows`, `insets`, `a11y`,
+  `recreate`, `backgesture`, whose `target` is home or an activity by what is below here) go to the process whose activity is in front (`Host.awayTop`), behind the input sent to it, and its loop answers as it answers a
+  client. `wait until` and `wait-tree` go there with the time that is left, and end here when that process has not answered `Host.AWAY_LATE_NANOS` after it (`settle` too). When the screen passes to another process before the answer, the
+  command is asked again of that one, or here (`AwayCommands.inFront`). `settle` waits here for the first picture, asks the other process, whose last
+  picture must have gone out too, and then waits for that to be drawn here. `ui tree`'s revisions are far apart from process to process
+  (`Inspect.ownRevisions`), so that a client which follows the screen never takes one for the other's. A new command that looks at views goes in `AwayCommands.READS`.
+- The display (`DeviceControls.tellDisplay`): after `rotate`, `size`, `device`, `fold`, `skin` or a drag of the window's edge each process is told what it is now
+  (`display-as`, one command for all of it), and one that starts later has it before its first activity.
+- The system bars: each turn the other process compares what its front window asks for (hidden bars, dark icons, behaviour) with what it last told, and
+  the stand-in's window asks for the same (`SystemBars.ask`), so the default process draws and swipes them as for any activity. A swipe that brings them back is a touch, which both get.
+- A permission request goes to the default process as the stand-in's own (`Permissions.askThere`): the prompt, the `permission` command and the launch's
+  policy answer it, and all processes have what it grants.
 - What a process asked of the others before it ends itself goes out first (`sendPending`), and what it asked of the default
   process before it kills that (`kill`): a restart helper's start is there when the kill comes, which the default process
-  does right behind it, so it is launched again (`Restarts`).
+  does right behind it, so it is launched again (`Restarts`). The kill names that start (`Restarts.pending`), which
+  may have come up by then.
 - The run ends with the status of a process that took the last activity with it (`AwayActivity.lost`): 10 for a crash, as when
-  all runs in one. One killed by another of the app's processes does not count. With other activities on the stack the app runs on.
+  all runs in one, also in the `onStop` or `onDestroy` after it finished if that comes within the second the run lasts then
+  (`Exits.LINGER_MS`), and 1 for a process that did not come up. One killed by another of the app's processes does not count. With other activities on the stack the app runs on.
 - The clipboard is one (`ProcessClipboard`): a copy goes to the default process, whose order holds, and from there to each, and
-  so to the Mac's. A process that starts has it before `Application.onCreate`.
+  so to the Mac's. A process that starts has it before `Application.onCreate`. A clip over 4 MB
+  stays in its process, with a line in the log (a device takes less than 1 MB).
 - `Process.killProcess` of another of the app's processes, `getRunningAppProcesses` (preserving each peer's reported
   importance and process state: the default process's current `Host.processState()` — republished when the default
   process hides, locks, resumes or empties/populates its activity stack — and for declared child processes
@@ -112,7 +127,7 @@ guarantees across processes, with a third process of a full name, early process-
 initializer, constructor and `attachBaseContext`, sibling importances in `getRunningAppProcesses` / `getMyMemoryState`
 (including `home`, child reattach while behind home, `resume`, `lock` and `unlock` transitions, and an activity of a child in front),
 a kill, the device changed while they run and before one starts, and no process left behind. Activities there: results both ways, launch modes, a dialog, a kill, the colours on the
-screen, touches with one and two fingers, the wheel, text, keys, Home, another theme and Back, the clipboard, a crash of the only activity and a restart helper.
+screen, touches with one and two fingers, the wheel, text, keys, Home, another theme and Back, the commands that read the screen, the display, the bars, a permission, the clipboard, a crash of the only activity, one of these as it is destroyed, and a restart helper.
 The fixture requests `ACCESS_NETWORK_STATE` for the call to `getActiveNetworkInfo()` in
 `App.device` at startup. `scripts/art-check.py` also checks its first frame offline in the
 single-process interpreter, where an undeclared permission fails at that call.
@@ -132,12 +147,16 @@ with the first are counted in both.
   a monitor the caller holds is then a deadlock (`DeepBinder` in the fixture, which only the ART engine passes). A pipe
   cannot be sent.
 - The picture of a process has all its visible activities, so a stand-in below another of its process draws nothing (`AwayActivity.inAnother`). With a see-through activity of another process between two of them, the upper one's picture has the lower one in it, and hides the one between.
-- Of an activity in another process: `nodes`, `tap-text`, `ui tree` and `wait` look at the default process's windows, and `settle` does not wait
-  for it. `recreate` answers `ok` and does not make it again. Its size stays the one the process started with (`rotate`, `size`, `device`, `fold`), and `setRequestedOrientation` is not heard. The system
-  bars and the keyboard that apksim draws follow the stand-in's window. A permission it asks for is answered in its process: with
-  `--permissions ask` the `permission` command does not reach it, and what is granted there is not granted in the others.
+- The commands that read the screen ask one process, the one whose activity is in front. Where that leaves touches to an activity of another process beside it (`FLAG_NOT_TOUCH_MODAL`), a device's accessibility reports both; here `nodes`, `tap-text`, `ui` and `wait` do not see the one beside it. `tap` reaches it.
+- `ui names`, `ui recompositions` and `ui attributes` switch only the process whose activity is in front; `--ui-inspect` at launch switches them all.
+- Of an activity in another process: `screenreader`, `debug layout`, the ARTEMIS helper and the events of `events` see the default process's windows alone. The keyboard that apksim
+  draws (`keyboard soft on`) does not come up for its text fields; typing works.
   `getTaskId`, `isTaskRoot` and `getAppTasks` there see that process's activities alone; removing the task or bringing it to the front is for the whole of it (`tellTask`). The history of a touch (`getHistorySize`) is not passed on.
 - `process-death` makes an activity of another process anew without its saved state.
+- The flight recorder: a recording has neither the `tap-text`, `clear-text`, `replace64` and `recreate` that such an activity's process
+  answers nor its state in a checkpoint, so a replay differs from there on. All that is typed there is left out (`FlightRecorder.passwordFocused`), as only that
+  process knows whether the field takes a password.
+- A command to another process's activity, and its answer, is an error when it has more than about 8 million characters (`BinderLink.MAX_TEXT`), on both engines. (ART's control port takes no line of more than 65536 characters: only a test's `executeShellCommand` gives a longer command there.)
 - ProcessPhoenix's activity runs in the default process, whose end it brings about (`Restarts`).
 - When its process ends, an activity finishes with RESULT_CANCELED. A device makes one that had stopped again when the user returns to it.
 - Alarms and jobs belong to the process that makes them: they end with it, another process's JobScheduler does not list or
@@ -146,8 +165,7 @@ with the first are counted in both.
   changing its extras, does not reach the copies other processes were given, and an old copy sent back brings the old extras.
 - A notification detached from its foreground service (`STOP_FOREGROUND_DETACH`) still goes when the service's process ends. One
   over 8 MB as a Parcel stays in its process, with a line in the log.
-- Changes to the device that do not go through the default process's commands: another display (`device`, `size`, `rotate`,
-  `fold`), `mic`, `watch`, `ble`, `health`, network rules, `screenreader`, `memory`, a setting or radio the app itself
+- Changes to the device that do not go through the default process's commands: `mic`, `watch`, `ble`, `health`, network rules, `screenreader`, `memory`, a setting or radio the app itself
   changes (`Settings.System.putInt`, `BluetoothAdapter.disable()`).
 - `Application.onConfigurationChanged` and a service's: apksim calls neither in any process, only the activities'. The
   resources have the new configuration. The launch's theme, locale and font scale come after `Application.onCreate`, also in
@@ -247,6 +265,27 @@ dump and listening ports for both cases.
   a starting process skips that post and continues with the remaining snapshot entries.
   `deviceChanged` forwards the last change of each kind to running processes and to one that starts later.
 
+- **Activities.** The default process keeps a Screen for each remote launch, tagged with a unique id
+  and the process Binder. Only the child runs the guest lifecycle. It keeps the id across recreation,
+  asks the hub to resolve subsequent starts and returns the result by id. The hub serializes screen
+  requests with device updates. Each request runs on the child's main looper. Only the hub main thread
+  holds its ANR timer while waiting for a bounded child startup, screen, service stop or job reply.
+  The child keeps its own timer. With a two-second timeout, a 2.6-second child Application startup
+  used to trip the hub at the screen reply. `python3 scripts/art-processes-check.py watchdog` checks
+  that the hub survives and a subsequent stalled child input still trips the child's watchdog. Frame notifications
+  invalidate the hub, which reads a raster on demand in chunks of at most a million pixels. The hub
+  writes screenshots and handles host commands. The child gets input, inspection and permission
+  commands. Grants propagate back through the hub. Rotation, fold posture and bars replay as absolute values.
+  For a translucent activity, the child reports its theme after creation and sends just that activity's
+  windows on transparent pixels. The hub draws visible layers from back to front. Pointer down and wheel
+  hit-test from the front, and the first accepting window owns the gesture. A child with a non-modal
+  window can dispatch ACTION_OUTSIDE and still pass the press on. Settle checks the visible processes'
+  timers and frame state. Movie capture replays child display lists without drawing the guest a second time
+  and flushes before closing the process coordinator. A secure layer suppresses the whole movie frame.
+  `remote_activity` and `remote_dialog` in `scripts/art-processes-check.py` exercise these windows, input,
+  permission grants across Back, the first picture, crash status and exit. `--es KEY STRING` puts a string
+  on the launch Intent, including the fixture's request to open two dialogs.
+
 **Checked on macOS.** `scripts/art-check.py` runs `scripts/art-processes-check.py` on Unix with SQLite (JDK 22+).
 It runs `app-processes-check.sh` on ART and checks adb and control with an empty activity stack. The process fixture's
 `Deep` and `DeepBinder` activities check shared files and SQLite, provider clients and extras, Binder exceptions,
@@ -265,11 +304,11 @@ sweeps other launches' directories. SIGKILL bypasses JVM shutdown hooks.
 On timeout or SIGTERM, a shutdown hook removes temporary SQLite files after stopping
 children. It does not save the dying guest over a persistent slot.
 
-**Limits specific to ART.** The shared limits above apply except that ART supports nested Binder calls and pipes.
+**Limits specific to ART.** ART supports nested Binder calls and pipes. The activity limits below replace those of the default engine.
 - Instrumentation refuses persistent slots. For an app with secondary processes, `--instrument --processes declared`
   also refuses `--coverage` and `--network replay`. Children do not report hits or replay misses to the test runner.
-- An activity that another process declares runs in the default one. Only the default engine moves it,
-  and the shared check leaves that part out here (`ACTIVITIES_HERE=1`).
+- Inspection and keyboard input target the foreground activity. The shared script runs the same
+  in-app checks on both engines. ART has separate driver checks (`ART_ENGINE=1`).
 - `FileChannel.lock` does not hold between processes, and a FileObserver hears only its own process's changes.
 - A descriptor has an independent offset after transfer. A descriptor for a deleted file cannot be sent.
 - A Keystore key made in another process loses its creation details in `KeyInfo`. Files shared to `/sdcard` are visible

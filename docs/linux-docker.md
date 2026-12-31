@@ -172,6 +172,7 @@ itself needs nothing for it: the APK and the data go from the server to the visi
 |---|---|---|
 | Window | Cocoa window | Headless only (`shot`, control channel) |
 | WebView | WKWebView | WebKitGTK 4.1 on a private Xvfb (`libwebview.so`, lazy-loaded on first non-blank page; `--build-arg ENABLE_WEBVIEW=0` omits it for the blank stand-in). No H.264 `<video>` inside WebView in the published image |
+| `PdfRenderer` | PDFKit | None: its constructor throws a NullPointerException |
 | AGSL shaders | Metal | CPU (correct, slower) |
 | H.264 (WebRTC) | VideoToolbox | libavcodec, software (see "Video" below) |
 | `apksim serve`'s stream | VideoToolbox H.264 (High), JPEG | VP9 (`libvpx`, BSD, Profile 0, `VP9E_CONTENT_SCREEN`, ~2.5 ms a phone frame on arm64, +13-15 dB over OpenH264) when the browser decodes VP9, OpenH264 (Constrained Baseline) fallback (~2-3 ms), optional `libx264` High Profile (`--build-arg ENABLE_X264=1`, GPL, off in the published image; `APKSIM_H264_ENCODER=auto|x264|openh264`), JPEG. A video stream on either sends a settled screen once more as a lossless PNG to a page that asks (`still=1`, docs/serve.md "Stream"): 31-45 ms to encode on its own thread at nice 10 in the arm64 image, 91-128 KB for the test app's screens |
@@ -282,6 +283,9 @@ The AAC encoder (`apksim.aac.encoder`, AAC-LC) is libavcodec's own, built with `
 empty leaves it out and MediaCodec lists none); the build stage encodes a tone and, when the AAC decoder is built too, decodes it back
 (`avaudio_check --encode`, `--opus`). The H.264 encoder (`apksim.avc.encoder`) is the one serve's stream uses: OpenH264, so
 baseline profile only, or x264's High in an image built with it. All three do what the Mac's do otherwise (docs/internals/media.md "Encoders").
+
+The framework's MediaPlayer and SoundPool are heard the same way, Ogg Vorbis included (docs/internals/media.md "Sound of MediaPlayer and SoundPool");
+`scripts/sound-check.py` listens to each format.
 
 A serve tab whose browser decodes Opus gets the sound as Opus packets, about 140 kbit/s as sent for stereo where PCM is
 1.9 Mbit/s (docs/serve.md "Sound"): the image encodes with libopus (BSD-3-Clause; Ubuntu's `libopus0`, opened at run

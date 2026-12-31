@@ -748,6 +748,9 @@ class NativeLoaderTest {
 
   @Test fun stackGuardIsStableOnEveryThread() = assertEquals("ok", LoaderFixture.check("stackGuard"))
 
+  // A constructor may start a thread and wait for it, and that thread use the library's thread-local variables.
+  @Test fun aConstructorsThreadHasThreadLocals() = assertEquals("ok", LoaderFixture.check("tls-in-constructor"))
+
   @Test fun threadLocalsArePerThreadAndKeepRegisters() = assertEquals("ok", LoaderFixture.check("tls"))
 
   @Test fun mutexesWorkAtFourModEight() = assertEquals("ok", LoaderFixture.check("mutex"))
@@ -1056,7 +1059,7 @@ class NativeLoaderTest {
     // With extractNativeLibs=false a device maps the APK itself. Still check the addresses and all the file operations.
     val dir = InstrumentationRegistry.getInstrumentation().targetContext.applicationInfo.nativeLibraryDir
     val named = mac || (!apksim && java.io.File(dir, "libloaderfixture.so").isFile)
-    assertEquals("ok", libc(if (named) "procMapsNamed" else "procMaps"))
+    assertEquals("ok", libc(if (mac) "procMapsMac" else if (named) "procMapsNamed" else "procMaps"))
   }
 
   // A thread that native code named from another, which macOS cannot do itself, and that Java's setName then names.
@@ -1239,6 +1242,13 @@ class NativeLoaderTest {
 
   @Test fun signalfdReadsBlockedSignals() = assertEquals("ok", libc("signalfd"))
 
+  // Not on a Mac, where a fork gives the memory of a library that is written to after it another object of the kernel's,
+  // and /proc/self/maps then has no name for it: aLibraryFindsItsMemoryInProc fails in the same process.
+  @Test fun aForkedChildHasNoSignalsOfItsParents() {
+    assumeTrue(!mac)
+    assertEquals("ok", libc("forkedSignals"))
+  }
+
   // On a device the process's other threads block none of these, and one of them would take the signal.
   @Test fun aSignalToTheProcessWaitsForItsSender() {
     assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
@@ -1281,8 +1291,46 @@ class NativeLoaderTest {
   // false, as on a device (issue 812 read the arguments the other way round).
   @Test fun isAssignableFromFollowsTheJniSpec() = assertEquals("ok", LoaderFixture.check("assignable"))
 
+  // ART's NewStringUTF takes the four bytes standard UTF-8 has for an emoji, and its GetStringUTF* calls give them. HotSpot's
+  // know modified UTF-8 only, and every emoji between an Expo module and JavaScript was lost (issue 1694).
+  @Test fun jniTextHasFourByteCharacters() = assertEquals("ok", LoaderFixture.check("utf"))
+
+  // As the last call of a native method, which leaves JNI no return address in the library.
+  @Test fun jniTextInATailCallHasFourByteCharacters() {
+    assertEquals("\uD83D\uDE00", LoaderFixture.emoji())
+    assertEquals(6, LoaderFixture.utfLength("a\uD83D\uDE00z"))
+  }
+
+  // On a device CheckJNI, which a debuggable app has, ends the process here.
+  @Test fun jniTextThatIsNoUtf8IsReadAsArtReadsIt() {
+    assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
+    assertEquals("ok", LoaderFixture.check("utfInvalid"))
+  }
+
+  // ART makes the message with NewStringUTF; HotSpot reads modified UTF-8 only here too (issue 1711).
+  @Test fun thrownMessagesHaveFourByteCharacters() {
+    assertEquals("ok", LoaderFixture.check("utfThrow"))
+    val thrown = assertThrows(IllegalStateException::class.java) { LoaderFixture.throwEmoji(IllegalStateException::class.java) }
+    assertEquals("\uD83D\uDE00", thrown.message)
+  }
+
+  // CheckJNI again.
+  @Test fun thrownMessagesThatAreNoUtf8AreReadAsArtReadsThem() {
+    assumeTrue(System.getProperties().stringPropertyNames().any { it.startsWith("apksim.") })
+    assertEquals("ok", LoaderFixture.check("utfThrowInvalid"))
+  }
+
+  // The host's own libraries share the JNI table and keep modified UTF-8: the JDK's Class.forName hands the JVM a name so.
+  @Test fun theHostsJniTextIsUnchanged() {
+    LoaderFixture.emoji()  // the table is the app's from its first native library on
+    val name = "dev.apksim.\uD83D\uDE00"
+    val error = assertThrows(ClassNotFoundException::class.java) { Class.forName(name, false, String::class.java.classLoader) }
+    assertTrue(error.message, error.message!!.replace('/', '.').contains(name))
+  }
+
   // The APK's assets through AAssetManager_*/AAsset_*/AAssetDir_* (Flutter's engine reads flutter_assets so), on the
-  // test's thread and on a native thread: lengths, buffer, read, seek, a folder's files, a stored asset's descriptor.
+  // test's thread and on a native thread: lengths, buffer, read, seek, a folder's files, a stored asset's descriptor,
+  // an asset with an emoji in its name.
   @Test fun assetsReadThroughLibandroid() =
     assertEquals("ok", LoaderFixture.assets(InstrumentationRegistry.getInstrumentation().targetContext.assets))
 

@@ -183,6 +183,17 @@ def window(egl=False):
             time.sleep(0.1)
         return False
 
+    def came(done):
+        """The fixture's events once done(events) holds, or after 10 s. It has written what a command makes it say before
+        the command answers, but in the image the line then goes through `docker run`, which can be later than the answer."""
+        end = time.monotonic() + 10
+        while not done(said := events()) and time.monotonic() < end:
+            time.sleep(0.05)
+        return said
+
+    def has(event):
+        return event in came(lambda said: event in said)
+
     def shows(name, width, height, solid=None):
         """A solid EGL frame, or a red top-left quarter on green (blue in landscape), within 10 s."""
         folder = "/work" if os.environ.get("APKSIM") else str(OUT)
@@ -224,15 +235,19 @@ def window(egl=False):
             drive(port, "memory critical")
             pending = ["read destroyed", "live Java swap taken", "destroyed read still current", "read released"]
             wait(pending[-1], 1)
+
+            def whole(said):
+                return len(said) >= len(live) + len(pending)
+
             check("a Java swap preserves both bindings after another thread destroys the current read pbuffer",
-                  events()[len(live):] == pending, "\n".join(events()))
+                  came(whole)[len(live):] == pending, "\n".join(events()))
             check("the swap with a destroyed read pbuffer delivers a new blue frame",
                   *shows("egl-pending.png", 822, 1782, solid=(0, 0, 255)))
             drive(port, "memory critical")
             pending.append("Java read released")
             wait(pending[-1], 1)
             check("the NDK can swap after Java destroys the read pbuffer, which expires at thread release",
-                  events()[len(live):] == pending, "\n".join(events()))
+                  came(whole)[len(live):] == pending, "\n".join(events()))
             check("the native swap delivers a new yellow frame", *shows("egl-native.png", 822, 1782, solid=(255, 255, 0)))
             drive(port, "home")
             wait("Java destroyed window", 1)
@@ -254,14 +269,14 @@ def window(egl=False):
         check("ANativeActivity_showSoftInput raises the soft keyboard", *keyboard("on, showing"))
         wait("roundtrip live", 1)
         check("releasing one Java Surface leaves another on the same live native window",
-              "roundtrip live" in events(), "\n".join(events()))
+              has("roundtrip live"), "\n".join(events()))
         drive(port, "home")
         wait("pending post refused", 1)
         check("a buffer locked before Home cannot be posted after teardown",
               "pending post refused" in events(), "\n".join(events()))
         wait("late frame refused", 1)
         check("a frame drawn after onNativeWindowDestroyed, by a thread that kept the window, is refused",
-              "late frame refused" in events() and "late frame taken" not in events(), "\n".join(events()))
+              has("late frame refused") and "late frame taken" not in events(), "\n".join(events()))
         drive(port, "resume")
         check("the activity gets another window when it is back", wait("frames 2", 2), "\n".join(events()))
         wait("roundtrip disconnected", 1)
@@ -269,7 +284,7 @@ def window(egl=False):
               "roundtrip disconnected" in events(), "\n".join(events()))
         wait("retained window disconnected", 1)
         check("a retained window cannot draw to the replacement surface",
-              "retained window disconnected" in events(), "\n".join(events()))
+              has("retained window disconnected"), "\n".join(events()))
         check("ANativeActivity_hideSoftInput takes the soft keyboard down", *keyboard("on, hidden"))
         check("the screen shows what the library drew", *shows("window.png", 822, 1782))
         before = len(events())

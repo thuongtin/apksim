@@ -76,6 +76,11 @@ final class ActivityResults {
   private final Map<Integer, Request> elsewhere = new java.util.HashMap<>();
   // (Another process's ending takes from it on any thread; a controller has no equals of its own.)
   private final Map<ActivityController<? extends Activity>, Integer> forOther = new java.util.concurrent.ConcurrentHashMap<>();
+  /** The tokens of those whose activity handed the request on to a plugin's stand-in (ServicePlugins.forward). */
+  private final java.util.Set<Integer> handedOn = java.util.concurrent.ConcurrentHashMap.newKeySet();
+  /** Answers to activities that are not in front, the first one first: each hears its own between onStart and onResume. */
+  private final List<Held> held = new ArrayList<>();
+  private record Held(Request request, int code, Intent data) {}
   private int nextId = 1;
   private Request picking;
   private int pickTicket = -1;
@@ -105,18 +110,18 @@ final class ActivityResults {
     return child == null ? null : inApp.remove(child);
   }
 
-  /** Immediately answers {@code r} with RESULT_CANCELED (refused target or for-result across tasks). */
+  /** Answers {@code r} with RESULT_CANCELED (refused target or for-result across tasks), once who asked is in front. */
   void cancel(Request r) {
-    if (r != null) deliver(r, Activity.RESULT_CANCELED, null);
+    if (r != null) answer(r, Activity.RESULT_CANCELED, null);
   }
 
-  /** Cancels any pending result where {@code done} was the callee (e.g. crashed activity), notifying surviving requester. */
+  /** Cancels any pending result where {@code done} was the callee (e.g. crashed activity), notifying surviving requester once it is in front. */
   void cancelCallee(ActivityController<? extends Activity> done) {
     if (done == null) return;
     Integer token = forOther.remove(done);
     if (token != null) SystemLink.result(token, Activity.RESULT_CANCELED, null);
     Request r = inApp.remove(done);
-    if (r != null) deliver(r, Activity.RESULT_CANCELED, null);
+    if (r != null) answer(r, Activity.RESULT_CANCELED, null);
   }
 
   /** Drops any pending requests whose requester is {@code gone} (e.g. crashed activity), closing any open picker it owned. */
@@ -124,6 +129,7 @@ final class ActivityResults {
     if (gone == null) return;
     inApp.values().removeIf(r -> r.record() == gone);
     elsewhere.values().removeIf(r -> r.record() == gone);
+    held.removeIf(h -> h.request.record() == gone);
     if (picking != null && picking.record() == gone) {
       closePicker();
       picking = null;
@@ -132,13 +138,19 @@ final class ActivityResults {
 
   /** {@code was} was relaunched as another record: it still owes, and is owed, the same results. */
   void rebuilt(ActivityController<? extends Activity> was, ActivityController<? extends Activity> now) {
-    Request owed = inApp.remove(was);
-    if (owed != null) inApp.put(now, owed);
     Integer token = forOther.remove(was);
     if (token != null) forOther.put(now, token);
+    restored(was, now);
+    if (picking != null) picking = rebuilt(picking, was, now);
+  }
+
+  /** The same after a process death, which a picker does not outlive here, and whose other apps' requests are cancelled. */
+  void restored(ActivityController<? extends Activity> was, ActivityController<? extends Activity> now) {
+    Request owed = inApp.remove(was);
+    if (owed != null) inApp.put(now, owed);
     inApp.replaceAll((c, r) -> rebuilt(r, was, now));
     elsewhere.replaceAll((id, r) -> rebuilt(r, was, now));
-    if (picking != null) picking = rebuilt(picking, was, now);
+    held.replaceAll(h -> new Held(rebuilt(h.request, was, now), h.code, h.data));
   }
 
   private static Request rebuilt(Request r, ActivityController<?> was, ActivityController<? extends Activity> now) {
@@ -152,18 +164,39 @@ final class ActivityResults {
     return id;
   }
 
-  /** `system result ID CODE DATA`: another app's answer to request ID. */
+  /** `system result ID CODE DATA`: another app's answer to request ID, which comes after those that wait already. */
   String fromElsewhere(int id, int code, Intent data) {
     Request r = elsewhere.remove(id);
     if (r == null) return Answers.failed("no request " + id);
-    deliver(r, code, data);
+    answer(r, code, data);
     return "ok";
+  }
+
+  /** In another process: the answer to request ID, now, as the stand-in in the default one had it wait if it had to. */
+  void fromStandIn(int id, int code, Intent data) {
+    Request r = elsewhere.remove(id);
+    if (r != null) deliver(r, code, data);
   }
 
   /** Answers other apps' requests RESULT_CANCELED, as when the activities they started go away (restart, rebuild). */
   void cancelForOthers() {
-    for (int token : forOther.values()) answerOther(token, Activity.RESULT_CANCELED, null);
-    forOther.clear();
+    for (ActivityController<? extends Activity> c : forOther.keySet()) {
+      Integer token = forOther.remove(c);
+      if (token != null) answerOther(token, Activity.RESULT_CANCELED, null);
+    }
+    for (int token : handedOn) answerHandedOn(token, Activity.RESULT_CANCELED, null);
+  }
+
+  /** The token of another app's request that CHILD forwards (FLAG_ACTIVITY_FORWARD_RESULT) and no longer answers, or null. */
+  Integer handOn(ActivityController<?> child) {
+    Integer token = forOther.remove(child);
+    if (token != null) handedOn.add(token);
+    return token;
+  }
+
+  /** The answer to a request handed on, unless it was cancelled meanwhile. */
+  void answerHandedOn(int token, int code, Intent data) {
+    if (handedOn.remove(token)) answerOther(token, code, data);
   }
 
   /** To the system, or in another process of the app to the stand-in in its default one. */
@@ -184,6 +217,24 @@ final class ActivityResults {
   }
 
   void finished(ActivityController<? extends Activity> done) {
+    finished(done, false);
+  }
+
+  /** As {@link #finished}, for a DONE with another activity over who asked: the answer waits until that one resumes, as on a device. */
+  void finishedAway(ActivityController<? extends Activity> done) {
+    finished(done, true);
+  }
+
+  /** What came for C while it was not in front. */
+  void deliverHeld(ActivityController<?> c) {
+    if (held.isEmpty()) return;
+    List<Held> its = held.stream().filter(h -> h.request.record() == c).toList();
+    held.removeAll(its);
+    for (Held h : its) deliver(h.request, h.code, h.data);
+  }
+
+  private void finished(ActivityController<? extends Activity> done, boolean away) {
+    held.removeIf(h -> h.request.record() == done);
     answerOther(done);
     Request r = inApp.remove(done);
     if (r == null) return;
@@ -194,7 +245,15 @@ final class ActivityResults {
       if (DesktopIpc.active) DesktopProviders.grantForIntent(from, to, data);
       data = DesktopBinders.copyIntent(data, from, to);
     }
-    deliver(r, s.getResultCode(), data);
+    if (away) answer(r, s.getResultCode(), data);
+    else deliver(r, s.getResultCode(), data);
+  }
+
+  /** Delivers it now to an activity in front, else as it resumes. */
+  private void answer(Request r, int code, Intent data) {
+    Activity asked = r.requester();
+    if (asked != null && !asked.isResumed() && !asked.isFinishing()) held.add(new Held(r, code, data));
+    else deliver(r, code, data);
   }
 
   /** Answers for all that are finishing, also one off the stack whose onPause ends the process. Any thread. */
@@ -354,7 +413,7 @@ final class ActivityResults {
     // Sharing and links go to the Mac here too: libraries start a chooser for its result (expo-sharing). The answer is
     // the one a device's chooser gives, which does not tell what was done with it.
     if (!host.test(intent)) System.err.println("[apksim] no activity for " + intent + ": answered RESULT_CANCELED");
-    deliver(r, Activity.RESULT_CANCELED, null);
+    answer(r, Activity.RESULT_CANCELED, null);
   }
 
   /** Puts up the chooser of the waiting request. One that cannot be (the activity has no window) is an answer too. */
@@ -391,6 +450,7 @@ final class ActivityResults {
   void clear() {
     inApp.clear();
     elsewhere.clear();
+    held.clear();
     cancelForOthers();
     closePicker();
     picking = null;

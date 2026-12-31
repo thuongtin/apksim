@@ -4,8 +4,26 @@
 It has no dependencies and runs on Java 17 or later. It starts the `apksim` launcher you point it at as a separate
 process, so your program shares no class path with the app or with apksim's runtime.
 
-Build it with `scripts/build-client.sh`, which writes `work/dist/apksim-launcher.jar`. It is not published to a Maven
-repository yet, and its API can still change.
+## Get the jar
+
+Each release after 0.111.0 has the jar among its [downloads](https://github.com/aglose/apksim/releases), and lists it in the
+release's `SHA256SUMS`. For 0.111.0 and older, build it (below).
+
+```bash
+V=VERSION   # a release after 0.111.0: the one `apksim --version` prints
+URL=https://github.com/aglose/apksim/releases/download/v$V
+curl -fLO "$URL/apksim-launcher.jar" && curl -fLO "$URL/SHA256SUMS"
+grep ' apksim-launcher.jar$' SHA256SUMS | shasum -a 256 -c -   # sha256sum -c - on Linux
+```
+
+Take the jar of the release you launch. Its file name has no version, so keep the version in your own path or build script.
+
+Or build it from a checkout: `scripts/build-client.sh` writes `work/dist/apksim-launcher.jar`. It needs a JDK 24 on a Mac, and
+the one in `JAVA_HOME` (17 or later) on Linux.
+
+The jar is not published to a Maven repository yet, and its API can still change.
+
+## Use it
 
 ```java
 import dev.apksim.client.*;
@@ -26,7 +44,7 @@ try (ApksimInstance app = ApksimLaunch.of(Path.of("/opt/apksim/apksim"), Path.of
   or throws `ApksimCommandException` with that answer when the command failed: nothing shows the text, no activity takes the link, a wrong argument.
   Its message has the command's name and that answer, which may repeat a wrong argument, but adds no arguments itself. A tap or a key has succeeded once it is queued. `command` returns
   any answer as it is, `error: ...` included. Commands from several threads take turns. The ones that turn the connection into a feed
-  (`stream`, which is `frames()`, `netwatch`, `logwatch` and the like) are refused.
+  (`stream`, which is `frames()`, `audiowatch`, which is `audio()`, `netwatch`, `logwatch` and the like) are refused.
 - **The device.** `info()` says what the app runs on and shows now: the display's size in pixels, density, rotation, shape and theme, the API level,
   the app's package and the activity on top.
 - **The device's shell.** `shell("am", "start", "-W", "-n", "com.example/.DetailActivity", "--es", "id", "7")` runs a command as `adb shell` does, with no
@@ -43,6 +61,7 @@ try (ApksimInstance app = ApksimLaunch.of(Path.of("/opt/apksim/apksim"), Path.of
 - **A hung app.** `close()` from another thread ends the app within a few seconds while a command is waiting: a watchdog can
   use it. A program that ends without `close()` takes its app with it, unless the program itself is killed.
 - **Live frames.** `frames()` is the screen as it changes, as JPEGs, and `rawFrames()` as raw pixels in shared memory; see below.
+- **Sound.** `audio()` is what the app plays, as samples; see below.
 - **Sandboxes.** `processBuilder` gets the command line and the one folder the client shares with the instance (its token
   and screenshots), and returns the process to start: wrap the command in `bwrap`, or set a working folder or environment.
 - **Warm launches** work as from a shell: on Linux set `APKSIM_STANDBY=1` in that process's environment.
@@ -80,12 +99,34 @@ try (ApksimFrames frames = app.frames()) {
   picture at first, and after a few seconds with a black one, as the app draws nothing there.
 - Use the client and the launcher of the same apksim release: a frame's format has no version of its own.
 
+## Sound
+
+`audio()` gives what the app's AudioTracks, MediaPlayers and SoundPools play, while they play it:
+
+```java
+try (ApksimAudio audio = app.audio()) {
+  while (listening) {
+    ApksimSound sound = audio.next(Duration.ofSeconds(1));   // null: the app was silent for that second
+    if (sound != null) play(sound.pcm(), sound.rate(), sound.channels());
+  }
+}
+```
+
+- A piece is at most 20 ms of one track, as 16-bit little-endian samples. `presented()` is when it is due to play.
+- Tracks that sound together arrive as pieces of each, told apart by `track()`, each at its own rate. The client does not mix them,
+  and nothing says that a track is done with: do not keep an output open for each number for good.
+- `next` returns the pieces in order. One stream keeps 4 MB for a slow caller (20 s of stereo at 48 kHz), then drops the oldest; `number()` tells how many.
+- Launch with `--audio mute` to receive sound without playing it on the computer. ART also keeps headless runs silent. With `--audio off` nothing arrives.
+- With no stream open the mixer makes no copy for listeners. A stream ends as one of frames does.
+- The client receives decoded PCM only, and nothing of a file whose format apksim does not decode (FLAC, AMR). Microphone input stays with the app.
+
 [`client/examples/LiveView.java`](https://github.com/aglose/apksim/blob/main/client/examples/LiveView.java) is a whole viewer in one file: the app in a Swing window, with
-the mouse and the keyboard.
+the mouse and the keyboard. From a checkout, with the jar's path (`work/dist/apksim-launcher.jar` if you built it):
 
 ```bash
-java -cp work/dist/apksim-launcher.jar client/examples/LiveView.java ./apksim app.apk --device tablet
+java -cp apksim-launcher.jar client/examples/LiveView.java ./apksim app.apk --device tablet
 ```
 
 `scripts/client-check.sh [LAUNCHER [APK]]` compiles a program against the jar alone and runs it against a real launcher
-(`--image IMAGE`: the Linux image's).
+(`--image IMAGE`: the Linux image's). `--jar JAR LAUNCHER APK` does a short version with a release's jar and builds nothing
+from `client/`.

@@ -20,7 +20,11 @@ final class InstrumentationApi {
   private Obj activityMonitor, applicationMonitor, intentMonitor;
   private final Obj testContext = new Obj("Landroid/content/Context;");
   private Obj arguments;
+  private volatile Thread tester;
+  static boolean isTester(Vm vm) { return vm.instrumentation != null && vm.instrumentation.tester == Thread.currentThread(); }
   private final BlockingQueue<FutureTask<Object>> requests = new LinkedBlockingQueue<>();
+  /** Puts the permissions back that the run started with (Permissions.keep). */
+  Runnable grants;
   private ExecutorService tests;
   final ArtManifest manifest;
   final Resources test;
@@ -39,6 +43,7 @@ final class InstrumentationApi {
     // when both packages use 0x7f. The archive is the launcher's test APK, never a guest path.
     test = new Resources(guest);
     test.configure(apk, locale);
+    test.path = "/data/app/" + testPackage + "/base.apk";
     manifest.resources = id -> {
       var value = test.resolve(id, 0);
       return value == null ? 0 : value.data();
@@ -50,12 +55,13 @@ final class InstrumentationApi {
     arguments = Extras.peer(extras);
     testContext.data = new Dynamic.Target() {
       public boolean matches(String key) {
-        return key.equals("getPackageName()Ljava/lang/String;") || key.equals("getResources()Landroid/content/res/Resources;")
+        return key.equals("getPackageName()Ljava/lang/String;") || key.equals("getPackageCodePath()Ljava/lang/String;") || key.equals("getPackageResourcePath()Ljava/lang/String;") || key.equals("getResources()Landroid/content/res/Resources;")
             || test.handles("Landroid/content/Context;", key, testContext, null);
       }
       public Object call(Vm vm, String key, Object[] words) {
         return switch (key) {
           case "getPackageName()Ljava/lang/String;" -> testPackage;
+          case "getPackageCodePath()Ljava/lang/String;", "getPackageResourcePath()Ljava/lang/String;" -> test.path;
           case "getResources()Landroid/content/res/Resources;" -> resources;
           default -> test.lookup(resources, key, java.util.Arrays.copyOfRange(words, 1, words.length));
         };
@@ -174,10 +180,12 @@ final class InstrumentationApi {
   Object invoke(Vm vm, String owner, MethodKey k, Object receiver, Object[] args) {
     Framework app = vm.framework;
     // ExternalResource has an empty constructor and empty default hooks. Guest overrides run in the VM.
-    if (owner.equals(RESOURCE) && (k.key.equals("before()V") || k.key.equals("after()V"))) return null;
+    if (owner.equals(RESOURCE) && (k.text().equals("before()V") || k.text().equals("after()V"))) return null;
     if (owner.equals("Lorg/junit/Assert;") || owner.equals("Lorg/junit/Assume;")) return assertion(vm, k, args);
-    switch (k.key) {
+    switch (k.text()) {
       case "<init>()V" -> { return null; }
+      case "equals(Ljava/lang/Object;)Z" -> { return receiver == args[0] ? 1 : 0; }
+      case "hashCode()I" -> { return Header.hash(receiver); }
       case "addMonitor(" + MONITOR + ")V" -> { monitors.add((Obj) args[0]); return null; }
       case "removeMonitor(" + MONITOR + ")V" -> { monitors.remove(args[0]); return null; }
       case "onStartActivity(Landroid/content/Intent;)" + RESULT -> { return null; } // no interception by default
@@ -202,7 +210,12 @@ final class InstrumentationApi {
            "sendStringSync(Ljava/lang/String;)V", "sendPointerSync(Landroid/view/MotionEvent;)V",
            "sendTrackballEventSync(Landroid/view/MotionEvent;)V" -> { return TestInput.send(vm, k.name, args[0]); }
       case "runOnMainSync(Ljava/lang/Runnable;)V" -> {
-        return main(vm, () -> vm.call(args[0], "run", "()V"));
+        // A message like any other: what was posted before it runs first. Compose's test clock steps in one, and the
+        // state that the test wrote just before is told in the message ahead of it.
+        if (vm.threads.isMain() || app.loopers.held()) return main(vm, () -> vm.call(args[0], "run", "()V"));
+        FutureTask<Object> task = new FutureTask<>(() -> vm.call(args[0], "run", "()V"));
+        app.loopers.postMain(task);
+        return await(task);
       }
       case "waitForIdleSync()V" -> {
         return main(vm, () -> { idle(vm); return null; });
@@ -225,13 +238,18 @@ final class InstrumentationApi {
         }
         return null;
       }
-      default -> throw new UnsupportedOperationException(owner + "." + k.key);
+      default -> throw new UnsupportedOperationException(owner + "." + k.text());
     }
   }
 
   /** The app, its lifecycle and its UI queue stay on the VM's primary thread. Unlike the app, the
    * instrumentation thread has no Looper. It may block waiting for an activity, binder or view callback. */
-  static void test(Vm vm, Runnable body) {
+  static void test(Vm vm, Runnable body) { test(vm, body, 0); }
+
+  private static final FutureTask<Object> WAKE = new FutureTask<>(() -> null);
+
+  /** {@code finishSeconds}: how long the body may still run after a failure on the app's thread. */
+  static void test(Vm vm, Runnable body, int finishSeconds) {
     // Standalone fixtures linked against the simulator's small assertion API share the UI thread,
     // as on the default runtime. AndroidX and a packaged JUnit have a separate instrumentation thread.
     if (vm.definition(GuestJUnit.BLOCK) == null) { body.run(); return; }
@@ -240,30 +258,51 @@ final class InstrumentationApi {
       api.tests = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "apksim-art-instrumentation");
         t.setDaemon(true);
+        api.tester = t;
         return t;
       });
       vm.threads.track(api.tests);
     }
+    // What another thread posts to the main queue ends the wait below, as a request does.
+    Runnable before = vm.wakeup;
+    vm.wakeup = () -> {
+      before.run();
+      if (api.requests.isEmpty()) api.requests.add(WAKE);
+    };
     Future<?> completion = api.tests.submit(body);
     try {
       Framework app = vm.framework;
       while (!completion.isDone()) {
         vm.threads.checkFailure();
+        boolean worked = false;
         if (!app.finished()) app.turn();
-        else if (!app.pending.isEmpty()) Launches.run(app, app.pending.remove());
-        else {
+        else if (!app.pending.isEmpty()) {
+          Launches.run(app, app.pending.remove());
+          worked = true;
+        } else {
           // A ValueAnimator belongs to its Looper even before any activity has launched.
-          app.loopers.dispatch(app.now());
+          worked = app.loopers.dispatch(app.now());
           app.animators.animateNanos(app.nowNanos());
         }
-        FutureTask<Object> task = api.requests.poll(app.finished() ? 1 : Math.min(2, app.nextDelay()), TimeUnit.MILLISECONDS);
+        // No wait after a message: a page that posts one each millisecond would fill the queue faster than it empties.
+        long wait = !app.finished() ? Math.min(2, app.nextDelay()) : worked ? 0 : 1;
+        FutureTask<Object> task = api.requests.poll(wait, TimeUnit.MILLISECONDS);
         if (task != null) task.run();
       }
       await(completion);
+      vm.threads.checkFailure(); // of what the test did not wait for
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("interrupted during instrumentation", e);
     } finally {
+      vm.wakeup = before;
+      if (finishSeconds != 0 && !completion.isDone()) try {
+        completion.get(finishSeconds, TimeUnit.SECONDS);
+      } catch (ExecutionException | java.util.concurrent.TimeoutException e) {
+        // The failure on the app's thread is the one to tell.
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
       if (!completion.isDone()) completion.cancel(true);
     }
   }
@@ -274,6 +313,47 @@ final class InstrumentationApi {
     vm.instrumentation.requests.add(task);
     return await(task);
   }
+
+  /**
+   * As main, but null when the main thread has not finished it within this time. What it has not begun by then does not run;
+   * what it is in the middle of goes on. An exception from there is the app's failure, and the answer null. An interrupt is kept for afterwards.
+   */
+  static Object main(Vm vm, Supplier<Object> action, long nanos) {
+    var stage = new java.util.concurrent.atomic.AtomicReference<>(Stage.WAITS);
+    FutureTask<Object> task = new FutureTask<>(() -> {
+      if (!stage.compareAndSet(Stage.WAITS, Stage.RUNS)) return null;
+      try {
+        Object result = action.get();
+        stage.compareAndSet(Stage.RUNS, Stage.OVER);
+        return result;
+      } catch (RuntimeException | Error e) {
+        // The app's failure on its own thread, which a test must not catch.
+        vm.threads.fail(e);
+        stage.compareAndSet(Stage.RUNS, Stage.OVER);
+        return null;
+      }
+    });
+    vm.instrumentation.requests.add(task);
+    long end = System.nanoTime() + Math.max(0, nanos);
+    boolean interrupted = false;
+    try {
+      while (true) try {
+        task.get(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+        break;
+      } catch (InterruptedException e) {
+        interrupted = true;
+      } catch (java.util.concurrent.TimeoutException e) {
+        if (stage.compareAndSet(Stage.WAITS, Stage.LEFT) || stage.compareAndSet(Stage.RUNS, Stage.LEFT)) return null;
+        break; // it has just ended
+      } catch (ExecutionException e) {
+        break;
+      }
+      return await(task);
+    } finally {
+      if (interrupted) Thread.currentThread().interrupt();
+    }
+  }
+  private enum Stage { WAITS, RUNS, OVER, LEFT }
 
   static Object await(Future<?> task) {
     try { return task.get(); }
@@ -345,10 +425,10 @@ final class InstrumentationApi {
         ok = equal == k.name.equals("assertEquals");
       }
       case "assertArrayEquals" -> {
-        if (a.length != at + 2) throw new UnsupportedOperationException(k.key);
+        if (a.length != at + 2) throw new UnsupportedOperationException(k.text());
         ok = Objects.deepEquals(first, second);
       }
-      default -> throw new UnsupportedOperationException(k.key);
+      default -> throw new UnsupportedOperationException(k.text());
     }
     if (!ok) {
       if (k.name.startsWith("assume")) throw new Assumption(why + "assumption failed");

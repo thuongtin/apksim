@@ -28,7 +28,7 @@ not important for accessibility, lifting their children; it waits up to 1 s for 
 the home or lock screen it is a window of the launcher's or the system's package that says so, `ShadowSimUiAutomation.awayWindow`),
 `adb shell am start -a android.intent.action.VIEW -d apksim://composeapp/trips` (= `open URL`; with `-p PKG`, `-c` or extras `AdbShell.start` resolves the intent as given, so `-c android.intent.category.BROWSABLE` finds only BROWSABLE filters. `resolveActivity(intent, 0)` there also takes a filter without DEFAULT, which a device refuses. A package or component as the last argument brings MAIN and LAUNCHER only when no `-a` names an action, as on a device: `am start -a VIEW -d URI PKG` is a link), `am start [-W] -n
 PKG/.Act` (the activity on top is brought to the front, not stacked, and so is a task that was started with the same intent, host.md; both print the "brought to the front" warning, where a device whose app is in front already words it "intent has been delivered to currently running top-most instance"; `-W` returns once the launched activity is resumed and has drawn two frames, 3 s at most, as a device's waits
-for its first frame; a redirecting activity makes it wait the full 3 s), `am broadcast|startservice`, `monkey -p
+for its first frame; a redirecting activity makes it wait the full 3 s), `am broadcast|startservice` (a watch's `DEBUG_SURFACE`: wear-home.md), `monkey -p
 PKG 1`, `pm list packages|features|instrumentation`, `pm path|grant|revoke`, `pm set-app-links|get-app-links` and siblings (below), `wm size|density`, `settings get|put
 global|system|secure` (`animator_duration_scale` = `animscale`, `font_scale` = `fontscale`, global `bluetooth_on` =
 `bluetooth`), `svc wifi|data enable|disable`, `cmd wifi set-wifi-enabled enabled|disabled` and `cmd phone data enable|disable` (= `network wifi|cellular`), `svc bluetooth enable|disable` and `cmd bluetooth_manager enable|disable|wait-for-state:STATE_X` (=
@@ -241,9 +241,11 @@ setprop` set since. What reads it:
   `--build` and `--serial` win for the field, being about the field; the property reads as given. A later `setprop` changes no field, as on a device.
   The fields are set before the app's `Application` class is loaded (`DeviceIdentity.beforeApplication`), as `--build`'s are,
   so its static initializer reads them too.
+  Native code reads the same properties with the fields' values, unless one is set here (`SysProps.buildToNative`; native.md). `android.os.SystemProperties` and `getprop` do
+  not follow `--build`: they have their own defaults.
 - The host's ABI (`ro.product.cpu.*`, `Build.SUPPORTED_*_ABIS`, `VMRuntime`'s instruction set; issue 1400) is a default under all of these:
   `DeviceIdentity.cpu` sets it at the same point, so a static initializer of the app's reads it, and native code reads it
-  without `--prop`. Checked by `scripts/check-device-abi.sh`.
+  without `--prop` (`SysProps.buildToNative`). Checked by `scripts/check-device-abi.sh`.
 - `debug layout` (Show layout bounds) sets `debug.layout` through it. The menu's check mark follows the property as `DisplayProperties` reads it ("1", "true"), whoever set
   it: `--prop`, the process before, `setprop`. As on a device, a `setprop` alone changes only windows made after it.
 

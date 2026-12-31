@@ -90,7 +90,7 @@ esac
 # A pinned release (`apksim use X.Y.Z`) runs in place of this one. Only for a Homebrew or install.sh install: a copy of
 # apksim bundled in another app keeps its own version. `beam install|uninstall` stay here, so launchd's jobs name this
 # launcher, which survives a change of pin, as do the calls a running instance of this install makes to itself
-# (--spawn-standby, --standby, --crash-summary). The pin and the releases are run unsandboxed, so they are kept where no
+# (--spawn-standby, --standby, --crash-summary) and --after-crash. The pin and the releases are run unsandboxed, so they are kept where no
 # app's sandbox may write: never in STATE, which every instance may. APKSIM_NO_PIN=1 runs this install (use.sh,
 # install.sh).
 VERSIONS="${HOME:-}/.apksim-versions"
@@ -104,7 +104,7 @@ fi
 if [[ -z "${APKSIM_NO_PIN:-}" && -f "$VERSIONS/use" \
       && ( "$ROOT" == */Caskroom/apksim/* || "$ROOT" == "${HOME:-}/.local/share/apksim/"* ) \
       && ! ( "${1:-}" == beam && ( "${2:-}" == install || "${2:-}" == uninstall ) ) \
-      && "${1:-}" != --spawn-standby && "${1:-}" != --standby && "${1:-}" != --crash-summary && "${1:-}" != --build-apk-aot ]]; then
+      && "${1:-}" != --spawn-standby && "${1:-}" != --standby && "${1:-}" != --crash-summary && "${1:-}" != --after-crash && "${1:-}" != --build-apk-aot ]]; then
   PIN=""; { read -r PIN < "$VERSIONS/use"; } 2>/dev/null || true
   # Not one before 0.71.0 (MIN in scripts/use.sh), pinned while `use` still took it: its sandbox lets an app rewrite a
   # Homebrew install of apksim.
@@ -346,6 +346,7 @@ Usage: apksim [options] APP.apk      (or a set of splits: APP.apks, APP.xapk, AP
        apksim gles [status|install|remove]   the OpenGL ES library Flutter apps draw with on a Mac (ANGLE, from Google)
        apksim maestro [--prop NAME=VALUE]... APP.apk FLOW.yaml   run Maestro headless with cold restarts and clearState
        apksim compat [--json] [--check] APP.apk   check compatibility without launching the app (--check: exit 3 on a likely blocker)
+       apksim report [--print]             the last crash printed, without the app's names; nothing is sent (docs/crash-reports.md)
        apksim smoke APP.apk... [--devices phone,tablet] [--expect SELECTOR] [--layout] [--out DIR]
        apksim layout PORT --out FILE.html   explore the screen and UI tree in one offline file
        apksim inspect [optional|on|off]    allow a web app's network inspector, and restart the beam agent
@@ -358,16 +359,21 @@ Common options (each is listed with its values in the README, "Devices and launc
   --skin NAME                   a stored device skin drawn around the screen, and its device (docs/skins.md)
   --activity PKG/.Act           start this activity instead of the launcher one
   --no-activity                 start the app with no activity: its process alone, as for a bind (docs/multi-app.md)
-  --launcher                    on a watch: leaving the app shows a watch face and a list of its apps (a phone: no effect)
+  --launcher                    leaving the app shows a home screen with its icons and shortcuts (a watch: face, apps, notifications, tiles)
   --processes one|declared      declared: run the app's android:process components in processes of their own (one)
   --peer OTHER.apk              another app on the device, known from the app's first line (repeatable)
   --appearance dark|light, --locale xx-YY, --timezone ZONE, --font-scale N
   --engine apksim|art|droidsim  art: experimental standalone DEX interpreter (docs/art.md)
                                 droidsim: run the app with your own Android CLI's preview simulator instead, for an app
                                 apksim cannot run; Google's tool, not part of apksim (docs/droidsim-engine.md)
-  --allow-native                art only: run trusted APK native code (inside the Mac sandbox by default)
+  --allow-native                art only: run trusted APK native code (inside the Mac sandbox by default). ARM64 libraries
+                                run on an Apple silicon processor, or are interpreted when one cannot
+  --es KEY STRING               art only: string extra for the launch intent (repeatable)
   --ez KEY true|false           art only: boolean extra for the launch intent (repeatable)
-  --translate-arm64             with --allow-native, force ARM64 interpretation for a multi-ABI APK
+  --renderer auto|metal|software
+                                art only: what draws (docs/art.md, "Metal"). auto: shaders and OpenGL ES on the GPU,
+                                a window once its frames are slow. metal: windows from the first frame, and Flutter
+  --translate-arm64             with --allow-native, interpret the ARM64 libraries: no host access, also offline
   --control PORT|auto           command channel (scripts/drive.py, scripts/ctl.py)
   --control-token-file FILE     the channel answers only connections that first send `auth` and FILE's token
   --no-relaunch-on-exit         an app that restarts its own process ends the instance (default: it is launched again)
@@ -406,6 +412,7 @@ Common options (each is listed with its values in the README, "Devices and launc
   --proc-maps                   macOS: /proc/self/maps is there, with this process's real memory (experimental)
   --identity-seed NAME          the values made up from the data slot's name (serial, phone, network) as in the slot NAME
   --webview offline|on          ART: render local or online pages with the macOS browser adapter
+  --watchface-apk FILE.apk      art only: load a launcher face or grant a plugin access to it
   --plugin FILE.jar             load a trusted local service plugin (experimental, repeatable, cold launch)
   --experimental-gms-location   opt-in source-checkout GMS Fused Location pilot (getLastLocation(), getCurrentLocation(),
                                 requestLocationUpdates() with a listener or callback; #1011)
@@ -429,7 +436,12 @@ EOF
     if [[ ! -e "${2%/*}/first-frame" && ( "$OS" == Darwin || "$HOSTTYPE" == x86_64 ) ]]; then
       HINT="[apksim] another engine may run this app: apksim --engine droidsim APP.apk (Google's Android CLI, which you install; docs/droidsim-engine.md)"
     fi
-    exec awk -v file="$2" -v status="${3:-134}" -v hint="$HINT" '
+    # Its copy for `apksim report` (CrashRecord.java): FILE is in STATE/tmp/PID. In a file of this process first, as what is
+    # there may be a link of the app's.
+    RECORD="${2%/tmp/*}/cache/crashes" RECORD_TMP=/dev/null
+    [[ "$2" == */tmp/* ]] && mkdir -p "$RECORD" 2>/dev/null && RECORD_TMP="$(mktemp "$RECORD/native.XXXXXX" 2>/dev/null)" || RECORD_TMP=/dev/null
+    trap '[[ "$RECORD_TMP" == /dev/null ]] || rm -f "$RECORD_TMP"' EXIT
+    awk -v file="$2" -v status="${3:-134}" -v hint="$HINT" -v record="$RECORD_TMP" '
       function hex(s,   i, n, c) { n = 0; s = tolower(s); sub(/^0x/, "", s); for (i = 1; i <= length(s); i++) { c = index("0123456789abcdef", substr(s, i, 1)); if (!c) return -1; n = n * 16 + c - 1 } return n }
       function tohex(n,   r, d) { if (n < 1) return "0"; r = ""; while (n >= 1) { d = n - 16 * int(n / 16); r = substr("0123456789abcdef", d + 1, 1) r; n = int(n / 16) } return r }
       # An address in a library the ELF loader mapped (anonymous memory to the JVM) as ENTRY+0xOFFSET, from the loader'"'"'s list.
@@ -534,8 +546,42 @@ EOF
         if (applib != "" && gles != "") print gles
         else if (applib != "" && ncalled && hint != "") print hint
         printf "[apksim] the full report: %s\n", file
+        # apksim has a part in it when the library had called a function that is not there.
+        if (record == "/dev/null") exit
+        printf "engine: native\nexit: %s\nlikely: %s\nother: none\n\n[apksim] exit %s: native crash: %s%s\n", status, (applib != "" && ncalled && gles == "" ? "apksim" : "app"), status, what, (where != "" ? " in " where : "") > record
+        if (info != "") printf "[apksim]   %s\n", info > record
+        printf "%s%s", body["n"], body["j"] > record
+        if (applib != "" && ncalled) printf "[apksim]   missing functions native code called before this, the last one first: %s\n", s > record
+        close(record)
       }' "$2" >&2 2>/dev/null
+    [[ "$RECORD_TMP" == /dev/null || ! -s "$RECORD_TMP" ]] || mv -f "$RECORD_TMP" "$RECORD/native.txt" 2>/dev/null
     exit 0 ;;
+  # The last crash as a GitHub issue, and the questions after a crash (docs/crash-reports.md): a plain JVM, no sandbox.
+  report) shift; find_java
+    exec "$JAVA" -XX:+UseSerialGC -Xmx64m -XX:TieredStopAtLevel=1 -cp "$ROOT/work/apksim.jar" dev.apksim.CrashReport report "$STATE" "$("$ROOT/apksim" --version)" "$@" ;;
+  # --after-crash STATUS RECORD art|default|none ARG...: from `apksim-client offer`, for the launch with ARG... that ended so.
+  --after-crash)
+    [[ $# -ge 4 ]] || exit 2
+    ENDED="$2" RECORD="$3" OTHER="$4"; shift 4
+    if [[ "$RECORD" == art.txt ]]; then APKSIM_TRIED="${APKSIM_TRIED:-} art"; else APKSIM_TRIED="${APKSIM_TRIED:-} default"; fi
+    export APKSIM_TRIED
+    [[ " ${APKSIM_TRIED:-} " != *" $OTHER "* ]] || OTHER=none
+    find_java
+    SAID=0
+    "$JAVA" -XX:+UseSerialGC -Xmx64m -XX:TieredStopAtLevel=1 -cp "$ROOT/work/apksim.jar" dev.apksim.CrashReport after "$STATE" "$("$ROOT/apksim" --version)" "$RECORD" "$OTHER" || SAID=$?
+    [[ "$SAID" == 75 ]] || exit "$ENDED"
+    # The same launch, without the engine it named if any. One typed wins over a saved one.
+    AGAIN=()
+    while [[ $# -gt 1 ]]; do
+      if [[ "$1" == --engine ]]; then shift 2; else AGAIN+=("$1"); shift; fi
+    done
+    AGAIN+=("$@")
+    if [[ "$OTHER" == art ]]; then
+      # The default engine ran the app's native libraries. ART asks for a word.
+      if [[ $# -eq 1 && -f "$1" ]] && tail -c 4000000 "$1" | LC_ALL=C grep -qa 'lib/arm64-v8a/'; then AGAIN=(--allow-native "${AGAIN[@]}"); fi
+      AGAIN=(--engine art "${AGAIN[@]}")
+    else AGAIN=(--engine apksim "${AGAIN[@]}"); fi
+    exec "$ROOT/apksim" "${AGAIN[@]}" ;;
   # APKs in a browser tab (docs/serve.md): an HTTP server that starts an instance per tab. Runs on a plain JVM below.
   serve) refuse_engine "$@"; SERVE=1; shift ;;
   # Several apps sharing SystemLink (docs/multi-app.md). Only the windowed shell needs the Mac's shared IOSurfaces.
@@ -744,6 +790,14 @@ if [[ "${1:-}" == --spawn-standby ]]; then
   # A reserve request starts at most one JVM. It must not chain another behind the shell's back.
   if [[ "${4:-}" == --reserve ]]; then export APKSIM_STANDBYS=1; else export APKSIM_STANDBYS="$POOL"; fi
   ARGS=(--standby "$SOCK")
+  # a: the ART engine's (art_warm). Its options here are those its sandbox and JVM depend on.
+  if [[ "$FLAGS" == a* ]]; then
+    ARGS+=(--engine art)
+    [[ "$FLAGS" == *d* ]] || ARGS+=(--headless)
+    [[ "$FLAGS" == *t* ]] && ARGS+=(--instrument /dev/null)
+    [[ "$FLAGS" == *c* ]] && ARGS+=(--control auto)
+    [[ "$FLAGS" == *j* ]] && ARGS+=(--allow-native)
+  fi
   [[ "$FLAGS" == *n* ]] && ARGS+=(--no-network)
   [[ "$FLAGS" == *s* ]] && ARGS+=(--no-sandbox)
   # k: no core dumps (apksim serve): a flag of the standby's name, since its JVM fixes it at its start.
@@ -793,7 +847,7 @@ if [[ "${1:-}" == --stop-standbys ]]; then
     rm -f "$1" "$1.pid"
   }
   # Every pool slot (APKSIM_STANDBYS) of each name.
-  for FLAGS in "" n s ns k nk sk nsk b nb kb nkb; do
+  for FLAGS in "" n s ns k nk sk nsk b nb kb nkb a{,n}{,s}{{,c}{,j}{,d},{,j}t}; do
     while read -r SOCK; do
       stop_standby "$SOCK"
     done < <("$CLIENT" sock "$KEY" "$FLAGS" 8)
@@ -817,6 +871,7 @@ esac
 STANDBY_SOCK=""
 if [[ "${1:-}" == --standby ]]; then
   STANDBY_SOCK="$2"; shift 2
+  REST=()  # an optional engine's launch reads these
   set -- "$@" /dev/null  # no APK yet
   # Claim the slot: exec below keeps this PID for the JVM.
   if ! (set -C; echo $$ > "$STANDBY_SOCK.pid") 2>/dev/null; then exit 0; fi
@@ -853,10 +908,10 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -ge 1 ]]; then
       CL="${CL#"${CL%%[![:space:]]*}"}"; CL="${CL%"${CL##*[![:space:]]}"}"
       [[ -z "$CL" || "$CL" == \#* ]] && continue
       # A default reaches every launch (a script's, a check's): another engine is asked for by name.
-      [[ ( "$CL" == --engine* || "$CL" == --ez* ) && "$CF" == "$CONF_DIR/defaults.conf" ]] && {
+      [[ ( "$CL" == --engine* || "$CL" == --renderer* || "$CL" == --ez* ) && "$CF" == "$CONF_DIR/defaults.conf" ]] && {
         echo "$CF: $CL: not allowed in the defaults (save it under a name: apksim config set NAME $CL)" >&2; exit 2; }
       case "$CL" in
-        --config*|--no-defaults*|--plugin*|--webview*|--allow-native*|--translate-arm64*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
+        --config*|--no-defaults*|--plugin*|--es|--es[[:space:]]*|--watchface-apk*|--webview*|--allow-native*|--translate-arm64*) echo "$CF: $CL: not allowed in a saved file" >&2; exit 2 ;;
         # --ez KEY VALUE: three words (a key has no spaces).
         --ez|--ez[[:space:]]*)
           read -r CK CV CX <<< "${CL#--ez}"
@@ -868,7 +923,7 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -ge 1 ]]; then
         --*[[:space:]]*)
           CV="${CL#*[[:space:]]}"; CV="${CV#"${CV%%[![:space:]]*}"}"
           # A second word after a flag must not introduce another launcher option.
-          case "$CV" in --engine|--ez|--config|--no-defaults|--plugin|--webview|--allow-native|--translate-arm64) echo "$CF: $CV: not allowed in a saved file" >&2; exit 2 ;; esac
+          case "$CV" in --engine|--renderer|--ez|--es|--config|--no-defaults|--plugin|--watchface-apk|--webview|--allow-native|--translate-arm64) echo "$CF: $CV: not allowed in a saved file" >&2; exit 2 ;; esac
           CONF_ARGS+=("${CL%%[[:space:]]*}" "$CV") ;;
         --*) CONF_ARGS+=("$CL") ;;
         *) echo "$CF: expected --option [value], got: $CL" >&2; exit 2 ;;
@@ -877,6 +932,23 @@ if [[ -z "${SERVE:-}" && -z "$STANDBY_SOCK" && $# -ge 1 ]]; then
   done
   TYPED_ARGS=${#REST[@]}
   set -- ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"}
+fi
+# A person at a terminal is asked after a crash that is likely apksim's (docs/crash-reports.md): this launch then runs again
+# under `apksim-client offer`, which outlives it, as a process of its own (folders and sockets are named by its PID).
+# Here, where the saved options are known and nothing has a name of this process yet.
+# Scripts, tests, CI, headless launches, serve and beam only get the lines on stderr. APKSIM_ASK=0: never.
+# This fork never asks: no wrapper, question, other engine or browser (fork/changes/no-crash-questions.md).
+CRASH_QUESTIONS=0
+if [[ "$CRASH_QUESTIONS" == 1 && -t 0 && -t 1 && -t 2 && $# -ge 1 && -x "$CLIENT" && "${APKSIM_ASK:-1}" != 0 && ! -e "$STATE/crash-questions-off" &&
+      -z "${CI:-}${APKSIM_OFFERED:-}${APKSIM_BEAM_SANDBOX:-}${APKSIM_RELAUNCH:-}${APKSIM_RESTART:-}${APKSIM_SANDBOX_TEST:-}${APKSIM_SANDBOXED:-}${STANDBY_SOCK:-}${SERVE:-}" ]]; then
+  # /dev/fd/N, of a process substitution, cannot be read twice. A --header is a secret, which a process that stays would show to `ps`.
+  OFFER_NOT=' (--headless|--instrument|--timeout|--exit-after-first-frame|--prepare[a-z-]*|--replay[a-z-]*|--engine droidsim|--header) |/dev/fd/'
+  if [[ ! " $* " =~ $OFFER_NOT ]]; then
+    # The default engine refuses the options that only ART has: it is not offered then.
+    OFFER_ART=' --(allow-native|translate-arm64|renderer|webview|plugin[a-z-]*|watchface-apk|es|ez) '
+    if [[ " $* " =~ $OFFER_ART ]]; then export APKSIM_TRIED="${APKSIM_TRIED:-} default"; fi
+    exec "$CLIENT" offer "$ROOT/apksim" "$STATE" ${#ORIG[@]} "${ORIG[@]}" "$ROOT/apksim" "${ORIG[@]}"
+  fi
 fi
 # A team's default device: the profile in $APKSIM_DEVICE_PROFILE (set and empty: none), else
 # ~/.config/apksim/device.json when it exists (website/docs/devices-and-launch-options.md "Device profiles"). Its options
@@ -896,6 +968,7 @@ ART_BARE=""
 ART_WEBVIEW=""
 ART_NATIVE=""
 ART_TRANSLATE=""
+ART_RENDERER=""
 ART_EXTRAS=""
 ART_DEBUG=""
 ENGINE=""  # not one from the environment: only --engine chooses another
@@ -911,7 +984,7 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     # an app with no launcher activity (services alone) runs as. It stays until it is told to quit (AppInfo, Host).
     --no-activity) EXTRA+=("-Dapksim.noActivity=true"); NO_ACTIVITY=1; shift ;;
     # A watch's own screens, its face and the list of apps, where `home` and Back lead (WearHome).
-    --launcher) EXTRA+=("-Dapksim.wearHome=true"); shift ;;
+    --launcher) EXTRA+=("-Dapksim.home=true"); shift ;;
     # Another app of the device this one is on (repeatable): in its PackageManager, as its <queries> allow, before
     # Application.onCreate, where `system peer` reaches it only once it runs (SystemLink, InstallState). An absolute
     # path, since a warm launch's process started elsewhere.
@@ -928,15 +1001,21 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --process) EXTRA+=("-Dapksim.process=$2"); shift 2 ;;
     --shot) EXTRA+=("-Dapksim.screenshot=$2"); shift 2 ;;
     # What runs the app: apksim (default), the optional interpreter, or the user's own Android CLI.
+    --es)
+      [[ $# -ge 4 && -n "$2" && "$2" != -* ]] || { echo "--es takes KEY STRING before the APK" >&2; exit 2; }
+      ART_EXTRAS=--es; shift 3 ;;
     --ez)
       # Any case, as the engine reads it (art/src/dev/apksim/art/Main.java).
       case "${3:-}" in [Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee]) EZ_OK=1 ;; *) EZ_OK="" ;; esac
       [[ $# -ge 4 && -n "$2" && "$2" != -* && -n "$EZ_OK" ]] || {
         echo "--ez takes KEY true|false before the APK" >&2; exit 2; }
-      ART_EXTRAS=1; shift 3 ;;
+      ART_EXTRAS=--ez; shift 3 ;;
     --webview) ART_WEBVIEW="${2:-1}"; shift 2 ;;
     --allow-native) ART_NATIVE=1; shift ;;
     --translate-arm64) ART_TRANSLATE=1; shift ;;
+    --renderer)
+      [[ "$2" == auto || "$2" == metal || "$2" == software ]] || { echo "--renderer takes auto, metal or software" >&2; exit 2; }
+      ART_RENDERER="$2"; shift 2 ;;
     --engine)
       case "$2" in apksim) ENGINE="" ;; art|droidsim) ENGINE="$2" ;; *) echo "--engine takes apksim, art or droidsim" >&2; exit 2 ;; esac
       shift 2
@@ -1155,6 +1234,10 @@ while [[ -z "${SERVE:-}" && $# -gt 1 ]]; do
     --location)
       [[ "$2" =~ ^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$ ]] || { echo "--location takes LAT,LNG (51.5007,-0.1246)" >&2; exit 2; }
       EXTRA+=("-Dapksim.location=${2/,/ }"); shift 2 ;;
+    --watchface-apk)
+      [[ -f "$2" && -r "$2" && "$2" == *.apk ]] || { echo "--watchface-apk: expected a readable APK" >&2; exit 2; }
+      ART_EXTRAS=--watchface-apk
+      EXTRA+=("-Dapksim.watchfaceApk=$2"); shift 2 ;;
     --plugin)
       [[ -z "${APKSIM_BEAM_SANDBOX:-}" ]] || { echo "--plugin is for local launches only" >&2; exit 2; }
       [[ -f "$2" && -r "$2" ]] || { echo "--plugin: cannot read $2" >&2; exit 2; }
@@ -1375,8 +1458,11 @@ done
 if [[ -n "$ART_WEBVIEW" && "$ENGINE" != art ]]; then
   echo "--webview requires --engine art" >&2; exit 2
 fi
+if [[ -n "$ART_RENDERER" && "$ENGINE" != art ]]; then
+  echo "--renderer requires --engine art" >&2; exit 2
+fi
 if [[ -n "$ART_EXTRAS" && "$ENGINE" != art ]]; then
-  echo "--ez requires --engine art" >&2; exit 2
+  echo "$ART_EXTRAS requires --engine art" >&2; exit 2
 fi
 if [[ -n "$ART_TRANSLATE" && "$ENGINE" != art ]]; then
   echo "--translate-arm64 requires --engine art and --allow-native with a trusted APK" >&2; exit 2
@@ -1428,7 +1514,61 @@ if [[ -n "${HEADERS_FILE:-}" ]]; then
   done
   REST=(--header-file "$HEADERS_FILE" ${CLEAN_REST[@]+"${CLEAN_REST[@]}"})
 fi
-# Optional engines read the merged options again, refusing any they do not implement. They never start a standby.
+# The name of the standby that can take this ART launch, in ART_WARM: a, then n no network, s no sandbox, c a control
+# port (its files are in the sandbox's rules), j --allow-native (its JVM options), t --instrument (its test storage), d a
+# window (its JVM starts without headless mode). ART_WARM_ARGS is what only a standby needs to know. Empty when it must be cold: a
+# standby's sandbox, JVM options and environment were fixed before this launch was typed, so only options that change
+# none of them are listed. Everything not here launches as if there were no standby. Builtins only.
+art_warm() {
+  local on=""
+  ART_WARM="" ART_WARM_ARGS=()
+  if [[ "$OS" == Darwin ]]; then [[ "${APKSIM_STANDBY:-1}" != 0 ]] && on=1
+  elif [[ "$OS" == Linux && ( "${APKSIM_STANDBY:-}" == 1 || "${APKSIM_STANDBY:-}" == cold ) ]]; then on=1; fi
+  [[ -n "$on" && "${APKSIM_STANDBY:-}" != cold && -x "$CLIENT" && -z "$STANDBY_SOCK" && ( -z "${NO_SANDBOX:-}" || -n "$ART_BARE" ) &&
+     ${#ART_JVM_ARG[@]} -eq 0 && ${#ART_PROFILE_ARGS[@]} -eq 0 ]] || return 0
+  # A standby's environment was fixed at its start: it cannot take what --env and APKSIM_PASS_ENV give the app.
+  [[ -z "${PASS_ENVS[0]+x}" ]] || return 0
+  [[ -z "${APKSIM_NOCACHE:-}${APKSIM_SANDBOX_TEST:-}${APKSIM_JAVA:-}${APKSIM_ART_FFMPEG:-}${APKSIM_STANDBY_SLOT:-}${TZ:-}${APKSIM_GLES_DIR:-}" &&
+     -z "${JAVA_TOOL_OPTIONS:-}${JDK_JAVA_OPTIONS:-}${_JAVA_OPTIONS:-}" ]] || return 0
+  local -a a=(${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"})
+  local n=$((${#a[@]} - 1)) i=0 headless="" net="" control="" native="" test="" window=""
+  ((n > 0)) && [[ -f "${a[n]}" ]] || return 0
+  while ((i < n)); do
+    case "${a[i]}" in
+      --headless) headless=1 ;;
+      --no-network) net=n ;;
+      --allow-native) native=j ;;
+      --control) control=c; i=$((i + 1)) ;;
+      --instrument) test=t; i=$((i + 1)) ;;
+      -e) i=$((i + 2)) ;;
+      --realtime-clock) ;;
+      --no-defaults|--no-sandbox|--translate-arm64|--fresh|--exit-after-first-frame|--soft-keyboard|--float-on-top) ;;
+      --no-activity|--no-relaunch-on-exit|--no-autofill|--move-shared-data) ;;
+      --engine|--activity|--appearance|--font-scale|--setting|--location|--biometrics|--bluetooth|--device|--device-kind) i=$((i + 1)) ;;
+      --locale|--timezone|--clock|--anim-scale|--feature|--serial|--build|--prop|--permissions|--sensor|--fold|--broadcast) i=$((i + 1)) ;;
+      --timeout|--anr-timeout|--max-fps|--wifi|--cellular|--wifi-signal|--network-profile|--network-host|--audio) i=$((i + 1)) ;;
+      --status-bar|--nav-bar|--window|--window-x|--ui-inspect|--gles|--skip-library) i=$((i + 1)) ;;
+      # A standby may write Metal's shader cache, which software keeps out of the sandbox.
+      --renderer) [[ "${a[i+1]}" != software ]] || return 0; i=$((i + 1)) ;;
+      --ez) i=$((i + 2)) ;;
+      *) return 0 ;;
+    esac
+    i=$((i + 1))
+  done
+  [[ "$i" -eq "$n" ]] || return 0
+  if [[ -n "$test" ]]; then
+    [[ -z "$control" && -f "${TEST_APK:-}" ]] || return 0  # the engine says what is wrong
+    ART_WARM_ARGS=("-Dapksim.art.test=$TEST_APK")
+  elif [[ -z "$headless" ]]; then
+    # A JVM that started headless shows no window. On a Mac this kind has to be asked for (docs/internals/launch.md).
+    [[ "$OS" != Darwin || "${APKSIM_ART_WINDOW_STANDBY:-}" == 1 ]] || return 0
+    window=d ART_WARM_ARGS=("-Dapksim.art.display=${DISPLAY:-}")
+  fi
+  # Apps that need the optimizing compiler have other JVM options. Their files are listed at the APK's end.
+  if [[ -n "$native" ]] && tail -c 4000000 "${a[n]}" | LC_ALL=C grep -qaE 'lib/arm64-v8a/libflutter\.so|assets/index\.android\.bundle'; then return 0; fi
+  ART_WARM="a$net${ART_BARE:+s}$control$native$test$window"
+}
+# Optional engines read the merged options again, refusing any they do not implement.
 if [[ -n "${ENGINE:-}" ]]; then
   [[ -n "${APKSIM_BEAM_SANDBOX:-}" ]] && { echo "--engine $ENGINE: a beamed instance always runs in apksim" >&2; exit 2; }
   if [[ "$ENGINE" == art ]]; then
@@ -1437,19 +1577,29 @@ if [[ -n "${ENGINE:-}" ]]; then
     ART_PROFILE_ARGS=()
     [[ -n "${DEFAULT_PROFILE:-}" && -r "$DEFAULT_PROFILE" ]] && ART_PROFILE_ARGS=(--device-profile "$DEFAULT_PROFILE")
     EXTRA+=("-Dapksim.skinsDir=${APKSIM_SKINS_DIR:-$SKINS_DEFAULT}" "-Dapksim.skinsShared=${APKSIM_SKINS:-}")
-    # What the default engine does and this one does not, said at every launch rather than left to be found out.
-    if [[ "$OS" == Darwin && -z "$ART_BARE" ]]; then ART_WHERE="in its own sandbox, not apksim's"; else ART_WHERE="outside any sandbox"; fi
-    echo "[apksim] art: experimental engine, $ART_WHERE: run only an APK you trust" >&2
-    case " ${CONF_ARGS[*]-} ${REST[*]-} " in
-      *" --device "*|*" --device-profile "*) echo "[apksim] art: --device sets the screen only, a --device-profile's too: the app sees this engine's own device identity" >&2 ;;
-    esac
-    if [[ -n "${APKSIM_BROWSER_PROXY:-}" ]]; then
-      # --webview on loads pages with the Mac's WebKit, which connects directly. With a proxy set WebKit never starts.
-      [[ "$ART_WEBVIEW" != on || -n "${NO_NET:-}" ]] || {
-        echo "--webview on: APKSIM_BROWSER_PROXY is set, and this engine's pages would connect past it: unset it, or use --webview offline" >&2
-        exit 2
-      }
-      echo "[apksim] art: APKSIM_BROWSER_PROXY is ignored: this engine has no browser of its own, and nothing of it goes through a proxy" >&2
+    # Once: a warm launch that goes cold runs this script again.
+    if [[ -z "${APKSIM_ART_SAID:-}" ]]; then
+      # What the default engine does and this one does not, said at every launch rather than left to be found out.
+      if [[ "$OS" == Darwin && -z "$ART_BARE" ]]; then ART_WHERE="in its own sandbox, not apksim's"; else ART_WHERE="outside any sandbox"; fi
+      echo "[apksim] art: experimental engine, $ART_WHERE: run only an APK you trust" >&2
+      case " ${CONF_ARGS[*]-} ${REST[*]-} " in
+        *" --device "*|*" --device-profile "*) echo "[apksim] art: --device sets the screen only, a --device-profile's too: the app sees this engine's own device identity" >&2 ;;
+      esac
+      if [[ -n "${APKSIM_BROWSER_PROXY:-}" ]]; then
+        # --webview on loads pages with the Mac's WebKit, which connects directly. With a proxy set WebKit never starts.
+        [[ "$ART_WEBVIEW" != on || -n "${NO_NET:-}" ]] || {
+          echo "--webview on: APKSIM_BROWSER_PROXY is set, and this engine's pages would connect past it: unset it, or use --webview offline" >&2
+          exit 2
+        }
+        echo "[apksim] art: APKSIM_BROWSER_PROXY is ignored: this engine has no browser of its own, and nothing of it goes through a proxy" >&2
+      fi
+    fi
+    # A JVM that has started already (art/src/dev/apksim/art/Standby.java), or a cold launch through this script again.
+    art_warm
+    if [[ -n "$ART_WARM" ]]; then
+      export APKSIM_ART_SAID=1
+      exec "$CLIENT" launch-art "$ROOT/apksim" "$KEY" "$ART_WARM" -- "-Dapksim.owner=${APKSIM_OWNER:-Local}" ${ART_WARM_ARGS[@]+"${ART_WARM_ARGS[@]}"} \
+        ${CONF_ARGS[@]+"${CONF_ARGS[@]}"} ${REST[@]+"${REST[@]}"} -- ${ORIG[@]+"${ORIG[@]}"}
     fi
     JAVA="${APKSIM_JAVA:-}"
     if [[ -z "$JAVA" ]]; then
@@ -1474,6 +1624,7 @@ if [[ -n "${ENGINE:-}" ]]; then
           [[ -n "$ART_MAGIC" && "$ART_MAGIC" != c61fbc03 ]] && ART_C2=1 ;;
       esac
     fi
+    [[ -z "$ART_C2" ]] || ART_LIMIT=()  # the optimizing compiler needs more for one method
     [[ "$STATE" == /* ]] || STATE="$PWD/$STATE"  # the sandbox moves to /
     ART_ARCHIVE=()
     if [[ ! -f "$ROOT/work/release" && -r "$ROOT/work/art.options" ]]; then
@@ -1481,6 +1632,33 @@ if [[ -n "${ENGINE:-}" ]]; then
     elif [[ "$OS" == Darwin && -z "${APKSIM_JAVA:-}" && "$JAVA" == "$ROOT/work/jre/bin/java" &&
             -f "$ROOT/work/release" && -r "$ROOT/work/art.classlist" ]] && art_package_archive "$ROOT" "$STATE"; then
       ART_ARCHIVE=(-XX:ArchiveRelocationMode=0 "-XX:SharedArchiveFile=$STATE/cache/cds/art.jsa")
+    fi
+    # OpenGL ES on the GPU (docs/art.md, "Metal"): ANGLE from the same places as for the default engine.
+    ART_GLES=""
+    for e in "${APKSIM_GLES_DIR:-}" "$ROOT/work/runtime/gles" "$VERSIONS/gles" \
+        "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/nonexistent}}/emulator/lib64/gles_angle" "$HOME/Library/Android/sdk/emulator/lib64/gles_angle"; do
+      [[ "$OS" == Darwin && -n "$e" && -r "$e/libEGL.dylib" && -r "$e/libGLESv2.dylib" ]] || continue
+      ART_GLES="$(cd "$e" && pwd -P)"
+      break
+    done
+    # Nothing but a --no-sandbox on this command line turns the sandbox off: not a saved one, APKSIM_NOCACHE or APKSIM_SANDBOXED.
+    ART_SANDBOX=() ART_PROPS=() ART_EXEC=exec
+    if [[ "$OS" == Darwin && -z "$ART_BARE" ]]; then
+      [[ -z "${NO_SANDBOX:-}" ]] || echo "[apksim] art: a saved --no-sandbox is ignored, type it to launch without the sandbox" >&2
+      has_script art art-sandbox.sh
+      source "$ROOT/scripts/art-sandbox.sh"
+      ART_APK=""; [[ ${#REST[@]} -eq 0 ]] || ART_APK="${REST[${#REST[@]}-1]}"
+      art_sandbox "$ART_APK" ${EXTRA[@]+"${EXTRA[@]}"}
+      ART_EXEC=art_exec
+    fi
+    # A standby: the socket is bound outside the sandbox, which could not, and app code must not. Nothing but the
+    # sandbox's options (--spawn-standby) has a say before the launch it will become.
+    ART_LISTEN=()
+    if [[ -n "$STANDBY_SOCK" ]]; then
+      ART_LISTEN=("$CLIENT" listen "$STANDBY_SOCK")
+      ART_PROPS+=("-Dapksim.art.standby=$STANDBY_SOCK")
+      ART_PROFILE_ARGS=() CONF_ARGS=()
+      if [[ " ${EXTRA[*]-} " == *" -Dapksim.headless=true "* ]]; then REST=(--standby); else REST=(--standby windowed); fi
     fi
     # The shell's variables stay out of this JVM as out of the default engine's (app_env_ok): --allow-native code reads
     # the process's own. What --env and APKSIM_PASS_ENV pass goes in, and its names (never the values) tell the engine
@@ -1513,22 +1691,12 @@ if [[ -n "${ENGINE:-}" ]]; then
       fi
       ART_ARGS+=("${ART_ALL[ART_I]}")
     done
-    # Nothing but a --no-sandbox on this command line turns the sandbox off: not a saved one, APKSIM_NOCACHE or APKSIM_SANDBOXED.
-    ART_SANDBOX=() ART_PROPS=() ART_EXEC=exec
-    if [[ "$OS" == Darwin && -z "$ART_BARE" ]]; then
-      [[ -z "${NO_SANDBOX:-}" ]] || echo "[apksim] art: a saved --no-sandbox is ignored, type it to launch without the sandbox" >&2
-      has_script art art-sandbox.sh
-      source "$ROOT/scripts/art-sandbox.sh"
-      ART_APK=""; [[ ${#REST[@]} -eq 0 ]] || ART_APK="${REST[${#REST[@]}-1]}"
-      art_sandbox "$ART_APK" ${EXTRA[@]+"${EXTRA[@]}"}
-      ART_EXEC=art_exec
-    fi
     if [[ -n "${APKSIM_SANDBOX_TEST:-}" ]]; then "$ART_EXEC" ${ART_SANDBOX[@]+"${ART_SANDBOX[@]}"} "${ENVP[@]}" /bin/sh -c "$APKSIM_SANDBOX_TEST"; fi
-    "$ART_EXEC" ${ART_SANDBOX[@]+"${ART_SANDBOX[@]}"} "${ENVP[@]}" "$JAVA" "@$ROOT/art/jvm.options" ${ART_ARCHIVE[@]+"${ART_ARCHIVE[@]}"} \
+    "$ART_EXEC" ${ART_LISTEN[@]+"${ART_LISTEN[@]}"} ${ART_SANDBOX[@]+"${ART_SANDBOX[@]}"} "${ENVP[@]}" "$JAVA" "@$ROOT/art/jvm.options" ${ART_LIMIT[@]+"${ART_LIMIT[@]}"} ${ART_ARCHIVE[@]+"${ART_ARCHIVE[@]}"} \
       ${ART_PROPS[@]+"${ART_PROPS[@]}"} ${ART_NATIVE:+"@$ROOT/art/jvm-native.options"} \
       ${ART_C2:+"@$ROOT/art/jvm-c2.options"} \
       ${ART_DEBUG:+"-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=$ART_DEBUG"} \
-      "-Dapksim.state=$STATE" ${ART_GIVEN[@]+"${ART_GIVEN[@]}"} \
+      "-Dapksim.state=$STATE" "-Dapksim.gles.dir=$ART_GLES" ${ART_GIVEN[@]+"${ART_GIVEN[@]}"} \
       "-Dapksim.skinsDir=${APKSIM_SKINS_DIR:-$SKINS_DEFAULT}" "-Dapksim.skinsShared=${APKSIM_SKINS:-}" \
       -jar "$ROOT/work/art.jar" ${ART_PROFILE_ARGS[@]+"${ART_PROFILE_ARGS[@]}"} ${ART_ARGS[@]+"${ART_ARGS[@]}"}
   fi
@@ -1748,7 +1916,7 @@ if [[ -n "$STANDBY_ON" && -x "$CLIENT" && -z "${APKSIM_NOCACHE:-}" && -z "${APKS
   [[ -n "${PASS_ENVS[0]+x}" ]] && { WARM_OK=""; COLD_OPT="--env or APKSIM_PASS_ENV"; }
   for e in "${EXTRA[@]+"${EXTRA[@]}"}"; do
     case "$e" in
-      -Dapksim.activity=*|-Dapksim.noActivity=*|-Dapksim.processes=*|-Dapksim.process=*|-Dapksim.wearHome=*|-Dapksim.peer.*|-Dapksim.screenshot=*|-Dapksim.exitAfterFirstFrame=*|-Dapksim.control=*|-Dapksim.controlBind=*|-Dapksim.controlTokenFile=*|-Dapksim.adb=*|-Dapksim.adbServerPort=*|-Dapksim.consoleTokenFile=*|-Dapksim.avdName=*|-Dapksim.avdPath=*|-Dapksim.avdWipe=*) ;;
+      -Dapksim.activity=*|-Dapksim.noActivity=*|-Dapksim.processes=*|-Dapksim.process=*|-Dapksim.home=*|-Dapksim.peer.*|-Dapksim.screenshot=*|-Dapksim.exitAfterFirstFrame=*|-Dapksim.control=*|-Dapksim.controlBind=*|-Dapksim.controlTokenFile=*|-Dapksim.adb=*|-Dapksim.adbServerPort=*|-Dapksim.consoleTokenFile=*|-Dapksim.avdName=*|-Dapksim.avdPath=*|-Dapksim.avdWipe=*) ;;
       -Dapksim.device=*|-Dapksim.fold=*|-Dapksim.deviceKind=*|-Dapksim.skinShape=*|-Dapksim.skin=*|-Dapksim.skinsDir=*|-Dapksim.skinsShared=*|-Dapksim.appearance=*|-Dapksim.locale=*|-Dapksim.timezone=*|-Dapksim.fontScale=*|-Dapksim.permissions=*|-Dapksim.clock=*) ;;
       -Dapksim.serial=*|-Dapksim.features=*|-Dapksim.skipLibraries=*|-Dapksim.moveSharedData=*|-Dapksim.translateLibraries=*|-Dapksim.procMaps=*|-Dapksim.identitySeed=*|-Dapksim.aaudio=*|-Dapksim.gles.dir=*|-Dapksim.gles.sdk=*|-Dapksim.gles.installed=*|-Dapksim.nativeFallthrough=*|-Dapksim.build.*|-Dapksim.phone.*|-Dapksim.bluetooth=*|-Dapksim.wifi=*|-Dapksim.cellular=*|-Dapksim.wifiSignal=*|-Dapksim.sensors=*|-Dapksim.location=*|-Dapksim.sysfs.*|-Dapksim.ble.*|-Dapksim.health.*|-Dapksim.camera=*|-Dapksim.cameraSizes=*|-Dapksim.mic=*|-Dapksim.setting.*) ;;
       # Seeds, broadcasts and properties travel twice in the hand-off's argv (macOS limits it): large ones launch cold.

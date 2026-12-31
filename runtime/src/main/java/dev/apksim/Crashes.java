@@ -188,7 +188,11 @@ final class Crashes {
       // Another engine for this machine has no use for another ABI's libraries either, nor does it lack this Mac's GLES.
       boolean noUse = overOtherAbi || lastCrash != null && ElfLoader.notApksims(lastCrash);
       String hint = noUse ? null : EngineHint.of(lastCrash);
-      if (hint != null) say(hint);
+      if (hint != null) {
+        if (CrashRecord.wanted()) say(EngineHint.REPORT);
+        say(hint);
+      }
+      CrashRecord.write(10, lastCrash);
     } catch (Throwable ignored) {
       // Exits may not initialize (out of memory): the halt below must still run.
     }

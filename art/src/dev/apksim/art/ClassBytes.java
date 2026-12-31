@@ -143,6 +143,10 @@ final class ClassBytes {
 
   static final class Label { int at = -1; }
 
+  /** What {@link Code#events} tells of: a use of a local, a jump, the end of what runs on, and a use that was removed. */
+  static final int LOAD = 0, STORE = 1, JUMP = 2, STOP = 3, GONE = 4;
+  interface Covered { void range(int start, int end, int handler); }
+
   /**
    * One method's code. Every local keeps one type from the first frame on, and the operand stack is empty wherever
    * code can jump, so a single full stack map frame describes all locals and the others say "same".
@@ -160,6 +164,11 @@ final class ClassBytes {
     /** Verification types of all locals, as written in a full frame, and how many. */
     private byte[] frameLocals = {};
     private int frameLocalCount;
+    /** Pairs of a position and the line number that starts there. */
+    private final List<int[]> lines = new ArrayList<>();
+    /** For {@link LocalSharing}, three numbers each: position, kind, and the local or the index of the jump. */
+    int[] events = new int[96];
+    int eventCount;
 
     Code(int locals) { this.locals = locals; }
 
@@ -181,12 +190,21 @@ final class ClassBytes {
       maxStack = Math.max(maxStack, stack);
     }
 
+    private void event(int at, int kind, int of) {
+      if (eventCount * 3 == events.length) events = Arrays.copyOf(events, events.length * 2);
+      events[eventCount * 3] = at;
+      events[eventCount * 3 + 1] = kind;
+      events[eventCount++ * 3 + 2] = of;
+    }
+
     void op(int op) {
+      if (op == 0xa7 || op >= 0xaa && op <= 0xb1 || op == 0xbf) event(length, STOP, 0);
       u1(op);
       push(EFFECT[op]);
     }
 
     void local(int op, int index) {
+      event(length, op < 0x36 ? LOAD : STORE, index);
       if (index > 255) { u1(0xc4); u1(op); u2(index); }
       else { u1(op); u1(index); }
       push(EFFECT[op]);
@@ -219,6 +237,12 @@ final class ClassBytes {
       int index = real(v);
       if (index < 256) { op(0x12); u1(index); }
       else { op(0x13); u2(index); }
+    }
+
+    /** A class literal. */
+    void literal(String internal) {
+      op(0x13);
+      u2(ClassBytes.this.type(internal));
     }
 
     void type(int op, String internal) {
@@ -263,6 +287,7 @@ final class ClassBytes {
     }
 
     void jump(int op, Label to) {
+      event(length, JUMP, fixes.size());
       fixes.add(new Fix(length + 1, length, to, false));
       op(op);
       u2(0);
@@ -270,6 +295,7 @@ final class ClassBytes {
 
     /** A 32-bit offset of a switch which started at {@code from}. */
     void target(int from, Label to) {
+      event(length, JUMP, fixes.size());
       fixes.add(new Fix(length, from, to, true));
       u4(0);
     }
@@ -289,11 +315,35 @@ final class ClassBytes {
       maxStack = Math.max(maxStack, 1);
     }
 
+    /** What a stack trace gives as the line of the code from here on. */
+    void line(int number) { lines.add(new int[]{length, number}); }
+
     /** Marks a position without a frame. */
     void place(Label label) { label.at = length; }
 
     void range(Label start, Label end, Label handler) {
       if (end.at > start.at) ranges.add(new Range(start, end, handler));
+    }
+
+    /** Marks the positions of labels that code can come to, and the edges of what handlers cover. */
+    void parts(boolean[] at) {
+      for (Label l : frames) at[l.at] = true;
+      for (Label l : handlers) at[l.at] = true;
+      for (Range r : ranges) at[r.start.at] = at[r.end.at] = true;
+    }
+    void covered(Covered to) { for (Range r : ranges) to.range(r.start.at, r.end.at, r.handler.at); }
+    int target(int jump) { return fixes.get(jump).label.at; }
+
+    /** Leaves nothing to do from one position up to another. */
+    void blank(int from, int to) { Arrays.fill(b, from, to, (byte) 0); }
+    /** Makes a store only take its value off the stack. */
+    void discard(int from, int to, boolean wide) {
+      blank(from, to);
+      b[from] = (byte) (wide ? 0x58 : 0x57);
+    }
+    void renumber(int at, boolean wide, int local) {
+      if (wide) b[at + 2] = (byte) (local >> 8);
+      b[at + (wide ? 3 : 1)] = (byte) local;
     }
 
     /** Adds another part of the method, written on its own because this one depends on it. Aligned for its switches. */
@@ -310,6 +360,7 @@ final class ClassBytes {
       labels.addAll(part.frames);
       labels.addAll(part.handlers);
       for (Label l : labels) l.at += by;
+      for (int[] l : part.lines) lines.add(new int[]{l[0] + by, l[1]});
       ranges.addAll(part.ranges);
       frames.addAll(part.frames);
       handlers.addAll(part.handlers);
@@ -332,6 +383,7 @@ final class ClassBytes {
       boolean mapped = !frames.isEmpty() || !handlers.isEmpty();
       int attribute = mapped ? utf8("StackMapTable") : 0;
       byte[] map = mapped ? stackMap() : null;
+      int numbers = lines.isEmpty() ? 0 : utf8("LineNumberTable");
       ClassBytes.write(new DataOutputStream(bytes), o -> {
         o.writeShort(maxStack);
         o.writeShort(locals);
@@ -344,11 +396,17 @@ final class ClassBytes {
           o.writeShort(r.handler.at);
           o.writeShort(0);
         }
-        o.writeShort(mapped ? 1 : 0);
+        o.writeShort((mapped ? 1 : 0) + (numbers == 0 ? 0 : 1));
         if (mapped) {
           o.writeShort(attribute);
           o.writeInt(map.length);
           o.write(map);
+        }
+        if (numbers != 0) {
+          o.writeShort(numbers);
+          o.writeInt(2 + lines.size() * 4);
+          o.writeShort(lines.size());
+          for (int[] l : lines) { o.writeShort(l[0]); o.writeShort(l[1]); }
         }
       });
       return bytes.toByteArray();

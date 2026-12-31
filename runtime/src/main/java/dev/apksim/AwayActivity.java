@@ -70,8 +70,8 @@ public final class AwayActivity extends Activity {
   private int[] takes = EVERYTHING;
   /** Whether what is below shows, once it is {@link #drawn}. */
   boolean seeThrough;
-  /** The no-history activity that started it, which finishes once this one has a picture that covers it. */
-  Activity covers;
+  /** The no-history activities under it, which finish once this one has a picture that covers them. */
+  java.util.List<Activity> covers = java.util.List.of();
   /** The picture of one above it, of the same process, had it: it may have none of its own then. Main thread. */
   private boolean inOther;
   /** Its picture has a dim layer, or would have: see {@link #dimmer}. */
@@ -191,6 +191,11 @@ public final class AwayActivity extends Activity {
   /** Whether it is one whose activity's windows leave the touches beside them to what is below. */
   static boolean touchThrough(View root) {
     return takes(root).length != 0 && takes(root)[0] != Integer.MIN_VALUE;
+  }
+
+  /** Whether ROOT is the window of a stand-in. */
+  static boolean shows(View root) {
+    return root != null && TestActivities.activityOf(root) instanceof AwayActivity a && a.getWindow().peekDecorView() == root;
   }
 
   /** Whether a touch at X, Y is for ROOT, if that is a stand-in's window. */
@@ -344,6 +349,25 @@ public final class AwayActivity extends Activity {
     });
   }
 
+  String process() {
+    return process;
+  }
+
+  void answerPermissions(int number, int[] results) {
+    tell(AwayActivities.ANSWER_PERMISSIONS, d -> {
+      d.writeInt(number);
+      d.writeIntArray(results);
+    });
+  }
+
+  /** A control command for the process it runs in, whose answer comes back with NUMBER ({@link AwayCommands}). */
+  void command(int number, String[] command) {
+    tell(AwayActivities.COMMAND, d -> {
+      d.writeInt(number);
+      d.writeStringArray(command);
+    });
+  }
+
   @Override
   public void onBackPressed() {
     input(SimWindow.BACK, 0, 0, 0);
@@ -395,16 +419,31 @@ public final class AwayActivity extends Activity {
     });
   }
 
-  /** The status to end with when A was the last activity: its process's own, if that took it, as when all is in one process; else 0. */
+  boolean over() {
+    return over;
+  }
+
+  /** It is over and its process has ended, or never started: nothing answers for it any more. */
+  boolean processGone() {
+    IBinder in = node;
+    return over && (in == null || !in.isBinderAlive());
+  }
+
+  /**
+   * The status to end with when A was the last activity: its process's own, as when all is in one process, if that took
+   * it or has ended since (its onStop and onDestroy come once it has finished here); else 0.
+   */
   static int status(Activity a) {
-    return a instanceof AwayActivity away ? away.lost : 0;
+    if (!(a instanceof AwayActivity away)) return 0;
+    if (away.lost == 0 && away.node != null) away.lost = AppProcesses.status(away.process, away.node);
+    return away.lost;
   }
 
   /** What {@link #status} is about, for the exit line. */
   static String lost(Activity a) {
     AwayActivity away = (AwayActivity) a;
-    return "process " + away.process + " ended with " + away.lost + (away.lost == 10 ? " (it crashed, see above)" : "")
-        + ", and the last activity, " + className(a) + ", with it";
+    return "process " + away.process + (away.node == null ? " did not start" : " ended with " + away.lost)
+        + (away.lost == 10 ? " (it crashed, see above)" : "") + ", and the last activity, " + className(a) + ", with it";
   }
 
   // ---------------------------------------------------------------- its picture

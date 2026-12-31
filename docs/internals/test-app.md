@@ -102,7 +102,7 @@ folder and a one-byte `b2.bin` in another folder intact. The test cleans up by i
 `apksim://webview?profile=NAME&url=URL` selects an AndroidX profile before the first load, or shows that profiles are unavailable.
 `webview-check.py` uses this for cookie persistence across launches, since instrumentation gives each test a fresh data directory.
 
-`WebViewPageTest`, `WebViewFilesTest`, `WebViewInputTest`, `WebViewInterceptTest`, `WebViewLocalhostTest`, `WebViewNavigationTest`, `WebViewTreeTest` and `WebViewNetworkTest` in `src/androidTest` skip themselves without the `-e` arguments
+`WebViewPageTest`, `WebViewFilesTest`, `WebViewInputTest`, `WebViewInterceptTest`, `WebViewLocalhostTest`, `WebViewNavigationTest`, `WebViewTreeTest`, `WebViewDialogsTest` and `WebViewNetworkTest` in `src/androidTest` skip themselves without the `-e` arguments
 `scripts/webview-check.py` gives them (CI's Linux WebView run in `scripts/ci-tests.sh` gives them for all but `WebViewNetworkTest` and four video and part tests): they need a Mac's WebKit or the Linux image's WebKitGTK, and the last the servers of `scripts/webview-fixture.py`. `noNetworkForAnyAddress` and `noNetworkWhereTheAppMayAnswer` need an app
 without the INTERNET permission; the check makes one of the test app by changing that name in its binary manifest.
 
@@ -148,11 +148,14 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
   asks for CAMERA. Rebuild the committed APK with its build.sh (SDK 36).
 - `testapks/result-fixture` runs the host activity stack through an opaque return, cancellation, a dialog, a
   finish in onCreate, a nested return where the caller finishes in its callback, and a child that finishes while
-  an `AlertDialog` still holds window focus. It changes the result and its extras after finish. Run `scripts/check-activity-results.py`
+  an `AlertDialog` still holds window focus, two activities started for a result in one go, and two that leave no history. `Client$Again` is started again with a result waiting for it, has a start refused
+  right after another one, and calls `startActivities`. `Client$Same` uses an intent again right after each kind of start, and `Client$Peered` has an answer waiting as another app's comes. The fixture also changes the result and its extras after finish. Run `scripts/check-activity-results.py`
   with Android SDK 36 to check the data and the order of delivery, resume and child destruction.
   The child waits 1 s (except for the finish in onCreate) and launches are spaced 750 ms after resume.
   The original four cases logged the same 14 events here and on an Android 13 phone. The additional
   focus checks and nested return have run on the Mac only.
+  Its `Outside` activity starts another app's activity in every way there is, for `scripts/service-plugin-check.sh`, whose plugin answers
+  (`Ticket` is compiled into both). `result-fixture-test.apk` does the same in a test run.
   With 150 ms and 100 ms respectively, the phone still had the caller paused for both opaque returns
   and destroyed several children together. The fixture checks settled transitions, not animation timing.
 
@@ -177,6 +180,9 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
   `~/.config/apksim/NOTES.md`.
 - An app whose native libraries are 4 KB-aligned (a debug build with Flipper): libflipper and libc++_shared load, but
   libevent_core/extra need `--move-shared-data`; without it Flipper's uncaught UnsatisfiedLinkError ends the app (exit 10).
+- `testapks/sound-fixture`: a button for each way to play a sound with MediaPlayer (by format, a loop, seek, speed and next
+  player), each format's tone of its own pitch; the `do` extra of an intent does the same. `make-sounds.sh` makes the
+  tones with FFmpeg, `build.sh` the APK; both are committed. `scripts/sound-check.py`.
 - `testapks/library-fixture`: an app that brings its own `com.google.common.base.Joiner`, with a `(String, int)`
   constructor the runtime's Guava lacks (the shape R8 left in a Media3 player), and its own small
   `org.bouncycastle.jce.provider.BouncyCastleProvider`, which it puts in the place of the platform's; also a class in
@@ -202,6 +208,7 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
   `expected.txt` has what a device gives, from the platform's documentation: not compared with an emulator yet.
   `scripts/manifest-fixture-check.sh`. With `-e checkDevice true` the class rule test also checks the clock, time
   zone and animation scale passed by `art-automation-check.py`, in a direct run and in a recycled worker.
+  `manifest-fixture-commands-test.apk` is for `scripts/service-plugin-check.sh`.
 - `testapks/back-fixture`: an app not opted in to platform back (targetSdk 28), its launcher activity with an
   AutoCompleteTextView's dropdown open (its onKeyPreIme logs the Back it gets), and a `Second` activity opted in by its own
   attribute, with an onBackPressed override. Its `build.sh` makes `back-fixture.apk`, committed. `scripts/back-fixture-check.sh`.

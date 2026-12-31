@@ -293,16 +293,16 @@ modes_device() {
   # Enrolled fingerprint
   python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
     --xml tests/junit-biometrics.xml -e biometrics enrolled \
-    -e class dev.apksim.composeapp.BiometricsTest#anEnrolledFingerprintMeansASecureLock,dev.apksim.composeapp.BiometricsTest#theConfirmCredentialIntentOfASecureLockCanBeStarted \
+    -e class dev.apksim.composeapp.BiometricsTest#anEnrolledFingerprintMeansASecureLock,dev.apksim.composeapp.BiometricsTest#theConfirmCredentialIntentOfASecureLockCanBeStarted,dev.apksim.composeapp.BiometricsTest#identityCheckIsNotActive,dev.apksim.composeapp.BiometricsTest#aPromptForIdentityCheckAloneIsRefused \
     -- --biometrics enrolled
-  python3 scripts/ci-no-skips.py tests/junit-biometrics.xml 2
+  python3 scripts/ci-no-skips.py tests/junit-biometrics.xml 4
   # Device identity & settings
   python3 scripts/instrument.py --apksim "$INST" app.apk test.apk \
     --xml tests/junit-identity.xml -e class dev.apksim.composeapp.DeviceIdentityTest,dev.apksim.composeapp.SlotStateTest \
     -e serial R5CT20ABCDE -e feature android.hardware.camera.any -e model SimPhone9 \
     -e absentFeature android.hardware.fingerprint -e bluetooth off -e settingSeed seeded \
-    -e animSeed 0.5 -e fontSeed 1.3 -e prop "http://127.0.0.1:8080/?a=1,b" \
-    -- --serial R5CT20ABCDE --feature android.hardware.camera.any --build MODEL=SimPhone9 \
+    -e animSeed 0.5 -e fontSeed 1.3 -e prop "http://127.0.0.1:8080/?a=1,b" -e display TEST.123 \
+    -- --serial R5CT20ABCDE --feature android.hardware.camera.any --build MODEL=SimPhone9 --build DISPLAY=TEST.123 \
     --feature android.hardware.fingerprint=false --bluetooth off \
     --setting global:apksim_slot_seed=seeded --setting global:animator_duration_scale=0.5 \
     --setting system:font_scale=1.15 --setting system:font_scale=1.3 \
@@ -313,7 +313,7 @@ modes_device() {
 import sys, xml.etree.ElementTree as ET
 cases = list(ET.parse(sys.argv[1]).iter("testcase"))
 skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
-assert len(cases) == 12 and not skipped, f"tests: {[c.get('name') for c in cases]}, skipped {skipped}"
+assert len(cases) == 13 and not skipped, f"tests: {[c.get('name') for c in cases]}, skipped {skipped}"
 print(f"{len(cases)} device identity and setting tests")
 EOF
   # Radios at launch
@@ -381,11 +381,11 @@ bad = [c.get("name") for c in cases if c.find("skipped") is not None or c.find("
 assert len(cases) == 2 and not bad, f"tests: {[c.get('name') for c in cases]}, skipped or failed {bad}"
 print(f"{len(cases)} animation scale tests")
 EOF
-  # WebView pages on Linux (WebKitGTK): lifecycle, JS, @JavascriptInterface, cookies, navigation, input, tree, files, intercept, localhost
+  # WebView pages on Linux (WebKitGTK): lifecycle, JS, @JavascriptInterface, cookies, navigation, input, tree, dialogs, files, intercept, localhost
   local wvp=dev.apksim.composeapp
   python3 scripts/instrument.py --apksim "docker run --rm --init -v $PWD/tests:/work $IMAGE" app.apk test.apk \
     --xml tests/junit-webview.xml -e webview true \
-    -e class $wvp.WebViewPageTest,$wvp.WebViewProviderTest,$wvp.WebViewNavigationTest,$wvp.WebViewInputTest,$wvp.WebViewTreeTest \
+    -e class $wvp.WebViewPageTest,$wvp.WebViewProviderTest,$wvp.WebViewNavigationTest,$wvp.WebViewInputTest,$wvp.WebViewTreeTest,$wvp.WebViewDialogsTest \
     -- --no-network
   python3 scripts/instrument.py --apksim "docker run --rm --init -v $PWD/tests:/work $IMAGE" app.apk test.apk \
     --xml tests/junit-webview-web.xml -e webview true \
@@ -394,7 +394,7 @@ EOF
   python3 - tests/junit-webview.xml tests/junit-webview-web.xml <<'EOF'
 import sys, xml.etree.ElementTree as ET
 total_ran = total_all = 0
-for f, min_ran in zip(sys.argv[1:], (106, 39)):
+for f, min_ran in zip(sys.argv[1:], (117, 39)):
     cases = list(ET.parse(f).iter("testcase"))
     ran = [c for c in cases if c.find("skipped") is None]
     failed = [c.get("name") for c in cases if c.find("failure") is not None]

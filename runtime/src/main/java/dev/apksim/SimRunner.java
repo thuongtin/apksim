@@ -719,6 +719,11 @@ public class SimRunner extends RobolectricTestRunner {
       org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.webkit.WebSettings",
           "dev.apksim.web.WebShadows$ShadowPlainWebSettings", false);
     }
+    // PdfRenderer's documents are drawn by macOS's PDFKit (native/pdf.m). The Linux image has no PDF library.
+    if (HostOs.MAC) {
+      org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.graphics.pdf.PdfDocumentProxy",
+          "dev.apksim.ShadowSimPdfDocument", false);
+    }
     // Inline the check so LinuxVpn stays unloaded for apps that never use VpnService (and on macOS / host Linux).
     String vpnProp = System.getProperty("apksim.vpn");
     if (!HostOs.MAC && !Boolean.getBoolean("apksim.beamSandbox") && !"false".equals(vpnProp)
@@ -836,6 +841,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.media.MediaMetadataRetriever", "dev.apksim.video.ShadowSimMediaMetadataRetriever", "0"},
       {"android.media.MediaScannerConnection", "dev.apksim.ShadowSimMediaScannerConnection", "0"},
       {"android.media.MediaPlayer", "dev.apksim.video.ShadowSimMediaPlayer", "0"},
+      {"android.media.SoundPool", "dev.apksim.video.ShadowSimSoundPool", "0"},
       {"android.provider.MediaStore$Images$Media", "dev.apksim.ShadowSimImagesMedia", "0"},
       {"android.provider.DocumentsProvider", "dev.apksim.ShadowSimDocumentsProvider", "0"},
       {"android.os.Environment", "dev.apksim.ShadowSimEnvironment", "0"},
@@ -925,6 +931,8 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.window.WindowMetricsController", "dev.apksim.ShadowSimWindowMetricsController", "0"},
       {"android.view.InsetsController", "dev.apksim.SkinShape$ShadowSimInsetsController", "0"},
       {"android.app.ApplicationPackageManager", "dev.apksim.health.ShadowSimPackageManager", "0"},
+      {"android.webkit.JsPromptResult", "dev.apksim.webview.WebViewShadows$ShadowSimJsResult", "0"},
+      {"android.webkit.JsResult", "dev.apksim.webview.WebViewShadows$ShadowSimJsResult", "0"},
       {"android.webkit.CookieManager", "dev.apksim.ShadowSimCookieManager", "0"},
       {"android.webkit.JsResult", "dev.apksim.web.WebShadows$ShadowPlainJsResult", "0"},
       {"android.webkit.JsPromptResult", "dev.apksim.web.WebShadows$ShadowPlainJsPromptResult", "0"},
@@ -947,11 +955,14 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.os.FileObserver", "dev.apksim.ShadowSimFileObserver", "0"},
       {"android.os.FileObserver$ObserverThread", "dev.apksim.ShadowSimFileObserver$ShadowSimObserverThread", "0"},
       {"android.os.Build", "dev.apksim.ShadowSimBuild", "0"},
+      {"android.app.usage.StorageStatsManager", "dev.apksim.ShadowSimStorageStatsManager", "0"},
+      {"android.speech.tts.TextToSpeech", "dev.apksim.ShadowSimTextToSpeech", "0"},
       {"android.os.BatteryManager", "dev.apksim.ShadowSimBatteryManager", "0"},
       {"com.android.internal.os.PowerProfile", "dev.apksim.ShadowSimPowerProfile", "0"},
       {"android.app.UiModeManager", "dev.apksim.ShadowSimUiModeManager", "0"},
       {"android.content.RestrictionsManager", "dev.apksim.EmptyServices$ShadowSimRestrictionsManager", "0"},
       {"android.app.SearchManager", "dev.apksim.EmptyServices$ShadowSimSearchManager", "0"},
+      {"android.content.pm.ShortcutManager", "dev.apksim.ShadowSimShortcutManager", "0"},
       {"android.content.pm.LauncherApps", "dev.apksim.EmptyServices$ShadowSimLauncherApps", "0"},
       {"android.view.translation.TranslationManager", "dev.apksim.EmptyServices$ShadowSimTranslationManager", "0"},
       {"android.content.pm.PackageInstaller", "dev.apksim.ServiceAnswers$ShadowSimPackageInstaller", "0"},
@@ -959,6 +970,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.location.LocationManager", "dev.apksim.ServiceAnswers$ShadowSimLocationManager", "0"},
       {"android.provider.E2eeContactKeysManager", "dev.apksim.ServiceAnswers$ShadowSimContactKeys", "0"},
       {"android.media.MediaCommunicationManager", "dev.apksim.ServiceAnswers$ShadowSimMediaCommunication", "0"},
+      {"android.os.ProfilingFrameworkInitializer", "dev.apksim.ServiceAnswers$ShadowSimProfiling", "0"},
       {"android.view.autofill.AutofillManager", "dev.apksim.ServiceAnswers$ShadowSimAutofillManager", "0"},
       {"android.os.PerformanceHintManager", "dev.apksim.ServiceAnswers$ShadowSimPerformanceHint", "0"},
       // DEX code loaded at run time (DexClassLoader and the like)

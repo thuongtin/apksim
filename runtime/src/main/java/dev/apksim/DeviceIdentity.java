@@ -74,6 +74,7 @@ final class DeviceIdentity {
     apply(properties);
     retailBuild(properties);
     buildFields();
+    SysProps.buildToNative();  // native code's Build properties, as the fields are now (--build's too)
     typeFlags();
   }
 
@@ -325,6 +326,13 @@ final class DeviceIdentity {
     }
   }
 
+  /** The parts of a comma list, as a String[] field takes them. */
+  static List<String> list(String value) {
+    List<String> parts = new ArrayList<>();
+    for (String p : value.split(",")) if (!p.isBlank()) parts.add(p.trim());
+    return parts;
+  }
+
   /** Sets Build.NAME, or Build.VERSION.NAME for "VERSION.NAME", from [value] in the field's type. */
   static void setBuildField(String name, String value) throws ReflectiveOperationException {
     Class<?> owner = Build.class;
@@ -349,11 +357,8 @@ final class DeviceIdentity {
     else if (t == int.class) v = Integer.parseInt(value);
     else if (t == long.class) v = Long.parseLong(value);
     else if (t == boolean.class) v = Boolean.parseBoolean(value);
-    else if (t == String[].class) {
-      List<String> parts = new ArrayList<>();
-      for (String p : value.split(",")) if (!p.isBlank()) parts.add(p.trim());
-      v = parts.toArray(new String[0]);
-    } else throw new IllegalArgumentException("field type " + t.getName() + " is not supported");
+    else if (t == String[].class) v = list(value).toArray(new String[0]);
+    else throw new IllegalArgumentException("field type " + t.getName() + " is not supported");
     ReflectionHelpers.setStaticField(owner, field, v);
   }
 }

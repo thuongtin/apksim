@@ -197,6 +197,12 @@ public final class InstrumentationTest {
         denied(vm, "%2e%2e/escape");
         denied(vm, "nested/%2e%2e/escape");
         denied(vm, "nested%5cescape");
+        denied(vm, "nested/%2e%2e");
+        if (java.io.File.separatorChar == '/') {
+          String parameterized = "started/ExampleTest%23adds%5B0%3A%201%2C%202%5D.txt";
+          ((OutputStream) Descriptors.hostStream(vm, open(vm, parameterized, "w"), true)).close();
+          if (!Files.exists(files.resolve("started/ExampleTest#adds[0: 1, 2].txt"))) throw new AssertionError("a parameterized test's file");
+        }
         try (OutputStream stream = (OutputStream) Descriptors.hostStream(vm, open(vm, "nested/out", "w"), true)) {
           stream.write(65);
         }
@@ -348,6 +354,19 @@ public final class InstrumentationTest {
         for (Path file : all.sorted(Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(file);
       }
     }
+    // A failure that others or skipped time may have caused is tried again. This one fails then too, and is told once.
+    String twice = run(1, app, tests, Map.of("class", pkg + "LeftBehindTest", "failsOnPurpose", "true"));
+    if (!new HashSet<>(results(twice, -2, 3)).equals(Set.of("failsOnPurpose", "aCrashDuringASleepFailsTheTest", "aCrashDuringASleepIsNotTheTestsToCatch")) || !twice.contains("Tests run: 8,  Failures: 3")) throw new AssertionError(twice);
+
+    // What one test was granted is not the next one's, which would skip itself.
+    results(run(0, app, tests, Map.of("class", pkg + "LeftBehindGrantTest")), 0, 2);
+    // Without a second run there is no skipped time that a worker may have needed.
+    results(run(0, app, tests, Map.of("class", pkg + "LeftBehindFixtureTest")), 0, 1);
+    // A crash that a test leaves behind ends no run, at an ignored test either. The listeners finish what they are doing.
+    String left = run(0, app, tests, Map.of("class", pkg + "LeftBehindIgnoredTest", "listener", pkg + "LeftBehindListener," + pkg + "ReplayListener"));
+    results(left, 0, 2);
+    results(left, -3, 1);
+
     // A listener that cannot be made fails the run, and no test.
     PrintStream err = System.err;
     ByteArrayOutputStream said = new ByteArrayOutputStream();
@@ -441,6 +460,9 @@ public final class InstrumentationTest {
     String wrong = run(1, APP, TEST, Map.of("class", ruleClass, "fixture", "wrong"));
     if (!results(wrong, -2, 1).equals(List.of(ruleTest)) || !wrong.contains("the @ClassRule expected")
         || !wrong.contains("@AfterClass expected") || !wrong.contains("the @ClassRule's end expected")) throw new AssertionError(wrong);
+
+    Path self = apk("manifest", "-self-test");
+    if (!results(run(0, self, self, Map.of()), 0, 1).equals(List.of("theAppIsTheTest"))) throw new AssertionError("an APK that tests itself");
 
     Map<String, String> only = Map.of("class", CLASS + "#" + METHOD);
     String failed = run(1, apk("manifest", "-process"), TEST, only);

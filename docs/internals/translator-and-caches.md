@@ -477,9 +477,17 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   method declared in the caller's own package is treated alike: with one class loader HotSpot takes either call, verified or not,
   and with two (a DexClassLoader's class) it is another package. HotSpot's verifier refuses the call as rewritten too (`VerifyError: Bad access to
   protected data`: the receiver is not the caller's class). apksim loads translated classes unverified, but recording an APK's
-  own AOT cache verifies them, so a class with such a call should be left out of that cache (tried on hand-made classes, not with `ApkAot`). Not done:
-  protected fields and constructors, a method declared by a framework class, a shared superclass that is itself
-  package-private in another package.
+  own AOT cache verifies them, so a class with such a call should be left out of that cache (tried on hand-made classes, not with `ApkAot`).
+  A protected instance field is treated the same, read or written: play-services-measurement's `zzgv` reads `zzjk.zzs` of
+  a `zzgw`, and Google Analytics logged `Task exception on worker thread: java.lang.IllegalAccessError` as Confetti started. (HotSpot
+  already takes a static field, as ART does.) The hierarchy is asked about a field with its type for a descriptor
+  (`Hierarchy.Shape`; `name:type` in a class cache's kept question, which `scripts/ProtectedFieldCacheCheck.java` checks, as the offline
+  tools do not go through `AppClasses`). The fixture's fields too fail only in the D8 build. In Confetti (67,573 classes) 1% more questions, translated in the same time, and two classes
+  changed: `zzgv`, and Remote Compose's `LayoutComponent`, whose field is declared in its own package. Not done:
+  protected constructors, a member declared by a framework class. A shared superclass that is not public and in another
+  package is not named, as HotSpot refuses its name: the access names the next one up that the caller may name, at most
+  the declaring class (`Hierarchy.Shape.isPublic`). Without that a class in the declaring class's own package, whose
+  access is legal as it is, failed too (the fixture's `Neighbour`).
 - **Reflective access** (`dev.apksim.dex.ArtAccess`): ART's `Method.invoke`, `Constructor.newInstance` and `Field`
   reads and writes check only the member's own access against the caller (reflection.cc `VerifyAccess`), so a public
   member of a class that is not public is reachable from any package; the JDK checks the class's access too and throws
@@ -566,7 +574,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   window stayed white. Nothing is hidden here, so `ClassTranslator` gives the library's methods bodies that call
   `HiddenApis`, which is reflection with the library's own argument rules, and makes its initializer return where it would
   throw. `invoke` and `newInstance` get the member there and call it in the library's own class, so `Class.forName`
-  through the library finds the classes of its loader (a plugin's `DexClassLoader`). What `getDeclaredMethod` and its like
+  through the library finds the classes of its loader (a plugin's `DexClassLoader`). `invoke` also passes the method through
+  `JniNames.method`, as app code's own `Method.invoke` does, so `loadClass("[I")` and the XML parser factories answer
+  alike. What `getDeclaredMethod` and its like
   hand out is not made accessible, as the library's is not. The class is known by two strings, as R8 renames it:
   `getUnsafe` in its static initializer, and `artFieldOrMethod` in any direct method (the initializer up to version 6.1,
   `readOffsetData` in 6.2). Its methods are known by their types. A DEX file without the second string costs one binary
@@ -578,6 +588,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   - **Checks:** `testapks/translator-fixture/hidden-apis.dex` (`scripts/check-translator.sh`, fails before the fix): code in
     the library's shape, not the library. Versions 6.1 and 6.2 themselves, from the published AARs, by hand: a small caller
     through D8 and through R8. Obtainium 1.7.4 has the library renamed by R8.
+  - **On ART:** `DexClass` finds the same methods with the same code (`HiddenApiShape`, `DexUnits`) and answers them with the kit's
+    `android.os.HiddenMembers`; an initializer of the library that fails is let go. `GapsTest` runs the same fixture.
 
 - **`ThreadPoolExecutor.setCorePoolSize` above the pool's maximum** (`dev.apksim.ThreadPools`, issue 1194): the JDK throws
   IllegalArgumentException, Android took that check out for a library that sets the core size before the maximum
@@ -1184,3 +1196,41 @@ R8-minified apps have pc-encoded lines (retrace them with the app's mapping file
 See "An enum constant in an annotation" at the top of this file (`dex/EnumNames`). `enum-name.dex` (D8 debug) and
 `enum-name-r8.dex` (a real R8 build with an unreferenced early constant and 24 constants) also check default, explicit
 and high-ordinal annotation values in `scripts/check-translator.sh`.
+
+## The ART engine's compiler
+
+`Jit` and `JitMethod` (art/src) write a JVM class for a hot DEX method. User page: docs/art.md "How DEX code runs", "Frames per
+second". What a change there has to keep:
+
+- **Methods in place of calls** (`JitMethod.write`, `inline`, `guarded`). A callee's registers become locals of the caller, from
+  pools by kind, so that a large method stays under the JVM's limits. Left as calls: methods with handlers or locks, static ones whose
+  class is not initialized, observed ones (coverage, `Observed`), and ones that never ran. A callee that turns out not to fit throws
+  `Refused`, and `JitMethod.of` starts the caller again without it.
+- **Which method a virtual call reaches.** `DexClass.sole` says that no loaded class overrides a method, and `join` takes it
+  back when one that does is loaded, before it can have an instance. The code asks `Sole.holds` each time, so nothing has to be
+  thrown away. Otherwise a site that has only seen one receiver class compares it (`Rt.is`).
+- **Stack traces.** Each inlined call has a line number of its own in the class, and `GuestStack` turns that into frames. Code
+  entered at a loop is registered only when something is inlined in it.
+- **Platform calls.** `PlatformCall` keeps at the call site what `Vm.dispatch` works out for a receiver type. A site that is called often
+  gets a direct call of the method in `Hosts` (`HostCalls.framework`). What depends on more than the types (instrumentation, the
+  caller's loader, `equals`, `toString`) is not kept.
+- **Constants.** `FieldLink` keeps the value of a platform's static final field when it cannot change.
+- **Checks.** testapks/vm-fixture `small`, `sites` and `late` have the answers of a JVM, in the interpreter, with everything compiled at
+  once, and with methods that ran a while first, which is when inlining happens. `late` fails when `join` forgets to say so, `small` when a line number is
+  missing (both tried).
+- **Measuring.** Other work on a Mac changes milliseconds two to four times over and hardly changes the main thread's own instruction
+  count (`thread_selfcounts`), which `art/bench/.../FrameBench.java` reads. JFR leaves out hidden classes: their samples show as
+  `CallShape$...enter`.
+- **Call shapes in the jar.** `art/res/dev/apksim/art/shapes.txt` lists the 808 shapes (parameter kinds, return kind) that the sample,
+  seven real apps and the fixtures needed. `build-art.sh` and `build-art.ps1` run `CallShapes.main`, which writes their two classes each into the
+  jar, so they come from the class archive. A shape not listed is made at run time as before, so the list may lag. To extend it, collect
+  the ids that `CallShapes.define` gets while apps run. After a change to `CallShapes.files` nothing is to be done but to build.
+- **Direct library calls** (`MethodLink.host`) are made on a compiler thread. Until one is there the call goes through
+  `MethodLink.platform`. A failure there counts in `jitFailed`, and is thrown with `jitSync`.
+- **Finding classes and methods.** `DexFile.indexClasses` makes a table by descriptor hash on the threads that read the DEX files,
+  after the files are handed over, so a launch does not wait for it: without the table `classDefIndexOf` searches as before.
+  `methodHash` is the key in the table of `DexClass.Methods`, worked out without strings. `DexIndexTest` compares both with the strings, also
+  for a name that is not ASCII. The default engine uses the shared `Proto` of `MethodRef` and none of the rest.
+- **Tried and not kept.** The JVM's second compiler (C2): a third less main thread time, twice the CPU of the process and a slower launch.
+  The low threshold (`jitUsed`) from the start: 100 to 300 ms more CPU for a launch. Apple's libcompression for the DEX files: slower than
+  zlib. Hashing signatures byte by byte: 60 M instructions more for the sample than combining the hashes of their types.
