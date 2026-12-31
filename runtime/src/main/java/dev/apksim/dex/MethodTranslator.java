@@ -3875,10 +3875,12 @@ final class MethodTranslator implements Opcodes {
     mv.visitMethodInsn(opcode, ownerName, m.name(), m.descriptor(), itf);
   }
 
-  /** Runtime.exec and ProcessBuilder's start and startPipeline. */
+  /** Runtime.exec and ProcessBuilder's start, startPipeline and environment(), whose map says what a program gets. */
   private static boolean runsProgram(boolean isStatic, String ownerName, DexFile.MethodRef m) {
     if ("java/lang/Runtime".equals(ownerName)) return !isStatic && "exec".equals(m.name());
-    return "java/lang/ProcessBuilder".equals(ownerName) && (isStatic ? "startPipeline" : "start").equals(m.name());
+    if (!"java/lang/ProcessBuilder".equals(ownerName)) return false;
+    if (isStatic) return "startPipeline".equals(m.name());
+    return "start".equals(m.name()) || "environment".equals(m.name()) && "()Ljava/util/Map;".equals(m.descriptor());
   }
 
   /** Runtime's methods that tell of the machine, all without parameters (AppRuntime). */

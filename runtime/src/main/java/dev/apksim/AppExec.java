@@ -21,6 +21,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
 import java.util.TreeMap;
+import java.util.WeakHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.robolectric.RuntimeEnvironment;
@@ -90,10 +92,37 @@ public final class AppExec {
   }
 
   public static Process start(ProcessBuilder b) throws IOException {
-    return start(b, null, environment(b.environment()));
+    return start(b, null, environmentOf(b));
   }
 
   // ---------------------------------------------------------------- the environment
+
+  /** The builders whose map is the app's environment. */
+  private static final Set<ProcessBuilder> SEEDED = Collections.newSetFromMap(new WeakHashMap<>());
+
+  /**
+   * {@code ProcessBuilder.environment()} for app code. The JDK's map starts as this process's environment, the Mac's: the
+   * first call puts in its place what the device gives a program, and the app's edits are then the program's as written.
+   */
+  public static Map<String, String> environment(ProcessBuilder b) {
+    Map<String, String> map = b.environment();
+    synchronized (SEEDED) {
+      if (!SEEDED.contains(b)) {
+        map.clear();
+        map.putAll(deviceEnvironment());
+        SEEDED.add(b);
+      }
+    }
+    return map;
+  }
+
+  /** What {@code b}'s program gets. */
+  private static Map<String, String> environmentOf(ProcessBuilder b) {
+    synchronized (SEEDED) {
+      if (SEEDED.contains(b)) return new LinkedHashMap<>(b.environment());
+    }
+    return environment(b.environment());
+  }
 
   /** What a device gives every app's process. */
   private static Map<String, String> deviceEnvironment() {
@@ -134,8 +163,9 @@ public final class AppExec {
   }
 
   /**
-   * A program's environment: the device's, or what the app gave in its place. A ProcessBuilder's starts as this
-   * process's, the Mac's: an entry the app did not change is not passed on, one it removed is removed.
+   * The program's environment for a builder whose map app code did not take through {@link #environment(ProcessBuilder)}
+   * (none, or a method handle it looked up): that map starts as this process's, the Mac's, so an entry that was not
+   * changed is not passed on, and one that was removed is removed.
    */
   private static Map<String, String> environment(Map<String, String> given) {
     Map<String, String> host = System.getenv(), seen = OsEnv.initialSnapshot(), env = deviceEnvironment();
@@ -177,7 +207,7 @@ public final class AppExec {
     boolean started = false;
     try {
       for (ProcessBuilder b : builders) {
-        Process p = start(b, feed, environment(b.environment()));
+        Process p = start(b, feed, environmentOf(b));
         feed = p.getInputStream();
         all.add(p);
       }
@@ -224,7 +254,8 @@ public final class AppExec {
   private static Method replaced(Method m, Object receiver, Object[] args) {
     Class<?> owner = m.getDeclaringClass();
     boolean pipeline = m.getName().equals("startPipeline");
-    boolean runs = pipeline || (owner == Runtime.class ? m.getName().equals("exec") : m.getName().equals("start"));
+    boolean runs = pipeline || (owner == Runtime.class ? m.getName().equals("exec")
+        : m.getName().equals("start") || m.getName().equals("environment"));
     if (!runs || !pipeline && !owner.isInstance(receiver) || (args == null ? 0 : args.length) != m.getParameterCount()) return m;
     List<Class<?>> parameters = new ArrayList<>(List.of(m.getParameterTypes()));
     if (!pipeline) parameters.add(0, owner);

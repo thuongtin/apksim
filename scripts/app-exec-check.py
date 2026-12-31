@@ -24,7 +24,7 @@ PACKAGE = "dev.apksim.shellfixture"
 
 def launch(apksim, port, state, log, last, *options, apk=APK):
     """What the fixture said, by name, waiting until it has said [last]; `network failures` goes to LOG.failures."""
-    env = dict(os.environ, APKSIM_HOME=str(state), APKSIM_STANDBY="0")
+    env = dict(os.environ, APKSIM_HOME=str(state), APKSIM_STANDBY="0", LC_MONETARY="POSIX")
     with log.open("w") as out:
         run = subprocess.Popen([apksim, "--headless", "--control", str(port), *options, str(apk)], env=env, stdout=out,
                                stderr=subprocess.STDOUT)
@@ -256,6 +256,27 @@ def main() -> int:
     check("p.grepLongLine", "0", lit("1048576\n1048576\n"), "")
     # POSIX takes the longest match at a place, within one pattern's alternatives too.
     check("p.grepLongest", "0", lit("ab\nab\nxabcd\n0:ab\n"), "")
+    # Without and with a longer way through an optional group; -w keeps the whole word.
+    check("p.grepGreedy", "0", lit("ab\naab\nab\nabcd\nab\nab\n"), "")
+    # -v -o prints what lies between the matches, and -c counts the lines that have any (toybox).
+    check("p.grepRest", "0", lit("a\nc\nd\nbc\n1:0:al\n1:4:a\n2:6:beta\n3:11:Gamma 12\n2\nalpha\nGamma 12\n"), "")
+    check("p.grepRestNone", "0", lit("1\n0\n1\n"), "")
+    check("p.grepDeep", "0", lit("1\n1\n1\n"), "")
+    check("p.grepDeepDirect", "0", lit("1\n"), "")
+    check("p.grepTooDeep", "0", lit("ab.txt:1\n2\n"), r"grep: deep\.txt: .*\n")
+    # ProcessBuilder.environment() holds what a program gets, nothing of the Mac's, and its edits are the program's.
+    mapped = sorted(said.get("p.envMap", ("", "", ""))[1].splitlines())
+    got = sorted(said.get("p.envUntouched", ("", "", ""))[1].splitlines())
+    ok = mapped == got and "APP_TOKEN=value" in mapped and not any(line.startswith("LC_MONETARY=") for line in mapped)
+    print("ok  " if ok else "FAIL", "p.envMap is what a program gets")
+    if not ok:
+        print("     only in the map:", sorted(set(mapped) - set(got)), "only the program's:", sorted(set(got) - set(mapped)))
+        failures.append("p.envMap")
+    check("p.envEdited", "0", r"(?!.*APP_TOKEN=)(?=.*LC_MONETARY=POSIX\n)(?=.*ANDROID_ROOT=/system\n).*", "")
+    check("p.envCleared", "0", lit("A=b\n"), "")
+    check("p.envPipeline", "0", lit("LC_MONETARY=POSIX\n"), "")
+    check("p.envReference", "0", r"(?=.*LC_MONETARY=POSIX\n)(?=.*APP_TOKEN=value\n).*", "")
+    check("p.envReflected", "0", r"(?=.*ANDROID_ROOT=/system\n)(?=.*PATH=/data/local/tmp:/product/bin:).*", "")
     check("p.assignSees", "0", lit("one/two\n[]\none\nG=1\n"), "")
     # A PATH the launch passed is the programs' as written.
     check("p.path", "0", lit("/data/local/tmp:/system/bin\n"), "", of=given)

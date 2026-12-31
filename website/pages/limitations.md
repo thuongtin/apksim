@@ -80,8 +80,8 @@ even after a `chmod`.
 These are not covered and can still reach your computer: calls made through `MethodHandles.Lookup` or native code
 (`fork`, `exec`, `posix_spawn`, `popen`, `system`), calls made by Objenesis, Byte Buddy, Mockito or MockK, and
 `java.io.File` on your computer's paths. Your app's `System.getenv` does not show your computer's account (its user name,
-home folder and `PATH` entries under it), but `ProcessBuilder.environment()`, reflection and `/proc/self/environ` show
-the environment apksim's process has.
+home folder and `PATH` entries under it). `ProcessBuilder.environment()` holds the device's environment, as a program the
+app runs gets it, but reflection on `System.getenv` and `/proc/self/environ` show the environment apksim's process has.
 
 ## One process per app
 
