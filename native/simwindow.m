@@ -13,6 +13,7 @@
 #include <os/lock.h>
 #include <pthread.h>
 #import "canvas.h"
+#include "hoststrings.h"
 
 enum { EV_DOWN = 0, EV_UP = 1, EV_MOVE = 2, EV_WHEEL = 3, EV_BACK = 4, EV_CLOSE = 5, EV_CHAR = 6, EV_KEY = 7, EV_COMMAND = 8,
        EV_TOUCH2_CENTRE = 9, EV_TOUCH2_DOWN = 10, EV_TOUCH2_MOVE = 11, EV_TOUCH2_UP = 12, EV_RESIZE = 13 };
@@ -1009,7 +1010,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeRestartPlacement(JNIEn
     dispatch_semaphore_signal(done);
   });
   if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2))) return NULL;
-  return at ? (*env)->NewStringUTF(env, at.UTF8String) : NULL;
+  return host_jstring(env, at);
 }
 
 static IOSurfaceRef makeSurface(int w, int h) {
@@ -1228,9 +1229,7 @@ static void recordFrame(IOSurfaceRef s) {
 
 // Returns NULL when recording started, or why it did not.
 JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeRecordStart(JNIEnv *env, jclass c, jstring jpath) {
-  const char *p = (*env)->GetStringUTFChars(env, jpath, NULL);
-  NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:p]];
-  (*env)->ReleaseStringUTFChars(env, jpath, p);
+  NSURL *url = [NSURL fileURLWithPath:host_nsstring(env, jpath)];
   pthread_mutex_lock(&recLock);
   NSString *err = nil;
   if (recWriter) {
@@ -1264,7 +1263,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeRecordStart(JNIEnv *en
   IOSurfaceRef shown = holdLastFrame();
   if (!err && shown) recordFrame(shown);
   releaseFrame(shown);
-  return err ? (*env)->NewStringUTF(env, err.UTF8String) : NULL;
+  return host_jstring(env, err);
 }
 
 // Finishes the movie; returns its duration in milliseconds, or -1 if nothing was recording.
@@ -2545,11 +2544,7 @@ static CATextLayer *bannerLine(CGFloat size, NSFontWeight weight, CGFloat y, CGF
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeShowBanner(JNIEnv *env, jclass c, jstring japp, jstring jtitle, jstring jtext) {
   NSString *strs[3];
   jstring js[3] = {japp, jtitle, jtext};
-  for (int i = 0; i < 3; i++) {
-    const char *u = (*env)->GetStringUTFChars(env, js[i], NULL);
-    strs[i] = [NSString stringWithUTF8String:u];
-    (*env)->ReleaseStringUTFChars(env, js[i], u);
-  }
+  for (int i = 0; i < 3; i++) strs[i] = host_nsstring(env, js[i]);
   NSString *app = strs[0], *title = strs[1], *text = strs[2];
   onMain(^{
     if (!frameLayer) return;
@@ -2610,17 +2605,11 @@ static void presentCanvasSheets(void) {
 }
 
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeAsk(JNIEnv *env, jclass c, jstring jtitle, jstring jmessage, jobjectArray jbuttons) {
-  const char *t = (*env)->GetStringUTFChars(env, jtitle, NULL);
-  const char *m = (*env)->GetStringUTFChars(env, jmessage, NULL);
-  NSString *title = [NSString stringWithUTF8String:t], *message = [NSString stringWithUTF8String:m];
-  (*env)->ReleaseStringUTFChars(env, jtitle, t);
-  (*env)->ReleaseStringUTFChars(env, jmessage, m);
+  NSString *title = host_nsstring(env, jtitle), *message = host_nsstring(env, jmessage);
   NSMutableArray *buttons = [NSMutableArray array];
   for (jsize i = 0; i < (*env)->GetArrayLength(env, jbuttons); i++) {
     jstring b = (*env)->GetObjectArrayElement(env, jbuttons, i);
-    const char *bc = (*env)->GetStringUTFChars(env, b, NULL);
-    [buttons addObject:[NSString stringWithUTF8String:bc]];
-    (*env)->ReleaseStringUTFChars(env, b, bc);
+    [buttons addObject:host_nsstring(env, b)];
   }
   askAnswer = -1;
   onMain(^{
@@ -2662,9 +2651,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeDismissAsk(JNIEnv *env, j
 static NSString *pickResult;
 
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePickFiles(JNIEnv *env, jclass c, jstring jtypes, jboolean multiple) {
-  const char *t = (*env)->GetStringUTFChars(env, jtypes, NULL);
-  NSArray<NSString *> *mimes = [[NSString stringWithUTF8String:t] componentsSeparatedByString:@","];
-  (*env)->ReleaseStringUTFChars(env, jtypes, t);
+  NSArray<NSString *> *mimes = [host_nsstring(env, jtypes) componentsSeparatedByString:@","];
   @synchronized([MenuTarget class]) { pickResult = nil; }
   onMain(^{
     NSOpenPanel *panel = [NSOpenPanel openPanel];
@@ -2701,7 +2688,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativePickFiles(JNIEnv *env, jc
 JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativePickResult(JNIEnv *env, jclass c) {
   NSString *r;
   @synchronized([MenuTarget class]) { r = pickResult; }
-  return r ? (*env)->NewStringUTF(env, r.UTF8String) : NULL;
+  return host_jstring(env, r);
 }
 
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeDismissPick(JNIEnv *env, jclass c) {
@@ -2720,16 +2707,8 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeDismissPick(JNIEnv *env, 
 // Text the app shares (ACTION_SEND) goes to the Mac's share menu: Mail, Messages, Notes, AirDrop and the rest.
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeShare(JNIEnv *env, jclass c, jstring jtext, jstring jpath) {
   NSMutableArray *items = [NSMutableArray array];
-  if (jtext) {
-    const char *t = (*env)->GetStringUTFChars(env, jtext, NULL);
-    [items addObject:[NSString stringWithUTF8String:t]];
-    (*env)->ReleaseStringUTFChars(env, jtext, t);
-  }
-  if (jpath) {
-    const char *p = (*env)->GetStringUTFChars(env, jpath, NULL);
-    [items addObject:[NSURL fileURLWithPath:[NSString stringWithUTF8String:p]]];
-    (*env)->ReleaseStringUTFChars(env, jpath, p);
-  }
+  if (jtext) [items addObject:host_nsstring(env, jtext)];
+  if (jpath) [items addObject:[NSURL fileURLWithPath:host_nsstring(env, jpath)]];
   onMain(^{
     NSView *view = simWindow.contentView;
     NSSharingServicePicker *picker = [[NSSharingServicePicker alloc] initWithItems:items];
@@ -2760,25 +2739,8 @@ static long webAuthGen;
 // Returns false when this macOS cannot wait for that kind of redirect.
 JNIEXPORT jboolean JNICALL Java_dev_apksim_SimWindow_nativeWebAuth(JNIEnv *env, jclass c, jstring jurl, jstring jscheme,
                                                                     jstring jhost, jstring jpath) {
-  const char *u = (*env)->GetStringUTFChars(env, jurl, NULL);
-  NSURL *url = [NSURL URLWithString:[NSString stringWithUTF8String:u]];
-  (*env)->ReleaseStringUTFChars(env, jurl, u);
-  NSString *scheme = nil, *host = nil, *path = nil;
-  if (jscheme) {
-    const char *t = (*env)->GetStringUTFChars(env, jscheme, NULL);
-    scheme = [NSString stringWithUTF8String:t];
-    (*env)->ReleaseStringUTFChars(env, jscheme, t);
-  }
-  if (jhost) {
-    const char *t = (*env)->GetStringUTFChars(env, jhost, NULL);
-    host = [NSString stringWithUTF8String:t];
-    (*env)->ReleaseStringUTFChars(env, jhost, t);
-  }
-  if (jpath) {
-    const char *t = (*env)->GetStringUTFChars(env, jpath, NULL);
-    path = [NSString stringWithUTF8String:t];
-    (*env)->ReleaseStringUTFChars(env, jpath, t);
-  }
+  NSURL *url = [NSURL URLWithString:host_nsstring(env, jurl)];
+  NSString *scheme = host_nsstring(env, jscheme), *host = host_nsstring(env, jhost), *path = host_nsstring(env, jpath);
   if (!url) return JNI_FALSE;
   if (host && !(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion > 14 ||
                 (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 14 &&
@@ -2838,7 +2800,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeWebAuthResult(JNIEnv *
     r = webAuthResult;
     webAuthResult = nil;
   }
-  return r ? (*env)->NewStringUTF(env, r.UTF8String) : NULL;
+  return host_jstring(env, r);
 }
 
 // ---------------------------------------------------------------- menu and clipboard plumbing
@@ -2849,7 +2811,7 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeTakeText(JNIEnv *env, 
     t = pendingText;
     pendingText = nil;
   }
-  return t ? (*env)->NewStringUTF(env, t.UTF8String) : NULL;
+  return host_jstring(env, t);
 }
 
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetMenuState(JNIEnv *env, jclass c, jint tag, jboolean on) {
@@ -2901,9 +2863,7 @@ JNIEXPORT jint JNICALL Java_dev_apksim_SimWindow_nativePoll(JNIEnv *env, jclass 
 // Debug aid: captures this process's own window and writes it as a binary PPM, so the pixels the user
 // actually sees can be checked without screen-recording permission (own windows are always allowed).
 JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeWindowSnapshot(JNIEnv *env, jclass c, jstring jpath) {
-  const char *p = (*env)->GetStringUTFChars(env, jpath, NULL);
-  NSString *path = [NSString stringWithUTF8String:p];
-  (*env)->ReleaseStringUTFChars(env, jpath, p);
+  NSString *path = host_nsstring(env, jpath);
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
   onMain(^{
     typedef CGImageRef (*CaptureFn)(CGRect, uint32_t, uint32_t, uint32_t);
@@ -3115,5 +3075,5 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeWindowState(JNIEnv *en
     dispatch_semaphore_signal(done);
   });
   if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC))) return (*env)->NewStringUTF(env, "main thread busy");
-  return (*env)->NewStringUTF(env, state.UTF8String);
+  return host_jstring(env, state);
 }

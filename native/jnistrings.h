@@ -4,11 +4,13 @@
 // (art/runtime/jni/jni_internal.cc). Text without such a character is the same in both. Both JNI bridges (jnibridge.c,
 // linux/jnibridge_linux.c) include this file.
 //
-// The table is the whole process's, and the host's own libraries keep HotSpot's answers. Who calls is asked only once a
-// string has turned out to need it: on Linux that can take a walk of the stack (jni_guest_call), which cannot tell a host
-// library that the app's native method called from the app's. Where apksim's own code passes on the app's text it calls
-// the two functions of jniutf.h, which do not ask.
+// The table is the whole process's, and the host's own libraries keep HotSpot's answers, but for Android's own
+// (jni_android_call). Who calls is asked only once a string has turned out to need it: on Linux that can take a walk of
+// the stack (jni_guest_call), which cannot tell a host library that the app's native method called from the app's. Where
+// apksim's own code passes on the app's text it calls the two functions of jniutf.h, which do not ask; its own text, a
+// path or a title, it reads and writes with hoststrings.h, whatever the table answers.
 #pragma once
+#include <dlfcn.h>
 #include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -24,6 +26,16 @@ static struct {
   void(JNICALL *utf_region)(JNIEnv *, jstring, jsize, jsize, char *);
   jint(JNICALL *throw_new)(JNIEnv *, jclass, const char *);
 } jni_strings;  // HotSpot's
+
+// Whether [caller] is Android's code: the app's, or one of Android's own libraries built for the host. Those give the
+// app's text to files (a database's path), so they need ART's bytes although HotSpot's own loader loaded them.
+static int jni_android_call(JNIEnv *env, const void *caller) {
+  if (jni_guest_call(env, caller)) return 1;
+  Dl_info i;
+  if (!dladdr(caller, &i) || !i.dli_fname) return 0;
+  const char *slash = strrchr(i.dli_fname, '/'), *name = slash ? slash + 1 : i.dli_fname;
+  return !strncmp(name, "libandroid_runtime.", 19) || !strncmp(name, "librobolectric-nativeruntime.", 29);
+}
 
 #define UTF_CHUNK 512  // chars looked at in one go, on the stack
 
@@ -107,15 +119,15 @@ static int utf_chunk(JNIEnv *env, jstring s, jsize i, jsize end, jchar *chars) {
 }
 
 // A string of the n bytes at utf as ART reads them, or NULL with an OutOfMemoryError.
-static jstring utf_new(JNIEnv *env, const char *utf, size_t n) {
+static jstring utf_new(const struct JNINativeInterface_ *jni, JNIEnv *env, const char *utf, size_t n) {
   jchar *chars = n <= SIZE_MAX / sizeof *chars ? malloc(n * sizeof *chars) : NULL;
   size_t length = chars ? utf_decode((const unsigned char *)utf, n, chars) : 0;
   jstring s = NULL;
   if (chars && length <= INT32_MAX) {
-    s = (*env)->NewString(env, chars, (jsize)length);
+    s = jni->NewString(env, chars, (jsize)length);
   } else {
-    jclass error = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
-    if (error) (*env)->ThrowNew(env, error, "NewStringUTF");
+    jclass error = jni->FindClass(env, "java/lang/OutOfMemoryError");
+    if (error) jni->ThrowNew(env, error, "NewStringUTF");
   }
   free(chars);
   return s;
@@ -123,27 +135,27 @@ static jstring utf_new(JNIEnv *env, const char *utf, size_t n) {
 
 static jstring JNICALL s_new_string_utf(JNIEnv *env, const char *utf) {
   size_t n = utf ? strlen(utf) : 0;
-  if (utf_plain((const unsigned char *)utf, n) || !jni_guest_call(env, __builtin_return_address(0))) {
+  if (utf_plain((const unsigned char *)utf, n) || !jni_android_call(env, __builtin_return_address(0))) {
     return jni_strings.new_utf(env, utf);
   }
-  return utf_new(env, utf, n);
+  return utf_new(*env, env, utf, n);
 }
 
 jstring app_new_string(JNIEnv *env, const char *utf) {
   size_t n = utf ? strlen(utf) : 0;
-  return utf_plain((const unsigned char *)utf, n) ? (*env)->NewStringUTF(env, utf) : utf_new(env, utf, n);
+  return utf_plain((const unsigned char *)utf, n) ? (*env)->NewStringUTF(env, utf) : utf_new(*env, env, utf, n);
 }
 
 jstring app_new_string_by(const struct JNINativeInterface_ *jni, JNIEnv *env, const char *utf) {
   size_t n = utf ? strlen(utf) : 0;
-  return utf_plain((const unsigned char *)utf, n) ? jni->NewStringUTF(env, utf) : utf_new(env, utf, n);
+  return utf_plain((const unsigned char *)utf, n) ? jni->NewStringUTF(env, utf) : utf_new(jni, env, utf, n);
 }
 
 // ART makes the message with NewStringUTF. HotSpot is given what that would read, in its own modified UTF-8, and does the
 // rest as for any other text: the constructor, the return code, an exception that is already pending.
 static jint JNICALL s_throw_new(JNIEnv *env, jclass type, const char *utf) {
   size_t n = utf ? strlen(utf) : 0;
-  if (utf_plain((const unsigned char *)utf, n) || !jni_guest_call(env, __builtin_return_address(0))) {
+  if (utf_plain((const unsigned char *)utf, n) || !jni_android_call(env, __builtin_return_address(0))) {
     return jni_strings.throw_new(env, type, utf);
   }
   jchar *chars = n < SIZE_MAX / 8 ? malloc(n * sizeof *chars) : NULL;
@@ -173,7 +185,7 @@ static jsize JNICALL s_get_string_utf_length(JNIEnv *env, jstring s) {
     }
     i += n;
   }
-  return pairs && jni_guest_call(env, __builtin_return_address(0)) ? bytes - 2 * pairs : bytes;
+  return pairs && jni_android_call(env, __builtin_return_address(0)) ? bytes - 2 * pairs : bytes;
 }
 
 // The first two surrogates of one character in HotSpot's modified UTF-8, or NULL. Only a first byte can be 0xED.
@@ -205,7 +217,7 @@ static const char *JNICALL s_get_string_utf_chars(JNIEnv *env, jstring s, jboole
   if (!s) return NULL;  // as ART; HotSpot crashes
   char *chars = (char *)jni_strings.utf_chars(env, s, copy);  // the caller's own copy until ReleaseStringUTFChars frees it
   char *pair = chars ? utf_find_pair(chars) : NULL;
-  if (pair && jni_guest_call(env, __builtin_return_address(0))) utf_join_pairs(pair);
+  if (pair && jni_android_call(env, __builtin_return_address(0))) utf_join_pairs(pair);
   return chars;
 }
 
@@ -243,7 +255,7 @@ static void JNICALL s_get_string_utf_region(JNIEnv *env, jstring s, jsize start,
     for (int k = 0; k < n; k++) {
       jchar c = chars[k];
       if (k + 1 < n && utf_is_pair(c, chars[k + 1])) {
-        if (!guest && !(guest = jni_guest_call(env, __builtin_return_address(0)))) {
+        if (!guest && !(guest = jni_android_call(env, __builtin_return_address(0)))) {
           jni_strings.utf_region(env, s, start, length, buf);
           return;
         }

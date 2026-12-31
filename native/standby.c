@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include "hoststrings.h"
 #include <limits.h>
 #include <poll.h>
 #include <signal.h>
@@ -42,12 +43,12 @@ static void drop_handed(void) {
 }
 
 JNIEXPORT jint JNICALL Java_dev_apksim_Standby_nativeListen(JNIEnv *env, jclass c, jstring jpath) {
-  const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
+  char *path = host_utf8(env, jpath);
   struct sockaddr_un addr;
   memset(&addr, 0, sizeof addr);
   addr.sun_family = AF_UNIX;
   if (strlen(path) >= sizeof addr.sun_path) {
-    (*env)->ReleaseStringUTFChars(env, jpath, path);
+    free(path);
     return -ENAMETOOLONG;
   }
   strcpy(addr.sun_path, path);
@@ -56,7 +57,7 @@ JNIEXPORT jint JNICALL Java_dev_apksim_Standby_nativeListen(JNIEnv *env, jclass 
   snprintf(tmp, sizeof tmp, "%s.%d", path, (int) getpid());
   struct sockaddr_un taddr = addr;
   if (strlen(tmp) >= sizeof taddr.sun_path) {
-    (*env)->ReleaseStringUTFChars(env, jpath, path);
+    free(path);
     return -ENAMETOOLONG;
   }
   strcpy(taddr.sun_path, tmp);
@@ -66,7 +67,7 @@ JNIEXPORT jint JNICALL Java_dev_apksim_Standby_nativeListen(JNIEnv *env, jclass 
   if (rc == 0 && bind(fd, (struct sockaddr *) &taddr, sizeof taddr) != 0) rc = -errno;
   if (rc == 0 && listen(fd, 4) != 0) rc = -errno;
   if (rc == 0 && rename(tmp, path) != 0) rc = -errno;
-  (*env)->ReleaseStringUTFChars(env, jpath, path);
+  free(path);
   if (rc != 0) {
     if (fd >= 0) close(fd);
     unlink(tmp);
@@ -223,11 +224,11 @@ JNIEXPORT void JNICALL Java_dev_apksim_Standby_nativeAwaitHangup(JNIEnv *env, jc
 // getcwd and stat(".") then fail with EPERM, which an app never sees on Android, where its directory is /: the instance
 // moves there. (Dart, for one, throws out of the app's main() on it, and nothing is ever drawn.)
 JNIEXPORT jboolean JNICALL Java_dev_apksim_Standby_nativeChdir(JNIEnv *env, jclass c, jstring jdir) {
-  const char *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
+  char *dir = host_utf8(env, jdir);
   char cwd[PATH_MAX];
   int ok = chdir(dir) == 0;
   if (ok && !getcwd(cwd, sizeof cwd) && chdir("/") != 0) perror("[apksim] chdir /");
-  (*env)->ReleaseStringUTFChars(env, jdir, dir);
+  free(dir);
   return ok;
 }
 
@@ -320,9 +321,7 @@ JNIEXPORT jint JNICALL Java_dev_apksim_Standby_nativeExec(JNIEnv *env, jclass c,
   if (!argv || n < 1) return ENOMEM;
   for (jsize i = 0; i < n; i++) {
     jstring js = (jstring) (*env)->GetObjectArrayElement(env, jargv, i);
-    const char *u = (*env)->GetStringUTFChars(env, js, NULL);
-    argv[i] = strdup(u);
-    (*env)->ReleaseStringUTFChars(env, js, u);
+    argv[i] = host_utf8(env, js);
   }
   // Launch times count from here (Timing reads APKSIM_T0), not from the first launch's start.
   struct timeval tv;
@@ -388,7 +387,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_art_Standby_nativeLeave(JNIEnv *env, jcla
 // else a copy. Returns errno, 0 when done.
 JNIEXPORT jint JNICALL Java_dev_apksim_art_Standby_nativeStageApk(JNIEnv *env, jclass c, jint index, jstring jpath) {
   if (index < 0 || index >= nhanded) return EBADF;
-  const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
+  char *path = host_utf8(env, jpath);
   int in = handed[index], rc = 0;
 #ifdef __APPLE__
   if (fclonefileat(in, AT_FDCWD, path, 0) == 0) goto done;
@@ -414,7 +413,7 @@ JNIEXPORT jint JNICALL Java_dev_apksim_art_Standby_nativeStageApk(JNIEnv *env, j
 #ifdef __APPLE__
 done:
 #endif
-  (*env)->ReleaseStringUTFChars(env, jpath, path);
+  free(path);
   return rc;
 }
 

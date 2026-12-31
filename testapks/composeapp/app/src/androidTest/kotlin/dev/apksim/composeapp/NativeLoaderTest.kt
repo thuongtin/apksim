@@ -1,5 +1,6 @@
 package dev.apksim.composeapp
 
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.SurfaceTexture
 import android.icu.util.ULocale
 import android.icu.util.VersionInfo
@@ -1795,5 +1796,38 @@ class NativeLoaderTest {
     assertEquals("a pair of 3 bytes each", "x😀", StringFixture.make(byteArrayOf(0x78, -0x13, -0x60, -0x43, -0x13, -0x48, -0x80)))
     assertThrows(StringIndexOutOfBoundsException::class.java) { StringFixture.region("x😀y", 2, 3, 1) }
     assertEquals("a method named outside the BMP", 7, StringFixture.`𐐷`())
+  }
+
+  // With a library loaded, apksim replaces the JNI table and only the app's libraries get ART's UTF-8 from it: the code
+  // on the host's side of the app (the loader here, Android's own libraries) must still take text outside the BMP both
+  // ways. A library's path and the loader's error are apksim's; a database's path is libandroid_runtime's.
+  @Test fun hostCodeTakesPathsOutsideTheBmp() {
+    StringFixture.chars("x")
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val copy = File(context.filesDir, "host-😀.so")
+    File(context.applicationInfo.nativeLibraryDir, "libstringfixture.so").copyTo(copy, overwrite = true)
+    System.load(copy.path)
+    val bad = File(context.filesDir, "bad-😀.so").apply { writeText("not a library") }
+    val error = assertThrows(UnsatisfiedLinkError::class.java) { System.load(bad.path) }
+    assertTrue(error.message, "bad-😀.so" in error.message!!)
+    copy.delete()
+    bad.delete()
+  }
+
+  @Test fun databasePathsOutsideTheBmp() {
+    StringFixture.chars("x")
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val file = File(context.filesDir, "host-😀.db")
+    SQLiteDatabase.deleteDatabase(file)
+    SQLiteDatabase.openOrCreateDatabase(file, null).use {
+      it.execSQL("create table t(s text)")
+      it.execSQL("insert into t values(?)", arrayOf<Any>("é😀"))
+    }
+    assertTrue("no ${file.name} in ${context.filesDir.list()?.toList()}", file.name in context.filesDir.list()!!)
+    SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+      assertEquals(file.path, db.path)
+      db.rawQuery("select s from t", null).use { assertTrue(it.moveToFirst()); assertEquals("é😀", it.getString(0)) }
+    }
+    SQLiteDatabase.deleteDatabase(file)
   }
 }

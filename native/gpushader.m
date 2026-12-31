@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hoststrings.h"
 
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
@@ -24,10 +25,7 @@ static id<MTLCommandQueue> ensureQueue(void) {
 }
 
 static NSString *jstr(JNIEnv *env, jstring s) {
-  const char *c = (*env)->GetStringUTFChars(env, s, NULL);
-  NSString *r = [NSString stringWithUTF8String:c];
-  (*env)->ReleaseStringUTFChars(env, s, c);
-  return r;
+  return host_nsstring(env, s);
 }
 
 // ------------------------------------------------------------------ CPU NEON pipeline & pooled malloc targets
@@ -89,9 +87,9 @@ static void giveCpuTarget(CpuTarget *t) {
 
 JNIEXPORT jlong JNICALL Java_dev_apksim_gpu_GpuNative_loadCpuPipeline(JNIEnv *env, jclass c, jstring dylibPath) {
   if (!dylibPath) return 0;
-  const char *path = (*env)->GetStringUTFChars(env, dylibPath, NULL);
-  void *dl = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-  (*env)->ReleaseStringUTFChars(env, dylibPath, path);
+  char *path = host_utf8(env, dylibPath);
+  void *dl = path ? dlopen(path, RTLD_NOW | RTLD_LOCAL) : NULL;
+  free(path);
   if (!dl) return 0;
   CpuRenderFn fn = (CpuRenderFn)dlsym(dl, "apksim_cpu_render");
   if (!fn) {
@@ -162,7 +160,7 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_gpu_GpuNative_compile(JNIEnv *env, jclas
     options.mathMode = MTLMathModeFast;
     id<MTLLibrary> lib = [device newLibraryWithSource:jstr(env, source) options:options error:&error];
     if (!lib) {
-      (*env)->SetObjectArrayElement(env, errorOut, 0, (*env)->NewStringUTF(env, error.localizedDescription.UTF8String));
+      (*env)->SetObjectArrayElement(env, errorOut, 0, host_jstring(env, error.localizedDescription));
       return 0;
     }
     id<MTLFunction> fn = [lib newFunctionWithName:@"apksim_kernel"];
@@ -172,7 +170,7 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_gpu_GpuNative_compile(JNIEnv *env, jclas
     }
     id<MTLComputePipelineState> p = [device newComputePipelineStateWithFunction:fn error:&error];
     if (!p) {
-      (*env)->SetObjectArrayElement(env, errorOut, 0, (*env)->NewStringUTF(env, error.localizedDescription.UTF8String));
+      (*env)->SetObjectArrayElement(env, errorOut, 0, host_jstring(env, error.localizedDescription));
       return 0;
     }
     return (jlong)CFBridgingRetain(p);

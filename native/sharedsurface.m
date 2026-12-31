@@ -16,6 +16,7 @@
 #include <servers/bootstrap.h>
 #include <stdint.h>
 #include <string.h>
+#include "hoststrings.h"
 
 #define RING 4
 #define MSG_ID 0x51u  // msgh_id of the ring message, so a host can tell it from anything else on its port
@@ -53,11 +54,11 @@ static void throwState(JNIEnv *env, const char *msg) {
 
 // The host's service: a send right to NAME, or a negative bootstrap error.
 JNIEXPORT jint JNICALL Java_dev_apksim_SharedSurface_nativeLookup(JNIEnv *env, jclass c, jstring name) {
-  const char *n = (*env)->GetStringUTFChars(env, name, NULL);
+  char *n = host_utf8(env, name);
   if (!n) return -1;
   mach_port_t port = MACH_PORT_NULL;
   kern_return_t kr = bootstrap_look_up(bootstrap_port, n, &port);
-  (*env)->ReleaseStringUTFChars(env, name, n);
+  free(n);
   return kr == KERN_SUCCESS ? (jint)port : -(jint)kr;
 }
 

@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "elfloader.h"
+#include "hoststrings.h"
 
 enum { MARK = 0630, ALL = PROT_READ | PROT_WRITE | PROT_EXEC };
 
@@ -58,10 +59,10 @@ int sharedmem_seals(int fd) {
 static char folder[PATH_MAX] = "/tmp";
 
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetScratch(JNIEnv *env, jclass c, jstring scratch) {
-  const char *path = (*env)->GetStringUTFChars(env, scratch, NULL);
+  char *path = host_utf8(env, scratch);
   if (!path) return;
   snprintf(folder, sizeof folder, "%s", path);
-  (*env)->ReleaseStringUTFChars(env, scratch, path);
+  free(path);
 }
 
 static int create(const char *name, size_t size) {

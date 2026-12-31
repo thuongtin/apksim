@@ -16,6 +16,7 @@
 // off rather than reading the wrong memory. Java checks the sizes read against Runtime.totalMemory() before arming.
 #define _GNU_SOURCE  // RTLD_DEFAULT, MADV_DONTNEED on glibc
 #include <jni.h>
+#include "hoststrings.h"
 #include <jvmti.h>
 #include <dlfcn.h>
 #include <stdatomic.h>
@@ -281,14 +282,14 @@ JNIEXPORT jint JNICALL Java_dev_apksim_HeapTrim_nativeSysctlInt(JNIEnv *env, jcl
 JNIEXPORT jint JNICALL Java_dev_apksim_HeapTrim_nativeCopyfileClone(JNIEnv *env, jclass cls, jstring jfrom, jstring jto) {
 #ifdef __APPLE__
   if (!jfrom || !jto) return -1;
-  const char *from = (*env)->GetStringUTFChars(env, jfrom, NULL);
-  const char *to = (*env)->GetStringUTFChars(env, jto, NULL);
+  char *from = host_utf8(env, jfrom);
+  char *to = host_utf8(env, jto);
   int r = -1;
   if (from && to) {
     r = copyfile(from, to, NULL, COPYFILE_CLONE | COPYFILE_RECURSIVE | COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC);
   }
-  if (from) (*env)->ReleaseStringUTFChars(env, jfrom, from);
-  if (to) (*env)->ReleaseStringUTFChars(env, jto, to);
+  free(from);
+  free(to);
   return (jint)r;
 #else
   return -1;

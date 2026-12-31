@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "../elfloader.h"
+#include "../hoststrings.h"
 #include "../jniclasses.h"
 #include "../jnifields.h"
 #include "../jninames.h"
@@ -214,9 +215,9 @@ JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetFallthrough(JNIEnv *en
 
 JNIEXPORT void JNICALL Java_dev_apksim_ElfLoader_nativeSetSyslibDir(JNIEnv *env, jclass c, jstring jdir) {
   (void)c;
-  const char *dir = jdir ? (*env)->GetStringUTFChars(env, jdir, NULL) : NULL;
+  char *dir = host_utf8(env, jdir);
   elf_set_syslib_dir(dir);
-  if (dir) (*env)->ReleaseStringUTFChars(env, jdir, dir);
+  free(dir);
 }
 
 // Native code asks the app's class loader for classes by JNI name: libwebrtc for "[I" before any call to a Java
@@ -449,16 +450,16 @@ JNIEXPORT jlong JNICALL Java_dev_apksim_ElfLoader_nativeLoad(JNIEnv *env, jclass
   atrace_init(env);
   nativegl_init(env);
 #endif
-  const char *dir = (*env)->GetStringUTFChars(env, jdir, NULL);
+  char *dir = host_utf8(env, jdir);
   strlcpy(search, dir, sizeof search);
   elf_set_search_dir(dir);
-  (*env)->ReleaseStringUTFChars(env, jdir, dir);
-  const char *path = (*env)->GetStringUTFChars(env, jpath, NULL);
+  free(dir);
+  char *path = host_utf8(env, jpath);
   char err[512] = "";
   Module *m = space ? elf_load_for((uint64_t)space, path, NULL, err, sizeof err) : elf_load(path, err, sizeof err);
-  (*env)->ReleaseStringUTFChars(env, jpath, path);
+  free(path);
   if (!m) {
-    (*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError"), err);
+    host_throw(env, (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError"), err);
     return 0;
   }
   return (jlong)m;
