@@ -37,6 +37,7 @@ CHECKS = [
     ("adb sync SEND", ["scripts/check-adb-push.sh"]),
     ("apksim avd", ["scripts/check-avd.sh"]),
     ("Subsystem audit", [sys.executable, "scripts/subsystem-audit-check.py"]),
+    ("MediaPlayer keeps to the INTERNET permission (fork)", [sys.executable, "scripts/fork-media-net-check.py"]),
     ("Crash reports stay on this computer (fork)", [sys.executable, "scripts/fork-crash-check.py"]),
     ("Known gaps", [sys.executable, "scripts/known-gaps-check.py", "--static"]),
     ("journey.py check", [sys.executable, "scripts/journey-start-check.py"]),

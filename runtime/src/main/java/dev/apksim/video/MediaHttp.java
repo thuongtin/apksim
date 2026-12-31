@@ -1,5 +1,8 @@
 package dev.apksim.video;
 
+import android.Manifest;
+import android.app.Application;
+import android.content.pm.PackageManager;
 import android.media.MediaHTTPConnection;
 import android.os.Binder;
 import android.os.IBinder;
@@ -15,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.robolectric.annotation.Implementation;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implements;
 
 /** Spool one finite HTTP source for the same positional reads as a local file. No native IMemory needed. */
@@ -37,6 +41,11 @@ public class MediaHttp extends org.robolectric.shadows.ShadowBinder {
   private static MediaInput download(String path, Map<String, String> headers, List<HttpCookie> cookies,
       MediaHttp owner) throws IOException {
     if (!accepts(path)) throw new IOException("Expected an HTTP media URL");
+    // A device's socket() fails without the permission; this process's does not.
+    Application app = RuntimeEnvironment.getApplication();
+    if (app != null && app.checkSelfPermission(Manifest.permission.INTERNET) != PackageManager.PERMISSION_GRANTED) {
+      throw new IOException("Permission denied (missing INTERNET permission?)");
+    }
     long start = System.nanoTime();
     HttpURLConnection c = (HttpURLConnection) Net.openConnection(new URL(path));
     try {

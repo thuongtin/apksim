@@ -366,15 +366,15 @@ def run_suite_a() -> None:
         # 1. Clean initial build
         r, calls = run_build()
         check(r.returncode == 0, f"clean build exits 0 (rc={r.returncode}, stderr={r.stderr.strip()})")
-        check(all(os.path.isfile(os.path.join(runtime_dir, t)) for t in ALL_TARGETS), "clean build produces all 23 targets")
-        check(len(calls) == 61, f"clean build runs 61 compiler/linker invocations (got {len(calls)})")
+        check(all(os.path.isfile(os.path.join(runtime_dir, t)) for t in ALL_TARGETS), "clean build produces all 26 targets")
+        check(len(calls) == 83, f"clean build runs 83 compiler/linker invocations (got {len(calls)})")
         check(not temp_files_in(runtime_dir), "clean build leaves no temp files in work/runtime")
         inodes0 = snapshot_inodes(runtime_dir)
 
         # 2. Unchanged rebuild
         r, calls = run_build()
         check(r.returncode == 0 and len(calls) == 0, f"unchanged rebuild runs 0 invocations (got {len(calls)})")
-        check(snapshot_inodes(runtime_dir) == inodes0, "unchanged rebuild preserves all 23 output inodes")
+        check(snapshot_inodes(runtime_dir) == inodes0, "unchanged rebuild preserves all 26 output inodes")
 
         # 3. Single-source edit (single-file target) + atomic rename check via open fd
         old_threadqos_path = os.path.join(runtime_dir, "libthreadqos.dylib")
@@ -451,23 +451,23 @@ def run_suite_a() -> None:
 
         r, calls = run_build(extra_env={"APKSIM_NATIVE_CFLAGS": "-DEXTRA_FLAG=1"})
         link_calls = [c for c in calls if c["mode"] == "link"]
-        check(r.returncode == 0 and len(calls) == 61, f"APKSIM_NATIVE_CFLAGS change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"APKSIM_NATIVE_CFLAGS change rebuilds all (got {len(calls)})")
         check(bool(link_calls) and all("-DEXTRA_FLAG=1" in c["flags"] for c in link_calls),
               "APKSIM_NATIVE_CFLAGS is also passed to multi-file link steps")
         r, calls = run_build(extra_env={"APKSIM_NATIVE_CFLAGS": "-DEXTRA_FLAG=1"})
         check(r.returncode == 0 and len(calls) == 0, f"repeated build with same flag does 0 work (got {len(calls)})")
 
         r, calls = run_build(extra_env={"FAKE_SDK_VERSION": "26.2"})
-        check(r.returncode == 0 and len(calls) == 61, f"SDK version change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"SDK version change rebuilds all (got {len(calls)})")
         r, calls = run_build(extra_env={"FAKE_SDK_PATH": os.path.join(td, "sdk-26.2")})
-        check(r.returncode == 0 and len(calls) == 61, f"SDK path change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"SDK path change rebuilds all (got {len(calls)})")
         r, calls = run_build(extra_env={"FAKE_CC_VERSION": "Fake clang version 18.0.0\nInstalledDir: /fake/toolchain/usr/bin"})
-        check(r.returncode == 0 and len(calls) == 61, f"compiler version change rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"compiler version change rebuilds all (got {len(calls)})")
 
         alt_cc = os.path.join(fake_bin, "alt-clang")
         shutil.copy2(os.path.join(fake_bin, "clang"), alt_cc)
         r, calls = run_build(extra_env={"APKSIM_NATIVE_CC": alt_cc})
-        check(r.returncode == 0 and len(calls) == 61, f"APKSIM_NATIVE_CC override rebuilds all (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"APKSIM_NATIVE_CC override rebuilds all (got {len(calls)})")
 
         # Return to base env and test in-script recipe change for one target
         r, _ = run_build()
@@ -497,8 +497,8 @@ def run_suite_a() -> None:
         inodes_before_msun = snapshot_inodes(runtime_dir)
         r, calls = run_build()
         changed_targets = {t for t in ALL_TARGETS if snapshot_inodes(runtime_dir)[t] != inodes_before_msun[t]}
-        check(r.returncode == 0 and changed_targets == {"libelfloader.dylib"} and [c["mode"] for c in calls] == ["link"],
-              f"msun source edit rebuilds the archive and relinks only libelfloader.dylib (got {changed_targets}, {calls})")
+        check(r.returncode == 0 and changed_targets == {"libelfloader.dylib", "libartelf.dylib"} and [c["mode"] for c in calls] == ["link", "link"],
+              f"msun source edit rebuilds the archive and relinks only the two loaders (got {changed_targets}, {calls})")
 
         # 8. Missing output files (one single-file, one multi-file)
         inodes_before_del = snapshot_inodes(runtime_dir)
@@ -509,13 +509,13 @@ def run_suite_a() -> None:
         check(r.returncode == 0 and len(calls) == 2 and sorted(c["mode"] for c in calls) == ["link", "single"],
               f"missing outputs rebuild single-file and relink multi-file only (got {calls})")
         untouched = {t for t in ALL_TARGETS if t not in ("libloopback.dylib", "libelfloader.dylib") and inodes_after_del[t] != inodes_before_del[t]}
-        check(not untouched, f"missing-output recovery leaves other 19 targets untouched (changed={untouched})")
+        check(not untouched, f"missing-output recovery leaves other 22 targets untouched (changed={untouched})")
 
         # 9. --clean and FORCE=1
         r, calls = run_build(extra_args=("--clean",))
-        check(r.returncode == 0 and len(calls) == 61, f"--clean forces all 61 invocations (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"--clean forces all 83 invocations (got {len(calls)})")
         r, calls = run_build(extra_env={"FORCE": "1"})
-        check(r.returncode == 0 and len(calls) == 61, f"FORCE=1 forces all 61 invocations (got {len(calls)})")
+        check(r.returncode == 0 and len(calls) == 83, f"FORCE=1 forces all 83 invocations (got {len(calls)})")
 
         # 10. Forced compiler failure (single-file + sibling edit)
         inodes_pre_fail = snapshot_inodes(runtime_dir)
@@ -623,7 +623,7 @@ def run_suite_a() -> None:
         r, _ = run_build(extra_args=("--clean",))
         clean_hashes = snapshot_hashes(runtime_dir)
         check(r.returncode == 0 and inc_hashes == clean_hashes,
-              "all 23 incremental outputs match a fresh clean build byte-for-byte (stand-in)")
+              "all 26 incremental outputs match a fresh clean build byte-for-byte (stand-in)")
 
 
 def nm_exports(path: str) -> str:
@@ -673,7 +673,7 @@ def run_suite_b_macos() -> None:
         r = run_real("--verbose")
         check(r.returncode == 0, f"macOS real clean build exits 0 (rc={r.returncode})")
         rebuilt_lines = [l for l in r.stdout.splitlines() if l.startswith("rebuilt")]
-        check(len(rebuilt_lines) == 23, f"macOS real clean build rebuilds all 23 targets (got {len(rebuilt_lines)})")
+        check(len(rebuilt_lines) == 26, f"macOS real clean build rebuilds all 26 targets (got {len(rebuilt_lines)})")
         inodes0 = snapshot_inodes(runtime_dir)
 
         # 2. Unchanged real rebuild
@@ -746,7 +746,7 @@ def run_suite_b_macos() -> None:
         check(r.returncode == 0, "macOS real clean reference build exits 0")
         clean_symbols = {t: nm_exports(os.path.join(runtime_dir, t)) for t in ALL_TARGETS}
         mismatches = [t for t in ALL_TARGETS if inc_symbols[t] != clean_symbols[t]]
-        check(not mismatches, f"macOS real nm -gU exported symbols match clean build for all 23 targets (mismatches={mismatches})")
+        check(not mismatches, f"macOS real nm -gU exported symbols match clean build for all 26 targets (mismatches={mismatches})")
 
 
 def main() -> int:
