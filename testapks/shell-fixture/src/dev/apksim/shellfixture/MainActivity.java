@@ -297,6 +297,9 @@ public class MainActivity extends Activity {
       Files.write(new File(files, "long.txt").toPath(), many);
       // A byte of no UTF-8 sequence ahead of a match.
       Files.write(new File(files, "raw.txt").toPath(), "xx\u00e9match\n".getBytes(StandardCharsets.ISO_8859_1));
+      // Lines long enough that java.util.regex, which recurses for each repetition of a group, runs out of stack.
+      Files.write(new File(files, "ab.txt").toPath(), ("ab".repeat(10_000) + "\n").getBytes(StandardCharsets.UTF_8));
+      Files.write(new File(files, "deep.txt").toPath(), "ab".repeat(2 << 20).getBytes(StandardCharsets.UTF_8));
     } catch (IOException e) {
       Log.e("ShellFixture", "files", e);
     }
@@ -376,9 +379,17 @@ public class MainActivity extends Activity {
         {"grepLongest", "echo xabab | grep -Eo 'a|ab'; echo xabcd | grep -Eo 'x(a|ab)(c|cd)?'; echo ab | grep -Eob 'a$|ab|b'"},
         {"assignSees", "A=one B=$A/two; echo $B; C=$B D=$C echo [$D]; A=x E=$A true; echo $A; F=1 G=$F env | grep '^G='"},
         {"dateModifiers", "date -u -d '2026-03-04 05:06:07' '+%-d %-m %_H %0e %^a %#a %-j %_j %-I %^B %-y %#p %_m,%-z'"},
-        {"grepLongLine", "grep -o a long.txt | grep -c .; grep -ob a long.txt | grep -c ."}
+        {"grepLongLine", "grep -o a long.txt | grep -c .; grep -ob a long.txt | grep -c ."},
+        {"grepDeep", "grep -Ec '^(a|b)*$' ab.txt; grep -Exc '(a|b)*' ab.txt; grep -Eo '(a|b)*' ab.txt | grep -c ."},
+        {"grepTooDeep", "grep -Ec '^(a|b)*$' deep.txt ab.txt; echo $?"},
+        {"grepGreedy", "echo ab | grep -Eo 'a?(ab)?'; echo aab | grep -Eo 'a*(ab)?'; echo abcd | grep -Eo 'a(b)?';"
+            + " echo abcd | grep -Eo '(a|ab)(c|bcd)?'; echo ab | grep -o 'a\\?\\(ab\\)\\?'; echo ab | grep -Ewo 'a?(ab)?'"},
+        {"grepRest", "echo abcbd | grep -vo b; echo abc | grep -vo '^a'; grep -vnbo ph g/a.txt; grep -vco alpha g/a.txt;"
+            + " grep -vxo beta g/a.txt"},
+        {"grepRestNone", "echo abc | grep -vo abc; echo $?; echo | grep -vo x; echo $?; echo ab | grep -vo 'x*'; echo $?"}
     };
     for (String[] s : scripts) run("p." + s[0], () -> r.exec(new String[] {"sh", "-c", s[1]}, null, files));
+    run("p.grepDeepDirect", () -> r.exec(new String[] {"grep", "-Ec", "^(a|b)*$", "ab.txt"}, null, files));
     run("p.direct", () -> r.exec("ping -c 1 127.0.0.1"));
     run("p.builderEnv", () -> {
       ProcessBuilder b = new ProcessBuilder("env");
@@ -404,6 +415,7 @@ public class MainActivity extends Activity {
     String changed = "echo \"[$APP_TOKEN] [$ANDROID_DATA] [$ANDROID_BOOTLOGO] $PATH\"";
     run("p.osEnv", () -> r.exec(new String[] {"sh", "-c", changed}));
     run("p.osEnvBuilder", () -> new ProcessBuilder("sh", "-c", changed).start());
+    environments();
     try {
       Process p = r.exec("ping -i 0.2 127.0.0.1");
       BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
@@ -434,6 +446,51 @@ public class MainActivity extends Activity {
       say("p.nestedWaits", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
     }
     new File(files, "c.sh").delete();
+  }
+
+  /** The map of ProcessBuilder.environment(): the device's environment, and what its edits make of the program's. */
+  private void environments() {
+    // app-exec-check.py launches with this very value in the Mac's environment.
+    String name = "LC_MONETARY", value = "POSIX";
+    say("p.envMap", "0", lines(new ProcessBuilder("env").environment()), "");
+    run("p.envUntouched", () -> new ProcessBuilder("env").start());
+    run("p.envEdited", () -> {
+      ProcessBuilder b = new ProcessBuilder("env");
+      b.environment().remove("APP_TOKEN");
+      b.environment().put(name, value);  // the second call is the same map, edits and all
+      return b.start();
+    });
+    run("p.envCleared", () -> {
+      ProcessBuilder b = new ProcessBuilder("env");
+      b.environment().clear();
+      b.environment().put("A", "b");
+      return b.start();
+    });
+    run("p.envPipeline", () -> {
+      ProcessBuilder b = new ProcessBuilder("env");
+      b.environment().put(name, value);
+      return ProcessBuilder.startPipeline(java.util.List.of(b, new ProcessBuilder("grep", "^" + name + "="))).get(1);
+    });
+    run("p.envReference", () -> {
+      Function<ProcessBuilder, java.util.Map<String, String>> environment = ProcessBuilder::environment;
+      ProcessBuilder b = new ProcessBuilder("env");
+      environment.apply(b).put(name, value);
+      return b.start();
+    });
+    try {
+      ProcessBuilder b = new ProcessBuilder("env");
+      @SuppressWarnings("unchecked") java.util.Map<String, String> map =
+          (java.util.Map<String, String>) ProcessBuilder.class.getMethod("environment").invoke(b);
+      say("p.envReflected", "0", lines(map), "");
+    } catch (ReflectiveOperationException e) {
+      say("p.envReflected", e.getClass().getSimpleName(), String.valueOf(e.getMessage()), "");
+    }
+  }
+
+  private static String lines(java.util.Map<String, String> map) {
+    StringBuilder out = new StringBuilder();
+    map.forEach((k, v) -> out.append(k).append('=').append(v).append('\n'));
+    return out.toString();
   }
 
   private static boolean threadsEnd(String name) throws InterruptedException {

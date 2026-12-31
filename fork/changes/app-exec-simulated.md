@@ -11,6 +11,8 @@
     device `Build.TYPE` is `user` and `Build.TAGS` `release-keys`.
   - `Build.IS_USER`, `IS_USERDEBUG` and `IS_ENG` follow the final `Build.TYPE`, `--build`'s too.
   - apksim's own code and the runtime's libraries still start real processes.
+  - App code's `ProcessBuilder.environment()` holds what a program gets and nothing of the Mac's, and the program gets
+    the map as the app left it (`shell-grep-and-environment-map.md`).
 - Touches:
   - New files of the fork: `runtime/src/main/java/dev/apksim/AppExec.java`, `AppScript.java`,
     `LogcatOptions.java`, `testapks/shell-fixture/`, `scripts/app-exec-check.py`

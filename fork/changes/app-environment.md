@@ -24,8 +24,9 @@
   - The environment `Os.getenv`, `Os.environ` and native `getenv` show an app has no `APKSIM_*` name, not the Mac's
     account name, and no folder or `PATH` entry under the Mac's home, although the JVM's own has some of them
     (`OsEnv.dropMacValues`). The app code's `System.getenv` shows the same environment
-    (`MethodTranslator`); reflection, `ProcessBuilder.environment()` and the libraries that keep the host's
-    `System.getProperty` (Mockito, MockK, Byte Buddy, Objenesis) still see the JVM's.
+    (`MethodTranslator`); reflection and the libraries that keep the host's `System.getProperty` (Mockito, MockK,
+    Byte Buddy, Objenesis) still see the JVM's. `ProcessBuilder.environment()` holds the device's
+    (`app-exec-simulated.md`).
   - What `--env`, `APKSIM_PASS_ENV` or beam's `config env` passes on purpose is not cut: the launcher names those
     variables, never their values, in `-Dapksim.env.given`.
   - `--spawn-standby` boots no standby while `APKSIM_PASS_ENV` is set, except beam's.

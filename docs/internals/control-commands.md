@@ -260,7 +260,9 @@ then, and the old run's work, what it held first, is the new job's; only an enqu
 job and its run alone. Replaced while the service's onCreate runs (by it or by another thread), the old job is neither
 started nor stopped, as on a device that has not bound it yet: the run begins before the service is made. A run that ends with `jobFinished(params, true)` is due again after
 the job's linear or exponential backoff, up to the platform's maximum (`BackgroundWork.backOff`, which a job run in
-another process uses too), with the work it had not completed; `jobs run ID` brings it sooner. A job cancelled or
+another process uses too), with the work it had not completed; `jobs run ID` brings it sooner. A time too large to add to
+the clock (`Long.MAX_VALUE` as a latency, deadline, period or backoff) stays far ahead (`ShadowSimJobScheduler.after`)
+instead of wrapping into the past, which ran the job at once, over and over. A job cancelled or
 replaced meanwhile is not. A `jobFinished` called inside onStartJob, from the main thread or another, is heard after
 onStartJob's answer, as on a device (`JobServiceEngine` posts it to the main thread; android-17.0.0_r1
 `JobServiceContext`): a job that then answers false is over whatever it asked, one that answers true ends with what the

@@ -5,6 +5,7 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.ConnectException;
 import java.net.Inet4Address;
@@ -31,14 +32,18 @@ import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.time.temporal.IsoFields;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import javax.net.SocketFactory;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -424,6 +429,8 @@ final class AppPrograms {
     AppExec.Shell sh;
     Options o;
     final List<Pattern> patterns = new ArrayList<>();
+    /** Those with a choice in them, where Java's match need not be the longest. */
+    final Set<Pattern> choosy = new HashSet<>();
     boolean names, found, failed, printed;
   }
 
@@ -452,11 +459,15 @@ final class AppPrograms {
       }
       for (String p : patterns) {
         String regex = o.has('F') ? Pattern.quote(p) : regex(p, o.has('E'));
+        // An alternative, an optional part or a group. A literal has none, and [0-9]+ costs no second look.
+        boolean choosy = !o.has('F') && (regex.indexOf('|') >= 0 || regex.indexOf('?') >= 0 || regex.indexOf('(') >= 0);
         if (o.has('w')) regex = "(?<![A-Za-z0-9_])(?:" + regex + ")(?![A-Za-z0-9_])";
         try {
           // A line ends at its \n alone: the \r of a CRLF file is a character of it, to `.` and before `$`.
           int flags = Pattern.UNIX_LINES | Pattern.DOTALL | (o.has('i') ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0);
-          g.patterns.add(Pattern.compile(regex, flags));
+          Pattern compiled = Pattern.compile(regex, flags);
+          g.patterns.add(compiled);
+          if (choosy) g.choosy.add(compiled);
         } catch (PatternSyntaxException e) {
           return sh.error("grep: bad regex '" + p + "': " + e.getDescription(), 2);
         }
@@ -542,8 +553,18 @@ final class AppPrograms {
       long at = offset;
       offset += raw.length + (b < 0 ? 0 : 1);
       String text = new String(raw, StandardCharsets.UTF_8);
-      List<int[]> matches = count < max ? matches(g, text) : null;
-      boolean selected = count < max && (matches == null) == o.has('v');
+      // With -o -v what is printed is what lies between the matches, and a line with any of that is selected (toybox).
+      boolean rest = o.has('o') && o.has('v');
+      List<int[]> matches = null;
+      if (count < max) {
+        try {
+          matches = deeply(() -> rest ? between(g, text) : matches(g, text));
+        } catch (StackOverflowError e) {
+          fail(g, name, "stack overflow matching line " + line);
+          return;
+        }
+      }
+      boolean selected = count < max && (matches != null) == (rest || !o.has('v'));
       if (selected) {
         count++;
         g.found = true;
@@ -571,7 +592,8 @@ final class AppPrograms {
                 byteAt += (exact ? ahead : ahead.replace('\ufffd', '?')).getBytes(StandardCharsets.UTF_8).length;
                 done = m[0];
               }
-              emit(g, name, line, byteAt, ':', text.substring(m[0], m[1]).getBytes(StandardCharsets.UTF_8));
+              // An empty line's rest is selected, and nothing of it printed.
+              if (m[1] > m[0]) emit(g, name, line, byteAt, ':', text.substring(m[0], m[1]).getBytes(StandardCharsets.UTF_8));
             }
           }
         } else {
@@ -606,28 +628,89 @@ final class AppPrograms {
     g.printed = true;
   }
 
+  /** A deeper stack than a thread has, for {@link #deeply}. Reserved, not used up, until a line needs it. */
+  private static final long DEEP = 64 << 20;
+
+  /**
+   * {@code match}'s answer. java.util.regex calls itself for each repetition of a group, so {@code (a|b)*} runs past a
+   * thread's stack on a long line: it runs again on a thread with a deeper one, and what is too deep for that too is the
+   * StackOverflowError the caller reports.
+   */
+  private static List<int[]> deeply(Supplier<List<int[]>> match) throws IOException {
+    try {
+      return match.get();
+    } catch (StackOverflowError e) {
+      FutureTask<List<int[]>> again = new FutureTask<>(match::get);
+      Thread thread = new Thread(null, again, "apksim-app-grep", DEEP);
+      thread.setDaemon(true);
+      thread.start();
+      try {
+        return again.get();
+      } catch (InterruptedException stop) {
+        Thread.currentThread().interrupt();
+        throw new InterruptedIOException();
+      } catch (ExecutionException failed) {
+        if (failed.getCause() instanceof Error error) throw error;
+        throw new IllegalStateException(failed.getCause());
+      }
+    }
+  }
+
   /** The matched parts of a line, leftmost first, or null where no pattern matches it. */
   private static List<int[]> matches(Grep g, String text) {
     List<Matcher> all = g.patterns.stream().map(p -> p.matcher(text)).toList();
     if (g.o.has('x')) return all.stream().anyMatch(Matcher::matches) ? List.of(new int[] {0, text.length()}) : null;
     List<int[]> found = null;
     for (int from = 0; from <= text.length(); ) {
-      int start = -1, end = -1;
-      for (Matcher m : all) {
-        if (!m.find(from) || start >= 0 && m.start() > start) continue;
-        int to = g.o.has('o') && m.pattern().pattern().indexOf('|') >= 0 ? longest(m.pattern(), text, m.start(), m.end()) : m.end();
-        if (start < 0 || m.start() < start || to > end) {
-          start = m.start();
-          end = to;
-        }
-      }
-      if (start < 0) break;
+      int[] m = next(g, all, text, from);
+      if (m == null) break;
       if (found == null) found = new ArrayList<>();
       if (!g.o.has('o')) break;
-      if (end > start) found.add(new int[] {start, end});
-      from = end > start ? end : end + 1;
+      if (m[1] > m[0]) found.add(m);
+      from = m[1] > m[0] ? m[1] : m[1] + 1;
     }
     return found;
+  }
+
+  /**
+   * What -o -v prints of a line: the parts between the matches, as toybox walks them, or null where there is none. An
+   * empty match where it stands takes one character with it.
+   */
+  private static List<int[]> between(Grep g, String text) {
+    List<Matcher> all = g.patterns.stream().map(p -> p.matcher(text)).toList();
+    List<int[]> rest = new ArrayList<>();
+    int from = 0;
+    do {
+      int[] m = next(g, all, text, from);
+      if (m != null && m[1] == from && from < text.length()) {
+        from++;
+        continue;
+      }
+      // -x: a match is the whole of what is left, or none.
+      if (g.o.has('x') && m != null && (m[0] != from || m[1] != text.length())) m = null;
+      if (m != null && m[0] == from) {
+        from = m[1];
+        continue;
+      }
+      int to = m == null ? text.length() : m[0];
+      rest.add(new int[] {from, to});
+      from = to;
+    } while (from < text.length());
+    return rest.isEmpty() ? null : rest;
+  }
+
+  /** The leftmost of the patterns' matches at or after {@code from}, the longest of those that start there. */
+  private static int[] next(Grep g, List<Matcher> all, String text, int from) {
+    int start = -1, end = -1;
+    for (Matcher m : all) {
+      if (!m.find(from) || start >= 0 && m.start() > start) continue;
+      int to = g.o.has('o') && g.choosy.contains(m.pattern()) ? longest(m.pattern(), text, m.start(), m.end()) : m.end();
+      if (start < 0 || m.start() < start || to > end) {
+        start = m.start();
+        end = to;
+      }
+    }
+    return start < 0 ? null : new int[] {start, end};
   }
 
   /** How far past Java's match a longer alternative is looked for, so a long line costs no more than its matches. */
