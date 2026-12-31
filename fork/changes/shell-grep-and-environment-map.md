@@ -1,6 +1,6 @@
 # A ProcessBuilder's map is the device's environment, and grep survives long lines
 
-- PR: #PR, on thuongtin/apksim
+- PR: #175, on thuongtin/apksim
 - Why: `ProcessBuilder.environment()` in app code was a copy of the JVM's environment, so the app read the Mac's `HOME`,
   `PATH` and shell variables. The shell's `grep` let a StackOverflowError out on a repeated group (`(a|b)*`, a line of
   20,000 characters), printed nothing for `-v -o`, and looked for the longest match only in a pattern with `|`.

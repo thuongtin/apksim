@@ -1,6 +1,6 @@
 # A job's times too large for the clock do not wrap into the past
 
-- PR: #PR, on thuongtin/apksim
+- PR: #175, on thuongtin/apksim
 - Why: a linear backoff times the failures, and the clock plus a latency, deadline or period of `Long.MAX_VALUE`,
   overflowed: the job was due at once, over and over.
 - Behavior to keep:
