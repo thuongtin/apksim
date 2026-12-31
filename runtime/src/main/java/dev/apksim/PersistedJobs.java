@@ -270,8 +270,9 @@ final class PersistedJobs {
       b.setPeriodic(interval, flex);
       // A clock set back since: no later than a period from now. A job waiting to be retried has no latest time
       // (Long.MAX_VALUE), and JobStore moves that one too.
-      if (latest > now + interval + flex) {
-        latest = now + interval + flex;
+      long last = ShadowSimJobScheduler.after(ShadowSimJobScheduler.after(now, interval), flex);
+      if (latest > last) {
+        latest = last;
         earliest = latest - flex;
       }
     } else {

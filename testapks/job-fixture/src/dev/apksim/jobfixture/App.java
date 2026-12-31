@@ -30,6 +30,7 @@ public class App extends Application {
     say("pending in ns " + describe(jobs.forNamespace("ns"), jobs.forNamespace("ns").getAllPendingJobs()));
     if ("schedule".equals(mode)) schedule(jobs);
     if ("deadline".equals(mode)) deadlines(jobs);
+    if ("huge".equals(mode)) huge(jobs);
     if ("noboot".equals(mode)) {
       refused("no permission", () -> jobs.schedule(job(1).setPersisted(true).setMinimumLatency(3_600_000).build()));
     }
@@ -103,6 +104,19 @@ public class App extends Application {
     jobs.schedule(parceled(job(46).addTriggerContentUri(
         new JobInfo.TriggerContentUri(Uri.parse("content://settings/system/jobfixture46"), 0)).build()));
     jobs.schedule(parceled(job(47).setRequiresCharging(true).setOverrideDeadline(0).build()));
+    say("scheduled");
+  }
+
+  /** Times as large as a long holds, where apksim adds to them: saved to the file, and after a backoff. */
+  private void huge(JobScheduler jobs) {
+    jobs.schedule(job(50).setPersisted(true).setMinimumLatency(Long.MAX_VALUE).build());
+    jobs.schedule(job(51).setPersisted(true).setMinimumLatency(Long.MAX_VALUE).setOverrideDeadline(Long.MAX_VALUE).build());
+    jobs.schedule(job(52).setPersisted(true).setPeriodic(Long.MAX_VALUE, 600_000).build());
+    // Asks to run again every time, as 42 does: its backoff is what the file has to keep.
+    jobs.schedule(job(53).setPersisted(true).setBackoffCriteria(Long.MAX_VALUE, JobInfo.BACKOFF_POLICY_LINEAR).build());
+    // Ask to run again once, after ten seconds: the backoff replaces the latency or the period.
+    jobs.schedule(job(54).setMinimumLatency(Long.MAX_VALUE).setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR).build());
+    jobs.schedule(job(55).setPeriodic(Long.MAX_VALUE).setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_LINEAR).build());
     say("scheduled");
   }
 

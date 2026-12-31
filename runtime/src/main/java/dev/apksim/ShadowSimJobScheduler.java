@@ -308,8 +308,8 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
         if (job.isPeriodic()) {
           WINDOWS.put(key, window(job, now));
         } else {
-          WINDOWS.put(key, new Window(job.hasEarlyConstraint() ? now + job.getMinLatencyMillis() : 0,
-              job.hasLateConstraint() ? now + job.getMaxExecutionDelayMillis() : Long.MAX_VALUE));
+          WINDOWS.put(key, new Window(job.hasEarlyConstraint() ? after(now, job.getMinLatencyMillis()) : 0,
+              job.hasLateConstraint() ? after(now, job.getMaxExecutionDelayMillis()) : Long.MAX_VALUE));
         }
         if (!job.isPeriodic() && job.hasLateConstraint()) deadline(key, job, job.getMaxExecutionDelayMillis());
         else DEADLINES.remove(key);
@@ -465,10 +465,18 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
 
   // ---------------------------------------------------------------- persisted jobs
 
+  /**
+   * {@code start} plus {@code delay}, Long.MAX_VALUE where that is more than a long holds: an app's latency, deadline or
+   * period may be Long.MAX_VALUE, and a time that wrapped round would be long past.
+   */
+  static long after(long start, long delay) {
+    long end = start + delay;
+    return delay > 0 && end < start ? Long.MAX_VALUE : end;
+  }
+
   /** A periodic job's next run: in the last flex of a period from {@code now}. */
   private static Window window(JobInfo job, long now) {
-    long latest = now + job.getIntervalMillis();
-    return new Window(latest - job.getFlexMillis(), latest);
+    return new Window(after(now, job.getIntervalMillis() - job.getFlexMillis()), after(now, job.getIntervalMillis()));
   }
 
   /** Under JOBS. */
@@ -492,7 +500,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
   static void backedOff(String pkg, String namespace, int id, long millis) {
     synchronized (JOBS) {
       Key key = new Key(new JobScope(pkg, namespace), id);
-      WINDOWS.put(key, new Window(SimClock.currentTimeMillis() + millis, Long.MAX_VALUE));
+      WINDOWS.put(key, new Window(after(SimClock.currentTimeMillis(), millis), Long.MAX_VALUE));
       DEADLINES.remove(key);
       PersistedJobs.changed();
     }
@@ -500,8 +508,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
 
   /** Under JOBS: the job's deadline passes {@code millis} from now. */
   private static void deadline(Key key, JobInfo job, long millis) {
-    long now = SystemClock.uptimeMillis();
-    DEADLINES.put(key, new Deadline(job, now + Math.min(millis, Long.MAX_VALUE - now)));
+    DEADLINES.put(key, new Deadline(job, after(SystemClock.uptimeMillis(), millis)));
   }
 
   /** Whether the job's override deadline has passed: it then runs whatever its constraints and latency say. */
@@ -535,7 +542,7 @@ public class ShadowSimJobScheduler extends ShadowJobScheduler.ShadowJobScheduler
         WINDOWS.put(key, new Window(s.earliest(), s.latest()));
         if (s.job().isPeriodic()) {
           long wait = Math.max(s.earliest() - SimClock.currentTimeMillis(), 0);
-          RESTORED.put(key, new Restored(s.job(), SystemClock.uptimeMillis() + wait));
+          RESTORED.put(key, new Restored(s.job(), after(SystemClock.uptimeMillis(), wait)));
         } else if (s.latest() != Long.MAX_VALUE) {  // by the wall clock: one that passed while the app was closed is due
           deadline(key, s.job(), Math.max(s.latest() - SimClock.currentTimeMillis(), 0));
         }

@@ -271,8 +271,9 @@ final class BackgroundWork {
       // standby bucket's quota or a background restriction, which the deadline does not override.
       boolean expired = ShadowSimJobScheduler.deadlineExpired(key.pkg(), key.namespace(), j);
       boolean due = j.isPeriodic()
-          ? last == null ? now >= ShadowSimJobScheduler.notBefore(key.pkg(), key.namespace(), j) : now - last >= j.getIntervalMillis()
-          : last == null && (expired || now - seen >= j.getMinLatencyMillis());
+          ? last == null ? now >= ShadowSimJobScheduler.notBefore(key.pkg(), key.namespace(), j)
+              : now >= ShadowSimJobScheduler.after(last, j.getIntervalMillis())
+          : last == null && (expired || now >= ShadowSimJobScheduler.after(seen, j.getMinLatencyMillis()));
       boolean waits = !expired && (j.isRequireCharging() || j.isRequireDeviceIdle());
       boolean forced = forceId >= 0 && j.getId() == forceId && (forcePkg == null || forcePkg.equals(pj.pkg()));
       if (!forced && (!due || waits)) continue;
@@ -426,7 +427,9 @@ final class BackgroundWork {
     int n = before == null ? 1 : before.count() + 1;
     failures.put(key, new Failures(j, n));
     long wait = j.getInitialBackoffMillis();
-    wait = j.getBackoffPolicy() == JobInfo.BACKOFF_POLICY_LINEAR ? wait * n : (long) Math.scalb((double) wait, n - 1);
+    // Neither step wraps round: the linear product is not formed past the cap, and the cast of a huge double stops at it.
+    wait = j.getBackoffPolicy() != JobInfo.BACKOFF_POLICY_LINEAR ? (long) Math.scalb((double) wait, n - 1)
+        : wait > JobInfo.MAX_BACKOFF_DELAY_MILLIS / n ? JobInfo.MAX_BACKOFF_DELAY_MILLIS : wait * n;
     wait = Math.min(wait, JobInfo.MAX_BACKOFF_DELAY_MILLIS);
     long again = SystemClock.uptimeMillis() + wait;
     if (j.isPeriodic()) {

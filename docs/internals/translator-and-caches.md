@@ -895,6 +895,11 @@ simulated shell (`AdbShell.forApp`) instead of the host (the exceptions are unde
 and method-handle constants (Kotlin and Java method references) there, and `Method.invoke` of them goes there too
 (`JniNames.method`, `AppExec.reflected`), as does a reflected `Method.invoke` of `Method.invoke` for them
 (`AppExec.invoke`). apksim's own code and the runtime's libraries still start real processes.
+- `ProcessBuilder.environment()` goes there too, by the same three ways. The JDK's map starts as the JVM's environment,
+  so an app read the Mac's `HOME`, `PATH` and shell variables in it, and a value it set equal to the Mac's was taken for
+  one it had not set. The first call puts in the map what a program gets (the list `env` prints), and from then on the
+  program gets the map as the app left it. It is not the whole of `System.getenv()`, which keeps some of the Mac's
+  variables (launch.md). A builder whose map the app's code did not take this way starts its program as before.
 - The rights are an app's, not adb's: `id` is the app's uid in `untrusted_app`, `hostname` is `localhost`, `getprop` has
   no serial number and reads a retail device's (`ro.debuggable` 0, `ro.secure` and `ro.adb.secure` 1) and, for every
   property a `Build` field is read from, what the app's `Build` reads (`DeviceIdentity.asBuild`; adb shell's `getprop`
@@ -918,8 +923,13 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
     `Os` or native `setenv` (compared with `OsEnv.initialSnapshot`, plus the names `Os` wrote). A `PATH` built on the
     one the app started with is built on the device's, unless that one came from `--env`. The rest of the app's table comes from the Mac and is not passed
     on. Not seen: a native `unsetenv` of a device variable the app's table never had (`ANDROID_BOOTLOGO`).
-  - `grep -o` takes the longest of a pattern's alternatives, as POSIX (`a|ab` on `ab`), looking at most 256
-    characters past Java's match. Without `|` the match is Java's.
+  - `grep -o` takes the longest match at a place, as POSIX (`a|ab` on `ab`, `a*(ab)?` on `aab`), looking at most 256
+    characters past Java's match, and only for a pattern with `|`, `?` or a group: the others keep Java's match.
+  - `grep -v -o` prints what lies between the matches, as toybox walks a line: an empty match where it stands takes one
+    character with it, and `-c` counts the lines that have any such part.
+  - java.util.regex calls itself for each repetition of a group, so `(a|b)*` ran out of stack on a line of 20,000
+    characters and the StackOverflowError reached the app. Such a line is matched again on an `apksim-app-grep` thread
+    with a 64 MiB stack. A line too long for that too ends that file with a message on stderr and status 2.
   - `grep -b` counts bytes as toybox's: of the line, or with `-o` of the match, and none on trailing context.
   - `chmod` changes only files of the app.
   - Not checked against a real device's output.
@@ -941,8 +951,8 @@ and method-handle constants (Kotlin and Java method references) there, and `Meth
 - Not covered: `MethodHandles.Lookup` finding these methods (`findVirtual`, `unreflect`), code of the libraries the
   translator leaves as the JVM's (packages `org/objenesis`, `net/bytebuddy`, `org/mockito`, `io/mockk`), and native code (`fork`, `exec*`,
   `posix_spawn*`, `popen`, `system` bind to the host's, under the same `sandbox-exec` as the app). Java code also reads
-  the host outside this: `java.io.File` on host paths and `ProcessBuilder.environment()` (`System.getenv` reads
-  `OsEnv`'s copy, without the computer's account: launch.md).
+  the host outside this: `java.io.File` on host paths (`System.getenv` reads `OsEnv`'s copy, without the computer's
+  account: launch.md).
 - Checked by `scripts/app-exec-check.py` with `testapks/shell-fixture`.
 
 ## Code loaded at run time

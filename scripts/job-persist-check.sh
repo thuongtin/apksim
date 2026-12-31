@@ -234,7 +234,7 @@ long_times() {  # PREFIX: jobs 39 to 42, scheduled with times as large as a long
   says "${1}a job with a period of Long.MAX_VALUE runs" "jobfixture: run 41 in time"
   says "${1}a job with a backoff of Long.MAX_VALUE runs" "jobfixture: run 42 in time"
   drive 'jobs run 42' 'wait 1500' > /dev/null
-  if [[ -n "$1" ]]; then once "${1}and waits for its second backoff" 42 2; fi  # ART's Jobs
+  once "${1}and waits for its second backoff" 42 2
   once "${1}the next period of Long.MAX_VALUE has not come" 41 1
 }
 
@@ -267,6 +267,32 @@ launch job-fixture.apk --clock "$(($(date +%s) * 1000 + 10800000))"
 says "a restored job whose deadline passed meanwhile runs" "jobfixture: run 37 expired"
 drive 'wait 1500' > /dev/null
 says_not "one whose deadline is still ahead waits" "jobfixture: run 38"
+quit
+
+# The same times where apksim adds to them: the next run after a backoff, and what the file keeps for the next launch.
+launch job-fixture.apk --fresh --env JOBS=huge
+says "scheduled with huge times" "jobfixture: scheduled"
+says "a job with a period of Long.MAX_VALUE runs once" "jobfixture: run 52 in time"
+says "a job with a huge backoff runs" "jobfixture: run 53 in time"
+says "a periodic job asks to run again" "jobfixture: run 55 in time"
+drive 'jobs run 53' 'jobs run 54' > /dev/null
+retried() {  # WHAT, JOB: its second run comes by itself, ten seconds later
+  for _ in $(seq 150); do
+    [[ "$(runs "$2")" -ge 2 ]] && break
+    sleep 0.2
+  done
+  once "$1" "$2" 2
+}
+retried "a latency of Long.MAX_VALUE does not hold a backed off job" 54
+retried "a period of Long.MAX_VALUE does not hold a backed off job" 55
+once "a second backoff of twice Long.MAX_VALUE is still ahead" 53 2
+quit
+launch job-fixture.apk
+drive 'wait 2000' > /dev/null
+says_not "a restored latency of Long.MAX_VALUE has not passed" "jobfixture: run 50"
+says_not "nor has a restored deadline of Long.MAX_VALUE" "jobfixture: run 51"
+says_not "a restored period of Long.MAX_VALUE has not come" "jobfixture: run 52"
+says_not "a restored huge backoff has not passed" "jobfixture: run 53"
 quit
 
 # The ART engine schedules jobs of its own (art/src/dev/apksim/art/Jobs.java); it counts charging as met.
