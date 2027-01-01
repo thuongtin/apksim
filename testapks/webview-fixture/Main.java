@@ -32,6 +32,11 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.util.Collections;
 
@@ -167,8 +172,68 @@ public class Main extends Activity {
         break;
       case "trust": trustAll = true; say("trust"); break;
       case "destroy": root.removeView(web); web.destroy(); web = make(); root.addView(web, new FrameLayout.LayoutParams(-1, -1)); say("destroyed"); break;
+      case "hook":
+        try {
+          hook();
+        } catch (ReflectiveOperationException e) {
+          say("hook " + e);
+          break;
+        }
+        root.removeView(web);
+        web.destroy();
+        web = make();
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        say("hook " + hooked[0] + " " + hooked[1]);
+        break;
       default: say("no command " + u.getHost());
     }
+  }
+
+  final int[] hooked = new int[2];
+
+  /**
+   * As an app that stands in front of every WebView's client does it: its own provider in the factory's field (hidden API,
+   * so by reflection), which hands each new view a provider of its own, which swaps the client the app's other code sets.
+   */
+  void hook() throws ReflectiveOperationException {
+    Class<?> factory = Class.forName("android.webkit.WebViewFactory");
+    Method get = factory.getDeclaredMethod("getProvider");
+    get.setAccessible(true);
+    Object real = get.invoke(null);
+    Field field = factory.getDeclaredField("sProviderInstance");
+    field.setAccessible(true);
+    field.set(null, standIn(real, (p, m, args) -> {
+      Object made = call(real, m, args);
+      if (!m.getName().equals("createWebView")) return made;
+      hooked[0]++;
+      return standIn(made, (p2, m2, args2) -> {
+        if (m2.getName().equals("setWebViewClient")) {
+          hooked[1]++;
+          args2[0] = new Client() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+              if (!"/from-hook".equals(r.getUrl().getPath())) return super.shouldInterceptRequest(v, r);
+              return new WebResourceResponse("text/html", "utf-8",
+                  new ByteArrayInputStream("<title>Hooked</title><script>var token = 'from the hook'</script>".getBytes()));
+            }
+          };
+        }
+        return call(made, m2, args2);
+      });
+    }));
+  }
+
+  static Object call(Object on, Method m, Object[] args) throws Throwable {
+    try {
+      return m.invoke(on, args);
+    } catch (InvocationTargetException e) {
+      throw e.getCause();
+    }
+  }
+
+  static Object standIn(Object real, InvocationHandler h) {
+    java.util.Set<Class<?>> all = new java.util.LinkedHashSet<>();
+    for (Class<?> c = real.getClass(); c != null; c = c.getSuperclass()) Collections.addAll(all, c.getInterfaces());
+    return Proxy.newProxyInstance(real.getClass().getClassLoader(), all.toArray(new Class<?>[0]), h);
   }
 
   /** What a CookieManager keeps to, before a page and behind one (issue 916). Its answers to callbacks come after the call. */

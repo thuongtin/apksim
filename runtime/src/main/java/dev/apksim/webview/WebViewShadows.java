@@ -52,9 +52,11 @@ public final class WebViewShadows {
   public static class ShadowSimWebViewFactory {
     private static final WebViewFactoryProvider PROVIDER = factory();
 
+    /** The app's own when it put one in the factory's field, as a device answers (AppsWebViewProvider). */
     @Implementation
     protected static WebViewFactoryProvider getProvider() {
-      return PROVIDER;
+      WebViewFactoryProvider apps = dev.apksim.AppsWebViewProvider.get();
+      return apps != null ? apps : PROVIDER;
     }
 
     private static WebViewFactoryProvider.Statics statics(WebViewFactoryProvider.Statics empty) {

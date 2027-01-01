@@ -48,7 +48,7 @@ public final class SupportLibGlue {
       }
       case "createWebView" -> {
         if (!PROFILES) throw missing(method.getName());
-        yield ((SimWebView) Proxy.getInvocationHandler(((WebView) args[0]).getWebViewProvider())).boundary();
+        yield SimWebView.of((WebView) args[0]).boundary();
       }
       case "getWebkitToCompatConverter" -> converter();
       default -> throw missing(method.getName());

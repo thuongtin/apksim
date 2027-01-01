@@ -471,6 +471,15 @@ def strict(base):
         s.wait(rf"FIX {what}\n")
         assert "title One" in s.load(f"{base}/one?{what}")
     print("PASS cache only: what is kept is shown, the rest is a cache miss, and the site is asked for nothing")
+    # an app's own provider, put in WebViewFactory's field: the next view is made through it, with the client it swaps in
+    s.web("hook")
+    s.wait(r"FIX hook 1 1\n")
+    assert "title Hooked" in s.load(base + "/from-hook"), s.text()[-800:]
+    same([hits("/from-hook"), s.script("token + ' ' + App.echo('heard')")], [0, "from the hook heard"])
+    s.web("load", "javascript:App.note('answer ' + token)")
+    s.wait(r"FIX note answer from the hook\n")
+    assert "title Keep" in s.load(base + "/keep"), s.text()[-800:]
+    print("PASS an app's own provider in the factory: its views and their clients go through it")
     assert any(l.startswith("error ") for l in s.load(base + "/torn")), s.text()[-800:]
     s.load(base + "/one")
     s.web("load", base + "/throws")
