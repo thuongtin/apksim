@@ -113,6 +113,7 @@ counted the Mac's. In a test run `/proc/cpuinfo` names a processor, as it did be
   `maxMemory` without an OutOfMemoryError.
 - **Threads the JVM sizes for itself** go by the Mac's processors: `ForkJoinPool.commonPool` has 29 threads where the Mac has 30 processors. Only what asks for the number gets the device's.
 - **A WebView's `navigator.hardwareConcurrency`** is the device's in pages and frames, and in workers on the Chromium engine; WebKit's workers have WebKit's own (webview.md).
+  `navigator.deviceMemory` and `navigator.platform` likewise: the device's memory, 8 at most as on any phone, and "Linux aarch64". In a test run the processors and the memory are the Mac's (WebKit has no `deviceMemory` then), and the platform the device's.
 - **The refresh rate** is the panel's highest, at most `--max-fps`.
 - **The battery** is one number however an app asks, in a launch without a device and in a test run too: 4,000 mAh there. `PowerProfile` said
   2 mAh, the framework's template, while `BatteryManager` counted from 4,000.
@@ -147,7 +148,8 @@ Not here: the other ways an app may be let in (a device or profile owner, a carr
 App code gets ART's values on every device and in test runs: "The Android Project" for the four vendors, "Dalvik", 2.1.0,
 "Android Runtime", 0.9 and so on (`AppProperties`; from libcore's `AndroidHardcodedSystemProperties` and `sun.misc.Version`). A large chat
 app picks the class its native code is built for by whether `java.specification.vendor` has "android" in it, and crashed
-with the JDK's. Properties only a desktop JVM has are null. `http.agent` is made as `RuntimeInit` makes it.
+with the JDK's. Properties only a desktop JVM has are null. `http.agent` is made as `RuntimeInit` makes it, and is what
+an `HttpURLConnection` sends (network.md "HttpURLConnection's User-Agent").
 
 Objenesis, Mockito, Byte Buddy and MockK get the JVM's own values: they make classes for the VM they run on. `System.getProperties()` and
 calls through reflection also give the JVM's.
@@ -173,8 +175,8 @@ calls through reflection also give the JVM's.
 
 `scripts/check-device-identity.py` (a quick check): every key of every device in attachBaseContext, onCreate and the first
 activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; apksim's own device of every kind, on both engines, with the
-names in the banner, Settings and WebView's user agent, and no "robolectric" in any of it; `navigator.hardwareConcurrency` in a WebView's page, frame, worker and worker's worker (not
-in the workers of WebKit, which ART has); the serial, refused to the app and there in the
+names in the banner, Settings and WebView's user agent, and no "robolectric" in any of it; `navigator.hardwareConcurrency`, `deviceMemory` and `platform` in a WebView's page, frame, worker and worker's worker (not
+in the workers of WebKit, which ART has); the `User-Agent` that a server of the check's own gets from the app's `HttpURLConnection`; what that class's getters without an exception say once the instance is offline; the serial, refused to the app and there in the
 shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the serial's rules for the two targets, and a build of the test app for 27 had
 `Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes

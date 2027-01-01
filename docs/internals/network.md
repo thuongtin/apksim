@@ -134,6 +134,26 @@ the app worked. Both engines (`parseUrl` here, `address` in ART's kit); `CookieM
 with `https://.example.com/` is taken, with a `Domain` attribute or without, and a host below reads the cookie. What
 `getCookie` gives for the dotted address itself is read from Chromium's source (`GetCookieDomainWithString`), not measured.
 
+## HttpURLConnection's User-Agent
+
+A request without one says `http.agent` ("Dalvik/2.1.0 (Linux; U; Android 17; ...)"), as Android's does. The default engine sent the JDK's `Java/24.0.2`. An app that changes the property
+changes the next request, and a `User-Agent` of the app's own is the only one sent, whether set or added. Measured on an emulator of API 36.
+
+- Default engine (`net/HttpAgent`, from `Net.open`): the first connection writes `http.agent` into the field the JDK's client has its default in
+  (`sun.net.www.protocol.http.HttpURLConnection.userAgent`). As a request property instead it would be found by an app that set none, and doubled by one that
+  calls `addRequestProperty`. Only for another value the app gave `http.agent` later is it a request property. If a later JDK has no such field, it is one always.
+  An app that clears `http.agent` is still named by the first one.
+- ART (`GuestNet.agent`): set when the app first uses the connection in a way that sends the request, if the app has named none. It was set as the connection was opened, so
+  `addRequestProperty` sent two. What opens an address for the app (`URL.openStream`, `URL.getContent`, a document or SAX parser given an address) has it the same way.
+  `GuestHttp`, for hosts a rule answers, was right already. An app that clears `http.agent` has none set: `GuestHttp` then sends no such header, and the JDK's client its own `Java/...`.
+  `getDate`, `getExpiration`, `getLastModified` and `getContentEncoding` declare no exception, so they name the request and go on to the library, which answers 0 or null for a
+  connection opened offline. One opened online and first used offline still asks the Mac's network, as it did before. The traffic conditions are not applied to them.
+- Neither names a connection class of the app's own (a `URLStreamHandler`'s, as Cronet's): it names itself.
+
+Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the
+JDK opens itself (`URL.getContent`, a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field,
+and later says what was written then, whatever the app has made of `http.agent` since. Cronet and OkHttp name themselves.
+
 ## Network (record, replay, conditions)
 docs/network.md is the spec. `--network record FILE` captures every HTTP(S) exchange into a HAR (bodies, headers,
 timings, each host's certificate chain; Authorization, Proxy-Authorization, Cookie and Set-Cookie redacted, more with

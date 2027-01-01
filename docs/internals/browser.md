@@ -259,14 +259,19 @@ VERSION; MODEL Build/ID; wv) ... Version/4.0 Chrome/N Mobile Safari/537.36`, wit
 WebView package the app is told of (`Mac.CHROMIUM`), not of the engine. `getDefaultUserAgent`, a new page's settings, the
 header and `navigator.userAgent` say the same, and the client hints (`sec-ch-ua`, `navigator.userAgentData`) agree with it. Before, all of it said
 `Macintosh` and `HeadlessChrome`. An app's own string is sent as it is, and without hints unless it keeps the default in it, as Chromium has it.
-A site that turns WebViews away will do so here too: Google's sign-in refuses embedded pages by policy. `navigator.platform`
-and `navigator.webdriver` are the engine's own.
+A site that turns WebViews away will do so here too: Google's sign-in refuses embedded pages by policy. `navigator.webdriver` is the engine's own.
 `navigator.hardwareConcurrency` is the device's number of processors, as `Runtime.availableProcessors` has it (a test run's and the browser window's stay the Mac's): the protocol's
 `Emulation.setHardwareConcurrencyOverride`, sent to every page before its first script and to every worker before it runs. A page's session covers its frames, but not
 its workers: `WebEngine.device` attaches to a page's workers, to theirs, and to the profile's shared and service workers (`Target.setAutoAttach`, each held until it
 has the number). A service worker that starts again after its process died keeps its session, is held again and sends `Inspector.targetReloadedAfterCrash`, not
 `Target.attachedToTarget`: `WebEngine` lets it go at that, or every page of its site would hang. **Not done:** the engine does not stop an idle service worker while
-somebody is attached to it, so its globals last as long as the engine, where a device (and the engine alone, after about 34 s) stops it. Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
+somebody is attached to it, so its globals last as long as the engine, where a device (and the engine alone, after about 34 s) stops it.
+`navigator.platform` is "Linux aarch64", and `navigator.deviceMemory` the device's memory as Chromium rounds it for Android: the nearest power of two in GB, 1 to 8
+(`approximated_device_memory.cc`; `PageScripts.memoryGb`), and only for a page with a secure origin. Before, they were "MacIntel" and the Mac's 32. The protocol can set neither for a worker, so a script does
+(`PageScripts.device`), at the same moment as the number above: in every document before the page's own scripts, and in every worker while it is held. **Not done:** a site that asks for the memory as a
+header (`Accept-CH: Sec-CH-Device-Memory`, `Device-Memory`) gets the Mac's: the engine writes it, and `Fetch.continueRequest` changes one header only by giving the whole list, `Referer` in it, which the
+engine then keeps through every redirect. Putting the number right that way told a second site the page's whole address, where the policy lets it have the origin (`redirected` checks GET, POST and preflight over two such hops). Measured on an emulator of API 36 with WebView 133: the same platform in page, frame and worker, with an app's own User-Agent too; 2 for 2.5 GB, 8 for 7.6 GiB, undefined
+over http. In a test run the memory and its header stay the Mac's, as the number of processors does, while the platform is the device's. Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
 **An app's own provider.** A device's `WebViewFactory.getProvider` answers the static field `sProviderInstance` before
 anything else, so an app that writes a provider of its own there (reflection, at startup) makes every later WebView, and

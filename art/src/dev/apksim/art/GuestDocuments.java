@@ -230,13 +230,13 @@ final class GuestDocuments {
     });
     String builder = "Ljavax/xml/parsers/DocumentBuilder;", document = ")Lorg/w3c/dom/Document;", parser = "Ljavax/xml/parsers/SAXParser;";
     t.on(builder, "parse(" + FILE + document, (vm, self, a) -> ((DocumentBuilder) vm.bridge.toHost(self, DocumentBuilder.class)).parse(vm.storage.open(path(vm, a[0]))));
-    t.on(builder, "parse(" + STRING + document, (vm, self, a) -> ((DocumentBuilder) vm.bridge.toHost(self, DocumentBuilder.class)).parse(GuestNet.url(vm, null, (String) a[0]).openStream()));
+    t.on(builder, "parse(" + STRING + document, (vm, self, a) -> ((DocumentBuilder) vm.bridge.toHost(self, DocumentBuilder.class)).parse(GuestNet.stream(vm, GuestNet.url(vm, null, (String) a[0]))));
     for (String handler : new String[]{"Lorg/xml/sax/helpers/DefaultHandler;", "Lorg/xml/sax/HandlerBase;"}) {
       Class<?> c = HostApi.type(handler);
       for (String from : new String[]{FILE, STRING}) {
         Core.Op library = Core.library(SAXParser.class, parser, "parse", "(" + IN + handler + ")V");
         t.on(parser, "parse(" + from + handler + ")V", (vm, self, a) -> library.call(vm, self, new Object[]{
-            a[0] instanceof String uri ? GuestNet.url(vm, null, uri).openStream() : vm.storage.open(path(vm, a[0])), a[1]}));
+            a[0] instanceof String uri ? GuestNet.stream(vm, GuestNet.url(vm, null, uri)) : vm.storage.open(path(vm, a[0])), a[1]}));
       }
     }
     // A document that has only an address is opened as the app would, not as this process can.
@@ -313,7 +313,7 @@ final class GuestDocuments {
   private static org.xml.sax.InputSource opened(Vm vm, Object given) throws IOException {
     var in = (org.xml.sax.InputSource) vm.bridge.toHost(given, org.xml.sax.InputSource.class);
     if (in == null || in.getCharacterStream() != null || in.getByteStream() != null || in.getSystemId() == null) return in;
-    var out = new org.xml.sax.InputSource(GuestNet.url(vm, null, in.getSystemId()).openStream());
+    var out = new org.xml.sax.InputSource(GuestNet.stream(vm, GuestNet.url(vm, null, in.getSystemId())));
     out.setSystemId(in.getSystemId());
     out.setPublicId(in.getPublicId());
     out.setEncoding(in.getEncoding());

@@ -55,7 +55,7 @@ final class OfflineConnection {
       if (real() != null) return real();
       HttpURLConnection me = self();
       if (Net.conditions.offline()) throw failure(me.getURL());
-      HttpURLConnection c = (HttpURLConnection) (proxy() == null ? Net.openConnection(me.getURL()) : Net.openConnection(me.getURL(), proxy()));
+      HttpURLConnection c = (HttpURLConnection) Net.opened(me.getURL(), proxy());
       c.setRequestMethod(me.getRequestMethod());
       c.setDoInput(me.getDoInput());
       c.setDoOutput(me.getDoOutput());

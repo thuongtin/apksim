@@ -23,6 +23,8 @@ spec.loader.exec_module(bc)
 APKSIM, APK, TMP, MARK = bc.APKSIM, bc.APK, bc.TMP, bc.MARK
 
 HEAD = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
+MEMORY = "Sec-CH-Device-Memory, Device-Memory"
+CORES = ",".join(["8,8,Linux aarch64"] * 3)  # the default device's
 PAGES = {
     "/": "<title>Root</title><a id=again href='/?x=1'>again</a>",
     "/left": "<title>Left</title><script>addEventListener('beforeunload', () => App.note('left ' + App.add(1, 2)))</script>",
@@ -59,10 +61,10 @@ PAGES = {
                "i.oninput = () => App.note('field=' + i.value); shade.attachShadow({mode: 'open'}).append(i)</script>",
     "/shelf": "<title>Shelf</title><script>document.write(`<script src='/book${location.search}'><\\/script>`)</script>",
     # Every place where a script runs, and the two kinds of worker that other pages share.
-    "/cores": "<title>Cores</title><script>(async () => { const n = navigator.hardwareConcurrency, got = [n], next = (on, f) => new Promise(k => { on.onmessage = e => k(e.data); f(); });"
+    "/cores": "<title>Cores</title><script>(async () => { const n = navigator, got = [[n.hardwareConcurrency, n.deviceMemory, n.platform]], next = (on, f) => new Promise(k => { on.onmessage = e => k(e.data); f(); });"
               "const s = new SharedWorker('/worker'); got.push(await next(s.port, () => 0)); await navigator.serviceWorker.register('/worker');"
               "const r = await navigator.serviceWorker.ready; got.push(await next(navigator.serviceWorker, () => r.active.postMessage(0)));"
-              "App.note('cores ' + got) })()</script>",
+              "App.note('cores ' + got.join()) })()</script>",
     "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
     "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
@@ -73,7 +75,7 @@ PAGES = {
 
 class Site(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    hits = []  # (path, query, headers)
+    hits, hops = [], []  # (path, query, headers)
 
     def log_message(self, *a):
         pass
@@ -89,12 +91,22 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_OPTIONS(self):
+        self.do_GET()
+
     def do_POST(self):
         self.do_GET(self.rfile.read(int(self.headers["Content-Length"])).decode())
 
     def do_GET(self, posted=None):
         u = urllib.parse.urlsplit(self.path)
         Site.hits.append((u.path, u.query, dict(self.headers)))
+        if u.path == "/hop":  # /hop?NAME&A&B&C: on to A, which is sent on to B, and so on; each says who sent it
+            name, *on = u.query.split("&")
+            Site.hops.append((name, self.command, self.headers["Host"], self.headers.get("Referer")))
+            cors = dict(Access_Control_Allow_Origin="*", Access_Control_Allow_Headers="*", Accept_CH=MEMORY)
+            if on and self.command != "OPTIONS":
+                return self.answer(307, Location=f"{urllib.parse.unquote(on[0])}/hop?" + "&".join([name, *on[1:]]), **cors)
+            return self.answer(200, "", **cors)
         if u.path == "/moved":
             self.answer(302, Location="/taken-away" if "taken" in u.query else "/one?moved")
         elif u.path == "/leave":
@@ -110,8 +122,11 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif u.path == "/book":
             self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
         elif u.path == "/worker":
-            self.answer(200, "onconnect = e => e.ports[0].postMessage(navigator.hardwareConcurrency);"
-                             "onmessage = e => e.source.postMessage(navigator.hardwareConcurrency)", Content_Type="text/javascript")
+            self.answer(200, "const n = navigator, say = [n.hardwareConcurrency, n.deviceMemory, n.platform];"  # the script's first line
+                             "onconnect = e => e.ports[0].postMessage(say);"
+                             "onmessage = e => e.source.postMessage(say)", Content_Type="text/javascript")
+        elif u.path == "/cores":
+            self.answer(200, HEAD + PAGES[u.path], Accept_CH=MEMORY)
         elif u.path == "/keep":
             self.answer(200, HEAD + "<title>Keep</title>", Cache_Control="max-age=600")
         elif u.path == "/post":
@@ -622,6 +637,26 @@ def stores(a, b, base):
     return ids
 
 
+def redirected(c, base):
+    """A page of a site that asked for the memory, sent on to another site: that one is told the page's origin, never its address."""
+    page = base + "/cores?token=mine"
+    other = base.replace("127.0.0.1", "localhost")
+    c.load(page)
+    c.wait(r"FIX note cores .*\n")
+    here, there = (s.split("//")[1] for s in (base, other))
+    asks = {"get": "{}", "post": "{method: 'POST', body: 'x'}", "asked": "{headers: {'X-Mine': '1'}}"}
+    to = "&".join(urllib.parse.quote(s, safe="") for s in (base, other, base))
+    Site.hops.clear()
+    c.script("(async () => { for (const [n, o] of [" + ", ".join(f"['{n}', {o}]" for n, o in asks.items()) +
+             f"]) await fetch('/hop?' + n + '&{to}', o).catch(e => App.note(n + ' ' + e)); App.note('hopped') }})(), 1")
+    c.wait(r"FIX note hopped\n")
+    for name, sent in (("get", ["GET"]), ("post", ["POST"]), ("asked", ["OPTIONS", "GET"])):
+        method = sent[-1]
+        same([h[1:] for h in Site.hops if h[0] == name],
+             [(method, here, page)] * 2 + [(m, there, base + "/") for m in sent] + [(m, here, base + "/") for m in sent])
+    print("PASS a request sent on to another site, twice, names the page's origin alone: GET, POST and what is asked before one")
+
+
 def cookie_rules(base, tls):
     c = App("cookies", APKSIM_HOME=str(TMP / "state4"))
     # What the callbacks were told stands behind the rest: they are posted. Not accepting cookies is about pages alone.
@@ -651,7 +686,8 @@ def cookie_rules(base, tls):
         return [sent["User-Agent"], c.script("navigator.userAgent"), sent.get("sec-ch-ua-platform"), c.script(hints)]
     same(seen("agent"), [agent, agent, '"Android"', ["Android", True, f"Android WebView {major},Chromium {major},Not?A_Brand 99"]])
     c.load(base + "/cores")  # of the device, as Runtime.availableProcessors, and not the Mac's
-    same(c.wait(r"FIX note cores (.*)\n")[1], "8,8,8")
+    same(c.wait(r"FIX note cores (.*)\n")[1], CORES)
+    redirected(c, base)
     # The engine has both, the one from before it started and one set while it runs.
     c.web("setcookie", "https://.dotted.test/", "late=1; Path=/")
     c.wait(r"FIX setcookie true ")
@@ -709,7 +745,7 @@ def two_instances(base, tls):
     a.send(f"shot {TMP}/form.png")
     ids = stores(a, b, base)
     a.load(base + "/cores")
-    a.wait(r"FIX note cores 8,8,8\n")
+    a.wait(r"FIX note cores " + CORES + r"\n")
     pids = a.browser_pids()
     renderer = [p for p in pids if "--type=renderer" in subprocess.run(["ps", "-o", "command=", "-p", p], capture_output=True, text=True).stdout]
     assert renderer
@@ -718,7 +754,7 @@ def two_instances(base, tls):
     a.web("destroy")
     a.wait(r"FIX destroyed\n")
     a.load(base + "/cores")  # the service worker ran in that process, and starts again
-    a.wait(r"FIX note cores 8,8,8\n")
+    a.wait(r"FIX note cores " + CORES + r"\n")
     print("PASS the page's process killed: the app hears it, and a new view has the site with its service worker")
     bc.together(a.quit, b.quit)
     a, b = App("a2"), App("b2")

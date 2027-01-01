@@ -7,12 +7,13 @@ Part 1 (no JVM): devices.tsv itself: every line has a basis and a source that is
 and none where it says there is not, and a fingerprint is of the running Android release and made of the device's own parts.
 Part 2 (headless launches of the test app, whose DeviceProbe logs what it reads in attachBaseContext, in onCreate
 and in the first activity): Build, SystemProperties, native code's __system_property_get and `getprop` give the table's value for each property, and Runtime,
-sysconf, /proc, ActivityManager, the display and the battery its figures; a WebView's pages and workers the processors; --build wins on every surface; and System.getProperty
+sysconf, /proc, ActivityManager, the display and the battery its figures; a WebView's pages and workers the processors, the memory and Android's platform; an HttpURLConnection sends http.agent; --build wins on every surface; and System.getProperty
 answers as ART does. The same for a launch that names no device (phone, tablet, a WxH...), which is apksim's own, on both
 engines: and there and everywhere else, none of what is read here says "robolectric".
 """
 import argparse
 import concurrent.futures
+import http.server
 import os
 import platform
 import re
@@ -21,6 +22,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -154,14 +156,42 @@ def drive(port, *cmds):
     return subprocess.run([sys.executable, os.path.join(ROOT, "scripts/drive.py"), str(port), *cmds], capture_output=True, text=True, timeout=180).stdout
 
 
+class Agents(http.server.BaseHTTPRequestHandler):
+    """Answers with the User-Agent headers of the request, at /xml as a document; at /offline, once the instance is offline."""
+
+    def do_GET(self):
+        if self.path == "/offline":
+            drive(self.server.control, "network offline")
+        said = "|".join(self.headers.get_all("User-Agent") or ["none"]).encode()
+        if self.path == "/xml":
+            said = b"<a>" + said + b"</a>"
+        self.send_response_only(200)
+        for name in ("Date", "Expires", "Last-Modified"):
+            self.send_header(name, "Fri, 01 Jan 2021 00:00:00 GMT")
+        self.send_header("Content-Encoding", "none")
+        self.send_header("Content-Type", "text/xml" if self.path == "/xml" else "text/plain")
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        try:
+            self.wfile.write(said)
+        except OSError:
+            pass  # the connection went with the network
+
+    def log_message(self, *args):
+        pass
+
+
 def probe(apk, *options, turned=False, engine=(), said=None):
     """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options; turned: then in landscape and dark.
     said: a list that takes what the launch printed."""
     port, adb = free_port(), free_port()
     env = dict(os.environ, APKSIM_STANDBY="0", APKSIM_DEVICE_PROFILE="")
-    with tempfile.TemporaryFile("w+", errors="replace") as log:
+    with tempfile.TemporaryFile("w+", errors="replace") as log, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Agents) as agents:
+        agents.control = port
+        threading.Thread(target=agents.serve_forever, daemon=True).start()
         p = subprocess.Popen([LAUNCHER, "--headless", "--control", str(port), "--adb", str(adb), "--env",
-                              "DEVICE_PROBE=true", *engine, *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
+                              "DEVICE_PROBE=true", "--env", f"DEVICE_PROBE_SERVER=http://127.0.0.1:{agents.server_port}/",
+                              "--network-host", f"probe.test=127.0.0.1:{agents.server_port}", *engine, *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             drive(port, "wait 1000")
             props, banner, text = {}, "", ""
@@ -188,6 +218,7 @@ def probe(apk, *options, turned=False, engine=(), said=None):
                 p.wait(timeout=60)
             except subprocess.TimeoutExpired:
                 p.kill()
+            agents.shutdown()
         log.seek(0)
         launch = log.read()
     if said is not None:
@@ -294,14 +325,35 @@ def differences(lines, stages, props):
 
 
 def page_differences(stages, workers=True):
-    """navigator.hardwareConcurrency is Runtime.availableProcessors, in every place a WebView's page runs a script."""
+    """
+    What a page's scripts read, in every place a WebView runs one: Runtime.availableProcessors, and the platform and the memory
+    Android's WebView tells of the same device (MemTotal to the nearest power of two, 1 to 8 GB).
+    """
     said = stages["activity"].get("webview", {})
     if said.get("engine", "no answer") != "no answer":
         NO_PAGES.append(said["engine"])
         return []
-    want = stages["activity"]["runtime"]["cpus"]
-    return [f"navigator.hardwareConcurrency in a WebView's {where}: {said.get(where + '.processors')!r}, not {want!r}"
-            for where in ("page", "frame", *(("worker", "nested") if workers else ())) if said.get(where + ".processors") != want]
+    activity = stages["activity"]
+    memory = min((1, 2, 4, 8), key=lambda gb: abs(gb * 1024 - int(activity["proc"]["memory.kb"]) // 1024))
+    want = {"processors": activity["runtime"]["cpus"], "memory": str(memory), "platform": f"Linux {activity['java']['os.arch']}"}
+    return [f"a WebView's {where} says {key} {said.get(f'{where}.{key}')!r}, not {value!r}"
+            for where in ("page", "frame", *(("worker", "nested") if workers else ())) for key, value in want.items() if said.get(f"{where}.{key}") != value]
+
+
+def agent_differences(stages, art=False):
+    """HttpURLConnection names itself by http.agent, as Android's does, unless the app gives it a name. And a getter that declares no exception throws none offline."""
+    activity = stages["activity"]
+    agent = activity["java"]["http.agent"]
+    want = {"sent": agent, "own": "own/1", "changed": "changed/1", "back": agent,
+            "stream": agent, "content": agent, "typed": agent, "document": agent, "date": agent,
+            "theirs": "none", "theirs.opened": "none",  # a connection class of the app's own
+            "cleared": "none" if art else agent}  # the app has no http.agent: the default engine keeps its first one (network.md)
+    said = activity.get("http", {})
+    wrong = [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
+    want = {"network": "gone", **{f"{where}.{key}": value for where, when, encoding in (("loopback", "1609459200000", "none"), ("name", "0", "null"))  # loopback needs no network
+                                  for key, value in (("date", when), ("expiration", when), ("modified", when), ("encoding", encoding))}}
+    said = activity.get("offline", {})
+    return wrong + [f"HttpURLConnection offline, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 
 
 def names(lines, stages, props, banner, device):
@@ -329,7 +381,7 @@ def check_device(apk, device, lines):
     stages, props, banner = probe(apk, *(("--device", device) if device else ()), turned=True)
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
-    wrong = differences(lines, stages, props) + names(lines, stages, props, banner, device) + page_differences(stages)
+    wrong = differences(lines, stages, props) + names(lines, stages, props, banner, device) + page_differences(stages) + agent_differences(stages)
     if "changed" not in stages:
         wrong.append("no configuration change after rotate and appearance")
     return wrong
@@ -341,7 +393,7 @@ def check_art(apk, device, lines, translated):
     stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *ART_PAGES, *(("--translate-arm64",) if translated else ART_NATIVELY)))
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
-    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False)  # WebKit lets nobody say it for a worker
+    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False) + agent_differences(stages, art=True)  # WebKit lets nobody say it for a worker
     if not translated and "running ARM64 Android libraries natively" not in said[0]:
         why = re.search(r"interpreting ARM64 Android libraries: .*", said[0])
         wrong.append(f"the libraries did not run natively ({why[0] if why else 'the launch does not say why'})")
@@ -423,7 +475,7 @@ def main():
         check(props.get("ro.serialno") == props.get("ro.boot.serialno") == "R5CT20ABCDE" and
               said == [{"getSerial": "refused", "field": "unknown", **NO_SERIAL}] * 3, f"--serial is the shell's, and refused to the app ({said})")
     if NO_PAGES:
-        print(f"SKIP navigator.hardwareConcurrency in {len(NO_PAGES)} launches: no WebView page ({', '.join(sorted(set(NO_PAGES)))})")
+        print(f"SKIP what a page's scripts read in {len(NO_PAGES)} launches: no WebView page ({', '.join(sorted(set(NO_PAGES)))})")
     sys.exit(1 if FAILED else 0)
 
 

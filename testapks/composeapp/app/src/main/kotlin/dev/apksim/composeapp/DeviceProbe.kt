@@ -30,7 +30,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
+import java.io.InputStream
 import java.lang.reflect.Modifier
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLStreamHandler
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /**
@@ -177,13 +183,79 @@ object DeviceProbe {
     others(context)
     page(context) { said ->
       said.forEach { (key, value) -> line("webview", key, value) }
-      Log.i(TAG, "$stage done")
+      thread(name = "device-probe-http") {
+        agents().forEach { (key, value) -> line("http", key, value) }
+        offline(context).forEach { (key, value) -> line("offline", key, value) }  // last: nothing brings the network back
+        Log.i(TAG, "$stage done")
+      }
     }
+  }
+
+  /** The User-Agent that DEVICE_PROBE_SERVER, which answers with it, gets from HttpURLConnection: as it is, with the app's own, and after the app set http.agent. */
+  private fun agents(): Map<String, String> {
+    val server = System.getenv("DEVICE_PROBE_SERVER") ?: return emptyMap()
+    fun sent(set: (HttpURLConnection) -> Unit): String = try {
+      (URL(server).openConnection() as HttpURLConnection).run { set(this); inputStream.bufferedReader().readText() }
+    } catch (e: Exception) { e.toString() }
+    fun asked(text: () -> String): String = try { text() } catch (e: Exception) { e.toString() }
+    val agent = System.getProperty("http.agent")
+    val said = linkedMapOf("sent" to sent {}, "own" to sent { it.addRequestProperty("User-Agent", "own/1") })
+    // Those that open the address themselves.
+    said["stream"] = asked { URL(server).openStream().bufferedReader().readText() }
+    said["content"] = asked { (URL(server).content as InputStream).bufferedReader().readText() }
+    said["typed"] = asked { (URL(server).getContent(arrayOf<Class<*>>(InputStream::class.java)) as InputStream).bufferedReader().readText() }
+    said["document"] = asked { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(server + "xml").documentElement.textContent }
+    said["date"] = sent { it.date }  // the first thing asked of it sends the request
+    System.setProperty("http.agent", "changed/1")
+    said["changed"] = sent {}
+    // A connection class of the app's own, as Cronet's: it names itself, and nobody names it.
+    said["theirs"] = asked { URL(null, server, Theirs).openStream().bufferedReader().readText() }
+    said["theirs.opened"] = asked { URL(null, server, Theirs).openConnection().getInputStream().bufferedReader().readText() }
+    System.clearProperty("http.agent")
+    said["cleared"] = asked { URL(ROUTED).openStream().bufferedReader().readText() }
+    if (agent != null) System.setProperty("http.agent", agent)
+    said["back"] = sent {}
+    return said
+  }
+
+  /** The host that the check's launch sends to its server (--network-host). */
+  private const val ROUTED = "http://probe.test/"
+
+  private object Theirs : URLStreamHandler() {
+    override fun openConnection(u: URL) = object : HttpURLConnection(u) {
+      override fun connect() {}
+      override fun disconnect() {}
+      override fun usingProxy() = false
+      override fun getInputStream() = (getRequestProperty("User-Agent") ?: "none").byteInputStream()
+    }
+  }
+
+  /** What the getters without a checked exception say of a connection that was opened before the network went, which the server sees to. */
+  private fun offline(context: Context): Map<String, String> {
+    val server = System.getenv("DEVICE_PROBE_SERVER") ?: return emptyMap()
+    val names = mapOf("loopback" to server, "name" to ROUTED)
+    val open = names.mapValues { (_, url) -> List(4) { URL(url).openConnection() as HttpURLConnection } }
+    val said = linkedMapOf<String, String>()
+    try {
+      URL(server + "offline").openStream().use { it.readBytes() }
+    } catch (e: java.io.IOException) {}  // it went before the answer was read
+    val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+    val end = System.nanoTime() + 5_000_000_000
+    while (network.activeNetwork != null && System.nanoTime() < end) Thread.sleep(20)
+    said["network"] = if (network.activeNetwork == null) "gone" else "there"
+    for ((name, c) in open) {
+      fun ask(key: String, get: () -> Any?) { said["$name.$key"] = try { get().toString() } catch (e: Exception) { e.toString() } }
+      ask("date") { c[0].date }
+      ask("expiration") { c[1].expiration }
+      ask("modified") { c[2].lastModified }
+      ask("encoding") { c[3].contentEncoding }
+    }
+    return said
   }
 
   /** What a page's scripts read: in the page, in a frame of it, in a worker and in a worker's own worker. */
   private const val PAGE = """<!doctype html><script>
-    const read = 'JSON.stringify({processors: navigator.hardwareConcurrency})', said = {page: JSON.parse(eval(read))};
+    const read = 'JSON.stringify({processors: navigator.hardwareConcurrency, memory: navigator.deviceMemory, platform: navigator.platform})', said = {page: JSON.parse(eval(read))};
     const url = code => URL.createObjectURL(new Blob([code]));
     const worker = `postMessage(${"$"}{read})`, outer = `new Worker("${"$"}{url(worker)}").onmessage = e => postMessage(e.data)`;
     const ask = (where, code) => new Promise(done => {
