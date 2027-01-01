@@ -843,6 +843,8 @@ public final class WebViewTest {
       settle();
       expect("answered 3", web.getTitle());
       expect("\"undefined\"", eval("typeof app.getClass"));
+      // frozen by the page and behind its Proxy, as a device's object can be: its methods are not fixed properties
+      expect("\"true wrapped kept 5 1 true\"", eval("(function() { var own = Object.keys(app).indexOf('ask') >= 0 && app.hasOwnProperty('ask'); app.extra = 1; Object.freeze(app); app.extra = 2; var p = new Proxy(app, {get: function(t, k) { return k === 'ask' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.ask(), app.ask(5,'kept'), app.extra, 'ask' in app].join(' '); })()"));
       web.removeJavascriptInterface("app");
       expect("\"again 4\"", eval("app.ask(4,'again')"));
       web.reload();

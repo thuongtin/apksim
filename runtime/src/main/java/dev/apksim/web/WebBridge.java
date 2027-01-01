@@ -152,7 +152,9 @@ final class WebBridge {
         const ask = window.prompt.bind(window), str = JSON.stringify, parse = JSON.parse, E = Error, ids = new WeakMap(),
             get = WeakMap.prototype.get.bind(ids), set = WeakMap.prototype.set.bind(ids), list = Array.isArray,
             view = ArrayBuffer.isView, from = Array.from, me = Math.random().toString(36).slice(2), O = Object,
-            define = Object.defineProperty, S = String, secret = '$SECRET';  // not in a function: its text is anybody's
+            define = Object.defineProperty, S = String, secret = '$SECRET',  // not in a function: its text is anybody's
+            create = O.create, P = Proxy, keysOf = Reflect.ownKeys, own = Reflect.getOwnPropertyDescriptor, open = O.isExtensible,
+            define0 = Reflect.defineProperty;
         let n = 0;
         const arg = v => {
           const t = typeof v;
@@ -165,12 +167,33 @@ final class WebBridge {
           const id = t === 'object' && get(v);
           return id ? ['j', id] : ['o'];
         };
+        // A device answers the methods from the object's interceptor: they are its own properties to look at, and yet
+        // Object.freeze does not fix them, so a Proxy in front of a frozen object may answer a method with its own
+        // function (as a fixed property its `get` would throw). Hence the methods on a prototype, and a Proxy that
+        // lists them as the object's own until it is sealed.
         const wrap = (o, methods) => {
-          const w = {};
+          const proto = {}, is = create(null), t = create(proto);
+          const shown = (t, k) => {
+            const d = own(t, k);
+            return d || !open(t) || typeof k !== 'string' || !(k in is) ? d : {enumerable: true, configurable: true, writable: true, value: proto[k]};
+          };
+          const w = new P(t, {
+            ownKeys: t => {
+              const k = keysOf(t);
+              if (open(t)) for (const m in is) if (!own(t, m)) k[k.length] = m;
+              return k;
+            },
+            getOwnPropertyDescriptor: shown,
+            defineProperty: (t, k, d) => {  // over a method: what the page leaves out stays as it was shown
+              const was = !own(t, k) && shown(t, k);
+              if (was) { for (const n in d) was[n] = d[n]; d = was; }
+              return define0(t, k, d);
+            }});
           set(w, o);
           for (let i = 0; i < methods.length; i++) {
             const m = methods[i];
-            define(w, m, {enumerable: true, configurable: true, writable: true, value: function() {
+            is[m] = 1;
+            define(proto, m, {enumerable: true, configurable: true, writable: true, value: function() {
               const a = [], k = me + ++n;
               for (let j = 0; j < arguments.length; j++) a[j] = arg(arguments[j]);
               raw(str({k, o, m, a}));

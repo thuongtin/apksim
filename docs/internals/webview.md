@@ -157,6 +157,20 @@ ART also needs `--engine art --webview offline`.
 - `JsBridge`: the script a page is given for each `addJavascriptInterface` object. A call is a `prompt()` whose text starts
   with a random prefix; the page's script stands still in it until Java answers, so the method's value is returned
   directly (0.6 ms a call, measured in the probe). `prompt()` works before and during the page's first script.
+  **The object a page sees** is a Proxy over an empty object whose prototype has the methods (`JsBridge.HOST`; the same in
+  `WebBridge` for Chromium and `ArtJsBridge` for ART). On a device the methods come from the object's interceptor: they are
+  its own to `Object.keys`, `hasOwnProperty` and `for in`, and `Object.freeze` does not make them fixed properties. A page
+  of a large app froze the app's object and stood a Proxy of its own in front of it that answered one method with a
+  wrapper; with plain own properties that Proxy's `get` threw `TypeError: 'get' on proxy: property ... is a read-only and
+  non-configurable data property`, the page's bridge never started, and the page stayed empty or its buttons did
+  nothing (found with `logcat on`: the console line was the only sign). So the Proxy lists the methods as own,
+  writable and configurable while the object is extensible, and as not own once it is frozen or sealed (a Proxy may not
+  claim a property its non-extensible target lacks); they are still called and still `in` it, from the prototype. What
+  the page adds to the object is frozen as usual. Checked: `aFrozenJavascriptInterfaceStillTakesAProxy` (it failed before), the fixture's
+  `scripts` step and ART's `WebViewTest`; and the app's page with Chromium, empty with that TypeError before, which now
+  draws and whose own back arrow closes it. That a device leaves the methods configurable after a freeze is read in V8 and Chromium's sources (gin's
+  named interceptor has a getter and an enumerator only) and was not run on one here. Not done: after a freeze
+  `hasOwnProperty` of a method is false here and true on a device.
 
 **What androidx.webkit asks** (issue 1326). The library counts a feature as supported when the framework or the WebView has it, then
 calls the one that has it. Three things behind that were null, so an app that asked first still ended:

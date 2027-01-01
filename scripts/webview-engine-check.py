@@ -258,6 +258,9 @@ def scripts(a, base):
     a.wait("FIX wide")
     bc.until(lambda: a.script("innerWidth") == narrow)
     told = a.script("App.add.toString()")
+    # a page that freezes the app's object and puts a Proxy in front of it, as a device lets it
+    same(a.script("(function() { var own = Object.keys(App).indexOf('add') >= 0 && App.hasOwnProperty('add'); App.extra = 1; Object.freeze(App); App.extra = 2; var p = new Proxy(App, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.add(), App.add(2, 3), App.extra, 'add' in App].join(' '); })()"), "true wrapped 5 1 true")
+    same(a.script("App.add(2, 3)"), 5)
     assert "secret" in told and not re.search(r"[0-9a-f]{8}", told), told
     a.load(base + "/left")
     a.load(base + "/one")

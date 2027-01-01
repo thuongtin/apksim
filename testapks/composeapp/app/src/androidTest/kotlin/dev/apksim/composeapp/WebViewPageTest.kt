@@ -421,6 +421,19 @@ class WebViewPageTest {
     fun hidden() = "not annotated"
   }
 
+  /**
+   * A page freezes the app's object and stands a Proxy in front of it that answers a method with its own function. On
+   * a device the methods come from the object's interceptor, so freezing does not make them fixed properties, and the
+   * Proxy may answer what it likes; as fixed properties its `get` throws a TypeError and the page's bridge is dead.
+   */
+  @Test fun aFrozenJavascriptInterfaceStillTakesAProxy() {
+    val web = web()
+    onMain { web.addJavascriptInterface(Calculator(), "calc") }
+    load(web, "<body></body>")
+    assertEquals("\"true wrapped 5 1 true\"", evaluate(web, "(function() { var own = Object.keys(calc).indexOf('add') >= 0 && calc.hasOwnProperty('add'); calc.extra = 1; Object.freeze(calc); calc.extra = 2; var p = new Proxy(calc, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.add(), calc.add(2, 3), calc.extra, 'add' in calc].join(' '); })()"))
+    assertEquals("5", evaluate(web, "calc.add(2, 3)"))
+  }
+
   @Test fun aJavascriptInterfaceAnswersTheScriptThatWaits() {
     val web = web()
     val calculator = Calculator()

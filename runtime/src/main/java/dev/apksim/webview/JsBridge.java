@@ -104,6 +104,15 @@ final class JsBridge {
     return out;
   }
 
+  // A device answers the methods from the object's interceptor: its own to look at, and not fixed by Object.freeze,
+  // so a page's Proxy in front of a frozen object may answer one with its own function. Hence a prototype and a Proxy.
+  static final String HOST = "function host(m){var t=Object.create(m),K=Reflect.ownKeys,D=Reflect.getOwnPropertyDescriptor,E=Object.isExtensible;"
+      + "return new Proxy(t,{ownKeys:function(t){var k=K(t);if(E(t))for(var n in m)if(!D(t,n))k.push(n);return k},"
+      + "getOwnPropertyDescriptor:function(t,k){var d=D(t,k);return d||!E(t)||typeof k!=='string'||!D(m,k)?d:"
+      + "{value:m[k],writable:true,enumerable:true,configurable:true}},"
+      + "defineProperty:function(t,k,d){var w=!D(t,k)&&this.getOwnPropertyDescriptor(t,k);if(w){for(var n in d)w[n]=d[n];d=w}"
+      + "return Reflect.defineProperty(t,k,d)}})}";
+
   /** For a load: the script that defines the objects in its page, or null when there are none. */
   synchronized String script() {
     before = loaded;
@@ -112,7 +121,7 @@ final class JsBridge {
     if (objects.isEmpty()) return null;
     StringBuilder b = new StringBuilder("(function(){var p=window.prompt,S=JSON.stringify,P=JSON.parse;function call(o,m,a){var r=p.call(window,")
         .append(JSONObject.quote(Mac.BRIDGE)).append("+S({l:").append(load).append(",o:o,m:m,a:Array.prototype.slice.call(a)}));if(!r)return undefined;r=P(r);")
-        .append("if(r.e)throw new Error(r.e);return r.v;}");
+        .append("if(r.e)throw new Error(r.e);return r.v;}").append(HOST);
     for (Map.Entry<String, Object> e : objects.entrySet()) {
       Set<String> names = new LinkedHashSet<>();
       for (Offered m : methods(e.getValue())) names.add(m.name());
@@ -122,7 +131,7 @@ final class JsBridge {
         String method = JSONObject.quote(n);
         b.append("o[").append(method).append("]=function(){return call(").append(object).append(',').append(method).append(",arguments);};");
       }
-      b.append("window[").append(object).append("]=o;");
+      b.append("window[").append(object).append("]=host(o);");
     }
     return b.append("})();").toString();
   }

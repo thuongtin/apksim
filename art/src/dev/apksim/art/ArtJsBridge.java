@@ -46,6 +46,15 @@ final class ArtJsBridge {
     return !objects.isEmpty();
   }
 
+  // A device answers the methods from the object's interceptor: its own to look at, and not fixed by Object.freeze,
+  // so a page's Proxy in front of a frozen object may answer one with its own function. Hence a prototype and a Proxy.
+  private static final String HOST = "function host(m){var t=Object.create(m),K=Reflect.ownKeys,D=Reflect.getOwnPropertyDescriptor,E=Object.isExtensible;"
+      + "return new Proxy(t,{ownKeys:function(t){var k=K(t);if(E(t))for(var n in m)if(!D(t,n))k.push(n);return k},"
+      + "getOwnPropertyDescriptor:function(t,k){var d=D(t,k);return d||!E(t)||typeof k!=='string'||!D(m,k)?d:"
+      + "{value:m[k],writable:true,enumerable:true,configurable:true}},"
+      + "defineProperty:function(t,k,d){var w=!D(t,k)&&this.getOwnPropertyDescriptor(t,k);if(w){for(var n in d)w[n]=d[n];d=w}"
+      + "return Reflect.defineProperty(t,k,d)}})}";
+
   /** Builds the document-start JS script defining all registered bridge objects, or null if none. */
   synchronized String script(String bridgePrefix, boolean enabled) {
     loaded = enabled ? new LinkedHashMap<>(objects) : Map.of();
@@ -56,7 +65,7 @@ final class ArtJsBridge {
             + "function call(o,m,a){var arr=[];for(var i=0;i<a.length;i++)arr.push(a[i]);var r=send(")
         .append(BrowserJson.quote(bridgePrefix))
         .append("+S({l:").append(loadSerial).append(",o:o,m:m,a:arr}));"
-            + "if(!r)return undefined;r=P(r);if(r.e)throw new Error(r.e);return r.v;}");
+            + "if(!r)return undefined;r=P(r);if(r.e)throw new Error(r.e);return r.v;}").append(HOST);
     for (Map.Entry<String, Obj> e : loaded.entrySet()) {
       Set<String> names = new LinkedHashSet<>();
       for (MethodKey m : exposedMethods(e.getValue())) names.add(m.name);
@@ -67,7 +76,7 @@ final class ArtJsBridge {
         b.append("o[").append(quoted).append("]=function(){return call(")
             .append(objName).append(',').append(quoted).append(",arguments);};");
       }
-      b.append("window[").append(objName).append("]=o;");
+      b.append("window[").append(objName).append("]=host(o);");
     }
     return b.append("})();").toString();
   }
