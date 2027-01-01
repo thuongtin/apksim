@@ -1,6 +1,6 @@
 # A launch without a named device is apksim's own device, not "robolectric"
 
-- PR: #179, on thuongtin/apksim
+- PR: #180, on thuongtin/apksim
 - Why: an app's server listed an instance of the default device as "robolectric": without `--device galaxy-a56` or another
   device of the table, `Build`, the system properties, `http.agent`, WebView's user agent and Settings' device name had Robolectric's
   values, next to the Mac's processors and heap, while `getprop` and adb's banner said something else again.
@@ -24,10 +24,10 @@
     - `art/src/dev/apksim/art/AdbShell.java`, `AdbServer.java`: `getprop`, the banner
     - `art/src/dev/apksim/art/Main.java`, `InstrumentationRun.java`, `ArtProcesses.java`: `DeviceIdentity.describe` once the launch's device is known
     - `art/kit/src/android/os/SystemProperties.java`, `art/kit/kit.sha256`, `art/res/dev/apksim/art/kit.dex`: no names of its own
-    - `art/test/dev/apksim/art/ArmLibcTest.java`, `BuildPropertiesTest.java`
+    - `art/test/dev/apksim/art/ArmLibcTest.java`, `BuildPropertiesTest.java`, `NativeParityTest.java`
     - `scripts/build-art.sh`, `scripts/build-art.ps1`, `scripts/ci-changes.sh`: the table in the engine
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`
-    - `testapks/composeapp/device-probe-art-known.tsv`
+    - `testapks/composeapp/device-probe-art-known.tsv`, `testapks/composeapp/device-probe-known.tsv`
     - `website/docs/devices-and-launch-options.md`, `website/docs/adb-device.md`, `website/pages/limitations.md`, `docs/baseline-profile.md`, `docs/art.md`, `docs/internals/`
     - `runtime/src/main/resources/dev/apksim/devices.tsv`, `runtime/src/main/java/dev/apksim/DeviceFigures.java`, `DeviceIdentity.java`
     - `scripts/check-device-identity.py`, `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`

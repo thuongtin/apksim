@@ -164,13 +164,24 @@ public final class NativeParityTest {
     check((int) Beans.value(cfg, "reqInputFeatures", "I") > 0, "reqInputFeatures > 0");
 
     expect(1, vm.callStatic("Landroid/os/UserManager;", "supportsMultipleUsers", "()Z"));
-    check(!Beans.list(vm, vm.callStatic("Landroid/os/Build;", "getFingerprintedPartitions", "()Ljava/util/List;")).isEmpty(), "partitions");
+    // apksim's own device has no fingerprint, and Android leaves out a partition without one; --build can give it one.
+    check(partitions(vm).isEmpty(), "partitions without a fingerprint");
+    var own = vm.framework.context.buildFields;
+    var given = new java.util.HashMap<>(own);
+    given.put("FINGERPRINT", "a/b/c:17/D/1:user/release-keys");
+    vm.framework.context.buildFields = given;
+    check(!partitions(vm).isEmpty(), "partitions");
+    vm.framework.context.buildFields = own;
     check((int) vm.callStatic("Landroid/os/Debug;", "getBinderProxyObjectCount", "()I") > 0, "binder proxies");
 
     Obj wifi = (Obj) vm.call(ctx, "getSystemService", "(" + S + ")Ljava/lang/Object;", "wifi");
     expect(1, vm.call(wifi, "isP2pSupported", "()Z"));
     Obj p2p = (Obj) vm.call(ctx, "getSystemService", "(" + S + ")Ljava/lang/Object;", "wifip2p");
     expect(1, vm.call(p2p, "isChannelConstrainedDiscoverySupported", "()Z"));
+  }
+
+  private static java.util.List<?> partitions(Vm vm) {
+    return Beans.list(vm, vm.callStatic("Landroid/os/Build;", "getFingerprintedPartitions", "()Ljava/util/List;"));
   }
 
   public static void main(String[] args) throws Exception {
