@@ -37,7 +37,7 @@
     - `runtime/src/main/java/dev/apksim/serve/Serve.java`: the refusal of `--engine art` in a URL add
     - `scripts/check-engine-default.sh`, `docs/serve.md`
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`, `bound`, `context`
-    - `runtime/src/main/java/dev/apksim/AppWidgets.java`, `video/ShadowSimMediaRecorder.java`: the field, not
+    - `runtime/src/main/java/dev/apksim/AppWidgets.java`, `runtime/src/main/java/dev/apksim/video/ShadowSimMediaRecorder.java`: the field, not
       `getApplication()`
     - `testapks/composeapp`: `ComposeApp.askedEarly`, `SharedLibrariesTest`
     - `runtime/src/main/java/dev/apksim/AppExec.java`, `AppPrograms.java`: `printenv`, `nice`, one `PATH`
