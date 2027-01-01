@@ -1292,6 +1292,14 @@ public final class Net {
     return open(u, null).getInputStream();
   }
 
+  public static Object getContent(URL u) throws IOException {
+    return open(u, null).getContent();
+  }
+
+  public static Object getContent(URL u, Class<?>[] types) throws IOException {
+    return open(u, null).getContent(types);
+  }
+
   /**
    * The app's {@code setRequestProperty} and {@code addRequestProperty}. Android ignores a null value, where the JDK's
    * client keeps it: it sends a line with no value, and beside an empty User-Agent its own.

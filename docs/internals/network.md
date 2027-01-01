@@ -154,10 +154,12 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
 - A request property set or added with a null value is ignored, as Android's `HttpURLConnection` does (`external/okhttp`). The JDK's keeps it: a line with no
   value goes, and beside an empty `User-Agent` its own. The default engine rewrites the app's `setRequestProperty` and `addRequestProperty` calls
   (`Net.setRequestProperty`); a call by reflection is not rewritten. ART is as it was: upstream's connection (b5c5db619) ignores null itself.
+- `URL.getContent` on the default engine goes through `Net` as `openStream` does: it opened the address inside the library, which looked the host up itself, so
+  a `--network-host` name timed out and no condition, rule or recording reached it. A parser given an address still does that: not done.
 - Neither names a connection class of the app's own (a `URLStreamHandler`'s, as Cronet's): it names itself.
 
 Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the
-JDK opens itself (`URL.getContent`, a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field,
+JDK opens itself (a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field,
 and later says what was written then, whatever the app has made of `http.agent` since. Cronet and OkHttp name themselves.
 
 ## Network (record, replay, conditions)

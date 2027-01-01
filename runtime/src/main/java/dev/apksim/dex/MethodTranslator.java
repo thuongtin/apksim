@@ -3366,6 +3366,11 @@ final class MethodTranslator implements Opcodes {
           new String[] {"openConnection", "(Ljava/net/URL;Ljava/net/Proxy;)Ljava/net/URLConnection;"}),
       Map.entry("java/net/URL.openStream()Ljava/io/InputStream;",
           new String[] {"openStream", "(Ljava/net/URL;)Ljava/io/InputStream;"}),
+      // These open the address inside the library, where --network-host and the conditions do not reach.
+      Map.entry("java/net/URL.getContent()Ljava/lang/Object;",
+          new String[] {"getContent", "(Ljava/net/URL;)Ljava/lang/Object;"}),
+      Map.entry("java/net/URL.getContent([Ljava/lang/Class;)Ljava/lang/Object;",
+          new String[] {"getContent", "(Ljava/net/URL;[Ljava/lang/Class;)Ljava/lang/Object;"}),
       Map.entry("javax/net/ssl/HttpsURLConnection.setSSLSocketFactory(Ljavax/net/ssl/SSLSocketFactory;)V",
           new String[] {"setSSLSocketFactory", "(Ljavax/net/ssl/HttpsURLConnection;Ljavax/net/ssl/SSLSocketFactory;)V"}));
 

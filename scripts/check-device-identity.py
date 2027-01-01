@@ -351,7 +351,7 @@ def agent_differences(stages, art=False):
             "stream": agent, "content": agent, "typed": agent, "document": agent, "date": agent,
             "theirs": "none", "theirs.opened": "none",  # a connection class of the app's own
             "cleared": "none" if art else agent,  # the app has no http.agent: the default engine keeps its first one (network.md)
-            "nulled": agent}
+            "nulled": agent, "routed.content": agent, "routed.typed": agent}
     if not art:  # a null value: ART's own handling comes with upstream's connection (network.md)
         want.update({"kept": "own/1", "unset": "false"})
     said = activity.get("http", {})

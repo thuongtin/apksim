@@ -217,6 +217,9 @@ object DeviceProbe {
     said["content"] = asked { (URL(server).content as InputStream).bufferedReader().readText() }
     said["typed"] = asked { (URL(server).getContent(arrayOf<Class<*>>(InputStream::class.java)) as InputStream).bufferedReader().readText() }
     said["document"] = asked { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(server + "xml").documentElement.textContent }
+    // The same of an address only --network-host leads to.
+    said["routed.content"] = asked { (URL(ROUTED).content as InputStream).bufferedReader().readText() }
+    said["routed.typed"] = asked { (URL(ROUTED).getContent(arrayOf<Class<*>>(InputStream::class.java)) as InputStream).bufferedReader().readText() }
     said["date"] = sent { it.date }  // the first thing asked of it sends the request
     System.setProperty("http.agent", "changed/1")
     said["changed"] = sent {}
