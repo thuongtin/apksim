@@ -90,6 +90,38 @@ object DeviceProbe {
     })
   }
 
+  /**
+   * With `--env DEVICE_PROBE_BLUETOOTH=adapter` or `manager`, in onCreate: the Bluetooth adapter's name by that way, the
+   * process's first question about Bluetooth, then by the other ("create bluetooth WAY=NAME"); then a name the app gives
+   * it, read back the same two ways ("named.WAY"), and whether the adapter is on ("on"). With `attach`, the adapter's
+   * name in attachBaseContext too, before the application's setup ("attach bluetooth adapter=NAME"), then as `adapter`.
+   */
+  @Suppress("DEPRECATION")
+  @SuppressLint("MissingPermission")
+  fun bluetooth(context: Context) {
+    val asked = System.getenv("DEVICE_PROBE_BLUETOOTH") ?: return
+    val first = if (asked == "attach") "adapter" else asked
+    val ways = mapOf<String, () -> android.bluetooth.BluetoothAdapter?>(
+      "adapter" to { android.bluetooth.BluetoothAdapter.getDefaultAdapter() },
+      "manager" to { context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter })
+    val order = listOf(first) + (ways.keys - first)
+    fun read(prefix: String) {
+      for (way in order) Log.i(TAG, "create bluetooth $prefix$way=${try { ways.getValue(way)()?.name ?: "<null>" } catch (e: Throwable) { "<$e>" }}")
+    }
+    read("")
+    Log.i(TAG, "create bluetooth on=${try { ways.getValue(first)()?.isEnabled } catch (e: Throwable) { "<$e>" }}")
+    ways.getValue(first)()?.setName("Named by the app")
+    read("named.")
+  }
+
+  @Suppress("DEPRECATION")
+  @SuppressLint("MissingPermission")
+  fun bluetoothInAttach() {
+    if (System.getenv("DEVICE_PROBE_BLUETOOTH") != "attach") return
+    val name = try { android.bluetooth.BluetoothAdapter.getDefaultAdapter()?.name ?: "<null>" } catch (e: Throwable) { "<$e>" }
+    Log.i(TAG, "attach bluetooth adapter=$name")
+  }
+
   private var setBeforeAsking: String? = null
 
   /** Before this app asks for any property: one it sets is its own then too, not taken for the host's. */

@@ -47,7 +47,10 @@ open class ComposeApp : Application() {
     brightnessAtAttach = try { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (e: Settings.SettingNotFoundException) { null }
     statAtAttach = readProc("stat")
     abisAtAttach = Build.SUPPORTED_ABIS.toList()
-    if (DeviceProbe.asked()) DeviceProbe.log("attach", base)
+    if (DeviceProbe.asked()) {
+      DeviceProbe.bluetoothInAttach()
+      DeviceProbe.log("attach", base)
+    }
     slotAtAttach = SlotStateActivity.describe(base)
     startsAtAttach = SlotStateActivity.countStart(base)
     dataAtAttach = SlotStateActivity.describeData(base)
@@ -80,6 +83,7 @@ open class ComposeApp : Application() {
   override fun onCreate() {
     super.onCreate()
     if (DeviceProbe.asked()) {
+      DeviceProbe.bluetooth(this)  // before anything else here asks for Bluetooth
       DeviceProbe.log("create", this)
       DeviceProbe.logFirstActivity(this)
     }
