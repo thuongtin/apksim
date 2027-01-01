@@ -128,8 +128,9 @@ public class CookieManager {
   // unescaped query text and backslashes in web URLs. Never ask the network to resolve a host.
   private static final class Address {
     final String host, path;
-    final boolean secure;
-    Address(String host, String path, boolean tls) {
+    final boolean secure, dot;
+    Address(String host, String path, boolean tls, boolean dot) {
+      this.dot = dot;
       this.host = host;
       this.path = path;
       secure = tls || host.equals("localhost") || host.endsWith(".localhost") || host.equals("[::1]")
@@ -163,11 +164,14 @@ public class CookieManager {
       if (!number.isEmpty() && (!number.matches("[0-9]{1,5}") || Integer.parseInt(number) > 65535)) return null;
       host = host.substring(0, port);
     }
-    host = canonicalHost(host);
+    // Android's WebView keeps the dot of https://.example.com/ in the host, which makes a cookie from there one of
+    // the domain, with a Domain attribute or without. Apps copy a sign-in to their other domains this way.
+    boolean dot = host.length() > 1 && host.startsWith(".") && host.charAt(1) != '.';
+    host = canonicalHost(dot ? host.substring(1) : host);
     if (host == null) return null;
     int to = end;
     while (to < s.length() && "?#".indexOf(s.charAt(to)) < 0) to++;
-    return new Address(host, to == end ? "/" : s.substring(end, to), scheme.equals("https"));
+    return new Address(host, to == end ? "/" : s.substring(end, to), scheme.equals("https"), dot);
   }
 
   private static boolean matches(String host, String domain) {
@@ -203,7 +207,7 @@ public class CookieManager {
     c.value = parts[0].substring(eq + 1).trim();
     if (!valid(c)) return false;
     c.domain = host;
-    c.whole = true;
+    c.whole = !from.dot;
     String path = from.path;
     c.path = path.lastIndexOf('/') <= 0 ? "/" : path.substring(0, path.lastIndexOf('/'));
     boolean aged = false;
@@ -280,7 +284,7 @@ public class CookieManager {
     removeExpiredCookie();
     List<Cookie> found = new ArrayList<>();
     for (Cookie c : all) {
-      if (c.whole ? !host.equals(c.domain) : !matches(host, c.domain)) continue;
+      if (c.whole ? to.dot || !host.equals(c.domain) : !matches(host, c.domain)) continue;
       if (!path.equals(c.path) && !path.startsWith(c.path.endsWith("/") ? c.path : c.path + "/")) continue;
       if (c.secure && !to.secure) continue;
       int at = found.size();

@@ -196,11 +196,14 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       final String scheme;
       final String host;
       final String path;
+      /** The host was written with a dot before it (https://.example.com/): the domain, not the one host. */
+      final boolean dot;
 
-      ParsedUrl(String scheme, String host, String path) {
+      ParsedUrl(String scheme, String host, String path, boolean dot) {
         this.scheme = scheme;
         this.host = host;
         this.path = path;
+        this.dot = dot;
       }
     }
 
@@ -420,7 +423,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         hostOnly = false;
       } else {
         domain = u.host;
-        hostOnly = true;
+        hostOnly = !u.dot;
       }
 
       String path = pathAttr != null ? pathAttr : defaultPath(u.path);
@@ -462,7 +465,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         purgeExpiredLocked(now);
         for (Cookie c : store) {
           if (c.secure() && !safe) continue;
-          if (c.hostOnly() ? !u.host.equals(c.domain()) : !domainMatches(u.host, c.domain())) continue;
+          if (c.hostOnly() ? u.dot || !u.host.equals(c.domain()) : !domainMatches(u.host, c.domain())) continue;
           if (!pathMatches(u.path, c.path())) continue;
           if (!c.partition().isEmpty()) {
             if (own == null) own = ownPartition(u);
@@ -662,6 +665,10 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
         host = host.substring(0, port);
       }
       if (host.endsWith(".")) host = host.substring(0, host.length() - 1);  // as WebKit has it
+      // Android's WebView keeps the dot of https://.example.com/ in the host, which makes a cookie from there one
+      // of the domain, with a Domain attribute or without. Apps copy a sign-in to their other domains this way.
+      boolean dot = host.length() > 1 && host.startsWith(".") && host.charAt(1) != '.';
+      if (dot) host = host.substring(1);
       if (!host.startsWith("[")) {
         if (host.matches(".*[\u00df\u1e9e\u03c2\u200c\u200d].*")) return null;  // java.net.IDN would make another site's name of it (ss for \u00df)
         try {
@@ -674,7 +681,7 @@ public class ShadowSimCookieManager extends ShadowCookieManager {
       int to = end;
       while (to < rest.length() && "?#".indexOf(rest.charAt(to)) < 0) to++;
       String path = rest.substring(end, to).replace('\\', '/');
-      return new ParsedUrl(scheme, host.toLowerCase(Locale.ROOT), path.isEmpty() ? "/" : path);
+      return new ParsedUrl(scheme, host.toLowerCase(Locale.ROOT), path.isEmpty() ? "/" : path, dot);
     }
 
     private static boolean domainMatches(String requestHost, String cookieDomain) {

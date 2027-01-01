@@ -90,7 +90,7 @@ path boundaries and a new VM after reset on macOS.
 directory in the same tab-separated format as the default runtime. They survive an orderly restart
 with a data slot, and `--fresh` clears that slot. Deleting cookies through the manager updates the file.
 `CookieManagerTest` covers host and path parsing, UTF-8 size, secure origins, callback delivery,
-expiration, loading and removal.
+expiration, loading and removal, and a host written with a dot before it (network.md, "An address whose host has a dot").
 
 As in the default engine, `createWebMessageChannel` pairs two ports in the app. ART's kit queues
 messages until a callback is registered, then posts them to its Handler or the main looper. Closing

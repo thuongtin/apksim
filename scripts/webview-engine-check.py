@@ -560,6 +560,9 @@ def cookie_rules(base, tls):
         same([sorted(p.split("; ")) for p in re.split(r" / | (?=true|false)", got)],
              [sorted(p.split("; ")) for p in re.split(r" / | (?=true|false)", want)])
     rules()
+    # An address that is a Domain attribute (https://.site.test/), as apps copy a sign-in to their other domains.
+    c.web("setcookie", "https://.dotted.test/", "early=1; Domain=.dotted.test; Path=/; Secure; HttpOnly")
+    c.wait(r"FIX setcookie true ")
     assert not c.browser_pids(), "cookies alone started the engine"
     c.web("agent")
     agent, default, version, device = c.wait(r"FIX agent (.*)\n")[1].split(" | ")
@@ -573,6 +576,11 @@ def cookie_rules(base, tls):
         sent = [h for h in Site.hits if h[1] == name][0][2]
         return [sent["User-Agent"], c.script("navigator.userAgent"), sent.get("sec-ch-ua-platform"), c.script(hints)]
     same(seen("agent"), [agent, agent, '"Android"', ["Android", True, f"Android WebView {major},Chromium {major},Not?A_Brand 99"]])
+    # The engine has both, the one from before it started and one set while it runs.
+    c.web("setcookie", "https://.dotted.test/", "late=1; Path=/")
+    c.wait(r"FIX setcookie true ")
+    c.web("cookies", "https://www.dotted.test/list")
+    same(sorted(c.wait(r"FIX cookies (.*)\n")[1].split("; ")), ["early=1", "late=1"])
     c.web("say", "mine/1")  # the app's own name goes as it is, and nothing says WebView beside it
     c.wait(r"FIX say\n")
     said = seen("named")

@@ -122,6 +122,15 @@ of `UNSUPPORTED` while keeping `getAndSetThreadStatsTag` shared with Robolectric
 (`CookieManagerTest`). WebView's pages have the same ones: while an engine runs, the class asks it, and the file is the
 truth between runs (browser.md "WebView"; webview.md, "Cookies", for the Mac's WebKit).
 
+**An address whose host has a dot before it** (`https://.example.com/`, or `.example.com` alone) is the domain, as in
+Android's WebView, which keeps the dot in the host: `setCookie` there makes a cookie of the domain, with a `Domain`
+attribute or without, and `getCookie` there gives the domain's cookies and none that belong to the one host. Apps that
+sign in through their own network library copy the session to their other domains this way, with the `Domain` value as
+the address; refused (`java.net.IDN` takes no empty label), the pages of those domains were signed out while the rest of
+the app worked. Both engines (`parseUrl` here, `address` in ART's kit); `CookieManagerTest.aHostWithADotBeforeItIsTheDomain`,
+and `webview-engine-check.py`'s cookies part for what Chromium has of them, before it starts and after. The rule is read
+from Chromium's source (`GetCookieDomainWithString`), not measured on a device: the test has not run on an emulator.
+
 ## Network (record, replay, conditions)
 docs/network.md is the spec. `--network record FILE` captures every HTTP(S) exchange into a HAR (bodies, headers,
 timings, each host's certificate chain; Authorization, Proxy-Authorization, Cookie and Set-Cookie redacted, more with
