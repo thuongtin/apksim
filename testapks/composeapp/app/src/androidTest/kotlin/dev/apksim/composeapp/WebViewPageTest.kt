@@ -421,6 +421,23 @@ class WebViewPageTest {
     fun hidden() = "not annotated"
   }
 
+  /**
+   * A page that tries to freeze the object the app gave it and then puts a Proxy of its own in front of it. On a device
+   * the methods come from the object's named interceptor: `Object.freeze`, `seal` and `preventExtensions` throw a
+   * TypeError and leave the object open with its methods, which no define, assignment or delete replaces (measured on
+   * a WebView 133). Were the freeze to work on methods that are plain properties, the Proxy's `get` would throw and
+   * the page's bridge would be dead.
+   */
+  @Test fun aJavascriptInterfaceRefusesAFreezeAndTakesAProxy() {
+    val web = web()
+    onMain { web.addJavascriptInterface(Calculator(), "calc") }
+    load(web, "<body></body>")
+    // what the page hangs on Object.prototype is no trap of the object's, and nothing replaces or removes a method
+    assertEquals("\"true function function true function 5\"", evaluate(web, "(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(calc).indexOf('add') >= 0 && calc.hasOwnProperty('add'); Object.defineProperty(calc, 'add', {get: function() { return 1; }, configurable: true}); var g = typeof calc.add; calc.add = 1; var s = typeof calc.add, d = delete calc.add; Object.setPrototypeOf(calc, {z: 1}); return [k, g, s, d, typeof calc.add, calc.add(2, 3)].join(' '); } finally { delete Object.prototype.get; } })()"))
+    assertEquals("\"TypeError TypeError TypeError false false true wrapped 5 1\"", evaluate(web, "(function() { function t(f) { try { f(calc); return 'ok'; } catch (e) { return e instanceof TypeError ? 'TypeError' : 'other'; } } var f = [t(Object.freeze), t(Object.seal), t(Object.preventExtensions), Reflect.preventExtensions(calc), Object.isFrozen(calc)]; calc.extra = 1; var p = new Proxy(calc, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return f.concat([Object.keys(calc).indexOf('add') >= 0, p.add(), calc.add(2, 3), calc.extra]).join(' '); })()"))
+    assertEquals("5", evaluate(web, "calc.add(2, 3)"))
+  }
+
   @Test fun aJavascriptInterfaceAnswersTheScriptThatWaits() {
     val web = web()
     val calculator = Calculator()

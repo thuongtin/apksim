@@ -157,6 +157,28 @@ ART also needs `--engine art --webview offline`.
 - `JsBridge`: the script a page is given for each `addJavascriptInterface` object. A call is a `prompt()` whose text starts
   with a random prefix; the page's script stands still in it until Java answers, so the method's value is returned
   directly (0.6 ms a call, measured in the probe). `prompt()` works before and during the page's first script.
+  **The object a page sees** is a Proxy that answers the methods itself (`JsBridge.HOST`; the same in `WebBridge` for
+  Chromium and `ArtJsBridge` for ART). On a device the methods come from the object's named interceptor, and V8 does not
+  freeze, seal or close an object that has one. Measured on an emulator (API 36, WebView 133): `Object.freeze`, `seal`
+  and `preventExtensions` throw a TypeError, `Reflect.preventExtensions` answers false, and afterwards the object is
+  open with all its methods; they are its own to `Object.keys`, `hasOwnProperty` and `for in`, with a writable,
+  enumerable, configurable descriptor, and still `x.add = 1`, `Object.defineProperty(x, 'add', ...)`, `delete x.add`
+  and `Object.setPrototypeOf` leave `typeof x.add` a function. With plain own properties the freeze worked here, and a
+  page of a large app that froze the app's object and stood a Proxy of its own in front of it (one method answered with
+  a wrapper) had `TypeError: 'get' on proxy: property ... is a read-only and non-configurable data property`: the
+  page's bridge never started, and the page stayed empty or its buttons did nothing (found with `logcat on`: the console
+  line was the only sign). So the Proxy has `get`, `has`, `ownKeys` and `getOwnPropertyDescriptor` traps that answer the
+  methods before the object's own properties, a `defineProperty` trap that answers true for a method and defines
+  nothing, and a `preventExtensions` trap that answers false. Its handler and the descriptors it hands back have no
+  prototype, so what a page puts on `Object.prototype` (a `get`, a `value`) is neither a trap nor an attribute, and the
+  list of keys is built with defines, not assignments, which a setter on `Array.prototype` would take. Checked:
+  `aJavascriptInterfaceRefusesAFreezeAndTakesAProxy` (WebKit, and on ART in the guest check), the fixture's `scripts`
+  step (Chromium) and ART's `WebViewTest`; and a legal page of a large app with Chromium, which draws in full with no
+  uncaught TypeError (the page catches the freeze's, as its script does on a device). Not measured with this version:
+  that app's help page and the back arrow the page draws, which the first version of the fix made work. Not done: the text of the TypeError differs from V8's; a define over a method that asks for
+  `configurable: false` throws here (not measured on a device); and, as before this change, a method called with another `this` (`f = x.add; f()`,
+  `Object.create(x).add()`) answers here, and on a device throws "invoked on a non-injected object"; `new x.add()`
+  does not throw; a frame made by script sees the object.
 
 **What androidx.webkit asks** (issue 1326). The library counts a feature as supported when the framework or the WebView has it, then
 calls the one that has it. Three things behind that were null, so an app that asked first still ended:

@@ -104,6 +104,23 @@ final class JsBridge {
     return out;
   }
 
+  // A device answers the methods from the object's named interceptor, and V8 will not freeze, seal or close such an
+  // object: Object.freeze throws and the object stays open with its methods, which no assignment, define or delete
+  // replaces (measured on a WebView 133). Hence a Proxy that answers the methods itself and refuses
+  // preventExtensions. Its handler and descriptors inherit nothing: what a page hangs on Object.prototype is no trap.
+  static final String HOST = "function host(m){var O=Object,C=O.create,R=Reflect,K=R.ownKeys,D=R.getOwnPropertyDescriptor,F=R.defineProperty,G=R.get,H=R.has,"
+      + "N=O.keys(m),I=C(null),h=C(null),i;for(i=0;i<N.length;i++)I[N[i]]=1;"
+      + "function is(k){return typeof k==='string'&&I[k]===1}"
+      + "function Z(d){var n=C(null),s=K(d),i;for(i=0;i<s.length;i++)n[s[i]]=d[s[i]];return n}"
+      + "function V(v){var d=C(null);d.value=v;d.writable=d.enumerable=d.configurable=true;return d}"
+      + "h.get=function(t,k,r){return is(k)?m[k]:G(t,k,r)};"
+      + "h.has=function(t,k){return is(k)||H(t,k)};"
+      + "h.ownKeys=function(t){var k=K(t),i;for(i=0;i<N.length;i++)F(k,k.length,V(N[i]));return k};"
+      + "h.getOwnPropertyDescriptor=function(t,k){var d;if(is(k))return V(m[k]);d=D(t,k);return d&&Z(d)};"
+      + "h.defineProperty=function(t,k,d){d=Z(d);return is(k)?d.configurable!==false:F(t,k,d)};"
+      + "h.preventExtensions=function(){return false};"
+      + "return new Proxy({},h)}";
+
   /** For a load: the script that defines the objects in its page, or null when there are none. */
   synchronized String script() {
     before = loaded;
@@ -112,7 +129,7 @@ final class JsBridge {
     if (objects.isEmpty()) return null;
     StringBuilder b = new StringBuilder("(function(){var p=window.prompt,S=JSON.stringify,P=JSON.parse;function call(o,m,a){var r=p.call(window,")
         .append(JSONObject.quote(Mac.BRIDGE)).append("+S({l:").append(load).append(",o:o,m:m,a:Array.prototype.slice.call(a)}));if(!r)return undefined;r=P(r);")
-        .append("if(r.e)throw new Error(r.e);return r.v;}");
+        .append("if(r.e)throw new Error(r.e);return r.v;}").append(HOST);
     for (Map.Entry<String, Object> e : objects.entrySet()) {
       Set<String> names = new LinkedHashSet<>();
       for (Offered m : methods(e.getValue())) names.add(m.name());
@@ -122,7 +139,7 @@ final class JsBridge {
         String method = JSONObject.quote(n);
         b.append("o[").append(method).append("]=function(){return call(").append(object).append(',').append(method).append(",arguments);};");
       }
-      b.append("window[").append(object).append("]=o;");
+      b.append("window[").append(object).append("]=host(o);");
     }
     return b.append("})();").toString();
   }

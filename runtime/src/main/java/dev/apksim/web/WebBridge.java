@@ -152,7 +152,9 @@ final class WebBridge {
         const ask = window.prompt.bind(window), str = JSON.stringify, parse = JSON.parse, E = Error, ids = new WeakMap(),
             get = WeakMap.prototype.get.bind(ids), set = WeakMap.prototype.set.bind(ids), list = Array.isArray,
             view = ArrayBuffer.isView, from = Array.from, me = Math.random().toString(36).slice(2), O = Object,
-            define = Object.defineProperty, S = String, secret = '$SECRET';  // not in a function: its text is anybody's
+            define = Object.defineProperty, S = String, secret = '$SECRET',  // not in a function: its text is anybody's
+            create = O.create, P = Proxy, keysOf = Reflect.ownKeys, own = Reflect.getOwnPropertyDescriptor,
+            define0 = Reflect.defineProperty, get0 = Reflect.get, has0 = Reflect.has;
         let n = 0;
         const arg = v => {
           const t = typeof v;
@@ -165,12 +167,26 @@ final class WebBridge {
           const id = t === 'object' && get(v);
           return id ? ['j', id] : ['o'];
         };
+        // A device answers the methods from the object's named interceptor, and V8 will not freeze, seal or close such
+        // an object: Object.freeze throws and the object stays open with its methods, which no assignment, define or
+        // delete replaces (measured on a WebView 133). Hence a Proxy that answers the methods itself and refuses
+        // preventExtensions.
         const wrap = (o, methods) => {
-          const w = {};
+          const fn = create(null), h = create(null);  // nothing here inherits: what a page hangs on Object.prototype is no trap or attribute
+          const is = k => typeof k === 'string' && k in fn;
+          const copy = d => { const n = create(null), s = keysOf(d); for (let i = 0; i < s.length; i++) n[s[i]] = d[s[i]]; return n; };
+          const data = v => { const d = create(null); d.value = v; d.writable = d.enumerable = d.configurable = true; return d; };
+          h.get = (t, k, r) => is(k) ? fn[k] : get0(t, k, r);
+          h.has = (t, k) => is(k) || has0(t, k);
+          h.ownKeys = t => { const k = keysOf(t); for (let i = 0; i < methods.length; i++) define0(k, k.length, data(methods[i])); return k; };
+          h.getOwnPropertyDescriptor = (t, k) => { if (is(k)) return data(fn[k]); const d = own(t, k); return d && copy(d); };
+          h.defineProperty = (t, k, d) => { d = copy(d); return is(k) ? d.configurable !== false : define0(t, k, d); };
+          h.preventExtensions = () => false;
+          const w = new P({}, h);
           set(w, o);
           for (let i = 0; i < methods.length; i++) {
             const m = methods[i];
-            define(w, m, {enumerable: true, configurable: true, writable: true, value: function() {
+            define(fn, m, data(function() {
               const a = [], k = me + ++n;
               for (let j = 0; j < arguments.length; j++) a[j] = arg(arguments[j]);
               raw(str({k, o, m, a}));
@@ -181,7 +197,7 @@ final class WebBridge {
               if (r.o !== undefined) return wrap(r.o, r.m);
               if (r.n !== undefined) return +r.n;
               return r.v;
-            }});
+            }));
           }
           return w;
         };
