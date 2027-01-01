@@ -53,9 +53,9 @@ final class RecorderSound {
     microphone.start();
   }
 
-  /** How far behind the clock to take the sound while a program's next piece is awaited, in microseconds. */
-  long behindUs() {
-    return microphone.behindUs();
+  /** How far short of [us] to stop while a program's next piece is awaited, in microseconds. */
+  long behindUs(long us) {
+    return microphone.behindUs(framesAt(us) - frames);
   }
 
   /** Records what was heard up to [us] into the recording. */

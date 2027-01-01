@@ -23,8 +23,14 @@
   - ART still runs only by an explicit `--engine art`. Upstream now takes it on `serve` and `os` too, and so does the
     fork: on their command line, or on a serve catalog's line. A URL add cannot choose it (upstream lets one) on a server
     started without `--engine art`.
+  - `micwatch` feeds the fork's clock-paced `MediaRecorder`: how far to stop short of a program's sound is asked about
+    the frames about to be read, as the recorder's clock can run ahead of real time. Upstream's recorder reads as the
+    sound arrives instead. With no bit rate set it stays at Android's 12200 bit/s, where AAC overshoots, so
+    `mic-check.py` takes a peak up to 13000.
 - Touches:
   - Upstream files changed:
+    - `runtime/src/main/java/dev/apksim/Microphone.java`: `Capture.behindUs`; `video/RecorderSound.java`,
+      `ShadowSimMediaRecorder.java`, `scripts/mic-check.py`
     - `runtime/src/main/java/dev/apksim/serve/Serve.java`: the refusal of `--engine art` in a URL add
     - `scripts/check-engine-default.sh`, `docs/serve.md`
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`

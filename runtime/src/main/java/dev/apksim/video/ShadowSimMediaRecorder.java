@@ -90,7 +90,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   @Implementation
   protected synchronized int getMaxAmplitude() {
     if (heard == null || getState() != STATE_RECORDING) return 0;
-    hear(heard.behindUs());
+    hear(heard.behindUs(timeUs()));
     return heard.maxAmplitude();
   }
 
@@ -211,7 +211,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
       }
       synchronized (this) {
         if (heard != mine) return;
-        if (!paused) hear(heard.behindUs());
+        if (!paused) hear(heard.behindUs(timeUs()));
       }
     }
   }

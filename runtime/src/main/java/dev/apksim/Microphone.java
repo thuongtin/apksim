@@ -313,10 +313,14 @@ public final class Microphone {
       }
     }
 
-    /** How long ago the last of a program's sound ends, while its next piece is awaited; else 0. In microseconds. */
-    public long behindUs() {
-      long now = System.nanoTime();
-      return (now - Now.FEED.until(now)) / 1000;
+    /**
+     * How far the next [more] frames reach past a program's sound while its next piece is awaited, else 0, in
+     * microseconds. Asked about the frames, not about now: a MediaRecorder's clock can run ahead of real time.
+     */
+    public synchronized long behindUs(long more) {
+      long last = frames + more;
+      long at = startedAt + last / rate * 1_000_000_000L + last % rate * 1_000_000_000L / rate;
+      return (at - Now.FEED.until(at)) / 1000;
     }
 
     private long ready() {
