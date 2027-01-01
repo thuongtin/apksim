@@ -1108,9 +1108,8 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   }
 
   /**
-   * The archive's own certificates. For the APK of an installed package Robolectric answers with its internal object,
-   * which names none, so the framework's verifier ({@link dev.apksim.ApkSignatures}) is asked here; for any other file the
-   * framework's parser asks it.
+   * The archive's own certificates, verified by the framework's verifier ({@link dev.apksim.ApkSignatures}): null for a
+   * file whose content is not what was signed, an installed package's own APK as well.
    */
   @Implementation
   @Override
