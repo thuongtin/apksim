@@ -454,6 +454,54 @@ every host tool that reads an app's path would need to map it back. `sourceDir` 
 
 Checked by `scripts/check-device-identity.py`: nothing `DeviceProbe` reads, the folders among it, says "robolectric".
 
+## AccountManager
+
+`ShadowSimAccountManager` over `AccountStore` (default engine). Robolectric's shadow kept accounts in each
+`AccountManager` object, and there is one per Context: an activity did not see what the Application added, quitting the
+app signed it out, and `setAccountVisibility` threw `NullPointerException` (no service behind it). Now there is one store,
+and in a running instance it is `<slot>.device/apksim-accounts.json`: owner-only (0600), outside the app's data,
+replaced whole through a synced temporary file, and changed under `apksim-accounts.lock`, so the app's processes
+(`--processes declared`) lose none of each other's. It holds name, type, password, user data, auth tokens by type,
+visibility by package and the time last authenticated. Nothing of it is logged. It goes with the slot (instance backup,
+restore and copies, another device profile, serve and beam's slot packs) and not into flight recorder bundles. Test runs
+keep accounts in memory, each test starting with none. An interrupted thread's change is written all the same, and the
+thread stays interrupted.
+
+When the file fails:
+- **It is there and cannot be read** (no permission, no file descriptor left): it is never written over. Every change is
+  refused until it can be read: `addAccountExplicitly`, `removeAccountExplicitly`, `setAccountVisibility` and
+  `notifyAccountAuthenticated` answer false, the setters that answer nothing do nothing, listeners are not told, and the
+  log says the accounts were not read. Reads give what this process read of the file before, else none, and the next call
+  tries again.
+- **It is read, and a change cannot be saved** (a folder that takes no file): the change stays in the process's memory
+  and is answered as made; the log says only that it was not saved. It is lost with the process, or when another of the
+  app's processes writes first.
+- **Its contents are damaged:** the app sees none (or what the process read while it was whole), and the next change
+  renames it `apksim-accounts.corrupt` (0600, the newest one only) before writing anew. The copy stays out of flight
+  recorder bundles and goes with `--fresh`; slot packs and instance backups carry it as they carry the accounts.
+- **A write that was killed** leaves `apksim-accounts.json.*.tmp`, passwords and all. It is removed by the next use of the
+  accounts that holds the lock or finds it free, and instance backups, imports, slot packs and bundles leave it out.
+
+What erases it, as a device does (AOSP `frameworks/base`, `services/core/java/com/android/server/accounts/`):
+`AccountManagerService` removes an authenticator's accounts when its package is uninstalled (`validateAccountsInternal`,
+`removeAccountInternal`, which also drops tokens, user data and grants through `AccountsDb`), and does nothing when the
+package's data is cleared. `--fresh` and `ctl.py erase` are apksim's "as newly installed" (they erase `/sdcard` and
+Settings too, which clearing data does not), so accounts go with them; `pm clear` is refused here (adb.md), so there is
+no "clear data" that would have to keep them. `removeAccountExplicitly` drops the account's tokens with it, as
+`removeAccountInternal` does (Robolectric left them for an account added again). `setPassword` and `clearPassword` drop
+them too and tell the listeners, as `setPasswordInternal` does. A null key or value in the user data or visibility map of
+`addAccountExplicitly` is left out. Visibility follows
+`resolveAccountVisibility` for an app that is the authenticator of its own accounts: always visible to itself, not to a
+package that is not installed, else what was set, else user-managed by signature.
+
+Checked: `scripts/account-persist-check.py` (by hand; a read that fails is made with `chmod`, not by using up the file
+descriptors). Not done: ART keeps no accounts at all (`answers.txt`); no
+authenticator is bound (`addAccount`, `getAuthToken` with none stored); `hasFeatures`, `updateCredentials` and
+`renameAccount` throw `NullPointerException`; `GET_ACCOUNTS_PRIVILEGED`, contacts and pre-O legacy visibility; AOSP's
+limits (200 characters, 100 accounts); an update that drops an authenticator keeps its accounts. An apksim older than
+this file, opening the slot, does not read it but packs it into a flight recorder bundle, passwords and tokens included:
+erase the slot before recording with one.
+
 ## Persisted jobs
 
 A job scheduled with `setPersisted(true)` outlives the app, as it outlives a restart of a device (`PersistedJobs`, the

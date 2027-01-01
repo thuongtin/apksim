@@ -3366,8 +3366,17 @@ final class MethodTranslator implements Opcodes {
           new String[] {"openConnection", "(Ljava/net/URL;Ljava/net/Proxy;)Ljava/net/URLConnection;"}),
       Map.entry("java/net/URL.openStream()Ljava/io/InputStream;",
           new String[] {"openStream", "(Ljava/net/URL;)Ljava/io/InputStream;"}),
+      // These open the address inside the library, where --network-host and the conditions do not reach.
+      Map.entry("java/net/URL.getContent()Ljava/lang/Object;",
+          new String[] {"getContent", "(Ljava/net/URL;)Ljava/lang/Object;"}),
+      Map.entry("java/net/URL.getContent([Ljava/lang/Class;)Ljava/lang/Object;",
+          new String[] {"getContent", "(Ljava/net/URL;[Ljava/lang/Class;)Ljava/lang/Object;"}),
       Map.entry("javax/net/ssl/HttpsURLConnection.setSSLSocketFactory(Ljavax/net/ssl/SSLSocketFactory;)V",
           new String[] {"setSSLSocketFactory", "(Ljavax/net/ssl/HttpsURLConnection;Ljavax/net/ssl/SSLSocketFactory;)V"}));
+
+  private static final Set<String> REQUEST_PROPERTY = Set.of("setRequestProperty", "addRequestProperty");
+  private static final Set<String> URL_CONNECTIONS = Set.of("java/net/URLConnection", "java/net/HttpURLConnection",
+      "javax/net/ssl/HttpsURLConnection");
 
   /**
    * App calls to javax.xml that Android's own XML classes answer (dev.apksim.AndroidXml): the factories of the parsers,
@@ -3628,6 +3637,12 @@ final class MethodTranslator implements Opcodes {
         mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/net/Net", hook[0], hook[1], false);
         return;
       }
+    }
+    // A request header set to null, which Android ignores and the JDK does not (Net.setRequestProperty).
+    if (opcode == INVOKEVIRTUAL && REQUEST_PROPERTY.contains(m.name()) && "(Ljava/lang/String;Ljava/lang/String;)V".equals(m.descriptor())
+        && platformOwner(true, ownerName, m) instanceof String owner && URL_CONNECTIONS.contains(owner)) {
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/net/Net", m.name(), "(Ljava/net/URLConnection;Ljava/lang/String;Ljava/lang/String;)V", false);
+      return;
     }
     if (DeviceNetCalls.write(mv, opcode, ownerName, m.name(), m.descriptor(), itf)) return;
     if (opcode != INVOKESPECIAL && ownerName.startsWith("javax/xml/")) {

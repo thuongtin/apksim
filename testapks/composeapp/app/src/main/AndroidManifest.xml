@@ -776,6 +776,9 @@
         <!-- Runs in another process: must never be created in the app's main process, even on first use (issue 799). -->
         <provider android:name=".OtherProcessProvider" android:authorities="${applicationId}.otherprocess"
             android:process=":other" android:exported="false" />
+        <!-- AccountManager by broadcast, in this process and in another (scripts/account-persist-check.py). -->
+        <receiver android:name=".AccountsReceiver" android:exported="false" />
+        <receiver android:name=".OtherAccountsReceiver" android:process=":other" android:exported="false" />
         <service android:name=".UploadService" android:exported="false" />
         <service android:name=".NullBindingService" android:exported="false" />
         <service android:name=".StartedService" android:exported="false" />
