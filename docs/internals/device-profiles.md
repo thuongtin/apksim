@@ -145,6 +145,9 @@ Not here: the other ways an app may be let in (a device or profile owner, a carr
 
 ## System.getProperty
 
+The engine's `robolectric.*` switches are null to app code, except in test runs (`--instrument`); `System.getProperties()` and
+reflection still list them, and what the runtime sets after the app's first class goes through `AppProperties.setEngines`.
+
 App code gets ART's values on every device and in test runs: "The Android Project" for the four vendors, "Dalvik", 2.1.0,
 "Android Runtime", 0.9 and so on (`AppProperties`; from libcore's `AndroidHardcodedSystemProperties` and `sun.misc.Version`). A large chat
 app picks the class its native code is built for by whether `java.specification.vendor` has "android" in it, and crashed

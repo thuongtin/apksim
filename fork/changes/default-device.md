@@ -12,7 +12,8 @@
   - No device information an app or adb reads says "robolectric". Values go in the table, not in code. The folders the app is given on the default
     engine (`<state>/tmp/<pid>/device-...`) do not say it either, and `System.getProperty` gives null for the engine's `robolectric.*`.
     What names the engine is left in `System.getProperties()`, which still lists those properties (Robolectric reads some of them at
-    every relayout and PixelCopy, and an app's other processes are started with them), and in stack traces.
+    every relayout and PixelCopy, and an app's other processes are started with them), and in stack traces, and in the paths of
+    the Mac's libraries that `--proc-maps` (off by default) would list.
   - A WebView's `navigator.hardwareConcurrency` is the same number of processors, for named devices too: pages and frames on both engines, workers on the Chromium
     engine only (WebKit gives no way to say it). A service worker that starts again is told again and let go: one that is not hangs every page of its site.
   - It has no fingerprint (`Build.FINGERPRINT` is "unknown") and claims no maker's product.
@@ -35,7 +36,7 @@
     - `scripts/build-art.sh`, `scripts/build-art.ps1`, `scripts/ci-changes.sh`: the table in the engine
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`
     - `scripts/relocate-libs.java`: `patchTempDirectory`, the name of Robolectric's temporary folder
-    - `runtime/src/main/java/dev/apksim/AppProperties.java`, `FastNativeLoader.java`: the `robolectric.*` properties
+    - `runtime/src/main/java/dev/apksim/AppProperties.java`, `FastNativeLoader.java`, `SimRunner.java`: the `robolectric.*` properties
     - `testapks/composeapp/device-probe-art-known.tsv`, `testapks/composeapp/device-probe-known.tsv`
     - `website/docs/devices-and-launch-options.md`, `website/docs/adb-device.md`, `website/pages/limitations.md`, `docs/baseline-profile.md`, `docs/art.md`, `docs/internals/`
     - `runtime/src/main/resources/dev/apksim/devices.tsv`, `runtime/src/main/java/dev/apksim/DeviceFigures.java`, `DeviceIdentity.java`
