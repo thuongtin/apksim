@@ -54,10 +54,29 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   /** The one asked: in Application.attachBaseContext the application has none of its own yet. */
   @RealObject private ApplicationPackageManager self;
 
-  /** The app's Application, or null until super.attachBaseContext has given it a context: before that it answers nothing. */
+  /**
+   * The app's Application, or null until super.attachBaseContext has given it a context: before that it answers nothing.
+   * The field, and not RuntimeEnvironment.getApplication(), which would create it again from inside its own creation.
+   */
   private static android.app.Application application() {
-    android.app.Application app = RuntimeEnvironment.getApplication();
+    android.app.Application app = (android.app.Application) RuntimeEnvironment.application;
     return app == null || app.getBaseContext() == null ? null : app;
+  }
+
+  /** The context that asks, which is there before the Application is. */
+  private android.content.Context context() {
+    return org.robolectric.util.ReflectionHelpers.getField(self, "mContext");
+  }
+
+  /** The app's APK, from what the process was bound to. */
+  private static Path ownApk() {
+    return Path.of(bound().sourceDir);
+  }
+
+  /** What the process was bound to, there before there is an Application; null before that. */
+  private static android.content.pm.ApplicationInfo bound() {
+    Object data = org.robolectric.util.ReflectionHelpers.getField(ActivityThread.currentActivityThread(), "mBoundApplication");
+    return data == null ? null : org.robolectric.util.ReflectionHelpers.getField(data, "appInfo");
   }
 
   private static String ownPackage() {
@@ -240,8 +259,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
 
   @Implementation(minSdk = 33)
   protected java.util.List<SharedLibraryInfo> getDeclaredSharedLibraries(String packageName, PackageManager.PackageInfoFlags flags) {
-    android.app.Application app = application();
-    if (app == null || app.checkSelfPermission(SystemLibraries.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+    if (granted(SystemLibraries.PERMISSION) != PackageManager.PERMISSION_GRANTED) {
       throw new SecurityException(SystemLibraries.refusal(Process.myUid()));
     }
     return java.util.Objects.requireNonNull(packageName, "packageName cannot be null").equals("android") ? libraries() : new java.util.ArrayList<>();
@@ -529,7 +547,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
 
   private static synchronized dev.apksim.MimeGroups mimeGroups() {
     if (mimeGroups == null) {
-      mimeGroups = new dev.apksim.MimeGroups(Path.of(application().getApplicationInfo().sourceDir), ownPackage(), component -> {
+      mimeGroups = new dev.apksim.MimeGroups(ownApk(), ownPackage(), component -> {
         for (String kind : new String[] {"activityFilters", "serviceFilters", "receiverFilters", "providerFilters"}) {
           java.util.Map<android.content.ComponentName, java.util.List<android.content.IntentFilter>> all =
               org.robolectric.util.ReflectionHelpers.getStaticField(org.robolectric.shadows.ShadowPackageManager.class, kind);
@@ -627,7 +645,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   protected android.content.pm.ArchivedPackageInfo getArchivedPackage(String packageName) {
     if (installed(packageName) == null) return null;
     java.util.List<android.content.pm.ArchivedActivityInfo> activities = new java.util.ArrayList<>();
-    int size = RuntimeEnvironment.getApplication().getSystemService(android.app.ActivityManager.class).getLauncherLargeIconSize();
+    int size = context().getSystemService(android.app.ActivityManager.class).getLauncherLargeIconSize();
     for (android.content.pm.ResolveInfo each : mainActivities(packageName)) {
       android.content.pm.ActivityInfo info = each.activityInfo;
       android.content.pm.ArchivedActivityInfo one =
@@ -668,7 +686,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     intent.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
     if (!found.isEmpty()) intent.setPackage(null).setComponent(found.get(0).activityInfo.getComponentName());
     android.app.PendingIntent made = android.app.PendingIntent.getActivity(
-        RuntimeEnvironment.getApplication(), 1, intent, android.app.PendingIntent.FLAG_IMMUTABLE);
+        context(), 1, intent, android.app.PendingIntent.FLAG_IMMUTABLE);
     android.content.IntentSender sender = made.getIntentSender();
     if (found.isEmpty()) made.cancel();
     return sender;
@@ -687,13 +705,9 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     return org.robolectric.util.ReflectionHelpers.getStaticField(org.robolectric.shadows.ShadowPackageManager.class, field);
   }
 
-  /**
-   * The app's target SDK, from what the process was bound to: install-time grants ask for a permission before there is an
-   * Application, and application() would then make one from inside its own creation.
-   */
+  /** The app's target SDK: install-time grants ask for a permission before there is an Application. */
   private static int boundTargetSdk() {
-    Object bound = org.robolectric.util.ReflectionHelpers.getField(ActivityThread.currentActivityThread(), "mBoundApplication");
-    android.content.pm.ApplicationInfo info = bound == null ? null : org.robolectric.util.ReflectionHelpers.getField(bound, "appInfo");
+    android.content.pm.ApplicationInfo info = bound();
     return info == null ? android.os.Build.VERSION.SDK_INT : info.targetSdkVersion;
   }
 
@@ -823,7 +837,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     if (addedPermissions == null) {
       PermissionTable own;
       try {
-        own = InstallState.permissions(Path.of(application().getApplicationInfo().sourceDir));
+        own = InstallState.permissions(ownApk());
       } catch (java.io.IOException e) {
         System.err.println("[apksim] the manifest's permissions: " + e);
         own = new PermissionTable(value -> 0);
@@ -982,8 +996,8 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   }
 
   /** An ordinary app may not choose what opens an intent, in any form of the call. Robolectric let it. */
-  private static void enforcePreferred() {
-    application().enforceCallingOrSelfPermission("android.permission.SET_PREFERRED_APPLICATIONS", null);
+  private void enforcePreferred() {
+    context().enforceCallingOrSelfPermission("android.permission.SET_PREFERRED_APPLICATIONS", null);
   }
 
   @Implementation

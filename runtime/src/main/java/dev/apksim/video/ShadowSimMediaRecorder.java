@@ -60,7 +60,7 @@ public class ShadowSimMediaRecorder extends ShadowMediaRecorder {
   @Implementation
   protected void __constructor__(Context context) {
     String now = DesktopIpc.currentPackage();
-    app = now != null && context == RuntimeEnvironment.getApplication() ? now : DesktopIpc.callerPackage(context);
+    app = now != null && context == RuntimeEnvironment.application ? now : DesktopIpc.callerPackage(context);
     Shadow.invokeConstructor(MediaRecorder.class, real, ClassParameter.from(Context.class, context));
   }
 

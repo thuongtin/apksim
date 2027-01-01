@@ -591,7 +591,9 @@ final class AppWidgets extends IAppWidgetService.Default {
     AppWidgetProviderInfo info = provider(name);
     if (info == null || !isRequestPinAppWidgetSupported(caller)) return false;
     if ((info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) == 0) return false;
-    return WidgetScreen.requestPin(RuntimeEnvironment.getApplication(), info.provider, extras, result);
+    // Not getApplication(): asked for while the Application is being created, that would create it again.
+    android.app.Application app = (android.app.Application) RuntimeEnvironment.application;
+    return app != null && WidgetScreen.requestPin(app, info.provider, extras, result);
   }
 
   /** News for the widget's host, now if it listens and when it next does otherwise. The AppWidgetHost posts it on. */

@@ -26,6 +26,12 @@ class SharedLibrariesTest {
   private fun library(name: String) = pm.getSharedLibraries(0).single { it.name == name }
 
   @Test
+  fun theyAreListedWhileTheApplicationIsBeingCreated() {
+    val now = pm.getSharedLibraries(0).size
+    assertEquals(listOf(now, now), ComposeApp.librariesAtAttach)
+  }
+
+  @Test
   fun theSystemsAreListed() {
     val names = pm.getSharedLibraries(PackageInfoFlags.of(0)).map { it.name }
     val phone = listOf("android.test.base", "android.test.mock", "android.test.runner", "org.apache.http.legacy", "javax.obex",
