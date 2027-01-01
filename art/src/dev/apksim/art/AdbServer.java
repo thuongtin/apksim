@@ -121,9 +121,8 @@ final class AdbServer implements AutoCloseable {
             if (cmd != CNXN || remote < 0x01000000 || local < 4096) return;
             version = Math.min(VERSION, remote);
             limit = Math.min(MAX, local);
-            String device = "apksim_" + (vm.framework.tv ? "tv" : "phone");
-            byte[] banner = ("device::ro.product.name=apksim;ro.product.model=" + device + ";ro.product.device=" + device
-                + ";features=shell_v2,fixed_push_mkdir,cmd").getBytes(UTF_8);
+            byte[] banner = ("device::ro.product.name=" + named("ro.product.name") + ";ro.product.model=" + named("ro.product.model")
+                + ";ro.product.device=" + named("ro.product.device") + ";features=shell_v2,fixed_push_mkdir,cmd").getBytes(UTF_8);
             send(CNXN, version, MAX, banner, 0, banner.length);
             socket.setSoTimeout(0); // adb keeps a transport connected between shell calls
           } else if (cmd == OPEN) {
@@ -333,5 +332,11 @@ final class AdbServer implements AutoCloseable {
         }
       }
     }
+  }
+
+  /** One of the device's names for adb's greeting, whose own separators it cannot hold. */
+  private String named(String key) {
+    String value = ArtProps.of(vm).get(vm, key);
+    return value == null || value.isBlank() ? "apksim" : value.replace(';', ' ').replace('=', ' ');
   }
 }

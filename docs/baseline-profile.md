@@ -26,8 +26,8 @@ cp baseline-prof.txt startup-prof.txt app/src/release/generated/baselineProfiles
   cannot be written stops the launch with exit 2; one that fails at the end turns an exit status of 0 into 1.
 - Several journeys: record each to a file of its own, then `baseline-profile.py merge baseline-prof.txt one.txt
   two.txt`.
-- `--build FINGERPRINT=...` with any real device's value: Compose's lazy lists prefetch nothing while
-  `Build.FINGERPRINT` is `robolectric`, as it is here by default, and the profile then lacks the prefetching code.
+- Record from a launch, not a test run: Compose's lazy lists prefetch nothing while `Build.FINGERPRINT` is `robolectric`,
+  as it is in test runs, and the profile then lacks the prefetching code.
 - Give the app its network, sign-in and permissions (`--permissions all`) as on the emulator, or the profile holds its
   error paths.
 
@@ -91,7 +91,7 @@ server, live WebRTC video, the home list scrolled, a second section opened and s
 The table is the best of five recordings. None of the emulator's rules named a method the APK did not have, and none of
 apksim's 47,075 methods and 8,664 classes did. Of the methods both have, the emulator calls 21,429 `S` and apksim
 22,270; 21,368 are the same. Over the five the methods covered were 94.7-96.1%: some runs' video fell back to another
-player for a moment, whose ~400 methods then appear. Without `--build FINGERPRINT` about 80 methods of list prefetching are missing.
+player for a moment, whose ~400 methods then appear. With the fingerprint `robolectric`, which launches had then, about 80 methods of list prefetching are missing.
 
 What was missing (1,802 methods): the app's own code and its string lookups (422; what those screens show depends on
 the hour, the weather and the server's data, though not every one was traced), WorkManager running a job (379;

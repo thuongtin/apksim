@@ -64,8 +64,10 @@ refresh rate (no more than `--max-fps`) are the device's too.
     `Build.FINGERPRINT` is `unknown` on a Galaxy.
 - **Serial number:** as on a device with Android 10 or later, `Build.getSerial()` throws a `SecurityException` for an ordinary app and `Build.SERIAL` is
     `unknown`. `adb shell getprop ro.serialno` has the serial.
+- **Without a named device** (`phone`, `tablet`, a custom size) the app runs on apksim's own device: maker `apksim`, model
+    `apksim Phone` (`apksim Tablet`, `apksim TV`...), 8 processors, 8 GB of memory and a heap limit of 256 MB, and no fingerprint.
 - **Your own values win:** `--build` and `--device-profile` replace any of them, for all the ways an app can ask.
-- **Test runs** (`--instrument`) take the screen of the named device and keep the default identity.
+- **Test runs** (`--instrument`) take the screen of the named device and keep the names test libraries know ("robolectric").
 - **It is not proof of a device:** graphics, sensors and camera are still apksim's, and nothing here answers Play Integrity
     or hardware attestation ([Limitations](limitations.md)).
 

@@ -106,6 +106,11 @@ public final class WebViews {
     KnownGaps.used("webview", call);
   }
 
+  /** {@code navigator.hardwareConcurrency}: what {@code Runtime.availableProcessors} tells the app, or 0 where that is the host's own. */
+  public static int processors() {
+    return DeviceFigures.current() == null ? 0 : DeviceFigures.processors();
+  }
+
   /** The proxy the engine goes through, or null. */
   public static String proxy() {
     return InstanceBrowser.proxy();

@@ -19,6 +19,7 @@ public final class HostBridge implements ArmHost {
   private static int tid() { return calls.tid(); }
   private static String name(int tid, String set) { return calls.name(tid, set); }
 
+  @Override public void device(int processors, long memory, String kernel) { device0(processors, memory, kernel); }
   @Override public String refuses(String path) { return refuses0(path); }
   @Override public long call(long function, long registers, long stack, int words) { return call0(function, registers, stack, words); }
   @Override public long loader() { return loader0(); }
@@ -37,6 +38,7 @@ public final class HostBridge implements ArmHost {
   @Override public ByteBuffer buffer(long address, long size) { return buffer0(address, size); }
 
   private static native void start0(String folder, boolean moveSharedData);
+  private static native void device0(int processors, long memory, String kernel);
   private static native String refuses0(String path);
   private static native long call0(long function, long registers, long stack, int words);
   private static native long loader0();

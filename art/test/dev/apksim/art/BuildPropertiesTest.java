@@ -62,9 +62,16 @@ public final class BuildPropertiesTest {
       fallback(defaults, "ro.serialno");
       fallback(defaults, "ro.boot.serialno");
       fallback(defaults, "java.home");
-      expect("apksim_" + defaults.framework.profile.kind() + "\n", shell(defaults, "ro.product.model"));
-      expect(defaults.callField("Landroid/os/Build;", "MODEL", TEXT),
-          defaults.callStatic(PROPERTIES, "get", "(" + TEXT + ")" + TEXT, "ro.product.model"));
+      // Before and after the launch's own identity: one device, the same by Build, SystemProperties and getprop.
+      for (boolean launched : new boolean[] {false, true}) {
+        if (launched) DeviceIdentity.DEFAULT.initialize(defaults);
+        property(defaults, "ro.product.model", "apksim Phone");
+        property(defaults, "ro.product.device", "apksim_phone");
+        for (String[] p : new String[][] {{"model", "MODEL"}, {"brand", "BRAND"}, {"manufacturer", "MANUFACTURER"}, {"device", "DEVICE"}, {"name", "PRODUCT"}})
+          property(defaults, "ro.product." + p[0], (String) defaults.callField("Landroid/os/Build;", p[1], TEXT));
+        expect("unknown", defaults.callField("Landroid/os/Build;", "FINGERPRINT", TEXT));
+        fallback(defaults, "ro.build.fingerprint");
+      }
       new DeviceIdentity(List.of(), List.of("CPU_ABI=arm64-v8a", "SUPPORTED_ABIS="), null).initialize(defaults);
       property(defaults, "ro.product.cpu.abi", "arm64-v8a");
       property(defaults, "ro.product.cpu.abilist", "");

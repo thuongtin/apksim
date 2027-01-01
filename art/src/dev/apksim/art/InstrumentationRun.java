@@ -671,6 +671,7 @@ final class InstrumentationRun {
             };
             DisplayControls.device(app, device, environment.deviceKind());
             ArtSkin.of(vm).launch(app, environment.skin(), environment.explicitDevice(), environment.deviceKind());
+            environment.identity().describe(vm);
             app.prompts.policy(permissions);
             environment.apply(vm);
             if (manager != null) manager.attach(vm);

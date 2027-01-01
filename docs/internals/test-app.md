@@ -4,9 +4,9 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## The test app
-- `DeviceProbe` (`--jvm -Ddev.apksim.testapp.device_probe=true`; only then) logs what the app reads of its device in attachBaseContext, onCreate and
+- `DeviceProbe` (`--env DEVICE_PROBE=true`, or `--jvm -Ddev.apksim.testapp.device_probe=true`; only then) logs what the app reads of its device in attachBaseContext, onCreate and
   its first activity, for `scripts/check-device-identity.py`: Build, SystemProperties, native code (`libloaderfixture.so`), the runtime,
-  /proc and /sys, memory, display, battery and `System.getProperty`. `RuntimeNamesTest` has the last in test runs.
+  /proc and /sys, memory, display, battery, Settings, GL, features, telephony, WebView's user agent and `System.getProperty`. `RuntimeNamesTest` has the last in test runs.
 - `apksim://edittext?strip=N` reports an N-pixel scroll viewport above a focused field that still reports
   its full bounds. `mcp-check.py` checks reads, waits and clear at zero, four and five pixels. With
   `?move=clear|letter|line` a text watcher advances to a second editor on clear, the first character or

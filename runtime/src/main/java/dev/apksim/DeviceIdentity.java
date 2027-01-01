@@ -18,7 +18,7 @@ import org.robolectric.util.ReflectionHelpers;
 
 /**
  * Who the device says it is. Before the Application is made ({@link #beforeApplication}, from SimRunner), so its static
- * initializers and attachBaseContext read it too: the ABI, the named device's identity ({@link DeviceFigures}) and
+ * initializers and attachBaseContext read it too: the ABI, the device's identity ({@link DeviceFigures}) and
  * --build, on every surface alike: Build, SystemProperties, native properties (ElfLoader) and {@code getprop}
  * (AdbShell), all from {@link #properties}. Then, just before Application.onCreate, in running instances and test runs
  * alike (ShadowSimInstrumentation.callApplicationOnCreate):
@@ -36,7 +36,7 @@ import org.robolectric.util.ReflectionHelpers;
  * </ul>
  * {@code --build FIELD=VALUE} (repeatable, -Dapksim.build.FIELD=VALUE) is any Build or Build.VERSION field: MODEL,
  * MANUFACTURER, BRAND, DEVICE, PRODUCT, VERSION.RELEASE, VERSION.SECURITY_PATCH..., typed by the field (String, int,
- * long, boolean, String[] from a comma list). It wins over the named device's, and the properties the field is read
+ * long, boolean, String[] from a comma list). It wins over the device's, and the properties the field is read
  * from ({@link #FIELDS}) change with it. A {@code --prop} of the property Android reads a field from sets the field
  * too, unless --build names it ({@link SysProps}).
  *
@@ -87,9 +87,9 @@ final class DeviceIdentity {
   }
 
   /**
-   * With no named device and nothing from --build, Build.TYPE and TAGS read Robolectric's "unknown" and "robolectric",
-   * which no device's do: they are a retail build's, in Build and in the properties it is read from. Its names and
-   * fingerprint stay Robolectric's. adb shell's getprop has its own values ({@code AdbShell.props}).
+   * In a test run, which has no profile, and with nothing from --build, Build.TYPE and TAGS read Robolectric's "unknown"
+   * and "robolectric", which no device's do: they are a retail build's, in Build and in the properties it is read from.
+   * Its names and fingerprint stay Robolectric's. adb shell's getprop has its own values ({@code AdbShell.props}).
    */
   private static void retailBuild(Map<String, String> properties) {
     if (DeviceFigures.current() != null) return;
@@ -112,9 +112,9 @@ final class DeviceIdentity {
   }
 
   /**
-   * The identity's system properties: the named device's, and over them what --build says, by the property its field is
-   * read from. "" is one the device has and nobody published: absent on every surface, "unknown" in Build. Empty for a
-   * device with no profile and no --build, which keeps Robolectric's.
+   * The identity's system properties: the device's, and over them what --build says, by the property its field is
+   * read from. "" is one the device has and nobody published: absent on every surface, "unknown" in Build. A test
+   * run without --build keeps Robolectric's.
    */
   static Map<String, String> properties() {
     DeviceFigures profile = DeviceFigures.current();
@@ -169,7 +169,7 @@ final class DeviceIdentity {
   }
 
   /**
-   * One of those that name the product, or null when nothing says it: for adb's banner, which a client may ask for
+   * One of those that name the product, or null or "" when nothing says it: for adb's banner, which a client may ask for
    * before the framework is up, so without Build.
    */
   static String product(String property) {
@@ -179,7 +179,7 @@ final class DeviceIdentity {
       if (given != null) return given;
     }
     DeviceFigures profile = DeviceFigures.current();
-    return profile == null ? null : profile.get(property);
+    return profile == null ? DeviceTable.own(Device.peek().kind()).get(property) : profile.get(property);
   }
 
   private static void apply(Map<String, String> properties) {

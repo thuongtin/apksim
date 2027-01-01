@@ -108,7 +108,7 @@ public final class Mac {
       } else {
         rules = Files.createDirectories(Path.of(scratch, "webview-rules-" + ProcessHandle.current().pid()));
       }
-      if (!nativeInit(BRIDGE, rules.toString(), PageScripts.KEY, PageScripts.PAGE, PageScripts.WATCH, TEST_PAGES)) {
+      if (!nativeInit(BRIDGE, rules.toString(), PageScripts.KEY, PageScripts.PAGE + PageScripts.processors(WebViews.processors()), PageScripts.WATCH, TEST_PAGES)) {
         System.err.println(HostOs.MAC
             ? "[apksim] webview: no page can be shown without a login session on this Mac"
             : "[apksim] webview: no page can be shown (no display or WebKit runtime available)");

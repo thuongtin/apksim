@@ -3,11 +3,11 @@ package dev.apksim.art;
 import java.util.HashMap;
 import java.util.Map;
 
-/** The read-only properties of explicit Build overrides. Unconfigured keys retain each reader's defaults. */
+/** The read-only properties of the device, and of what Build's fields say over it. A key that neither has keeps each reader's default. */
 final class BuildProperties {
-  static Map<String, String> snapshot(Map<String, Object> fields) {
-    if (fields.isEmpty()) return Map.of();
+  static Map<String, String> snapshot(Map<String, String> device, Map<String, Object> fields) {
     Map<String, String> props = new HashMap<>();
+    device.forEach((key, value) -> { if (!value.isEmpty()) props.put(key, value); });
     fields.forEach((field, value) -> {
       String key = switch (field) {
         case "ID" -> "ro.build.id";
@@ -49,7 +49,7 @@ final class BuildProperties {
         case "VERSION.PREVIEW_SDK_INT" -> "ro.build.version.preview_sdk";
         default -> null;
       };
-      if (key == null) return;
+      if (key == null || "unknown".equals(value) && "".equals(device.get(key))) return;  // not known: not set
       if (value instanceof String[] list) {
         // Copy before guest code can mutate Build.SUPPORTED_ABIS. Explicit CPU_ABI always wins.
         props.put(key, String.join(",", list));

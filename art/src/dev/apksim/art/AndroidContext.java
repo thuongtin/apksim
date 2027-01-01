@@ -29,8 +29,10 @@ final class AndroidContext {
   private static final int UID = Processes.UID;
   private final Vm vm;
   DeviceIdentity identity = DeviceIdentity.DEFAULT;
-  Map<String, Object> buildFields = Map.of();
-  Map<String, String> buildProperties = Map.of();
+  String deviceKind = "phone";
+  Map<String, String> device = OwnDevice.lines(deviceKind);  // OwnDevice: until DeviceIdentity has the launch's own
+  Map<String, Object> buildFields;
+  Map<String, String> buildProperties;
   final GuestContent content = new GuestContent();
   final String pkg;
   final Permissions permissions;
@@ -52,9 +54,12 @@ final class AndroidContext {
     this.vm = vm;
     this.pkg = pkg;
     permissions = new Permissions(vm);
+    Map<String, String> own = OwnDevice.properties(device, false);
+    Map<String, Object> fields = new HashMap<>();
+    ArtProps.buildFields(own, fields);
+    buildFields = Map.copyOf(fields);
+    buildProperties = BuildProperties.snapshot(own, buildFields);
   }
-
-
 
   private static final String CONTEXT_ONLY = "(Landroid/content/Context;)V";
 
@@ -103,8 +108,8 @@ final class AndroidContext {
       // The fork's rule, as in the default engine: only an app that targets less than 28 reads the serial here.
       if (name.equals("SERIAL") && context.identity.serial() != null && vm.framework.manifest.targetSdk() < 28)
         return context.identity.serial();
-      Object override = context.buildFields.get(name);
-      if (override != null) return override;
+      Object value = context.buildFields.get(name);
+      if (value != null) return value;
     }
     Object own = Hosts.get(f.owner(), receiver instanceof Obj o ? o : null, f.name());
     if (own != Hosts.NONE) return own;
@@ -160,17 +165,11 @@ final class AndroidContext {
       case "Landroid/os/Build;.SUPPORTED_32_BIT_ABIS" -> new String[0];
       case "Landroid/os/Build;.CPU_ABI" -> vm.natives.abi();
       case "Landroid/os/Build;.CPU_ABI2" -> "";
-      case "Landroid/os/Build;.MODEL" -> tv ? "apksim TV" : "apksim Phone";
-      case "Landroid/os/Build;.FINGERPRINT" -> "apksim/standalone/generic:17/ART/1:user/test-keys";
-      case "Landroid/os/Build;.HARDWARE", "Landroid/os/Build;.BOARD", "Landroid/os/Build;.DEVICE", "Landroid/os/Build;.PRODUCT" -> "generic";
-      case "Landroid/os/Build;.ID", "Landroid/os/Build;.DISPLAY" -> "ART";
-      case "Landroid/os/Build;.BOOTLOADER", "Landroid/os/Build;.RADIO", "Landroid/os/Build;.SOC_MANUFACTURER",
-          "Landroid/os/Build;.SOC_MODEL", "Landroid/os/Build;.SKU", "Landroid/os/Build;.ODM_SKU" -> "unknown";
-      case "Landroid/os/Build;.HOST" -> "localhost";
-      case "Landroid/os/Build;.USER" -> "android-build";
-      case "Landroid/os/Build;.TIME" -> 1_700_000_000_000L;
-      case "Landroid/os/Build;.TAGS" -> "test-keys";
-      case "Landroid/os/Build;.TYPE" -> "user";
+      case "Landroid/os/Build;.RADIO", "Landroid/os/Build;.SKU", "Landroid/os/Build;.ODM_SKU", "Landroid/os/Build;.UNKNOWN",
+          "Landroid/os/Build;.BRAND_FOR_ATTESTATION", "Landroid/os/Build;.MANUFACTURER_FOR_ATTESTATION",
+          "Landroid/os/Build;.MODEL_FOR_ATTESTATION", "Landroid/os/Build;.PRODUCT_FOR_ATTESTATION",
+          "Landroid/os/Build;.DEVICE_FOR_ATTESTATION" -> "unknown";
+      case "Landroid/os/Build;.STRONGBOX_MANUFACTURER", "Landroid/os/Build;.STRONGBOX_MODEL" -> "unsupported";
       case "Landroid/provider/Settings$System;.DEFAULT_NOTIFICATION_URI" -> GuestUri.parse("content://settings/system/notification_sound");
       case "Landroid/provider/Settings$System;.DEFAULT_RINGTONE_URI" -> GuestUri.parse("content://settings/system/ringtone");
       case "Landroid/provider/Settings$System;.DEFAULT_ALARM_ALERT_URI" -> GuestUri.parse("content://settings/system/alarm_alert");
@@ -178,16 +177,11 @@ final class AndroidContext {
       case "Landroid/provider/Settings$Secure;.CONTENT_URI" -> GuestUri.parse("content://settings/secure");
       case "Landroid/provider/Settings$Global;.CONTENT_URI" -> GuestUri.parse("content://settings/global");
       case "Landroid/os/Build;.SERIAL" -> "unknown";
-      case "Landroid/os/Build;.MANUFACTURER", "Landroid/os/Build;.BRAND" -> "apksim";
-      case "Landroid/os/Build$VERSION;.RELEASE" -> "17";
       case "Landroid/os/Build$VERSION;.SDK_INT" -> dev.apksim.ArtManifest.DEVICE_SDK;
       case "Landroid/os/Build$VERSION;.SDK" -> "37";
       case "Landroid/os/Build$VERSION;.PREVIEW_SDK_INT", "Landroid/os/Build$VERSION;.MEDIA_PERFORMANCE_CLASS" -> 0;
       case "Landroid/os/Build$VERSION;.CODENAME" -> "REL";
-      case "Landroid/os/Build$VERSION;.RELEASE_OR_CODENAME", "Landroid/os/Build$VERSION;.RELEASE_OR_PREVIEW_DISPLAY" -> "17";
       case "Landroid/os/Build$VERSION;.BASE_OS" -> "";
-      case "Landroid/os/Build$VERSION;.INCREMENTAL" -> "1";
-      case "Landroid/os/Build$VERSION;.SECURITY_PATCH" -> "2026-06-01";
       case "Landroid/os/Build$VERSION;.SDK_INT_FULL" -> dev.apksim.ArtManifest.DEVICE_SDK * 100_000;
       case "Landroid/content/pm/ConfigurationInfo;.reqTouchScreen" -> tv ? 1 : 3;
       case "Landroid/content/pm/ConfigurationInfo;.reqNavigation" -> tv ? 2 : 1;
@@ -464,9 +458,10 @@ final class AndroidContext {
       }
       case "Landroid/os/Build;.getRadioVersion()Ljava/lang/String;" -> { return buildFields.get("RADIO"); }
       case "Landroid/os/Build;.getFingerprintedPartitions()Ljava/util/List;" -> {
-        String fp = String.valueOf(buildFields.getOrDefault("FINGERPRINT", "apksim/standalone/generic:17/ART/1:user/test-keys"));
-        long time = (long) buildFields.getOrDefault("TIME", 1_700_000_000_000L);
+        String fp = (String) buildFields.get("FINGERPRINT");
+        long time = (long) buildFields.get("TIME");
         java.util.List<Obj> list = new java.util.ArrayList<>(3);
+        if (fp.equals("unknown")) return list;  // Android leaves out a partition without one
         for (String part : new String[]{"system", "vendor", "product"}) {
           list.add(Beans.make(vm, "Landroid/os/Build$Partition;", "name", part, "fingerprint", fp, "timeMillis", time));
         }

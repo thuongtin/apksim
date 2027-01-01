@@ -672,10 +672,8 @@ final class AdbShell {
   }
 
   private Map<String, String> defaultProps() {
-    String device = "apksim_" + app.profile.kind();
-    Map<String, String> props = new TreeMap<>(Map.of("ro.product.name", "apksim", "ro.product.model", device,
-        "ro.product.device", device, "ro.build.version.sdk", Integer.toString(ArtManifest.DEVICE_SDK),
-        "ro.build.version.release", "17", "ro.product.cpu.abi", "arm64-v8a", "ro.product.cpu.abilist", "arm64-v8a",
+    // What the device says it is comes over these (context.buildProperties).
+    Map<String, String> props = new TreeMap<>(Map.of("ro.build.version.sdk", Integer.toString(ArtManifest.DEVICE_SDK), "ro.product.cpu.abi", "arm64-v8a", "ro.product.cpu.abilist", "arm64-v8a",
         "ro.product.cpu.abilist64", "arm64-v8a", "ro.sf.lcd_density", Integer.toString(app.dpi), "sys.boot_completed", "1"));
     props.put("apksim.package", pkg);
     // The serial is the shell's: an app reads it empty (BuildProperties).

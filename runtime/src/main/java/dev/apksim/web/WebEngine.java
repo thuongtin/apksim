@@ -71,6 +71,7 @@ final class WebEngine {
   private final Map<String, String> early = new HashMap<>();
   /** Why there can be no engine, known before any is started; or null. About 10 ms, once a run. */
   final String unavailable = WebViews.unavailableReason();
+  private final int processors = WebViews.processors();
   private Process process;
   private OutputStream out;
   /** The writing thread, which has nothing to wait for behind itself. */
@@ -145,8 +146,7 @@ final class WebEngine {
     // What the app keeps is the truth between runs: the engine's own file lags behind it, and `clear data` empties it.
     WebCookies.fill(this);
     write(null, "Browser.setDownloadBehavior", json("behavior", "deny", "eventsEnabled", true), null);
-    write(null, "Target.setAutoAttach", json("autoAttach", true, "waitForDebuggerOnStart", true, "flatten", true,
-        "filter", new JSONArray().put(json("type", "page"))), null);
+    write(null, "Target.setAutoAttach", attach("page", "shared_worker", "service_worker"), null);
     ready = true;
   }
 
@@ -396,6 +396,8 @@ final class WebEngine {
         ours = t != null && targets.values().remove(t);
       }
       if (ours) t.closed();
+    } else if (method.equals("Inspector.targetReloadedAfterCrash") && !sessions.containsKey(o.optString("sessionId"))) {
+      worker(o.optString("sessionId"));  // a service worker that was stopped or died runs again, held as the first time
     } else {
       Target t = sessions.get(o.optString("sessionId"));
       if (t != null) t.event(method, params);
@@ -403,8 +405,34 @@ final class WebEngine {
     return null;
   }
 
+  /** Sessions of their own for new targets of these TYPES, none of which runs a script before it is told to. */
+  private static JSONObject attach(String... types) {
+    JSONArray filter = new JSONArray();
+    for (String t : types) filter.put(json("type", t));
+    return json("autoAttach", true, "waitForDebuggerOnStart", true, "flatten", true, "filter", filter);
+  }
+
+  /**
+   * What the scripts of a page (its frames too) or of a worker are told of the device, before their first line: the
+   * engine has it from each session alone, and so each hears of the workers it starts ({@link #attached}).
+   */
+  void device(String session) {
+    if (processors > 0) send(session, "Emulation.setHardwareConcurrencyOverride", json("hardwareConcurrency", processors), null);
+    send(session, "Target.setAutoAttach", attach("worker"), null);
+  }
+
+  /** Lets a held worker go, told of the device. */
+  private void worker(String session) {
+    device(session);
+    send(session, "Runtime.runIfWaitingForDebugger", null, null);
+  }
+
   private void attached(JSONObject params) {
     JSONObject info = params.optJSONObject("targetInfo");
+    if (!info.optString("type").equals("page")) {
+      worker(params.optString("sessionId"));
+      return;
+    }
     String id = info.optString("targetId"), session = params.optString("sessionId"), opener = info.optString("openerId");
     Target t, by;
     synchronized (targets) {

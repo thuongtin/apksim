@@ -24,6 +24,8 @@ public interface ArmHost {
   int VECTORS = 64, FRAME_POINTER = 192, LINK = 200, NUMBER = 208, ERRNO = 216, STACK = 224;
 
   void start(String library, String folder, boolean moveSharedData, Calls calls);
+  /** The processors, bytes of memory and kernel release that the native C library says there are (OwnDevice), not the Mac's. */
+  void device(int processors, long memory, String kernel);
   /** Why this library cannot run natively, or null. */
   String refuses(String path);
   /** Run code with x0 to x7 and v0 to v7 from {@code registers}, and {@code words} of stack arguments. */

@@ -905,6 +905,7 @@ public final class Main {
     DisplayControls.device(app, device, environment.deviceKind());
     if (launcher && !child) app.launcher.enable();
     ArtSkin.of(vm).launch(app, environment.skin(), environment.explicitDevice(), environment.deviceKind());
+    environment.identity().describe(vm);
     try (Database databases = app.database;
          AutoCloseable data = restarts.enter(vm, child ? null : slots, fresh,
              !noRelaunch && !once && !allowNative && !nativeWebView && plugins.isEmpty()

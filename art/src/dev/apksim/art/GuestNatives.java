@@ -18,7 +18,7 @@ import java.util.zip.ZipFile;
  * Native code has unrestricted host access. The guest cannot give the JVM an arbitrary load path.
  */
 final class GuestNatives {
-  private final Vm vm;
+  final Vm vm;
   private volatile Libraries libraries;
   private volatile Path translated; // the APK whose ARM64 code is interpreted
   private volatile ArmRuntime arm;

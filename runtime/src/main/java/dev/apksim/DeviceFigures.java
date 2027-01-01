@@ -1,10 +1,5 @@
 package dev.apksim;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -14,7 +9,7 @@ import java.util.TreeMap;
 import java.util.function.Function;
 
 /**
- * Who a named device is and what it is made of ({@code --device galaxy-a56}, {@code pixel-10-pro-fold}...), from one
+ * Who the device is and what it is made of ({@code --device galaxy-a56}, {@code pixel-10-pro-fold}...), from one
  * file, {@code dev/apksim/devices.tsv}: its system properties, which Build, SystemProperties, native code's
  * {@code __system_property_*} and {@code getprop} are all answered from, and {@code hw.*}, its figures (processors,
  * memory, battery, refresh rate). Only published or measured values are in it, each with its source; one that was
@@ -22,14 +17,13 @@ import java.util.function.Function;
  * ("unknown" in Build).
  *
  * <p>Chosen as an app starts ({@link #launching}), so the {@code device} command and the Device Type menu change the
- * screen and not who the device is. A device with no lines in the file (phone, tablet, a WxH) has no profile, and neither
- * has a test run: tests, Compose and Espresso among them, tell apksim by Robolectric's Build.FINGERPRINT.
+ * screen and not who the device is. A device with no name of its own (phone, tablet, a WxH) is apksim's own of its kind
+ * ({@link DeviceTable#own}). A test run has no profile: tests, Compose and Espresso among them, tell apksim by
+ * Robolectric's Build.FINGERPRINT.
  *
- * <p>JDK types only, and read only for a named device: a plain launch does not open the file.
+ * <p>JDK types only.
  */
 public final class DeviceFigures {
-  private static final String FILE = "/dev/apksim/devices.tsv";
-
   /** The battery of a device whose own is not known, in mAh: every way to ask gives this one number. */
   static final int BATTERY_MAH = 4000;
 
@@ -49,7 +43,7 @@ public final class DeviceFigures {
     this.values = values;
   }
 
-  /** The running app's device, or null: no named one, or a test run. */
+  /** The running app's device, or null in a test run. */
   static DeviceFigures current() {
     return current;
   }
@@ -65,41 +59,31 @@ public final class DeviceFigures {
   /** Lines from elsewhere than the file, by the device's name (null for one it does not have): set by what knows more devices. */
   static volatile Function<String, Map<String, Value>> others;
 
-  /** The profile of the device of that name, or null when nothing is known of it. */
+  /** The profile of the device of that name; apksim's own of the launch's kind when it is not one that exists. */
   static DeviceFigures of(String device) {
     Function<String, Map<String, Value>> more = others;
     Map<String, Value> values = more == null ? null : more.apply(device);
     if (values == null) {
-      if (device.isEmpty() || Character.isDigit(device.charAt(0)) || !device.contains("-")) return null;  // phone, tablet, 411x891
-      values = read().get(device);
+      boolean named = !device.isEmpty() && !Character.isDigit(device.charAt(0)) && device.contains("-");  // not phone, tablet, 411x891
+      values = named ? read().get(device) : null;
     }
-    return values == null ? null : new DeviceFigures(device, values);
+    if (values == null) {
+      Map<String, Value> own = new LinkedHashMap<>();
+      DeviceTable.own(Device.peek().kind()).forEach((k, v) -> own.put(k, new Value(v, "own", "")));
+      values = own;
+    }
+    return new DeviceFigures(device, values);
   }
 
   /** Every device of the file with its lines, the groups' taken in. */
   static Map<String, Map<String, Value>> read() {
     Map<String, Map<String, Value>> all = new LinkedHashMap<>();
-    try (InputStream in = DeviceFigures.class.getResourceAsStream(FILE)) {
-      if (in == null) return all;
-      BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-      for (String line; (line = r.readLine()) != null; ) {
-        if (line.isEmpty() || line.charAt(0) == '#' || line.charAt(0) == '@') continue;
-        String[] f = line.split("\t", -1);
-        if (f.length != 5) throw new IOException("not five fields: " + line);
-        Map<String, Value> of = all.computeIfAbsent(f[0], k -> new LinkedHashMap<>());
-        if (f[1].equals("include")) {
-          Map<String, Value> group = all.get(f[2]);
-          if (group == null) throw new IOException("no group " + f[2] + " above " + f[0]);
-          boolean inferred = f[3].equals("inferred");
-          group.forEach((k, v) -> of.put(k, inferred && !v.value.isEmpty() ? new Value(v.value, "inferred", f[4]) : v));
-        } else {
-          of.put(f[1], new Value(f[2], f[3], f[4]));
-        }
-      }
-    } catch (IOException e) {
-      System.err.println("[apksim] " + FILE + ": " + e.getMessage());
-    }
-    all.keySet().removeIf(k -> k.startsWith("+"));
+    DeviceTable.read().forEach((device, lines) -> {
+      if (device.startsWith("+")) return;
+      Map<String, Value> of = new LinkedHashMap<>();
+      lines.forEach((k, v) -> of.put(k, new Value(v[0], v[1], v[2])));
+      all.put(device, of);
+    });
     return all;
   }
 
@@ -187,10 +171,10 @@ public final class DeviceFigures {
     return p == null ? BATTERY_MAH : (int) p.number("hw.battery.mah", BATTERY_MAH);
   }
 
-  /** The panel's highest refresh rate that apksim's frames keep up with (--max-fps), or [otherwise]. */
+  /** The panel's highest refresh rate that apksim's frames keep up with (--max-fps), or [otherwise]: apksim's own device has no line for it. */
   public static float refreshRate(float otherwise) {
     DeviceFigures p = current;
-    return p == null ? otherwise : Math.min(p.number("hw.refresh.hz", (long) otherwise), Features.maxFps());
+    return p == null || p.get("hw.refresh.hz") == null ? otherwise : Math.min(p.number("hw.refresh.hz", (long) otherwise), Features.maxFps());
   }
 
   /** The kernel's release, as uname and os.version give it: the device's when it is published for Android 17. */

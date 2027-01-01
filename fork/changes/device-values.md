@@ -5,7 +5,7 @@
   4,000 mAh depending on how it asked, and the serial number, which Android 10 and later refuse to ordinary apps.
 - Behavior to keep:
   - A named device whose processors' parts are not known has no implementer, variant, part or revision line in
-    `/proc/cpuinfo`, and never the Mac's. A launch without a device keeps them.
+    `/proc/cpuinfo`, and never the Mac's, as a launch without a device has none.
   - `BatteryManager` and `PowerProfile` give the same capacity, with a named device, without one and in test runs.
   - A catalogue device has its battery, refresh rate and panel size from a source with a licence that allows it, written
     down with repository, commit and file; every other device has the same default, which `apksim devices show` marks

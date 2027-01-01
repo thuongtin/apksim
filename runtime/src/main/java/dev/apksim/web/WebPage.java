@@ -424,6 +424,7 @@ final class WebPage implements WebEngine.Target {
     e.send(s, "Page.addScriptToEvaluateOnNewDocument",
         json("source", WebScripts.ISOLATED, "worldName", WebScripts.WORLD, "runImmediately", true), null);
     e.send(s, "Fetch.enable", json("handleAuthRequests", true), null);
+    e.device(s);
     synchronized (early) {
       session = s;
       WebServices.Storage.INSTANCE.opened(this);

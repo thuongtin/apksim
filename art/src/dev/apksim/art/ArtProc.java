@@ -92,7 +92,7 @@ final class ArtProc {
         || path.equals("/sys/devices/system/cpu")) return true;
     if (path.matches("/sys/devices/system/cpu/cpu\\d+")) {
       int cpuIdx = parseTid(path.substring("/sys/devices/system/cpu/cpu".length()));
-      return cpuIdx >= 0 && cpuIdx < Runtime.getRuntime().availableProcessors();
+      return cpuIdx >= 0 && cpuIdx < OwnDevice.processors(vm);
     }
     if (ArtSysfs.of(vm).isDir(path)) return true;
     String p = resolvePrefix(vm, path);
@@ -124,7 +124,7 @@ final class ArtProc {
       else if (path.equals("/sys/devices")) names.add("system");
       else if (path.equals("/sys/devices/system")) names.add("cpu");
       else if (path.equals("/sys/devices/system/cpu")) {
-        int cores = Runtime.getRuntime().availableProcessors();
+        int cores = OwnDevice.processors(vm);
         for (int i = 0; i < cores; i++) names.add("cpu" + i);
         names.add("possible"); names.add("present"); names.add("online"); names.add("kernel_max");
       }
@@ -166,7 +166,7 @@ final class ArtProc {
     if (path.startsWith("/sys/")) {
       byte[] custom = ArtSysfs.of(vm).bytes(path);
       if (custom != null) return custom;
-      int cores = Runtime.getRuntime().availableProcessors();
+      int cores = OwnDevice.processors(vm);
       return switch (path) {
         case "/sys/devices/system/cpu/possible", "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/online" ->
             (cores == 1 ? "0\n" : "0-" + (cores - 1) + "\n").getBytes(StandardCharsets.UTF_8);
@@ -175,8 +175,8 @@ final class ArtProc {
         default -> null;
       };
     }
-    if (path.equals("/proc/meminfo")) return meminfo().getBytes(StandardCharsets.UTF_8);
-    if (path.equals("/proc/cpuinfo")) return cpuinfo().getBytes(StandardCharsets.UTF_8);
+    if (path.equals("/proc/meminfo")) return meminfo(vm).getBytes(StandardCharsets.UTF_8);
+    if (path.equals("/proc/cpuinfo")) return OwnDevice.cpuinfo(vm).getBytes(StandardCharsets.UTF_8);
     if (path.equals("/proc/uptime")) {
       double sec = Math.max(1.0, (System.currentTimeMillis() - Processes.of(vm).started() + 11000L) / 1000.0);
       return String.format(Locale.ROOT, "%.2f %.2f%n", sec, sec).replace("\r", "").getBytes(StandardCharsets.UTF_8);
@@ -293,23 +293,12 @@ final class ArtProc {
     return String.format(Locale.ROOT, "%d %d %d 1 0 %d 0\n", vsizePages, rssPages, shared, rssPages);
   }
 
-  private static String meminfo() {
-    long total = 7600L * 1024L;
+  private static String meminfo(Vm vm) {
+    long total = OwnDevice.memoryKb(vm);
     long free = Math.max(432L * 1024L, 4600L * 1024L - (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / 1024L);
     return String.format(Locale.ROOT,
         "MemTotal:%16d kB\nMemFree:%17d kB\nMemAvailable:%12d kB\nBuffers:%17d kB\nCached:%18d kB\nSwapTotal:%15d kB\nSwapFree:%16d kB\n",
         total, free, free, 4096L, 1024L * 1024L, 0L, 0L);
-  }
-
-  private static String cpuinfo() {
-    int cores = Runtime.getRuntime().availableProcessors();
-    StringBuilder out = new StringBuilder();
-    for (int i = 0; i < cores; i++) {
-      out.append("processor\t: ").append(i)
-          .append("\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd aes pmull sha1 sha2 crc32 atomics\n")
-          .append("CPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x1\nCPU part\t: 0xd0b\nCPU revision\t: 0\n\n");
-    }
-    return out.toString();
   }
 
   private static String limits() {

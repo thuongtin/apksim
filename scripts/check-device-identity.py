@@ -7,12 +7,14 @@ Part 1 (no JVM): devices.tsv itself: every line has a basis and a source that is
 and none where it says there is not, and a fingerprint is of the running Android release and made of the device's own parts.
 Part 2 (headless launches of the test app, whose DeviceProbe logs what it reads in attachBaseContext, in onCreate
 and in the first activity): Build, SystemProperties, native code's __system_property_get and `getprop` give the table's value for each property, and Runtime,
-sysconf, /proc, ActivityManager, the display and the battery its figures; --build wins on every surface; a device with no
-profile keeps what it had; and System.getProperty answers as ART does.
+sysconf, /proc, ActivityManager, the display and the battery its figures; a WebView's pages and workers the processors; --build wins on every surface; and System.getProperty
+answers as ART does. The same for a launch that names no device (phone, tablet, a WxH...), which is apksim's own, on both
+engines: and there and everywhere else, none of what is read here says "robolectric".
 """
 import argparse
 import concurrent.futures
 import os
+import platform
 import re
 import socket
 import struct
@@ -20,13 +22,24 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LAUNCHER = os.environ.get("APKSIM_LAUNCHER", os.path.join(ROOT, "apksim"))
 TABLE = os.path.join(ROOT, "runtime/src/main/resources/dev/apksim/devices.tsv")
 RELEASE = "17"
+OWN = "+apksim-"  # the groups of the devices that are apksim's own, by kind
+# A launch's --device, and the kind of device it is; None is a launch without one.
+DEFAULTS = {None: "phone", "tablet": "tablet", "foldable": "foldable", "desktop": "desktop", "tv": "tv", "watch-small": "watch", "auto": "auto",
+            "400x800": "phone"}
+ART = {None: "phone", "tablet": "tablet", "tv": "tv"}  # those launched with --engine art too
+# Without these the Mac's processor cannot run the test app's libraries, and the engine interprets them all.
+ART_NATIVELY = ("--move-shared-data", "--skip-library", "pagefixturefar")
+# Its pages run scripts only when asked to, and only on such a Mac.
+ART_PAGES = ("--webview", "offline") if sys.platform == "darwin" and platform.machine() == "arm64" else ()
 BASES = {"published", "measured", "inferred", "unpublished"}
 FAILED = []
+NO_PAGES = []  # why WebViews had no page that runs scripts, a launch each
 NO_SERIAL = {f"{by}.{key}": "" for by in ("systemproperties", "native") for key in ("ro.serialno", "ro.boot.serialno")}
 
 # What libcore of Android 17 answers (java.lang.AndroidHardcodedSystemProperties, sun.misc.Version), whatever the device.
@@ -50,6 +63,11 @@ def check(ok, what):
 
 def table():
     """{device: {key: (value, basis, source)}} and the listed sources, as DeviceFigures.read has them."""
+    devices, sources = groups_too()
+    return {k: v for k, v in devices.items() if k[0] != "+"}, sources
+
+
+def groups_too():
     devices, sources = {}, {}
     with open(TABLE, encoding="utf-8") as f:
         for line in f.read().split("\n"):
@@ -66,14 +84,15 @@ def table():
                     mine[k] = (v[0], "inferred", source) if basis == "inferred" and v[0] else v
             else:
                 mine[key] = (value, basis, source)
-    return {k: v for k, v in devices.items() if k[0] != "+"}, sources
+    return devices, sources
 
 
 def check_table(devices, sources):
     for device, lines in devices.items():
+        own = device.startswith(OWN)
         wrong = []
         for key, (value, basis, source) in lines.items():
-            if basis not in BASES or source not in sources or (basis == "unpublished") != (value == ""):
+            if basis not in (BASES | {"own"} if own else BASES) or source not in sources or (basis == "unpublished") != (value == ""):
                 wrong.append(key)
         check(not wrong, f"{device}: each line has a basis, a listed source and a value to match {wrong or ''}")
         get = lambda k: lines[k][0]
@@ -83,6 +102,19 @@ def check_table(devices, sources):
                    f"{get('ro.build.version.incremental')}:{get('ro.build.type')}/{get('ro.build.tags')}")
             check(fingerprint == own and lines["ro.build.fingerprint"][1] == "published",
                   f"{device}: its fingerprint is of a published Android {RELEASE} build, the one its other lines are of")
+
+
+def check_framework(lines):
+    """The build that apksim's own device says it runs is the framework's here: devices.tsv is to follow a new one."""
+    lib = os.path.join(ROOT, "work/lib")
+    jars = [f for f in (os.listdir(lib) if os.path.isdir(lib) else []) if re.fullmatch(r"android-all-.*\.jar", f)]
+    if len(jars) != 1:
+        return print(f"SKIP the framework's build.prop: {len(jars)} android-all jars in work/lib")
+    with zipfile.ZipFile(os.path.join(lib, jars[0])) as z:
+        props = dict(re.findall(r"^([\w.]+)=(.*)$", z.read("build.prop").decode(), re.M))
+    wrong = {k: (v[0], props.get("ro.build.id" if k == "ro.build.display.id" else k)) for k, v in lines.items() if v[2] == "framework"}
+    wrong = {k: v for k, v in wrong.items() if v[0] != v[1]}
+    check(not wrong, f"apksim's own device runs the build of {jars[0]} {wrong or ''}")
 
 
 def adb_shell(port, command):
@@ -122,17 +154,18 @@ def drive(port, *cmds):
     return subprocess.run([sys.executable, os.path.join(ROOT, "scripts/drive.py"), str(port), *cmds], capture_output=True, text=True, timeout=180).stdout
 
 
-def probe(apk, *options, turned=False):
-    """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options; turned: then in landscape and dark."""
+def probe(apk, *options, turned=False, engine=(), said=None):
+    """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options; turned: then in landscape and dark.
+    said: a list that takes what the launch printed."""
     port, adb = free_port(), free_port()
     env = dict(os.environ, APKSIM_STANDBY="0", APKSIM_DEVICE_PROFILE="")
     with tempfile.TemporaryFile("w+", errors="replace") as log:
-        p = subprocess.Popen([LAUNCHER, "--headless", "--control", str(port), "--adb", str(adb), "--jvm",
-                              "-Ddev.apksim.testapp.device_probe=true", *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
+        p = subprocess.Popen([LAUNCHER, "--headless", "--control", str(port), "--adb", str(adb), "--env",
+                              "DEVICE_PROBE=true", *engine, *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             drive(port, "wait 1000")
             props, banner, text = {}, "", ""
-            for _ in range(60):  # the adb device starts after the first frame, and the activity is probed after that
+            for _ in range(120):  # the adb device starts after the first frame, and the activity is probed after that, a WebView's page last
                 try:
                     out, banner = adb_shell(adb, "getprop")
                     props = dict(re.findall(r"^\[(.+?)\]: \[(.*)\]$", out, re.M))
@@ -157,6 +190,8 @@ def probe(apk, *options, turned=False):
                 p.kill()
         log.seek(0)
         launch = log.read()
+    if said is not None:
+        said.append(launch)
     stages = {"attach": {}, "create": {}, "activity": {}, "changed": {}}
     for stage, surface, key, value in re.findall(r"DeviceProbe\S*:? +(attach|create|activity|changed) (\w+) ([\w.]+)=(.*)$", text, re.M):
         stages[stage].setdefault(surface, {})[key] = value.rstrip()
@@ -258,70 +293,137 @@ def differences(lines, stages, props):
     return wrong
 
 
+def page_differences(stages, workers=True):
+    """navigator.hardwareConcurrency is Runtime.availableProcessors, in every place a WebView's page runs a script."""
+    said = stages["activity"].get("webview", {})
+    if said.get("engine", "no answer") != "no answer":
+        NO_PAGES.append(said["engine"])
+        return []
+    want = stages["activity"]["runtime"]["cpus"]
+    return [f"navigator.hardwareConcurrency in a WebView's {where}: {said.get(where + '.processors')!r}, not {want!r}"
+            for where in ("page", "frame", *(("worker", "nested") if workers else ())) if said.get(where + ".processors") != want]
+
+
+def names(lines, stages, props, banner, device):
+    """Where the device's name is not its model, and where what runs the app shows."""
+    wrong = []
+    model = lines["ro.product.model"][0]
+    for key in ("ro.product.name", "ro.product.model", "ro.product.device"):
+        want = lines[key][0] or ("apksim" if key == "ro.product.name" else "apksim_" + re.sub(r"[^A-Za-z0-9._@-]", "_", device or "phone"))
+        if f"{key}={want};" not in banner:
+            wrong.append(f"adb's banner: {banner}, without {key}={want}")
+    activity = stages["activity"]
+    said = activity.get("settings", {}).get("device_name")
+    if said != (model or "unknown"):
+        wrong.append(f"Settings' device_name: {said!r}, not {model or 'unknown'!r}")
+    agent = activity.get("webview", {}).get("user.agent", "")
+    want = f"(Linux; Android {RELEASE}; {model or 'unknown'} Build/{lines['ro.build.id'][0] or 'unknown'}; wv)"
+    if want not in agent:
+        wrong.append(f"WebView's user agent: {agent!r}, without {want}")
+    said = [(f"{stage} {surface} {key}", value) for stage, surfaces in stages.items() for surface, of in surfaces.items() for key, value in of.items()]
+    said += [(f"getprop {key}", value) for key, value in props.items()] + [("adb's banner", banner)]
+    return wrong + [f"{where}: {value!r}" for where, value in said if "robolectric" in value.lower()]
+
+
 def check_device(apk, device, lines):
-    stages, props, banner = probe(apk, "--device", device, turned=True)
-    wrong = differences(lines, stages, props) if stages["activity"] and props else ["the app or the adb device did not answer"]
+    stages, props, banner = probe(apk, *(("--device", device) if device else ()), turned=True)
+    if not stages["activity"] or not props:
+        return ["the app or the adb device did not answer"]
+    wrong = differences(lines, stages, props) + names(lines, stages, props, banner, device) + page_differences(stages)
     if "changed" not in stages:
         wrong.append("no configuration change after rotate and appearance")
-    model = lines["ro.product.model"][0] or "apksim_" + re.sub(r"[^A-Za-z0-9._@-]", "_", device)
-    if f"ro.product.model={model};" not in banner:
-        wrong.append(f"adb's banner: {banner}")
     return wrong
+
+
+def check_art(apk, device, lines, translated):
+    """The same device under --engine art, its libraries interpreted or run by the Mac's processor, but for two things that engine does not have: a serial number nobody gave, and PowerProfile."""
+    said = []
+    stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *ART_PAGES, *(("--translate-arm64",) if translated else ART_NATIVELY)))
+    if not stages["activity"] or not props:
+        return ["the app or the adb device did not answer"]
+    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False)  # WebKit lets nobody say it for a worker
+    if not translated and "running ARM64 Android libraries natively" not in said[0]:
+        why = re.search(r"interpreting ARM64 Android libraries: .*", said[0])
+        wrong.append(f"the libraries did not run natively ({why[0] if why else 'the launch does not say why'})")
+    absent = re.compile(r"\w+ (the shell's serial is a device's: False|battery: .*ClassNotFoundException: com.android.internal.os.PowerProfile)")
+    return wrong + [w for w in differences(lines, stages, props) if not absent.match(w)]
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--apk", default=os.path.join(ROOT, "testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk"))
     a.add_argument("--table-only", action="store_true", help="part 1 only")
+    a.add_argument("--defaults-only", action="store_true", help="of part 2, apksim's own devices only")
     a.add_argument("-j", type=int, default=3, help="launches at a time")
     a.add_argument("device", nargs="*")
     o = a.parse_args()
-    devices, sources = table()
-    check_table(devices, sources)
+    everything, sources = groups_too()
+    devices = {k: v for k, v in everything.items() if k[0] != "+"}
+    own = {k[len(OWN):]: v for k, v in everything.items() if k.startswith(OWN)}
+    check_table({**devices, **{OWN + k: v for k, v in own.items()}}, sources)
+    check(set(own) == set(DEFAULTS.values()), f"and every kind of apksim's own device is in it ({', '.join(own)})")
+    check_framework(own["phone"])
     if o.table_only:
         sys.exit(1 if FAILED else 0)
     unknown = [d for d in o.device if d not in devices]
     if unknown:
         a.error(f"not in devices.tsv: {' '.join(unknown)}")
-    names = o.device or list(devices)
+    named = o.device or list(devices)
     with concurrent.futures.ThreadPoolExecutor(o.j) as pool:
-        results = {d: pool.submit(check_device, o.apk, d, devices[d]) for d in names}
-        given = pool.submit(probe, o.apk, "--device", names[0], "--build", "MODEL=Given", "--build", "BRAND=given")
-        printed = [d for d in names if devices[d]["ro.build.fingerprint"][0]]
+        results = {d: pool.submit(check_device, o.apk, d, devices[d]) for d in (() if o.defaults_only else named)}
+        plain = {d: pool.submit(check_device, o.apk, d, own[kind]) for d, kind in (() if o.device else DEFAULTS.items())}
+        art = os.path.isfile(os.path.join(ROOT, "work/art.jar"))
+        natively = (False, True) if sys.platform == "darwin" and platform.machine() == "arm64" else (False,)
+        on_art = {(d, by): pool.submit(check_art, o.apk, d, own[kind], not by)
+                  for d, kind in (ART.items() if art and not o.device else ()) for by in natively}
+        # A device whose processors are not WebKit's own number, which is 8 at most.
+        on_webkit = pool.submit(probe, o.apk, "--device", "galaxy-z-flip7", "--jvm", "-Dapksim.webview=webkit") if ART_PAGES and not o.device else None
+        given = pool.submit(probe, o.apk, "--device", named[0], "--build", "MODEL=Given", "--build", "BRAND=given")
+        printed = [d for d in named if devices[d]["ro.build.fingerprint"][0]]
         release = pool.submit(probe, o.apk, "--device", printed[0], "--build", "VERSION.RELEASE=18") if printed else None
-        plain = pool.submit(probe, o.apk)
+        own_given = pool.submit(probe, o.apk, "--build", "MODEL=Given", "--build", "BRAND=given")
         given_serial = pool.submit(probe, o.apk, "--serial", "R5CT20ABCDE")
         for d, r in results.items():
             wrong = r.result()
             check(not wrong, f"{d}: Build, SystemProperties, native code, getprop and the figures agree with devices.tsv")
             for w in wrong:
                 print("       " + w)
-        stages, props, _ = given.result()
-        said = [surfaces.get(s, {}).get(k) for surfaces in stages.values() for s in ("build", "systemproperties", "native")
-                for k in ("ro.product.model", "ro.product.brand")] + [props.get("ro.product.model"), props.get("ro.product.brand")]
-        check(said == ["Given", "given"] * 10, f"--build wins over the named device on every surface ({said})")
-        said = stages["attach"].get("build", {}).get("ro.build.fingerprint")
-        check(said == "unknown", f"and the device's fingerprint does not stay on another brand's ({said})")
+        for d, r in plain.items():
+            wrong = r.result()
+            check(not wrong, f"{'--device ' + d if d else 'no --device'}: apksim's own device on every surface, and nothing says robolectric")
+            for w in wrong:
+                print("       " + w)
+        if not art:
+            print("SKIP --engine art: no work/art.jar (scripts/build-art.sh)")
+        for (d, by), r in on_art.items():
+            wrong = r.result()
+            check(not wrong, f"{'--device ' + d if d else 'no --device'} --engine art, libraries {'run natively' if by else 'interpreted'}: the same device of apksim's own")
+            for w in wrong:
+                print("       " + w)
+        if on_webkit:
+            stages = on_webkit.result()[0]
+            wrong = page_differences(stages, workers=False) if stages["activity"] else ["the app did not answer"]
+            check(not wrong, f"galaxy-z-flip7, its WebViews on the Mac's WebKit: the device's processors {wrong or ''}")
+        for d, launch in ((named[0], given), ("apksim's own device", own_given)):
+            stages, props, banner = launch.result()
+            said = [surfaces.get(s, {}).get(k) for surfaces in stages.values() for s in ("build", "systemproperties", "native")
+                    for k in ("ro.product.model", "ro.product.brand")] + [props.get("ro.product.model"), props.get("ro.product.brand")]
+            check(said == ["Given", "given"] * 10 and "ro.product.model=Given;" in banner, f"--build wins over {d} on every surface ({said})")
+            said = stages["attach"].get("build", {}).get("ro.build.fingerprint")
+            check(said == "unknown", f"and the device's fingerprint does not stay on another brand's ({said})")
         if release:
             stages, props, _ = release.result()
             said = [surfaces.get(s, {}).get("ro.build.fingerprint") for surfaces in stages.values() for s in ("build", "systemproperties", "native")]
             check(said == ["unknown", "", ""] * 3 and "ro.build.fingerprint" not in props and props.get("ro.build.version.release") == "18",
                   f"nor on another Android release's ({said})")
-        stages, props, _ = plain.result()
-        said = [surfaces.get("build", {}).get(k) for surfaces in stages.values() for k in ("ro.product.model", "ro.build.fingerprint")]
-        check(said == ["robolectric", "robolectric"] * 3, f"a launch with no --device keeps its identity ({said})")
-        java = stages["attach"].get("java", {})
-        wrong = {k: java.get(k) for k, v in JAVA.items() if java.get(k) != v}
-        check(java and not wrong, f"and System.getProperty answers as ART does there too {wrong or ''}")
-        said = stages["attach"].get("javaset", {}).get("jdk.debug")
-        check(said == "the app's", f"and gives a property the app set before it asked for any ({said})")
-        said = stages["activity"].get("battery", {})
-        check(near(said.get("design.mah"), 4000, 0.5) and near(said.get("charge.uah"), 40000 * int(said.get("level", 0)), 1000),
-              f"and its battery is one of 4000 mAh in PowerProfile and in its charge ({said})")
         stages, props, _ = given_serial.result()
+        said = stages["attach"].get("javaset", {}).get("jdk.debug")
+        check(said == "the app's", f"System.getProperty gives a property the app set before it asked for any ({said})")
         said = [s.get("serial") for s in stages.values()]
         check(props.get("ro.serialno") == props.get("ro.boot.serialno") == "R5CT20ABCDE" and
               said == [{"getSerial": "refused", "field": "unknown", **NO_SERIAL}] * 3, f"--serial is the shell's, and refused to the app ({said})")
+    if NO_PAGES:
+        print(f"SKIP navigator.hardwareConcurrency in {len(NO_PAGES)} launches: no WebView page ({', '.join(sorted(set(NO_PAGES)))})")
     sys.exit(1 if FAILED else 0)
 
 

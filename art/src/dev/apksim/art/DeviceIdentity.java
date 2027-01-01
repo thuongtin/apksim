@@ -5,7 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Launch declarations for the simulated device. No values come from the host. */
+/** Launch declarations over apksim's own device ({@link OwnDevice}). No values come from the host. */
 record DeviceIdentity(List<String> features, List<String> build, String serial, String biometrics,
                       Camera.Options camera, Microphone.Options mic, String audio, List<String> props) {
   DeviceIdentity(List<String> features, List<String> build, String serial) {
@@ -27,6 +27,8 @@ record DeviceIdentity(List<String> features, List<String> build, String serial, 
                  Camera.Options camera, Microphone.Options mic, String audio) {
     this(features, build, serial, biometrics, camera, mic, audio, List.of());
   }
+  /** What an app's other processes are told: the device command may have changed the screen since the launch. */
+  static final String CHILD_KIND = "apksim.art.device-kind", CHILD_TEST = "apksim.art.test-run";
   static final DeviceIdentity DEFAULT = new DeviceIdentity(List.of(), List.of(), null);
 
   DeviceIdentity {
@@ -53,15 +55,30 @@ record DeviceIdentity(List<String> features, List<String> build, String serial, 
     context.identity = this;
     for (String feature : features) Packages.overrideFeature(vm, feature);
     if (biometrics != null) Biometrics.of(vm).initial(biometrics);
+    if (!props.isEmpty()) ArtProps.of(vm).initialize(props);
+    describe(vm);
+  }
+
+  /** Whether this process runs tests, or is another process of an app that is tested. */
+  static boolean testRun(Vm vm) {
+    return vm.instrumentation != null || Boolean.getBoolean(CHILD_TEST);
+  }
+
+  /** Who the device is: again once the launch's --device and --skin are applied, which say of what kind it is. */
+  void describe(Vm vm) {
+    AndroidContext context = vm.framework.context;
     ArtProps artProps = ArtProps.of(vm);
-    if (!props.isEmpty()) artProps.initialize(props);
+    context.deviceKind = System.getProperty(CHILD_KIND, vm.framework.profile.kind());
+    context.device = OwnDevice.lines(context.deviceKind);
+    Map<String, String> own = OwnDevice.properties(context.device, testRun(vm));
     Map<String, Object> fields = new HashMap<>();
+    ArtProps.buildFields(own, fields);
     artProps.applyBuildFields(fields);
     if (!build.isEmpty()) {
       for (String spec : build) fields.put(spec.substring(0, spec.indexOf('=')), parse(spec));
     }
-    if (!fields.isEmpty()) context.buildFields = Map.copyOf(fields);
-    context.buildProperties = BuildProperties.snapshot(context.buildFields);
+    context.buildFields = Map.copyOf(fields);
+    context.buildProperties = BuildProperties.snapshot(own, context.buildFields);
   }
 
   void appendTo(List<String> args) {
