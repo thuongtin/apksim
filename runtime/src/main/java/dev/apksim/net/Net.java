@@ -1334,6 +1334,32 @@ public final class Net {
     return open(u, null).getInputStream();
   }
 
+  public static Object getContent(URL u) throws IOException {
+    return open(u, null).getContent();
+  }
+
+  public static Object getContent(URL u, Class<?>[] types) throws IOException {
+    return open(u, null).getContent(types);
+  }
+
+  /**
+   * The app's {@code setRequestProperty} and {@code addRequestProperty}. Android ignores a null value, where the JDK's
+   * client keeps it: it sends a line with no value, and beside an empty User-Agent its own.
+   */
+  public static void setRequestProperty(URLConnection c, String key, String value) {
+    if (!ignored(c, key, value)) c.setRequestProperty(key, value);
+  }
+
+  public static void addRequestProperty(URLConnection c, String key, String value) {
+    if (!ignored(c, key, value)) c.addRequestProperty(key, value);
+  }
+
+  private static boolean ignored(URLConnection c, String key, String value) {
+    if (value != null || key == null || !(c instanceof java.net.HttpURLConnection) || !HttpAgent.platform(c)) return false;
+    c.getRequestProperties();  // IllegalStateException once connected, as setting one is
+    return true;
+  }
+
   private static volatile boolean urlConnectionLogged, directLogged;
 
   private static URLConnection open(URL u, Proxy p) throws IOException {
