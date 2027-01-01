@@ -46,19 +46,22 @@ final class ArtJsBridge {
     return !objects.isEmpty();
   }
 
-  // A device answers the methods from the object's interceptor: its own to look at, and not fixed by Object.freeze,
-  // so a page's Proxy in front of a frozen object may answer one with its own function. Hence a prototype and a Proxy,
-  // whose handler and descriptors inherit nothing: what a page hangs on Object.prototype is not a trap.
-  private static final String HOST = "function host(m){var O=Object,C=O.create,K=Reflect.ownKeys,D=Reflect.getOwnPropertyDescriptor,F=Reflect.defineProperty,E=O.isExtensible,"
-      + "N=O.keys(m),I=C(null),t=C(m),h=C(null),i;for(i=0;i<N.length;i++)I[N[i]]=1;"
-      + "function Z(d,n){var s=K(d),i;for(i=0;i<s.length;i++)n[s[i]]=d[s[i]];return n}"
-      + "function S(t,k){var d=D(t,k);if(d)return Z(d,C(null));if(!E(t)||typeof k!=='string'||!I[k])return d;"
-      + "d=C(null);d.value=m[k];d.writable=d.enumerable=d.configurable=true;return d}"
-      + "h.ownKeys=function(t){var k=K(t),i;if(E(t))for(i=0;i<N.length;i++)if(!D(t,N[i]))k[k.length]=N[i];return k};"
-      + "h.getOwnPropertyDescriptor=S;"
-      + "h.defineProperty=function(t,k,d){var w=!D(t,k)&&S(t,k),n=Z(d,C(null)),i;"
-      + "if(w){if('get' in n||'set' in n){delete w.value;delete w.writable}for(i in w)if(!(i in n))n[i]=w[i]}return F(t,k,n)};"
-      + "return new Proxy(t,h)}";
+  // A device answers the methods from the object's named interceptor, and V8 will not freeze, seal or close such an
+  // object: Object.freeze throws and the object stays open with its methods, which no assignment, define or delete
+  // replaces (measured on a WebView 133). Hence a Proxy that answers the methods itself and refuses
+  // preventExtensions. Its handler and descriptors inherit nothing: what a page hangs on Object.prototype is no trap.
+  private static final String HOST = "function host(m){var O=Object,C=O.create,R=Reflect,K=R.ownKeys,D=R.getOwnPropertyDescriptor,F=R.defineProperty,G=R.get,H=R.has,"
+      + "N=O.keys(m),I=C(null),h=C(null),i;for(i=0;i<N.length;i++)I[N[i]]=1;"
+      + "function is(k){return typeof k==='string'&&I[k]===1}"
+      + "function Z(d){var n=C(null),s=K(d),i;for(i=0;i<s.length;i++)n[s[i]]=d[s[i]];return n}"
+      + "function V(v){var d=C(null);d.value=v;d.writable=d.enumerable=d.configurable=true;return d}"
+      + "h.get=function(t,k,r){return is(k)?m[k]:G(t,k,r)};"
+      + "h.has=function(t,k){return is(k)||H(t,k)};"
+      + "h.ownKeys=function(t){var k=K(t),i;for(i=0;i<N.length;i++)F(k,k.length,V(N[i]));return k};"
+      + "h.getOwnPropertyDescriptor=function(t,k){var d;if(is(k))return V(m[k]);d=D(t,k);return d&&Z(d)};"
+      + "h.defineProperty=function(t,k,d){d=Z(d);return is(k)?d.configurable!==false:F(t,k,d)};"
+      + "h.preventExtensions=function(){return false};"
+      + "return new Proxy({},h)}";
 
   /** Builds the document-start JS script defining all registered bridge objects, or null if none. */
   synchronized String script(String bridgePrefix, boolean enabled) {

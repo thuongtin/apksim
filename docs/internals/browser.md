@@ -160,8 +160,8 @@ The browser starts with the first page and quits 10 s after the last one closes;
 
 `dev.apksim.web` is the provider behind the framework's own `android.webkit` classes (issues 903, 916): `WebProvider` in
 place of Chromium's `WebViewChromiumFactoryProvider`, one `WebViewImpl` and `WebPage` per view, `WebSurface` for the picture
-and touch, `WebInput` and `WebKeys` for typing, `WebBridge` for `addJavascriptInterface` (its object survives a page's
-`Object.freeze` and Proxy: webview.md, "The object a page sees"), `WebServices` for the rest.
+and touch, `WebInput` and `WebKeys` for typing, `WebBridge` for `addJavascriptInterface` (its object refuses a page's
+`Object.freeze`, as a device's does: webview.md, "The object a page sees"), `WebServices` for the rest.
 `WebShadows` has the rows that take Robolectric's stand-ins away. `WebEngine` is the slot's one engine process, shared by all
 its views and spoken to in the DevTools protocol over a pipe (`apksim-browser webview`), so no port is open. It starts with the
 first real load or `evaluateJavascript` and ends with the app; an app that only creates WebViews, or warms them up with

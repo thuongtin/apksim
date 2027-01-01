@@ -819,7 +819,7 @@ def suite(args, check):
             }, **how)
     if args.webview:
         check("Offline WebView", {
-            "WebViewPageTest": "aDownloadIsNoFailedPage aFrozenJavascriptInterfaceStillTakesAProxy aJavascriptInterfaceAnswersTheScriptThatWaits "
+            "WebViewPageTest": "aDownloadIsNoFailedPage aJavascriptInterfaceRefusesAFreezeAndTakesAProxy aJavascriptInterfaceAnswersTheScriptThatWaits "
                                "aLoadRightAfterAnotherTakesItsPlace aLoadThatIsStoppedOrReplacedSettles "
                                "anUnknownSchemeIsAnErrorUnlessTheAppTakesIt theAddressAndTitleAreTheLastPages "
                                "aPageMovesInItself aPageStoppedAsItEndsFinishesOnce aPageThatChangesEverySecondIsDrawn "

@@ -258,10 +258,10 @@ def scripts(a, base):
     a.wait("FIX wide")
     bc.until(lambda: a.script("innerWidth") == narrow)
     told = a.script("App.add.toString()")
-    # what the page hangs on Object.prototype is no trap of the object's; an accessor or a value goes over a method
-    same(a.script("(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(App).indexOf('add') >= 0, t = typeof App.add; Object.defineProperty(App, 'add', {get: function() { return function() { return 'got'; }; }, configurable: true}); var g = App.add(); delete App.add; App.add = function() { return 'set'; }; var s = App.add(); delete App.add; return [k, t, g, s, App.add(2, 3)].join(' '); } finally { delete Object.prototype.get; } })()"), "true function got set 5")
-    # a page that freezes the app's object and puts a Proxy in front of it, as a device lets it
-    same(a.script("(function() { var own = Object.keys(App).indexOf('add') >= 0 && App.hasOwnProperty('add'); App.extra = 1; Object.freeze(App); App.extra = 2; var p = new Proxy(App, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.add(), App.add(2, 3), App.extra, 'add' in App].join(' '); })()"), "true wrapped 5 1 true")
+    # what the page hangs on Object.prototype is no trap of the object's, and nothing replaces or removes a method
+    same(a.script("(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(App).indexOf('add') >= 0 && App.hasOwnProperty('add'); Object.defineProperty(App, 'add', {get: function() { return 1; }, configurable: true}); var g = typeof App.add; App.add = 1; var s = typeof App.add, d = delete App.add; Object.setPrototypeOf(App, {z: 1}); return [k, g, s, d, typeof App.add, App.add(2, 3)].join(' '); } finally { delete Object.prototype.get; } })()"), "true function function true function 5")
+    # a page that tries to freeze the app's object and puts a Proxy in front of it: a device refuses the freeze
+    same(a.script("(function() { function t(f) { try { f(App); return 'ok'; } catch (e) { return e instanceof TypeError ? 'TypeError' : 'other'; } } var f = [t(Object.freeze), t(Object.seal), t(Object.preventExtensions), Reflect.preventExtensions(App), Object.isFrozen(App)]; App.extra = 1; var p = new Proxy(App, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return f.concat([Object.keys(App).indexOf('add') >= 0, p.add(), App.add(2, 3), App.extra]).join(' '); })()"), "TypeError TypeError TypeError false false true wrapped 5 1")
     same(a.script("App.add(2, 3)"), 5)
     assert "secret" in told and not re.search(r"[0-9a-f]{8}", told), told
     a.load(base + "/left")

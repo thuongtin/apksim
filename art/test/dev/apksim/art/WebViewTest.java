@@ -843,9 +843,10 @@ public final class WebViewTest {
       settle();
       expect("answered 3", web.getTitle());
       expect("\"undefined\"", eval("typeof app.getClass"));
-      expect("\"true function got set kept 5\"", eval("(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(app).indexOf('ask') >= 0, t = typeof app.ask; Object.defineProperty(app, 'ask', {get: function() { return function() { return 'got'; }; }, configurable: true}); var g = app.ask(); delete app.ask; app.ask = function() { return 'set'; }; var s = app.ask(); delete app.ask; return [k, t, g, s, app.ask(5,'kept')].join(' '); } finally { delete Object.prototype.get; } })()"));
-      // frozen by the page and behind its Proxy, as a device's object can be: its methods are not fixed properties
-      expect("\"true wrapped kept 5 1 true\"", eval("(function() { var own = Object.keys(app).indexOf('ask') >= 0 && app.hasOwnProperty('ask'); app.extra = 1; Object.freeze(app); app.extra = 2; var p = new Proxy(app, {get: function(t, k) { return k === 'ask' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.ask(), app.ask(5,'kept'), app.extra, 'ask' in app].join(' '); })()"));
+      // nothing replaces or removes a method, and what the page hangs on Object.prototype is no trap of the object's
+      expect("\"true function function true function kept 5\"", eval("(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(app).indexOf('ask') >= 0 && app.hasOwnProperty('ask'); Object.defineProperty(app, 'ask', {get: function() { return 1; }, configurable: true}); var g = typeof app.ask; app.ask = 1; var s = typeof app.ask, d = delete app.ask; Object.setPrototypeOf(app, {z: 1}); return [k, g, s, d, typeof app.ask, app.ask(5,'kept')].join(' '); } finally { delete Object.prototype.get; } })()"));
+      // a device refuses a freeze of the object and leaves it open; a page's Proxy in front of it answers a method
+      expect("\"TypeError TypeError TypeError false false true wrapped kept 5 1\"", eval("(function() { function t(f) { try { f(app); return 'ok'; } catch (e) { return e instanceof TypeError ? 'TypeError' : 'other'; } } var f = [t(Object.freeze), t(Object.seal), t(Object.preventExtensions), Reflect.preventExtensions(app), Object.isFrozen(app)]; app.extra = 1; var p = new Proxy(app, {get: function(t, k) { return k === 'ask' ? function() { return 'wrapped'; } : t[k]; }}); return f.concat([Object.keys(app).indexOf('ask') >= 0, p.ask(), app.ask(5,'kept'), app.extra]).join(' '); })()"));
       web.removeJavascriptInterface("app");
       expect("\"again 4\"", eval("app.ask(4,'again')"));
       web.reload();
