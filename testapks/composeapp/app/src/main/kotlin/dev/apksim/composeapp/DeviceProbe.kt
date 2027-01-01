@@ -232,11 +232,26 @@ object DeviceProbe {
     fun asked(text: () -> String): String = try { text() } catch (e: Exception) { e.toString() }
     val agent = System.getProperty("http.agent")
     val said = linkedMapOf("sent" to sent {}, "own" to sent { it.addRequestProperty("User-Agent", "own/1") })
+    // Android ignores a null value: one header goes, and what was set stays.
+    said["nulled"] = sent { it.setRequestProperty("User-Agent", null) }
+    said["kept"] = sent {
+      it.setRequestProperty("User-Agent", "own/1")
+      it.setRequestProperty("User-Agent", null)
+      it.addRequestProperty("User-Agent", null)
+    }
+    said["unset"] = asked {
+      val c = URL(server).openConnection() as HttpURLConnection
+      c.setRequestProperty("X-Null", null)
+      c.requestProperties.containsKey("X-Null").toString()
+    }
     // Those that open the address themselves.
     said["stream"] = asked { URL(server).openStream().bufferedReader().readText() }
     said["content"] = asked { (URL(server).content as InputStream).bufferedReader().readText() }
     said["typed"] = asked { (URL(server).getContent(arrayOf<Class<*>>(InputStream::class.java)) as InputStream).bufferedReader().readText() }
     said["document"] = asked { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(server + "xml").documentElement.textContent }
+    // The same of an address only --network-host leads to.
+    said["routed.content"] = asked { (URL(ROUTED).content as InputStream).bufferedReader().readText() }
+    said["routed.typed"] = asked { (URL(ROUTED).getContent(arrayOf<Class<*>>(InputStream::class.java)) as InputStream).bufferedReader().readText() }
     said["date"] = sent { it.date }  // the first thing asked of it sends the request
     System.setProperty("http.agent", "changed/1")
     said["changed"] = sent {}
@@ -266,7 +281,8 @@ object DeviceProbe {
   private fun offline(context: Context): Map<String, String> {
     val server = System.getenv("DEVICE_PROBE_SERVER") ?: return emptyMap()
     val names = mapOf("loopback" to server, "name" to ROUTED)
-    val open = names.mapValues { (_, url) -> List(4) { URL(url).openConnection() as HttpURLConnection } }
+    val open = names.mapValues { (_, url) -> List(10) { URL(url).openConnection() as HttpURLConnection } }
+    val secure = URL("https://device-probe.invalid/").openConnection() as javax.net.ssl.HttpsURLConnection
     val said = linkedMapOf<String, String>()
     try {
       URL(server + "offline").openStream().use { it.readBytes() }
@@ -281,7 +297,18 @@ object DeviceProbe {
       ask("expiration") { c[1].expiration }
       ask("modified") { c[2].lastModified }
       ask("encoding") { c[3].contentEncoding }
+      ask("header") { c[4].getHeaderField("Content-Type") }
+      ask("first") { c[5].getHeaderField(1) }
+      ask("type") { c[6].contentType }
+      ask("length") { c[7].contentLength }
+      ask("number") { c[8].getHeaderFieldInt("Content-Length", -7) }
+      ask("headers") { c[9].headerFields.size }
     }
+    // Often enough that an engine's faster call path takes over from its first one.
+    fun often(key: String, get: () -> Any?) { said["secure.$key"] = try { List(300) { get().toString() }.toSet().toString() } catch (e: Exception) { e.toString() } }
+    often("header") { secure.getHeaderField("Content-Type") }
+    often("length") { secure.contentLength }
+    often("date") { secure.date }
     return said
   }
 

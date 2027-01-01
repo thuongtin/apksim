@@ -350,11 +350,18 @@ def agent_differences(stages, art=False):
     want = {"sent": agent, "own": "own/1", "changed": "changed/1", "back": agent,
             "stream": agent, "content": agent, "typed": agent, "document": agent, "date": agent,
             "theirs": "none", "theirs.opened": "none",  # a connection class of the app's own
-            "cleared": "none" if art else agent}  # the app has no http.agent: the default engine keeps its first one (network.md)
+            "cleared": "none" if art else agent,  # the app has no http.agent: the default engine keeps its first one (network.md)
+            "nulled": agent, "routed.content": agent, "routed.typed": agent}
+    if not art:  # a null value: ART's own handling comes with upstream's connection (network.md)
+        want.update({"kept": "own/1", "unset": "false"})
     said = activity.get("http", {})
     wrong = [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
     want = {"network": "gone", **{f"{where}.{key}": value for where, when, encoding in (("loopback", "1609459200000", "none"), ("name", "0", "null"))  # loopback needs no network
                                   for key, value in (("date", when), ("expiration", when), ("modified", when), ("encoding", encoding))}}
+    if art:  # the default engine's getters are not part of this: it answers loopback's offline
+        want.update({f"{where}.{key}": value for where in ("loopback", "name")
+                     for key, value in (("header", "null"), ("first", "null"), ("type", "null"), ("length", "-1"), ("number", "-7"), ("headers", "0"))})
+        want.update({"secure.header": "[null]", "secure.length": "[-1]", "secure.date": "[0]"})
     said = activity.get("offline", {})
     return wrong + [f"HttpURLConnection offline, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 

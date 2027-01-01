@@ -41,6 +41,12 @@ def is_lock(rel, st):
     return rel in LOCKS and stat.S_ISREG(st.st_mode)
 
 
+def is_half_written(top, rel, st):
+    """What a killed write of AccountManager's accounts left in a `.device` (AccountStore): passwords, and nobody's data."""
+    return (os.path.basename(top).endswith(".device") and rel.startswith("apksim-accounts.json.") and rel.endswith(".tmp")
+            and os.sep not in rel and stat.S_ISREG(st.st_mode))
+
+
 def walk(top):
     """(relative name, os.stat_result) of everything under a folder, folders before what is in them."""
     def failed(e):
@@ -53,7 +59,7 @@ def walk(top):
             path = os.path.join(at, name)
             rel = os.path.relpath(path, top)
             st = os.lstat(path)
-            if not is_lock(rel, st):
+            if not is_lock(rel, st) and not is_half_written(top, rel, st):
                 yield rel, st
 
 

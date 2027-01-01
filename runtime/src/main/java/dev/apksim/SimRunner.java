@@ -592,6 +592,7 @@ public class SimRunner extends RobolectricTestRunner {
       // FoldExtensions, FakeCamera, Health, etc. into a waiting standby during StandbyWarmup teardown).
       if (isLoaded(loader, "dev.apksim.MediaStoreProvider")) MediaStoreProvider.reset();
       if (isLoaded(loader, "dev.apksim.ShadowSimProcess")) ShadowSimProcess.resetSim();
+      if (isLoaded(loader, "dev.apksim.ShadowSimAccountManager")) ShadowSimAccountManager.resetSim();
       if (isLoaded(loader, "dev.apksim.SlotDevice")) SlotDevice.close();
       if (isLoaded(loader, "dev.apksim.RealTimeClock")) RealTimeClock.endTest();
       if (isLoaded(loader, "dev.apksim.Thermal")) Thermal.reset();
@@ -800,6 +801,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.hardware.biometrics.BiometricManager", "dev.apksim.ShadowNoBiometrics", "0"},
       {"android.security.advancedprotection.AdvancedProtectionManager", "dev.apksim.ShadowSimAdvancedProtection", "0"},
       {"android.app.LocaleManager", "dev.apksim.ShadowSimLocaleManager", "0"},
+      {"android.accounts.AccountManager", "dev.apksim.ShadowSimAccountManager", "0"},
       {"android.hardware.biometrics.BiometricPrompt", "dev.apksim.ShadowSimBiometricPrompt", "0"},
       {"android.app.KeyguardManager", "dev.apksim.ShadowSimKeyguardManager", "0"},
       {"android.app.UiAutomation", "dev.apksim.ShadowSimUiAutomation", "0"},

@@ -1263,14 +1263,15 @@ final class FlightRecorder {
 
   /**
    * Clones a slot's device folder without its Google accounts, which stay in the slot (most launches cannot read them),
-   * and without its lock, which a copy made in this process would end (SlotLock).
+   * without AccountManager's accounts (passwords and tokens, and a bundle is made to be sent on), and without its lock, which a copy made in this process would end (SlotLock).
    */
   private static void cloneDevice(Path from, Path to, List<String> notes) throws IOException {
     Files.createDirectories(to);
     try (DirectoryStream<Path> children = Files.newDirectoryStream(from)) {
       for (Path p : children) {
         String name = p.getFileName().toString();
-        if (!name.startsWith(SlotDevice.GOOGLE_PREFIX) && !name.equals(".lock")) cloneTree(p, to.resolve(name), List.of(), notes);
+        if (!name.startsWith(SlotDevice.GOOGLE_PREFIX) && !name.startsWith(AccountStore.PREFIX)
+            && !name.equals(".lock")) cloneTree(p, to.resolve(name), List.of(), notes);
       }
     }
   }
