@@ -194,7 +194,7 @@ These do not work:
 - Recording, replaying or inspecting a page's network traffic.
 - WebViews with `--no-network`. The view shows the reason, and `onReceivedError` is called.
 
-A page sees the User-Agent of an Android WebView (`; wv`) with the simulated device's version and model, and its processors, memory and platform in `navigator`. In a worker on the Mac's WebKit or on Linux those three are WebKit's own. Some sites, Google's sign-in among them, refuse embedded browsers, as they do on a phone. Apps should open sign-in pages in [the browser window](simulator-window.md#links-and-sign-ins), as on a phone.
+A page sees the User-Agent of an Android WebView (`; wv`) with the simulated device's version and model, and its processors, memory and platform in `navigator`. In a worker on the Mac's WebKit or on Linux those three are WebKit's own. A site that asks for the memory as a request header (`Device-Memory`) gets the Mac's. Some sites, Google's sign-in among them, refuse embedded browsers, as they do on a phone. Apps should open sign-in pages in [the browser window](simulator-window.md#links-and-sign-ins), as on a phone.
 
 ### WebView pages in test runs and on Linux
 

@@ -144,7 +144,10 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
   calls `addRequestProperty`. Only for another value the app gave `http.agent` later is it a request property. If a later JDK has no such field, it is one always.
 - ART (`GuestNet.agent`): set when the app first uses the connection in a way that sends the request, if the app has named none. It was set as the connection was opened, so
   `addRequestProperty` sent two. What opens an address for the app (`URL.openStream`, `URL.getContent`, a document or SAX parser given an address) has it the same way.
-  `GuestHttp`, for hosts a rule answers, was right already.
+  `GuestHttp`, for hosts a rule answers, was right already. An app that clears `http.agent` has none set: `GuestHttp` then sends no such header, and the JDK's client its own `Java/...`.
+  `getDate`, `getExpiration`, `getLastModified` and `getContentEncoding` declare no exception, so they name the request and go on to the library, which answers 0 or null when there is no
+  network; the traffic conditions are not applied to them.
+- Neither names a connection class of the app's own (a `URLStreamHandler`'s, as Cronet's): it names itself.
 
 Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the
 JDK opens itself (`URL.getContent`, a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field,

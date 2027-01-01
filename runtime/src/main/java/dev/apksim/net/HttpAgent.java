@@ -21,6 +21,8 @@ final class HttpAgent {
 
   static URLConnection named(URLConnection c) {
     if (!(c instanceof HttpURLConnection)) return c;
+    String type = c.getClass().getName();
+    if (!type.startsWith("sun.net.") && !type.startsWith("dev.apksim.net.")) return c;  // a class of the app's, which names itself
     String agent = agent();
     if (agent != null && !agent.equals(DEFAULT)) c.setRequestProperty("User-Agent", agent);  // the app set another
     return c;

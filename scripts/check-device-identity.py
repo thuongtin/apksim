@@ -157,17 +157,25 @@ def drive(port, *cmds):
 
 
 class Agents(http.server.BaseHTTPRequestHandler):
-    """Answers with the User-Agent headers of the request, at /xml as a document."""
+    """Answers with the User-Agent headers of the request, at /xml as a document; at /offline, once the instance is offline."""
 
     def do_GET(self):
+        if self.path == "/offline":
+            drive(self.server.control, "network offline")
         said = "|".join(self.headers.get_all("User-Agent") or ["none"]).encode()
         if self.path == "/xml":
             said = b"<a>" + said + b"</a>"
-        self.send_response(200)
+        self.send_response_only(200)
+        for name in ("Date", "Expires", "Last-Modified"):
+            self.send_header(name, "Fri, 01 Jan 2021 00:00:00 GMT")
+        self.send_header("Content-Encoding", "none")
         self.send_header("Content-Type", "text/xml" if self.path == "/xml" else "text/plain")
         self.send_header("Content-Length", str(len(said)))
         self.end_headers()
-        self.wfile.write(said)
+        try:
+            self.wfile.write(said)
+        except OSError:
+            pass  # the connection went with the network
 
     def log_message(self, *args):
         pass
@@ -179,9 +187,11 @@ def probe(apk, *options, turned=False, engine=(), said=None):
     port, adb = free_port(), free_port()
     env = dict(os.environ, APKSIM_STANDBY="0", APKSIM_DEVICE_PROFILE="")
     with tempfile.TemporaryFile("w+", errors="replace") as log, http.server.ThreadingHTTPServer(("127.0.0.1", 0), Agents) as agents:
+        agents.control = port
         threading.Thread(target=agents.serve_forever, daemon=True).start()
         p = subprocess.Popen([LAUNCHER, "--headless", "--control", str(port), "--adb", str(adb), "--env",
-                              "DEVICE_PROBE=true", "--env", f"DEVICE_PROBE_SERVER=http://127.0.0.1:{agents.server_port}/", *engine, *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
+                              "DEVICE_PROBE=true", "--env", f"DEVICE_PROBE_SERVER=http://127.0.0.1:{agents.server_port}/",
+                              "--network-host", f"probe.test=127.0.0.1:{agents.server_port}", *engine, *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             drive(port, "wait 1000")
             props, banner, text = {}, "", ""
@@ -330,14 +340,20 @@ def page_differences(stages, workers=True):
             for where in ("page", "frame", *(("worker", "nested") if workers else ())) for key, value in want.items() if said.get(f"{where}.{key}") != value]
 
 
-def agent_differences(stages):
-    """HttpURLConnection names itself by http.agent, as Android's does, unless the app gives it a name."""
+def agent_differences(stages, art=False):
+    """HttpURLConnection names itself by http.agent, as Android's does, unless the app gives it a name. And a getter that declares no exception throws none offline."""
     activity = stages["activity"]
     agent = activity["java"]["http.agent"]
     want = {"sent": agent, "own": "own/1", "changed": "changed/1", "back": agent,
-            "stream": agent, "content": agent, "typed": agent, "document": agent}
+            "stream": agent, "content": agent, "typed": agent, "document": agent, "date": agent,
+            "theirs": "none", "theirs.opened": "none",  # a connection class of the app's own
+            "cleared": "none" if art else agent}  # the app has no http.agent: the default engine keeps its first one (network.md)
     said = activity.get("http", {})
-    return [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
+    wrong = [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
+    want = {"network": "gone", **{f"{where}.{key}": value for where, when, encoding in (("loopback", "1609459200000", "none"), ("name", "0", "null"))  # loopback needs no network
+                                  for key, value in (("date", when), ("expiration", when), ("modified", when), ("encoding", encoding))}}
+    said = activity.get("offline", {})
+    return wrong + [f"HttpURLConnection offline, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 
 
 def names(lines, stages, props, banner, device):
@@ -377,7 +393,7 @@ def check_art(apk, device, lines, translated):
     stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *ART_PAGES, *(("--translate-arm64",) if translated else ART_NATIVELY)))
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
-    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False) + agent_differences(stages)  # WebKit lets nobody say it for a worker
+    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False) + agent_differences(stages, art=True)  # WebKit lets nobody say it for a worker
     if not translated and "running ARM64 Android libraries natively" not in said[0]:
         why = re.search(r"interpreting ARM64 Android libraries: .*", said[0])
         wrong.append(f"the libraries did not run natively ({why[0] if why else 'the launch does not say why'})")

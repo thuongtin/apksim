@@ -176,7 +176,7 @@ calls through reflection also give the JVM's.
 `scripts/check-device-identity.py` (a quick check): every key of every device in attachBaseContext, onCreate and the first
 activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; apksim's own device of every kind, on both engines, with the
 names in the banner, Settings and WebView's user agent, and no "robolectric" in any of it; `navigator.hardwareConcurrency`, `deviceMemory` and `platform` in a WebView's page, frame, worker and worker's worker (not
-in the workers of WebKit, which ART has); the `User-Agent` that a server of the check's own gets from the app's `HttpURLConnection`; the serial, refused to the app and there in the
+in the workers of WebKit, which ART has); the `User-Agent` that a server of the check's own gets from the app's `HttpURLConnection`; what that class's getters without an exception say once the instance is offline; the serial, refused to the app and there in the
 shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the serial's rules for the two targets, and a build of the test app for 27 had
 `Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes

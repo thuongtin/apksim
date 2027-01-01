@@ -268,9 +268,9 @@ has the number). A service worker that starts again after its process died keeps
 somebody is attached to it, so its globals last as long as the engine, where a device (and the engine alone, after about 34 s) stops it.
 `navigator.platform` is "Linux aarch64", and `navigator.deviceMemory` the device's memory as Chromium rounds it for Android: the nearest power of two in GB, 1 to 8
 (`approximated_device_memory.cc`; `PageScripts.memoryGb`), and only for a page with a secure origin. Before, they were "MacIntel" and the Mac's 32. The protocol can set neither for a worker, so a script does
-(`PageScripts.device`), at the same moment as the number above: in every document before the page's own scripts, and in every worker while it is held. A site that asks for the memory as a
-header (`Accept-CH: Sec-CH-Device-Memory`, `Device-Memory`) gets the same number: the engine writes the Mac's, and `WebPage.memoryHints` puts it right as the request passes. The engine sends no such
-header for a worker's requests. Measured on an emulator of API 36 with WebView 133: the same platform in page, frame and worker, with an app's own User-Agent too; 2 for 2.5 GB, 8 for 7.6 GiB, undefined
+(`PageScripts.device`), at the same moment as the number above: in every document before the page's own scripts, and in every worker while it is held. **Not done:** a site that asks for the memory as a
+header (`Accept-CH: Sec-CH-Device-Memory`, `Device-Memory`) gets the Mac's: the engine writes it, and `Fetch.continueRequest` changes one header only by giving the whole list, `Referer` in it, which the
+engine then keeps through every redirect. Putting the number right that way told a second site the page's whole address, where the policy lets it have the origin (`redirected` checks GET, POST and preflight over two such hops). Measured on an emulator of API 36 with WebView 133: the same platform in page, frame and worker, with an app's own User-Agent too; 2 for 2.5 GB, 8 for 7.6 GiB, undefined
 over http. In a test run the memory and its header stay the Mac's, as the number of processors does, while the platform is the device's. Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
 **An app's own provider.** A device's `WebViewFactory.getProvider` answers the static field `sProviderInstance` before

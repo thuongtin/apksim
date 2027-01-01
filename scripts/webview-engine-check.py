@@ -64,7 +64,7 @@ PAGES = {
     "/cores": "<title>Cores</title><script>(async () => { const n = navigator, got = [[n.hardwareConcurrency, n.deviceMemory, n.platform]], next = (on, f) => new Promise(k => { on.onmessage = e => k(e.data); f(); });"
               "const s = new SharedWorker('/worker'); got.push(await next(s.port, () => 0)); await navigator.serviceWorker.register('/worker');"
               "const r = await navigator.serviceWorker.ready; got.push(await next(navigator.serviceWorker, () => r.active.postMessage(0)));"
-              "await fetch('/hint?page'); App.note('cores ' + got.join()) })()</script>",
+              "App.note('cores ' + got.join()) })()</script>",
     "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
     "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
@@ -75,7 +75,7 @@ PAGES = {
 
 class Site(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    hits = []  # (path, query, headers)
+    hits, hops = [], []  # (path, query, headers)
 
     def log_message(self, *a):
         pass
@@ -91,12 +91,22 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def do_OPTIONS(self):
+        self.do_GET()
+
     def do_POST(self):
         self.do_GET(self.rfile.read(int(self.headers["Content-Length"])).decode())
 
     def do_GET(self, posted=None):
         u = urllib.parse.urlsplit(self.path)
         Site.hits.append((u.path, u.query, dict(self.headers)))
+        if u.path == "/hop":  # /hop?NAME&A&B&C: on to A, which is sent on to B, and so on; each says who sent it
+            name, *on = u.query.split("&")
+            Site.hops.append((name, self.command, self.headers["Host"], self.headers.get("Referer")))
+            cors = dict(Access_Control_Allow_Origin="*", Access_Control_Allow_Headers="*", Accept_CH=MEMORY)
+            if on and self.command != "OPTIONS":
+                return self.answer(307, Location=f"{urllib.parse.unquote(on[0])}/hop?" + "&".join([name, *on[1:]]), **cors)
+            return self.answer(200, "", **cors)
         if u.path == "/moved":
             self.answer(302, Location="/taken-away" if "taken" in u.query else "/one?moved")
         elif u.path == "/leave":
@@ -113,8 +123,8 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
         elif u.path == "/worker":
             self.answer(200, "const n = navigator, say = [n.hardwareConcurrency, n.deviceMemory, n.platform];"  # the script's first line
-                             "onconnect = async e => { await fetch('/hint?shared'); e.ports[0].postMessage(say) };"
-                             "onmessage = async e => { await fetch('/hint?service'); e.source.postMessage(say) }", Content_Type="text/javascript", Accept_CH=MEMORY)
+                             "onconnect = e => e.ports[0].postMessage(say);"
+                             "onmessage = e => e.source.postMessage(say)", Content_Type="text/javascript")
         elif u.path == "/cores":
             self.answer(200, HEAD + PAGES[u.path], Accept_CH=MEMORY)
         elif u.path == "/keep":
@@ -627,6 +637,26 @@ def stores(a, b, base):
     return ids
 
 
+def redirected(c, base):
+    """A page of a site that asked for the memory, sent on to another site: that one is told the page's origin, never its address."""
+    page = base + "/cores?token=mine"
+    other = base.replace("127.0.0.1", "localhost")
+    c.load(page)
+    c.wait(r"FIX note cores .*\n")
+    here, there = (s.split("//")[1] for s in (base, other))
+    asks = {"get": "{}", "post": "{method: 'POST', body: 'x'}", "asked": "{headers: {'X-Mine': '1'}}"}
+    to = "&".join(urllib.parse.quote(s, safe="") for s in (base, other, base))
+    Site.hops.clear()
+    c.script("(async () => { for (const [n, o] of [" + ", ".join(f"['{n}', {o}]" for n, o in asks.items()) +
+             f"]) await fetch('/hop?' + n + '&{to}', o).catch(e => App.note(n + ' ' + e)); App.note('hopped') }})(), 1")
+    c.wait(r"FIX note hopped\n")
+    for name, sent in (("get", ["GET"]), ("post", ["POST"]), ("asked", ["OPTIONS", "GET"])):
+        method = sent[-1]
+        same([h[1:] for h in Site.hops if h[0] == name],
+             [(method, here, page)] * 2 + [(m, there, base + "/") for m in sent] + [(m, here, base + "/") for m in sent])
+    print("PASS a request sent on to another site, twice, names the page's origin alone: GET, POST and what is asked before one")
+
+
 def cookie_rules(base, tls):
     c = App("cookies", APKSIM_HOME=str(TMP / "state4"))
     # What the callbacks were told stands behind the rest: they are posted. Not accepting cookies is about pages alone.
@@ -657,9 +687,7 @@ def cookie_rules(base, tls):
     same(seen("agent"), [agent, agent, '"Android"', ["Android", True, f"Android WebView {major},Chromium {major},Not?A_Brand 99"]])
     c.load(base + "/cores")  # of the device, as Runtime.availableProcessors, and not the Mac's
     same(c.wait(r"FIX note cores (.*)\n")[1], CORES)
-    told = {h[1]: {k.lower(): v for k, v in h[2].items() if k.lower() in MEMORY.lower().split(", ")} for h in Site.hits if h[0] == "/hint"}
-    same(told["page"], {"sec-ch-device-memory": "8", "device-memory": "8"})  # what the site asked for
-    assert all(v == "8" for h in told.values() for v in h.values()), told
+    redirected(c, base)
     # The engine has both, the one from before it started and one set while it runs.
     c.web("setcookie", "https://.dotted.test/", "late=1; Path=/")
     c.wait(r"FIX setcookie true ")

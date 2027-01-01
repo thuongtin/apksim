@@ -95,8 +95,11 @@ final class GuestNet {
    */
   private static void agent(Vm vm, HttpURLConnection c) {
     if (vm.replay != null) return;  // it compares the request the app made, and sends none
+    if (c instanceof HostPeer) return;  // a class of the app's, which names itself
+    String agent = vm.system.property("http.agent");
+    if (agent == null) return;  // the app took it away
     try {
-      if (c.getRequestProperty("User-Agent") == null) c.setRequestProperty("User-Agent", vm.system.property("http.agent"));
+      if (c.getRequestProperty("User-Agent") == null) c.setRequestProperty("User-Agent", agent);
     } catch (IllegalStateException sent) {}
   }
 
@@ -184,6 +187,9 @@ final class GuestNet {
       "Ljavax/net/ServerSocketFactory;", Set.of("createServerSocket"),
       "Ljavax/net/ssl/SSLServerSocketFactory;", Set.of("createServerSocket"));
 
+  /** Getters that may send the request and declare no exception: whatever fails, they answer 0 or null. */
+  private static final Set<String> QUIET = Set.of("getContentEncoding", "getDate", "getExpiration", "getLastModified");
+
   static Core.Op op(String owner, String name, String desc, String[] params) {
     // Count only guest calls. A JDK HTTPS connection can itself use a socket or a replay stream.
     if ((owner.equals(SOCKET) || owner.equals("Ljavax/net/ssl/SSLSocket;"))
@@ -204,13 +210,17 @@ final class GuestNet {
     if ((owner.equals("Ljava/net/URLConnection;") || owner.equals("Ljava/net/HttpURLConnection;") || owner.equals("Ljavax/net/ssl/HttpsURLConnection;"))
         && (name.equals("connect") || name.equals("getInputStream") || name.equals("getOutputStream") || name.equals("getResponseCode")
             || name.equals("getResponseMessage") || name.equals("getContent") || name.startsWith("getHeaderField")
-            || name.startsWith("getContentLength") || name.equals("getContentType") || name.equals("getContentEncoding") || name.equals("getDate")
-            || name.equals("getExpiration") || name.equals("getLastModified") || name.equals("getErrorStream"))) {
+            || name.startsWith("getContentLength") || name.equals("getContentType") || name.equals("getErrorStream")
+            || QUIET.contains(name))) {
       Core.Op delegate = Core.find(HostApi.type(owner), owner, name, desc, params);
       if (delegate == null) return null;
       return (vm, self, a) -> {
         if (!((self instanceof Obj o ? Bridge.value(o) : self) instanceof HttpURLConnection http))
           return delegate.call(vm, self, a);
+        if (QUIET.contains(name)) {
+          agent(vm, http);
+          return delegate.call(vm, self, a);
+        }
         if (!Connectivity.track(vm, http)) throw unknown(http.getURL().getHost());
         if (!name.equals("getErrorStream")) agent(vm, http);  // that one sends nothing
         // Replay owns its connection and also handles direct calls made by the host library.
