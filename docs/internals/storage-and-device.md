@@ -447,7 +447,8 @@ replaced whole through a synced temporary file, and changed under `apksim-accoun
 (`--processes declared`) lose none of each other's. It holds name, type, password, user data, auth tokens by type,
 visibility by package and the time last authenticated. Nothing of it is logged. It goes with the slot (instance backup,
 restore and copies, another device profile, serve and beam's slot packs) and not into flight recorder bundles. Test runs
-keep accounts in memory, each test starting with none.
+keep accounts in memory, each test starting with none. A change the file cannot take
+stays in the process's memory and is answered as made; the log says only that it was not saved.
 
 What erases it, as a device does (AOSP `frameworks/base`, `services/core/java/com/android/server/accounts/`):
 `AccountManagerService` removes an authenticator's accounts when its package is uninstalled (`validateAccountsInternal`,

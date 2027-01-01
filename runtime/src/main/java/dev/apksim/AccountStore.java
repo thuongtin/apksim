@@ -73,16 +73,18 @@ final class AccountStore {
       load(null);
       return edit.apply(ACCOUNTS);
     }
+    Boolean changed = null;  // what the edit said, once it has run
     try (FileChannel lock = FileChannel.open(file.resolveSibling(LOCK), Set.of(StandardOpenOption.CREATE,
         StandardOpenOption.WRITE), PosixFilePermissions.asFileAttribute(OWNER))) {
       lock.lock();  // released with the channel
       load(file);
-      boolean changed = edit.apply(ACCOUNTS);
+      changed = edit.apply(ACCOUNTS);
       if (changed) write(file);
       return changed;
     } catch (IOException e) {
       // The change stays in this process' memory.
       System.out.println("[apksim] accounts not saved: " + e.getClass().getSimpleName());
+      if (changed != null) return changed;  // made already: running it again would find it done and say no
       load(file);
       return edit.apply(ACCOUNTS);
     }

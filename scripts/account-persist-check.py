@@ -143,6 +143,12 @@ try:
     accounts("add", "pw3")
     check("added again, without the old token", accounts("list"),
           kept("bob", "bobpw", "blue", "null") + " | " + kept("alice", "pw3", "blue", "null"))
+    file.parent.chmod(0o500)  # the file cannot be replaced
+    try:
+        check("an add that cannot be saved still says it added", accounts("add", "carolpw", "carol"), "true")
+        check("and a removal that it removed", accounts("remove", name="carol"), "true")
+    finally:
+        file.parent.chmod(0o700)
     down()
 
     up("other-slot")
