@@ -80,6 +80,7 @@ open class ComposeApp : Application() {
   override fun onCreate() {
     super.onCreate()
     if (DeviceProbe.asked()) {
+      DeviceProbe.bluetooth(this)  // before anything else here asks for Bluetooth
       DeviceProbe.log("create", this)
       DeviceProbe.logFirstActivity(this)
     }

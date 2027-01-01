@@ -48,6 +48,7 @@ public final class Bluetooth {
     if (explicit || TestActivities.testRun()) {
       pendingApp = null;
       apply(app, launchState());
+      flush();
       dev.apksim.ble.Ble.reset(app);  // the launch's BLE peripherals (--ble), nothing connected or scanning
     } else {
       pendingApp = app;
@@ -56,17 +57,21 @@ public final class Bluetooth {
     }
   }
 
-  /** Completes deferred Bluetooth/BLE initialization on first BluetoothManager / BluetoothAdapter / command use. */
+  /**
+   * Completes deferred Bluetooth/BLE initialization on first BluetoothManager / BluetoothAdapter / command use. Always
+   * before the framework's getDefaultAdapter makes its adapter, never from inside that: a call made there makes a second
+   * adapter, which gets the name, and the first then replaces it in the framework's field, unnamed.
+   */
   static void ensureInitialized() {
-    Application app = pendingApp;
-    if (app == null) return;
-    synchronized (Bluetooth.class) {
-      app = pendingApp;
+    if (pendingApp == null) return;
+    synchronized (lock()) {
+      Application app = pendingApp;
       if (app == null) return;
       pendingApp = null;
       apply(app, launchState());
       dev.apksim.ble.Ble.reset(app);
     }
+    flush();
   }
 
   /** The device's features changed (`device` switched kinds): Bluetooth or none, an adapter keeping its state. */
@@ -77,26 +82,31 @@ public final class Bluetooth {
       return;
     }
     apply(app, null);
+    flush();
   }
 
   /**
-   * Held for each whole switch: the adapter's state and, queued in order, what it broadcasts and the bluetooth_on it
+   * lock() is held for each whole switch: the adapter's state and, queued in order, what it broadcasts and the bluetooth_on it
    * writes, so a switch on one thread (the app's enable()/disable(), on whatever thread it calls them) and one on
    * another (the shell and control commands, on the main thread) never leave the adapter on with the setting 0 once
    * the queue is sent. Never held while broadcasting or writing the setting, whose receivers and observers may call
-   * back into the adapter from another thread.
+   * back into the adapter from another thread. It is the monitor of the framework's static synchronized
+   * getDefaultAdapter, which deferred initialization runs under and every switch calls: a lock of apksim's own beside it
+   * would be taken in both orders. A method, so that a launch that never asks does not load the class.
    */
-  private static final Object LOCK = new Object();
+  private static Object lock() {
+    return BluetoothAdapter.class;
+  }
 
-  /** Broadcasts and setting writes the switches decided on, oldest first. Guarded by LOCK. */
+  /** Broadcasts and setting writes the switches decided on, oldest first. Guarded by lock(). */
   private static final java.util.ArrayDeque<Runnable> pending = new java.util.ArrayDeque<>();
 
-  /** Whether a thread is sending what is pending (flush): the only one, so they go out in order. Guarded by LOCK. */
+  /** Whether a thread is sending what is pending (flush): the only one, so they go out in order. Guarded by lock(). */
   private static boolean draining;
 
   /** The adapter there or not (its feature), in state [on], or (null) in the state it has. */
   private static void apply(Application app, Boolean on) {
-    synchronized (LOCK) {
+    synchronized (lock()) {
       boolean supported = supported(app);
       ShadowBluetoothAdapter.setIsBluetoothSupported(supported);
       if (!supported) {
@@ -113,7 +123,6 @@ public final class Bluetooth {
         writeSetting(app, want);
       }
     }
-    flush();
   }
 
   private static boolean isOn(int state) {
@@ -133,7 +142,7 @@ public final class Bluetooth {
     if (!op.matches("on|enable|1|off|disable|0|toggle")) return Answers.failed("usage: bluetooth [on|off|toggle]");
     if (!supported(app)) return Answers.failed("error: the device has no Bluetooth (android.hardware.bluetooth is off)");
     boolean want;
-    synchronized (LOCK) {
+    synchronized (lock()) {
       // The adapter's own state, which the app may have changed (enable()/disable()), read and switched in one go.
       want = op.equals("toggle") ? !BluetoothAdapter.getDefaultAdapter().isEnabled() : op.matches("on|enable|1");
       switchTo(app, want);
@@ -152,7 +161,8 @@ public final class Bluetooth {
 
   /** Switches the adapter (see switchTo), from any thread. */
   static void set(Context app, boolean want) {
-    synchronized (LOCK) {
+    ensureInitialized();
+    synchronized (lock()) {
       switchTo(app, want);
     }
     flush();
@@ -161,7 +171,7 @@ public final class Bluetooth {
   /**
    * Switches the adapter, queueing a broadcast for each step: TURNING_ON then ON, or TURNING_OFF then OFF.
    * bluetooth_on is set to [want] even when the adapter is in that state already (it may have been written behind the
-   * adapter's back). Under LOCK; the caller flushes after releasing it.
+   * adapter's back). Under lock(); the caller flushes after releasing it.
    */
   private static void switchTo(Context app, boolean want) {
     BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
@@ -185,8 +195,8 @@ public final class Bluetooth {
   }
 
   /**
-   * bluetooth_on decided now (under LOCK), written on the flush, in the switches' order, so the last switch's value is
-   * the one left. Not under LOCK: Robolectric's Settings.Global.putInt calls the setting's observers on the writing
+   * bluetooth_on decided now (under lock()), written on the flush, in the switches' order, so the last switch's value is
+   * the one left. Not under lock(): Robolectric's Settings.Global.putInt calls the setting's observers on the writing
    * thread (a handler-less ContentObserver at once), and one that waits for a thread switching the adapter deadlocked.
    */
   private static void writeSetting(Context app, boolean value) {
@@ -199,7 +209,7 @@ public final class Bluetooth {
    * that drainer and returns at once, so a callback that waits for a thread switching the adapter cannot deadlock.
    */
   private static void flush() {
-    synchronized (LOCK) {
+    synchronized (lock()) {
       if (draining) return;
       draining = true;
     }
@@ -207,7 +217,7 @@ public final class Bluetooth {
     try {
       while (true) {
         Runnable r;
-        synchronized (LOCK) {
+        synchronized (lock()) {
           r = pending.poll();
           if (r == null) {
             draining = false;
@@ -220,7 +230,7 @@ public final class Bluetooth {
     } finally {
       // A callback that threw: the next switch drains what is left.
       if (!done) {
-        synchronized (LOCK) {
+        synchronized (lock()) {
           draining = false;
         }
       }
@@ -246,8 +256,11 @@ public final class Bluetooth {
    */
   @Implements(BluetoothAdapter.class)
   public static class ShadowSimBluetoothAdapter extends ShadowBluetoothAdapter {
-    static {
+    /** The app's way to the adapter, BluetoothManager.getAdapter()'s too: set up first (see ensureInitialized). */
+    @Implementation
+    protected static BluetoothAdapter getDefaultAdapter() {
       ensureInitialized();
+      return ShadowBluetoothAdapter.getDefaultAdapter();
     }
 
     private static AttributionSource source() {
