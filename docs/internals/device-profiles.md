@@ -189,6 +189,16 @@ and the figures against a retail device in hand.
 Settings' `device_name` and the Bluetooth adapter's name are the device's `hw.name` line (`DeviceIdentity.deviceName`), or its model
 where it has none; `--build MODEL=` or `--prop` wins over both. `Build.MODEL` is the model code, as on the device.
 
+The adapter's name holds whichever way the app asks first, and in `attachBaseContext` too: apksim writes no name into the
+adapter, its `getName` answers the one the app set or else the device's. Bluetooth is set up on its first use (`Bluetooth.ensureInitialized`),
+and the shadow's `getDefaultAdapter` does that before the framework makes its adapter. It used to run in the shadow class's
+static initializer, inside the first adapter's constructor: the nested call made a second adapter, named it, and the first then
+replaced it in the framework's field, unnamed (`DefaultBluetoothDeviceName`; on a device without Bluetooth, an adapter where
+there is none). Both are under the framework's own monitor (`BluetoothAdapter.class`), so no second lock can be taken in the
+other order. `check-device-identity.py` asks by `BluetoothAdapter` and by `BluetoothManager`, each first in a launch of its own.
+Not done: in `attachBaseContext` the rest of the device's setup has not run (the adapter is not on, and `--feature` does
+not count yet), for Bluetooth as for the other features.
+
 - **Samsung** names a device after its model by default ("Galaxy S8+",
   [its support page](https://www.samsung.com/uk/support/mobile-devices/how-do-i-change-the-name-of-my-device/)); which name belongs to a
   model code is Google Play's list. The seven Samsung devices of the table have an `inferred` `hw.name`, and the catalogue gives its
