@@ -551,7 +551,7 @@ final class ArtProcesses implements AutoCloseable {
     cmd.add("-cp");
     cmd.add(cp);
     cmd.add("-D" + DeviceIdentity.CHILD_KIND + "=" + vm.framework.context.deviceKind);
-    if (vm.instrumentation != null) cmd.add("-D" + DeviceIdentity.CHILD_TEST + "=true");
+    if (DeviceIdentity.testRun(vm)) cmd.add("-D" + DeviceIdentity.CHILD_TEST + "=true");
     cmd.add("dev.apksim.art.Main");
     cmd.add("--engine");
     cmd.add("art");

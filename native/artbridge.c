@@ -479,6 +479,16 @@ JNIEXPORT void JNICALL Java_dev_apksim_art_HostBridge_start0(JNIEnv *env, jclass
   elf_set_move_shared_data(move);
 }
 
+// What sysconf, sched_getaffinity, getcpu and sysinfo say, and the system calls behind them. Before any library is loaded.
+JNIEXPORT void JNICALL Java_dev_apksim_art_HostBridge_device0(JNIEnv *env, jclass c, jint cpus, jlong memory, jstring release) {
+  const char *text = (*env)->GetStringUTFChars(env, release, NULL);
+  if (!text) return;
+  strlcpy(bionic_device.release, text, sizeof bionic_device.release);
+  (*env)->ReleaseStringUTFChars(env, release, text);
+  atomic_store(&bionic_device.cpus, cpus);
+  atomic_store(&bionic_device.memory, memory);
+}
+
 // Called as native code is (call0): a library's initializers run in here.
 static Module *load_here(const char *path, char *error, size_t size) { return elf_load(path, error, size); }
 JNIEXPORT jlong JNICALL Java_dev_apksim_art_HostBridge_loader0(JNIEnv *env, jclass c) { return (jlong)load_here; }

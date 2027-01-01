@@ -37,6 +37,7 @@ final class OwnDevice {
     Map<String, String> out = new HashMap<>(device);
     out.keySet().removeIf(k -> k.startsWith("hw."));
     for (String k : new String[] {"release", "release_or_codename", "release_or_preview_display"}) out.put("ro.build.version." + k, "17");
+    out.put("ro.build.version.preview_sdk", "0");
     if (test) out.put("ro.build.fingerprint", TEST_FINGERPRINT);
     return out;
   }
@@ -55,12 +56,15 @@ final class OwnDevice {
     return Long.parseLong(of(vm).get("hw.mem.advertised.mb"));
   }
 
-  /** /proc/cpuinfo: what the processors can do, and not whose they are, which nothing says. */
+  /** /proc/cpuinfo: what the processors can do, and not whose they are, which nothing says. A test run has a Cortex-A76's lines, as it always had. */
   static String cpuinfo(Vm vm) {
+    boolean part = DeviceIdentity.testRun(vm);
     StringBuilder out = new StringBuilder();
     for (int i = 0; i < processors(vm); i++)
       out.append("processor\t: ").append(i)
-          .append("\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd aes pmull sha1 sha2 crc32 atomics\nCPU architecture: 8\n\n");
+          .append("\nBogoMIPS\t: 38.40\nFeatures\t: fp asimd aes pmull sha1 sha2 crc32 atomics\n")
+          .append(part ? "CPU implementer\t: 0x41\nCPU architecture: 8\nCPU variant\t: 0x1\nCPU part\t: 0xd0b\nCPU revision\t: 0\n\n"
+              : "CPU architecture: 8\n\n");
     return out.toString();
   }
 

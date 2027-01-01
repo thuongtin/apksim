@@ -14,6 +14,7 @@ engines: and there and everywhere else, nothing an app or adb can read says "rob
 import argparse
 import concurrent.futures
 import os
+import platform
 import re
 import socket
 import struct
@@ -32,6 +33,8 @@ OWN = "+apksim-"  # the groups of the devices that are apksim's own, by kind
 DEFAULTS = {None: "phone", "tablet": "tablet", "foldable": "foldable", "desktop": "desktop", "tv": "tv", "watch-small": "watch", "auto": "auto",
             "400x800": "phone"}
 ART = {None: "phone", "tablet": "tablet", "tv": "tv"}  # those launched with --engine art too
+# Without these the Mac's processor cannot run the test app's libraries, and the engine interprets them all.
+ART_NATIVELY = ("--move-shared-data", "--skip-library", "pagefixturefar")
 BASES = {"published", "measured", "inferred", "unpublished"}
 FAILED = []
 NO_SERIAL = {f"{by}.{key}": "" for by in ("systemproperties", "native") for key in ("ro.serialno", "ro.boot.serialno")}
@@ -148,8 +151,9 @@ def drive(port, *cmds):
     return subprocess.run([sys.executable, os.path.join(ROOT, "scripts/drive.py"), str(port), *cmds], capture_output=True, text=True, timeout=180).stdout
 
 
-def probe(apk, *options, turned=False, engine=()):
-    """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options; turned: then in landscape and dark."""
+def probe(apk, *options, turned=False, engine=(), said=None):
+    """({stage: {surface: {key: value}}}, getprop's, adb's banner) of a launch with those options; turned: then in landscape and dark.
+    said: a list that takes what the launch printed."""
     port, adb = free_port(), free_port()
     env = dict(os.environ, APKSIM_STANDBY="0", APKSIM_DEVICE_PROFILE="")
     with tempfile.TemporaryFile("w+", errors="replace") as log:
@@ -183,6 +187,8 @@ def probe(apk, *options, turned=False, engine=()):
                 p.kill()
         log.seek(0)
         launch = log.read()
+    if said is not None:
+        said.append(launch)
     stages = {"attach": {}, "create": {}, "activity": {}, "changed": {}}
     for stage, surface, key, value in re.findall(r"DeviceProbe\S*:? +(attach|create|activity|changed) (\w+) ([\w.]+)=(.*)$", text, re.M):
         stages[stage].setdefault(surface, {})[key] = value.rstrip()
@@ -315,12 +321,16 @@ def check_device(apk, device, lines):
     return wrong
 
 
-def check_art(apk, device, lines):
-    """The same device under --engine art, but for two things that engine does not have: a serial number nobody gave, and PowerProfile."""
-    stages, props, banner = probe(apk, *(("--device", device) if device else ()), engine=("--engine", "art", "--allow-native"))
+def check_art(apk, device, lines, translated):
+    """The same device under --engine art, its libraries interpreted or run by the Mac's processor, but for two things that engine does not have: a serial number nobody gave, and PowerProfile."""
+    said = []
+    stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *(("--translate-arm64",) if translated else ART_NATIVELY)))
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
     wrong = names(lines, stages, props, banner, device)
+    if not translated and "running ARM64 Android libraries natively" not in said[0]:
+        why = re.search(r"interpreting ARM64 Android libraries: .*", said[0])
+        wrong.append(f"the libraries did not run natively ({why[0] if why else 'the launch does not say why'})")
     absent = re.compile(r"\w+ (the shell's serial is a device's: False|battery: .*ClassNotFoundException: com.android.internal.os.PowerProfile)")
     return wrong + [w for w in differences(lines, stages, props) if not absent.match(w)]
 
@@ -349,7 +359,9 @@ def main():
         results = {d: pool.submit(check_device, o.apk, d, devices[d]) for d in (() if o.defaults_only else named)}
         plain = {d: pool.submit(check_device, o.apk, d, own[kind]) for d, kind in (() if o.device else DEFAULTS.items())}
         art = os.path.isfile(os.path.join(ROOT, "work/art.jar"))
-        on_art = {d: pool.submit(check_art, o.apk, d, own[kind]) for d, kind in (ART.items() if art and not o.device else ())}
+        natively = (False, True) if sys.platform == "darwin" and platform.machine() == "arm64" else (False,)
+        on_art = {(d, by): pool.submit(check_art, o.apk, d, own[kind], not by)
+                  for d, kind in (ART.items() if art and not o.device else ()) for by in natively}
         given = pool.submit(probe, o.apk, "--device", named[0], "--build", "MODEL=Given", "--build", "BRAND=given")
         printed = [d for d in named if devices[d]["ro.build.fingerprint"][0]]
         release = pool.submit(probe, o.apk, "--device", printed[0], "--build", "VERSION.RELEASE=18") if printed else None
@@ -367,9 +379,9 @@ def main():
                 print("       " + w)
         if not art:
             print("SKIP --engine art: no work/art.jar (scripts/build-art.sh)")
-        for d, r in on_art.items():
+        for (d, by), r in on_art.items():
             wrong = r.result()
-            check(not wrong, f"{'--device ' + d if d else 'no --device'} --engine art: the same device of apksim's own")
+            check(not wrong, f"{'--device ' + d if d else 'no --device'} --engine art, libraries {'run natively' if by else 'interpreted'}: the same device of apksim's own")
             for w in wrong:
                 print("       " + w)
         for d, launch in ((named[0], given), ("apksim's own device", own_given)):

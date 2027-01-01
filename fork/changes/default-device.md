@@ -14,13 +14,14 @@
     instance do not depend on it.
   - Test runs (`--instrument`) keep `robolectric` on the default engine, and a fingerprint that starts with `apksim/standalone/` on ART.
   - On ART, `Build` has every field of API 37: `STRONGBOX_MANUFACTURER` was missing, and an app that read it stopped.
-  - On ART, `os.version` is what `uname` says.
+  - On ART, `os.version` is what `uname` says, and libraries that the Mac's processor runs count the device's processors and memory, not the Mac's.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AdbShell.java`: `props`
     - `art/src/dev/apksim/art/DeviceIdentity.java`, `BuildProperties.java`, `ArtProps.java`, `AndroidContext.java`: `Build` and the properties
     - `art/src/dev/apksim/art/ArmLibc.java`, `ArmSystemFiles.java`, `ArtProc.java`, `GuestOs.java`, `GuestSystem.java`, `Processes.java`: the
       processors, memory and heap
+    - `art/src/dev/apksim/art/ArmHost.java`, `HostBridge.java`, `HostArm.java`, `GuestNatives.java`, `native/artbridge.c`: the same for libraries run natively
     - `art/src/dev/apksim/art/AdbShell.java`, `AdbServer.java`: `getprop`, the banner
     - `art/src/dev/apksim/art/Main.java`, `InstrumentationRun.java`, `ArtProcesses.java`: `DeviceIdentity.describe` once the launch's device is known
     - `art/kit/src/android/os/SystemProperties.java`, `art/kit/kit.sha256`, `art/res/dev/apksim/art/kit.dex`: no names of its own

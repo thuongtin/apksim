@@ -97,7 +97,9 @@ Robolectric's values.
 | `BatteryManager`, `PowerProfile.getBatteryCapacity` | `ShadowSimBatteryManager`, `ShadowSimPowerProfile`, both from `DeviceFigures.batteryMah` |
 
 The ART engine has apksim's own device only (`OwnDevice`, from the same table): `DeviceIdentity.initialize` makes `Build` and the properties of it,
-`ArmLibc`, `ArmSystemFiles`, `Processes` and `GuestSystem` its processors, memory and heap. Its launcher takes a named device's screen and not who it is.
+`ArmLibc`, `ArmSystemFiles`, `Processes` and `GuestSystem` its processors, memory and heap. Libraries that the Mac's own processor runs have
+`native/bionic.c`'s `sysconf`, `sched_getaffinity` and system calls, which `HostArm` tells the same (`ArmHost.device`): without it they
+counted the Mac's. In a test run `/proc/cpuinfo` names a processor, as it did before. Its launcher takes a named device's screen and not who it is.
 
 - **`--build` and `--device-profile` win**, in `DeviceIdentity.properties`, so for every surface at once. A `--build` that changes a part of
   the fingerprint takes the device's fingerprint away, unless it gives one: it names a build that is no longer the one described.

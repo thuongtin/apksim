@@ -30,7 +30,7 @@ final class HostArm implements ArmHost.Calls {
   private final long error; // where the loader says why it failed
   private volatile ArmRuntime rt;
 
-  private HostArm(Path library, Path folder, boolean moveSharedData) throws Exception {
+  private HostArm(Vm vm, Path library, Path folder, boolean moveSharedData) throws Exception {
     this.folder = folder;
     byte[] code;
     try (InputStream in = HostArm.class.getResourceAsStream("HostBridge.class")) {
@@ -39,6 +39,7 @@ final class HostArm implements ArmHost.Calls {
     }
     bridge = (ArmHost) new Loader().define(code).getConstructor().newInstance();
     bridge.start(library.toString(), folder.toString(), moveSharedData, this);
+    bridge.device(OwnDevice.processors(vm), OwnDevice.memoryKb(vm) << 10, OwnDevice.KERNEL);
     error = bridge.malloc(2000, 16);
   }
 
@@ -91,7 +92,7 @@ final class HostArm implements ArmHost.Calls {
       Path copy = folder.resolve("libartelf.dylib");
       copy.toFile().deleteOnExit();
       Files.copy(library, copy);
-      HostArm made = new HostArm(copy, folder, moveSharedData);
+      HostArm made = new HostArm(natives.vm, copy, folder, moveSharedData);
       for (Path file : files) {
         String why = made.bridge.refuses(file.toString());
         if (why != null) return interpret(PREFIX + file.getFileName() + " " + why);

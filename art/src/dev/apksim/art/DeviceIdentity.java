@@ -59,13 +59,18 @@ record DeviceIdentity(List<String> features, List<String> build, String serial, 
     describe(vm);
   }
 
+  /** Whether this process runs tests, or is another process of an app that is tested. */
+  static boolean testRun(Vm vm) {
+    return vm.instrumentation != null || Boolean.getBoolean(CHILD_TEST);
+  }
+
   /** Who the device is: again once the launch's --device and --skin are applied, which say of what kind it is. */
   void describe(Vm vm) {
     AndroidContext context = vm.framework.context;
     ArtProps artProps = ArtProps.of(vm);
     context.deviceKind = System.getProperty(CHILD_KIND, vm.framework.profile.kind());
     context.device = OwnDevice.lines(context.deviceKind);
-    Map<String, String> own = OwnDevice.properties(context.device, vm.instrumentation != null || Boolean.getBoolean(CHILD_TEST));
+    Map<String, String> own = OwnDevice.properties(context.device, testRun(vm));
     Map<String, Object> fields = new HashMap<>();
     ArtProps.buildFields(own, fields);
     artProps.applyBuildFields(fields);

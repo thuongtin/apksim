@@ -666,7 +666,8 @@ through JNI, content and focus, a recreation with three saved bytes and the fina
   function of a library built without CFI. A bad call into one built with CFI goes through too, where a device ends the process.
   `libcfixture.c` `memoryCalls` covers these and `sysinfo`.
 - `sysconf` (processors, memory pages), `sched_getaffinity`, `uname`'s release and `/proc/cpuinfo` tell of the
-  named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md).
+  named device when there is one: its processors with their parts and frequencies, its memory and its kernel (device-profiles.md). On ART they are told of
+  apksim's own device (`artbridge.c` `device0`).
 - `bionic_inotify.c` (Mac only; Linux has glibc's): `inotify_init`/`init1`/`add_watch`/`rm_watch`, which Dart's `Directory.watch` and other file watchers use. The
   fd is one end of a socket pair, as an eventfd's, so poll, epoll, ALooper and FIONREAD see it; the events are Linux's bytes in it, whole ones per `read` (EINVAL for a
   buffer too small). One thread (`apksim-inotify`, started by the first watch) has a kqueue with a knote on each watched folder and each file in it, looks at a folder again when it changed and
