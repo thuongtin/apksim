@@ -28,7 +28,7 @@ record DeviceIdentity(List<String> features, List<String> build, String serial, 
     this(features, build, serial, biometrics, camera, mic, audio, List.of());
   }
   /** What an app's other processes are told: the device command may have changed the screen since the launch. */
-  static final String CHILD_KIND = "apksim.art.device-kind";
+  static final String CHILD_KIND = "apksim.art.device-kind", CHILD_TEST = "apksim.art.test-run";
   static final DeviceIdentity DEFAULT = new DeviceIdentity(List.of(), List.of(), null);
 
   DeviceIdentity {
@@ -65,7 +65,7 @@ record DeviceIdentity(List<String> features, List<String> build, String serial, 
     ArtProps artProps = ArtProps.of(vm);
     context.deviceKind = System.getProperty(CHILD_KIND, vm.framework.profile.kind());
     context.device = OwnDevice.lines(context.deviceKind);
-    Map<String, String> own = OwnDevice.properties(context.device, vm.instrumentation != null);
+    Map<String, String> own = OwnDevice.properties(context.device, vm.instrumentation != null || Boolean.getBoolean(CHILD_TEST));
     Map<String, Object> fields = new HashMap<>();
     ArtProps.buildFields(own, fields);
     artProps.applyBuildFields(fields);
