@@ -445,7 +445,7 @@ def main():
         renamed = pool.submit(probe, o.apk, "--device", "galaxy-a56", "--build", "MODEL=Given")
         # The adapter's name by either way to it, each the first question of a launch of its own.
         bluetooth = {(d, way): pool.submit(probe, o.apk, *(("--device", d) if d else ()), "--env", f"DEVICE_PROBE_BLUETOOTH={way}")
-                     for d in (None, "galaxy-a56") for way in ("adapter", "manager")}
+                     for d in (None, "galaxy-a56") for way in ("adapter", "manager", "attach")}
         # A device without Bluetooth has no adapter, whoever asks first.
         no_bluetooth = pool.submit(probe, o.apk, "--feature", "android.hardware.bluetooth=false", "--env", "DEVICE_PROBE_BLUETOOTH=adapter")
         given_serial = pool.submit(probe, o.apk, "--serial", "R5CT20ABCDE")
@@ -483,9 +483,13 @@ def main():
         for (d, way), r in bluetooth.items():
             lines = devices[d] if d else own["phone"]
             name = lines.get("hw.name", ("",))[0] or lines["ro.product.model"][0]
-            said = r.result()[0]["create"].get("bluetooth", {})
-            want = {"adapter": name, "manager": name, "named.adapter": "Named by the app", "named.manager": "Named by the app"}
+            stages = r.result()[0]
+            said = stages["create"].get("bluetooth", {})
+            want = {"adapter": name, "manager": name, "on": "true", "named.adapter": "Named by the app", "named.manager": "Named by the app"}
             check(said == want, f"{'--device ' + d if d else 'no --device'}: Bluetooth's name asked for by BluetoothAdapter and BluetoothManager, the {way} first ({said})")
+            if way == "attach":
+                said = stages["attach"].get("bluetooth", {})
+                check(said == {"adapter": name}, f"{'--device ' + d if d else 'no --device'}: and in attachBaseContext ({said})")
         said = no_bluetooth.result()[0]["create"].get("bluetooth", {})
         check(said.get("adapter") == said.get("manager") == "<null>", f"--feature android.hardware.bluetooth=false: no adapter, BluetoothAdapter asked first ({said})")
         if release:

@@ -6,15 +6,17 @@
   class's static initializer, inside that adapter's constructor, and named a second adapter the first then replaced.
 - Behavior to keep:
   - The first `getDefaultAdapter()` and the first `BluetoothManager.getAdapter()` give an adapter with the device's name, and a
-    name the app sets with `setName` is read back both ways.
+    name the app sets with `setName` is read back both ways. In `attachBaseContext`, before the setup, the name is the
+    device's too: apksim writes no name into the adapter, `getName` answers the app's or else the device's.
   - A device without `android.hardware.bluetooth` has no adapter, whoever asks first.
   - Bluetooth is still set up only when first used, unless `--bluetooth`, `--ble` or a test run asks at start.
 - Touches:
   - Upstream files changed:
-    - `runtime/src/main/java/dev/apksim/Bluetooth.java`: setup before the adapter is made, under its monitor
-    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`, `ComposeApp.kt`: asks both ways
-    - `docs/internals/device-profiles.md`: how it works
+    - `runtime/src/main/java/dev/apksim/Bluetooth.java`: setup before the adapter is made, under its monitor; the name
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`: asks both ways
   - New files of the fork:
+    - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`: what it asks
+    - `docs/internals/device-profiles.md`: how it works
     - `scripts/check-device-identity.py`: the check
 - Proof:
 

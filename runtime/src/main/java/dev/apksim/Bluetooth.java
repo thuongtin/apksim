@@ -89,8 +89,8 @@ public final class Bluetooth {
    * lock() is held for each whole switch: the adapter's state and, queued in order, what it broadcasts and the bluetooth_on it
    * writes, so a switch on one thread (the app's enable()/disable(), on whatever thread it calls them) and one on
    * another (the shell and control commands, on the main thread) never leave the adapter on with the setting 0 once
-   * the queue is sent. Never held while broadcasting or writing the setting, whose receivers and observers may call
-   * back into the adapter from another thread. It is the monitor of the framework's static synchronized
+   * the queue is sent. Not held by apksim while broadcasting or writing the setting, whose receivers and observers may call
+   * back into the adapter from another thread (the framework holds it while getDefaultAdapter sets up). It is the monitor of the framework's static synchronized
    * getDefaultAdapter, which deferred initialization runs under and every switch calls: a lock of apksim's own beside it
    * would be taken in both orders. A method, so that a launch that never asks does not load the class.
    */
@@ -119,7 +119,6 @@ public final class Bluetooth {
         boolean want = on != null ? on : state == 0 ? launchState() : isOn(state);
         if (state == 0 || want != isOn(state)) s.setState(want ? BluetoothAdapter.STATE_ON : BluetoothAdapter.STATE_OFF);
         s.setAddress("02:00:00:00:00:00");
-        PermissionGuards.withoutBluetoothCheck(() -> a.setName(DeviceIdentity.deviceName()));
         writeSetting(app, want);
       }
     }
@@ -297,11 +296,15 @@ public final class Bluetooth {
       return disable();
     }
 
+    /** The name the app gave the adapter, or null: then it is the device's, whenever it is asked for. */
+    private volatile String appName;
+
     @Implementation
     @Override
     protected String getName() {
       connect("getName");
-      return super.getName();
+      String name = appName;
+      return name != null ? name : DeviceIdentity.deviceName();
     }
 
     @Implementation
@@ -322,6 +325,7 @@ public final class Bluetooth {
     @Override
     protected boolean setName(String name) {
       connect("setName");
+      appName = name;
       return super.setName(name);
     }
 
