@@ -128,8 +128,11 @@ attribute or without, and `getCookie` there gives the domain's cookies and none 
 sign in through their own network library copy the session to their other domains this way, with the `Domain` value as
 the address; refused (`java.net.IDN` takes no empty label), the pages of those domains were signed out while the rest of
 the app worked. Both engines (`parseUrl` here, `address` in ART's kit); `CookieManagerTest.aHostWithADotBeforeItIsTheDomain`,
-and `webview-engine-check.py`'s cookies part for what Chromium has of them, before it starts and after. The rule is read
-from Chromium's source (`GetCookieDomainWithString`), not measured on a device: the test has not run on an emulator.
+`webview-engine-check.py`'s cookies part for what Chromium has of them, before it starts and after, and
+`WebViewNetworkTest.aDomainAddressCookieIsSentFromAHostBelow` for WebKit: a page of a host below sends them in its own
+`fetch`, set before the first WebView or while it runs. Measured on an emulator (Android 16, WebView 133): `setCookie`
+with `https://.example.com/` is taken, with a `Domain` attribute or without, and a host below reads the cookie. What
+`getCookie` gives for the dotted address itself is read from Chromium's source (`GetCookieDomainWithString`), not measured.
 
 ## Network (record, replay, conditions)
 docs/network.md is the spec. `--network record FILE` captures every HTTP(S) exchange into a HAR (bodies, headers,

@@ -915,6 +915,7 @@ def suite(args, check):
         }, flags=("--webview", "on"), network=True, fixture=True)
         check("WebView network (cookies and history)", {
             "WebViewNetworkTest": "aProfileWithoutAnInterceptorDoesNotBorrowOne theAppsCookiesAreThePages "
+                                  "aDomainAddressCookieIsSentFromAHostBelow "
                                   "aTextHasTheCookiesOfItsAddress aPagesCookiesAreTheApps removedCookiesAreGoneFromPages "
                                   "pagesHaveNoCookiesInAnAppThatAcceptsNone noneIsSentFromTheStartToo "
                                   "aScriptsCookieIsThereForTheCallAfterIt theAppGoesBackAndForward "
