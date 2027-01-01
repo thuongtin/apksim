@@ -13,6 +13,9 @@
     memory, with the device's environment and what `--env` passed.
   - A permission asked for before the app has an `Application` (install-time grants) does not call `getApplication()`:
     upstream's `platformPermission` takes the target SDK from the bound package.
+  - The same holds for what an app may ask from `attachBaseContext` (shared libraries, MIME groups, launch intent
+    senders): `ShadowSimPackageManager` reads `RuntimeEnvironment.application` and the bound package, not
+    `getApplication()` (`SharedLibrariesTest`).
   - On ART `HttpURLConnection` says `http.agent` through upstream's `JdkHttp` as well, and none is set on a connection
     that names its own.
   - `scripts/art-guest-check.py` names `criticalNativesOfManyArgumentsAreCalled`: the fork passes as many arguments as
@@ -33,7 +36,10 @@
       `ShadowSimMediaRecorder.java`, `scripts/mic-check.py`
     - `runtime/src/main/java/dev/apksim/serve/Serve.java`: the refusal of `--engine art` in a URL add
     - `scripts/check-engine-default.sh`, `docs/serve.md`
-    - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`
+    - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`, `bound`, `context`
+    - `runtime/src/main/java/dev/apksim/AppWidgets.java`, `video/ShadowSimMediaRecorder.java`: the field, not
+      `getApplication()`
+    - `testapks/composeapp`: `ComposeApp.askedEarly`, `SharedLibrariesTest`
     - `runtime/src/main/java/dev/apksim/AppExec.java`, `AppPrograms.java`: `printenv`, `nice`, one `PATH`
     - `runtime/src/main/java/dev/apksim/OsEnv.java`: a passed `PATH`
     - `art/src/dev/apksim/art/GuestSystem.java`: `/apex/com.android.virt/bin` in `PATH`
@@ -46,5 +52,5 @@
   `scripts/check-device-identity.py`, `scripts/app-exec-check.py`, `scripts/check-engine-default.sh`,
   `python3 scripts/art-check.py` (JDK 24), `python3 scripts/art-guest-check.py`,
   `python3 scripts/run-quick-checks.py -j 4` and the app suite (`scripts/instrument.py`).
-- On upstream sync: drop the `platformPermission` change when upstream no longer needs an `Application` there.
+- On upstream sync: drop these when upstream no longer asks for the `Application` there.
 - Depends on: `upstream-11a10eb05.md`, `app-exec-simulated.md`, `device-identity.md`, `default-device.md`.
