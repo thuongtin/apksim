@@ -93,6 +93,12 @@ public final class DeviceFigures {
     return v == null ? null : v.value;
   }
 
+  /** The name the device's owner sees until they change it, where its maker names it other than by its model; or null. */
+  static String marketingName() {
+    DeviceFigures p = current;
+    return p == null ? null : p.get("hw.name");
+  }
+
   /** The system properties, by name; "" for one a device has and nobody published. */
   Map<String, String> properties() {
     Map<String, String> out = new TreeMap<>();

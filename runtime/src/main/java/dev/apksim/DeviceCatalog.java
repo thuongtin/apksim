@@ -482,6 +482,8 @@ final class DeviceCatalog {
     put(out, "ro.product.brand", e.brand, CATALOGUE, PLAY);
     put(out, "ro.product.device", e.device, CATALOGUE, PLAY);
     put(out, "ro.product.manufacturer", e.manufacturer, CATALOGUE, PLAY);
+    // Samsung names its phones and tablets after what they are sold as, not after the model code (devices.tsv @samsung-name).
+    if (e.brand.equals("samsung") && e.name.startsWith("Galaxy ") && (e.form.equals("phone") || e.form.equals("tablet"))) put(out, "hw.name", e.name, "inferred", PLAY);
     // The low end: MemTotal of the smallest version, which devices of the same name have at least.
     if (e.ramMin > 0) put(out, "hw.mem.kb", String.valueOf(e.ramMin * 1000000L >> 10), CATALOGUE, PLAY);
     for (String[] f : groups()) if (inGroup(e, f)) put(out, f[2], f[3], "inferred", PROBE);

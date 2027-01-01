@@ -127,6 +127,14 @@ import ManagerCore
         return rows[id]!
     }
 
+    func setDevice(_ id: String, _ device: String) async throws -> Row {
+        guard var row = rows[id], row.details != nil else { throw Refused(why: "no instance \(id)") }
+        guard row.state == "stopped" || row.state == "failed" else { throw Refused(why: "\(id) is open: stop it first", code: "open") }
+        row.details!.device = device
+        rows[id] = row
+        return row
+    }
+
     /// One from a file in a folder named `lost` has none, as when an apksim from before it kept copies made it.
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         ids.map { id in

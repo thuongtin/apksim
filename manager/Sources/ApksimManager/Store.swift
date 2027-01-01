@@ -947,6 +947,22 @@ final class Store {
         }
     }
 
+    /// Has a closed instance be another device. Its data and identity stay, which whoever chose was told.
+    func changeDevice(_ id: String, _ device: String) {
+        guard let backend, let i = byID[id], i.canChangeDevice, i.deviceID != device else { return }
+        // After its APK work, and a launch waits for this as it does for that.
+        onAPK(of: id) { [self] in
+            do {
+                let row = try await backend.setDevice(id, device)
+                if truth[id] != nil { take([row]) }
+                say("Đã đổi kiểu máy của \(shownName(i))")
+            } catch {
+                let why = (error as? Refused).map { CoreWords.said($0.why, of: id) } ?? error.localizedDescription
+                tell(Failure(title: "Không đổi được kiểu máy của \(shownName(i))", why: why))
+            }
+        }
+    }
+
     /// Copies the data of each closed one (an Android emulator's whole device), in place of the backup it had.
     func backUp(_ ids: Set<String>) {
         copy(ids.filter { byID[$0]?.canBackUp == true }.sorted(), "Đang sao lưu", "Đã sao lưu", "Không sao lưu được") {

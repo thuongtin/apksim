@@ -184,6 +184,21 @@ that call the methods above and no other; flinging the test app's list, two inte
 device. Not checked: a device profile's values through `Runtime.exec("getprop")` from an app (translator-and-caches.md "Commands an app runs"),
 and the figures against a retail device in hand.
 
+## The device's name
+
+Settings' `device_name` and the Bluetooth adapter's name are the device's `hw.name` line (`DeviceIdentity.deviceName`), or its model
+where it has none; `--build MODEL=` or `--prop` wins over both. `Build.MODEL` is the model code, as on the device.
+
+- **Samsung** names a device after its model by default ("Galaxy S8+",
+  [its support page](https://www.samsung.com/uk/support/mobile-devices/how-do-i-change-the-name-of-my-device/)); which name belongs to a
+  model code is Google Play's list. The seven Samsung devices of the table have an `inferred` `hw.name`, and the catalogue gives its
+  Samsung "Galaxy ..." devices one (`DeviceCatalog.profile`). Not measured on a device in hand, and the suffix "5G" is Play's.
+- **Others** have no source for a default here, so their name stays the model.
+- **`Settings.Secure` `bluetooth_name`** is not set for any device: it reads null, as it did.
+- **ART** gets the screen of a named device and nothing else of it ([art.md](../art.md)), so the name does not apply there.
+- **An instance given another device** (`instance set --device`) takes that device's name, unless the app or somebody wrote the
+  setting, which the slot then keeps.
+
 ## Display changes
 
 On a reshape that changes dpi, `DeviceControls` updates Java's `ro.sf.lcd_density` and the native property

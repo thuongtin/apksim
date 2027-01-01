@@ -319,6 +319,7 @@ object DeviceProbe {
       Log.i(TAG, "activity $surface $key=${try { value() ?: "<null>" } catch (e: Throwable) { "<$e>" }}")
     }
     line("settings", "device_name") { Settings.Global.getString(context.contentResolver, "device_name") }
+    line("settings", "bluetooth.adapter") { context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.name }
     line("settings", "bluetooth_name") { Settings.Secure.getString(context.contentResolver, "bluetooth_name") }
     line("webview", "user.agent") { WebSettings.getDefaultUserAgent(context) }
     line("package", "features") {

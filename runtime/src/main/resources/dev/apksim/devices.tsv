@@ -17,6 +17,7 @@
 @playcatalog	https://github.com/hossain-khan/android-device-catalog-parser (Apache-2.0; Google Play Console's device catalogue; MB are 10^6 bytes)
 @execubench	https://github.com/ExperimentalMachines/execubench (Apache-2.0; probes of retail devices, 2026-10-04)
 @pixel17	https://github.com/ExperimentalMachines/execubench (Apache-2.0; seven other Pixels on Android 17, 2026-10-04)
+@samsung-name	https://www.samsung.com/uk/support/mobile-devices/how-do-i-change-the-name-of-my-device/ (Samsung: a device's default name is the name of its model, "Galaxy S8+"; which name that is per model code: @play)
 @spec-a56	https://www.samsung.com/uk/smartphones/galaxy-a/galaxy-a56-5g-awesome-lightgrey-256gb-sm-a566bzaceub/
 @spec-s25	https://news.samsung.com/global/samsung-galaxy-s25-series-sets-the-standard-of-ai-phone-as-a-true-ai-companion
 @spec-fold7	https://news.samsung.com/global/samsung-galaxy-z-fold7-raising-the-bar-for-smartphones
@@ -99,6 +100,7 @@ pixel-10-pro-fold	hw.refresh.hz	120	published	spec-rango
 # Galaxy A56 5G
 galaxy-a56	include	+samsung		
 galaxy-a56	ro.product.model	SM-A566B	published	play
+galaxy-a56	hw.name	Galaxy A56 5G	inferred	samsung-name
 galaxy-a56	ro.product.device	a56x	published	play
 galaxy-a56	ro.build.version.incremental	A566BXXSGDZL1	published	notes-a56
 galaxy-a56	ro.build.version.security_patch	2026-12-05	published	notes-a56
@@ -118,6 +120,7 @@ galaxy-a56	hw.inches	6.7	published	spec-a56
 # Galaxy S25, S25+, S25 Ultra
 galaxy-s25	include	+sm8750		
 galaxy-s25	ro.product.model	SM-S931B	published	play
+galaxy-s25	hw.name	Galaxy S25	inferred	samsung-name
 galaxy-s25	ro.product.device	pa1q	published	play
 galaxy-s25	ro.build.version.incremental	S931BXXSEDZL1	published	notes-s25
 galaxy-s25	ro.build.version.security_patch	2026-12-05	published	notes-s25
@@ -129,6 +132,7 @@ galaxy-s25	hw.refresh.hz	120	published	spec-s25
 galaxy-s25	hw.inches	6.2	published	spec-s25
 galaxy-s25-plus	include	+sm8750		
 galaxy-s25-plus	ro.product.model	SM-S936B	published	play
+galaxy-s25-plus	hw.name	Galaxy S25+	inferred	samsung-name
 galaxy-s25-plus	ro.product.device	pa2q	published	play
 galaxy-s25-plus	ro.build.version.incremental	S936BXXSEDZL1	published	notes-s25-plus
 galaxy-s25-plus	ro.build.version.security_patch	2026-12-05	published	notes-s25-plus
@@ -140,6 +144,7 @@ galaxy-s25-plus	hw.refresh.hz	120	published	spec-s25
 galaxy-s25-plus	hw.inches	6.7	published	spec-s25
 galaxy-s25-ultra	include	+sm8750		
 galaxy-s25-ultra	ro.product.model	SM-S938B	published	play
+galaxy-s25-ultra	hw.name	Galaxy S25 Ultra	inferred	samsung-name
 galaxy-s25-ultra	ro.product.device	pa3q	published	play
 galaxy-s25-ultra	ro.build.version.incremental	S938BXXSEDZL1	published	notes-s25-ultra
 galaxy-s25-ultra	ro.build.version.security_patch	2026-12-05	published	notes-s25-ultra
@@ -153,6 +158,7 @@ galaxy-s25-ultra	hw.inches	6.9	published	spec-s25
 # Galaxy Z Fold7, Z TriFold (the same Snapdragon) and Z Flip7 (Exynos 2500): nobody's probe of them was found.
 galaxy-z-fold7	include	+sm8750	inferred	playcatalog
 galaxy-z-fold7	ro.product.model	SM-F966B	published	play
+galaxy-z-fold7	hw.name	Galaxy Z Fold7	inferred	samsung-name
 galaxy-z-fold7	ro.product.device	q7q	published	play
 galaxy-z-fold7	ro.build.version.incremental	F966BXXSFCZL4	published	notes-fold7
 galaxy-z-fold7	ro.build.version.security_patch	2026-12-05	published	notes-fold7
@@ -163,6 +169,7 @@ galaxy-z-fold7	hw.battery.mah	4400	published	spec-fold7
 galaxy-z-fold7	hw.refresh.hz	120	published	spec-fold7
 galaxy-z-trifold	include	+sm8750	inferred	playcatalog
 galaxy-z-trifold	ro.product.model	SM-F968B	published	play
+galaxy-z-trifold	hw.name	Galaxy Z TriFold	inferred	samsung-name
 galaxy-z-trifold	ro.product.device	q7mq	published	play
 galaxy-z-trifold	ro.build.version.incremental		unpublished	spec-trifold
 galaxy-z-trifold	ro.product.first_api_level		unpublished	execubench
@@ -172,6 +179,7 @@ galaxy-z-trifold	hw.battery.mah	5600	published	spec-trifold
 galaxy-z-trifold	hw.refresh.hz	120	published	spec-trifold
 galaxy-z-flip7	include	+samsung	inferred	playcatalog
 galaxy-z-flip7	ro.product.model	SM-F766B	published	play
+galaxy-z-flip7	hw.name	Galaxy Z Flip7	inferred	samsung-name
 galaxy-z-flip7	ro.product.device	b7s	published	play
 galaxy-z-flip7	ro.build.version.incremental	F766BXXSFCZL3	published	notes-flip7
 galaxy-z-flip7	ro.build.version.security_patch	2026-12-05	published	notes-flip7

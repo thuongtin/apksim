@@ -316,6 +316,11 @@ PNGs of 1024, 128, 32 and 16 pixels to look at.
 - **A scroll view that reaches the toolbar** in the details leaves the toolbar's height free twice, so the heading stands
   outside it (`PanelScroll`).
 
+**Another device** for a closed instance (`DeviceSheet`, from the details' device tab) is `instance set --device`, with the
+`DevicePicker` of the new-instances form set to one choice (`isSingle`). The sheet says that the data stays and that the app may
+ask to sign in again. It is not offered for an Android emulator instance or while the instance is open. `ChangeDeviceTests` has the
+store's side; the sheet was looked at in a window that is never shown, and was not clicked through by hand.
+
 **Checking it.** `--demo` fills it with made-up instances and starts nothing. What the app keeps for itself is then kept
 apart, but not what AppKit keeps: the window's size, its columns and the table's go into the preferences of the bundle
 id, so a demo that is made small makes the installed app small. `BUNDLE_ID=... manager/scripts/build-app.sh` builds one

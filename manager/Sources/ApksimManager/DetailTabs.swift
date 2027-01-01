@@ -129,6 +129,7 @@ struct OverviewTab: View {
 
 struct DeviceTab: View {
     let store: Store
+    let interface: Interface
     let instance: Instance
 
     var body: some View {
@@ -165,6 +166,15 @@ struct DeviceTab: View {
                 if real.android17Assumed { Field("Android 17", "Giả định: chưa thấy máy này chạy Android 17") }
             } else if DeviceProfile.own.contains(where: { $0.id == i.deviceID }) {
                 Field("Máy thật", "Không, đây là máy của apksim")
+            }
+            Button("Đổi kiểu máy...") { interface.changingDevice = i }
+                .disabled(!i.canChangeDevice)
+                .controlSize(.large)
+                .padding(.top, Space.near)
+            if i.state.isOpen {
+                Text("Dừng instance rồi mới đổi được kiểu máy.")
+                    .foregroundStyle(.secondary)
+                    .padding(.top, Space.tight)
             }
             Divider().padding(.vertical, Space.near)
             Text("Danh tính riêng của instance").font(.groupTitle).frame(height: Size.heading).foregroundStyle(.secondary)

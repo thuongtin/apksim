@@ -135,7 +135,7 @@ live changes. DataSlotTest covers both restarts, repeated opens, corrupt images 
   plugged in). What mirrors apksim's own state follows it: `wifi_on`, `mobile_data` and `airplane_mode_on` (`network offline`, not
   both radios off) from `NetConnectivity.publish`, with ACTION_AIRPLANE_MODE_CHANGED, each only when its own state changed since it was last written
   (networks are published for other reasons too, and what a test, the app or `--setting` wrote stays); `ui_night_mode` from `--appearance` and
-  `appearance`; `zen_mode` from `setInterruptionFilter`; `adb_enabled` from `--adb`; `device_name` from `--build MODEL`. Those but the last are `LIVE`:
+  `appearance`; `zen_mode` from `setInterruptionFilter`; `adb_enabled` from `--adb`; `device_name` from the device (device-profiles.md "The device's name"). Those but the last are `LIVE`:
   never kept in a slot nor read from one (last launch's airplane mode would come back), though `--setting` of one applies
   until its state changes, again after an app restarts its own process (`Restarts`; `scripts/slot-check.sh`). Settings.System `show_touches` is LIVE
   the other way round: Show taps (`TapSpots`) follows the setting, which has no value until something writes it, as on a device,

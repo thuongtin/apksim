@@ -7,7 +7,6 @@ import android.content.AttributionSource;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.os.Build;
 import android.provider.Settings;
 import java.time.Duration;
 import java.util.Set;
@@ -26,7 +25,7 @@ import org.robolectric.shadows.ShadowBluetoothAdapter;
  * broadcast for each step, as a device sends them, and Settings.Global.BLUETOOTH_ON following. The adapter's state is
  * the only record of whether it is on: nothing here keeps a copy that could go stale. A device without
  * android.hardware.bluetooth (`--feature android.hardware.bluetooth=false`) has no adapter: getDefaultAdapter() and
- * BluetoothManager.getAdapter() are null. The adapter's name is Build.MODEL (--build MODEL=...) and its address
+ * BluetoothManager.getAdapter() are null. The adapter's name is the device's (DeviceIdentity.deviceName) and its address
  * 02:00:00:00:00:00, what a device tells an app without LOCAL_MAC_ADDRESS. Its LE scanner is the framework's (non-null:
  * BLE scanning stays available while Bluetooth is off, as Robolectric's adapter says), and scans and GATT connections
  * reach apksim's scripted peripherals (dev.apksim.ble.Ble, `--ble`, docs/ble.md). Set
@@ -110,7 +109,7 @@ public final class Bluetooth {
         boolean want = on != null ? on : state == 0 ? launchState() : isOn(state);
         if (state == 0 || want != isOn(state)) s.setState(want ? BluetoothAdapter.STATE_ON : BluetoothAdapter.STATE_OFF);
         s.setAddress("02:00:00:00:00:00");
-        PermissionGuards.withoutBluetoothCheck(() -> a.setName(Build.MODEL));
+        PermissionGuards.withoutBluetoothCheck(() -> a.setName(DeviceIdentity.deviceName()));
         writeSetting(app, want);
       }
     }

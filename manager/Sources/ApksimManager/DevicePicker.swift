@@ -1,13 +1,15 @@
 import ManagerCore
 import SwiftUI
 
-/// The real devices and apksim's own, to choose any number of. The form's field types into it.
+/// The real devices and apksim's own, to choose any number of, or one. The form's field types into it.
 struct DevicePicker: View {
     let store: Store
     @Bindable var browser: DeviceBrowser
     @Binding var chosen: [String]
     /// The line the keyboard is on.
     let highlighted: Int?
+    /// One is chosen, so nothing offers all that are shown.
+    var isSingle = false
     /// Under this a line has no room for all its columns beside the name.
     private static let narrow: CGFloat = 560
 
@@ -95,11 +97,13 @@ struct DevicePicker: View {
                     .disabled(browser.isUpdating)
                     .help("Tải danh sách của Google về máy này, để tìm và chọn được theo mã model")
             }
-            Button("Chọn \(open.count) máy đang hiện") {
-                store.know(open.compactMap { $0.profile($0.id) })
-                chosen += open.map(\.id)
+            if !isSingle {
+                Button("Chọn \(open.count) máy đang hiện") {
+                    store.know(open.compactMap { $0.profile($0.id) })
+                    chosen += open.map(\.id)
+                }
+                .disabled(open.isEmpty || !browser.isCurrent)
             }
-            .disabled(open.isEmpty || !browser.isCurrent)
         }
         .foregroundStyle(.secondary)
         .controlSize(.large)

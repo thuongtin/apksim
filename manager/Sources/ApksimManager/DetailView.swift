@@ -99,7 +99,7 @@ private struct OnePanel: View {
                 }
                 Fold("Thông tin", .facts, interface) { OverviewTab(store: store, instance: instance) }
             }
-        case .device: DeviceTab(store: store, instance: instance)
+        case .device: DeviceTab(store: store, interface: interface, instance: instance)
         case .proxy: ProxyTab(store: store, instance: instance)
         case .snapshots: BackupTab(store: store, interface: interface, instance: instance)
         case .log: LogTab(instance: instance)
