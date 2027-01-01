@@ -148,6 +148,9 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
   `GuestHttp`, for hosts a rule answers, was right already. An app that clears `http.agent` has none set: `GuestHttp` then sends no such header, and the JDK's client its own `Java/...`.
   `getDate`, `getExpiration`, `getLastModified` and `getContentEncoding` declare no exception, so they name the request and go on to the library, which answers 0 or null for a
   connection opened offline. One opened online and first used offline still asks the Mac's network, as it did before. The traffic conditions are not applied to them.
+  `getHeaderField`, `getHeaderFieldKey`, `getHeaderFields`, `getHeaderFieldInt`, `getContentType`, `getContentLength` and `getErrorStream` declare none either, and
+  still go through the network's conditions, as they send the request. One that cannot be made, offline or timed out, answers what a connection never sent says (null,
+  -1, the default given, no headers), where it threw `UnknownHostException`. Offline the engine refuses loopback too, which a phone does not: so these answer nothing there.
 - Neither names a connection class of the app's own (a `URLStreamHandler`'s, as Cronet's): it names itself.
 
 Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the

@@ -214,7 +214,7 @@ final class GuestNet {
             || QUIET.contains(name))) {
       Core.Op delegate = Core.find(HostApi.type(owner), owner, name, desc, params);
       if (delegate == null) return null;
-      return (vm, self, a) -> {
+      Core.Op send = (vm, self, a) -> {
         if (!((self instanceof Obj o ? Bridge.value(o) : self) instanceof HttpURLConnection http))
           return delegate.call(vm, self, a);
         if (QUIET.contains(name)) {
@@ -237,6 +237,18 @@ final class GuestNet {
         if (value instanceof InputStream in) value = traffic.input(in, http.getReadTimeout());
         else if (value instanceof OutputStream out) value = traffic.output(out);
         return NetworkUsage.stream(vm, http, value);
+      };
+      // These declare no exception: a request that cannot be made gets from them what a connection never sent says
+      // (null, -1, the caller's default, no headers), as on a phone.
+      if (!name.startsWith("getHeaderField") && !name.startsWith("getContentLength") && !name.equals("getContentType")
+          && !name.equals("getErrorStream")) return send;
+      return (vm, self, a) -> {
+        try {
+          return send.call(vm, self, a);
+        } catch (IOException e) {
+          URLConnection failed = (URLConnection) (self instanceof Obj o ? Bridge.value(o) : self);
+          return delegate.call(vm, new Offline(failed.getURL()), a);
+        }
       };
     }
     if (owner.equals("Ljavax/net/ssl/SSLSocketFactory;") && name.equals("createSocket")

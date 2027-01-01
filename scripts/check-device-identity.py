@@ -355,6 +355,9 @@ def agent_differences(stages, art=False):
     wrong = [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
     want = {"network": "gone", **{f"{where}.{key}": value for where, when, encoding in (("loopback", "1609459200000", "none"), ("name", "0", "null"))  # loopback needs no network
                                   for key, value in (("date", when), ("expiration", when), ("modified", when), ("encoding", encoding))}}
+    if art:  # the default engine's getters are not part of this: it answers loopback's offline
+        want.update({f"{where}.{key}": value for where in ("loopback", "name")
+                     for key, value in (("header", "null"), ("first", "null"), ("type", "null"), ("length", "-1"), ("number", "-7"), ("headers", "0"))})
     said = activity.get("offline", {})
     return wrong + [f"HttpURLConnection offline, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 

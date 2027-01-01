@@ -234,7 +234,7 @@ object DeviceProbe {
   private fun offline(context: Context): Map<String, String> {
     val server = System.getenv("DEVICE_PROBE_SERVER") ?: return emptyMap()
     val names = mapOf("loopback" to server, "name" to ROUTED)
-    val open = names.mapValues { (_, url) -> List(4) { URL(url).openConnection() as HttpURLConnection } }
+    val open = names.mapValues { (_, url) -> List(10) { URL(url).openConnection() as HttpURLConnection } }
     val said = linkedMapOf<String, String>()
     try {
       URL(server + "offline").openStream().use { it.readBytes() }
@@ -249,6 +249,12 @@ object DeviceProbe {
       ask("expiration") { c[1].expiration }
       ask("modified") { c[2].lastModified }
       ask("encoding") { c[3].contentEncoding }
+      ask("header") { c[4].getHeaderField("Content-Type") }
+      ask("first") { c[5].getHeaderField(1) }
+      ask("type") { c[6].contentType }
+      ask("length") { c[7].contentLength }
+      ask("number") { c[8].getHeaderFieldInt("Content-Length", -7) }
+      ask("headers") { c[9].headerFields.size }
     }
     return said
   }
