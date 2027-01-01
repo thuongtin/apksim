@@ -65,7 +65,7 @@ final class HostNetworks {
     // A device's VPN network carries the underlying network's transports too (WIFI|VPN), and an app classifying the
     // last callback's transports must see Wi-Fi there (issue 347).
     VirtualNetwork.Link wifi = shown.of(VirtualNetwork.Kind.WIFI);
-    boolean underlying = wifi.host() != null;
+    boolean underlying = wifi.host() != null || proxyOnly();
     List<VirtualNetwork.Link> links = new ArrayList<>();
     if (underlying) links.add(wifi);
     links.addAll(shown.tunnels());
@@ -115,7 +115,7 @@ final class HostNetworks {
         activeCaps = caps;
         activeLinks = lp;
       }
-      if (Boolean.getBoolean("apksim.verbose")) System.err.println("[apksim] network " + link.host().getName() + " as " + link.name() + ", " + info.getTypeName());
+      if (Boolean.getBoolean("apksim.verbose")) System.err.println("[apksim] network " + (link.host() == null ? "(proxy)" : link.host().getName()) + " as " + link.name() + ", " + info.getTypeName());
     }
     if (active != null) {
       shadow.setActiveNetworkInfo(active);
@@ -134,6 +134,28 @@ final class HostNetworks {
     if (NetConnectivity.announcesInstall()) {
       ShadowSimConnectivityManager.rematch();
       SystemBroadcasts.network(context);
+    }
+  }
+
+  /**
+   * Requests leave through a proxy the JVM was given (`--jvm -Dhttps.proxyHost=...`) and there is no interface but the
+   * loopback, as in a sandbox or container: the app is online there, and has to be told so (WorkManager runs nothing that
+   * needs a network without one). Not a computer whose Wi-Fi is off, which has other interfaces up.
+   */
+  private static boolean proxyOnly() throws java.net.SocketException {
+    if (List.of("https.proxyHost", "http.proxyHost", "socksProxyHost").stream().allMatch(p -> System.getProperty(p, "").isEmpty())) {
+      return false;
+    }
+    try {
+      return java.net.NetworkInterface.networkInterfaces().noneMatch(ni -> {
+        try {
+          return ni.isUp() && !ni.isLoopback();
+        } catch (java.net.SocketException e) {
+          return false;
+        }
+      });
+    } catch (java.net.SocketException e) {
+      return true;  // a sandbox whose loopback is down too, which the JDK throws for
     }
   }
 

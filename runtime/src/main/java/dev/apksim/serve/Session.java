@@ -49,7 +49,7 @@ final class Session {
   private static final int MIN_IN_FLIGHT = 2;
   /** Bytes sent and not yet acknowledged, past the first {@link #MIN_IN_FLIGHT} frames: a slow link sees current frames. */
   private static final long IN_FLIGHT_BYTES = 1 << 20;
-  static final List<String> DEVICES = List.of("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "auto", "watch-small", "watch-large", "pixel-10-pro-fold",
+  static final List<String> DEVICES = List.of("phone", "foldable", "tablet", "desktop", "tv", "watch", "wear", "auto", "xr", "glasses", "watch-small", "watch-large", "pixel-10-pro-fold",
       "galaxy-s25", "galaxy-s25-plus", "galaxy-s25-ultra", "galaxy-a56", "galaxy-z-fold7", "galaxy-z-flip7", "galaxy-z-trifold");
 
   final String id;
@@ -384,6 +384,13 @@ final class Session {
    * ends when the app does (the window closing, quit, a crash), by the instance's own exit.
    */
   private WebSocket nextTab(WebSocket closed) {
+    // A held session reuses its control socket. The next tab must not inherit a human lock or
+    // finish the previous tab's gesture. Order release before anything from its replacement.
+    if (tabClaim) {
+      lastTouch = null;
+      send("claim release", null);
+      tabClaim = false;
+    }
     WebSocket next = awaitRejoin(closed);
     if (next != null) return next;
     synchronized (this) {
@@ -655,7 +662,7 @@ final class Session {
     writeLogAccess();
     // Never the owner's saved sign-ins (work/autofill): other people use this instance.
     // Its own data slots (serve-0, serve-1...): --fresh then never empties data an ordinary launch keeps.
-    // A beamed instance has a window, hidden, which "Show in Simulator" brings up (docs/beam.md, phase 3): the same
+    // A default-engine beamed instance has a window, hidden, which "Show in Simulator" brings up (docs/beam.md, phase 3): the same
     // display, a second view of it.
     List<String> cmd = instanceCommand(apk);
     ws.sendText("p launching " + app.name());
@@ -725,6 +732,11 @@ final class Session {
     }
   }
 
+  /** Whether the app runs in the ART engine here (`--engine art`, the server's or the app's own). */
+  private boolean art() {
+    return deviceSerial() == null && serve.art(app.launch());
+  }
+
   /** The instance's command line: the launcher, what the session and its app ask for, the APK. */
   private List<String> instanceCommand(Path apk) throws Exception {
     List<String> cmd;
@@ -734,9 +746,13 @@ final class Session {
       ws.sendText("p connecting to the device " + deviceSerial());
     } else {
       cmd = new ArrayList<>(List.of(serve.launcher.toString()));
-      cmd.addAll(serve.beam ? List.of("--window", "hidden") : List.of("--headless"));
+      boolean defaultBeam = serve.beam && !serve.artBeam();
+      if (art()) cmd.addAll(List.of("--engine", "art"));
+      cmd.addAll(defaultBeam ? List.of("--window", "hidden") : List.of("--headless"));
+      // ART keeps a launch's data in memory. Its optional slot images are not beam's directory slots.
+      if (serve.artBeam()) cmd.addAll(List.of("--no-autofill", "--control", "auto"));
       // A session whose data came from the server (phase 5) runs in the slot the agent unpacked it into, not a fresh one.
-      if (seedSlot != null) cmd.addAll(List.of("--no-autofill", "--data-slots", seedSlot, "--control", "auto"));
+      else if (seedSlot != null) cmd.addAll(List.of("--no-autofill", "--data-slots", seedSlot, "--control", "auto"));
       else cmd.addAll(List.of("--fresh", "--no-autofill", "--data-slots", serve.home, "--control", "auto"));
       cmd.addAll(List.of("--device", deviceSpec(device), "--jvm", "-Dapksim.linksToTab=true"));  // from its start (HostLinks.forTab)
       String appearance = options.get("appearance");
@@ -756,19 +772,19 @@ final class Session {
       if (serve.moveSharedData) cmd.add("--move-shared-data");
       // A beamed instance starts from its build's caches the agent kept (translated classes, its APK cache entry), which
       // it cannot write; what it makes goes to its own out folder, moved into that cache once it has exited (beamCaches).
-      String build = serve.beam ? serve.catalog.buildHash(app.path()) : null;
+      String build = defaultBeam ? serve.catalog.buildHash(app.path()) : null;
       if (build != null) cmd.addAll(List.of("--jvm", "-Dapksim.beamBuildCache=" + serve.beamCache(build)));
       // And may read the translated classes of earlier builds of this app from this site, signed by the same key (issue 578).
       if (build != null) cmd.addAll(serve.beamSiblingArgs(build, site, app.path()));
       // A beam session records by default (`apksim beam config rec`; input alone costs little), so the person who finds a
       // bug has something to save (`rec save`) and replay (scripts/replay-adb.py). The app's own options may choose.
       List<String> own = app.launch();
-      if (serve.beam && serve.store != null && !own.contains("--rec") && !"off".equals(serve.store.config.rec())) {
+      if (defaultBeam && serve.store != null && !own.contains("--rec") && !"off".equals(serve.store.config.rec())) {
         cmd.addAll(List.of("--rec", serve.store.config.rec()));
       }
       // A crash's bundle goes where `rec save` ones do, under an id of its own, so the tab can download it (issue 516).
       // Only where recordings are allowed: the bundle holds the app's network calls and logs.
-      if (serve.beam || serve.allowRec) {
+      if (!serve.artBeam() && (serve.beam || serve.allowRec)) {
         cmd.addAll(List.of("--rec-crash-id", crashRid));
         if (!serve.beam) cmd.addAll(List.of("--rec-crash-dir", recDir().toString()));
       }
@@ -779,7 +795,7 @@ final class Session {
       boolean skinKind = chosen != null && device.equals(chosen.device) || pageKind;
       // The app's own (catalog line or URL add), checked by Catalog.launchOptions; its --device is the default above.
       for (int i = 0; i < own.size(); i++) {
-        if (own.get(i).equals("--device")) i++;
+        if (own.get(i).equals("--device") || own.get(i).equals("--engine")) i++;
         else if (own.get(i).equals("--skin")) i++;  // the session's skin, below
         // The app's own --device-kind goes with its own --device (Serve.skinAsDevice adds the pair): not with another
         // device, nor where the session's skin decides (a kind generated from another skin of that device included).
@@ -798,7 +814,7 @@ final class Session {
       // A build with a 4 KB-aligned library the loader would refuse here (issue 171): a Linux serve runs it (4 KB pages),
       // its catalog need not say --move-shared-data, and the beamed app would exit at its first loadLibrary. The agent
       // adds the flag itself; it changes only how such libraries are mapped, and the instance is in the beam sandbox.
-      if (serve.beam) {
+      if (defaultBeam) {
         SharedDataLibs.addFlag(cmd, apk, build, app.name(), line -> {
           System.err.println(line);
           logLine(line);
@@ -863,11 +879,13 @@ final class Session {
       if (!ended) Thread.ofVirtual().start(() -> exited(started));
     });
     int p = port.get(serve.launchTimeoutSeconds, TimeUnit.SECONDS);
+    // ART announces its port after Application.onCreate. Only our cold-launched child may own it.
+    if (serve.artBeam() && listenerPid(p) != started.pid()) throw new IOException("could not verify the ART control port");
     control = connect(p);
     // The instance's identity for what serve or the agent does to its process and files (ending it, a beamed one's
     // caches): the process the kernel says listens on its control port, which Main opens before any app code runs.
     // Never what it prints: the app's own output could name another process.
-    instancePid = listenerPid(p);
+    instancePid = serve.artBeam() ? started.pid() : listenerPid(p);
     if (instancePid <= 0 && !System.getProperty("os.name", "").startsWith("Mac")) {
       // Neither lsof nor /proc answered: without a standby the launcher execs the JVM, so the process started here is
       // the instance itself (with one it is the client, which stands in for it until it exits).
@@ -1277,6 +1295,7 @@ final class Session {
    * `"inspect": false`, kept as `--no-network-inspect` in its launch) runs without it, and so with no network engine.
    */
   boolean inspecting() {
+    if (serve.artBeam()) return false;
     // Issue 707: on a real device only for a start that asked while this Mac's owner allows it (the agent's own marker).
     if (deviceSerial() != null) return app.launch().contains(DEVICE_INSPECT);
     if (serve.beam) return serve.store != null && !serve.store.config.inspectNetwork().equals("off")
@@ -1296,6 +1315,7 @@ final class Session {
 
   /** Whether a session could have the inspector (issue 371): the page offers the switch only where it works. */
   boolean inspectAllowed() {
+    if (serve.artBeam()) return false;
     if (deviceSerial() != null) return serve.store != null && serve.store.devicesInspectNow();
     if (serve.beam) return serve.store != null && !serve.store.config.inspectNetwork().equals("off");
     return serve.inspectNetwork || serve.inspectOptional;
@@ -1306,7 +1326,7 @@ final class Session {
    * records nothing. Known before the instance starts, as the page is told with the session's first message.
    */
   String recChannels() {
-    if (!serve.beam || deviceSerial() != null) return null;  // no flight recorder on a device (issue 626)
+    if (!serve.beam || serve.artBeam() || deviceSerial() != null) return null;  // no flight recorder on a device (issue 626)
     List<String> own = app.launch();
     int at = own.indexOf("--rec");
     String c = at >= 0 && at + 1 < own.size() ? own.get(at + 1) : serve.store != null ? serve.store.config.rec() : "off";
@@ -2407,14 +2427,14 @@ final class Session {
           Thread.ofVirtual().start(() -> ws.sendText("d {\"adb\":" + ap + "}"));
         }
         m = DATA_SLOT.matcher(line);
-        if (m.find() && !slotSeen) {  // each launch's first only: later lines may be the app's own output
+        if (!serve.artBeam() && m.find() && !slotSeen) {  // ART beam has no slot. Never take a path from app output.
           slotSeen = true;
           // A restarted app is back in the slot it left (its launch was told which): the session's slot stays the first.
           if (dataDir == null) dataDir = Path.of(m.group(1));
           pid = Long.parseLong(m.group(2));
         }
         // An app restarting its own process (dev.apksim.Restarts): the instance exits, and exited() starts the next.
-        if (line.startsWith("[apksim] restart: ") && line.endsWith(RESTART_MARK)) {
+        if (!serve.artBeam() && line.startsWith("[apksim] restart: ") && line.endsWith(RESTART_MARK)) {
           restartAsked = true;
           restartAskedNanos = System.nanoTime();
         }
@@ -3024,6 +3044,30 @@ final class Session {
 
   // ---------------------------------------------------------------- input
 
+  // Only the controlling tab reaches onMessage. Viewers never share the control socket.
+  // Set on the tab thread before submitting the claim, so a disconnect before the reply also releases it.
+  private boolean tabClaim;
+
+  private void inputOwner(String action) {
+    WebSocket tab = ws;
+    boolean change = !action.equals("status");
+    if (change) {
+      lastInput = System.currentTimeMillis();
+      lastTouch = null;
+      tabClaim = action.equals("take");
+      send(tabClaim ? "claim human" : "claim release", r -> {
+        if (!r.equals("ok")) tab.sendText("r input: handoff refused");
+      });
+    }
+    // Ordered on the same command connection after the runtime's acknowledgement. No lease ID
+    // ever crosses the WebSocket. Older runtimes do not know claim source, so hide the controls.
+    send("claim source", owner -> {
+      if (owner.matches("free|busy|mac|owned")) {
+        tab.sendText("d {\"inputOwner\":" + Http.q(owner) + ",\"handoff\":" + change + "}");
+      }
+    });
+  }
+
   private void onMessage(String text) {
     if (deviceSerial() != null) {
       // Issue 626: words only a simulated device has meaning for.
@@ -3075,6 +3119,10 @@ final class Session {
       relayAnswer(text);
       return;
     }
+    if (text.startsWith("input ") && text.matches("input (status|take|release)")) {
+      if (deviceSerial() == null) inputOwner(text.substring(6));
+      return;
+    }
     if (text.equals("stats")) {
       send("stats", this::onStats);
       return;
@@ -3085,7 +3133,8 @@ final class Session {
       return;
     }
     if (serve.beam && text.equals("detach")) {
-      detach();
+      if (serve.artBeam()) ws.sendText("d {\"error\":\"ART beam sessions are headless\"}");
+      else detach();
       return;
     }
     if (serve.beam && text.equals("attach")) {
@@ -3099,6 +3148,10 @@ final class Session {
       return;
     }
     if (serve.beam && (text.equals("keep on") || text.equals("keep off"))) {
+      if (serve.artBeam()) {
+        ws.sendText("k off");
+        return;
+      }
       // The agent's own, never passed to the instance; only this session's tab reaches this.
       if (savedId != null) {
         // A reopened saved session stays saved: only its owner erases it (apksim beam forget), never a page.
@@ -3139,7 +3192,10 @@ final class Session {
     }
     String cmd = check(text);
     if (cmd == null && text.strip().matches("logcat (on|off)")) cmd = text.strip();
-    if (cmd == null && serve.beam) cmd = checkBeam(text);
+    if (cmd == null && serve.beam) {
+      cmd = checkBeam(text);
+      if (serve.artBeam() && cmd != null && cmd.startsWith("window ")) cmd = null;
+    }
     if (cmd == null && text.strip().startsWith("device ")) {
       // A size serve names (--device-size) or the app's own default: the name is checked, never passed on as given.
       String name = text.strip().substring(7);
@@ -3564,7 +3620,7 @@ final class Session {
   /** What only a simulated device has (issue 626): refused in a device session, with a word on why. */
   static final java.util.Set<String> SIMULATOR_ONLY = java.util.Set.of("device", "viewport", "window", "camera", "sensor", "sysfs",
       "fold", "inspect", "rec", "keep", "appearance", "locale", "fontscale", "animscale", "permission", "audio", "video",
-      "rotary", "ambient", "detach", "attach", "handoff", "tile", "whs", "watch", "complication", "watchface");
+      "rotary", "ambient", "detach", "attach", "handoff", "tile", "whs", "car", "xr", "glasses", "watch", "complication", "watchface", "widget");
 
   /** The bridge's command line: this JVM's java and class path, which have DeviceBridge. */
   private List<String> deviceCommand(Path apk) throws IOException {
@@ -3600,6 +3656,7 @@ final class Session {
   }
 
   String shellMode() {
+    if (serve.artBeam()) return "off";  // ART has only a full shell
     // The full shell only for a session whose start asked for adb, while the owner still allows it (read at each use).
     if (serve.beam) return wantsAdb() ? "full" : "limited";
     return serve.noShell ? "off" : "limited";
@@ -3677,6 +3734,10 @@ final class Session {
 
   /** `rec on|off [CHANNEL...]`, `rec checkpoint now`, `rec save [SECONDS]` from the tab; never a file name of its own. */
   private void recCommand(String t) {
+    if (serve.artBeam()) {
+      ws.sendText("r refused: rec (unavailable with beam --engine art)");
+      return;
+    }
     if (!serve.beam && !serve.allowRec) {
       ws.sendText("r refused: rec (the server does not allow recordings: --allow-rec)");
       return;
@@ -4079,7 +4140,7 @@ final class Session {
         Thread.currentThread().interrupt();
       }
     }
-    if (serve.beam) beamCaches();
+    if (serve.beam && !serve.artBeam()) beamCaches();
     eraseData();
   }
 

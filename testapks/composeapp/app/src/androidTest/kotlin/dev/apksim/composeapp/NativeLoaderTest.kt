@@ -768,6 +768,9 @@ class NativeLoaderTest {
 
   @Test fun setjmpStaysInsideItsBuffer() = assertEquals("ok", LoaderFixture.check("setjmp"))
 
+  // Between two stacks of its own, as a coroutine library does, to the one at the lower address.
+  @Test fun longjmpReachesAnotherStack() = assertEquals("ok", LoaderFixture.check("setjmp-stacks"))
+
   // The library imports zlib from libz.so: on Linux the JVM keeps its zlib private, so the loader must find the host's (issue 148).
   @Test fun zlibRoundTripsThroughTheHostsLibz() = assertEquals("ok", LoaderFixture.check("zlib"))
 
@@ -1699,6 +1702,10 @@ class NativeLoaderTest {
 
   // gomobile points 1 and 2 at a pipe whose reader logs: the app hung once the pipe was full.
   @Test fun loggingGoesOnWithStderrSentToAPipe() = raw("output")
+
+  // Go's c-shared runtime installs an alternate signal stack, unblocks SIGPIPE via rt_sigprocmask, and requests
+  // SA_ONSTACK through bionic's sigaction: HotSpot's SIGPIPE handler must not run on a 1 KB goroutine stack.
+  @Test fun sigpipeUsesTheAlternateSignalStack() = raw("pipeStack")
 
   // libgofixture.so: the same two on x86_64, where Go's code is not rewritten. Before, Status crashed at its Go library's
   // first call, and then hung once the pipe was full.

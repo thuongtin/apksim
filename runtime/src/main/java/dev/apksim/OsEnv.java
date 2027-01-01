@@ -21,7 +21,8 @@ import java.util.Set;
  *
  * <p>The initial snapshot is taken lazily from {@link System#getenv()} (HotSpot's startup snapshot, never walking the
  * live C {@code char **environ} that host threads such as GTK in native/linux/webview_linux.c may reallocate) with
- * Android's standard {@code ANDROID_ROOT}, {@code ANDROID_DATA} and {@code ANDROID_STORAGE} defaults applied. Mutations
+ * Android's standard {@code PATH}, {@code ANDROID_ROOT}, {@code ANDROID_DATA} and {@code ANDROID_STORAGE} applied. The
+ * app's {@code System.getenv} reads it too (MethodTranslator). Mutations
  * stay away from the host process's environment and so from simulator settings, but for {@code TZ}, which the host's
  * {@code localtime} reads there (native/bionic_common.c). Once {@link ElfLoader}
  * loads {@code libelfloader}, {@link #attachNative()} transfers the table into {@code native/bionic_common.c}'s
@@ -30,6 +31,10 @@ import java.util.Set;
  */
 public final class OsEnv {
   private OsEnv() {}
+
+  /** bionic's _PATH_DEFPATH, which init gives every process. */
+  static final String PATH = "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/apex/com.android.virt/bin:"
+      + "/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin";
 
   private static final Object LOCK = new Object();
   private static LinkedHashMap<String, String> env;
@@ -60,6 +65,7 @@ public final class OsEnv {
     dropMacValues(map, AppProperties.hostProperty("user.home"), AppProperties.hostProperty("user.name"));
     map.putAll(passed);
     // Match what Android's init gives every app process and what native/bionic_common.c supplies.
+    map.put("PATH", PATH);
     map.put("ANDROID_ROOT", "/system");
     map.put("ANDROID_DATA", "/data");
     map.put("ANDROID_STORAGE", "/storage");

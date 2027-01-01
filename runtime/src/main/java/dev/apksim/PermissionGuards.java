@@ -28,7 +28,7 @@ public final class PermissionGuards {
    */
   private static volatile boolean telephonyShadowsReady;
 
-  static boolean granted(String permission) {
+  public static boolean granted(String permission) {
     android.content.Context context = context();
     if (context == null) return false;
     return context.checkPermission(permission, Process.myPid(), Process.myUid()) == PackageManager.PERMISSION_GRANTED;
@@ -49,6 +49,11 @@ public final class PermissionGuards {
     }
     throw new SecurityException(getter + ": The uid " + Process.myUid()
         + " does not meet the requirements to access device identifiers.");
+  }
+
+  /** Whether [pkg] holds it, one of a desktop's apps. Without a desktop there is only the one app. */
+  public static boolean granted(String permission, String pkg) {
+    return DesktopIpc.hasPackage(pkg) ? DesktopIpc.holdsPermission(pkg, permission) : granted(permission);
   }
 
   static boolean grantedAny(String... permissions) {

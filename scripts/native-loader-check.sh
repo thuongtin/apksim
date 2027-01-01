@@ -70,6 +70,9 @@ echo "== long double printf on memory that is not zero"
 clang -O2 -Wall -Werror -dynamiclib "$ROOT/testapks/loader-fixture/dirtymalloc.c" -o "$OUT/dirtymalloc.dylib"
 clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/longdouble.c" -o "$OUT/longdouble"
 DYLD_INSERT_LIBRARIES="$OUT/dirtymalloc.dylib" "$OUT/longdouble" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
+echo "== a signalfd after a fork"
+clang -O2 -Wall -Werror "$ROOT/testapks/loader-fixture/signalfork.c" -o "$OUT/signalfork"
+"$OUT/signalfork" "$ROOT/work/runtime/libelfloader.dylib" || fail=1
 echo "== stubs and the census"
 python3 "$ROOT/scripts/native-stubs-check.py" > "$OUT/stubs.txt" || { grep -v '^ok: ' "$OUT/stubs.txt" || true; fail=1; }
 run default "$LOADER,dev.apksim.composeapp.NativeBitmapTest,dev.apksim.composeapp.DexLoadingTest,dev.apksim.composeapp.ProcFilesTest,dev.apksim.composeapp.CaFolderTest,dev.apksim.composeapp.TimeZoneFileTest,dev.apksim.composeapp.InotifyTest,dev.apksim.composeapp.DeviceNetTest,dev.apksim.composeapp.FileObserverTest,dev.apksim.composeapp.NativeLogTest,dev.apksim.composeapp.FposTest"

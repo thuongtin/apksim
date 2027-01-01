@@ -33,7 +33,7 @@ RELEASE = "17"
 OWN = "+apksim-"  # the groups of the devices that are apksim's own, by kind
 # A launch's --device, and the kind of device it is; None is a launch without one.
 DEFAULTS = {None: "phone", "tablet": "tablet", "foldable": "foldable", "desktop": "desktop", "tv": "tv", "watch-small": "watch", "auto": "auto",
-            "400x800": "phone"}
+            "400x800": "phone", "xr": "xr", "glasses": "glasses"}
 ART = {None: "phone", "tablet": "tablet", "tv": "tv"}  # those launched with --engine art too
 # Without these the Mac's processor cannot run the test app's libraries, and the engine interprets them all.
 ART_NATIVELY = ("--move-shared-data", "--skip-library", "pagefixturefar")

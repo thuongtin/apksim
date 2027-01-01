@@ -35,20 +35,78 @@ Use only a trusted binary and media. Set the variable when running scripts/art-a
 with --compose-apks to require three additional AndroidX tests, including a rotated sequence across
 two key frames. The class also has two tests restricted to Robolectric by their own assumptions.
 
+When the native Opus decoder is missing, `PipeOpus` probes the configured FFmpeg with one silent
+narrowband SILK packet. Select libopus explicitly because FFmpeg's built-in decoder can hold back
+24 samples while resampling narrowband audio. Each active decoder keeps a process for prediction across packets, with a limit of eight
+processes. One packet goes into each Ogg page. The decoder reads the corresponding number of
+48 kHz PCM samples with a five-second timeout. The guest receives neither a process nor a pipe.
+`MediaCodecParityTest` checks Ogg and WebM playback, codec delay, seek preroll, transitions between
+SILK and CELT and flushing one of eight live decoders. A flush can release the old pipe and
+then lose its slot to another decoder. In that case the kit cancels callbacks, revokes buffers
+and rejects further buffer operations until a successful flush or reconfiguration. Validation
+errors before closing the old pipe leave the decoder usable. The callback pump and flush share a lock
+while reserving buffers or replacing the session. Guest callbacks run outside the lock, and an old
+callback cannot clear a newer generation's pending work. The regression covers both failure paths,
+including retry followed by asynchronous restart and preserving issued slots on validation failure.
+A second check flushes and restarts inside an input callback. Reset blocks new pumps before disposal,
+and a superseded pump leaves an undelivered format change for its successor. A separate teardown
+lock lets a concurrent release wait for reset without holding the callback lock over disposal.
+
+When native AAC is unavailable, `PipeAac` probes the same executable separately for the decoder
+and encoder. Each session starts its process at the first complete frame. Eight AAC processes can
+run at once, with a five-second timeout per transfer. One FLV audio tag per access unit keeps
+the AudioSpecificConfig and avoids the raw PCM demuxer's rate-dependent buffering. The first
+short AAC packet gets an ignorable data element to meet FFmpeg's 32-byte minimum probe size.
+The streaming WAV header reports the actual output format, including SBR and parametric stereo.
+MediaCodec retains the latest queued AAC configuration for flush. AudioMixer also picks up
+the first packet's format after a seek. This assumes one 1024-sample LC core per packet, mono
+or stereo, with any in-band extension present from the first packet. A new configuration starts
+a new stream. Input access units are limited to 8184 bytes and configurations to 64 bytes.
+The encoder buffers up to 16 MiB of undrained packets including estimated overhead while
+waiting for the recorder to start its video track. It sets the PCM rate with asetrate, strips the
+ADTS headers and drains one frame of
+encoder delay at EOS. MediaCodecParityTest covers the process limit, silent first packet,
+HE-AAC format changes, seeking, timestamps and round trips.
+
+When VideoToolbox is missing, `PipeAvc` encodes H.264 with the configured FFmpeg's libx264. Before the encoder
+is listed, a probe encodes three pictures and needs a key frame first and on request, each returned at once. Each encoder keeps one process, with a limit of eight encoders. Pictures go in as I420 in an IVF stream. The IVF
+timestamps count in even milliseconds. An odd timestamp marks a key frame for
+`-force_key_frames expr:mod(round(t*1000),2)`. FFmpeg subtracts the first timestamp, so that one is always 0.
+Packets come out as FLV tags, which carry their lengths and the parameter sets. Each packet is read before the next picture
+goes in, with a five-second timeout (15 for the first), so nothing is left to drain at the end of the stream. `-fflags nobuffer` loses the
+first picture, and the default probe sizes hold pictures back. A new bit rate starts a new process with a key frame, at most
+twice in a second of video. x264 chooses the SPS level by the bit rate, so later processes are given the first one's
+level and a changed SPS or PPS is an error. One thread and a constant frame rate give the same packets for the same pictures.
+Without VBV, a constant bit rate only narrows x264's rate tolerance. `Surface` pictures become limited-range BT.709 in Java.
+The encoder uses a host session for both buffer and surface input, but reports software encoding.
+The portable tests check its key frames, parameter sets, bitrate changes, session limits and round trips.
+
 ART MediaPlayer presents local video to a Surface on a Handler, using the extractor's presentation
 index and batches of at most eight frames scaled to fit within 640 by 640. VideoView uses this player.
 Prepare checks the first frame, including when no Surface is attached. Decoding
 can block the looper. Seeking selects the nearest picture without distinguishing sync modes.
 
-With the decoder configured, MediaCodecList exposes the two synchronous Surface decoders that
+With the decoder configured, MediaCodecList exposes the two Surface decoders that
 MediaCodec can create by name or MIME type (AVC and HEVC). Encoded samples are bounded to
 2 MiB per input buffer and 512 pictures or 32 MiB per group. A key frame or EOS closes a group.
 Dequeue decodes batches in presentation order, pairing sorted timestamps with reordered pixels.
 A rendered buffer posts the caller's nanosecond timestamp to ImageReader or SurfaceTexture. The
 boolean overload uses the sample presentation time converted to nanoseconds.
-Flush drops outstanding buffers and queued pictures. No secure, async, encoder or raw output mode.
+Flush drops outstanding buffers and queued pictures. On both backends a callback decoder waits for
+another start before returning input buffers. A synchronous decoder resumes without another start.
+The FFmpeg video decoder has no secure mode or raw output mode.
 Run MediaSamplesTest both with APKSIM_ART_FFMPEG unset and with a trusted FFmpeg path to check
 discovery, errors, playback pixels, seek and completion, extractor-to-codec output and buffer ownership.
+
+For both decoder backends, `MediaCodec.releaseOutputBuffer` sends the frame, time and format rotation
+to `GuestSurface.video`. A view fits the picture to its buffer after a clockwise quarter turn, half turn
+or three-quarter turn. MediaSync uses the output Surface directly. An encoder fits the unturned frame
+to its input size. An ImageReader and a standalone SurfaceTexture get the unturned frame at its decoded
+size. Drawing through lockCanvas used to shrink it to their default size. The reader keeps its defaults
+for the next producer and uses each frame's dimensions for its planes and hardware buffer. The texture
+matrix still has only the vertical flip. `MediaCodecsTest` checks rotations, MediaSync, encoder input
+and YUV luma. `SurfaceProducerTest` checks PRIVATE images and timestamps. `SurfaceMovieTest` exercises
+the same delivery on hosts without a decoder, including a negative rotation and odd chroma stride.
 
 ART audio uses one `AudioMixer` per guest. The guest submits accepted AudioTrack writes, decodes
 SoundPool samples on load (the completion callback is posted), and feeds MediaPlayer from its
@@ -71,13 +129,14 @@ than the track buffer reaches listeners in order while the writer is still waiti
 `AudioMediaParityTest` checks a 57,600-frame ramp, the MediaSync startup lock and overdue player
 events. Pass the debug composeapp APK to also check decoded asset and raw resource playback.
 `SoundTest` supplies a host output snapshot, including an empty list, and checks routing.
-`AudioMediaParityTest` plays back synthetic and WAV recordings after switching the mic off.
+`AudioMediaParityTest` plays back synthetic and WAV recordings after switching the mic off, and one of what a program
+sent over `micwatch`.
 
 On macOS ARM64, ART also exposes `MediaCodec` video/audio encoders and decoders (`MacCodecs` / `MediaCodecPeer`),
 persistent encoder input surfaces (`MediaCodec.createPersistentInputSurface`, `setInputSurface`), and `MediaRecorder`
 (MP4/3GP muxing of surface video via H.264 `MediaCodec` + timed AAC-LC audio via `MediaMuxer`, plus Camera2 recorder
-surfaces). Across platforms, ART implements the simulated microphone (`--mic off|synthetic|FILE.wav`, `mic` control
-and `adb shell apksim mic` commands, `AudioRecord`, `PackageManager.FEATURE_MICROPHONE`), `--audio on|mute|off`,
+surfaces). Across platforms, ART implements the simulated microphone (`--mic off|synthetic|live|FILE.wav`, `mic` control
+and `adb shell apksim mic` commands, `micwatch` below, `AudioRecord`, `PackageManager.FEATURE_MICROPHONE`), `--audio on|mute|off`,
 `android.media.audiofx.Visualizer`, `MediaSync` / `SyncParams` / `MediaTimestamp` / `MediaPlayer` `PlaybackParams`
 and HTTP/WAV data sources, and writable `GuestMedia` (`MediaStore` insert/query/update/delete/scan/generation and
 `apksim.pushed` xattr ownership). Checked by `AudioMediaParityTest` and the `Media*`, `MicrophoneTest`,
@@ -138,6 +197,11 @@ fake camera): an app's ImageReader, or a SurfaceTexture, shown by a view (`Video
   Canvas or a cached HWUI context can draw. `SurfaceTarget.disconnectedWindow` also guards the software buffer
   and HWUI raster allocations. Only a taken texture needs an attached view. A standalone texture can still
   use its 1x1 default (native.md, issue 1144).
+- *Parcels*: the Surface of a SurfaceTexture is written as the texture's number and read as a new Surface of the same texture, also once the first
+  one is released (an AIDL return value). It was read as an invalid one. Another process of the app or another app still reads an invalid one, as it has none of
+  this one's textures. An ImageReader's is written in the same way, as the reader's number, and its copy gets a handle of ours that
+  `ShadowSimImageReader.READERS` knows (#1768: on Linux the native code's copy was invalid).
+  A Surface that is neither's (a window's own) is still the native code's.
 - *Checks*: `SurfaceProducerTest` (every producer into a reader and a SurfaceTexture), `SurfaceCanvasTest`, `CameraTest`, and `scripts/native-gl-check.py` for
   the holder's canvases, as a test run has Robolectric's holder.
 - *Not done*: a producer never waits for a free buffer (an encoder's Surface excepted: "Encoders", *Room*); `ImageWriter`; YUV `HardwareBuffer`s; a hardware Bitmap is an immutable ARGB_8888 one.
@@ -189,7 +253,9 @@ Opus (issue 958, `apksim.opus.decoder`): AudioToolbox on the Mac, `libopus0` on 
 without it the type is not listed), one or two channels, always 48 kHz out. The header in csd-0 (or Android's `AOPUSHDR`
 form of it) gives the channels and the lead-in to throw away, csd-1 and csd-2 (nanoseconds) that and what to throw away
 after a flush (80 ms without one). AudioToolbox itself drops a new converter's first 120 samples, which `native/audio.m`
-puts back as silence so the lead-in is counted once. A `BUFFER_FLAG_CODEC_CONFIG` input of an audio decoder is taken as
+puts back as silence so the lead-in is counted once; a first packet of 2.5 ms is all in them, so it is silence and no error.
+Both engines' MediaCodec refuse a header of several streams at `configure`. `AudioMediaParityTest` checks the short packet and
+ART's refusal, on a Mac. A `BUFFER_FLAG_CODEC_CONFIG` input of an audio decoder is taken as
 configuration and gives no output buffer; when the rate or channels it gives are others (HE-AAC), the app is told.
 Encoders (issue 958, `SimEncoder`): `apksim.aac.encoder` (AAC-LC, 8-48 kHz, one or two channels, 16-bit or float PCM;
 AudioToolbox, libavcodec's `aac` on Linux) and `apksim.avc.encoder` (H.264 from input buffers or an input Surface; `H264Encoder.openYuv`: an
@@ -340,6 +406,8 @@ It has run on apksim only.
 - Before preparation the player stores the params. Once prepared, a nonzero speed starts playback, even when
   only pitch changed and the current speed is nonzero. Zero pauses. The speed reads 0 while paused or at the end.
   `start()` resumes at the previous speed.
+  ART used to store the speed and start nothing, so an app that resumed this way got no `onCompletion` (issue 1749).
+  Since #1683 it starts a prepared, paused or completed player as the default engine does.
 - Nonzero speeds and pitches outside 0.01 to 20 throw IllegalArgumentException. A device's audio track can impose
   tighter limits (speed / pitch of 0.1 to 6 in the default fallback mode, and its buffer size). The simulator
   accepts 8 even when a device would refuse it.
@@ -480,7 +548,8 @@ Recording and synchronisation (issue 940):
   hears the microphone then. Like StagefrightRecorder's `clipAudioSampleRate`, the recorder limits the high AAC
   rates (64000, 88200, 96000) to the encoder's maximum, 48000 Hz here. Capture resamples to the track's actual
   rate; the AAC header, priming and timestamps use it too. MediaCodec itself still takes only the nine rates
-  of AOSP's C2SoftAacEnc. A recorder a test leaves running stops listening when the next test's device is set up.
+  of AOSP's C2SoftAacEnc. A recorder a test leaves running is ended, and its file finished, when the next test's device is set up
+  (`ShadowSimMediaRecorder.appEnds`, also when an app's process ends).
   The default is 48000 Hz mono at 12200 bit/s (AOSP's default rate is 8000 Hz; kept as it was here).
   `MediaRecorderSoundTest`. Not done: the Linux image's encoder delay is written but was not run.
 - `ShadowSimMediaSync` leaves the audio queue, writes and callbacks to the framework. Its clock follows
@@ -657,7 +726,7 @@ to its handler (the main thread's without one), as a device; Robolectric called 
 adds through Robolectric's shadow are still told from inside its call, not on the handler.
 
 ## Microphone
-`--mic off|synthetic|FILE.wav` (`Microphone`, `ShadowSimAudioRecord`; -Dapksim.mic, warm launches too) declares
+`--mic off|synthetic|live|FILE.wav` (`Microphone`, `ShadowSimAudioRecord`; -Dapksim.mic, warm launches too) declares
 android.hardware.microphone and lists a built-in microphone in `getDevices`. AudioRecord and MediaRecorder ("Video",
 "Microphone sound") then hear `synthetic`, a pattern
 of whole numbers a test computes for itself, or a 16-bit PCM WAV file: its channels mixed into one, resampled by linear
@@ -671,13 +740,53 @@ follow real time, counted from startRecording(), also in a test run, whose simul
 blocking read lasts as long as its sound and `stop()` ends it (with 0 when the next startRecording() is there first), a
 non-blocking one answers what there is, and a ByteBuffer that is not direct gets 0. Nothing is lost
 when an app reads late, where a device's buffer runs over, so a slow machine hears the same samples. Each
-startRecording() begins the input again. Robolectric's `ShadowAudioRecord` is final, so `ShadowSimAudioRecord` stands in its
+startRecording() begins the input again, and a switch is heard from when it was made, however late the app reads. Robolectric's `ShadowAudioRecord` is final, so `ShadowSimAudioRecord` stands in its
 place and asks it for its source: one set with `setSource` wins, and without `--mic` everything is as below.
 
 Checked: `AudioRecordProbeTest#syntheticMicrophoneEndToEndAcceptance` and `MicrophoneTest` (`-e mic synthetic -- --mic
 synthetic`; ci-tests.sh, with `MediaRecorderSoundTest`). Not done: AAudio or
 `SpeechRecognizer`, `getTimestamp`, marker and period callbacks, `getRoutedDevice`, `getMicrophones`, a
 permission revoked while recording.
+
+`micwatch` (`MicFeed`, both engines) makes a control connection the microphone's source, for a program with a sound of its
+own: a test, or a page or window that has the person's microphone. apksim never opens that one itself, so asking the
+person is the program's part. It is told `mic recording` and `mic idle` (the state now first), so it can ask only when an
+app records, and sends `pcm RATE BASE64`: 16-bit little-endian PCM of one channel, at 8 to 192 kHz. From the first such line until `end`, or until it
+hangs up, every recorder hears that instead of `--mic`'s input, which goes on under it; what was sent before the end is still heard. `--mic live` is silence until then. The
+program that sent last wins, and what an earlier one had sent ahead is dropped. A wrong line is answered with `error: micwatch: ...`; right ones get no
+answer. ART ends a connection whose line is longer than 64 KB, so send tenths of a second.
+
+Pieces are heard one after the other from the moment the first came. A recorder that has caught up waits for a late piece,
+half a second at most; then it gets silence for what is missing, and the next piece is heard from when it comes. Pieces that a stall
+held back and that then come at once keep their own pace, so the sound stays that much later until `end`. Ten seconds are
+kept for an app that reads late, and what comes more than ten seconds ahead is dropped. A recorder at a lower rate hears the mean of
+the samples between two of its own, so a voice at 48 kHz aliases less at 16. ART's MediaRecorder leaves what a
+late piece may still fill for its next turn, and takes what there is when it pauses or stops. It hears in real time: when a test run skips Android's clock ahead, what is missing at the end is silence, or goes on with `--mic`'s input when no program is heard. The `restart` command makes the activities again in the same process on both engines: the connection stays, and so does what it sent. An app that restarts itself (`Restarts`, ART's `AppRestarts`) gets a new process or guest, which ends the feed, as the app's end does: the program connects again. `apksim serve`
+does not pass it on to a tab.
+
+Checked: `scripts/mic-check.py` on each engine: testapks/mic-fixture's 16 kHz AudioRecord hears 700 Hz sent at 44.1 kHz, without a
+gap where a piece came 0.3 s late; a second program takes over, also from one that sent seconds ahead; `end` and a lost connection give the
+microphone back; refused without `--mic`. ART's MediaRecorder: also `AudioMediaParityTest`, on a Mac. Not done: an app's other processes (`android:process`), each of which has a
+microphone of its own that no feed reaches; a call for it in the JVM client.
+
+`AudioMediaParityTest` switches to a numbered WAV while a program feeds silence. The first sample after disconnect
+shows how far the WAV advanced underneath the feed. The check reads through the disconnect plus 100 ms. A fixed
+500 ms read missed the switch on a slow runner, reproduced on Linux by delaying the switch by 175 ms.
+
+`MediaRecorder` hears the same input, a program's too. On the default engine it takes it by the recorder's own clock
+(`video/RecorderSound`, "Microphone sound" above) and stays behind a late piece as an AudioRecord waits for one.
+`getMaxAmplitude` is the loudest sample since the last call and 0 for the first, on
+both engines. A call's sound (VOICE_UPLINK, VOICE_DOWNLINK, VOICE_CALL) and REMOTE_SUBMIX stay silent. Without RECORD_AUDIO
+`setAudioSource` throws on both engines, as on a device, but only with `--mic`. On a desktop each app needs its own, for an AudioRecord
+too; one that is made on a thread of the app's own is checked against the first app's. At more than 48 kHz, with `--audio off`
+and without an AAC encoder the track stays silence (the default engine says so on stderr). It hears in real time, as an AudioRecord does: in a test run whose
+simulated clock jumps ahead, the rest of the track is silence. A recorder that a test leaves running is stopped before the
+next. `process-death` ends every one of the app's that records, whatever its source, on both engines, and on a desktop
+leaves the other apps' alone: Android's would end with the process. So does the crash of a desktop's app. Their files are finished
+before the app is made again, as it may record to the same ones. For the app such a recorder still records until its own `stop()`,
+which then writes nothing: ART destroys the old activities later, a covered one only when it is uncovered, and on either engine a
+service may hold one. A video recorder's Surface takes pictures until then too, which go nowhere. Checked: `scripts/mic-check.py`, a memo with a pause, which the app decodes itself (ART on a Mac only, as it has no AAC encoder
+elsewhere). Not done: AMR, ADTS and Ogg files (`prepare` still throws), `setMaxDuration` and `setMaxFileSize`.
 
 Without `--mic` (issue 1013): `AudioRecordProbeTest` in the test app records the no-input baseline
 (`FEATURE_MICROPHONE` is false, `GET_DEVICES_INPUTS` is empty, `AudioRecord` falls through to Robolectric's
@@ -686,6 +795,21 @@ Without `--mic` (issue 1013): `AudioRecordProbeTest` in the test app records the
 and holds the acceptance test above.
 
 ## Camera
+On ART, `LegacyCamera` gives `android.hardware.Camera` the same devices as Camera2. `Camera` owns the
+permission check, availability, source, 30 fps thread, counters and reset. `CameraParameters` copies
+the string map on get and set, checking sizes against the launch options before allocating a buffer.
+`CameraFrames` supplies sensor-oriented NV21 and JPEG (rotation in EXIF). Only the displayed preview
+takes `setDisplayOrientation` and front mirroring. A texture's producer belongs to the camera, a
+holder's Surface stays with the app. Preview posts at most one callback at a time to the opening
+looper (main if absent). Changing callbacks, stopping or releasing invalidates queued frames.
+A still replaces the next preview frame. The shutter callback precedes the JPEG, where the app can
+restart preview. The focus callback reports success unless cancelled. No optical controls, RAW or
+postview data, face detection or legacy recorder handoff. Both engines keep the camera busy when Camera2 takes
+over from a legacy client. The old client gets an error and releasing its handle leaves the new owner
+alone. The default engine uses `ShadowSimLegacyCamera` (control-commands.md, "camera"). `art/test`'s CameraTest checks permissions, availability, a black frame on
+`camera off`, a holder, disconnect and reset. `scripts/art-check.py` runs the legacy-camera fixture
+with two small sizes for buffered, one-shot and ordinary preview, texture delivery and JPEG decode.
+
 `--camera fake` (`Cameras`, issue 219; `fake=IMAGE` for a still image, resolved like any path) declares
 android.hardware.camera, camera.any and camera.front and lists two cameras in CameraManager, as an emulator: "0" back
 (sensor 90) and "1" front (270), LIMITED, in YUV_420_888, JPEG and PRIVATE at 30 fps: 1920x1080, 1440x1080, 1280x720,
@@ -795,3 +919,7 @@ the app opens one, WebRTC only in APKs that have it, network hooks one static re
   for one longer than the track's buffer was after they had been heard (`selftest long-write`, in ci-smoke's timing leg). On the Linux image the tracks run on `video/VirtualOut`, a clock with no sound device (issue 545): the head moves at the track's rate from `play()`, writes take what fits the buffer and a blocking one waits for room, so the tap and a player's pacing see the Mac's timing; running instances only (test runs and `--audio off` keep Robolectric's); `-Dapksim.virtualAudio=true` uses it on a Mac; `scripts/check-virtual-out.sh` (CI). The image's AAC/MP3 decoders are libavcodec's (issue 548), so a player's compressed audio reaches the tap too.
 - `Cameras`, `camera/` (`FakeCamera`, `Scene`, `ShadowSimCameraCaptureSession`, `ShadowSimImageReader`,
   `ShadowSimCameraManager`): the simulated cameras (`--camera fake`, see "Camera").
+
+When a backend is absent, FLAC and VP8 encoder handles can report their names, as can a FLAC decoder.
+They reject configuration and stay out of MediaCodecList. Unavailable VP8 decoders still fail at creation
+so players can fall back. See `MediaCodecParityTest` and `FrameworkNativesTest`.

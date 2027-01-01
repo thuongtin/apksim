@@ -48,6 +48,16 @@ final class RecorderSound {
     return ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN);
   }
 
+  /** The recording starts now: what a program sends (`micwatch`) is placed by this. */
+  void start() {
+    microphone.start();
+  }
+
+  /** How far behind the clock to take the sound while a program's next piece is awaited, in microseconds. */
+  long behindUs() {
+    return microphone.behindUs();
+  }
+
   /** Records what was heard up to [us] into the recording. */
   void hear(long us) throws IOException {
     for (long want = framesAt(us) - frames; want > 0; ) {
@@ -88,6 +98,7 @@ final class RecorderSound {
   }
 
   void close() {
+    microphone.stop();
     if (encoder != 0) SimAudio.nativeEncoderRelease(encoder);
     encoder = 0;
   }
