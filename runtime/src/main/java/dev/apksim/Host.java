@@ -1626,6 +1626,7 @@ public class Host {
     });
     controls.results().clear();
     controls.permissions().clear();
+    WebViews.consoleObjects = 0;  // webconsole: a start of the app has it off, whoever asked for it before
     if (replacement != null) endReplacement().fail("error: dropped by a restart");
     pendingScript.clear();
     for (AfterInput a; (a = afterInput.poll()) != null; ) a.cmd.fail("error: dropped by a restart");
@@ -5836,6 +5837,13 @@ public class Host {
         String r = Features.maxFpsCommand(a);
         applyFrameDelay(firstFrame);
         return r;
+      }
+      case "webconsole" -> {
+        // webconsole off|errors|all: an object a page's console took, written out as JSON in the log (WebPage.console).
+        int mode = a.length < 2 ? -1 : java.util.List.of("off", "errors", "all").indexOf(a[1]);
+        if (mode < 0) return Answers.failed("usage: webconsole off|errors|all");
+        WebViews.consoleObjects = mode;
+        return "ok";
       }
       case "webrtclog" -> {
         // libwebrtc's own log (ICE, networks, codecs) to stderr: webrtclog [verbose|info|warning|error].

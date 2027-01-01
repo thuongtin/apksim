@@ -40,6 +40,13 @@ public final class WebViews {
 
   /** Set while an engine runs: keeps its cookies and ends it. At most a couple of seconds. */
   public static volatile Runnable atExit;
+
+  /**
+   * {@code webconsole off|errors|all}: what a page's console line says of an object argument. A device's line names
+   * the object and no more; the contents are read there with a remote inspector, which a page here has not.
+   * 0 leaves the line alone, 1 adds the contents for console.error, warn and assert, 2 for every level.
+   */
+  public static volatile int consoleObjects;
   /** Set by the engine: what a page still does, for {@code settle}, or null. */
   public static volatile Supplier<String> busy;
 
