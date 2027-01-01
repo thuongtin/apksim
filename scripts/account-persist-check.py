@@ -2,12 +2,16 @@
 """An account an app keeps in AccountManager is still there after the instance is quit and launched again, as on a phone.
 
 Launches the test app headless, changes made-up accounts through AccountsReceiver, quits and launches again in the same
-data slot (APKSIM_STANDBY=0): the account, its password, user data, auth token and visibility, through a removal, a
-damaged file, another slot, two processes adding at once and --fresh. It writes only in STATE_DIR.
+data slot (APKSIM_STANDBY=0): the account, its password, user data, auth token and visibility, through a removal, a new
+password, a file that cannot be read or is damaged, an interrupted thread, a half-written copy (which backups and moved
+slots must not carry; the moved slot is packed with work/apksim.jar), null map entries, another slot, two processes adding
+at once and --fresh. It writes only in STATE_DIR.
 
 Usage: account-persist-check.py STATE_DIR APK [APKSIM]    (STATE_DIR: an APKSIM_HOME of its own)
 """
-import os, pathlib, re, socket, stat, struct, subprocess, sys, time
+import fcntl, os, pathlib, re, shutil, socket, stat, struct, subprocess, sys, time, zipfile
+
+import app_data
 
 state, apk = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 apksim = sys.argv[3] if len(sys.argv) > 3 else str(pathlib.Path(__file__).resolve().parent.parent / "apksim")
@@ -96,6 +100,34 @@ def down():
     proc = None
 
 
+def copies(device):
+    """The names an instance's backup (app_data) and a moved slot (SlotPack) carry of a device folder."""
+    work = state / "copies"
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "copy").mkdir(parents=True)
+    app_data.copy({"slot.device": str(device)}, str(work / "copy"))
+    (work / "Pack.java").write_text("""
+        public class Pack {
+          public static void main(String[] a) throws Exception {
+            try (var out = java.nio.file.Files.newOutputStream(java.nio.file.Path.of(a[2]))) {
+              dev.apksim.serve.SlotPack.pack(java.nio.file.Path.of(a[0]), java.nio.file.Path.of(a[1]), "p", out);
+            }
+          }
+        }
+        """)
+    root = pathlib.Path(apksim).parent
+    saved = root / "work" / "jdk.path"
+    java = os.environ.get("APKSIM_JAVA") or (str(root / saved.read_text().strip() / "bin" / "java") if saved.exists() else "java")
+    slot = device.with_name(device.name[:-len(".device")])
+    subprocess.run([java, "-cp", str(root / "work" / "apksim.jar"), str(work / "Pack.java"), str(state), str(slot),
+                    str(work / "slot.zip")], check=True)
+    with zipfile.ZipFile(work / "slot.zip") as z:
+        packed = [n[len("device/"):] for n in z.namelist() if n.startswith("device/apksim-accounts")]
+    copied = [p.name for p in (work / "copy" / "slot.device").glob("apksim-accounts*")]
+    shutil.rmtree(work)
+    return sorted(copied), sorted(packed)
+
+
 def kept(name, password, color, token, visibility="{}"):
     return f"{name} password={password} color={color} number=null token={token} visibility={visibility} own=1"
 
@@ -126,6 +158,15 @@ try:
     up()
     check("the account is kept", accounts("list"), kept("alice", "pw1", "blue", "tok1", hidden))
     accounts("invalidate", "tok1")
+    accounts("token", "tok0")
+    accounts("listen")
+    accounts("password", "pw2")
+    check("a new password takes the tokens with it", " token=null " in accounts("list"), True)
+    check("and listeners are told", accounts("heard"), "1")
+    accounts("token", "tok0")
+    accounts("clear-password")
+    check("so does clearing it", " password=null color=blue number=null token=null " in accounts("list"), True)
+    check("and they are told again", accounts("heard"), "2")
     accounts("password", "pw2")
     accounts("data", "red")
     down()
@@ -155,11 +196,71 @@ try:
     check("another slot has none of them", accounts("list"), "none")
     down()
 
-    file.write_text("{not json")
     up()
-    check("a damaged file: the app starts, with none", accounts("list"), "none")
-    accounts("add", "pw4")
+    before = accounts("list")
     down()
+    file.chmod(0)  # stands for a read that fails for a while: EACCES here, no file descriptor left on a busy Mac
+    try:
+        up()
+        check("a file that cannot be read: none to show", accounts("list"), "none")
+        check("and an add is refused", accounts("add", "davepw", "dave"), "false")
+        accounts("token", "lost")
+    finally:
+        file.chmod(0o600)
+    check("read again once it can be", accounts("list"), before)
+    down()
+    up()
+    check("and nothing was written over it", accounts("list"), before)
+    os.utime(file)  # changed, as far as this process can tell
+    file.chmod(0)
+    try:
+        check("what was read before stays while it cannot be", accounts("list"), before)
+        check("and an add is refused then too", accounts("add", "davepw", "dave"), "false")
+    finally:
+        file.chmod(0o600)
+    check("the next change reads it first", accounts("add", "davepw", "dave"), "true")
+    check("and keeps the others", accounts("list"), before + " | " + kept("dave", "davepw", "blue", "null"))
+    accounts("remove", name="dave")
+
+    check("a change from an interrupted thread: still interrupted", accounts("interrupted", "tok3", "bob"), "interrupted=true")
+    down()
+    up()
+    check("and saved", " token=tok3 " in accounts("list"), True)
+    accounts("add", "erinpw", "erin")
+    accounts("remove", name="erin")
+
+    # what a process killed while it wrote leaves
+    left = file.with_name(file.name + ".4242-abc.tmp")
+    left.write_text("erinpw")
+    check("a half-written file goes into no backup and no moved slot", copies(file.parent),
+          (["apksim-accounts.json", "apksim-accounts.lock"], ["apksim-accounts.json", "apksim-accounts.lock"]))
+    down()
+    with open(file.with_name("apksim-accounts.lock"), "r+") as lock:
+        up()
+        fcntl.lockf(lock, fcntl.LOCK_EX)  # as a process that is writing it
+        accounts("list")
+        check("left alone while another process may be writing it", left.exists(), True)
+        fcntl.lockf(lock, fcntl.LOCK_UN)
+    down()
+    up()
+    accounts("list")
+    check("and removed when none is", left.exists(), False)
+    down()
+
+    up("other-slot")
+    check("another slot has none of them", accounts("list"), "none")
+    down()
+
+    aside = file.with_name("apksim-accounts.corrupt")
+    for damage in ("{not json", "{not json either"):
+        file.write_text(damage)
+        up()
+        check("a damaged file: the app starts, with none", accounts("list"), "none")
+        accounts("add", "pw4")
+        down()
+        check("and it is kept aside, the owner's alone", (aside.read_text(), stat.S_IMODE(aside.stat().st_mode))
+              if aside.exists() else None, (damage, 0o600))
+    check("one copy, not one for each time", [p.name for p in file.parent.glob("*corrupt*")], ["apksim-accounts.corrupt"])
 
     up("accountcheck", "--processes", "declared")
     check("and is written anew", accounts("list"), kept("alice", "pw4", "blue", "null"))
@@ -172,9 +273,22 @@ try:
     check("nor of the second's", accounts("count", name="other"), "300")
     down()
 
+    up()
+    check("nulls in a visibility map", accounts("nulls", "nullpw", "nils"), "true")
+    down()
+    up()
+    check("leave the file readable", accounts("list"),
+          kept("alice", "pw4", "blue", "null") + " | " + kept("nils", "nullpw", "null", "null", hidden))
+    check("null keys are left out", accounts("null-keys", "nokpw", "nok"), "true")
+    down()
+    up()
+    check("and do not stop the saving", " | nok password=nokpw " in accounts("list"), True)
+    down()
+
     up("accountcheck", "--fresh")
     check("--fresh forgets", accounts("list"), "none")
     down()
+    check("the damaged copy too", aside.exists(), False)
     check("and nothing is logged of them", any(s in log.read_text(errors="replace") for s in ("pw4", "bobpw", "tok2")), False)
 finally:
     if proc:

@@ -89,13 +89,18 @@ public class ShadowSimAccountManager extends ShadowAccountManager {
       AccountStore.Entry e = new AccountStore.Entry(account);
       e.password = password;
       e.lastAuthenticated = System.currentTimeMillis();
+      // a null key or value, which Java lets a caller pass, is left out: the file cannot say it
       if (extras != null) {
         for (String key : extras.keySet()) {
           String value = extras.getString(key);  // only strings are kept, as AccountManagerService keeps them
-          if (value != null) e.userData.put(key, value);
+          if (key != null && value != null) e.userData.put(key, value);
         }
       }
-      if (visibility != null) e.visibility.putAll(visibility);
+      if (visibility != null) {
+        visibility.forEach((name, set) -> {
+          if (name != null && set != null) e.visibility.put(name, set);
+        });
+      }
       accounts.put(account, e);
       return true;
     });
@@ -164,14 +169,19 @@ public class ShadowSimAccountManager extends ShadowAccountManager {
     update(account, e -> put(e.userData, key, value));
   }
 
+  /** The account's tokens go with its old password, and listeners are told (AccountManagerService.setPasswordInternal). */
   @Implementation
   @Override
   protected void setPassword(Account account, String password) {
     require(account, "account");
-    update(account, e -> {
+    boolean set = AccountStore.change(accounts -> {
+      AccountStore.Entry e = accounts.get(account);
+      if (e == null) return false;
       e.password = password;
+      e.tokens.clear();
       return true;
     });
+    if (set) changed(account);
   }
 
   @Implementation

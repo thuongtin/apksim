@@ -151,6 +151,8 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
   `getHeaderField`, `getHeaderFieldKey`, `getHeaderFields`, `getHeaderFieldInt`, `getContentType`, `getContentLength` and `getErrorStream` declare none either, and
   still go through the network's conditions, as they send the request. One that cannot be made, offline or timed out, answers what a connection never sent says (null,
   -1, the default given, no headers), where it threw `UnknownHostException`. Offline the engine refuses loopback too, which a phone does not: so these answer nothing there.
+  Not done: the connection ART hands out for an `https` address opened offline is not an `HttpsURLConnection`, so an app
+  that casts it to one gets `ClassCastException`.
 - A request property set or added with a null value is ignored, as Android's `HttpURLConnection` does (`external/okhttp`). The JDK's keeps it: a line with no
   value goes, and beside an empty `User-Agent` its own. The default engine rewrites the app's `setRequestProperty` and `addRequestProperty` calls
   (`Net.setRequestProperty`); a call by reflection is not rewritten. ART is as it was: upstream's connection (b5c5db619) ignores null itself.
