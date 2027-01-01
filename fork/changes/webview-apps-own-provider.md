@@ -6,10 +6,10 @@
   it: its bridge then refused every call from its web pages without an error (rows that did nothing, a list that never
   came).
 - Behavior to keep:
-  - `WebViewFactory.getProvider()` answers a non-null `sProviderInstance` before making a provider, with Chromium and
-    with WebKit.
-  - A WebView whose `WebViewProvider` is the app's wrapper still works: its page, `addJavascriptInterface`, and
-    androidx.webkit's `createWebView`.
+  - `WebViewFactory.getProvider()` answers a non-null `sProviderInstance` before making a provider, and writes the one
+    it makes there, with Chromium and with WebKit. The field is kept over the tests of one run.
+  - A WebView whose `WebViewProvider` is the app's wrapper still works: its page, `addJavascriptInterface`, a window the
+    page opens, and androidx.webkit's `createWebView`.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/web/WebShadows.java`, `runtime/src/main/java/dev/apksim/webview/WebViewShadows.java`: `getProvider`
@@ -22,5 +22,5 @@
     - `runtime/src/main/java/dev/apksim/AppsWebViewProvider.java`
 - Proof: `scripts/webview-engine-check.sh` and `python3 scripts/webview-check.py --only tests`.
 - On upstream sync: a new factory shadow, or a new cast of `WebView.getWebViewProvider()` to apksim's own class, goes
-  through `AppsWebViewProvider.get()` and the view delegate.
+  through `AppsWebViewProvider.orElse` and the view delegate.
 - Depends on: none.

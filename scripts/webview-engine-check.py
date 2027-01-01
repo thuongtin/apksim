@@ -478,6 +478,11 @@ def strict(base):
     same([hits("/from-hook"), s.script("token + ' ' + App.echo('heard')")], [0, "from the hook heard"])
     s.web("load", "javascript:App.note('answer ' + token)")
     s.wait(r"FIX note answer from the hook\n")
+    s.load(base + "/links")  # a window the page opens: its view is found behind the app's provider
+    s.tap_on("blank")
+    s.wait(r"FIX window true\n")
+    s.wait(r"FIX note popup 2 (true|false)\n")
+    s.wait(r"FIX windowclosed true\n")
     assert "title Keep" in s.load(base + "/keep"), s.text()[-800:]
     print("PASS an app's own provider in the factory: its views and their clients go through it")
     assert any(l.startswith("error ") for l in s.load(base + "/torn")), s.text()[-800:]

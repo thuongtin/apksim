@@ -55,8 +55,7 @@ public final class WebViewShadows {
     /** The app's own when it put one in the factory's field, as a device answers (AppsWebViewProvider). */
     @Implementation
     protected static WebViewFactoryProvider getProvider() {
-      WebViewFactoryProvider apps = dev.apksim.AppsWebViewProvider.get();
-      return apps != null ? apps : PROVIDER;
+      return dev.apksim.AppsWebViewProvider.orElse(PROVIDER);
     }
 
     private static WebViewFactoryProvider.Statics statics(WebViewFactoryProvider.Statics empty) {

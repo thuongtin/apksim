@@ -48,8 +48,7 @@ public final class WebShadows {
      */
     @Implementation
     protected static android.webkit.WebViewFactoryProvider getProvider() {
-      android.webkit.WebViewFactoryProvider apps = dev.apksim.AppsWebViewProvider.get();
-      return apps != null ? apps : WebProvider.get();
+      return dev.apksim.AppsWebViewProvider.orElse(WebProvider.get());
     }
   }
 

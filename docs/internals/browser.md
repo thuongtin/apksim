@@ -268,14 +268,20 @@ every view's `WebViewClient`: its client writes a token into each page it answer
 a call that comes from a page with no token. The shadows made the views themselves and never read the field, so the app
 took its hook for installed while no view went through it: such a page loaded and drew, and nothing it asked the app for
 was answered (a row that opens another page did nothing, a list the app fetches for the page stayed empty). Both factory
-shadows (`WebShadows`, `WebViewShadows`) now answer the field first (`AppsWebViewProvider`), and the two places that took a
-view's provider for apksim's own reach it through the app's, by its view delegate (`WebViewImpl.pageOf`, `SimWebView.of`).
-Checked: `webview-engine-check.py` (`strict`: the fixture's `hook` command, `hook 0 0` before and `hook 1 1` after) and
+shadows (`WebShadows`, `WebViewShadows`) now answer the field first and, as a device does, write the provider they make
+there (`AppsWebViewProvider.orElse`), for an app that reads the field rather than `getProvider`'s answer. The two places
+that took a view's provider for apksim's own reach it through the app's, by its view delegate (`WebViewImpl.pageOf`, for a
+window a page opens, and `SimWebView.of`, for androidx.webkit). Checked, each failing without its part of the change:
+`webview-engine-check.py` (`strict`: the fixture's `hook` command said `hook 0 0` before and `hook 1 1` after, and the
+window a page opens behind the app's provider never loaded) and
 `WebViewInterceptTest.theProviderAnAppPutInTheFactoryMakesItsWebViews` on WebKit (0 views made by the app's provider
-before). The framework's order was read from the `android-all` jar's bytecode; the test was not run on an emulator
-(none was running). Not done: the ART engine has no `android.webkit.WebViewFactory`, so such an app's hook fails there
-with `ClassNotFoundException`, which the app this was found in takes for "no hook" and lets its bridge answer; the owner's
-app itself was not run with this (read in its code, not measured in a signed-in session).
+before; `WebViewCompat.getProfile` threw `ClassCastException`). The framework's order was read from the `android-all`
+jar's bytecode; the test was not run on an emulator (none was running). Not done: the field is not reset between the tests
+of one `--instrument` run, as a device's one process keeps it, so an app that puts its provider there in every
+`Application.onCreate` without remembering wraps its last one again in each test. An app that wraps the view delegate too
+is not reached by the two places above. The ART engine has no `android.webkit.WebViewFactory`, so such an app's hook
+fails there with `ClassNotFoundException`, which the app this was found in takes for "no hook" and lets its bridge answer.
+The owner's app itself was not run with this (read in its code, not measured in a signed-in session).
 
 Limits, all without a silent success where there is something to answer:
 

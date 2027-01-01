@@ -561,6 +561,7 @@ class WebViewInterceptTest {
       return
     }
     val real = get.invoke(null)!!
+    val before = instance.get(null)  // a device's getProvider has put its own there
     val made = AtomicInteger()
     val given = CopyOnWriteArrayList<WebViewClient>()
     val hook = standIn(real) { method, args ->
@@ -584,9 +585,9 @@ class WebViewInterceptTest {
     lateinit var web: WebView
     val bridge = object {
       /** As such a bridge answers: later, on the main thread, to a function the page hung on the bridge itself. */
-      @JavascriptInterface fun invokeMethod(message: String) {
+      @JavascriptInterface fun call(message: String) {
         said += message
-        android.os.Handler(Looper.getMainLooper()).post { web.loadUrl("javascript:window.bridge && bridge._handle && bridge._handle({\"heard\":${org.json.JSONObject.quote(message)}})") }
+        android.os.Handler(Looper.getMainLooper()).post { web.loadUrl("javascript:window.bridge && bridge._answer && bridge._answer({\"heard\":${org.json.JSONObject.quote(message)}})") }
       }
     }
     onMain { instance.set(null, hook) }
@@ -597,14 +598,15 @@ class WebViewInterceptTest {
       onMain { web.addJavascriptInterface(bridge, "bridge") }
       loads(web, "$HOST/hooked.html")
       assertEquals("the hook's client answered the page", "hooked from the hook", evaluate(web, "document.title + ' ' + token"))
-      evaluate(web, "bridge._handle = function (m) { window.answer = m.heard }; bridge.invokeMethod(token); 0")
+      evaluate(web, "bridge._answer = function (m) { window.answer = m.heard }; bridge.call(token); 0")
       waitFor("the bridge's answer") { evaluate(web, "String(window.answer)") == "from the hook" }
       assertEquals(listOf("from the hook"), said.toList())
-      if (WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) onMain {
-        assertTrue("androidx finds the view's own half through the app's provider", WebViewCompat.getWebViewClient(web) !== given[0])
+      // androidx.webkit asks the factory's glue for the view's own half, by the view: the app's provider is in between
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) onMain {
+        assertEquals("the view's profile, through the app's provider", "Default", WebViewCompat.getProfile(web).name)
       }
     } finally {
-      onMain { instance.set(null, null) }
+      onMain { instance.set(null, before) }
     }
   }
 
