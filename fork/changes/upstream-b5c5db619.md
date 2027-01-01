@@ -20,8 +20,13 @@
   - The app's `PATH` is the device's, defined once (`OsEnv.PATH`) for `getenv` and for the programs it runs; one the
     launch passed with `--env` stays as written. Upstream writes the device's over a passed one.
   - `apksim instance` takes `--device xr` and `glasses`, as the launcher does.
+  - ART still runs only by an explicit `--engine art`. Upstream now takes it on `serve` and `os` too, and so does the
+    fork: on their command line, or on a serve catalog's line. A URL add cannot choose it (upstream lets one) on a server
+    started without `--engine art`.
 - Touches:
   - Upstream files changed:
+    - `runtime/src/main/java/dev/apksim/serve/Serve.java`: the refusal of `--engine art` in a URL add
+    - `scripts/check-engine-default.sh`, `docs/serve.md`
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`
     - `runtime/src/main/java/dev/apksim/AppExec.java`, `AppPrograms.java`: `printenv`, `nice`, one `PATH`
     - `runtime/src/main/java/dev/apksim/OsEnv.java`: a passed `PATH`

@@ -33,7 +33,8 @@ apksim serve [--port N] [--bind ADDR] [--token FILE] [--max N] [--idle SECONDS] 
   `device NAME` accept it. `device` stays a checked name: a size spelled out by a client, or any other name, is refused
   (`/ws` falls back to the app's default device, else the phone; a command is answered `r refused`).
 - `--engine apksim|art` (default `apksim`): what runs the apps. With `art` every session runs in the ART engine
-  (docs/art.md); a catalog line's own ` -- --engine art` chooses it for that app alone. The tab has the same stream, sound, controls,
+  (docs/art.md); a catalog line's own ` -- --engine art` chooses it for that app alone. A URL add's `options`
+  cannot: on a server started without `--engine art`, one that names `--engine art` is refused. The tab has the same stream, sound, controls,
   skins, links, sign-ins and network inspector. Not there yet: a warm standby (a first frame takes about 1.1 s), and H.264 and Opus on a
   server that is not a Mac (JPEG and PCM there). A [local beam agent](beam.md#local-pages-with-art)
   chooses its engine independently with `apksim beam --engine art`.

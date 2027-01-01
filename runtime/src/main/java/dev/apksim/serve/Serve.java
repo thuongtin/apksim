@@ -1554,7 +1554,10 @@ public final class Serve {
       } else if (body.get("sha256") != null) {
         throw new IOException("\"sha256\" must be a string");
       }
-      Catalog.App a = catalog.addUrl(url, name, headers, Catalog.launchOptions(given), sha);
+      List<String> options = Catalog.launchOptions(given);
+      // ART runs outside apksim's sandbox: the owner chooses it (serve --engine art, or a catalog line), not a request.
+      if (!artEngine && art(options)) throw new IOException("--engine art is the server owner's choice: start serve with it, or name it on a catalog line");
+      Catalog.App a = catalog.addUrl(url, name, headers, options, sha);
       if (ttl > 0) catalog.expireAt(a.id(), ttl);
       Http.json(out, 200, "{\"id\":" + Http.q(a.id()) + ",\"name\":" + Http.q(a.name()) + ",\"state\":\""
           + (a.path() != null ? "ready\",\"sha256\":" + Http.q(catalog.buildHash(a.path())) + "}" : "downloading\"}"));
