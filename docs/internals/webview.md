@@ -248,6 +248,11 @@ picture did not change), at most 5 s after the last input: a page in an endless 
 world, adds them and makes a finger's pointer and touch events (`isTrusted` is false for these). `PageScripts.WATCH`, in a world
 of its own, tells Java of the focused field, `<select>` and the scroll position. Both also run in a page without JavaScript.
 
+`navigator.hardwareConcurrency` is the device's number of processors in the page and its frames, on both engines (`PageScripts.processors`): a getter put on
+`Navigator.prototype`, as WebKit has no setting for it. **A worker has WebKit's own number**, the Mac's and 8 at most: user scripts do not run in workers, and no API
+reaches them. So with a device of 8 processors on a Mac with 8 or more the two agree, and with `galaxy-z-flip7` a page says 10 and its worker 8. The Chromium engine has no such
+limit (browser.md). A test run on the default engine keeps WebKit's number everywhere.
+
 **A tap** is the finger's events and then a real mouse event of WebKit's (`clickAt:`), which gives the page a trusted click, the
 focus, links, forms and the user's activation. The pointer events WebKit makes of that mouse are kept from the page. No click
 follows a prevented `touchstart` or `touchend`; a prevented `pointerdown` takes away the mouse events only. A tap that stops

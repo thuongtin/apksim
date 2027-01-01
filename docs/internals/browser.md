@@ -259,7 +259,11 @@ WebView package the app is told of (`Mac.CHROMIUM`), not of the engine. `getDefa
 header and `navigator.userAgent` say the same, and the client hints (`sec-ch-ua`, `navigator.userAgentData`) agree with it. Before, all of it said
 `Macintosh` and `HeadlessChrome`. An app's own string is sent as it is, and without hints unless it keeps the default in it, as Chromium has it.
 A site that turns WebViews away will do so here too: Google's sign-in refuses embedded pages by policy. `navigator.platform`
-and `navigator.webdriver` are the engine's own. So is everything about the browser window (above), which is not a WebView. `webview-engine-check.py` (`cookie_rules`).
+and `navigator.webdriver` are the engine's own.
+`navigator.hardwareConcurrency` is the device's number of processors, as `Runtime.availableProcessors` has it (a test run's and the browser window's stay the Mac's): the protocol's
+`Emulation.setHardwareConcurrencyOverride`, sent to every page before its first script and to every worker before it runs. A page's session covers its frames, but not
+its workers: `WebEngine.device` attaches to a page's workers, to theirs, and to the profile's shared and service workers (`Target.setAutoAttach`, each held until it
+has the number). Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
 **An app's own provider.** A device's `WebViewFactory.getProvider` answers the static field `sProviderInstance` before
 anything else, so an app that writes a provider of its own there (reflection, at startup) makes every later WebView, and

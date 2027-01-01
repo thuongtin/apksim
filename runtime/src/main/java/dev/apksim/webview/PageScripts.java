@@ -330,6 +330,14 @@ final class PageScripts {
       })('@KEY@');
       """.replace("@KEY@", KEY);
 
+  /**
+   * {@code navigator.hardwareConcurrency} of a device with that many processors, for the start of every frame; 0: what WebKit
+   * says, the Mac's own and 8 at most. A worker has WebKit's in any case: no script or setting of WebKit's reaches it.
+   */
+  static String processors(int n) {
+    return n <= 0 ? "" : ";Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {configurable: true, enumerable: true, get: () => " + n + "});";
+  }
+
   /** Messages, as JSON: k "field" (what has the focus; {@link PageField}), "scroll" ({@link PageInput}) and "select" ({@link SelectDialog}). */
   static final String WATCH = """
       (function(KEY) {

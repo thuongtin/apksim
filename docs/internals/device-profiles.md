@@ -109,7 +109,10 @@ counted the Mac's. In a test run `/proc/cpuinfo` names a processor, as it did be
 - **The control command `device NAME`** changes the screen of the running app, not who the device is: `Build` does not change in a
   running process on a phone either.
 - **The heap** is not made smaller. `maxMemory` is the device's `heapgrowthlimit` (`heapsize` with `android:largeHeap`), and an app is told
-  it uses at most three quarters of it.
+  it uses at most three quarters of it. Both are what the app reads, not a limit: the JVM has no `-Xmx` of that size, so an app can hold more than
+  `maxMemory` without an OutOfMemoryError.
+- **Threads the JVM sizes for itself** go by the Mac's processors: `ForkJoinPool.commonPool` has 29 threads where the Mac has 30 processors. Only what asks for the number gets the device's.
+- **A WebView's `navigator.hardwareConcurrency`** is the device's in pages and frames, and in workers on the Chromium engine; WebKit's workers have WebKit's own (webview.md).
 - **The refresh rate** is the panel's highest, at most `--max-fps`.
 - **The battery** is one number however an app asks, in a launch without a device and in a test run too: 4,000 mAh there. `PowerProfile` said
   2 mAh, the framework's template, while `BatteryManager` counted from 4,000.
@@ -170,7 +173,8 @@ calls through reflection also give the JVM's.
 
 `scripts/check-device-identity.py` (a quick check): every key of every device in attachBaseContext, onCreate and the first
 activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; apksim's own device of every kind, on both engines, with the
-names in the banner, Settings and WebView's user agent, and no "robolectric" in anything read; the serial, refused to the app and there in the
+names in the banner, Settings and WebView's user agent, and no "robolectric" in any of it; `navigator.hardwareConcurrency` in a WebView's page, frame, worker and worker's worker (not
+in the workers of WebKit, which ART has); the serial, refused to the app and there in the
 shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the serial's rules for the two targets, and a build of the test app for 27 had
 `Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes

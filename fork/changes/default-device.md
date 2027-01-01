@@ -7,8 +7,12 @@
 - Behavior to keep:
   - Every launch without a device of the table (`phone`, `tablet`, `foldable`, `desktop`, `tv`, `watch-*`, `auto`, a size) is the device of its kind in
     `devices.tsv`'s `+apksim-*` groups, on both engines: the same in `Build`, `SystemProperties`, native code, `getprop`, adb's
-    banner, `http.agent`, WebView's user agent and Settings, with its processors, memory, heap limits and battery.
-  - Nothing an app or adb reads of a launch says "robolectric". Values go in the table, not in code.
+    banner, `http.agent`, WebView's user agent and Settings, with its processors, memory, heap limits (the numbers an app reads: the JVM's own heap is not
+    limited to them) and battery.
+  - No device information an app or adb reads says "robolectric". Values go in the table, not in code. What names the engine itself is left: on the default
+    engine the app's data directory (`robolectric-Host_run...`), the `robolectric.*` system properties and stack traces.
+  - A WebView's `navigator.hardwareConcurrency` is the same number of processors, for named devices too: pages and frames on both engines, workers on the Chromium
+    engine only (WebKit gives no way to say it).
   - It has no fingerprint (`Build.FINGERPRINT` is "unknown") and claims no maker's product.
   - `--build`, `--prop` and `--device-profile` win over it. `android_id`, the serial, the phone identity and the data of an
     instance do not depend on it.
@@ -31,6 +35,9 @@
     - `testapks/composeapp/device-probe-art-known.tsv`, `testapks/composeapp/device-probe-known.tsv`
     - `website/docs/devices-and-launch-options.md`, `website/docs/adb-device.md`, `website/pages/limitations.md`, `docs/baseline-profile.md`, `docs/art.md`, `docs/internals/`
     - `runtime/src/main/resources/dev/apksim/devices.tsv`, `runtime/src/main/java/dev/apksim/DeviceFigures.java`, `DeviceIdentity.java`
+    - `runtime/src/main/java/dev/apksim/WebViews.java`, `web/WebEngine.java`, `web/WebPage.java`, `webview/PageScripts.java`, `webview/Mac.java`,
+      `art/src/dev/apksim/webview/Mac.java`, `art/src/dev/apksim/art/Web.java`: `navigator.hardwareConcurrency`
+    - `scripts/webview-engine-check.py`
     - `scripts/check-device-identity.py`, `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/DeviceTable.java`
@@ -39,6 +46,7 @@
 
   ```bash
   python3 scripts/check-device-identity.py --defaults-only
+  scripts/webview-engine-check.sh   # shared and service workers
   ```
 - On upstream sync: a new surface that tells of the device takes its value from the table, on both engines. A new `android-all` has another
   `build.prop`: the check says which of `+apksim`'s three `framework` lines to change. A new framework field of `Build` needs a value

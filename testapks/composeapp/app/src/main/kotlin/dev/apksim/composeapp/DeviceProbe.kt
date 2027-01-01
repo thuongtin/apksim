@@ -14,6 +14,8 @@ import android.opengl.GLES20
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SecurityStateManager
 import android.provider.Settings
 import android.telephony.TelephonyManager
@@ -21,9 +23,15 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import java.io.File
 import java.lang.reflect.Modifier
+import org.json.JSONObject
 
 /**
  * Every way this app has to ask what device it is on, logged as "STAGE SURFACE KEY=VALUE" lines. With
@@ -162,8 +170,75 @@ object DeviceProbe {
       val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
       line("battery", "level", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1))
     }
-    if (stage == "activity") others(context)
-    Log.i(TAG, "$stage done")
+    if (stage != "activity") {
+      Log.i(TAG, "$stage done")
+      return
+    }
+    others(context)
+    page(context) { said ->
+      said.forEach { (key, value) -> line("webview", key, value) }
+      Log.i(TAG, "$stage done")
+    }
+  }
+
+  /** What a page's scripts read: in the page, in a frame of it, in a worker and in a worker's own worker. */
+  private const val PAGE = """<!doctype html><script>
+    const read = 'JSON.stringify({processors: navigator.hardwareConcurrency})', said = {page: JSON.parse(eval(read))};
+    const url = code => URL.createObjectURL(new Blob([code]));
+    const worker = `postMessage(${"$"}{read})`, outer = `new Worker("${"$"}{url(worker)}").onmessage = e => postMessage(e.data)`;
+    const ask = (where, code) => new Promise(done => {
+      const w = new Worker(url(code));
+      w.onmessage = e => { said[where] = JSON.parse(e.data); done(); };
+      w.onerror = () => done();
+    });
+    const frame = () => new Promise(done => {
+      const f = document.createElement('iframe');
+      f.srcdoc = '<p>frame</p>';
+      f.onload = () => { said.frame = JSON.parse(f.contentWindow.eval(read)); done(); };
+      document.body.append(f);
+    });
+    const late = new Promise(done => setTimeout(done, 5000));
+    onload = async () => {
+      await Promise.race([late, Promise.all([frame(), ask('worker', worker), ask('nested', outer)])]);
+      document.title = 'said ' + JSON.stringify(said);
+    };
+    </script><body>"""
+
+  /** DONE with "page.processors" to its value and so on, or with "engine" to why there is no page that runs scripts. */
+  @SuppressLint("SetJavaScriptEnabled")
+  private fun page(context: Context, done: (Map<String, Any?>) -> Unit) {
+    val main = Handler(Looper.getMainLooper())
+    var view: WebView? = null
+    var answered = false
+    fun answer(said: Map<String, Any?>) {
+      if (answered) return
+      answered = true
+      done(said)
+      main.post { view?.destroy() }
+    }
+    try {
+      view = WebView(context).apply {
+        settings.javaScriptEnabled = true
+        webViewClient = object : WebViewClient() {
+          override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+            answer(mapOf("engine" to error.description))
+        }
+        webChromeClient = object : WebChromeClient() {
+          override fun onReceivedTitle(view: WebView, title: String?) {
+            if (title?.startsWith("said ") != true) return
+            val said = JSONObject(title.substring(5))
+            answer(said.keys().asSequence().flatMap { where ->
+              val of = said.getJSONObject(where)
+              of.keys().asSequence().map { "$where.$it" to of.get(it) }
+            }.toMap())
+          }
+        }
+        loadDataWithBaseURL("https://probe.example/", PAGE, "text/html", "utf-8", null)
+      }
+    } catch (e: Throwable) {
+      answer(mapOf("engine" to e))
+    }
+    main.postDelayed({ answer(mapOf("engine" to "no answer")) }, 15_000)
   }
 
   /** What an app asks for once it runs: each on its own, so that one an engine lacks does not take the others with it. */

@@ -58,6 +58,11 @@ PAGES = {
                "const i = document.createElement('input'); i.value = 'in shade'; i.style = 'width:300px;height:80px';"
                "i.oninput = () => App.note('field=' + i.value); shade.attachShadow({mode: 'open'}).append(i)</script>",
     "/shelf": "<title>Shelf</title><script>document.write(`<script src='/book${location.search}'><\\/script>`)</script>",
+    # Every place where a script runs, and the two kinds of worker that other pages share.
+    "/cores": "<title>Cores</title><script>(async () => { const n = navigator.hardwareConcurrency, got = [n], next = (on, f) => new Promise(k => { on.onmessage = e => k(e.data); f(); });"
+              "const s = new SharedWorker('/worker'); got.push(await next(s.port, () => 0)); await navigator.serviceWorker.register('/worker');"
+              "const r = await navigator.serviceWorker.ready; got.push(await next(navigator.serviceWorker, () => r.active.postMessage(0)));"
+              "App.note('cores ' + got) })()</script>",
     "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
     "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
@@ -104,6 +109,9 @@ class Site(http.server.BaseHTTPRequestHandler):
             self.answer(200, "", Content_Type="image/png", Set_Cookie=["third=1; SameSite=None; Secure; Path=/", "apart=1; SameSite=None; Secure; Path=/; Partitioned"])
         elif u.path == "/book":
             self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
+        elif u.path == "/worker":
+            self.answer(200, "onconnect = e => e.ports[0].postMessage(navigator.hardwareConcurrency);"
+                             "onmessage = e => e.source.postMessage(navigator.hardwareConcurrency)", Content_Type="text/javascript")
         elif u.path == "/keep":
             self.answer(200, HEAD + "<title>Keep</title>", Cache_Control="max-age=600")
         elif u.path == "/post":
@@ -590,6 +598,8 @@ def cookie_rules(base, tls):
         sent = [h for h in Site.hits if h[1] == name][0][2]
         return [sent["User-Agent"], c.script("navigator.userAgent"), sent.get("sec-ch-ua-platform"), c.script(hints)]
     same(seen("agent"), [agent, agent, '"Android"', ["Android", True, f"Android WebView {major},Chromium {major},Not?A_Brand 99"]])
+    c.load(base + "/cores")  # of the device, as Runtime.availableProcessors, and not the Mac's
+    same(c.wait(r"FIX note cores (.*)\n")[1], "8,8,8")
     # The engine has both, the one from before it started and one set while it runs.
     c.web("setcookie", "https://.dotted.test/", "late=1; Path=/")
     c.wait(r"FIX setcookie true ")

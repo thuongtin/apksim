@@ -636,7 +636,7 @@ final class Web extends Box.Absolute {
       String mp = webMessages.script(provider.bridgePrefix(), webMessages.nextGen());
       objects = objects == null ? mp : objects + ";" + mp;
       String sw = WebServiceWorkers.script(provider.bridgePrefix());
-      objects = objects + ";" + sw;
+      objects = objects + ";" + sw + Mac.processors(OwnDevice.processors(vm));
     }
     if (Mac.artTasks()) {
       String extra = Mac.BODIES + ";" + WebSockets.script(provider.bridgePrefix(), webSockets.nextGen());

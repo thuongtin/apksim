@@ -7,9 +7,9 @@ Part 1 (no JVM): devices.tsv itself: every line has a basis and a source that is
 and none where it says there is not, and a fingerprint is of the running Android release and made of the device's own parts.
 Part 2 (headless launches of the test app, whose DeviceProbe logs what it reads in attachBaseContext, in onCreate
 and in the first activity): Build, SystemProperties, native code's __system_property_get and `getprop` give the table's value for each property, and Runtime,
-sysconf, /proc, ActivityManager, the display and the battery its figures; --build wins on every surface; and System.getProperty
+sysconf, /proc, ActivityManager, the display and the battery its figures; a WebView's pages and workers the processors; --build wins on every surface; and System.getProperty
 answers as ART does. The same for a launch that names no device (phone, tablet, a WxH...), which is apksim's own, on both
-engines: and there and everywhere else, nothing an app or adb can read says "robolectric".
+engines: and there and everywhere else, none of what is read here says "robolectric".
 """
 import argparse
 import concurrent.futures
@@ -35,8 +35,11 @@ DEFAULTS = {None: "phone", "tablet": "tablet", "foldable": "foldable", "desktop"
 ART = {None: "phone", "tablet": "tablet", "tv": "tv"}  # those launched with --engine art too
 # Without these the Mac's processor cannot run the test app's libraries, and the engine interprets them all.
 ART_NATIVELY = ("--move-shared-data", "--skip-library", "pagefixturefar")
+# Its pages run scripts only when asked to, and only on such a Mac.
+ART_PAGES = ("--webview", "offline") if sys.platform == "darwin" and platform.machine() == "arm64" else ()
 BASES = {"published", "measured", "inferred", "unpublished"}
 FAILED = []
+NO_PAGES = []  # why WebViews had no page that runs scripts, a launch each
 NO_SERIAL = {f"{by}.{key}": "" for by in ("systemproperties", "native") for key in ("ro.serialno", "ro.boot.serialno")}
 
 # What libcore of Android 17 answers (java.lang.AndroidHardcodedSystemProperties, sun.misc.Version), whatever the device.
@@ -162,7 +165,7 @@ def probe(apk, *options, turned=False, engine=(), said=None):
         try:
             drive(port, "wait 1000")
             props, banner, text = {}, "", ""
-            for _ in range(60):  # the adb device starts after the first frame, and the activity is probed after that
+            for _ in range(120):  # the adb device starts after the first frame, and the activity is probed after that, a WebView's page last
                 try:
                     out, banner = adb_shell(adb, "getprop")
                     props = dict(re.findall(r"^\[(.+?)\]: \[(.*)\]$", out, re.M))
@@ -290,6 +293,17 @@ def differences(lines, stages, props):
     return wrong
 
 
+def page_differences(stages, workers=True):
+    """navigator.hardwareConcurrency is Runtime.availableProcessors, in every place a WebView's page runs a script."""
+    said = stages["activity"].get("webview", {})
+    if said.get("engine", "no answer") != "no answer":
+        NO_PAGES.append(said["engine"])
+        return []
+    want = stages["activity"]["runtime"]["cpus"]
+    return [f"navigator.hardwareConcurrency in a WebView's {where}: {said.get(where + '.processors')!r}, not {want!r}"
+            for where in ("page", "frame", *(("worker", "nested") if workers else ())) if said.get(where + ".processors") != want]
+
+
 def names(lines, stages, props, banner, device):
     """Where the device's name is not its model, and where what runs the app shows."""
     wrong = []
@@ -315,7 +329,7 @@ def check_device(apk, device, lines):
     stages, props, banner = probe(apk, *(("--device", device) if device else ()), turned=True)
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
-    wrong = differences(lines, stages, props) + names(lines, stages, props, banner, device)
+    wrong = differences(lines, stages, props) + names(lines, stages, props, banner, device) + page_differences(stages)
     if "changed" not in stages:
         wrong.append("no configuration change after rotate and appearance")
     return wrong
@@ -324,10 +338,10 @@ def check_device(apk, device, lines):
 def check_art(apk, device, lines, translated):
     """The same device under --engine art, its libraries interpreted or run by the Mac's processor, but for two things that engine does not have: a serial number nobody gave, and PowerProfile."""
     said = []
-    stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *(("--translate-arm64",) if translated else ART_NATIVELY)))
+    stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *ART_PAGES, *(("--translate-arm64",) if translated else ART_NATIVELY)))
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
-    wrong = names(lines, stages, props, banner, device)
+    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False)  # WebKit lets nobody say it for a worker
     if not translated and "running ARM64 Android libraries natively" not in said[0]:
         why = re.search(r"interpreting ARM64 Android libraries: .*", said[0])
         wrong.append(f"the libraries did not run natively ({why[0] if why else 'the launch does not say why'})")
@@ -402,6 +416,8 @@ def main():
         said = [s.get("serial") for s in stages.values()]
         check(props.get("ro.serialno") == props.get("ro.boot.serialno") == "R5CT20ABCDE" and
               said == [{"getSerial": "refused", "field": "unknown", **NO_SERIAL}] * 3, f"--serial is the shell's, and refused to the app ({said})")
+    if NO_PAGES:
+        print(f"SKIP navigator.hardwareConcurrency in {len(NO_PAGES)} launches: no WebView page ({', '.join(sorted(set(NO_PAGES)))})")
     sys.exit(1 if FAILED else 0)
 
 
