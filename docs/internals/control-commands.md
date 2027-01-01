@@ -175,7 +175,7 @@ launch as an emulator boots, `--bluetooth off` otherwise; each switch, the app's
 included (`ShadowSimBluetoothAdapter`, allowed at any targetSdk as Robolectric allowed it), goes TURNING_ON then ON, or
 TURNING_OFF then OFF, with an ACTION_STATE_CHANGED broadcast for each and Settings.Global `bluetooth_on` following
 (written even when there is nothing to switch); `toggle` and a `device` switch read the adapter's own state, which is the
-only record of it; name Build.MODEL, address
+only record of it; named as Settings' device_name is (device-profiles.md "The device's name"), on ART Build.MODEL, address
 02:00:00:00:00:00 as a device tells apps; Robolectric's LE scanner, which finds nothing; no adapter at all without
 android.hardware.bluetooth; in test runs each test starts with the launch's state, and `executeShellCommand("svc
 bluetooth disable")` switches it, `BluetoothTest`), `recreate` (as a configuration change: ViewModels kept),

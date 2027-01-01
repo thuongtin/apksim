@@ -94,7 +94,7 @@ final class DeviceSettings {
     global("wifi_on", bit(wifi));
     global("mobile_data", bit(cellular));
     global("adb_enabled", bit(System.getProperty("apksim.adb") != null));
-    global("device_name", DeviceIdentity.model());
+    global("device_name", DeviceIdentity.deviceName());
     secure("ui_night_mode", night(launchesDark()));
   }
 

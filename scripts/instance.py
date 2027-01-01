@@ -14,6 +14,8 @@
                              [--translate-library NAME|none|default]... [--proc-maps on|off|default]
                                               how its native libraries run, for an app that needs it (KNOWN_APPS)
   apksim instance set ID --apk APK     another version of its app, or the same file chosen again; its data stays
+  apksim instance set ID --device D    another device, while it is closed: screen, memory and what the app reads of the
+                                       device change; data, serial, ANDROID_ID and the phone identity stay
   apksim instance start ID... [--window MODE | --headless]   its window opens; --headless: none
                              APKSIM_BROWSER_PROXY=http://HOST:PORT before it: this launch's browser window and WebView
                              pages go through that proxy, not the app's own connections; an Android emulator refuses it
@@ -1201,31 +1203,62 @@ def take_apk(d, m, apk, changes=None, phone=None, own=None):
     return load(m["id"])
 
 
-def replace_apk(iid, apk, changes, phone=None, own=None):
-    """`set --apk`: another version of the app, or its file when that was lost."""
-    d, apk = folder(iid), os.path.abspath(apk)
-    if not os.path.exists(apk):
-        raise Refused(f"{iid}: there is no APK at {printable(apk)}", "no-apk")
+@contextlib.contextmanager
+def held_closed(iid):
+    """The instance's folder, with nothing of it running and none able to start meanwhile."""
+    d = folder(iid)
     lock = closed_lock(d, Refused(f"{iid} is open: stop it first", "open"))
     sign = None
     try:
         sign = copy_lock(d)
+        m = load(iid)
+        if "kind" not in m and slot_holder(slot_folder(m)):  # the app outlived its launcher, and still runs
+            raise Refused(f"{iid} is open: stop it first", "open")
+        yield d
+    finally:
+        os.close(lock)
+        if sign is not None:
+            os.close(sign)
+
+
+def change_device(iid, changes, name, launcher, apk=None, phone=None, own=None):
+    """`set --device`: another device for a closed instance, named as `create` takes it. Only instance.json changes: the
+    data slot, the serial, ANDROID_ID, the phone profile and the rest stay, so the old name gives the old device back."""
+    m = load(iid)
+    if "kind" in m:
+        if name != android_emulator.DEVICE:
+            raise Refused(f"an Android emulator instance has the display of {android_emulator.DEVICE} and no other device's")
+        device = name
+    else:
+        if not name:
+            raise unknown_device(name)
+        devices = Devices(launcher)
+        devices.ask([name])  # before the instance is held: the catalogue takes a moment
+        device = devices.named(name)
+    changes = {**changes, "device": device}
+    if apk is not None:
+        return replace_apk(iid, apk, changes, phone, own)
+    with held_closed(iid):
+        edit(iid, changes, phone, own)
+
+
+def replace_apk(iid, apk, changes, phone=None, own=None):
+    """`set --apk`: another version of the app, or its file when that was lost."""
+    apk = os.path.abspath(apk)
+    folder(iid)
+    if not os.path.exists(apk):
+        raise Refused(f"{iid}: there is no APK at {printable(apk)}", "no-apk")
+    with held_closed(iid) as d:
         m = load(iid)
         if phone is not None:
             changed_phone(iid, m, phone)
         if own is not None:
             changed_native(m, *own)  # refused before the copy; made again from what is saved then
         labels({**m, **changes})
-        if "kind" not in m and slot_holder(slot_folder(m)):  # the app outlived its launcher, and still reads the copy
-            raise Refused(f"{iid} is open: stop it first", "open")
         package = inspect(apk, package_only)["package"]
         if package != m["app"]["package"]:
             raise Refused(f"{iid}: that APK is another app: {package}, not {m['app']['package']}", "other-app")
         take_apk(d, m, apk, changes, phone, own)
-    finally:
-        os.close(lock)
-        if sign is not None:
-            os.close(sign)
 
 
 # The library of APKs: the copies, whether an instance uses them or not.
@@ -2106,10 +2139,11 @@ def main(argv):
     about(c)
     c = command("inspect", help="what an APK or a set of splits says of its app")
     c.add_argument("apk", nargs="+")
-    c = command("set", help="change an instance's name, category, tags or note, and whether adb sees it")
+    c = command("set", help="change an instance's name, category, tags or note, its device, and whether adb sees it")
     c.add_argument("id")
     about(c)
     c.add_argument("--apk", help="another version of its app, or the same file chosen again; its data stays (while it is closed)")
+    c.add_argument("--device", help="another device, as `create` takes it; its data and identity stay (while it is closed)")
     c.add_argument("--adb", choices=("on", "off"), help="whether adb and the Android CLI see it, from its next start")
     c.add_argument("--phone", action="append", metavar="KEY=VALUE", help="change the simulated phone identity (repeatable)")
     c.add_argument("--no-sim", action="store_true", help="take the SIM out of the simulated phone")
@@ -2206,7 +2240,9 @@ def main(argv):
                                              tags=[] if a.no_tags else a.tag).items() if v is not None}
             phone = phone_spec(a)
             own = None if a.translate_library is None and a.proc_maps is None else (a.translate_library, a.proc_maps)
-            if a.apk is None:
+            if a.device is not None:
+                change_device(a.id, changes, a.device, launcher, a.apk, phone, own)
+            elif a.apk is None:
                 edit(a.id, changes, phone, own)
             else:
                 replace_apk(a.id, a.apk, changes, phone, own)

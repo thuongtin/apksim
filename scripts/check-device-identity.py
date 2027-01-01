@@ -98,6 +98,8 @@ def check_table(devices, sources):
                 wrong.append(key)
         check(not wrong, f"{device}: each line has a basis, a listed source and a value to match {wrong or ''}")
         get = lambda k: lines[k][0]
+        if get("ro.product.brand") == "samsung" and not own:  # Samsung: a phone is named after its model until its owner renames it
+            check("hw.name" in lines and get("hw.name").startswith("Galaxy "), f"{device}: the name its Settings starts with is the one it is sold under")
         fingerprint = get("ro.build.fingerprint")
         if fingerprint:
             own = (f"{get('ro.product.brand')}/{get('ro.product.name')}/{get('ro.product.device')}:{RELEASE}/{get('ro.build.id')}/"
@@ -191,7 +193,8 @@ def probe(apk, *options, turned=False, engine=(), said=None):
         threading.Thread(target=agents.serve_forever, daemon=True).start()
         p = subprocess.Popen([LAUNCHER, "--headless", "--control", str(port), "--adb", str(adb), "--env",
                               "DEVICE_PROBE=true", "--env", f"DEVICE_PROBE_SERVER=http://127.0.0.1:{agents.server_port}/",
-                              "--network-host", f"probe.test=127.0.0.1:{agents.server_port}", *engine, *options, apk], env=env, stdout=log, stderr=subprocess.STDOUT)
+                              "--network-host", f"probe.test=127.0.0.1:{agents.server_port}", "--permissions", "grant", *engine, *options, apk],
+                             env=env, stdout=log, stderr=subprocess.STDOUT)
         try:
             drive(port, "wait 1000")
             props, banner, text = {}, "", ""
@@ -366,8 +369,12 @@ def names(lines, stages, props, banner, device):
             wrong.append(f"adb's banner: {banner}, without {key}={want}")
     activity = stages["activity"]
     said = activity.get("settings", {}).get("device_name")
-    if said != (model or "unknown"):
-        wrong.append(f"Settings' device_name: {said!r}, not {model or 'unknown'!r}")
+    name = lines.get("hw.name", ("",))[0] or model or "unknown"
+    if said != name:
+        wrong.append(f"Settings' device_name: {said!r}, not {name!r}")
+    said = activity.get("settings", {}).get("bluetooth.adapter")
+    if said != name:
+        wrong.append(f"the Bluetooth adapter's name: {said!r}, not {name!r}")
     agent = activity.get("webview", {}).get("user.agent", "")
     want = f"(Linux; Android {RELEASE}; {model or 'unknown'} Build/{lines['ro.build.id'][0] or 'unknown'}; wv)"
     if want not in agent:
@@ -434,6 +441,8 @@ def main():
         printed = [d for d in named if devices[d]["ro.build.fingerprint"][0]]
         release = pool.submit(probe, o.apk, "--device", printed[0], "--build", "VERSION.RELEASE=18") if printed else None
         own_given = pool.submit(probe, o.apk, "--build", "MODEL=Given", "--build", "BRAND=given")
+        # A device with a sales name of its own: a given model is the name there too.
+        renamed = pool.submit(probe, o.apk, "--device", "galaxy-a56", "--build", "MODEL=Given")
         given_serial = pool.submit(probe, o.apk, "--serial", "R5CT20ABCDE")
         for d, r in results.items():
             wrong = r.result()
@@ -463,6 +472,9 @@ def main():
             check(said == ["Given", "given"] * 10 and "ro.product.model=Given;" in banner, f"--build wins over {d} on every surface ({said})")
             said = stages["attach"].get("build", {}).get("ro.build.fingerprint")
             check(said == "unknown", f"and the device's fingerprint does not stay on another brand's ({said})")
+        stages = renamed.result()[0]
+        said = [stages["activity"].get("settings", {}).get(k) for k in ("device_name", "bluetooth.adapter")]
+        check(said == ["Given", "Given"], f"--build MODEL= is the name of a device that is sold under another ({said})")
         if release:
             stages, props, _ = release.result()
             said = [surfaces.get(s, {}).get("ro.build.fingerprint") for surfaces in stages.values() for s in ("build", "systemproperties", "native")]

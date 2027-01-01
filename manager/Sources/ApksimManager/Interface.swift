@@ -63,6 +63,8 @@ final class Interface {
     /// The filter that is being given a name to save it under, as it was when that was asked for.
     var naming: Query?
     var assigning: Assign?
+    /// The instance that another device is being chosen for.
+    var changingDevice: Instance?
     var renamingCategory: String?
     /// Asked about before they are deleted.
     var deleting: Question?
@@ -124,7 +126,7 @@ final class Interface {
     }
 
     /// A form or a question is open.
-    var hasForm: Bool { creating || showsLibrary || assigning != nil || isAsking }
+    var hasForm: Bool { creating || showsLibrary || assigning != nil || changingDevice != nil || isAsking }
 
     /// Not over a form or a question: what it would do then belongs to what is under them.
     func openPalette() {

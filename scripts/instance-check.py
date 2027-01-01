@@ -103,6 +103,64 @@ def locked_files(t, tmp, home, state, new):
             subprocess.run(["/bin/chmod", "-R", "-N", str(made)], check=False, stderr=subprocess.DEVNULL)
 
 
+def another_device(t, tmp, home, state, new):
+    """`set --device`: a closed instance becomes another device, and nothing else of it changes."""
+    i = new(device="phone")
+    file = home / i / "instance.json"
+    saved = lambda: json.loads(file.read_text())
+    slot = state / "cache/data/p.app" / i
+    slot.mkdir(parents=True)
+    (slot / "kept").write_text("its data")
+    first, original = saved(), file.read_bytes()
+
+    def to(*args):
+        r = t.run("set", i, *args, "--json")
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return {"error": r.stderr}
+
+    r = to("--device", "galaxy-a56")
+    check("set --device gives a closed instance another device", r.get("device") == "galaxy-a56", r)
+    check("and changes nothing else of it: identity, phone, slot, data", saved() == {**first, "device": "galaxy-a56"}
+          and (slot / "kept").read_text() == "its data", saved())
+    started = lambda: [l["args"][l["args"].index("--device") + 1] for l in map(json.loads, (state / "launches").read_text().splitlines())
+                       if i in l["args"]][-1]
+    t.run("start", i)
+    until(lambda: t.state(i) == "running")
+    check("it opens as that device", started() == "galaxy-a56", started())
+    before = file.read_bytes()
+    r = to("--device", "tablet")
+    check("the device of an open instance is not changed", r.get("code") == "open" and file.read_bytes() == before, r)
+    r = to("--name", "x", "--device", "tablet")
+    check("nor its other values in the same refused command", r.get("code") == "open" and file.read_bytes() == before, r)
+    t.run("stop", i)
+    app = holding(slot / ".lock")
+    r = to("--device", "tablet")
+    check("nor of one whose app has outlived its launcher", r.get("code") == "open" and file.read_bytes() == before, r)
+    app.kill()
+    app.wait()
+    for name, why in (("nokia", "no device is called"), ("", "unknown device"), ("acme/none", "no device is called"),
+                      ("acme/tv", "apksim's own"), ("-x/y", "unknown device")):
+        r = t.run("set", i, "--json", f"--device={name}")
+        check(f"set --device {name!r} is refused in words, and nothing changes", r.returncode == 1 and why in r.stderr
+              and "Traceback" not in r.stderr and file.read_bytes() == before, r.stderr)
+    r = to("--device", "husky")
+    check("a catalogue device is saved as at creation, with its model code", r.get("device") == "google/husky/Pixel 8 Pro", r)
+    to("--device", "phone")
+    check("changed back, instance.json is what it was, byte for byte", file.read_bytes() == original, file.read_text())
+
+    emulated = {**{k: v for k, v in first.items() if k != "phone"}, "kind": instance.EMULATOR,
+                "device": instance.android_emulator.DEVICE,
+                "identity": {**first["identity"], "serial": None, "androidID": None}}
+    file.write_text(json.dumps(emulated))
+    r = t.run("set", i, "--device", "tablet")
+    check("an Android emulator instance keeps its device", r.returncode == 1 and "Android emulator" in r.stderr
+          and saved()["device"] == instance.android_emulator.DEVICE, (r.returncode, r.stderr, saved()["device"]))
+    file.write_bytes(original)
+    t.run("delete", i, "--yes")
+
+
 # The stand-in ----------------------------------------------------------------------------------------------------------
 
 # What an app's JVM is to instance.py: it holds the slot's lock, answers `stats` and `quit`, and prints apksim's lines.
@@ -340,6 +398,8 @@ def stand_in(tmp):
     check("and not the identity", got["identity"] == before[0]["identity"])
     r = t.run("set", a, "--json", "--category", "", "--no-tags")
     check("set clears them", (lambda g: g["category"] is None and g["tags"] == [])(json.loads(r.stdout)))
+
+    another_device(t, tmp, home, state, new)
 
     phone_instances(t, tmp, home, state, new, refused, apk)
 

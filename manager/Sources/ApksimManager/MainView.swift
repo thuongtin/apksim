@@ -51,6 +51,7 @@ struct MainView: View {
             LibrarySheet(store: store, interface: interface)
         }
         .sheet(item: $interface.assigning) { AssignSheet(store: store, assign: $0) }
+        .sheet(item: $interface.changingDevice) { DeviceSheet(store: store, instance: $0) }
         .modifier(Questions(store: store, interface: interface))
         .onChange(of: interface.hasForm) { if interface.hasForm { interface.showsPalette = false } }
         .onChange(of: undo, initial: true) { store.undo = undo }

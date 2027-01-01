@@ -300,10 +300,15 @@ final class DeviceIdentity {
     return new String(out);
   }
 
-  /** Build.MODEL as the app will see it: --build MODEL=... or --prop ro.product.model, else the framework's. For what is set before the fields are. */
-  static String model() {
-    String m = buildOptions().get("MODEL");
-    return m != null ? m : Build.MODEL;
+  /**
+   * The name Settings and Bluetooth start with: a MODEL that --build or --prop gave, else the name the device is sold
+   * under (Samsung's do), else its model.
+   */
+  static String deviceName() {
+    String given = buildOptions().get("MODEL");
+    if (given != null) return given;
+    String sold = DeviceFigures.marketingName();
+    return sold != null ? sold : Build.MODEL;
   }
 
   /** The Build fields to set, by name (upper case): those of a --prop (SysProps), then -Dapksim.build.FIELD=VALUE, which wins. */

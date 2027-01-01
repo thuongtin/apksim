@@ -23,7 +23,8 @@ An app that will not run in apksim can have [an Android emulator](#android-emula
 `create` also takes `--locale`, `--timezone`, `--category`, `--tag` (again for each), `--note` and
 [`--phone KEY=VALUE` / `--no-sim`](#the-simulated-phone). `set ID` changes the name, category, tags (`--no-tags` clears
 them), note, [adb](#adb-and-the-android-cli) (`--adb on|off`), [the simulated phone](#the-simulated-phone)
-(`--phone KEY=VALUE`, `--no-sim`), [how the app's libraries run](#apps-with-settings-of-their-own) and [the APK](#the-apk) (`--apk APK`).
+(`--phone KEY=VALUE`, `--no-sim`), [how the app's libraries run](#apps-with-settings-of-their-own), [the APK](#the-apk) (`--apk APK`)
+and [the device](#another-device) (`--device D`).
 `import` makes an instance of [data from another state folder](#bringing-in-data). `apks`, `add-apk` and `delete-apk` are for [the library](#the-library) of APKs. `start`, `stop` and `delete` take several ids. Every command
 takes `--json`. The status is 0, or 1 when something was refused (stderr says why), or 2 for a bad command line.
 
@@ -42,6 +43,24 @@ that is the device's usual one, so the instance stays that device when a later c
 one. A device whose code is not known here (it has several, or `apksim devices update` was never run) is saved by its
 key. A device apksim cannot run is refused with the reason. An apksim without the `devices` command takes its own names
 and sizes only.
+
+### Another device
+
+```bash
+apksim instance set i3f09c1d2ab --device galaxy-a56   # and --device phone gives the first one back
+```
+
+Only while the instance is closed, and it takes what `create --device` takes. Only the name of the device in `instance.json`
+changes, and each launch reads the rest from it:
+
+- **Changes:** the screen's size, density and shape (folding or not), the processors, memory and battery, and what the app
+  reads of the device: `Build`, the system properties, WebView's user agent, and the device's name in Settings and Bluetooth.
+- **Stays:** the app's data, the APK, `ANDROID_ID`, the serial, the simulated phone, what the app or somebody wrote to
+  Settings, language, time zone, category, tags and note. A backup goes back into the instance as before.
+
+An app, or its server, may take the instance for a new device and ask to sign in again. An Android emulator instance has
+one display and no other. On the ART engine (`--engine art`) a named device is the screen only ([ART](art.md)).
+ApksimManager has the same in the details' "Thiết bị" tab: "Đổi kiểu máy...".
 
 ## The simulated phone
 

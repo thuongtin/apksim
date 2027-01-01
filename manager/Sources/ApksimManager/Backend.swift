@@ -15,6 +15,8 @@ import ManagerCore
     func set(_ id: String, _ labels: Labels) async throws -> Row
     /// Has a closed instance run from a copy of this APK of its app. Its own path: that file, copied now.
     func setAPK(_ id: String, _ apk: String) async throws -> Row
+    /// Has a closed instance be another device, named as `create` takes it. Its data and identity stay.
+    func setDevice(_ id: String, _ device: String) async throws -> Row
     /// `hidden`: they wait in the menu bar, and `showWindow` brings one out.
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome]
     func stop(_ ids: [String], force: Bool) async throws -> [Outcome]
@@ -72,6 +74,8 @@ struct Refused: Error, LocalizedError {
     func set(_ id: String, _ labels: Labels) async throws -> Row { try await answer(["set", id] + labels.arguments) }
 
     func setAPK(_ id: String, _ apk: String) async throws -> Row { try await answer(["set", id, "--apk", apk]) }
+
+    func setDevice(_ id: String, _ device: String) async throws -> Row { try await answer(["set", id, "--device", device]) }
 
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         // A window opens above the others and leaves the keyboard where it is: they come one by one, for seconds.

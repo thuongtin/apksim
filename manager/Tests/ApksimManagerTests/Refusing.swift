@@ -102,6 +102,12 @@ final class NoSettings: UserDefaults {
         (rows[id]!.details!.app.apk, rows[id]!.details!.kept) = (Self.copy(apk), true)
         return rows[id]!
     }
+    func setDevice(_ id: String, _ device: String) async throws -> Row {
+        log.append("device \(id) \(device)")
+        if let why = broken ?? refusals[id] { throw Refused(why: why, code: codes[id]) }
+        rows[id]!.details!.device = device
+        return rows[id]!
+    }
     func start(_ ids: [String], hidden: Bool) async throws -> [Outcome] {
         log += ids.map { "start \($0)" }
         return try answer(ids).map { Outcome(id: $0.id, ok: $0.ok, error: $0.error, code: $0.code, browserProxy: $0.ok ? browserProxy : nil) }
