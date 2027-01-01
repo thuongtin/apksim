@@ -27,7 +27,7 @@ LOADER = {
     "NativeLoaderTest": (
         "jniOnLoadRunsForALibraryFirstLoadedAsADependency jniOnLoadOfADependencyRunsForALibraryWithout "
         "aJniOnLoadThatFailsFailsTheLoad criticalNativesGetTheirArgumentsAlone "
-        "aCriticalNativeThatCannotBeCalledIsRefused javaSymbolsInDtNeededDependenciesAreBound "
+        "criticalNativesOfManyArgumentsAreCalled javaSymbolsInDtNeededDependenciesAreBound "
         "rebindingDependencyDoesNotOverwriteRegisterNatives findClassFromANativeMethodDoesNotInitialize "
         "aNativeMethodsArrayDoesNotInitializeItsClass forwardedJniTableAvoidsVariadicCalls "
         "findClassDoesNotWaitForAnotherThreadsInitializer "
