@@ -29,7 +29,7 @@
   - `micwatch` feeds the fork's clock-paced `MediaRecorder`: how far to stop short of a program's sound is asked about
     the frames about to be read, as the recorder's clock can run ahead of real time. Upstream's recorder reads as the
     sound arrives instead. With no bit rate set it stays at Android's 12200 bit/s, where AAC overshoots, so
-    `mic-check.py` takes a peak up to 13000.
+    `mic-check.py` takes a peak up to 16000 (Linux's FFmpeg encoder reached 14545).
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/Microphone.java`: `Capture.behindUs`; `video/RecorderSound.java`,

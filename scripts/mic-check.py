@@ -189,8 +189,9 @@ def memo(d):
     d.check("getMaxAmplitude only begins to measure at first", d.before.endswith("memo, amplitude 0"), d.before)
     loudest = re.search(r"amplitude (\d+)", d.shown())
     # The first second has the encoder's lead-in, and the second the place where the pause was cut out.
-    # An app that sets no bit rate gets Android's 12200 bit/s, where AAC overshoots the 9000 that was sent.
-    d.check("MediaRecorder records it, without what was said in its pause", len(heard) >= 2 and all(550 < hz < 720 and 8500 < peak < 13000 for hz, peak in heard[:3]), heard)
+    # An app that sets no bit rate gets Android's 12200 bit/s, where AAC overshoots the 9000 that was sent:
+    # AudioToolbox to under 13000, Linux's FFmpeg encoder to 14545.
+    d.check("MediaRecorder records it, without what was said in its pause", len(heard) >= 2 and all(550 < hz < 720 and 8500 < peak < 16000 for hz, peak in heard[:3]), heard)
     d.check("and knows how loud it was", loudest and abs(int(loudest[1]) - 9000) < 200, loudest and loudest[1])
     a.wait("mic idle")
     d.record("Memo")
