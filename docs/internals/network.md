@@ -142,11 +142,12 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
 - Default engine (`net/HttpAgent`, from `Net.open`): the first connection writes `http.agent` into the field the JDK's client has its default in
   (`sun.net.www.protocol.http.HttpURLConnection.userAgent`). As a request property instead it would be found by an app that set none, and doubled by one that
   calls `addRequestProperty`. Only for another value the app gave `http.agent` later is it a request property. If a later JDK has no such field, it is one always.
+  An app that clears `http.agent` is still named by the first one.
 - ART (`GuestNet.agent`): set when the app first uses the connection in a way that sends the request, if the app has named none. It was set as the connection was opened, so
   `addRequestProperty` sent two. What opens an address for the app (`URL.openStream`, `URL.getContent`, a document or SAX parser given an address) has it the same way.
   `GuestHttp`, for hosts a rule answers, was right already. An app that clears `http.agent` has none set: `GuestHttp` then sends no such header, and the JDK's client its own `Java/...`.
-  `getDate`, `getExpiration`, `getLastModified` and `getContentEncoding` declare no exception, so they name the request and go on to the library, which answers 0 or null when there is no
-  network; the traffic conditions are not applied to them.
+  `getDate`, `getExpiration`, `getLastModified` and `getContentEncoding` declare no exception, so they name the request and go on to the library, which answers 0 or null for a
+  connection opened offline. One opened online and first used offline still asks the Mac's network, as it did before. The traffic conditions are not applied to them.
 - Neither names a connection class of the app's own (a `URLStreamHandler`'s, as Cronet's): it names itself.
 
 Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the
