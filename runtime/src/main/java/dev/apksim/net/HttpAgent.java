@@ -17,13 +17,22 @@ final class HttpAgent {
    * What the JDK's client sends for a request without a User-Agent, set once, by the first connection: it is no request
    * property then, so an app does not find one it did not set, and one it adds is the only one.
    */
-  private static final String DEFAULT = write(AppProperties.getProperty("http.agent"));
+  private static final String DEFAULT = write(agent());
 
   static URLConnection named(URLConnection c) {
     if (!(c instanceof HttpURLConnection)) return c;
-    String agent = AppProperties.getProperty("http.agent");
+    String agent = agent();
     if (agent != null && !agent.equals(DEFAULT)) c.setRequestProperty("User-Agent", agent);  // the app set another
     return c;
+  }
+
+  /** Null in a JVM without Android's classes, as the network checks run this package in: there the JDK's own name is sent. */
+  private static String agent() {
+    try {
+      return AppProperties.getProperty("http.agent");
+    } catch (NoClassDefFoundError noAndroid) {
+      return null;
+    }
   }
 
   /** AGENT, or null where the JDK does not let it be written: then every connection has the property. */

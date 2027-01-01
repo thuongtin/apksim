@@ -66,7 +66,12 @@ final class OfflineConnection {
       c.setReadTimeout(me.getReadTimeout());
       c.setInstanceFollowRedirects(me.getInstanceFollowRedirects());
       for (Map.Entry<String, List<String>> h : me.getRequestProperties().entrySet()) {
-        for (String v : h.getValue()) c.addRequestProperty(h.getKey(), v);
+        boolean first = true;  // replaces what opening the connection put there (HttpAgent)
+        for (String v : h.getValue()) {
+          if (first) c.setRequestProperty(h.getKey(), v);
+          else c.addRequestProperty(h.getKey(), v);
+          first = false;
+        }
       }
       streaming(c);
       real(c);

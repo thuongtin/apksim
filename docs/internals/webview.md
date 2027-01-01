@@ -274,7 +274,7 @@ of its own, tells Java of the focused field, `<select>` and the scroll position.
 `Navigator.prototype`, as WebKit has no setting for it. So are `navigator.platform` ("Linux aarch64", where WebKit says "MacIntel") and `navigator.deviceMemory`, which WebKit does not have (browser.md has the
 values). **A worker has WebKit's own number**, the Mac's and 8 at most, with "MacIntel" and no `deviceMemory`: user scripts do not run in workers, and no API
 reaches them. So with a device of 8 processors on a Mac with 8 or more the two agree, and with `galaxy-z-flip7` a page says 10 and its worker 8. The Chromium engine has no such
-limit (browser.md). A test run on the default engine keeps WebKit's number everywhere.
+limit (browser.md). A test run on the default engine keeps WebKit's number everywhere, and has the Mac's memory; the platform is the device's there too.
 
 **A tap** is the finger's events and then a real mouse event of WebKit's (`clickAt:`), which gives the page a trusted click, the
 focus, links, forms and the user's activation. The pointer events WebKit makes of that mouse are kept from the page. No click

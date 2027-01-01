@@ -7,13 +7,14 @@
   - `navigator.platform` is "Linux aarch64" and `navigator.deviceMemory` Chromium's rounding of the device's memory for Android (1 to 8, secure origins only): pages and frames on both
     engines, workers on the Chromium engine only. A site that asks for the memory as a header gets the same number.
   - A request without a User-Agent says `http.agent` as it is at that moment, on both engines. An app's own is the only one sent, with `addRequestProperty` too, and an
-    app that set none finds none in `getRequestProperties`.
+    app that set none finds none in `getRequestProperties`. On ART that holds for `URL.openStream`, `URL.getContent` and a parser given an address as well.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/WebViews.java`, `runtime/src/main/java/dev/apksim/web/WebEngine.java`, `runtime/src/main/java/dev/apksim/web/WebPage.java`,
       `runtime/src/main/java/dev/apksim/webview/PageScripts.java`, `runtime/src/main/java/dev/apksim/webview/Mac.java`,
       `art/src/dev/apksim/webview/Mac.java`, `art/src/dev/apksim/art/Web.java`: `navigator`
-    - `runtime/src/main/java/dev/apksim/net/Net.java`, `art/src/dev/apksim/art/GuestNet.java`: the User-Agent
+    - `runtime/src/main/java/dev/apksim/net/Net.java`, `runtime/src/main/java/dev/apksim/net/OfflineConnection.java`,
+      `art/src/dev/apksim/art/GuestNet.java`, `art/src/dev/apksim/art/GuestDocuments.java`: the User-Agent
     - `scripts/check-device-identity.py`, `scripts/webview-engine-check.py`, `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`
     - `website/pages/limitations.md`, `docs/internals/`
   - New files of the fork:
@@ -24,5 +25,6 @@
   python3 scripts/check-device-identity.py --defaults-only
   scripts/webview-engine-check.sh   # shared and service workers, and the header
   ```
-- On upstream sync: a new JDK may not have the field `HttpAgent` writes: the check then still passes, as the value becomes a request property.
+- On upstream sync: a new JDK may not have the field `HttpAgent` writes: the value then becomes a request property, and the
+  check fails at `own`, where an app's `addRequestProperty` sends two.
 - Depends on: `default-device.md`

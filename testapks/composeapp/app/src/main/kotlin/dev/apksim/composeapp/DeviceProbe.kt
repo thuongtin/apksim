@@ -30,9 +30,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
+import java.io.InputStream
 import java.lang.reflect.Modifier
 import java.net.HttpURLConnection
 import java.net.URL
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
@@ -193,8 +195,14 @@ object DeviceProbe {
     fun sent(set: (HttpURLConnection) -> Unit): String = try {
       (URL(server).openConnection() as HttpURLConnection).run { set(this); inputStream.bufferedReader().readText() }
     } catch (e: Exception) { e.toString() }
+    fun asked(text: () -> String): String = try { text() } catch (e: Exception) { e.toString() }
     val agent = System.getProperty("http.agent")
     val said = linkedMapOf("sent" to sent {}, "own" to sent { it.addRequestProperty("User-Agent", "own/1") })
+    // Those that open the address themselves.
+    said["stream"] = asked { URL(server).openStream().bufferedReader().readText() }
+    said["content"] = asked { (URL(server).content as InputStream).bufferedReader().readText() }
+    said["typed"] = asked { (URL(server).getContent(arrayOf<Class<*>>(InputStream::class.java)) as InputStream).bufferedReader().readText() }
+    said["document"] = asked { DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(server + "xml").documentElement.textContent }
     System.setProperty("http.agent", "changed/1")
     said["changed"] = sent {}
     if (agent != null) System.setProperty("http.agent", agent)

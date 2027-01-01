@@ -143,9 +143,11 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
   (`sun.net.www.protocol.http.HttpURLConnection.userAgent`). As a request property instead it would be found by an app that set none, and doubled by one that
   calls `addRequestProperty`. Only for another value the app gave `http.agent` later is it a request property. If a later JDK has no such field, it is one always.
 - ART (`GuestNet.agent`): set when the app first uses the connection in a way that sends the request, if the app has named none. It was set as the connection was opened, so
-  `addRequestProperty` sent two. `GuestHttp`, for hosts a rule answers, was right already.
+  `addRequestProperty` sent two. What opens an address for the app (`URL.openStream`, `URL.getContent`, a document or SAX parser given an address) has it the same way.
+  `GuestHttp`, for hosts a rule answers, was right already.
 
-Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine. Cronet and OkHttp name themselves.
+Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the
+JDK opens itself (`URL.getContent`, a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field. Cronet and OkHttp name themselves.
 
 ## Network (record, replay, conditions)
 docs/network.md is the spec. `--network record FILE` captures every HTTP(S) exchange into a HAR (bodies, headers,

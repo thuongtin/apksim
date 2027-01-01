@@ -157,11 +157,14 @@ def drive(port, *cmds):
 
 
 class Agents(http.server.BaseHTTPRequestHandler):
-    """Answers with the User-Agent headers of the request."""
+    """Answers with the User-Agent headers of the request, at /xml as a document."""
 
     def do_GET(self):
         said = "|".join(self.headers.get_all("User-Agent") or ["none"]).encode()
+        if self.path == "/xml":
+            said = b"<a>" + said + b"</a>"
         self.send_response(200)
+        self.send_header("Content-Type", "text/xml" if self.path == "/xml" else "text/plain")
         self.send_header("Content-Length", str(len(said)))
         self.end_headers()
         self.wfile.write(said)
@@ -331,7 +334,8 @@ def agent_differences(stages):
     """HttpURLConnection names itself by http.agent, as Android's does, unless the app gives it a name."""
     activity = stages["activity"]
     agent = activity["java"]["http.agent"]
-    want = {"sent": agent, "own": "own/1", "changed": "changed/1", "back": agent}
+    want = {"sent": agent, "own": "own/1", "changed": "changed/1", "back": agent,
+            "stream": agent, "content": agent, "typed": agent, "document": agent}
     said = activity.get("http", {})
     return [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 

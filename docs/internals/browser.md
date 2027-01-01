@@ -271,7 +271,7 @@ somebody is attached to it, so its globals last as long as the engine, where a d
 (`PageScripts.device`), at the same moment as the number above: in every document before the page's own scripts, and in every worker while it is held. A site that asks for the memory as a
 header (`Accept-CH: Sec-CH-Device-Memory`, `Device-Memory`) gets the same number: the engine writes the Mac's, and `WebPage.memoryHints` puts it right as the request passes. The engine sends no such
 header for a worker's requests. Measured on an emulator of API 36 with WebView 133: the same platform in page, frame and worker, with an app's own User-Agent too; 2 for 2.5 GB, 8 for 7.6 GiB, undefined
-over http. Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
+over http. In a test run the memory and its header stay the Mac's, as the number of processors does, while the platform is the device's. Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
 **An app's own provider.** A device's `WebViewFactory.getProvider` answers the static field `sProviderInstance` before
 anything else, so an app that writes a provider of its own there (reflection, at startup) makes every later WebView, and

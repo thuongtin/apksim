@@ -100,6 +100,13 @@ final class GuestNet {
     } catch (IllegalStateException sent) {}
   }
 
+  /** URL.openStream, for what opens an address on the app's behalf. */
+  static InputStream stream(Vm vm, URL u) throws IOException {
+    URLConnection c = u.openConnection();
+    if (c instanceof HttpURLConnection http) agent(vm, http);
+    return c.getInputStream();
+  }
+
   /** A guest file, or an entry of a guest archive. */
   private static final class Local extends URLConnection {
     private final Vm vm;
@@ -275,6 +282,14 @@ final class GuestNet {
       }
       return NetworkUsage.stream(vm, c, c.getInputStream());
     });
+    for (String given : new String[]{"", "[Ljava/lang/Class;"}) {  // openConnection().getContent, inside the library
+      Core.Op content = Core.library(URLConnection.class, "Ljava/net/URLConnection;", "getContent", "(" + given + ")Ljava/lang/Object;");
+      t.on(URL, "getContent(" + given + ")Ljava/lang/Object;", (vm, self, a) -> {
+        URLConnection c = ((URL) vm.bridge.toHost(self, URL.class)).openConnection();
+        if (c instanceof HttpURLConnection http) agent(vm, http);
+        return content.call(vm, c, a);
+      });
+    }
     t.on(URL, "<init>(" + STRING + ")V", (vm, self, a) -> { ((Obj) self).data = url(vm, null, text(a[0])); return null; });
     t.on(URL, "<init>(" + URL + STRING + ")V", (vm, self, a) -> { ((Obj) self).data = url(vm, (URL) vm.bridge.toHost(a[0], URL.class), text(a[1])); return null; });
     t.on(URL, "<init>(" + STRING + STRING + STRING + ")V", (vm, self, a) -> { ((Obj) self).data = url(vm, null, join(a[0], a[1], -1, a[2])); return null; });
