@@ -1,6 +1,6 @@
 # Bring in upstream through b5c5db619, with the device, the environment and the network as the fork keeps them
 
-- PR: #184, on thuongtin/apksim
+- PR: #186, on thuongtin/apksim
 - Why: upstream's 69 commits add headsets, AI glasses and cars, a widget home screen, a legacy camera, a simulated
   microphone feed, system service plugins, session branching in MCP, and more of the ART engine. The fork had changed
   many of the same places.
