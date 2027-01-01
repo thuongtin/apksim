@@ -17,10 +17,14 @@ import dev.apksim.plugin.part.Pong
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -527,6 +531,83 @@ class WebViewInterceptTest {
     assertEquals("file", evaluate(web, "document.title"))
     assertEquals("$heard", 1, heard.count { it == "resource file://${there.path}" })
     assertEquals(1, requests.size)
+  }
+
+  /** A proxy over everything [real] implements, as a hook that knows no class of the WebView's makes it. */
+  private fun standIn(real: Any, handle: (Method, Array<Any?>) -> Any?): Any {
+    val all = LinkedHashSet<Class<*>>()
+    var c: Class<*>? = real.javaClass
+    while (c != null) { all += c.interfaces; c = c.superclass }
+    return Proxy.newProxyInstance(real.javaClass.classLoader, all.toTypedArray()) { _, method, args ->
+      try { handle(method, args ?: emptyArray()) } catch (e: InvocationTargetException) { throw e.cause ?: e }
+    }
+  }
+
+  /**
+   * A large app puts a provider of its own in WebViewFactory when it starts (reflection, in a try: a device lets it),
+   * which hands every WebView's client on inside one of the app's. That client writes a token into each page it answers,
+   * and the app's bridge refuses a call that comes without it: a factory that makes the WebViews itself leaves every
+   * such page's calls unanswered, with no error said.
+   */
+  @Test fun theProviderAnAppPutInTheFactoryMakesItsWebViews() {
+    // Hidden API, so skipped wherever it is refused. The ART engine has no such class: the app's try fails there, which
+    // its bridge takes for "no hook" and lets the calls through.
+    val (instance, get) = try {
+      val factory = Class.forName("android.webkit.WebViewFactory")
+      factory.getDeclaredField("sProviderInstance").apply { isAccessible = true } to
+        factory.getDeclaredMethod("getProvider").apply { isAccessible = true }
+    } catch (e: ReflectiveOperationException) {
+      assumeTrue("no WebViewFactory to reach: $e", false)
+      return
+    }
+    val real = get.invoke(null)!!
+    val before = instance.get(null)  // a device's getProvider has put its own there
+    val made = AtomicInteger()
+    val given = CopyOnWriteArrayList<WebViewClient>()
+    val hook = standIn(real) { method, args ->
+      val result = method.invoke(real, *args)
+      if (method.name != "createWebView") return@standIn result
+      made.incrementAndGet()
+      standIn(result!!) { inner, innerArgs ->
+        if (inner.name == "setWebViewClient") {
+          val apps = innerArgs[0] as WebViewClient
+          given += apps
+          inner.invoke(result, object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+              if (request.url.path == "/hooked.html") text("<script>var token = 'from the hook'</script><title>hooked</title>")
+              else apps.shouldInterceptRequest(view, request)
+            override fun onPageFinished(view: WebView, url: String) = apps.onPageFinished(view, url)
+          })
+        } else inner.invoke(result, *innerArgs)
+      }
+    }
+    val said = CopyOnWriteArrayList<String>()
+    lateinit var web: WebView
+    val bridge = object {
+      /** As such a bridge answers: later, on the main thread, to a function the page hung on the bridge itself. */
+      @JavascriptInterface fun call(message: String) {
+        said += message
+        android.os.Handler(Looper.getMainLooper()).post { web.loadUrl("javascript:window.bridge && bridge._answer && bridge._answer({\"heard\":${org.json.JSONObject.quote(message)}})") }
+      }
+    }
+    onMain { instance.set(null, hook) }
+    try {
+      web = web { null }
+      assertEquals("made by the app's provider", 1, made.get())
+      assertEquals("the client went through it", 1, given.size)
+      onMain { web.addJavascriptInterface(bridge, "bridge") }
+      loads(web, "$HOST/hooked.html")
+      assertEquals("the hook's client answered the page", "hooked from the hook", evaluate(web, "document.title + ' ' + token"))
+      evaluate(web, "bridge._answer = function (m) { window.answer = m.heard }; bridge.call(token); 0")
+      waitFor("the bridge's answer") { evaluate(web, "String(window.answer)") == "from the hook" }
+      assertEquals(listOf("from the hook"), said.toList())
+      // androidx.webkit asks the factory's glue for the view's own half, by the view: the app's provider is in between
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) onMain {
+        assertEquals("the view's profile, through the app's provider", "Default", WebViewCompat.getProfile(web).name)
+      }
+    } finally {
+      onMain { instance.set(null, before) }
+    }
   }
 
   /** Only with `-e webviewThrows true`, in a run of its own, where it fails with that exception: on a device the app does not outlive it. */

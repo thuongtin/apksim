@@ -77,8 +77,11 @@ final class WebViewImpl implements WebViewProvider, WebViewProvider.ViewDelegate
     page.surface = surface;
   }
 
+  /** Also through an app's own provider in front of this one (AppsWebViewProvider): its view delegate is still this. */
   static WebPage pageOf(WebView v) {
-    return v.getWebViewProvider() instanceof WebViewImpl i ? i.page : null;
+    Object p = v.getWebViewProvider();
+    if (p != null && !(p instanceof WebViewImpl)) p = ((WebViewProvider) p).getViewDelegate();
+    return p instanceof WebViewImpl i ? i.page : null;
   }
 
   @Override

@@ -42,9 +42,13 @@ public final class WebShadows {
 
   @Implements(className = "android.webkit.WebViewFactory")
   public static class ShadowSimWebViewFactory {
+    /**
+     * The one an app put in the factory's own field, when it did: a device's getProvider answers that field first, and
+     * an app whose provider stands in front of the WebView's (to reach every view's clients) believes it is asked.
+     */
     @Implementation
     protected static android.webkit.WebViewFactoryProvider getProvider() {
-      return WebProvider.get();
+      return dev.apksim.AppsWebViewProvider.orElse(WebProvider.get());
     }
   }
 

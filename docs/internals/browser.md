@@ -261,6 +261,28 @@ header and `navigator.userAgent` say the same, and the client hints (`sec-ch-ua`
 A site that turns WebViews away will do so here too: Google's sign-in refuses embedded pages by policy. `navigator.platform`
 and `navigator.webdriver` are the engine's own. So is everything about the browser window (above), which is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
+**An app's own provider.** A device's `WebViewFactory.getProvider` answers the static field `sProviderInstance` before
+anything else, so an app that writes a provider of its own there (reflection, at startup) makes every later WebView, and
+its own provider hands each view's `WebViewProvider` on inside one of the app's. A large app does this to stand in front of
+every view's `WebViewClient`: its client writes a token into each page it answers, and its bridge refuses, without an error,
+a call that comes from a page with no token. The shadows made the views themselves and never read the field, so the app
+took its hook for installed while no view went through it: such a page loaded and drew, and nothing it asked the app for
+was answered (a row that opens another page did nothing, a list the app fetches for the page stayed empty). Both factory
+shadows (`WebShadows`, `WebViewShadows`) now answer the field first and, as a device does, write the provider they make
+there (`AppsWebViewProvider.orElse`), for an app that reads the field rather than `getProvider`'s answer. The two places
+that took a view's provider for apksim's own reach it through the app's, by its view delegate (`WebViewImpl.pageOf`, for a
+window a page opens, and `SimWebView.of`, for androidx.webkit). Checked, each failing without its part of the change:
+`webview-engine-check.py` (`strict`: the fixture's `hook` command said `hook 0 0` before and `hook 1 1` after, and the
+window a page opens behind the app's provider never loaded) and
+`WebViewInterceptTest.theProviderAnAppPutInTheFactoryMakesItsWebViews` on WebKit (0 views made by the app's provider
+before; `WebViewCompat.getProfile` threw `ClassCastException`). The framework's order was read from the `android-all`
+jar's bytecode; the test was not run on an emulator (none was running). Not done: the field is not reset between the tests
+of one `--instrument` run, as a device's one process keeps it, so an app that puts its provider there in every
+`Application.onCreate` without remembering wraps its last one again in each test. An app that wraps the view delegate too
+is not reached by the two places above. The ART engine has no `android.webkit.WebViewFactory`, so such an app's hook
+fails there with `ClassNotFoundException`, which the app this was found in takes for "no hook" and lets its bridge answer.
+The owner's app itself was not run with this (read in its code, not measured in a signed-in session).
+
 Limits, all without a silent success where there is something to answer:
 
 - No WebGL, web content in the accessibility tree (`ui tree`, `nodes`, screen readers), fullscreen video, zoom,

@@ -138,6 +138,10 @@ ART also needs `--engine art --webview offline`.
   own but the package query, so the framework's own `WebView` class runs) and `$ShadowSimWebViewFactory`, whose
   `getProvider` makes the providers. Its class loader and the statics'
   Safe Browsing privacy address answer (never null on a device; the device-difference probe compares them), and the rest of the factory (storage, the other statics) answers as before; `CookieManager` is `ShadowSimCookieManager` (Cookies, below).
+- A provider an app wrote into `WebViewFactory.sProviderInstance` itself is the one `getProvider` answers, as on a device, and the
+  shadow writes its own there when the field is empty (`AppsWebViewProvider`; browser.md "WebView", "An app's own provider"). `SimWebView.of(WebView)` finds the view's own
+  `SimWebView` behind such an app's `WebViewProvider`, through its view delegate: androidx.webkit's `createWebView` uses it.
+  `WebViewInterceptTest.theProviderAnAppPutInTheFactoryMakesItsWebViews`.
 - `SupportLibGlue` supplies the androidx.webkit settings bridge to both engines. Both use `SimServiceWorkers` and `SimTracing`, which keep settings and tracing state without starting either engine.
 - `SimWebView`: the `WebViewProvider`, `ViewDelegate` and `ScrollDelegate` of one WebView, a `java.lang.reflect.Proxy` that
   looks for a method of its own by name, then for the framework's `PrivateAccess.super_NAME`, and else answers a default. A

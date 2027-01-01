@@ -221,6 +221,13 @@ final class SimWebView implements java.lang.reflect.InvocationHandler {
         v);
   }
 
+  /** The one behind a view, also through an app's own provider in front of it, whose view delegate is still this one's. */
+  static SimWebView of(WebView webView) {
+    Object p = webView.getWebViewProvider();
+    if (!(Proxy.isProxyClass(p.getClass()) && Proxy.getInvocationHandler(p) instanceof SimWebView)) p = ((WebViewProvider) p).getViewDelegate();
+    return (SimWebView) Proxy.getInvocationHandler(p);
+  }
+
   /** This class's method of that name, else the View's own behaviour (PrivateAccess.super_NAME), else an empty answer. */
   @Override public Object invoke(Object self, Method m, Object[] args) throws Throwable {
     if (args == null) args = new Object[0];
