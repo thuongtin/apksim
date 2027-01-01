@@ -437,6 +437,33 @@ live changes. DataSlotTest covers both restarts, repeated opens, corrupt images 
   Running instances only (seeded in `AppDataSlot` after `SlotDevice.take`). The test app's `apksim://slot` shows
   `/sys/devices/apksim-test/state` ("sysfs: 1") with a Reread button.
 
+## AccountManager
+
+`ShadowSimAccountManager` over `AccountStore` (default engine). Robolectric's shadow kept accounts in each
+`AccountManager` object, and there is one per Context: an activity did not see what the Application added, quitting the
+app signed it out, and `setAccountVisibility` threw `NullPointerException` (no service behind it). Now there is one store,
+and in a running instance it is `<slot>.device/apksim-accounts.json`: owner-only (0600), outside the app's data,
+replaced whole through a synced temporary file, and changed under `apksim-accounts.lock`, so the app's processes
+(`--processes declared`) lose none of each other's. It holds name, type, password, user data, auth tokens by type,
+visibility by package and the time last authenticated. Nothing of it is logged. It goes with the slot (instance backup,
+restore and copies, another device profile, serve and beam's slot packs) and not into flight recorder bundles. Test runs
+keep accounts in memory, each test starting with none.
+
+What erases it, as a device does (AOSP `frameworks/base`, `services/core/java/com/android/server/accounts/`):
+`AccountManagerService` removes an authenticator's accounts when its package is uninstalled (`validateAccountsInternal`,
+`removeAccountInternal`, which also drops tokens, user data and grants through `AccountsDb`), and does nothing when the
+package's data is cleared. `--fresh` and `ctl.py erase` are apksim's "as newly installed" (they erase `/sdcard` and
+Settings too, which clearing data does not), so accounts go with them; `pm clear` is refused here (adb.md), so there is
+no "clear data" that would have to keep them. `removeAccountExplicitly` drops the account's tokens with it, as
+`removeAccountInternal` does (Robolectric left them for an account added again). Visibility follows
+`resolveAccountVisibility` for an app that is the authenticator of its own accounts: always visible to itself, not to a
+package that is not installed, else what was set, else user-managed by signature.
+
+Checked: `scripts/account-persist-check.py` (by hand). Not done: ART keeps no accounts at all (`answers.txt`); no
+authenticator is bound (`addAccount`, `getAuthToken` with none stored); `renameAccount`; `GET_ACCOUNTS_PRIVILEGED`,
+contacts and pre-O legacy visibility; `setPassword` does not drop the account's tokens, which a device does; AOSP's limits
+(200 characters, 100 accounts); an update that drops an authenticator keeps its accounts.
+
 ## Persisted jobs
 
 A job scheduled with `setPersisted(true)` outlives the app, as it outlives a restart of a device (`PersistedJobs`, the
