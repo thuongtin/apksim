@@ -263,7 +263,9 @@ and `navigator.webdriver` are the engine's own.
 `navigator.hardwareConcurrency` is the device's number of processors, as `Runtime.availableProcessors` has it (a test run's and the browser window's stay the Mac's): the protocol's
 `Emulation.setHardwareConcurrencyOverride`, sent to every page before its first script and to every worker before it runs. A page's session covers its frames, but not
 its workers: `WebEngine.device` attaches to a page's workers, to theirs, and to the profile's shared and service workers (`Target.setAutoAttach`, each held until it
-has the number). Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
+has the number). A service worker that starts again after its process died keeps its session, is held again and sends `Inspector.targetReloadedAfterCrash`, not
+`Target.attachedToTarget`: `WebEngine` lets it go at that, or every page of its site would hang. **Not done:** the engine does not stop an idle service worker while
+somebody is attached to it, so its globals last as long as the engine, where a device (and the engine alone, after about 34 s) stops it. Everything about the browser window (above) is the engine's own too: it is not a WebView. `webview-engine-check.py` (`cookie_rules`).
 
 **An app's own provider.** A device's `WebViewFactory.getProvider` answers the static field `sProviderInstance` before
 anything else, so an app that writes a provider of its own there (reflection, at startup) makes every later WebView, and

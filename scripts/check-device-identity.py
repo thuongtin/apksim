@@ -376,6 +376,8 @@ def main():
         natively = (False, True) if sys.platform == "darwin" and platform.machine() == "arm64" else (False,)
         on_art = {(d, by): pool.submit(check_art, o.apk, d, own[kind], not by)
                   for d, kind in (ART.items() if art and not o.device else ()) for by in natively}
+        # A device whose processors are not WebKit's own number, which is 8 at most.
+        on_webkit = pool.submit(probe, o.apk, "--device", "galaxy-z-flip7", "--jvm", "-Dapksim.webview=webkit") if ART_PAGES and not o.device else None
         given = pool.submit(probe, o.apk, "--device", named[0], "--build", "MODEL=Given", "--build", "BRAND=given")
         printed = [d for d in named if devices[d]["ro.build.fingerprint"][0]]
         release = pool.submit(probe, o.apk, "--device", printed[0], "--build", "VERSION.RELEASE=18") if printed else None
@@ -398,6 +400,9 @@ def main():
             check(not wrong, f"{'--device ' + d if d else 'no --device'} --engine art, libraries {'run natively' if by else 'interpreted'}: the same device of apksim's own")
             for w in wrong:
                 print("       " + w)
+        if on_webkit:
+            wrong = page_differences(on_webkit.result()[0], workers=False)
+            check(not wrong, f"galaxy-z-flip7, its WebViews on the Mac's WebKit: the device's processors {wrong or ''}")
         for d, launch in ((named[0], given), ("apksim's own device", own_given)):
             stages, props, banner = launch.result()
             said = [surfaces.get(s, {}).get(k) for surfaces in stages.values() for s in ("build", "systemproperties", "native")

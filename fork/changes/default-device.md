@@ -12,7 +12,7 @@
   - No device information an app or adb reads says "robolectric". Values go in the table, not in code. What names the engine itself is left: on the default
     engine the app's data directory (`robolectric-Host_run...`), the `robolectric.*` system properties and stack traces.
   - A WebView's `navigator.hardwareConcurrency` is the same number of processors, for named devices too: pages and frames on both engines, workers on the Chromium
-    engine only (WebKit gives no way to say it).
+    engine only (WebKit gives no way to say it). A service worker that starts again is told again and let go: one that is not hangs every page of its site.
   - It has no fingerprint (`Build.FINGERPRINT` is "unknown") and claims no maker's product.
   - `--build`, `--prop` and `--device-profile` win over it. `android_id`, the serial, the phone identity and the data of an
     instance do not depend on it.
@@ -35,7 +35,8 @@
     - `testapks/composeapp/device-probe-art-known.tsv`, `testapks/composeapp/device-probe-known.tsv`
     - `website/docs/devices-and-launch-options.md`, `website/docs/adb-device.md`, `website/pages/limitations.md`, `docs/baseline-profile.md`, `docs/art.md`, `docs/internals/`
     - `runtime/src/main/resources/dev/apksim/devices.tsv`, `runtime/src/main/java/dev/apksim/DeviceFigures.java`, `DeviceIdentity.java`
-    - `runtime/src/main/java/dev/apksim/WebViews.java`, `web/WebEngine.java`, `web/WebPage.java`, `webview/PageScripts.java`, `webview/Mac.java`,
+    - `runtime/src/main/java/dev/apksim/WebViews.java`, `runtime/src/main/java/dev/apksim/web/WebEngine.java`, `runtime/src/main/java/dev/apksim/web/WebPage.java`,
+      `runtime/src/main/java/dev/apksim/webview/PageScripts.java`, `runtime/src/main/java/dev/apksim/webview/Mac.java`,
       `art/src/dev/apksim/webview/Mac.java`, `art/src/dev/apksim/art/Web.java`: `navigator.hardwareConcurrency`
     - `scripts/webview-engine-check.py`
     - `scripts/check-device-identity.py`, `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`

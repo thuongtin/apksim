@@ -656,12 +656,18 @@ def two_instances(base, tls):
     touching(a, base)
     a.send(f"shot {TMP}/form.png")
     ids = stores(a, b, base)
+    a.load(base + "/cores")
+    a.wait(r"FIX note cores 8,8,8\n")
     pids = a.browser_pids()
     renderer = [p for p in pids if "--type=renderer" in subprocess.run(["ps", "-o", "command=", "-p", p], capture_output=True, text=True).stdout]
     assert renderer
     [os.kill(int(p), signal.SIGKILL) for p in renderer]
     a.wait(r"FIX gone true\n")
-    print("PASS the page's process killed: the app hears it")
+    a.web("destroy")
+    a.wait(r"FIX destroyed\n")
+    a.load(base + "/cores")  # the service worker ran in that process, and starts again
+    a.wait(r"FIX note cores 8,8,8\n")
+    print("PASS the page's process killed: the app hears it, and a new view has the site with its service worker")
     bc.together(a.quit, b.quit)
     a, b = App("a2"), App("b2")
     same([books(a, base, "a", uncache=True), books(b, base, "b")], [3, 1])  # before a's engine runs; b's is kept

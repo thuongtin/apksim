@@ -396,6 +396,8 @@ final class WebEngine {
         ours = t != null && targets.values().remove(t);
       }
       if (ours) t.closed();
+    } else if (method.equals("Inspector.targetReloadedAfterCrash") && !sessions.containsKey(o.optString("sessionId"))) {
+      worker(o.optString("sessionId"));  // a service worker that was stopped or died runs again, held as the first time
     } else {
       Target t = sessions.get(o.optString("sessionId"));
       if (t != null) t.event(method, params);
@@ -419,12 +421,16 @@ final class WebEngine {
     send(session, "Target.setAutoAttach", attach("worker"), null);
   }
 
+  /** Lets a held worker go, told of the device. */
+  private void worker(String session) {
+    device(session);
+    send(session, "Runtime.runIfWaitingForDebugger", null, null);
+  }
+
   private void attached(JSONObject params) {
     JSONObject info = params.optJSONObject("targetInfo");
     if (!info.optString("type").equals("page")) {
-      String worker = params.optString("sessionId");
-      device(worker);
-      send(worker, "Runtime.runIfWaitingForDebugger", null, null);
+      worker(params.optString("sessionId"));
       return;
     }
     String id = info.optString("targetId"), session = params.optString("sessionId"), opener = info.optString("openerId");
