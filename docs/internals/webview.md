@@ -169,8 +169,12 @@ ART also needs `--engine art --webview offline`.
   the page adds to the object is frozen as usual. Checked: `aFrozenJavascriptInterfaceStillTakesAProxy` (it failed before), the fixture's
   `scripts` step and ART's `WebViewTest`; and the app's page with Chromium, empty with that TypeError before, which now
   draws and whose own back arrow closes it. That a device leaves the methods configurable after a freeze is read in V8 and Chromium's sources (gin's
-  named interceptor has a getter and an enumerator only) and was not run on one here. Not done: after a freeze
-  `hasOwnProperty` of a method is false here and true on a device.
+  named interceptor has a getter and an enumerator only) and was not run on one here. The Proxy's
+  handler and the descriptors it hands back have no prototype, so what a page puts on `Object.prototype` (a `get`, a
+  `value`) is neither a trap nor an attribute. Not done: after a freeze or seal a method is not own here and is on a
+  device, so `hasOwnProperty` is false and `Object.keys`, `Object.getOwnPropertyNames`, spread and `Object.assign` leave
+  the methods out; `delete obj.method` answers true and the method stays; and the object's prototype is not
+  `Object.prototype`.
 
 **What androidx.webkit asks** (issue 1326). The library counts a feature as supported when the framework or the WebView has it, then
 calls the one that has it. Three things behind that were null, so an app that asked first still ended:

@@ -173,22 +173,31 @@ final class WebBridge {
         // lists them as the object's own until it is sealed.
         const wrap = (o, methods) => {
           const proto = {}, is = create(null), t = create(proto);
-          const shown = (t, k) => {
+          const copy = d => { const n = create(null), s = keysOf(d); for (let i = 0; i < s.length; i++) n[s[i]] = d[s[i]]; return n; };
+          const shown = (t, k) => {  // nothing here inherits: what a page hangs on Object.prototype is no trap or attribute
             const d = own(t, k);
-            return d || !open(t) || typeof k !== 'string' || !(k in is) ? d : {enumerable: true, configurable: true, writable: true, value: proto[k]};
+            if (d) return copy(d);
+            if (!open(t) || typeof k !== 'string' || !is[k]) return d;
+            const n = create(null);
+            n.value = proto[k]; n.writable = n.enumerable = n.configurable = true;
+            return n;
           };
-          const w = new P(t, {
-            ownKeys: t => {
-              const k = keysOf(t);
-              if (open(t)) for (const m in is) if (!own(t, m)) k[k.length] = m;
-              return k;
-            },
-            getOwnPropertyDescriptor: shown,
-            defineProperty: (t, k, d) => {  // over a method: what the page leaves out stays as it was shown
-              const was = !own(t, k) && shown(t, k);
-              if (was) { for (const n in d) was[n] = d[n]; d = was; }
-              return define0(t, k, d);
-            }});
+          const h = create(null);
+          h.ownKeys = t => {
+            const k = keysOf(t);
+            if (open(t)) for (let i = 0; i < methods.length; i++) if (!own(t, methods[i])) k[k.length] = methods[i];
+            return k;
+          };
+          h.getOwnPropertyDescriptor = shown;
+          h.defineProperty = (t, k, d) => {  // over a method: what the page leaves out stays as it was shown
+            const was = !own(t, k) && shown(t, k), n = copy(d);
+            if (was) {
+              if ('get' in n || 'set' in n) { delete was.value; delete was.writable; }
+              for (const a in was) if (!(a in n)) n[a] = was[a];
+            }
+            return define0(t, k, n);
+          };
+          const w = new P(t, h);
           set(w, o);
           for (let i = 0; i < methods.length; i++) {
             const m = methods[i];

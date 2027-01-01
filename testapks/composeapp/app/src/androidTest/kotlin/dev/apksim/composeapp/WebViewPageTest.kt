@@ -430,6 +430,8 @@ class WebViewPageTest {
     val web = web()
     onMain { web.addJavascriptInterface(Calculator(), "calc") }
     load(web, "<body></body>")
+    // what the page hangs on Object.prototype is no trap of the object's, and a method takes an accessor or a value over it
+    assertEquals("\"true function got set 5\"", evaluate(web, "(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(calc).indexOf('add') >= 0, t = typeof calc.add; Object.defineProperty(calc, 'add', {get: function() { return function() { return 'got'; }; }, configurable: true}); var g = calc.add(); delete calc.add; calc.add = function() { return 'set'; }; var s = calc.add(); delete calc.add; return [k, t, g, s, calc.add(2, 3)].join(' '); } finally { delete Object.prototype.get; } })()"))
     assertEquals("\"true wrapped 5 1 true\"", evaluate(web, "(function() { var own = Object.keys(calc).indexOf('add') >= 0 && calc.hasOwnProperty('add'); calc.extra = 1; Object.freeze(calc); calc.extra = 2; var p = new Proxy(calc, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.add(), calc.add(2, 3), calc.extra, 'add' in calc].join(' '); })()"))
     assertEquals("5", evaluate(web, "calc.add(2, 3)"))
   }

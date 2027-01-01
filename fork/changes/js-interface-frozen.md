@@ -17,6 +17,7 @@
     - `art/src/dev/apksim/art/ArtJsBridge.java`: `HOST`, `script`
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/WebViewPageTest.kt`: `aFrozenJavascriptInterfaceStillTakesAProxy`
     - `scripts/webview-engine-check.py`: `scripts`; `art/test/dev/apksim/art/WebViewTest.java`
+    - `scripts/art-guest-check.py`: the offline WebView list
     - `docs/internals/webview.md`, `docs/internals/browser.md`
   - New files of the fork: none.
 - Proof: `python3 scripts/webview-check.py --only tests`, `scripts/webview-engine-check.sh`, and

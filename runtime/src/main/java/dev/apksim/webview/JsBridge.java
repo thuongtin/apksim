@@ -105,13 +105,18 @@ final class JsBridge {
   }
 
   // A device answers the methods from the object's interceptor: its own to look at, and not fixed by Object.freeze,
-  // so a page's Proxy in front of a frozen object may answer one with its own function. Hence a prototype and a Proxy.
-  static final String HOST = "function host(m){var t=Object.create(m),K=Reflect.ownKeys,D=Reflect.getOwnPropertyDescriptor,E=Object.isExtensible;"
-      + "return new Proxy(t,{ownKeys:function(t){var k=K(t);if(E(t))for(var n in m)if(!D(t,n))k.push(n);return k},"
-      + "getOwnPropertyDescriptor:function(t,k){var d=D(t,k);return d||!E(t)||typeof k!=='string'||!D(m,k)?d:"
-      + "{value:m[k],writable:true,enumerable:true,configurable:true}},"
-      + "defineProperty:function(t,k,d){var w=!D(t,k)&&this.getOwnPropertyDescriptor(t,k);if(w){for(var n in d)w[n]=d[n];d=w}"
-      + "return Reflect.defineProperty(t,k,d)}})}";
+  // so a page's Proxy in front of a frozen object may answer one with its own function. Hence a prototype and a Proxy,
+  // whose handler and descriptors inherit nothing: what a page hangs on Object.prototype is not a trap.
+  static final String HOST = "function host(m){var O=Object,C=O.create,K=Reflect.ownKeys,D=Reflect.getOwnPropertyDescriptor,F=Reflect.defineProperty,E=O.isExtensible,"
+      + "N=O.keys(m),I=C(null),t=C(m),h=C(null),i;for(i=0;i<N.length;i++)I[N[i]]=1;"
+      + "function Z(d,n){var s=K(d),i;for(i=0;i<s.length;i++)n[s[i]]=d[s[i]];return n}"
+      + "function S(t,k){var d=D(t,k);if(d)return Z(d,C(null));if(!E(t)||typeof k!=='string'||!I[k])return d;"
+      + "d=C(null);d.value=m[k];d.writable=d.enumerable=d.configurable=true;return d}"
+      + "h.ownKeys=function(t){var k=K(t),i;if(E(t))for(i=0;i<N.length;i++)if(!D(t,N[i]))k[k.length]=N[i];return k};"
+      + "h.getOwnPropertyDescriptor=S;"
+      + "h.defineProperty=function(t,k,d){var w=!D(t,k)&&S(t,k),n=Z(d,C(null)),i;"
+      + "if(w){if('get' in n||'set' in n){delete w.value;delete w.writable}for(i in w)if(!(i in n))n[i]=w[i]}return F(t,k,n)};"
+      + "return new Proxy(t,h)}";
 
   /** For a load: the script that defines the objects in its page, or null when there are none. */
   synchronized String script() {

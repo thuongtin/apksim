@@ -258,6 +258,8 @@ def scripts(a, base):
     a.wait("FIX wide")
     bc.until(lambda: a.script("innerWidth") == narrow)
     told = a.script("App.add.toString()")
+    # what the page hangs on Object.prototype is no trap of the object's; an accessor or a value goes over a method
+    same(a.script("(function() { Object.prototype.get = function() { return 7; }; try { var k = Object.keys(App).indexOf('add') >= 0, t = typeof App.add; Object.defineProperty(App, 'add', {get: function() { return function() { return 'got'; }; }, configurable: true}); var g = App.add(); delete App.add; App.add = function() { return 'set'; }; var s = App.add(); delete App.add; return [k, t, g, s, App.add(2, 3)].join(' '); } finally { delete Object.prototype.get; } })()"), "true function got set 5")
     # a page that freezes the app's object and puts a Proxy in front of it, as a device lets it
     same(a.script("(function() { var own = Object.keys(App).indexOf('add') >= 0 && App.hasOwnProperty('add'); App.extra = 1; Object.freeze(App); App.extra = 2; var p = new Proxy(App, {get: function(t, k) { return k === 'add' ? function() { return 'wrapped'; } : t[k]; }}); return [own, p.add(), App.add(2, 3), App.extra, 'add' in App].join(' '); })()"), "true wrapped 5 1 true")
     same(a.script("App.add(2, 3)"), 5)
