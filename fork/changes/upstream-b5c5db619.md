@@ -1,0 +1,33 @@
+# Bring in upstream through b5c5db619, with the device, the environment and the network as the fork keeps them
+
+- PR: #184, on thuongtin/apksim
+- Why: upstream's 69 commits add headsets, AI glasses and cars, a widget home screen, a legacy camera, a simulated
+  microphone feed, system service plugins, session branching in MCP, and more of the ART engine. The fork had changed
+  many of the same places.
+- Behavior to keep:
+  - Every value an app reads about the device still comes from the fork's table, the new `xr` and `glasses` kinds
+    included (`devices.tsv` rows `+apksim-xr` and `+apksim-glasses`). A named device's display density is rounded as a
+    device rounds it.
+  - The commands an app runs are the fork's simulated shell on the default engine: upstream's `AppPrograms` runs host
+    programs and is not used. `printenv` and `nice` are the fork's own in it. On ART upstream's `GuestProgram` answers in
+    memory, with the device's environment and what `--env` passed.
+  - A permission asked for before the app has an `Application` (install-time grants) does not call `getApplication()`:
+    upstream's `platformPermission` takes the target SDK from the bound package.
+  - On ART `HttpURLConnection` says `http.agent` through upstream's `JdkHttp` as well, and none is set on a connection
+    that names its own.
+  - `scripts/art-guest-check.py` names `criticalNativesOfManyArgumentsAreCalled`: the fork passes as many arguments as
+    a method can have, so upstream's refusal test is not here.
+- Touches:
+  - Upstream files changed:
+    - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`
+    - `runtime/src/main/java/dev/apksim/AppExec.java`, `AppPrograms.java`: `printenv`, `nice`
+    - `runtime/src/main/java/dev/apksim/Device.java`, `runtime/src/main/resources/dev/apksim/devices.tsv`: density rounding, the new kinds
+    - `art/src/dev/apksim/art/JdkHttp.java`, `GuestNet.java`: the agent
+    - `art/src/runtime-sources.args`: `DeviceTable.java`
+    - `scripts/art-guest-check.py`, `scripts/bench.py`, `scripts/check-device-identity.py`, `scripts/ci-changes.sh`
+- Proof: after `scripts/build.sh`, `scripts/build-native.sh`, `scripts/build-art.sh` and `scripts/train.sh`,
+  `scripts/check-device-identity.py`, `scripts/app-exec-check.py`, `scripts/check-engine-default.sh`,
+  `python3 scripts/art-check.py` (JDK 24), `python3 scripts/art-guest-check.py`,
+  `python3 scripts/run-quick-checks.py -j 4` and the app suite (`scripts/instrument.py`).
+- On upstream sync: drop the `platformPermission` change when upstream no longer needs an `Application` there.
+- Depends on: `upstream-11a10eb05.md`, `app-exec-simulated.md`, `device-identity.md`, `default-device.md`.

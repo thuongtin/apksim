@@ -9,6 +9,8 @@
   - `setAudioSource` refuses a source out of range, and with a microphone also a missing RECORD_AUDIO, REMOTE_SUBMIX and
     the FM tuner. `getMaxAmplitude` follows the input.
   - Without `--mic` the track is silence, and `KnownGaps` says so.
+  - A recorder ends with its app, the `RECORD_AUDIO` check is the app's own, and `micwatch` can feed the input
+    (upstream's, grafted onto the fork's clock-paced reading in the sync to b5c5db619; its `MicTrack` is not used).
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/video/ShadowSimMediaRecorder.java`
