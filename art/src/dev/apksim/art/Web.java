@@ -5,6 +5,7 @@ import dev.apksim.dex.DexFile.FieldRef;
 import dev.apksim.net.BrowserJson;
 import dev.apksim.webview.BrowserProvider;
 import dev.apksim.webview.Mac;
+import dev.apksim.webview.PageScripts;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -636,7 +637,7 @@ final class Web extends Box.Absolute {
       String mp = webMessages.script(provider.bridgePrefix(), webMessages.nextGen());
       objects = objects == null ? mp : objects + ";" + mp;
       String sw = WebServiceWorkers.script(provider.bridgePrefix());
-      objects = objects + ";" + sw + Mac.processors(OwnDevice.processors(vm));
+      objects = objects + ";" + sw + PageScripts.device(OwnDevice.processors(vm), OwnDevice.memoryKb(vm), vm.natives.abi().equals("arm64-v8a") ? "Linux aarch64" : "Linux x86_64");
     }
     if (Mac.artTasks()) {
       String extra = Mac.BODIES + ";" + WebSockets.script(provider.bridgePrefix(), webSockets.nextGen());

@@ -270,8 +270,9 @@ picture did not change), at most 5 s after the last input: a page in an endless 
 world, adds them and makes a finger's pointer and touch events (`isTrusted` is false for these). `PageScripts.WATCH`, in a world
 of its own, tells Java of the focused field, `<select>` and the scroll position. Both also run in a page without JavaScript.
 
-`navigator.hardwareConcurrency` is the device's number of processors in the page and its frames, on both engines (`PageScripts.processors`): a getter put on
-`Navigator.prototype`, as WebKit has no setting for it. **A worker has WebKit's own number**, the Mac's and 8 at most: user scripts do not run in workers, and no API
+`navigator.hardwareConcurrency` is the device's number of processors in the page and its frames, on both engines (`PageScripts.device`): a getter put on
+`Navigator.prototype`, as WebKit has no setting for it. So are `navigator.platform` ("Linux aarch64", where WebKit says "MacIntel") and `navigator.deviceMemory`, which WebKit does not have (browser.md has the
+values). **A worker has WebKit's own number**, the Mac's and 8 at most, with "MacIntel" and no `deviceMemory`: user scripts do not run in workers, and no API
 reaches them. So with a device of 8 processors on a Mac with 8 or more the two agree, and with `galaxy-z-flip7` a page says 10 and its worker 8. The Chromium engine has no such
 limit (browser.md). A test run on the default engine keeps WebKit's number everywhere.
 

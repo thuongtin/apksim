@@ -111,6 +111,16 @@ public final class WebViews {
     return DeviceFigures.current() == null ? 0 : DeviceFigures.processors();
   }
 
+  /** MemTotal, for {@code navigator.deviceMemory}, or 0 where it is the host's own. */
+  public static long memoryKb() {
+    return DeviceFigures.memory(0) >> 10;
+  }
+
+  /** {@code navigator.platform}: uname's system and machine. */
+  public static String platform() {
+    return "Linux " + AppProperties.getProperty("os.arch");
+  }
+
   /** The proxy the engine goes through, or null. */
   public static String proxy() {
     return InstanceBrowser.proxy();

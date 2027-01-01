@@ -7,7 +7,7 @@ package dev.apksim.webview;
  * Chromium, and says what they did. {@link #WATCH} runs in a world of its own, which the page cannot see: it tells
  * Java of the focused field and of the page's scroll position.
  */
-final class PageScripts {
+public final class PageScripts {
   private PageScripts() {}
 
   /** The name of {@link #PAGE}'s object, and what its events to {@link #WATCH} are called. */
@@ -331,11 +331,23 @@ final class PageScripts {
       """.replace("@KEY@", KEY);
 
   /**
-   * {@code navigator.hardwareConcurrency} of a device with that many processors, for the start of every frame; 0: what WebKit
-   * says, the Mac's own and 8 at most. A worker has WebKit's in any case: no script or setting of WebKit's reaches it.
+   * What {@code navigator} says of the device, for the start of every frame or worker: its processors and its memory (0: the
+   * engine's own, the Mac's) and its platform. Of WebKit's only frames: no script or setting of its reaches a worker.
+   *
+   * @param memoryKb MemTotal, which a page sees as Chromium rounds it for Android, and only one with a secure origin
    */
-  static String processors(int n) {
-    return n <= 0 ? "" : ";Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', {configurable: true, enumerable: true, get: () => " + n + "});";
+  public static String device(int processors, long memoryKb, String platform) {
+    return ";(() => { const say = (name, value) => Object.defineProperty((self.Navigator || self.WorkerNavigator).prototype, name,"
+        + " {configurable: true, enumerable: true, get: () => value}); say('platform', '" + platform + "');"
+        + (processors > 0 ? " say('hardwareConcurrency', " + processors + ");" : "")
+        + (memoryKb > 0 ? " if (isSecureContext) say('deviceMemory', " + memoryGb(memoryKb) + ");" : "") + " })();";
+  }
+
+  /** {@code ApproximatedDeviceMemory} of Chromium's for Android: the nearest power of two, from 1 to 8. */
+  public static int memoryGb(long kb) {
+    long mb = Math.max(1, kb / 1024), lower = Long.highestOneBit(mb);
+    long near = mb - lower <= 2 * lower - mb ? lower : 2 * lower;
+    return (int) (Math.min(8192, Math.max(1024, near)) / 1024);
   }
 
   /** Messages, as JSON: k "field" (what has the focus; {@link PageField}), "scroll" ({@link PageInput}) and "select" ({@link SelectDialog}). */

@@ -164,9 +164,6 @@ public final class Mac {
     return require(allowWeb, allowWeb);
   }
 
-  /** For a page's scripts: how many processors navigator.hardwareConcurrency says. */
-  public static String processors(int n) { return PageScripts.processors(n); }
-
   // The process has one immutable WebKit policy, including across instrumentation resets.
   public static synchronized BrowserProvider require(boolean delegateHttp, boolean allowNet) throws IOException {
     if (provider != null) {

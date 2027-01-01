@@ -2,6 +2,7 @@ package dev.apksim.web;
 
 import android.content.res.Resources;
 import dev.apksim.WebViews;
+import dev.apksim.webview.PageScripts;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -72,6 +73,9 @@ final class WebEngine {
   /** Why there can be no engine, known before any is started; or null. About 10 ms, once a run. */
   final String unavailable = WebViews.unavailableReason();
   private final int processors = WebViews.processors();
+  final long memoryKb = WebViews.memoryKb();
+  /** The processors are not in it: the engine has an override for those. */
+  private final String device = PageScripts.device(0, memoryKb, WebViews.platform());
   private Process process;
   private OutputStream out;
   /** The writing thread, which has nothing to wait for behind itself. */
@@ -416,14 +420,17 @@ final class WebEngine {
    * What the scripts of a page (its frames too) or of a worker are told of the device, before their first line: the
    * engine has it from each session alone, and so each hears of the workers it starts ({@link #attached}).
    */
-  void device(String session) {
+  void device(String session, boolean page) {
+    // The protocol sets neither the platform of a worker nor the memory: a script does, before any of the page's.
+    if (page) send(session, "Page.addScriptToEvaluateOnNewDocument", json("source", device, "runImmediately", true), null);
+    else send(session, "Runtime.evaluate", json("expression", device), null);
     if (processors > 0) send(session, "Emulation.setHardwareConcurrencyOverride", json("hardwareConcurrency", processors), null);
     send(session, "Target.setAutoAttach", attach("worker"), null);
   }
 
   /** Lets a held worker go, told of the device. */
   private void worker(String session) {
-    device(session);
+    device(session, false);
     send(session, "Runtime.runIfWaitingForDebugger", null, null);
   }
 

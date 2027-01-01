@@ -1295,6 +1295,10 @@ public final class Net {
   private static volatile boolean urlConnectionLogged, directLogged;
 
   private static URLConnection open(URL u, Proxy p) throws IOException {
+    return HttpAgent.named(opened(u, p));
+  }
+
+  private static URLConnection opened(URL u, Proxy p) throws IOException {
     String proto = u.getProtocol();
     String host = u.getHost();
     if (TabRelay.on && TabRelay.isHost(host)) {

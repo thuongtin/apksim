@@ -23,6 +23,8 @@ spec.loader.exec_module(bc)
 APKSIM, APK, TMP, MARK = bc.APKSIM, bc.APK, bc.TMP, bc.MARK
 
 HEAD = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
+MEMORY = "Sec-CH-Device-Memory, Device-Memory"
+CORES = ",".join(["8,8,Linux aarch64"] * 3)  # the default device's
 PAGES = {
     "/": "<title>Root</title><a id=again href='/?x=1'>again</a>",
     "/left": "<title>Left</title><script>addEventListener('beforeunload', () => App.note('left ' + App.add(1, 2)))</script>",
@@ -59,10 +61,10 @@ PAGES = {
                "i.oninput = () => App.note('field=' + i.value); shade.attachShadow({mode: 'open'}).append(i)</script>",
     "/shelf": "<title>Shelf</title><script>document.write(`<script src='/book${location.search}'><\\/script>`)</script>",
     # Every place where a script runs, and the two kinds of worker that other pages share.
-    "/cores": "<title>Cores</title><script>(async () => { const n = navigator.hardwareConcurrency, got = [n], next = (on, f) => new Promise(k => { on.onmessage = e => k(e.data); f(); });"
+    "/cores": "<title>Cores</title><script>(async () => { const n = navigator, got = [[n.hardwareConcurrency, n.deviceMemory, n.platform]], next = (on, f) => new Promise(k => { on.onmessage = e => k(e.data); f(); });"
               "const s = new SharedWorker('/worker'); got.push(await next(s.port, () => 0)); await navigator.serviceWorker.register('/worker');"
               "const r = await navigator.serviceWorker.ready; got.push(await next(navigator.serviceWorker, () => r.active.postMessage(0)));"
-              "App.note('cores ' + got) })()</script>",
+              "await fetch('/hint?page'); App.note('cores ' + got.join()) })()</script>",
     "/desktop": "<title>Desktop</title><meta name=viewport content='width=1200'>",
     "/jar": "<title>Jar</title><script>document.cookie = 'mine=1'; App.note('jar ' + document.cookie)</script>",
     "/leaky": "<title>Leaky</title><script>(async () => { const c = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]}), all = [];"
@@ -110,8 +112,11 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif u.path == "/book":
             self.answer(200, "App.note('book')", Content_Type="text/javascript", Cache_Control="max-age=600")
         elif u.path == "/worker":
-            self.answer(200, "onconnect = e => e.ports[0].postMessage(navigator.hardwareConcurrency);"
-                             "onmessage = e => e.source.postMessage(navigator.hardwareConcurrency)", Content_Type="text/javascript")
+            self.answer(200, "const n = navigator, say = [n.hardwareConcurrency, n.deviceMemory, n.platform];"  # the script's first line
+                             "onconnect = async e => { await fetch('/hint?shared'); e.ports[0].postMessage(say) };"
+                             "onmessage = async e => { await fetch('/hint?service'); e.source.postMessage(say) }", Content_Type="text/javascript", Accept_CH=MEMORY)
+        elif u.path == "/cores":
+            self.answer(200, HEAD + PAGES[u.path], Accept_CH=MEMORY)
         elif u.path == "/keep":
             self.answer(200, HEAD + "<title>Keep</title>", Cache_Control="max-age=600")
         elif u.path == "/post":
@@ -651,7 +656,10 @@ def cookie_rules(base, tls):
         return [sent["User-Agent"], c.script("navigator.userAgent"), sent.get("sec-ch-ua-platform"), c.script(hints)]
     same(seen("agent"), [agent, agent, '"Android"', ["Android", True, f"Android WebView {major},Chromium {major},Not?A_Brand 99"]])
     c.load(base + "/cores")  # of the device, as Runtime.availableProcessors, and not the Mac's
-    same(c.wait(r"FIX note cores (.*)\n")[1], "8,8,8")
+    same(c.wait(r"FIX note cores (.*)\n")[1], CORES)
+    told = {h[1]: {k.lower(): v for k, v in h[2].items() if k.lower() in MEMORY.lower().split(", ")} for h in Site.hits if h[0] == "/hint"}
+    same(told["page"], {"sec-ch-device-memory": "8", "device-memory": "8"})  # what the site asked for
+    assert all(v == "8" for h in told.values() for v in h.values()), told
     # The engine has both, the one from before it started and one set while it runs.
     c.web("setcookie", "https://.dotted.test/", "late=1; Path=/")
     c.wait(r"FIX setcookie true ")
@@ -709,7 +717,7 @@ def two_instances(base, tls):
     a.send(f"shot {TMP}/form.png")
     ids = stores(a, b, base)
     a.load(base + "/cores")
-    a.wait(r"FIX note cores 8,8,8\n")
+    a.wait(r"FIX note cores " + CORES + r"\n")
     pids = a.browser_pids()
     renderer = [p for p in pids if "--type=renderer" in subprocess.run(["ps", "-o", "command=", "-p", p], capture_output=True, text=True).stdout]
     assert renderer
@@ -718,7 +726,7 @@ def two_instances(base, tls):
     a.web("destroy")
     a.wait(r"FIX destroyed\n")
     a.load(base + "/cores")  # the service worker ran in that process, and starts again
-    a.wait(r"FIX note cores 8,8,8\n")
+    a.wait(r"FIX note cores " + CORES + r"\n")
     print("PASS the page's process killed: the app hears it, and a new view has the site with its service worker")
     bc.together(a.quit, b.quit)
     a, b = App("a2"), App("b2")

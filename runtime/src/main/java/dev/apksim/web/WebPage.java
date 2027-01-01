@@ -33,6 +33,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import dev.apksim.WebViews;
 import dev.apksim.net.Net;
+import dev.apksim.webview.PageScripts;
 import dev.apksim.webview.WebViewAgent;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -424,7 +425,7 @@ final class WebPage implements WebEngine.Target {
     e.send(s, "Page.addScriptToEvaluateOnNewDocument",
         json("source", WebScripts.ISOLATED, "worldName", WebScripts.WORLD, "runImmediately", true), null);
     e.send(s, "Fetch.enable", json("handleAuthRequests", true), null);
-    e.device(s);
+    e.device(s, true);
     synchronized (early) {
       session = s;
       WebServices.Storage.INSTANCE.opened(this);
@@ -1117,8 +1118,9 @@ final class WebPage implements WebEngine.Target {
     String id = p.optString("requestId");
     byte[] post = l == null ? null : l.post;
     boolean own = post != null || !headers.isEmpty();
-    JSONObject request = own ? asAsked(p, post != null, headers) : p.optJSONObject("request");
     try {
+      boolean hinted = memoryHints(p.optJSONObject("request").optJSONObject("headers"));
+      JSONObject request = own ? asAsked(p, post != null, headers) : p.optJSONObject("request");
       if (l != null && l.data != null) {
         List<JSONObject> with = new ArrayList<>(List.of(json("name", "Content-Type", "value", l.mime)));
         if (l.unnamed) with.add(json("name", "Content-Security-Policy", "value", NO_SITE));
@@ -1149,7 +1151,7 @@ final class WebPage implements WebEngine.Target {
         return;
       }
       JSONObject go = json("requestId", id);
-      if (own) {
+      if (own || hinted) {
         if (post != null) go.put("method", "POST").put("postData", Base64.getEncoder().encodeToString(post));
         JSONArray list = new JSONArray();
         WebRequest.headers(request.optJSONObject("headers")).forEach((k, v) -> list.put(json("name", k, "value", v)));
@@ -1164,6 +1166,18 @@ final class WebPage implements WebEngine.Target {
       Log.w(TAG, "the answer to a request", e);
       send("Fetch.failRequest", "requestId", id, "errorReason", "Failed");
     }
+  }
+
+  /** The memory that a server which asked for it (Accept-CH) is told: navigator.deviceMemory's, and not the Mac's. */
+  private boolean memoryHints(JSONObject headers) throws JSONException {
+    boolean any = false;
+    if (headers == null || engine.memoryKb == 0) return false;
+    for (String name : List.copyOf(headers.keySet())) {
+      if (!name.equalsIgnoreCase("Device-Memory") && !name.equalsIgnoreCase("Sec-CH-Device-Memory")) continue;
+      headers.put(name, String.valueOf(PageScripts.memoryGb(engine.memoryKb)));
+      any = true;
+    }
+    return any;
   }
 
   @SuppressWarnings("unchecked")

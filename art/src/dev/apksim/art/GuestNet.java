@@ -85,9 +85,19 @@ final class GuestNet {
       URL plain = new URL(u.toExternalForm());
       URLConnection c = proxy == null ? plain.openConnection() : plain.openConnection(proxy);
       if (!Connectivity.track(vm, c)) return new Offline(u);
-      c.setRequestProperty("User-Agent", vm.system.property("http.agent"));
       return c;
     }
+  }
+
+  /**
+   * A request that names no agent says http.agent, as it is when the request is sent. Not set as it is opened: what the
+   * app adds would then be a second one, and the app would find a request property it never gave.
+   */
+  private static void agent(Vm vm, HttpURLConnection c) {
+    if (vm.replay != null) return;  // it compares the request the app made, and sends none
+    try {
+      if (c.getRequestProperty("User-Agent") == null) c.setRequestProperty("User-Agent", vm.system.property("http.agent"));
+    } catch (IllegalStateException sent) {}
   }
 
   /** A guest file, or an entry of a guest archive. */
@@ -187,13 +197,15 @@ final class GuestNet {
     if ((owner.equals("Ljava/net/URLConnection;") || owner.equals("Ljava/net/HttpURLConnection;") || owner.equals("Ljavax/net/ssl/HttpsURLConnection;"))
         && (name.equals("connect") || name.equals("getInputStream") || name.equals("getOutputStream") || name.equals("getResponseCode")
             || name.equals("getResponseMessage") || name.equals("getContent") || name.startsWith("getHeaderField")
-            || name.equals("getErrorStream") || name.startsWith("getContentLength") || name.equals("getContentType"))) {
+            || name.startsWith("getContentLength") || name.equals("getContentType") || name.equals("getContentEncoding") || name.equals("getDate")
+            || name.equals("getExpiration") || name.equals("getLastModified") || name.equals("getErrorStream"))) {
       Core.Op delegate = Core.find(HostApi.type(owner), owner, name, desc, params);
       if (delegate == null) return null;
       return (vm, self, a) -> {
         if (!((self instanceof Obj o ? Bridge.value(o) : self) instanceof HttpURLConnection http))
           return delegate.call(vm, self, a);
         if (!Connectivity.track(vm, http)) throw unknown(http.getURL().getHost());
+        if (!name.equals("getErrorStream")) agent(vm, http);  // that one sends nothing
         // Replay owns its connection and also handles direct calls made by the host library.
         Traffic traffic = vm.replay == null ? Connectivity.traffic(vm, http) : null;
         if (traffic == null) return NetworkUsage.stream(vm, http, delegate.call(vm, self, a));
@@ -252,6 +264,7 @@ final class GuestNet {
     GuestSocket.install(t);
     t.on(URL, "openStream()Ljava/io/InputStream;", (vm, self, a) -> {
       URLConnection c = ((URL) vm.bridge.toHost(self, URL.class)).openConnection();
+      if (c instanceof HttpURLConnection http) agent(vm, http);
       if (vm.replay == null && c instanceof HttpURLConnection http && Connectivity.online(vm)) {
         Traffic traffic = Connectivity.traffic(vm, http);
         if (traffic != null) {

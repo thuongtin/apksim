@@ -31,6 +31,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
 import java.lang.reflect.Modifier
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /**
@@ -177,13 +180,31 @@ object DeviceProbe {
     others(context)
     page(context) { said ->
       said.forEach { (key, value) -> line("webview", key, value) }
-      Log.i(TAG, "$stage done")
+      thread(name = "device-probe-http") {
+        agents().forEach { (key, value) -> line("http", key, value) }
+        Log.i(TAG, "$stage done")
+      }
     }
+  }
+
+  /** The User-Agent that DEVICE_PROBE_SERVER, which answers with it, gets from HttpURLConnection: as it is, with the app's own, and after the app set http.agent. */
+  private fun agents(): Map<String, String> {
+    val server = System.getenv("DEVICE_PROBE_SERVER") ?: return emptyMap()
+    fun sent(set: (HttpURLConnection) -> Unit): String = try {
+      (URL(server).openConnection() as HttpURLConnection).run { set(this); inputStream.bufferedReader().readText() }
+    } catch (e: Exception) { e.toString() }
+    val agent = System.getProperty("http.agent")
+    val said = linkedMapOf("sent" to sent {}, "own" to sent { it.addRequestProperty("User-Agent", "own/1") })
+    System.setProperty("http.agent", "changed/1")
+    said["changed"] = sent {}
+    if (agent != null) System.setProperty("http.agent", agent)
+    said["back"] = sent {}
+    return said
   }
 
   /** What a page's scripts read: in the page, in a frame of it, in a worker and in a worker's own worker. */
   private const val PAGE = """<!doctype html><script>
-    const read = 'JSON.stringify({processors: navigator.hardwareConcurrency})', said = {page: JSON.parse(eval(read))};
+    const read = 'JSON.stringify({processors: navigator.hardwareConcurrency, memory: navigator.deviceMemory, platform: navigator.platform})', said = {page: JSON.parse(eval(read))};
     const url = code => URL.createObjectURL(new Blob([code]));
     const worker = `postMessage(${"$"}{read})`, outer = `new Worker("${"$"}{url(worker)}").onmessage = e => postMessage(e.data)`;
     const ask = (where, code) => new Promise(done => {
