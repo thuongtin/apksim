@@ -1,6 +1,6 @@
 # A launch without a named device is apksim's own device, not "robolectric"
 
-- PR: #180, on thuongtin/apksim
+- PR: #180 and the data folder's name after it, on thuongtin/apksim
 - Why: an app's server listed an instance of the default device as "robolectric": without `--device galaxy-a56` or another
   device of the table, `Build`, the system properties, `http.agent`, WebView's user agent and Settings' device name had Robolectric's
   values, next to the Mac's processors and heap, while `getprop` and adb's banner said something else again.
@@ -9,8 +9,10 @@
     `devices.tsv`'s `+apksim-*` groups, on both engines: the same in `Build`, `SystemProperties`, native code, `getprop`, adb's
     banner, `http.agent`, WebView's user agent and Settings, with its processors, memory, heap limits (the numbers an app reads: the JVM's own heap is not
     limited to them) and battery.
-  - No device information an app or adb reads says "robolectric". Values go in the table, not in code. What names the engine itself is left: on the default
-    engine the app's data directory (`robolectric-Host_run...`), the `robolectric.*` system properties and stack traces.
+  - No device information an app or adb reads says "robolectric". Values go in the table, not in code. The folders the app is given on the default
+    engine (`<state>/tmp/<pid>/device-...`) do not say it either, and `System.getProperty` gives null for the engine's `robolectric.*`.
+    What names the engine is left in `System.getProperties()`, which still lists those properties (Robolectric reads some of them at
+    every relayout and PixelCopy, and an app's other processes are started with them), and in stack traces.
   - A WebView's `navigator.hardwareConcurrency` is the same number of processors, for named devices too: pages and frames on both engines, workers on the Chromium
     engine only (WebKit gives no way to say it). A service worker that starts again is told again and let go: one that is not hangs every page of its site.
   - It has no fingerprint (`Build.FINGERPRINT` is "unknown") and claims no maker's product.
@@ -32,6 +34,8 @@
     - `art/test/dev/apksim/art/ArmLibcTest.java`, `BuildPropertiesTest.java`, `NativeParityTest.java`
     - `scripts/build-art.sh`, `scripts/build-art.ps1`, `scripts/ci-changes.sh`: the table in the engine
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`
+    - `scripts/relocate-libs.java`: `patchTempDirectory`, the name of Robolectric's temporary folder
+    - `runtime/src/main/java/dev/apksim/AppProperties.java`, `FastNativeLoader.java`: the `robolectric.*` properties
     - `testapks/composeapp/device-probe-art-known.tsv`, `testapks/composeapp/device-probe-known.tsv`
     - `website/docs/devices-and-launch-options.md`, `website/docs/adb-device.md`, `website/pages/limitations.md`, `docs/baseline-profile.md`, `docs/art.md`, `docs/internals/`
     - `runtime/src/main/resources/dev/apksim/devices.tsv`, `runtime/src/main/java/dev/apksim/DeviceFigures.java`, `DeviceIdentity.java`
@@ -42,6 +46,7 @@
     - `scripts/check-device-identity.py`, `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/DeviceProbe.kt`
   - New files of the fork:
     - `runtime/src/main/java/dev/apksim/DeviceTable.java`
+    - `runtime/src/main/java/dev/apksim/TempFolders.java`
     - `art/src/dev/apksim/art/OwnDevice.java`
 - Proof: after `scripts/build.sh`, `scripts/build-art.sh` and `(cd testapks/composeapp && ./gradlew :app:assembleDebug)`:
 

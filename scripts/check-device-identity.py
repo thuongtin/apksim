@@ -9,7 +9,7 @@ Part 2 (headless launches of the test app, whose DeviceProbe logs what it reads 
 and in the first activity): Build, SystemProperties, native code's __system_property_get and `getprop` give the table's value for each property, and Runtime,
 sysconf, /proc, ActivityManager, the display and the battery its figures; a WebView's pages and workers the processors, the memory and Android's platform; an HttpURLConnection sends http.agent; --build wins on every surface; and System.getProperty
 answers as ART does. The same for a launch that names no device (phone, tablet, a WxH...), which is apksim's own, on both
-engines: and there and everywhere else, none of what is read here says "robolectric".
+engines: and there and everywhere else, none of what is read here says "robolectric" (the folders the app is given among it), and System.getProperty has none of the engine's robolectric.*.
 """
 import argparse
 import concurrent.futures
@@ -381,6 +381,8 @@ def names(lines, stages, props, banner, device):
         wrong.append(f"WebView's user agent: {agent!r}, without {want}")
     said = [(f"{stage} {surface} {key}", value) for stage, surfaces in stages.items() for surface, of in surfaces.items() for key, value in of.items()]
     said += [(f"getprop {key}", value) for key, value in props.items()] + [("adb's banner", banner)]
+    wrong += [f"{stage} System.getProperty robolectric.{key[9:]}: {value!r}, not null" for stage, surfaces in stages.items()
+              for key, value in surfaces.get("paths", {}).items() if key.startswith("property.") and value != "<null>"]
     return wrong + [f"{where}: {value!r}" for where, value in said if "robolectric" in value.lower()]
 
 

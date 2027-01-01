@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.zip.*;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
@@ -165,6 +166,47 @@ public class RelocateLibs {
       return "META-INF/services/" + mapString(n.substring("META-INF/services/".length()));
     }
     return mapName(n);
+  }
+
+  /**
+   * Patches Robolectric's {@code TempDirectory}, whose folder is on every path an app reads of its data: {@code
+   * dev.apksim.TempFolders.prefix} names it instead of "robolectric-NAME" (the name is a test's, which a running app has
+   * none of). Its sweep of folders marked obsolete looks for both names.
+   */
+  static ClassVisitor patchTempDirectory(ClassVisitor next) {
+    return new ClassVisitor(Opcodes.ASM9, next) {
+      private boolean named, swept;
+
+      @Override
+      public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+        return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, sig, ex)) {
+          @Override
+          public void visitInvokeDynamicInsn(String n, String d, Handle bsm, Object... args) {
+            if (args.length > 0 && "robolectric-\u0001".equals(args[0])) {
+              super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/apksim/TempFolders", "prefix", d, false);
+              named = true;
+              return;
+            }
+            super.visitInvokeDynamicInsn(n, d, bsm, args);
+          }
+
+          @Override
+          public void visitLdcInsn(Object value) {
+            if ("robolectric-*".equals(value)) {
+              value = "{robolectric,device}-*";
+              swept = true;
+            }
+            super.visitLdcInsn(value);
+          }
+        };
+      }
+
+      @Override
+      public void visitEnd() {
+        if (!named || !swept) throw new IllegalStateException("TempDirectory: its folders are not named where expected");
+        super.visitEnd();
+      }
+    };
   }
 
   /**
@@ -886,6 +928,8 @@ public class RelocateLibs {
           String sup = r.getSuperName();
           if (n.equals("org/robolectric/android/internal/AndroidTestEnvironment.class")) {
             cv = patchAndroidTestEnvironment(cv);
+          } else if (n.equals("org/robolectric/util/TempDirectory.class")) {
+            cv = patchTempDirectory(cv);
           } else if (n.equals("org/robolectric/shadows/ShadowInstrumentation.class")) {
             cv = patchShadowInstrumentation(cv);
           } else if (n.equals("org/robolectric/res/android/ResStringPool.class")) {

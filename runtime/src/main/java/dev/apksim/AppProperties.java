@@ -11,6 +11,10 @@ package dev.apksim;
  * {@code System.initUnchangeableSystemProperties} in libcore. Only translated code calls here, and of it not Mockito,
  * Byte Buddy, Objenesis and MockK (MethodTranslator), which work on HotSpot's classes; apksim and Robolectric read the
  * host's own. {@code System.getProperties()} and a call by reflection still give the host's.
+ *
+ * <p>The engine's {@code robolectric.*} switches are null here too. They stay set: Robolectric reads some of them at every
+ * relayout or PixelCopy, and another process of the app's is started with them, so {@code System.getProperties()} still
+ * lists them.
  */
 public final class AppProperties {
   private AppProperties() {}
@@ -26,7 +30,7 @@ public final class AppProperties {
     if (key != null) {
       String v = androidProperty(key);
       if (v != null) return v;
-      if (DESKTOP.contains(key)) return changed(key, null);
+      if (DESKTOP.contains(key) || engines(key)) return changed(key, null);
     }
     return System.getProperty(key);  // which throws for a null, as Android's does
   }
@@ -62,12 +66,18 @@ public final class AppProperties {
     };
   }
 
+  /** One that the engine under the app reads: no device has it. A test run sees them, as it did. */
+  private static boolean engines(String key) {
+    return key.startsWith("robolectric.") && !TestActivities.testRun();
+  }
+
   /** The host's values of the properties an app may set over. */
   private static volatile java.util.Map<String, String> hosts = hosts();
 
   private static java.util.Map<String, String> hosts() {
     java.util.Map<String, String> out = new java.util.HashMap<>();
     for (String k : DESKTOP) out.put(k, System.getProperty(k));
+    for (String k : System.getProperties().stringPropertyNames()) if (engines(k)) out.put(k, System.getProperty(k));
     out.put("user.home", System.getProperty("user.home"));
     out.put("user.dir", System.getProperty("user.dir"));
     out.put("user.name", System.getProperty("user.name"));
@@ -77,6 +87,14 @@ public final class AppProperties {
   /** Before any app code (Main): one the app sets before it first asks for any is the app's, and a standby has the launch's folder. */
   static void beforeApp() {
     hosts = hosts();
+  }
+
+  /** Sets one of the engine's after the app has started, which is not the app setting it. */
+  static synchronized void setEngines(String key, String value) {
+    System.setProperty(key, value);
+    java.util.Map<String, String> out = new java.util.HashMap<>(hosts);
+    if (engines(key)) out.put(key, value);
+    hosts = out;
   }
 
   /** The computer's own user.home or user.name, whatever the app has set since. */
