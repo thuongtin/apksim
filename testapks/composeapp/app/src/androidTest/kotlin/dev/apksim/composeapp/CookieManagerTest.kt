@@ -131,6 +131,23 @@ class CookieManagerTest {
         assertEquals("shared=1", cm.getCookie("https://example.com/other/page"))
     }
 
+    /** Apps copy a sign-in to their other domains with an address that is the Domain attribute itself. */
+    @Test
+    fun aHostWithADotBeforeItIsTheDomain() {
+        val cm = CookieManager.getInstance()
+        assertEquals(true, cm.set("https://.dotted.example/", "sid=1; Domain=.dotted.example; Path=/; Secure; HttpOnly"))
+        assertEquals(true, cm.set("https://.dotted.example/", "bare=1; Path=/"))
+        assertEquals(true, cm.set("https://dotted.example/", "own=1; Path=/"))
+        fun at(url: String) = cm.getCookie(url)?.split("; ")?.sorted()
+        assertEquals(listOf("bare=1", "sid=1"), at("https://www.dotted.example/passport/list"))
+        assertEquals(listOf("bare=1", "own=1", "sid=1"), at("https://dotted.example/"))
+        assertEquals(listOf("bare=1", "sid=1"), at("https://.dotted.example/"))
+        assertEquals(listOf("bare=1"), at(".dotted.example"))
+        assertNull(cm.getCookie("https://notdotted.example/"))
+        assertEquals(false, cm.set("https://.dotted.example/", "far=1; Domain=www.dotted.example"))
+        for (none in listOf("https://./", "https://..dotted.example/")) assertEquals(none, false, cm.set(none, "a=1"))
+    }
+
     @Test
     fun expiresAndMaxAgeAndSecure() {
         val cm = CookieManager.getInstance()

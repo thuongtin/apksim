@@ -830,7 +830,7 @@ def suite(args, check):
                                "loadDataTakesTextAsItIs reloadAndStop thePageFillsTheViewAndIsDrawn withoutJavaScriptNoneRuns",
         }, flags=("--webview", "offline", "-e", "webview", "true"))
         check("Guest cookie storage", {
-            "CookieManagerTest": "aCallbackNeedsALooper aCookieThatIsTooLongIsRefused "
+            "CookieManagerTest": "aCallbackNeedsALooper aCookieThatIsTooLongIsRefused aHostWithADotBeforeItIsTheDomain "
                                  "aSecureCookieIsNotForAnAddressWithoutTls acceptCookieDefaultsToTrueAndIsRespected "
                                  "anAddressIsReadAsABrowserReadsIt domainAndPathRulesMatchRfc6265 expiresAndMaxAgeAndSecure "
                                  "flushKeepsCookiesInAppDataDir persistedCookiesLoadBeforeFirstGetInstance "
@@ -915,6 +915,7 @@ def suite(args, check):
         }, flags=("--webview", "on"), network=True, fixture=True)
         check("WebView network (cookies and history)", {
             "WebViewNetworkTest": "aProfileWithoutAnInterceptorDoesNotBorrowOne theAppsCookiesAreThePages "
+                                  "aDomainAddressCookieIsSentFromAHostBelow "
                                   "aTextHasTheCookiesOfItsAddress aPagesCookiesAreTheApps removedCookiesAreGoneFromPages "
                                   "pagesHaveNoCookiesInAnAppThatAcceptsNone noneIsSentFromTheStartToo "
                                   "aScriptsCookieIsThereForTheCallAfterIt theAppGoesBackAndForward "

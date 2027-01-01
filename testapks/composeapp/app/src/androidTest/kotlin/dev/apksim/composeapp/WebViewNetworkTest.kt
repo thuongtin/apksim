@@ -788,6 +788,23 @@ class WebViewNetworkTest {
     assertTrue(sent(web, "$WEB/headers").containsAll(listOf("a=changed", "secret=2")))
   }
 
+  /** An address that is the Domain attribute itself, as apps copy a sign-in to their other domains: a page below it sends them. */
+  @Test fun aDomainAddressCookieIsSentFromAHostBelow() {
+    val domain = "https://.apksim.test/"
+    cookies.setCookie(domain, "early=1; Domain=.apksim.test; Path=/; Secure; HttpOnly")
+    cookies.setCookie(domain, "bare=2; Path=/")
+    val web = web()
+    fun fetched(): Set<String> {
+      load(web, page("<script>fetch('/headers').then(r => r.text()).then(t => window.sent = JSON.parse(new DOMParser().parseFromString(t, 'text/html').body.textContent).cookie || '', e => window.sent = 'failed ' + e)</script>"))
+      waitFor("the page's own request") { evaluate(web, "typeof window.sent") == "string" }
+      return split(web, "window.sent")
+    }
+    assertEquals(setOf("early=1", "bare=2"), fetched())
+    cookies.setCookie(domain, "late=3; Path=/")  // and with WebKit running
+    assertEquals(setOf("early=1", "bare=2", "late=3"), fetched())
+    assertEquals(setOf("bare=2", "late=3"), split(web, "document.cookie"))
+  }
+
   /** A page given as text has those of the address it is said to be from. */
   @Test fun aTextHasTheCookiesOfItsAddress() {
     cookies.setCookie(WEB, "a=1; Path=/")
